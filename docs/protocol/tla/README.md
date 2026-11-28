@@ -1389,3 +1389,117 @@ Not modelled:
 - the relay's bounds (RF-7): Go tests at the bound;
 - real times (15 s, 5 s per token, the join and recovery times of plan §4): Go tests on controlled time and the
   simulations `docs/plans/2026-11-24-rf1/rf1_wave.py` and `rf1_recover.py`.
+
+## Invitation (block IV1, spec §8.2: an admission by the lobby survives a lost Welcome, a refusal changes nothing, a received request ends with its reply; rules IV-1 to IV-9)
+
+Model: [Invitation.tla](Invitation.tla); plan [2026-11-28-iv1-invitation.md](../../plans/2026-11-28-iv1-invitation.md);
+[ADR 0046](../../adr/0046-idempotent-lobby-admission.md).
+
+One host admits devices by the lobby, in one of two flows (constant `Flow`): a Redeem of one ticket's secret, or an
+Ask that a person of the project answers while the host is visible.
+
+- **The joiner `j`, honest.** One request at a time (`JSend`), on any of its `Slots` streams whose host handler has
+  ended. It reads a reply and verifies a Welcome (`JRecv`: the list must make it a member). On a transport failure it
+  retries within `MaxTries` (`JLost`, `JReconnect`; IV-5). It gives up only when it can neither retry nor reconnect,
+  and only once no decision about it is in progress (`JGiveUp`; IV-3's `D_dec`, below the joiner's 30 s margin). Its
+  stranger window lasts until its join ends (`JWindowEnd`; IV-7).
+- **The device `x`, Byzantine.** It holds a copy of the ticket's text (Redeem) or asks too (Ask). It sends up to
+  `MaxXReq` requests on any free stream, at once if it likes, and is never fair.
+- **The host.** It reads a request (`HostRecv`). A Redeem is decided (`HostCommit`) under the admission lock, in IV-3's
+  order: member (IV-2), outstanding ticket (IV-1), the Welcome's size, the signature (it may fail once, `MayFail`),
+  and the ticket consumed in the same step. A newer request of a device supersedes its older undecided one. An Ask
+  from a stranger waits (`HostRecv` while visible), ends by a person's answer (`HostAnswer`, which accepts `j` only:
+  the fingerprints were compared aloud), by `T_ask` (`AskTimer`), by the window's end (`WindowEnd`), or by its
+  stream's end (`Kill`; IV-4). The answered handler replies (`HostAskDone`). The host closes a device it no longer
+  admits, but spares one whose exchange is under way (`PostSweep`; IV-6).
+- **Faults, never fair.** `j`'s circuit closes `MaxLoss` times, for any cause (`CircuitClose`). The host restarts
+  `MaxRestart` times (`HostRestart`): tickets, records, window and handlers are lost, members are durable. The ticket
+  expires (`TicketExpire`). Other admins add ops to the list (`Grow`, `MaxGrow`, never fair; review C1): its size, the
+  ops signed here plus those, is measured against the Welcome's `room` (0 to 2 ops, chosen at the start), so an
+  admission may not fit (`FitsOne`), and a member's Welcome may outgrow the bound after the admission (`FitsNow`).
+
+Time is abstracted by order. The joiner's request deadline (T_ask + 30 s from the send) never ends a request the host
+still holds, so `DeadlineBeforeAnswer` is `FALSE`. The host's decision ends within `D_dec` (10 s), so `JGiveUp` waits
+for it (`DecisionBounded`). The host notices the end of an Ask's stream at once (`StreamWithdraws`). The code watches
+the stream; a person's accept that lands inside the detection latency is a lost-Welcome case, which IV-2 recovers.
+
+Fairness: weak fairness on every action of `j` and on the host's handlers, timers and windows (time passes). A
+person's answer, `x`, the faults and the ticket's expiry have none.
+
+Rule operators (overridden by the mutants): `MemberSized` (a member's Welcome is bounded too), `View(d, s)` (the decision reads the state under the lock), `Idem(d, s)`,
+`MemberAskServed(d)`, `RetryOnLoss`, `Supersedes`, `DecisionBounded`, `SizeFirst`, `TakeAtSign`, `WindowDeclines`,
+`StreamWithdraws`, `JWinMayEnd`, `JSpares`, `HostSpares`, `DeadlineBeforeAnswer(s)`, `GiveUpOK`, `AskTimerOn`.
+
+| Property | Meaning |
+|---|---|
+| `AddOnce` (S1, IV-3) | one Add at most per device, whatever its concurrent requests |
+| `OneTicketOneDevice` (S2, IV-1, IV-3) | a ticket admits one device at most; its secret replayed from another key admits nobody |
+| `AddJustified` (S3, IV-1) | every member was admitted by the ticket it consumed, or by a person's accept |
+| `RefusalChangesNothing` (S4, IV-3) | a refusal goes with no signature and no consumed ticket |
+| `NoLateAccept` (S5, IV-4) | a person's accept never applies to an Ask whose window or stream had ended |
+| `HeardNotClosed` (S6, IV-6, IV-7) | with no fault, a request the host received ends with its reply, never « connection closed » (defect 2) |
+| `NoGhost` (S7, IV-3, IV-5) | the joiner never ends without the project once the host signed it in (TooLarge excepted: the list outgrew the Welcome, the residual of §8.2.6) |
+| `WelcomeFits` (S8, IV-2, IV-3; review C1) | no Welcome over 262 144 bytes is ever sent, a member's included |
+| `CommittedJoins` (L1, IV-2, IV-5) | once the host signed `j`'s admission, `j` ends with the project, whatever was lost (defect 1, NS8), or with TooLarge if the list outgrew the Welcome |
+| `JoinEnds` (L2, IV-5) | every join ends |
+| `AskEnds` (L3, IV-4) | every Ask ends |
+
+`TypeOK` is checked in every sound run.
+
+| Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-11-28, `heavy.sh`) |
+|---|---|---|---|
+| `InvitationRedeem.cfg` | `IV1Redeem` | Redeem; `j` and `x` hold the ticket; 2 streams each; one circuit loss, one restart, one signature failure, one outside growth of the list, room 0 to 2, the ticket may expire; `MaxTries` 3; S1-S8, L1-L3 | **exhaustive, no error**: 281,330 states, 86,848 distinct, depth 22, liveness included, 19 s |
+| `InvitationAsk.cfg` | `IV1Ask` | Ask; `x` asks too; the same faults, the window ends at any moment | **exhaustive, no error**: 151,531 states, 37,134 distinct, depth 23, liveness included, 10 s |
+
+Checked once and not kept in the suite (2026-11-28, after review C1): the same two flows with two circuit losses, two
+requests of `x` and `MaxTries` 4. Redeem: 5,703,226 states, 1,369,543 distinct, depth 29, 6 min 5 s, no error. Ask:
+1,555,767 states, 310,997 distinct, depth 29, 1 min 35 s, no error. Every mutant and witness is caught on the two
+configurations above, and a second loss only repeats the retry path the first one already takes. So the two wider runs
+would cost about 14 min of a GitHub shard (5.5 times the rest of the family) for no rule.
+
+| Mutant (mutants/InvitationMutants.tla) | Override | Caught by (trace length) |
+|---|---|---|
+| `IV1TicketOnly` (MI1, IV-2 off, today's code: `Host.redeem` takes the ticket first, so the retry finds it consumed; the NS8 witness) | `Idem <- IdemTicketOnly` | `CommittedJoins` (Redeem, 18) |
+| `IV1AskVisibleOnly` (MI2, IV-2 off for Ask, today's `Serve`: Ask answered only while visible) | `MemberAskServed <- MemberAskVisibleOnly` | `CommittedJoins` (Ask, 22) |
+| `IV1NoRetry` (MI3, IV-5 off, today's app: `enter` drops the host at the first error) | `RetryOnLoss <- Off` | `CommittedJoins` (Redeem, 12) |
+| `IV1NoLock` (MI4, IV-3's lock off: the decision acts on what its handler read earlier) | `View <- ViewSnapshot` | `OneTicketOneDevice` (Redeem, 7: `j` and `x` both admitted by one ticket) |
+| `IV1NoLockSame` (MI4 with MI16) | `View <- ViewSnapshot`, `Supersedes <- Off` | `AddOnce` (Redeem, 10: two handlers of `j` both sign) |
+| `IV1SignBeforeSize` (MI5, review finding 1, today's `admit`) | `SizeFirst <- Off` | `RefusalChangesNothing` (Redeem, 4) |
+| `IV1TakeFirst` (MI6, today's `redeem`: `take`, then `Issue`) | `TakeAtSign <- Off` | `RefusalChangesNothing` (Redeem, 4: Failed with the ticket consumed) |
+| `IV1WindowKeepsAsk` (MI7, review finding 2, today's natural end of the window) | `WindowDeclines <- Off` | `NoLateAccept` (Ask, 5) |
+| `IV1StreamKeepsAsk` (MI8, review finding 2: the handler's context is the node's, not the stream's) | `StreamWithdraws <- Off` | `NoLateAccept` (Ask, 5) |
+| `IV1FixedJoinWindow` (MI9, defect 2, today's app: a fixed 2 min window whose sweep closes the exchange) | `JWinMayEnd <- On`, `JSpares <- Off` | `HeardNotClosed` (Ask, 6) |
+| `IV1FixedWindowSpared` (MI10, IV-7 off, IV-6 kept) | `JWinMayEnd <- On` | `CommittedJoins` (Ask, 16: after a lost Welcome the window has ended and `j` cannot reconnect) |
+| `IV1HostSweepsAll` (MI11, IV-6 off on the host) | `HostSpares <- Off` | `HeardNotClosed` (Ask, 7: the declined Ask is cut before its reply) |
+| `IV1ShortDeadline` (MI12, IV-7's timing off: the joiner's 150 s run from before its connection) | `DeadlineBeforeAnswer <- DeadlineWhileHeld` | `HeardNotClosed` (Ask, 4) |
+| `IV1NoGiveUp` (MI13) | `GiveUpOK <- Off` | `JoinEnds` (Ask, 9) |
+| `IV1NoAskEnd` (MI14, no `T_ask` and the window keeps its requests) | `AskTimerOn <- Off`, `WindowDeclines <- Off` | `AskEnds` (Ask, 10) |
+| `IV1InvitationKeyed` (MI15, the rejected remedy: replay keyed by an in-memory record of the consumed ticket) | `Idem <- IdemRecord` | `CommittedJoins` (Redeem, 18: the record is lost at a restart) |
+| `IV1NoSupersede` (MI16) | `Supersedes <- Off` | `NoGhost` (Redeem, 11: the retry is refused Failed, then the older handler of the dead stream signs) |
+| `IV1SlowDecision` (MI17, `D_dec` off) | `DecisionBounded <- On` | `NoGhost` (Ask, 9: `j` gives up while the accepted Ask is still being decided) |
+| `IV1AnySecret` (MI18, IV-1 off: a used secret admits again) | `View <- ViewAnyTicket` | `AddJustified` (Redeem, 7) |
+| `IV1MemberNoSize` (MI19, review C1: a member's Welcome without the size check) | `MemberSized <- Off` | `WelcomeFits` (Redeem, 11: `j` signed in, its Welcome lost, the list grows, the retry would send an oversize Welcome) |
+| `IV1WitnessLostWelcome` (witness) | — | `NoLostWelcome`: a Welcome to `j` is lost after the host signed (L1 is not vacuous) |
+| `IV1WitnessRecovered` (witness) | — | `NoRecovered`: `j` joins after a lost Welcome (Redeem) |
+| `IV1WitnessRecoveredAsk` (witness) | — | `NoRecovered`: the same for Ask |
+| `IV1WitnessConcurrent` (witness) | — | `NoConcurrent`: `j`'s and `x`'s Redeems are read at once (the lock decides) |
+| `IV1WitnessReplayRefused` (witness) | — | `NoReplayRefused`: `x` replays the consumed secret and is refused Invalid |
+| `IV1WitnessDeclined` (witness) | — | `NoDeclined`: nobody accepts and `j` reads Declined (S6 is not vacuous) |
+| `IV1WitnessSpared` (witness) | — | `NoSpared`: the host's window ends while `j`'s exchange is under way |
+| `IV1WitnessTooLarge` (witness) | — | `NoTooLarge`: the Welcome would not fit and `j` reads TooLarge |
+| `IV1WitnessFailedKept` (witness) | — | `NoFailedKept`: the signature fails, `j` reads Failed and the ticket stays outstanding |
+| `IV1WitnessMemberTooLarge` (witness) | — | `NoMemberTooLarge`: the list outgrew the Welcome after `j`'s admission and `j`'s retry reads TooLarge (C1's residual is reached) |
+
+The model found two defects of the first draft of the rules, both now rules of IV-3. First, an older Redeem handler
+whose stream died could sign after the joiner's retry had been refused Failed. That left a member that believes it
+was refused, so a newer request now supersedes an older undecided one (MI16). Second, the joiner could give up while
+the host was still deciding an accepted Ask, so the decision is now bounded by `D_dec` (MI17).
+
+Thirty-two runs (`INKWELL_TLA_ONLY='^IV1'`): 2 sound, 20 mutants, 10 witnesses, 84 s (TLA shard 2/3).
+
+The review (C1) made a member's Welcome bounded. The first fix, a room of at most one op, let IV-3's size check refuse
+every second admission, and MI4 and MI18 then passed. The room now goes to 2, and both are caught again.
+
+Not covered: Hello (no state), the person-ticket's check (the joiner's verification, `protocol/invite` tests), the
+rate rule IV-8 (a time bound, Go tests), more than one ticket, the Byzantine host (the joiner's verification of the
+chain, §8.2, and `protocol/trust`).

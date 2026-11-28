@@ -2,7 +2,7 @@
 # P-TLA (ADR 0034 step 3, docs/protocol/tla/README.md): fetch the pinned TLA+ tools
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
-# ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle).
+# ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -104,7 +104,7 @@ run() {
     # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
     case "$name" in
       RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*) assigned=1/3 ;;
-      SendPath*|SP1*|SandboxScope*|ProjectChange*) assigned=2/3 ;;
+      SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*) assigned=2/3 ;;
       SyncIndicator*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;
     esac
@@ -531,6 +531,47 @@ WitnessSurplus NoSurplus
 WitnessByzRefused NoByzRefusal
 WitnessPaidPending NoPaidPending
 WitnessResidual MembersEventuallyUp
+MUTANTS
+
+# Invitation (README "Invitation", block IV1, spec §8.2, rules IV-1 to IV-9, ADR 0046): the lobby's admission is
+# idempotent for the admitted device and survives a lost Welcome; a refusal changes nothing; an Ask ends with its
+# window, its timer and its stream; a received request ends with its reply. Both flows check S1-S6 and L1-L3.
+run IV1Redeem InvitationRedeem.cfg Invitation sound
+run IV1Ask InvitationAsk.cfg Invitation sound
+# Invitation mutants (MI1-MI19) and witnesses (anti-vacuity): each must be caught by the property its README row names.
+while read -r m prop; do
+  run "IV1$m" "mutants/Invitation$m.cfg" mutants/InvitationMutants mutant "$prop"
+done <<'MUTANTS'
+TicketOnly CommittedJoins
+AskVisibleOnly CommittedJoins
+NoRetry CommittedJoins
+NoLock OneTicketOneDevice
+NoLockSame AddOnce
+SignBeforeSize RefusalChangesNothing
+TakeFirst RefusalChangesNothing
+WindowKeepsAsk NoLateAccept
+StreamKeepsAsk NoLateAccept
+FixedJoinWindow HeardNotClosed
+FixedWindowSpared CommittedJoins
+HostSweepsAll HeardNotClosed
+ShortDeadline HeardNotClosed
+NoGiveUp JoinEnds
+NoAskEnd AskEnds
+InvitationKeyed CommittedJoins
+NoSupersede NoGhost
+SlowDecision NoGhost
+AnySecret AddJustified
+MemberNoSize WelcomeFits
+WitnessLostWelcome NoLostWelcome
+WitnessRecovered NoRecovered
+WitnessRecoveredAsk NoRecovered
+WitnessConcurrent NoConcurrent
+WitnessReplayRefused NoReplayRefused
+WitnessDeclined NoDeclined
+WitnessSpared NoSpared
+WitnessTooLarge NoTooLarge
+WitnessFailedKept NoFailedKept
+WitnessMemberTooLarge NoMemberTooLarge
 MUTANTS
 
 exit "$fail"

@@ -1124,14 +1124,143 @@ réponse  { kind u8 : 1 Hello (machine str8 ; title str8)
                    | 3 Refused (reason u8, registre §20.7) }
 ```
 
-- Hello et Ask ne sont servis que pendant que l'hôte est visible ; Ask attend l'accord d'une
-  personne. Redeem présente le secret d'un ticket ; l'hôte le compare **en temps constant**,
-  ne l'accepte qu'une fois et avant expiration, puis signe l'ajout du nouvel appareil.
+- Hello et Ask d'un inconnu ne sont servis que pendant que l'hôte est visible ; Ask attend l'accord
+  d'une personne. Redeem présente le secret d'un ticket ; l'hôte le compare **en temps constant**,
+  ne l'accepte qu'une fois et avant expiration, puis signe l'ajout du nouvel appareil (règles
+  IV-1 à IV-4 ci-dessous).
 - Welcome porte la liste dans l'ordre d'application. Le nouvel appareil **DOIT** vérifier la
   chaîne depuis la genèse, chaque clé (§3.2), et que l'empreinte de la genèse est le
-  `project` de son ticket.
+  `project` de son ticket. `root_url` est celui de la genèse, rien d'autre (une racine que la
+  genèse n'a pas reste à l'annonce de l'inviteur, §8.2.6).
 - Un refus est volontairement grossier : ticket faux, utilisé, expiré ou d'un autre projet
   donnent toujours `1 Invalid`.
+
+Les règles IV-1 à IV-9 (bloc IV1, [ADR 0046]) font de l'admission une opération qu'on peut
+**rejouer** sans risque : la perte d'une réponse, d'un flux ou d'un circuit n'y laisse jamais un
+appareil signé dehors, et une demande reçue finit par sa réponse. Modèle :
+[tla/Invitation.tla](tla/Invitation.tla) ; vecteurs : `invite.json` (`lobby_decide`, `lobby_retry`).
+
+#### 8.2.1 Décision de l'hôte (IV-1 à IV-3)
+
+« Membre » veut dire : rôle non nul au pli de la liste (§4.9, règle 5), suspendu ou non. La clé
+du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'identifie.
+
+- **IV-1 (secret).** Un Redeem n'ajoute un appareil que si son secret désigne un ticket **en
+  cours** de l'hôte, pour ce `project`, avant son expiration ; un ticket admet **un seul**
+  appareil. Hors IV-2, tout autre secret donne `1 Invalid` et ne change rien. Redeem est servi
+  que l'hôte soit visible ou non.
+- **IV-2 (une demande d'un membre ne change rien).** Un Redeem ou un Ask dont le demandeur est
+  **déjà membre** **DOIT** recevoir un Welcome construit sur la liste actuelle, sans rien signer
+  et sans toucher aux tickets, quel que soit le secret présenté et que l'hôte soit visible ou
+  non. La clé d'idempotence de l'admission est donc la clé authentifiée de l'appareil, dont
+  l'appartenance est durable (§14) : la reprise survit à l'expiration du ticket et au redémarrage
+  de l'hôte. Ce Welcome est soumis à la même borne que tout autre : s'il dépasse 262 144 octets
+  (la liste a grandi depuis l'admission), la réponse est `5 TooLarge` et rien ne change (§8.2.6,
+  résiduel). Hello n'est pas concerné (servi seulement pendant la fenêtre « visible »).
+- **IV-3 (une décision, dans l'ordre ; un refus ne change rien).** L'hôte décide les Redeem et
+  les Ask acceptés **un à la fois** (un verrou d'admission pour toutes les demandes), en lisant
+  l'état au moment où il décide, dans cet ordre, et s'arrête au premier échec :
+  1. le demandeur est-il membre ? → IV-2 : Welcome de la liste actuelle si elle tient dans 262 144
+     octets, sinon `5 TooLarge` ;
+  2. Redeem : le ticket est-il en cours (IV-1) ? sinon `1 Invalid` ; Ask : une personne l'a-t-elle
+     accepté ? sinon IV-4 ;
+  3. le Welcome, liste actuelle plus l'ajout (un op d'au plus 4096 octets, §16, plus sa longueur sur 4 octets), tient-il
+     dans 262 144 octets ? sinon `5 TooLarge` ;
+  4. signer et appliquer l'ajout (§4) ; un échec de signature, d'application ou d'écriture donne
+     `4 Failed` ;
+  5. consommer le ticket (Redeem), **dans la même étape** que l'ajout.
+
+  Un refus, à toute étape, laisse la liste et les tickets **exactement** comme avant. Une
+  décision qui n'a pas signé dans `D_dec` = 10 s après la lecture de sa requête (Ask : après
+  l'accord) ne signe plus et répond `4 Failed`. Une requête nouvelle d'un appareil **remplace**
+  sa requête précédente que l'hôte n'a pas encore commencé à décider : celle-ci finit sans
+  réponse (flux réinitialisé) et ne signe jamais. Cela vaut pour Redeem ; un Ask d'un pair dont
+  un Ask attend déjà reçoit `3 Busy` (le premier finit par IV-4).
+
+#### 8.2.2 Fin d'une demande Ask (IV-4)
+
+- **IV-4.** Une demande Ask en attente finit par la première de ces causes :
+  - une personne l'accepte : décision IV-3 ;
+  - une personne la refuse : `2 Declined` ;
+  - `T_ask` = 120 s depuis sa lecture sans réponse : `2 Declined` ;
+  - la fin de la fenêtre « visible », d'elle-même ou fermée par une personne : `2 Declined`, pour
+    chaque demande en attente ;
+  - la fin de son flux (réinitialisé, connexion fermée) : la demande est **retirée**, sans
+    réponse ni signature, et disparaît de la liste que voit la personne.
+
+  Une réponse d'une personne à une demande finie est refusée localement ; elle ne signe rien.
+
+#### 8.2.3 Côté de l'appareil qui rejoint (IV-5, IV-7)
+
+- **IV-5 (reprise).** Quand un Redeem ou un Ask échoue **en transport** (flux réinitialisé, pas de
+  réponse, connexion fermée), l'appareil qui rejoint se reconnecte à l'hôte (aux adresses du
+  ticket, ou à celles de l'appareil vu sur le réseau local) et renvoie **la même requête**,
+  après 2 s, puis 4 s, puis 8 s : 4 essais au plus, et un essai ne part que dans le **budget de
+  départ** : Redeem 30 s, Ask `T_ask` + 30 s = 150 s, comptés depuis le **premier envoi** (la
+  connexion avant le premier envoi n'est pas comptée). Chaque essai parti attend sa réponse
+  jusqu'à **son propre délai**, de même valeur (30 s ou 150 s depuis son envoi), sauf échec de
+  transport. Un `Refused`, ou une réponse mal formée ou qui ne se vérifie pas (§8.2), finit la
+  demande sans nouvel essai. Quand plus aucun essai n'est possible, la personne voit « connexion
+  perdue ».
+- **IV-7 (fenêtre de celui qui rejoint).** L'appareil qui rejoint laisse l'hôte, qui lui est
+  inconnu, se connecter jusqu'à la **fin de sa demande** (Welcome vérifié, refus, délai, ou
+  annulation par la personne), jamais pendant une durée fixe comptée avant elle. Le délai d'un
+  essai couvre tout ce que l'hôte peut encore faire de sa requête : lecture en 10 s au plus
+  (§8.2), puis `T_ask` (Ask) et `D_dec` : 10 + 120 + 10 = 140 s < 150 s, et 10 + 10 = 20 s < 30 s
+  pour un Redeem. Un `Declined` de l'hôte arrive donc toujours avant ce délai, et une décision
+  commencée finit avant que l'appareil abandonne l'essai, tant que la réponse met moins de 10 s
+  à arriver. Une réponse plus lente est, pour l'appareil, un échec de transport : il reprend
+  (IV-5), ce que IV-2 rend sans effet.
+
+#### 8.2.4 Connexions et débit (IV-6, IV-8)
+
+- **IV-6.** Aucun appareil ne ferme, à la fin de sa fenêtre d'inconnus, la connexion d'un inconnu
+  qui porte un **échange de salon en cours** (côté hôte : requête lue, réponse pas encore écrite ;
+  côté de celui qui rejoint : requête envoyée, réponse pas encore lue). Il la ferme quand
+  l'échange finit. L'échange reste borné : 3 min de traitement chez l'hôte, le délai IV-5 chez
+  l'autre.
+- **IV-8 (débit).** Un hôte envoie au plus **un Welcome par pair toutes les 2 s** ; une requête
+  qui en demanderait un plus tôt est réinitialisée sans réponse. Les reprises IV-5 (2 s au
+  moins) ne la rencontrent jamais ; un membre byzantin ne tire ainsi pas plus de 128 Kio/s de
+  liste d'un hôte par le salon.
+
+#### 8.2.5 Machines à états
+
+```
+hôte, par requête :   lue ──► (Redeem) décision IV-3 ──► Welcome | Refused
+                       │
+                       └──► (Ask d'un inconnu, visible) en attente ──► accord ──► décision IV-3
+                                     │                        refus, T_ask, fin de fenêtre ──► Declined
+                                     └── fin du flux ──► retirée (sans réponse)
+rejoint :  envoi ──► attente ──► Welcome vérifié ──► fini
+                       │   └──► Refused / réponse fausse ──► fini (sans reprise)
+                       └── échec de transport ──► reconnexion + renvoi (IV-5) ──► attente
+                                                 └── plus d'essai possible ──► « connexion perdue »
+```
+
+#### 8.2.6 Sécurité, compatibilité (IV-9)
+
+- **Rejeu.** Une requête rejouée par **le même** appareil est sans effet (IV-2) ; par un autre
+  appareil, elle se heurte à IV-1 (`1 Invalid`, ticket consommé). Le flux de salon est chiffré et
+  authentifié par la connexion (§17) : un tiers ne rejoue rien. Un membre ne gagne rien à IV-2 :
+  la liste lui est déjà due par SET (§6.1), et IV-8 en borne le débit.
+- **Résiduel.** Une admission signée dont l'appareil ne revient jamais (il abandonne, ou ne
+  retrouve plus l'hôte avant son délai) laisse un membre qui ne s'est jamais connecté, que l'hôte
+  avait accepté de faire entrer (ticket ou accord d'une personne). Aucun protocole à accusé ne
+  supprime ce cas (la dernière réponse peut toujours se perdre) ; IV-5 et IV-7 le réduisent à une
+  coupure qui dure plus que le délai. Un admin peut retirer ce membre (§4). De même, un appareil
+  admis dont le Welcome s'est perdu et dont la liste a, entre-temps, dépassé 262 144 octets reçoit
+  `5 TooLarge` à sa reprise (IV-2) : il est membre sans pouvoir rejoindre par invitation ; c'est la
+  borne de toujours d'une invitation, à lever par un Welcome paginé si elle gêne.
+- **Racine.** Le Welcome ne porte que la racine de la genèse (§8.2) : faire énoncer par l'hôte
+  une racine que la genèse n'a pas ajouterait une donnée non signée ; la racine signée relève du
+  bloc TR1.
+- **IV-9 (compatibilité).** Le format ne change pas et `/inkwell/lobby/1.0.0` garde son
+  identifiant : IV-1 à IV-8 ne changent que des décisions. Un appareil qui rejoint sans IV-5
+  devant un hôte IV1 : comme avant, sans reprise. Un appareil IV1 devant un hôte sans IV-2 : sa
+  reprise après un Welcome perdu reçoit `1 Invalid`, comme avant IV1, et la personne voit
+  « invitation non valable » ; son Ask de reprise hors de la fenêtre n'a pas de réponse (reprises
+  IV-5, puis « connexion perdue »).
 
 ### 8.3 Ticket d'invitation (*existant*)
 
@@ -2502,7 +2631,8 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 - **Modèle de menace** (N7) : n'importe quel membre, y compris un appareil qui écrit ou un
   admin retiré, peut être malveillant ; il ne doit jamais gêner les autres. Les inconnus ne
   parlent qu'au salon, pendant une fenêtre d'invitation. Les admins en place sont de confiance
-  ([ADR 0017], résiduel R7 de l'[ADR 0031]).
+  ([ADR 0017], résiduel R7 de l'[ADR 0031]). Une admission par le salon se rejoue sans effet par
+  l'appareil admis et se refuse à tout autre (§8.2, IV-1 à IV-3).
 - **Authentification** : TLS 1.3 (QUIC) ou Noise (TCP) lie chaque connexion à une clé
   Ed25519 ; le relais voit qui parle à qui et combien, jamais le contenu. Sans la validation
   du §3.2, une clé d'ordre petit enregistrée comme membre rend son identité publique (N-1).
@@ -2844,6 +2974,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [ADR 0034]: ../adr/0034-protocole-unifie.md
 [ADR 0036]: ../adr/0036-link-probe.md
 [ADR 0045]: ../adr/0045-direct-upgrade-retry.md
+[ADR 0046]: ../adr/0046-idempotent-lobby-admission.md
 
 ## Annexe A — Pont interne Go ↔ webview (hors contrat public)
 

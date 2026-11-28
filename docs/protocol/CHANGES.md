@@ -632,3 +632,24 @@ relais, le suivant est refusé dans les deux sens, contre les 64 membres du §16
 | Relais : 16 circuits par pair, 8 réservations et connexions par adresse | 128 circuits par pair, 64 réservations et connexions par adresse, flux du service 130 par pair et par sens, 8 192 en tout (RF-7) ; avec une liste Allow, un pair absent de la liste est refusé à sa poignée de main | §16.1 |
 | Revue du code, tour 1 : un membre ajouté à la liste quand le reste est pris n'avait pas sa part | le nœud ferme, juste assez pour que chaque part tienne, des connexions au-delà de la part propre (le membre le plus au-dessus de la sienne, la plus récente d'abord) ; modèle `AdmitLate`, `RFRGrowth`, mutant `RFRNoShed` | §16.1, `tla/RelayFanout.tla` |
 | Preuves | modèle `RelayFanout` (S1-S9, L1, mutants MF1-MF13, sept témoins dont le résiduel) ; simulations des temps de jonction et de reprise (`docs/plans/2026-11-24-rf1/`) ; revues DeepSeek V4 Pro « accepter avec corrections » puis « accepter » (`gates/RF1/SPEC-REVIEW.md`, `gates/RF1/GATE-REVIEW.md`) | §16.1, `tla/RelayFanout.tla` |
+
+# Bloc IV1 : une admission par le salon se rejoue, un refus ne change rien (2026-11-28, proposé)
+
+Constats : NS8 (scénario 8 de la simulation de réseau, graine 20774, sur GitHub) : pendant une invitation, le circuit
+de celui qui rejoint se ferme après que l'hôte a signé son ajout ; le Welcome est perdu, et la reprise du même appareil
+reçoit `1 Invalid` (témoin Go 10/10, `docs/plans/2026-11-21-ns8-scenario8.md`). Revue du 2026-11-14 (constats 1 et 2,
+`docs/reviews/2026-11-14-ultrareview-admission-invite.md`). Fenêtre de 2 min de celui qui rejoint plus courte que
+l'attente de 2 min de l'hôte (2026-11-23). Plan : [2026-11-28-iv1-invitation.md](../plans/2026-11-28-iv1-invitation.md) ;
+décision : [ADR 0046](../adr/0046-idempotent-lobby-admission.md).
+
+| Constat | Changement | Où |
+|---|---|---|
+| L'hôte consomme le ticket et signe l'ajout avant d'écrire le Welcome ; un Welcome perdu laisse l'appareil signé dehors, sa reprise est refusée | une demande d'un membre reçoit le Welcome de la liste actuelle, sans rien signer ni toucher aux tickets, Redeem ou Ask, visible ou non : la clé d'idempotence est la clé authentifiée de l'appareil (IV-2) ; celui qui rejoint se reconnecte et renvoie la même requête après un échec de transport, 4 essais, 2, 4 puis 8 s, dans son délai (IV-5) | §8.2.1, §8.2.3 |
+| `admit` signe avant de vérifier la taille du Welcome ; `redeem` consomme le ticket avant de signer (constat 1) | une décision à la fois, dans l'ordre membre → ticket ou accord → taille → signature → ticket consommé dans la même étape ; un refus ne change rien ; décision signée en 10 s au plus ; une requête nouvelle d'un appareil remplace la précédente non décidée (IV-3) | §8.2.1 |
+| Un Ask reste acceptable après sa fenêtre ou son flux (constat 2) | un Ask finit par l'accord, le refus, `T_ask`, la fin de la fenêtre (Declined) ou la fin de son flux (retiré, sans réponse) (IV-4) | §8.2.2 |
+| La fenêtre de 2 min de celui qui rejoint finit avant le `Declined` de l'hôte | la fenêtre dure jusqu'à la fin de la demande ; délai Ask 150 s depuis le premier envoi (IV-7) ; aucune fenêtre qui finit ne ferme un échange de salon en cours (IV-6) | §8.2.3, §8.2.4 |
+| Un membre pourrait tirer la liste sans fin par le salon | un Welcome par pair toutes les 2 s (IV-8) | §8.2.4 |
+| Revue croisée, C1 : le Welcome d'un membre n'était pas borné | au-delà de 262 144 octets, `5 TooLarge`, rien ne change (IV-2) ; résiduel nommé | §8.2.1, §8.2.6 |
+| Compatibilité | aucun changement de format, `/inkwell/lobby/1.0.0` gardé (IV-9) | §8.2.6 |
+| Racine dans le Welcome (F1 de PC1b) | **non retenu** : le Welcome garde la racine de la genèse ; une racine énoncée par l'hôte serait une donnée non signée ; la racine signée relève de TR1 | §8.2, §8.2.6 |
+| Preuves | modèle `Invitation` (S1-S8, L1-L3 ; mutants MI1-MI19 ; dix témoins) ; vecteurs `invite.json` (45 cas `lobby_decide`, `lobby_retry`, proposés) ; revue DeepSeek V4 Pro (`gates/IV1/SPEC-REVIEW.md`, `gates/IV1/REVIEW.md`) | §8.2, `tla/Invitation.tla`, `protocol/vectors/invite.json` |

@@ -2304,6 +2304,11 @@
       "id": "cbfafbf77dae2a256aefcd20adab8be549c8b006545180451369acfbcb7db5d5",
       "reason": "scripts/codemods/ex0c3_type_literals.py: `toBe(\"typst\"|\"markdown\"|\"plain\")` after `langOf(` becomes TYPST, MARKDOWN or PLAIN (same values, exact equality kept), so active.test.ts's cases stay mechanical under gates/EX0c3r.toml; its roundtrip check still passes",
       "decision": "docs/plans/2026-11-25-ex0c3-insert-format.md"
+    },
+    {
+      "id": "e1f112d9e9fd8c33450e1a93c328162f5ffbf2556deab097843c97f54e3f0a6e",
+      "reason": "scripts/tla-check.sh: gate dependency changed — IV1 adds its Invitation runs (IV1*: 2 sound, 20 mutants, 10 witnesses, drafted for gates/IV1.toml) in shard 2/3 (86 to 118 runs, about 2.5 min hosted) and names the model in the header; every existing run, name, shard and expected verdict unchanged",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
     }
   ]
 }

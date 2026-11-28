@@ -813,6 +813,9 @@ func generate(dir, casesPath string) {
 	// ---- directup (spec §8.6) ----
 	write(root, "directup.json", vectorFile{Vectors: directupVectors()})
 
+	// ---- the lobby's decisions and the joiner's retry (spec §8.2, block IV1) ----
+	write(root, "invite.json", vectorFile{Vectors: inviteVectors()})
+
 	fmt.Println("ok")
 }
 

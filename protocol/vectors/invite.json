@@ -1,0 +1,1138 @@
+{
+  "spec": "inkwell protocol",
+  "spec_version": "2.0.0-draft.11",
+  "generator": "docs/protocol/vectors/generate.go.txt (real codecs; proposed vectors use encoders written from spec.md)",
+  "vectors": [
+    {
+      "id": "lobby-redeem-stranger-outstanding",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "outstanding",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-1 : un inconnu présente le secret d'un ticket en cours : l'ajout est signé, le ticket consommé, Welcome.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": true,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": true
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-stranger-no-ticket",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-1 : un inconnu présente un secret faux, utilisé, expiré ou d'un autre projet : Invalid, rien ne change.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 1,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-visible",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "outstanding",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "IV-1 : la visibilité ne change rien à un Redeem.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": true,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": true
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-member-ticket-used",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-2 : l'appareil admis par ce ticket redemande après la perte du Welcome : Welcome de la liste actuelle, rien de signé, aucun ticket touché (NS8).",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-member-ticket-outstanding",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "outstanding",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-2 : un membre présente un ticket en cours : Welcome, le ticket reste en cours pour la personne invitée.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-ask-member-not-visible",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "ask",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-2 : un membre redemande par Ask après la fin de la fenêtre : Welcome, rien de signé.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-member-too-large",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": false,
+        "fits_now": false,
+        "kind": "redeem",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-2 : la liste a dépassé 262 144 octets depuis l'admission : le membre qui redemande reçoit TooLarge, rien ne change.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 5,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-ask-member-too-large",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": false,
+        "fits_now": false,
+        "kind": "ask",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-2 : de même pour l'Ask d'un membre hors fenêtre : TooLarge.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 5,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-accept-member-too-large",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "accept",
+        "fits": false,
+        "fits_now": false,
+        "kind": "answer",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "IV-2 : accepté, devenu membre entre-temps, la liste ne tient plus : TooLarge, rien de signé.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 5,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-member-too-soon-too-large",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": false,
+        "fits_now": false,
+        "kind": "redeem",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": 1000,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-8 avant IV-2 : un Welcome il y a 1 s et une liste trop grande : pas de réponse, le flux est réinitialisé.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "none",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-too-large",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": false,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "outstanding",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-3 : le Welcome avec un op de plus ne tiendrait pas : TooLarge, rien de signé, le ticket reste en cours.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 5,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-sign-fails",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": false,
+        "sign_ok": false,
+        "since_welcome_ms": -1,
+        "ticket": "outstanding",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-3 : la signature (ou son écriture) échoue : Failed, le ticket reste en cours.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 4,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-slow-decision",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 10000,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "outstanding",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-3 : 10 s après la lecture, la décision n'a pas signé : elle ne signe plus, Failed, le ticket reste en cours.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 4,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-just-in-time",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 9999,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "outstanding",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-3 : 9,999 s après la lecture, la décision signe encore.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": true,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": true
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-no-ticket-too-large",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": false,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-3 : l'ordre : le ticket est vérifié avant la taille : Invalid.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 1,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-member-welcome-too-soon",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": 1999,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-8 : un Welcome à ce pair il y a 1,999 s : pas de réponse, le flux est réinitialisé.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "none",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-redeem-member-welcome-after-2s",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "redeem",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": 2000,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-8 : un Welcome à ce pair il y a 2 s : Welcome.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-hello-visible",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "hello",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "Hello pendant que l'hôte est visible : Hello.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "hello",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-hello-not-visible",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "hello",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "Hello quand l'hôte n'est pas visible : aucune réponse (un inconnu n'apprend rien).",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "none",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-hello-member-not-visible",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "hello",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-2 ne touche pas Hello : un membre qui dit Hello hors fenêtre n'a pas de réponse.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "none",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-ask-stranger-visible",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "ask",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "Ask d'un inconnu pendant la fenêtre : la demande attend une personne.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "wait",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-ask-stranger-not-visible",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "ask",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "Ask d'un inconnu hors fenêtre : aucune réponse.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "none",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-ask-same-peer-waiting",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "ask",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "same_peer"
+      },
+      "description": "Ask d'un pair qui a déjà une demande en attente : Busy.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 3,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-ask-full",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "none",
+        "fits": true,
+        "fits_now": true,
+        "kind": "ask",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "full"
+      },
+      "description": "Ask quand 8 demandes attendent : Busy.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 3,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-accept",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "accept",
+        "fits": true,
+        "fits_now": true,
+        "kind": "answer",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "Une personne accepte : l'ajout est signé, Welcome.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": true
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-accept-member",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "accept",
+        "fits": true,
+        "fits_now": true,
+        "kind": "answer",
+        "member": true,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "IV-2 : accepté, mais l'appareil est devenu membre entre-temps : Welcome, rien de signé.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "welcome",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-accept-too-large",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "accept",
+        "fits": false,
+        "fits_now": true,
+        "kind": "answer",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "IV-3 : accepté, mais le Welcome ne tiendrait pas : TooLarge, rien de signé.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 5,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-accept-sign-fails",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "accept",
+        "fits": true,
+        "fits_now": true,
+        "kind": "answer",
+        "member": false,
+        "sign_ok": false,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "IV-3 : accepté, la signature échoue : Failed.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 4,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-accept-slow",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 10000,
+        "end": "accept",
+        "fits": true,
+        "fits_now": true,
+        "kind": "answer",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "IV-3 : accepté, 10 s sans signer : Failed, rien de signé.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 4,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-decline",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "decline",
+        "fits": true,
+        "fits_now": true,
+        "kind": "answer",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "Une personne refuse : Declined.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 2,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-timeout",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "timeout",
+        "fits": true,
+        "fits_now": true,
+        "kind": "answer",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "IV-4 : personne n'a répondu en T_ask (120 s) : Declined.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 2,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-window",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "window",
+        "fits": true,
+        "fits_now": true,
+        "kind": "answer",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": false,
+        "waiting": "none"
+      },
+      "description": "IV-4 : la fenêtre « visible » finit, d'elle-même ou fermée : Declined pour chaque demande en attente.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 2,
+        "reply": "refused",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-answer-stream",
+      "status": "proposed",
+      "context": {
+        "elapsed_ms": 0,
+        "end": "stream",
+        "fits": true,
+        "fits_now": true,
+        "kind": "answer",
+        "member": false,
+        "sign_ok": true,
+        "since_welcome_ms": -1,
+        "ticket": "none",
+        "visible": true,
+        "waiting": "none"
+      },
+      "description": "IV-4 : le flux de la demande a fini : elle est retirée, sans réponse, rien de signé.",
+      "decoder": "lobby_decide",
+      "verdict": "accept",
+      "expect": {
+        "consume": false,
+        "reason": 0,
+        "reply": "none",
+        "sign": false
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-first-loss",
+      "status": "proposed",
+      "context": {
+        "attempts": 1,
+        "elapsed_ms": 300,
+        "reason": 0,
+        "request": "redeem",
+        "result": "transport"
+      },
+      "description": "IV-5 : premier essai perdu en route : nouvel essai après 2 s.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "retry",
+        "after_ms": 2000,
+        "outcome": ""
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-second-loss",
+      "status": "proposed",
+      "context": {
+        "attempts": 2,
+        "elapsed_ms": 2500,
+        "reason": 0,
+        "request": "redeem",
+        "result": "transport"
+      },
+      "description": "IV-5 : deuxième essai perdu : nouvel essai après 4 s.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "retry",
+        "after_ms": 4000,
+        "outcome": ""
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-third-loss",
+      "status": "proposed",
+      "context": {
+        "attempts": 3,
+        "elapsed_ms": 7000,
+        "reason": 0,
+        "request": "redeem",
+        "result": "transport"
+      },
+      "description": "IV-5 : troisième essai perdu à 7 s : nouvel essai après 8 s (15 s < 30 s).",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "retry",
+        "after_ms": 8000,
+        "outcome": ""
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-fourth-loss",
+      "status": "proposed",
+      "context": {
+        "attempts": 4,
+        "elapsed_ms": 15500,
+        "reason": 0,
+        "request": "redeem",
+        "result": "transport"
+      },
+      "description": "IV-5 : quatre essais faits : arrêt, « connexion perdue ».",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "stop",
+        "after_ms": 0,
+        "outcome": "closed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-deadline",
+      "status": "proposed",
+      "context": {
+        "attempts": 2,
+        "elapsed_ms": 26000,
+        "reason": 0,
+        "request": "redeem",
+        "result": "transport"
+      },
+      "description": "IV-5 : le nouvel essai partirait à 30 s, hors du budget de départ de 30 s : arrêt.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "stop",
+        "after_ms": 0,
+        "outcome": "closed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-deadline-edge",
+      "status": "proposed",
+      "context": {
+        "attempts": 2,
+        "elapsed_ms": 25999,
+        "reason": 0,
+        "request": "redeem",
+        "result": "transport"
+      },
+      "description": "IV-5 : 25,999 s + 4 s < 30 s, dans le budget de départ : nouvel essai.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "retry",
+        "after_ms": 4000,
+        "outcome": ""
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-refused",
+      "status": "proposed",
+      "context": {
+        "attempts": 2,
+        "elapsed_ms": 2500,
+        "reason": 1,
+        "request": "redeem",
+        "result": "refused"
+      },
+      "description": "IV-5 : un refus finit la demande, sans nouvel essai.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "stop",
+        "after_ms": 0,
+        "outcome": "refused"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-welcome",
+      "status": "proposed",
+      "context": {
+        "attempts": 2,
+        "elapsed_ms": 2500,
+        "reason": 0,
+        "request": "redeem",
+        "result": "welcome"
+      },
+      "description": "Welcome vérifié : la demande est finie.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "done",
+        "after_ms": 0,
+        "outcome": ""
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-redeem-invalid-reply",
+      "status": "proposed",
+      "context": {
+        "attempts": 1,
+        "elapsed_ms": 300,
+        "reason": 0,
+        "request": "redeem",
+        "result": "invalid_reply"
+      },
+      "description": "IV-5 : une réponse mal formée ou qui ne se vérifie pas finit la demande, sans nouvel essai.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "stop",
+        "after_ms": 0,
+        "outcome": "invalid_reply"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-ask-loss-after-wait",
+      "status": "proposed",
+      "context": {
+        "attempts": 1,
+        "elapsed_ms": 125000,
+        "reason": 0,
+        "request": "ask",
+        "result": "transport"
+      },
+      "description": "IV-5 : Ask perdu après 125 s d'attente : nouvel essai après 2 s (budget de départ 150 s).",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "retry",
+        "after_ms": 2000,
+        "outcome": ""
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-ask-deadline",
+      "status": "proposed",
+      "context": {
+        "attempts": 1,
+        "elapsed_ms": 148000,
+        "reason": 0,
+        "request": "ask",
+        "result": "transport"
+      },
+      "description": "IV-5 : Ask perdu à 148 s : 148 + 2 = 150 s, hors du budget de départ : arrêt.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "stop",
+        "after_ms": 0,
+        "outcome": "closed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "lobby-retry-ask-declined",
+      "status": "proposed",
+      "context": {
+        "attempts": 1,
+        "elapsed_ms": 120050,
+        "reason": 2,
+        "request": "ask",
+        "result": "refused"
+      },
+      "description": "Declined finit la demande, sans nouvel essai.",
+      "decoder": "lobby_retry",
+      "verdict": "accept",
+      "expect": {
+        "action": "stop",
+        "after_ms": 0,
+        "outcome": "refused"
+      },
+      "scope": "transport"
+    }
+  ]
+}
