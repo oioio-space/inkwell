@@ -103,3 +103,19 @@ four decision rows (three `→ UX1-0`, one `→ FOC1`).
 |---|---|---|---|---|
 | docs | 0 | < 1 s | green: nothing in it waits for step 2 | yes |
 | `mise run inventory` (a guard of `inventory`) | 0 | 4 s | « 0 unfiled item(s) »; FOC1 is a known block | yes |
+
+## Round 5 (step 2: the superseding gate `gates/UX1-0ar.toml`, integrator's decision)
+
+On the implemented worktree, each changed criterion of `gates/UX1-0ar.toml` run once, green, then once on a mutant
+(each restored after):
+
+| Criterion | Green on the worktree | Red on its mutant |
+|---|---|---|
+| docs | exit 0 | the step plan naming another gate: « does not name gates/UX1-0ar.toml » |
+| test-py | exit 0 (22 s) | `filed()` without the step rule: four tests fail, `test_ux1_0ar_a_step_of_a_known_block_is_filed` among them |
+| structure | exit 0 | a finding added: « differs from the pinned list »; a block « ZZ9-1 »: « not a PROGRESS block or step of one » |
+| e2e | exit 0 (47 s, 21 tests first time, docs/ux/elements/ unchanged by the run) | an unexpected untracked `docs/ux/elements/extra.json`: « unexpected files » |
+
+The other criteria are byte-identical to gates/UX1-0a.toml and were green in the step-2 run (lint, frontend 338 s,
+e2e-webkit 52 s, mutants 95 s all 15 caught, simplify-report). `inventory` and `pregate` stay red on one item only:
+main's latest CI run (46286763233) failed, outside this block. Caps 2 320 s ≤ 2 700 s; gate-guard self-test passes.

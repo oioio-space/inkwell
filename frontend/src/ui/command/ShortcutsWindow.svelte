@@ -78,7 +78,7 @@ function onKey(e: KeyboardEvent): void {
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<dialog
+<dialog data-el="shortcuts.dialog"
   bind:this={dialog}
   class="shortcuts"
   aria-labelledby="shortcuts-title"
@@ -89,13 +89,13 @@ function onKey(e: KeyboardEvent): void {
   }}
   onkeydown={onKey}
 >
-  <header>
+  <header data-el="shortcuts.header">
     <h2 id="shortcuts-title">{t("shortcuts.title")}</h2>
-    <button type="button" class="close" aria-label={t("shortcuts.close")} onclick={finish}>
+    <button data-el="shortcuts.close" type="button" class="close" aria-label={t("shortcuts.close")} onclick={finish}>
       <span class="disc"><Icon name="close" size={12} /></span>
     </button>
   </header>
-  <input
+  <input data-el="shortcuts.search"
     bind:this={field}
     class="field"
     type="search"
@@ -105,10 +105,10 @@ function onKey(e: KeyboardEvent): void {
     spellcheck="false"
     bind:value={text}
   />
-  <div class="status" role="status">{said}</div>
+  <div data-el="shortcuts.status" class="status" role="status">{said}</div>
   <div class="body">
     {#each shown as s (s.id)}
-      <section aria-labelledby="shortcuts-{s.id}">
+      <section data-el="shortcuts.section" aria-labelledby="shortcuts-{s.id}">
         <h3 id="shortcuts-{s.id}">{s.title}</h3>
         <div class="card boxed">
           {#each s.rows as row (row.id)}

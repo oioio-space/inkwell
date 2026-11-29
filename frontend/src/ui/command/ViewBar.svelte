@@ -36,12 +36,12 @@ const extensions = $derived(menuOf("view").length > 0);
 {#if offer || viewer || extensions}
   <div class="viewbar">
     {#if offer}
-      <button type="button" class="fb lbl" data-fixed="offer-table" onclick={onoffer}>
+      <button data-el="viewbar.offer-table" type="button" class="fb lbl" data-fixed="offer-table" onclick={onoffer}>
         {t("sheet.openAsTable")}
       </button>
     {/if}
     {#if viewer}
-      <button type="button" class="fb lbl" data-fixed="default-viewer" data-viewer={viewer.id} onclick={ondefault}>
+      <button data-el="viewbar.default-viewer" type="button" class="fb lbl" data-fixed="default-viewer" data-viewer={viewer.id} onclick={ondefault}>
         {t(viewer.label as MessageKey)}
       </button>
     {/if}

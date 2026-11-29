@@ -1,0 +1,1429 @@
+# Inspection records of the shell (UX1 plan §4.2). Machine fields: scripts/ux_elements.mjs --records.
+
+["files.file"]
+surface = "shell"
+element = "files.file"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Typst main.typ principal"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["files.folder"]
+surface = "shell"
+element = "files.folder"
+role = "button"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["files.nav"]
+surface = "shell"
+element = "files.nav"
+role = "navigation"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = ["Liste des fichiers"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.bar"]
+surface = "shell"
+element = "format.bar"
+role = "toolbar"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = ["Mise en forme Typst"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.bold"]
+surface = "shell"
+element = "format.format.bold"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Gras"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.code"]
+surface = "shell"
+element = "format.format.code"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Code en ligne"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.codeblock"]
+surface = "shell"
+element = "format.format.codeblock"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Bloc de code"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.formula"]
+surface = "shell"
+element = "format.format.formula"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Formule"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.italic"]
+surface = "shell"
+element = "format.format.italic"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Italique"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.link"]
+surface = "shell"
+element = "format.format.link"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Lien"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.ol"]
+surface = "shell"
+element = "format.format.ol"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Liste numérotée"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.quote"]
+surface = "shell"
+element = "format.format.quote"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Citation"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.strike"]
+surface = "shell"
+element = "format.format.strike"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Barré"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.table"]
+surface = "shell"
+element = "format.format.table"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Tableau"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.ul"]
+surface = "shell"
+element = "format.format.ul"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Liste"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.format.underline"]
+surface = "shell"
+element = "format.format.underline"
+role = "button"
+states = ["shell.document/light/1280/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Souligné"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.heading"]
+surface = "shell"
+element = "format.heading"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Style de paragraphe : Paragraphe"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["format.more"]
+surface = "shell"
+element = "format.more"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.insert-menu/dark/640/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Plus d'actions"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["header.bar"]
+surface = "shell"
+element = "header.bar"
+role = "banner"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["header.people"]
+surface = "shell"
+element = "header.people"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Voir les personnes"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["header.status"]
+surface = "shell"
+element = "header.status"
+role = "status"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["header/end.app.preview"]
+surface = "shell"
+element = "header/end.app.preview"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Aperçu"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["header/end.app.review"]
+surface = "shell"
+element = "header/end.app.review"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Relire"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["header/end.app.share"]
+surface = "shell"
+element = "header/end.app.share"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Partager"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["header/end.typst.present"]
+surface = "shell"
+element = "header/end.typst.present"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Présenter"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["header/start.app.sidebar"]
+surface = "shell"
+element = "header/start.app.sidebar"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Panneau de gauche"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.back"]
+surface = "shell"
+element = "insert.back"
+role = "menuitem"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.bib"]
+surface = "shell"
+element = "insert.bib"
+role = "menuitem"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.file"]
+surface = "shell"
+element = "insert.file"
+role = "menuitem"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-attach"]
+surface = "shell"
+element = "insert.format.insert-attach"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Joindre un fichier au PDF"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-bibliography"]
+surface = "shell"
+element = "insert.format.insert-bibliography"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Bibliographie"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-cite"]
+surface = "shell"
+element = "insert.format.insert-cite"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Citer une source"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-csv-table"]
+surface = "shell"
+element = "insert.format.insert-csv-table"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Tableau depuis un CSV"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-data"]
+surface = "shell"
+element = "insert.format.insert-data"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Données JSON, YAML ou TOML"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-figure"]
+surface = "shell"
+element = "insert.format.insert-figure"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Figure avec légende"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-footnote"]
+surface = "shell"
+element = "insert.format.insert-footnote"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Note de bas de page"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-image"]
+surface = "shell"
+element = "insert.format.insert-image"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Image ou page de PDF"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-include"]
+surface = "shell"
+element = "insert.format.insert-include"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Inclure un autre fichier .typ"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-outline"]
+surface = "shell"
+element = "insert.format.insert-outline"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Table des matières"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-pagebreak"]
+surface = "shell"
+element = "insert.format.insert-pagebreak"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Saut de page"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.format.insert-ref"]
+surface = "shell"
+element = "insert.format.insert-ref"
+role = "menuitem"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in insert.menu.panel"
+name = ["Renvoi à un titre ou une figure"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.key"]
+surface = "shell"
+element = "insert.key"
+role = "menuitem"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.key-form"]
+surface = "shell"
+element = "insert.key-form"
+role = "form"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.key-input"]
+surface = "shell"
+element = "insert.key-input"
+role = "input"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.key-insert"]
+surface = "shell"
+element = "insert.key-insert"
+role = "button"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.menu"]
+surface = "shell"
+element = "insert.menu"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Insérer"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["insert.menu.panel"]
+surface = "shell"
+element = "insert.menu.panel"
+role = "menu"
+states = ["shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = ["Insérer un fichier, une référence, une note…"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.app.about"]
+surface = "shell"
+element = "main.app.about"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["À propos d’Inkwell"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.app.fullscreen"]
+surface = "shell"
+element = "main.app.fullscreen"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Plein écran F11"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.app.palette"]
+surface = "shell"
+element = "main.app.palette"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Rechercher une commande… Ctrl+Maj+P"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.app.preferences"]
+surface = "shell"
+element = "main.app.preferences"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Préférences Ctrl+,"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.app.preview"]
+surface = "shell"
+element = "main.app.preview"
+role = "menuitemcheckbox"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Aperçu"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.app.shortcuts"]
+surface = "shell"
+element = "main.app.shortcuts"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Raccourcis clavier Ctrl+Maj+?"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.app.toolbar"]
+surface = "shell"
+element = "main.app.toolbar"
+role = "menuitemcheckbox"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Barre de mise en forme Ctrl+Maj+T"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.typst.export"]
+surface = "shell"
+element = "main.typst.export"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Exporter en PDF…"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.typst.present"]
+surface = "shell"
+element = "main.typst.present"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Présenter F5"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.typst.present-here"]
+surface = "shell"
+element = "main.typst.present-here"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Présenter depuis cette diapositive Maj+F5"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["main.typst.present-public"]
+surface = "shell"
+element = "main.typst.present-public"
+role = "menuitem"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in menu.main.panel"
+name = ["Afficher la vue public sur cet écran"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["menu.main"]
+surface = "shell"
+element = "menu.main"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Menu principal"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["menu.main.panel"]
+surface = "shell"
+element = "menu.main.panel"
+role = "menu"
+states = ["shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = ["Menu principal"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["palette.dialog"]
+surface = "shell"
+element = "palette.dialog"
+role = "dialog"
+states = ["shell.palette/dark/640/chromium", "shell.palette/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = ["Rechercher une commande"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["palette.input"]
+surface = "shell"
+element = "palette.input"
+role = "combobox"
+states = ["shell.palette/dark/640/chromium", "shell.palette/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Rechercher une commande"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["palette.list"]
+surface = "shell"
+element = "palette.list"
+role = "listbox"
+states = ["shell.palette/dark/640/chromium", "shell.palette/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Commandes"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["palette.option"]
+surface = "shell"
+element = "palette.option"
+role = "option"
+states = ["shell.palette/dark/640/chromium", "shell.palette/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "arrows in palette.list"
+name = ["Afficher la vue public sur cet écran Présentation", "Agrandir Ctrl+= Affichage", "Agrandir l'aperçu Affichage", "Aide sur la fonction Ctrl+Maj+Espace Édition", "Ajuster l'aperçu Affichage", "Annuler Ctrl+Z Édition", "Aperçu Affichage", "Barre de mise en forme Ctrl+Maj+T Affichage", "Barré Ctrl+Maj+X Mise en forme", "Bibliographie Mise en forme", "Bloc de code Ctrl+Maj+E Mise en forme", "Citation Mise en forme", "À propos d’Inkwell Application"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["palette.status"]
+surface = "shell"
+element = "palette.status"
+role = "status"
+states = ["shell.palette/dark/640/chromium", "shell.palette/light/1280/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["panels.start"]
+surface = "shell"
+element = "panels.start"
+role = "complementary"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = ["Fichiers du projet"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shell.file-loading"]
+surface = "shell"
+element = "shell.file-loading"
+role = "status"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shell.main"]
+surface = "shell"
+element = "shell.main"
+role = "main"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shortcuts.close"]
+surface = "shell"
+element = "shortcuts.close"
+role = "button"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shortcuts.dialog"]
+surface = "shell"
+element = "shortcuts.dialog"
+role = "dialog"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shortcuts.header"]
+surface = "shell"
+element = "shortcuts.header"
+role = "header"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shortcuts.search"]
+surface = "shell"
+element = "shortcuts.search"
+role = "input"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shortcuts.section"]
+surface = "shell"
+element = "shortcuts.section"
+role = "section"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shortcuts.status"]
+surface = "shell"
+element = "shortcuts.status"
+role = "status"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["status.bar"]
+surface = "shell"
+element = "status.bar"
+role = "contentinfo"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "none"
+name = ["Barre d'état"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["status.more"]
+surface = "shell"
+element = "status.more"
+role = "MenuButton"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["status.more-item"]
+surface = "shell"
+element = "status.more-item"
+role = "menuitem"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["status.problem"]
+surface = "shell"
+element = "status.problem"
+role = "menuitem"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["status.problems"]
+surface = "shell"
+element = "status.problems"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["Problèmes du document : Problème suivant, Aucun problème"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["status.problems-menu"]
+surface = "shell"
+element = "status.problems-menu"
+role = "MenuButton"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["status.words"]
+surface = "shell"
+element = "status.words"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["0 mot"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["status.zoom"]
+surface = "shell"
+element = "status.zoom"
+role = "button"
+states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
+themes = ["dark", "light"]
+keyboard = "tab"
+name = ["100 %"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["viewbar.default-viewer"]
+surface = "shell"
+element = "viewbar.default-viewer"
+role = "button"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["viewbar.offer-table"]
+surface = "shell"
+element = "viewbar.offer-table"
+role = "button"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"

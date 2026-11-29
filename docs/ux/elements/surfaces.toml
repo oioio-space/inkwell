@@ -1,0 +1,50 @@
+# The surfaces the harness walks and their states (UX1-0a, H-4, H-5; UX1 plan §4.3), hand-written. Each state has
+# its recipe in frontend/e2e/ux/elements.spec.ts (a state the walk cannot reach fails, never skips);
+# scripts/ux_states.py writes states.toml from this file and axes.toml.
+
+[surface.shell]
+states = ["shell.document", "shell.main-menu", "shell.insert-menu", "shell.palette"]
+# The sources whose sites make the surface: none of them may hold an unmarked site (H-1); read by
+# scripts/ux_elements.mjs (records) and check 8 of scripts/inventory.py.
+files = ["frontend/src/App.svelte", "frontend/src/ui/shell/", "frontend/src/ui/command/", "frontend/src/ui/popover/MenuButton.svelte", "frontend/src/ui/PeopleStack.svelte", "frontend/src/ui/Banner.svelte", "frontend/src/ext/app/native/status/", "frontend/src/ext/typst/native/status/"]
+
+[surface.shell.recipe]
+"shell.document" = "the project open on main.typ, the editor focused"
+"shell.main-menu" = "the header's main menu opened with its button"
+"shell.insert-menu" = "the formatting bar's « Insérer » menu opened with its button"
+"shell.palette" = "the command palette opened with Ctrl+Shift+P"
+
+# Containers the runtime walk does not enter, each with its reason.
+[excluded]
+".cm-content" = "CodeMirror's content: the document's own text, the caret is its focus indicator (UX1 plan §4.1)"
+".cm-scroller" = "CodeMirror's scroller around that content (a tabindex CodeMirror manages, no control of ours); CodeMirror's panels come with the text area, UX1-2"
+"section.preview" = "the preview pane (preview/Preview.svelte) carries data-el=\"preview.fit\" at the merge-base, so H-3 keeps the file untouched in UX1-0a; it is annotated and walked with its surface (S13, pending.json)"
+
+# Parents that draw their child's focus ring (`.row:has(:focus-visible)`), as selectors: H-10 reads a stop's ring there
+# and nowhere else.
+[focus_hosts]
+"[data-el^='insert.'][data-el$='.row']" = "an « Insérer » row draws its button's ring (InsertMenu.svelte, `.entry:has(.hit:focus-visible)`)"
+
+# Literal shell data-el never drawn in the shell's states, each with its reason (H-5).
+[not_visual]
+"files.folder" = "a folder row: the fixture project has no folder; walked with the files panel, UX1-4"
+"insert.back" = "the « Insérer » menu's second level (bibliography, file or key list): a state after a choice, UX1-1"
+"insert.bib" = "the « Insérer » menu's second level, when the project has no bibliography: UX1-1"
+"insert.file" = "the « Insérer » menu's second level, a project file to insert: UX1-1"
+"insert.key" = "the « Insérer » menu's second level, a citation key: UX1-1"
+"insert.key-form" = "the « Insérer » menu's second level, a typed citation key: UX1-1"
+"insert.key-input" = "the « Insérer » menu's second level, a typed citation key: UX1-1"
+"insert.key-insert" = "the « Insérer » menu's second level, a typed citation key: UX1-1"
+"shell.file-loading" = "a file still loading: a transient state no recipe can hold, UX1-1"
+"shortcuts.close" = "the shortcuts window (« Raccourcis clavier »), a dialog of the main menu: UX1-1"
+"shortcuts.dialog" = "the shortcuts window (« Raccourcis clavier »), a dialog of the main menu: UX1-1"
+"shortcuts.header" = "the shortcuts window (« Raccourcis clavier »), a dialog of the main menu: UX1-1"
+"shortcuts.search" = "the shortcuts window (« Raccourcis clavier »), a dialog of the main menu: UX1-1"
+"shortcuts.section" = "the shortcuts window (« Raccourcis clavier »), a dialog of the main menu: UX1-1"
+"shortcuts.status" = "the shortcuts window (« Raccourcis clavier »), a dialog of the main menu: UX1-1"
+"status.more" = "the status bar's ⋯, drawn only when the side panels squeeze it (L-4): UX1-1"
+"status.more-item" = "an item of the status bar's ⋯ menu: UX1-1"
+"status.problem" = "a problem of the problems menu: the fixture document has none, UX1-1"
+"status.problems-menu" = "the problems menu, opened from the status bar: UX1-1"
+"viewbar.default-viewer" = "the view bar of a file with several viewers (a CSV): UX1-4"
+"viewbar.offer-table" = "the view bar of a file a table viewer offers to open: UX1-4"

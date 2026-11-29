@@ -147,7 +147,7 @@ function onKey(e: KeyboardEvent): void {
 }
 </script>
 
-<dialog
+<dialog data-el="palette.dialog"
   bind:this={dialog}
   class="palette"
   aria-label={t("palette.label")}
@@ -156,7 +156,7 @@ function onKey(e: KeyboardEvent): void {
     finish();
   }}
 >
-  <input
+  <input data-el="palette.input"
     bind:this={field}
     class="field"
     type="text"
@@ -178,13 +178,13 @@ function onKey(e: KeyboardEvent): void {
     }}
     onkeydown={onKey}
   />
-  <div id="palette-list" class="list" role="listbox" aria-label={t("palette.list")}>
+  <div data-el="palette.list" id="palette-list" class="list" role="listbox" aria-label={t("palette.list")}>
     {#each rows as c, i (c.id)}
       {@const s = avail.get(c.id)}
       {@const chord = shortcutOf(c.id)}
       <!-- APG combobox: the options take no focus (aria-activedescendant) and the field's keys drive them. -->
       <!-- svelte-ignore a11y_interactive_supports_focus, a11y_click_events_have_key_events -->
-      <div
+      <div data-el="palette.option"
         id={optionId(c)}
         class="row"
         role="option"
@@ -206,7 +206,7 @@ function onKey(e: KeyboardEvent): void {
       </div>
     {/each}
   </div>
-  <div class="status" role="status">{said}</div>
+  <div data-el="palette.status" class="status" role="status">{said}</div>
 </dialog>
 
 <style>

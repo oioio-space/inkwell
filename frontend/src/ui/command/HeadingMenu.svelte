@@ -33,7 +33,7 @@ const current = $derived(
 );
 </script>
 
-<MenuButton
+<MenuButton data-el="format.heading"
   bind:open
   label={t("heading.menu")}
   name={`${t("heading.menu")} : ${current}`}
@@ -50,7 +50,7 @@ const current = $derived(
       {#if gi > 0}<div class="sep"></div>{/if}
       {#each g.items as c, i (c.id)}
         {@const heading = g.group === "headings"}
-        <CommandMenuItem
+        <CommandMenuItem data-el={`format.heading.${c.id}`}
           id={c.id}
           {close}
           {target}

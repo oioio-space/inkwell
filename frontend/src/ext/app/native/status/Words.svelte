@@ -26,7 +26,7 @@ $effect(() => {
 });
 </script>
 
-<MenuButton bind:open role="dialog" up align="end" label={t("stats.title")}>
+<MenuButton data-el="status.words" bind:open role="dialog" up align="end" label={t("stats.title")}>
   {#snippet trigger()}<span data-testid="words">{words}</span>{/snippet}
   {#snippet children()}
     {#if computed}

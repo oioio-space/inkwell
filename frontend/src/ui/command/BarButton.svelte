@@ -31,10 +31,10 @@ const label = $derived(cmdAttrs(command.id)["aria-label"] ?? command.id);
 </script>
 
 <span class="tipwrap">
-  <CommandButton id={command.id} {target} data-bar={feature} describedby={tipId} keepFocus pressed={pressed ?? undefined}>
+  <CommandButton data-el={`format.${command.id}`} id={command.id} {target} data-bar={feature} describedby={tipId} keepFocus pressed={pressed ?? undefined}>
     <CommandIcon icon={command.icon} />
   </CommandButton>
-  <span class="tip" role="tooltip" id={tipId}>
+  <span data-el={`format.${command.id}.tip`} class="tip" role="tooltip" id={tipId}>
     <b>{label}</b>
     {#if hint}<code>{hint}</code>{/if}
     {#if shortcut}<kbd class="kbd">{shortcut}</kbd>{/if}

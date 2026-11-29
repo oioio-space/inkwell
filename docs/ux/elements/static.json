@@ -1,0 +1,3124 @@
+{
+  "sites": [
+    {
+      "id": "main||#1",
+      "file": "frontend/src/App.svelte",
+      "line": 698,
+      "tag": "main",
+      "role": "",
+      "el": "shell.main",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
+      "file": "frontend/src/App.svelte",
+      "line": 719,
+      "tag": "div",
+      "role": "status",
+      "el": "shell.file-loading",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton|dialog|align=\"end\" bind:open label={t(\"stats.title\")} role=\"dialog\" up#1",
+      "file": "frontend/src/ext/app/native/status/Words.svelte",
+      "line": 29,
+      "tag": "MenuButton",
+      "role": "dialog",
+      "el": "status.words",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"end\" bind:open label={t(\"zoom.menu\")} triggerClass=\"zoom\" up width={260}#1",
+      "file": "frontend/src/ext/app/native/status/Zoom.svelte",
+      "line": 27,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "status.zoom",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "CommandMenuItem||close={stay} disabled={atBound(c.id)} id={c.id}#1",
+      "file": "frontend/src/ext/app/native/status/Zoom.svelte",
+      "line": 32,
+      "tag": "CommandMenuItem",
+      "role": "",
+      "el": "{`zoom.${c.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ext/files/native/FileCard.svelte",
+      "line": 12,
+      "tag": "div",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ext/images/native/ImageView.svelte",
+      "line": 27,
+      "tag": "div",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div||class=\"file-view\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ext/images/native/ImageView.svelte",
+      "line": 29,
+      "tag": "div",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#2",
+      "file": "frontend/src/ext/images/native/ImageView.svelte",
+      "line": 31,
+      "tag": "div",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={`${t(\"problems.label\")} : ${t(\"problems.next\")}, ${name}`} class=\"fb\" data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}} title={t(\"problems.hint\")} type=\"button\"#1",
+      "file": "frontend/src/ext/typst/native/status/Problems.svelte",
+      "line": 38,
+      "tag": "button",
+      "role": "",
+      "el": "status.problems",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"end\" bind:open label={t(\"problems.label\")} name={`${t(\"problems.label\")} : ${name}`} up width={460}#1",
+      "file": "frontend/src/ext/typst/native/status/Problems.svelte",
+      "line": 50,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "status.problems-menu",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi two problem\" data-severity={d.severity} disabled={d.line === undefined} onclick={() => {\n            close(false);\n            bar.onProblem(d);\n          }} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ext/typst/native/status/Problems.svelte",
+      "line": 66,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "status.problem",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"problems.tab\")} class=\"problem-list\"#1",
+      "file": "frontend/src/language/Problems.svelte",
+      "line": 6,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"mi two\" disabled={d.stale} onclick={()=>void problems.jump(d)} type=\"button\"#1",
+      "file": "frontend/src/language/Problems.svelte",
+      "line": 13,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "details||#1",
+      "file": "frontend/src/language/Problems.svelte",
+      "line": 19,
+      "tag": "details",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "summary||#1",
+      "file": "frontend/src/language/Problems.svelte",
+      "line": 19,
+      "tag": "summary",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" data-testid=\"present-banner-follow\" onclick={() => session.start(\"follower\")} type=\"button\"#1",
+      "file": "frontend/src/present/PresentBanner.svelte",
+      "line": 16,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"present.label\")} bind:this={root} class=\"present\" data-testid=\"presenter-view\" tabindex=\"-1\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 67,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||class=\"hb\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 68,
+      "tag": "header",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" data-testid=\"present-exit\" onclick={click(onExit)} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 70,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|status|class=\"ttl\" data-testid=\"pilot-status\" role=\"status\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 74,
+      "tag": "div",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"present.timer.pause\")} class=\"fb\" onclick={click(() => p.pauseTimer())} title={t(\"present.timer.pause\")} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 87,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"present.timer.start\")} class=\"fb\" onclick={click(() => p.startTimer())} title={t(\"present.timer.start\")} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 91,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"present.timer.reset\")} class=\"fb\" onclick={click(() => p.resetTimer())} title={t(\"present.timer.reset\")} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 95,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"present.laser\")} aria-pressed={p.laserOn} class:on={p.laserOn} class=\"fb\" disabled={!p.isPilot} onclick={click(() => p.toggleLaser())} title={t(\"present.laser\")} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 100,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(publicOpen ? \"present.public.close\" : \"present.public.open\")} aria-pressed={publicOpen} class:on={publicOpen} class=\"fb\" data-testid=\"present-public\" onclick={click(onTogglePublic)} title={publicOpen ? t(\"present.public.hint\") : t(\"present.public.open\")} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 112,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={click(() => p.deny(r.peer))} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 134,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" onclick={click(() => p.grant(r.peer))} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 135,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" data-testid=\"present-take\" onclick={click(() => p.take())} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 145,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" data-testid=\"present-ask\" disabled={!p.canAsk} onclick={click(() => p.ask())} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 156,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={p.follow === \"follow\"} class=\"fb lbl\" data-testid=\"present-follow\" onclick={click(() => p.setFollow(\"follow\"))} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 168,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={p.follow === \"free\"} class=\"fb lbl\" data-testid=\"present-free\" onclick={click(() => p.setFollow(\"free\"))} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 171,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "aside||class=\"side\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 195,
+      "tag": "aside",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"present.next\")} class=\"card next\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 196,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"present.notes\")} class=\"card notes\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 206,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"present.notes.smaller\")} class=\"fb\" data-testid=\"notes-smaller\" onclick={click(() => onNotesSize(notesSize - 2))} title={t(\"present.notes.smaller\")} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 210,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"present.notes.larger\")} class=\"fb\" data-testid=\"notes-larger\" onclick={click(() => onNotesSize(notesSize + 2))} title={t(\"present.notes.larger\")} type=\"button\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 211,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "footer||class=\"foot\"#1",
+      "file": "frontend/src/present/PresenterView.svelte",
+      "line": 221,
+      "tag": "footer",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"present.public.title\")} class=\"overlay\" data-testid=\"public-overlay\"#1",
+      "file": "frontend/src/present/PublicOverlay.svelte",
+      "line": 16,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "main||class=\"public\" data-testid=\"public-view\" onpointermove={moved}#1",
+      "file": "frontend/src/present/PublicWindow.svelte",
+      "line": 67,
+      "tag": "main",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(full ? \"present.fullscreen.exit\" : \"present.fullscreen\")} class=\"fs\" data-testid=\"public-fullscreen\" onclick={toggle} title={t(full ? \"present.fullscreen.exit\" : \"present.fullscreen\")} type=\"button\"#1",
+      "file": "frontend/src/present/PublicWindow.svelte",
+      "line": 81,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "span|status|class=\"away\" data-testid=\"away\" role=\"status\"#1",
+      "file": "frontend/src/present/SlideStage.svelte",
+      "line": 52,
+      "tag": "span",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"preview.label\")} class=\"preview\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 109,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"preview.zoomFitLabel\", { percent })} aria-pressed={mode === \"fit\"} class=\"fb lbl zoom\" onclick={fitPreview} title={t(\"preview.zoomFit\")} type=\"button\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 112,
+      "tag": "button",
+      "role": "",
+      "el": "preview.fit",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "span||aria-live=\"polite\" class=\"busy\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 126,
+      "tag": "span",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p||aria-live=\"polite\" class=\"notice\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 131,
+      "tag": "p",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|group|aria-label={t(\"preview.pages\")} bind:clientHeight={viewH} bind:clientWidth={viewW} bind:this={scroller} class=\"scroller\" data-testid=\"pages\" onscroll={onScroll} role=\"group\" tabindex=\"0\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 141,
+      "tag": "div",
+      "role": "group",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"pagebtn\" onclick={(e) => pageClick(e, n)} type=\"button\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 165,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "div||aria-live=\"polite\" class=\"empty\" data-testid=\"preview-empty\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 185,
+      "tag": "div",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => preview.retry()} type=\"button\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 194,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={(e) => onDetails(e.currentTarget)} type=\"button\"#1",
+      "file": "frontend/src/preview/Preview.svelte",
+      "line": 198,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-labelledby=\"about-title\" bind:this={dialog} onclose={() => {\n    open = false;\n    if (opener?.isConnected) opener.focus();\n    else session.focus();\n  }}#1",
+      "file": "frontend/src/ui/AboutDialog.svelte",
+      "line": 69,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||#1",
+      "file": "frontend/src/ui/AboutDialog.svelte",
+      "line": 78,
+      "tag": "header",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"about.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
+      "file": "frontend/src/ui/AboutDialog.svelte",
+      "line": 80,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||class=\"offline\"#1",
+      "file": "frontend/src/ui/AboutDialog.svelte",
+      "line": 93,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "CommandButton||data-bar={feature} describedby={tipId} id={command.id} keepFocus pressed={pressed ?? undefined} {target}#1",
+      "file": "frontend/src/ui/command/BarButton.svelte",
+      "line": 34,
+      "tag": "CommandButton",
+      "role": "",
+      "el": "{`format.${command.id}`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "span|tooltip|class=\"tip\" id={tipId} role=\"tooltip\"#1",
+      "file": "frontend/src/ui/command/BarButton.svelte",
+      "line": 37,
+      "tag": "span",
+      "role": "tooltip",
+      "el": "{`format.${command.id}.tip`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-describedby={describedby} aria-disabled={state.ok ? undefined : \"true\"} aria-pressed={on} class:on={toggled} class={cls} data-testid={testid} onclick={() => {\n    run(id, target);\n    onrun?.();\n  }} onmousedown={(e) => {\n    if (keepFocus) e.preventDefault();\n  }} title={state.reason ?? (describedby ? undefined : attrs.title)} type=\"button\" {...attrs} {...rest}#1",
+      "file": "frontend/src/ui/command/CommandButton.svelte",
+      "line": 46,
+      "tag": "button",
+      "role": "",
+      "el": "{...rest}",
+      "each": false,
+      "forwards": true
+    },
+    {
+      "id": "button||aria-checked={on} aria-disabled={state.ok && !disabled ? undefined : \"true\"} aria-label={undefined} class=\"mi {cls}\" disabled={disabled || undefined} onclick={() => {\n    if (!state.ok) {\n      run(id, target);\n      return;\n    }\n    close(refocus ?? on !== undefined);\n    // A radio item already chosen stays chosen: the same level again would make a paragraph.\n    if (role !== \"menuitemradio\" || !on) run(id, target);\n    // Once the menu is gone from the page: what takes the focus then keeps it.\n    if (onrun) void tick().then(onrun);\n  }} role={role ?? (on === undefined ? \"menuitem\" : \"menuitemcheckbox\")} type=\"button\" {...attrs} {...rest}#1",
+      "file": "frontend/src/ui/command/CommandMenuItem.svelte",
+      "line": 54,
+      "tag": "button",
+      "role": "",
+      "el": "{...rest}",
+      "each": false,
+      "forwards": true
+    },
+    {
+      "id": "div|toolbar|aria-label={t(\"fmt.bar\", { language: languageName })} bind:clientWidth={width} class:locked class=\"tb\" inert={locked} role=\"toolbar\"#1",
+      "file": "frontend/src/ui/command/FormatBar.svelte",
+      "line": 67,
+      "tag": "div",
+      "role": "toolbar",
+      "el": "format.bar",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"start\" bind:open={moreOpen} label={t(\"fmt.more\")} name={t(\"fmt.more\")} width={260}#1",
+      "file": "frontend/src/ui/command/FormatBar.svelte",
+      "line": 88,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "format.more",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "CommandMenuItem||checked={pressed(item.feature)} data-bar={item.feature} id={item.command.id} refocus {close} {target}#1",
+      "file": "frontend/src/ui/command/FormatBar.svelte",
+      "line": 92,
+      "tag": "CommandMenuItem",
+      "role": "",
+      "el": "{`format.more.${item.command.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"start\" bind:open label={t(\"heading.menu\")} name={`${t(\"heading.menu\")} : ${current}`} triggerClass=\"heading\" width={300}#1",
+      "file": "frontend/src/ui/command/HeadingMenu.svelte",
+      "line": 36,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "format.heading",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "CommandMenuItem|menuitemradio|checked={heading ? level === c : !level} class={heading ? `lvl lvl-${i + 1}` : \"para\"} detail={heading ? hintOf(lang, nameOf(c.id)) : t(\"heading.paragraph.syntax\")} id={c.id} role=\"menuitemradio\" {close} {target}#1",
+      "file": "frontend/src/ui/command/HeadingMenu.svelte",
+      "line": 53,
+      "tag": "CommandMenuItem",
+      "role": "menuitemradio",
+      "el": "{`format.heading.${c.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"start\" bind:open label={t(\"insert.menu\")} onclose={reset} width={520}#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 197,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "insert.menu",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|aria-describedby={described.filter(Boolean).join(\" \") || undefined} class=\"hit\" data-insert={e.item} onclick={() => go(e.item, close)} role=\"menuitem\" title={undefined} type=\"button\" {...cmdAttrs(e.command.id)}#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 217,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "{`insert.${e.command.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi back\" data-fixed=\"insert-back\" onclick={reset} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 238,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "insert.back",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi\" data-fixed=\"insert-add-bib\" onclick={() => (step = { kind: \"files\", item: \"bibliography\" })} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 245,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "insert.bib",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi\" data-fixed=\"insert-file\" disabled={busy} onclick={() => pick(item, f, close)} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 259,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "insert.file",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "form||class=\"keyform\" data-fixed=\"insert-keyform\" onsubmit={(e) => {\n            e.preventDefault();\n            useKey(item, typed, close);\n          }}#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 268,
+      "tag": "form",
+      "role": "",
+      "el": "insert.key-form",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||autocomplete=\"off\" bind:value={typed} spellcheck=\"false\"#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 278,
+      "tag": "input",
+      "role": "",
+      "el": "insert.key-input",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={!typed.trim()} type=\"submit\"#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 280,
+      "tag": "button",
+      "role": "",
+      "el": "insert.key-insert",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi\" data-fixed=\"insert-key\" onclick={() => useKey(item, k.key, close)} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/command/InsertMenu.svelte",
+      "line": 283,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "insert.key",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "CommandButton||id={c.id} {target}#1",
+      "file": "frontend/src/ui/command/LocationBar.svelte",
+      "line": 37,
+      "tag": "CommandButton",
+      "role": "",
+      "el": "{`${location}.${c.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "CommandButton||class={look(g.group) === \"suggested\" ? \"sug\" : labelClass} id={c.id} {target}#1",
+      "file": "frontend/src/ui/command/LocationBar.svelte",
+      "line": 39,
+      "tag": "CommandButton",
+      "role": "",
+      "el": "{`${location}.${c.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||bind:open name={name ?? label} {align} {label} {trigger} {width}#1",
+      "file": "frontend/src/ui/command/LocationMenu.svelte",
+      "line": 31,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "{`menu.${location}`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "CommandMenuItem||id={c.id} {close}#1",
+      "file": "frontend/src/ui/command/LocationMenu.svelte",
+      "line": 36,
+      "tag": "CommandMenuItem",
+      "role": "",
+      "el": "{`${location}.${c.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "CommandMenuItem||close={onclose} id={c.id} refocus={false} {target}#1",
+      "file": "frontend/src/ui/command/LocationMenuAt.svelte",
+      "line": 109,
+      "tag": "CommandMenuItem",
+      "role": "",
+      "el": "{`${location}.${c.id}`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|menu|aria-label={label} bind:this={panel} class=\"pop ctx\" onkeydown={key} role=\"menu\" style:left=\"{left}px\" style:top=\"{top}px\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ui/command/LocationMenuAt.svelte",
+      "line": 116,
+      "tag": "div",
+      "role": "menu",
+      "el": "{`${location}.menu`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|aria-expanded={subOpen} aria-haspopup=\"menu\" class=\"mi\" data-fixed=\"extensions-submenu\" onclick={() => (subOpen ? closeSub() : openSub())} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/command/LocationMenuAt.svelte",
+      "line": 133,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "{`${location}.extensions`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|menu|aria-label={t(\"menu.extensions\")} bind:this={sub} class=\"pop ctx sub\" role=\"menu\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ui/command/LocationMenuAt.svelte",
+      "line": 147,
+      "tag": "div",
+      "role": "menu",
+      "el": "{`${location}.extensions-menu`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|toolbar|aria-label={label} bind:clientWidth={width} class=\"toolbar\" role=\"toolbar\"#1",
+      "file": "frontend/src/ui/command/LocationToolbar.svelte",
+      "line": 67,
+      "tag": "div",
+      "role": "toolbar",
+      "el": "{`${location}.toolbar`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "CommandButton||class={item.look === \"icon\" ? \"fb\" : \"fb lbl\"} id={item.command.id} keepFocus onrun={() => after?.(item.command.id)} {target}#1",
+      "file": "frontend/src/ui/command/LocationToolbar.svelte",
+      "line": 70,
+      "tag": "CommandButton",
+      "role": "",
+      "el": "{`${location}.${item.command.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"start\" bind:open={moreOpen} label={t(\"fmt.more\")} name={t(\"fmt.more\")} width={260}#1",
+      "file": "frontend/src/ui/command/LocationToolbar.svelte",
+      "line": 81,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "{`${location}.more`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "CommandMenuItem||id={item.command.id} onrun={() => after?.(item.command.id)} refocus={false} {close} {target}#1",
+      "file": "frontend/src/ui/command/LocationToolbar.svelte",
+      "line": 86,
+      "tag": "CommandMenuItem",
+      "role": "",
+      "el": "{`${location}.more.${item.command.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-label={t(\"palette.label\")} bind:this={dialog} class=\"palette\" oncancel={(e) => {\n    e.preventDefault();\n    finish();\n  }}#1",
+      "file": "frontend/src/ui/command/Palette.svelte",
+      "line": 150,
+      "tag": "dialog",
+      "role": "",
+      "el": "palette.dialog",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input|combobox|aria-activedescendant={current ? optionId(current) : undefined} aria-autocomplete=\"list\" aria-controls=\"palette-list\" aria-expanded=\"true\" aria-label={t(\"palette.label\")} autocomplete=\"off\" bind:this={field} class=\"field\" oninput={(e) => {\n      const at = performance.now();\n      text = e.currentTarget.value;\n      active = 0;\n      measure(\"ex0b2:palette-filter\", at);\n    }} onkeydown={onKey} placeholder={t(\"palette.label\")} role=\"combobox\" spellcheck=\"false\" type=\"text\" value={text}#1",
+      "file": "frontend/src/ui/command/Palette.svelte",
+      "line": 159,
+      "tag": "input",
+      "role": "combobox",
+      "el": "palette.input",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|listbox|aria-label={t(\"palette.list\")} class=\"list\" id=\"palette-list\" role=\"listbox\"#1",
+      "file": "frontend/src/ui/command/Palette.svelte",
+      "line": 181,
+      "tag": "div",
+      "role": "listbox",
+      "el": "palette.list",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|option|aria-describedby={s?.ok ? undefined : `${optionId(c)}-why`} aria-disabled={s?.ok ? undefined : \"true\"} aria-selected={first + i === active} class=\"row\" id={optionId(c)} onclick={() => {\n          active = first + i;\n          choose(c);\n        }} onmousedown={(e) => e.preventDefault()} role=\"option\"#1",
+      "file": "frontend/src/ui/command/Palette.svelte",
+      "line": 187,
+      "tag": "div",
+      "role": "option",
+      "el": "palette.option",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "div|status|class=\"status\" role=\"status\"#1",
+      "file": "frontend/src/ui/command/Palette.svelte",
+      "line": 209,
+      "tag": "div",
+      "role": "status",
+      "el": "palette.status",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "aside||aria-label={label} bind:this={aside} class={side === \"end\" ? \"drawer\" : \"side\"} data-side={side} data-testid={side === \"end\" ? \"history-drawer\" : undefined} onfocusin={() => (holdsFocus = true)} onfocusout={(e) => (holdsFocus = !!aside && aside.contains(e.relatedTarget as Node | null))}#1",
+      "file": "frontend/src/ui/command/PanelSide.svelte",
+      "line": 91,
+      "tag": "aside",
+      "role": "",
+      "el": "{`panels.${side}`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|status|class=\"failed\" role=\"status\"#1",
+      "file": "frontend/src/ui/command/PanelSide.svelte",
+      "line": 102,
+      "tag": "p",
+      "role": "status",
+      "el": "{`panels.${side}.failed`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|tablist|aria-label={label} bind:this={tabs} class=\"tg tabs\" role=\"tablist\"#1",
+      "file": "frontend/src/ui/command/PanelSide.svelte",
+      "line": 104,
+      "tag": "div",
+      "role": "tablist",
+      "el": "{`panels.${side}.tabs`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|tab|aria-controls={slug(p.id)} aria-selected={on} data-panel={p.id} id=\"tab-{slug(p.id)}\" onclick={() => choose(p.id, false)} onkeydown={keys} role=\"tab\" tabindex={on ? 0 : -1} type=\"button\"#1",
+      "file": "frontend/src/ui/command/PanelSide.svelte",
+      "line": 107,
+      "tag": "button",
+      "role": "tab",
+      "el": "{`panels.${side}.${p.id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "p|status|class=\"failed\" role=\"status\"#2",
+      "file": "frontend/src/ui/command/PanelSide.svelte",
+      "line": 125,
+      "tag": "p",
+      "role": "status",
+      "el": "{`panels.${side}.${p.id}.failed`}",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-labelledby=\"shortcuts-title\" bind:this={dialog} class=\"shortcuts\" data-testid=\"shortcuts-window\" oncancel={(e) => {\n    e.preventDefault();\n    finish();\n  }} onkeydown={onKey}#1",
+      "file": "frontend/src/ui/command/ShortcutsWindow.svelte",
+      "line": 81,
+      "tag": "dialog",
+      "role": "",
+      "el": "shortcuts.dialog",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||#1",
+      "file": "frontend/src/ui/command/ShortcutsWindow.svelte",
+      "line": 92,
+      "tag": "header",
+      "role": "",
+      "el": "shortcuts.header",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"shortcuts.close\")} class=\"close\" onclick={finish} type=\"button\"#1",
+      "file": "frontend/src/ui/command/ShortcutsWindow.svelte",
+      "line": 94,
+      "tag": "button",
+      "role": "",
+      "el": "shortcuts.close",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"shortcuts.search\")} autocomplete=\"off\" bind:this={field} bind:value={text} class=\"field\" placeholder={t(\"shortcuts.search\")} spellcheck=\"false\" type=\"search\"#1",
+      "file": "frontend/src/ui/command/ShortcutsWindow.svelte",
+      "line": 98,
+      "tag": "input",
+      "role": "",
+      "el": "shortcuts.search",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|status|class=\"status\" role=\"status\"#1",
+      "file": "frontend/src/ui/command/ShortcutsWindow.svelte",
+      "line": 108,
+      "tag": "div",
+      "role": "status",
+      "el": "shortcuts.status",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-labelledby=\"shortcuts-{s.id}\"#1",
+      "file": "frontend/src/ui/command/ShortcutsWindow.svelte",
+      "line": 111,
+      "tag": "section",
+      "role": "",
+      "el": "shortcuts.section",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"end\" bind:open label={t(\"status.more\")} name={t(\"status.more\")} up width={260}#1",
+      "file": "frontend/src/ui/command/StatusMore.svelte",
+      "line": 17,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "status.more",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi\" disabled={x.command === undefined} onclick={() => {\n          close(false);\n          if (x.command) run(x.command);\n        }} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/command/StatusMore.svelte",
+      "line": 21,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "status.more-item",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" data-fixed=\"offer-table\" onclick={onoffer} type=\"button\"#1",
+      "file": "frontend/src/ui/command/ViewBar.svelte",
+      "line": 39,
+      "tag": "button",
+      "role": "",
+      "el": "viewbar.offer-table",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" data-fixed=\"default-viewer\" data-viewer={viewer.id} onclick={ondefault} type=\"button\"#1",
+      "file": "frontend/src/ui/command/ViewBar.svelte",
+      "line": 44,
+      "tag": "button",
+      "role": "",
+      "el": "viewbar.default-viewer",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={busy} onclick={() => run(() => workspace.recreate())} type=\"button\"#1",
+      "file": "frontend/src/ui/ExternalBanner.svelte",
+      "line": 24,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => workspace.dismissNotice()} type=\"button\"#1",
+      "file": "frontend/src/ui/ExternalBanner.svelte",
+      "line": 27,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={busy} onclick={() => run(() => workspace.keepOurs())} type=\"button\"#1",
+      "file": "frontend/src/ui/ExternalBanner.svelte",
+      "line": 42,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" onclick={view} type=\"button\"#1",
+      "file": "frontend/src/ui/ExternalChangeToast.svelte",
+      "line": 42,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" disabled={workspace.locked} onclick={() => workspace.undoExternal()} type=\"button\"#1",
+      "file": "frontend/src/ui/ExternalChangeToast.svelte",
+      "line": 43,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" disabled={busy || workspace.locked} onclick={() => resolve(() => workspace.integrateExternal())} type=\"button\"#1",
+      "file": "frontend/src/ui/ExternalChangeToast.svelte",
+      "line": 53,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" disabled={busy} onclick={() => resolve(() => workspace.keepOurs())} type=\"button\"#1",
+      "file": "frontend/src/ui/ExternalChangeToast.svelte",
+      "line": 56,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-labelledby=\"apply-title\" bind:this={dialog} data-testid=\"apply-dialog\" onclose={cancel}#1",
+      "file": "frontend/src/ui/history/ApplyDialog.svelte",
+      "line": 28,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||#1",
+      "file": "frontend/src/ui/history/ApplyDialog.svelte",
+      "line": 29,
+      "tag": "header",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "footer||#1",
+      "file": "frontend/src/ui/history/ApplyDialog.svelte",
+      "line": 37,
+      "tag": "footer",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={cancel} type=\"button\"#1",
+      "file": "frontend/src/ui/history/ApplyDialog.svelte",
+      "line": 38,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" disabled={same} onclick={req.confirm} type=\"button\"#1",
+      "file": "frontend/src/ui/history/ApplyDialog.svelte",
+      "line": 39,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-labelledby=\"diff-title\" bind:this={dialog} data-testid=\"diff-view\" onclose={close} use:surface={{ kind: \"diff\", handlers: changeKeys, state: diffState }}#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 168,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 169,
+      "tag": "header",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"diff.close\")} class=\"fb close\" onclick={close} type=\"button\"#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 180,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|radio|aria-checked={mode === \"inline\"} onclick={() => { mode = \"inline\"; current = 0; }} role=\"radio\" type=\"button\"#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 186,
+      "tag": "button",
+      "role": "radio",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|radio|aria-checked={mode === \"side\"} onclick={() => { mode = \"side\"; }} role=\"radio\" type=\"button\"#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 187,
+      "tag": "button",
+      "role": "radio",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|status|aria-live=\"polite\" class=\"info\" data-testid=\"diff-info\" role=\"status\"#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 193,
+      "tag": "p",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "footer||#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 219,
+      "tag": "footer",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => history.askUndo((req.undo as { session: NonNullable<DiffRequest[\"session\"]> }).session)} type=\"button\"#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 221,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" onclick={() => history.askRevert((req.revert as { heads: string[]; label: string }).heads, (req.revert as { label: string }).label)} type=\"button\"#1",
+      "file": "frontend/src/ui/history/DiffView.svelte",
+      "line": 226,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => history.backToMain()} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryBars.svelte",
+      "line": 143,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|radio|aria-checked={history.colorBy === \"type\"} onclick={() => (history.colorBy = \"type\")} role=\"radio\" type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryBars.svelte",
+      "line": 160,
+      "tag": "button",
+      "role": "radio",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|radio|aria-checked={history.colorBy === \"person\"} onclick={() => (history.colorBy = \"person\")} role=\"radio\" type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryBars.svelte",
+      "line": 161,
+      "tag": "button",
+      "role": "radio",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||aria-label={t(\"history.filter.person\")} onchange={(e) => (history.filters = { ...history.filters, person: e.currentTarget.value || undefined })} value={history.filters.person ?? \"\"}#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 47,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||aria-label={t(\"history.filter.period\")} onchange={(e) => (history.filters = { ...history.filters, period: e.currentTarget.value as Period })} value={history.filters.period}#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 54,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||aria-label={t(\"history.filter.section\")} onchange={(e) => (history.filters = { ...history.filters, section: e.currentTarget.value || undefined })} value={history.filters.section ?? \"\"}#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 60,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||aria-label={t(\"history.filter.file\")} onchange={(e) => (history.filters = { ...history.filters, file: e.currentTarget.value || undefined })} value={history.filters.file ?? \"\"}#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 67,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||bind:checked={history.showWho} disabled={history.analysis?.limited} type=\"checkbox\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 74,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||bind:checked={history.showAbandoned} type=\"checkbox\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 75,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "span|status|class=\"count\" data-testid=\"history-count\" role=\"status\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 76,
+      "tag": "span",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|status|class=\"note\" data-testid=\"history-notice\" role=\"status\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 92,
+      "tag": "p",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|alert|class=\"note\" data-testid=\"history-error\" role=\"alert\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 93,
+      "tag": "p",
+      "role": "alert",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|listbox|aria-label={t(\"history.list\")} bind:clientHeight={height} bind:this={scroller} class=\"list\" onkeydown={onListKey} onscroll={(e) => (top = e.currentTarget.scrollTop)} role=\"listbox\" tabindex=\"0\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 94,
+      "tag": "div",
+      "role": "listbox",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"history.actions\")} class=\"card actions\" data-testid=\"history-actions\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 114,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "form||onsubmit={(e) => { e.preventDefault(); history.confirmNaming(nameInput); }}#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 116,
+      "tag": "form",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||bind:value={nameInput} maxlength=\"60\" required#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 119,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" type=\"submit\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 121,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => (history.naming = undefined)} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 122,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => history.viewEntry(s)} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 130,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => history.compareWithNow(heads, label)} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 133,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => void history.compareVariant(v)} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 137,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => void history.editVariant(v)} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 139,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" disabled={history.readOnly} onclick={() => history.merge(v)} title={why} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 140,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.abandon(v)} title={why} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 141,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.reopen(v)} title={why} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 143,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.startNaming(\"variant\", heads)} title={why} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 146,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.startNaming(\"version\", heads)} title={why} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 148,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" disabled={history.readOnly} onclick={() => history.askRevert(heads, label)} title={why} type=\"button\"#1",
+      "file": "frontend/src/ui/history/HistoryPanel.svelte",
+      "line": 151,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|option|aria-selected={selected} class:abandoned={row.variant?.state === \"abandoned\" && row.kind === \"variant\"} class:selected class=\"row\" data-key={row.key} data-kind={row.kind} onclick={onpick} onkeydown={(e) => (e.key === \"Enter\" || e.key === \" \") && onpick()} role=\"option\" style:height=\"{ROW_HEIGHT}px\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ui/history/HistoryRow.svelte",
+      "line": 75,
+      "tag": "div",
+      "role": "option",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-describedby=\"join-confirm-body\" aria-labelledby=\"join-confirm-title\" bind:this={dialog} data-testid=\"join-confirm\" oncancel={(e) => {\n    // Once « Redémarrer et ouvrir » is pressed the page is leaving: Escape no longer cancels.\n    if (busy) e.preventDefault();\n  }} onclose={onno}#1",
+      "file": "frontend/src/ui/JoinConfirmDialog.svelte",
+      "line": 29,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={busy} onclick={onno} type=\"button\"#1",
+      "file": "frontend/src/ui/JoinConfirmDialog.svelte",
+      "line": 46,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-busy={busy} class=\"sug\" disabled={busy} onclick={onyes} type=\"button\"#1",
+      "file": "frontend/src/ui/JoinConfirmDialog.svelte",
+      "line": 47,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div||class=\"waiting\" data-testid=\"join-waiting\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ui/JoinWaiting.svelte",
+      "line": 14,
+      "tag": "div",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|status|class=\"who\" role=\"status\"#1",
+      "file": "frontend/src/ui/JoinWaiting.svelte",
+      "line": 15,
+      "tag": "p",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={workspace.leaving} onclick={() => workspace.returnToPrevious()} type=\"button\"#1",
+      "file": "frontend/src/ui/JoinWaiting.svelte",
+      "line": 22,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" data-testid=\"ask-invitation\" onclick={onAsk} type=\"button\"#1",
+      "file": "frontend/src/ui/people/AccessBanner.svelte",
+      "line": 53,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" data-testid=\"take-over\" disabled={workspace.leaving} onclick={() => (confirming = true)} type=\"button\"#1",
+      "file": "frontend/src/ui/people/AccessBanner.svelte",
+      "line": 57,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-labelledby=\"people-title\" bind:this={dialog} data-testid=\"people-dialog\" onclose={() => (open = false)}#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 103,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 104,
+      "tag": "header",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"people.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 106,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||aria-label={t(\"people.role.label\", { name })} disabled={busy} onchange={async (e) => {\n  const select = e.currentTarget;\n  await setRole(m, select.value as Role);\n  // A refused change must not leave the choice on screen: show what the list says.\n  select.value = workspace.roster.find((p) => p.id === m.id)?.role ?? m.role;\n}} value={m.role}#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 134,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"people.suspend.for\", { name })} class=\"btn\" disabled={busy} onclick={() => (asking = { id: m.id, what: \"suspend\" })} type=\"button\"#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 155,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"people.resume.for\", { name })} class=\"btn\" disabled={busy} onclick={() => resume(m)} type=\"button\"#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 160,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"people.transfer.for\", { name })} class=\"btn flat\" disabled={busy} onclick={() => (asking = { id: m.id, what: \"transfer\" })} type=\"button\"#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 165,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn flat\" onclick={() => (asking = undefined)} type=\"button\"#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 175,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn danger\" disabled={busy} onclick={() => (asking?.what === \"suspend\" ? suspend(m) : transfer(m))} type=\"button\"#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 176,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "p|alert|class=\"error\" role=\"alert\"#1",
+      "file": "frontend/src/ui/people/PeopleDialog.svelte",
+      "line": 195,
+      "tag": "p",
+      "role": "alert",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-describedby=\"take-over-body\" aria-labelledby=\"take-over-title\" bind:this={dialog} onclose={onno}#1",
+      "file": "frontend/src/ui/people/TakeOverDialog.svelte",
+      "line": 17,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={onno} type=\"button\"#1",
+      "file": "frontend/src/ui/people/TakeOverDialog.svelte",
+      "line": 21,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" data-testid=\"take-over-confirm\" onclick={onyes} type=\"button\"#1",
+      "file": "frontend/src/ui/people/TakeOverDialog.svelte",
+      "line": 22,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"open\" data-testid=\"people-open\" onclick={() => run(\"app.people\")} type=\"button\" {...cmdAttrs(\"app.people\")}#1",
+      "file": "frontend/src/ui/PeopleStack.svelte",
+      "line": 12,
+      "tag": "button",
+      "role": "",
+      "el": "header.people",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"end\" bind:open label={t(\"encoding.menu\")} triggerClass=\"encoding\" up width={340}#1",
+      "file": "frontend/src/ui/popover/EncodingMenu.svelte",
+      "line": 25,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "status.encoding",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|aria-describedby=\"encoding-soon\" aria-disabled=\"true\" class=\"mi\" onclick={(e) => e.preventDefault()} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/popover/EncodingMenu.svelte",
+      "line": 31,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "status.encoding-reopen",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "span|tooltip|class=\"tip\" id=\"encoding-soon\" role=\"tooltip\"#1",
+      "file": "frontend/src/ui/popover/EncodingMenu.svelte",
+      "line": 41,
+      "tag": "span",
+      "role": "tooltip",
+      "el": "status.encoding-soon",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|menuitemradio|aria-checked={info.eol === eol} class=\"mi static\" role=\"menuitemradio\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ui/popover/EncodingMenu.svelte",
+      "line": 46,
+      "tag": "div",
+      "role": "menuitemradio",
+      "el": "status.encoding-eol",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-expanded={open} aria-haspopup={role} aria-label={name} bind:this={button} class:on={open} class={[\"fb\", \"lbl\", triggerClass]} onclick={(e) => {\n      byKeyboard = e.detail === 0;\n      if (open) close();\n      else open = true;\n    }} onkeydown={onTriggerKey} onmousedown={(e) => e.preventDefault()} type=\"button\" {...rest} {disabled}#1",
+      "file": "frontend/src/ui/popover/MenuButton.svelte",
+      "line": 138,
+      "tag": "button",
+      "role": "",
+      "el": "{...rest}",
+      "each": false,
+      "forwards": true
+    },
+    {
+      "id": "div||aria-label={label} bind:this={panel} class={[\"pop\", up ? \"above\" : \"below\", align]} onkeydown={onKey} style:--ax=\"{ax}px\" style:--shift=\"{shift}px\" style:width={width ? `${width}px` : undefined} tabindex=\"-1\" {role}#1",
+      "file": "frontend/src/ui/popover/MenuButton.svelte",
+      "line": 162,
+      "tag": "div",
+      "role": "",
+      "el": "{`${rest[\"data-el\"]}.panel`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-labelledby=\"prefs-title\" bind:this={dialog} onclose={() => {\n    open = false;\n    session.focus();\n  }}#1",
+      "file": "frontend/src/ui/prefs/Preferences.svelte",
+      "line": 63,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||#1",
+      "file": "frontend/src/ui/prefs/Preferences.svelte",
+      "line": 71,
+      "tag": "header",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"prefs.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
+      "file": "frontend/src/ui/prefs/Preferences.svelte",
+      "line": 73,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|radio|aria-checked={settings.saveMode === mode} onclick={() => settings.setSaveMode(mode)} role=\"radio\" type=\"button\"#1",
+      "file": "frontend/src/ui/prefs/Preferences.svelte",
+      "line": 84,
+      "tag": "button",
+      "role": "radio",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "select||class=\"btn\" disabled={settings.saveMode === \"manual\"} onchange={(e) => onChange(e, (v) => settings.setSaveDelay(Number(v) as SaveDelay))} value={String(settings.saveDelay)}#1",
+      "file": "frontend/src/ui/prefs/Preferences.svelte",
+      "line": 97,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||class=\"btn\" onchange={(e) => onChange(e, (v) => settings.setExternalPolicy(v as ExternalPolicy))} value={settings.externalPolicy}#1",
+      "file": "frontend/src/ui/prefs/Preferences.svelte",
+      "line": 118,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||class=\"btn\" disabled={!language} onchange={(e) => onChange(e, (v) => void chooseLanguage(v))} value={language?.choice}#1",
+      "file": "frontend/src/ui/prefs/Preferences.svelte",
+      "line": 135,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "ul|tree|aria-label={label} bind:this={root} class=\"tree\" role=\"tree\"#1",
+      "file": "frontend/src/ui/search/ResultsTree.svelte",
+      "line": 94,
+      "tag": "ul",
+      "role": "tree",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|treeitem|aria-expanded={open} aria-level=\"1\" aria-selected=\"false\" class=\"item file\" data-key={fk} onclick={(e) => click(e, fk, f.path, -1)} onkeydown={(e) => keydown(e, fk, f.path, -1)} role=\"treeitem\" tabindex={tabbable === fk ? 0 : -1}#1",
+      "file": "frontend/src/ui/search/ResultsTree.svelte",
+      "line": 99,
+      "tag": "div",
+      "role": "treeitem",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "div|treeitem|aria-disabled={at.stale} aria-level=\"2\" aria-selected={active === `${f.path}:${i}`} class:active={active === `${f.path}:${i}`} class:stale={at.stale} class=\"item hit\" data-key={hk} onclick={(e) => click(e, hk, f.path, i)} onkeydown={(e) => keydown(e, hk, f.path, i)} role=\"treeitem\" tabindex={tabbable === hk ? 0 : -1} title={at.stale ? t(\"search.stale\") : undefined}#1",
+      "file": "frontend/src/ui/search/ResultsTree.svelte",
+      "line": 121,
+      "tag": "div",
+      "role": "treeitem",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "input|searchbox|aria-describedby={error !== \"\" ? errorId : undefined} aria-invalid={error !== \"\"} aria-label={t(\"search.field.label\")} autocapitalize=\"off\" autocomplete=\"off\" bind:this={input} bind:value class:invalid={error !== \"\"} onkeydown={keydown} placeholder={t(\"search.field.placeholder\")} role=\"searchbox\" spellcheck=\"false\" type=\"text\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 55,
+      "tag": "input",
+      "role": "searchbox",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={mode === m} class:on={mode === m} onclick={() => (mode = m)} title={t(`search.mode.${m}.hint`)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 72,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={caseSensitive} class:on={caseSensitive} class=\"chip\" onclick={() => (caseSensitive = !caseSensitive)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 84,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={wholeWord && mode !== \"regex\"} class:on={wholeWord && mode !== \"regex\"} class=\"chip\" disabled={mode === \"regex\"} onclick={() => (wholeWord = !wholeWord)} title={mode === \"regex\" ? t(\"search.opt.word.regex\") : undefined} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 85,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={ignoreAccents} class:on={ignoreAccents} class=\"chip\" onclick={() => (ignoreAccents = !ignoreAccents)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 86,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={dotAll} class:on={dotAll} class=\"chip\" onclick={() => (dotAll = !dotAll)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 88,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={extended} class:on={extended} class=\"chip\" onclick={() => (extended = !extended)} title={t(\"search.opt.extended.hint\")} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 90,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={visibleText} class:on={visibleText} class=\"chip\" onclick={() => (visibleText = !visibleText)} title={t(\"search.opt.visible.hint\")} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 92,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|alert|class=\"error\" id={errorId} role=\"alert\"#1",
+      "file": "frontend/src/ui/search/SearchField.svelte",
+      "line": 96,
+      "tag": "p",
+      "role": "alert",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"search.title\")} class=\"panel\" onkeydown={keydown}#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 387,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"search.close\")} class=\"icon\" onclick={() => onclose?.()} title={t(\"search.close\")} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 406,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"search.replace.label\")} autocomplete=\"off\" bind:value={replacement} class=\"text\" placeholder={t(\"search.replace.placeholder\")} spellcheck=\"false\" type=\"text\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 412,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={cannotSearch} onclick={() => void replaceOne()} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 421,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={cannotSearch} onclick={() => void replaceEverything()} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 422,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-pressed={scope === s} class:on={scope === s} onclick={() => (scope = s)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 429,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"search.filters.label\")} autocomplete=\"off\" bind:value={filters} class=\"text filters\" placeholder={t(\"search.filters.placeholder\")} spellcheck=\"false\" type=\"text\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 433,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn flat\" onclick={() => (showReplace = true)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 445,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-expanded={historyOpen} class=\"btn flat\" onclick={() => (historyOpen = !historyOpen)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 447,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn suggested\" disabled={cannotSearch} onclick={() => void runSearch()} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 448,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|listbox|aria-label={t(\"search.history\")} class=\"history\" role=\"listbox\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 452,
+      "tag": "div",
+      "role": "listbox",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|option|aria-selected=\"false\" class=\"entry\" onclick={() => apply(e)} role=\"option\" type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 454,
+      "tag": "button",
+      "role": "option",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn flat\" onclick={() => { clearHistory(projectKey); history = []; }} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 461,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|dialog|aria-label={t(\"search.preview.title\")} class=\"preview\" role=\"dialog\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 467,
+      "tag": "div",
+      "role": "dialog",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => (preview = null)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 480,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn suggested\" onclick={() => top && commit(top)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 481,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|status|aria-live=\"polite\" class=\"status\" role=\"status\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 486,
+      "tag": "p",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={run.label} class=\"run\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 490,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-expanded={run.open} class=\"title\" onclick={() => toggleRun(run)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 492,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn flat\" disabled={cannotSearch} onclick={() => void runSearch(run)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 498,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn flat\" onclick={() => void copyLines(run)} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 499,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn flat clear\" onclick={() => { runs = []; active = { run: 0, key: \"\" }; }} type=\"button\"#1",
+      "file": "frontend/src/ui/search/SearchPanel.svelte",
+      "line": 519,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-labelledby=\"share-title\" bind:this={dialog} onclose={() => (open = false)}#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 58,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 59,
+      "tag": "header",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"share.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 61,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||autocomplete=\"nickname\" maxlength=\"40\" onchange={(e) => workspace.setName(e.currentTarget.value)} value={workspace.myName}#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 69,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||class=\"boxed card\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 78,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={!workspace.mayInvite} onclick={() => workspace.host()} type=\"button\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 81,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|status|class=\"row\" role=\"status\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 86,
+      "tag": "div",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={!workspace.mayInvite} onclick={() => workspace.host()} type=\"button\"#2",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 88,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"share.invitation\")} class=\"invitation\" onfocus={(e) => e.currentTarget.select()} readonly value={workspace.invitation}#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 92,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn flat\" onclick={copy} type=\"button\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 99,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "form||class=\"boxed card\" onsubmit={join}#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 106,
+      "tag": "form",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||bind:value={address} placeholder={t(\"share.join.placeholder\")} required spellcheck=\"false\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 109,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-busy={workspace.joining} class=\"sug\" disabled={workspace.joining} type=\"submit\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 117,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|status|class=\"note in-card\" role=\"status\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 126,
+      "tag": "p",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|status|class=\"note in-card\" role=\"status\"#2",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 128,
+      "tag": "p",
+      "role": "status",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "p|alert|class=\"error\" role=\"alert\"#1",
+      "file": "frontend/src/ui/ShareDialog.svelte",
+      "line": 135,
+      "tag": "p",
+      "role": "alert",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|dialog|aria-label={t(\"sheet.filterColumn\", { name: ctrl.headerName(col) })} bind:this={panel} class=\"pop filter\" onkeydown={key} role=\"dialog\" style:left=\"{left}px\" style:top=\"{top}px\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 90,
+      "tag": "div",
+      "role": "dialog",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"mi\" onclick={() => { ctrl.sortBy(col, 1); onclose(); }} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 100,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"mi\" onclick={() => { ctrl.sortBy(col, -1); onclose(); }} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 103,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"mi\" onclick={() => { ctrl.clearSort(); onclose(); }} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 107,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||aria-label={t(\"sheet.condition\")} bind:value={op}#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 114,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"sheet.cond.value\")} bind:value={a} inputmode=\"decimal\" type=\"text\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 122,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"sheet.cond.to\")} bind:value={b} inputmode=\"decimal\" type=\"text\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 125,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"sheet.searchValues\")} bind:value={search} class=\"find\" placeholder={t(\"sheet.searchValues\")} type=\"search\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 129,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||checked={everything} onchange={toggleAll} type=\"checkbox\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 131,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||checked={picked.has(v.value)} onchange={() => toggle(v.value)} type=\"checkbox\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 137,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => { ctrl.setFilter(col, undefined); onclose(); }} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 144,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" onclick={apply} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FilterMenu.svelte",
+      "line": 145,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|search|aria-label={t(\"sheet.find.label\")} class=\"find\" onkeydown={key} role=\"search\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 114,
+      "tag": "div",
+      "role": "search",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"sheet.find.placeholder\")} bind:this={input} bind:value={text} class=\"field\" placeholder={t(\"sheet.find.placeholder\")} type=\"search\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 116,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "span||aria-live=\"polite\" class=\"count\" data-testid=\"find-count\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 124,
+      "tag": "span",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"sheet.find.prev\")} class=\"fb\" onclick={() => go(at - 1)} title={`${t(\"sheet.find.prev\")} (Maj+F3)`} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 127,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"sheet.find.next\")} class=\"fb\" onclick={() => go(at + 1)} title={`${t(\"sheet.find.next\")} (F3)`} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 130,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"sheet.find.toggleReplace\")} aria-pressed={showReplace} class=\"fb\" onclick={() => (showReplace = !showReplace)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 133,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"sheet.find.close\")} class=\"fb\" onclick={onclose} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 136,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||aria-label={t(\"sheet.find.scope\")} bind:value={scope}#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 141,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "select||aria-label={t(\"sheet.find.mode\")} bind:value={mode}#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 147,
+      "tag": "select",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||bind:checked={caseSensitive} type=\"checkbox\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 150,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||bind:checked={ignoreAccents} type=\"checkbox\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 151,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||bind:checked={entireCell} type=\"checkbox\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 152,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"sheet.find.replaceWith\")} bind:value={replacement} class=\"field\" placeholder={t(\"sheet.find.replaceWith\")} type=\"text\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 156,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={!here} onclick={replaceOne} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 157,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" disabled={hits.length === 0} onclick={replaceEvery} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 158,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class:cur={i === at} class=\"mi\" onclick={() => go(i)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/FindBar.svelte",
+      "line": 167,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "div|gridcell|aria-colindex={c + 1} aria-readonly={!ctrl.canEdit(d, c) || undefined} aria-selected={inRange(ctrl.primary, d, c) || undefined} class:frozen={frozenCell} class:lastfrozen={frozenCell && c === frozen - 1} class=\"cell {cellClass(d, c)}\" data-c={c} data-r={d} id=\"cell-{d}-{c}\" role=\"gridcell\" style:left={frozenCell ? `${hw + (xs[c] as number)}px` : undefined} style:width=\"{ctrl.colW(c)}px\"#1",
+      "file": "frontend/src/ui/sheet/Grid.svelte",
+      "line": 571,
+      "tag": "div",
+      "role": "gridcell",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "textarea||aria-label={t(\"sheet.editCell\", { name: ctrl.headerName(c) })} class=\"edit\" onblur={editBlur} oninput={(e) => ctrl.setEditValue(e.currentTarget.value)} onkeydown={editKey} use:focusEnd value={ed.value}#1",
+      "file": "frontend/src/ui/sheet/Grid.svelte",
+      "line": 586,
+      "tag": "textarea",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "textarea||aria-label={t(\"sheet.renameColumn\")} class=\"edit\" onblur={() => ctrl.blurEdit()} oninput={(e) => ctrl.setEditValue(e.currentTarget.value)} onkeydown={editKey} use:focusEnd value={ctrl.editing.value}#1",
+      "file": "frontend/src/ui/sheet/Grid.svelte",
+      "line": 624,
+      "tag": "textarea",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-haspopup=\"dialog\" aria-label={t(\"sheet.filterColumn\", { name: ctrl.headerName(c) })} class:on={filtered} class=\"filterbtn\" onclick={(e) => onfilter(c, e.currentTarget)} tabindex=\"-1\" type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/Grid.svelte",
+      "line": 637,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|grid|aria-activedescendant={rowCount > 0 ? activeId : undefined} aria-colcount={colCount} aria-label={t(\"sheet.label\")} aria-multiselectable=\"true\" aria-readonly={ctrl.readOnly || undefined} aria-rowcount={rowCount + 1} bind:this={scroller} class=\"grid\" oncontextmenu={contextmenu} oncopy={(e) => copy(e)} oncut={(e) => copy(e, true)} ondblclick={dblclick} onkeydown={keydown} onpaste={paste} onpointercancel={up} onpointerdown={down} onpointermove={move} onpointerup={up} onscroll={onscroll} onwheel={wheel} role=\"grid\" style:--zoom={ctrl.zoom} tabindex=\"0\"#1",
+      "file": "frontend/src/ui/sheet/Grid.svelte",
+      "line": 653,
+      "tag": "div",
+      "role": "grid",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div||aria-live=\"polite\" class=\"sr\"#1",
+      "file": "frontend/src/ui/sheet/Grid.svelte",
+      "line": 713,
+      "tag": "div",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "dialog||aria-labelledby=\"paste-title\" bind:this={dialog} onclose={onno}#1",
+      "file": "frontend/src/ui/sheet/PasteDialog.svelte",
+      "line": 17,
+      "tag": "dialog",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={onno} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/PasteDialog.svelte",
+      "line": 30,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" onclick={onyes} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/PasteDialog.svelte",
+      "line": 31,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"sheet.region\")} bind:this={sheetEl} class=\"sheet\" use:surface={{ kind: \"grid\", handlers, state: gridState, ...(viewer ? { viewer } : {}) }}#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 380,
+      "tag": "section",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|alert|class=\"banner err\" role=\"alert\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 382,
+      "tag": "div",
+      "role": "alert",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => onshowtext(0)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 384,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" data-fixed=\"show-text\" onclick={() => onshowtext(ctrl?.textOffset ?? 0)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 402,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"sheet.nameBox\")} class=\"namebox\" onblur={() => (nameDraft = undefined)} onfocus={(e) => e.currentTarget.select()} oninput={(e) => (nameDraft = e.currentTarget.value)} onkeydown={nameKey} value={nameDraft ?? ctrl.reference}#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 408,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "input||aria-label={t(\"sheet.contentsBar\")} class=\"contents\" onblur={() => ctrl?.blurEdit(\"bar\")} onfocus={() => {\n          if (ctrl && !ctrl.editing && !ctrl.readOnly) ctrl.startEdit(undefined, \"bar\");\n        }} oninput={(e) => ctrl?.setEditValue(e.currentTarget.value)} onkeydown={barKey} readonly={ctrl.readOnly} value={bar}#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 418,
+      "tag": "input",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div||aria-live=\"polite\" class=\"banner\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 435,
+      "tag": "div",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => ctrl?.applyToFile()} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 442,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => ctrl?.clearView()} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 444,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div||aria-live=\"polite\" class=\"banner\" data-testid=\"detected\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 449,
+      "tag": "div",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" data-testid=\"use-expected\" onclick={() => chooseDelimiter(c.expected)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 452,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" data-testid=\"keep-found\" onclick={() => chooseDelimiter(c.found)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 455,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div||aria-live=\"polite\" class=\"banner\" data-testid=\"readonly\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 461,
+      "tag": "div",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => { n.action?.run(); if (ctrl) ctrl.notice = undefined; }} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/Sheet.svelte",
+      "line": 503,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|contentinfo|aria-label={t(\"status.bar\")} class=\"bot\" role=\"contentinfo\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 64,
+      "tag": "div",
+      "role": "contentinfo",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "span||aria-live=\"polite\" class=\"fb warn\" data-testid=\"uneven\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 70,
+      "tag": "span",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-live=\"polite\" class=\"fb warn\" data-testid=\"problems\" onclick={(event)=>event.shiftKey?problems.show():problems.next()} title={first ? t(`sheet.problem.${first.kind}`) : \"\"} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 74,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"end\" bind:open={statsOpen} label={t(\"sheet.stat.choose\")} up#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 79,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitemcheckbox|aria-checked={ctrl.shown[k]} class=\"mi\" onclick={() => (ctrl.shown[k] = !ctrl.shown[k])} role=\"menuitemcheckbox\" type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 88,
+      "tag": "button",
+      "role": "menuitemcheckbox",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "MenuButton||align=\"end\" bind:open={dialectOpen} label={t(\"sheet.dialect\")} up width={300}#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 101,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitemradio|aria-checked={d.delimiter === x.value} class=\"mi\" onclick={() => { ctrl.setDialect({ ...d, delimiter: x.value }); close(); }} role=\"menuitemradio\" type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 109,
+      "tag": "button",
+      "role": "menuitemradio",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitemcheckbox|aria-checked={d.header} class=\"mi\" onclick={() => { ctrl.setDialect({ ...d, header: !d.header }); close(); }} role=\"menuitemcheckbox\" type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 120,
+      "tag": "button",
+      "role": "menuitemcheckbox",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitemcheckbox|aria-checked={ctrl.model.quoting} class=\"mi\" onclick={() => { ctrl.setDialect({ ...d, quote: !ctrl.model.quoting }); close(); }} role=\"menuitemcheckbox\" type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 129,
+      "tag": "button",
+      "role": "menuitemcheckbox",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitemradio|aria-checked={d.decimal === sign} class=\"mi\" onclick={() => { ctrl.setDialect({ ...d, decimal: sign as \",\" | \".\" }); close(); }} role=\"menuitemradio\" type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 140,
+      "tag": "button",
+      "role": "menuitemradio",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi\" onclick={() => { ctrl.convertDelimiter(x.value); close(); }} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 154,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"sheet.zoomOut\")} class=\"fb\" onclick={() => ctrl.setZoom(ctrl.zoom - 0.1)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 163,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"sheet.zoomReset\")} class=\"fb pct\" data-testid=\"zoom\" onclick={() => ctrl.setZoom(1)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 164,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"sheet.zoomIn\")} class=\"fb\" onclick={() => ctrl.setZoom(ctrl.zoom + 0.1)} type=\"button\"#1",
+      "file": "frontend/src/ui/sheet/SheetStatus.svelte",
+      "line": 165,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "header||class=\"hb\"#1",
+      "file": "frontend/src/ui/shell/HeaderBar.svelte",
+      "line": 41,
+      "tag": "header",
+      "role": "",
+      "el": "header.bar",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "span|status|class=\"status\" data-status={status} role=\"status\"#1",
+      "file": "frontend/src/ui/shell/HeaderBar.svelte",
+      "line": 44,
+      "tag": "span",
+      "role": "status",
+      "el": "header.status",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "nav||aria-label={t(\"sidebar.files\")}#1",
+      "file": "frontend/src/ui/shell/Sidebar.svelte",
+      "line": 34,
+      "tag": "nav",
+      "role": "",
+      "el": "files.nav",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-expanded={open} class=\"row folder\" onclick={() => toggle(node.path)} type=\"button\"#1",
+      "file": "frontend/src/ui/shell/Sidebar.svelte",
+      "line": 40,
+      "tag": "button",
+      "role": "",
+      "el": "files.folder",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-current={node.path === current ? \"page\" : undefined} class:sel={node.path === current} class=\"row\" data-path={node.path} onclick={() => onOpen(node.path)} onkeydown={(e) => {\n                if (e.key !== \" \") return;\n                e.preventDefault();\n                onOpen(node.path, true);\n              }} onkeyup={(e) => {\n                if (e.key === \" \") e.preventDefault();\n              }} type=\"button\"#1",
+      "file": "frontend/src/ui/shell/Sidebar.svelte",
+      "line": 46,
+      "tag": "button",
+      "role": "",
+      "el": "files.file",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "footer||aria-label={t(\"status.bar\")} bind:clientWidth={width} class=\"bot\"#1",
+      "file": "frontend/src/ui/shell/StatusBar.svelte",
+      "line": 58,
+      "tag": "footer",
+      "role": "",
+      "el": "status.bar",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||aria-label={t(\"toast.close\")} class=\"fb dismiss\" onclick={onclose} type=\"button\"#1",
+      "file": "frontend/src/ui/Toast.svelte",
+      "line": 28,
+      "tag": "button",
+      "role": "",
+      "el": "",
+      "each": false,
+      "forwards": false
+    }
+  ]
+}

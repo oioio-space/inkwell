@@ -35,7 +35,7 @@ const next = () => {
 {#if bar.problemsNav}
   <!-- The problems are the compilation's: a Typst file takes part in it, a note or a picture does not (UX-L2-1). -->
   {#if preview.hasResult || problems.entries.length > 0}
-    <button type="button" class="fb" title={t("problems.hint")} aria-label={`${t("problems.label")} : ${t("problems.next")}, ${name}`} data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}}>
+    <button data-el="status.problems" type="button" class="fb" title={t("problems.hint")} aria-label={`${t("problems.label")} : ${t("problems.next")}, ${name}`} data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}}>
       <span class="problems" data-testid="problems" data-errors={problems.errors} data-warnings={problems.warnings}>
         {#if problems.errors + problems.warnings === 0}
           <Icon name="check" size={13} /><span class="ptext">{t("problems.none")}</span>
@@ -47,7 +47,7 @@ const next = () => {
     </button>
   {/if}
 {:else if bar.ofMain && preview.hasResult}
-  <MenuButton bind:open up align="end" width={460} label={t("problems.label")} name={`${t("problems.label")} : ${name}`}>
+  <MenuButton data-el="status.problems-menu" bind:open up align="end" width={460} label={t("problems.label")} name={`${t("problems.label")} : ${name}`}>
     {#snippet trigger()}
       <span class="problems" data-testid="problems" data-errors={preview.errors} data-warnings={preview.warnings}>
         {#if preview.errors + preview.warnings === 0}
@@ -63,7 +63,7 @@ const next = () => {
         <p class="none">{t("problems.empty")}</p>
       {/if}
       {#each preview.diagnostics as d, i (i)}
-        <button
+        <button data-el="status.problem"
           type="button"
           class="mi two problem"
           role="menuitem"

@@ -14,11 +14,11 @@ let { items }: { items: readonly StatusItem[] } = $props();
 let open = $state(false);
 </script>
 
-<MenuButton bind:open up align="end" width={260} label={t("status.more")} name={t("status.more")}>
+<MenuButton data-el="status.more" bind:open up align="end" width={260} label={t("status.more")} name={t("status.more")}>
   {#snippet trigger()}<Icon name="more" />{/snippet}
   {#snippet children({ close })}
     {#each items as x (x.id)}
-      <button
+      <button data-el="status.more-item"
         type="button"
         class="mi"
         role="menuitem"

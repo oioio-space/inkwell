@@ -9,7 +9,7 @@ let { me, peers }: { me: { id: string; name: string }; peers: string[] } = $prop
 const initial = (s: string) => s.trim().charAt(0).toUpperCase() || "?";
 </script>
 
-<button type="button" class="open" {...cmdAttrs("app.people")} data-testid="people-open" onclick={() => run("app.people")}>
+<button data-el="header.people" type="button" class="open" {...cmdAttrs("app.people")} data-testid="people-open" onclick={() => run("app.people")}>
 <ul class="stack" aria-label={t("people.label", { count: peers.length + 1 })}>
   {#each peers as peer (peer)}
     {@const name = workspace.names[peer] ?? ""}

@@ -28,12 +28,12 @@ let open = $state(false);
 const groups = $derived(open ? menuOf(location) : []);
 </script>
 
-<MenuButton bind:open {label} name={name ?? label} {align} {width} {trigger}>
+<MenuButton data-el={`menu.${location}`} bind:open {label} name={name ?? label} {align} {width} {trigger}>
   {#snippet children({ close })}
     {#each groups as g, i (g.group)}
       {#if i > 0}<div class="sep" role="separator"></div>{/if}
       {#each g.items as c (c.id)}
-        <CommandMenuItem id={c.id} {close} />
+        <CommandMenuItem data-el={`${location}.${c.id}`} id={c.id} {close} />
       {/each}
     {/each}
   {/snippet}

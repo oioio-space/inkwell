@@ -1,0 +1,921 @@
+{
+  "files.file": {
+    "role": "button",
+    "names": [
+      "Typst main.typ principal"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "files.nav": {
+    "role": "navigation",
+    "names": [
+      "Liste des fichiers"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "format.bar": {
+    "role": "toolbar",
+    "names": [
+      "Mise en forme Typst"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "format.format.bold": {
+    "role": "button",
+    "names": [
+      "Gras"
+    ],
+    "cmd": "format.bold",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.code": {
+    "role": "button",
+    "names": [
+      "Code en ligne"
+    ],
+    "cmd": "format.code",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.codeblock": {
+    "role": "button",
+    "names": [
+      "Bloc de code"
+    ],
+    "cmd": "format.codeblock",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.formula": {
+    "role": "button",
+    "names": [
+      "Formule"
+    ],
+    "cmd": "format.formula",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.italic": {
+    "role": "button",
+    "names": [
+      "Italique"
+    ],
+    "cmd": "format.italic",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.link": {
+    "role": "button",
+    "names": [
+      "Lien"
+    ],
+    "cmd": "format.link",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.ol": {
+    "role": "button",
+    "names": [
+      "Liste numérotée"
+    ],
+    "cmd": "format.ol",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.quote": {
+    "role": "button",
+    "names": [
+      "Citation"
+    ],
+    "cmd": "format.quote",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.strike": {
+    "role": "button",
+    "names": [
+      "Barré"
+    ],
+    "cmd": "format.strike",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.table": {
+    "role": "button",
+    "names": [
+      "Tableau"
+    ],
+    "cmd": "format.table",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.ul": {
+    "role": "button",
+    "names": [
+      "Liste"
+    ],
+    "cmd": "format.ul",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.format.underline": {
+    "role": "button",
+    "names": [
+      "Souligné"
+    ],
+    "cmd": "format.underline",
+    "stateOf": "",
+    "runs": [
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.heading": {
+    "role": "button",
+    "names": [
+      "Style de paragraphe : Paragraphe"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "format.more": {
+    "role": "button",
+    "names": [
+      "Plus d'actions"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "header.bar": {
+    "role": "banner",
+    "names": [],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "header.people": {
+    "role": "button",
+    "names": [
+      "Voir les personnes"
+    ],
+    "cmd": "app.people",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "header.status": {
+    "role": "status",
+    "names": [],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "header/end.app.preview": {
+    "role": "button",
+    "names": [
+      "Aperçu"
+    ],
+    "cmd": "app.preview",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "header/end.app.review": {
+    "role": "button",
+    "names": [
+      "Relire"
+    ],
+    "cmd": "app.review",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "header/end.app.share": {
+    "role": "button",
+    "names": [
+      "Partager"
+    ],
+    "cmd": "app.share",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "header/end.typst.present": {
+    "role": "button",
+    "names": [
+      "Présenter"
+    ],
+    "cmd": "typst.present",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "header/start.app.sidebar": {
+    "role": "button",
+    "names": [
+      "Panneau de gauche"
+    ],
+    "cmd": "app.sidebar",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "insert.format.insert-attach": {
+    "role": "menuitem",
+    "names": [
+      "Joindre un fichier au PDF"
+    ],
+    "cmd": "format.insert-attach",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-bibliography": {
+    "role": "menuitem",
+    "names": [
+      "Bibliographie"
+    ],
+    "cmd": "format.insert-bibliography",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-cite": {
+    "role": "menuitem",
+    "names": [
+      "Citer une source"
+    ],
+    "cmd": "format.insert-cite",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-csv-table": {
+    "role": "menuitem",
+    "names": [
+      "Tableau depuis un CSV"
+    ],
+    "cmd": "format.insert-csv-table",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-data": {
+    "role": "menuitem",
+    "names": [
+      "Données JSON, YAML ou TOML"
+    ],
+    "cmd": "format.insert-data",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-figure": {
+    "role": "menuitem",
+    "names": [
+      "Figure avec légende"
+    ],
+    "cmd": "format.insert-figure",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "insert.format.insert-footnote": {
+    "role": "menuitem",
+    "names": [
+      "Note de bas de page"
+    ],
+    "cmd": "format.insert-footnote",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-image": {
+    "role": "menuitem",
+    "names": [
+      "Image ou page de PDF"
+    ],
+    "cmd": "format.insert-image",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-include": {
+    "role": "menuitem",
+    "names": [
+      "Inclure un autre fichier .typ"
+    ],
+    "cmd": "format.insert-include",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-outline": {
+    "role": "menuitem",
+    "names": [
+      "Table des matières"
+    ],
+    "cmd": "format.insert-outline",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-pagebreak": {
+    "role": "menuitem",
+    "names": [
+      "Saut de page"
+    ],
+    "cmd": "format.insert-pagebreak",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.format.insert-ref": {
+    "role": "menuitem",
+    "names": [
+      "Renvoi à un titre ou une figure"
+    ],
+    "cmd": "format.insert-ref",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "arrows in insert.menu.panel"
+  },
+  "insert.menu": {
+    "role": "button",
+    "names": [
+      "Insérer"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "insert.menu.panel": {
+    "role": "menu",
+    "names": [
+      "Insérer un fichier, une référence, une note…"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "main.app.about": {
+    "role": "menuitem",
+    "names": [
+      "À propos d’Inkwell"
+    ],
+    "cmd": "app.about",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.app.fullscreen": {
+    "role": "menuitem",
+    "names": [
+      "Plein écran F11"
+    ],
+    "cmd": "app.fullscreen",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.app.palette": {
+    "role": "menuitem",
+    "names": [
+      "Rechercher une commande… Ctrl+Maj+P"
+    ],
+    "cmd": "app.palette",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.app.preferences": {
+    "role": "menuitem",
+    "names": [
+      "Préférences Ctrl+,"
+    ],
+    "cmd": "app.preferences",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.app.preview": {
+    "role": "menuitemcheckbox",
+    "names": [
+      "Aperçu"
+    ],
+    "cmd": "app.preview",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.app.shortcuts": {
+    "role": "menuitem",
+    "names": [
+      "Raccourcis clavier Ctrl+Maj+?"
+    ],
+    "cmd": "app.shortcuts",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.app.toolbar": {
+    "role": "menuitemcheckbox",
+    "names": [
+      "Barre de mise en forme Ctrl+Maj+T"
+    ],
+    "cmd": "app.toolbar",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "main.typst.export": {
+    "role": "menuitem",
+    "names": [
+      "Exporter en PDF…"
+    ],
+    "cmd": "typst.export",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.typst.present": {
+    "role": "menuitem",
+    "names": [
+      "Présenter F5"
+    ],
+    "cmd": "typst.present",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.typst.present-here": {
+    "role": "menuitem",
+    "names": [
+      "Présenter depuis cette diapositive Maj+F5"
+    ],
+    "cmd": "typst.present-here",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "main.typst.present-public": {
+    "role": "menuitem",
+    "names": [
+      "Afficher la vue public sur cet écran"
+    ],
+    "cmd": "typst.present-public",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "arrows in menu.main.panel"
+  },
+  "menu.main": {
+    "role": "button",
+    "names": [
+      "Menu principal"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "menu.main.panel": {
+    "role": "menu",
+    "names": [
+      "Menu principal"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "palette.dialog": {
+    "role": "dialog",
+    "names": [
+      "Rechercher une commande"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.palette/dark/640/chromium",
+      "shell.palette/light/1280/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "palette.input": {
+    "role": "combobox",
+    "names": [
+      "Rechercher une commande"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.palette/dark/640/chromium",
+      "shell.palette/light/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "palette.list": {
+    "role": "listbox",
+    "names": [
+      "Commandes"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.palette/dark/640/chromium",
+      "shell.palette/light/1280/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "palette.option": {
+    "role": "option",
+    "names": [
+      "Afficher la vue public sur cet écran Présentation",
+      "Agrandir Ctrl+= Affichage",
+      "Agrandir l'aperçu Affichage",
+      "Aide sur la fonction Ctrl+Maj+Espace Édition",
+      "Ajuster l'aperçu Affichage",
+      "Annuler Ctrl+Z Édition",
+      "Aperçu Affichage",
+      "Barre de mise en forme Ctrl+Maj+T Affichage",
+      "Barré Ctrl+Maj+X Mise en forme",
+      "Bibliographie Mise en forme",
+      "Bloc de code Ctrl+Maj+E Mise en forme",
+      "Citation Mise en forme",
+      "À propos d’Inkwell Application"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.palette/dark/640/chromium",
+      "shell.palette/light/1280/chromium"
+    ],
+    "keyboard": "arrows in palette.list"
+  },
+  "palette.status": {
+    "role": "status",
+    "names": [],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.palette/dark/640/chromium",
+      "shell.palette/light/1280/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "panels.start": {
+    "role": "complementary",
+    "names": [
+      "Fichiers du projet"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "shell.main": {
+    "role": "main",
+    "names": [],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "status.bar": {
+    "role": "contentinfo",
+    "names": [
+      "Barre d'état"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "none"
+  },
+  "status.problems": {
+    "role": "button",
+    "names": [
+      "Problèmes du document : Problème suivant, Aucun problème"
+    ],
+    "cmd": "app.problem-next",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "status.words": {
+    "role": "button",
+    "names": [
+      "0 mot"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  },
+  "status.zoom": {
+    "role": "button",
+    "names": [
+      "100 %"
+    ],
+    "cmd": "",
+    "stateOf": "",
+    "runs": [
+      "shell.document/dark/640/chromium",
+      "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
+      "shell.insert-menu/light/1280/chromium",
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
+    ],
+    "keyboard": "tab"
+  }
+}

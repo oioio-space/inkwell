@@ -21,7 +21,12 @@ Checks (docs/plans/2026-11-17-inv1-inventory.md gives the reason of each thresho
                   and every job completed with success; a red run is filed only by a line of « Travaux en cours »
                   naming its run ID and a listed block (a newer red run opens the finding again), and is then
                   printed as a notice;
-  7 deferred      no obligation of gates/deferred.jsonl is overdue (scripts/gate.py --deferred).
+  7 deferred      no obligation of gates/deferred.jsonl is overdue (scripts/gate.py --deferred);
+  8 ui-elements   every element of docs/ux/elements/ (the static list's literal data-el of a surface's files and
+                  every data-el seen at run time) has its inspection record in docs/ux/inventory/<surface>.toml, no
+                  record outlives its element, every field is filled (a field not writable yet holds « pending ID »
+                  of a listed block), every rule id is known, and the machine fields equal the lists (EL-1, UX1-0a,
+                  docs/plans/2026-11-29-ux10-harness.md H-6).
 
 A block ID nests: HB1a is filed when HB1 is listed.
 
@@ -68,7 +73,7 @@ WORKTREE_DAYS = 3
 CI_DAYS = 7
 CI_WORKFLOW = "ci.yml"
 
-CHECKS = ("requirements", "residuals", "skips", "adrs", "git", "ci", "deferred")
+CHECKS = ("requirements", "residuals", "skips", "adrs", "git", "ci", "deferred", "ui-elements")
 
 
 def git(root, *args, timeout=60):
@@ -104,11 +109,14 @@ def block_ids(progress):
 
 
 def filed(ident, known):
-    """An ID is filed when it, or the block it refines (HB1a → HB1, SB2a1 → SB2), is listed."""
+    """An ID is filed when it, or the block it refines (HB1a → HB1, SB2a1 → SB2), or the block it is a step of
+    (UX1-1, UX1-0a, UX1-A → UX1: the steps of a block's plan, `-<number>[letter]` or `-<capital>`), is listed."""
     while True:
         if ident in known:
             return True
         shorter = re.sub(r"(?<=\d)[a-z]\d*$", "", ident)
+        if shorter == ident:
+            shorter = re.sub(r"(?<=[0-9A-Za-z])-(?:[0-9]+[a-z]?|[A-Z])$", "", ident)
         if shorter == ident:
             return False
         ident = shorter
@@ -415,6 +423,142 @@ def check_deferred(root):
     return found
 
 
+# ── 8 ui-elements ─────────────────────────────────────────────────────────────────────────────────────────────
+
+RECORD_MACHINE = ("surface", "element", "role", "states", "themes", "keyboard", "name")
+RECORD_HUMAN = ("task", "rules", "position", "why", "neighbours", "compare", "coherence", "verdict")
+PENDING_FIELD = re.compile(r"^pending (\S+)$")
+
+
+def known_rules(root):
+    """Rule ids a record may cite: ux-principles 1..54 and the spec's ids (A-7, K-3, L-1…)."""
+    spec = root / "docs/design/spec.md"
+    ids = set(re.findall(r"^\| ([A-Z]{1,2}-\d+) \|", spec.read_text(), re.M)) if spec.is_file() else set()
+    return ids | {str(n) for n in range(1, 55)}
+
+
+def machine_fields(el, surface, sites, runtime):
+    """What the generator writes for an element (scripts/ux_elements.mjs --records), from the two lists."""
+    r = runtime.get(el, {})
+    site = next((s for s in sites if s.get("el") == el), {})
+    runs = r.get("runs", [])
+    return {"surface": surface, "element": el, "role": r.get("role") or site.get("role") or site.get("tag", ""),
+            "states": runs, "themes": sorted({x.split("/")[1] for x in runs if "/" in x}),
+            "keyboard": r.get("keyboard", "not seen"), "name": r.get("names", [])}
+
+
+def guard_bases(root):
+    """The commits a guarded list is compared with: the merge-base with main and, on main itself, its parent.
+    Fails closed: a merge-base git cannot give is a finding, never a skipped comparison."""
+    mb = git(root, "merge-base", "HEAD", "main")
+    if mb.returncode != 0:
+        return None
+    bases = [mb.stdout.strip()]
+    if bases[0] == git(root, "rev-parse", "HEAD").stdout.strip():
+        parent = git(root, "rev-parse", "--verify", "-q", "HEAD~1")
+        if parent.returncode == 0:
+            bases.append(parent.stdout.strip())
+    return bases
+
+
+def at_commit(root, commit, path):
+    """A file's text at a commit; None when the commit has no such file (an error of git raises)."""
+    if git(root, "cat-file", "-e", f"{commit}:{path}").returncode != 0:
+        return None
+    shown = git(root, "show", f"{commit}:{path}")
+    if shown.returncode != 0:
+        raise RuntimeError(f"git show {commit}:{path}: {shown.stderr.strip()}")
+    return shown.stdout
+
+
+def finding_values(findings):
+    """{(check, el, kind, run): measured} of findings.json."""
+    return {(f["check"], f["el"], f.get("kind", ""), run): v for f in findings for run, v in f.get("runs", {}).items()}
+
+
+FILED_BLOCK = re.compile(r"(?<![\w-])([A-Z][A-Za-z0-9]*\d(?:-(?:[0-9]+[a-z]?|[A-Z]))?)(?![\w-])")
+
+
+def hand_filed(finding, known):
+    """A finding filed by a person: `filed` names a listed block or one of its steps (« 2026-11-29 UX1-1 … »)."""
+    text = finding.get("filed")
+    return isinstance(text, str) and any(filed(m, known) for m in FILED_BLOCK.findall(text))
+
+
+def check_ui_guards(root, known):
+    """The lists of docs/ux/elements/ that may only shrink, against the merge-base and, on main, the parent: a
+    finding (check, element, kind, run) not at the base unless its entry is filed by hand (`filed`, naming a listed
+    block), a value lower than the base's, a new key of `[excluded]` or `[not_visual]` (UX1-0a review, item 1)."""
+    import tomllib
+    elements = root / "docs/ux/elements"
+    bases = guard_bases(root)
+    if bases is None:
+        return ["docs/ux/elements: no merge-base with main to compare the guarded lists with"]
+    found = []
+    findings_path = elements / "findings.json"
+    findings = json.loads(findings_path.read_text()) if findings_path.is_file() else []
+    now = finding_values(findings)
+    hand = {(f["check"], f["el"], f.get("kind", "")) for f in findings if hand_filed(f, known)}
+    surfaces_path = elements / "surfaces.toml"
+    surfaces = tomllib.loads(surfaces_path.read_text()) if surfaces_path.is_file() else {}
+    for base in bases:
+        was_text = at_commit(root, base, "docs/ux/elements/findings.json")
+        if was_text is not None:
+            was = finding_values(json.loads(was_text))
+            found += [f"docs/ux/elements/findings.json: {k} is new since {base[:10]}; a defect is filed by hand (`filed`)"
+                      for k in sorted(now.keys() - was.keys(), key=str) if k[:3] not in hand]
+            found += [f"docs/ux/elements/findings.json: {k} got worse since {base[:10]} ({was[k]} -> {v})"
+                      for k, v in sorted(now.items(), key=str) if k in was and v < was[k] - 0.01]
+        was_surfaces = at_commit(root, base, "docs/ux/elements/surfaces.toml")
+        if was_surfaces is not None:
+            old = tomllib.loads(was_surfaces)
+            for table in ("excluded", "not_visual"):
+                found += [f"docs/ux/elements/surfaces.toml [{table}] {k}: new since {base[:10]} (the list only shrinks)"
+                          for k in sorted(set(surfaces.get(table, {})) - set(old.get(table, {})))]
+    return found
+
+
+def runtime_of(runtime, surface):
+    """The runtime elements seen in a surface's runs (a run is `state/theme/width/engine`, a state `surface.name`)."""
+    return {el: e for el, e in runtime.items() if any(r.split("/")[0].split(".")[0] == surface for r in e.get("runs", []))}
+
+
+def check_ui_elements(root, known):
+    elements = root / "docs/ux/elements"
+    if not (elements / "static.json").is_file():
+        return []
+    import tomllib
+    found = check_ui_guards(root, known)
+    sites = json.loads((elements / "static.json").read_text())["sites"]
+    runtime_path = elements / "runtime.json"
+    runtime = json.loads(runtime_path.read_text()) if runtime_path.is_file() else {}
+    rules = known_rules(root)
+    surfaces_path = elements / "surfaces.toml"
+    surfaces = tomllib.loads(surfaces_path.read_text()).get("surface", {}) if surfaces_path.is_file() else {}
+    for surface, spec in surfaces.items():
+        mine = [s for s in sites if s["file"].startswith(tuple(spec.get("files", [])))]
+        seen = runtime_of(runtime, surface)
+        els = {s["el"] for s in mine if s.get("el") and not s["el"].startswith("{")} | set(seen)
+        path = root / "docs/ux/inventory" / f"{surface}.toml"
+        rel = path.relative_to(root)
+        records = tomllib.loads(path.read_text()) if path.is_file() else {}
+        found += [f"{rel}: no record for {el} — run node scripts/ux_elements.mjs --records" for el in sorted(els - set(records))]
+        found += [f"{rel}: record {el} has no element left — remove it" for el in sorted(set(records) - els)]
+        for el in sorted(els & set(records)):
+            rec = records[el]
+            for field in RECORD_MACHINE + RECORD_HUMAN:
+                value = rec.get(field)
+                if value is None or value == "" or (field in RECORD_HUMAN and value == []):
+                    found.append(f"{rel}: {el}: field « {field} » empty")
+                elif isinstance(value, str) and (m := PENDING_FIELD.match(value)) and not filed(m.group(1), known):
+                    found.append(f"{rel}: {el}: « {value} » names no block of PROGRESS.md")
+            found += [f"{rel}: {el}: unknown rule id « {r} »" for r in rec.get("rules", []) if str(r) not in rules]
+            want = machine_fields(el, surface, mine, seen)
+            found += [f"{rel}: {el}: {k} = {rec.get(k)!r} differs from the lists ({v!r}) — run node scripts/ux_elements.mjs --records"
+                      for k, v in want.items() if rec.get(k) != v]
+    return found
+
+
 # ── driver ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def inventory(root, now=None, gh_run=None):
@@ -437,6 +581,7 @@ def inventory(root, now=None, gh_run=None):
         "git": check_git(root, known, progress, now),
         "ci": ci,
         "deferred": check_deferred(root),
+        "ui-elements": check_ui_elements(root, known),
     }
     return results, notices
 

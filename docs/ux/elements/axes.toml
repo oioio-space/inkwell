@@ -1,0 +1,5 @@
+# The axes common to every surface (UX1-0a, H-4; UX1 plan §4.3). UX1-0b adds the locale, UX1-0c motion, network,
+# people and role; UX1-B the widths 900, 560 and 360 px.
+[axes]
+theme = ["light", "dark"]
+width = [1280, 640]

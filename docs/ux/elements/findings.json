@@ -1,0 +1,1038 @@
+[
+  {
+    "check": "H-10",
+    "el": "files.file",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.bar",
+    "kind": "arrows",
+    "block": "UX1-1",
+    "limit": 14,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 1,
+      "shell.document/dark/640/webkit": 1,
+      "shell.document/light/1280/chromium": 1,
+      "shell.document/light/1280/webkit": 1,
+      "shell.insert-menu/dark/640/chromium": 1,
+      "shell.insert-menu/dark/640/webkit": 1,
+      "shell.insert-menu/light/1280/chromium": 1,
+      "shell.insert-menu/light/1280/webkit": 1,
+      "shell.main-menu/dark/1280/chromium": 1,
+      "shell.main-menu/dark/1280/webkit": 1,
+      "shell.main-menu/light/640/chromium": 1,
+      "shell.main-menu/light/640/webkit": 1
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.bold",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 1.57
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.code",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.codeblock",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.formula",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.italic",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.link",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.ol",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.quote",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.strike",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.table",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.ul",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.format.underline",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.heading",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 1.52,
+      "shell.main-menu/light/640/webkit": 0.91
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "format.more",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 1.2
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "header.people",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "header/end.app.preview",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "header/end.app.review",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "header/end.app.share",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "header/end.typst.present",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "header/start.app.sidebar",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "insert.format.insert-figure",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/light/1280/chromium": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "insert.format.insert-image",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "insert.menu",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0.04,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0.48,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 1.12
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "main.app.toolbar",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "menu.main",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "palette.dialog",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.palette/dark/640/webkit": 2.63,
+      "shell.palette/light/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "palette.input",
+    "kind": "indicator",
+    "block": "UX1-1",
+    "limit": 3,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.palette/dark/640/chromium": 0,
+      "shell.palette/dark/640/webkit": 0,
+      "shell.palette/light/1280/chromium": 0,
+      "shell.palette/light/1280/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "palette.list",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.palette/dark/640/chromium": 0,
+      "shell.palette/light/1280/chromium": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "status.problems",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "status.words",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-10",
+    "el": "status.zoom",
+    "kind": "indicator",
+    "block": "FOC1",
+    "cause": "--focus-ring",
+    "limit": 3,
+    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-7",
+    "el": "header.status",
+    "kind": "unmeasured",
+    "block": "UX1-1",
+    "limit": 4.5,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-7",
+    "el": "header.subtitle",
+    "kind": "unmeasured",
+    "block": "UX1-1",
+    "limit": 4.5,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-7",
+    "el": "header.title",
+    "kind": "unmeasured",
+    "block": "UX1-1",
+    "limit": 4.5,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-7",
+    "el": "palette.input",
+    "kind": "contrast",
+    "block": "UX1-1",
+    "limit": 4.5,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.palette/dark/640/chromium": 2.53,
+      "shell.palette/light/1280/chromium": 3.5,
+      "shell.palette/light/1280/webkit": 1.78
+    }
+  },
+  {
+    "check": "H-7",
+    "el": "palette.option",
+    "kind": "contrast",
+    "block": "UX1-1",
+    "limit": 4.5,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.palette/light/1280/chromium": 4.4,
+      "shell.palette/light/1280/webkit": 4.4
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-attach",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-bibliography",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-cite",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-csv-table",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-data",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-figure",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-footnote",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-image",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-include",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-outline",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-pagebreak",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "insert.format.insert-ref",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 24,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.insert-menu/dark/640/chromium": 17.5,
+      "shell.insert-menu/dark/640/webkit": 17.5,
+      "shell.insert-menu/light/1280/chromium": 17.5,
+      "shell.insert-menu/light/1280/webkit": 17.5
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "status.problems",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 34,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 28,
+      "shell.document/dark/640/webkit": 28,
+      "shell.document/light/1280/chromium": 28,
+      "shell.document/light/1280/webkit": 28,
+      "shell.insert-menu/dark/640/chromium": 28,
+      "shell.insert-menu/dark/640/webkit": 28,
+      "shell.insert-menu/light/1280/chromium": 28,
+      "shell.insert-menu/light/1280/webkit": 28,
+      "shell.main-menu/dark/1280/chromium": 28,
+      "shell.main-menu/dark/1280/webkit": 28,
+      "shell.main-menu/light/640/chromium": 28,
+      "shell.main-menu/light/640/webkit": 28
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "status.words",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 34,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 28,
+      "shell.document/dark/640/webkit": 28,
+      "shell.document/light/1280/chromium": 28,
+      "shell.document/light/1280/webkit": 28,
+      "shell.insert-menu/dark/640/chromium": 28,
+      "shell.insert-menu/dark/640/webkit": 28,
+      "shell.insert-menu/light/1280/chromium": 28,
+      "shell.insert-menu/light/1280/webkit": 28,
+      "shell.main-menu/dark/1280/chromium": 28,
+      "shell.main-menu/dark/1280/webkit": 28,
+      "shell.main-menu/light/640/chromium": 28,
+      "shell.main-menu/light/640/webkit": 28
+    }
+  },
+  {
+    "check": "H-8",
+    "el": "status.zoom",
+    "kind": "target",
+    "block": "UX1-1",
+    "limit": 34,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 28,
+      "shell.document/dark/640/webkit": 28,
+      "shell.document/light/1280/chromium": 28,
+      "shell.document/light/1280/webkit": 28,
+      "shell.insert-menu/dark/640/chromium": 28,
+      "shell.insert-menu/dark/640/webkit": 28,
+      "shell.insert-menu/light/1280/chromium": 28,
+      "shell.insert-menu/light/1280/webkit": 28,
+      "shell.main-menu/dark/1280/chromium": 28,
+      "shell.main-menu/dark/1280/webkit": 28,
+      "shell.main-menu/light/640/chromium": 28,
+      "shell.main-menu/light/640/webkit": 28
+    }
+  },
+  {
+    "check": "H-9",
+    "el": "files.file",
+    "kind": "label-in-name",
+    "block": "UX1-1",
+    "limit": 1,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-9",
+    "el": "format.heading",
+    "kind": "label-in-name",
+    "block": "UX1-1",
+    "limit": 1,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-9",
+    "el": "header.people",
+    "kind": "label-in-name",
+    "block": "UX1-1",
+    "limit": 1,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "H-9",
+    "el": "status.problems",
+    "kind": "label-in-name",
+    "block": "UX1-1",
+    "limit": 1,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.document/dark/640/chromium": 0,
+      "shell.document/dark/640/webkit": 0,
+      "shell.document/light/1280/chromium": 0,
+      "shell.document/light/1280/webkit": 0,
+      "shell.insert-menu/dark/640/chromium": 0,
+      "shell.insert-menu/dark/640/webkit": 0,
+      "shell.insert-menu/light/1280/chromium": 0,
+      "shell.insert-menu/light/1280/webkit": 0,
+      "shell.main-menu/dark/1280/chromium": 0,
+      "shell.main-menu/dark/1280/webkit": 0,
+      "shell.main-menu/light/640/chromium": 0,
+      "shell.main-menu/light/640/webkit": 0
+    }
+  },
+  {
+    "check": "UF-1",
+    "el": "palette.option",
+    "kind": "axe:color-contrast",
+    "block": "UX1-1",
+    "limit": 1,
+    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "runs": {
+      "shell.palette/light/1280/chromium": 0,
+      "shell.palette/light/1280/webkit": 0
+    }
+  }
+]

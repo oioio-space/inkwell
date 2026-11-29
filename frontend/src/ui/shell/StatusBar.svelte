@@ -55,7 +55,7 @@ const bar: StatusBarProps = $derived({
 const layout = $derived(statusLayout(statusOf(), width <= 640));
 </script>
 
-<footer class="bot" aria-label={t("status.bar")} bind:clientWidth={width}>
+<footer data-el="status.bar" class="bot" aria-label={t("status.bar")} bind:clientWidth={width}>
   {#each layout.start as item (item.id)}<StatusSlot {item} {bar} />{/each}
   <span class="sp"></span>
   {#each layout.end as item (item.id)}<StatusSlot {item} {bar} />{/each}

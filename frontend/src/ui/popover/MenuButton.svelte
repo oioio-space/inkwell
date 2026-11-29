@@ -21,6 +21,7 @@ let {
   children,
   onclose,
   tooltip,
+  ...rest
 }: {
   /** Accessible name of the panel. */
   label: string;
@@ -37,6 +38,8 @@ let {
   children: Snippet<[{ close: (refocus?: boolean) => void }]>;
   onclose?: () => void;
   tooltip?: Snippet;
+  /** `data-*` attributes of the button (its `data-el`, UX1-0a). */
+  [key: `data-${string}`]: string | undefined;
 } = $props();
 
 let button: HTMLButtonElement | undefined = $state();
@@ -134,6 +137,7 @@ function outside(e: PointerEvent) {
 <div class="anchor">
   <button
     bind:this={button}
+    {...rest}
     type="button"
     class={["fb", "lbl", triggerClass]}
     class:on={open}
@@ -155,7 +159,7 @@ function outside(e: PointerEvent) {
     {@render tooltip()}
   {/if}
   {#if open}
-    <div
+    <div data-el={`${rest["data-el"]}.panel`}
       bind:this={panel}
       class={["pop", up ? "above" : "below", align]}
       {role}

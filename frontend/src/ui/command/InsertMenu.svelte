@@ -194,7 +194,7 @@ function kindHint(item: InsertItem): MessageKey {
 }
 </script>
 
-<MenuButton bind:open label={t("insert.menu")} width={520} align="start" onclose={reset}>
+<MenuButton data-el="insert.menu" bind:open label={t("insert.menu")} width={520} align="start" onclose={reset}>
   {#snippet trigger()}
     <Icon name="plus" />
     <span>{t("insert.button")}</span>
@@ -211,10 +211,10 @@ function kindHint(item: InsertItem): MessageKey {
           {@const described = [desc && `insert-desc-${e.item}`, syntax && `insert-syntax-${e.item}`]}
           <!-- The item is its command (named by its label, WCAG 2.5.3); its description and syntax
                sit beside it in the row, described by them, and the row is its hit area. -->
-          <div class="mi two entry" role="none">
+          <div data-el={`insert.${e.command.id}.row`} class="mi two entry" role="none">
             <CommandIcon icon={e.command.icon} lead />
             <span class="text">
-              <button
+              <button data-el={`insert.${e.command.id}`}
                 type="button"
                 class="hit"
                 role="menuitem"
@@ -235,14 +235,14 @@ function kindHint(item: InsertItem): MessageKey {
         <p class="note sub" data-fixed="insert-note">{t(lang.note)}</p>
       {/if}
     {:else}
-      <button type="button" class="mi back" role="menuitem" data-fixed="insert-back" onclick={reset}>
+      <button data-el="insert.back" type="button" class="mi back" role="menuitem" data-fixed="insert-back" onclick={reset}>
         <Icon name="back" />
         <span>{t("insert.back")}</span>
       </button>
       <div class="sep"></div>
       {#if step.kind === "nobib"}
         <p class="note" data-fixed="insert-nobib">{t("insert.nobib")}</p>
-        <button
+        <button data-el="insert.bib"
           type="button"
           class="mi"
           role="menuitem"
@@ -256,7 +256,7 @@ function kindHint(item: InsertItem): MessageKey {
         {@const item = step.item}
         <div class="cap">{t("insert.choose")}</div>
         {#each candidates(item) as f (f.path)}
-          <button type="button" class="mi" role="menuitem" data-fixed="insert-file" disabled={busy} onclick={() => pick(item, f, close)}>
+          <button data-el="insert.file" type="button" class="mi" role="menuitem" data-fixed="insert-file" disabled={busy} onclick={() => pick(item, f, close)}>
             <FileIcon path={f.path} />
             <span class="text">{f.path}</span>
           </button>
@@ -265,7 +265,7 @@ function kindHint(item: InsertItem): MessageKey {
         {/each}
       {:else}
         {@const item = step.item}
-        <form
+        <form data-el="insert.key-form"
           class="keyform"
           data-fixed="insert-keyform"
           onsubmit={(e) => {
@@ -275,12 +275,12 @@ function kindHint(item: InsertItem): MessageKey {
         >
           <label>
             <span class="cap">{t(item === "cite" ? "insert.key.cite" : "insert.key.ref")}</span>
-            <input bind:value={typed} spellcheck="false" autocomplete="off" />
+            <input data-el="insert.key-input" bind:value={typed} spellcheck="false" autocomplete="off" />
           </label>
-          <button type="submit" class="btn" disabled={!typed.trim()}>{t("insert.key.insert")}</button>
+          <button data-el="insert.key-insert" type="submit" class="btn" disabled={!typed.trim()}>{t("insert.key.insert")}</button>
         </form>
         {#each keys as k (k.key)}
-          <button type="button" class="mi" role="menuitem" data-fixed="insert-key" onclick={() => useKey(item, k.key, close)}>
+          <button data-el="insert.key" type="button" class="mi" role="menuitem" data-fixed="insert-key" onclick={() => useKey(item, k.key, close)}>
             <CommandIcon icon={iconOf(item)} lead />
             <span class="text mono">{k.key}</span>
             {#if k.hint}<span class="k">{k.hint}</span>{/if}

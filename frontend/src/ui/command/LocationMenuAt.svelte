@@ -106,14 +106,14 @@ function outside(e: PointerEvent) {
 
 <!-- A menu item closes the menu, then its command runs on the target; its icon, or a blank of its width. -->
 {#snippet item(c: Command)}
-  <CommandMenuItem id={c.id} close={onclose} {target} refocus={false}>
+  <CommandMenuItem data-el={`${location}.${c.id}`} id={c.id} close={onclose} {target} refocus={false}>
     {#snippet lead()}{#if c.icon}<CommandIcon icon={c.icon} lead />{:else}<span class="blank"></span>{/if}{/snippet}
   </CommandMenuItem>
 {/snippet}
 
 <svelte:window onpointerdown={outside} />
 
-<div
+<div data-el={`${location}.menu`}
   bind:this={panel}
   class="pop ctx"
   role="menu"
@@ -130,7 +130,7 @@ function outside(e: PointerEvent) {
   {#if extensions.length > 0}
     <div class="sep" role="separator"></div>
     {#if nested}
-      <button
+      <button data-el={`${location}.extensions`}
         type="button"
         class="mi"
         role="menuitem"
@@ -144,7 +144,7 @@ function outside(e: PointerEvent) {
         <span class="chev"><Icon name="right" size={14} /></span>
       </button>
       {#if subOpen}
-        <div bind:this={sub} class="pop ctx sub" role="menu" aria-label={t("menu.extensions")} tabindex="-1">
+        <div data-el={`${location}.extensions-menu`} bind:this={sub} class="pop ctx sub" role="menu" aria-label={t("menu.extensions")} tabindex="-1">
           {#each extensions as c (c.id)}{@render item(c)}{/each}
         </div>
       {/if}

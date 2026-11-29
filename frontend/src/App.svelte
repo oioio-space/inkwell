@@ -695,7 +695,7 @@ onMount(() => {
     <ExternalBanner />
     <PresentBanner />
     <HistoryBars />
-    <main>
+    <main data-el="shell.main">
       <div class="pane side-source" class:projection={!mainFile}>
         {#if !mainFile}
           {#key workspace.current}
@@ -716,7 +716,7 @@ onMount(() => {
                 readImage={(path) => workspace.readImage(path)}
               />
             {:else}
-              <div class="file-view" tabindex="-1" role="status"><h2>{workspace.current}</h2><p>{t("file.loading")}</p></div>
+              <div data-el="shell.file-loading" class="file-view" tabindex="-1" role="status"><h2>{workspace.current}</h2><p>{t("file.loading")}</p></div>
             {/if}
           {/key}
         {:else if workspace.big && opening && shown}

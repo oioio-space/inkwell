@@ -4920,8 +4920,8 @@ clause = "EX0c2-E1"
 why = "a button that no location gives sits in the grid's bar"
 [[mutant.edit]]
 file = "frontend/src/ui/command/LocationToolbar.svelte"
-before = "<div class=\"toolbar\" role=\"toolbar\" aria-label={label} bind:clientWidth={width}>"
-after = "<div class=\"toolbar\" role=\"toolbar\" aria-label={label} bind:clientWidth={width}>\n  <button type=\"button\" class=\"fb\">x</button>"
+before = "class=\"toolbar\" role=\"toolbar\" aria-label={label} bind:clientWidth={width}>"
+after = "class=\"toolbar\" role=\"toolbar\" aria-label={label} bind:clientWidth={width}>\n  <button type=\"button\" class=\"fb\">x</button>"
 
 # Block EX0c3 (plan docs/plans/2026-11-25-ex0c3-insert-format.md §4): each breaks one rule F-n; `name` is the exact title
 # the gate's `frontend` criterion requires (MI9 is F-6's second). MI8 is the `playwright` kind: a menu item that no location
@@ -5635,3 +5635,204 @@ why = "the load of a peer is dropped while it still holds a slot: its next reque
 file = "internal/blob/service.go"
 before = "if l.slots--; l.slots == 0 {"
 after = "if l.slots--; l.slots != 0 {"
+
+# Block UX1-0a (docs/plans/2026-11-29-ux10-harness.md §5): each breaks one rule H-n of the proof harness; `name` is
+# the exact title of the Vitest test that must catch it; UA12 and UA13 break the real shell, caught by UX1-0a-E1.
+[[mutant]]
+id = "UA1"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-7 text and non-text contrast against the composited background"
+clause = "UX1-0a H-7"
+why = "body text judged against 3:1 instead of 4.5:1"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "return sizePx >= 24 || (sizePx >= 18.66 && weight >= 700) ? 3 : 4.5;"
+after = "return sizePx >= 24 || (sizePx >= 18.66 && weight >= 700) ? 3 : 3;"
+
+[[mutant]]
+id = "UA2"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-7 text and non-text contrast against the composited background"
+clause = "UX1-0a H-7"
+why = "large text decided by its size alone, the weight ignored"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "return sizePx >= 24 || (sizePx >= 18.66 && weight >= 700) ? 3 : 4.5;"
+after = "return sizePx >= 24 || sizePx >= 18.66 ? 3 : 4.5;"
+
+[[mutant]]
+id = "UA3"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-8 target size by context, as spec A-7 says"
+clause = "UX1-0a H-8"
+why = "the bar context ignored: 24 px accepted in a bar"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = 'if (ctx === "bar") return 34;'
+after = 'if (ctx === "bar") return 24;'
+
+[[mutant]]
+id = "UA4"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-9 every control has a name, and its visible label is in it"
+clause = "UX1-0a H-9"
+why = "the visible label is always taken as in the name"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = 'return l === "" || prepare(name).startsWith(l);'
+after = "return true;"
+
+[[mutant]]
+id = "UA5"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-9 every control has a name, and its visible label is in it"
+clause = "UX1-0a H-9"
+why = "a control without a name accepted"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "if (prepare(c.name) === \"\") f(\"no-name\", \"no accessible name\");"
+after = "if (false) f(\"no-name\", \"no accessible name\");"
+
+[[mutant]]
+id = "UA6"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-10 a focus stop shows a 2 px ring at 3:1 and is not hidden"
+clause = "UX1-0a H-10"
+why = "half the indicator area accepted: a 1 px ring passes"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "return strong >= need ? round(min) : round((NON_TEXT * strong) / need);"
+after = "return strong >= need / 2 ? round(min) : round((NON_TEXT * strong) / need);"
+
+[[mutant]]
+id = "UA7"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-10 a focus stop shows a 2 px ring at 3:1 and is not hidden"
+clause = "UX1-0a H-10"
+why = "a hidden focus stop accepted (2.4.11)"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "  if (!s.visible)\n"
+after = "  if (false)\n"
+
+[[mutant]]
+id = "UA8"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-5 a node without data-el, or a data-el twice outside a list, fails"
+clause = "UX1-0a H-5"
+why = "a data-el met twice outside an {#each} accepted"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "if (seen.has(n.el) && !eachLiterals.has(n.el))"
+after = "if (false && !eachLiterals.has(n.el))"
+
+[[mutant]]
+id = "UA9"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/static.test.ts"
+name = "UX1-0a H-1 the static list finds every interactive site and every call of a forwarding component"
+clause = "UX1-0a H-1"
+why = "the calls of a forwarding component are not listed"
+[[mutant.edit]]
+file = "frontend/src/ux/static.ts"
+before = 'const call = n.type === "Component" && forwards.has(n.name ?? "");'
+after = 'const call = false && forwards.has(n.name ?? "");'
+
+[[mutant]]
+id = "UA10"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/static.test.ts"
+name = "UX1-0a H-2 the pending list only shrinks"
+clause = "UX1-0a H-2"
+why = "a pending site not at the base accepted"
+[[mutant.edit]]
+file = "frontend/src/ux/static.ts"
+before = "if (e.count > was.count || (was.sites && added.length > 0))"
+after = "if (e.count > was.count)"
+
+[[mutant]]
+id = "UA11"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-12 a finding not listed fails, and a listed one no longer found fails"
+clause = "UX1-0a H-12"
+why = "a listed finding no longer found is kept"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "    if (!got.has(key))"
+after = "    if (false)"
+
+[[mutant]]
+id = "UA12"
+block = "UX1-0a"
+kind = "playwright"
+spec = "frontend/e2e/ux/elements.spec.ts"
+grep = "UX1-0a-E1"
+project = "chromium"
+error = "data-el"
+clause = "UX1-0a-E1"
+why = "LocationBar's data-el removed: the command buttons of the header and of every bar it draws carry none"
+[[mutant.edit]]
+file = "frontend/src/ui/command/LocationBar.svelte"
+before = "<CommandButton data-el={`${location}.${c.id}`} id={c.id} {target}><CommandIcon"
+after = "<CommandButton id={c.id} {target}><CommandIcon"
+
+[[mutant]]
+id = "UA13"
+block = "UX1-0a"
+kind = "playwright"
+spec = "frontend/e2e/ux/elements.spec.ts"
+grep = "UX1-0a-E1"
+project = "chromium"
+error = "focus"
+clause = "UX1-0a-E1"
+why = "the focus ring token emptied: no ring on any stop"
+[[mutant.edit]]
+file = "frontend/src/theme/tokens.css"
+before = "  --focus-ring: 2px solid color-mix(in srgb, var(--accent-bg) 75%, transparent);"
+after = "  --focus-ring: none;"
+
+[[mutant]]
+id = "UA14"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-7 the minimum over the pixels behind the text, alpha and ancestor opacity composited, disabled exempt"
+clause = "UX1-0a H-7"
+why = "the text's alpha and its ancestors' opacity ignored"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "const fg = { ...t.color, a: effectiveAlpha(t.color.a, t.opacities) };"
+after = "const fg = { ...t.color, a: 1 };"
+
+[[mutant]]
+id = "UA15"
+block = "UX1-0a"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "UX1-0a H-10 a box-shadow ring is read for its spread and composited colour, outline auto on pixels"
+clause = "UX1-0a H-10"
+why = "another element's pixels (a tooltip shown on focus) counted as the indicator"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "for (const [i, a, b] of pairs) if (!foreign.has(i)) out.push([a, b]);"
+after = "for (const [, a, b] of pairs) out.push([a, b]);"

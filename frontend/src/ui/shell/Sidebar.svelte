@@ -31,19 +31,19 @@ function toggle(path: string) {
 </script>
 
 <div class="head"><h2>{t("sidebar.title")}</h2></div>
-  <nav aria-label={t("sidebar.files")}>
+  <nav data-el="files.nav" aria-label={t("sidebar.files")}>
     <ul>
       {#each nodes as node (node.path)}
         <li style:--depth={node.depth}>
           {#if node.type === "folder"}
             {@const open = !collapsed.has(node.path)}
-            <button type="button" class="row folder" aria-expanded={open} onclick={() => toggle(node.path)}>
+            <button data-el="files.folder" type="button" class="row folder" aria-expanded={open} onclick={() => toggle(node.path)}>
               <span class="chev" class:open><Icon name="right" size={12} /></span>
               <FileIcon folder />
               <span class="name">{node.name}</span>
             </button>
           {:else}
-            <button
+            <button data-el="files.file"
               type="button"
               class="row"
               class:sel={node.path === current}

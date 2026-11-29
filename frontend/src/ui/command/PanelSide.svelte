@@ -88,7 +88,7 @@ function reachable(node: HTMLElement) {
 </script>
 
 {#if ready}
-  <aside
+  <aside data-el={`panels.${side}`}
     bind:this={aside}
     class={side === "end" ? "drawer" : "side"}
     aria-label={label}
@@ -99,12 +99,12 @@ function reachable(node: HTMLElement) {
   >
     {#if shown.length === 1 && shown[0]}
       {@const Body = bodyOf(shown[0])}
-      {#if Body}<Body />{:else if panelFailed(shown[0])}<p class="failed" role="status">{t("panel.unavailable")}</p>{/if}
+      {#if Body}<Body />{:else if panelFailed(shown[0])}<p data-el={`panels.${side}.failed`} class="failed" role="status">{t("panel.unavailable")}</p>{/if}
     {:else}
-      <div class="tg tabs" role="tablist" aria-label={label} bind:this={tabs}>
+      <div data-el={`panels.${side}.tabs`} class="tg tabs" role="tablist" aria-label={label} bind:this={tabs}>
         {#each shown as p (p.id)}
           {@const on = p.id === current?.id}
-          <button
+          <button data-el={`panels.${side}.${p.id}`}
             type="button"
             role="tab"
             id="tab-{slug(p.id)}"
@@ -122,7 +122,7 @@ function reachable(node: HTMLElement) {
       {#each shown as p (p.id)}
         {@const Body = bodyOf(p)}
         <div class="panel" role="tabpanel" id={slug(p.id)} aria-labelledby="tab-{slug(p.id)}" hidden={p.id !== current?.id} use:reachable>
-          {#if Body}<Body />{:else if panelFailed(p)}<p class="failed" role="status">{t("panel.unavailable")}</p>{/if}
+          {#if Body}<Body />{:else if panelFailed(p)}<p data-el={`panels.${side}.${p.id}.failed`} class="failed" role="status">{t("panel.unavailable")}</p>{/if}
         </div>
       {/each}
     {/if}

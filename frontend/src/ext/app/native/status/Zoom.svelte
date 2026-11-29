@@ -24,12 +24,12 @@ const atBound = (id: string) =>
 const stay = () => {};
 </script>
 
-<MenuButton bind:open label={t("zoom.menu")} up align="end" width={260} triggerClass="zoom">
+<MenuButton data-el="status.zoom" bind:open label={t("zoom.menu")} up align="end" width={260} triggerClass="zoom">
   {#snippet trigger()}<span data-testid="text-zoom">{level} %</span>{/snippet}
   {#snippet children()}
     <div class="cap">{t("zoom.title")}</div>
     {#each items as c (c.id)}
-      <CommandMenuItem id={c.id} close={stay} disabled={atBound(c.id)} />
+      <CommandMenuItem data-el={`zoom.${c.id}`} id={c.id} close={stay} disabled={atBound(c.id)} />
     {/each}
     <p class="line sub">{t("zoom.note")}</p>
   {/snippet}

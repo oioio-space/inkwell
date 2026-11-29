@@ -64,7 +64,7 @@ const languageName = $derived(t(lang.label as MessageKey));
 const locked = $derived(workspace.locked);
 </script>
 
-<div
+<div data-el="format.bar"
   class="tb"
   role="toolbar"
   aria-label={t("fmt.bar", { language: languageName })}
@@ -85,11 +85,11 @@ const locked = $derived(workspace.locked);
     />
   {/each}
   {#if hidden.length > 0}
-    <MenuButton bind:open={moreOpen} label={t("fmt.more")} name={t("fmt.more")} width={260} align="start">
+    <MenuButton data-el="format.more" bind:open={moreOpen} label={t("fmt.more")} name={t("fmt.more")} width={260} align="start">
       {#snippet trigger()}<Icon name="more" />{/snippet}
       {#snippet children({ close })}
         {#each hidden as item (item.command.id)}
-          <CommandMenuItem id={item.command.id} {close} {target} checked={pressed(item.feature)} refocus data-bar={item.feature}>
+          <CommandMenuItem data-el={`format.more.${item.command.id}`} id={item.command.id} {close} {target} checked={pressed(item.feature)} refocus data-bar={item.feature}>
             {#snippet lead()}<CommandIcon icon={item.command.icon} lead />{/snippet}
           </CommandMenuItem>
         {/each}

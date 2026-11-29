@@ -64,10 +64,10 @@ function lookOf(group: string) {
 }
 </script>
 
-<div class="toolbar" role="toolbar" aria-label={label} bind:clientWidth={width}>
+<div data-el={`${location}.toolbar`} class="toolbar" role="toolbar" aria-label={label} bind:clientWidth={width}>
   {#each shown as item, i (item.command.id)}
     {#if i > 0 && shown[i - 1]?.group !== item.group}<span class="vsep" aria-hidden="true"></span>{/if}
-    <CommandButton
+    <CommandButton data-el={`${location}.${item.command.id}`}
       id={item.command.id}
       {target}
       keepFocus
@@ -78,12 +78,12 @@ function lookOf(group: string) {
     </CommandButton>
   {/each}
   {#if hidden.length > 0}
-    <MenuButton bind:open={moreOpen} label={t("fmt.more")} name={t("fmt.more")} width={260} align="start">
+    <MenuButton data-el={`${location}.more`} bind:open={moreOpen} label={t("fmt.more")} name={t("fmt.more")} width={260} align="start">
       {#snippet trigger()}<Icon name="more" />{/snippet}
       {#snippet children({ close })}
         {#each hidden as item (item.command.id)}
           <!-- The menu closes without giving the text the focus: `after` says where it goes (the grid). -->
-          <CommandMenuItem
+          <CommandMenuItem data-el={`${location}.more.${item.command.id}`}
             id={item.command.id}
             {close}
             {target}

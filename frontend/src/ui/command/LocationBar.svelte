@@ -34,9 +34,9 @@ const look = (group: string) => spec?.groups.find((g) => g.id === group)?.look ?
 {#each shown as g (g.group)}
   {#each g.items as c (c.id)}
     {#if look(g.group) === "icon"}
-      <CommandButton id={c.id} {target}><CommandIcon icon={c.icon} /></CommandButton>
+      <CommandButton data-el={`${location}.${c.id}`} id={c.id} {target}><CommandIcon icon={c.icon} /></CommandButton>
     {:else}
-      <CommandButton id={c.id} {target} class={look(g.group) === "suggested" ? "sug" : labelClass}>{labelOf(c)}</CommandButton>
+      <CommandButton data-el={`${location}.${c.id}`} id={c.id} {target} class={look(g.group) === "suggested" ? "sug" : labelClass}>{labelOf(c)}</CommandButton>
     {/if}
   {/each}
 {/each}

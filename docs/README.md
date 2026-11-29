@@ -23,6 +23,8 @@ Règles de travail : [../CLAUDE.md](../CLAUDE.md). Tout fichier ou dossier ajout
 | Le protocole public | [protocol/](protocol/README.md) | spec normative, CDDL, TLA+, Alloy, vecteurs |
 | L'interface : règles, système visuel, vocabulaire | [ux-principles.md](ux-principles.md), [glossary.md](glossary.md), [design/](design/README.md) | |
 | Les parcours d'interface et leurs captures | [ux/](ux/) | rapports datés |
+| La liste des éléments de l'interface, leurs états et les constats acceptés | [ux/elements/](ux/elements/) | générés par `scripts/ux_elements.mjs`, `scripts/ux_states.py` et `frontend/e2e/ux/elements.spec.ts` (UX1-0a), sauf `surfaces.toml`, `axes.toml`, `pending.json` et `findings.json` |
+| Les fiches d'inspection des éléments | [ux/inventory/](ux/inventory/) | une par surface ; champs machine régénérés, champs humains écrits à UX1-A et UX1-D ; contrôle 8 de `scripts/inventory.py` |
 | Le plan détaillé d'un bloc et sa liste de restes | [plans/](plans/) | un fichier daté par bloc |
 | Les mesures de performance | [perf/](perf/) | rapports datés ; preuves des portes dans `gates/<lot>/` |
 | Les revues (Codex, tests) et leur couverture | [reviews/](reviews/codex-coverage.md) | |

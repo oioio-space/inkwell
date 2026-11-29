@@ -38,16 +38,16 @@ let {
 } = $props();
 </script>
 
-<header class="hb">
+<header data-el="header.bar" class="hb">
   <div class="start">
     <LocationBar location="header/start" />
-    <span class="status" data-status={status} role="status">
+    <span data-el="header.status" class="status" data-status={status} role="status">
       <span class="dot" aria-hidden="true"></span>{statusLabel(status, sending, slow)}
     </span>
   </div>
   <div class="ttl">
-    <h1>{title}</h1>
-    <small>{#if unsaved}<span class="unsaved" data-testid="unsaved-dot" role="img" aria-label={t("save.unsaved")} title={t("save.unsaved")}></span>{/if}{subtitle}</small>
+    <h1 data-el="header.title">{title}</h1>
+    <small data-el="header.subtitle">{#if unsaved}<span class="unsaved" data-testid="unsaved-dot" role="img" aria-label={t("save.unsaved")} title={t("save.unsaved")}></span>{/if}{subtitle}</small>
   </div>
   <div class="end">
     <LocationBar location="header/end" groups={["view"]} />
