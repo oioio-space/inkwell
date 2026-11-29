@@ -106,7 +106,6 @@ job_tmpdir() {
     exec {job_fd}<"$job_tmp"
     flock -n "$job_fd"
   fi
-  trap 'rm -rf -- "$job_tmp"' EXIT
   export TMPDIR="$job_tmp"
 }
 
@@ -114,13 +113,37 @@ slots="${INKWELL_HEAVY_SLOTS:-2}"
 mem="${INKWELL_HEAVY_MEM:-8G}"
 mkdir -p "$dir"
 
-# capped runs the command in its own memory-capped cgroup where user systemd exists.
+# The job's scope is stopped on every exit path (normal, failure, INT, TERM, HUP). A scope lives as long as any process is
+# in its cgroup, and systemd-run --scope only waits for the command itself: a child that detached (Playwright starts its
+# webServers each in its own session, and does not stop them when `timeout` signals it) outlived its job for 68 minutes
+# (block CI3d). Stopping the scope kills the whole control group (systemd.kill(5): a scope's processes are all killed).
+scope=""
+stop_scope() {
+  [[ -z $scope ]] || systemctl --user stop --quiet "$scope" 2>/dev/null || true
+  scope=""
+}
+cleanup() {
+  stop_scope
+  [[ -z ${job_tmp:-} ]] || rm -rf -- "$job_tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# capped runs the command in its own named, memory-capped cgroup scope where user systemd exists. It runs in the
+# background and is waited for, so a signal reaches the trap at once instead of after the command.
 capped() {
   if [[ -n "${CI:-}" ]] || ! systemctl --user show-environment >/dev/null 2>&1; then
     "$@"
-  else
-    systemd-run --user --scope --quiet --collect -p MemoryMax="$mem" -p MemorySwapMax=0 -- "$@"
+    return
   fi
+  scope="inkwell-heavy-$$-$RANDOM.scope"
+  systemd-run --user --scope --quiet --collect --unit="$scope" -p MemoryMax="$mem" -p MemorySwapMax=0 -- "$@" <&0 &
+  local rc=0
+  wait $! || rc=$?
+  stop_scope
+  return "$rc"
 }
 
 if ((exclusive)); then

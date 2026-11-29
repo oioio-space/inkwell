@@ -2504,6 +2504,26 @@
       "id": "be130d522fc44794ac5a271aff66314bb5967b78aaf4a3e91593bd1a2344804e",
       "reason": "scripts/inventory.py: gate dependency changed: check 8 « ui-elements » added (EL-1's static half, rule H-6 of UX1-0a; its permanent guards: the lists of docs/ux/elements only shrink), and filed() files a step of a listed block (-<number>[letter], -<capital>); checks 1..7 otherwise unchanged",
       "decision": "docs/plans/2026-11-29-ux10-harness.md"
+    },
+    {
+      "id": "8c8084e80f3ba082e27bc4882235ec328b884cea825388b158b847f788553667",
+      "reason": "scripts/heavy.sh now names its systemd scope and stops it on every exit path (EXIT, INT, TERM, HUP): systemd-run --scope waited only for the command, so a detached child (Playwright's webServers, each in its own session) survived `timeout` for 68 min (block CI3d); mise.toml - gate dependency changed: mise task test:py",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "d9d56dff18c5dbdea8a678db31a844adc51247185ca9c9af1a0a36516989e2a0",
+      "reason": "scripts/heavy.sh now names its systemd scope and stops it on every exit path (EXIT, INT, TERM, HUP): systemd-run --scope waited only for the command, so a detached child (Playwright's webServers, each in its own session) survived `timeout` for 68 min (block CI3d); mise.toml - timeout expression removed or rewritten: run = [\"cd scripts/perf && ../heavy.sh ",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "d3719ba6426fcf462865eab223bee508bcbf79f21975469ec3e557f05210fd3b",
+      "reason": "scripts/heavy.sh now names its systemd scope and stops it on every exit path (EXIT, INT, TERM, HUP): systemd-run --scope waited only for the command, so a detached child (Playwright's webServers, each in its own session) survived `timeout` for 68 min (block CI3d); scripts/heavy.sh - gate dependency changed",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "1440aaccfbaf50cc9a0a13f6657b5710e0f842d3e5921b6454cd957ee65ecf16",
+      "reason": "scripts/heavy.sh now names its systemd scope and stops it on every exit path (EXIT, INT, TERM, HUP): systemd-run --scope waited only for the command, so a detached child (Playwright's webServers, each in its own session) survived `timeout` for 68 min (block CI3d); scripts/heavy.sh - gate machinery changed",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

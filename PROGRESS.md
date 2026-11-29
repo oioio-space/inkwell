@@ -142,6 +142,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
+- run 46310557155 (`main`, `42f0da9`, `ci-e2e` WebKit: UX1-0a-E1 H-10 values of the overlay-covered `shell.main-menu` state differ on the runner; W58a-E2E flaky, the joiner's caret jumped to the start mid-typing) → FOC1 (H-10, FOC1r) and E2E1 (W58a, root cause being proven)
 - run 45601671496 (`main`, `4147534`, `ci-e2e` WebKit red: the palette's warm open over budget on the runner) and worktree `inkwell-ci-fix2` (its diagnosis) → PAL1
 - `candidate/pc1b` (`origin`, `dc55270`): GitHub run of PC1b + WC1 R14 + CI3 /tmp before `main`; delete once `main` is pushed → PC1b
 - `agent-a8b133d4e69426085` (branch `worktree-agent-a8b133d4e69426085`, uncommitted since 2026-11-13: presence, roster colours) → PR1 (its code)
