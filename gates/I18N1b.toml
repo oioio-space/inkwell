@@ -1,0 +1,465 @@
+# Written 2026-11-29 at step 1 of block I18N1-b, before any code.
+# I18N1-b: Go negotiates the interface language once (x/text/language, accepted at High confidence or better), its
+# chain ends in en then fr, the offered languages are the complete catalogs present; the person's choice in
+# Preferences, « Langue du système » by default, applied live in every window; <html lang dir> follows; Go-side texts
+# (coded errors, native.* texts, the .desktop file and the AppStream template generated from the catalogs).
+# Rigour: standard. Plans: docs/plans/2026-11-25-i18n1-languages.md (decisions) and
+# docs/plans/2026-11-29-i18n1b-language.md (contract, rules L-1..L-11, mutants LB1..LB14, what step 1 measured).
+# Witnesses: gates/I18N1b/WITNESSES.md. Shape from gates/I18N1ar.toml. Lessons applied: the mechanical criteria were
+# dry-run before this draft (the desktop generator prototype, the « old language left » e2e check, the Go and Node
+# direction vectors, the named-edit checks); `lint` and `test-py` are criteria; every frozen test the block touches is
+# a named edit checked exactly, every other one it could touch is checked unchanged.
+# Every long command is `timeout -k 10 N …/scripts/heavy.sh …` (the timeout covers the wait for a slot). No nested gate.
+# Declared changes (step plan §3): the close window and logout reason follow the language (French only today); a second
+# launch speaks the chosen language; the projection banner and the people dialog write a coded reason in the interface
+# language instead of Go's English text; <html lang> follows the language (fixed « fr » today). Named edits to frozen
+# tests: i18n/i18n1a.test.ts and test-setup.ts (each `Object.defineProperty(navigator, "language", { value: X,
+# configurable: true });` becomes `document.documentElement.lang = X;`), cmd/inkwell/wc1_native_gtk.go (the three
+# label constants become calls), e2e/i18n1a.spec.ts (its own instance instead of the shared Alice).
+# Amended 2026-11-29 after the blind pre-freeze review (gates/I18N1b/REVIEW.md: finding → change); not yet frozen.
+# Caps: 30 + 300 + (120 + 10) + (120 + 240 + 90) + 480 + (30 + 60) + 30 + (20 + 20 + 200) + (200 + 180) + 150 + 300
+# + 30 = 2610 s <= 2700 s (rule G-1). The order matters: `e2e` builds bin/inkwell-server and frontend/dist, which
+# `e2e-webkit` and `perf-start` use; `mutants` works on throwaway copies.
+max_minutes = 45
+raw_results = ["docs/plans/2026-11-29-i18n1b-language.md", "docs/plans/2026-11-25-i18n1-languages.md", "gates/I18N1b/*"]
+
+[[criteria]]
+# The decisions are written: the step plan has its rules L-1..L-11 and its sections; the main plan's I18N1-b line,
+# PROGRESS's I18N1 line and W88 name it; the step plan's §6 decisions are logged as I18N1-b's.
+id = "docs"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, sys
+bad = []
+step = pathlib.Path("docs/plans/2026-11-29-i18n1b-language.md")
+text = step.read_text() if step.is_file() else ""
+bad += [f"step plan row L-{i}" for i in range(1, 12) if f"\n| L-{i} |" not in text]
+bad += [f"step plan lacks « {h} »" for h in ("## 1. Contract", "## 3. Measured", "## 4. Mutants", "## Sources") if h not in text]
+main = pathlib.Path("docs/plans/2026-11-25-i18n1-languages.md").read_text()
+line = next((l for l in main.splitlines() if l.startswith("- **I18N1-b**")), "")
+if "2026-11-29-i18n1b-language.md" not in line:
+    bad.append("the main plan's I18N1-b line does not point at the step plan")
+prog = next((l for l in pathlib.Path("PROGRESS.md").read_text().splitlines() if l.lstrip().startswith("- **I18N1**")), "")
+if "2026-11-29-i18n1b-language.md" not in prog:
+    bad.append("PROGRESS's I18N1 line does not name the step plan")
+row = next((l for l in pathlib.Path("docs/exigences.md").read_text().splitlines() if l.startswith("| W88 |")), "")
+if "2026-11-29-i18n1b-language.md" not in row:
+    bad.append("requirement W88 does not name the step plan")
+dec = "\n".join(l for l in pathlib.Path("docs/autonomous-decisions.md").read_text().splitlines() if "→ I18N1-b" in l)
+for word in ("Accept-Language", "language.json", "embed", "pilot"):
+    if word not in dec:
+        bad.append(f"docs/autonomous-decisions.md lacks an I18N1-b row on « {word} »")
+sys.exit(f"I18N1b docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The Go and repository lint the push runs (`scripts/lint.sh`). A guard: green on the unchanged tree.
+id = "lint"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The Python tests of the tooling, the generator's L-11 tests among them: each named test is defined in a scripts/
+# *_test.py file that the test:py task runs (the task lists its files), so a green run means it passed. The file is
+# found by its definitions, not named here: gate-guard's self-test (part of test:py) requires every script a gate
+# names to exist, so naming a script the block creates would turn test:py red on main (found at step 1).
+id = "test-py"
+command = '''set -eu
+timeout -k 10 120 mise run test:py
+timeout -k 10 10 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+need = ["test_i18n1b_l11_generated_files_are_committed", "test_i18n1b_l11_a_complete_catalog_is_added_without_code"]
+run = " ".join(tomllib.load(open("mise.toml", "rb"))["tasks"]["test:py"]["run"])
+bad = []
+for n in need:
+    homes = [f for f in pathlib.Path("scripts").rglob("*_test.py") if re.search(rf"^\s*def {n}\(", f.read_text(), re.M)]
+    if not homes:
+        bad.append(f"{n}: defined in no scripts/**/*_test.py")
+    elif not any(f.as_posix() in run for f in homes):
+        bad.append(f"{n}: its file {homes[0]} is not run by the test:py task")
+sys.exit(f"I18N1b test-py: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Go: the touched packages and their consumers, every test, and each named rule test passed (absent fails); the
+# builds the gate cannot run (WC1's walk, Windows) at least vet. The server build's Accept-Language path is behind
+# `-tags server` (review major 1): its test runs in a tagged run of its own, and an untagged test proves the desktop
+# build ignores the header. Frozen tests: startup_test.go and restart_test.go unchanged (L-10: French texts
+# byte-identical), wc1_native_gtk.go exactly the named edit.
+id = "go"
+command = '''set -eu
+mkdir -p .task/i18n1b
+rm -f .task/i18n1b/go.json .task/i18n1b/go-server.json
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh bash -c 'go vet -tags server ./cmd/inkwell ./internal/app ./internal/i18n && go vet -tags wc1native ./cmd/inkwell && GOOS=windows CGO_ENABLED=0 go vet ./internal/i18n' > .task/i18n1b/vet.log 2>&1 || rc=$?
+rt=0
+timeout -k 10 240 ./scripts/heavy.sh go test -count=1 -json ./internal/i18n/... ./internal/app/... ./internal/bridge/... ./cmd/inkwell/... > .task/i18n1b/go.json 2>&1 || rt=$?
+ts=0
+timeout -k 10 90 ./scripts/heavy.sh go test -tags server -count=1 -json -run '^TestI18N1bL1ServerReadsAcceptLanguage$' ./internal/app > .task/i18n1b/go-server.json 2>&1 || ts=$?
+python3 -I - "$rc" "$rt" "$ts" <<'PY'
+import json, pathlib, re, subprocess, sys
+need = {
+    "TestI18N1bL1SystemListFollowsGettext": "internal/i18n",
+    "TestI18N1bL1ServerReadsAcceptLanguage": "internal/app server",
+    "TestI18N1bL1DesktopIgnoresAcceptLanguage": "internal/app",
+    "TestI18N1bL2NegotiationAcceptsHighConfidenceOnly": "internal/i18n",
+    "TestI18N1bL3ChainEndsInEnglishThenFrench": "internal/i18n",
+    "TestI18N1bL4OfferedAreTheCompleteCatalogs": "internal/i18n",
+    "TestI18N1bL5ChoiceIsKeptPerDevice": "internal/i18n",
+    "TestI18N1bL5SecondLaunchTellsInTheChosenLanguage": "cmd/inkwell",
+    "TestI18N1bL6PagesCarryTheAnswer": "internal/app",
+    "TestI18N1bL7SetSwitchesEveryWindow": "internal/app",
+    "TestI18N1bL9ErrorsCarryCodes": "internal/i18n",
+    "TestI18N1bL10NativeTextsAreSimpleAndIsolated": "internal/i18n",
+    "TestI18N1bL10CloseWindowSpeaksTheAnswer": "cmd/inkwell",
+    # guards, unchanged: the French and English start-up texts of OI and PC1a
+    "TestUnresponsiveTellsPerson": "cmd/inkwell",
+    "TestRestartFailureIsReported": "cmd/inkwell",
+}
+status, failed = {}, []
+for report, tag in ((".task/i18n1b/go.json", ""), (".task/i18n1b/go-server.json", " server")):
+    path = pathlib.Path(report)
+    for line in (path.read_text() if path.is_file() else "").splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+            if e["Action"] == "fail":
+                failed.append(f'{e.get("Package")}.{e["Test"]}{tag}')
+            if "/" not in e["Test"]:
+                status[(e["Test"], e.get("Package", "").removeprefix("github.com/oioio-space/inkwell/") + tag)] = e["Action"]
+        elif not e.get("Test") and e.get("Action") == "fail":
+            failed.append(f'{e.get("Package")}{tag}')
+bad = {n: status.get((n, p), "absent") for n, p in need.items() if status.get((n, p)) != "pass"}
+problems = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+show = lambda f: subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True, text=True).stdout
+for f in ("cmd/inkwell/startup_test.go", "cmd/inkwell/restart_test.go"):
+    if pathlib.Path(f).read_text() != show(f):
+        problems.append(f"{f} changed (frozen: OI's and PC1a's texts)")
+# Named edit: in WC1's walk the three label constants become calls, nothing else changes.
+f = "cmd/inkwell/wc1_native_gtk.go"
+old = show(f)
+want = re.sub(r"\b(savingLabel|retryLabel|forceLabel)\b(?!\()", r"\1()", old)
+new = pathlib.Path(f).read_text()
+if len(re.findall(r"\b(?:savingLabel|retryLabel|forceLabel)\b", old)) != 3:
+    problems.append(f"{f}: the three label uses not found at the merge-base")
+elif new not in (old, want):
+    problems.append(f"{f}: not exactly the named edit (savingLabel, retryLabel, forceLabel become calls)")
+if bad or failed or problems or sys.argv[1:] != ["0", "0", "0"]:
+    sys.exit(f"I18N1b go: vet exit {sys.argv[1]} (.task/i18n1b/vet.log), test exit {sys.argv[2]}, server test exit {sys.argv[3]}, rule tests {bad}, failed {failed[:20]}, {problems}")
+PY'''
+
+[[criteria]]
+# Biome, svelte-check and every Vitest test, from one JSON report: each named rule test passed (absent or skipped
+# fails), no test lost against the merge-base's count. Frozen tests: the named edit of i18n1a.test.ts and
+# test-setup.ts (language chosen by the page, not navigator.language), Preferences.test.ts and SearchPanel.test.ts
+# unchanged.
+id = "frontend"
+command = '''set -eu
+mkdir -p .task/i18n1b
+rm -f .task/i18n1b/vitest.json
+rc=0
+(cd frontend && timeout -k 10 480 ../scripts/heavy.sh bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json && pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner --reporter=json --outputFile=../.task/i18n1b/vitest.json') || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, re, subprocess, sys
+need = [
+    "I18N1b L-2 the front end takes Go's answer from the page and never negotiates",
+    "I18N1b L-3 a key missing from the active catalog follows the chain of the page",
+    "I18N1b L-4 the catalogs are found by file, with no list in code",
+    "I18N1b L-6 dir follows the language as Go computes it",
+    "I18N1b L-7 a change of language applies at once: texts, formatters, lang and dir",
+    "I18N1b L-7 a switch to A then B ends in B, whichever catalog loads first",
+    "I18N1b L-8 the language row offers the system's language first, then each complete language by its own name",
+    "I18N1b L-9 a coded Go error is written by the webview in its language",
+    "I18N1b L-10 isolation vectors shared with Go",
+    # guards: I18N1-a's start and fallback rules, through the named edit
+    "I18N1a I-6 the start loads the active catalog alone, another only when asked",
+    "I18N1a a key the active catalog lacks falls back to French, and production never throws",
+]
+BASE = 1535  # Vitest tests passed on the merge-base (witnesses); the block moves no test away
+report = pathlib.Path(".task/i18n1b/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": [], "numPassedTests": 0}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+problems = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+show = lambda f: subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True, text=True).stdout
+NAV = re.compile(r'Object\.defineProperty\(navigator, "language", \{ value: ([^,]+), configurable: true \}\);')
+for f, n in (("frontend/src/i18n/i18n1a.test.ts", 4), ("frontend/src/test-setup.ts", 1)):
+    old, new = show(f), pathlib.Path(f).read_text()
+    if len(NAV.findall(old)) != n:
+        problems.append(f"{f}: {n} navigator.language lines not found at the merge-base")
+    elif new not in (old, NAV.sub(r"document.documentElement.lang = \1;", old)):
+        problems.append(f"{f}: not exactly the named edit (navigator.language → document.documentElement.lang)")
+for f in ("frontend/src/ui/prefs/Preferences.test.ts", "frontend/src/ui/search/SearchPanel.test.ts"):
+    if pathlib.Path(f).read_text() != show(f):
+        problems.append(f"{f} changed")
+if r.get("numPassedTests", 0) < BASE:
+    problems.append(f"vitest passed {r.get('numPassedTests', 0)} < {BASE} on the merge-base")
+if bad or failed or problems or sys.argv[1] != "0":
+    sys.exit(f"I18N1b frontend: exit {sys.argv[1]}, rule tests {bad}, failed {failed[:20]}, {problems}")
+PY'''
+
+[[criteria]]
+# L-11 and L-9's codes: that the generator's files equal what it writes is test-py's named L-11 test (the generator is
+# not named here, test-py says why); here, the .desktop file and the AppStream template are byte-identical to the
+# merge-base's (fr and en: no visible change), the Go codes file carries Go's generated-code header, and the packages'
+# metadata still validates (desktop-file-validate, appstreamcli, through `mise run pkg:lint`, a guard).
+id = "generated"
+command = '''set -eu
+timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+bad = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+for f in ("build/linux/io.github.oioio_space.Inkwell.desktop", "build/linux/io.github.oioio_space.Inkwell.metainfo.xml.in"):
+    old = subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True).stdout
+    if pathlib.Path(f).read_bytes() != old:
+        bad.append(f"{f} differs from the merge-base")
+code = pathlib.Path("internal/i18n/codes_gen.go")
+if not code.is_file() or not re.search(r"^// Code generated by .+; DO NOT EDIT\.$", code.read_text(), re.M):
+    bad.append("internal/i18n/codes_gen.go absent or without Go's generated-code header")
+sys.exit(f"I18N1b generated: {bad}" if bad else 0)
+PY
+timeout -k 10 60 mise run pkg:lint'''
+
+[[criteria]]
+# Source rules (L-2, L-4, L-6, L-7, L-10): no navigator.language read and no `lang` constant outside tests; the
+# catalogs found by glob; every HTML page carries the placeholders; Go reads the catalogs by embed; no French literal
+# left in the Go texts of the start, the close window and the logout; native.* and desktop.* keys in both catalogs.
+id = "structure"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, re, sys
+bad = []
+src = [f for f in pathlib.Path("frontend/src").rglob("*") if f.suffix in (".ts", ".svelte")]
+code = [f for f in src if ".test." not in f.name and f.name != "test-setup.ts" and "testkit" not in f.name and "/testdata/" not in f.as_posix()]
+for f in code:
+    # comment lines aside (intl.ts's comment names navigator.language today, step 1)
+    s = "\n".join(l for l in f.read_text().splitlines() if not l.lstrip().startswith(("//", "*", "/*", "<!--")))
+    if re.search(r"navigator\.languages?\b", s):
+        bad.append(f"{f}: reads navigator.language (L-2)")
+    if re.search(r"import\s*(?:type\s*)?\{[^}]*\blang\b[^}]*\}\s*from\s*[\"'][./]*(?:[\w./]*/)?i18n(?:/index|/locale)?[\"']", s):
+        bad.append(f"{f}: imports the constant lang (L-7: uiLocale() at use)")
+    if re.search(r"export\s+(?:const|let)\s+lang\b|export\s*\{[^}]*\blang\b", s):
+        bad.append(f"{f}: exports a constant lang (L-7)")
+idx = pathlib.Path("frontend/src/i18n/index.ts").read_text()
+if "import.meta.glob(" not in idx or re.search(r"import\(\s*[\"']\./(?:fr|en)\.json", idx):
+    bad.append("i18n/index.ts: catalogs not found by import.meta.glob, or a catalog named in code (L-4)")
+for page in ("frontend/index.html", "frontend/restart.html"):
+    s = pathlib.Path(page).read_text()
+    for need in ('lang="__UI_LANG__"', 'dir="__UI_DIR__"', '<meta name="ui-locales" content="__UI_LOCALES__"'):
+        if need not in s:
+            bad.append(f"{page}: lacks {need} (L-6)")
+embeds = [f for f in pathlib.Path(".").glob("*.go") if "//go:embed frontend/src/i18n/*.json" in f.read_text()]
+if not embeds or any(f.read_text().startswith("//go:build") for f in embeds):
+    bad.append("no untagged root file embeds frontend/src/i18n/*.json (L-4)")
+# A French literal: one with a French letter or sign, or one of the three French texts without any (measured at step 1).
+LIT = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+FR = re.compile(r"[À-ÿ’«»]")
+PLAIN_FR = {"Enregistrement…", "Enregistrement interrompu", "Annuler"}
+for f in ("cmd/inkwell/startup.go", "cmd/inkwell/close_view.go", "cmd/inkwell/close_view_gtk.go", "cmd/inkwell/session_logout_linux.go"):
+    for n, line in enumerate(pathlib.Path(f).read_text().splitlines(), 1):
+        body = line.split("//", 1)[0] if not line.lstrip().startswith("//") else ""
+        if any(FR.search(s) or s in PLAIN_FR for s in LIT.findall(body)):
+            bad.append(f"{f}:{n} French literal (L-10: native.* keys)")
+go = "\n".join(p.read_text() for p in pathlib.Path("cmd/inkwell").glob("*.go"))
+if re.search(r"\bfunc messageFor\b|\bvar messages = map\[messageID\]", go):
+    bad.append("cmd/inkwell still has messageFor or its French/English table (L-10)")
+for loc in ("fr", "en"):
+    cat = json.loads(pathlib.Path(f"frontend/src/i18n/{loc}.json").read_text())
+    nat = [k for k in cat if k.startswith("native.")]
+    desk = [k for k in cat if k.startswith("desktop.")]
+    err = [k for k in cat if k.startswith("error.")]
+    if len(nat) < 20 or len(desk) < 9 or "error.internal" not in err:
+        bad.append(f"{loc}.json: {len(nat)} native.* (want >= 20), {len(desk)} desktop.* (want >= 9), error.internal {'error.internal' in err}")
+sys.exit(f"I18N1b structure: {len(bad)} problems: {bad[:60]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# A rule test that asserts nothing must fail the gate. Block I18N1b's mutants LB1..LB18 (scripts/netsim/mutants.toml,
+# written with the code, step plan §4): LB1..LB9 and LB15..LB17 kind go (internal/i18n, internal/app; LB15, the
+# desktop reading Accept-Language, is caught by the untagged desktop test), LB10..LB14 and LB18 kind vitest; each
+# names its rule's test (`test` for go, `name` for vitest), so only that test failing is a catch. The catalogue checks
+# clean. Cap from I18N1-a's measure (about 1 s per vitest mutant) and step 1's (a recompile of internal/app after an
+# edit, 2 s; the named test alone runs then).
+id = "mutants"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "I18N1b"}
+GO = {"LB1": ("internal/i18n", "L2"), "LB2": ("internal/i18n", "L1"), "LB3": ("internal/i18n", "L2"),
+      "LB4": ("internal/i18n", "L3"), "LB5": ("internal/i18n", "L4"), "LB6": ("internal/i18n", "L5"),
+      "LB7": ("internal/i18n", "L10"), "LB8": ("internal/app", "L6"), "LB9": ("internal/app", "L7"),
+      "LB15": ("internal/app", "L1"), "LB16": ("internal/i18n", "L9"), "LB17": ("internal/i18n", "L5")}
+VT = {"LB10": "L-7", "LB11": "L-7", "LB12": "L-9", "LB13": "L-8", "LB14": "L-2", "LB18": "L-7"}
+bad = []
+for mid, (pkg, rule) in GO.items():
+    m = ms.get(mid, {})
+    if m.get("kind") != "go" or m.get("retired") or m.get("pkg") != f"./{pkg}" or not m.get("test", "").strip("^$").startswith(f"TestI18N1b{rule}"):
+        bad.append(mid)
+for mid, rule in VT.items():
+    m = ms.get(mid, {})
+    if m.get("kind") != "vitest" or m.get("retired") or not m.get("test", "").startswith("frontend/src/") or not m.get("name", "").startswith(f"I18N1b {rule} "):
+        bad.append(mid)
+sys.exit(f"I18N1b mutants: entries missing or wrong: {bad}" if bad else 0)
+PY
+timeout -k 10 20 python3 -I scripts/netsim/mutants.py --check
+timeout -k 10 200 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py I18N1b LB1 LB2 LB3 LB4 LB5 LB6 LB7 LB8 LB9 LB10 LB11 LB12 LB13 LB14 LB15 LB16 LB17 LB18'''
+
+[[criteria]]
+# End to end in Chromium, first attempt only, nothing skipped: I18N1b-E1 (the setting: system French, switch to
+# English live with no French text left, kept over a reload, back to the system) and I18N1b-E2 (the served page for
+# several Accept-Language), each on its own instance; replayed: I18N1a-E1 and E2 (one catalog at start, now Go's
+# answer through Accept-Language), the palette (EX0b2-E1), the Preferences dialog (SAV-02), a second launch's message
+# (OI second launch), the bar and status bar (UI-03, UI-05, UI-07). None needs an environment variable. Named edit
+# (review major 2): I18N1a-E1/E2 typed into the shared Alice and SAV-02, after them, read that document and failed on
+# the unchanged tree; e2e/i18n1a.spec.ts now starts its own instance (startInstance on the spare port), nothing else
+# changes, checked exactly against the merge-base. Exclusive.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/i18n1b
+rm -f .task/i18n1b/e2e.json
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/i18n1b/e2e.json INKWELL_E2E_BROWSER=chromium timeout -k 10 180 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test i18n1b.spec.ts i18n1a.spec.ts ex0b2.spec.ts save.spec.ts openWith.spec.ts shell.spec.ts --grep "I18N1b-E[12]|I18N1a-E[12]|EX0b2-E1|SAV-02|OI second launch whose file|UI-0[357]" --reporter=json > /dev/null) || rc=$?
+python3 -I - "$rc" .task/i18n1b/e2e.json <<'PY'
+import json, pathlib, sys
+need = ["I18N1b-E1", "I18N1b-E2", "I18N1a-E1", "I18N1a-E2", "EX0b2-E1", "SAV-02", "OI second launch whose file",
+        "UI-03", "UI-05", "UI-07"]
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = [(s, "") for s in report["suites"]], []
+while suites:
+    s, outer = suites.pop()
+    title = outer if s["title"].endswith(".ts") else (outer + " " + s["title"]).strip()
+    suites.extend((x, title) for x in s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            ok = t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]
+            tests.append(((title + " " + spec["title"]).strip(), spec["title"], ok))
+bad = {}
+for n in need:
+    mine = [ok for full, own, ok in tests if any(x == n or x.startswith((n + " ", n + ":", n + ",")) for x in (full, own))]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+import subprocess
+f = "frontend/e2e/i18n1a.spec.ts"
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+old = subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True, text=True).stdout
+HEAD_OLD = """import type { Browser, Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import { clear, editor, typeAtEnd } from "./helpers";
+import { ALICE_URL } from "./ports";
+
+test.beforeEach(() => test.setTimeout(120_000));
+"""
+HEAD_NEW = """import type { ChildProcess } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Browser, Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import { clear, editor, typeAtEnd } from "./helpers";
+import { startInstance, stopInstance } from "./instance";
+import { SPARE_PORT, SPARE_URL } from "./ports";
+
+test.beforeEach(() => test.setTimeout(120_000));
+
+// Its own instance and profile (I18N1-b, review major 2): the shared instances keep nothing these tests type.
+let own: ChildProcess | undefined;
+test.beforeAll(async () => {
+  test.setTimeout(60_000);
+  own = await startInstance(SPARE_PORT, mkdtempSync(join(tmpdir(), "inkwell-e2e-i18n1a-")));
+});
+test.afterAll(async () => {
+  if (own) await stopInstance(own);
+});
+"""
+GOTO = ("await page.goto(ALICE_URL);", "await page.goto(SPARE_URL);")
+if old.count(HEAD_OLD) != 1 or old.count(GOTO[0]) != 1:
+    bad[f] = "the named edit's anchors not found once at the merge-base"
+elif pathlib.Path(f).read_text() not in (old, old.replace(HEAD_OLD, HEAD_NEW).replace(*GOTO)):
+    bad[f] = "not exactly the named edit (its own instance on the spare port)"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"I18N1b e2e: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# WebKit (the engine of the Linux build): I18N1b-E1, I18N1b-E2, I18N1a-E1 and E2 under `mise run e2e:webkit`
+# (Playwright's WebKit in its official container), first attempt only. Exclusive slot, reused by the nested heavy.sh.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/i18n1b
+rm -f .task/i18n1b/e2e-webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/i18n1b/e2e-webkit.json" timeout -k 10 150 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- i18n1b.spec.ts i18n1a.spec.ts --grep "I18N1b-E[12]|I18N1a-E[12]" --reporter=json > /dev/null || rc=$?
+python3 -I - "$rc" .task/i18n1b/e2e-webkit.json <<'PY'
+import json, pathlib, sys
+need = ["I18N1b-E1", "I18N1b-E2", "I18N1a-E1", "I18N1a-E2"]
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in need:
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"I18N1b e2e-webkit: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# No start-up cost: the answer comes in the page (no binding call before the catalog), the catalogs are found by glob.
+# scripts/perf/baseline.py (ADR 0038), paired against the merge-base build, 80 judged pairs, upper bound of the ratio
+# < 1.10, and the absolute budget. A guard: green on the unchanged tree.
+id = "perf-start"
+command = '''set -eu
+out="${INKWELL_PERF_OUT:-.task/i18n1b/perf}"
+mkdir -p "$out"
+INKWELL_PERF_OUT="$out" timeout -k 10 300 ./scripts/heavy.sh --exclusive python3 scripts/perf/baseline.py > "$out/baseline.log" 2>&1 || { tail -40 "$out/baseline.log"; exit 1; }
+python3 -I - "$out" <<'PY'
+import json, pathlib, subprocess, sys
+p = json.loads((pathlib.Path(sys.argv[1]) / "measurements.json").read_text())["PERF-START"]
+base = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+bad = []
+bad += [] if p.get("status") == "pass" else [f"status {p.get('status')}"]
+bad += [] if p.get("design") == "paired-randomized" else ["design"]
+bad += [] if p.get("reference", {}).get("commit") == base else ["reference is not the merge-base"]
+v = p.get("verdict", {})
+bad += [] if v.get("status") == "pass" and v.get("pairs") == 80 and v.get("upper", 9) < 1.10 else ["verdict"]
+bad += [] if p.get("budget", {}).get("status") == "pass" else ["budget"]
+sys.exit("I18N1b perf-start: " + ", ".join(bad) if bad else 0)
+PY'''
+exclusive = true
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+
+report = Path("gates/I18N1b/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("I18N1b /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("I18N1b /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"I18N1b /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"I18N1b /simplify review is empty under {heading}")
+PY'''
