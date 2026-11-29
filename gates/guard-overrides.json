@@ -2439,6 +2439,31 @@
       "id": "fd0e6c3db49969fe463546fa6e1e8a1158129241a9102642e9d46dd5f076b0cf",
       "reason": "mise.toml: the test:py run line rewritten by appending scripts/i18n_gen_test.py to its file list; its timeouts unchanged",
       "decision": "docs/plans/2026-11-29-i18n1b-language.md"
+    },
+    {
+      "id": "980bf2a82086871644c96df8fd8a7bc6bc650e82c12cb79bdff7216e5f5b938e",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (new ref to scripts/scratch_test.py, the tests of scripts/scratch.sh and scripts/tmp-usage.sh); TMP1 /tmp leaks (docs/plans/2026-11-29-tmp1-temp-leak.md); no criterion, threshold, timeout or skip changed",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "2b315606eeed344bc4270e8dc168f00f75118efc0a8c34b2ec8f1063c12ffa04",
+      "reason": "mise.toml: the test:py run line rewritten by inserting scripts/scratch_test.py in its file list; its timeouts unchanged; TMP1 /tmp leaks (docs/plans/2026-11-29-tmp1-temp-leak.md)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "646797a58009c66423f1ea761b84208c2307252fc820e8333186d8aaa4c6743b",
+      "reason": "scripts/heavy.sh: gate dependency changed — TMP1 /tmp leaks (docs/plans/2026-11-29-tmp1-temp-leak.md): job folders under the one disk scratch root ~/.cache/inkwell/scratch/heavy (slot names unchanged, CI3c; INKWELL_HEAVY_TMP for tests), unheld inkwell-job/slot folders left in /tmp reclaimed through scripts/reclaim-unheld.sh, tmp-usage.sh reports a filling /tmp; caps, slots and exclusivity unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "91cdf208efe279738478d1b3b3029d078242a787dd174ea9bb92f6cdbf3af188",
+      "reason": "scripts/heavy.sh: gate machinery changed — same edit (TMP1 /tmp leaks (docs/plans/2026-11-29-tmp1-temp-leak.md): job folders under ~/.cache/inkwell/scratch/heavy, legacy /tmp folders reclaimed, usage report); caps, slots and exclusivity unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "8c5c4397dbb62f31980f1579d3f226de77ed24a1782b5863ec4033da1f399244",
+      "reason": "scripts/heavy_tmpdir_test.py: gate dependency changed — TMP1 /tmp leaks (docs/plans/2026-11-29-tmp1-temp-leak.md): the fixture names its parent with INKWELL_HEAVY_TMP instead of TMPDIR (heavy.sh no longer takes TMPDIR as the parent); new class DiskParent (parent is the scratch root, slot name kept); every existing assertion unchanged",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

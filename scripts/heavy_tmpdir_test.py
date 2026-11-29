@@ -6,7 +6,8 @@ internal/typst...) rerun on every `mise run test`. What they prove: two jobs in 
 private (0700, owned), emptied at the start and removed at the end of each job; a job in another slot or an exclusive
 one sees another; INKWELL_TEST_NO_CACHE=1 or INKWELL_FORMAL_NO_CACHE=1 (set by scripts/gate.py) keeps today's unique
 folder, so a gate never reuses a Go test result through it; a slot folder that is a symlink, or held by a process
-left from a killed job, is never used.
+left from a killed job, is never used. Block TMP1 (docs/plans/2026-11-29-tmp1-temp-leak.md): the folder's parent is
+the scratch root on disk (~/.cache/inkwell/scratch/heavy), never the /tmp tmpfs.
 """
 import importlib.util
 import os
@@ -31,7 +32,7 @@ class JobTmpdir(unittest.TestCase):
         keep = ("PATH", "HOME", "USER", "LANG", "DBUS_SESSION_BUS_ADDRESS")
         self.env = {k: os.environ[k] for k in keep if k in os.environ}
         # Own slot locks, own temporary parent, no cgroup (CI unset keeps the TMPDIR logic under test).
-        self.env.update(XDG_RUNTIME_DIR=str(self.base / "run"), TMPDIR=str(self.parent), INKWELL_HEAVY_SLOTS="2",
+        self.env.update(XDG_RUNTIME_DIR=str(self.base / "run"), INKWELL_HEAVY_TMP=str(self.parent), INKWELL_HEAVY_SLOTS="2",
                         GOTMPDIR=str(self.base / "gotmp"), INKWELL_PERF_MAX_LOAD="1000")
 
     def job(self, script=SHOW, *, exclusive=False, **extra):
@@ -97,6 +98,22 @@ class JobTmpdir(unittest.TestCase):
         self.assertNotEqual(used, stable)
         self.assertTrue((stable / "busy").exists())
         self.assertEqual(stat.S_IMODE(stable.stat().st_mode), 0o700)
+
+
+class DiskParent(unittest.TestCase):
+    """TMP1: a job's TMPDIR lives on disk, under the scratch root of scripts/scratch.sh, whatever TMPDIR says.
+    A gremlins copy (2.6 GB) and 19 app profiles filled the 16 GB /tmp tmpfs."""
+
+    setUp = JobTmpdir.setUp
+
+    def test_the_parent_is_the_scratch_root_and_the_slot_name_is_kept(self):
+        env = {k: v for k, v in self.env.items() if k != "INKWELL_HEAVY_TMP"}
+        env.update(TMPDIR="/tmp", XDG_CACHE_HOME=str(self.base / "cache"))
+        out = subprocess.run([str(HEAVY), "bash", "-c", 'printf "%s\\n" "$TMPDIR"'], env=env, capture_output=True,
+                             text=True, timeout=60, check=True)
+        used = pathlib.Path(out.stdout.splitlines()[0])
+        self.assertEqual(used.parent, self.base / "cache/inkwell/scratch/heavy")
+        self.assertEqual(used.name, "inkwell-slot.0", "a stable slot name keeps Go's test cache (CI3c)")
 
 
 class GateBypass(unittest.TestCase):

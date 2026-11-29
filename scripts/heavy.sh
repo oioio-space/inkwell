@@ -62,7 +62,7 @@ if [[ -n "${INKWELL_HEAVY_HELD:-}" ]]; then
   exec "$@"
 fi
 
-# Each job gets its own TMPDIR, removed when the job ends. A job killed before it cleans up (SIGKILL, a test
+# Each job gets its own TMPDIR, on disk, removed when the job ends. A job killed before it cleans up (SIGKILL, a test
 # timeout's panic, the memory cap) used to leave its scratch in /tmp, a tmpfs, until reboot: 119 sidecar test
 # copies of 130 MB, Go fuzzing's 100 MB files, e2e profiles, Python temporary repositories (2026-11-23). The job
 # and its children hold a lock on the folder; a folder nobody holds any more, because its heavy.sh was killed
@@ -72,13 +72,19 @@ fi
 # result on the TMPDIR it read, so a name unique to each job made seven root packages rerun on every run (block
 # CI3c). INKWELL_TEST_NO_CACHE or INKWELL_FORMAL_NO_CACHE (set by scripts/gate.py) keeps a unique name, so a gate
 # never reuses a result through it; so does a slot folder that is a symlink, not ours, or held by a leftover process.
+# The folders live on disk, under the one scratch root that scripts/scratch.sh also uses (block TMP1,
+# docs/plans/2026-11-29-tmp1-temp-leak.md): a running job's scratch is bounded by the disk, not by the 16 GB /tmp
+# tmpfs (a gremlins copy took 2.6 GB of it). INKWELL_HEAVY_TMP names another parent (tests). Folders that heavy.sh
+# put in /tmp before TMP1 are reclaimed by the same lock rule.
 if [[ -z "${CI:-}" ]]; then
-  tmp_parent="${TMPDIR:-/tmp}"
-  while IFS= read -r -d '' stale; do
-    { exec {stale_fd}<"$stale"; } 2>/dev/null || continue
-    if flock -n "$stale_fd"; then rm -rf -- "$stale"; fi
-    exec {stale_fd}<&-
-  done < <(find "$tmp_parent" -maxdepth 1 -mindepth 1 -type d -name 'inkwell-job.*' -user "$(id -u)" -mmin +1 -print0 2>/dev/null)
+  tmp_parent="${INKWELL_HEAVY_TMP:-${XDG_CACHE_HOME:-$HOME/.cache}/inkwell/scratch/heavy}"
+  mkdir -p -- "$tmp_parent"
+  # shellcheck source=scripts/reclaim-unheld.sh
+  . "$(dirname -- "${BASH_SOURCE[0]}")/reclaim-unheld.sh"
+  reclaim_unheld "$tmp_parent" -maxdepth 1 -mindepth 1 -type d -name 'inkwell-job.*' -user "$UID" -mmin +1
+  [[ $tmp_parent -ef /tmp ]] ||
+    reclaim_unheld /tmp -maxdepth 1 -mindepth 1 -type d \( -name 'inkwell-job.*' -o -name 'inkwell-slot.*' \) -user "$UID" -mmin +1
+  "$(dirname -- "${BASH_SOURCE[0]}")/tmp-usage.sh" || true
 fi
 
 # lock_slot_tmpdir takes $job_tmp, the held slot's folder, for this job: ours, not a symlink, not locked by a process

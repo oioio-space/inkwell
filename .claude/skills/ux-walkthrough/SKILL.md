@@ -44,8 +44,11 @@ hard to find, it gives no feedback, the wording is wrong, or the flow dead-ends.
 ## Scenarios
 
 Each scenario plays out in the real app with 2–3 instances: `mise run e2e:build`, then the
-instances that the e2e config starts, or `mise run app:duo` for the desktop app. Scenarios
-follow the plan sections:
+instances that the e2e config starts, or `mise run app:duo` for the desktop app. Any other launch
+(a hand-written driver, a third instance) goes through `scripts/scratch.sh --app <name> <command>`: a
+fresh profile on disk, removed when the command ends; never `mkdtemp` in the scratchpad (/tmp is RAM,
+19 forgotten profiles of 131 MB filled it, block TMP1). Captures to keep go to `gates/<block>/ux/`.
+Scenarios follow the plan sections:
 - **S1, first launch:** create a project, write a title and a list, save.
 - **S2, invite:** invite Paul by code; Paul joins; both type; Paul uses Ctrl+Z.
 - **S3, formatting:** headings, bold, a code block, Insérer › image / joindre au PDF / renvoi.
