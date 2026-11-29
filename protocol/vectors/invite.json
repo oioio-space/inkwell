@@ -6,6 +6,7 @@
     {
       "id": "lobby-redeem-stranger-outstanding",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -33,6 +34,7 @@
     {
       "id": "lobby-redeem-stranger-no-ticket",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -60,6 +62,7 @@
     {
       "id": "lobby-redeem-visible",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -87,6 +90,7 @@
     {
       "id": "lobby-redeem-member-ticket-used",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -114,6 +118,7 @@
     {
       "id": "lobby-redeem-member-ticket-outstanding",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -141,6 +146,7 @@
     {
       "id": "lobby-ask-member-not-visible",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -168,6 +174,7 @@
     {
       "id": "lobby-redeem-member-too-large",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -195,6 +202,7 @@
     {
       "id": "lobby-ask-member-too-large",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -222,6 +230,7 @@
     {
       "id": "lobby-answer-accept-member-too-large",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "accept",
@@ -249,6 +258,7 @@
     {
       "id": "lobby-redeem-member-too-soon-too-large",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -276,6 +286,7 @@
     {
       "id": "lobby-redeem-too-large",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -303,6 +314,7 @@
     {
       "id": "lobby-redeem-sign-fails",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -330,6 +342,7 @@
     {
       "id": "lobby-redeem-slow-decision",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 10000,
         "end": "none",
@@ -357,6 +370,7 @@
     {
       "id": "lobby-redeem-just-in-time",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 9999,
         "end": "none",
@@ -384,6 +398,7 @@
     {
       "id": "lobby-redeem-no-ticket-too-large",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -411,6 +426,7 @@
     {
       "id": "lobby-redeem-member-welcome-too-soon",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -438,6 +454,7 @@
     {
       "id": "lobby-redeem-member-welcome-after-2s",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -465,6 +482,7 @@
     {
       "id": "lobby-hello-visible",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -492,6 +510,7 @@
     {
       "id": "lobby-hello-not-visible",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -519,6 +538,7 @@
     {
       "id": "lobby-hello-member-not-visible",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -546,6 +566,7 @@
     {
       "id": "lobby-ask-stranger-visible",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -573,6 +594,7 @@
     {
       "id": "lobby-ask-stranger-not-visible",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -600,6 +622,7 @@
     {
       "id": "lobby-ask-same-peer-waiting",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -627,6 +650,7 @@
     {
       "id": "lobby-ask-full",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "none",
@@ -654,6 +678,7 @@
     {
       "id": "lobby-answer-accept",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "accept",
@@ -681,6 +706,7 @@
     {
       "id": "lobby-answer-accept-member",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "accept",
@@ -708,6 +734,7 @@
     {
       "id": "lobby-answer-accept-too-large",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "accept",
@@ -735,6 +762,7 @@
     {
       "id": "lobby-answer-accept-sign-fails",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "accept",
@@ -762,6 +790,7 @@
     {
       "id": "lobby-answer-accept-slow",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 10000,
         "end": "accept",
@@ -789,6 +818,7 @@
     {
       "id": "lobby-answer-decline",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "decline",
@@ -816,6 +846,7 @@
     {
       "id": "lobby-answer-timeout",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "timeout",
@@ -843,6 +874,7 @@
     {
       "id": "lobby-answer-window",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "window",
@@ -870,6 +902,7 @@
     {
       "id": "lobby-answer-stream",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "elapsed_ms": 0,
         "end": "stream",
@@ -897,6 +930,7 @@
     {
       "id": "lobby-retry-redeem-first-loss",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 1,
         "elapsed_ms": 300,
@@ -917,6 +951,7 @@
     {
       "id": "lobby-retry-redeem-second-loss",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 2,
         "elapsed_ms": 2500,
@@ -937,6 +972,7 @@
     {
       "id": "lobby-retry-redeem-third-loss",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 3,
         "elapsed_ms": 7000,
@@ -957,6 +993,7 @@
     {
       "id": "lobby-retry-redeem-fourth-loss",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 4,
         "elapsed_ms": 15500,
@@ -977,6 +1014,7 @@
     {
       "id": "lobby-retry-redeem-deadline",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 2,
         "elapsed_ms": 26000,
@@ -997,6 +1035,7 @@
     {
       "id": "lobby-retry-redeem-deadline-edge",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 2,
         "elapsed_ms": 25999,
@@ -1017,6 +1056,7 @@
     {
       "id": "lobby-retry-redeem-refused",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 2,
         "elapsed_ms": 2500,
@@ -1037,6 +1077,7 @@
     {
       "id": "lobby-retry-redeem-welcome",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 2,
         "elapsed_ms": 2500,
@@ -1057,6 +1098,7 @@
     {
       "id": "lobby-retry-redeem-invalid-reply",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 1,
         "elapsed_ms": 300,
@@ -1077,6 +1119,7 @@
     {
       "id": "lobby-retry-ask-loss-after-wait",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 1,
         "elapsed_ms": 125000,
@@ -1097,6 +1140,7 @@
     {
       "id": "lobby-retry-ask-deadline",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 1,
         "elapsed_ms": 148000,
@@ -1117,6 +1161,7 @@
     {
       "id": "lobby-retry-ask-declined",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "attempts": 1,
         "elapsed_ms": 120050,

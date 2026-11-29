@@ -275,8 +275,9 @@ func TestInviteDeviceKeepsPerson(t *testing.T) {
 
 func TestLanAskAndAnswer(t *testing.T) {
 	a, _ := startRuntime(t, nil, true)
-	b, bDirs := startRuntime(t, nil, true)
-	if err := errors.Join(a.Node.LANError(), b.Node.LANError()); err != nil {
+	b, _ := startRuntime(t, nil, true)
+	c, cDirs := startRuntime(t, nil, true)
+	if err := errors.Join(a.Node.LANError(), b.Node.LANError(), c.Node.LANError()); err != nil {
 		t.Skipf("mDNS is not available here: %v", err)
 	}
 	if err := a.Session.SetVisible(true); err != nil {
@@ -286,16 +287,7 @@ func TestLanAskAndAnswer(t *testing.T) {
 		t.Fatal("not visible after SetVisible(true)")
 	}
 
-	var near []NearbyPerson
-	deadline := time.Now().Add(20 * time.Second)
-	for len(near) == 0 {
-		if near = b.Session.Nearby(t.Context()); len(near) == 0 {
-			if time.Now().After(deadline) {
-				t.Skip("mDNS multicast does not work on this machine")
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-	}
+	near := nearbyHost(t, b)
 	if near[0].Peer != a.Session.LocalPeer() || near[0].Title != "Mon livre" || near[0].Machine == "" {
 		t.Fatalf("Nearby() = %+v, want the host with its title", near)
 	}
@@ -321,21 +313,35 @@ func TestLanAskAndAnswer(t *testing.T) {
 		t.Error("a refused request made a member")
 	}
 
-	// Then accepts as a reader.
+	// Bob asking again within T_ask gets the same answer, the people not asked again: a lost
+	// Declined does not put the question again (rule IV-4).
+	_, err := b.Session.Ask(t.Context(), near[0].Peer, "Bob")
+	if r, ok := errors.AsType[*invite.RefusedError](err); !ok || r.Reason != invite.ReasonDeclined {
+		t.Errorf("IV-4 Ask() again after a decline = %v, want declined", err)
+	}
+	if reqs := a.Session.Requests(); len(reqs) != 0 {
+		t.Errorf("IV-4 a declined device asking again is shown to the people: Requests() = %+v", reqs)
+	}
+
+	// Then the host accepts another device as a reader.
+	near = nearbyHost(t, c)
 	resc := make(chan JoinResult, 1)
 	go func() {
-		res, err := b.Session.Ask(context.Background(), near[0].Peer, "Bob")
+		res, err := c.Session.Ask(context.Background(), near[0].Peer, "Carol")
 		resc <- res
 		errc <- err
 	}()
-	waitUntil(t, "the second request", func() bool { reqs = a.Session.Requests(); return len(reqs) == 1 })
+	waitUntil(t, "the second device's request", func() bool { reqs = a.Session.Requests(); return len(reqs) == 1 })
+	if reqs[0].Name != "Carol" || reqs[0].Peer != c.Session.LocalPeer() {
+		t.Errorf("Requests() = %+v, want Carol", reqs)
+	}
 	if err := a.Session.Answer(reqs[0].ID, "reader"); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-errc; err != nil {
 		t.Fatalf("Ask() accepted = %v", err)
 	}
-	if got := a.role(b); got != trust.RoleReader {
+	if got := a.role(c); got != trust.RoleReader {
 		t.Errorf("host sees the joiner as %v, want reader", got)
 	}
 	// As for an invitation text, the answer is held and Inkwell restarts on the joined project
@@ -343,16 +349,32 @@ func TestLanAskAndAnswer(t *testing.T) {
 	if res := <-resc; !res.Restart || res.Peer != a.Session.LocalPeer() || res.Folder != "Mon livre (2)" {
 		t.Errorf("J-1 a nearby device's answer is held for the restart: Ask() = %+v", res)
 	}
-	b = restartAfterJoin(t, b, bDirs.home, bDirs.proj)
-	if got, want := b.inv.currentList().Project(), a.inv.currentList().Project(); got != want {
+	c = restartAfterJoin(t, c, cDirs.home, cDirs.proj)
+	if got, want := c.inv.currentList().Project(), a.inv.currentList().Project(); got != want {
 		t.Errorf("J-1 the image the join restarted works on project %v, want the host's %v", got, want)
 	}
-	expectRepoUp(t, b, a.Node.Local())
+	expectRepoUp(t, c, a.Node.Local())
 	if err := a.Session.Answer(99, "reader"); err == nil {
 		t.Error("Answer(unknown request) = nil")
 	}
 	if err := a.Session.Answer(1, "owner"); err == nil {
 		t.Error("Answer(unknown role) = nil")
+	}
+}
+
+// nearbyHost waits until r sees a nearby host, and returns what it sees; it skips the test where
+// mDNS multicast does not work.
+func nearbyHost(t *testing.T, r *Runtime) []NearbyPerson {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if near := r.Session.Nearby(t.Context()); len(near) > 0 {
+			return near
+		}
+		if time.Now().After(deadline) {
+			t.Skip("mDNS multicast does not work on this machine")
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 

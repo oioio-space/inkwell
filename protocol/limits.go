@@ -113,6 +113,23 @@ const (
 	MaxLobbyReply = 262144
 	// LobbyProcessingTimeout is the time allowed to process a lobby request (§16, lobby row).
 	LobbyProcessingTimeout = 3 * time.Minute
+	// LobbyDecisionTimeout is D_dec: a decision that has not signed this long after its request was read (an Ask:
+	// after its acceptance) no longer signs and answers Failed (§16, lobby row; §8.2.1, rule IV-3).
+	LobbyDecisionTimeout = 10 * time.Second
+	// LobbyAskTimeout is T_ask: how long a stranger's Ask waits for a person's answer (§16, lobby row; rule IV-4).
+	LobbyAskTimeout = 2 * time.Minute
+	// LobbyWelcomeInterval is the least time between two Welcomes to one peer (§16, lobby row; rule IV-8).
+	LobbyWelcomeInterval = 2 * time.Second
+	// LobbyRetryAttempts is how many times a joiner sends one request, the first included (§16, lobby row; IV-5).
+	LobbyRetryAttempts = 4
+	// LobbyRetryDelay is the wait before the joiner's first retry, doubled before each next one: 2, 4 then 8 s (§16,
+	// lobby row; rule IV-5).
+	LobbyRetryDelay = 2 * time.Second
+	// LobbyRedeemDeadline is a Redeem's start budget from its first send, and each attempt's own deadline from its
+	// send (§16, lobby row; rules IV-5, IV-7).
+	LobbyRedeemDeadline = 30 * time.Second
+	// LobbyAskDeadline is an Ask's start budget and each attempt's deadline: T_ask + 30 s (§16, lobby row; IV-5, IV-7).
+	LobbyAskDeadline = LobbyAskTimeout + LobbyRedeemDeadline
 	// MaxHello is the maximum size of a HELLO message, in bytes (§16, HELLO row).
 	MaxHello = 1024
 	// HelloTimeout is the time allowed to complete the HELLO exchange (§16, HELLO row).

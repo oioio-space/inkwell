@@ -1170,7 +1170,10 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
      `4 Failed` ;
   5. consommer le ticket (Redeem), **dans la même étape** que l'ajout.
 
-  Un refus, à toute étape, laisse la liste et les tickets **exactement** comme avant. Une
+  Les étapes 3 et 4 se tiennent là où la liste change (ses changements y sont sérialisés) : juste
+  avant de signer, l'hôte vérifie encore le délai `D_dec` et la taille de l'étape 3 sur la liste
+  de cet instant, qu'un autre admin a pu faire grandir. Un refus, à toute étape, laisse la liste
+  et les tickets **exactement** comme avant. Une
   décision qui n'a pas signé dans `D_dec` = 10 s après la lecture de sa requête (Ask : après
   l'accord) ne signe plus et répond `4 Failed`. Une requête nouvelle d'un appareil **remplace**
   sa requête précédente que l'hôte n'a pas encore commencé à décider : celle-ci finit sans
@@ -1189,6 +1192,10 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
     réponse ni signature, et disparaît de la liste que voit la personne.
 
   Une réponse d'une personne à une demande finie est refusée localement ; elle ne signe rien.
+  Un appareil dont l'Ask a été refusé par une personne ou par `T_ask` reçoit, pendant `T_ask`
+  depuis ce refus, `2 Declined` à tout nouvel Ask, sans qu'on redemande aux personnes : un
+  `Declined` perdu ne fait pas reposer la question (IV-5 reprend l'Ask). L'hôte retient au plus
+  64 appareils, les plus anciens oubliés d'abord ; la fin de la fenêtre n'est pas retenue.
 
 #### 8.2.3 Côté de l'appareil qui rejoint (IV-5, IV-7)
 
@@ -1219,10 +1226,13 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   côté de celui qui rejoint : requête envoyée, réponse pas encore lue). Il la ferme quand
   l'échange finit. L'échange reste borné : 3 min de traitement chez l'hôte, le délai IV-5 chez
   l'autre.
-- **IV-8 (débit).** Un hôte envoie au plus **un Welcome par pair toutes les 2 s** ; une requête
-  qui en demanderait un plus tôt est réinitialisée sans réponse. Les reprises IV-5 (2 s au
-  moins) ne la rencontrent jamais ; un membre byzantin ne tire ainsi pas plus de 128 Kio/s de
-  liste d'un hôte par le salon.
+- **IV-8 (débit).** Un hôte envoie au plus **un Welcome par pair toutes les 2 s** parmi les
+  Welcome qu'un membre redemande (IV-2) ; une requête qui en demanderait un plus tôt est
+  réinitialisée sans réponse. Le Welcome d'une admission (celui qui suit la signature de l'ajout)
+  n'est pas compté : il n'est donné qu'une fois par admission, et la première reprise d'un
+  appareil dont ce Welcome s'est perdu, même aussitôt, doit avoir sa réponse. Les reprises IV-5
+  (2 s au moins) ne rencontrent pas la borne ; un membre byzantin ne tire ainsi pas plus de
+  128 Kio/s de liste d'un hôte par le salon, plus un Welcome par admission qu'un admin a voulue.
 
 #### 8.2.5 Machines à états
 
@@ -2561,7 +2571,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | accusé de session sync (§8.7) | 1 octet `0x01` ; ouverture et accusé en 15 s ; écriture de l'accusé en 15 s | par flux | refus, violation ou délai : flux réinitialisé, sa connexion fermée, elle seule (P-16), aucun événement | autre connexion utilisable (P-17), ou nouvelle connexion |
 | connexion supplantée (§8.7.4, P-15) | preuve de vie : un ping de 32 o (`/ipfs/ping/1.0.0`) sur chaque connexion plus ancienne, au plus une preuve en cours par connexion ; réponse attendue en 5 s (`T_vie`, deux fois l'aller-retour « mauvais » de §8.5.7) | par connexion | sans preuve : fermée à l'accusé d'un flux sync sur une connexion plus récente, jamais la plus récente ni la seule ; ses flux finissent comme perdus avec elle, sans `ClosePeer` ni événement | nouvelle connexion |
 | trame vrac | 1 065 005 o | — | violation | Tenu |
-| salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min | — | flux fermé | nouvelle requête |
+| salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; un Welcome par pair toutes les 2 s ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |
 | HELLO | 1024 o ; 10 s | — | GOAWAY | Tenu |
 | file d'entrée REPO d'un pair | 4 Mio et 1024 trames (impl.) | par pair | lecture du flux suspendue | dès que la webview consomme |
 | file d'entrée CONTROL d'un pair | 512 Kio (impl.) | par pair | lecture suspendue **seulement** le temps que l'acteur `Wiring` traite (CPU et disque locaux) ; jamais à cause du réseau ni de la webview — « toujours lu » au sens de §5.1 (a) | immédiate |

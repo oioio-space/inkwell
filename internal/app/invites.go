@@ -20,11 +20,6 @@ import (
 )
 
 const (
-	// joinWindow bounds how long this device lets a stranger connect while it
-	// joins: the host it contacts is a stranger to it until it is admitted.
-	joinWindow = 2 * time.Minute
-	// redeemTimeout bounds redeeming a ticket, from the connection to the Welcome.
-	redeemTimeout = 30 * time.Second
 	// codeSetupTimeout bounds how long Invite waits for a Wormhole code.
 	codeSetupTimeout = 8 * time.Second
 	// fetchTimeout bounds how long Join waits for a ticket behind a code.
@@ -49,6 +44,7 @@ type lobbyNode interface {
 	HandleLobby(h p2p.LobbyHandler)
 	AskLobby(ctx context.Context, to transport.PeerID, req []byte) ([]byte, error)
 	SetOpen(until time.Time)
+	Allow(who transport.PeerID, until time.Time)
 	Nearby() []p2p.Nearby
 	Drop(who transport.PeerID)
 	Hangup(who transport.PeerID)
@@ -106,7 +102,9 @@ type JoinRequest struct {
 // changes: a join into another one is held, then written while the runtime
 // closes (see [invites.hold]).
 type invites struct {
-	node    lobbyNode
+	node lobbyNode
+	// lobby is how a join talks to its host: node, but a test may put a lossy one in its place before a join.
+	lobby   invite.Lobby
 	wiring  *Wiring
 	dev     *identity.Device
 	carrier carrier
@@ -127,12 +125,11 @@ type invites struct {
 	// joining serializes the joins.
 	joining sync.Mutex
 
-	// mu guards the fields below and every call to node.SetOpen, so that the
-	// last window computed is the one set.
-	mu        sync.Mutex
-	hostUntil time.Time
-	joinUntil time.Time
-	joins     int
+	// mu guards the fields below and every call to node.SetOpen and
+	// node.Allow, so that the last window computed is the one set.
+	mu sync.Mutex
+	// letIn counts, per peer, the joins and greetings that let it in (rule IV-7).
+	letIn map[transport.PeerID]int
 }
 
 // newInvites starts the invitations of the project of list, stored in store.
@@ -140,7 +137,7 @@ type invites struct {
 func newInvites(ctx context.Context, node lobbyNode, w *Wiring, dev *identity.Device, list *trust.List, store *opStore, c carrier, log *slog.Logger) *invites {
 	ctx, cancel := context.WithCancel(ctx)
 	inv := &invites{
-		node: node, wiring: w, dev: dev, carrier: c, log: log,
+		node: node, lobby: node, wiring: w, dev: dev, carrier: c, log: log,
 		ctx: ctx, cancel: cancel, now: time.Now, store: store, list: list,
 		machine: identity.MachineName(),
 	}
@@ -152,7 +149,7 @@ func newInvites(ctx context.Context, node lobbyNode, w *Wiring, dev *identity.De
 func (inv *invites) newHost(list *trust.List) *invite.Host {
 	return invite.NewHost(invite.HostConfig{
 		List:    list,
-		Issue:   inv.wiring.IssueWith,
+		Issue:   inv.wiring.IssueIf,
 		KeyOf:   p2p.KeyFromID,
 		Addrs:   inv.addrs,
 		OnOpen:  inv.hostOpen,
@@ -181,37 +178,41 @@ func (inv *invites) serve(ctx context.Context, from transport.PeerID, req []byte
 	return inv.currentHost().Serve(ctx, from, req)
 }
 
-// hostOpen records until when the host serves strangers.
+// hostOpen lets strangers connect until when the host serves them.
 func (inv *invites) hostOpen(until time.Time) {
 	inv.mu.Lock()
 	defer inv.mu.Unlock()
-	inv.hostUntil = until
-	inv.node.SetOpen(inv.windowLocked())
+	inv.node.SetOpen(until)
 }
 
-// windowLocked returns until when strangers may connect.
-func (inv *invites) windowLocked() time.Time {
-	if inv.hostUntil.After(inv.joinUntil) {
-		return inv.hostUntil
-	}
-	return inv.joinUntil
-}
+// untilClosed is the end of a window that lasts until it is closed: the join's
+// own deadlines bound it (rule IV-7).
+var untilClosed = time.Unix(1<<40, 0)
 
-// openForJoin lets the device it contacts connect, until the returned function
-// is called. The window also ends by itself after joinWindow.
-func (inv *invites) openForJoin() (closeWindow func()) {
+// openForJoin lets the devices it contacts, and only them, connect until the
+// returned function is called (rule IV-7): never for a fixed time counted
+// before the request, which would close the host's connection while it still
+// decides.
+func (inv *invites) openForJoin(peers ...transport.PeerID) (closeWindow func()) {
 	inv.mu.Lock()
-	inv.joins++
-	inv.joinUntil = inv.now().Add(joinWindow)
-	inv.node.SetOpen(inv.windowLocked())
+	if inv.letIn == nil {
+		inv.letIn = make(map[transport.PeerID]int)
+	}
+	for _, p := range peers {
+		if inv.letIn[p]++; inv.letIn[p] == 1 {
+			inv.node.Allow(p, untilClosed)
+		}
+	}
 	inv.mu.Unlock()
 	return func() {
 		inv.mu.Lock()
 		defer inv.mu.Unlock()
-		if inv.joins--; inv.joins == 0 {
-			inv.joinUntil = time.Time{}
+		for _, p := range peers {
+			if inv.letIn[p]--; inv.letIn[p] == 0 {
+				delete(inv.letIn, p)
+				inv.node.Allow(p, time.Time{})
+			}
 		}
-		inv.node.SetOpen(inv.windowLocked())
 	}
 }
 
@@ -348,10 +349,8 @@ func (inv *invites) join(ctx context.Context, codeOrText string) (JoinResult, er
 	case t.Expired(inv.now()):
 		return JoinResult{}, invite.ErrExpired
 	}
-	ctx, cancel := context.WithTimeout(ctx, redeemTimeout)
-	defer cancel()
-	return inv.enter(ctx, t.Host, t.Addrs, func(ctx context.Context) (*invite.Joined, error) {
-		return inv.joiner(identity.MachineName()).Redeem(ctx, t, inv.now())
+	return inv.enter(ctx, t.Host, t.Addrs, invite.KindRedeem, func(ctx context.Context, first time.Time) (*invite.Joined, error) {
+		return inv.joiner(identity.MachineName()).Redeem(ctx, t, first) // a retry resends the first request (IV-5)
 	})
 }
 
@@ -366,25 +365,29 @@ func (inv *invites) ask(ctx context.Context, peer transport.PeerID, name string)
 	addrs := nearby[i].Addrs
 	inv.joining.Lock()
 	defer inv.joining.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, invite.AskTimeout+redeemTimeout)
-	defer cancel()
-	return inv.enter(ctx, peer, addrs, func(ctx context.Context) (*invite.Joined, error) {
+	return inv.enter(ctx, peer, addrs, invite.KindAsk, func(ctx context.Context, _ time.Time) (*invite.Joined, error) {
 		return inv.joiner(cmp.Or(identity.CleanName(name), identity.MachineName())).Ask(ctx, peer)
 	})
 }
 
-// enter connects to host, which this device lets in meanwhile, has it admit
-// this device with admit and holds the project it joined ([invites.hold]). The
+// enter connects to host, which this device lets in until it returns (rule
+// IV-7), has it admit this device with admit, a request of kind, and holds the
+// project it joined ([invites.hold]). After a transport failure it reconnects
+// and sends the request again, as [invite.NextAttempt] says (rule IV-5); each
+// attempt waits for its reply until [invite.Deadline] after its send. The
 // connection is dropped if that fails. The caller holds inv.joining.
-func (inv *invites) enter(ctx context.Context, host transport.PeerID, addrs []string, admit func(context.Context) (*invite.Joined, error)) (JoinResult, error) {
+func (inv *invites) enter(ctx context.Context, host transport.PeerID, addrs []string, kind invite.RequestKind, admit admitFunc) (JoinResult, error) {
 	if err := inv.chg.leaving(); err != nil {
 		return JoinResult{}, err // a request started while this one waited its turn (rule N-13)
 	}
-	defer inv.openForJoin()()
-	if err := inv.node.Connect(ctx, host, addrs); err != nil {
+	defer inv.openForJoin(host)()
+	cctx, cancel := context.WithTimeout(ctx, invite.Deadline(kind)) // the connection is bounded as a request is
+	err := inv.node.Connect(cctx, host, addrs)
+	cancel()
+	if err != nil {
 		return JoinResult{}, fmt.Errorf("join: %w", err)
 	}
-	joined, err := admit(ctx)
+	joined, err := inv.attempts(ctx, host, addrs, kind, admit)
 	if err != nil {
 		inv.node.Drop(host)
 		return JoinResult{}, fmt.Errorf("join: %w", err)
@@ -397,8 +400,68 @@ func (inv *invites) enter(ctx context.Context, host transport.PeerID, addrs []st
 	return res, nil
 }
 
+// admitFunc sends one attempt of a join's request; first is the time of its first send.
+type admitFunc func(ctx context.Context, first time.Time) (*invite.Joined, error)
+
+// attempts sends the request of admit to the connected host, and again after each transport failure, by
+// [invite.NextAttempt] (rule IV-5). The start budget counts from the first send; the connection before it is not
+// counted. A failed reconnection is left to the next attempt, which then fails in transport at once.
+func (inv *invites) attempts(ctx context.Context, host transport.PeerID, addrs []string, kind invite.RequestKind, admit admitFunc) (*invite.Joined, error) {
+	first := inv.now()
+	for n := 1; ; n++ {
+		actx, cancel := context.WithTimeout(ctx, invite.Deadline(kind)) // this attempt's own deadline (IV-7)
+		joined, err := admit(actx, first)
+		cancel()
+		if ctx.Err() != nil {
+			return nil, ctx.Err() // the person cancelled
+		}
+		next := invite.NextAttempt(kind, resultOf(err), n, inv.now().Sub(first))
+		switch next.Action {
+		case invite.ActionDone:
+			return joined, nil
+		case invite.ActionStop:
+			return nil, err
+		}
+		inv.log.Info("join: no answer, trying again", "attempt", n, "after", next.After, "err", err)
+		if err := sleep(ctx, next.After); err != nil {
+			return nil, err
+		}
+		cctx, cancel := context.WithDeadline(ctx, first.Add(invite.Deadline(kind))) // within the start budget
+		if err := inv.node.Connect(cctx, host, addrs); err != nil {                 // the same connection if it still stands
+			inv.log.Info("join: reconnect failed", "err", err)
+		}
+		cancel()
+	}
+}
+
+// sleep waits for d, or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// resultOf is what an attempt that returned err gave (rule IV-5).
+func resultOf(err error) invite.Result {
+	switch {
+	case err == nil:
+		return invite.ResultWelcome
+	case errors.Is(err, invite.ErrNoAnswer):
+		return invite.ResultTransport
+	}
+	if _, ok := errors.AsType[*invite.RefusedError](err); ok {
+		return invite.ResultRefused
+	}
+	return invite.ResultInvalidReply
+}
+
 func (inv *invites) joiner(name string) invite.Joiner {
-	return invite.Joiner{Lobby: inv.node, KeyOf: p2p.KeyFromID, Name: name, Self: inv.dev.Public()}
+	return invite.Joiner{Lobby: inv.lobby, KeyOf: p2p.KeyFromID, Name: name, Self: inv.dev.Public()}
 }
 
 // refusal returns the key of why this device cannot invite, or "" if it can.
@@ -430,7 +493,11 @@ func (inv *invites) nearby(ctx context.Context) []NearbyPerson {
 	if len(found) == 0 {
 		return nil
 	}
-	defer inv.openForJoin()()
+	ids := make([]transport.PeerID, len(found))
+	for i, n := range found {
+		ids[i] = n.ID
+	}
+	defer inv.openForJoin(ids...)()
 	var (
 		mu  sync.Mutex
 		out []NearbyPerson

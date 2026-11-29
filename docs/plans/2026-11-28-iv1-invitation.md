@@ -89,7 +89,7 @@ PeerID). It is durable by construction, so the idempotence costs neither state n
 | IV-5 | the joiner reconnects and resends after a transport failure: 2, 4, 8 s, 4 attempts, each starting within 30 s or 150 s of the first send and waiting its own deadline | `CommittedJoins`, `JoinEnds` (MI3, MI13) | `lobby-retry-*` | `TestJoinRetriesAfterLostWelcome` (real nodes) |
 | IV-6 | no window's end closes a connection carrying a lobby exchange in progress | `HeardNotClosed` (MI11) | — | `TestSweepSparesLobbyExchange` |
 | IV-7 | the joiner's window lasts until its request ends; its Ask deadline is `T_ask` + 30 s from the first send | `HeardNotClosed`, `CommittedJoins` (MI9, MI10, MI12) | — | `TestJoinWindowLastsTheRequest` (D2) |
-| IV-8 | one Welcome per peer every 2 s | — (time bound) | `lobby-redeem-member-welcome-*` | `TestWelcomeRate` |
+| IV-8 | one Welcome per peer every 2 s, among the Welcomes a member asks again (an admission's own is given once, and a retry right after its loss is answered; amended at step 2) | — (time bound) | `lobby-redeem-member-welcome-*` | `TestWelcomeRate` |
 | IV-9 | no wire change; old and new peers interoperate as before | — | the existing `lobby.json` unchanged | the existing lobby tests |
 
 Spec §16's « salon » row is pinned by `protocol/limits_test.go` to the constants of `protocol/limits.go`. So it

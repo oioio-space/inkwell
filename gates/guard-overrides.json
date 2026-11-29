@@ -2309,6 +2309,51 @@
       "id": "e1f112d9e9fd8c33450e1a93c328162f5ffbf2556deab097843c97f54e3f0a6e",
       "reason": "scripts/tla-check.sh: gate dependency changed — IV1 adds its Invitation runs (IV1*: 2 sound, 20 mutants, 10 witnesses, drafted for gates/IV1.toml) in shard 2/3 (86 to 118 runs, about 2.5 min hosted) and names the model in the header; every existing run, name, shard and expected verdict unchanged",
       "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "21e10c436077e901f9809f33dfedd3d2e12bd83a1f0c5d51219ebc9f1518fecb",
+      "reason": "IV1: the comment of redeemTimeout is removed with the constant (below): old 30 s for a whole Redeem from the connection, new invite.Deadline(KindRedeem) = protocol.LobbyRedeemDeadline = 30 s per attempt (IV-5, IV-7; plan §8).",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "d4e155894e10caf2c608d4e371fdf7dc0b25eb3796a95ccb90482802cebcd32d",
+      "reason": "IV1: redeemTimeout = 30 * time.Second moves to protocol.LobbyRedeemDeadline = 30 s (limits.go, pinned by the §16 row), same value; it is now each Redeem attempt's own deadline and the start budget of its retries (IV-5, IV-7; plan §8).",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "034e3811444045290920c0eedb5710315564c1e43cd92fd64854ed389224377b",
+      "reason": "IV1: join's context.WithTimeout(ctx, redeemTimeout) (old: 30 s for the connection and one Redeem) becomes the per-attempt deadline of invites.attempts, 30 s from each send, and the first Connect bounded by the same 30 s; retries start within 30 s of the first send (IV-5, IV-7; plan §8: each attempt waits until its own deadline). Same value per step, by the plan's rule.",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "749781060dad83bfa00ed5a08a0461f904c2f5bbd71956614193ad4e58dde78d",
+      "reason": "IV1: ask's context.WithTimeout(ctx, invite.AskTimeout+redeemTimeout) (old: 150 s for the connection and one Ask) becomes the per-attempt deadline invite.Deadline(KindAsk) = protocol.LobbyAskDeadline = T_ask + 30 s = 150 s from each send, the first Connect bounded by 150 s, retries within 150 s of the first send (IV-5, IV-7; plan §8). Same value per step, by the plan's rule.",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "5b06b17045aadb8303a7e2570ad5a8d2d3b220b69964c7b9badcb49129c061b7",
+      "reason": "IV1: the comment of AskTimeout is rewritten as it moves to the protocol constant (« T_ask, rule IV-4 »): old 2 min, new p.AskTimeout = protocol.LobbyAskTimeout = 2 min, same value (plan §8, limits.go).",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "d8d22cc10cbbaa0471dbc0d77038a68e7862aadd23a3c3efd158eaae92e9bd54",
+      "reason": "IV1: AskTimeout = 2 * time.Minute becomes AskTimeout = p.AskTimeout, the protocol's LobbyAskTimeout = 2 * time.Minute (limits.go, pinned by the §16 row): a move, old 2 min, new 2 min (plan §8).",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "61825d09013b21b09f4a0c844ae7ba203a165da725f50725c0bf495dd8bb63b4",
+      "reason": "IV1: ask's time.NewTimer(AskTimeout) becomes Host.await's timer to the earlier of read + AskTimeout (2 min, unchanged) and the end of the window « visible », which now declines a waiting Ask by itself (IV-4, review 2026-11-14 finding 2; plan §8 « waiting Asks end at the window's natural end »). T_ask old 2 min, new 2 min.",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "a76569e9ff568ccac4da257369898be9adc4055a23d3bf067a581fc6ee42a924",
+      "reason": "IV1: protocol/testdata/limits.json « LobbyProcessingTimeout »: \"180000000000\" is unchanged (old 3 min, new 3 min); the line only gained a trailing comma because the « salon » row's new constants follow it (plan §5, the §16 row).",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "1f2309790e9324e44fb01ccc577d7a2d4a6f5780ff724a4ec4891ecd6a56e2a9",
+      "reason": "internal/app/invites_test.go: the existing skip « mDNS multicast does not work on this machine » moves unchanged into the helper nearbyHost, now called twice (TestLanAskAndAnswer adapted to IV-4's remembered decline); no new skip condition",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
     }
   ]
 }

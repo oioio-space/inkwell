@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,6 +76,10 @@ type project struct {
 	list  *trust.List
 	host  *invite.Host
 	clock *clock
+	// beforeIssue, if set, runs before each signature; an error fails it.
+	beforeIssue func(trust.Op) error
+	// issued counts the signatures.
+	issued atomic.Int32
 	// opened records the last window the host announced.
 	opened struct {
 		until time.Time
@@ -106,9 +111,28 @@ func projectOf(t testing.TB, dev *identity.Device, list *trust.List) *project {
 		}
 	}
 	p := &project{admin: dev, list: list, clock: newClock()}
-	p.host = invite.NewHost(invite.HostConfig{
-		List:    list,
-		Issue:   func(tmpl trust.Op) (trust.Op, error) { return list.IssueWith(dev, tmpl) },
+	p.host = invite.NewHost(p.config())
+	return p
+}
+
+// config is the host configuration of p, on its clock. Its Issue honours the deadline as the application's does,
+// after p.beforeIssue, if set, ran.
+func (p *project) config() invite.HostConfig {
+	dev, list := p.admin, p.list
+	return invite.HostConfig{
+		List: list,
+		Issue: func(tmpl trust.Op, ok func() error) (trust.Op, error) {
+			if f := p.beforeIssue; f != nil {
+				if err := f(tmpl); err != nil {
+					return trust.Op{}, err
+				}
+			}
+			if err := ok(); err != nil {
+				return trust.Op{}, err
+			}
+			p.issued.Add(1)
+			return list.IssueWith(dev, tmpl)
+		},
 		KeyOf:   keyOf,
 		Addrs:   func() []string { return []string{"/ip4/127.0.0.1/udp/1/quic-v1/p2p/" + string(peerOf(dev))} },
 		OnOpen:  func(until time.Time) { p.opened.mu.Lock(); p.opened.until = until; p.opened.mu.Unlock() },
@@ -117,8 +141,7 @@ func projectOf(t testing.TB, dev *identity.Device, list *trust.List) *project {
 		SelfKey: dev.Public(),
 		Machine: "portable",
 		Lang:    "fr",
-	})
-	return p
+	}
 }
 
 // direct is a Lobby that calls a host's Serve in-process, as the network would.

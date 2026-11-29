@@ -5040,3 +5040,111 @@ why = "a menu item that no location gives sits in the Insert menu"
 file = "frontend/src/ui/command/InsertMenu.svelte"
 before = "      {#if lang.note}"
 after = "      <button type=\"button\" class=\"mi\" role=\"menuitem\">x</button>\n      {#if lang.note}"
+
+# Block IV1 (spec §8.2, rules IV-1 to IV-9; ADR 0046; plan docs/plans/2026-11-28-iv1-invitation.md): the Go mutants of
+# gates/IV1.toml, criterion `mutants`, with the frozen tuples (kind, pkg, test, expect); only the anchors are step 2's.
+[[mutant]]
+id = "MG1"
+block = "IV1"
+kind = "go"
+pkg = "./internal/invite/"
+test = "TestRedeemAfterLostWelcome"
+expect = "IV-2 lost Welcome"
+clause = "IV-2 lost Welcome"
+why = "a Redeem is decided as a stranger's even when the device is a member: the ticket its admission consumed refuses the retry (today's code)"
+[[mutant.edit]]
+file = "internal/invite/flow.go"
+before = "Stage: stage, Member: h.cfg.List.Role(key) > 0,"
+after = "Stage: stage, Member: h.cfg.List.Role(key) > 0 && stage != p.StageRedeem,"
+
+[[mutant]]
+id = "MG2"
+block = "IV1"
+kind = "go"
+pkg = "./internal/app/"
+test = "TestJoinRetriesAfterLostWelcome"
+expect = "IV-5 lost Welcome"
+clause = "IV-5 lost Welcome"
+why = "enter makes one attempt: a transport failure ends the join (today's app)"
+[[mutant.edit]]
+file = "internal/app/invites.go"
+before = "\t\tcase invite.ActionStop:\n\t\t\treturn nil, err\n\t\t}"
+after = "\t\tdefault:\n\t\t\treturn nil, err\n\t\t}"
+
+[[mutant]]
+id = "MG3"
+block = "IV1"
+kind = "go"
+pkg = "./internal/invite/"
+test = "TestRefusalChangesNothing"
+expect = "IV-3 refusal changed state"
+clause = "IV-3 refusal changed state"
+why = "the Add is signed before the size check (review 2026-11-14, finding 1)"
+[[mutant.edit]]
+file = "internal/invite/flow.go"
+before = "s.FitsNow, s.Fits = len(welcome) <= MaxReply, fitsAdd(welcome)"
+after = "s.FitsNow, s.Fits = true, true"
+[[mutant.edit]]
+file = "internal/invite/flow.go"
+before = "case !fitsAdd(h.welcome()):"
+after = "case false:"
+
+[[mutant]]
+id = "MG4"
+block = "IV1"
+kind = "go"
+pkg = "./internal/transport/p2p/"
+test = "TestLobbyContextEndsWithStream"
+expect = "IV-4 stream end"
+clause = "IV-4 stream end"
+why = "the lobby handler's context is the node's, not the stream's: a withdrawn Ask stays acceptable (review 2026-11-14, finding 2)"
+[[mutant.edit]]
+file = "internal/transport/p2p/lobby.go"
+before = "\t\tcancel() // the stream ended: so does the request\n"
+after = "\n"
+
+[[mutant]]
+id = "MG5"
+block = "IV1"
+kind = "go"
+pkg = "./internal/transport/p2p/"
+test = "TestSweepSparesLobbyExchange"
+expect = "IV-6 exchange cut"
+clause = "IV-6 exchange cut"
+why = "the end of a stranger window closes a connection whose lobby exchange is in progress"
+[[mutant.edit]]
+file = "internal/transport/p2p/lobby.go"
+before = "!relay && !n.inLobby(p) && !n.admitted(p)"
+after = "!relay && !n.admitted(p)"
+
+[[mutant]]
+id = "MG6"
+block = "IV1"
+kind = "go"
+pkg = "./internal/app/"
+test = "TestJoinWindowLastsTheRequest"
+expect = "IV-7 join window"
+clause = "IV-7 join window"
+why = "a fixed 2 min join window counted before the connection: it closes the host's link before its Declined (D2, today's app)"
+[[mutant.edit]]
+file = "internal/app/invites.go"
+before = "inv.node.Allow(p, untilClosed)"
+after = "inv.node.Allow(p, inv.now().Add(2*time.Minute))"
+
+[[mutant]]
+id = "MG7"
+block = "IV1"
+kind = "go"
+pkg = "./internal/invite/"
+test = "TestMemberWelcomeTooLarge"
+expect = "IV-2 member too large"
+clause = "IV-2 member too large"
+why = "a member's Welcome is sent without the size check: the list grew past 262 144 bytes since its admission (review C1)"
+[[mutant.edit]]
+file = "internal/invite/flow.go"
+before = "s.FitsNow, s.Fits = len(welcome) <= MaxReply,"
+after = "s.FitsNow, s.Fits = true,"
+[[mutant.edit]]
+file = "internal/invite/flow.go"
+before = "\t\tif len(welcome) > MaxReply { // the list grew while this request was decided: never send an oversize Welcome\n\t\t\treturn refuse(ReasonTooLarge), true\n\t\t}\n"
+after = ""

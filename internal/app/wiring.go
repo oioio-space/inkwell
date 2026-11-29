@@ -273,11 +273,21 @@ func (w *Wiring) Issue(k trust.OpKind, subject ed25519.PublicKey, r trust.Role, 
 // IssueWith is like [Wiring.Issue] with the fields of the op taken from tmpl
 // (see [trust.List.IssueWith]); it can admit another device of a person.
 func (w *Wiring) IssueWith(tmpl trust.Op) (trust.Op, error) {
+	return w.IssueIf(tmpl, func() error { return nil })
+}
+
+// IssueIf is like [Wiring.IssueWith] once ok, run on the goroutine of the
+// wiring right before the signature, returns nil; otherwise it signs nothing
+// and returns ok's error. The lobby passes its decision deadline (rule IV-3).
+func (w *Wiring) IssueIf(tmpl trust.Op, ok func() error) (trust.Op, error) {
 	var (
 		op  trust.Op
 		err error
 	)
 	if derr := w.do(func() {
+		if err = ok(); err != nil {
+			return
+		}
 		if op, err = w.list().IssueWith(w.signer, tmpl); err != nil {
 			return
 		}

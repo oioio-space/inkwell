@@ -78,3 +78,19 @@
 - **No rebalance, no cap raised.** 3/3 stays the nearest to its cap (72 %) and IV1 does not touch it.
 - **Locally,** the cold sequential suite (about 35 min before IV1) is what needs several 900 s passes; IV1 adds 84 s
   to it.
+
+# Code review (step 2, after the smoke)
+
+- **Cross-family.** The bundle `gates/IV1/code-review-bundle.md` was prepared for it (ten questions).
+- **Adversarial security review, Opus.** « accept with fixes »: one major finding and five more. All six were
+  accepted and fixed in TDD; each finding, its fix and the test that failed first are in `gates/IV1/SIMPLIFY.md`,
+  « Security review of the code ».
+
+| Finding | Severity | Disposition | Where |
+|---|---|---|---|
+| A member forces the rebuild of the whole Welcome under the admission lock, IV-8's refusals included | major | accepted: no build before the size matters (`SizeMatters`), one build per state of the list | `protocol/invite/decide.go`, `internal/invite/flow.go` |
+| TooLarge after a signed Add when the list grows between the check and the signature | — | accepted: deadline and size checked again where the list's changes are serialized | `flow.go`, `internal/app/wiring.go` `IssueIf`; spec IV-3, ADR 0046 |
+| A stream that ended can still win the admission lock | — | accepted: an ended context gives the lock back, no answer | `flow.go` `lock` |
+| The joiner's window lets in every stranger; the first connection has no deadline | — | accepted: `p2p.Node.Allow` for the host only; the first `Connect` bounded | `internal/transport/p2p/node.go`, `internal/app/invites.go` |
+| A lost Declined asks the people again | — | accepted: the decline is remembered for `T_ask`, 64 devices at most | `flow.go`; spec IV-4, ADR 0046, CHANGES |
+| Survivor `lobby.go:215` is not equivalent | — | accepted: killed by `TestEncodeKeepsALongestName` | `protocol/invite/bounds_test.go`; SIMPLIFY « mutation » |

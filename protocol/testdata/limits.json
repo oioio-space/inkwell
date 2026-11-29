@@ -115,12 +115,19 @@
     }
   },
   {
-    "row": "| salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min | — | flux fermé | nouvelle requête |",
+    "row": "| salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; un Welcome par pair toutes les 2 s ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |",
     "constants": {
       "MaxLobbyRequest": "4096",
       "LobbyRequestTimeout": "10000000000",
       "MaxLobbyReply": "262144",
-      "LobbyProcessingTimeout": "180000000000"
+      "LobbyProcessingTimeout": "180000000000",
+      "LobbyDecisionTimeout": "10000000000",
+      "LobbyAskTimeout": "120000000000",
+      "LobbyWelcomeInterval": "2000000000",
+      "LobbyRetryAttempts": "4",
+      "LobbyRetryDelay": "2000000000",
+      "LobbyRedeemDeadline": "30000000000",
+      "LobbyAskDeadline": "150000000000"
     }
   },
   {

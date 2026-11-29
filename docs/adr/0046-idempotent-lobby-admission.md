@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-28
 decision-makers: [Mathieu]
 ---
@@ -73,7 +73,7 @@ at a time, in a fixed order, the ticket consumed with the signature. A decision 
 device's newer request supersedes its undecided older one. An Ask ends with its window, its timer and its stream
 (IV-4). A received request ends with its reply: neither window's end nor the joiner's deadline cuts it (IV-6, IV-7).
 Each attempt's deadline covers the host's read (10 s), `T_ask` and `D_dec`.
-One Welcome per peer every 2 s (IV-8). No wire change (IV-9).
+The size and the deadline are checked again where the list's changes are serialized, right before the signature, so a list grown meanwhile refuses with nothing signed (IV-3). A device declined by a person or by `T_ask` is declined again for `T_ask` without asking anew, so a lost Declined does not repeat the question (IV-4). One Welcome per peer every 2 s among the Welcomes a member asks again (IV-8); an admission's own Welcome is not counted, since it comes once per admission and a retry right after its loss must not go unanswered. No wire change (IV-9).
 
 Option A gives exactly-once *effect* from at-least-once *delivery*, the property TLS 1.3 asks of anything that may be
 replayed: clients « MUST only send early data which they deem safe to be replayed », and the retry attack « MUST be

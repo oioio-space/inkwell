@@ -674,9 +674,10 @@ func TestFinishJoinConsumesTheDesktopApproval(t *testing.T) {
 	}
 }
 
-// TestJoinCancelledInvitationIsUsed: an invitation is used once. The host takes the ticket before it
-// admits ([invite.Host]), so after « Annuler » the same text is refused as not valid and nothing
-// is held; the page says so and asks for a new one (rule J-2), which works (rule J-4).
+// TestJoinCancelledInvitationIsUsed: an invitation admits one device (rule J-2, IV-1). After « Annuler » the guest is
+// a member of the host's list already (the host admitted it before the Welcome), so the same text gets the Welcome
+// again with nothing more signed (rule IV-2, ADR 0046); another device is refused, and a new invitation from the same
+// person works (rule J-4).
 func TestJoinCancelledInvitationIsUsed(t *testing.T) {
 	host, _ := startRuntime(t, nil, false)
 	guest, _ := startRuntime(t, nil, false)
@@ -685,11 +686,20 @@ func TestJoinCancelledInvitationIsUsed(t *testing.T) {
 		t.Fatalf("J-1 a join into another project answers restart: Join = %+v, %v", res, err)
 	}
 	guest.Session.CancelChange()
-	_, err := guest.Session.Join(t.Context(), text)
-	if refused, ok := errors.AsType[*invite.RefusedError](err); !ok || refused.Reason != invite.ReasonInvalid {
-		t.Errorf("J-2 an invitation is used once: the same text after « Annuler » = %v, want refused as not valid", err)
+	ops := host.inv.currentList().Len()
+	if res, err := guest.Session.Join(t.Context(), text); err != nil || !res.Restart {
+		t.Errorf("IV-2 a member's request gets the Welcome: the same text after « Annuler » = %+v, %v; want the Welcome again", res, err)
 	}
-	if err := guest.Session.FinishJoin(t.Context()); !errors.Is(err, errNoWelcome) {
+	if got := host.inv.currentList().Len(); got != ops {
+		t.Errorf("IV-2 a member's request changes nothing: the host's list went from %d to %d ops", ops, got)
+	}
+	guest.Session.CancelChange()
+	other, _ := startRuntime(t, nil, false)
+	// The spent ticket closed the host's window: another device is not even let in (IV-1 refuses it otherwise).
+	if _, err := other.Session.Join(t.Context(), text); err == nil || host.role(other) != 0 {
+		t.Errorf("J-2 an invitation is used once: the same text from another device = %v, role %v; want refused", err, host.role(other))
+	}
+	if err := other.Session.FinishJoin(t.Context()); !errors.Is(err, errNoWelcome) {
 		t.Errorf("J-2 a refused invitation holds nothing: FinishJoin = %v, want refused", err)
 	}
 	holdJoin(t, guest, host) // a new invitation from the same person works

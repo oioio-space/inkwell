@@ -4,8 +4,8 @@ package main
 
 // The lobby's decisions (spec §8.2.1-§8.2.4, block IV1, rules IV-1 to IV-8; model docs/protocol/tla/Invitation.tla).
 // Written from the text of the spec, not from any implementation. Status proposed, scope transport (the lobby is
-// served by the libp2p layer, never by the webview). Step 2 of IV1 writes the reference decisions and sets
-// `enforce` to step-3; the cases themselves do not change.
+// served by the libp2p layer, never by the webview). Enforced from step 3: the reference is protocol/invite (Decide,
+// NextAttempt), through the conformance decoders lobby_decide and lobby_retry; the cases are step 1's, unchanged.
 
 // ldIn is the host's view of one lobby request at the moment it decides (decoder lobby_decide): the request's kind
 // (hello, ask, redeem; answer: a waiting Ask that ends), whether the requester is a member (role > 0, §4.9), whether
@@ -32,7 +32,7 @@ func ld() ldIn {
 // the stream is reset), the reason of a refusal (§20.7), and its effects: an Add signed, the ticket consumed.
 func ldCase(id, desc string, in ldIn, reply string, reason int, sign, consume bool) vector {
 	return vector{
-		ID: id, Status: "proposed", Desc: desc, Decoder: "lobby_decide", Verdict: "accept", Scope: "transport",
+		ID: id, Status: "proposed", Enforce: "step-3", Desc: desc, Decoder: "lobby_decide", Verdict: "accept", Scope: "transport",
 		Context: map[string]any{
 			"kind": in.kind, "member": in.member, "visible": in.visible, "ticket": in.ticket, "fits": in.fits, "fits_now": in.fitsNow,
 			"waiting": in.waiting, "end": in.end, "sign_ok": in.signOK, "elapsed_ms": in.elapsedMs,
@@ -50,7 +50,7 @@ func ldCase(id, desc string, in ldIn, reply string, reason int, sign, consume bo
 // own deadline of the same value from its send; that wait is not a case here.
 func lrCase(id, desc, request, result string, reason, attempts, elapsedMs int, action string, afterMs int, outcome string) vector {
 	return vector{
-		ID: id, Status: "proposed", Desc: desc, Decoder: "lobby_retry", Verdict: "accept", Scope: "transport",
+		ID: id, Status: "proposed", Enforce: "step-3", Desc: desc, Decoder: "lobby_retry", Verdict: "accept", Scope: "transport",
 		Context: map[string]any{"request": request, "result": result, "reason": reason, "attempts": attempts, "elapsed_ms": elapsedMs},
 		Expect:  map[string]any{"action": action, "after_ms": afterMs, "outcome": outcome},
 	}

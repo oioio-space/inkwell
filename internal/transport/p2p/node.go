@@ -361,7 +361,11 @@ type Node struct {
 	// connecting counts, per peer, the calls of Connect in flight: a reason to keep an outbound direct
 	// connection (H-19, see lateLink). Under mu.
 	connecting map[peer.ID]int
-	kick       chan struct{}
+	// lobbying counts, per peer, the lobby exchanges in progress, either way (rule IV-6). Under mu.
+	lobbying map[peer.ID]int
+	// allowed holds, per peer, until when [Node.Allow] lets it in, and the timer of that end. Under mu.
+	allowed map[peer.ID]allowance
+	kick    chan struct{}
 
 	lanErr    error
 	openUntil time.Time // under mu
@@ -469,6 +473,8 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		ups:        make(map[peer.ID]*upgrader),
 		mup:        make(map[peer.ID]*memberDrive),
 		connecting: make(map[peer.ID]int),
+		lobbying:   make(map[peer.ID]int),
+		allowed:    make(map[peer.ID]allowance),
 		proofs:     newProofSet(),
 		held:       make(map[peer.ID]hold),
 		found:      make(map[peer.ID]nearbyEntry),
@@ -768,7 +774,54 @@ func (n *Node) admitted(p peer.ID) bool {
 	if n.isHeld(p) {
 		return false
 	}
-	return n.opts.Admit == nil || n.opts.Admit(name) || n.isOpen()
+	return n.opts.Admit == nil || n.opts.Admit(name) || n.isOpen() || n.isAllowed(p)
+}
+
+// allowance is a window of [Node.Allow] for one peer.
+type allowance struct {
+	until time.Time
+	timer *time.Timer
+}
+
+// isAllowed reports whether [Node.Allow] lets p in now.
+func (n *Node) isAllowed(p peer.ID) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return time.Now().Before(n.allowed[p].until)
+}
+
+// Allow lets the authenticated peer who in until the given time, as [Node.SetOpen] does for every peer: a device that
+// joins lets in the host it contacts, and no one else (rule IV-7). A zero or past time ends it, replacing any earlier
+// one; at its end, who's connections are closed unless it is admitted otherwise or a lobby exchange with it is in
+// progress (rule IV-6).
+func (n *Node) Allow(who transport.PeerID, until time.Time) {
+	p, ok := parseID(who)
+	if !ok {
+		return
+	}
+	n.mu.Lock()
+	if n.closed {
+		n.mu.Unlock()
+		return
+	}
+	if old := n.allowed[p]; old.timer != nil {
+		old.timer.Stop()
+	}
+	delete(n.allowed, p)
+	if d := time.Until(until); d > 0 {
+		n.allowed[p] = allowance{until: until, timer: time.AfterFunc(d, func() { n.endAllow(p) })}
+		n.mu.Unlock()
+		return
+	}
+	n.mu.Unlock()
+	n.endAllow(p)
+}
+
+// endAllow closes p's connections at the end of its window, unless the node closed.
+func (n *Node) endAllow(p peer.ID) {
+	if !n.isClosed() {
+		n.closeStranger(p)
+	}
 }
 
 // isOpen reports whether the stranger window is open.
@@ -805,7 +858,8 @@ func (n *Node) SetOpen(until time.Time) {
 	n.sweep()
 }
 
-// sweep closes the connections of the peers that are no longer admitted.
+// sweep closes the connections of the peers that are no longer admitted, but
+// those with a lobby exchange in progress: its end closes them (rule IV-6).
 func (n *Node) sweep() {
 	n.mu.Lock()
 	if n.closed {
@@ -816,9 +870,7 @@ func (n *Node) sweep() {
 	n.mu.Unlock()
 	defer n.wg.Done()
 	for _, p := range n.h.Network().Peers() {
-		if _, relay := n.relays[p]; !relay && !n.admitted(p) {
-			_ = n.h.Network().ClosePeer(p)
-		}
+		n.closeStranger(p)
 	}
 }
 

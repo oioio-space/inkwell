@@ -79,3 +79,33 @@ type Ticket = p.Ticket
 
 // ParseText forwards to the protocol.
 var ParseText = p.ParseText
+
+// Result is the protocol type (rule IV-5).
+type Result = p.Result
+
+// The results of an attempt, defined by the protocol.
+const (
+	ResultWelcome      = p.ResultWelcome
+	ResultRefused      = p.ResultRefused
+	ResultTransport    = p.ResultTransport
+	ResultInvalidReply = p.ResultInvalidReply
+)
+
+// Action is the protocol type (rule IV-5).
+type Action = p.Action
+
+// The joiner's next steps, defined by the protocol.
+const (
+	ActionDone  = p.ActionDone
+	ActionRetry = p.ActionRetry
+	ActionStop  = p.ActionStop
+)
+
+// Next is the protocol type (rule IV-5).
+type Next = p.Next
+
+// NextAttempt forwards to the protocol.
+var NextAttempt = p.NextAttempt
+
+// Deadline forwards to the protocol.
+var Deadline = p.Deadline
