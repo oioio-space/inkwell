@@ -1,0 +1,400 @@
+# Supersedes gates/IV1.toml as a whole (2026-11-29, integrator's decision, as gates/EX0c3r.toml superseded EX0c3).
+# Defect: IV-2 gave a member's Redeem its Welcome « without touching tickets ». A member re-invited 16 times within
+# 15 min filled the host's table of 16 open tickets (maxTickets), and the host could no longer invite anyone: e2e
+# SHEET-MU failed under WebKit on IV1's candidate run. The model missed it: Invitation.tla had one ticket and no member
+# presenting an open one. Fix: a member's Redeem answered with a Welcome spends the open ticket it presents, nothing
+# signed; a refusal or no answer leaves it (spec §8.2.1 IV-2, CHANGES.md, protocol/invite/decide.go,
+# internal/invite/flow.go, vector lobby-redeem-member-ticket-outstanding now consume: true, TestMemberRedeemSpendsTicket).
+# Review: accepted by a cross-family review, gates/IV1/MU-REVIEW.md. Re-formalized: re-invitations, S9 ServedSpent, MI20
+# (the old IV-2), MI21, two witnesses (README "Invitation", « Re-formalized 2026-11-29 »).
+# What changed: `vectors` pins the fixed invite.json's digest (still 45 cases); `tla` counts 37 runs (IV1Reinvite, MI20
+# IV1MemberKeeps, MI21 IV1MemberSpendsRefused, the witnesses IV1WitnessMemberServed and IV1WitnessInviteAfterSpend) and
+# checks the structure of MemberSpends and ServedSpent. Every other criterion is byte-identical to gates/IV1.toml, and
+# the paths under .task/ keep their names.
+# DRAFT - NOT FROZEN. Written 2026-11-28 at step 1, before any IV1 code; waits for the cross-family review of the spec
+# and the gate (bundle gates/IV1/review-bundle.md, scripts/review-or.py), then freezes. Block IV1 (complete: the peer
+# wire and the state between peers, admission, bytes from a stranger). Spec §8.2, rules IV-1 to IV-9; ADR 0046; plan
+# docs/plans/2026-11-28-iv1-invitation.md; model docs/protocol/tla/Invitation.tla; vectors protocol/vectors/invite.json.
+# Why:
+# - NS8: the host signs the joiner's Add, then writes the Welcome once; a lost Welcome leaves the device signed
+#   outside, and its retry gets Invalid (Go witness 10/10, gates/IV1/WITNESSES.md);
+# - the joiner's fixed 2 min window closes the Ask before the host's Declined;
+# - review 2026-11-14, findings 1 and 2.
+# Go mutants (scripts/netsim/mutants.toml, block IV1): MG1-MG7 are frozen here by their tuple and text only. Their
+# anchors are step 2's code, so the entries are added at step 2 with exactly the tuples of criterion `mutants`; step 2
+# adjusts anchors only, never a test or its text.
+# No gate runs another. Wall-clock criteria take the machine with `heavy.sh --exclusive`.
+# Caps (rule G-1): 30 + (360 + 30) + 180 + (180 + 60 + 60 + 30) + 240 + 420 + (30 + 30 + 600) + 300 + (420 + 180)
+# + (300 + 120) + 180 + (240 + 2400) = 6390 s <= 6420 s (max_minutes 107). The netsim leg is 41 % of it.
+max_minutes = 107
+raw_results = ["docs/plans/2026-11-28-iv1-invitation.md", "docs/protocol/tla/Invitation.tla", "gates/IV1/*"]
+
+[[criteria]]
+# The documents:
+# - spec §8.2 has rules IV-1 to IV-9 and its subsections;
+# - §16's « salon » row carries the new bounds (plan §5), with protocol/testdata/limits.json (step 2);
+# - the TLA README has the Invitation section (S1-S7, L1-L3, MI1-MI18);
+# - CHANGES.md has the IV1 entry;
+# - ADR 0046 is accepted and listed.
+# Red at step 1: the §16 row waits for its constants (step 2) and ADR 0046 is proposed until the review.
+id = "docs"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, sys
+bad = []
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+i = spec.find("\n### 8.2 ")
+j = spec.find("\n### 8.3 ", i)
+s82 = " ".join(spec[i:j].split()) if i >= 0 and j > i else ""
+for w in ["#### 8.2.1 Décision de l'hôte (IV-1 à IV-3)", "**IV-1 (secret).**", "**IV-2 (une demande d'un membre ne change rien).**", "La clé d'idempotence de l'admission est donc la clé authentifiée de l'appareil", "**IV-3 (une décision, dans l'ordre ; un refus ne change rien).**", "`D_dec` = 10 s", "Une requête nouvelle d'un appareil **remplace** sa requête précédente", "#### 8.2.2 Fin d'une demande Ask (IV-4)", "**IV-5 (reprise).**", "après 2 s, puis 4 s, puis 8 s : 4 essais au plus", "**budget de départ**", "jusqu'à **son propre délai**", "**IV-7 (fenêtre de celui qui rejoint).**", "**IV-6.**", "**IV-8 (débit).**", "un Welcome par pair toutes les 2 s", "**IV-9 (compatibilité).**", "`root_url` est celui de la genèse, rien d'autre", "Ce Welcome est soumis à la même borne que tout autre"]:
+    if " ".join(w.split()) not in s82:
+        bad.append(f"spec §8.2 lacks {w!r}")
+row = "| salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; un Welcome par pair toutes les 2 s ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |"
+if row not in spec.splitlines():
+    bad.append("spec §16 lacks the IV1 « salon » row of plan §5")
+if row not in pathlib.Path("protocol/testdata/limits.json").read_text():
+    bad.append("protocol/testdata/limits.json lacks the IV1 « salon » row")
+readme = " ".join(pathlib.Path("docs/protocol/tla/README.md").read_text().split())
+for w in ["## Invitation (block IV1", "`CommittedJoins` (L1, IV-2, IV-5)", "`NoGhost` (S7, IV-3, IV-5)", "`HeardNotClosed` (S6, IV-6, IV-7)", "`IV1TicketOnly` (MI1", "`IV1InvitationKeyed` (MI15", "`IV1FixedJoinWindow` (MI9", "`WelcomeFits` (S8, IV-2, IV-3; review C1)", "`IV1MemberNoSize` (MI19"]:
+    if w not in readme:
+        bad.append(f"tla README lacks {w!r}")
+if "# Bloc IV1" not in pathlib.Path("docs/protocol/CHANGES.md").read_text():
+    bad.append("docs/protocol/CHANGES.md lacks the IV1 entry")
+adr = pathlib.Path("docs/adr/0046-idempotent-lobby-admission.md")
+if not adr.exists() or "\nstatus: accepted\n" not in adr.read_text():
+    bad.append("ADR 0046 is not accepted")
+if "(0046-idempotent-lobby-admission.md)" not in pathlib.Path("docs/adr/README.md").read_text():
+    bad.append("docs/adr/README.md does not list ADR 0046")
+sys.exit(f"IV1 docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The model (README "Invitation"): 3 sound runs (Redeem, Ask, Reinvite), exhaustive with liveness, 22 mutant runs each
+# caught by its named property (MI19: review C1; MI20, MI21: SHEET-MU), and 12 witnesses reached: exactly 37 ✓, no ✗.
+# Measured 2026-11-29 after the re-formalization: 101 s for the 37 runs without the cache (Redeem 86,848 distinct
+# states, 17 s, unchanged; Reinvite 49,434 distinct, 11 s), about 3 min on a GitHub runner (SendPath: 44 s here, 79.9 s
+# there), so TLA shard 2/3's cold peak stays about 19.5 min of its 45. Structure: the sound rule operators are the ones
+# the mutants override.
+id = "tla"
+command = '''out=$(INKWELL_TLA_ONLY='^IV1' INKWELL_PERF_LOAD_WAIT=120 timeout -k 10 360 ./scripts/heavy.sh --exclusive ./scripts/tla-check.sh 2>&1) || { echo "$out" | tail -40; exit 1; }
+[ "$(echo "$out" | grep -c '✓')" -eq 37 ] || { echo "want 37 ✓, got $(echo "$out" | grep -c '✓')"; echo "$out" | tail -20; exit 1; }
+! echo "$out" | grep -q '✗' || { echo "$out" | grep '✗'; exit 1; }
+for n in IV1Redeem IV1Ask IV1Reinvite; do
+  echo "$out" | grep -qxF -- "✓ $n: no error (exhaustive, liveness checked)" || { echo "sound run missing or failing: $n"; exit 1; }
+done
+while read -r m p; do
+  echo "$out" | grep -qxF -- "✓ IV1$m: violation detected ($p)" || { echo "mutant or witness not caught by its named property: $m ($p)"; exit 1; }
+done <<'M'
+TicketOnly CommittedJoins
+AskVisibleOnly CommittedJoins
+NoRetry CommittedJoins
+NoLock OneTicketOneDevice
+NoLockSame AddOnce
+SignBeforeSize RefusalChangesNothing
+TakeFirst RefusalChangesNothing
+WindowKeepsAsk NoLateAccept
+StreamKeepsAsk NoLateAccept
+FixedJoinWindow HeardNotClosed
+FixedWindowSpared CommittedJoins
+HostSweepsAll HeardNotClosed
+ShortDeadline HeardNotClosed
+NoGiveUp JoinEnds
+NoAskEnd AskEnds
+InvitationKeyed CommittedJoins
+NoSupersede NoGhost
+SlowDecision NoGhost
+AnySecret AddJustified
+MemberNoSize WelcomeFits
+WitnessLostWelcome NoLostWelcome
+WitnessRecovered NoRecovered
+WitnessRecoveredAsk NoRecovered
+WitnessConcurrent NoConcurrent
+WitnessReplayRefused NoReplayRefused
+WitnessDeclined NoDeclined
+WitnessSpared NoSpared
+WitnessTooLarge NoTooLarge
+WitnessFailedKept NoFailedKept
+WitnessMemberTooLarge NoMemberTooLarge
+MemberKeeps ServedSpent
+MemberSpendsRefused RefusalChangesNothing
+WitnessMemberServed NoMemberServed
+WitnessInviteAfterSpend NoInviteAfterSpend
+M
+timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys
+t = pathlib.Path("docs/protocol/tla/Invitation.tla").read_text()
+want = [r'^View\(d, s\) == \[member \|-> d \\in members, ticket \|-> ticket = "out"\]$', r"^Idem\(d, s\) == View\(d, s\)\.member$", r"^MemberAskServed\(d\) == d \\in members$", r"^RetryOnLoss == jtries < MaxTries$", r"^Supersedes == TRUE$", r'^DecisionBounded == ~HostDeciding\("j"\)$', r"^SizeFirst == TRUE$", r"^TakeAtSign == TRUE$", r"^WindowDeclines == TRUE$", r"^StreamWithdraws == TRUE$", r'^JWinMayEnd == jout # "pending"$', r"^JSpares == TRUE$", r"^HostSpares == TRUE$", r"^DeadlineBeforeAnswer\(s\) == FALSE$", r"^GiveUpOK == TRUE$", r"^AskTimerOn == TRUE$", r"^MemberSized == TRUE$", r'^MemberSpends == MemberReply = "welcome"$', r"^WelcomeFits ==", r"^ServedSpent ==", r"^CommittedJoins ==", r"^NoGhost ==", r"^HeardNotClosed =="]
+bad = [w for w in want if not re.search(w, t, re.M)]
+sys.exit(f"Invitation structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The vectors (spec §8.2): invite.json holds exactly step 1's 45 cases (digest of id, decoder, context, expect,
+# verdict, scope), every one now enforced at step 3. The wire corpus lobby.json is unchanged (IV-9). The conformance
+# runner at CurrentStep (TestCorpus) and the generator (TestGenerateMatchesCommittedCorpus) pass. Red at step 1: no case
+# is enforced and the decoders lobby_decide and lobby_retry are missing.
+id = "vectors"
+command = '''mkdir -p .task && cd protocol && timeout -k 10 180 ../scripts/heavy.sh go test -count=1 -timeout=160s -json -run '^(TestCorpus|TestGenerateMatchesCommittedCorpus)$' ./conformance/ ./cmd/vectors/ > ../.task/iv1-vectors.json 2>&1; a=$?; cd .. && python3 -I - "$a" <<'PY'
+import hashlib, json, pathlib, sys
+bad = [] if sys.argv[1] == "0" else [f"go test exit {sys.argv[1]}"]
+keep = ("id", "decoder", "context", "expect", "verdict", "scope")
+d = json.loads(pathlib.Path("protocol/vectors/invite.json").read_text())
+canon = json.dumps([{k: v[k] for k in keep if k in v} for v in d["vectors"]], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+got = (len(d["vectors"]), hashlib.sha256(canon.encode()).hexdigest())
+if got != (45, "791a4905f2d03db8cff5a6b5630ec8a27a4aee72ed9cb0246dcdace88998e593"):
+    bad.append(f"invite.json differs from step 1's corpus: {got}")
+loose = [v["id"] for v in d["vectors"] if v.get("enforce") != "step-3"]
+if loose:
+    bad.append(f"{len(loose)} cases not enforced at step-3, first {loose[:3]}")
+lobby = hashlib.sha256(pathlib.Path("protocol/vectors/lobby.json").read_bytes()).hexdigest()
+if lobby != "3b1fb10f1b1334466be3ff66f0a8e0ee5f358bc86001a9ac972274c7b6db92fb":
+    bad.append("lobby.json changed (IV-9: the wire is unchanged)")
+evs = []
+for line in pathlib.Path(".task/iv1-vectors.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict):
+        evs.append(e)
+passed = {(e.get("Package", ""), e["Test"]) for e in evs if e.get("Action") == "pass" and e.get("Test")}
+for pkg, n in [("github.com/oioio-space/inkwell/protocol/conformance", "TestCorpus"), ("github.com/oioio-space/inkwell/protocol/cmd/vectors", "TestGenerateMatchesCommittedCorpus")]:
+    if (pkg, n) not in passed:
+        bad.append(f"missing or not passing: {pkg} {n}")
+sys.exit(f"IV1 vectors: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The pure decision (protocol/invite: no I/O, time injected, nothing of inkwell outside the protocol module, neither
+# libp2p), each test failing with its rule's text:
+# - TestDecideVectors and TestRetryVectors: invite.json through the reference;
+# - TestDecideInvariants: over the whole finite input domain, a refusal or no answer never signs nor consumes, a
+#   member's request never signs, consume implies sign and Redeem, sign implies Welcome, the order of IV-3 (« IV-3
+#   order »);
+# - FuzzDecide (30 s): arbitrary inputs keep those invariants;
+# - FuzzLobbyDecode (30 s): the wire decoder, unchanged, stays clean (IV-9).
+# Red at step 1: Decide, NextAttempt and their tests are missing.
+id = "decide"
+command = '''mkdir -p .task && cd protocol && timeout -k 10 180 ../scripts/heavy.sh go test -count=1 -race -timeout=160s -json -run '^(TestDecideVectors|TestRetryVectors|TestDecideInvariants)$' ./invite/ > ../.task/iv1-decide.json 2>&1; a=$?; timeout -k 10 60 ../scripts/heavy.sh go test -count=1 -run '^$' -fuzz '^FuzzDecide$' -fuzztime 30s ./invite/ > ../.task/iv1-fuzz-decide.log 2>&1; f=$?; timeout -k 10 60 ../scripts/heavy.sh go test -count=1 -run '^$' -fuzz '^FuzzLobbyDecode$' -fuzztime 30s ./invite/ > ../.task/iv1-fuzz-lobby.log 2>&1; g=$?; d=$(timeout -k 10 30 go list -deps ./invite/ 2>&1); l=$?; i=$(timeout -k 10 30 go list -f '{{join .Imports " "}}' ./invite/ 2>&1); m=$?; cd .. && python3 -I - "$a" "$f" "$g" "$l" "$d" "$m" "$i" <<'PY'
+import json, pathlib, sys
+a, f, g, l, deps, m, imports = sys.argv[1:8]
+bad = [] if a == "0" else [f"go test exit {a}"]
+for name, rc, log in [("FuzzDecide", f, ".task/iv1-fuzz-decide.log"), ("FuzzLobbyDecode", g, ".task/iv1-fuzz-lobby.log")]:
+    said = pathlib.Path(log).read_text()
+    if rc != "0":
+        bad.append(f"{name} exit {rc}: {said[-300:]!r}")
+    elif "fuzz: elapsed:" not in said:
+        bad.append(f"{name} did not run (go test passes when no fuzz target matches)")
+if l != "0" or m != "0":
+    bad.append(f"go list exit {l} {m}")
+else:
+    # Direct imports for I/O (fmt itself reaches os transitively), every dependency for libp2p and inkwell.
+    forbidden = [x for x in imports.split() if x in ("net", "os", "os/exec", "syscall", "net/http", "io/fs")]
+    forbidden += [x for x in deps.split() if x.startswith("github.com/libp2p/") or (x.startswith("github.com/oioio-space/inkwell/") and not x.startswith("github.com/oioio-space/inkwell/protocol"))]
+    if forbidden:
+        bad.append(f"protocol/invite imports {forbidden}")
+clock = sorted(str(p) for p in pathlib.Path("protocol/invite").glob("*.go") if not p.name.endswith("_test.go") and any(w in p.read_text() for w in ("time.Now(", "time.Since(", "time.After(", "time.Sleep(")))
+if clock:
+    bad.append(f"protocol/invite reads the clock (time is injected): {clock}")
+evs = []
+for line in pathlib.Path(".task/iv1-decide.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict):
+        evs.append(e)
+passed = {e["Test"] for e in evs if e.get("Action") == "pass" and e.get("Test")}
+for n in ["TestDecideVectors", "TestRetryVectors", "TestDecideInvariants"]:
+    if n not in passed:
+        bad.append(f"missing or not passing: {n}")
+sys.exit(f"IV1 decide: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The host and the joiner in internal/invite, on the fake clock, -race, each failing with its rule's text:
+# - TestRedeemAfterLostWelcome: the NS8 witness, the first Welcome dropped after the host signed, the same device's
+#   retry gets the Welcome and the list has the same ops (« IV-2 lost Welcome »);
+# - TestRedeemRetryAfterExpiry: the same past TicketTTL (« IV-2 membership key »);
+# - TestRedeemRetryAfterHostRestart: a new Host on the same list (« IV-2 restart »);
+# - TestReplayFromOtherDeviceRefused: another device presenting the consumed secret gets Invalid, the list unchanged
+#   (« IV-1 replay »);
+# - TestRefusalChangesNothing: an oversize Welcome and a failing Issue are refused, the ticket stays Outstanding and
+#   the list is unchanged (« IV-3 refusal changed state »);
+# - TestDecisionDeadline: an Issue that ends past 10 s signs nothing and answers Failed (« IV-3 decision deadline »);
+# - TestNewerRequestSupersedes: a device's request waiting for the lock is superseded by its newer one, which alone
+#   decides (« IV-3 supersede »);
+# - TestAskEndsWithWindow: the window's natural end declines a waiting Ask, then Answer returns ErrNoRequest and
+#   nothing is signed (« IV-4 window end »);
+# - TestAskEndsWithStream: the handler's context ends, the request leaves Pending, Answer returns ErrNoRequest
+#   (« IV-4 stream end »);
+# - TestMemberAskOutsideWindow: a member's Ask while not visible gets the Welcome, nothing signed (« IV-2 ask »);
+# - TestWelcomeRate: a second Welcome to one peer within 2 s gets no answer, after 2 s it does (« IV-8 rate »);
+# - TestMemberWelcomeTooLarge (review C1): a member whose list outgrew 262 144 bytes since its admission gets
+#   TooLarge, nothing signed or consumed (« IV-2 member too large »).
+# Red at step 1: the tests are missing; the NS8 witness itself is red on this tree (WITNESSES.md).
+id = "invite"
+command = '''mkdir -p .task && timeout -k 10 240 ./scripts/heavy.sh go test -count=1 -race -timeout=220s -json -run '^(TestRedeemAfterLostWelcome|TestRedeemRetryAfterExpiry|TestRedeemRetryAfterHostRestart|TestReplayFromOtherDeviceRefused|TestRefusalChangesNothing|TestDecisionDeadline|TestNewerRequestSupersedes|TestAskEndsWithWindow|TestAskEndsWithStream|TestMemberAskOutsideWindow|TestWelcomeRate|TestMemberWelcomeTooLarge)$' ./internal/invite/ > .task/iv1-invite.json 2>&1; a=$?; python3 -I - "$a" <<'PY'
+import json, pathlib, sys
+evs = []
+for line in pathlib.Path(".task/iv1-invite.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict):
+        evs.append(e)
+bad = [] if sys.argv[1] == "0" else [f"go test exit {sys.argv[1]}"]
+passed = {e["Test"] for e in evs if e.get("Action") == "pass" and e.get("Test")}
+for n in ["TestRedeemAfterLostWelcome", "TestRedeemRetryAfterExpiry", "TestRedeemRetryAfterHostRestart", "TestReplayFromOtherDeviceRefused", "TestRefusalChangesNothing", "TestDecisionDeadline", "TestNewerRequestSupersedes", "TestAskEndsWithWindow", "TestAskEndsWithStream", "TestMemberAskOutsideWindow", "TestWelcomeRate", "TestMemberWelcomeTooLarge"]:
+    if n not in passed:
+        bad.append(f"missing or not passing: {n}")
+sys.exit(f"IV1 invite: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The real stack: libp2p nodes, the lobby on its stream, -race. Each test fails with its rule's text.
+# - internal/app TestJoinRetriesAfterLostWelcome: the joiner's node closes its connection to the host right after the
+#   first Welcome is read and before it is returned, as a circuit closing would. The joiner reconnects, retries and
+#   joins, and the host's list has one Add for it (« IV-5 lost Welcome »).
+# - internal/app TestJoinWindowLastsTheRequest (D2): a fake node records every SetOpen. While a request is pending,
+#   no window ends before the request does, the window closes once it returns, and each attempt waits until its own
+#   deadline from its send (« IV-7 join window »).
+# - internal/transport/p2p TestSweepSparesLobbyExchange (testing/synctest, simnet): a window that ends while a lobby
+#   exchange is in progress, either side, keeps the connection. The reply arrives (a Declined is read as Declined),
+#   then the connection closes (« IV-6 exchange cut »).
+# - internal/transport/p2p TestLobbyContextEndsWithStream: the handler's context ends when the stranger resets its
+#   stream (« IV-4 stream end »).
+# Red at step 1: the tests are missing.
+id = "stack"
+command = '''mkdir -p .task && timeout -k 10 420 ./scripts/heavy.sh sh -c 'go test -count=1 -race -timeout=200s -json -run "^(TestJoinRetriesAfterLostWelcome|TestJoinWindowLastsTheRequest)$" ./internal/app/ > .task/iv1-app.json 2>&1; a=$?; go test -count=1 -race -timeout=180s -json -run "^(TestSweepSparesLobbyExchange|TestLobbyContextEndsWithStream)$" ./internal/transport/p2p/ > .task/iv1-p2p.json 2>&1; b=$?; echo "$a $b" > .task/iv1-stack.rc'; python3 -I - <<'PY'
+import json, pathlib, sys
+rc = pathlib.Path(".task/iv1-stack.rc").read_text().split() if pathlib.Path(".task/iv1-stack.rc").exists() else ["?", "?"]
+bad = [f"go test exit {c} ({p})" for c, p in zip(rc, ["internal/app", "internal/transport/p2p"]) if c != "0"]
+passed = set()
+for f in [".task/iv1-app.json", ".task/iv1-p2p.json"]:
+    for line in pathlib.Path(f).read_text().splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and e.get("Action") == "pass" and e.get("Test"):
+            passed.add(e["Test"])
+for n in ["TestJoinRetriesAfterLostWelcome", "TestJoinWindowLastsTheRequest", "TestSweepSparesLobbyExchange", "TestLobbyContextEndsWithStream"]:
+    if n not in passed:
+        bad.append(f"missing or not passing: {n}")
+sys.exit(f"IV1 stack: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The Go mutants of block IV1 are exactly the frozen table (kind, package, test, expect; step 2 adjusts anchors only)
+# and their anchors apply once; then each is caught by its named test failing with its text (never a build failure, a
+# timeout or another test).
+# - MG1: Host.redeem consumes the ticket before checking membership (IV-2 off, today's code).
+# - MG2: enter makes one attempt (IV-5 off, today's app).
+# - MG3: the Add signed before the size check (IV-3, finding 1).
+# - MG4: the lobby handler's context is the node's, not the stream's (IV-4, finding 2).
+# - MG5: sweep closes a peer whose lobby exchange is in progress (IV-6).
+# - MG6: a fixed 2 min join window counted before the connection (IV-7, D2, today's app).
+# - MG7: a member's Welcome sent without the size check (IV-2, review C1).
+# No entry exists before step 2: the table check is red until then.
+id = "mutants"
+command = '''timeout -k 10 30 python3 -I - <<'PY' && timeout -k 10 30 python3 -I scripts/netsim/mutants.py --check IV1 && timeout -k 10 600 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py IV1 MG1 MG2 MG3 MG4 MG5 MG6 MG7
+import sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "IV1"}
+INV, APP, P2P = "./internal/invite/", "./internal/app/", "./internal/transport/p2p/"
+want = {
+    "MG1": (INV, "TestRedeemAfterLostWelcome", "IV-2 lost Welcome"),
+    "MG2": (APP, "TestJoinRetriesAfterLostWelcome", "IV-5 lost Welcome"),
+    "MG3": (INV, "TestRefusalChangesNothing", "IV-3 refusal changed state"),
+    "MG4": (P2P, "TestLobbyContextEndsWithStream", "IV-4 stream end"),
+    "MG5": (P2P, "TestSweepSparesLobbyExchange", "IV-6 exchange cut"),
+    "MG6": (APP, "TestJoinWindowLastsTheRequest", "IV-7 join window"),
+    "MG7": (INV, "TestMemberWelcomeTooLarge", "IV-2 member too large"),
+}
+bad = sorted(set(ms) ^ set(want))
+for i, (pkg, test, expect) in want.items():
+    m = ms.get(i, {})
+    if (m.get("kind"), m.get("pkg"), m.get("test"), m.get("expect")) != ("go", pkg, test, expect) or not m.get("edit"):
+        bad.append(i)
+sys.exit(f"IV1 mutant entries differ from the frozen table: {sorted(set(bad))}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Definition of done step 5: gremlins on protocol/invite, the touched pure package, as scripts/block_done.py runs it
+# (pinned version, 4 workers, coefficient 10, -count=1, memcap per test binary): a valid measurement (some mutant
+# judged, <= 10 % timed out) and an efficacy >= 95 %, or survivors justified as equivalent in a « mutation
+# protocol/invite » section of gates/IV1/SIMPLIFY.md. Red at step 1 for the right reason only if below 95 % (measured in
+# WITNESSES.md): the package gains Decide and NextAttempt at step 2.
+id = "mutation"
+command = '''timeout -k 10 300 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+if not (bd.ROOT / "protocol" / "invite" / "decide.go").exists():
+    sys.exit("IV1 mutation: protocol/invite/decide.go is missing")
+rc, out = bd.stream(f"../scripts/heavy.sh {bd.gremlins()} unleash --workers 4 --timeout-coefficient 10 ./invite", bd.ROOT / "protocol", bd.MUTATION_ENV)
+if rc != 0:
+    sys.exit(f"IV1 mutation: gremlins exited {rc}")
+if why := bd.void_measurement(out):
+    sys.exit(f"IV1 mutation: void measurement: {why}")
+eff = bd.parse_efficacy(out)
+rep = pathlib.Path("gates/IV1/SIMPLIFY.md")
+justified = rep.exists() and "mutation protocol/invite" in rep.read_text()
+print(f"IV1 mutation protocol/invite: {eff:.1f}%{' (survivors justified)' if justified else ''}")
+sys.exit(0 if eff >= bd.MIN_EFFICACY or justified else f"IV1 mutation: efficacy {eff:.1f}% < {bd.MIN_EFFICACY}% and no justification")
+PY'''
+
+[[criteria]]
+# No regression in what IV1 changes and in every test that reads it. First the packages of the invitation and their
+# consumers: internal/invite, internal/app (which wires it: TestJoinByTicketText, TestLanAskAndAnswer and PC1b's join
+# tests) and internal/transport with internal/transport/p2p (the lobby, the window, the sweep). Then the whole
+# protocol module (rule G-2: TestLimitsMatchSpecification reads spec §16; the conformance runner; the generator).
+id = "regression"
+command = '''timeout -k 10 420 ./scripts/heavy.sh go test -count=1 -timeout=400s ./internal/invite/ ./internal/app/ ./internal/transport/ ./internal/transport/p2p/ && cd protocol && timeout -k 10 180 ../scripts/heavy.sh go test -count=1 -timeout=160s ./...'''
+
+[[criteria]]
+# Go lint over the tree (golangci-lint v2, modernize included), then the shell lint (scripts/tla-check.sh gained the
+# IV1 runs).
+id = "lint"
+command = '''timeout -k 10 300 mise run lint && timeout -k 10 120 mise run lint:sh'''
+
+[[criteria]]
+# The Python tests of the tooling the block touches: scripts/tla-check.sh assigns the IV1 runs to a CI shard
+# (tla_shards_test: every run exactly once across shards), and the verdict cache keys the new model's closure
+# (formal_cache_test).
+id = "test-py"
+command = '''timeout -k 10 180 ./scripts/heavy.sh python3 -m unittest scripts/tla_shards_test.py scripts/formal_cache_test.py'''
+
+[[criteria]]
+# The network scenario of the block (CLAUDE.md « Pièges connus »: a block that touches a device's arrival or the
+# invitation runs its netsim scenario). Scenario 8, both variants (editor, reader: each runs two invitations over a
+# relay circuit), seeds 20772 20773 20774 (NS8's), NETSIM_REPEAT=2. Repeat k draws netem from seed + 100 (k - 1), so
+# r1 is seed 20774 itself. That is 12 runs, strict: C1-C5 pass in each, and CJ (each joiner logs its join restart
+# exactly once, rule J-7: NS8's failure is a join that never happens).
+# Regression evidence only: 51 local replays never reproduced NS8; the proof of the fix is criteria invite and stack.
+id = "netsim"
+command = '''rm -f .task/netsim/results/8-*-s2077[234]-r[12].json && timeout -k 10 240 ./scripts/heavy.sh mise run e2e:build && { NETSIM_SCENARIOS=8 NETSIM_VARIANTS="editor reader" NETSIM_SEEDS="20772 20773 20774" NETSIM_REPEAT=2 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium INKWELL_PERF_LOAD_WAIT=120 timeout -k 10 2400 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh; rc=$?; python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+rc = int(sys.argv[1])
+bad = []
+for variant in ("editor", "reader"):
+    for seed in (20772, 20773, 20774):
+        for k in (1, 2):
+            p = pathlib.Path(f".task/netsim/results/8-{variant}-s{seed}-r{k}.json")
+            if not p.exists():
+                bad.append(f"{p.name} missing")
+                continue
+            r = json.loads(p.read_text())
+            ids = {c["id"] for c in r["clauses"]}
+            red = [f'{c["id"]} {c["status"]}: {c.get("measured", "")[:80]}' for c in r["clauses"] if c["status"] != "pass"]
+            if r.get("expect") != "strict" or not {"C1", "C2", "C3", "C4", "C5", "CJ"} <= ids or red:
+                bad.append(f"{p.name}: expect {r.get('expect')}, clauses {sorted(ids)}, red {red}")
+if rc or bad:
+    sys.exit(f"IV1 netsim: exit {rc}, {bad[:6]}")
+PY
+}'''
+
+[[criteria]]
+# The /simplify review of the diff: the report exists and its « Diff : » line names a real base commit.
+id = "simplify-report"
+command = "grep -Eq '^Diff : [0-9a-f]{7,}[.][.]' gates/IV1/SIMPLIFY.md"
