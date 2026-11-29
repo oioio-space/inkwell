@@ -26,10 +26,17 @@
 (* the code watches the stream; a person's accept that lands inside the    *)
 (* detection latency is the lost-Welcome case, which IV-2 recovers.        *)
 (*                                                                         *)
+(* Re-invitations (2026-11-29, SHEET-MU): a person may invite the member j *)
+(* again, up to MaxReinvite times, while fewer than MaxOpen tickets are    *)
+(* open (the host's bounded ticket table); j holds every text it was given *)
+(* and presents any of them. Only a member is re-invited, and x holds the  *)
+(* first ticket's text only, so a re-invitation is read on IV-2's member   *)
+(* path. MaxReinvite = 0 is the model before that date, state for state.   *)
+(*                                                                         *)
 (* Rule operators (overridden by mutants/InvitationMutants.tla): Idem,     *)
 (* MemberAskServed, RetryOnLoss, View, SizeFirst, TakeAtSign,              *)
 (* WindowDeclines, StreamWithdraws, JWinMayEnd, JSpares, HostSpares,       *)
-(* DeadlineBeforeAnswer, GiveUpOK, AskTimerOn.                             *)
+(* DeadlineBeforeAnswer, GiveUpOK, AskTimerOn, MemberSpends.               *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -42,7 +49,9 @@ CONSTANTS
   MaxGrow,     \* ops other admins add to the list meanwhile (the list grows outside the lobby)
   MayFail,     \* the host's signature (Issue) may fail once
   MaxRestart,  \* host restarts
-  MaxTries     \* the joiner's attempts (IV-5)
+  MaxTries,    \* the joiner's attempts (IV-5)
+  MaxReinvite, \* re-invitations of the member j a person may issue (0: none)
+  MaxOpen      \* the bound on the host's open tickets (its ticket table; maxTickets, 16 in the code)
 
 Dev == {"j", "x"}
 Replies == {"none", "welcome", "invalid", "declined", "busy", "failed", "toolarge"}
@@ -76,11 +85,17 @@ VARIABLES
   acceptLate,      \* ghost: a person accepted an Ask whose window or stream had ended
   refusedChanged,  \* ghost: a refusal went with a signature or a consumed ticket
   lostWelcome,     \* ghost: a Welcome to j was lost after the host signed
-  spared           \* ghost: a host window ended while j's exchange was in progress
+  spared,          \* ghost: a host window ended while j's exchange was in progress
+  reinv,       \* each re-invitation's ticket: "none" (not issued), "out", "used", "gone"
+  pres,        \* the ticket j's request on each stream presents: 0 the first, i the re-invitation i
+  served           \* ghost: the tickets a Redeem was answered with the Welcome for
+
+\* The re-invitation variables; an action that leaves them says UNCHANGED rvars.
+rvars == <<reinv, pres, served>>
 
 vars == <<members, adds, ticket, holder, record, visible, asks, conn, dev, reqf, repf, hst, snap, alive,
           jout, jtries, jwin, jheard, xreq, room, failed, losses, restarts,
-          acceptLate, refusedChanged, lostWelcome, spared, grown, oversize>>
+          acceptLate, refusedChanged, lostWelcome, spared, grown, oversize, reinv, pres, served>>
 
 --------------------------------------------------------------------------------
 (* Rule operators: each is a rule of spec §8.2; the mutants override them.    *)
@@ -128,6 +143,20 @@ DeadlineBeforeAnswer(s) == FALSE
 GiveUpOK == TRUE
 \* IV-4: a waiting Ask is declined at T_ask.
 AskTimerOn == TRUE
+\* IV-2 (2026-11-29, SHEET-MU): a member's Redeem answered with the Welcome spends the open ticket it presents; a refusal
+\* leaves it. Nothing is signed either way.
+MemberSpends == MemberReply = "welcome"
+
+--------------------------------------------------------------------------------
+(* Tickets: 0 is the first (variable ticket), 1..MaxReinvite the re-invitations. *)
+
+RIds == 1..MaxReinvite
+IsOpen(i) == IF i = 0 THEN ticket = "out" ELSE reinv[i] = "out"
+NOpen == Cardinality({i \in {0} \cup RIds : IsOpen(i)})
+Issued == Cardinality({i \in RIds : reinv[i] # "none"})
+\* The texts j holds: the first ticket's and every re-invitation's issued so far. x holds the first one's only.
+Held == {0} \cup {i \in RIds : reinv[i] # "none"}
+Presented(d, s) == IF d = "j" THEN pres[s] ELSE 0
 
 --------------------------------------------------------------------------------
 Admits(d) == d \in members \/ ticket = "out" \/ visible
@@ -191,6 +220,9 @@ Init ==
   /\ refusedChanged = FALSE
   /\ lostWelcome = FALSE
   /\ spared = FALSE
+  /\ reinv = [i \in RIds |-> "none"]
+  /\ pres = [s \in Slots |-> 0]
+  /\ served = {}
 
 --------------------------------------------------------------------------------
 (* The honest joiner j: one request at a time.                                *)
@@ -202,11 +234,13 @@ JSend(s) ==
   /\ reqf' = [reqf EXCEPT !["j"][s] = TRUE]
   /\ alive' = [alive EXCEPT !["j"][s] = TRUE]
   /\ jtries' = jtries + 1
+  /\ \E i \in Held : pres' = [pres EXCEPT ![s] = i]
   /\ UNCHANGED <<members, adds, ticket, holder, record, visible, asks, conn, repf, hst, snap, jout, jwin, jheard,
-                 xreq, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome, spared>>
+                 xreq, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome, spared, reinv, served>>
 
 \* j reads a reply. A Welcome is verified (spec §8.2): the list must make j a member.
 JRecv(s) ==
+  /\ UNCHANGED rvars
   /\ dev["j"][s] = "wait" /\ alive["j"][s] /\ repf["j"][s] # "none"
   /\ jout' = IF repf["j"][s] = "welcome" THEN (IF "j" \in members THEN "joined" ELSE "badproject")
              ELSE repf["j"][s]
@@ -218,6 +252,7 @@ JRecv(s) ==
 
 \* j sees its stream fail (reset, no answer, connection closed): it retries (IV-5) or stops.
 JLost(s) ==
+  /\ UNCHANGED rvars
   /\ dev["j"][s] = "wait" /\ ~alive["j"][s]
   /\ dev' = [dev EXCEPT !["j"][s] = "idle"]
   /\ jout' = IF RetryOnLoss THEN jout ELSE "closed"
@@ -226,6 +261,7 @@ JLost(s) ==
 
 \* j's request deadline ends a live request (only when IV-7's timing order is broken: mutant MI11); j resets it.
 JDeadline(s) ==
+  /\ UNCHANGED rvars
   /\ dev["j"][s] = "wait" /\ alive["j"][s] /\ DeadlineBeforeAnswer(s)
   /\ jout' = "closed"
   /\ dev' = [dev EXCEPT !["j"][s] = "idle"]
@@ -234,12 +270,14 @@ JDeadline(s) ==
                  losses, restarts, acceptLate, refusedChanged, spared>>
 
 JReconnect ==
+  /\ UNCHANGED rvars
   /\ ~conn["j"] /\ jout = "pending" /\ jwin /\ Admits("j")
   /\ conn' = [conn EXCEPT !["j"] = TRUE]
   /\ UNCHANGED <<members, adds, ticket, holder, record, visible, asks, dev, reqf, repf, hst, snap, alive, jout, jtries,
                  jwin, jheard, xreq, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome, spared>>
 
 JGiveUp ==
+  /\ UNCHANGED rvars
   /\ jout = "pending" /\ GiveUpOK /\ ~JWaits /\ DecisionBounded
   /\ \/ jtries = MaxTries
      \/ ~conn["j"] /\ ~(jwin /\ Admits("j"))
@@ -249,6 +287,7 @@ JGiveUp ==
 
 \* j's stranger window ends; j's node closes the host's connection unless j joined or (IV-6) an exchange is under way.
 JWindowEnd ==
+  /\ UNCHANGED rvars
   /\ jwin /\ JWinMayEnd
   /\ jwin' = FALSE
   /\ IF jout # "joined" /\ conn["j"] /\ ~(JSpares /\ JWaits)
@@ -262,12 +301,14 @@ JWindowEnd ==
 (* The Byzantine device x: any request of the flow, on any free stream.       *)
 
 XConnect ==
+  /\ UNCHANGED rvars
   /\ ~conn["x"] /\ Admits("x")
   /\ conn' = [conn EXCEPT !["x"] = TRUE]
   /\ UNCHANGED <<members, adds, ticket, holder, record, visible, asks, dev, reqf, repf, hst, snap, alive, jout, jtries,
                  jwin, jheard, xreq, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome, spared>>
 
 XSend(s) ==
+  /\ UNCHANGED rvars
   /\ conn["x"] /\ xreq < MaxXReq /\ Free("x", s)
   /\ dev' = [dev EXCEPT !["x"][s] = "wait"]
   /\ reqf' = [reqf EXCEPT !["x"][s] = TRUE]
@@ -277,6 +318,7 @@ XSend(s) ==
                  jheard, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome, spared>>
 
 XDone(s) ==
+  /\ UNCHANGED rvars
   /\ dev["x"][s] = "wait" /\ (repf["x"][s] # "none" \/ ~alive["x"][s])
   /\ dev' = [dev EXCEPT !["x"][s] = "idle"]
   /\ repf' = [repf EXCEPT !["x"][s] = "none"]
@@ -291,6 +333,7 @@ XDone(s) ==
 \* A request waits for the admission lock while the same device's admission is being decided (IV-3): an Ask from d is
 \* read only once d's earlier answered Ask has replied.
 HostRecv(d, s) ==
+  /\ UNCHANGED rvars
   /\ reqf[d][s] /\ alive[d][s] /\ hst[d][s] = "none"
   /\ asks[d] \in {"none", "waiting"}
   /\ reqf' = [reqf EXCEPT ![d][s] = FALSE]
@@ -326,32 +369,42 @@ HostCommit(d, s) ==
   /\ hst[d][s] = "check"
   /\ oversize' = (oversize \/ (Idem(d, s) /\ MemberReply = "welcome" /\ ~FitsNow))
   /\ IF Idem(d, s)
-     THEN /\ Reply(d, s, MemberReply)
-          /\ UNCHANGED <<members, adds, ticket, holder, record, failed, refusedChanged>>
+     THEN \* IV-2: nothing signed; the Welcome spends the open re-invitation presented (the first ticket is never open
+          \* once d is a member: its Redeem consumed it; S9 would show it otherwise).
+          LET i == Presented(d, s)
+              spend == MemberSpends /\ i # 0 /\ reinv[i] = "out"
+          IN /\ Reply(d, s, MemberReply)
+             /\ reinv' = IF spend THEN [reinv EXCEPT ![i] = "used"] ELSE reinv
+             /\ served' = IF MemberReply = "welcome" THEN served \cup {i} ELSE served
+             /\ refusedChanged' = (refusedChanged \/ (spend /\ MemberReply # "welcome"))
+             /\ UNCHANGED <<members, adds, ticket, holder, record, failed>>
      ELSE IF ~View(d, s).ticket
      THEN /\ Reply(d, s, "invalid")
-          /\ UNCHANGED <<members, adds, ticket, holder, record, failed, refusedChanged>>
+          /\ UNCHANGED <<members, adds, ticket, holder, record, failed, refusedChanged, reinv, served>>
      ELSE IF ~FitsOne
      THEN /\ Reply(d, s, "toolarge")
           /\ IF SizeFirst
              THEN UNCHANGED <<members, adds, ticket, holder, record, refusedChanged>>
              ELSE /\ Sign(d) /\ Consume(d) /\ refusedChanged' = TRUE
-          /\ UNCHANGED failed
+          /\ UNCHANGED <<failed, reinv, served>>
      ELSE \/ /\ ~failed
              /\ failed' = TRUE
              /\ Reply(d, s, "failed")
              /\ IF TakeAtSign
                 THEN UNCHANGED <<ticket, holder, record, refusedChanged>>
                 ELSE /\ Consume(d) /\ refusedChanged' = TRUE
-             /\ UNCHANGED <<members, adds>>
+             /\ UNCHANGED <<members, adds, reinv, served>>
           \/ /\ Sign(d) /\ Consume(d)
              /\ Reply(d, s, "welcome")
-             /\ UNCHANGED <<failed, refusedChanged>>
+             \* A stranger presents the first ticket (re-invitations go to a member), which Consume spends.
+             /\ served' = served \cup {0}
+             /\ UNCHANGED <<failed, refusedChanged, reinv>>
   /\ UNCHANGED <<visible, asks, conn, dev, reqf, snap, alive, jout, jtries, jwin, jheard, xreq, room, losses, restarts,
-                 acceptLate, spared>>
+                 acceptLate, spared, pres>>
 
 \* A person of the project answers a waiting request: accepts j only (fingerprints compared aloud), declines anyone.
 HostAnswer(d) ==
+  /\ UNCHANGED rvars
   /\ Flow = "ask" /\ asks[d] = "waiting"
   /\ \/ /\ d = "j"
         /\ asks' = [asks EXCEPT ![d] = "accepted"]
@@ -363,6 +416,7 @@ HostAnswer(d) ==
 
 \* T_ask (IV-4): a request nobody answered is declined.
 AskTimer(d) ==
+  /\ UNCHANGED rvars
   /\ AskTimerOn /\ asks[d] = "waiting"
   /\ asks' = [asks EXCEPT ![d] = "declined"]
   /\ UNCHANGED <<members, adds, ticket, holder, record, visible, conn, dev, reqf, repf, hst, snap, alive, jout, jtries,
@@ -370,6 +424,7 @@ AskTimer(d) ==
 
 \* The handler of an answered Ask replies, under the admission lock (IV-3).
 HostAskDone(d, s) ==
+  /\ UNCHANGED rvars
   /\ hst[d][s] = "ask" /\ asks[d] \in {"accepted", "declined"}
   /\ asks' = [asks EXCEPT ![d] = "none"]
   /\ oversize' = (oversize \/ (asks[d] = "accepted" /\ d \in members /\ MemberReply = "welcome" /\ ~FitsNow))
@@ -396,6 +451,7 @@ HostAskDone(d, s) ==
 
 \* The host's window "visible to join" ends (time passes); the waiting requests are declined (IV-4).
 WindowEnd ==
+  /\ UNCHANGED rvars
   /\ visible
   /\ visible' = FALSE
   /\ asks' = IF WindowDeclines THEN [d \in Dev |-> IF asks[d] = "waiting" THEN "declined" ELSE asks[d]] ELSE asks
@@ -405,6 +461,7 @@ WindowEnd ==
 
 \* The host closes the connection of a device it no longer admits, sparing (IV-6) one that carries an exchange.
 PostSweep(d) ==
+  /\ UNCHANGED rvars
   /\ conn[d] /\ ~Admits(d) /\ ~(HostSpares /\ HostExchange(d))
   /\ conn' = [conn EXCEPT ![d] = FALSE]
   /\ Kill(AllOf(d), asks)
@@ -412,14 +469,36 @@ PostSweep(d) ==
                  failed, losses, restarts, acceptLate, refusedChanged, spared>>
 
 TicketExpire ==
+  /\ UNCHANGED rvars
   /\ ticket = "out"
   /\ ticket' = "gone"
   /\ spared' = (spared \/ ("j" \notin members /\ HostExchange("j")))
   /\ UNCHANGED <<members, adds, holder, record, visible, asks, conn, dev, reqf, repf, hst, snap, alive, jout, jtries,
                  jwin, jheard, xreq, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome>>
 
+\* A person invites the member j again (SHEET-MU re-invites one device), only while the host's ticket table has room
+\* (fewer than MaxOpen open tickets: the code refuses to create another); j holds the new text. Never fair.
+HostReinvite ==
+  /\ Flow = "redeem" /\ "j" \in members
+  /\ Issued < MaxReinvite /\ NOpen < MaxOpen
+  /\ reinv' = [reinv EXCEPT ![Issued + 1] = "out"]
+  /\ UNCHANGED <<pres, served>>
+  /\ UNCHANGED <<members, adds, ticket, holder, record, visible, asks, conn, dev, reqf, repf, hst, snap, alive, jout,
+                 jtries, jwin, jheard, xreq, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome,
+                 spared>>
+
+\* A re-invitation expires (15 min after it was issued). Never fair, as TicketExpire.
+ReinviteExpire(i) ==
+  /\ reinv[i] = "out"
+  /\ reinv' = [reinv EXCEPT ![i] = "gone"]
+  /\ UNCHANGED <<pres, served>>
+  /\ UNCHANGED <<members, adds, ticket, holder, record, visible, asks, conn, dev, reqf, repf, hst, snap, alive, jout,
+                 jtries, jwin, jheard, xreq, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome,
+                 spared>>
+
 \* The in-memory record of a consumed ticket lives as long as the ticket would have (15 min).
 RecordExpire ==
+  /\ UNCHANGED rvars
   /\ record /\ ticket # "out"
   /\ record' = FALSE
   /\ UNCHANGED <<members, adds, ticket, holder, visible, asks, conn, dev, reqf, repf, hst, snap, alive, jout, jtries,
@@ -430,6 +509,8 @@ HostRestart ==
   /\ restarts < MaxRestart
   /\ restarts' = restarts + 1
   /\ ticket' = IF ticket = "out" THEN "gone" ELSE ticket
+  /\ reinv' = [i \in RIds |-> IF reinv[i] = "out" THEN "gone" ELSE reinv[i]]
+  /\ UNCHANGED <<pres, served>>
   /\ record' = FALSE
   /\ visible' = FALSE
   /\ asks' = [d \in Dev |-> "none"]
@@ -444,6 +525,7 @@ HostRestart ==
 
 \* j's circuit closes, for any reason: every stream on it dies.
 CircuitClose ==
+  /\ UNCHANGED rvars
   /\ conn["j"] /\ losses < MaxLoss
   /\ losses' = losses + 1
   /\ conn' = [conn EXCEPT !["j"] = FALSE]
@@ -458,6 +540,7 @@ XNext == XConnect \/ \E s \in Slots : XSend(s) \/ XDone(s)
 HDecide == \E d \in Dev, s \in Slots : HostRecv(d, s) \/ HostCommit(d, s) \/ HostAskDone(d, s)
 HOther == \/ \E d \in Dev : HostAnswer(d) \/ AskTimer(d) \/ PostSweep(d)
           \/ WindowEnd \/ TicketExpire \/ RecordExpire
+          \/ HostReinvite \/ \E i \in RIds : ReinviteExpire(i)
 FNext == HostRestart \/ CircuitClose
 
 \* Other admins add an op to the list (never fair).
@@ -466,7 +549,7 @@ Grow ==
   /\ grown' = grown + 1
   /\ UNCHANGED <<members, adds, ticket, holder, record, visible, asks, conn, dev, reqf, repf, hst, snap, alive, jout,
                  jtries, jwin, jheard, xreq, room, failed, losses, restarts, acceptLate, refusedChanged, lostWelcome,
-                 spared, oversize>>
+                 spared, oversize, reinv, pres, served>>
 
 \* K(A): an action of Next that leaves the outside growth and the oversize ghost; G(A): a decision, which sets the ghost.
 K(A) == A /\ UNCHANGED <<grown, oversize>>
@@ -477,7 +560,7 @@ Next == \/ (JNext \/ XNext \/ HOther \/ FNext) /\ UNCHANGED <<grown, oversize>>
         \/ Grow
 
 \* Fairness: the joiner and the host's handlers progress, time passes (windows, timers); a person's answer, the
-\* Byzantine device, the faults and the ticket's expiry have none.
+\* Byzantine device, the faults, the ticket's expiry and a re-invitation (and its expiry) have none.
 Fairness ==
   /\ \A s \in Slots : WF_vars(K(JSend(s))) /\ WF_vars(K(JRecv(s))) /\ WF_vars(K(JLost(s))) /\ WF_vars(K(JDeadline(s)))
   /\ WF_vars(K(JReconnect)) /\ WF_vars(K(JGiveUp)) /\ WF_vars(K(JWindowEnd))
@@ -502,6 +585,10 @@ TypeOK ==
   /\ jout \in Outcomes
   /\ jtries \in 0..MaxTries
   /\ grown \in 0..MaxGrow
+  /\ reinv \in [RIds -> {"none", "out", "used", "gone"}]
+  /\ pres \in [Slots -> {0} \cup RIds]
+  /\ served \subseteq {0} \cup RIds
+  /\ NOpen <= MaxOpen
 
 \* S1 (IV-3): one Add at most per device, whatever the concurrent requests of the same key.
 AddOnce == \A d \in Dev : adds[d] <= 1
@@ -521,6 +608,9 @@ HeardNotClosed == (losses = 0 /\ restarts = 0 /\ jheard /\ jout # "pending") => 
 NoGhost == jout \notin {"pending", "joined", "toolarge"} => "j" \notin members
 \* S8 (IV-2, IV-3, review C1): no Welcome larger than 262 144 bytes is ever sent, a member's included.
 WelcomeFits == ~oversize
+\* S9 (IV-2, 2026-11-29, SHEET-MU): a ticket a Redeem was answered with the Welcome for is spent, a member's included, so
+\* an invitation serves once and a ticket that served never holds a place of the host's bounded table (MaxOpen).
+ServedSpent == \A i \in served : ~IsOpen(i)
 
 \* L1 (IV-2, IV-5): once the host signed j's admission, j ends with the project, whatever was lost.
 \* (TooLarge: the list outgrew the Welcome after the admission; the residual of spec §8.2.6.)

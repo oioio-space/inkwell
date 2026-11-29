@@ -91,3 +91,45 @@ The suspect, the joiner's one-peer window (`Node.Allow`, fix 4), is not the caus
   unchanged. `nearbyHost` replaces the inline mDNS wait, now used twice.
 - **Results.** `TestLanAskAndAnswer` `-race -count=3`: 3 passes; `internal/app` and `internal/invite` `-race`: ok;
   `mise run lint`: ok.
+
+## Defect SHEET-MU and its re-formalization (2026-11-29)
+
+- **Defect.** IV-2 gave a member's Redeem its Welcome « without touching tickets ». A member re-invited 16 times
+  within 15 min (an open ticket lives 15 min) filled the host's table of 16 open tickets (`maxTickets`), and the host
+  could no longer invite anyone: e2e SHEET-MU failed under WebKit on IV1's candidate run.
+- **Fix (code, accepted by the cross-family review `gates/IV1/MU-REVIEW.md`).** A member's Redeem answered with a
+  Welcome spends the open ticket it presents; nothing is signed; a refusal or no answer leaves the ticket.
+  `protocol/invite/decide.go` (`Consume` on a member's Welcome for a Redeem of an outstanding ticket),
+  `internal/invite/flow.go` (the consume moved out of the signing branch), the vector
+  `lobby-redeem-member-ticket-outstanding` (`consume: true`), spec §8.2.1 IV-2, CHANGES.md, and the new test
+  `TestMemberRedeemSpendsTicket`.
+- **Why the model missed it.** `Invitation.tla` had one ticket and no member presenting an open one: on IV-2's member
+  path the ticket was never outstanding, so « changes nothing » and « spends the ticket » were the same behaviour.
+- **Re-formalization (smallest change that exhibits the rule).**
+  - Two constants: `MaxReinvite` (re-invitations of the member `j`) and `MaxOpen` (the bound on open tickets).
+  - `HostReinvite` (never fair; only while fewer than `MaxOpen` tickets are open, only a member) and `ReinviteExpire`.
+  - `j` presents any text it holds (`pres`, chosen at `JSend`).
+  - The new rule operator `MemberSpends == MemberReply = "welcome"`, read in `HostCommit`'s member branch.
+  - The ghost `served` and the property `ServedSpent` (S9, IV-2): a ticket a Redeem was answered with the Welcome for
+    is spent, a member's included. `TypeOK` checks `NOpen <= MaxOpen`.
+  - Every existing configuration has `MaxReinvite = 0`, `MaxOpen = 1`: `IV1Redeem` and `IV1Ask` keep exactly their
+    state counts (86,848 and 37,134 distinct) and now also check S9 on the first ticket.
+  - The new sound configuration `InvitationReinvite.cfg` (`IV1Reinvite`): one circuit loss, two re-invitations with
+    at most one open ticket, room 1 and one outside growth. 166,281 states, 49,434 distinct, depth 23, liveness
+    included, 11 s.
+  - MI20 `IV1MemberKeeps` (`MemberSpends <- Off`, the old IV-2) is caught by `ServedSpent` in 11 steps: `j` signed in,
+    its Welcome lost, `j` re-invited, its retry presents the re-invitation and gets the Welcome, and the ticket stays
+    open, filling the one place.
+  - MI21 `IV1MemberSpendsRefused` (`MemberSpends <- On`) is caught by `RefusalChangesNothing` in 12 steps: a member's
+    TooLarge spends the ticket.
+  - Two witnesses: `IV1WitnessMemberServed` (a member's Welcome spends an open re-invitation) and
+    `IV1WitnessInviteAfterSpend` (with the table full, the spend gives the place back and a person invites again).
+  - IV1 is now 37 runs (3 sound, 22 mutants, 12 witnesses), 101 s here without the cache (84 s before). That is about
+    3 min hosted at CI2's ratio of 1.8, so TLA shard 2/3's cold peak stays about 19.5 min of its 45.
+- **Gate.** `gates/IV1r.toml` supersedes `gates/IV1.toml` as a whole. The `vectors` digest is
+  `791a4905f2d03db8cff5a6b5630ec8a27a4aee72ed9cb0246dcdace88998e593` (still 45 cases), computed here by the criterion's
+  own canonical form; HEAD's file gives the frozen `e7a38a42…`. `tla` counts 37 runs and checks the structure of
+  `MemberSpends` and `ServedSpent`. Every other criterion is byte-identical (checked by parsing both files). IV1r's
+  `docs`, `tla` and `vectors` criteria pass on the worktree (`tla`: 144 s with the wait for an idle machine).
+- **Not covered (README).** A stranger presenting a re-invitation; more than one open ticket at once; a re-invited
+  member's new join after it joined (its retry within the same join reaches the same host decision).

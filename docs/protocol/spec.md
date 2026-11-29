@@ -1150,9 +1150,11 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   appareil. Hors IV-2, tout autre secret donne `1 Invalid` et ne change rien. Redeem est servi
   que l'hôte soit visible ou non.
 - **IV-2 (une demande d'un membre ne change rien).** Un Redeem ou un Ask dont le demandeur est
-  **déjà membre** **DOIT** recevoir un Welcome construit sur la liste actuelle, sans rien signer
-  et sans toucher aux tickets, quel que soit le secret présenté et que l'hôte soit visible ou
-  non. La clé d'idempotence de l'admission est donc la clé authentifiée de l'appareil, dont
+  **déjà membre** **DOIT** recevoir un Welcome construit sur la liste actuelle, sans rien signer,
+  quel que soit le secret présenté et que l'hôte soit visible ou non ; un Redeem ainsi servi
+  dont le secret désigne un ticket en cours **consomme** ce ticket (il a servi : une invitation
+  sert une fois, et la table bornée des tickets de l'hôte ne garde pas ceux qui ont servi) ; un
+  refus ou une absence de réponse ne le touche pas. La clé d'idempotence de l'admission est donc la clé authentifiée de l'appareil, dont
   l'appartenance est durable (§14) : la reprise survit à l'expiration du ticket et au redémarrage
   de l'hôte. Ce Welcome est soumis à la même borne que tout autre : s'il dépasse 262 144 octets
   (la liste a grandi depuis l'admission), la réponse est `5 TooLarge` et rien ne change (§8.2.6,

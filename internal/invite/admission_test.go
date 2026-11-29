@@ -153,6 +153,38 @@ func TestRedeemRetryAfterHostRestart(t *testing.T) {
 	}
 }
 
+// TestMemberRedeemSpendsTicket: a member who joins again with a new invitation gets the Welcome, nothing signed, and
+// the invitation is spent (IV-2, an invitation works once): another device cannot use it, and the host's table of
+// open invitations does not fill up with tickets that served (more re-joins than its bound, SHEET-MU on IV1).
+func TestMemberRedeemSpendsTicket(t *testing.T) {
+	p := newProject(t)
+	bob, eve := testDevice(t), testDevice(t)
+	_, _, _ = admittedThenLost(t, p, bob)
+	n := p.list.Len()
+	for i := range 2 * invite.MaxTickets {
+		ticket, err := p.host.Invite(trust.RoleWriter, nil)
+		if err != nil {
+			t.Fatalf("IV-2 re-join %d: Invite = %v, want a ticket (the earlier ones served)", i, err)
+		}
+		p.clock.Advance(invite.WelcomeInterval) // IV-8
+		if _, err := p.joiner(bob, "Bob").Redeem(t.Context(), ticket, p.clock.Now()); err != nil {
+			t.Fatalf("IV-2 re-join %d: the member's Redeem = %v, want the Welcome", i, err)
+		}
+		if p.host.Outstanding(ticket) {
+			t.Fatalf("IV-2 re-join %d: the ticket a member presented stays outstanding", i)
+		}
+		if i == 0 {
+			_, err = p.joiner(eve, "Eve").Redeem(t.Context(), ticket, p.clock.Now())
+			if re, ok := errors.AsType[*invite.RefusedError](err); !ok || re.Reason != invite.ReasonInvalid {
+				t.Fatalf("IV-1: another device presenting the ticket a member spent = %v, want Invalid", err)
+			}
+		}
+	}
+	if p.list.Len() != n || p.list.Role(eve.Public()) != 0 {
+		t.Fatalf("IV-2: the members' re-joins signed (%d ops, want %d)", p.list.Len(), n)
+	}
+}
+
 // TestReplayFromOtherDeviceRefused: the consumed secret presented by another device is Invalid and changes nothing.
 func TestReplayFromOtherDeviceRefused(t *testing.T) {
 	p := newProject(t)

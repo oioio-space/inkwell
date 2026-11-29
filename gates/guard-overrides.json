@@ -2354,6 +2354,11 @@
       "id": "1f2309790e9324e44fb01ccc577d7a2d4a6f5780ff724a4ec4891ecd6a56e2a9",
       "reason": "internal/app/invites_test.go: the existing skip « mDNS multicast does not work on this machine » moves unchanged into the helper nearbyHost, now called twice (TestLanAskAndAnswer adapted to IV-4's remembered decline); no new skip condition",
       "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "9bfd9636d073cf3b47a5abaaadc6b2269f3a494fdbb26052a970f38a607499ec",
+      "reason": "scripts/tla-check.sh: registers IV1r's new Invitation runs (IV1Reinvite sound run, mutants MI20 IV1MemberKeeps and MI21 IV1MemberSpendsRefused, witnesses IV1WitnessMemberServed and IV1WitnessInviteAfterSpend); no cap or check changed",
+      "decision": "docs/plans/2026-11-28-iv1-invitation.md"
     }
   ]
 }

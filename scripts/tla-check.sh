@@ -535,10 +535,13 @@ MUTANTS
 
 # Invitation (README "Invitation", block IV1, spec §8.2, rules IV-1 to IV-9, ADR 0046): the lobby's admission is
 # idempotent for the admitted device and survives a lost Welcome; a refusal changes nothing; an Ask ends with its
-# window, its timer and its stream; a received request ends with its reply. Both flows check S1-S6 and L1-L3.
+# window, its timer and its stream; a received request ends with its reply. Every sound run checks S1-S9 and L1-L3.
 run IV1Redeem InvitationRedeem.cfg Invitation sound
 run IV1Ask InvitationAsk.cfg Invitation sound
-# Invitation mutants (MI1-MI19) and witnesses (anti-vacuity): each must be caught by the property its README row names.
+# Re-invitations (2026-11-29, SHEET-MU): a member's Redeem answered with the Welcome spends the open ticket it
+# presents (S9).
+run IV1Reinvite InvitationReinvite.cfg Invitation sound
+# Invitation mutants (MI1-MI21) and witnesses (anti-vacuity): each must be caught by the property its README row names.
 while read -r m prop; do
   run "IV1$m" "mutants/Invitation$m.cfg" mutants/InvitationMutants mutant "$prop"
 done <<'MUTANTS'
@@ -572,6 +575,10 @@ WitnessSpared NoSpared
 WitnessTooLarge NoTooLarge
 WitnessFailedKept NoFailedKept
 WitnessMemberTooLarge NoMemberTooLarge
+MemberKeeps ServedSpent
+MemberSpendsRefused RefusalChangesNothing
+WitnessMemberServed NoMemberServed
+WitnessInviteAfterSpend NoInviteAfterSpend
 MUTANTS
 
 exit "$fail"

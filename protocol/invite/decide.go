@@ -124,14 +124,15 @@ type Decision struct {
 	Reason Reason
 	// Sign: an Add of the requester is signed and applied before the Welcome.
 	Sign bool
-	// Consume: the ticket is consumed, in the same step as the Add.
+	// Consume: the ticket is consumed, with the Welcome (and in the same step as the Add, when one is signed).
 	Consume bool
 }
 
 func refused(r Reason) Decision { return Decision{Answer: AnswerRefused, Reason: r} }
 
 // Decide returns the host's decision on s (rules IV-1 to IV-4 and IV-8). A refusal and no answer change nothing: only
-// a stranger's Redeem of an outstanding ticket or an accepted Ask signs, and only a Redeem consumes.
+// a stranger's Redeem of an outstanding ticket or an accepted Ask signs, and only a Redeem answered by a Welcome
+// consumes its outstanding ticket (a member's too, IV-2: an invitation works once).
 func Decide(s Situation) Decision {
 	switch s.Stage {
 	case StageHello:
@@ -163,14 +164,14 @@ func Decide(s Situation) Decision {
 	}
 	// IV-3, in order; IV-8 bounds the Welcomes.
 	tooSoon := s.SinceWelcome >= 0 && s.SinceWelcome < WelcomeInterval
-	if s.Member { // IV-2: the Welcome of the current list, nothing signed
+	if s.Member { // IV-2: the Welcome of the current list, nothing signed; the ticket presented has served
 		switch {
 		case tooSoon:
 			return Decision{}
 		case !s.FitsNow:
 			return refused(ReasonTooLarge)
 		}
-		return Decision{Answer: AnswerWelcome}
+		return Decision{Answer: AnswerWelcome, Consume: s.Stage == StageRedeem && s.Ticket}
 	}
 	switch {
 	case s.Stage == StageRedeem && !s.Ticket:

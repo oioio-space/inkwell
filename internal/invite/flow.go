@@ -596,14 +596,14 @@ func (h *Host) decide(ctx context.Context, key ed25519.PublicKey, stage p.Stage,
 			s.SignOK = false
 			d = p.Decide(s)
 		default:
-			if d.Consume {
-				h.consume(t.Secret)
-				// The window may close with the ticket, and closing it drops the strangers that are not members:
-				// the requester is one now.
-				defer h.opened()
-			}
 			welcome = h.welcome()
 		}
+	}
+	if d.Consume { // with the Add signed, or a member's Welcome (IV-2): the ticket has served
+		h.consume(t.Secret)
+		// The window may close with the ticket, and closing it drops the strangers that are not members:
+		// the requester is one now.
+		defer h.opened()
 	}
 	return h.reply(key, d, welcome)
 }

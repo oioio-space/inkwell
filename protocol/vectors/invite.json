@@ -132,11 +132,11 @@
         "visible": false,
         "waiting": "none"
       },
-      "description": "IV-2 : un membre présente un ticket en cours : Welcome, le ticket reste en cours pour la personne invitée.",
+      "description": "IV-2 : un membre présente un ticket en cours : Welcome, rien de signé, le ticket a servi et est consommé (une invitation sert une fois).",
       "decoder": "lobby_decide",
       "verdict": "accept",
       "expect": {
-        "consume": false,
+        "consume": true,
         "reason": 0,
         "reply": "welcome",
         "sign": false

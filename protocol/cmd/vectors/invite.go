@@ -73,8 +73,8 @@ func inviteVectors() []vector {
 		// IV-2: a member's request is answered by the Welcome and changes nothing (the NS8 retry).
 		ldCase("lobby-redeem-member-ticket-used", "IV-2 : l'appareil admis par ce ticket redemande après la perte du Welcome : Welcome de la liste actuelle, rien de signé, aucun ticket touché (NS8).",
 			with(func(in *ldIn) { in.member, in.ticket = true, "none" }), "welcome", 0, false, false),
-		ldCase("lobby-redeem-member-ticket-outstanding", "IV-2 : un membre présente un ticket en cours : Welcome, le ticket reste en cours pour la personne invitée.",
-			with(func(in *ldIn) { in.member = true }), "welcome", 0, false, false),
+		ldCase("lobby-redeem-member-ticket-outstanding", "IV-2 : un membre présente un ticket en cours : Welcome, rien de signé, le ticket a servi et est consommé (une invitation sert une fois).",
+			with(func(in *ldIn) { in.member = true }), "welcome", 0, false, true),
 		ldCase("lobby-ask-member-not-visible", "IV-2 : un membre redemande par Ask après la fin de la fenêtre : Welcome, rien de signé.",
 			with(func(in *ldIn) { in.kind, in.member, in.ticket = "ask", true, "none" }), "welcome", 0, false, false),
 		// IV-2 (review C1): a member's Welcome is bounded like any other; the rate (IV-8) comes first.

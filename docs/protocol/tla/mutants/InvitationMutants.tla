@@ -40,6 +40,9 @@ ViewAnyTicket(d, s) == [member |-> d \in members, ticket |-> TRUE]
 
 \* MI19 (IV-2's size check off, review C1): a member gets the Welcome of a list that outgrew 262 144 bytes:
 \* MemberSized <- Off.
+\* MI20 (IV-2 before 2026-11-29, SHEET-MU: a member's Welcome « without touching tickets »): the ticket it presented stays
+\* open and holds a place of the host's table: MemberSpends <- Off.
+\* MI21 (IV-2's « a refusal leaves the ticket » off): a member's TooLarge spends the ticket too: MemberSpends <- On.
 
 \* Witnesses.
 NoLostWelcome == ~lostWelcome
@@ -51,4 +54,10 @@ NoSpared == ~spared
 NoTooLarge == jout # "toolarge"
 NoFailedKept == ~(jout = "failed" /\ ticket = "out")
 NoMemberTooLarge == ~("j" \in members /\ jout = "toolarge")
+\* A member presents an open re-invitation and its Welcome spends it (a re-invitation is "used" only so): the case MI20
+\* breaks is reached.
+NoMemberServed == \A i \in RIds : reinv[i] # "used"
+\* With the table full (MaxOpen = 1), a person invites again once a member's Welcome spent the open ticket: the place is
+\* given back (SHEET-MU's host could no longer invite anyone).
+NoInviteAfterSpend == ~\E i, k \in RIds : i < k /\ reinv[i] = "used" /\ reinv[k] # "none"
 =============================================================================

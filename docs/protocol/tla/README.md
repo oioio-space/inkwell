@@ -1417,6 +1417,12 @@ Ask that a person of the project answers while the host is visible.
   expires (`TicketExpire`). Other admins add ops to the list (`Grow`, `MaxGrow`, never fair; review C1): its size, the
   ops signed here plus those, is measured against the Welcome's `room` (0 to 2 ops, chosen at the start), so an
   admission may not fit (`FitsOne`), and a member's Welcome may outgrow the bound after the admission (`FitsNow`).
+- **Re-invitations (2026-11-29, SHEET-MU).** A person may invite the member `j` again (`HostReinvite`, never fair), up
+  to `MaxReinvite` times, while fewer than `MaxOpen` tickets are open: the host's ticket table is bounded
+  (`maxTickets`, 16 in the code). `j` holds every text it was given and presents any of them (`pres`, chosen at
+  `JSend`). `x` holds the first ticket's text only, so a re-invitation is read on IV-2's member path. A re-invitation
+  expires (`ReinviteExpire`, never fair) and is lost at a restart. `MaxReinvite = 0` is the model before that date,
+  state for state (`IV1Redeem` and `IV1Ask` kept their counts exactly).
 
 Time is abstracted by order. The joiner's request deadline (T_ask + 30 s from the send) never ends a request the host
 still holds, so `DeadlineBeforeAnswer` is `FALSE`. The host's decision ends within `D_dec` (10 s), so `JGiveUp` waits
@@ -1428,7 +1434,8 @@ person's answer, `x`, the faults and the ticket's expiry have none.
 
 Rule operators (overridden by the mutants): `MemberSized` (a member's Welcome is bounded too), `View(d, s)` (the decision reads the state under the lock), `Idem(d, s)`,
 `MemberAskServed(d)`, `RetryOnLoss`, `Supersedes`, `DecisionBounded`, `SizeFirst`, `TakeAtSign`, `WindowDeclines`,
-`StreamWithdraws`, `JWinMayEnd`, `JSpares`, `HostSpares`, `DeadlineBeforeAnswer(s)`, `GiveUpOK`, `AskTimerOn`.
+`StreamWithdraws`, `JWinMayEnd`, `JSpares`, `HostSpares`, `DeadlineBeforeAnswer(s)`, `GiveUpOK`, `AskTimerOn`,
+`MemberSpends` (a member's Redeem answered with the Welcome spends the open ticket it presents).
 
 | Property | Meaning |
 |---|---|
@@ -1440,16 +1447,18 @@ Rule operators (overridden by the mutants): `MemberSized` (a member's Welcome is
 | `HeardNotClosed` (S6, IV-6, IV-7) | with no fault, a request the host received ends with its reply, never « connection closed » (defect 2) |
 | `NoGhost` (S7, IV-3, IV-5) | the joiner never ends without the project once the host signed it in (TooLarge excepted: the list outgrew the Welcome, the residual of §8.2.6) |
 | `WelcomeFits` (S8, IV-2, IV-3; review C1) | no Welcome over 262 144 bytes is ever sent, a member's included |
+| `ServedSpent` (S9, IV-2, §8.2.1; SHEET-MU) | a ticket a Redeem was answered with the Welcome for is spent, a member's included: an invitation serves once, and a ticket that served never holds a place of the host's bounded table |
 | `CommittedJoins` (L1, IV-2, IV-5) | once the host signed `j`'s admission, `j` ends with the project, whatever was lost (defect 1, NS8), or with TooLarge if the list outgrew the Welcome |
 | `JoinEnds` (L2, IV-5) | every join ends |
 | `AskEnds` (L3, IV-4) | every Ask ends |
 
-`TypeOK` is checked in every sound run.
+`TypeOK` is checked in every sound run; it includes the bound on open tickets (`NOpen <= MaxOpen`).
 
 | Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-11-28, `heavy.sh`) |
 |---|---|---|---|
 | `InvitationRedeem.cfg` | `IV1Redeem` | Redeem; `j` and `x` hold the ticket; 2 streams each; one circuit loss, one restart, one signature failure, one outside growth of the list, room 0 to 2, the ticket may expire; `MaxTries` 3; S1-S8, L1-L3 | **exhaustive, no error**: 281,330 states, 86,848 distinct, depth 22, liveness included, 19 s |
 | `InvitationAsk.cfg` | `IV1Ask` | Ask; `x` asks too; the same faults, the window ends at any moment | **exhaustive, no error**: 151,531 states, 37,134 distinct, depth 23, liveness included, 10 s |
+| `InvitationReinvite.cfg` | `IV1Reinvite` | Redeem with re-invitations (2026-11-29): `j` signed in by the first ticket, one circuit loss, two re-invitations of `j` with at most one open ticket, room 1 and one outside growth (a member's TooLarge), `x` with the first ticket's text; no restart nor signature failure (`IV1Redeem` has them); S1-S9, L1-L3 | **exhaustive, no error**: 166,281 states, 49,434 distinct, depth 23, liveness included, 11 s (2026-11-29) |
 
 Checked once and not kept in the suite (2026-11-28, after review C1): the same two flows with two circuit losses, two
 requests of `x` and `MaxTries` 4. Redeem: 5,703,226 states, 1,369,543 distinct, depth 29, 6 min 5 s, no error. Ask:
@@ -1479,6 +1488,8 @@ would cost about 14 min of a GitHub shard (5.5 times the rest of the family) for
 | `IV1SlowDecision` (MI17, `D_dec` off) | `DecisionBounded <- On` | `NoGhost` (Ask, 9: `j` gives up while the accepted Ask is still being decided) |
 | `IV1AnySecret` (MI18, IV-1 off: a used secret admits again) | `View <- ViewAnyTicket` | `AddJustified` (Redeem, 7) |
 | `IV1MemberNoSize` (MI19, review C1: a member's Welcome without the size check) | `MemberSized <- Off` | `WelcomeFits` (Redeem, 11: `j` signed in, its Welcome lost, the list grows, the retry would send an oversize Welcome) |
+| `IV1MemberKeeps` (MI20, IV-2 before 2026-11-29: a member's Welcome « without touching tickets »; SHEET-MU) | `MemberSpends <- Off` | `ServedSpent` (Reinvite, 11: `j` signed in, its Welcome lost, `j` re-invited, its retry presents the re-invitation and gets the Welcome, the ticket stays open and fills the table) |
+| `IV1MemberSpendsRefused` (MI21, IV-2's « a refusal leaves the ticket » off) | `MemberSpends <- On` | `RefusalChangesNothing` (Reinvite, 12: the list outgrew the Welcome, the member's TooLarge spends the ticket) |
 | `IV1WitnessLostWelcome` (witness) | — | `NoLostWelcome`: a Welcome to `j` is lost after the host signed (L1 is not vacuous) |
 | `IV1WitnessRecovered` (witness) | — | `NoRecovered`: `j` joins after a lost Welcome (Redeem) |
 | `IV1WitnessRecoveredAsk` (witness) | — | `NoRecovered`: the same for Ask |
@@ -1489,6 +1500,8 @@ would cost about 14 min of a GitHub shard (5.5 times the rest of the family) for
 | `IV1WitnessTooLarge` (witness) | — | `NoTooLarge`: the Welcome would not fit and `j` reads TooLarge |
 | `IV1WitnessFailedKept` (witness) | — | `NoFailedKept`: the signature fails, `j` reads Failed and the ticket stays outstanding |
 | `IV1WitnessMemberTooLarge` (witness) | — | `NoMemberTooLarge`: the list outgrew the Welcome after `j`'s admission and `j`'s retry reads TooLarge (C1's residual is reached) |
+| `IV1WitnessMemberServed` (witness) | — | `NoMemberServed`: a member presents an open re-invitation and its Welcome spends it (Reinvite, 11: the case MI20 breaks is reached) |
+| `IV1WitnessInviteAfterSpend` (witness) | — | `NoInviteAfterSpend`: with the table full, a member's Welcome spends the open ticket and a person invites again (Reinvite, 12: the place is given back) |
 
 The model found two defects of the first draft of the rules, both now rules of IV-3. First, an older Redeem handler
 whose stream died could sign after the joiner's retry had been refused Failed. That left a member that believes it
@@ -1497,9 +1510,20 @@ the host was still deciding an accepted Ask, so the decision is now bounded by `
 
 Thirty-two runs (`INKWELL_TLA_ONLY='^IV1'`): 2 sound, 20 mutants, 10 witnesses, 84 s (TLA shard 2/3).
 
+**Re-formalized 2026-11-29 (SHEET-MU).** The rule « a member's request changes nothing, without touching tickets »
+passed every run above, yet a member re-invited 16 times within 15 min filled the host's table of 16 open tickets and
+the host could no longer invite anyone (e2e SHEET-MU, the IV1 candidate run). The model had one ticket and no member
+presenting an open one, so IV-2's member path never met an open ticket. IV-2 now spends the open ticket a member's
+Welcome answers (spec §8.2.1); the model gained the re-invitations, `ServedSpent` (S9), MI20 (the old rule), MI21 and
+two witnesses. Thirty-seven runs: 3 sound, 22 mutants, 12 witnesses, 101 s here without the cache (2026-11-29,
+`heavy.sh`), about 3 min hosted at CI2's ratio of 1.8, so TLA shard 2/3's cold peak stays about 19.5 min of its 45.
+
 The review (C1) made a member's Welcome bounded. The first fix, a room of at most one op, let IV-3's size check refuse
 every second admission, and MI4 and MI18 then passed. The room now goes to 2, and both are caught again.
 
 Not covered: Hello (no state), the person-ticket's check (the joiner's verification, `protocol/invite` tests), the
-rate rule IV-8 (a time bound, Go tests), more than one ticket, the Byzantine host (the joiner's verification of the
-chain, §8.2, and `protocol/trust`).
+rate rule IV-8 (a time bound, Go tests), a stranger presenting a re-invitation (a second ticket admitting a second
+device is IV-1's ordinary case; `x` holds the first ticket's text only; a served ticket refused to another device is
+`TestMemberRedeemSpendsTicket`), more than one open ticket at once (`MaxOpen` = 1: the bound's 16 places behave
+alike), a re-invited member's new join after it joined (its retry within the same join reaches the same decision), the
+Byzantine host (the joiner's verification of the chain, §8.2, and `protocol/trust`).

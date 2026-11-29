@@ -94,3 +94,22 @@
 | The joiner's window lets in every stranger; the first connection has no deadline | — | accepted: `p2p.Node.Allow` for the host only; the first `Connect` bounded | `internal/transport/p2p/node.go`, `internal/app/invites.go` |
 | A lost Declined asks the people again | — | accepted: the decline is remembered for `T_ask`, 64 devices at most | `flow.go`; spec IV-4, ADR 0046, CHANGES |
 | Survivor `lobby.go:215` is not equivalent | — | accepted: killed by `TestEncodeKeepsALongestName` | `protocol/invite/bounds_test.go`; SIMPLIFY « mutation » |
+
+# Defect SHEET-MU (2026-11-29): review of the fix and re-formalization
+
+- **Review.** `gates/IV1/MU-REVIEW.md`, cross-family: **ACCEPT**. The fix is correct (only a member's outstanding ticket
+  is consumed, and only when the Redeem is answered with a Welcome; a refusal or no answer leaves it). It is also
+  safer: a served invitation can no longer be replayed by another device for 15 min. And it is complete (spec, vector,
+  oracle invariant, `TestMemberRedeemSpendsTicket`).
+- **Model.** The review judged the code and the spec; the model had not seen the case (one ticket, no member presenting
+  an open one). Re-formalized per the golden rule: re-invitations bounded by `MaxOpen`, the property `ServedSpent`
+  (S9, IV-2), the mutants MI20 (the old IV-2, caught by S9 in 11 steps) and MI21 (spend on refusal, caught by
+  `RefusalChangesNothing` in 12 steps), and two witnesses. Details and numbers: `gates/IV1/SIMPLIFY.md`, « Defect
+  SHEET-MU ».
+- **Gate.** `gates/IV1r.toml` supersedes `gates/IV1.toml` as a whole: the `vectors` digest and the `tla` runs only.
+
+| Finding | Severity | Disposition | Where |
+|---|---|---|---|
+| A member's Welcome left the ticket it presented open: 16 re-invitations filled the host's table (SHEET-MU) | major | **fixed**: IV-2 spends it, nothing signed; a refusal or no answer leaves it | spec §8.2.1, `decide.go`, `flow.go`, `invite.json`, `TestMemberRedeemSpendsTicket` |
+| The model could not show it (one ticket) | major | **re-formalized**: S9, MI20, MI21, two witnesses | `Invitation.tla`, `InvitationReinvite.cfg`, README « Invitation » |
+| The frozen gate pins the old corpus and 32 runs | — | **superseded** by `gates/IV1r.toml`, two criteria changed | `gates/IV1r.toml` header |

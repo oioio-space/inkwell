@@ -61,8 +61,10 @@ func checkDecision(s invite.Situation, d invite.Decision) string {
 		return "IV-3: a reason without a refusal, or a refusal without a reason"
 	case s.Member && d.Sign:
 		return "IV-2: a member's request signed"
-	case d.Consume && (!d.Sign || s.Stage != invite.StageRedeem):
-		return "IV-3: a ticket consumed without the Add of a Redeem"
+	case d.Consume && (s.Stage != invite.StageRedeem || !s.Ticket || (!d.Sign && !s.Member)):
+		return "IV-3: a ticket consumed without the Add of a Redeem, or a member's Welcome to it"
+	case s.Stage == invite.StageRedeem && s.Ticket && d.Answer == invite.AnswerWelcome && !d.Consume:
+		return "IV-1: an outstanding ticket answered by a Welcome is not consumed (an invitation works once)"
 	case d.Sign && !admissible:
 		return "IV-3 order: an Add signed though a step before it failed"
 	case d.Answer == invite.AnswerWelcome && !decides:
