@@ -1,0 +1,467 @@
+# Supersedes gates/UX1-0a.toml as a whole (2026-11-29, integrator's decision), as I18N1br superseded I18N1b.
+# Freeze defects found at step 2 with the harness built and its other criteria green (step plan §8):
+# 1. `structure` required the block « UX1-1 », which block_ids can never return (its ID pattern stops at « UX1 »):
+#    scripts/inventory.py's filed() now files a step of a listed block (UX1-1, UX1-A, I18N1-b → their block), with
+#    its test, and the gate asks filed() instead of membership;
+# 2. `structure` pinned the findings to the step-1 probe (three header texts at 640 px, H-10 the ring only); the full
+#    measure of E1 finds 56 entries in both engines; they are pinned here as findings.json lists them;
+# 3. `e2e` asked `git status` to be empty for docs/ux/elements/, which lists the block's new files until they are
+#    committed: it now asks that the run change nothing there (each file's hash before and after), that the tracked
+#    files equal the merge-base's (`git diff --quiet`), and that the untracked files are exactly the expected ones,
+#    so it holds before and after the commit.
+# Deviations from the step plan, recorded at step 2 (step plan §8, docs/autonomous-decisions.md):
+# - H-9: an icon-only control's tooltip begins with its name (the tooltip adds the chord, spec P22), not « equals »;
+# - H-11: axe-core's violations are findings like the others (listed in findings.json with their block), not an
+#   immediate failure of E1: today's one is a real defect of a surface UX1-1 redesigns (the palette's category text).
+# Every other criterion is byte-identical to gates/UX1-0a.toml, but `docs` (it also asks the step plan to name this
+# gate) and `test-py` (it also asks for the filed() test).
+# --- gates/UX1-0a.toml's header, kept: ---
+# Written 2026-11-29 at step 1 of block UX1-0a, before any code.
+# UX1-0a, first slice of UX1-0 (the proof harness): the machine lists of elements (static, from the Svelte sources;
+# runtime, from every state), the states (an all-pairs covering), the inspection records and their coverage (EL-1,
+# check 8 « ui-elements »), and the measures taken on every element of the shell in every state, light and dark, at
+# 1280 and 640 px: contrast, target size (A-7), accessible name and label in name, focus visibility, UF-1 (axe-core,
+# WCAG 2.2 AA) and UF-2 (elementFromPoint). Each check is red on its seeded defect.
+# Rigour: light (tooling; UX1 plan §2.3). Plans: docs/plans/2026-11-24-ux1-interface-plan.md (UX1-0, §4) and
+# docs/plans/2026-11-29-ux10-harness.md (the split, rules H-1..H-15, mutants UA1..UA15, what step 1 measured).
+# Witnesses: gates/UX1-0a/WITNESSES.md. Shape from gates/I18N1br.toml. Lessons applied: the mechanical criterion (only
+# data-el attributes added to the Svelte sources) was dry-run on a prototype edit of two shell files, green on the
+# edit and red on a one-character change beside it; `lint` and `test-py` are criteria; every frozen file the block
+# could touch is checked unchanged, and the one it must touch (mise.toml's test:py list) is an exact named edit.
+# No script the block creates is named here (gate-guard's self-test requires every named script to exist): the new
+# scripts are reached through the package's `check:elements` script, the test:py task and the named tests.
+# Every long command is `timeout -k 10 N …/scripts/heavy.sh …` (the timeout covers the wait for a slot). No nested gate.
+# Declared changes: none visible (data-el attributes only). Named edits: mise.toml (test:py's file list gains
+# scripts/ux_states_test.py and scripts/ux_inventory_test.py), frontend/package.json (check:elements, chained in check),
+# frontend/src/ui/popover/MenuButton.svelte (forwards data-* to its button). Gate dependencies changed, each with its
+# override at step 2: mise.toml (task test:py), scripts/inventory.py (check 8 « ui-elements »).
+# Amended 2026-11-29 after the blind pre-freeze review (gates/UX1-0a/REVIEW.md: finding → change); not yet frozen.
+# Caps: 30 + 300 + (120 + 10) + 480 + 30 + (30 + 60) + (200 + 240) + 150 + (20 + 20 + 600) + 30 = 2320 s <= 2700 s
+# (rule G-1). The order matters: `e2e` builds bin/inkwell-server and frontend/dist, which `e2e-webkit` uses; `mutants`
+# works on throwaway copies.
+max_minutes = 45
+raw_results = ["docs/plans/2026-11-29-ux10-harness.md", "docs/plans/2026-11-24-ux1-interface-plan.md", "gates/UX1-0a/*"]
+
+[[criteria]]
+# The decisions are written: the step plan has its rules H-1..H-15 and its sections; the main plan's UX1-0 phase,
+# PROGRESS's UX1 line and requirement W82 name it; rules 11..54 are pasted into docs/ux-principles.md and the proofs
+# UF-13..UF-27 are rows of docs/engineering-principles.md §5 (main plan §8: « when UX1-0's gate is frozen »); the split
+# is logged as a UX1-0 decision.
+id = "docs"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+step = pathlib.Path("docs/plans/2026-11-29-ux10-harness.md")
+text = step.read_text() if step.is_file() else ""
+bad += [f"step plan row H-{i}" for i in range(1, 16) if f"\n| H-{i} |" not in text]
+bad += [f"step plan lacks « {h} »" for h in ("## 1. The split", "## 3. Rules", "## 5. Mutants", "## 6. Measured at step 1", "## Sources") if h not in text]
+if "gates/UX1-0ar.toml" not in text:
+    bad.append("the step plan does not name gates/UX1-0ar.toml")
+main = pathlib.Path("docs/plans/2026-11-24-ux1-interface-plan.md").read_text()
+phase = main[main.find("**UX1-0 — the proof harness**"):main.find("**UX1-A —")]
+if "2026-11-29-ux10-harness.md" not in phase:
+    bad.append("the main plan's UX1-0 phase does not point at the step plan")
+prog = next((l for l in pathlib.Path("PROGRESS.md").read_text().splitlines() if l.lstrip().startswith("- **UX1**")), "")
+if "2026-11-29-ux10-harness.md" not in prog:
+    bad.append("PROGRESS's UX1 line does not name the step plan")
+row = next((l for l in pathlib.Path("docs/exigences.md").read_text().splitlines() if l.startswith("| W82 |")), "")
+if "2026-11-29-ux10-harness.md" not in row:
+    bad.append("requirement W82 does not name the step plan")
+ux = pathlib.Path("docs/ux-principles.md").read_text()
+HEAD = "## Chaque élément (W82, 2026-11-24)"
+if HEAD not in ux:
+    bad.append("docs/ux-principles.md lacks « Chaque élément » (rules 11..54)")
+# Only inside that section (review minor): rules 1..10 above it are numbered the same way.
+part = ux[ux.find(HEAD):] if HEAD in ux else ""
+part = part[:part.find("\n## ", len(HEAD))] if "\n## " in part[len(HEAD):] else part
+bad += [f"docs/ux-principles.md « Chaque élément » lacks rule {n}" for n in range(11, 55) if not re.search(rf"^\s*{n}\. \S", part, re.M)]
+eng = pathlib.Path("docs/engineering-principles.md").read_text()
+sec = eng[eng.find("## 5. Interface"):eng.find("## Sources")]
+bad += [f"engineering-principles §5 lacks UF-{n}" for n in range(13, 28) if f"(UF-{n})" not in sec]
+dec = "\n".join(l for l in pathlib.Path("docs/autonomous-decisions.md").read_text().splitlines() if "→ UX1-0" in l)
+for word in ("UX1-0a", "UX1-0b", "UX1-0c", "findings.json"):
+    if word not in dec:
+        bad.append(f"docs/autonomous-decisions.md lacks a UX1-0 row naming « {word} »")
+sys.exit(f"UX1-0ar docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The Go and repository lint the push runs (`scripts/lint.sh`). A guard: green on the unchanged tree.
+id = "lint"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The Python tests of the tooling, the state generator's (H-4) and check 8's (H-6) among them: each named test is
+# defined in a scripts/*_test.py file that the test:py task runs (the task lists its files), so a green run means it
+# passed. Found by its definition, not named (see the header).
+id = "test-py"
+command = '''set -eu
+timeout -k 10 120 mise run test:py
+timeout -k 10 10 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+need = ["test_ux1_0a_h4_every_pair_is_covered", "test_ux1_0a_h4_each_state_in_both_themes",
+        "test_ux1_0a_h4_generated_states_are_committed", "test_ux1_0a_h4_a_broken_covering_is_refused",
+        "test_ux1_0a_h6_missing_or_stale_record_fails", "test_ux1_0a_h6_empty_field_or_unknown_rule_fails",
+        "test_ux1_0a_h6_pending_marker_needs_a_known_block", "test_ux1_0a_h6_machine_field_differs_fails",
+        "test_ux1_0ar_a_step_of_a_known_block_is_filed"]
+run = " ".join(tomllib.load(open("mise.toml", "rb"))["tasks"]["test:py"]["run"])
+bad = []
+for n in need:
+    homes = [f for f in pathlib.Path("scripts").rglob("*_test.py") if re.search(rf"^\s*def {n}\(", f.read_text(), re.M)]
+    if not homes:
+        bad.append(f"{n}: defined in no scripts/**/*_test.py")
+    elif not any(f.as_posix() in run for f in homes):
+        bad.append(f"{n}: its file {homes[0]} is not run by the test:py task")
+sys.exit(f"UX1-0ar test-py: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Biome, svelte-check, the static list's check (H-1, H-2: generated = committed, no site without data-el outside the
+# pending list, no duplicate) through the package's `check:elements` script, and every Vitest test from one JSON
+# report: each named rule test passed (absent or skipped fails), no test lost against the merge-base's count. Frozen
+# tests: the shell's component tests unchanged.
+id = "frontend"
+command = '''set -eu
+mkdir -p .task/ux10
+rm -f .task/ux10/vitest.json
+rc=0
+(cd frontend && timeout -k 10 480 ../scripts/heavy.sh bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json && pnpm --config.verifyDepsBeforeRun=false run check:elements && pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner --reporter=json --outputFile=../.task/ux10/vitest.json') || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, subprocess, sys
+need = [
+    "UX1-0a H-1 the static list finds every interactive site and every call of a forwarding component",
+    "UX1-0a H-1 a missing, malformed or duplicated data-el fails",
+    "UX1-0a H-2 the pending list only shrinks",
+    "UX1-0a H-5 a node without data-el, or a data-el twice outside a list, fails",
+    "UX1-0a H-7 text and non-text contrast against the composited background",
+    "UX1-0a H-7 the minimum over the pixels behind the text, alpha and ancestor opacity composited, disabled exempt",
+    "UX1-0a H-8 target size by context, as spec A-7 says",
+    "UX1-0a H-9 every control has a name, and its visible label is in it",
+    "UX1-0a H-10 a focus stop shows a 2 px ring at 3:1 and is not hidden",
+    "UX1-0a H-10 a box-shadow ring is read for its spread and composited colour, outline auto on pixels",
+    "UX1-0a H-12 a finding not listed fails, and a listed one no longer found fails",
+]
+BASE = 1546  # Vitest tests passed on the merge-base (witnesses); the block moves no test away
+report = pathlib.Path(".task/ux10/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": [], "numPassedTests": 0}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+problems = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+show = lambda f: subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True, text=True).stdout
+for f in ("frontend/src/ui/shell/StatusBar.test.ts", "frontend/src/ui/shell/StatusBar.problems.test.ts",
+          "frontend/src/ui/shell/Sidebar.test.ts", "frontend/src/ui/command/bars.test.ts",
+          "frontend/src/ui/command/locations.test.ts", "frontend/src/ui/command/command.test.ts"):
+    if pathlib.Path(f).read_text() != show(f):
+        problems.append(f"{f} changed")
+if r.get("numPassedTests", 0) < BASE:
+    problems.append(f"vitest passed {r.get('numPassedTests', 0)} < {BASE} on the merge-base")
+if bad or failed or problems or sys.argv[1] != "0":
+    sys.exit(f"UX1-0ar frontend: exit {sys.argv[1]}, rule tests {bad}, failed {failed[:20]}, {problems}")
+PY'''
+
+[[criteria]]
+# Source and data rules: the Svelte sources differ from the merge-base by added data-el attributes only (H-3, no
+# visible change; dry-run on a prototype, witnesses); the shell's files have no unmarked site and the pending list
+# holds at most the 242 sites step 1 counted outside the shell, each entry with a known block (H-2); the lists, the
+# states, the records and the findings exist and agree in shape (H-4, H-5, H-6, H-12); the harness's pure modules are
+# imported by no application module; mise.toml is exactly the named edit; the e2e helpers are unchanged.
+id = "structure"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import collections, json, pathlib, re, subprocess, sys, tomllib
+sys.path.insert(0, "scripts")
+from inventory import block_ids, filed
+bad = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+show = lambda f: subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True, text=True).stdout
+ATTR = re.compile(r'\s+data-el=(?:"[^"\n]*"|\{`[^`\n]*`\}|\{[^{}\n]*\})')
+# Changed and untracked files under frontend/src (review minor 1): a .svelte file differs by added data-el attributes
+# only; MenuButton.svelte is the named edit that forwards data-* to its button (review major 3), attributes aside; the
+# harness's own modules live in frontend/src/ux/; nothing else changes.
+changed = set(subprocess.check_output(["git", "diff", "--name-only", mb, "--", "frontend/src"], text=True).split())
+changed |= set(subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "--", "frontend/src"], text=True).split())
+MB = "frontend/src/ui/popover/MenuButton.svelte"
+MB_EDITS = (("  tooltip,\n}: {", "  tooltip,\n  ...rest\n}: {"),
+            ("  tooltip?: Snippet;\n} = $props();", "  tooltip?: Snippet;\n  /** `data-*` attributes of the button (its `data-el`, UX1-0a). */\n  [key: `data-${string}`]: string | undefined;\n} = $props();"),
+            ("    bind:this={button}\n    type=\"button\"", "    bind:this={button}\n    {...rest}\n    type=\"button\""))
+for f in sorted(changed):
+    old, p = show(f), pathlib.Path(f)
+    if f.startswith("frontend/src/ux/"):
+        continue
+    if not f.endswith(".svelte") or not old or not p.is_file():
+        bad.append(f"{f}: changed or added outside frontend/src/ux/ (H-3)")
+        continue
+    want = old
+    if f == MB:
+        if any(old.count(a) != 1 for a, _ in MB_EDITS):
+            bad.append(f"{f}: the named edit's anchors not found once at the merge-base")
+        for a, b in MB_EDITS:
+            want = want.replace(a, b)
+    if ATTR.sub("", p.read_text()) != want:
+        bad.append(f"{f}: more than data-el attributes added (H-3)" + (" and MenuButton's named edit" if f == MB else ""))
+# frontend/package.json: exactly the check:elements script, chained in `check` (review minor 1; the script's path is
+# spelt in parts, see the header).
+PJ = "frontend/package.json"
+pj_old = show(PJ)
+CHECK = '    "check": "biome check . && svelte-check --tsconfig ./tsconfig.json && vitest run --configLoader runner",\n'
+CHECK_NEW = ('    "check": "biome check . && svelte-check --tsconfig ./tsconfig.json && pnpm run check:elements && vitest run --configLoader runner",\n'
+             '    "check:elements": "node ../' + 'scripts/' + 'ux_elements.mjs --check",\n')
+if pj_old.count(CHECK) != 1:
+    bad.append(f"{PJ}: the check script not found once at the merge-base")
+elif pathlib.Path(PJ).read_text() not in (pj_old, pj_old.replace(CHECK, CHECK_NEW)):
+    bad.append(f"{PJ}: not exactly the named edit (check:elements)")
+SHELL = ("frontend/src/App.svelte", "frontend/src/ui/shell/", "frontend/src/ui/command/", "frontend/src/ui/popover/MenuButton.svelte",
+         "frontend/src/ui/PeopleStack.svelte", "frontend/src/ui/Banner.svelte", "frontend/src/ext/app/native/status/",
+         "frontend/src/ext/typst/native/status/")
+need = {n: pathlib.Path("docs/ux/elements", n) for n in ("static.json", "pending.json", "runtime.json", "surfaces.toml", "axes.toml", "states.toml", "findings.json")}
+missing = [n for n, p in need.items() if not p.is_file()]
+bad += [f"docs/ux/elements/{n} absent" for n in missing]
+known = block_ids(pathlib.Path("PROGRESS.md").read_text())
+if not missing:
+    static = json.loads(need["static.json"].read_text())
+    sites = static["sites"]
+    unmarked_shell = [s for s in sites if s["file"].startswith(SHELL) and not s.get("el")]
+    bad += [f"{s['file']}:{s['line']} shell site without data-el (H-1)" for s in unmarked_shell[:20]]
+    if sum(1 for s in sites if s["file"].startswith(SHELL)) < 48:
+        bad.append("static.json lists fewer than the 48 shell sites step 1 counted")
+    pending = json.loads(need["pending.json"].read_text())
+    total = sum(e["count"] for e in pending.values())
+    if total > 242:
+        bad.append(f"pending.json holds {total} sites > 242 (H-2)")
+    bad += [f"pending.json {f}: block {e.get('block')!r} not a PROGRESS block" for f, e in pending.items() if not filed(str(e.get("block")), known)]
+    bad += [f"pending.json lists a shell file {f}" for f in pending if f.startswith(SHELL)]
+    unmarked = {}
+    for s in sites:
+        if not s.get("el"):
+            unmarked[s["file"]] = unmarked.get(s["file"], 0) + 1
+    if unmarked != {f: e["count"] for f, e in pending.items()}:
+        bad.append("pending.json does not hold exactly the unmarked sites of static.json (H-2)")
+    # Only shrinks (review major 2): against the merge-base's copy, no new file and no count above it.
+    was = show("docs/ux/elements/pending.json")
+    if was:
+        was = json.loads(was)
+        bad += [f"pending.json: {f} new or above the merge-base ({e['count']})" for f, e in pending.items() if e["count"] > was.get(f, {}).get("count", 0)]
+    states = tomllib.loads(need["states.toml"].read_text()).get("run", [])
+    shell_states = {r["state"] for r in states if r.get("surface") == "shell"}
+    if len(shell_states) < 4:
+        bad.append(f"states.toml: {len(shell_states)} shell states, want >= 4 (H-4)")
+    for st in shell_states:
+        if {r["theme"] for r in states if r.get("state") == st} != {"light", "dark"}:
+            bad.append(f"states.toml: {st} not in both themes (H-4)")
+    if {r["width"] for r in states if r.get("surface") == "shell"} != {1280, 640}:
+        bad.append("states.toml: the shell not at 1280 and 640 px (H-4)")
+    # Findings (freeze defect 2): at UX1-0a exactly what E1 measures on the shell in Chromium and WebKit, per check,
+    # block and cause; each entry with its runs (some stops exist in one engine only). Later, a {check, el, run} absent from the merge-base's
+    # copy fails, and so does a value that got worse (every measure of UX1-0a is worse when lower: a ratio, a size).
+    PINNED = {
+        ('H-10', 'FOC1', '--focus-ring'): ['files.file', 'format.format.bold', 'format.format.code', 'format.format.codeblock', 'format.format.formula', 'format.format.italic', 'format.format.link', 'format.format.ol', 'format.format.quote', 'format.format.strike', 'format.format.table', 'format.format.ul', 'format.format.underline', 'format.heading', 'format.more', 'header.people', 'header/end.app.preview', 'header/end.app.review', 'header/end.app.share', 'header/end.typst.present', 'header/start.app.sidebar', 'insert.format.insert-figure', 'insert.format.insert-image', 'insert.menu', 'main.app.toolbar', 'menu.main', 'palette.dialog', 'palette.list', 'status.problems', 'status.words', 'status.zoom'],
+        ('H-10', 'UX1-1', ''): ['format.bar', 'palette.input'],
+        ('H-7', 'UX1-1', ''): ['header.subtitle', 'header.title', 'palette.option'],
+        ('H-8', 'UX1-1', ''): ['insert.format.insert-attach', 'insert.format.insert-bibliography', 'insert.format.insert-cite', 'insert.format.insert-csv-table', 'insert.format.insert-data', 'insert.format.insert-figure', 'insert.format.insert-footnote', 'insert.format.insert-image', 'insert.format.insert-include', 'insert.format.insert-outline', 'insert.format.insert-pagebreak', 'insert.format.insert-ref', 'status.problems', 'status.words', 'status.zoom'],
+        ('H-9', 'UX1-1', ''): ['files.file', 'format.heading', 'header.people', 'status.problems'],
+        ('UF-1', 'UX1-1', ''): ['palette.option'],
+    }
+    findings = json.loads(need["findings.json"].read_text())
+    bad += [f"findings.json {f.get('check')} {f.get('el')}: block {f.get('block')!r} not a PROGRESS block or step of one" for f in findings if not filed(str(f.get("block")), known)]
+    keys = lambda fs: {(f["check"], f["el"], run): v for f in fs for run, v in f.get("runs", {}).items()}
+    was = show("docs/ux/elements/findings.json")
+    if not was:
+        got = collections.defaultdict(list)
+        for f in findings:
+            got[(f.get("check"), f.get("block"), f.get("cause", ""))].append(f.get("el"))
+        got = {k: sorted(v) for k, v in got.items()}
+        if got != PINNED:
+            bad.append(f"findings.json differs from the pinned list: {sorted(set((k, tuple(v)) for k, v in got.items()) ^ set((k, tuple(v)) for k, v in PINNED.items()), key=str)[:6]}")
+        bad += [f"findings.json {f.get('check')} {f.get('el')}: no run" for f in findings if not f.get("runs")]
+    else:
+        old_keys, new_keys = keys(json.loads(was)), keys(findings)
+        bad += [f"findings.json: {k} not in the merge-base's list" for k in new_keys if k not in old_keys]
+        bad += [f"findings.json: {k} worse than at the merge-base ({old_keys[k]} -> {v})" for k, v in new_keys.items() if k in old_keys and v < old_keys[k]]
+    # Every literal shell data-el is seen at run time, or says why not (review major 6).
+    runtime = json.loads(need["runtime.json"].read_text())
+    surf = tomllib.loads(need["surfaces.toml"].read_text())
+    not_visual = surf.get("not_visual", {})
+    lit = {s["el"] for s in sites if s["file"].startswith(SHELL) and s.get("el") and not s["el"].startswith("{")}
+    bad += [f"{e}: literal shell data-el never seen at run time and without not_visual (H-5)" for e in sorted(lit - set(runtime) - set(not_visual))[:20]]
+    bad += [f"surfaces.toml not_visual {e}: no reason" for e, why in not_visual.items() if not str(why).strip()]
+    rec = pathlib.Path("docs/ux/inventory/shell.toml")
+    recs = tomllib.loads(rec.read_text()) if rec.is_file() else {}
+    els = {s["el"] for s in sites if s["file"].startswith(SHELL) and s.get("el") and not s["el"].startswith("{")}
+    bad += [f"docs/ux/inventory/shell.toml lacks {e} (H-6)" for e in sorted(els - set(recs))[:20]]
+    if not rec.is_file():
+        bad.append("docs/ux/inventory/shell.toml absent (H-6)")
+app = [f for f in pathlib.Path("frontend/src").rglob("*") if f.suffix in (".ts", ".svelte") and "/ux/" not in f.as_posix() and ".test." not in f.name]
+bad += [f"{f}: imports the harness (src/ux)" for f in app if re.search(r"""from\s+["'][./]*(?:[\w./]*/)?ux/""", f.read_text())]
+old = show("mise.toml")
+A = "scripts/i18n_gen_test.py\""
+# The two new files are spelt in parts: gate-guard's self-test requires every script a command names to exist.
+NEW = " ".join("scripts/" + n for n in ("ux_states_test.py", "ux_inventory_test.py"))
+want = old.replace(A, f"scripts/i18n_gen_test.py {NEW}\"", 1)
+if old.count(A) != 1:
+    bad.append("mise.toml: the test:py anchor not found once at the merge-base")
+elif pathlib.Path("mise.toml").read_text() not in (old, want):
+    bad.append("mise.toml: not exactly the named edit (two files appended to test:py)")
+for f in ("frontend/e2e/fixtures.ts", "frontend/e2e/helpers.ts", "frontend/e2e/instance.ts", "frontend/e2e/ports.ts",
+          "frontend/playwright.config.ts", "scripts/inventory_test.py"):
+    if pathlib.Path(f).read_text() != show(f):
+        bad.append(f"{f} changed")
+if not re.search(r"^INKWELL_UX_UPDATE=", pathlib.Path(".env.reference").read_text(), re.M):
+    bad.append(".env.reference lacks INKWELL_UX_UPDATE")
+sys.exit(f"UX1-0ar structure: {len(bad)} problems: {bad[:60]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# EL-1's static half where pregate runs it: check 8 « ui-elements » is one of inventory.py's checks and finds nothing
+# on the tree (every shell data-el has its record, no stale record, fields filled or pending with a block). Then the
+# whole inventory, a guard: green on the unchanged tree.
+id = "inventory"
+command = '''set -eu
+timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import inventory
+bad = []
+if "ui-elements" not in inventory.CHECKS:
+    bad.append("inventory.CHECKS lacks « ui-elements »")
+fn = getattr(inventory, "check_ui_elements", None)
+if fn is None:
+    bad.append("inventory.check_ui_elements absent")
+else:
+    root = pathlib.Path(".")
+    found = fn(root, inventory.block_ids((root / "PROGRESS.md").read_text()))
+    if found:
+        bad.append(f"check 8 finds {len(found)}: {found[:10]}")
+sys.exit(f"UX1-0ar inventory: {bad}" if bad else 0)
+PY
+timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# End to end in Chromium, first attempt only, nothing skipped: UX1-0a-E1 (every run of states.toml on the shell: every
+# accessible node has a data-el, every measure green or a finding of findings.json, every listed finding still found),
+# UX1-0a-E2 (runtime.json regenerated equals the committed one), and the seeded defects UX1-0a-S1..S19 on HTML fixtures
+# (each check red on its seed). After the run docs/ux/elements/ is unchanged (the gate never sets INKWELL_UX_UPDATE).
+# Exclusive.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/ux10
+rm -f .task/ux10/e2e.json
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+# docs/ux/elements/ before the run: each file's hash (freeze defect 3).
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/ux10/elements.before
+rc=0
+(cd frontend && env -u INKWELL_UX_UPDATE PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/ux10/e2e.json INKWELL_E2E_BROWSER=chromium timeout -k 10 240 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ux/elements.spec.ts ux/harness.spec.ts --grep "UX1-0a-" --reporter=json > /dev/null) || rc=$?
+snap > .task/ux10/elements.after
+python3 -I - "$rc" .task/ux10/e2e.json <<'PY'
+import json, pathlib, subprocess, sys
+need = ["UX1-0a-E1", "UX1-0a-E2"] + [f"UX1-0a-S{i}" for i in range(1, 20)]
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in need:
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+# The run changes nothing in docs/ux/elements/ (hash before and after); the tracked files are the merge-base's; the
+# untracked ones are the block's expected files, before its commit (none after).
+if pathlib.Path(".task/ux10/elements.before").read_text() != pathlib.Path(".task/ux10/elements.after").read_text():
+    bad["docs/ux/elements"] = "changed by the run"
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+if subprocess.run(["git", "diff", "--quiet", mb, "--", "docs/ux/elements"]).returncode != 0:
+    bad["docs/ux/elements tracked"] = "differs from the merge-base"
+EXPECTED = {f"docs/ux/elements/{n}" for n in ("static.json", "pending.json", "runtime.json", "surfaces.toml", "axes.toml", "states.toml", "findings.json")}
+untracked = set(subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "--", "docs/ux/elements"], text=True).split())
+if untracked - EXPECTED:
+    bad["docs/ux/elements untracked"] = f"unexpected files: {sorted(untracked - EXPECTED)}"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"UX1-0ar e2e: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# WebKit (the engine of the Linux build): UX1-0a-E1 under `mise run e2e:webkit` (Playwright's WebKit in its official
+# container), first attempt only: the same measures hold in the engine people use. Exclusive slot, reused by the
+# nested heavy.sh.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/ux10
+rm -f .task/ux10/e2e-webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/ux10/e2e-webkit.json" timeout -k 10 150 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- ux/elements.spec.ts --grep "UX1-0a-E1" --reporter=json > /dev/null || rc=$?
+python3 -I - "$rc" .task/ux10/e2e-webkit.json <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+mine = [ok for title, ok in tests if title == "UX1-0a-E1" or title.startswith("UX1-0a-E1 ")]
+bad = {} if mine and all(mine) else {"UX1-0a-E1": "absent" if not mine else "not passing first time"}
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"UX1-0ar e2e-webkit: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# A check that asserts nothing must fail the gate. Block UX1-0a's mutants (scripts/netsim/mutants.toml, written with
+# the code, step plan §5): UA1..UA11, UA14 and UA15 kind vitest on the pure checks and the static list, each naming
+# its rule's test; UA12 and UA13 kind playwright on the real shell (LocationBar's data-el removed, the command buttons
+# of the header and of every bar it draws; the focus ring token emptied), caught by UX1-0a-E1 saying why. The catalogue checks clean. Caps: about 2 s per vitest mutant
+# (I18N1-a's measure), 230 s per playwright mutant (mutants.py's PLAYWRIGHT_CAPS).
+id = "mutants"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "UX1-0a"}
+VT = {"UA1": "H-7", "UA2": "H-7", "UA3": "H-8", "UA4": "H-9", "UA5": "H-9", "UA6": "H-10", "UA7": "H-10",
+      "UA8": "H-5", "UA9": "H-1", "UA10": "H-2", "UA11": "H-12", "UA14": "H-7", "UA15": "H-10"}
+PW = {"UA12": "data-el", "UA13": "focus"}
+bad = []
+for mid, rule in VT.items():
+    m = ms.get(mid, {})
+    if m.get("kind") != "vitest" or m.get("retired") or not m.get("test", "").startswith("frontend/src/ux/") or not m.get("name", "").startswith(f"UX1-0a {rule} "):
+        bad.append(mid)
+for mid, error in PW.items():
+    m = ms.get(mid, {})
+    if m.get("kind") != "playwright" or m.get("retired") or m.get("spec") != "frontend/e2e/ux/elements.spec.ts" or m.get("grep") != "UX1-0a-E1" or m.get("project") != "chromium" or m.get("error") != error:
+        bad.append(mid)
+sys.exit(f"UX1-0ar mutants: entries missing or wrong: {bad}" if bad else 0)
+PY
+timeout -k 10 20 python3 -I scripts/netsim/mutants.py --check
+timeout -k 10 600 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py UX1-0a UA1 UA2 UA3 UA4 UA5 UA6 UA7 UA8 UA9 UA10 UA11 UA12 UA13 UA14 UA15'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+
+report = Path("gates/UX1-0a/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("UX1-0a /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("UX1-0a /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"UX1-0ar /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"UX1-0ar /simplify review is empty under {heading}")
+PY'''
