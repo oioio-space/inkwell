@@ -68,6 +68,10 @@ fi
 # and its children hold a lock on the folder; a folder nobody holds any more, because its heavy.sh was killed
 # before its trap ran, is removed by the next heavy.sh. Java ignores TMPDIR: its launches set java.io.tmpdir
 # (scripts/scratch_guard_test.py). GOTMPDIR (above) is Go's own and stays shared.
+# The folder is named after the slot (inkwell-slot.<slot>), emptied when a job takes the slot: Go's test cache keys a
+# result on the TMPDIR it read, so a name unique to each job made seven root packages rerun on every run (block
+# CI3c). INKWELL_TEST_NO_CACHE or INKWELL_FORMAL_NO_CACHE (set by scripts/gate.py) keeps a unique name, so a gate
+# never reuses a result through it; so does a slot folder that is a symlink, not ours, or held by a leftover process.
 if [[ -z "${CI:-}" ]]; then
   tmp_parent="${TMPDIR:-/tmp}"
   while IFS= read -r -d '' stale; do
@@ -75,12 +79,31 @@ if [[ -z "${CI:-}" ]]; then
     if flock -n "$stale_fd"; then rm -rf -- "$stale"; fi
     exec {stale_fd}<&-
   done < <(find "$tmp_parent" -maxdepth 1 -mindepth 1 -type d -name 'inkwell-job.*' -user "$(id -u)" -mmin +1 -print0 2>/dev/null)
-  job_tmp="$(mktemp -d -p "$tmp_parent" inkwell-job.XXXXXX)"
-  exec {job_fd}<"$job_tmp"
-  flock -n "$job_fd"
+fi
+
+# lock_slot_tmpdir takes $job_tmp, the held slot's folder, for this job: ours, not a symlink, not locked by a process
+# left from a killed job; then emptied. Returns 1 when any of these fails.
+lock_slot_tmpdir() {
+  mkdir -m 700 -- "$job_tmp" 2>/dev/null || true
+  [[ -d $job_tmp && ! -L $job_tmp && -O $job_tmp ]] || return 1
+  { exec {job_fd}<"$job_tmp"; } 2>/dev/null || return 1
+  flock -n "$job_fd" || { exec {job_fd}<&-; return 1; }
+  chmod 700 -- "$job_tmp"
+  find "$job_tmp" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+}
+
+# job_tmpdir sets TMPDIR for this job; called once INKWELL_HEAVY_SLOT is held, so no other job uses that slot's folder.
+job_tmpdir() {
+  [[ -z "${CI:-}" ]] || return 0
+  job_tmp="$tmp_parent/inkwell-slot.$INKWELL_HEAVY_SLOT"
+  if [[ ${INKWELL_TEST_NO_CACHE:-0} != 0 || ${INKWELL_FORMAL_NO_CACHE:-0} != 0 ]] || ! lock_slot_tmpdir; then
+    job_tmp="$(mktemp -d -p "$tmp_parent" inkwell-job.XXXXXX)"
+    exec {job_fd}<"$job_tmp"
+    flock -n "$job_fd"
+  fi
   trap 'rm -rf -- "$job_tmp"' EXIT
   export TMPDIR="$job_tmp"
-fi
+}
 
 slots="${INKWELL_HEAVY_SLOTS:-2}"
 mem="${INKWELL_HEAVY_MEM:-8G}"
@@ -104,6 +127,7 @@ if ((exclusive)); then
     fi
   done
   export INKWELL_HEAVY_HELD=1 INKWELL_HEAVY_SLOT=all
+  job_tmpdir
   max_load="${INKWELL_PERF_MAX_LOAD:-$(awk -v n="$(nproc)" 'BEGIN { print n / 4 }')}"
   load_wait="${INKWELL_PERF_LOAD_WAIT:-600}"
   begin=$SECONDS
@@ -137,6 +161,7 @@ while :; do
     exec {fd}>"$dir/slot-$i.lock"
     if flock -n "$fd"; then
       export INKWELL_HEAVY_HELD=1 INKWELL_HEAVY_SLOT="$i"
+      job_tmpdir
       ((waited)) && echo "heavy.sh: slot $i free, starting" >&2
       capped "$@"
       exit

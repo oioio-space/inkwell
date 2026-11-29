@@ -414,10 +414,11 @@ def signal_groups(groups, sig):
 
 
 def criterion_env(out, cid, lot):
-    """A criterion's environment. INKWELL_FORMAL_NO_CACHE: a gate keeps its own full run of every formal model, never
-    a verdict reused from scripts/formal_cache.py (block CI3b)."""
+    """A criterion's environment. INKWELL_FORMAL_NO_CACHE and INKWELL_TEST_NO_CACHE: a gate keeps its own full run of
+    every formal model and every test check, never a verdict reused from scripts/verdict_cache.py (blocks CI3b, CI3c)."""
     return dict(os.environ, INKWELL_PERF_OUT=str(out), INKWELL_GATE_CRITERION=cid, INKWELL_GATE_PARENT=lot,
-                INKWELL_GATE_PARENT_OUT=str(out), INKWELL_FORMAL_NO_CACHE="1")
+                INKWELL_GATE_PARENT_OUT=str(out), INKWELL_FORMAL_NO_CACHE="1",
+                INKWELL_TEST_NO_CACHE="1")
 
 
 def run_until(command, deadline, **kwargs):

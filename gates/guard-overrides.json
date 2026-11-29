@@ -2359,6 +2359,61 @@
       "id": "9bfd9636d073cf3b47a5abaaadc6b2269f3a494fdbb26052a970f38a607499ec",
       "reason": "scripts/tla-check.sh: registers IV1r's new Invitation runs (IV1Reinvite sound run, mutants MI20 IV1MemberKeeps and MI21 IV1MemberSpendsRefused, witnesses IV1WitnessMemberServed and IV1WitnessInviteAfterSpend); no cap or check changed",
       "decision": "docs/plans/2026-11-28-iv1-invitation.md"
+    },
+    {
+      "id": "d4291aa1e7c91f4bfe6c05048b4481cf2bab7b6854146945b55f7ff75626fafe",
+      "reason": "CI3c: docs/plans/2026-11-29-ci3c-test-cache.md is rewritten after the review; its Sources entry 1 now quotes `go help test` verbatim (the cacheable flags, -timeout among them); prose citation of Go's flag list, no gate timeout",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "27c67bcdef9adf3ff7e8fc6594dd338c8f1c849ce1e7748fb1f09e3617f02694",
+      "reason": "CI3c: mise task test:py gains scripts/heavy_tmpdir_test.py in its unittest list; no other test removed, no cap changed",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "770f8949b32ece0bb8176931135b8f5d91b76eac2b8cd4e60fa3142c89bf3405",
+      "reason": "CI3c: the test:py run line only gains scripts/heavy_tmpdir_test.py; the timeout 300 and timeout 120 of the two self-tests are unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "81ed070bb12d178c6a8c13a1220a2a2f026e9267f312d158be2795c9a475e59e",
+      "reason": "CI3c: scripts/gate.py criterion_env also sets INKWELL_TEST_NO_CACHE=1 (docstring updated), so heavy.sh keeps a unique TMPDIR inside every gate criterion; nothing else changes",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "ba0e9ce21129e32ba88a46684580620a400f68b3a9d7824acc5cfe0ef3e20d10",
+      "reason": "CI3c: scripts/gate.py criterion_env sets INKWELL_TEST_NO_CACHE=1 beside INKWELL_FORMAL_NO_CACHE=1; a gate keeps today's per-job TMPDIR and so never reuses a Go result through it (docs/plans/2026-11-29-ci3c-test-cache.md section 2)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "baf2f4686a9d18989a1b737e233e2262213f2e75476f2e6991fdb0f5a54af35f",
+      "reason": "CI3c: scripts/heavy.sh names a job's TMPDIR after its slot (inkwell-slot.<slot>, 0700, emptied at start, removed at exit) so Go's test cache can hit; slots, memory cap, exclusive load wait and stale sweep unchanged (docs/plans/2026-11-29-ci3c-test-cache.md section 2, tests scripts/heavy_tmpdir_test.py)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "ad4e7d27f9445594d0b84d47d3247511d73a5f4360090d1cbe716d3067ce8c9c",
+      "reason": "CI3c: scripts/heavy.sh job_tmpdir/lock_slot_tmpdir; INKWELL_TEST_NO_CACHE or INKWELL_FORMAL_NO_CACHE (gate.py) keeps the unique inkwell-job.* folder of 2026-11-23, as does a symlinked, foreign or still-locked slot folder",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "b18cb7b830231369bfe482603dbc0330a8e83bd53c677804b5f0f50219c438f3",
+      "reason": "CI3c: draft prose of docs/plans/2026-11-29-ci3c-test-cache.md removed with the verdict caches it described (review fixes at its end); the words it held (gremlins timeout coefficient 10) named inputs and outcomes of a dropped design, not a gate timeout",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "49656a5d5f47528eecbfbf8e99f71f77baab1d810d4c7c2a9c6e8f4d913ba714",
+      "reason": "CI3c: draft prose of docs/plans/2026-11-29-ci3c-test-cache.md removed with the verdict caches it described (review fixes at its end); the words it held (time.After, time.NewTimer in a purity deny-list) named inputs and outcomes of a dropped design, not a gate timeout",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "2a754cc4968f85326af2ce1a98489aa346e43799a339e89fa65ef12514601c18",
+      "reason": "CI3c: draft prose of docs/plans/2026-11-29-ci3c-test-cache.md removed with the verdict caches it described (review fixes at its end); the words it held (setTimeout in a Vitest purity deny-list) named inputs and outcomes of a dropped design, not a gate timeout",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "f8fcf391d1dad369ce610e224145f9eaf3076aed631345f35f75e58a70acdcf9",
+      "reason": "CI3c: draft prose of docs/plans/2026-11-29-ci3c-test-cache.md removed with the verdict caches it described (review fixes at its end); the words it held (a timeout stores no verdict) named inputs and outcomes of a dropped design, not a gate timeout",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

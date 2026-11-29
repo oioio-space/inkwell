@@ -1,0 +1,112 @@
+"""Tests of the job TMPDIR of scripts/heavy.sh (block CI3c, docs/plans/2026-11-29-ci3c-test-cache.md).
+
+Why: Go's test cache keys a result on every environment variable the test reads, TMPDIR included (os.TempDir,
+os.MkdirTemp("")). A TMPDIR unique to each job made seven root packages (internal/app, internal/sidecar,
+internal/typst...) rerun on every `mise run test`. What they prove: two jobs in the same slot see the same TMPDIR,
+private (0700, owned), emptied at the start and removed at the end of each job; a job in another slot or an exclusive
+one sees another; INKWELL_TEST_NO_CACHE=1 or INKWELL_FORMAL_NO_CACHE=1 (set by scripts/gate.py) keeps today's unique
+folder, so a gate never reuses a Go test result through it; a slot folder that is a symlink, or held by a process
+left from a killed job, is never used.
+"""
+import importlib.util
+import os
+import pathlib
+import stat
+import subprocess
+import tempfile
+import unittest
+
+HEAVY = pathlib.Path(__file__).resolve().parent / "heavy.sh"
+SHOW = 'printf "%s\\n" "$TMPDIR"; ls -A "$TMPDIR"; stat -c %a "$TMPDIR"'
+
+
+class JobTmpdir(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = pathlib.Path(tmp.name)
+        self.parent = self.base / "tmp"
+        self.parent.mkdir()
+        (self.base / "run").mkdir()
+        keep = ("PATH", "HOME", "USER", "LANG", "DBUS_SESSION_BUS_ADDRESS")
+        self.env = {k: os.environ[k] for k in keep if k in os.environ}
+        # Own slot locks, own temporary parent, no cgroup (CI unset keeps the TMPDIR logic under test).
+        self.env.update(XDG_RUNTIME_DIR=str(self.base / "run"), TMPDIR=str(self.parent), INKWELL_HEAVY_SLOTS="2",
+                        GOTMPDIR=str(self.base / "gotmp"), INKWELL_PERF_MAX_LOAD="1000")
+
+    def job(self, script=SHOW, *, exclusive=False, **extra):
+        cmd = [str(HEAVY), *(["--exclusive"] if exclusive else []), "bash", "-c", script]
+        out = subprocess.run(cmd, env={**self.env, **extra}, capture_output=True, text=True, timeout=60, check=True)
+        lines = out.stdout.splitlines()
+        return pathlib.Path(lines[0]), lines[1:-1], lines[-1]
+
+    def test_same_slot_same_private_folder_emptied_and_removed(self):
+        first, _, mode = self.job('printf "%s\\n" "$TMPDIR"; touch "$TMPDIR/left"; stat -c %a "$TMPDIR"')
+        self.assertEqual(mode, "700")
+        self.assertFalse(first.exists(), "the folder is removed when the job ends")
+        first.mkdir(mode=0o700)
+        (first / "stale").write_text("from a killed job")
+        second, listing, _ = self.job()
+        self.assertEqual(first, second, "two jobs of one slot must see the same TMPDIR (Go's test cache keys on it)")
+        self.assertEqual(listing, [], "a stale entry is removed when the next job of the slot starts")
+        self.assertEqual(first.parent, self.parent)
+
+    def test_other_slot_and_exclusive_see_another_folder(self):
+        holder = subprocess.Popen([str(HEAVY), "bash", "-c", 'printf "%s\\n" "$TMPDIR"; read -r _'], env=self.env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            slot0 = pathlib.Path(holder.stdout.readline().strip())
+            slot1, _, _ = self.job()
+            self.assertEqual((slot0.name, slot1.name), ("inkwell-slot.0", "inkwell-slot.1"))
+        finally:
+            holder.communicate("\n", timeout=60)
+        exclusive, _, _ = self.job(exclusive=True)
+        self.assertEqual(exclusive.name, "inkwell-slot.all")
+        self.assertEqual(self.job(exclusive=True)[0], exclusive)
+
+    def test_bypass_keeps_a_unique_folder(self):
+        for var in ("INKWELL_TEST_NO_CACHE", "INKWELL_FORMAL_NO_CACHE"):
+            with self.subTest(var):
+                a, b = self.job(**{var: "1"})[0], self.job(**{var: "1"})[0]
+                self.assertNotEqual(a, b, f"{var}=1: a gate must not reuse a Go test result through TMPDIR")
+                self.assertTrue(a.name.startswith("inkwell-job."))
+        self.assertEqual(self.job(INKWELL_TEST_NO_CACHE="0")[0], self.job(INKWELL_TEST_NO_CACHE="")[0])
+
+    def test_a_symlinked_slot_folder_is_never_used(self):
+        stable = self.job()[0]
+        target = self.base / "elsewhere"
+        target.mkdir()
+        (target / "keep").write_text("x")
+        stable.symlink_to(target)
+        used = self.job()[0]
+        self.assertNotEqual(used, stable)
+        self.assertTrue((target / "keep").exists(), "the symlink's target must be left alone")
+        self.assertTrue(stable.is_symlink())
+
+    def test_a_folder_held_by_a_leftover_process_is_not_emptied(self):
+        stable = self.job()[0]
+        stable.mkdir(mode=0o700)
+        (stable / "busy").write_text("x")
+        orphan = subprocess.Popen(["flock", "-s", str(stable), "bash", "-c", "echo held; read -r _"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(orphan.stdout.readline().strip(), "held")
+            used = self.job()[0]
+        finally:
+            orphan.communicate("\n", timeout=10)
+        self.assertNotEqual(used, stable)
+        self.assertTrue((stable / "busy").exists())
+        self.assertEqual(stat.S_IMODE(stable.stat().st_mode), 0o700)
+
+
+class GateBypass(unittest.TestCase):
+    def test_every_gate_criterion_keeps_a_unique_tmpdir(self):
+        spec = importlib.util.spec_from_file_location("gate", HEAVY.parent / "gate.py")
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        env = gate.criterion_env(pathlib.Path("/x"), "c", "CI3c")
+        self.assertEqual(env["INKWELL_TEST_NO_CACHE"], "1")
+
+
+if __name__ == "__main__":
+    unittest.main()
