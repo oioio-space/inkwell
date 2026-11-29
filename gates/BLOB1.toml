@@ -1,0 +1,131 @@
+# Frozen acceptance for BLOB1 (a request asked once its reply arrived is never counted as capacity). Complete tier:
+# bytes from a peer and a DoS bound (engineering-principles § 0).
+# Defect: main's CI run 46286763233 failed TestServingSlotsAreReleased/one_slot ("request 5 answered with blob.Busy").
+# internal/blob/service.go released a serving slot only after the reply's Send returned, and the peer may read the
+# reply and ask again before that, so a requester within spec §8.1's outstanding limit (2 per peer) was told Busy for a
+# request already answered. The fix hands the slot over: a Want of the same peer that arrives while one of its slots is
+# sending waits as that slot's successor (at most one per sending slot), then Busy as before; reads and buffers stay
+# bounded by the slots (§10.6). Cause, proof, spec rule and the rejected alternative: gates/BLOB1/ROOTCAUSE.md.
+# Not in this gate: no netsim scenario exercises the bulk lane (grep of scripts/netsim and NETSIM_SCENARIOS 5-8: join,
+# invitation and sync only), and no model: the hand-off is a local admission rule of one server, proven by the forced
+# interleavings below and the two mutants. No gate runs another.
+# Red on main's service.go (dry-run 2026-11-29, the old file copied aside and back): named-tests, mutants (anchors
+# absent; MG2 is main's behaviour), mutation (gremlins' baseline run fails) and consumers (internal/blob fails). docs and lint do not depend on the code: they are green on both.
+# Caps (rule G-1): 30 + 300 + (30 + 30 + 600) + 600 + 1500 + 180 = 3270 s <= 3300 s (max_minutes 55).
+max_minutes = 55
+raw_results = ["gates/BLOB1/*"]
+
+[[criteria]]
+# The rationale exists and cites the spec rules it rests on: §8.1 (« Appariement », 2 outstanding per peer; BUSY) and
+# §10.6 (2 served per peer); the spec still states both.
+id = "docs"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, sys
+bad = []
+rc = pathlib.Path("gates/BLOB1/ROOTCAUSE.md")
+text = rc.read_text() if rc.exists() else ""
+for w in ["§8.1", "§10.6", "« Appariement »", "TestServingSlotsAreReleased", "TestHandOffIsBounded", "TestSlotAccountingSurvivesReleases"]:
+    if w not in text:
+        bad.append(f"ROOTCAUSE.md lacks {w!r}")
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+for w in ["Au plus **une** demande en cours par (pair, hash) et au plus 2 par pair",
+          "le serveur est à sa capacité pour ce pair",
+          "| demandes de vrac servies : 2 par pair, `max(8, 2 × n)` au total | pairs actifs | BUSY |"]:
+    if w not in spec:
+        bad.append(f"spec lacks {w!r}")
+sys.exit(f"BLOB1 docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named tests, 20 times each under the race detector: the three forced interleavings of TestServingSlotsAreReleased
+# (one slot one at a time; default slots one at a time; default slots two at a time, the per-peer limit),
+# TestHandOffIsBounded (2 sending slots: 2 successors wait, 3 more are Busy, then the 2 are served) and
+# TestServerLimitsConcurrentRequests (requests held while reading are not handed off: Busy counts unchanged) and
+# TestSlotAccountingSurvivesReleases (a released slot does not reset the peer's limit; a slot that only reads takes no
+# successor). Each of the 7 names must pass exactly 20 times, and nothing fails. Red on main: one slot, two at a time
+# and TestHandOffIsBounded. TestSlotAccountingSurvivesReleases passes on main, which has no hand-off: it guards the
+# new accounting (MG3, MG4).
+id = "named-tests"
+command = '''out=$(timeout -k 10 300 ./scripts/heavy.sh go test -race -count=20 -v -run '^(TestServingSlotsAreReleased|TestHandOffIsBounded|TestServerLimitsConcurrentRequests|TestSlotAccountingSurvivesReleases)$' ./internal/blob/ 2>&1); rc=$?
+echo "$out" | grep -E '^\s*--- FAIL' | sort | uniq -c
+[ $rc -eq 0 ] || { echo "$out" | tail -30; exit 1; }
+for n in 'TestServingSlotsAreReleased/one_slot,_one_request_at_a_time' 'TestServingSlotsAreReleased/default_slots,_one_request_at_a_time' 'TestServingSlotsAreReleased/default_slots,_two_requests_at_a_time' TestHandOffIsBounded TestServerLimitsConcurrentRequests TestSlotAccountingSurvivesReleases TestServingSlotsAreReleased; do
+  got=$(echo "$out" | grep -cE "^\s*--- PASS: $n \(")
+  [ "$got" -eq 20 ] || { echo "$n passed $got times, want 20"; exit 1; }
+done'''
+
+[[criteria]]
+# The four Go mutants of block BLOB1 (scripts/netsim/mutants.toml), frozen here by their tuple; each is applied to a copy
+# of the tree and must make its named test fail with its own assertion text (mutants.py: never a build error, a
+# timeout or another test). MG1: a sending slot takes two successors (the DoS bound). MG2: no hand-off (main's code).
+# MG3: the end of a send counts up (a reading slot takes successors). MG4: a peer's load is dropped while it holds a
+# slot (its limit resets). MG3 and MG4 were gremlins survivors of the first measurement.
+id = "mutants"
+command = '''timeout -k 10 30 python3 -I - <<'PY' && timeout -k 10 30 python3 -I scripts/netsim/mutants.py --check BLOB1 && timeout -k 10 600 python3 -I scripts/netsim/mutants.py BLOB1 MG1 MG2 MG3 MG4
+import sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "BLOB1"}
+B = "./internal/blob/"
+want = {
+    "MG1": (B, "TestHandOffIsBounded", "(two requests wait, one per slot)"),
+    "MG2": (B, "TestServingSlotsAreReleased", "the server counted a request it had already answered"),
+    "MG3": (B, "TestSlotAccountingSurvivesReleases", "handed to a slot that is not sending"),
+    "MG4": (B, "TestSlotAccountingSurvivesReleases", "want Busy (the per-peer limit of 2)"),
+}
+bad = sorted(set(ms) ^ set(want))
+for i, (pkg, test, expect) in want.items():
+    m = ms.get(i, {})
+    if (m.get("kind"), m.get("pkg"), m.get("test"), m.get("expect")) != ("go", pkg, test, expect) or not m.get("edit"):
+        bad.append(i)
+sys.exit(f"BLOB1 mutant entries differ from the frozen table: {sorted(set(bad))}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Gremlins on internal/blob, as scripts/block_done.py runs it (pinned v0.6.0, 4 workers, coefficient 10, -count=1,
+# memcap per test binary), its copy of the module (2.6 GB) on disk, not in the /tmp tmpfs (the first dry-run filled it).
+# Measured 2026-11-29: 2 min 41 s, 347 runnable, 88.3 % efficacy for the whole package. internal/blob is not a
+# protocol/* package (the 95 % rule of done step 5 does not apply), so the criterion is on the code of this block: a
+# valid measurement (some mutant judged, <= 10 % timed out), and no LIVED or TIMED OUT mutant in serveSlot, in answer or
+# in the admission of a Want in handle (from `case Want:` to `case Slice:`), except on the two lines `v.busy++` and
+# `v.busy--`, the Busy accounting this block does not change (justified in gates/BLOB1/SIMPLIFY.md, « mutation
+# internal/blob »). The survivors l.sending-- and l.slots == 0 found by the first run are now killed by
+# TestSlotAccountingSurvivesReleases (MG3, MG4).
+id = "mutation"
+command = '''timeout -k 10 600 python3 -I - <<'PY'
+import os, pathlib, re, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+tmp = pathlib.Path(os.environ.get("XDG_CACHE_HOME", pathlib.Path.home() / ".cache")) / "inkwell/gremlins-tmp"
+tmp.mkdir(parents=True, exist_ok=True)
+env = {**bd.MUTATION_ENV, "TMPDIR": str(tmp)}
+rc, out = bd.stream(f"./scripts/heavy.sh {bd.gremlins()} unleash --workers 4 --timeout-coefficient 10 ./internal/blob", bd.ROOT, env)
+if rc != 0:
+    sys.exit(f"BLOB1 mutation: gremlins exited {rc}")
+if why := bd.void_measurement(out):
+    sys.exit(f"BLOB1 mutation: void measurement: {why}")
+src = pathlib.Path("internal/blob/service.go").read_text().splitlines()
+def span(start, end):
+    i = next(n for n, l in enumerate(src) if l.startswith(start) or l.strip() == start)
+    j = next(n for n in range(i + 1, len(src)) if src[n].startswith(end) or src[n].strip() == end)
+    return range(i + 1, j + 1)  # 1-based line numbers
+lines = set(span("func (v *Service) serveSlot(", "}")) | set(span("func (v *Service) answer(", "}")) | set(span("case Want:", "case Slice:"))
+allowed = {n for n in lines if src[n - 1].strip() in ("v.busy++", "v.busy--")}
+bad = []
+for m in re.finditer(r"(LIVED|TIMED OUT) (\w+) at service\.go:(\d+):(\d+)", out):
+    n = int(m.group(3))
+    if n in lines and n not in allowed:
+        bad.append(f"{m.group(1)} {m.group(2)} at service.go:{n}: {src[n - 1].strip()}")
+print(f"BLOB1 mutation internal/blob: {bd.parse_efficacy(out):.1f}% for the package; block code lines {min(lines)}-{max(lines)}")
+sys.exit(f"BLOB1 mutation: survivors in the hand-off code: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# No regression in internal/blob (whole package, race detector) and in every package that imports it:
+# internal/transport/p2p, internal/project, internal/bridge, internal/app (go list -deps). Measured 2026-11-29 (gate
+# dry-run, -race): 596 s wall, p2p the longest at 589 s; the 1500 s cap leaves 2.5x.
+id = "consumers"
+command = '''timeout -k 10 1500 ./scripts/heavy.sh go test -race -count=1 ./internal/blob/ ./internal/transport/p2p/ ./internal/project/ ./internal/bridge/ ./internal/app/'''
+
+[[criteria]]
+# Lint of the changed package (golangci-lint v2, the project's .golangci.yml, modernize included).
+id = "lint"
+command = '''timeout -k 10 180 golangci-lint run ./internal/blob/...'''
