@@ -1,0 +1,468 @@
+# Supersedes gates/I18N1a.toml as a whole (2026-11-29, integrator's decision), as EX0c3r superseded EX0c3.
+# Two freeze defects found at step 2 with 8 of 10 criteria green: (1) N-15's test file also checks the French
+# catalog's raw text of join.waitingRoot, written {name} before and {$name} in MessageFormat 2, which the exact N-15
+# check forbade; that one line is added to the named edit. (2) I-6's title promised a load « at the palette's first
+# opening », but the palette has no other-language search (EX0b2 cut it); the title is now « another only when
+# asked », and E1/E2 assert that opening the palette loads no other catalog. Every other criterion is byte-identical.
+# Written 2026-11-29 at step 1 of block I18N1-a, before any code; amended the same day after the blind pre-freeze
+# review (gates/I18N1a/REVIEW.md: finding → change); not yet frozen.
+# I18N1-a: the catalogs in MessageFormat 2, compiled at build and formatted by messageformat@4.1.0; typed keys and
+# arguments; only the active catalog at start; the migration of the 905 keys (34 plural pairs, 23 tn() calls, count.ts,
+# the hand-made plural of SheetStatus), proved byte for byte in French and English; bidi isolation of the values that
+# can reorder a sentence; the palette's folding by script (IL-9); no fixed locale outside i18n/ (IL-12, its locale part).
+# Rigour: standard. Plans: docs/plans/2026-11-25-i18n1-languages.md (decisions) and
+# docs/plans/2026-11-29-i18n1a-core.md (contract, rules I-1..I-10, mutants IN1..IN12, the prototype's measures).
+# Witnesses: gates/I18N1a/WITNESSES.md. Shape from gates/EX0c3t.toml. Lesson of EX0c3 (three freeze defects): the
+# `migration` criterion was dry-run green against a throwaway implementation of the new contract before this draft.
+# Every long command is `timeout -k 10 N …/scripts/heavy.sh …` (the timeout covers the wait for a slot). No nested gate.
+# Declared changes (docs/autonomous-decisions.md, 2026-11-29): (1) the one visible change, `sheet.problems` counted by
+# `:number` like every former tn() count, so 1 000 problems and more read « 1 000 » (correct localisation); (2) one
+# named edit to another block's frozen test, PC1's N-15 (`ui/projectChange.test.ts`): the restart page may import
+# `messageformat` (a pure formatter) beside `@wailsio/runtime`, and the import walker resolves `?mf2` (`frontend`);
+# (3) EX0b2's mutant MP1 follows the line the `fold` fix moves (`mutants`, `mutants.py --check`); (4) IL-9's
+# folding, moved here from I18N1-c, changes what matches in the palette and the shortcuts window and, through the same
+# `fold`, in the CSV column filter (`editor/csv/view.ts:35`, its own fold at :22 at the merge-base): « か » no longer
+# finds « が », « ilik » finds « ılık », a match ending just before a combining mark is refused (« क » does not find
+# « कि »); (5) in English, count(-1) reads « -1 word » (CLDR « one ») where the old `n === 1` test wrote « -1 words »
+# (`migration` expects the new text for that case only; a negative count is never shown).
+# Caps: 30 + 300 + 120 + 480 + (30 + 120 + 20) + (20 + 20 + 150) + (200 + 420) + 150 + 300 + 30 = 2390 s <= 2700 s (rule G-1).
+# The order matters: `e2e` builds bin/inkwell-server and frontend/dist, which `e2e-webkit` and `perf-start` use;
+# `migration` writes only under frontend/test-results/i18n1a (ignored), `mutants` works on throwaway copies.
+max_minutes = 45
+raw_results = ["docs/plans/2026-11-29-i18n1a-core.md", "docs/plans/2026-11-25-i18n1-languages.md", "gates/I18N1a/*"]
+
+[[criteria]]
+# The decisions are written: the step plan has its rules I-1..I-10, its contract and its measures; the main plan's
+# I18N1-a line points at it; PROGRESS's I18N1 line names it; W88 names it; the amendments the prototype called for
+# (D10's isolation by direction, numbers stringified) are logged in docs/autonomous-decisions.md as I18N1-a's.
+id = "docs"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, sys
+bad = []
+step = pathlib.Path("docs/plans/2026-11-29-i18n1a-core.md")
+text = step.read_text() if step.is_file() else ""
+bad += [f"step plan row I-{i}" for i in range(1, 11) if f"\n| I-{i} |" not in text]
+bad += [f"step plan lacks « {h} »" for h in ("## 1. Contract", "## 3. Measured", "## 4. Mutants") if h not in text]
+main = pathlib.Path("docs/plans/2026-11-25-i18n1-languages.md").read_text()
+line = next((l for l in main.splitlines() if l.startswith("- **I18N1-a**")), "")
+if "2026-11-29-i18n1a-core.md" not in line:
+    bad.append("the main plan's I18N1-a line does not point at the step plan")
+prog = next((l for l in pathlib.Path("PROGRESS.md").read_text().splitlines() if l.lstrip().startswith("- **I18N1**")), "")
+if "2026-11-29-i18n1a-core.md" not in prog:
+    bad.append("PROGRESS's I18N1 line does not name the step plan")
+row = next((l for l in pathlib.Path("docs/exigences.md").read_text().splitlines() if l.startswith("| W88 |")), "")
+if "2026-11-29-i18n1a-core.md" not in row:
+    bad.append("requirement W88 does not name the step plan")
+dec = [l for l in pathlib.Path("docs/autonomous-decisions.md").read_text().splitlines() if "→ I18N1-a" in l]
+if not any("D10" in l for l in dec) or not any(":number" in l for l in dec):
+    bad.append("docs/autonomous-decisions.md lacks I18N1-a's rows for D10's amendment and for :number")
+sys.exit(f"I18N1a docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The Go and repository lint the push runs (`scripts/lint.sh`). A guard: green on the unchanged tree.
+id = "lint"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The Python tests of the tooling: this block adds IN1..IN12 to scripts/netsim/mutants.toml, read by mutants_test.py
+# and the catalogue checks. A guard: green on the unchanged tree.
+id = "test-py"
+command = '''timeout -k 10 120 mise run test:py'''
+
+[[criteria]]
+# Biome, svelte-check (it reads i18n/types.test.ts's @ts-expect-error lines, I-4) and every Vitest test, from one
+# JSON report: the run succeeds, each named rule test I-1..I-10 passed (absent or skipped fails), no test is lost
+# against the merge-base's count, and messageformat is pinned exactly (no range) in package.json and the lockfile.
+id = "frontend"
+command = '''set -eu
+mkdir -p .task/i18n1a
+rm -f .task/i18n1a/vitest.json
+rc=0
+(cd frontend && timeout -k 10 480 ../scripts/heavy.sh bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json && pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner --reporter=json --outputFile=../.task/i18n1a/vitest.json') || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = [
+    "I18N1a I-1 a catalog compiles at build, and a malformed message fails the build with its key",
+    "I18N1a I-2 every catalog has the same keys and variables, valid MF2, and plural keys from its locale's CLDR categories",
+    "I18N1a I-3 plural selection follows the CLDR 48 samples of ar, pl, ru, fr, en and ja",
+    "I18N1a I-4 messages.ts is generated from the source catalog, keys and arguments typed",
+    "I18N1a I-5 a number is formatted only where its message says :number",
+    "I18N1a I-6 the start loads the active catalog alone, another only when asked",
+    "I18N1a I-7 a value is isolated when the interface is right-to-left or the value can reorder the sentence, with FSI",
+    "I18N1a I-8 counts are plural messages, the same in French and English as before",
+    "I18N1a I-9 the palette drops marks on Latin, Greek and Cyrillic only, and folds I İ ı i alike",
+    "I18N1a I-10 formatters come from intl.ts, per locale, built on first use",
+]
+BASE = 1522  # Vitest tests passed on the merge-base (witnesses); the migration moves tests, it loses none
+report = pathlib.Path(".task/i18n1a/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": [], "numPassedTests": 0}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+pkg = json.loads(pathlib.Path("frontend/package.json").read_text())
+pin = pkg.get("dependencies", {}).get("messageformat")
+lock = pathlib.Path("pnpm-lock.yaml") if pathlib.Path("pnpm-lock.yaml").is_file() else pathlib.Path("frontend/pnpm-lock.yaml")
+problems = []
+if pin != "4.1.0" or "messageformat@4.1.0" not in (lock.read_text() if lock.is_file() else ""):
+    problems.append(f"messageformat not pinned to 4.1.0 (package.json {pin!r}, lockfile {lock})")
+# Declared change (2), exact (review major 2): N-15's test equals the merge-base's text with its package expectation
+# replaced by one of FORMS (one line, or Biome's three) and its walker line replaced by exactly one line matching
+# WALK_NEW (the same line, stripping `?mf2`); nothing else may differ.
+import re, subprocess
+n15 = "frontend/src/ui/projectChange.test.ts"
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+old = subprocess.run(["git", "show", f"{mb}:{n15}"], capture_output=True, text=True).stdout
+new = pathlib.Path(n15).read_text() if pathlib.Path(n15).is_file() else ""
+PKG = '.toEqual([\n      "@wailsio/runtime",\n    ]);'
+FORMS = ['.toEqual(["@wailsio/runtime", "messageformat"]);', '.toEqual([\n      "@wailsio/runtime",\n      "messageformat",\n    ]);']
+WALK = "        const base = resolve(dirname(file), spec);\n"
+WAIT_OLD = 'expect(fr["join.waitingRoot"]).toBe("En attente de {name} pour ouvrir le document…");'
+WAIT_NEW = 'expect(fr["join.waitingRoot"]).toBe("En attente de {$name} pour ouvrir le document…");'
+WALK_NEW = re.compile(r'        const base = resolve\(dirname\(file\), spec\.replace\(/\\\?mf2\$/, ""\)\);\n')
+def n15_ok():
+    for f in FORMS:
+        head, sep, tail = old.replace(PKG, f).replace(WAIT_OLD, WAIT_NEW).partition(WALK)
+        if sep and new.startswith(head) and new.endswith(tail) and len(new) >= len(head) + len(tail):
+            if WALK_NEW.fullmatch(new[len(head):len(new) - len(tail)]):
+                return True
+    return False
+if old.count(PKG) != 1 or old.count(WALK) != 1 or old.count(WAIT_OLD) != 1:
+    problems.append("N-15's package expectation or walker line not found once at the merge-base")
+elif new != old and not n15_ok():
+    problems.append(f"{n15}: not exactly N-15's named edit (messageformat in the package list, the walker line stripping ?mf2)")
+# Review minor 7: I-3's CLDR 48 samples are judged by the ICU the tests ran on; record it, CLDR 48 or later.
+icu = subprocess.run(["node", "-p", "process.versions.icu + ' ' + process.versions.cldr"], capture_output=True, text=True).stdout.split()
+pathlib.Path(".task/i18n1a/icu.txt").write_text(" ".join(icu) + "\n")
+if len(icu) != 2 or int(icu[1].split(".")[0]) < 48:
+    problems.append(f"Node's ICU/CLDR {icu} is older than CLDR 48 (I-3's samples)")
+if r.get("numPassedTests", 0) < BASE:
+    problems.append(f"vitest passed {r.get('numPassedTests', 0)} < {BASE} on the merge-base")
+if bad or failed or problems or sys.argv[1] != "0":
+    sys.exit(f"I18N1a frontend: exit {sys.argv[1]}, rule tests {bad}, failed {failed[:20]}, {problems}")
+PY'''
+
+[[criteria]]
+# The migration, proved against the merge-base (plan §6, step plan §3): the keys are the old ones with each of the 34
+# pairs merged; every tn() call of the merge-base (23) is t() with the same key and a `count`; no tn, no formatCount,
+# no code names a plural half; then I-10's source lint. The oracle (frozen here, written to frontend/test-results/,
+# ignored) rebuilds the old t(), tn() and count() from the merge-base catalogs and compares, byte for byte, in fr and
+# en, each key over the arguments 0, 1, 2, 5, 21, 1.5, 10^6, -1, 0.5, 1000, 1.0005 and a string holding `{x}`, `\`,
+# `$&` and an accent, and each key without placeholders through textIn() in both languages (the palette's path), with
+# today's runtime and its isolation on: with left-to-right values (I-7) it must add nothing. The old `count.<unit>`
+# nouns are proved through count(). A missing argument is a type error (I-4), not a compared case. After the merge the
+# merge-base holds the new catalogs, so this criterion proves the candidate only. Declared change (1): SheetStatus's
+# `sheet.problems` count is formatted by `:number` (« 1 000 » from 1 000 problems), as every former tn() count.
+id = "migration"
+command = '''set -eu
+out=frontend/test-results/i18n1a
+rm -rf "$out" && mkdir -p "$out"
+timeout -k 10 30 python3 -I - "$out" <<'PY'
+import json, pathlib, re, subprocess, sys
+out = pathlib.Path(sys.argv[1])
+base = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+show = lambda path: subprocess.run(["git", "show", f"{base}:{path}"], capture_output=True, text=True, check=True).stdout
+old = {loc: json.loads(show(f"frontend/src/i18n/{loc}.json")) for loc in ("fr", "en")}
+(out / "old.json").write_text(json.dumps(old, ensure_ascii=False))
+bad = []
+pairs = sorted(k[:-4] for k in old["fr"] if k.endswith(".one") and k[:-4] + ".other" in old["fr"])
+want = sorted({k for k in old["fr"] if k.rsplit(".", 1)[0] not in pairs} | set(pairs))
+for loc in ("fr", "en"):
+    p = pathlib.Path(f"frontend/src/i18n/{loc}.json")
+    new = json.loads(p.read_text()) if p.is_file() else {}
+    if sorted(new) != want:
+        bad.append(f"{loc}.json keys: {len(set(want) - set(new))} missing, {len(set(new) - set(want))} extra "
+                   f"(want the {len(want)} keys: every old key, each of the {len(pairs)} .one/.other pairs merged)")
+# Every tn() call of the merge-base is now t() with the same key expression and a `count` argument; tn is gone.
+TN = re.compile(r"(?<![\w$.])tn\(\s*((?:`[^`]*`|\"[^\"]*\"|[\w.\[\]]+))\s*,")
+listed = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base, "frontend/src"], text=True).split()
+calls = 0
+for f in listed:
+    if not f.endswith((".ts", ".svelte")) or ".test." in f or f == "frontend/src/i18n/index.ts":
+        continue
+    keys = TN.findall(show(f))
+    if not keys:
+        continue
+    now = pathlib.Path(f).read_text() if pathlib.Path(f).is_file() else ""
+    for k in keys:
+        calls += 1
+        if not re.search(r"(?<![\w$.])t\(\s*" + re.escape(k) + r"(?:\s+as\s+MessageKey)?\s*,\s*\{[^}]*\bcount:", now):
+            bad.append(f"{f}: tn({k}, …) is not t({k}, {{ count: …, … }})")
+if calls != 23:
+    bad.append(f"{calls} tn() calls at the merge-base, the plan measured 23")
+src = [f for f in pathlib.Path("frontend/src").rglob("*") if f.suffix in (".ts", ".svelte")]
+bad += [f"{f}: still calls or imports tn" for f in src if re.search(r"(?<![\w$.])tn\(|import \{[^}]*\btn\b", f.read_text())]
+if re.search(r"\bformatCount\b", "".join(f.read_text() for f in src)):
+    bad.append("formatCount (stats.ts's French-only plural) still exists")
+# The fourth plural path (`ui/sheet/SheetStatus.svelte:76-77` at the merge-base): no code names a `.one`/`.other`
+# key, the two plain keys that end in `.other` aside.
+PLAIN = {"kind.other", "present.pilot.other"}
+code = [f for f in src if ".test." not in f.name and "testkit" not in f.name and "/testdata/" not in f.as_posix()]
+for f in code:
+    bad += [f"{f}: names the plural half {k}" for k in re.findall(r"[\"'`]([a-z][\w.]*\.(?:one|other))[\"'`]", f.read_text())
+            if k not in PLAIN]
+# I-10, the locale part of IL-12: no locale literal in an Intl constructor or a locale default, no closed language
+# type or `lang === "fr"` test, no formatter bound to the UI locale at module load, outside i18n/. keys.ts waits for IL-14.
+LATER = {"frontend/src/extensions/keys.ts": "IL-14, I18N1-c: « Maj » / « Shift » become keys.* messages"}
+LIT = re.compile(r"""new Intl\.\w+\(\s*["'`]|\blocale\s*=\s*["'`]|\blang\s*===?\s*["'`](?:fr|en)["'`]|["'](?:fr|en)["']\s*\|\s*["'](?:fr|en)["']""")
+TOP = re.compile(r"^(?:export\s+)?(?:const|let)\s+\w+\s*=\s*new Intl\.\w+\(\s*lang\b")
+for f in code:
+    s = f.as_posix()
+    if s.startswith("frontend/src/i18n/") or s in LATER:
+        continue
+    for n, line in enumerate(f.read_text().splitlines(), 1):
+        if not line.lstrip().startswith(("//", "*", "/*", "<!--")) and (LIT.search(line) or TOP.match(line)):
+            bad.append(f"{s}:{n} (fixed locale or load-time formatter)")
+if not pathlib.Path("frontend/src/i18n/intl.ts").is_file():
+    bad.append("frontend/src/i18n/intl.ts (formatters per locale) absent")
+if bad:
+    sys.exit(f"I18N1a migration: {len(bad)} problems: {bad[:80]}")
+PY
+cat > "$out/oracle.config.ts" <<'TS'
+import base from "../../vite.config";
+export default { ...base, test: { ...base.test, include: ["test-results/i18n1a/*.oracle.test.ts"] } };
+TS
+cat > "$out/migration.oracle.test.ts" <<'TS'
+// Frozen with gates/I18N1a.toml: the old t()/tn()/count() rebuilt from the merge-base catalogs, against the new runtime.
+import { readFileSync } from "node:fs";
+import { expect, it, vi } from "vitest";
+
+type Flat = Record<string, string>;
+const old: Record<"fr" | "en", Flat> = JSON.parse(readFileSync("test-results/i18n1a/old.json", "utf8"));
+const oldT = (loc: "fr" | "en", key: string, vars: Record<string, string | number>) =>
+  old[loc][key].replace(/\{(\w+)\}/g, (_, n: string) => String(vars[n] ?? `{${n}}`));
+const oldTn = (loc: "fr" | "en", base: string, n: number, vars: Record<string, string | number>) =>
+  oldT(loc, `${base}.${new Intl.PluralRules(loc).select(n) === "one" ? "one" : "other"}`, {
+    ...vars,
+    count: new Intl.NumberFormat(loc).format(n),
+  });
+const oldCount = (loc: "fr" | "en", n: number, unit: string) =>
+  loc === "fr"
+    ? `${new Intl.NumberFormat("fr").format(n)} ${new Intl.PluralRules("fr").select(n) === "one" ? unit : `${unit}s`}`
+    : n === -1 // declared change (5): CLDR's « one » for -1, where the old count() tested n === 1
+      ? `-1 ${old.en[`count.${unit}`]}`
+      : `${new Intl.NumberFormat("en").format(n)} ${old.en[`count.${unit}`]}${n === 1 ? "" : "s"}`;
+const NUMBERS = [0, 1, 2, 5, 21, 1.5, 1e6, -1, 0.5, 1000, 1.0005];
+const names = (text: string) => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1] as string))];
+const STRING = (p: string) => `‹${p}› {x} \\ $& é`;
+
+for (const loc of ["fr", "en"] as const) {
+  it(`I18N1a migration: every old key renders byte for byte in ${loc}`, async () => {
+    vi.resetModules();
+    Object.defineProperty(navigator, "language", { value: loc === "fr" ? "fr-FR" : "en-US", configurable: true });
+    const i18n = await import("../../src/i18n");
+    await i18n.ready;
+    const { count } = await import("../../src/ui/shell/count");
+    const other = loc === "fr" ? "en" : "fr";
+    await i18n.loadLocale(other); // what the palette's first opening does (I-6)
+    const textIn = i18n.textIn as unknown as (language: string, key: string) => string;
+    const t = i18n.t as unknown as (key: string, args?: Record<string, string | number>) => string;
+    const pairs = new Set(Object.keys(old.fr).filter((k) => k.endsWith(".one") && `${k.slice(0, -4)}.other` in old.fr).map((k) => k.slice(0, -4)));
+    const diffs: string[] = [];
+    let cases = 0;
+    const check = (label: string, want: string, got: () => string) => {
+      cases += 1;
+      let g: string;
+      try {
+        g = got();
+      } catch (e) {
+        g = `THREW ${String(e)}`;
+      }
+      if (g !== want) diffs.push(`${label}: want ${JSON.stringify(want)}, got ${JSON.stringify(g)}`);
+    };
+    for (const key of Object.keys(old[loc])) {
+      if (key.startsWith("count.")) continue; // the units count() wrote by hand: proved through count() below
+      const base = key.replace(/\.(one|other)$/, "");
+      if (pairs.has(base)) {
+        if (!key.endsWith(".one")) continue;
+        const others = names(old.fr[`${base}.one`] + old.fr[`${base}.other`] + old.en[`${base}.one`] + old.en[`${base}.other`]).filter((p) => p !== "count");
+        for (const n of NUMBERS) {
+          for (const v of [n, "s"]) {
+            const vars = Object.fromEntries(others.map((p) => [p, v === "s" ? STRING(p) : n]));
+            check(`${base} count=${n} others=${v}`, oldTn(loc, base, n, vars), () => t(base, { ...vars, count: n }));
+          }
+        }
+        continue;
+      }
+      const ps = names(old.fr[key] + old.en[key]);
+      if (ps.length === 0) {
+        check(key, oldT(loc, key, {}), () => t(key));
+        // The palette's path: both languages' labels, whatever the UI's.
+        for (const l of ["fr", "en"] as const) check(`textIn(${l}, ${key})`, old[l][key], () => textIn(l, key));
+        continue;
+      }
+      for (const v of [...NUMBERS, "s"]) {
+        const vars = Object.fromEntries(ps.map((p) => [p, v === "s" ? STRING(p) : v]));
+        check(`${key} ${v}`, oldT(loc, key, vars), () => t(key, vars));
+      }
+    }
+    for (const unit of Object.keys(old.fr).filter((k) => k.startsWith("count.")).map((k) => k.slice(6))) {
+      for (const n of NUMBERS) check(`count(${n}, ${unit})`, oldCount(loc, n, unit), () => count(n, unit as never));
+    }
+    if (diffs.length) expect.fail(`${diffs.length} of ${cases} cases differ:\n${diffs.slice(0, 12).join("\n")}`);
+    expect(cases).toBeGreaterThan(2000);
+  });
+}
+TS
+rc=0
+(cd frontend && timeout -k 10 120 ../scripts/heavy.sh ./node_modules/.bin/vitest run --configLoader runner --config test-results/i18n1a/oracle.config.ts --reporter=json --outputFile=test-results/i18n1a/oracle.json > test-results/i18n1a/oracle.log 2>&1) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" "$out/oracle.json" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = {a["title"]: a for f in r["testResults"] for a in f["assertionResults"]}
+need = [f"I18N1a migration: every old key renders byte for byte in {loc}" for loc in ("fr", "en")]
+bad = {n: (res[n]["status"], (res[n].get("failureMessages") or [""])[0][:1500]) if n in res else "absent" for n in need
+       if n not in res or res[n]["status"] != "passed"}
+if bad or sys.argv[1] != "0":
+    sys.exit(f"I18N1a migration: exit {sys.argv[1]}, {bad}")
+PY
+'''
+
+[[criteria]]
+# A rule test that asserts nothing must fail the gate. Block I18N1a's vitest mutants IN1..IN12 (scripts/netsim/
+# mutants.toml, written at step 2 with the code, step plan §4) each break one rule (IN7, IN11 and IN12: I-7's RTL branch,
+# LTR branch and stripped controls); each entry names the exact title of its rule's test (`name`), so only that test failing is a catch. The PL-4
+# vectors exist, and the whole catalogue checks clean (EX0b2's MP1 follows the `fold` line it anchors on). The cap is
+# measured: three prototype mutants ran in 3 s (witnesses), the rule tests sit in their own small files.
+id = "mutants"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import json, pathlib, sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "I18N1a"}
+bad = []
+RULE = {f"IN{i}": i for i in range(1, 11)} | {"IN11": 7, "IN12": 7}  # I-7: RTL branch, LTR branch, controls stripped
+for mid, i in RULE.items():
+    m = ms.get(mid, {})
+    if (m.get("kind") != "vitest" or m.get("retired") or not m.get("test", "").startswith("frontend/src/")
+            or not m.get("name", "").startswith(f"I18N1a I-{i} ")):
+        bad.append(mid)
+v = pathlib.Path("frontend/src/i18n/testdata/plurals.json")
+locs = set(json.loads(v.read_text())) if v.is_file() else set()
+if not {"ar", "pl", "ru", "fr", "en", "ja"} <= locs:
+    bad.append(f"PL-4 vectors frontend/src/i18n/testdata/plurals.json lack {sorted({'ar', 'pl', 'ru', 'fr', 'en', 'ja'} - locs)}")
+sys.exit(f"I18N1a mutants: entries or vectors missing or wrong: {bad}" if bad else 0)
+PY
+timeout -k 10 20 python3 -I scripts/netsim/mutants.py --check
+timeout -k 10 150 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py I18N1a IN1 IN2 IN3 IN4 IN5 IN6 IN7 IN8 IN9 IN10 IN11 IN12'''
+
+[[criteria]]
+# End to end in Chromium, first attempt only, nothing skipped: I18N1a-E1 (fr-FR) and I18N1a-E2 (en-US) (the start
+# requests one catalog chunk, its own; the palette's count, the words and a history count as before; the palette's
+# first opening requests the other catalog, whose words then find their command), and the scenarios that show the
+# texts the migration rewrites: the palette and shortcuts counts (EX0b2-E1, E3), the words (EX0c3-E2), the history's
+# counts, marks and people (B2), the grid's cells, occurrences, problems and merge (CSV-07, CSV-EDGE-16..19, CSV-14),
+# an outside change merged (EXT-01), the open notices (OI), the problems count (PRV-101), the bar and status bar
+# (UI-03, UI-05, UI-07). None needs an environment variable (witnesses). Exclusive.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/i18n1a
+rm -f .task/i18n1a/e2e.json
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/i18n1a/e2e.json INKWELL_E2E_BROWSER=chromium timeout -k 10 420 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test i18n1a.spec.ts ex0b2.spec.ts ex0c3.spec.ts history.spec.ts sheet.spec.ts save.spec.ts openWith.spec.ts preview.spec.ts shell.spec.ts --grep "I18N1a-E[12]|EX0b2-E[13]|EX0c3-E2|B2 gutter|CSV-07|CSV-EDGE-16|CSV-14|EXT-01|OI a burst|PRV-101|UI-0[357]" --reporter=json > /dev/null) || rc=$?
+python3 -I - "$rc" .task/i18n1a/e2e.json <<'PY'
+import json, pathlib, sys
+need = ["I18N1a-E1", "I18N1a-E2", "EX0b2-E1", "EX0b2-E3", "EX0c3-E2", "B2 gutter", "CSV-07", "CSV-EDGE-16..19",
+        "CSV-14", "EXT-01", "OI a burst", "PRV-101", "UI-03", "UI-05", "UI-07"]
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = [(s, "") for s in report["suites"]], []
+while suites:
+    s, outer = suites.pop()
+    title = outer if s["title"].endswith(".ts") else (outer + " " + s["title"]).strip()
+    suites.extend((x, title) for x in s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            ok = t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]
+            tests.append(((title + " " + spec["title"]).strip(), spec["title"], ok))
+bad = {}
+for n in need:  # the test's own title or its describe path starts with the id, or the describe ends « (id) »
+    mine = [ok for full, own, ok in tests
+            if any(x == n or x.startswith((n + " ", n + ":", n + ",")) for x in (full, own)) or f"({n})" in full]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"I18N1a e2e: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# WebKit (the engine of the Linux build is WebKitGTK): I18N1a-E1, I18N1a-E2 and EX0b2-E1 (the palette's folding in the
+# other language) under `mise run e2e:webkit` (Playwright's WebKit in its official container), first attempt only.
+# Exclusive slot: the nested heavy.sh of the task reuses it.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/i18n1a
+rm -f .task/i18n1a/e2e-webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/i18n1a/e2e-webkit.json" timeout -k 10 150 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- i18n1a.spec.ts ex0b2.spec.ts --grep "I18N1a-E[12]|EX0b2-E1" --reporter=json > /dev/null || rc=$?
+python3 -I - "$rc" .task/i18n1a/e2e-webkit.json <<'PY'
+import json, pathlib, sys
+need = ["I18N1a-E1", "I18N1a-E2", "EX0b2-E1"]
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in need:
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"I18N1a e2e-webkit: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# No start-up cost (D6, PERF-START): scripts/perf/baseline.py (ADR 0038), paired against the merge-base build, 80
+# judged pairs, upper bound of the ratio < 1.10, and the absolute budget. One catalog of about 80 kB and the library
+# (25 kB) replace the two catalogs (97 kB) of today's start chunk. Green on the unchanged tree (a guard).
+id = "perf-start"
+command = '''set -eu
+out="${INKWELL_PERF_OUT:-.task/i18n1a/perf}"
+mkdir -p "$out"
+INKWELL_PERF_OUT="$out" timeout -k 10 300 ./scripts/heavy.sh --exclusive python3 scripts/perf/baseline.py > "$out/baseline.log" 2>&1 || { tail -40 "$out/baseline.log"; exit 1; }
+python3 -I - "$out" <<'PY'
+import json, pathlib, subprocess, sys
+p = json.loads((pathlib.Path(sys.argv[1]) / "measurements.json").read_text())["PERF-START"]
+base = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+bad = []
+bad += [] if p.get("status") == "pass" else [f"status {p.get('status')}"]
+bad += [] if p.get("design") == "paired-randomized" else ["design"]
+bad += [] if p.get("reference", {}).get("commit") == base else ["reference is not the merge-base"]
+v = p.get("verdict", {})
+bad += [] if v.get("status") == "pass" and v.get("pairs") == 80 and v.get("upper", 9) < 1.10 else ["verdict"]
+bad += [] if p.get("budget", {}).get("status") == "pass" else ["budget"]
+sys.exit("I18N1a perf-start: " + ", ".join(bad) if bad else 0)
+PY'''
+exclusive = true
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+
+report = Path("gates/I18N1a/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("I18N1a /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("I18N1a /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"I18N1a /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"I18N1a /simplify review is empty under {heading}")
+PY'''
