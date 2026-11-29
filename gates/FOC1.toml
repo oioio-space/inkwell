@@ -1,0 +1,127 @@
+# Frozen acceptance for FOC1 (light tier): the focus ring returns to design spec §2.2, written before implementation.
+# Plan: PROGRESS.md line 89 (FOC1). Cause: frontend/src/theme/tokens.css:72 mixes --accent-bg at 75 %, under 3:1 on
+# every Tab stop (WCAG 1.4.11); UX1-0a's findings.json files 31 H-10 entries under FOC1.
+# The `e2e` and `e2e-webkit` commands are gates/UX1-0as.toml's, with two changes: findings.json is the one file of
+# docs/ux/elements/ that may differ from the merge-base (FOC1 shrinks it), and the run must still change nothing there.
+raw_results = ["PROGRESS.md", "gates/UX1-0as.toml", "gates/FOC1/*"]
+max_minutes = 20
+
+[[criteria]]
+# token: the spec's own text, exactly, and nothing else defines the ring.
+id = "token"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+css = pathlib.Path("frontend/src/theme/tokens.css").read_text()
+decl = re.findall(r"^\s*--focus-ring\s*:\s*([^;]+);", css, re.M)
+bad = []
+if decl != ["2px solid var(--accent)"]:
+    bad.append(f"--focus-ring declarations: {decl}, want exactly ['2px solid var(--accent)']")
+if "--focus-ring" in css and re.search(r"--focus-ring\s*:[^;]*(accent-bg|color-mix)", css):
+    bad.append("--focus-ring still mixes a colour")
+sys.exit(f"FOC1 token: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# findings: no FOC1 entry left, and the harness's shrink-only rule (no {check, el, run} absent from the merge-base's
+# copy, none worse), and no non-FOC1 entry disappears (only FOC1's 31 may leave).
+id = "findings"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys
+bad = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+was = json.loads(subprocess.check_output(["git", "show", f"{mb}:docs/ux/elements/findings.json"], text=True))
+now = json.loads(pathlib.Path("docs/ux/elements/findings.json").read_text())
+bad += [f"{f['check']} {f['el']}: still filed under FOC1" for f in now if f.get("block") == "FOC1"]
+keys = lambda fs: {(f["check"], f["el"], run): v for f in fs for run, v in f.get("runs", {}).items()}
+old, new = keys(was), keys(now)
+bad += [f"{k}: not in the merge-base's list" for k in new if k not in old]
+bad += [f"{k}: worse than at the merge-base ({old[k]} -> {v})" for k, v in new.items() if k in old and v < old[k]]
+foc = {f["el"] for f in was if f.get("block") == "FOC1"}
+bad += [f"{f['check']} {f['el']}: a non-FOC1 entry vanished" for f in was if f.get("block") != "FOC1"
+        and (f["check"], f["el"]) not in {(g["check"], g["el"]) for g in now}]
+if len(foc) != 31:
+    bad.append(f"merge-base files {len(foc)} FOC1 entries, want 31")
+sys.exit(f"FOC1 findings: {bad[:30]}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/foc1
+rm -f .task/foc1/e2e.json
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/foc1/elements.before
+rc=0
+(cd frontend && env -u INKWELL_UX_UPDATE PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/foc1/e2e.json INKWELL_E2E_BROWSER=chromium timeout -k 10 240 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ux/elements.spec.ts ux/harness.spec.ts --grep "UX1-0a-" --reporter=json > /dev/null) || rc=$?
+snap > .task/foc1/elements.after
+python3 -I - "$rc" .task/foc1/e2e.json <<'PY'
+import json, pathlib, subprocess, sys
+need = ["UX1-0a-E1", "UX1-0a-E2"]
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in need:
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if pathlib.Path(".task/foc1/elements.before").read_text() != pathlib.Path(".task/foc1/elements.after").read_text():
+    bad["docs/ux/elements"] = "changed by the run"
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+diff = set(subprocess.check_output(["git", "diff", "--name-only", mb, "--", "docs/ux/elements"], text=True).split())
+if diff - {"docs/ux/elements/findings.json"}:
+    bad["docs/ux/elements tracked"] = f"differs from the merge-base beyond findings.json: {sorted(diff)}"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"FOC1 e2e: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/foc1
+rm -f .task/foc1/e2e-webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/foc1/e2e-webkit.json" timeout -k 10 150 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- ux/elements.spec.ts --grep "UX1-0a-E1" --reporter=json > /dev/null || rc=$?
+python3 -I - "$rc" .task/foc1/e2e-webkit.json <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+mine = [ok for title, ok in tests if title == "UX1-0a-E1" or title.startswith("UX1-0a-E1 ")]
+bad = {} if mine and all(mine) else {"UX1-0a-E1": "absent" if not mine else "not passing first time"}
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"FOC1 e2e-webkit: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# fe-check: Biome on the frontend files this block touches, and the token tests (tokens.test.ts reads tokens.css).
+id = "fe-check"
+command = '''set -eu
+files=$( (git diff --name-only "$(git merge-base HEAD main)" -- frontend/src; git ls-files --others --exclude-standard -- frontend/src) | sort -u | sed 's|^frontend/||')
+test -n "$files" || { echo "FOC1 fe-check: no frontend file touched yet" >&2; exit 1; }
+cd frontend
+timeout -k 10 120 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check $files
+timeout -k 10 240 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/theme'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
