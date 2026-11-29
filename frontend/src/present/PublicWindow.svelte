@@ -20,8 +20,12 @@ let reveal = $state(false);
 let hide: ReturnType<typeof setTimeout> | undefined;
 let leftFullscreenAt = 0;
 
-onMount(() => {
+// The window's title follows the language (I18N1-b rule L-7).
+$effect(() => {
   document.title = t("present.public.title");
+});
+
+onMount(() => {
   model.start(() => Stream("present") as unknown as SocketLike);
   const changed = () => {
     full = document.fullscreenElement !== null;

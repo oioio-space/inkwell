@@ -1,12 +1,27 @@
 // Block I18N1-a (docs/plans/2026-11-29-i18n1a-core.md §2): the MessageFormat 2 catalogs in the real application.
 // E1 (French) and E2 (English): the start requests exactly one catalog, its own; the plural messages read as
 // before; opening the palette requests no other catalog (rule I-6).
+import type { ChildProcess } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { clear, editor, typeAtEnd } from "./helpers";
-import { ALICE_URL } from "./ports";
+import { startInstance, stopInstance } from "./instance";
+import { SPARE_PORT, SPARE_URL } from "./ports";
 
 test.beforeEach(() => test.setTimeout(120_000));
+
+// Its own instance and profile (I18N1-b, review major 2): the shared instances keep nothing these tests type.
+let own: ChildProcess | undefined;
+test.beforeAll(async () => {
+  test.setTimeout(60_000);
+  own = await startInstance(SPARE_PORT, mkdtempSync(join(tmpdir(), "inkwell-e2e-i18n1a-")));
+});
+test.afterAll(async () => {
+  if (own) await stopInstance(own);
+});
 
 /** A text each catalog holds and no other script: which catalog a script of the page is. */
 const MARKS = { fr: "Aucune commande", en: "No command" } as const;
@@ -27,7 +42,7 @@ async function start(browser: Browser, locale: "fr-FR" | "en-US") {
         .catch(() => []),
     );
   });
-  await page.goto(ALICE_URL);
+  await page.goto(SPARE_URL);
   await expect(editor(page)).toBeVisible();
   const catalogs = async () => (await Promise.all(seen)).flat().sort();
   return { page, catalogs };

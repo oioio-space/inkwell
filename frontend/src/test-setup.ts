@@ -1,7 +1,15 @@
 import { vi } from "vitest";
 
 // The tests read the French interface, as the e2e tests do (locale fr-FR).
-Object.defineProperty(navigator, "language", { value: "fr-FR", configurable: true });
+// The page says so, as Go writes it (I18N1-b rule L-2); the Node environment of some files has no page, so the
+// answer is put in force directly.
+if (typeof document !== "undefined") document.documentElement.lang = "fr-FR";
+else
+  (await import("./i18n/locale")).setAnswer({
+    lang: "fr-FR",
+    dir: "ltr",
+    chain: ["fr-FR", "fr", "en"],
+  });
 // The French catalog is the active one, as in the app; the English one is loaded too, for the tests that read a
 // label in both languages (`textIn`). Only the catalogs are loaded here: no module of the app.
 const i18n = await import("./i18n");

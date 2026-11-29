@@ -5232,7 +5232,7 @@ clause = "I18N1a I-6"
 why = "ready loads both catalogs"
 [[mutant.edit]]
 file = "frontend/src/i18n/index.ts"
-before = 'export const ready: Promise<void> = loadLocale(lang);'
+before = 'export const ready: Promise<void> = loadLocale(catalogOf(answer()));'
 after = 'export const ready: Promise<void> = Promise.all([loadLocale("fr"), loadLocale("en")]).then(() => {});'
 
 [[mutant]]
@@ -5327,3 +5327,255 @@ why = "balanced isolates are dropped too: a list built from t() loses its inner 
 file = "frontend/src/i18n/format.ts"
 before = 'if (c >= 0x2066 && c <= 0x2068) open.push(i);'
 after = 'if (c >= 0x2066 && c <= 0x2068) drop.add(i);'
+
+# Block I18N1b (docs/plans/2026-11-29-i18n1b-language.md §4): each mutant breaks one rule, caught by its named test.
+[[mutant]]
+id = "LB1"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL2NegotiationAcceptsHighConfidenceOnly"
+clause = "I18N1b L-2"
+why = "a Low-confidence match is accepted: a Traditional Chinese reader gets Simplified"
+[[mutant.edit]]
+file = "internal/i18n/catalogs.go"
+before = "conf >= language.High {"
+after = "conf >= language.Low {"
+
+[[mutant]]
+id = "LB2"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL1SystemListFollowsGettext"
+clause = "I18N1b L-1"
+why = "LANGUAGE is read under the C locale"
+[[mutant.edit]]
+file = "internal/i18n/system.go"
+before = '''	if isC(locale) {
+		return nil
+	}'''
+after = '''	if isC(locale) {
+		locale = ""
+	}'''
+
+[[mutant]]
+id = "LB3"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL2NegotiationAcceptsHighConfidenceOnly"
+clause = "I18N1b L-2"
+why = "the matcher's returned tag (fr-u-rg-cazzzz) is the answer, not the offered catalog's tag"
+[[mutant.edit]]
+file = "internal/i18n/catalogs.go"
+before = '''		if _, i, conf := c.matcher.Match(t); conf >= language.High {
+			return c.offered[i].String()'''
+after = '''		if m, _, conf := c.matcher.Match(t); conf >= language.High {
+			return m.String()'''
+
+[[mutant]]
+id = "LB4"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL3ChainEndsInEnglishThenFrench"
+clause = "I18N1b L-3"
+why = "the chain skips the CLDR parents"
+[[mutant.edit]]
+file = "internal/i18n/catalogs.go"
+before = "for ; t != language.Und; t = t.Parent() {"
+after = "for ; t != language.Und; t = language.Und {"
+
+[[mutant]]
+id = "LB5"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL4OfferedAreTheCompleteCatalogs"
+clause = "I18N1b L-4"
+why = "an incomplete catalog is offered"
+[[mutant.edit]]
+file = "internal/i18n/catalogs.go"
+before = " || !sameKeys(m, source) {"
+after = " || !sameKeys(source, source) {"
+
+[[mutant]]
+id = "LB6"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL5ChoiceIsKeptPerDevice"
+clause = "I18N1b L-5"
+why = "a kept choice no longer offered stays the language"
+[[mutant.edit]]
+file = "internal/i18n/language.go"
+before = "err != nil || !l.valid(f.Choice) {"
+after = "err != nil {"
+
+[[mutant]]
+id = "LB7"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL10NativeTextsAreSimpleAndIsolated"
+clause = "I18N1b L-10"
+why = "Go's formatter keeps a value's embeddings and overrides (U+202A..E)"
+[[mutant.edit]]
+file = "internal/i18n/text.go"
+before = '''		if r >= '\u202A' && r <= '\u202E' {
+			return -1
+		}'''
+after = '''		if r >= '\u202A' && r <= '\u202E' {
+			return r
+		}'''
+
+[[mutant]]
+id = "LB8"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/app"
+test = "TestI18N1bL6PagesCarryTheAnswer"
+clause = "I18N1b L-6"
+why = "the page's language is computed once, at launch: a change of choice does not show on the next load"
+[[mutant.edit]]
+file = "internal/app/language.go"
+before = '''	return pageRewriteBy(func(r *http.Request) *strings.Replacer {
+		requestSystem(lang, r)
+		st := lang.State()'''
+after = '''	once := lang.State()
+	return pageRewriteBy(func(r *http.Request) *strings.Replacer {
+		requestSystem(lang, r)
+		st := once'''
+
+[[mutant]]
+id = "LB9"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/app"
+test = "TestI18N1bL7SetSwitchesEveryWindow"
+clause = "I18N1b L-7"
+why = "Set does not tell the windows"
+[[mutant.edit]]
+file = "internal/app/language.go"
+before = "	s.emit(st)\n"
+after = ""
+
+[[mutant]]
+id = "LB15"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/app"
+test = "TestI18N1bL1DesktopIgnoresAcceptLanguage"
+clause = "I18N1b L-1"
+why = "the desktop build takes the page request's Accept-Language as the system's list"
+[[mutant.edit]]
+file = "internal/app/language_desktop.go"
+before = "func requestSystem(*i18n.Language, *http.Request) {}"
+after = 'func requestSystem(l *i18n.Language, r *http.Request) { l.SetSystem(r.Header.Values("Accept-Language")) }'
+
+[[mutant]]
+id = "LB16"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL9ErrorsCarryCodes"
+clause = "I18N1b L-9"
+why = "a non-coded error is sent as its text"
+[[mutant.edit]]
+file = "internal/i18n/error.go"
+before = "c := cause{Code: CodeInternal}"
+after = "c := cause{Code: Code(err.Error())}"
+
+[[mutant]]
+id = "LB17"
+block = "I18N1b"
+kind = "go"
+pkg = "./internal/i18n"
+test = "TestI18N1bL5ChoiceIsKeptPerDevice"
+clause = "I18N1b L-5"
+why = "the choice is written in place and readable by everyone (0644)"
+[[mutant.edit]]
+file = "internal/i18n/language.go"
+before = "return store.WriteAtomic(root, ChoiceFile, b, 0o600)"
+after = "_ = store.WriteAtomic; return os.WriteFile(filepath.Join(l.home, ChoiceFile), b, 0o644)"
+
+[[mutant]]
+id = "LB10"
+block = "I18N1b"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1b.test.ts"
+name = "I18N1b L-7 a change of language applies at once: texts, formatters, lang and dir"
+clause = "I18N1b L-7"
+why = "the switch leaves <html lang> as it was"
+[[mutant.edit]]
+file = "frontend/src/i18n/index.ts"
+before = "  doc.documentElement.lang = a.lang;\n"
+after = ""
+
+[[mutant]]
+id = "LB11"
+block = "I18N1b"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1b.test.ts"
+name = "I18N1b L-7 a change of language applies at once: texts, formatters, lang and dir"
+clause = "I18N1b L-7"
+why = "t() reads the language without the reactive read: templates keep the old texts"
+[[mutant.edit]]
+file = "frontend/src/i18n/locale.ts"
+before = "  for (const read of readers) read();\n"
+after = ""
+
+[[mutant]]
+id = "LB12"
+block = "I18N1b"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1b.test.ts"
+name = "I18N1b L-9 a coded Go error is written by the webview in its language"
+clause = "I18N1b L-9"
+why = "the webview shows the error's own text"
+[[mutant.edit]]
+file = "frontend/src/i18n/errors.ts"
+before = "  return codeText(errorCode(err), args);"
+after = "  return err instanceof Error ? err.message : codeText(errorCode(err), args);"
+
+[[mutant]]
+id = "LB13"
+block = "I18N1b"
+kind = "vitest"
+test = "frontend/src/ui/prefs/language.i18n1b.test.ts"
+name = "I18N1b L-8 the language row offers the system's language first, then each complete language by its own name"
+clause = "I18N1b L-8"
+why = "the system's entry is not first"
+[[mutant.edit]]
+file = "frontend/src/ui/prefs/language.ts"
+before = '''    { value: SYSTEM, label: t("prefs.language.system", { name: ownName(state.system) }) },
+    ...others,'''
+after = '''    ...others,
+    { value: SYSTEM, label: t("prefs.language.system", { name: ownName(state.system) }) },'''
+
+[[mutant]]
+id = "LB14"
+block = "I18N1b"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1b.test.ts"
+name = "I18N1b L-2 the front end takes Go's answer from the page and never negotiates"
+clause = "I18N1b L-2"
+why = "the front end takes the browser's language instead of Go's"
+[[mutant.edit]]
+file = "frontend/src/i18n/locale.ts"
+before = '''const lang = tagOr(root.getAttribute("lang"), "en");'''
+after = '''const lang = tagOr(navigator.language, "en");'''
+
+[[mutant]]
+id = "LB18"
+block = "I18N1b"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1b.test.ts"
+name = "I18N1b L-7 a switch to A then B ends in B, whichever catalog loads first"
+clause = "I18N1b L-7"
+why = "a catalog load still running is applied after a newer switch"
+[[mutant.edit]]
+file = "frontend/src/i18n/index.ts"
+before = "  if (mine < applied || older(a)) return;"
+after = "  if (older(a)) return;"

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/store"
 )
@@ -516,7 +517,7 @@ func (s *StoreServer) Serve(c Conn) {
 		if err != nil {
 			s.log.Warn("store stream: dropped request", "bytes", len(b), "err", err)
 			if req.ID != 0 {
-				s.send(cur, StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte("malformed request")})
+				s.send(cur, StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeMalformed)})
 			}
 			continue
 		}
@@ -715,9 +716,9 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 	case errors.Is(err, project.ErrExternalEdit):
 		return StoreResponse{ID: req.ID, Status: StatusEditedOutside}
 	case errors.Is(err, ErrMalformed):
-		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte("malformed request")}
+		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeMalformed)}
 	case errors.Is(err, syscall.ENOSPC):
-		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte("disk-full")}
+		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeDiskFull)}
 	}
 	if tl, ok := errors.AsType[*TooLargeError](err); ok {
 		return StoreResponse{ID: req.ID, Status: StatusTooLarge, Payload: binary.BigEndian.AppendUint64(nil, uint64(max(tl.Limit, 0)))} // #nosec G115 -- clamped.
@@ -726,15 +727,7 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 		line := binary.BigEndian.AppendUint32(nil, uint32(min(bad.Line, math.MaxUint32))) // #nosec G115 -- clamped.
 		return StoreResponse{ID: req.ID, Status: StatusInvalidText, Payload: line}
 	}
+	// The text stays in the log: the webview gets a code and writes the reason itself (I18N1-b rule L-9).
 	s.log.Warn("store stream: request failed", "op", req.Op, "key", req.Key, "err", err)
-	return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(shorten(err.Error()))}
-}
-
-// shorten bounds an error message sent to the webview.
-func shorten(s string) string {
-	const limit = 200
-	if len(s) > limit {
-		return s[:limit]
-	}
-	return s
+	return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeInternal)}
 }

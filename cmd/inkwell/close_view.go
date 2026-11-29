@@ -5,12 +5,8 @@ import (
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-)
 
-const (
-	savingLabel = "Enregistrement…"
-	retryLabel  = "Réessayer"
-	forceLabel  = "Fermer quand même"
+	"github.com/oioio-space/inkwell/internal/i18n"
 )
 
 type closeView struct {
@@ -24,10 +20,10 @@ func watchWailsCloseDialog(ctx context.Context, app *application.App, window *ap
 		if view.failure.Kind == "" {
 			return
 		}
-		dialog := app.Dialog.Question().SetTitle("Enregistrement interrompu").SetMessage(view.message()).AttachToWindow(window)
-		dialog.AddButton(retryLabel).SetAsDefault().OnClick(func() { closer.retry(view.attempt) })
-		dialog.AddButton(forceLabel).OnClick(func() { closer.force(view.attempt) })
-		dialog.AddButton("Annuler").SetAsCancel().OnClick(func() { closer.dismiss(view.attempt) })
+		dialog := app.Dialog.Question().SetTitle(nativeText("native.close.title")).SetMessage(view.message()).AttachToWindow(window)
+		dialog.AddButton(retryLabel()).SetAsDefault().OnClick(func() { closer.retry(view.attempt) })
+		dialog.AddButton(forceLabel()).OnClick(func() { closer.force(view.attempt) })
+		dialog.AddButton(nativeText("native.close.cancel")).SetAsCancel().OnClick(func() { closer.dismiss(view.attempt) })
 		dialog.Show()
 	})
 }
@@ -54,22 +50,29 @@ func (c *closeCoordinator) watchView(ctx context.Context, window uint, render fu
 	}
 }
 
+// message is the body of the close window, in the process's language (rule L-10); the file names, which may come
+// from other people, are isolated like every value of a message.
 func (v closeView) message() string {
-	lines := []string{"Les dernières modifications de ce projet n’ont pas pu être vérifiées."}
+	lines := []string{nativeText("native.close.unverified")}
 	if names := v.failure.Files; len(names) > 0 {
-		lines = []string{"Modifications à vérifier dans les fichiers suivants", strings.Join(names, ", ")}
+		dir := processLanguage().State().Dir
+		isolated := make([]string, len(names))
+		for i, n := range names {
+			isolated[i] = i18n.Isolate(n, dir)
+		}
+		lines = []string{nativeText("native.close.filesHeading"), strings.Join(isolated, ", ")}
 	}
 	if v.failure.Reason == "disk-full" {
-		lines = append(lines, "Libérez de l’espace, puis réessayez.")
+		lines = append(lines, nativeText("native.close.diskFull"))
 	}
-	lines = append(lines, "Rouvrez le même projet sur cet appareil pour retrouver les modifications déjà enregistrées.") //nolint:misspell // French interface wording.
+	lines = append(lines, nativeText("native.close.reopen"))
 	if v.failure.Reason == "crashed" {
-		lines = append(lines, "Les modifications qui étaient encore uniquement dans la fenêtre ont été perdues.")
+		lines = append(lines, nativeText("native.close.lost"))
 	} else {
-		lines = append(lines, "Si le texte est encore visible, vous pouvez le copier en revenant à l’éditeur.")
+		lines = append(lines, nativeText("native.close.copy"))
 	}
 	if v.all {
-		lines = append(lines, "« Fermer quand même » ferme toutes les fenêtres d’Inkwell.")
+		lines = append(lines, nativeText("native.close.closesAll"))
 	}
 	return strings.Join(lines, "\n\n")
 }

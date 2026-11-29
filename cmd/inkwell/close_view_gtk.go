@@ -207,16 +207,16 @@ func (g *closeGTK) showSaving(window gtkObject) gtkObject {
 	g.widgetAlign(banner, alignFill)
 	spinner := g.spinnerNew()
 	const gtkAccessiblePropertyLabel = 4
-	g.accessibleLabel(spinner, gtkAccessiblePropertyLabel, savingLabel, -1)
+	g.accessibleLabel(spinner, gtkAccessiblePropertyLabel, savingLabel(), -1)
 	g.spinnerStart(spinner)
 	g.boxAppend(banner, spinner)
-	g.boxAppend(banner, g.labelNew(savingLabel))
+	g.boxAppend(banner, g.labelNew(savingLabel()))
 	g.boxPrepend(layout, banner)
 	return banner
 }
 
 func (g *closeGTK) showNotice(window gtkObject, view closeView, click func(int)) gtkObject {
-	const title = "Enregistrement interrompu"
+	title := nativeText("native.close.title")
 	notice := g.windowNew()
 	g.windowTitle(notice, title)
 	g.windowTransient(notice, window)
@@ -241,11 +241,11 @@ func (g *closeGTK) showNotice(window gtkObject, view closeView, click func(int))
 	buttons := g.boxNew(horizontal, 8)
 	g.widgetAlign(buttons, alignEnd)
 	g.boxAppend(body, buttons)
-	force := g.buttonNew(forceLabel)
+	force := g.buttonNew(forceLabel())
 	g.widgetClass(force, "destructive-action")
 	g.widgetSize(force, -1, 44)
 	g.boxAppend(buttons, force)
-	retry := g.buttonNew(retryLabel)
+	retry := g.buttonNew(retryLabel())
 	g.widgetClass(retry, "suggested-action")
 	g.widgetSize(retry, -1, 44)
 	g.boxAppend(buttons, retry)

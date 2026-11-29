@@ -137,7 +137,7 @@ describe("I18N1a catalog core", () => {
       ["en-US", "en", "fr"],
     ] as const) {
       vi.resetModules();
-      Object.defineProperty(navigator, "language", { value: language, configurable: true });
+      document.documentElement.lang = language;
       const i18n = await import("./index");
       expect(() => i18n.t("palette.none"), "t() before the catalog").toThrow("before the");
       await i18n.ready;
@@ -147,7 +147,7 @@ describe("I18N1a catalog core", () => {
       await i18n.loadLocale(other);
       expect(i18n.loadedLocales().sort()).toEqual(["en", "fr"]);
     }
-    Object.defineProperty(navigator, "language", { value: "fr-FR", configurable: true });
+    document.documentElement.lang = "fr-FR";
     vi.resetModules();
   });
 
@@ -263,7 +263,7 @@ describe("I18N1a catalog core", () => {
 
   it("I18N1a a key the active catalog lacks falls back to French, and production never throws", async () => {
     vi.resetModules();
-    Object.defineProperty(navigator, "language", { value: "en-US", configurable: true });
+    document.documentElement.lang = "en-US";
     let i18n = await import("./index");
     await Promise.all([i18n.ready, i18n.loadLocale("fr")]);
     i18n.installCatalog("en", {});
@@ -281,7 +281,7 @@ describe("I18N1a catalog core", () => {
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
     vi.unstubAllEnvs();
-    Object.defineProperty(navigator, "language", { value: "fr-FR", configurable: true });
+    document.documentElement.lang = "fr-FR";
     vi.resetModules();
   });
 

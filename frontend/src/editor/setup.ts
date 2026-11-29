@@ -32,6 +32,7 @@ import { ownTyping } from "./ownTyping";
 import { type Person, presenceSync } from "./presence";
 import { prewarmTyping } from "./prewarm";
 import { remoteCursors } from "./remoteCursors";
+import { editorTexts } from "./uiTexts";
 
 type Doc = { text: string };
 
@@ -176,7 +177,6 @@ export function createEditor(
       drawSelection(),
       highlightActiveLine(),
       EditorView.lineWrapping,
-      placeholder(t("editor.placeholder")),
       language.of(languageOf(support, fileType)),
       access.of(readOnlyFacets(false)),
       // The delegated `app.undo` (ext/app): the editor's own key, asked first about outside edits.
@@ -184,7 +184,7 @@ export function createEditor(
       keymap.of([...defaultKeymap, ...historyKeymap]),
       externalMarks,
       blameMarks(),
-      EditorView.contentAttributes.of({ "aria-label": t("editor.label") }),
+      editorTexts(),
       EditorView.updateListener.of((u) => {
         if (!(u.docChanged || u.selectionSet)) return;
         if (import.meta.env.VITE_PERF_NATIVE === "1")
@@ -246,7 +246,7 @@ export function createReadOnlyEditor(
       language.of(withPalette(support)),
       EditorView.lineWrapping,
       keymap.of(defaultKeymap),
-      EditorView.contentAttributes.of({ "aria-label": t("editor.label"), "aria-readonly": "true" }),
+      editorTexts(true),
       EditorView.updateListener.of((u) => {
         if (u.selectionSet) onState?.(u.state, u.transactions);
       }),

@@ -1,8 +1,14 @@
+import { Events } from "@wailsio/runtime";
 import { mount } from "svelte";
 import { preloadStartup } from "./extensions/loader";
-import { ready } from "./i18n";
+import { type Answer, ready, switchLanguage } from "./i18n";
+import { installReactiveLanguage } from "./i18n/reactive.svelte";
 import "./theme/tokens.css";
 import "./theme/adwaita.css";
+
+// The language changes live (I18N1-b rule L-7): every template text follows it, and so does every window, told by Go.
+installReactiveLanguage();
+Events.On("i18n:language", (e: { data: Answer }) => void switchLanguage(e.data));
 
 const target = document.getElementById("app");
 if (!target) throw new Error("missing #app mount point");

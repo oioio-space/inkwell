@@ -1,5 +1,5 @@
 <script lang="ts">
-import { lang, t } from "../../i18n";
+import { t, uiLocale } from "../../i18n";
 import { workspace } from "../../workspace/workspace.svelte";
 import Banner from "../Banner.svelte";
 import TakeOverDialog from "./TakeOverDialog.svelte";
@@ -36,7 +36,10 @@ const text = $derived.by(() => {
   const name =
     (peer ? workspace.knownName(peer) : undefined) || me?.suspendedBy || t("access.suspended.by");
   const at = me?.suspendedAt
-    ? new Date(me.suspendedAt).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })
+    ? new Date(me.suspendedAt).toLocaleTimeString(uiLocale(), {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
     : "";
   return t("access.suspended", { name, time: at ? t("access.suspended.at", { time: at }) : "" });
 });

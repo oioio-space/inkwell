@@ -14,7 +14,7 @@ import {
 import { renderChord } from "../../extensions/keys";
 import { OWNED_KEYS } from "../../extensions/keytables";
 import { CATEGORIES } from "../../extensions/manifest";
-import { lang, type MessageKey, t } from "../../i18n";
+import { type MessageKey, t, uiLocale } from "../../i18n";
 
 export interface ShortcutRow {
   readonly id: string;
@@ -35,7 +35,7 @@ export interface ShortcutSection {
 export function shortcutSections(): ShortcutSection[] {
   const r = commandRegistry();
   const system = commandSystem();
-  const show = (chord: string) => renderChord(chord, system, lang);
+  const show = (chord: string) => renderChord(chord, system, uiLocale());
   const sections: ShortcutSection[] = CATEGORIES.map((category) => ({
     id: category,
     title: t(`cmd.category.${category}` as MessageKey),

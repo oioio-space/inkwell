@@ -1,11 +1,11 @@
-import { lang, t } from "../i18n";
+import { t, uiLocale } from "../i18n";
 import { dateTimeFormat } from "../i18n/intl";
 
 // Built on first use, per locale (rule I-10).
-const weekday = () => dateTimeFormat(lang, { weekday: "long" });
-const dayMonth = () => dateTimeFormat(lang, { day: "numeric", month: "short" });
+const weekday = () => dateTimeFormat(uiLocale(), { weekday: "long" });
+const dayMonth = () => dateTimeFormat(uiLocale(), { day: "numeric", month: "short" });
 const dayMonthYear = () =>
-  dateTimeFormat(lang, { day: "numeric", month: "short", year: "numeric" });
+  dateTimeFormat(uiLocale(), { day: "numeric", month: "short", year: "numeric" });
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 

@@ -1,0 +1,147 @@
+{
+  "_comment": "I18N1-b shared vectors (docs/plans/2026-11-29-i18n1b-language.md L-1, L-2, L-3, L-6), read by internal/i18n's Go tests and by Vitest.",
+  "system": [
+    {
+      "env": {
+        "LANG": "fr_FR.UTF-8"
+      },
+      "list": ["fr-FR"]
+    },
+    {
+      "env": {
+        "LC_MESSAGES": "fr_CA.UTF-8",
+        "LANG": "en_US"
+      },
+      "list": ["fr-CA"]
+    },
+    {
+      "env": {
+        "LC_ALL": "C",
+        "LC_MESSAGES": "fr_FR",
+        "LANGUAGE": "fr"
+      },
+      "list": []
+    },
+    {
+      "env": {
+        "LANG": "C.UTF-8",
+        "LANGUAGE": "fr"
+      },
+      "list": []
+    },
+    {
+      "env": {
+        "LANGUAGE": "fr"
+      },
+      "list": []
+    },
+    {
+      "env": {
+        "LANG": "POSIX"
+      },
+      "list": []
+    },
+    {
+      "env": {
+        "LANG": "en_US.UTF-8",
+        "LANGUAGE": "de:fr"
+      },
+      "list": ["de", "fr", "en-US"]
+    },
+    {
+      "env": {
+        "LANG": "sr_RS@latin"
+      },
+      "list": ["sr-Latn-RS"]
+    },
+    {
+      "env": {
+        "LANG": "de_DE@euro",
+        "LANGUAGE": "::pt_BR:"
+      },
+      "list": ["pt-BR", "de-DE"]
+    },
+    {
+      "env": {
+        "LANG": "!!"
+      },
+      "list": []
+    },
+    {
+      "env": {},
+      "list": []
+    }
+  ],
+  "negotiation": [
+    {
+      "offered": ["en", "fr"],
+      "cases": [
+        [["fr-CA"], "fr"],
+        [["fr-BE"], "fr"],
+        [["oc"], "fr"],
+        [["br"], "fr"],
+        [["en-GB"], "en"],
+        [["de-DE"], "en"],
+        [["zh-TW"], "en"],
+        [["und"], "en"],
+        [[], "en"],
+        [["de", "fr", "en-US"], "fr"],
+        [["not a tag", "fr"], "fr"]
+      ]
+    },
+    {
+      "offered": ["de", "en", "es", "fr", "pt-BR", "zh-Hans"],
+      "cases": [
+        [["es-MX"], "es"],
+        [["es-419"], "es"],
+        [["de-CH"], "de"],
+        [["gsw"], "de"],
+        [["lb"], "de"],
+        [["pt-PT"], "pt-BR"],
+        [["zh-TW"], "en"],
+        [["zh-CN"], "zh-Hans"]
+      ]
+    }
+  ],
+  "chain": [
+    {
+      "offered": ["en", "fr"],
+      "cases": [["fr", ["fr", "en"]], ["en", ["en", "fr"]]]
+    },
+    {
+      "offered": ["en", "en-001", "en-AU", "es", "es-419", "fr", "fr-CA", "zh-Hans", "zh-Hant"],
+      "cases": [
+        ["en-AU", ["en-AU", "en-001", "en", "fr"]],
+        ["fr-CA", ["fr-CA", "fr", "en"]],
+        ["es-419", ["es-419", "es", "en", "fr"]],
+        ["zh-Hant", ["zh-Hant", "en", "fr"]]
+      ]
+    }
+  ],
+  "dir": {
+    "rtl": [
+      "ar",
+      "he",
+      "fa",
+      "ur",
+      "ps",
+      "yi",
+      "dv",
+      "ug",
+      "ckb",
+      "sd",
+      "ku-Arab",
+      "az-Arab",
+      "uz-Arab",
+      "pa-Arab",
+      "ks",
+      "syr",
+      "nqo",
+      "ha-Arab",
+      "ms-Arab",
+      "rhg",
+      "ff-Adlm"
+    ],
+    "ltr": ["en", "fr", "de", "ja", "zh-Hant", "ku", "mn", "mn-Mong", "az", "pa", "ha"]
+  }
+}

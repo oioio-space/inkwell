@@ -1,5 +1,5 @@
 <script lang="ts">
-import { lang, t } from "../i18n";
+import { t, uiLocale } from "../i18n";
 import type { Page } from "../preview/preview.svelte";
 import Banner from "../ui/Banner.svelte";
 import Icon from "../ui/icons/Icon.svelte";
@@ -40,7 +40,7 @@ const nextPage = $derived(
   p.upcoming.kind === "end" ? undefined : pages.get(p.deck.pageOf(p.upcoming.pos)),
 );
 const clock = $derived(
-  new Date(p.now).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }),
+  new Date(p.now).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }),
 );
 const elapsed = $derived(p.now >= 0 ? formatElapsed(p.stopwatch.elapsedMs()) : ""); // `now` ticks each second
 const counter = $derived(

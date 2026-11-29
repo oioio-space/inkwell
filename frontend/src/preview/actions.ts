@@ -31,8 +31,9 @@ export function placeCaret(line: number, column = 1): boolean {
 /** Jumps from a problem of the list to its place in the source. */
 export function jumpToProblem(d: Diagnostic): void {
   if (d.line === undefined) return;
-  if (d.file !== undefined && d.file !== shownFile()) {
-    notice.show(t("preview.jump.otherFile", { file: d.file, line: d.line }));
+  const { file, line } = d;
+  if (file !== undefined && file !== shownFile()) {
+    notice.showLive(() => t("preview.jump.otherFile", { file, line }));
     return;
   }
   placeCaret(d.line, d.column ?? 1);
@@ -47,12 +48,12 @@ export async function jumpFromCursor(): Promise<void> {
     const line = state.doc.lineAt(state.selection.main.head).number;
     const place = placeOf(pairUp(state.doc.toString(), anchors), line);
     if (!place) {
-      notice.show(t("preview.jump.unknown"));
+      notice.showLive(() => t("preview.jump.unknown"));
       return;
     }
     preview.mark(place.page, place.y);
   } catch {
-    notice.show(t("preview.jump.unknown"));
+    notice.showLive(() => t("preview.jump.unknown"));
   }
 }
 
@@ -67,9 +68,9 @@ export async function jumpFromPage(page: number, _x: number, y: number): Promise
     // (a jump landing after Ctrl+A turned their Delete into the loss of one character, R-E2E1-4).
     if (session.acts !== acts) return;
     const line = lineAt(pairUp(state.doc.toString(), anchors), page, y);
-    if (line === undefined || !placeCaret(line)) notice.show(t("preview.jump.unknown"));
+    if (line === undefined || !placeCaret(line)) notice.showLive(() => t("preview.jump.unknown"));
   } catch {
-    notice.show(t("preview.jump.unknown"));
+    notice.showLive(() => t("preview.jump.unknown"));
   }
 }
 
@@ -80,11 +81,11 @@ export async function exportPdf(): Promise<void> {
     await workspace.flushProjection();
     const r = await PreviewService.ExportPDF();
     if (r.Cancelled) return;
-    if (r.Reason === "errors") notice.show(t("export.errors"), "alert");
-    else if (r.Reason === "unavailable") notice.show(t("export.unavailable"), "alert");
-    else if (r.Reason) notice.show(t("export.failed"), "alert");
-    else notice.show(t("export.done", { path: r.Path }));
+    if (r.Reason === "errors") notice.showLive(() => t("export.errors"), "alert");
+    else if (r.Reason === "unavailable") notice.showLive(() => t("export.unavailable"), "alert");
+    else if (r.Reason) notice.showLive(() => t("export.failed"), "alert");
+    else notice.showLive(() => t("export.done", { path: r.Path }));
   } catch {
-    notice.show(t("export.failed"), "alert");
+    notice.showLive(() => t("export.failed"), "alert");
   }
 }

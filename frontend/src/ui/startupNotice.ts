@@ -48,6 +48,6 @@ export async function showStartupNotice(
   const key = said || refused;
   if (!Object.hasOwn(SENTENCES, key)) return;
   const known = key as keyof typeof SENTENCES;
-  notice.queue(t(known), SENTENCES[known]);
+  notice.queueLive(() => t(known), SENTENCES[known]);
   await ready.then(focus, () => undefined);
 }

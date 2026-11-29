@@ -4,7 +4,7 @@
  * text editor, the grid, the diff view) when that surface declared it, else through its entry with
  * the native context. Pending text is written first, so a save never misses the last keystroke.
  */
-import { lang, type MessageKey, t } from "../i18n";
+import { type MessageKey, t, uiLocale } from "../i18n";
 import type { Active } from "./bindings";
 import { ariaKeys, currentSystem, eventChord, mayBeChord, renderChord, type System } from "./keys";
 import { keymap, type LiveContext, live } from "./live.svelte";
@@ -250,7 +250,7 @@ export const chordsOf = (id: string): readonly string[] => {
 /** The first chord of a command as this system shows it, if it has one. */
 export function shortcutOf(id: string): string | undefined {
   const chord = chordsOf(id)[0];
-  return chord === undefined ? undefined : renderChord(chord, system, lang);
+  return chord === undefined ? undefined : renderChord(chord, system, uiLocale());
 }
 
 /** Whether a command can run now on a target, and if not, why (its `unavailable`, read). */
@@ -329,7 +329,7 @@ export function cmdAttrs(id: string): Record<string, string> {
   if (!c) return { "data-cmd": id };
   const name = labelOf(c);
   const chord = chordsOf(id)[0];
-  const shown = chord === undefined ? undefined : renderChord(chord, system, lang);
+  const shown = chord === undefined ? undefined : renderChord(chord, system, uiLocale());
   return {
     "data-cmd": id,
     "aria-label": name,

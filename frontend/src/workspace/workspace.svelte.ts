@@ -17,6 +17,7 @@ import type { Span } from "../editor/external";
 import { type FileType, type Opening, registry } from "../extensions";
 import type { Meta } from "../history/types";
 import { t } from "../i18n";
+import { errorCode } from "../i18n/errors";
 import { links } from "../net/links.svelte";
 import { AdmittedSet } from "../net/scope";
 import { shareAdmitted } from "../net/sharing";
@@ -323,7 +324,7 @@ class Workspace {
       if (ticket !== this.#openTicket) return;
       if (version === null) {
         clearInterval(this.#watch);
-        notice.show(t("file.gone", { name: path }));
+        notice.showLive(() => t("file.gone", { name: path }));
         await this.refreshFiles();
         // Another file may have been opened while the list refreshed.
         if (ticket !== this.#openTicket) return;
@@ -414,7 +415,7 @@ class Workspace {
     this.leaving = true;
     if (!nativeApproval && !(await this.flushBeforeRestart())) {
       this.leaving = false;
-      notice.show(t("change.flushFailed"), "alert");
+      notice.showLive(() => t("change.flushFailed"), "alert");
       return false;
     }
     await this.closeBeforeRestart();
@@ -581,7 +582,7 @@ class Workspace {
     });
     // Go took a project change while this page still wrote: the write is refused, never lost in
     // silence (PC1, rule N-16).
-    storage.onLeaving(() => notice.show(t("change.flushFailed"), "alert"));
+    storage.onLeaving(() => notice.showLive(() => t("change.flushFailed"), "alert"));
     // A newer page took the store: this one stays down and says so, once (ADR 0020, RT1 rule C-2).
     watchSuperseded(storage);
     this.#storage = storage;
@@ -714,9 +715,8 @@ class Workspace {
     // The record is consumed, once: what follows is an ordinary start on the recorded root.
     if (!root || generation !== this.#generation) return;
     // The folder is named when it is not the one the person read before the restart.
-    notice.queue(
-      pending.folder ? t("join.doneFolder", { folder: pending.folder }) : t("join.done"),
-    );
+    const folder = pending.folder;
+    notice.queueLive(() => (folder ? t("join.doneFolder", { folder }) : t("join.done")));
     try {
       await this.open(root);
     } finally {
@@ -785,7 +785,8 @@ class Workspace {
         // A refused write means the file was edited outside: the notice already asks the person.
         if (err instanceof ExternalEditError) return;
         this.projectionFailed = true;
-        this.projectionReason = err instanceof Error ? err.message : "";
+        // A code, written by the banner in the language in force (I18N1-b rule L-9).
+        this.projectionReason = err instanceof Error ? errorCode(err) : "";
       },
       onWritten: () => {
         this.projectionFailed = false;

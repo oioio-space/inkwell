@@ -1,0 +1,46 @@
+{
+  "_comment": "I18N1-b rule L-10 (I18N1-a rule I-7 for Go's texts): the message, the interface's direction, the value, the text. Read by internal/i18n's Go tests and by Vitest.",
+  "message": "Ouvrir {$f} ici",
+  "cases": [
+    {
+      "dir": "ltr",
+      "value": "main.typ",
+      "want": "Ouvrir main.typ ici"
+    },
+    {
+      "dir": "ltr",
+      "value": "\u0645\u0644\u0641.typ",
+      "want": "Ouvrir \u2068\u0645\u0644\u0641.typ\u2069 ici"
+    },
+    {
+      "dir": "ltr",
+      "value": "a\u2069\u202eb",
+      "want": "Ouvrir ab ici"
+    },
+    {
+      "dir": "rtl",
+      "value": "main.typ",
+      "want": "Ouvrir \u2068main.typ\u2069 ici"
+    },
+    {
+      "dir": "ltr",
+      "value": "\u2068x\u2069",
+      "want": "Ouvrir \u2068\u2068x\u2069\u2069 ici"
+    },
+    {
+      "dir": "ltr",
+      "value": "a\u200fb",
+      "want": "Ouvrir \u2068a\u200fb\u2069 ici"
+    },
+    {
+      "dir": "ltr",
+      "value": "\u2067ab",
+      "want": "Ouvrir ab ici"
+    },
+    {
+      "dir": "ltr",
+      "value": "\u202ax\u202c",
+      "want": "Ouvrir x ici"
+    }
+  ]
+}

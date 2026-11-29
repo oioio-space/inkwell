@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"maps"
@@ -29,7 +28,13 @@ func CSPNonce() func(http.Handler) http.Handler {
 // value in HTML pages. Only pages are buffered and rewritten; everything else
 // (assets, runtime calls, streams) is served directly.
 func pageRewrite(placeholder, value string) func(http.Handler) http.Handler {
-	from, to := []byte(placeholder), []byte(value)
+	r := strings.NewReplacer(placeholder, value)
+	return pageRewriteBy(func(*http.Request) *strings.Replacer { return r })
+}
+
+// pageRewriteBy returns asset-server middleware that applies the replacer that
+// replacer returns for each request to the HTML pages it serves.
+func pageRewriteBy(replacer func(*http.Request) *strings.Replacer) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet || !isPage(r.URL.Path) {
@@ -40,7 +45,7 @@ func pageRewrite(placeholder, value string) func(http.Handler) http.Handler {
 			next.ServeHTTP(rec, r)
 			body := rec.Body.Bytes()
 			if strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
-				body = bytes.ReplaceAll(body, from, to)
+				body = []byte(replacer(r).Replace(string(body)))
 				rec.Header().Set("Content-Length", strconv.Itoa(len(body)))
 			}
 			maps.Copy(w.Header(), rec.Header())

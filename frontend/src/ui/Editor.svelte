@@ -71,8 +71,8 @@ $effect(() => {
         onState: session.note,
         onUndoKey: () => workspace.undoWithKey(),
         onRefused: (chars) =>
-          notice.show(
-            t("limit.pasteRefused", {
+          notice.showLive(
+            () => t("limit.pasteRefused", {
               size: megabytesOf(chars),
               max: megabytesOf(MAX_GROWN_CHARS),
             }),

@@ -7,11 +7,13 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/oioio-space/inkwell/internal/i18n"
 )
 
 // ReasonLeaving is the payload of the [StatusError] answer to a store request read once the
 // session is leaving for a project change: the request was refused, nothing was written.
-const ReasonLeaving = "leaving"
+const ReasonLeaving = string(i18n.CodeLeaving)
 
 // DrainTimeout bounds the wait of [Drain.Drain] for the requests in flight (plan
 // docs/plans/2026-11-14-pc1-project-change-by-restart.md, rule N-16).

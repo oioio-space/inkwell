@@ -1,5 +1,6 @@
 <script lang="ts">
-import { t } from "../../i18n";
+import { LanguageService } from "../../../bindings/github.com/oioio-space/inkwell/internal/app/index";
+import { switchLanguage, t, uiLocale } from "../../i18n";
 import {
   type ExternalPolicy,
   SAVE_DELAYS,
@@ -9,6 +10,7 @@ import {
 } from "../../store/settings.svelte";
 import { session } from "../editorSession.svelte";
 import Icon from "../icons/Icon.svelte";
+import { type LanguageState, languageOptions } from "./language";
 
 /**
  * Preferences (a modal dialog). The values are stored in `settings`; what they change — when
@@ -21,6 +23,34 @@ $effect(() => {
   if (open && !dialog?.open) dialog?.showModal();
   if (!open && dialog?.open) dialog.close();
 });
+
+// The interface language (I18N1-b rule L-8): Go's state, read at each opening; a choice applies at once (L-7).
+let language: LanguageState | undefined = $state();
+$effect(() => {
+  if (!open) return;
+  LanguageService.State().then(
+    (st) => {
+      language = st;
+    },
+    (err: unknown) => console.warn("language:", err),
+  );
+});
+
+async function chooseLanguage(choice: string) {
+  try {
+    // Go tells every window too (i18n:language); this one applies the answer it got, whichever comes first.
+    const next = await LanguageService.Set(choice);
+    language = next;
+    await switchLanguage({
+      lang: next.lang,
+      dir: next.dir === "rtl" ? "rtl" : "ltr",
+      chain: next.chain ?? [],
+      version: next.version,
+    });
+  } catch (err) {
+    console.warn("language:", err);
+  }
+}
 
 const MODES: SaveMode[] = ["auto", "manual"];
 const POLICIES: ExternalPolicy[] = ["ask", "import", "keep"];
@@ -97,6 +127,25 @@ function onChange(e: Event, set: (value: string) => void) {
     </label>
   </div>
   <p class="note">{t("prefs.external.note")}</p>
+
+  <h3>{t("prefs.ui.title")}</h3>
+  <div class="card boxed">
+    <label class="row">
+      <span>{t("prefs.language.label")}</span>
+      <select
+        class="btn"
+        disabled={!language}
+        value={language?.choice}
+        onchange={(e) => onChange(e, (v) => void chooseLanguage(v))}
+      >
+        {#if language}
+          {#each languageOptions(language, uiLocale()) as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        {/if}
+      </select>
+    </label>
+  </div>
 </dialog>
 
 <style>

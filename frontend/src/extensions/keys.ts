@@ -252,7 +252,9 @@ function keyLabel(key: string, system: System, lang: Lang): string {
  * A chord as its system shows it: Linux as typed (« Ctrl+? », GNOME), Windows with the Shift the
  * character needs (« Ctrl+Maj+? »), macOS ⌃⌥⇧⌘ then the key (« ⇧⌘? »).
  */
-export function renderChord(text: string, system: System, lang: Lang): string {
+export function renderChord(text: string, system: System, language: string): string {
+  // Key names in French or English until they become keys.* messages (IL-14, I18N1-c).
+  const lang: Lang = language.split("-")[0] === "fr" ? "fr" : "en";
   const c = parseChord(text);
   const shift = c.shift || (system !== "linux" && SHIFT_CHARS.has(c.key));
   const key = keyLabel(c.key, system, lang);

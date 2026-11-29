@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
-import { lang, t } from "../../i18n";
+import { catalogLocale, t } from "../../i18n";
 import Icon from "../icons/Icon.svelte";
 import { composing, giveFocusBack, runOwnChord, sayLater } from "./dialogKeys";
 import type { DialogProps } from "./dialogs.svelte";
@@ -25,7 +25,7 @@ const entries = prepare(
   sections.flatMap((s) => s.rows),
   (row) => row.label,
   (row) => row.keywords,
-  lang,
+  catalogLocale(),
 );
 const shown = $derived.by(() => {
   const q = query(text);

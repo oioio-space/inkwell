@@ -9,11 +9,11 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/oioio-space/inkwell/internal/app"
+	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/instance"
 	"github.com/oioio-space/inkwell/internal/language"
 	"github.com/oioio-space/inkwell/internal/project"
@@ -138,6 +138,8 @@ func startup(args []string, d deps) int {
 		d.log.Error("opening the profile folder", "err", err)
 		return exitError
 	}
+	// The language of the launch: the system's and the profile's choice, before any notification (rule L-5).
+	lang := loadLanguage(d.getenv, dir, d.log)
 	// Read once and removed, so that nothing started from this image inherits it (rule N-12).
 	afterChange := d.getenv(afterTakeOverEnv) == "1"
 	if err := d.unsetenv(afterTakeOverEnv); err != nil {
@@ -152,13 +154,13 @@ func startup(args []string, d deps) int {
 	p, err := d.start(ctx, dir, req)
 	switch {
 	case errors.Is(err, instance.ErrNotResponding):
-		d.notify(messageFor(msgNotResponding, d.getenv))
+		d.notify(messageIn(lang, msgNotResponding))
 		return exitNoAnswer
 	case errors.Is(err, instance.ErrOtherVersion):
-		d.notify(messageFor(msgOtherVersion, d.getenv))
+		d.notify(messageIn(lang, msgOtherVersion))
 		return exitNoAnswer
 	case errors.Is(err, instance.ErrNoLock):
-		d.notify(messageFor(msgNoLock, d.getenv))
+		d.notify(messageIn(lang, msgNoLock))
 		return exitNoLock
 	case err != nil:
 		d.log.Error("claiming the profile", "err", err)
@@ -187,7 +189,7 @@ func startup(args []string, d deps) int {
 	if err := leaveRestartMark(dir, restartDir); err != nil {
 		d.log.Warn("recording the failed restart", "err", err)
 	}
-	d.notify(messageFor(msgRestartFailed, d.getenv))
+	d.notify(messageIn(lang, msgRestartFailed))
 	return exitError
 }
 
@@ -247,44 +249,18 @@ func stopAll(closing func(), cancel context.CancelFunc, loops *shutdownLoops, cl
 // message is a notification of a launch that has no window: a title and a body.
 type message struct{ title, body string }
 
-type messageID int
-
+// The notifications of a launch with no window (plan section 2): native.* keys, each with a title and a body, in
+// the language of the launch (rule L-10).
 const (
-	msgNotResponding messageID = iota // R11
-	msgOtherVersion                   // R17
-	msgNoLock                         // R18
-	msgRestartFailed                  // N-12
+	msgNotResponding = "native.notResponding" // R11
+	msgOtherVersion  = "native.otherVersion"  // R17
+	msgNoLock        = "native.noLock"        // R18
+	msgRestartFailed = "native.restartFailed" // N-12
 )
 
-// messages are the only texts of Go for people (plan section 2): no webview exists in the process
-// that shows them. French first, English second.
-var messages = map[messageID][2]message{
-	msgNotResponding: {
-		{"Inkwell ne répond pas", "Inkwell est déjà ouvert avec ce profil mais ne répond pas. Fermez-le puis réessayez."},
-		{"Inkwell is not responding", "Inkwell is already open with this profile but is not responding. Close it, then try again."},
-	},
-	msgOtherVersion: {
-		{"Inkwell est déjà ouvert", "Une autre version d'Inkwell est ouverte. Fermez-la puis réessayez."},
-		{"Inkwell is already open", "Another version of Inkwell is open. Close it, then try again."},
-	},
-	msgNoLock: {
-		{"Inkwell ne démarre pas", "Inkwell ne peut pas s'assurer d'être seul à utiliser son profil ; il ne démarre pas."},
-		{"Inkwell does not start", "Inkwell cannot make sure it is the only one using its profile; it does not start."},
-	},
-	msgRestartFailed: {
-		{"Inkwell ne redémarre pas", "Inkwell s'est fermé sans pouvoir redémarrer. Ouvrez-le de nouveau."},
-		{"Inkwell does not restart", "Inkwell closed without being able to restart. Open it again."},
-	},
-}
-
-// messageFor returns the text of id in the person's language: French when LC_ALL, else
-// LC_MESSAGES, else LANG starts with "fr"; English otherwise.
-func messageFor(id messageID, getenv func(string) string) message {
-	lang := cmp.Or(getenv("LC_ALL"), getenv("LC_MESSAGES"), getenv("LANG"))
-	if strings.HasPrefix(lang, "fr") {
-		return messages[id][0]
-	}
-	return messages[id][1]
+// messageIn returns the notification id in the language l.
+func messageIn(l *i18n.Language, id string) message {
+	return message{l.Text(id+".title", nil), l.Text(id+".body", nil)}
 }
 
 // notifyTimeout bounds the desktop notification, so that a stuck bus never holds a launch.

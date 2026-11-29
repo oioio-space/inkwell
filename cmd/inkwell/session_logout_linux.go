@@ -60,7 +60,7 @@ func watchSessionLogout(ctx context.Context, closer *closeCoordinator, log *slog
 					var reason string
 					if !saved {
 						log.Warn("session logout before saving could be confirmed")
-						reason = "Les dernières modifications de ce projet n’ont pas pu être vérifiées."
+						reason = nativeText("native.close.unverified")
 					}
 					respondToLogout(client, saved, reason, log)
 				case gnomeClient + ".Stop":

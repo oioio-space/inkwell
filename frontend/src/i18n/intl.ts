@@ -2,7 +2,7 @@
  * The `Intl` formatters of the interface (rule I-10, IL-12): built on first use, one per locale and options, never
  * bound to a locale when a module loads, so a change of language (I18N1-b) gets new ones.
  */
-import { lang } from "./locale";
+import { uiLocale } from "./locale";
 
 const cache = new Map<string, unknown>();
 
@@ -16,8 +16,8 @@ function cached<T>(kind: string, locale: string, options: object, make: () => T)
   return f;
 }
 
-/** The interface's locale (I18N1-b will choose it; today `navigator.language`, en or fr). */
-export const uiLocale = (): string => lang;
+/** The interface's locale, read at use (Go's answer, I18N1-b rule L-7). */
+export { uiLocale };
 
 export const numberFormat = (locale: string, options: Intl.NumberFormatOptions = {}) =>
   cached("number", locale, options, () => new Intl.NumberFormat(locale, options));

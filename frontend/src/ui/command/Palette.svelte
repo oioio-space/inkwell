@@ -9,7 +9,7 @@ import {
   shortcutOf,
 } from "../../extensions/commands";
 import type { Command } from "../../extensions/registry";
-import { lang, type MessageKey, t } from "../../i18n";
+import { catalogLocale, type MessageKey, t } from "../../i18n";
 import { composing, giveFocusBack, runOwnChord, sayLater } from "./dialogKeys";
 import type { DialogProps } from "./dialogs.svelte";
 import { paletteEntries } from "./entries";
@@ -36,7 +36,7 @@ let said = $state("");
 /** The target does not change while the palette is open. */
 const goal = untrack(() => target);
 const registry = commandRegistry();
-const entries = registry ? paletteEntries(registry, lang) : undefined;
+const entries = registry ? paletteEntries(registry, catalogLocale()) : undefined;
 // Read once per opening, never per keystroke (P-5).
 const avail = new Map<string, { ok: boolean; reason: string }>();
 const runnableHere = runnableOn(goal);

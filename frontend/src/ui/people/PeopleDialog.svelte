@@ -1,6 +1,7 @@
 <script lang="ts">
 import { Session } from "../../../bindings/github.com/oioio-space/inkwell/internal/app/index";
-import { lang, t } from "../../i18n";
+import { t, uiLocale } from "../../i18n";
+import { errorText } from "../../i18n/errors";
 import { globalSyncState } from "../../net/syncIndicator";
 import { workspace } from "../../workspace/workspace.svelte";
 import Icon from "../icons/Icon.svelte";
@@ -36,7 +37,9 @@ function nameOf(m: Member): string {
 }
 
 const clock = (iso: string | undefined) =>
-  iso ? new Date(iso).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) : undefined;
+  iso
+    ? new Date(iso).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" })
+    : undefined;
 
 /** What a connected person has of my changes (W33), in the worst state of their devices; empty if unknown. */
 function syncOf(m: Member): string {
@@ -64,7 +67,7 @@ async function run(act: () => Promise<void>, done: string) {
     await act();
     notice.show(done);
   } catch (err) {
-    error = t("people.error", { reason: String(err instanceof Error ? err.message : err) });
+    error = t("people.error", { reason: errorText(err) });
   } finally {
     asking = undefined;
     busy = false;

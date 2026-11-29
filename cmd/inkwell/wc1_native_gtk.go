@@ -156,11 +156,11 @@ func (g *witnessGTK) saving(parent gtkObject) bool {
 		return false
 	}
 	label := g.nextSibling(spinner)
-	return label != nil && g.isA(label, g.labelType()) != 0 && g.labelText(label) == savingLabel
+	return label != nil && g.isA(label, g.labelType()) != 0 && g.labelText(label) == savingLabel()
 }
 
 func (g *witnessGTK) noticeStatus(dialog gtkObject) int {
-	retry, force := g.findButton(dialog, retryLabel), g.findButton(dialog, forceLabel)
+	retry, force := g.findButton(dialog, retryLabel()), g.findButton(dialog, forceLabel())
 	if retry == nil || force == nil {
 		return 0
 	}

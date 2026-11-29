@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/transport/p2p"
 	"github.com/oioio-space/inkwell/internal/trust"
@@ -13,9 +14,9 @@ import (
 
 var (
 	// errUnknownPerson is returned for a person or device that is not a member.
-	errUnknownPerson = errors.New("no such person")
+	errUnknownPerson = i18n.Coded(i18n.CodeUnknownPerson, errors.New("no such person"))
 	// errSelf is returned when suspending a person one of whose devices is this one.
-	errSelf = errors.New("you cannot disconnect yourself")
+	errSelf = i18n.Coded(i18n.CodeSelf, errors.New("you cannot disconnect yourself"))
 )
 
 // Device is one device of a [Person].

@@ -19,6 +19,7 @@ import (
 	"github.com/oioio-space/inkwell"
 	"github.com/oioio-space/inkwell/internal/app"
 	"github.com/oioio-space/inkwell/internal/bridge"
+	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/instance"
 	"github.com/oioio-space/inkwell/internal/language"
 	"github.com/oioio-space/inkwell/internal/launch"
@@ -136,6 +137,12 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 	}
 	presentHub := app.NewPresent(log)
 	languageService := s.language
+	uiLang := processLanguage()
+	uiService := app.NewLanguageService(uiLang, func(st i18n.State) {
+		if w := wailsApp.Load(); w != nil {
+			w.Event.Emit(app.LanguageEvent, st)
+		}
+	})
 
 	loops := &s.loops
 	assetToken := app.NewAssetToken()
@@ -148,11 +155,14 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 			application.NewService(app.NewPreviewService(rt.Preview)),
 			application.NewService(app.NewPresentService(winService)),
 			application.NewService(rt.Stats),
+			application.NewService(uiService),
 		},
+		// An error a binding returns reaches the webview as a code, never as Go's text (rule L-9).
+		MarshalError: i18n.MarshalError,
 		Assets: application.AssetOptions{
 			Handler: app.ProjectImages(proj, assetToken, application.AssetFileServerFS(inkwell.Assets)),
 			Middleware: func(next http.Handler) http.Handler {
-				return app.CSPNonce()(app.PageToken(assetToken)(next))
+				return app.QuietCallErrors(app.CSPNonce()(app.PageToken(assetToken)(app.LanguagePage(uiLang)(next))))
 			},
 		},
 		// Used only by `-tags server` builds (headless end-to-end tests): bound to

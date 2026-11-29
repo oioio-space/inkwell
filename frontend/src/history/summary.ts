@@ -1,4 +1,4 @@
-import { lang, type MessageKey, t } from "../i18n";
+import { type MessageKey, t, uiLocale } from "../i18n";
 import { listFormat } from "../i18n/intl";
 import type { Op } from "./words";
 
@@ -73,7 +73,7 @@ export interface Summary {
 }
 
 // Built on first use, per locale (rule I-10).
-const conjunction = () => listFormat(lang, { style: "long", type: "conjunction" });
+const conjunction = () => listFormat(uiLocale(), { style: "long", type: "conjunction" });
 
 const clause = (verb: Verb, unit: Unit, n: number): string =>
   t(`history.sum.${verb}.${unit}` as MessageKey, { count: n });
