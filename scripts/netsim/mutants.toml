@@ -4487,7 +4487,9 @@ clause = "EX0b2 P-1"
 why = "the marks are kept: « Écrire » no longer folds to « ecrire »"
 [[mutant.edit]]
 file = "frontend/src/ui/command/fold.ts"
-before = '''    .replace(/\p{M}+/gu, "")
+# Re-anchored 2026-11-29 (I18N1-a): the marks are now dropped in foldScript, after Latin, Greek and Cyrillic
+# letters only; same mutation: the marks are kept.
+before = '''      .replace(LATIN_GREEK_CYRILLIC_MARKS, "$1")
 '''
 after = ''
 
@@ -4583,14 +4585,16 @@ clause = "EX0b2 P-8"
 why = "KMP is replaced by a naive search restarting at each position"
 [[mutant.edit]]
 file = "frontend/src/ui/command/rank.ts"
-before = '''  if (m > t.length) return false;
+# Re-anchored 2026-11-29 (I18N1-a): `inside` reads the folded text `t.s` (its marks refuse a match); same
+# mutation: a naive search restarting at each position.
+before = '''  if (m > t.s.length) return false;
   let k = 0;'''
-after = '''  if (m > t.length) return false;
-  for (let at = 0; at + m <= t.length; at++) {
+after = '''  if (m > t.s.length) return false;
+  for (let at = 0; at + m <= t.s.length; at++) {
     let i = 0;
     for (; i < m; i++) {
       rankStats.comparisons++;
-      if (t[at + i] !== q.s[i]) break;
+      if (t.s[at + i] !== q.s[i]) break;
     }
     if (i === m) return true;
   }
@@ -5148,3 +5152,178 @@ after = "s.FitsNow, s.Fits = true,"
 file = "internal/invite/flow.go"
 before = "\t\tif len(welcome) > MaxReply { // the list grew while this request was decided: never send an oversize Welcome\n\t\t\treturn refuse(ReasonTooLarge), true\n\t\t}\n"
 after = ""
+
+# I18N1-a (docs/plans/2026-11-29-i18n1a-core.md §4): one mutant per rule I-1..I-10, I-7 three times (its RTL branch,
+# its LTR branch, the bidi controls); each names its rule's test, so only that test failing is a catch.
+
+[[mutant]]
+id = "IN1"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-1 a catalog compiles at build, and a malformed message fails the build with its key"
+clause = "I18N1a I-1"
+why = "the plugin skips validate: a .match without * and a duplicate .input compile"
+[[mutant.edit]]
+file = "frontend/src/build/mf2Catalogs.ts"
+before = '''      validate(message);
+'''
+after = ''
+
+[[mutant]]
+id = "IN2"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-2 every catalog has the same keys and variables, valid MF2, and plural keys from its locale's CLDR categories"
+clause = "I18N1a I-2"
+why = "fr.json gains a few variant, not a French plural category"
+[[mutant.edit]]
+file = "frontend/src/i18n/fr.json"
+before = '"people.count": ".input {$count :number}\n.match $count\none {{{$count} personne}}'
+after = '"people.count": ".input {$count :number}\n.match $count\none {{{$count} personne}}\nfew {{{$count} personnes}}'
+
+[[mutant]]
+id = "IN3"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-3 plural selection follows the CLDR 48 samples of ar, pl, ru, fr, en and ja"
+clause = "I18N1a I-3"
+why = "the formatter ignores its locale"
+[[mutant.edit]]
+file = "frontend/src/i18n/format.ts"
+before = 'return new MessageFormat(locale, message, options);'
+after = 'return new MessageFormat("en", message, options);'
+
+[[mutant]]
+id = "IN4"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-4 messages.ts is generated from the source catalog, keys and arguments typed"
+clause = "I18N1a I-4"
+why = "the generator types every argument unknown"
+[[mutant.edit]]
+file = "frontend/src/build/mf2Types.ts"
+before = 'const args = vars.map(([name, type]) => `${name}: ${type}`)'
+after = 'const args = vars.map(([name]) => `${name}: unknown`)'
+
+[[mutant]]
+id = "IN5"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-5 a number is formatted only where its message says :number"
+clause = "I18N1a I-5"
+why = "arguments passed unchanged: a bare number is localised"
+[[mutant.edit]]
+file = "frontend/src/i18n/format.ts"
+before = 'out[k] = String(v);'
+after = 'out[k] = v as string;'
+
+[[mutant]]
+id = "IN6"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-6 the start loads the active catalog alone, another only when asked"
+clause = "I18N1a I-6"
+why = "ready loads both catalogs"
+[[mutant.edit]]
+file = "frontend/src/i18n/index.ts"
+before = 'export const ready: Promise<void> = loadLocale(lang);'
+after = 'export const ready: Promise<void> = Promise.all([loadLocale("fr"), loadLocale("en")]).then(() => {});'
+
+[[mutant]]
+id = "IN7"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-7 a value is isolated when the interface is right-to-left or the value can reorder the sentence, with FSI"
+clause = "I18N1a I-7"
+why = "the handler ignores the interface's direction: a Latin value in an RTL interface gets LRI, not FSI"
+[[mutant.edit]]
+file = "frontend/src/i18n/format.ts"
+before = 'const own = dir === "ltr" && !paired && !RIGHT_TO_LEFT.test(text) ? "ltr" : (ctx.dir ?? "auto");'
+after = 'const own = !paired && !RIGHT_TO_LEFT.test(text) ? "ltr" : (ctx.dir ?? "auto");'
+
+[[mutant]]
+id = "IN8"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-8 counts are plural messages, the same in French and English as before"
+clause = "I18N1a I-8"
+why = "count.mot's * variant loses its s"
+[[mutant.edit]]
+file = "frontend/src/i18n/fr.json"
+before = '* {{{$count} mots}}"'
+after = '* {{{$count} mot}}"'
+
+[[mutant]]
+id = "IN9"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/ui/command/fold.i18n1a.test.ts"
+name = "I18N1a I-9 the palette drops marks on Latin, Greek and Cyrillic only, and folds I İ ı i alike"
+clause = "I18N1a I-9"
+why = "fold drops every mark again"
+[[mutant.edit]]
+file = "frontend/src/ui/command/fold.ts"
+before = '''      .replace(LATIN_GREEK_CYRILLIC_MARKS, "$1")
+'''
+after = '''      .replace(/\p{M}+/gu, "")
+'''
+
+[[mutant]]
+id = "IN10"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-10 formatters come from intl.ts, per locale, built on first use"
+clause = "I18N1a I-10"
+why = "intl.ts caches one formatter for all locales"
+[[mutant.edit]]
+file = "frontend/src/i18n/intl.ts"
+before = 'const key = `${kind}\u0000${locale}\u0000${JSON.stringify(options)}`;'
+after = 'const key = `${kind}\u0000${JSON.stringify(options)}`;'
+
+[[mutant]]
+id = "IN11"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-7 a value is isolated when the interface is right-to-left or the value can reorder the sentence, with FSI"
+clause = "I18N1a I-7"
+why = "the handler says ltr for a value with right-to-left letters: an Arabic name is not isolated"
+[[mutant.edit]]
+file = "frontend/src/i18n/format.ts"
+before = 'const own = dir === "ltr" && !paired && !RIGHT_TO_LEFT.test(text) ? "ltr" : (ctx.dir ?? "auto");'
+after = 'const own = dir === "ltr" && !paired ? "ltr" : (ctx.dir ?? "auto");'
+
+[[mutant]]
+id = "IN12"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-7 a value is isolated when the interface is right-to-left or the value can reorder the sentence, with FSI"
+clause = "I18N1a I-7"
+why = "the handler keeps bidi controls: a value's PDI closes the isolate (UAX #9 BD9)"
+[[mutant.edit]]
+file = "frontend/src/i18n/format.ts"
+before = 'const { text, paired } = balanced(String(operand ?? ""));'
+after = 'const { text, paired } = { text: String(operand ?? ""), paired: false };'
+
+[[mutant]]
+id = "IN13"
+block = "I18N1a"
+kind = "vitest"
+test = "frontend/src/i18n/i18n1a.test.ts"
+name = "I18N1a I-7 a value is isolated when the interface is right-to-left or the value can reorder the sentence, with FSI"
+clause = "I18N1a I-7"
+why = "balanced isolates are dropped too: a list built from t() loses its inner isolates (blind code review, major 1)"
+[[mutant.edit]]
+file = "frontend/src/i18n/format.ts"
+before = 'if (c >= 0x2066 && c <= 0x2068) open.push(i);'
+after = 'if (c >= 0x2066 && c <= 0x2068) drop.add(i);'

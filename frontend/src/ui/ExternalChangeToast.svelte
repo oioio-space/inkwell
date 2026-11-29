@@ -1,6 +1,6 @@
 <script lang="ts">
 import { revealExternal } from "../editor/external";
-import { t, tn } from "../i18n";
+import { t } from "../i18n";
 import { workspace } from "../workspace/workspace.svelte";
 import { session } from "./editorSession.svelte";
 import Toast from "./Toast.svelte";
@@ -36,7 +36,7 @@ $effect(() => {
 
 {#if notice?.kind === "merged"}
   <Toast role="status" onclose={() => workspace.dismissNotice()}>
-    {notice.lines > 0 ? tn("external.merged", notice.lines) : t("external.locked")}
+    {notice.lines > 0 ? t("external.merged", { count: notice.lines }) : t("external.locked")}
     {#snippet actions()}
       {#if notice.ranges.length > 0}
         <button type="button" class="fb lbl" onclick={view}>{t("external.view")}</button>

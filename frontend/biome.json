@@ -7,7 +7,7 @@
     "root": ".."
   },
   "files": {
-    "includes": ["**", "!bindings", "!dist", "!pnpm-lock.yaml"]
+    "includes": ["**", "!bindings", "!dist", "!pnpm-lock.yaml", "!src/i18n/messages.d.ts"]
   },
   "formatter": {
     "indentStyle": "space",

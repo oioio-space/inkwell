@@ -22,7 +22,7 @@ import { showChanges } from "../../editor/changeGutter";
 import { changeMarks, resolver } from "../../history/gutter";
 import { stamp } from "../../history/stamp";
 import { setLive } from "../../extensions/live.svelte";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 import { zoom } from "../../store/zoom.svelte";
 import { workspace } from "../../workspace/workspace.svelte";
 import Banner from "../Banner.svelte";
@@ -152,7 +152,7 @@ const sinceText = $derived(history.sinceAt ? stamp(history.sinceAt, false, "") :
         <span><i class="sq modified"></i>{t("history.mark.modified")}</span>
         <span><i class="tri"></i>{t("history.mark.deleted")}</span>
       {:else}
-        <span>{tn("history.marks", count)}</span>
+        <span>{t("history.marks", { count: count })}</span>
       {/if}
     </span>
     <span class="sp"></span>

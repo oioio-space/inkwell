@@ -64,6 +64,9 @@ importers:
       codemirror-lang-typst:
         specifier: 0.6.0
         version: 0.6.0(patch_hash=684f1ef45ae1658e70524572afb1f60dc84c5929e3a2e8bc22a67773ed1004d3)
+      messageformat:
+        specifier: 4.1.0
+        version: 4.1.0
       papaparse:
         specifier: 5.7.1
         version: 5.7.1
@@ -711,6 +714,10 @@ packages:
 
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
+
+  messageformat@4.1.0:
+    resolution: {integrity: sha512-ZLId0BYfsNhC6/MRwVFw1yTLgG9cbJwfTsjYSS2C59PdfJWVRsX7hthADvsXefBtTg2FKso0VAJmMJJOtnJ75w==}
+    engines: {node: ^20.19 || ^22.12 || >=24}
 
   mri@1.2.0:
     resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
@@ -1486,6 +1493,8 @@ snapshots:
   magic-string@1.4.5:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  messageformat@4.1.0: {}
 
   mri@1.2.0: {}
 

@@ -416,8 +416,8 @@ describe("EX0b2 command palette", () => {
     flushSync();
     expect(status.textContent).toBe("Aucune commande");
     expect(textIn("en", "palette.none")).toBe("No command");
-    expect(textIn("en", "palette.count.one")).toBe("{count} command");
-    expect(textIn("en", "palette.count.other")).toBe("{count} commands");
+    expect(textIn("en", "palette.count", { count: 1 })).toBe("1 command");
+    expect(textIn("en", "palette.count", { count: 2 })).toBe("2 commands");
   });
 
   it("EX0b2 P-7 Enter gives the focus back to where it was, then runs there; Escape runs nothing", async () => {

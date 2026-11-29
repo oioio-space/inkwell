@@ -8,7 +8,8 @@
  * one, recency, then the label. Texts are compared only in the counted loops below (rule P-8,
  * gate criterion `ranker-lint`): no built-in search, no regular expression.
  */
-import { fold, foldQuery } from "./fold";
+import { collator } from "../../i18n/intl";
+import { fold, foldQuery, marksOf } from "./fold";
 
 /** Character comparisons, placements in the order, and texts folded (P-1, P-8). */
 export const rankStats = { comparisons: 0, selection: 0, folds: 0 };
@@ -17,6 +18,8 @@ export const rankStats = { comparisons: 0, selection: 0, folds: 0 };
 interface Folded {
   readonly s: string;
   readonly starts: readonly number[];
+  /** 1 where a combining mark is: a match never ends just before one (I18N1-a rule I-9). */
+  readonly marks: Uint8Array;
 }
 
 export interface Entry<T> {
@@ -42,7 +45,7 @@ function folded(text: string): Folded {
   const s = fold(text);
   const starts: number[] = [];
   for (let i = 0; i < s.length; i++) if (i === 0 || s[i - 1] === " ") starts.push(i);
-  return { s, starts };
+  return { s, starts, marks: marksOf(s) };
 }
 
 /** Folds every label and keyword once, and puts the items in label order. */
@@ -52,9 +55,9 @@ export function prepare<T>(
   keywords: (item: T) => readonly string[],
   language: string,
 ): Prepared<T> {
-  const collator = new Intl.Collator(language);
+  const order = collator(language);
   const shown = items.map((item) => ({ item, text: label(item) }));
-  shown.sort((a, b) => collator.compare(a.text, b.text));
+  shown.sort((a, b) => order.compare(a.text, b.text));
   return {
     entries: shown.map(({ item, text }) => ({
       item,
@@ -84,24 +87,25 @@ export function query(text: string): Query {
   return { s, words: s === "" ? [] : s.split(" "), failure };
 }
 
-/** 1 the text equals the query, 2 it starts with it, 0 neither. */
-function prefix(t: string, q: string): number {
-  if (q.length > t.length) return 0;
+/** 1 the text equals the query, 2 it starts with it (not just before a mark), 0 neither. */
+function prefix(t: Folded, q: string): number {
+  if (q.length > t.s.length) return 0;
   for (let i = 0; i < q.length; i++) {
     rankStats.comparisons++;
-    if (t[i] !== q[i]) return 0;
+    if (t.s[i] !== q[i]) return 0;
   }
-  return q.length === t.length ? 1 : 2;
+  if (q.length === t.s.length) return 1;
+  return t.marks[q.length] ? 0 : 2;
 }
 
-/** Whether `w` is written in `t` from `at`. */
-function startsAt(t: string, at: number, w: string): boolean {
-  if (at + w.length > t.length) return false;
+/** Whether `w` is written in `t` from `at`, not ending just before a mark. */
+function startsAt(t: Folded, at: number, w: string): boolean {
+  if (at + w.length > t.s.length) return false;
   for (let i = 0; i < w.length; i++) {
     rankStats.comparisons++;
-    if (t[at + i] !== w[i]) return false;
+    if (t.s[at + i] !== w[i]) return false;
   }
-  return true;
+  return !t.marks[at + w.length];
 }
 
 /** Each query word starts a word of the text, in order, each text word used once (greedy). */
@@ -110,7 +114,7 @@ function wordStarts(t: Folded, words: readonly string[]): boolean {
   for (const w of words) {
     let found = false;
     while (!found && j < t.starts.length) {
-      found = startsAt(t.s, t.starts[j] ?? 0, w);
+      found = startsAt(t, t.starts[j] ?? 0, w);
       j++;
     }
     if (!found) return false;
@@ -118,32 +122,38 @@ function wordStarts(t: Folded, words: readonly string[]): boolean {
   return true;
 }
 
-/** The query is one piece inside the text: Knuth-Morris-Pratt, at most 2 comparisons a character. */
-function inside(t: string, q: Query): boolean {
+/**
+ * The query is one piece inside the text, not ending just before a mark: Knuth-Morris-Pratt, at most 2
+ * comparisons a character.
+ */
+function inside(t: Folded, q: Query): boolean {
   const m = q.s.length;
-  if (m > t.length) return false;
+  if (m > t.s.length) return false;
   let k = 0;
-  for (let i = 0; i < t.length; i++) {
+  for (let i = 0; i < t.s.length; i++) {
     for (;;) {
       rankStats.comparisons++;
-      if (t[i] === q.s[k]) {
+      if (t.s[i] === q.s[k]) {
         k++;
         break;
       }
       if (k === 0) break;
       k = q.failure[k - 1] ?? 0;
     }
-    if (k === m) return true;
+    if (k === m) {
+      if (!t.marks[i + 1]) return true;
+      k = q.failure[k - 1] ?? 0;
+    }
   }
   return false;
 }
 
 /** How a text matches: 1 equal, 2 prefix, 3 word starts, 4 one piece; 0 not at all. */
 function matchText(t: Folded, q: Query): number {
-  const p = prefix(t.s, q.s);
+  const p = prefix(t, q.s);
   if (p > 0) return p;
   if (wordStarts(t, q.words)) return 3;
-  return inside(t.s, q) ? 4 : 0;
+  return inside(t, q) ? 4 : 0;
 }
 
 /** An entry's class for a query (1 to 6, see the header); 0 for no match or an empty query. */

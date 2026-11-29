@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Period } from "../../history/filters";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 import { workspace } from "../../workspace/workspace.svelte";
 import HistoryRow from "./HistoryRow.svelte";
 import { history, ROW_HEIGHT } from "./history.svelte";
@@ -74,7 +74,7 @@ function onListKey(e: KeyboardEvent) {
     <label class="sw"><input type="checkbox" bind:checked={history.showWho} disabled={history.analysis?.limited} /> {t("history.who")}</label>
     <label class="sw"><input type="checkbox" bind:checked={history.showAbandoned} /> {t("history.abandoned")}</label>
     <span class="count" data-testid="history-count" role="status">
-      {history.filtering ? t("history.counter", { shown: history.filtered.shown.length, total: history.filtered.total }) : tn("history.entries", history.filtered.total)}
+      {history.filtering ? t("history.counter", { shown: history.filtered.shown.length, total: history.filtered.total }) : t("history.entries", { count: history.filtered.total })}
     </span>
   </div>
   {#if history.analysis?.limited}

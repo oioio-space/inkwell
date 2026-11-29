@@ -1,4 +1,4 @@
-import { type MessageKey, t, tn } from "../i18n";
+import { type MessageKey, t } from "../i18n";
 import type { SocketLike } from "../net/WailsNetworkAdapter";
 import { type ClosePage, readCloseControl } from "./closePage";
 
@@ -71,7 +71,7 @@ const FAILS: Record<FailReason, MessageKey> = {
   badName: "open.fail.badName",
 };
 /** Several files of one kind, with their names. */
-const SUMMARIES: Record<InfoKind, string> = {
+const SUMMARIES: Record<InfoKind, MessageKey> = {
   otherProject: "open.summary.otherProject",
   loose: "open.summary.loose",
   folder: "open.summary.folder",
@@ -146,7 +146,7 @@ export function parseOpen(frame: Uint8Array | string): OpenRequest | undefined {
 /** The sentence of one notice, as a toast of its own. */
 export function noticeText(n: OpenNotice): string {
   if (n.kind !== "refused") return t(KINDS[n.kind], { name: n.name });
-  if (n.reason === "tooMany") return tn("open.notice.tooMany", n.count);
+  if (n.reason === "tooMany") return t("open.notice.tooMany", { count: n.count });
   return t(REASONS[n.reason ?? "missing"], { name: n.name });
 }
 
@@ -169,7 +169,7 @@ const isFailure = (s: Said) =>
 function failItem(s: Said): string {
   if (s.kind === "failed") return t("open.fail.failed", { name: s.name });
   if (s.kind !== "notice") return "";
-  if (s.notice.reason === "tooMany") return tn("open.fail.tooMany", s.notice.count);
+  if (s.notice.reason === "tooMany") return t("open.fail.tooMany", { count: s.notice.count });
   return t(FAILS[(s.notice.reason ?? "missing") as FailReason], { name: s.notice.name });
 }
 
@@ -180,9 +180,9 @@ function failSentence(s: Said): string {
 }
 
 /** Up to three items, then « et N autres » (more is the plural key of that tail). */
-function list(items: string[], more: string): string {
+function list(items: string[], more: MessageKey): string {
   const head = items.slice(0, 3).join(", ");
-  return items.length > 3 ? `${head} ${tn(more, items.length - 3)}` : head;
+  return items.length > 3 ? `${head} ${t(more, { count: items.length - 3 })}` : head;
 }
 
 const names = (items: string[]) =>
@@ -219,14 +219,14 @@ export function summarize(said: Said[]): Toast[] {
     else if (of.length > 1)
       out.push({
         role: "status",
-        text: tn(SUMMARIES[kind], of.length, { names: names(of.map((n) => n.name)) }),
+        text: t(SUMMARIES[kind], { count: of.length, names: names(of.map((n) => n.name)) }),
       });
   }
   const shown = said.flatMap((s) => (s.kind === "shown" ? [s.name] : []));
   if (shown.length > 1)
     out.push({
       role: "status",
-      text: tn("open.summary.shown", shown.length, { names: names(shown) }),
+      text: t("open.summary.shown", { count: shown.length, names: names(shown) }),
     });
   return out;
 }
@@ -455,7 +455,7 @@ export class OpenRequests {
     s.pending--;
     const ids = id > 0 ? [id] : [];
     if (s.pending === 0 && s.dropped.length > 0) {
-      this.#target.toast(tn("open.notice.dropped", s.dropped.length), "status");
+      this.#target.toast(t("open.notice.dropped", { count: s.dropped.length }), "status");
       ids.push(...s.dropped.filter((d) => d > 0));
       s.dropped = [];
     }

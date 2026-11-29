@@ -1,4 +1,5 @@
-import { lang, t, tn } from "../i18n";
+import { lang, type MessageKey, t } from "../i18n";
+import { listFormat } from "../i18n/intl";
 import type { Op } from "./words";
 
 export interface Heading {
@@ -71,9 +72,11 @@ export interface Summary {
   changes: number;
 }
 
-const listFormat = new Intl.ListFormat(lang, { style: "long", type: "conjunction" });
+// Built on first use, per locale (rule I-10).
+const conjunction = () => listFormat(lang, { style: "long", type: "conjunction" });
 
-const clause = (verb: Verb, unit: Unit, n: number): string => tn(`history.sum.${verb}.${unit}`, n);
+const clause = (verb: Verb, unit: Unit, n: number): string =>
+  t(`history.sum.${verb}.${unit}` as MessageKey, { count: n });
 
 /** Names the sections by their title, never by a line number (DIF-01, DIF-03). */
 export function summarize(
@@ -149,11 +152,11 @@ export function summarize(
       return clause(verb, unit, n);
     });
     if (clauses.length === 0) continue;
-    const what = listFormat.format(clauses);
+    const what = conjunction().format(clauses);
     parts.push(section ? t("history.sum.in", { what, section }) : what);
   }
   if (parts.length === 0) return { text: t("history.sum.none"), sections: [], changes: 0 };
-  const all = listFormat.format(parts);
+  const all = conjunction().format(parts);
   return {
     text: who ? t("history.sum.who", { who, what: all }) : t("history.sum.anon", { what: all }),
     sections: order.filter(Boolean),

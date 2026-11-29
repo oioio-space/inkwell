@@ -1,3 +1,4 @@
+import { uiLocale } from "../../i18n/intl";
 import type { Lang } from "../format/lang";
 import { graphemeCount } from "../format/text";
 import { countPlainWords, stripMarkup } from "./words";
@@ -52,7 +53,7 @@ export function stats(
   text: string,
   lang: Lang | undefined,
   selection?: Selection,
-  locale = "fr",
+  locale = uiLocale(),
 ): Stats {
   const result: Stats = baseStats(text, lang, locale);
   if (selection && selection.to !== selection.from) {
@@ -64,11 +65,3 @@ export function stats(
 }
 
 export type CountUnit = "mot" | "caractère" | "phrase" | "paragraphe" | "minute";
-
-const number = new Intl.NumberFormat("fr");
-const plural = new Intl.PluralRules("fr");
-
-/** "0 mot", "1 mot", "1 284 mots": French plural (0 and 1 singular), narrow no-break thousands. */
-export function formatCount(n: number, unit: CountUnit): string {
-  return `${number.format(n)} ${plural.select(n) === "one" ? unit : `${unit}s`}`;
-}

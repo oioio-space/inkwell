@@ -617,7 +617,7 @@ describe("PC1 the restart page (N-9)", () => {
           packages.add(spec);
           continue;
         }
-        const base = resolve(dirname(file), spec);
+        const base = resolve(dirname(file), spec.replace(/\?mf2$/, ""));
         const found = [base, `${base}.ts`, base.replace(/\.js$/, ".ts"), `${base}/index.ts`].find(
           (f) => {
             try {
@@ -639,6 +639,7 @@ describe("PC1 the restart page (N-9)", () => {
     ).toBe(true);
     expect([...packages], "N-15 the restart page imports only the bridge runtime").toEqual([
       "@wailsio/runtime",
+      "messageformat",
     ]);
     const allowed = /^(src\/restart\/|src\/i18n\/|src\/theme\/[\w.-]+\.css$|bindings\/)/;
     expect(
@@ -1355,7 +1356,7 @@ describe("PC1 a join restarts Inkwell (J-1, J-2)", () => {
     const host = render(JoinWaiting, {});
     const said = host.querySelector("[role=status]");
     expect(said && text(said)).toBe("En attente de Alice pour ouvrir le document…");
-    expect(fr["join.waitingRoot"]).toBe("En attente de {name} pour ouvrir le document…");
+    expect(fr["join.waitingRoot"]).toBe("En attente de {$name} pour ouvrir le document…");
     workspace.waitingFor = undefined;
     flushSync();
     expect(text(host)).toBe("");

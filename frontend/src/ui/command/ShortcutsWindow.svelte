@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
-import { lang, t, tn } from "../../i18n";
+import { lang, t } from "../../i18n";
 import Icon from "../icons/Icon.svelte";
 import { composing, giveFocusBack, runOwnChord, sayLater } from "./dialogKeys";
 import type { DialogProps } from "./dialogs.svelte";
@@ -43,7 +43,10 @@ onMount(() => dialog?.showModal());
 // What the search leaves, said once the typing stops (as the palette says its count).
 $effect(() => {
   const n = shown.reduce((k, s) => k + s.rows.length, 0);
-  return sayLater((x) => (said = x), n === 0 ? t("shortcuts.none") : tn("shortcuts.count", n));
+  return sayLater(
+    (x) => (said = x),
+    n === 0 ? t("shortcuts.none") : t("shortcuts.count", { count: n }),
+  );
 });
 
 $effect(() => {

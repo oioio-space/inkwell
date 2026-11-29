@@ -1,6 +1,6 @@
 <script lang="ts">
 import { sizeOf } from "../../editor/csv/clipboard";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 
 /** Asks before a big paste (more than 1 000 cells), with a look at what will land. */
 let { rows, onyes, onno }: { rows: string[][]; onyes: () => void; onno: () => void } = $props();
@@ -16,7 +16,7 @@ $effect(() => {
 
 <dialog bind:this={dialog} aria-labelledby="paste-title" onclose={onno}>
   <h2 id="paste-title">{t("sheet.paste.title")}</h2>
-  <p>{t("sheet.paste.size", { rows: h, cols: w })} ({tn("sheet.cells", h * w)})</p>
+  <p>{t("sheet.paste.size", { rows: h, cols: w })} ({t("sheet.cells", { count: h * w })})</p>
   <table class="preview" aria-label={t("sheet.paste.preview")}>
     <tbody>
       {#each preview as row, i (i)}

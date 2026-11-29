@@ -1,8 +1,9 @@
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { MARKDOWN, PLAIN, TYPST } from "../../editor/format/testkit";
+import { count } from "../../ui/shell/count";
 import { cursorPosition } from "./position";
-import { formatCount, stats } from "./stats";
+import { stats } from "./stats";
 import { countWords } from "./words";
 
 const typst = (s: string) => countWords(s, TYPST);
@@ -91,7 +92,7 @@ describe("stats", () => {
       paragraphs: 0,
       readingMinutes: 0,
     });
-    expect(formatCount(0, "mot")).toBe("0 mot");
+    expect(count(0, "mot")).toBe("0 mot");
   });
 
   it("STA-11 sélection: statistiques en plus de celles du document", () => {
@@ -125,10 +126,10 @@ describe("stats", () => {
   });
 
   it("STA-13 pluriels de l'affichage", () => {
-    expect(formatCount(0, "mot")).toBe("0 mot");
-    expect(formatCount(1, "mot")).toBe("1 mot");
-    expect(formatCount(2, "mot")).toBe("2 mots");
-    expect(formatCount(1284, "mot")).toBe("1 284 mots");
-    expect(formatCount(2, "caractère")).toBe("2 caractères");
+    expect(count(0, "mot")).toBe("0 mot");
+    expect(count(1, "mot")).toBe("1 mot");
+    expect(count(2, "mot")).toBe("2 mots");
+    expect(count(1284, "mot")).toBe("1 284 mots");
+    expect(count(2, "caractère")).toBe("2 caractères");
   });
 });

@@ -2414,6 +2414,21 @@
       "id": "f8fcf391d1dad369ce610e224145f9eaf3076aed631345f35f75e58a70acdcf9",
       "reason": "CI3c: draft prose of docs/plans/2026-11-29-ci3c-test-cache.md removed with the verdict caches it described (review fixes at its end); the words it held (a timeout stores no verdict) named inputs and outcomes of a dropped design, not a gate timeout",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "4ebc2cee2bf82b6ee3726a2d5b2f5715a4b4a9186c498e9cbc28f1bde91f9b61",
+      "reason": "frontend/vite.config.ts: gate dependency changed: the mf2Catalogs plugin compiles the MessageFormat 2 catalogs at build (I18N1-a rule I-1)",
+      "decision": "docs/plans/2026-11-29-i18n1a-core.md"
+    },
+    {
+      "id": "833fc69b0ba6090ac2af38f2ae46fcb9849acb38dd6cdb614176a67c8818cf51",
+      "reason": "scripts/netsim/mutants.py: gate dependency changed: a gate's `mutants.py --check` no longer reads « --check » as a block (the block pattern refused a leading `-`; I18N1-a step 2)",
+      "decision": "docs/plans/2026-11-29-i18n1a-core.md"
+    },
+    {
+      "id": "3e8ec1134b02c88193060fa65525cc872fed9c8d825183ab86846f4cefbaaed8",
+      "reason": "scripts/netsim/mutants_test.py: gate dependency changed: the test of that fix (a whole-catalogue check names no block)",
+      "decision": "docs/plans/2026-11-29-i18n1a-core.md"
     }
   ]
 }

@@ -342,6 +342,11 @@ class CatalogueCheckTest(unittest.TestCase):
         self.assertIn("MS2", bad[0])
         self.assertEqual(mutants.gate_problems([entry(f"MS{i}", "SB2a1") for i in (1, 2, 3)], root)[0], [])
 
+    def test_a_whole_catalogue_check_names_no_block(self):
+        # gates/I18N1a.toml runs `mutants.py --check` alone: « --check » was read as a block with no entry.
+        self.assertIsNone(mutants.criterion_refs("timeout 20 python3 -I scripts/netsim/mutants.py --check\n"))
+        self.assertEqual(mutants.criterion_refs("mutants.py --check I18N1a IN1")[0], {"I18N1a"})
+
     def test_whole_block_lost_is_refused(self):
         root = self.gates(RL1="mise run netsim:mutants -- RL1")
         (root / "gates/RL1.json").write_text("{}")

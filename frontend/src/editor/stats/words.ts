@@ -1,3 +1,4 @@
+import { uiLocale } from "../../i18n/intl";
 import type { Lang } from "../format/lang";
 
 /**
@@ -24,7 +25,7 @@ function segmenter(locale: string): Intl.Segmenter {
 }
 
 /** Counts words in already-stripped text. */
-export function countPlainWords(text: string, locale = "fr"): number {
+export function countPlainWords(text: string, locale = uiLocale()): number {
   let n = 0;
   for (const m of text.matchAll(TOKEN)) {
     if (!UNSPACED.test(m[0])) {
@@ -153,6 +154,6 @@ export function stripMarkup(text: string, lang: Lang | undefined): string {
 }
 
 /** Number of words in `text` once `lang` markup is removed. */
-export function countWords(text: string, lang: Lang | undefined, locale = "fr"): number {
+export function countWords(text: string, lang: Lang | undefined, locale = uiLocale()): number {
   return countPlainWords(stripMarkup(text, lang), locale);
 }

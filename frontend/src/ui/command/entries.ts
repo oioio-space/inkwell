@@ -5,10 +5,10 @@
  */
 import type { Registry } from "../../extensions";
 import type { Command } from "../../extensions/registry";
-import { type MessageKey, textIn } from "../../i18n";
+import { type Locale, type MessageKey, textIn } from "../../i18n";
 import { type Prepared, prepare } from "./rank";
 
-export type Language = "fr" | "en";
+export type Language = Locale;
 
 const PALETTE = "app.palette";
 const cache = new WeakMap<Registry, Map<Language, Prepared<Command>>>();

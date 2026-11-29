@@ -31,6 +31,7 @@
     "cbor-x": "1.6.8",
     "codemirror": "6.0.2",
     "codemirror-lang-typst": "0.6.0",
+    "messageformat": "4.1.0",
     "papaparse": "5.7.1"
   },
   "devDependencies": {

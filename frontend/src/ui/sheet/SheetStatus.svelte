@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Delimiter } from "../../editor/csv/records";
 import { formatFr } from "../../editor/csv/stats";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 import { problems } from "../../language/problems.svelte";
 import type { FileInfo } from "../../store/files";
 import type { Status } from "../../workspace/workspace.svelte";
@@ -64,17 +64,15 @@ const STAT_KEYS = ["count", "sum", "mean", "min", "max"] as const;
 <div class="bot" role="contentinfo" aria-label={t("status.bar")}>
   <span class="people" data-status={status}>
     <span class="dot" aria-hidden="true"></span>
-    {peerCount === 0 ? t("status.alone") : tn("people.count", peerCount + 1)}
+    {peerCount === 0 ? t("status.alone") : t("people.count", { count: peerCount + 1 })}
   </span>
   {#if uneven > 0}
-    <span class="fb warn" aria-live="polite" data-testid="uneven">{tn("sheet.uneven", uneven)}</span>
+    <span class="fb warn" aria-live="polite" data-testid="uneven">{t("sheet.uneven", { count: uneven })}</span>
   {/if}
   {#if ctrl.problems.length > 0}
     {@const first = ctrl.problems[0]}
     <button type="button" class="fb warn" aria-live="polite" data-testid="problems" title={first ? t(`sheet.problem.${first.kind}`) : ""} onclick={(event)=>event.shiftKey?problems.show():problems.next()}>
-      {ctrl.problems.length === 1
-        ? t("sheet.problems.one", { line: first?.line ?? 0 })
-        : t("sheet.problems.other", { count: ctrl.problems.length, line: first?.line ?? 0 })}
+      {t("sheet.problems", { count: ctrl.problems.length, line: first?.line ?? 0 })}
     </button>
   {/if}
   <span class="sp"></span>

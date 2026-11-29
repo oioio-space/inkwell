@@ -1,5 +1,5 @@
 <script lang="ts">
-import { t, tn } from "../../../../i18n";
+import { t } from "../../../../i18n";
 import type { StatusItemProps } from "../../../../ui/command/status.svelte";
 
 /** Who is here: the people connected and the state of the link, at the start of the bar. */
@@ -8,7 +8,7 @@ let { bar }: StatusItemProps = $props();
 
 <span class="people" data-status={bar.status}>
   <span class="dot" aria-hidden="true"></span>
-  {bar.peerCount === 0 ? t(bar.status === "connecting" ? "status.connecting" : "status.alone") : tn("people.count", bar.peerCount + 1)}
+  {bar.peerCount === 0 ? t(bar.status === "connecting" ? "status.connecting" : "status.alone") : t("people.count", { count: bar.peerCount + 1 })}
 </span>
 
 <style>

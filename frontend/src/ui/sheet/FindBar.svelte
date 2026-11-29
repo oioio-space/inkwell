@@ -3,7 +3,7 @@ import { tick } from "svelte";
 import { refOf } from "../../editor/csv/address";
 import type { CellHit } from "../../editor/csv/cellSearch";
 import type { QuerySpec, SearchMode } from "../../editor/search/query";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 import Icon from "../icons/Icon.svelte";
 import type { SheetController } from "./sheet.svelte";
 
@@ -171,7 +171,7 @@ const MODES: {
         </li>
       {/each}
     </ul>
-    <p class="more">{tn("sheet.find.occurrences", occurrences)}</p>
+    <p class="more">{t("sheet.find.occurrences", { count: occurrences })}</p>
   {/if}
 </div>
 

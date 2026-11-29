@@ -5,6 +5,7 @@ import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { compactManifests } from "./src/build/compactManifests";
 import { distPlaceholder } from "./src/build/distPlaceholder";
+import { mf2Catalogs } from "./src/build/mf2Catalogs";
 
 // Production keeps the strict CSP from index.html; only the dev server relaxes it for
 // Vite's HMR socket and injected <style> tags.
@@ -35,7 +36,14 @@ export default defineConfig({
   },
   // Workers are ES modules too: the Automerge wasm loads with a top-level await.
   worker: { format: "es" },
-  plugins: [compactManifests(), svelte(), wails("./bindings"), devCsp(), distPlaceholder()],
+  plugins: [
+    mf2Catalogs(),
+    compactManifests(),
+    svelte(),
+    wails("./bindings"),
+    devCsp(),
+    distPlaceholder(),
+  ],
   // Component tests mount Svelte components in happy-dom: they need the browser build. Outside
   // tests, leave Vite's default conditions alone (an empty list would drop "browser").
   resolve: {

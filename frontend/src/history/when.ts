@@ -1,12 +1,11 @@
 import { lang, t } from "../i18n";
+import { dateTimeFormat } from "../i18n/intl";
 
-const weekday = new Intl.DateTimeFormat(lang, { weekday: "long" });
-const dayMonth = new Intl.DateTimeFormat(lang, { day: "numeric", month: "short" });
-const dayMonthYear = new Intl.DateTimeFormat(lang, {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
+// Built on first use, per locale (rule I-10).
+const weekday = () => dateTimeFormat(lang, { weekday: "long" });
+const dayMonth = () => dateTimeFormat(lang, { day: "numeric", month: "short" });
+const dayMonthYear = () =>
+  dateTimeFormat(lang, { day: "numeric", month: "short", year: "numeric" });
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
@@ -25,9 +24,9 @@ export function when(ms: number, now = Date.now()): string {
   const time = clock(ms);
   if (days === 0) return t("when.today", { time });
   if (days === 1) return t("when.yesterday", { time });
-  if (days > 1 && days < 7) return `${weekday.format(ms)} ${time}`;
+  if (days > 1 && days < 7) return `${weekday().format(ms)} ${time}`;
   const sameYear = new Date(ms).getFullYear() === new Date(now).getFullYear();
-  return `${(sameYear ? dayMonth : dayMonthYear).format(ms)} ${time}`;
+  return `${(sameYear ? dayMonth : dayMonthYear)().format(ms)} ${time}`;
 }
 
 /** The day alone, for headings: « aujourd'hui », « hier », « lundi », « 12 oct. ». */
@@ -35,8 +34,8 @@ export function whenDay(ms: number, now = Date.now()): string {
   const days = Math.round((startOfDay(new Date(now)) - startOfDay(new Date(ms))) / 86_400_000);
   if (days === 0) return t("when.today.day");
   if (days === 1) return t("when.yesterday.day");
-  if (days > 1 && days < 7) return weekday.format(ms);
+  if (days > 1 && days < 7) return weekday().format(ms);
   return (
     new Date(ms).getFullYear() === new Date(now).getFullYear() ? dayMonth : dayMonthYear
-  ).format(ms);
+  )().format(ms);
 }

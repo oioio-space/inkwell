@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Row } from "../../history/graph";
 import { stamp } from "../../history/stamp";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 import { history, ROW_HEIGHT } from "./history.svelte";
 
 let {
@@ -48,7 +48,7 @@ const sub = $derived.by(() => {
     const when = stamp(session.end, session.skewed, author.name);
     return session.action
       ? `${author.mine ? t("history.you") : author.name} · ${when}`
-      : `${when} · ${tn("history.count", session.count)}`;
+      : `${when} · ${t("history.count", { count: session.count })}`;
   }
   if (row.kind === "version" && row.version && versionAuthor) {
     return t("history.row.version.sub", {

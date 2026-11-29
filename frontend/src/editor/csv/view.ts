@@ -1,3 +1,5 @@
+import { collator, uiLocale } from "../../i18n/intl";
+import { foldScript, holds } from "../../ui/command/fold";
 import { parseNumber } from "./dialect";
 import type { CsvModel } from "./model";
 
@@ -19,9 +21,11 @@ export const NO_VIEW: ViewSpec = { filters: new Map() };
 
 export const isIdentity = (v: ViewSpec): boolean => !v.sort && v.filters.size === 0;
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+// The interface's collation, built on first use (rule I-10; the document's language comes with IL-13).
+// Rule I-9's marks and dotless i, as the palette; its own decomposition and nothing else of the palette's folding.
+const fold = (s: string) => foldScript(s, "NFD");
 
-const collator = new Intl.Collator("fr", { numeric: true, sensitivity: "base" });
+const order = () => collator(uiLocale(), { numeric: true, sensitivity: "base" });
 
 /** A column filter ready to test rows: its text to find is folded once, not once per row. */
 interface Test {
@@ -32,7 +36,7 @@ interface Test {
 
 function passes(value: string, { filter: f, needle }: Test, decimal: "," | "."): boolean {
   if (f.values && !f.values.has(value)) return false;
-  if (needle && !fold(value).includes(needle)) return false;
+  if (needle && !holds(fold(value), needle)) return false;
   if (f.cond) {
     const n = parseNumber(value, decimal);
     if (n === undefined) return false;
@@ -80,6 +84,7 @@ export function buildView(model: CsvModel, spec: ViewSpec): Int32Array {
       keys[i] = parseNumber(v, decimal) ?? v;
     }
     const idx = Int32Array.from({ length: n }, (_, i) => i);
+    const text = order();
     const cmp = (a: number, b: number): number => {
       const x = keys[a] as number | string;
       const y = keys[b] as number | string;
@@ -89,7 +94,7 @@ export function buildView(model: CsvModel, spec: ViewSpec): Int32Array {
       else if (typeof x === "number")
         c = -1; // numbers before text
       else if (typeof y === "number") c = 1;
-      else c = collator.compare(x, y);
+      else c = text.compare(x, y);
       return c === 0 ? a - b : c * sort.dir;
     };
     idx.sort(cmp);
@@ -110,8 +115,9 @@ export function distinctValues(
     counts.set(v, (counts.get(v) ?? 0) + 1);
     if (counts.size > limit * 20) break;
   }
+  const text = order();
   return [...counts]
     .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => collator.compare(a.value, b.value))
+    .sort((a, b) => text.compare(a.value, b.value))
     .slice(0, limit);
 }

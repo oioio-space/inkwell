@@ -2,7 +2,7 @@
 import type { Frag, Hunk } from "../../history/diffview";
 import { layoutDiff } from "../../history/layout";
 import type { Author } from "../../history/people";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 
 /**
  * Changes at the word: added text on pale green, removed text struck on pale red, a moved block
@@ -63,7 +63,7 @@ function who(index: number): Author[] {
     {#if item.t === "eq"}
       <span class="eq">{item.text}</span>
     {:else if item.t === "gap"}
-      <span class="gap" role="separator">{tn("diff.gap", item.lines)}</span>
+      <span class="gap" role="separator">{t("diff.gap", { count: item.lines })}</span>
     {:else}
       <span class="hunk" class:current={item.index === current} data-hunk={item.index}>
         {#if showAuthors}

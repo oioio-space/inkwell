@@ -9,7 +9,7 @@ import {
   shortcutOf,
 } from "../../extensions/commands";
 import type { Command } from "../../extensions/registry";
-import { lang, type MessageKey, t, tn } from "../../i18n";
+import { lang, type MessageKey, t } from "../../i18n";
 import { composing, giveFocusBack, runOwnChord, sayLater } from "./dialogKeys";
 import type { DialogProps } from "./dialogs.svelte";
 import { paletteEntries } from "./entries";
@@ -83,7 +83,10 @@ $effect(() => {
 // The count, once the person stops typing.
 $effect(() => {
   const n = order.length;
-  return sayLater((s) => (said = s), n === 0 ? t("palette.none") : tn("palette.count", n));
+  return sayLater(
+    (s) => (said = s),
+    n === 0 ? t("palette.none") : t("palette.count", { count: n }),
+  );
 });
 
 // The active row stays in view as the keys move it.

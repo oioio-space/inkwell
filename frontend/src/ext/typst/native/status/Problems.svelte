@@ -1,6 +1,6 @@
 <script lang="ts">
 import { run } from "../../../../extensions/commands";
-import { t, tn } from "../../../../i18n";
+import { t } from "../../../../i18n";
 import { problems } from "../../../../language/problems.svelte";
 import { preview } from "../../../../preview/preview.svelte";
 import type { StatusItemProps } from "../../../../ui/command/status.svelte";
@@ -21,8 +21,8 @@ const name = $derived(
   errors + warnings === 0
     ? t("problems.none")
     : [
-        errors > 0 ? tn("problems.errors", errors) : "",
-        warnings > 0 ? tn("problems.warnings", warnings) : "",
+        errors > 0 ? t("problems.errors", { count: errors }) : "",
+        warnings > 0 ? t("problems.warnings", { count: warnings }) : "",
       ]
         .filter(Boolean)
         .join(", "),

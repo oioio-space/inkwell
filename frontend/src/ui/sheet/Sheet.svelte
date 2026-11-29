@@ -8,7 +8,7 @@ import type { Delimiter } from "../../editor/csv/records";
 import { type DocPort, handlePort, plainPort, SheetDoc } from "../../editor/csv/sheetDoc";
 import { surface } from "../../extensions/commands";
 import type { Viewer } from "../../extensions/registry";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 import { problems } from "../../language/problems.svelte";
 import { closeBuffer } from "../../workspace/closePage";
 import { type Doc, workspace } from "../../workspace/workspace.svelte";

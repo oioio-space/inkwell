@@ -1,5 +1,6 @@
 import { mount } from "svelte";
 import { preloadStartup } from "./extensions/loader";
+import { ready } from "./i18n";
 import "./theme/tokens.css";
 import "./theme/adwaita.css";
 
@@ -22,5 +23,6 @@ const roots = {
   public: () => import("./present/PublicWindow.svelte"),
   app: () => import("./App.svelte"),
 };
-const { default: Root } = await roots[isPublic ? "public" : "app"]();
+// The active catalog loads beside the root (rule I-6), in parallel.
+const [{ default: Root }] = await Promise.all([roots[isPublic ? "public" : "app"](), ready]);
 mount(Root, { target });

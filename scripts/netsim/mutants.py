@@ -359,7 +359,7 @@ def select(mutants, block, only):
 
 # What a gate's criterion names: the runner with a block and its ids, `m.get("block") == B` in an inline check, id
 # literals, `[f'MS{i}' for i in range(a, b)]` and `for i in $(seq -w a b) ... "id = \"P$i\""`.
-_RUNNER = re.compile(r"(?:mutants\.py(?:[ \t]+--check)?|netsim:mutants[ \t]+--)[ \t]+([A-Za-z0-9_-]+)((?:[ \t]+[A-Za-z0-9_-]+)*)")
+_RUNNER = re.compile(r"(?:mutants\.py(?:[ \t]+--check)?|netsim:mutants[ \t]+--)[ \t]+([A-Za-z0-9_][A-Za-z0-9_-]*)((?:[ \t]+[A-Za-z0-9_-]+)*)")
 _BLOCK = re.compile(r"""get\(\s*["']block["']\s*\)\s*==\s*["']([A-Za-z0-9_-]+)["']""")
 _RANGE = re.compile(r"""f["']([A-Za-z0-9-]*)\{i\}["']\s+for\s+i\s+in\s+range\((\d+),\s*(\d+)\)""")
 _SEQ = re.compile(r'seq -w (\d+) (\d+)\).*?id = \\"([A-Za-z0-9-]*)\$i\\"', re.S)

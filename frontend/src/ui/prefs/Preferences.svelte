@@ -1,5 +1,5 @@
 <script lang="ts">
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 import {
   type ExternalPolicy,
   SAVE_DELAYS,
@@ -71,7 +71,7 @@ function onChange(e: Event, set: (value: string) => void) {
         onchange={(e) => onChange(e, (v) => settings.setSaveDelay(Number(v) as SaveDelay))}
       >
         {#each SAVE_DELAYS as seconds (seconds)}
-          <option value={String(seconds)}>{tn("prefs.save.seconds", seconds)}</option>
+          <option value={String(seconds)}>{t("prefs.save.seconds", { count: seconds })}</option>
         {/each}
       </select>
     </label>

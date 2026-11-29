@@ -10,7 +10,7 @@ import { compareTexts, entryDiff, type Frag } from "../../history/diffview";
 import { moveSections, stamp } from "../../history/stamp";
 import { summarize } from "../../history/summary";
 import { sessionAt } from "../../history/track";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 import { workspace } from "../../workspace/workspace.svelte";
 import LocationBar from "../command/LocationBar.svelte";
 import Icon from "../icons/Icon.svelte";
@@ -190,7 +190,7 @@ const csvLabel = (v: string | undefined) =>
       <LocationBar location="diff/toolbar" target={dialog} />
     {/if}
   </div>
-  <p class="info" role="status" aria-live="polite" data-testid="diff-info">{isTable ? tn("diff.cells", cells.length) : info}</p>
+  <p class="info" role="status" aria-live="polite" data-testid="diff-info">{isTable ? t("diff.cells", { count: cells.length }) : info}</p>
 
   <div class="body" bind:this={body}>
     {#if isTable}
