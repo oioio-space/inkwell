@@ -109,6 +109,21 @@ une relecture doit confirmer, pas découvrir. Avant toute relecture, l'auteur d'
 | Tout geste qui lance une action a un retour visible en moins de 100 ms (UF-9) | invariant de la fixture ; mutant de toast retardé attrapé |
 | Chaque mode d'un parcours a son propre arbre d'accessibilité ; chaque vue a son instantané ARIA (UF-10, UF-11) | `toMatchAriaSnapshot` par état ; bouton renommé ⇒ rouge |
 | Chaque widget suit le contrat clavier de l'APG WAI-ARIA (UF-12) | tests générés par type de widget ; Échap cassé ⇒ rouge |
+| Chaque élément a sa fiche d'inspection, et aucune ne manque ni ne survit à son élément ; chaque `data-el` littéral est vu à l'exécution ou dit pourquoi EL-1 (UF-13) | contrôle 8 « ui-elements » de `scripts/inventory.py` dans `pregate`, moitié d'exécution dans les specs ; fiche manquante semée ⇒ rouge (UX1-0a, plan `docs/plans/2026-11-29-ux10-harness.md`, H-5, H-6) |
+| Une commande, un contrôle visible par état ; un fait, une seule place EL-2 (UF-14) | `elements.spec.ts` : doublon de `data-cmd` ou de `data-state-of` semé ⇒ rouge (UX1-0c) |
+| Le nom accessible commence par le libellé visible ; une commande garde son nom, son icône et son raccourci sur une surface EL-3 (UF-15) | `elements.spec.ts` (le libellé dans le nom : UX1-0a, H-9 ; l'identité sur la surface : UX1-0c) |
+| Géométrie : proximité, alignement, largeurs égales, mesure de lecture, et sous les pseudo-langues : ni texte coupé, ni chevauchement, ni débordement à 640 px, ni texte codé en dur EL-4 (UF-16) | `elements.spec.ts` (UX1-0c ; « clipped », « overlap », « overflow », « unmarked » sous PL-1…PL-3 et RS-* : UX1-0b) |
+| Budgets par vue : une action suggérée ou destructive au plus, trois tailles de texte, menus de 3 à 12 entrées EL-5 (UF-17) | `elements.spec.ts` et test unitaire du registre (UX1-0c) |
+| Pas de popover dans un popover, de dialogue sur un dialogue, ni de dialogue ouvert plus d'une seconde après la dernière saisie EL-6 (UF-18) | sonde de l'hôte des surcouches, dans chaque spec par la fixture commune (UX1-0c) |
+| Lints de source : mots bannis, champ sans libellé, bouton icône hors barre ou hors liste universelle, couleur hors de son rôle EL-7 (UF-19) | `fe:check` (UX1-0c) |
+| Stabilité : pas de saut de mise en page au redimensionnement ni au passage du curseur ; ce qui paraît au survol paraît au focus EL-8 (UF-20) | `elements.spec.ts`, `PerformanceObserver('layout-shift')` (UX1-0c) |
+| Même fonction, même identité partout : libellé, icône, raccourci et infobulle tirés du registre EL-9 (UF-21) | `elements.spec.ts`, `fe:check` (UX1-0c) |
+| Un concept, un mot, dans toutes les chaînes des catalogues EL-10 (UF-22) | `fe:check`, `docs/ux/vocabulary.toml` (UX1-0c) |
+| Un rôle, un composant EL-11 (UF-23) | `fe:check` et `elements.spec.ts`, `docs/ux/components.toml` (UX1-0c) |
+| Une seule échelle : chaque valeur calculée vient des jetons, un même rôle a les mêmes valeurs partout EL-12 (UF-24) | `elements.spec.ts` (UX1-0c) |
+| Une même grammaire d'écran : régions aux mêmes places sur chaque écran principal EL-13 (UF-25) | `elements.spec.ts`, avec la moitié mesurée des gardes G2 et G3 de W65 (UX1-0c) |
+| Chaque surface relue à côté de ses voisines, clair et sombre EL-14 (UF-26) | planche de captures de `elements.spec.ts`, verdict `coherence` exigé par EL-1 (UX1-0c) |
+| Chaque élément de chaque état est mesuré, clair et sombre, à 1280 et 640 px : contraste sur les pixels (1.4.3, 1.4.11), cible A-7, nom et libellé dans le nom, focus visible (anneau de 2 px à 3:1, non masqué), axe-core WCAG 2.2 AA et `elementFromPoint` (UF-27) | `elements.spec.ts` et `harness.spec.ts` : chaque défaut semé S1…S19 ⇒ rouge, mutants UA1…UA15 ; les constats acceptés dans `docs/ux/elements/findings.json`, liste fermée qui ne fait que rétrécir (UX1-0a, plan `docs/plans/2026-11-29-ux10-harness.md`, H-7…H-12) |
 | L'utilisabilité se mesure, ne se prouve pas | skill `ux-walkthrough` (agent `ux-tester`), captures clair et sombre ; en personne à chaque version : SEQ par tâche, SUS et UEQ-S (jamais bloquant en CI) |
 
 ## Sources

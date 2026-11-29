@@ -82,7 +82,8 @@ UX1-0 measures, A to C decide the whole, D inspects each element against it, E c
 phase is committed before the next starts (method v2, rule 1).
 
 **UX1-0 — the proof harness** (light rigour; first, because every later phase is measured with it; decision « UX1
-question 4 »).
+question 4 »). Step plan, split into UX1-0a, UX1-0b (with I18N1-c's checks) and UX1-0c, rules H-1…H-15:
+`docs/plans/2026-11-29-ux10-harness.md`; gate of the first slice `gates/UX1-0a.toml`.
 - Inputs: EX0b's command registry (`data-cmd` needs it), the state sources of §4.3 that exist when it starts, the
   i18n catalogues, the glossary and spec §6.4, spec §4.
 - Decides: the element id scheme (`data-el`), the state list, the record format, the checks EL-1…EL-14 (§4).
