@@ -4,7 +4,7 @@
 #
 #   scripts/scratch.sh [--app] <name> <command> [args…]
 #
-# - The folder is $INKWELL_SCRATCH_ROOT/<name>.XXXXXX (default ~/.cache/inkwell/scratch), never /tmp: /tmp is a
+# - The folder is $INKWELL_SCRATCH_ROOT/inkwell-scratch.<name>.XXXXXX (default /var/tmp), never /tmp: /tmp is a
 #   RAM-backed tmpfs, and 9.4 GB of hand-made profiles, clones and run outputs left in a session scratchpad
 #   filled it on 2026-11-29. The command sees it as INKWELL_SCRATCH, with TMPDIR inside it.
 # - It is removed when the command exits, fails or is interrupted (INT, TERM, HUP). The command and its children
@@ -27,16 +27,13 @@ name=$1
 shift
 [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "scratch.sh: name must be [A-Za-z0-9._-]: $name" >&2; exit 2; }
 
-root="${INKWELL_SCRATCH_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/inkwell/scratch}"
-mkdir -p -- "$root"
+# shellcheck source=scripts/scratch-lib.sh
+. "$(dirname -- "${BASH_SOURCE[0]}")/scratch-lib.sh"
+root="$(scratch_root)"
+# Folders of killed runs: nobody holds their lock.
+reclaim_unheld "$root" -maxdepth 1 -mindepth 1 -type d -name 'inkwell-scratch.*' -user "$UID" -mmin +1
 
-# Folders of killed runs: nobody holds their lock. -mmin +1 spares a folder between its mktemp and its flock; the
-# name pattern spares heavy/, where scripts/heavy.sh keeps its job folders under the same root.
-# shellcheck source=scripts/reclaim-unheld.sh
-. "$(dirname -- "${BASH_SOURCE[0]}")/reclaim-unheld.sh"
-reclaim_unheld "$root" -maxdepth 1 -mindepth 1 -type d -name '*.??????' -user "$UID" -mmin +1
-
-dir="$(mktemp -d -p "$root" "$name.XXXXXX")"
+dir="$(mktemp -d -p "$root" "inkwell-scratch.$name.XXXXXX")"
 trap 'rm -rf -- "$dir"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT

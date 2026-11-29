@@ -26,6 +26,7 @@ class Scratch(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = pathlib.Path(tmp.name)
         self.root = self.base / "scratch"
+        self.root.mkdir()  # the root is a system folder (/var/tmp by default): it exists, scratch.sh never makes it
         keep = ("PATH", "HOME", "USER", "LANG")
         self.env = {k: os.environ[k] for k in keep if k in os.environ}
         self.env.update(INKWELL_SCRATCH_ROOT=str(self.root), XDG_CACHE_HOME=str(self.base / "cache"),
@@ -39,7 +40,7 @@ class Scratch(unittest.TestCase):
         out = self.run_scratch(SHOW + '; printf "%s\\n" "$TMPDIR"; touch "$TMPDIR/x"').stdout.splitlines()
         folder, tmpdir = map(pathlib.Path, out)
         self.assertEqual(folder.parent, self.root)
-        self.assertTrue(folder.name.startswith("t."))
+        self.assertTrue(folder.name.startswith("inkwell-scratch.t."))
         self.assertEqual(tmpdir.parent, folder)
         self.assertFalse(folder.exists(), "removed when the command ends")
         failed = self.run_scratch(SHOW + "; exit 7", check=False)
@@ -77,13 +78,13 @@ class Scratch(unittest.TestCase):
         self.run_scratch("true")
         self.assertFalse(folder.exists(), "nobody holds it any more: the next run removes it")
 
-    def test_heavy_job_folders_under_the_same_root_are_spared(self):
-        heavy = self.root / "heavy"
-        heavy.mkdir(parents=True)
+    def test_heavy_slot_folders_under_the_same_root_are_spared(self):
+        slot = self.root / "inkwell-slot.0"
+        slot.mkdir()
         old = time.time() - 300
-        os.utime(heavy, (old, old))
+        os.utime(slot, (old, old))
         self.run_scratch("true")
-        self.assertTrue(heavy.is_dir(), "heavy.sh's folder is not a scratch.sh run: never reclaimed by it")
+        self.assertTrue(slot.is_dir(), "heavy.sh's slot folder is not a scratch.sh run: never reclaimed by it")
 
     def test_app_profile_is_fresh_distinct_and_keeps_the_sidecar_cache(self):
         names = ("INKWELL_DOCS", "INKWELL_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")

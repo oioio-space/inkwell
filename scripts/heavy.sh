@@ -72,15 +72,14 @@ fi
 # result on the TMPDIR it read, so a name unique to each job made seven root packages rerun on every run (block
 # CI3c). INKWELL_TEST_NO_CACHE or INKWELL_FORMAL_NO_CACHE (set by scripts/gate.py) keeps a unique name, so a gate
 # never reuses a result through it; so does a slot folder that is a symlink, not ours, or held by a leftover process.
-# The folders live on disk, under the one scratch root that scripts/scratch.sh also uses (block TMP1,
-# docs/plans/2026-11-29-tmp1-temp-leak.md): a running job's scratch is bounded by the disk, not by the 16 GB /tmp
-# tmpfs (a gremlins copy took 2.6 GB of it). INKWELL_HEAVY_TMP names another parent (tests). Folders that heavy.sh
-# put in /tmp before TMP1 are reclaimed by the same lock rule.
+# The folders live on disk, in the one scratch root that scripts/scratch.sh also uses, /var/tmp (block
+# TMP1, docs/plans/2026-11-29-tmp1-temp-leak.md; scripts/scratch-lib.sh says why there): a running job's scratch is
+# bounded by the disk, not by the 16 GB /tmp tmpfs (a gremlins copy took 2.6 GB of it). Folders that heavy.sh put in
+# /tmp before TMP1 are reclaimed by the same lock rule.
 if [[ -z "${CI:-}" ]]; then
-  tmp_parent="${INKWELL_HEAVY_TMP:-${XDG_CACHE_HOME:-$HOME/.cache}/inkwell/scratch/heavy}"
-  mkdir -p -- "$tmp_parent"
-  # shellcheck source=scripts/reclaim-unheld.sh
-  . "$(dirname -- "${BASH_SOURCE[0]}")/reclaim-unheld.sh"
+  # shellcheck source=scripts/scratch-lib.sh
+  . "$(dirname -- "${BASH_SOURCE[0]}")/scratch-lib.sh"
+  tmp_parent="$(scratch_root)"
   reclaim_unheld "$tmp_parent" -maxdepth 1 -mindepth 1 -type d -name 'inkwell-job.*' -user "$UID" -mmin +1
   [[ $tmp_parent -ef /tmp ]] ||
     reclaim_unheld /tmp -maxdepth 1 -mindepth 1 -type d \( -name 'inkwell-job.*' -o -name 'inkwell-slot.*' \) -user "$UID" -mmin +1

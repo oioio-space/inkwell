@@ -2,12 +2,12 @@
 
 Reviewer: Opus (block session), 2026-11-29, `/simplify` with four read-only angle agents (reuse, simplification,
 efficiency, altitude; Sonnet), findings checked and applied by Opus. Scope: `scripts/heavy.sh`, `scripts/scratch.sh`,
-`scripts/tmp-usage.sh`, `scripts/reclaim-unheld.sh`, `scripts/scratch_test.py`, `scripts/heavy_tmpdir_test.py`.
+`scripts/tmp-usage.sh`, `scripts/scratch-lib.sh` (first named `reclaim-unheld.sh`), `scripts/scratch_test.py`, `scripts/heavy_tmpdir_test.py`.
 
 ## Applied
 
 - Reuse / simplification / altitude (three agents, same finding): the unheld-folder reclaim loop (open, `flock -n`,
-  `rm -rf`) was copied in heavy.sh and scratch.sh; now one sourced function, `scripts/reclaim-unheld.sh`
+  `rm -rf`) was copied in heavy.sh and scratch.sh; now one sourced function, `scripts/scratch-lib.sh`
   (`reclaim_unheld <find arguments>`), as `scripts/pinned-path.sh` is sourced.
 - Simplification: heavy.sh's legacy `/tmp` sweep built an array and a second `find`; now two `reclaim_unheld` calls,
   the `/tmp` one skipped when the parent is `/tmp` (no folder is listed twice).

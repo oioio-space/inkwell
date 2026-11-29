@@ -7,7 +7,7 @@ private (0700, owned), emptied at the start and removed at the end of each job; 
 one sees another; INKWELL_TEST_NO_CACHE=1 or INKWELL_FORMAL_NO_CACHE=1 (set by scripts/gate.py) keeps today's unique
 folder, so a gate never reuses a Go test result through it; a slot folder that is a symlink, or held by a process
 left from a killed job, is never used. Block TMP1 (docs/plans/2026-11-29-tmp1-temp-leak.md): the folder's parent is
-the scratch root on disk (~/.cache/inkwell/scratch/heavy), never the /tmp tmpfs.
+the scratch root on disk (/var/tmp), never the /tmp tmpfs, short enough for a Unix socket.
 """
 import importlib.util
 import os
@@ -32,7 +32,7 @@ class JobTmpdir(unittest.TestCase):
         keep = ("PATH", "HOME", "USER", "LANG", "DBUS_SESSION_BUS_ADDRESS")
         self.env = {k: os.environ[k] for k in keep if k in os.environ}
         # Own slot locks, own temporary parent, no cgroup (CI unset keeps the TMPDIR logic under test).
-        self.env.update(XDG_RUNTIME_DIR=str(self.base / "run"), INKWELL_HEAVY_TMP=str(self.parent), INKWELL_HEAVY_SLOTS="2",
+        self.env.update(XDG_RUNTIME_DIR=str(self.base / "run"), INKWELL_SCRATCH_ROOT=str(self.parent), INKWELL_HEAVY_SLOTS="2",
                         GOTMPDIR=str(self.base / "gotmp"), INKWELL_PERF_MAX_LOAD="1000")
 
     def job(self, script=SHOW, *, exclusive=False, **extra):
@@ -100,20 +100,40 @@ class JobTmpdir(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(stable.stat().st_mode), 0o700)
 
 
+# The longest socket a Go test binds under TMPDIR: internal/instance's late runtime candidate (TMPDIR set to a
+# profile, TestHandoffFallbackCreatedLate), <os.MkdirTemp("", "oi")>/inkwell-<uid>/inkwell-<32 hex>.sock, within
+# maxSunPath (103 bytes).
+SOCKET_TAIL = f"/oi1313348379/inkwell-{os.getuid()}/inkwell-" + "0" * 32 + ".sock"
+MAX_SUN_PATH = 103
+
+
 class DiskParent(unittest.TestCase):
-    """TMP1: a job's TMPDIR lives on disk, under the scratch root of scripts/scratch.sh, whatever TMPDIR says.
-    A gremlins copy (2.6 GB) and 19 app profiles filled the 16 GB /tmp tmpfs."""
+    """TMP1: a job's TMPDIR lives on disk, in the scratch root of scripts/scratch.sh, short enough for the sockets that
+    tests bind there. Under ~/.cache/inkwell/scratch/heavy the instance tests' socket took 116 bytes: four failed."""
 
     setUp = JobTmpdir.setUp
 
-    def test_the_parent_is_the_scratch_root_and_the_slot_name_is_kept(self):
-        env = {k: v for k, v in self.env.items() if k != "INKWELL_HEAVY_TMP"}
-        env.update(TMPDIR="/tmp", XDG_CACHE_HOME=str(self.base / "cache"))
-        out = subprocess.run([str(HEAVY), "bash", "-c", 'printf "%s\\n" "$TMPDIR"'], env=env, capture_output=True,
+    def test_the_default_root_is_on_disk_and_leaves_room_for_a_socket(self):
+        env = {k: v for k, v in self.env.items() if k != "INKWELL_SCRATCH_ROOT"}
+        # A unique inkwell-job.* folder, longer than a slot's name, and never a real slot folder emptied by a test.
+        out = subprocess.run([str(HEAVY), "bash", "-c", 'printf "%s\\n" "$TMPDIR"; stat -f -c %T "$TMPDIR"'],
+                             env={**env, "TMPDIR": "/tmp", "INKWELL_TEST_NO_CACHE": "1"}, capture_output=True,
                              text=True, timeout=60, check=True)
-        used = pathlib.Path(out.stdout.splitlines()[0])
-        self.assertEqual(used.parent, self.base / "cache/inkwell/scratch/heavy")
-        self.assertEqual(used.name, "inkwell-slot.0", "a stable slot name keeps Go's test cache (CI3c)")
+        used, fstype = out.stdout.splitlines()
+        self.assertEqual(pathlib.Path(used).parent, pathlib.Path("/var/tmp"))
+        self.assertNotEqual(fstype, "tmpfs")
+        self.assertLessEqual(len(used + SOCKET_TAIL), MAX_SUN_PATH, "tests bind Unix sockets under TMPDIR")
+
+    def test_a_root_that_is_a_symlink_is_refused(self):
+        target = self.base / "elsewhere"
+        target.mkdir()
+        link = self.base / "link"
+        link.symlink_to(target)
+        out = subprocess.run([str(HEAVY), "true"], env={**self.env, "INKWELL_SCRATCH_ROOT": str(link)},
+                             capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("is not a folder", out.stderr)
+        self.assertEqual(list(target.iterdir()), [], "nothing is written through the symlink")
 
 
 class GateBypass(unittest.TestCase):

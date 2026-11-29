@@ -2464,6 +2464,31 @@
       "id": "8c5c4397dbb62f31980f1579d3f226de77ed24a1782b5863ec4033da1f399244",
       "reason": "scripts/heavy_tmpdir_test.py: gate dependency changed — TMP1 /tmp leaks (docs/plans/2026-11-29-tmp1-temp-leak.md): the fixture names its parent with INKWELL_HEAVY_TMP instead of TMPDIR (heavy.sh no longer takes TMPDIR as the parent); new class DiskParent (parent is the scratch root, slot name kept); every existing assertion unchanged",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "16053d8c19162356e27eacdd8aa897f537025eac145ec5082cdecd25a37e3876",
+      "reason": "scripts/heavy.sh: gate dependency changed — TMP1 follow-up (docs/plans/2026-11-29-tmp1-temp-leak.md): the scratch root moves from ~/.cache/inkwell/scratch to /var/tmp, on disk and as short as /tmp, because the Unix sockets tests bind under TMPDIR went past sun_path's 103 bytes (four internal/instance tests failed with c7d743c); root from scripts/scratch-lib.sh (scratch_root, reclaim_unheld); slot names, caps, slots and exclusivity unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "b8c4229dc432381100d38fad79561b8de9dfa40dfcc05b5b952638d2fa896cf1",
+      "reason": "scripts/heavy.sh: gate machinery changed — same edit (TMP1 follow-up (docs/plans/2026-11-29-tmp1-temp-leak.md): the scratch root moves from ~/.cache/inkwell/scratch to /var/tmp, on disk and as short as /tmp, because the Unix sockets tests bind under TMPDIR went past sun_path's 103 bytes (four internal/instance tests failed with c7d743c)); slot names, caps, slots and exclusivity unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "63d48f9243ecc662227e1cbc26acba6f9f6f42b620cdac96fc87cf91fe0ff6a1",
+      "reason": "scripts/heavy_tmpdir_test.py: gate dependency changed — TMP1 follow-up (docs/plans/2026-11-29-tmp1-temp-leak.md): the scratch root moves from ~/.cache/inkwell/scratch to /var/tmp, on disk and as short as /tmp, because the Unix sockets tests bind under TMPDIR went past sun_path's 103 bytes (four internal/instance tests failed with c7d743c); the fixture names its root with INKWELL_SCRATCH_ROOT; DiskParent now checks the default root is on disk and leaves the socket budget, and that a symlinked root is refused; every other assertion unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "d8c28de5aa5798fde65180b8ba2f154462482dd52fbcde3a80c71c3d9c0a0d8e",
+      "reason": "scripts/scratch.sh: gate dependency changed — TMP1 follow-up (docs/plans/2026-11-29-tmp1-temp-leak.md): the scratch root moves from ~/.cache/inkwell/scratch to /var/tmp, on disk and as short as /tmp, because the Unix sockets tests bind under TMPDIR went past sun_path's 103 bytes (four internal/instance tests failed with c7d743c); folders are /var/tmp/inkwell-scratch.<name>.XXXXXX, removal and reclaim rules unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "a742bc41bc3ee794c6b29da75bc8ea4aa5fc2e8043c33665c9fbf9e4bf9ce1a4",
+      "reason": "scripts/scratch_test.py: gate dependency changed — TMP1 follow-up (docs/plans/2026-11-29-tmp1-temp-leak.md): the scratch root moves from ~/.cache/inkwell/scratch to /var/tmp, on disk and as short as /tmp, because the Unix sockets tests bind under TMPDIR went past sun_path's 103 bytes (four internal/instance tests failed with c7d743c); the fixture creates its root (a system folder by default) and expects the inkwell-scratch. prefix; assertions unchanged",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }
