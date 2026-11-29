@@ -96,7 +96,7 @@ Ordre, sauf décision contraire de l'utilisatrice (le tableau ci-dessus donne le
    - **LK1** (complet) : verrous et suspension — décider d'abord ADR 0021 (suspension : N3, test sauté `internal/app/files_test.go:713`) et ADR 0022 (zones verrouillées : N4), puis W43 (fichiers entiers verrouillés).
    - **SH1** (standard, après LK1) : tableur — SHEET-MU-04…07 (besoin de LK1), CSV-16/17 (aperçu Typst de `csv()`), N6, ADR 0026 ; passes `ux-walkthrough` de U19, U20, U21, U22, U25, U27.
    - **PRS1** (standard) : présentations — U10 (PRS-01…03, PRS-12), U28, U34b (plein écran natif, second écran) ; PRS-09 suit les commentaires de RV1.
-5. **Solidité** : AD1, TR1 (dont la racine signée et R-TC1), BR1, NA1, UF1, PR1 (W46), RP1 (W51, W44 et son résiduel DG6), C5S-UI (qualité du lien dans le popover des personnes, plan prêt), et :
+5. **Solidité** : BLOB1 (en cours : `main` rouge), BLOB2 (total de places `max(8, 2n)` sur les pairs actifs et 32 BUSY par pair et par minute, spec §8.1 et §10.6 ; `gates/BLOB1/REVIEW.md`), AD1, TR1 (dont la racine signée et R-TC1), BR1, NA1, UF1, PR1 (W46), RP1 (W51, W44 et son résiduel DG6), C5S-UI (qualité du lien dans le popover des personnes, plan prêt), et :
    - **HB1** (HB1a, HB1b ; SI1c remplacé) : y entrent W52, W53 ; réalisé comme UX1-1 (point 4, §6 du plan UX1).
    - **OI3** (standard, bloquant R1) : bail de projet — F16 et F15 du plan OI, R-1 à R-3 de W58, points 2 et 3 de `docs/plans/2026-11-13-invite-not-admin.md`.
    - **SB2b-1g** (complet) — fusionné le 2026-11-24 (après cinq exécutions GitHub au premier essai) : le chien de garde mémoire du bac à sable comptait les pages sales et en écriture comme non récupérables : une écriture ordinaire de plus que la borne vers un fichier disque, sur un stockage vers 200 Mo/s, était tuée (`local-limit`, run GitHub 45384984242, `TestBoundCountsDirtyFileCache`). Règles S-11a/S-11b, plan `docs/plans/2026-11-24-sb2b-1g-dirty-pages.md`, porte `gates/SB2b1g.toml` (gelée après la revue DeepSeek « accepter »).
@@ -123,6 +123,7 @@ Rangement des points ouverts (INV1, 2026-11-17 ; chaque point porte son bloc à 
 | E2E1, SB2a1, CI1b | CI rouge de `main` ; `docs/plans/2026-11-14-ci1-github-ci.md`, `gates/CI1c/SIMPLIFY.md`, `docs/plans/2026-11-17-fe1-frontend-timing.md` (CI) ; tests `internal/sidecar` instables (`gates/PC1a/SIMPLIFY.md`) |
 | PU1, HP1, PC1b, CL1 | `docs/plans/2026-11-16-hp1-direct-upgrade.md`, `gates/HP1*/WITNESSES.md`, `docs/plans/2026-11-14-pc1-project-change-by-restart.md`, `gates/CL1/` |
 | TX1 | `gates/C5S`, `gates/RC1`, `gates/RL1`, `gates/SI1b` (SIMPLIFY) ; plans étape 2 (risque 5), netsim-impaired (Q5, D-SI6), c5-sound (D1), rc1-reconnect |
+| BLOB2 | `gates/BLOB1/REVIEW.md`, `gates/BLOB1/ROOTCAUSE.md`, spec du protocole §8.1 et §10.6 |
 | PT4 | plan send-path (RC9, E1, résiduels SP1), `gates/SP1b/SIMPLIFY.md`, audit d'architecture (S1-R6), netsim-impaired (critère par étape) |
 | LF1, FE1r, ML1 | plans large-files, ide-large-file-practices, typst-highlight-root-cause, t11 (STA-12, MDL-12) ; `gates/LF0a3/SIMPLIFY.md` |
 | ST1, RG1 | plans pb-paired-perf (F1, F2, F6, R3, Q1) et rg-layout-robust-guard (R1–R6) ; `gates/PB/SIMPLIFY.md` |
@@ -141,6 +142,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
+- run 46286763233 (`main`, `2e23d8f`, `internal/blob` TestServingSlotsAreReleased: a slot released only after its send, `gates/BLOB1/ROOTCAUSE.md`) and worktree `inkwell-BLOB1` → BLOB1 (fixed by this commit; delete the line once `main` is green)
 - run 45601671496 (`main`, `4147534`, `ci-e2e` WebKit red: the palette's warm open over budget on the runner) and worktree `inkwell-ci-fix2` (its diagnosis) → PAL1
 - `candidate/pc1b` (`origin`, `dc55270`): GitHub run of PC1b + WC1 R14 + CI3 /tmp before `main`; delete once `main` is pushed → PC1b
 - `agent-a8b133d4e69426085` (branch `worktree-agent-a8b133d4e69426085`, uncommitted since 2026-11-13: presence, roster colours) → PR1 (its code)

@@ -5579,3 +5579,59 @@ why = "a catalog load still running is applied after a newer switch"
 file = "frontend/src/i18n/index.ts"
 before = "  if (mine < applied || older(a)) return;"
 after = "  if (older(a)) return;"
+
+[[mutant]]
+id = "MG1"
+block = "BLOB1"
+kind = "go"
+pkg = "./internal/blob/"
+test = "TestHandOffIsBounded"
+expect = "(two requests wait, one per slot)"
+clause = "§10.6 hand-off bounded"
+why = "a slot whose reply is being sent takes two successors: a slow-reading peer queues more than one request per slot"
+[[mutant.edit]]
+file = "internal/blob/service.go"
+before = "case l != nil && len(l.next) < l.sending:"
+after = "case l != nil && len(l.next) <= l.sending:"
+
+[[mutant]]
+id = "MG2"
+block = "BLOB1"
+kind = "go"
+pkg = "./internal/blob/"
+test = "TestServingSlotsAreReleased"
+expect = "the server counted a request it had already answered"
+clause = "§8.1 answered request is not capacity"
+why = "no hand-off: a request asked once its reply arrived, before the send returned, is told Busy (main's code, CI run 46286763233)"
+[[mutant.edit]]
+file = "internal/blob/service.go"
+before = "case l != nil && len(l.next) < l.sending:"
+after = "case false:"
+
+[[mutant]]
+id = "MG3"
+block = "BLOB1"
+kind = "go"
+pkg = "./internal/blob/"
+test = "TestSlotAccountingSurvivesReleases"
+expect = "handed to a slot that is not sending"
+clause = "§10.6 hand-off only to a sending slot"
+why = "the end of a send counts up instead of down: a slot that only reads takes successors (gremlins survivor, 2026-11-29)"
+[[mutant.edit]]
+file = "internal/blob/service.go"
+before = "\t\tl.sending--\n"
+after = "\t\tl.sending++\n"
+
+[[mutant]]
+id = "MG4"
+block = "BLOB1"
+kind = "go"
+pkg = "./internal/blob/"
+test = "TestSlotAccountingSurvivesReleases"
+expect = "want Busy (the per-peer limit of 2)"
+clause = "§10.6 2 served per peer"
+why = "the load of a peer is dropped while it still holds a slot: its next requests count from zero (gremlins survivor, 2026-11-29)"
+[[mutant.edit]]
+file = "internal/blob/service.go"
+before = "if l.slots--; l.slots == 0 {"
+after = "if l.slots--; l.slots != 0 {"

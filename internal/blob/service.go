@@ -66,7 +66,8 @@ type ServiceOptions struct {
 	// Timeout bounds the wait for the answer to one request; zero means 30 s.
 	Timeout time.Duration
 	// MaxServing is how many requests are served at once; the others are
-	// answered Busy. Zero means 8.
+	// answered Busy, except one that follows a reply being sent to the same
+	// peer, which waits for its slot. Zero means 8.
 	MaxServing int
 }
 
@@ -94,8 +95,22 @@ type Service struct {
 	changed chan struct{}
 	serving int
 	busy    int
-	// servingBy counts the requests being served for each peer.
-	servingBy map[transport.PeerID]int
+	// servingBy is the serving load of each peer that has one.
+	servingBy map[transport.PeerID]*load
+}
+
+// load is what a server does for one peer: the slots it holds and the
+// requests that follow one of their replies.
+//
+// A slot is held until its reply is sent, so that a slow peer cannot make
+// reads pile up. But the peer has the reply, and may ask again, before the
+// send returns: from its side the request is over (§8.1 « Appariement »).
+// Such a request is not Busy: it takes over the slot whose reply is being
+// sent, at most one per such slot, and is served as soon as the send returns.
+type load struct {
+	slots   int    // slots held, ≤ maxServingPerPeer
+	sending int    // slots whose reply is being sent
+	next    []Want // requests waiting for a slot that is sending; len ≤ sending
 }
 
 // reqKey identifies the one request a peer may have outstanding for a blob.
@@ -139,7 +154,7 @@ func NewService(t transport.Transport, store *Store, o ServiceOptions) (*Service
 		faults:    make(map[transport.PeerID]int),
 		banned:    make(map[transport.PeerID]time.Time),
 		strikes:   make(map[transport.PeerID]int),
-		servingBy: make(map[transport.PeerID]int),
+		servingBy: make(map[transport.PeerID]*load),
 		changed:   make(chan struct{}),
 	}
 	if v.log == nil {
@@ -223,11 +238,20 @@ func (v *Service) handle(ctx context.Context, wg *sync.WaitGroup, peer transport
 			return
 		}
 		v.mu.Lock()
+		l := v.servingBy[peer]
 		var reply Message
 		switch {
-		case v.serving < v.opt.MaxServing && v.servingBy[peer] < maxServingPerPeer:
+		case v.serving < v.opt.MaxServing && (l == nil || l.slots < maxServingPerPeer):
+			if l == nil {
+				l = new(load)
+				v.servingBy[peer] = l
+			}
 			v.serving++
-			v.servingBy[peer]++
+			l.slots++
+		case l != nil && len(l.next) < l.sending:
+			l.next = append(l.next, m)
+			v.mu.Unlock()
+			return // served by the slot whose reply is being sent
 		case v.busy < maxBusyReplies:
 			v.busy++
 			reply = Busy{Hash: m.Hash, Retry: time.Second}
@@ -245,15 +269,7 @@ func (v *Service) handle(ctx context.Context, wg *sync.WaitGroup, peer transport
 			})
 			return
 		}
-		wg.Go(func() {
-			v.serve(ctx, peer, m)
-			v.mu.Lock()
-			if v.servingBy[peer]--; v.servingBy[peer] <= 0 {
-				delete(v.servingBy, peer)
-			}
-			v.serving--
-			v.mu.Unlock()
-		})
+		wg.Go(func() { v.serveSlot(ctx, peer, l, m) })
 	case Slice:
 		v.deliver(peer, m.Hash, m)
 	case Missing:
@@ -278,22 +294,46 @@ func (v *Service) deliver(peer transport.PeerID, h Hash, m Message) {
 	}
 }
 
-// serve answers one request of a peer that is allowed.
-func (v *Service) serve(ctx context.Context, peer transport.PeerID, w Want) {
-	if !v.opt.Referenced(w.Hash) {
-		v.send(ctx, peer, Missing{Hash: w.Hash})
+// serveSlot answers w with a slot of l, then each request that took the
+// slot over while its reply was being sent, and gives the slot back.
+func (v *Service) serveSlot(ctx context.Context, peer transport.PeerID, l *load, w Want) {
+	for {
+		reply := v.answer(w)
+		v.mu.Lock()
+		l.sending++
+		v.mu.Unlock()
+		v.send(ctx, peer, reply)
+		v.mu.Lock()
+		l.sending--
+		if len(l.next) > 0 {
+			w, l.next = l.next[0], l.next[1:]
+			v.mu.Unlock()
+			continue
+		}
+		v.serving--
+		if l.slots--; l.slots == 0 {
+			delete(v.servingBy, peer)
+		}
+		v.mu.Unlock()
 		return
+	}
+}
+
+// answer is the reply to one request of a peer that is allowed.
+func (v *Service) answer(w Want) Message {
+	if !v.opt.Referenced(w.Hash) {
+		return Missing{Hash: w.Hash}
 	}
 	s, err := v.store.ReadSlice(w.Hash, w.Offset, w.Length)
 	switch {
 	case err == nil:
-		v.send(ctx, peer, s)
+		return s
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrCorrupt):
-		v.send(ctx, peer, Missing{Hash: w.Hash})
+		// missing here: nothing to log
 	default:
 		v.log.Warn("blob: serving a slice", "hash", w.Hash.Short(), "err", err)
-		v.send(ctx, peer, Missing{Hash: w.Hash})
 	}
+	return Missing{Hash: w.Hash}
 }
 
 // send encodes and sends m, logging a failure.

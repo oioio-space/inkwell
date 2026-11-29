@@ -112,10 +112,20 @@ func newNet(t *testing.T) *netOf { return &netOf{t: t, net: memnet.New(1, memnet
 // join adds a peer with its own store, running a service until the test ends.
 func (n *netOf) join(id transport.PeerID, so blob.Options, o blob.ServiceOptions) *peer {
 	n.t.Helper()
+	return n.joinVia(id, so, o, nil)
+}
+
+// joinVia is join with the service's lane wrapped by wrap, if not nil.
+func (n *netOf) joinVia(id transport.PeerID, so blob.Options, o blob.ServiceOptions, wrap func(transport.Transport) transport.Transport) *peer {
+	n.t.Helper()
 	p := &peer{id: id, refs: map[blob.Hash]bool{}, denied: map[transport.PeerID]bool{}, log: new(logRecorder)}
 	p.lane = n.net.JoinBulk(id)
 	p.store, p.dir = openStore(n.t, "", so)
-	p.start(n.t, p.store, p.lane, o)
+	var lane transport.Transport = p.lane
+	if wrap != nil {
+		lane = wrap(lane)
+	}
+	p.start(n.t, p.store, lane, o)
 	return p
 }
 
