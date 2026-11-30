@@ -1,0 +1,178 @@
+# CI3g (light tier, tooling): tool installs survive GitHub's « 618 » answers (docs/plans/2026-11-30-ci3g-mise-618.md).
+# Main's run 46515463629 failed `ci` and `ci-e2e-1` at `mise install` on « Checksum mismatch »: GitHub's release
+# storage sometimes answers a download with status 618 (expired signed URL), mise only fails on 4xx/5xx and saves the
+# error body, the lockfile checksum refuses it; mise-action's cache key follows every config file, so a task edit
+# made every job download every tool. Rule: one install path, the composite .github/actions/mise-tools: mise-action
+# provides mise only, scripts/mise-install-ci.sh installs the tools and starts `mise install --locked` again only on a
+# 618 + mismatch for the same URL (3 attempts at most), everything else fails at once; mise-action then exports the
+# environment; the installed-tools cache restored and saved around it. Red on main for the right reason: the
+# composite, the script and its tests are absent, the workflows install through mise-action.
+# Caps: 120 + 20 + 120 + 60 + 60 + 300 + 60 + 30 = 770 s <= 900 s (rule G-1). No nested gate.
+raw_results = ["gates/CI3g/*", "docs/plans/2026-11-30-ci3g-mise-618.md"]
+max_minutes = 15
+
+[[criteria]]
+# The script against a stub `mise` (scripts/mise_install_ci_test.py): every case of the plan, named.
+id = "tests-py"
+command = '''set -eu
+mkdir -p .task/ci3g
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh python3 -m unittest -v scripts/mise_install_ci_test.py > .task/ci3g/unittest.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/ci3g/unittest.log").read_text()
+ok = set(re.findall(r"^(test_\w+) \(.*\) \.\.\. ok$", log, re.M))
+need = ["test_ci3g_success_at_once", "test_ci3g_618_then_success", "test_ci3g_three_618_fail",
+        "test_ci3g_mismatch_without_618_fails_at_once", "test_ci3g_618_on_another_url_fails_at_once",
+        "test_ci3g_other_failure_keeps_exit_code", "test_ci3g_arguments_and_locked_passed"]
+bad = [n for n in need if n not in ok]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"CI3g tests-py: exit {sys.argv[1]}, not ok: {bad}")
+PY'''
+
+[[criteria]]
+# The workflows: .github/actions/mise-tools is a composite whose steps are, in order, the image name, a restore of
+# ~/.local/share/mise keyed on runner.os, runner.arch, the image and hashFiles('mise.toml', 'mise.lock'), mise-action
+# with cache/install/env off, scripts/mise-install-ci.sh with the tool list, mise-action with cache/install off (the
+# environment export), a save under the same key on a cache miss; the restore and save skipped when cache is
+# "false". Jobs ci and netsim of ci.yml and both release.yml jobs use it (release with cache "false", the publish job
+# with « cosign gh »); the only other mise-action is formal-checks' (install: false, unchanged); no workflow or action
+# line outside a comment runs `mise install`.
+id = "workflow"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+act = pathlib.Path(".github/actions/mise-tools/action.yml")
+a = act.read_text() if act.is_file() else ""
+key = "mise-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.name }}-${{ hashFiles('mise.toml', 'mise.lock') }}"
+steps = re.split(r"\n    - ", a.split("\n  steps:\n", 1)[1]) if "\n  steps:\n" in a else []
+want = [('echo "name=${ImageOS:-unknown}" >> "$GITHUB_OUTPUT"', "if: inputs.cache == 'true'"), ("actions/cache/restore@", key),
+        ("jdx/mise-action@", "env: false"), ("run: scripts/mise-install-ci.sh $MISE_INSTALL_ARGS", "${{ inputs.install_args }}"),
+        ("jdx/mise-action@", "install: false"), ("actions/cache/save@", key)]
+if len(steps) != len(want):
+    bad.append(f"the composite has {len(steps)} steps, expected {len(want)}")
+for n, (s, (k1, k2)) in enumerate(zip(steps, want)):
+    if k1 not in s or k2 not in s:
+        bad.append(f"composite step {n + 1} lacks « {k1} » or « {k2} »")
+for n in (2, 4):
+    if n < len(steps) and "cache: false" not in steps[n]:
+        bad.append(f"composite step {n + 1}: mise-action without cache: false")
+if len(steps) > 2 and "install: false" not in steps[2]:
+    bad.append("composite step 3: mise-action installs")
+if len(steps) == 6 and ("if: inputs.cache == 'true'" not in steps[1]
+                        or "if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true'" not in steps[5]):
+    bad.append("the composite's restore or save is not conditioned on the cache input (and a miss)")
+use = "- uses: ./.github/actions/mise-tools"
+ci = pathlib.Path(".github/workflows/ci.yml").read_text()
+rel = pathlib.Path(".github/workflows/release.yml").read_text()
+def job_of(text, at):
+    return re.findall(r"(?m)^  ([a-z][a-z0-9-]*):$", text[:at])[-1]
+ci_users = sorted(job_of(ci, m.start()) for m in re.finditer(re.escape(use), ci))
+if ci_users != ["ci", "netsim"]:
+    bad.append(f"ci.yml jobs using mise-tools: {ci_users}, expected ci and netsim")
+ma = [job_of(ci, m.start()) for m in re.finditer(r"- uses: jdx/mise-action@", ci)]
+if ma != ["formal-checks"]:
+    bad.append(f"ci.yml calls mise-action directly in {ma}, expected only formal-checks")
+rel_uses = [rel[m.start():m.start() + 300] for m in re.finditer(re.escape(use), rel)]
+if len(rel_uses) != 2 or any('cache: "false"' not in u for u in rel_uses):
+    bad.append("release.yml: not two mise-tools steps with cache \"false\"")
+if sum("install_args: cosign gh" in u for u in rel_uses) != 1:
+    bad.append("release.yml: the publish job's mise-tools does not get « cosign gh »")
+if "jdx/mise-action@" in rel:
+    bad.append("release.yml calls mise-action directly")
+for name, text in (("ci.yml", ci), ("release.yml", rel), ("mise-tools", a)):
+    for line in text.splitlines():
+        if re.search(r"\bmise install\b", line.split("#", 1)[0]):
+            bad.append(f"{name} runs mise install: {line.strip()[:80]}")
+sys.exit(f"CI3g workflow: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The measure on GitHub: the candidate run named in gates/CI3g/GITHUB.md (« run: <id> ») is a workflow_dispatch of
+# ci.yml on a candidate/ci3g* branch whose head has this tree's workflows, composite and script; the run and its jobs
+# ci, ci-frontend, ci-e2e-1, ci-e2e-2, netsim succeeded; in each of ci, ci-e2e-1 and netsim the restore found no
+# mise-v2 cache (every tool downloaded) and the save stored one.
+id = "github"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/CI3g/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("CI3g github: gates/CI3g/GITHUB.md names no « run: <id> »")
+def api(path, raw=False):
+    out = subprocess.run(["gh", "api", *(["--allow-escape-sequences"] if raw else []), path], check=True,
+                         capture_output=True, text=True).stdout
+    return out if raw else json.loads(out)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{m.group(1)}")
+bad = []
+if run.get("path", "").split("@")[0] != ".github/workflows/ci.yml" or run.get("event") != "workflow_dispatch":
+    bad.append("not a workflow_dispatch of ci.yml")
+if not str(run.get("head_branch") or "").startswith("candidate/ci3g"):
+    bad.append(f"branch {run.get('head_branch')!r} is not candidate/ci3g*")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+files = [".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/actions/mise-tools/action.yml",
+         "scripts/mise-install-ci.sh"]
+if subprocess.run(["git", "diff", "--quiet", sha, "--", *files], capture_output=True).returncode != 0:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in {files}")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = {j["name"]: j for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+for name in ("ci", "ci-frontend", "ci-e2e-1", "ci-e2e-2", "netsim"):
+    j = jobs.get(name)
+    if not j or j.get("conclusion") != "success":
+        bad.append(f"job {name}: {j and j.get('conclusion')!r}")
+        continue
+    if name in ("ci", "ci-e2e-1", "netsim"):
+        log = re.sub(r"\x1b\[[0-9;]*m", "", api(f"{base}/jobs/{j['id']}/logs", raw=True))
+        if not re.search(r"Cache not found for input keys: mise-v2-", log):
+            bad.append(f"job {name}: the restore did not miss on mise-v2 (not a fresh install)")
+        if not re.search(r"Cache saved with key: mise-v2-", log):
+            bad.append(f"job {name}: no mise-v2 cache saved")
+sys.exit(f"CI3g github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint-sh"
+command = '''timeout -k 10 60 mise run lint:sh'''
+
+[[criteria]]
+id = "lint-actions"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# A guard: the tooling's Python tests, the new file among them (mise.toml test:py lists it).
+id = "test-py"
+command = '''set -eu
+grep -q 'scripts/mise_install_ci_test.py' mise.toml
+timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block.
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/CI3g/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("CI3g /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("CI3g /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"CI3g /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"CI3g /simplify review is empty under {heading}")
+PY'''
