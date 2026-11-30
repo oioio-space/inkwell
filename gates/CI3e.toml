@@ -1,0 +1,165 @@
+# CI3e (light tier, tooling): one rule for the base a shrink-only list is compared with
+# (docs/plans/2026-11-30-ci3e-merge-base.md). GitHub run 46364255643 (candidate/ux10b, job ci-frontend, `mise run
+# fe:check`) died on `git merge-base HEAD main` → « Not a valid object name main »: a CI checkout of any branch but
+# main has no local `main`, only `origin/main`. Rule, in scripts/guard-bases.sh only: the merge-base of HEAD with
+# `main` when that branch exists, else with `origin/main`; on main itself also HEAD's parent; fail closed (exit 1, the
+# reason on stderr) when neither ref exists, the repository is shallow, or git gives no merge-base. Both callers
+# (scripts/ux_elements.mjs, scripts/inventory.py) run it and keep no merge-base of their own. CI: the `ci` job's
+# checkout keeps `fetch-depth: 0` (every branch with full history), its comment saying why.
+# Red on main for the right reason: the helper is absent (exit 127) and ux_elements --check in a clone with only
+# origin/main dies on `git merge-base HEAD main`, as on GitHub.
+# Caps: 120 + 150 + 30 + 20 + 20 + 60 + 60 + 60 + 60 + 300 + 60 + 30 = 970 s <= 1200 s (rule G-1). No nested gate.
+raw_results = ["gates/CI3e/*"]
+max_minutes = 20
+
+[[criteria]]
+# The helper and inventory's guard_bases in throwaway clones (heavy.sh's TMPDIR, on disk): only origin/main, main
+# over origin/main, on main with its parent, neither ref, shallow, no common history; the callers hold no
+# merge-base of their own; UX1-0a's guard tests (the « no merge-base » finding among them) unchanged and green.
+id = "tests-py"
+command = '''set -eu
+mkdir -p .task/ci3e
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh python3 -m unittest -v scripts/guard_bases_test.py scripts/ux_inventory_test.py > .task/ci3e/unittest.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/ci3e/unittest.log").read_text()
+ok = set(re.findall(r"^(test_\w+) \(.*\) \.\.\. ok$", log, re.M))
+need = ["test_ci3e_only_origin_main_gives_its_merge_base", "test_ci3e_local_main_wins_over_origin_main",
+        "test_ci3e_on_main_the_parent_is_judged_too", "test_ci3e_neither_ref_fails_closed",
+        "test_ci3e_shallow_clone_fails_closed", "test_ci3e_no_common_history_fails_closed",
+        "test_ci3e_callers_keep_no_merge_base_of_their_own", "test_ux1_0a_review_no_merge_base_fails_closed"]
+bad = [n for n in need if n not in ok]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"CI3e tests-py: exit {sys.argv[1]}, not ok: {bad}")
+PY'''
+
+[[criteria]]
+# `node scripts/ux_elements.mjs --check` in a clone of this checkout with no local branch and origin/main at this
+# checkout's base (as GitHub's checkout of a candidate branch): passes; with neither ref: exit 1 with the helper's
+# reason and no stack trace. Vitest, so that it runs in ci-frontend, the job with node_modules.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/ci3e
+rm -f .task/ci3e/vitest.json
+rc=0
+(cd frontend && timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/ux/guard-bases.test.ts --reporter=json --outputFile=../.task/ci3e/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["CI3e ux_elements --check resolves its base from origin/main when there is no local main",
+        "CI3e ux_elements --check fails closed, with the reason, when neither main nor origin/main exists"]
+p = pathlib.Path(".task/ci3e/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+if bad or sys.argv[1] != "0":
+    sys.exit(f"CI3e vitest: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The real check, on this checkout, still passes.
+id = "elements"
+command = '''timeout -k 10 30 node scripts/ux_elements.mjs --check'''
+
+[[criteria]]
+# One rule in one place: the helper states it; both callers run it, name it in their docstring and keep no
+# merge-base call; the new Python test is in test:py; the `ci` job (parts checks, frontend, e2e) checks out with
+# fetch-depth 0 and its comment says the shrink-only guards need origin/main.
+id = "rule"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+h = pathlib.Path("scripts/guard-bases.sh")
+text = h.read_text() if h.is_file() else ""
+for need in ("origin/main", "--is-shallow-repository", "merge-base HEAD", "HEAD~1", "docs/plans/2026-11-30-ci3e-merge-base.md"):
+    if need not in text:
+        bad.append(f"scripts/guard-bases.sh lacks « {need} »")
+for name in ("scripts/ux_elements.mjs", "scripts/inventory.py"):
+    src = pathlib.Path(name).read_text()
+    if '"merge-base"' in src:
+        bad.append(f"{name}: still runs git merge-base itself")
+    if "guard-bases.sh" not in src:
+        bad.append(f"{name}: does not run scripts/guard-bases.sh")
+mise = pathlib.Path("mise.toml").read_text()
+if "scripts/guard_bases_test.py" not in mise:
+    bad.append("mise.toml test:py does not run scripts/guard_bases_test.py")
+ci = pathlib.Path(".github/workflows/ci.yml").read_text()
+job = ci.split("\n  ci:\n", 1)[1].split("\n  formal-checks:\n", 1)[0] if "\n  ci:\n" in ci else ""
+if "part: [checks, frontend, e2e]" not in job:
+    bad.append("ci.yml: the ci job no longer runs the frontend part")
+m = re.search(r"- uses: actions/checkout@[^\n]*\n(.*?)\n      - ", job, re.S)
+step = m.group(1) if m else ""
+if not re.search(r"^\s+fetch-depth: 0\b", step, re.M) or "origin/main" not in step:
+    bad.append("ci.yml: the ci job's checkout lacks fetch-depth: 0 with a comment naming origin/main")
+sys.exit(f"CI3e rule: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Docs: the plan (one page, with its sources) and PROGRESS names the slice.
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, sys
+bad = []
+plan = pathlib.Path("docs/plans/2026-11-30-ci3e-merge-base.md")
+text = plan.read_text() if plan.is_file() else ""
+for need in ("46364255643", "https://github.com/actions/checkout", "https://git-scm.com/docs/git-merge-base",
+             "https://git-scm.com/docs/git-rev-parse", "fail closed"):
+    if need not in text:
+        bad.append(f"the plan lacks « {need} »")
+if len(text.split()) > 900:
+    bad.append(f"the plan has {len(text.split())} words, past one page")
+if "CI3e" not in pathlib.Path("PROGRESS.md").read_text():
+    bad.append("PROGRESS.md does not name CI3e")
+sys.exit(f"CI3e docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Guards: Biome on the new Vitest file; shell, YAML and workflow lints (the helper, ci.yml).
+id = "lint-fe"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check src/ux/guard-bases.test.ts'''
+
+[[criteria]]
+id = "lint-sh"
+command = '''timeout -k 10 60 mise run lint:sh'''
+
+[[criteria]]
+id = "lint-yaml"
+command = '''timeout -k 10 60 mise run lint:yaml'''
+
+[[criteria]]
+id = "lint-actions"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# A guard: the tooling's Python tests, the new file among them.
+id = "test-py"
+command = '''timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block (check 8 « ui-elements » runs guard_bases on this checkout).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/CI3e/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("CI3e /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("CI3e /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"CI3e /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"CI3e /simplify review is empty under {heading}")
+PY'''
