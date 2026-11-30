@@ -4,7 +4,7 @@
 //   node scripts/ux_elements.mjs --write    rewrite docs/ux/elements/static.json from the sources
 //   node scripts/ux_elements.mjs --records  rewrite the machine fields of docs/ux/inventory/shell.toml
 // The walk itself is frontend/src/ux/static.ts (pure, tested by Vitest), loaded through Node's type stripping.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -40,20 +40,17 @@ const generated = () => json({ sites: listSites(sources()) });
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 /**
- * The commits a shrink-only list is judged against: the merge-base with main and, on main itself, its parent (the
- * last commit is judged too). Fails closed: a git error stops the check, it never skips the comparison.
+ * The commits a shrink-only list is judged against, by the one rule of scripts/guard-bases.sh: the merge-base of HEAD
+ * with main, else with origin/main, and on main itself its parent too. Fails closed: when the helper gives no base,
+ * the check stops with its reason, it never skips the comparison.
  */
 function bases() {
-  const mb = git("merge-base", "HEAD", "main");
-  const out = [mb];
-  if (mb === git("rev-parse", "HEAD")) {
-    try {
-      out.push(git("rev-parse", "--verify", "-q", "HEAD~1"));
-    } catch {
-      // a repository's first commit has no parent
-    }
+  const r = spawnSync("bash", [join(root, "scripts/guard-bases.sh")], { cwd: root, encoding: "utf8" });
+  if (r.status !== 0) {
+    console.error(`ux_elements: no base to compare docs/ux/elements/pending.json with: ${(r.stderr || r.error?.message || "").trim()}`);
+    process.exit(1);
   }
-  return out;
+  return r.stdout.split("\n").filter(Boolean);
 }
 
 /** A file at a commit; undefined only when the commit has no such file. */

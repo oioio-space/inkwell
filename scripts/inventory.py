@@ -447,18 +447,17 @@ def machine_fields(el, surface, sites, runtime):
             "keyboard": r.get("keyboard", "not seen"), "name": r.get("names", [])}
 
 
+GUARD_BASES = pathlib.Path(__file__).resolve().parent / "guard-bases.sh"
+
+
 def guard_bases(root):
-    """The commits a guarded list is compared with: the merge-base with main and, on main itself, its parent.
-    Fails closed: a merge-base git cannot give is a finding, never a skipped comparison."""
-    mb = git(root, "merge-base", "HEAD", "main")
-    if mb.returncode != 0:
-        return None
-    bases = [mb.stdout.strip()]
-    if bases[0] == git(root, "rev-parse", "HEAD").stdout.strip():
-        parent = git(root, "rev-parse", "--verify", "-q", "HEAD~1")
-        if parent.returncode == 0:
-            bases.append(parent.stdout.strip())
-    return bases
+    """(bases, None) or (None, reason): the commits a guarded list is compared with, by the one rule of
+    scripts/guard-bases.sh (the merge-base of HEAD with main, else with origin/main; on main also its parent).
+    Fails closed: a base the helper cannot give is a finding, never a skipped comparison."""
+    p = subprocess.run(["bash", str(GUARD_BASES)], cwd=root, capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        return None, p.stderr.strip() or f"scripts/guard-bases.sh exit {p.returncode}"
+    return p.stdout.split(), None
 
 
 def at_commit(root, commit, path):
@@ -491,9 +490,9 @@ def check_ui_guards(root, known):
     block), a value lower than the base's, a new key of `[excluded]` or `[not_visual]` (UX1-0a review, item 1)."""
     import tomllib
     elements = root / "docs/ux/elements"
-    bases = guard_bases(root)
+    bases, reason = guard_bases(root)
     if bases is None:
-        return ["docs/ux/elements: no merge-base with main to compare the guarded lists with"]
+        return [f"docs/ux/elements: no merge-base to compare the guarded lists with: {reason}"]
     found = []
     findings_path = elements / "findings.json"
     findings = json.loads(findings_path.read_text()) if findings_path.is_file() else []

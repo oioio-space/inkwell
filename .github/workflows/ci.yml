@@ -29,7 +29,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # full history so `mise run scan:secrets` (gitleaks) can scan all commits
+          # Full history of every branch: `mise run scan:secrets` (gitleaks) scans all commits, and the shrink-only
+          # lists of docs/ux/elements (scripts/guard-bases.sh, fe:check) need the merge-base of HEAD with origin/main,
+          # since a checkout of a candidate or pull-request branch has no local main (CI3e, run 46364255643).
+          fetch-depth: 0
       # Restore Go caches BEFORE mise-action (go-installed tools create read-only
       # files; restoring after would fail with "Cannot open: File exists").
       - name: Cache Go & tool caches

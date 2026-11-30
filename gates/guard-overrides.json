@@ -2524,6 +2524,36 @@
       "id": "1440aaccfbaf50cc9a0a13f6657b5710e0f842d3e5921b6454cd957ee65ecf16",
       "reason": "scripts/heavy.sh now names its systemd scope and stops it on every exit path (EXIT, INT, TERM, HUP): systemd-run --scope waited only for the command, so a detached child (Playwright's webServers, each in its own session) survived `timeout` for 68 min (block CI3d); scripts/heavy.sh - gate machinery changed",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "778c5f24d6db1c48a1e55e560a39567d09277ffe0ead40a13ff0fb4e4fb85de7",
+      "reason": "mise.toml: gate dependency changed: test:py gains scripts/guard_bases_test.py, CI3e's test; nothing else changes",
+      "decision": "docs/plans/2026-11-30-ci3e-merge-base.md"
+    },
+    {
+      "id": "329e1560c22f38e837d58ea797a0b26dc3ee0bf2e689092b611ce6f30764281a",
+      "reason": "mise.toml: timeout expression rewritten — only because the same run list gains scripts/guard_bases_test.py; no timeout value changes (word diff: one file added)",
+      "decision": "docs/plans/2026-11-30-ci3e-merge-base.md"
+    },
+    {
+      "id": "60698ed7feabfbba949eac7aff46a5c2906cd4d028b622a36a369990c844ed74",
+      "reason": "scripts/guard-bases.sh: new — the one rule for a shrink-only list's base (main, else origin/main, fail closed), CI3e",
+      "decision": "docs/plans/2026-11-30-ci3e-merge-base.md"
+    },
+    {
+      "id": "afcc966f23c37c37978c67a6e0e796bf7ea83d5172b3b1ee9c9a3c6d4787e3c3",
+      "reason": "scripts/guard_bases_test.py: new — CI3e's tests of that rule",
+      "decision": "docs/plans/2026-11-30-ci3e-merge-base.md"
+    },
+    {
+      "id": "a29a8e2f12325968ad447e3ad31ea475ad2ea6b10d8720e9cd5658bd1f63b6ec",
+      "reason": "scripts/inventory.py: guard_bases calls scripts/guard-bases.sh instead of merge-base with a local main (CI3e)",
+      "decision": "docs/plans/2026-11-30-ci3e-merge-base.md"
+    },
+    {
+      "id": "668dbd36d3b4ea643525a757391824c12a2f283fdc66668c6c9b50ab98b37aaa",
+      "reason": "scripts/ux_elements.mjs: bases() calls scripts/guard-bases.sh instead of merge-base with a local main (CI3e)",
+      "decision": "docs/plans/2026-11-30-ci3e-merge-base.md"
     }
   ]
 }
