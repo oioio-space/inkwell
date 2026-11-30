@@ -1,0 +1,196 @@
+# CI3f (light tier, tooling): the WebKit end-to-end suite in two shards (docs/plans/2026-11-30-ci3f-e2e-shards.md).
+# `ci-e2e` played the whole suite on one runner against its 35-minute cap: 28.8 min of step on main (run
+# 46351908074), cancelled at the cap on the UX1-0b candidate (run 46372247338). Rule: the `e2e` part of the `ci` job
+# runs as 2 shards (`ci-e2e-1`, `ci-e2e-2`), each with the same cap; the shard reaches Playwright through
+# INKWELL_E2E_SHARD=<current>/<total>, read by frontend/playwright.config.ts into its `shard` option, fail closed on a
+# malformed value (the empty string included), unset = the whole suite; per-shard trace artifacts. The cap is never
+# raised.
+# Red on main for the right reason: the config ignores the variable (both shard lists equal the whole list), the
+# workflow has one e2e job, no candidate run exists.
+# The GitHub measure is criterion `github`: the candidate run of this tree, each e2e job ≤ 25 min. It also proves that
+# each shard passes alone on fresh instances (no spec living off an earlier file's state), which --list cannot see.
+# Caps: 3 × 90 + 12 × 25 + 20 + 120 + 20 + 60 + 60 + 60 + 300 + 60 + 30 = 1300 s <= 1500 s (rule G-1). No nested gate.
+raw_results = ["gates/CI3f/*", "docs/plans/2026-11-30-ci3f-e2e-shards.md"]
+max_minutes = 25
+
+[[criteria]]
+# Under WebKit's project (as CI): the lists of shards 1/2 and 2/2 are disjoint, both non-empty, and their union is the
+# unsharded list; whole spec files go to one shard each (fullyParallel off). No browser is started by --list.
+# `--reporter=list`: under CI=1 the config's `github` reporter would print no test lines.
+id = "partition"
+command = '''set -eu
+mkdir -p .task/ci3f
+cd frontend
+unset INKWELL_E2E_SHARD
+list() { INKWELL_E2E_BROWSER=webkit timeout -k 10 90 ../scripts/heavy.sh ./node_modules/.bin/playwright test --list --reporter=list; }
+list > ../.task/ci3f/all.txt
+INKWELL_E2E_SHARD=1/2 list > ../.task/ci3f/s1.txt
+INKWELL_E2E_SHARD=2/2 list > ../.task/ci3f/s2.txt
+cd ..
+python3 -I - <<'PY'
+import pathlib, re, sys
+def tests(name):
+    lines = pathlib.Path(f".task/ci3f/{name}.txt").read_text().splitlines()
+    return [l.strip() for l in lines if re.match(r"^\s+\[webkit\] › ", l)]
+whole, s1, s2 = tests("all"), tests("s1"), tests("s2")
+bad = []
+if not s1 or not s2:
+    bad.append(f"an empty shard: {len(s1)} and {len(s2)} tests")
+if set(s1) & set(s2):
+    bad.append(f"{len(set(s1) & set(s2))} tests in both shards")
+if sorted(s1 + s2) != sorted(whole):
+    bad.append(f"shards hold {len(s1) + len(s2)} tests, the whole list {len(whole)}")
+files = lambda ts: {t.split(" › ")[1].split(":")[0] for t in ts}
+if files(s1) & files(s2):
+    bad.append(f"spec files split over both shards: {sorted(files(s1) & files(s2))[:5]}")
+sys.exit(f"CI3f partition: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Fail closed: a malformed INKWELL_E2E_SHARD stops the run with a message naming the variable, never a full or empty
+# run; the empty string (an empty `matrix.shard` gives « /2 ») is malformed, not unset; a lax Number/parseInt parser
+# would let 1x/2, -1/2 or 1.5/2 through.
+id = "malformed"
+command = '''set -u
+cd frontend
+for v in 0/2 3/2 a/b 1/0 2 1/2/3 " 1/2" 1x/2 -1/2 1.5/2 /2 ""; do
+  out=$(INKWELL_E2E_SHARD="$v" INKWELL_E2E_BROWSER=webkit timeout -k 10 25 ../scripts/heavy.sh ./node_modules/.bin/playwright test --list --reporter=list 2>&1) && { echo "CI3f malformed: « $v » accepted"; exit 1; }
+  printf '%s' "$out" | grep -q INKWELL_E2E_SHARD || { echo "CI3f malformed: « $v » refused without naming the variable"; exit 1; }
+done'''
+
+[[criteria]]
+# The workflow: part list kept, shard [1, 2], and under the matrix's exclude: shard 2 of checks and of frontend; the
+# exact name line giving ci (read by gh-verdict.py and frozen gates) / ci-frontend / ci-e2e-<shard>; the cap unchanged
+# at 35; INKWELL_E2E_SHARD set in the env of the e2e step only, as ${{ matrix.shard }}/<N> with N the number of
+# shards; per-shard trace artifact; the comment cites the plan.
+id = "workflow"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+ci = pathlib.Path(".github/workflows/ci.yml").read_text()
+job = ci.split("\n  ci:\n", 1)[1].split("\n  formal-checks:\n", 1)[0] if "\n  ci:\n" in ci else ""
+bad = []
+need = ["part: [checks, frontend, e2e]", "shard: [1, 2]",
+        "docs/plans/2026-11-30-ci3f-e2e-shards.md", "playwright-traces-${{ matrix.shard }}"]
+for n in need:
+    if n not in job:
+        bad.append(f"the ci job lacks « {n} »")
+ex = re.search(r"\n        exclude:\n((?:          - .*\n)+)", job)
+for part in ("checks", "frontend"):
+    if not ex or not re.search(r"^          - \{part: %s, shard: 2\}$" % part, ex.group(1), re.M):
+        bad.append(f"the matrix's exclude: does not drop shard 2 of {part}")
+name = ("    name: ${{ matrix.part == 'checks' && 'ci' || matrix.part == 'e2e' && format('ci-e2e-{0}', matrix.shard)"
+        " || format('ci-{0}', matrix.part) }}\n")
+if name not in job:
+    bad.append("the ci job's name line is not the one giving ci / ci-frontend / ci-e2e-<shard>")
+step = re.search(r"\n      - name: End-to-end[^\n]*\n        if: matrix.part == 'e2e'\n        env:\n"
+                 r"          INKWELL_E2E_SHARD: \$\{\{ matrix\.shard \}\}/(\d+)\n        run: mise run e2e\n", job)
+if not step or "INKWELL_E2E_SHARD" in job.replace(step.group(0), ""):
+    bad.append("INKWELL_E2E_SHARD is not set in, and only in, the env of the e2e step")
+shards = re.search(r"shard: \[([0-9, ]+)\]", job)
+if not step or not shards or int(step.group(1)) != len(shards.group(1).split(",")):
+    bad.append("the e2e step's INKWELL_E2E_SHARD total is not the number of shards")
+if re.findall(r"^    timeout-minutes: (\d+)$", job, re.M) != ["35"]:
+    bad.append("the ci job's cap is no longer 35")
+sys.exit(f"CI3f workflow: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The measure on GitHub: the run named in gates/CI3f/GITHUB.md (« run: <id> », from scripts/candidate.sh) is a
+# workflow_dispatch of ci.yml on a candidate/ci3f* branch whose head has this tree's ci.yml, playwright.config.ts and
+# .env.reference; ci, ci-frontend, ci-e2e-1 and ci-e2e-2 succeeded; each e2e job took at most 25 min (the headroom
+# the single job had lost).
+id = "github"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import datetime, json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/CI3f/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("CI3f github: gates/CI3f/GITHUB.md names no « run: <id> »")
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{m.group(1)}")
+bad = []
+if run.get("path", "").split("@")[0] != ".github/workflows/ci.yml" or run.get("event") != "workflow_dispatch":
+    bad.append(f"run {m.group(1)} is not a workflow_dispatch of ci.yml")
+branch = str(run.get("head_branch") or "")
+if not branch.startswith("candidate/ci3f"):
+    bad.append(f"run branch {branch!r} is not candidate/ci3f*")
+sha = str(run.get("head_sha") or "")
+if subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True).returncode != 0:
+    subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+files = [".github/workflows/ci.yml", "frontend/playwright.config.ts", ".env.reference"]
+if subprocess.run(["git", "diff", "--quiet", sha, "--", *files], capture_output=True).returncode != 0:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in {files}")
+jobs = {j["name"]: j for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+def at(s):
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+for name in ("ci", "ci-frontend", "ci-e2e-1", "ci-e2e-2"):
+    j = jobs.get(name)
+    if not j or j.get("conclusion") != "success":
+        bad.append(f"job {name}: {j and j.get('conclusion')!r}, expected success")
+    elif name.startswith("ci-e2e-"):
+        minutes = (at(j["completed_at"]) - at(j["started_at"])).total_seconds() / 60
+        print(f"{name}: {minutes:.1f} min")
+        if minutes > 25:
+            bad.append(f"job {name} took {minutes:.1f} min, over 25")
+sys.exit(f"CI3f github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The variable is declared (lint:env) and documented next to the other e2e variables; the config reads it once.
+id = "env"
+command = '''set -eu
+grep -q '^INKWELL_E2E_SHARD=' .env.reference
+grep -q 'INKWELL_E2E_SHARD' frontend/playwright.config.ts
+timeout -k 10 20 mise run lint:env'''
+[[criteria]]
+id = "lint-fe"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check playwright.config.ts'''
+
+[[criteria]]
+id = "lint-yaml"
+command = '''timeout -k 10 60 mise run lint:yaml'''
+
+[[criteria]]
+id = "lint-actions"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# A guard: the tooling's Python tests.
+id = "test-py"
+command = '''timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block (E2E3 and UX1-0b2 filed in PROGRESS). It also reads main's CI: a red main from
+# another block turns it red, accepted (main green first).
+id = "inventory"
+command = '''set -eu
+grep -q 'CI3f' PROGRESS.md
+grep -q 'E2E3' PROGRESS.md
+grep -q 'UX1-0b2' PROGRESS.md
+timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/CI3f/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("CI3f /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("CI3f /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"CI3f /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"CI3f /simplify review is empty under {heading}")
+PY'''
