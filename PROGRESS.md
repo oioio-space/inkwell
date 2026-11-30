@@ -154,11 +154,8 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 - Dependabot PRs #10 (actions) and #11 (go-minor-patch), superseding #8/#9; branch `dep2` (worktree `inkwell-dep2`) applies #10, retains #11 → DEP2
 - Dependabot PRs #12 (`dependabot/github_actions/actions-d2ddb3a63f`, `jdx/mise-action` 5.2.9 → 5.3.0) and #13 (`dependabot/go_modules/go-minor-patch-033ee89897`), applied by hand with DEP1's procedure after CI3f → DEP2
 - `UX1-0b` (local branch: `576be64` UX1-0b and `7ac7410` the resume note of 2026-11-30 08:55, over `2cce4ec`; its E1 fails on GitHub's runner, so it is pushed after UX1-0b2) → UX1-0b2
-- run 46515463629 (`main`, `2cce4ec`, `ci` and `ci-e2e-1` red at the tool install: GitHub's 618 answers, mise keeps the error body, the lock refuses it) → CI3g
-- `probe/mise-1` (`origin`, probe workflow on `2cce4ec`, never merged; delete after CI3g) → CI3g
-- `candidate/ci3g` (`origin`, run 46525944135): CI3g's measurement tree; delete once `main` is pushed → CI3g
-- `candidate/ci3f` (`origin`, run 46504496872) and `candidate/ci3f-2` (`origin`, run 46507984550): CI3f measurement trees on `5e3875d`; delete once `main` is pushed → CI3f
 - PC1b worktrees `inkwell-pc1b`, `inkwell-pc1b2` and branches `pc1b`, `pc1b2`, `pc1b-held` removed 2026-11-24 (patches, gate evidence and `pc1b-branches.bundle` in `~/inkwell-archive/2026-11-23/`)
+- Measurement branches deleted 2026-12-01 once `main` was green (`candidate/ux10b`, `candidate/ux10b-2`, `candidate/ci3f`, `candidate/ci3f-2`, `candidate/ci3g`, `probe/mise-1`): refs kept in `~/inkwell-archive/2026-11-30/remote-branches-2026-12-01.bundle`
 - Merged branches deleted 2026-11-23 (`candidate/ci2`, `candidate/dep1`, `candidate/hp1`, `candidate/sb2a1-*`, superseded Dependabot branches): refs kept in `~/inkwell-archive/2026-11-23/remote-branches-2026-11-23.bundle`
 
 **Reprise (2026-11-29, 10:15) — à lire en premier :** IV1 et son correctif (un membre réinvité épuisait les invitations ouvertes : son ticket présenté est désormais consommé ; modèle étendu, S9 ServedSpent, mutant MI20) sont sur `main`, porte `gates/IV1r.toml` verte sur ses 14 critères ; reste l'exécution candidate GitHub (SHEET-MU sous WebKit compris), puis le push ; puis CI3c (plan `docs/plans/2026-11-29-ci3c-test-cache.md`, relecture Opus d'abord), puis I18N1-a.
