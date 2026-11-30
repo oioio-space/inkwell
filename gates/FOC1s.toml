@@ -1,0 +1,491 @@
+# Supersedes gates/FOC1r.toml as a whole (2026-11-30, integrator's decision), as FOC1r superseded FOC1. FOC1r's
+# step 2 met two roots its frozen criteria could not hold:
+# 1. H-7 measured a form field's text (value or placeholder) over the whole content box: once Palette.svelte's ring is
+#    valid (FOC1r's named edit), its inset 2 px ring lies in the rows « behind » the placeholder, which fell from 3.5
+#    to 1.32 (the placeholder grey against #0461be is about 1.35:1), though the ring is 10 px from the glyphs. Rule:
+#    a single-line field's text is measured over its line box (its computed line height, `normal` = 1.2 font sizes,
+#    centred in the content box), `fieldTextBox` in src/ux/checks.ts.
+# 2. Main's CI (run 46310557155, ci-e2e, WebKit on GitHub's ubuntu runner) failed UX1-0a-E1 on values recorded in the
+#    local Playwright container (format.heading 1.58 vs 0.91, format.more 0.69 vs 1.2 …): a pixel measure depends on
+#    fonts, anti-aliasing and sub-pixel layout, and the run key `state/theme/width/engine` named no platform, so the
+#    runner was judged on the container's exact values (±0.01). Rules: a finding's run is
+#    `state/theme/width/engine/platform`; the platform comes from stated sources (`platformOf`: GitHub's documented
+#    `GITHUB_ACTIONS` and `ImageOS`, then `INKWELL_E2E_WS`, which `mise run e2e:webkit` sets for its Playwright
+#    container, then the host's OS); each engine has one recording platform (`RECORDED_PLATFORM`: chromium on
+#    `linux-host`, webkit on `pw-container`), where values compare within the kind's resolution and the list is
+#    updated; on any other platform (CI's `gh-ubuntu24`) only the facts {check, el, kind} compare: a new fact fails,
+#    a value or a vanished fact does not (the recording platform owns shrinking). `indicator-area`'s resolution is
+#    1 px: it counts whole pixels, the same in repeated runs on one platform, and anything coarser would let a ring
+#    shrink unseen; ratios and sizes keep 0.02 (two decimals, as recorded: the former ±0.01).
+# findings.json changes only as follows: every run gains its platform (chromium → `/linux-host`, webkit →
+# `/pw-container`), the only re-keyed run form; FOC1r's changes (no FOC1 entry; H-10 `indicator` re-keyed to
+# `indicator-area`; H-10 entries may vanish); every other entry, palette.input's H-7 included, keeps its merge-base
+# values. Changed criteria: findings, docs, fe-check (four FOC1s tests), e2e (FOC1s-S1, 5-part runs), e2e-webkit
+# (5-part runs), the new e2e-foreign (E1 as on CI's runner: fact mode passes), mutants-foc1 (FS1..FS5), css (allowed
+# files), simplify-report (gates/FOC1s/), plus trimmed caps. heavy.sh's scope leak stays filed → CI3.
+# Caps: 20 + 20 + 30 + 20 + 20 + (60 + 150 + 150) + (200 + 240) + 150 + (150 + 60) + (20 + 20 + 600) + (20 + 300)
+# + 240 + 120 + 60 + 30 = 2680 s <= 2700 s (rule G-1).
+# --- gates/FOC1r.toml's header, kept: ---
+# Supersedes gates/FOC1.toml as a whole (2026-11-29, integrator's decision), as UX1-0as superseded UX1-0ar.
+# Why: with the spec token in place (`--focus-ring: 2px solid var(--accent)`), UX1-0a's H-10 still filed 30 of the 31
+# stops. Root cause, measured: H-10 judged the ring by its pixels changed by at least 3:1 against `2 × 2(w + h)`, the
+# area of the bounding rectangle, and when the area was short it returned `3 × strong / need`, an area share written
+# as if it were a ratio (2.91 = 97 % of the area; 0.48 = 16 %). Chromium's own pixels of a 34 × 34 button of radius 9
+# with the spec ring at offset 2 on white: 361 changed, 264 at >= 3:1, 97 anti-aliasing pixels of the rounded corners
+# under 3:1; need 272 -> 2.91, the value filed for `format.format.bold`. W3C Understanding 2.4.13 (Focus Appearance,
+# https://www.w3.org/WAI/WCAG22/Understanding/focus-appearance.html) says pixels changed by anti-aliasing can be
+# ignored (Note 3), and gives the 2 px perimeter of a rounded rectangle as 4h + 4w - (16 - 4π)r (241 here): the ring
+# meets 2.4.13 and 1.4.11 (accent >= 5.10:1 on every surface, spec §2.2). The 0.48-0.58 values are stops under the
+# main menu opened at 640 px: `focused()` rightly counts them visible (2.4.11: content the person opened), but their
+# covered ring pixels never change and counted as missing area. So the harness is fixed, not the token.
+# Rules pinned (step plan H-10, rewritten with its sources):
+# - area: the requirement is 4h + 4w - Σ (4 - π) r_c over the host's four corners, r_c its computed border radius;
+# - pixels under 3:1 (anti-aliasing, W3C Note 3; or any other part of the indicator under 3:1) never count toward the
+#   area and never fail the stop;
+# - a shortfall is the kind `indicator-area`, measured and limit in px (strong pixels, required area), never a ratio;
+#   kind `indicator` (ratio) is retired, so its entries are RE-KEYED to `indicator-area` (the only re-keyed kind);
+# - pixels of the ring's band covered by an opened overlay (dialog, menu, listbox, open popover: the 2.4.11 list of
+#   `focused()`) are removed from both sides: the requirement is scaled by the band's uncovered share, and covered
+#   pixels never count as strong (they do not change anyway).
+# Inset rings (`outline-offset: -2px`): an inset 2 px ring on the edge is 4π ≈ 12.6 px short of the W3C area, plus its
+# anti-aliasing. Probed in Chromium (a throwaway spec, 2026-11-29, both widths): would a 2 px ring at offset 0 be
+# clipped? Sheet's `.namebox` and `.contents`: no -> offset 0. Clipped, so kept at -2px and filed for UX1-1 with the
+# spec-width question (spec §2.2 locks 2 px; W3C's remedy for an inner ring is a thicker one, not decided here):
+# `adwaita.css` `.mi` and `InsertMenu.svelte` `.entry` (each row fills `.pop-scroll`, overflow auto: clipped left and
+# right); `Preview.svelte` `.scroller` (clipped right by `.window`, overflow hidden); `ResultsTree.svelte` (rows fill
+# SearchPanel's `.results`, overflow auto, padding 0; the panel is not reachable in the app, SRC-11 and SRC-20 fixme).
+# The measured ones (main.app.toolbar, insert.format.*) are re-keyed findings of block UX1-1; all four are SIMPLIFY.md
+# residuals « → UX1-1 ». Palette.svelte:247 `outline: 2px solid var(--focus-ring)` is invalid (the token is itself a
+# shorthand: no ring at all, palette.input measured 0) -> `outline: var(--focus-ring)`.
+# Shape from gates/FOC1.toml (token, findings, e2e, e2e-webkit, lint, fe-check, inventory) and gates/UX1-0as.toml
+# (mutants, test-py, simplify-report). The previous agent's token edit was found to break mutant UX1-0a UA13's anchor
+# (`mutants.py --check` red): UA6, UA7, UA13 and UA15 may have their edit's anchors rewritten, nothing else of them.
+# Every long command is `timeout -k 10 N …/scripts/heavy.sh …`; e2e criteria exclusive; no nested gate.
+# FOC1r's caps (2650 s), superseded above. Order: `e2e` builds what `e2e-webkit` uses.
+raw_results = ["gates/FOC1r.toml", "docs/plans/2026-11-29-ux10-harness.md", "gates/FOC1s/*"]
+max_minutes = 45
+
+[[criteria]]
+# token: the spec's own text, exactly (FOC1's criterion, kept), and tokens.css differs from the merge-base by that
+# line only.
+id = "token"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+css = pathlib.Path("frontend/src/theme/tokens.css").read_text()
+decl = re.findall(r"^\s*--focus-ring\s*:\s*([^;]+);", css, re.M)
+bad = []
+if decl != ["2px solid var(--accent)"]:
+    bad.append(f"--focus-ring declarations: {decl}, want exactly ['2px solid var(--accent)']")
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+old = subprocess.run(["git", "show", f"{mb}:frontend/src/theme/tokens.css"], capture_output=True, text=True).stdout
+was = re.findall(r"^  --focus-ring:[^\n]*\n", old, re.M)
+if len(was) != 1 or css != old.replace(was[0], "  --focus-ring: 2px solid var(--accent);\n"):
+    bad.append("tokens.css: not exactly the one-line token edit against the merge-base")
+sys.exit(f"FOC1s token: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# css: the named edits and nothing else in the styles: Sheet's two fields at offset 0 (not clipped), Palette's ring
+# made valid, the four clipped inset rings byte-identical to the merge-base (kept, filed → UX1-1), and the block's
+# frontend changes inside the allowed files.
+id = "css"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, subprocess, sys
+bad = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+show = lambda f: subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True, text=True).stdout
+EDITS = {
+    "frontend/src/ui/sheet/Sheet.svelte": ("  .contents:focus-visible {\n    outline: var(--focus-ring);\n    outline-offset: -2px;\n",
+                                           "  .contents:focus-visible {\n    outline: var(--focus-ring);\n    outline-offset: 0;\n"),
+    "frontend/src/ui/command/Palette.svelte": ("  .field:focus {\n    outline: 2px solid var(--focus-ring);\n",
+                                               "  .field:focus {\n    outline: var(--focus-ring);\n"),
+}
+for f, (a, b) in EDITS.items():
+    old = show(f)
+    if old.count(a) != 1:
+        bad.append(f"{f}: the anchor not found once at the merge-base")
+    elif pathlib.Path(f).read_text() != old.replace(a, b):
+        bad.append(f"{f}: not exactly the named edit")
+KEPT = ("frontend/src/theme/adwaita.css", "frontend/src/ui/command/InsertMenu.svelte",
+        "frontend/src/preview/Preview.svelte", "frontend/src/ui/search/ResultsTree.svelte")
+bad += [f"{f}: a clipped inset ring, kept as at the merge-base (→ UX1-1), but changed" for f in KEPT if pathlib.Path(f).read_text() != show(f)]
+changed = set(subprocess.check_output(["git", "diff", "--name-only", mb, "--", "frontend"], text=True).split())
+changed |= set(subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "--", "frontend"], text=True).split())
+ALLOWED = {"frontend/src/theme/tokens.css", "frontend/src/theme/tokens.test.ts", *EDITS,
+           "frontend/src/ux/checks.ts", "frontend/src/ux/checks.test.ts"}
+bad += [f"{f}: changed outside the block's files" for f in sorted(changed)
+        if f not in ALLOWED and not f.startswith(("frontend/src/ux/testdata/", "frontend/e2e/ux/"))]
+sys.exit(f"FOC1s css: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# findings (FOC1s): every run is `…/engine/platform` with its engine's recording platform, then compared on its
+# first four parts as FOC1r did, so palette.input's H-7 keeps its merge-base values. FOC1r's text:
+# findings: no FOC1 entry and no ratio-kind H-10 entry left; each `indicator-area` entry re-keys a (H-10, el, run) the
+# merge-base filed as `indicator`, is filed to a known block other than FOC1 with a cause that says why (not the
+# token), and is in px (limit > 3, each value under it); every other entry is the merge-base's, unchanged, or gone
+# only if it is an H-10 entry (the fix may clear a stop). Red on the merge-base: its 31 FOC1 entries.
+id = "findings"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys
+sys.path.insert(0, "scripts")
+from inventory import block_ids, filed
+bad = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+was = json.loads(subprocess.check_output(["git", "show", f"{mb}:docs/ux/elements/findings.json"], text=True))
+now = json.loads(pathlib.Path("docs/ux/elements/findings.json").read_text())
+known = block_ids(pathlib.Path("PROGRESS.md").read_text())
+if sum(1 for f in was if f.get("block") == "FOC1") != 31:
+    bad.append("the merge-base does not file the 31 FOC1 entries")
+bad += [f"{f['check']} {f['el']}: still filed under FOC1 or the token" for f in now if f.get("block") == "FOC1" or f.get("cause") == "--focus-ring"]
+bad += [f"{f['check']} {f['el']}: kind « indicator » (a ratio) is retired, re-key it" for f in now if f["check"] == "H-10" and f["kind"] == "indicator"]
+REC = {"chromium": "linux-host", "webkit": "pw-container"}
+base = lambda run: "/".join(run.split("/")[:4])
+for f in now:
+    bad += [f"{f['check']} {f['el']} {run}: not state/theme/width/engine/<its engine's recording platform>" for run in f.get("runs", {})
+            if len(run.split("/")) != 5 or REC.get(run.split("/")[3]) != run.split("/")[4]]
+    f["runs"] = {base(run): v for run, v in f.get("runs", {}).items()}
+old_ind = {(f["el"], run) for f in was if f["check"] == "H-10" and f["kind"] == "indicator" for run in f.get("runs", {})}
+for f in now:
+    if f["kind"] != "indicator-area":
+        continue
+    name = f"{f['check']} {f['el']}"
+    if f["check"] != "H-10":
+        bad.append(f"{name}: indicator-area outside H-10")
+    if not filed(str(f.get("block")), known) or f.get("block") == "FOC1":
+        bad.append(f"{name}: block {f.get('block')!r} not a known block other than FOC1")
+    if not str(f.get("cause", "")).strip():
+        bad.append(f"{name}: no cause")
+    if not (isinstance(f.get("limit"), (int, float)) and f["limit"] > 3):
+        bad.append(f"{name}: limit {f.get('limit')!r} is not an area in px")
+    bad += [f"{name} {run}: {v} px not under its limit" for run, v in f.get("runs", {}).items() if not v < f.get("limit", 0)]
+    bad += [f"{name} {run}: not re-keyed from an indicator entry of the merge-base" for run in f.get("runs", {}) if (f["el"], run) not in old_ind]
+ident = lambda f: (f["check"], f["el"], f["kind"])
+old_rest = {ident(f): f for f in was if not (f["check"] == "H-10" and f["kind"] == "indicator")}
+for f in now:
+    if f["kind"] == "indicator-area":
+        continue
+    g = old_rest.get(ident(f))
+    if g is None:
+        bad.append(f"{f['check']} {f['el']} ({f['kind']}): not in the merge-base's list")
+    elif f != g:
+        bad.append(f"{f['check']} {f['el']} ({f['kind']}): changed against the merge-base")
+here = {ident(f) for f in now}
+bad += [f"{k}: a non-H-10 entry vanished" for k in old_rest if k[0] != "H-10" and k not in here]
+sys.exit(f"FOC1s findings: {len(bad)} problems: {bad[:30]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# fixture: the bold-button test runs on Chromium's real pixels, and they are what the header says: a 34 x 34 box of
+# radius 9 with the spec ring at offset 2 on white, 361 changed pixels, between the W3C area (241.1) and the
+# rectangle's (272) at >= 3:1, so the radius rule decides it (FR1), and with pixels under 3:1 (FR3).
+id = "fixture"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import json, math, pathlib, sys
+p = pathlib.Path("frontend/src/ux/testdata/foc1r-bold-chromium.json")
+bad = []
+d = json.loads(p.read_text()) if p.is_file() else {}
+want = {"engine": "chromium", "w": 34, "h": 34, "radius": 9, "offset": 2, "ring": "2px solid #0461be", "background": "#ffffff"}
+bad += [f"{k}: {d.get(k)!r}, want {v!r}" for k, v in want.items() if d.get(k) != v]
+lin = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+lum = lambda h: sum(w * lin(int(h[i:i + 2], 16) / 255) for w, i in ((0.2126, 0), (0.7152, 2), (0.0722, 4)))
+ratio = lambda a, b: (max(lum(a), lum(b)) + 0.05) / (min(lum(a), lum(b)) + 0.05)
+px = d.get("pixels", [])
+coords = {(x, y) for x, y, _, _ in px}
+strong = sum(1 for _, _, a, b in px if ratio(a, b) >= 3)
+need = 4 * 34 + 4 * 34 - (16 - 4 * math.pi) * 9
+if len(px) != 361 or len(coords) != 361 or any(a == b for _, _, a, b in px):
+    bad.append(f"{len(px)} pixels, {len(coords)} distinct, want 361 distinct changed pixels")
+if not (need <= strong < 4 * 34 + 4 * 34) or strong == len(px):
+    bad.append(f"{strong} strong pixels: want {need:.1f} <= strong < 272, and some under 3:1")
+sys.exit(f"FOC1s fixture: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# docs: the decision is written with its sources (research-first): the step plan's H-10 row states the W3C area, the
+# retired ratio, the covered pixels and names this gate and W3C's Understanding page.
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, sys
+text = pathlib.Path("docs/plans/2026-11-29-ux10-harness.md").read_text()
+row = next((l for l in text.splitlines() if l.startswith("| H-10 |")), "")
+need = ["4h + 4w − (16 − 4π)r", "indicator-area", "anti-aliasing", "overlay", "gates/FOC1r.toml"]
+bad = [f"the H-10 row lacks « {n} »" for n in need if n not in row]
+h7 = next((l for l in text.splitlines() if l.startswith("| H-7 |")), "")
+h12 = next((l for l in text.splitlines() if l.startswith("| H-12 |")), "")
+bad += [f"the H-7 row lacks « {n} »" for n in ("line box", "gates/FOC1s.toml") if n not in h7]
+bad += [f"the H-12 row lacks « {n} »" for n in ("platform", "ImageOS", "INKWELL_E2E_WS", "1 px", "gates/FOC1s.toml") if n not in h12]
+if "https://www.w3.org/WAI/WCAG22/Understanding/focus-appearance.html" not in text:
+    bad.append("the step plan does not cite W3C Understanding 2.4.13")
+sys.exit(f"FOC1s docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# fe-check: Biome on the files the block touches, svelte-check, and Vitest of src/theme and src/ux from one JSON
+# report: the five FOC1r cases and UX1-0a's H-10 tests passed (absent or skipped fails), no test failed.
+id = "fe-check"
+command = '''set -eu
+mkdir -p .task/foc1r
+rm -f .task/foc1r/vitest.json
+files=$( (git diff --name-only "$(git merge-base HEAD main)" -- frontend; git ls-files --others --exclude-standard -- frontend) | sort -u | grep -E '\.(ts|js|svelte|css|json)$' | sed 's|^frontend/||')
+test -n "$files" || { echo "FOC1s fe-check: no frontend file touched yet" >&2; exit 1; }
+cd frontend
+timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check $files
+timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json
+rc=0
+timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/theme src/ux --reporter=json --outputFile=../.task/foc1r/vitest.json || rc=$?
+cd ..
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = [
+    "FOC1r H-10 Chromium's pixels of the spec ring on a 34 px button of radius 9 pass: the W3C area 4h + 4w − (16 − 4π)r",
+    "FOC1r H-10 a square 2 px ring at offset 2 passes",
+    "FOC1r H-10 a 1 px ring fails as indicator-area, in px, its pixels under 3:1 not counted",
+    "FOC1r H-10 a 2 px ring 3 px inside the box fails",
+    "FOC1r H-10 a ring half under an opened overlay is no indicator failure",
+    "FOC1s H-7 a field with an inset 2 px ring keeps its placeholder ratio",
+    "FOC1s platform the platform comes from GitHub's runner variables, the Playwright container, or the host",
+    "FOC1s platform on the recording platform values compare exactly, indicator-area to 1 px",
+    "FOC1s platform on another platform only new facts fail, values and vanished facts do not",
+    "UX1-0a H-10 a focus stop shows a 2 px ring at 3:1 and is not hidden",
+    "UX1-0a H-10 a box-shadow ring is read for its spread and composited colour, outline auto on pixels",
+]
+p = pathlib.Path(".task/foc1r/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"FOC1s fe-check: exit {sys.argv[1]}, named {bad}, failed {failed[:20]}")
+PY'''
+
+[[criteria]]
+# End to end in Chromium, first attempt only: UX1-0a-E1 (every run measured; every finding listed and every listed one
+# found), E2 (runtime.json) and the seeds S1..S19 (each check still red on its seed), against a list with no FOC1 entry
+# and no ratio-kind H-10 entry. The run changes nothing in docs/ux/elements/, where only findings.json may differ from
+# the merge-base. Exclusive.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/foc1r
+rm -f .task/foc1r/e2e.json
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/foc1r/elements.before
+rc=0
+(cd frontend && env -u INKWELL_UX_UPDATE PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/foc1r/e2e.json INKWELL_E2E_BROWSER=chromium timeout -k 10 240 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ux/elements.spec.ts ux/harness.spec.ts --grep "UX1-0a-|FOC1s-" --reporter=json > /dev/null) || rc=$?
+snap > .task/foc1r/elements.after
+python3 -I - "$rc" .task/foc1r/e2e.json <<'PY'
+import json, pathlib, subprocess, sys
+need = ["UX1-0a-E1", "UX1-0a-E2", "FOC1s-S1"] + [f"UX1-0a-S{i}" for i in range(1, 20)]
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in need:
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if pathlib.Path(".task/foc1r/elements.before").read_text() != pathlib.Path(".task/foc1r/elements.after").read_text():
+    bad["docs/ux/elements"] = "changed by the run"
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+diff = set(subprocess.check_output(["git", "diff", "--name-only", mb, "--", "docs/ux/elements"], text=True).split())
+if diff - {"docs/ux/elements/findings.json"}:
+    bad["docs/ux/elements tracked"] = f"differs from the merge-base beyond findings.json: {sorted(diff)}"
+listed = json.loads(pathlib.Path("docs/ux/elements/findings.json").read_text())
+left = [f["el"] for f in listed if f.get("block") in ("FOC1",) or (f["check"] == "H-10" and f["kind"] == "indicator")]
+if left:
+    bad["findings.json"] = f"E1 judged against a list still holding FOC1 or ratio-kind H-10 entries: {left[:10]}"
+if any(len(run.split("/")) != 5 for f in listed for run in f.get("runs", {})):
+    bad["findings.json runs"] = "a run without its platform (state/theme/width/engine/platform)"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"FOC1s e2e: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# WebKit (the engine of the Linux build): UX1-0a-E1 under `mise run e2e:webkit`, first attempt only, against the same
+# list (no FOC1 entry, no ratio-kind H-10 entry). Exclusive.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/foc1r
+rm -f .task/foc1r/e2e-webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/foc1r/e2e-webkit.json" timeout -k 10 150 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- ux/elements.spec.ts --grep "UX1-0a-E1" --reporter=json > /dev/null || rc=$?
+python3 -I - "$rc" .task/foc1r/e2e-webkit.json <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+mine = [ok for title, ok in tests if title == "UX1-0a-E1" or title.startswith("UX1-0a-E1 ")]
+bad = {} if mine and all(mine) else {"UX1-0a-E1": "absent" if not mine else "not passing first time"}
+listed = json.loads(pathlib.Path("docs/ux/elements/findings.json").read_text())
+left = [f["el"] for f in listed if f.get("block") in ("FOC1",) or (f["check"] == "H-10" and f["kind"] == "indicator")]
+if left:
+    bad["findings.json"] = f"E1 judged against a list still holding FOC1 or ratio-kind H-10 entries: {left[:10]}"
+if any(len(run.split("/")) != 5 for f in listed for run in f.get("runs", {})):
+    bad["findings.json runs"] = "a run without its platform (state/theme/width/engine/platform)"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"FOC1s e2e-webkit: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# e2e-foreign (FOC1s, rule 2's other side, simulated): UX1-0a-E1 in Chromium with GitHub's runner variables
+# (GITHUB_ACTIONS=true, ImageOS=ubuntu24, as every hosted runner sets them), so its platform is `gh-ubuntu24`, not
+# Chromium's recording `linux-host`: its findings name that platform, values are not compared, only facts, and the run
+# passes first time; then INKWELL_UX_UPDATE on that platform is refused before any measure and changes nothing (the
+# list is written only where it is recorded). Exclusive.
+id = "e2e-foreign"
+command = '''set -eu
+mkdir -p .task/foc1s
+rm -f .task/foc1s/e2e-foreign.json .task/foc1s/e2e-foreign-update.log
+rc=0
+(cd frontend && env -u INKWELL_UX_UPDATE GITHUB_ACTIONS=true ImageOS=ubuntu24 PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/foc1s/e2e-foreign.json INKWELL_E2E_BROWSER=chromium timeout -k 10 150 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ux/elements.spec.ts --grep "UX1-0a-E1" --reporter=json > /dev/null) || rc=$?
+cp .task/ux/findings-chromium.json .task/foc1s/e2e-foreign-findings.json 2>/dev/null || true
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/foc1s/elements.before
+urc=0
+(cd frontend && env INKWELL_UX_UPDATE=1 GITHUB_ACTIONS=true ImageOS=ubuntu24 INKWELL_E2E_BROWSER=chromium timeout -k 10 60 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ux/elements.spec.ts --grep "UX1-0a-E1" --reporter=line > ../.task/foc1s/e2e-foreign-update.log 2>&1) || urc=$?
+snap > .task/foc1s/elements.after
+python3 -I - "$rc" .task/foc1s/e2e-foreign.json "$urc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+mine = [ok for title, ok in tests if title == "UX1-0a-E1" or title.startswith("UX1-0a-E1 ")]
+bad = {} if mine and all(mine) else {"UX1-0a-E1": "absent" if not mine else "not passing first time on gh-ubuntu24"}
+raw = pathlib.Path(".task/foc1s/e2e-foreign-findings.json")
+runs = {f["run"] for f in json.loads(raw.read_text())} if raw.is_file() else set()
+if not runs or any(not r.endswith("/chromium/gh-ubuntu24") for r in runs):
+    bad["platform"] = f"the run's findings do not name the runner's platform: {sorted(runs)[:3]}"
+log = pathlib.Path(".task/foc1s/e2e-foreign-update.log").read_text()
+if sys.argv[3] == "0" or "writes chromium's findings only on linux-host, not gh-ubuntu24" not in log:
+    bad["update"] = f"INKWELL_UX_UPDATE was not refused on gh-ubuntu24 (exit {sys.argv[3]})"
+if pathlib.Path(".task/foc1s/elements.before").read_text() != pathlib.Path(".task/foc1s/elements.after").read_text():
+    bad["docs/ux/elements"] = "changed by the refused update"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"FOC1s e2e-foreign: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# UX1-0a's mutants still caught (UA1..UA15, UA12 and UA13 on the real shell): each entry as at the merge-base but
+# the anchors of the H-10 code and of the token this block rewrites (UA6, UA7, UA13, UA15: before/after only; UA13
+# still empties the ring token, now from the spec's text); the whole catalogue checks clean.
+id = "mutants-ux10"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import subprocess, sys, tomllib
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+old = tomllib.loads(subprocess.check_output(["git", "show", f"{mb}:scripts/netsim/mutants.toml"], text=True))["mutant"]
+new = tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"]
+pick = lambda ms: {m["id"]: m for m in ms if m.get("block") == "UX1-0a"}
+was, now = pick(old), pick(new)
+bad = []
+if set(was) != set(now):
+    bad.append(f"UX1-0a ids differ: {sorted(set(was) ^ set(now))}")
+for i, m in now.items():
+    o = was.get(i, {})
+    if {k: v for k, v in m.items() if k != "edit"} != {k: v for k, v in o.items() if k != "edit"}:
+        bad.append(f"{i}: fields other than its edit changed")
+    if i not in ("UA6", "UA7", "UA13", "UA15") and m.get("edit") != o.get("edit"):
+        bad.append(f"{i}: edit changed")
+ua13 = now.get("UA13", {}).get("edit", [{}])
+if ua13 != [{"file": "frontend/src/theme/tokens.css", "before": "  --focus-ring: 2px solid var(--accent);", "after": "  --focus-ring: none;"}]:
+    bad.append(f"UA13: not the spec token emptied: {ua13}")
+sys.exit(f"FOC1s mutants-ux10: {bad}" if bad else 0)
+PY
+timeout -k 10 20 python3 -I scripts/netsim/mutants.py --check
+timeout -k 10 600 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py UX1-0a UA1 UA2 UA3 UA4 UA5 UA6 UA7 UA8 UA9 UA10 UA11 UA12 UA13 UA14 UA15'''
+
+[[criteria]]
+# One mutant per new rule (block FOC1, kind vitest on src/ux/checks.ts, each caught by its named FOC1r test):
+# FR1 the corners' radii ignored (the rectangle's area required) -> the bold test; FR2 pixels under 3:1 counted
+# toward the area -> the 1 px ring test; FR3 pixels under 3:1 failing the stop -> the bold test; FR4 the shortfall
+# reported as a ratio or under another kind -> the 1 px ring test; FR5 the covered pixels kept in the requirement ->
+# the half-covered test. FOC1s adds FS1 H-7 over the content box -> the inset-ring field test; FS2 values compared on
+# every platform -> the other-platform test; FS3 a new fact let through on another platform -> the same; FS4
+# indicator-area's resolution widened to 4 px -> the recording-platform test; FS5 GitHub's runner variables ignored
+# -> the platform test.
+id = "mutants-foc1"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "FOC1"}
+WANT = {"FR1": "FOC1r H-10 Chromium's pixels", "FR2": "FOC1r H-10 a 1 px ring", "FR3": "FOC1r H-10 Chromium's pixels",
+        "FR4": "FOC1r H-10 a 1 px ring", "FR5": "FOC1r H-10 a ring half under",
+        "FS1": "FOC1s H-7 a field with an inset", "FS2": "FOC1s platform on another platform",
+        "FS3": "FOC1s platform on another platform", "FS4": "FOC1s platform on the recording platform",
+        "FS5": "FOC1s platform the platform comes from"}
+bad = []
+for mid, test in WANT.items():
+    m = ms.get(mid, {})
+    if (m.get("kind") != "vitest" or m.get("retired") or m.get("test") != "frontend/src/ux/checks.test.ts"
+            or not m.get("name", "").startswith(test)
+            or any(e.get("file") not in ("frontend/src/ux/checks.ts", "frontend/e2e/ux/collect.ts") for e in m.get("edit", [{}]))):
+        bad.append(mid)
+sys.exit(f"FOC1s mutants-foc1: entries missing or wrong: {bad}" if bad else 0)
+PY
+timeout -k 10 300 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py FOC1 FR1 FR2 FR3 FR4 FR5 FS1 FS2 FS3 FS4 FS5'''
+
+[[criteria]]
+# A guard: green on the unchanged tree.
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# A guard: the tooling's Python tests (inventory's filed(), the state generator).
+id = "test-py"
+command = '''timeout -k 10 120 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block (the four kept inset rings among them, « → UX1-1 » in SIMPLIFY.md).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written, and it carries the four clipped inset rings as residuals for UX1-1 with the
+# spec-width question.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/FOC1s/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("FOC1s /simplify review evidence is absent")
+text = report.read_text()
+lines = text.splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("FOC1s /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"FOC1s /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"FOC1s /simplify review is empty under {heading}")
+for site in ("adwaita.css", "InsertMenu.svelte", "Preview.svelte", "ResultsTree.svelte"):
+    if not any(site in l and "→ UX1-1" in l and "2 px" in l for l in lines):
+        sys.exit(f"FOC1s /simplify review lacks the residual line for {site} (« → UX1-1 », the 2 px question)")
+PY'''
