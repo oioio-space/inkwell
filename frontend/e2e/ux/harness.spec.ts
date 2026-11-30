@@ -266,6 +266,24 @@ test("UX1-0a-R5 a field's placeholder, value and border are measured", async ({ 
   expect(has(c, "H-7", "seed.value", /contrast/)).toBe(true);
 });
 
+test("FOC1s-S1 a focused field with an inset 2 px ring keeps its placeholder ratio", async ({
+  browser,
+}) => {
+  // Two identical fields, a placeholder at about 3:1; the first holds the focus, its inset ring on its edge rows
+  // (the palette's field): its placeholder's measure is the unfocused one's (H-7 over the line box, FOC1s).
+  const c = await measure(
+    browser,
+    `<style>input{height:36px;padding:0 10px;border:0;background:#f0f0f0;font:15px sans-serif}
+     input::placeholder{color:#8a8a8a} input:focus{outline:2px solid #0461be;outline-offset:-2px}</style>
+     <input data-el="seed.ringed" aria-label="Avec anneau" placeholder="Indice" autofocus>
+     <input data-el="seed.plain" aria-label="Sans anneau" placeholder="Indice">`,
+  );
+  const ratio = (el: string) =>
+    c.findings.find((f) => f.check === "H-7" && f.el === el && f.kind === "contrast")?.measured;
+  expect(ratio("seed.plain")).toBeGreaterThan(2);
+  expect(ratio("seed.ringed")).toBe(ratio("seed.plain"));
+});
+
 test("UX1-0a-R6 text drawn by ::before is measured", async ({ browser }) => {
   const c = await measure(
     browser,

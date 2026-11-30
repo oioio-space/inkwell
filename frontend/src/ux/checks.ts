@@ -18,8 +18,8 @@ export interface Finding {
   el: string;
   run: string;
   /**
-   * What was measured, so one key never mixes two meanings (UX1-0a review): a ratio (`contrast`, `indicator`), a size
-   * (`target`), a count (`arrows`), or a fact with no measure (`unmeasured`, `no-name`, `label-in-name`, `tooltip`,
+   * What was measured, so one key never mixes two meanings (UX1-0a review): a ratio (`contrast`), a size (`target`), an
+   * area in px (`indicator-area`, FOC1r), a count (`arrows`), or a fact with no measure (`unmeasured`, `no-name`, `label-in-name`, `tooltip`,
    * `hidden`, `unreachable`, `axe:<rule>`, `uf2`).
    */
   kind: string;
@@ -29,7 +29,7 @@ export interface Finding {
 }
 
 /** The kinds whose value is a measure: a listed value may tighten, never get worse. The others are facts. */
-export const MEASURED = new Set(["contrast", "indicator", "target", "arrows"]);
+export const MEASURED = new Set(["contrast", "indicator-area", "target", "arrows"]);
 
 const lin = (v: number) => {
   const s = v / 255;
@@ -233,26 +233,25 @@ export function changedPixels(
 }
 
 /**
- * 2.4.13's measure, adopted for H-10: the indicator is the pixels focus changes, judged by the contrast between the
- * same pixel unfocused and focused; at least the area of a 2 px perimeter must change by 3:1. The value is the
- * lowest contrast of the strong pixels when there are enough, else 3:1 scaled by the share there is (a loop, not a
- * spread: a region can hold more pixels than a call's arguments).
+ * The area of a 2 CSS px perimeter of a box (H-10, W3C Understanding 2.4.13): 4h + 4w for a rectangle, less
+ * (4 − π) r for each corner of radius r (4h + 4w − (16 − 4π)r when the four are equal). A radius never exceeds half
+ * a side.
  */
-export function indicatorContrast(
-  changed: readonly (readonly [Rgba, Rgba])[],
-  perimeter: number,
-): number {
+export function requiredArea(w: number, h: number, radii: readonly number[]): number {
+  let area = 4 * w + 4 * h;
+  for (const r of radii) area -= (4 - Math.PI) * Math.min(Math.max(r, 0), w / 2, h / 2);
+  return area;
+}
+
+/**
+ * 2.4.13's measure, adopted for H-10: the pixels focus changes by at least 3:1 between the same pixel unfocused and
+ * focused. A pixel under 3:1 (the anti-aliasing of an edge, W3C's Note 3, or a part of the indicator under 3:1)
+ * neither counts nor fails.
+ */
+export function strongPixels(changed: readonly (readonly [Rgba, Rgba])[]): number {
   let strong = 0;
-  let min = Number.POSITIVE_INFINITY;
-  for (const [a, b] of changed) {
-    const r = ratio(a, b);
-    if (r >= NON_TEXT) {
-      strong++;
-      if (r < min) min = r;
-    }
-  }
-  const need = 2 * perimeter;
-  return strong >= need ? round(min) : round((NON_TEXT * strong) / need);
+  for (const [a, b] of changed) if (ratio(a, b) >= NON_TEXT) strong++;
+  return strong;
 }
 
 /** One Tab stop as the walk met it. */
@@ -260,13 +259,22 @@ export interface Stop {
   el: string;
   /** 2.4.11: centre inside the window and hitting the element (an overlay the person opened aside). */
   visible: boolean;
-  /** The pixels focus changed in the host's region, unfocused then focused, other elements' left out. */
+  /** The pixels focus changed in the host's region, unfocused then focused, other elements' and covered ones left out. */
   changed: readonly (readonly [Rgba, Rgba])[];
-  /** The perimeter of the host's box, in px. */
-  perimeter: number;
+  /** The host's box, in px. */
+  w: number;
+  h: number;
+  /** Its computed corner radii in px (top left, top right, bottom right, bottom left). */
+  radii: readonly number[];
+  /** The share of the ring's band under an overlay the person opened (a menu, a dialog), in [0, 1]. */
+  covered: number;
 }
 
-/** H-10: an indicator of a 2 px perimeter changed by 3:1, on pixels (outline, shadow, background alike), not hidden. */
+/**
+ * H-10: the pixels changed by 3:1 cover at least the area of a 2 px perimeter (outline, shadow, background alike),
+ * less the share an opened overlay covers (its pixels cannot change: they leave both sides), and the stop is not
+ * hidden. A shortfall is an area in px (`indicator-area`), never a ratio.
+ */
 export function focusFindings(s: Stop, run: string): Finding[] {
   const out: Finding[] = [];
   if (!s.visible)
@@ -279,16 +287,17 @@ export function focusFindings(s: Stop, run: string): Finding[] {
       limit: 1,
       detail: "focus stop hidden (2.4.11)",
     });
-  const c = indicatorContrast(s.changed, s.perimeter);
-  if (c < NON_TEXT)
+  const need = round(requiredArea(s.w, s.h, s.radii) * (1 - s.covered));
+  const strong = strongPixels(s.changed);
+  if (strong < need)
     out.push({
       check: "H-10",
       el: s.el,
       run,
-      kind: "indicator",
-      measured: c,
-      limit: NON_TEXT,
-      detail: `focus: the indicator changes its pixels by ${c}:1 < 3:1 over a 2 px perimeter`,
+      kind: "indicator-area",
+      measured: strong,
+      limit: need,
+      detail: `focus: the indicator changes ${strong} px by 3:1 < ${need} px, the area of a 2 px perimeter`,
     });
   return out;
 }
@@ -298,6 +307,19 @@ export function intersects(a: readonly number[], b: readonly number[]): boolean 
   const [al = 0, at = 0, ar = 0, ab = 0] = a;
   const [bl = 0, bt = 0, br = 0, bb = 0] = b;
   return al < br && bl < ar && at < bb && bt < ab;
+}
+
+/**
+ * H-7 (FOC1s): the pixels behind a single-line field's text (its value or placeholder) are those of its line box,
+ * `lineHeight` tall and centred in the content box `[l, t, r, b]`, not the whole content box: a field's own inset
+ * focus ring or rounded edge above and below the line is not behind its text.
+ */
+export function fieldTextBox(box: readonly number[], lineHeight: number): number[] {
+  const [l = 0, t = 0, r = 0, b = 0] = box;
+  const mid = (t + b) / 2;
+  const top = Math.max(t, Math.floor(mid - lineHeight / 2));
+  const bottom = Math.min(b, Math.ceil(mid + lineHeight / 2));
+  return [l, top, r, bottom];
 }
 
 /** One accessible node of a run (H-5). */
@@ -345,8 +367,40 @@ export interface Listed {
   filed?: string;
 }
 
-/** The engine of a run (`state/theme/width/engine`). */
+/** The engine of a run (`state/theme/width/engine`, and `/platform` in findings.json). */
 export const engineOf = (run: string) => run.split("/")[3] ?? "";
+
+/** The platform of a finding's run (`state/theme/width/engine/platform`, FOC1s); empty for a 4-part key. */
+export const platformOfRun = (run: string) => run.split("/")[4] ?? "";
+
+/**
+ * Where the browser that measures runs (FOC1s): fonts, anti-aliasing and sub-pixel layout differ from one to another,
+ * so a pixel measure is exact only where it was recorded. Stated sources, in order: GitHub Actions' runner variables
+ * (`GITHUB_ACTIONS`, `ImageOS`, documented for every hosted runner), then the Playwright container that
+ * `mise run e2e:webkit` starts (it sets `INKWELL_E2E_WS`), then the host's OS.
+ */
+export function platformOf(env: Readonly<Record<string, string | undefined>>, os: string): string {
+  if (env.GITHUB_ACTIONS === "true") return `gh-${env.ImageOS ?? "unknown"}`;
+  if (env.INKWELL_E2E_WS) return "pw-container";
+  return `${os}-host`;
+}
+
+/**
+ * The platform on which each engine's findings are recorded (FOC1s): Chromium on the developer's Linux host, WebKit
+ * in the Playwright container (Playwright's WebKit does not run on Fedora). Only there are values exact.
+ */
+export const RECORDED_PLATFORM: Readonly<Record<string, string>> = {
+  chromium: "linux-host",
+  webkit: "pw-container",
+};
+
+/**
+ * The resolution of a measure (FOC1s): two values closer than it are the same. A ratio or a size keeps 0.02 (two
+ * decimals, as recorded). `indicator-area` is a count of whole pixels, the same in repeated runs on one platform:
+ * its resolution is 1 px, so a change of one pixel is a change, and nothing coarser lets a ring shrink unseen.
+ */
+export const RESOLUTION: Readonly<Record<string, number>> = { "indicator-area": 1 };
+const tolerance = (kind: string) => (RESOLUTION[kind] ?? 0.02) / 2;
 
 const keyOf = (check: string, el: string, kind: string, run: string) =>
   `${check}|${el}|${kind}|${run}`;
@@ -365,28 +419,49 @@ function worst(found: readonly Finding[]): Map<string, Finding> {
 /**
  * H-12, in E1: per check, element, kind and run, a finding not listed fails, a listed one no longer found fails, a
  * measure that got worse fails, and one that got better fails too until the list is tightened (it only shrinks).
- * Only the runs of the engines measured are compared (WebKit's run does not judge Chromium's entries).
+ * Only the runs of the engines measured are compared (WebKit's run does not judge Chromium's entries). With a
+ * `platform` (FOC1s): values compare only on the engine's recording platform; elsewhere (CI's runner) only the facts
+ * {check, el, kind} do: a new fact fails, a value or a vanished fact does not (the recording platform shrinks the
+ * list).
  */
 export function compareFindings(
   found: readonly Finding[],
   listed: readonly Listed[],
   engines: ReadonlySet<string>,
+  platform?: string,
 ): string[] {
   const bad: string[] = [];
+  const exact = (engine: string) =>
+    platform === undefined || RECORDED_PLATFORM[engine] === platform;
+  const fact = (f: { check: string; el: string; kind: string }, engine: string) =>
+    `${f.check}|${f.el}|${f.kind}|${engine}`;
   const want = new Map<string, number>();
+  const facts = new Set<string>();
   for (const l of listed)
-    for (const [run, v] of Object.entries(l.runs))
-      if (engines.has(engineOf(run))) want.set(keyOf(l.check, l.el, l.kind, run), v);
+    for (const [run, v] of Object.entries(l.runs)) {
+      const engine = engineOf(run);
+      if (!engines.has(engine)) continue;
+      if (!exact(engine)) facts.add(fact(l, engine));
+      else if (platform === undefined || platformOfRun(run) === platform)
+        want.set(keyOf(l.check, l.el, l.kind, run), v);
+    }
   const got = worst(found);
   for (const [key, f] of got) {
+    if (!exact(engineOf(f.run))) {
+      if (!facts.has(fact(f, engineOf(f.run))))
+        bad.push(`new finding ${f.check} ${f.el} (${f.kind}) on ${platform}: ${f.detail}`);
+      got.delete(key);
+      continue;
+    }
     const v = want.get(key);
+    const tol = tolerance(f.kind);
     if (v === undefined)
       bad.push(`new finding ${f.check} ${f.el} (${f.kind}) in ${f.run}: ${f.detail}`);
-    else if (MEASURED.has(f.kind) && f.measured < v - 0.01)
+    else if (MEASURED.has(f.kind) && f.measured < v - tol)
       bad.push(
         `finding ${f.check} ${f.el} (${f.kind}) in ${f.run} got worse: ${f.measured} < ${v} (${f.detail})`,
       );
-    else if (MEASURED.has(f.kind) && f.measured > v + 0.01)
+    else if (MEASURED.has(f.kind) && f.measured > v + tol)
       bad.push(
         `finding ${f.check} ${f.el} (${f.kind}) in ${f.run} improved: ${f.measured} > ${v}, tighten the list`,
       );

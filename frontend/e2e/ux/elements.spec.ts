@@ -8,7 +8,14 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "@playwright/test";
-import { compareFindings, type Finding, type Listed, shrinkList } from "../../src/ux/checks";
+import {
+  compareFindings,
+  type Finding,
+  type Listed,
+  platformOf,
+  RECORDED_PLATFORM,
+  shrinkList,
+} from "../../src/ux/checks";
 import { expect, test } from "../fixtures";
 import { editor } from "../helpers";
 import { startInstance, stopInstance } from "../instance";
@@ -137,6 +144,12 @@ test("UX1-0a-E1 every run of states.toml on the shell: every node has a data-el,
 }, info) => {
   test.setTimeout(600_000);
   const engine = info.project.name;
+  const platform = platformOf(process.env, process.platform);
+  // The list is written only where its values are recorded (FOC1s), before anything is measured.
+  if (UPDATE && RECORDED_PLATFORM[engine] !== platform)
+    throw new Error(
+      `INKWELL_UX_UPDATE writes ${engine}'s findings only on ${RECORDED_PLATFORM[engine]}, not ${platform}`,
+    );
   const opts = { excluded: excluded(), each: eachLiterals(), hosts: focusHosts() };
   const captures = new Map<string, Capture>();
   const problems: string[] = [];
@@ -148,7 +161,8 @@ test("UX1-0a-E1 every run of states.toml on the shell: every node has a data-el,
     await page.context().close();
     captures.set(key, c);
     problems.push(...c.problems);
-    findings.push(...c.findings);
+    // A finding's run names its platform (FOC1s): values compare only where they were recorded.
+    findings.push(...c.findings.map((f) => ({ ...f, run: `${f.run}/${platform}` })));
   }
   const listedPath = resolve(ELEMENTS, "findings.json");
   const listed = JSON.parse(readFileSync(listedPath, "utf8")) as Listed[];
@@ -186,7 +200,7 @@ test("UX1-0a-E1 every run of states.toml on the shell: every node has a data-el,
           (f) =>
             `new finding ${f.check} ${f.el} (${f.kind}) in ${f.run}, to file by hand: ${f.detail}`,
         )
-      : compareFindings(findings, listed, engines)),
+      : compareFindings(findings, listed, engines, platform)),
   ];
   expect(bad, bad.join("\n")).toEqual([]);
 });

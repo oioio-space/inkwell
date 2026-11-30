@@ -5713,8 +5713,8 @@ clause = "UX1-0a H-10"
 why = "half the indicator area accepted: a 1 px ring passes"
 [[mutant.edit]]
 file = "frontend/src/ux/checks.ts"
-before = "return strong >= need ? round(min) : round((NON_TEXT * strong) / need);"
-after = "return strong >= need / 2 ? round(min) : round((NON_TEXT * strong) / need);"
+before = "  if (strong < need)\n"
+after = "  if (strong < need / 2)\n"
 
 [[mutant]]
 id = "UA7"
@@ -5808,7 +5808,7 @@ clause = "UX1-0a-E1"
 why = "the focus ring token emptied: no ring on any stop"
 [[mutant.edit]]
 file = "frontend/src/theme/tokens.css"
-before = "  --focus-ring: 2px solid color-mix(in srgb, var(--accent-bg) 75%, transparent);"
+before = "  --focus-ring: 2px solid var(--accent);"
 after = "  --focus-ring: none;"
 
 [[mutant]]
@@ -5836,3 +5836,133 @@ why = "another element's pixels (a tooltip shown on focus) counted as the indica
 file = "frontend/src/ux/checks.ts"
 before = "for (const [i, a, b] of pairs) if (!foreign.has(i)) out.push([a, b]);"
 after = "for (const [, a, b] of pairs) out.push([a, b]);"
+
+[[mutant]]
+id = "FR1"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1r H-10 Chromium's pixels of the spec ring on a 34 px button of radius 9 pass: the W3C area 4h + 4w − (16 − 4π)r"
+clause = "FOC1r H-10"
+why = "the corners' radii ignored: the rectangle's area 4h + 4w required of a rounded box"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "  for (const r of radii) area -= (4 - Math.PI) * Math.min(Math.max(r, 0), w / 2, h / 2);"
+after = "  for (const r of radii) area -= 0 * r;"
+
+[[mutant]]
+id = "FR2"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1r H-10 a 1 px ring fails as indicator-area, in px, its pixels under 3:1 not counted"
+clause = "FOC1r H-10"
+why = "pixels under 3:1 (anti-aliasing) counted toward the area"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "  for (const [a, b] of changed) if (ratio(a, b) >= NON_TEXT) strong++;"
+after = "  for (const [a, b] of changed) if (ratio(a, b) >= 1) strong++;"
+
+[[mutant]]
+id = "FR3"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1r H-10 Chromium's pixels of the spec ring on a 34 px button of radius 9 pass: the W3C area 4h + 4w − (16 − 4π)r"
+clause = "FOC1r H-10"
+why = "pixels under 3:1 (anti-aliasing) fail the stop"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "  if (strong < need)\n"
+after = "  if (strong < need || strong < s.changed.length)\n"
+
+[[mutant]]
+id = "FR4"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1r H-10 a 1 px ring fails as indicator-area, in px, its pixels under 3:1 not counted"
+clause = "FOC1r H-10"
+why = "the shortfall reported as a ratio (3:1 scaled by the share), not an area in px"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "      measured: strong,\n"
+after = "      measured: round((NON_TEXT * strong) / need),\n"
+
+[[mutant]]
+id = "FR5"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1r H-10 a ring half under an opened overlay is no indicator failure"
+clause = "FOC1r H-10"
+why = "the pixels under an opened overlay kept in the requirement"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "  const need = round(requiredArea(s.w, s.h, s.radii) * (1 - s.covered));"
+after = "  const need = round(requiredArea(s.w, s.h, s.radii));"
+
+[[mutant]]
+id = "FS1"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1s H-7 a field with an inset 2 px ring keeps its placeholder ratio"
+clause = "FOC1s"
+why = "a field's text measured over its whole content box, its inset ring « behind » it"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "  return [l, top, r, bottom];"
+after = "  return [l, t, r, b];"
+
+[[mutant]]
+id = "FS2"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1s platform on another platform only new facts fail, values and vanished facts do not"
+clause = "FOC1s"
+why = "values compared exactly on every platform (CI judged on the container's values)"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "    platform === undefined || RECORDED_PLATFORM[engine] === platform;"
+after = "    true;"
+
+[[mutant]]
+id = "FS3"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1s platform on another platform only new facts fail, values and vanished facts do not"
+clause = "FOC1s"
+why = "a new fact let through on another platform"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "      if (!facts.has(fact(f, engineOf(f.run))))"
+after = "      if (false)"
+
+[[mutant]]
+id = "FS4"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1s platform on the recording platform values compare exactly, indicator-area to 1 px"
+clause = "FOC1s"
+why = "indicator-area's resolution widened to 4 px: a ring 1 px smaller passes"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "export const RESOLUTION: Readonly<Record<string, number>> = { \"indicator-area\": 1 };"
+after = "export const RESOLUTION: Readonly<Record<string, number>> = { \"indicator-area\": 4 };"
+
+[[mutant]]
+id = "FS5"
+block = "FOC1"
+kind = "vitest"
+test = "frontend/src/ux/checks.test.ts"
+name = "FOC1s platform the platform comes from GitHub's runner variables, the Playwright container, or the host"
+clause = "FOC1s"
+why = "GitHub's runner variables ignored: the runner taken for the host"
+[[mutant.edit]]
+file = "frontend/src/ux/checks.ts"
+before = "  if (env.GITHUB_ACTIONS === \"true\") return `gh-${env.ImageOS ?? \"unknown\"}`;"
+after = "  if (false) return `gh-${env.ImageOS ?? \"unknown\"}`;"

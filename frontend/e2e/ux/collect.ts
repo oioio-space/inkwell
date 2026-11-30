@@ -198,6 +198,8 @@ export interface RawText {
   nonText: boolean;
   /** Why its pixels cannot be read: covered by another element, under an infinite animation. */
   unmeasured?: string;
+  /** A single-line field's text: its line height, the box being the content box (FOC1s, `fieldTextBox`). */
+  lineHeight?: number;
 }
 
 /**
@@ -314,6 +316,7 @@ export function collectTexts(args: { excluded: string[]; animated: number[][] })
     color: string,
     s: CSSStyleDeclaration,
     nonText = false,
+    lineHeight?: number,
   ) => {
     if (!big(box)) return;
     const reason = why(box, e);
@@ -329,6 +332,7 @@ export function collectTexts(args: { excluded: string[]; animated: number[][] })
       disabled: !!e.closest(":disabled, [aria-disabled=true]"),
       nonText,
       ...(reason ? { unmeasured: reason } : {}),
+      ...(lineHeight ? { lineHeight } : {}),
     });
   };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -363,8 +367,13 @@ export function collectTexts(args: { excluded: string[]; animated: number[][] })
         ],
         e,
       );
-      if (value) push(e, box, s.color, s);
-      else if (hint) push(e, box, getComputedStyle(e, "::placeholder").color, s);
+      // A single-line field's text sits on one line: `normal` is taken as 1.2 font sizes (CSS 2.1's usual value).
+      const line =
+        e instanceof HTMLInputElement
+          ? Number.parseFloat(s.lineHeight) || 1.2 * Number.parseFloat(s.fontSize)
+          : undefined;
+      if (value) push(e, box, s.color, s, false, line);
+      else if (hint) push(e, box, getComputedStyle(e, "::placeholder").color, s, false, line);
       // A field's border against what is next to it (1.4.11): a band just outside the box.
       if (
         e.type !== "hidden" &&
@@ -511,7 +520,8 @@ export interface FocusRegion {
   clip: { x: number; y: number; width: number; height: number };
   /** The host's box in the clip's coordinates `[l, t, r, b]`. */
   box: number[];
-  perimeter: number;
+  /** The host's computed corner radii (top left, top right, bottom right, bottom left), in px. */
+  radii: number[];
 }
 
 /**
@@ -579,11 +589,20 @@ export function prepareFocus(args: { hosts: string[] }): FocusRegion[] {
         );
     const i = Number(e.getAttribute("data-ux"));
     store.set(i, { host, w: width, h: height, x, y, tops, step, cols });
+    const hs = getComputedStyle(host);
+    // A radius is its horizontal value (`9px` or `9px 4px`); a percentage is of the box's width.
+    const radius = (v: string) =>
+      v.endsWith("%") ? (Number.parseFloat(v) / 100) * r.width : Number.parseFloat(v) || 0;
     out.push({
       i,
       clip: { x, y, width, height },
       box: [r.left - x, r.top - y, r.right - x, r.bottom - y],
-      perimeter: 2 * (r.width + r.height),
+      radii: [
+        hs.borderTopLeftRadius,
+        hs.borderTopRightRadius,
+        hs.borderBottomRightRadius,
+        hs.borderBottomLeftRadius,
+      ].map(radius),
     });
   }
   (window as unknown as { __uxFocus?: unknown }).__uxFocus = { store, idOf };
@@ -626,6 +645,47 @@ export function foreignPixels(args: { i: number; changed: number[] }): number[] 
       out.push(k);
   }
   return out;
+}
+
+/** What 2.4.11 lets cover a focused element: content the person opened. Sent to `coveredBand` as data. */
+export const OPENED =
+  "dialog[open], [role=dialog], [role=menu], [role=listbox], [popover]:popover-open";
+
+/**
+ * The ring's band of a focused stop (H-10, FOC1r): the pixels from 2 px inside the host's box to `ext` px outside it,
+ * and which of them an overlay the person opened (`opened`, a selector) covers: on top there, neither inside the host
+ * nor holding it. Those pixels cannot change: they leave the changed pixels and the requirement alike. Indexes are
+ * the region's. Nothing opened: no hit test.
+ */
+export function coveredBand(args: { i: number; ext: number; opened: string }): {
+  band: number;
+  covered: number[];
+} {
+  const w = window as unknown as {
+    __uxFocus?: {
+      store: Map<number, { host: Element; w: number; h: number; x: number; y: number }>;
+    };
+  };
+  const r = w.__uxFocus?.store.get(args.i);
+  if (!r || !document.querySelector(args.opened)) return { band: 0, covered: [] };
+  const box = r.host.getBoundingClientRect();
+  const ext = Math.max(0, args.ext);
+  const [l, t, rr, b] = [box.left - r.x, box.top - r.y, box.right - r.x, box.bottom - r.y];
+  let band = 0;
+  const covered: number[] = [];
+  for (let py = Math.max(0, Math.floor(t - ext)); py < Math.min(r.h, Math.ceil(b + ext)); py++)
+    for (let px = Math.max(0, Math.floor(l - ext)); px < Math.min(r.w, Math.ceil(rr + ext)); px++) {
+      const [cx, cy] = [px + 0.5, py + 0.5];
+      const outer = cx > l - ext && cx < rr + ext && cy > t - ext && cy < b + ext;
+      const inner = cx > l + 2 && cx < rr - 2 && cy > t + 2 && cy < b - 2;
+      if (!outer || inner) continue;
+      band++;
+      const top = document.elementFromPoint(r.x + cx, r.y + cy);
+      const over = top?.closest(args.opened);
+      if (top && over && !r.host.contains(top) && !top.contains(r.host) && !over.contains(r.host))
+        covered.push(py * r.w + px);
+    }
+  return { band, covered };
 }
 
 /**

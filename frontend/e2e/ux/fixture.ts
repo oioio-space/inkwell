@@ -11,6 +11,7 @@ import {
   changedPixels,
   contrastFinding,
   type Finding,
+  fieldTextBox,
   focusFindings,
   hitFinding,
   nameFindings,
@@ -25,10 +26,12 @@ import {
   collectNodes,
   collectTexts,
   coloursIn,
+  coveredBand,
   extentOf,
   type FocusRegion,
   focused,
   foreignPixels,
+  OPENED,
   outlineOf,
   prepareFocus,
   type RawNode,
@@ -95,7 +98,7 @@ export function eachLiterals(): Set<string> {
   return new Set(sites.filter((s) => s.each && s.el && !s.el.startsWith("{")).map((s) => s.el));
 }
 
-/** `state/theme/width/engine`, the key of a run in runtime.json and findings.json. */
+/** `state/theme/width/engine`, the key of a run in runtime.json; findings.json adds `/platform` (FOC1s). */
 export const runKey = (r: Run, engine: string) => `${r.state}/${r.theme}/${r.width}/${engine}`;
 
 /** What one run measured. */
@@ -257,7 +260,7 @@ async function textFindings(
   const texts = await page.evaluate(collectTexts, { excluded, animated });
   const hidden = await shot();
   await page.evaluate(restoreTexts);
-  const boxes = texts.map((t) => t.box);
+  const boxes = texts.map((t) => (t.lineHeight ? fieldTextBox(t.box, t.lineHeight) : t.box));
   const [behind, before] = [await colours(page, hidden, boxes), await colours(page, shown, boxes)];
   texts.forEach((t, k) => {
     if (!t.el) {
@@ -420,19 +423,28 @@ async function tabWalk(
       const y = Math.floor(i / region.clip.width);
       return x + 1 > bl - ext && x < br + ext && y + 1 > bt - ext && y < bb + ext;
     };
+    // The ring's band under an overlay the person opened (FOC1r): out of the changed pixels and of the requirement.
+    const cover = await page.evaluate(coveredBand, { i: f.i, ext, opened: OPENED });
+    const covered = new Set(cover.covered);
     const changed = changedPixels(
       pairs
-        .filter(([i = 0]) => within(i))
+        .filter(([i = 0]) => within(i) && !covered.has(i))
         .map(([i = 0, x = 0, y = 0]) => [i, rgba(x), rgba(y)] as const),
       foreign,
     );
     const outline = await page.evaluate(outlineOf, f.i);
+    const stop = {
+      el: f.el,
+      visible: f.visible,
+      changed,
+      w: br - bl,
+      h: bb - bt,
+      radii: region.radii,
+      covered: cover.band > 0 ? cover.covered.length / cover.band : 0,
+    };
     findings.push(
-      ...focusFindings(
-        { el: f.el, visible: f.visible, changed, perimeter: region.perimeter },
-        key,
-      ).map((x) =>
-        x.kind === "indicator" ? { ...x, detail: `${x.detail} (outline ${outline})` } : x,
+      ...focusFindings(stop, key).map((x) =>
+        x.kind === "indicator-area" ? { ...x, detail: `${x.detail} (outline ${outline})` } : x,
       ),
     );
   }

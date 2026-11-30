@@ -1,632 +1,254 @@
 [
   {
     "check": "H-10",
-    "el": "files.file",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
     "el": "format.bar",
     "kind": "arrows",
     "block": "UX1-1",
     "limit": 14,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 1,
-      "shell.document/dark/640/webkit": 1,
-      "shell.document/light/1280/chromium": 1,
-      "shell.document/light/1280/webkit": 1,
-      "shell.insert-menu/dark/640/chromium": 1,
-      "shell.insert-menu/dark/640/webkit": 1,
-      "shell.insert-menu/light/1280/chromium": 1,
-      "shell.insert-menu/light/1280/webkit": 1,
-      "shell.main-menu/dark/1280/chromium": 1,
-      "shell.main-menu/dark/1280/webkit": 1,
-      "shell.main-menu/light/640/chromium": 1,
-      "shell.main-menu/light/640/webkit": 1
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.bold",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 1.57
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.code",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.codeblock",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.formula",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.italic",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.link",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.ol",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.quote",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.strike",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.table",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.ul",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.format.underline",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.heading",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 1.52,
-      "shell.main-menu/light/640/webkit": 0.91
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "format.more",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 1.2
+      "shell.document/dark/640/chromium/linux-host": 1,
+      "shell.document/dark/640/webkit/pw-container": 1,
+      "shell.document/light/1280/chromium/linux-host": 1,
+      "shell.document/light/1280/webkit/pw-container": 1,
+      "shell.insert-menu/dark/640/chromium/linux-host": 1,
+      "shell.insert-menu/dark/640/webkit/pw-container": 1,
+      "shell.insert-menu/light/1280/chromium/linux-host": 1,
+      "shell.insert-menu/light/1280/webkit/pw-container": 1,
+      "shell.main-menu/dark/1280/chromium/linux-host": 1,
+      "shell.main-menu/dark/1280/webkit/pw-container": 1,
+      "shell.main-menu/light/640/chromium/linux-host": 1,
+      "shell.main-menu/light/640/webkit/pw-container": 1
     }
   },
   {
     "check": "H-10",
     "el": "header.people",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 265.1,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/webkit/pw-container": 235,
+      "shell.insert-menu/light/1280/webkit/pw-container": 235,
+      "shell.main-menu/light/640/webkit/pw-container": 223
+    },
+    "cause": "on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "header/end.app.preview",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 241.1,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/webkit/pw-container": 223,
+      "shell.insert-menu/light/1280/webkit/pw-container": 223,
+      "shell.main-menu/light/640/webkit/pw-container": 216
+    },
+    "cause": "on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "header/end.app.review",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 241.1,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/webkit/pw-container": 223,
+      "shell.insert-menu/light/1280/webkit/pw-container": 223,
+      "shell.main-menu/light/640/webkit/pw-container": 223
+    },
+    "cause": "on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "header/end.app.share",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 436.66,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/webkit/pw-container": 321,
+      "shell.insert-menu/light/1280/webkit/pw-container": 321,
+      "shell.main-menu/light/640/webkit/pw-container": 312
+    },
+    "cause": "on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "header/end.typst.present",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 241.1,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/webkit/pw-container": 223,
+      "shell.insert-menu/light/1280/webkit/pw-container": 223,
+      "shell.main-menu/light/640/webkit/pw-container": 223
+    },
+    "cause": "on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "header/start.app.sidebar",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 241.1,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/webkit/pw-container": 223,
+      "shell.insert-menu/light/1280/webkit/pw-container": 223,
+      "shell.main-menu/light/640/webkit/pw-container": 223
+    },
+    "cause": "on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "insert.format.insert-figure",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 2187.4,
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/light/1280/chromium": 0
-    }
+      "shell.insert-menu/dark/640/chromium/linux-host": 1672,
+      "shell.insert-menu/light/1280/chromium/linux-host": 1672
+    },
+    "cause": "inset ring (outline-offset -2px, kept: offset 0 is clipped by .pop-scroll): an inset 2 px band is 4π ≈ 12.6 px short of the W3C area, and its edges anti-aliased; spec §2.2's 2 px width question; measured alone 2172 px of 2187, the Tab walk sees 1672 in both engines: the 500 px gap is not yet explained",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "insert.format.insert-image",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 2187.4,
     "runs": {
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/webkit": 0
-    }
+      "shell.insert-menu/dark/640/webkit/pw-container": 1672,
+      "shell.insert-menu/light/1280/webkit/pw-container": 1672
+    },
+    "cause": "inset ring (outline-offset -2px, kept: offset 0 is clipped by .pop-scroll): an inset 2 px band is 4π ≈ 12.6 px short of the W3C area, and its edges anti-aliased; spec §2.2's 2 px width question; the Tab walk sees 1672 px in both engines, as insert-figure: the gap to the inset band's area is not yet explained",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "insert.menu",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 505.9,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0.04,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0.48,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 1.12
-    }
+      "shell.insert-menu/light/1280/webkit/pw-container": 500
+    },
+    "cause": "on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "main.app.toolbar",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 1293.77,
     "runs": {
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.main-menu/dark/1280/chromium/linux-host": 1147,
+      "shell.main-menu/light/640/chromium/linux-host": 1147,
+      "shell.main-menu/light/640/webkit/pw-container": 689
+    },
+    "cause": "inset ring (outline-offset -2px, kept: offset 0 is clipped by .pop-scroll): an inset 2 px band is 4π ≈ 12.6 px short of the W3C area, and its edges anti-aliased; spec §2.2's 2 px width question; the row also sits at y = 56.5 (WebKit: anti-aliased edges)",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "menu.main",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 249.1,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/webkit/pw-container": 227,
+      "shell.insert-menu/light/1280/webkit/pw-container": 227,
+      "shell.main-menu/light/640/webkit/pw-container": 218
+    },
+    "cause": "on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "palette.dialog",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 4268.5,
     "runs": {
-      "shell.palette/dark/640/webkit": 2.63,
-      "shell.palette/light/1280/webkit": 0
-    }
+      "shell.palette/light/1280/webkit/pw-container": 0
+    },
+    "cause": "WebKit gives the focus to the dialog itself when the palette opens (H-10's walk) and no ring is drawn on it (0 px changed); not verified in the engine",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "palette.input",
-    "kind": "indicator",
+    "kind": "indicator-area",
     "block": "UX1-1",
-    "limit": 3,
-    "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
+    "limit": 2129.1,
     "runs": {
-      "shell.palette/dark/640/chromium": 0,
-      "shell.palette/dark/640/webkit": 0,
-      "shell.palette/light/1280/chromium": 0,
-      "shell.palette/light/1280/webkit": 0
-    }
-  },
-  {
-    "check": "H-10",
-    "el": "palette.list",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
-    "runs": {
-      "shell.palette/dark/640/chromium": 0,
-      "shell.palette/light/1280/chromium": 0
-    }
+      "shell.palette/dark/640/chromium/linux-host": 2112,
+      "shell.palette/dark/640/webkit/pw-container": 2112,
+      "shell.palette/light/1280/chromium/linux-host": 2089,
+      "shell.palette/light/1280/webkit/pw-container": 2089
+    },
+    "cause": "inset ring of the palette's field (.field:focus, outline-offset -2px): the inset band's 4π deficit and anti-aliasing (2089-2112 of 2129 px); the palette is redesigned in UX1-1",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "status.problems",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 642.66,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/chromium/linux-host": 635,
+      "shell.document/light/1280/webkit/pw-container": 576,
+      "shell.insert-menu/light/1280/chromium/linux-host": 635,
+      "shell.insert-menu/light/1280/webkit/pw-container": 576,
+      "shell.main-menu/dark/1280/webkit/pw-container": 603,
+      "shell.main-menu/light/640/chromium/linux-host": 216,
+      "shell.main-menu/light/640/webkit/pw-container": 216
+    },
+    "cause": "rounded corners (radius 9) on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "status.words",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 297.1,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/chromium/linux-host": 296,
+      "shell.document/light/1280/webkit/pw-container": 277,
+      "shell.insert-menu/light/1280/chromium/linux-host": 296,
+      "shell.insert-menu/light/1280/webkit/pw-container": 277,
+      "shell.main-menu/light/640/chromium/linux-host": 296,
+      "shell.main-menu/light/640/webkit/pw-container": 289
+    },
+    "cause": "rounded corners (radius 9) on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-10",
     "el": "status.zoom",
-    "kind": "indicator",
-    "block": "FOC1",
-    "cause": "--focus-ring",
-    "limit": 3,
-    "filed": "2026-11-29 FOC1: re-measured after the blind review of UX1-0a step 2",
+    "kind": "indicator-area",
+    "block": "UX1-1",
+    "limit": 320.91,
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
-    }
+      "shell.document/light/1280/chromium/linux-host": 320,
+      "shell.document/light/1280/webkit/pw-container": 277,
+      "shell.insert-menu/light/1280/chromium/linux-host": 320,
+      "shell.insert-menu/light/1280/webkit/pw-container": 277,
+      "shell.main-menu/light/640/chromium/linux-host": 320,
+      "shell.main-menu/light/640/webkit/pw-container": 300
+    },
+    "cause": "rounded corners (radius 9) on a half pixel (the header's buttons at y = 6.5, the status bar's items at a fractional x): WebKit spreads the ring's straight edges over three rows at about 50 %, under 3:1 and so not counted (FOC1r), where Chromium snaps them; the ring itself is whole. Align the bars to whole px",
+    "filed": "2026-11-29 FOC1r: re-keyed from FOC1's ratio entries after H-10 measured W3C 2.4.13's area"
   },
   {
     "check": "H-7",
@@ -636,12 +258,12 @@
     "limit": 4.5,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
+      "shell.document/dark/640/chromium/linux-host": 0,
+      "shell.document/dark/640/webkit/pw-container": 0,
+      "shell.insert-menu/dark/640/chromium/linux-host": 0,
+      "shell.insert-menu/dark/640/webkit/pw-container": 0,
+      "shell.main-menu/light/640/chromium/linux-host": 0,
+      "shell.main-menu/light/640/webkit/pw-container": 0
     }
   },
   {
@@ -652,12 +274,12 @@
     "limit": 4.5,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
+      "shell.document/dark/640/chromium/linux-host": 0,
+      "shell.document/dark/640/webkit/pw-container": 0,
+      "shell.insert-menu/dark/640/chromium/linux-host": 0,
+      "shell.insert-menu/dark/640/webkit/pw-container": 0,
+      "shell.main-menu/light/640/chromium/linux-host": 0,
+      "shell.main-menu/light/640/webkit/pw-container": 0
     }
   },
   {
@@ -668,12 +290,12 @@
     "limit": 4.5,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
+      "shell.document/dark/640/chromium/linux-host": 0,
+      "shell.document/dark/640/webkit/pw-container": 0,
+      "shell.insert-menu/dark/640/chromium/linux-host": 0,
+      "shell.insert-menu/dark/640/webkit/pw-container": 0,
+      "shell.main-menu/light/640/chromium/linux-host": 0,
+      "shell.main-menu/light/640/webkit/pw-container": 0
     }
   },
   {
@@ -684,9 +306,9 @@
     "limit": 4.5,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.palette/dark/640/chromium": 2.53,
-      "shell.palette/light/1280/chromium": 3.5,
-      "shell.palette/light/1280/webkit": 1.78
+      "shell.palette/dark/640/chromium/linux-host": 2.53,
+      "shell.palette/light/1280/chromium/linux-host": 3.5,
+      "shell.palette/light/1280/webkit/pw-container": 1.78
     }
   },
   {
@@ -697,8 +319,8 @@
     "limit": 4.5,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.palette/light/1280/chromium": 4.4,
-      "shell.palette/light/1280/webkit": 4.4
+      "shell.palette/light/1280/chromium/linux-host": 4.4,
+      "shell.palette/light/1280/webkit/pw-container": 4.4
     }
   },
   {
@@ -709,10 +331,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -723,10 +345,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -737,10 +359,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -751,10 +373,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -765,10 +387,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -779,10 +401,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -793,10 +415,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -807,10 +429,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -821,10 +443,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -835,10 +457,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -849,10 +471,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -863,10 +485,10 @@
     "limit": 24,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.insert-menu/dark/640/chromium": 17.5,
-      "shell.insert-menu/dark/640/webkit": 17.5,
-      "shell.insert-menu/light/1280/chromium": 17.5,
-      "shell.insert-menu/light/1280/webkit": 17.5
+      "shell.insert-menu/dark/640/chromium/linux-host": 17.5,
+      "shell.insert-menu/dark/640/webkit/pw-container": 17.5,
+      "shell.insert-menu/light/1280/chromium/linux-host": 17.5,
+      "shell.insert-menu/light/1280/webkit/pw-container": 17.5
     }
   },
   {
@@ -877,18 +499,18 @@
     "limit": 34,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 28,
-      "shell.document/dark/640/webkit": 28,
-      "shell.document/light/1280/chromium": 28,
-      "shell.document/light/1280/webkit": 28,
-      "shell.insert-menu/dark/640/chromium": 28,
-      "shell.insert-menu/dark/640/webkit": 28,
-      "shell.insert-menu/light/1280/chromium": 28,
-      "shell.insert-menu/light/1280/webkit": 28,
-      "shell.main-menu/dark/1280/chromium": 28,
-      "shell.main-menu/dark/1280/webkit": 28,
-      "shell.main-menu/light/640/chromium": 28,
-      "shell.main-menu/light/640/webkit": 28
+      "shell.document/dark/640/chromium/linux-host": 28,
+      "shell.document/dark/640/webkit/pw-container": 28,
+      "shell.document/light/1280/chromium/linux-host": 28,
+      "shell.document/light/1280/webkit/pw-container": 28,
+      "shell.insert-menu/dark/640/chromium/linux-host": 28,
+      "shell.insert-menu/dark/640/webkit/pw-container": 28,
+      "shell.insert-menu/light/1280/chromium/linux-host": 28,
+      "shell.insert-menu/light/1280/webkit/pw-container": 28,
+      "shell.main-menu/dark/1280/chromium/linux-host": 28,
+      "shell.main-menu/dark/1280/webkit/pw-container": 28,
+      "shell.main-menu/light/640/chromium/linux-host": 28,
+      "shell.main-menu/light/640/webkit/pw-container": 28
     }
   },
   {
@@ -899,18 +521,18 @@
     "limit": 34,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 28,
-      "shell.document/dark/640/webkit": 28,
-      "shell.document/light/1280/chromium": 28,
-      "shell.document/light/1280/webkit": 28,
-      "shell.insert-menu/dark/640/chromium": 28,
-      "shell.insert-menu/dark/640/webkit": 28,
-      "shell.insert-menu/light/1280/chromium": 28,
-      "shell.insert-menu/light/1280/webkit": 28,
-      "shell.main-menu/dark/1280/chromium": 28,
-      "shell.main-menu/dark/1280/webkit": 28,
-      "shell.main-menu/light/640/chromium": 28,
-      "shell.main-menu/light/640/webkit": 28
+      "shell.document/dark/640/chromium/linux-host": 28,
+      "shell.document/dark/640/webkit/pw-container": 28,
+      "shell.document/light/1280/chromium/linux-host": 28,
+      "shell.document/light/1280/webkit/pw-container": 28,
+      "shell.insert-menu/dark/640/chromium/linux-host": 28,
+      "shell.insert-menu/dark/640/webkit/pw-container": 28,
+      "shell.insert-menu/light/1280/chromium/linux-host": 28,
+      "shell.insert-menu/light/1280/webkit/pw-container": 28,
+      "shell.main-menu/dark/1280/chromium/linux-host": 28,
+      "shell.main-menu/dark/1280/webkit/pw-container": 28,
+      "shell.main-menu/light/640/chromium/linux-host": 28,
+      "shell.main-menu/light/640/webkit/pw-container": 28
     }
   },
   {
@@ -921,18 +543,18 @@
     "limit": 34,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 28,
-      "shell.document/dark/640/webkit": 28,
-      "shell.document/light/1280/chromium": 28,
-      "shell.document/light/1280/webkit": 28,
-      "shell.insert-menu/dark/640/chromium": 28,
-      "shell.insert-menu/dark/640/webkit": 28,
-      "shell.insert-menu/light/1280/chromium": 28,
-      "shell.insert-menu/light/1280/webkit": 28,
-      "shell.main-menu/dark/1280/chromium": 28,
-      "shell.main-menu/dark/1280/webkit": 28,
-      "shell.main-menu/light/640/chromium": 28,
-      "shell.main-menu/light/640/webkit": 28
+      "shell.document/dark/640/chromium/linux-host": 28,
+      "shell.document/dark/640/webkit/pw-container": 28,
+      "shell.document/light/1280/chromium/linux-host": 28,
+      "shell.document/light/1280/webkit/pw-container": 28,
+      "shell.insert-menu/dark/640/chromium/linux-host": 28,
+      "shell.insert-menu/dark/640/webkit/pw-container": 28,
+      "shell.insert-menu/light/1280/chromium/linux-host": 28,
+      "shell.insert-menu/light/1280/webkit/pw-container": 28,
+      "shell.main-menu/dark/1280/chromium/linux-host": 28,
+      "shell.main-menu/dark/1280/webkit/pw-container": 28,
+      "shell.main-menu/light/640/chromium/linux-host": 28,
+      "shell.main-menu/light/640/webkit/pw-container": 28
     }
   },
   {
@@ -943,18 +565,18 @@
     "limit": 1,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
+      "shell.document/dark/640/chromium/linux-host": 0,
+      "shell.document/dark/640/webkit/pw-container": 0,
+      "shell.document/light/1280/chromium/linux-host": 0,
+      "shell.document/light/1280/webkit/pw-container": 0,
+      "shell.insert-menu/dark/640/chromium/linux-host": 0,
+      "shell.insert-menu/dark/640/webkit/pw-container": 0,
+      "shell.insert-menu/light/1280/chromium/linux-host": 0,
+      "shell.insert-menu/light/1280/webkit/pw-container": 0,
+      "shell.main-menu/dark/1280/chromium/linux-host": 0,
+      "shell.main-menu/dark/1280/webkit/pw-container": 0,
+      "shell.main-menu/light/640/chromium/linux-host": 0,
+      "shell.main-menu/light/640/webkit/pw-container": 0
     }
   },
   {
@@ -965,18 +587,18 @@
     "limit": 1,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
+      "shell.document/dark/640/chromium/linux-host": 0,
+      "shell.document/dark/640/webkit/pw-container": 0,
+      "shell.document/light/1280/chromium/linux-host": 0,
+      "shell.document/light/1280/webkit/pw-container": 0,
+      "shell.insert-menu/dark/640/chromium/linux-host": 0,
+      "shell.insert-menu/dark/640/webkit/pw-container": 0,
+      "shell.insert-menu/light/1280/chromium/linux-host": 0,
+      "shell.insert-menu/light/1280/webkit/pw-container": 0,
+      "shell.main-menu/dark/1280/chromium/linux-host": 0,
+      "shell.main-menu/dark/1280/webkit/pw-container": 0,
+      "shell.main-menu/light/640/chromium/linux-host": 0,
+      "shell.main-menu/light/640/webkit/pw-container": 0
     }
   },
   {
@@ -987,18 +609,18 @@
     "limit": 1,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
+      "shell.document/dark/640/chromium/linux-host": 0,
+      "shell.document/dark/640/webkit/pw-container": 0,
+      "shell.document/light/1280/chromium/linux-host": 0,
+      "shell.document/light/1280/webkit/pw-container": 0,
+      "shell.insert-menu/dark/640/chromium/linux-host": 0,
+      "shell.insert-menu/dark/640/webkit/pw-container": 0,
+      "shell.insert-menu/light/1280/chromium/linux-host": 0,
+      "shell.insert-menu/light/1280/webkit/pw-container": 0,
+      "shell.main-menu/dark/1280/chromium/linux-host": 0,
+      "shell.main-menu/dark/1280/webkit/pw-container": 0,
+      "shell.main-menu/light/640/chromium/linux-host": 0,
+      "shell.main-menu/light/640/webkit/pw-container": 0
     }
   },
   {
@@ -1009,18 +631,18 @@
     "limit": 1,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.document/dark/640/chromium": 0,
-      "shell.document/dark/640/webkit": 0,
-      "shell.document/light/1280/chromium": 0,
-      "shell.document/light/1280/webkit": 0,
-      "shell.insert-menu/dark/640/chromium": 0,
-      "shell.insert-menu/dark/640/webkit": 0,
-      "shell.insert-menu/light/1280/chromium": 0,
-      "shell.insert-menu/light/1280/webkit": 0,
-      "shell.main-menu/dark/1280/chromium": 0,
-      "shell.main-menu/dark/1280/webkit": 0,
-      "shell.main-menu/light/640/chromium": 0,
-      "shell.main-menu/light/640/webkit": 0
+      "shell.document/dark/640/chromium/linux-host": 0,
+      "shell.document/dark/640/webkit/pw-container": 0,
+      "shell.document/light/1280/chromium/linux-host": 0,
+      "shell.document/light/1280/webkit/pw-container": 0,
+      "shell.insert-menu/dark/640/chromium/linux-host": 0,
+      "shell.insert-menu/dark/640/webkit/pw-container": 0,
+      "shell.insert-menu/light/1280/chromium/linux-host": 0,
+      "shell.insert-menu/light/1280/webkit/pw-container": 0,
+      "shell.main-menu/dark/1280/chromium/linux-host": 0,
+      "shell.main-menu/dark/1280/webkit/pw-container": 0,
+      "shell.main-menu/light/640/chromium/linux-host": 0,
+      "shell.main-menu/light/640/webkit/pw-container": 0
     }
   },
   {
@@ -1031,8 +653,8 @@
     "limit": 1,
     "filed": "2026-11-29 UX1-1: re-measured after the blind review of UX1-0a step 2",
     "runs": {
-      "shell.palette/light/1280/chromium": 0,
-      "shell.palette/light/1280/webkit": 0
+      "shell.palette/light/1280/chromium/linux-host": 0,
+      "shell.palette/light/1280/webkit/pw-container": 0
     }
   }
 ]

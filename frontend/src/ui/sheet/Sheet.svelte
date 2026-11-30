@@ -557,7 +557,7 @@ const totalRows = $derived.by(() => {
   .namebox:focus-visible,
   .contents:focus-visible {
     outline: var(--focus-ring);
-    outline-offset: -2px;
+    outline-offset: 0;
   }
   .hint {
     margin: 0;

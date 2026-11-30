@@ -55,3 +55,12 @@ describe("syntax colours", () => {
     expect(lightDark("--hl-label").light).toBe("#9141ac");
   });
 });
+
+describe("focus ring", () => {
+  // Design spec §2.2; the accent text colour reaches 3:1 on the surfaces (WCAG 1.4.11), a mix of --accent-bg did not.
+  it("is the spec's 2 px solid accent, defined once", () => {
+    expect(css.match(/--focus-ring:\s*[^;]+;/g)).toEqual([
+      "--focus-ring: 2px solid var(--accent);",
+    ]);
+  });
+});
