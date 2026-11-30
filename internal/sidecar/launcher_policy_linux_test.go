@@ -98,7 +98,9 @@ func TestLauncherReportAndPrefix(t *testing.T) {
 }
 
 // Security state is per Linux thread. A locked goroutine's thread is destroyed
-// on exit, so these checks never confine the test runner or its other threads.
+// on exit, so these checks never confine the test runner or its other threads;
+// the main thread, which Go would park rather than destroy, is held by the test
+// runner itself (mainthread_linux_test.go), so no such goroutine runs there.
 func TestConfinementOnDisposableThread(t *testing.T) {
 	project := t.TempDir()
 	output := t.TempDir()

@@ -40,47 +40,19 @@ func TestNamespaceDeathIdentityAndManifest(t *testing.T) {
 	}
 }
 
-// holdMainThread locks a goroutine to the process's main thread until the test
-// ends. Go never destroys that thread (a goroutine that exits locked to it only
-// parks it), so a test that retires threads keeps the work it observes off it.
-// Each probe that lands elsewhere exits locked and destroys its thread, so the
-// pool of idle threads shrinks until a probe gets the main one.
-func holdMainThread(t *testing.T) {
-	t.Helper()
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	for range 10000 {
-		onMain := make(chan bool)
-		go func() {
-			runtime.LockOSThread()
-			if unix.Gettid() != unix.Getpid() {
-				onMain <- false
-				return // exits locked: this thread is destroyed
-			}
-			onMain <- true
-			<-release
-			runtime.UnlockOSThread()
-		}()
-		if <-onMain {
-			return
-		}
-	}
-	t.Fatal("no goroutine reached the main thread")
-}
-
 // SIDE-26: the parent-death signal follows the thread that forked the child,
 // so runOnce keeps that thread until the child is reaped, whoever calls it.
 // With one P, each goroutine of the burst locks a thread and blocks, so the
 // runtime hands the P to an idle thread, then to a new one: the burst takes
 // every thread not locked to a goroutine, the creating one included unless
-// runOnce holds it, and exiting locked destroys each of them.
+// runOnce holds it, and exiting locked destroys each of them. The main thread
+// is held by the test runner (mainthread_linux_test.go), so none lands there.
 func TestSupervisorRunOnceKeepsCreatingThread(t *testing.T) {
 	if !requireLaunch(t) {
 		return
 	}
 	watchdog(t, supervisorDeadline)
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	holdMainThread(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	started, killed := false, false
@@ -114,7 +86,18 @@ func TestSupervisorRunOnceKeepsCreatingThread(t *testing.T) {
 		},
 	})
 	done := make(chan struct{})
-	go func() { _, _ = sup.runOnce(ctx); close(done) }()
+	go func() {
+		defer close(done)
+		// On m0 the burst could not retire runOnce's thread, and the test would
+		// pass without testing anything: the runner holds m0 (SC1).
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if unix.Gettid() == unix.Getpid() {
+			t.Error("runOnce runs on the main thread: the test runner does not hold it (mainthread_linux_test.go)")
+			return
+		}
+		_, _ = sup.runOnce(ctx)
+	}()
 	<-done
 	if !started {
 		t.Fatal("the sidecar never started")
