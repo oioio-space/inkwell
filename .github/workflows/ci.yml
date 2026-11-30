@@ -60,7 +60,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev \
             desktop-file-utils appstream libxml2-utils shared-mime-info groff strace
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      # mise and the pinned tools, through the one install path (CI3g, .github/actions/mise-tools).
+      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
       - name: Cache pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -266,7 +267,8 @@ jobs:
       # Ubuntu 24.04 restricts unprivileged user namespaces with AppArmor.
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      # mise and the pinned tools, through the one install path (CI3g, .github/actions/mise-tools).
+      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
       - name: Cache pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

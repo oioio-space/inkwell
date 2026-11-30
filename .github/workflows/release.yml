@@ -116,9 +116,10 @@ jobs:
             desktop-file-utils appstream libxml2-utils shared-mime-info groff
       # No cache is restored in this workflow: what it builds is published, and a poisoned cache
       # would end up in the packages.
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      # mise and the pinned tools, through the one install path (CI3g, .github/actions/mise-tools), cache off.
+      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
         with:
-          cache: false
+          cache: "false"
       - name: Validate what the packages install
         run: mise run pkg:lint
       # The only step that sees the signing secrets, and only for a published release. The key
@@ -234,9 +235,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
         with:
-          cache: false
+          cache: "false"
           install_args: cosign gh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

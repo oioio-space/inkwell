@@ -2564,6 +2564,31 @@
       "id": "c5c6948c170c8e7ec6146f1fd57c7845607fc627d0cbd24b4365fc6ad45ea220",
       "reason": "scripts/tla_shards_test.py: gate dependency changed: the test read the first `shard:` list of the whole workflow as formal-checks' matrix; CI3f gives the ci job a `shard` list of its own, so the test now reads formal-checks' job only (same assertions)",
       "decision": "docs/plans/2026-11-30-ci3f-e2e-shards.md"
+    },
+    {
+      "id": "489dd77beaeddf5662096d763cc7a4dc5d5def09d34017315e8ca4dc690906eb",
+      "reason": "mise.toml: gate dependency changed: lint:actions audits .github/actions with zizmor too (CI3g's composite), nothing else changes",
+      "decision": "docs/plans/2026-11-30-ci3g-mise-618.md"
+    },
+    {
+      "id": "9c016d7997d4ee22d5c52312c417614be185f73253b341df3b483a1b3461736e",
+      "reason": "mise.toml: gate dependency changed: test:py gains scripts/mise_install_ci_test.py, CI3g's test; nothing else changes",
+      "decision": "docs/plans/2026-11-30-ci3g-mise-618.md"
+    },
+    {
+      "id": "76e34be92dcb8a2306ffffb4d0b22e02d16971a19d9a6cc17125bc1aad801e80",
+      "reason": "mise.toml: timeout expression rewritten — only because the same test:py run list gains scripts/mise_install_ci_test.py (CI3g); its timeouts are unchanged",
+      "decision": "docs/plans/2026-11-30-ci3g-mise-618.md"
+    },
+    {
+      "id": "e9d79a3edb038ca1f41638a65b19c19e3cdeefd94e14ff7c561bff77caf33d0c",
+      "reason": "scripts/mise_install_ci_test.py: new — CI3g's tests of scripts/mise-install-ci.sh against a stub mise",
+      "decision": "docs/plans/2026-11-30-ci3g-mise-618.md"
+    },
+    {
+      "id": "82559b3f22bff01a09f59afccca99bad648ff4edaf01602a1550a75d548bc307",
+      "reason": "scripts/mise-install-ci.sh: new — CI3g's one install path for the CI's tools (starts again only on GitHub's 618 + a checksum refusal of the same URL)",
+      "decision": "docs/plans/2026-11-30-ci3g-mise-618.md"
     }
   ]
 }
