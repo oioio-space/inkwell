@@ -23,7 +23,9 @@ class TlaShardsTest(unittest.TestCase):
 
     def test_matrix_runs_every_case_exactly_once(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        matrix = re.search(r"^        shard: (\[[^\n]+\])$", workflow, re.MULTILINE)
+        # The formal-checks job's matrix only: the ci job has a `shard` list of its own (CI3f, the e2e shards).
+        job = workflow.split("\n  formal-checks:\n", 1)[1].split("\n  formal:\n", 1)[0]
+        matrix = re.search(r"^        shard: (\[[^\n]+\])$", job, re.MULTILINE)
         self.assertIsNotNone(matrix)
         shards = json.loads(matrix[1])
         self.assertEqual(shards.count("alloy"), 1)

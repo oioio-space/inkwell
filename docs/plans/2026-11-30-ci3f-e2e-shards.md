@@ -18,6 +18,8 @@ and its own two instances:
    « /2 »); unset means the whole suite, as before (local runs, gates);
 3. the total in `INKWELL_E2E_SHARD` is the number of e2e shards in the matrix, one source for both: the gate checks it;
 4. Playwright traces are kept per shard (`playwright-traces-<shard>`), since two uploads of one name collide.
+5. `scripts/tla_shards_test.py` read the first `shard:` list of the whole workflow as the `formal-checks` matrix; it
+   now reads that job only (found by the pre-push CI of the first candidate: `alloy` absent from `[1, 2]`).
 
 Without `fullyParallel`, Playwright assigns whole spec files to shards ([test sharding][pw-sharding]), so a spec's
 tests still share their instances in order, as today. A file-level split may be unbalanced; the measure is GitHub's:

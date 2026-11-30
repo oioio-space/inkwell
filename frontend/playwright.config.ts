@@ -29,6 +29,18 @@ if (profileRoot) {
   }
 }
 
+// CI plays the suite in shards, one runner each (CI3f, docs/plans/2026-11-30-ci3f-e2e-shards.md):
+// INKWELL_E2E_SHARD=<current>/<total>; unset means the whole suite. A malformed value stops the run, so that a typo
+// never plays the whole suite or none of it.
+const shardSpec = process.env.INKWELL_E2E_SHARD;
+const shardMatch = shardSpec === undefined ? null : /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSpec);
+if (shardSpec !== undefined && (!shardMatch || Number(shardMatch[1]) > Number(shardMatch[2]))) {
+  throw new Error(
+    `INKWELL_E2E_SHARD must be <current>/<total> with 1 <= current <= total, not « ${shardSpec} »`,
+  );
+}
+const shard = shardMatch ? { current: Number(shardMatch[1]), total: Number(shardMatch[2]) } : null;
+
 const instance = (port: number) => ({
   command: `../bin/inkwell-server`,
   // Each instance has its own identity directory, or both would be the same peer.
@@ -51,6 +63,7 @@ export default defineConfig({
   testIgnore: "netsim.spec.ts", // needs network namespaces: `mise run e2e:netsim`
   fullyParallel: false,
   workers: 1,
+  shard,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: { trace: "retain-on-failure" },
