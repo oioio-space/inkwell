@@ -1,5 +1,11 @@
-import { type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { EditorSelection, type Extension, StateEffect, StateField } from "@codemirror/state";
+import {
+  EditorView,
+  type LayerMarker,
+  layer,
+  RectangleMarker,
+  type ViewUpdate,
+} from "@codemirror/view";
 import { PERSON_COLORS, personIndex } from "../ui/people";
 
 /** Where another person's cursor is, already resolved to document offsets. */
@@ -36,53 +42,78 @@ export const remoteCursorField = StateField.define<RemoteCursor[]>({
   },
 });
 
-class CaretWidget extends WidgetType {
+/**
+ * Another person's caret with their name, drawn in a layer beside the editable text, never in it: a node inside the
+ * contenteditable moved WebKit's insertion point to the line start for text arriving without a key event (PR1a,
+ * docs/plans/2026-11-30-pr1a-remote-carets-layer.md). The caret is CodeMirror's own RectangleMarker (placed through
+ * CSSOM properties: the CSP forbids style attributes, not `element.style`) with the name label appended.
+ */
+class CaretMarker implements LayerMarker {
   constructor(
     readonly name: string,
-    readonly slot: number,
-  ) {
-    super();
+    readonly rect: RectangleMarker,
+  ) {}
+
+  eq(other: LayerMarker): boolean {
+    return other instanceof CaretMarker && other.name === this.name && this.rect.eq(other.rect);
   }
-  override eq(other: CaretWidget): boolean {
-    return other.name === this.name && other.slot === this.slot;
-  }
-  toDOM(): HTMLElement {
-    const caret = document.createElement("span");
-    // Classes, not style attributes: the CSP forbids inline style attributes.
-    caret.className = `cm-remote-caret cm-who-${this.slot}`;
-    // Decoration only: screen readers must read the document, not people's names in it.
-    caret.setAttribute("aria-hidden", "true");
+
+  draw(): HTMLElement {
+    const caret = this.rect.draw();
     const label = document.createElement("span");
     label.className = "cm-remote-name";
     label.textContent = this.name; // the name is always shown: colour is never the only cue
     caret.append(label);
     return caret;
   }
+
+  update(dom: HTMLElement, prev: LayerMarker): boolean {
+    return (
+      prev instanceof CaretMarker && prev.name === this.name && this.rect.update(dom, prev.rect)
+    );
+  }
 }
 
-const decorations = EditorView.decorations.compute([remoteCursorField], (state) => {
-  const marks: { from: number; to: number; deco: Decoration }[] = [];
-  for (const c of state.field(remoteCursorField)) {
-    const slot = personIndex(c.peerId);
-    const from = Math.min(c.anchor, c.head);
-    const to = Math.max(c.anchor, c.head);
-    if (from < to) {
-      marks.push({
-        from,
-        to,
-        deco: Decoration.mark({ class: `cm-remote-selection cm-who-${slot}` }),
-      });
-    }
-    marks.push({
-      from: c.head,
-      to: c.head,
-      deco: Decoration.widget({ widget: new CaretWidget(c.name, slot), side: 1 }),
-    });
-  }
-  marks.sort((a, b) => a.from - b.from || a.to - b.to);
-  const builder = new RangeSetBuilder<Decoration>();
-  for (const m of marks) builder.add(m.from, m.to, m.deco);
-  return builder.finish() as DecorationSet;
+/**
+ * Redraw when the cursors changed (an edit maps them, so it changes them too). CodeMirror itself redraws a layer on
+ * geometry changes and on every DOM update, which also covers text moved sideways by another extension.
+ */
+const cursorsMoved = (u: ViewUpdate): boolean =>
+  u.startState.field(remoteCursorField) !== u.state.field(remoteCursorField);
+
+/** Other people's selections, behind the text. */
+const selectionLayer = layer({
+  above: false,
+  class: "cm-remoteSelectionLayer",
+  update: cursorsMoved,
+  markers: (view) =>
+    view.state
+      .field(remoteCursorField)
+      .filter((c) => c.anchor !== c.head)
+      .flatMap((c) =>
+        RectangleMarker.forRange(
+          view,
+          `cm-remote-selection cm-who-${personIndex(c.peerId)}`,
+          EditorSelection.range(c.anchor, c.head),
+        ),
+      ),
+});
+
+/** Other people's carets and names, above the text. */
+const caretLayer = layer({
+  above: true,
+  class: "cm-remoteCaretLayer",
+  update: cursorsMoved,
+  markers: (view) =>
+    view.state
+      .field(remoteCursorField)
+      .flatMap((c) =>
+        RectangleMarker.forRange(
+          view,
+          `cm-remote-caret cm-who-${personIndex(c.peerId)}`,
+          EditorSelection.cursor(c.head, 1),
+        ).map((r) => new CaretMarker(c.name, r)),
+      ),
 });
 
 const slots = Object.fromEntries(
@@ -91,12 +122,11 @@ const slots = Object.fromEntries(
 
 const theme = EditorView.baseTheme({
   ...slots,
+  ".cm-remoteSelectionLayer, .cm-remoteCaretLayer": { pointerEvents: "none" },
   ".cm-remote-selection": { backgroundColor: "color-mix(in srgb, var(--who) 25%, transparent)" },
   ".cm-remote-caret": {
-    position: "relative",
     borderLeft: "2px solid var(--who)",
     marginLeft: "-1px",
-    marginRight: "-1px",
   },
   ".cm-remote-name": {
     position: "absolute",
@@ -108,11 +138,10 @@ const theme = EditorView.baseTheme({
     whiteSpace: "nowrap",
     color: "#000",
     backgroundColor: "var(--who)",
-    pointerEvents: "none",
   },
 });
 
 /** Shows other people's cursors and selections, each labelled with their name. */
 export function remoteCursors(): Extension {
-  return [remoteCursorField, decorations, theme];
+  return [remoteCursorField, selectionLayer, caretLayer, theme];
 }
