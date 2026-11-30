@@ -1,0 +1,116 @@
+# SC1 (light tier, test harness): the sidecar tests keep the main thread out of reach
+# (docs/plans/2026-11-30-sc1-main-thread.md). `TestSupervisorRunOnceKeepsCreatingThread` failed once in the full
+# package (« no goroutine reached the main thread »): `holdMainThread` probes until a goroutine lands on m0, which never
+# happens while m0 is parked in the scheduler's blocking netpoll. Rule: a test init locks the main goroutine to m0
+# (runtime.LockOSThread from an init keeps main on the main thread), so no test goroutine can run on m0; the probing
+# goes. Red on main for the right reason: the named test is absent, `holdMainThread` is still there.
+# Caps: 60 + 120 + (120 + 5 × 60) + 600 + 600 + 120 + 30 = 1950 s <= 2100 s (rule G-1). No nested gate.
+raw_results = ["gates/SC1/*", "docs/plans/2026-11-30-sc1-main-thread.md"]
+max_minutes = 35
+
+[[criteria]]
+# The rule in code: exactly one package-level init in internal/sidecar's tests locks the main thread, in
+# mainthread_linux_test.go with no //go:build line (so it builds on Linux), its comment citing the plan; holdMainThread
+# is gone from the package; the comment above TestConfinementOnDisposableThread says the runner holds the main thread;
+# TestSupervisorRunOnceKeepsCreatingThread's runOnce goroutine fails when it runs on the main thread.
+id = "rule"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import pathlib, re, sys
+files = sorted(pathlib.Path("internal/sidecar").glob("*_test.go"))
+bad = []
+init_re = re.compile(r"^((?://.*\n)*)func init\(\) \{\n(?:\s*//.*\n)*\s*runtime\.LockOSThread\(\)\n\}", re.M)
+inits = [(f, m) for f in files for m in init_re.finditer(f.read_text())]
+if [f.name for f, _ in inits] != ["mainthread_linux_test.go"]:
+    bad.append(f"test inits locking the main thread: {[f.name for f, _ in inits]}, expected mainthread_linux_test.go only")
+else:
+    f, m = inits[0]
+    if "//go:build" in f.read_text():
+        bad.append("mainthread_linux_test.go carries a //go:build line")
+    if "docs/plans/2026-11-30-sc1-main-thread.md" not in m.group(1):
+        bad.append("the init's comment does not cite the plan")
+for f in files:
+    if "holdMainThread" in f.read_text():
+        bad.append(f"{f.name} still names holdMainThread")
+pol = pathlib.Path("internal/sidecar/launcher_policy_linux_test.go").read_text()
+c = re.search(r"((?://.*\n)+)func TestConfinementOnDisposableThread", pol)
+if not c or "main thread" not in c.group(1) or "held by the test" not in c.group(1).replace("\n// ", " "):
+    bad.append("the comment above TestConfinementOnDisposableThread does not say the runner holds the main thread")
+death = pathlib.Path("internal/sidecar/death_linux_test.go").read_text()
+body = death.split("func TestSupervisorRunOnceKeepsCreatingThread", 1)[-1].split("\nfunc ", 1)[0]
+if not re.search(r"unix\.Gettid\(\) == unix\.Getpid\(\) \{\n\s*t\.Error\(", body) or "sup.runOnce(ctx)" not in body:
+    bad.append("TestSupervisorRunOnceKeepsCreatingThread does not fail when runOnce runs on the main thread")
+sys.exit(f"SC1 rule: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The invariant, named: of 10000 probe goroutines that lock their thread, compare gettid with getpid and exit locked
+# (each destroying its thread), none runs on m0; 20 repetitions.
+id = "invariant"
+command = '''set -eu
+mkdir -p .task/sc1
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh go test -count=20 -run '^TestSC1NoTestGoroutineRunsOnMainThread$' -v ./internal/sidecar/ > .task/sc1/invariant.log 2>&1 || rc=$?
+n=$(grep -c -- '--- PASS: TestSC1NoTestGoroutineRunsOnMainThread' .task/sc1/invariant.log || true)
+[ "$rc" = 0 ] && [ "$n" = 20 ] || { echo "SC1 invariant: exit $rc, $n of 20 passes"; tail -20 .task/sc1/invariant.log; exit 1; }'''
+
+[[criteria]]
+# The invariant can fail: the same test, built with the init's lock removed (go test -overlay, no tracked file
+# touched), fails in each of 5 fresh processes (one process per run: a probe that reaches m0 parks it for good).
+id = "mutant"
+command = '''set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+f="$PWD/internal/sidecar/mainthread_linux_test.go"
+sed 's/^\truntime\.LockOSThread()$/\t\/\/ SC1 mutant: the lock removed/' "$f" > "$d/m.go"
+grep -q 'SC1 mutant' "$d/m.go"
+printf '{"Replace":{"%s":"%s"}}' "$f" "$d/m.go" > "$d/overlay.json"
+timeout -k 10 120 ./scripts/heavy.sh go test -overlay="$d/overlay.json" -c -o "$d/mut.test" ./internal/sidecar/
+for i in 1 2 3 4 5; do
+  if timeout -k 5 60 "$d/mut.test" -test.run '^TestSC1NoTestGoroutineRunsOnMainThread$' -test.count=1 > "$d/run.log" 2>&1; then
+    echo "SC1 mutant: run $i passed without the init's lock"; exit 1
+  fi
+  grep -q 'ran on the main thread' "$d/run.log" || { echo "SC1 mutant: run $i failed for another reason"; tail -5 "$d/run.log"; exit 1; }
+done'''
+
+[[criteria]]
+# The whole package with test:ci's flags (-short, -timeout=8m, atomic coverage over ./...), where the flake was seen.
+id = "package"
+command = '''timeout -k 10 600 ./scripts/heavy.sh go test -count=1 -short -timeout=8m -covermode=atomic -coverpkg=./... ./internal/sidecar/'''
+
+[[criteria]]
+# The flaky test inside its package's company: the whole package 3 times over, the named test passing each time.
+id = "flake"
+command = '''set -eu
+mkdir -p .task/sc1
+rc=0
+timeout -k 10 600 ./scripts/heavy.sh go test -count=3 -short -timeout=8m -covermode=atomic -coverpkg=./... -v ./internal/sidecar/ > .task/sc1/flake.log 2>&1 || rc=$?
+n=$(grep -c -- '--- PASS: TestSupervisorRunOnceKeepsCreatingThread' .task/sc1/flake.log || true)
+[ "$rc" = 0 ] && [ "$n" = 3 ] || { echo "SC1 flake: exit $rc, $n of 3 passes"; grep -- '--- FAIL' .task/sc1/flake.log | head; exit 1; }'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 120 mise run lint'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/SC1/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("SC1 /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("SC1 /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"SC1 /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"SC1 /simplify review is empty under {heading}")
+PY'''
