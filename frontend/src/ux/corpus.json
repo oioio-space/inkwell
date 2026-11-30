@@ -1,0 +1,72 @@
+{
+  "ja": {
+    "source": "https://www.unicode.org/udhr/ article 1 (Japanese); CLDR exemplar characters, https://cldr.unicode.org",
+    "bands": {
+      "1-10": "すべての人間は、生ま",
+      "11-20": "、生まれながらにして自由であり、かつ、尊",
+      "21-30": "して自由であり、かつ、尊厳と権利とについて平等である。人間は",
+      "31-70": "、尊厳と権利とについて平等である。人間は、理性と良心とを授けられており、互いに同胞の精神をもって行動しなければならない。すべての人間は、生ま",
+      "71+": "すべての人間は、生まれながらにして自由であり、かつ、尊厳と権利とについて平等である。人間は、理性と良心とを授けられており、互いに同胞の精神をもって行動しなければならない。"
+    }
+  },
+  "zh-Hans": {
+    "source": "https://www.unicode.org/udhr/ article 1 (Chinese, Mandarin (Simplified)); CLDR exemplar characters, https://cldr.unicode.org",
+    "bands": {
+      "1-10": "人人生而自由，在尊严",
+      "11-20": "在尊严和权利上一律平等。他们赋有理性和良",
+      "21-30": "律平等。他们赋有理性和良心，并应以兄弟关系的精神相对待。人人",
+      "31-70": "和良心，并应以兄弟关系的精神相对待。人人生而自由，在尊严和权利上一律平等。他们赋有理性和良心，并应以兄弟关系的精神相对待。人人生而自由，在尊",
+      "71+": "人人生而自由，在尊严和权利上一律平等。他们赋有理性和良心，并应以兄弟关系的精神相对待。"
+    }
+  },
+  "ko": {
+    "source": "https://www.unicode.org/udhr/ article 1 (Korean); CLDR exemplar characters, https://cldr.unicode.org",
+    "bands": {
+      "1-10": "모든 인간은 태어날",
+      "11-20": "태어날 때부터 자유로우며 그 존엄과",
+      "21-30": "자유로우며 그 존엄과 권리에 있어 동등하다. 인간은 천",
+      "31-70": "과 권리에 있어 동등하다. 인간은 천부적으로 이성과 양심을 부여받았으며 서로 형제애의 정신으로 행동하여야 한다.모든 인간은 태",
+      "71+": "모든 인간은 태어날 때부터 자유로우며 그 존엄과 권리에 있어 동등하다. 인간은 천부적으로 이성과 양심을 부여받았으며 서로 형제애의 정신으로 행동하여야 한다."
+    }
+  },
+  "th": {
+    "source": "https://www.unicode.org/udhr/ article 1 (Thai); CLDR exemplar characters, https://cldr.unicode.org",
+    "bands": {
+      "1-10": "มนุษย์ทั้ง",
+      "11-20": "ั้งหลายเกิดมามีอิสระ",
+      "21-30": "กิดมามีอิสระและเสมอภาคกันในเกี",
+      "31-70": "ระและเสมอภาคกันในเกียรติศักดิ์และสิทธิต่างมีเหตุผลและมโนธรรมและควรปฏิบ",
+      "71+": "มนุษย์ทั้งหลายเกิดมามีอิสระและเสมอภาคกันในเกียรติศักดิ์และสิทธิต่างมีเหตุผลและมโนธรรมและควรปฏิบัติต่อกันด้วยเจตนารมณ์แห่งภราดรภาพ"
+    }
+  },
+  "ar": {
+    "source": "https://www.unicode.org/udhr/ article 1 (Arabic, Standard); CLDR exemplar characters, https://cldr.unicode.org",
+    "bands": {
+      "1-10": "يولد جميع",
+      "11-20": "يع الناس أحرارًا متس",
+      "21-30": "أحرارًا متساوين في الكرامة وا",
+      "31-70": "تساوين في الكرامة والحقوق. وقد وهبوا عقلاً وضميرًا وعليهم أن يعامل بعض",
+      "71+": "يولد جميع الناس أحرارًا متساوين في الكرامة والحقوق. وقد وهبوا عقلاً وضميرًا وعليهم أن يعامل بعضهم بعضًا بروح الإخاء."
+    }
+  },
+  "hi": {
+    "source": "https://www.unicode.org/udhr/ article 1 (Hindi); CLDR exemplar characters, https://cldr.unicode.org",
+    "bands": {
+      "1-10": "सभी मनुष्य",
+      "11-20": "ष्यों को गौरव और अधि",
+      "21-30": "गौरव और अधिकारों के मामले में",
+      "31-70": "धिकारों के मामले में जन्मजात स्वतन्त्रता और समानता प्राप्त है। उन्हें",
+      "71+": "सभी मनुष्यों को गौरव और अधिकारों के मामले में जन्मजात स्वतन्त्रता और समानता प्राप्त है। उन्हें बुद्धि और अन्तरात्मा की देन प्राप्त है और परस्पर उन्हें भाईचारे के भाव से बर्ताव करना चाहिए।"
+    }
+  },
+  "tr": {
+    "source": "https://www.unicode.org/udhr/ article 1 (Turkish); CLDR exemplar characters, https://cldr.unicode.org",
+    "bands": {
+      "1-10": "İnsanlar B",
+      "11-20": "r Bütün insanlar hür",
+      "21-30": "insanlar hür, haysiyet ve hakl",
+      "31-70": "ür, haysiyet ve haklar bakımından eşit doğarlar. Akıl ve vicdana sahip",
+      "71+": "İnsanlar Bütün insanlar hür, haysiyet ve haklar bakımından eşit doğarlar. Akıl ve vicdana sahiptirler ve birbirlerine karşı kardeşlik zihniyeti ile hareket etmelidirler."
+    }
+  }
+}

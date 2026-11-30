@@ -43,6 +43,31 @@ class UxStatesTest(unittest.TestCase):
             broken = runs[:i] + runs[i + 1:]
             self.assertTrue(ux_states.missing_pairs(broken, factors), f"run {i} removed and still covering")
 
+    # UX1-0b, rule H-16: the locale axis.
+    LOCALES = ["fr", "en-XA", "en-XS", "ar-XB", "ja", "zh-Hans", "ko", "th", "ar", "hi", "tr"]
+
+    def test_ux1_0b_h16_every_locale_meets_every_state(self):
+        root = HERE.parent / "docs/ux/elements"
+        axes = tomllib.loads((root / "axes.toml").read_text())["axes"]
+        self.assertEqual(axes.get("locale"), self.LOCALES)
+        shell = [r for r in tomllib.loads((root / "states.toml").read_text())["run"] if r["surface"] == "shell"]
+        for other in ("state", "theme", "width"):
+            have = {(r.get("locale"), r[other]) for r in shell}
+            for value in {r[other] for r in shell}:
+                for locale in self.LOCALES:
+                    self.assertIn((locale, value), have, f"locale {locale} never meets {other} {value}")
+
+    def test_ux1_0b_h16_fr_rows_of_ux1_0a_kept(self):
+        # UX1-0a's covering (no locale) is kept whole as the fr rows: its runs and their findings keep their keys.
+        plain = {"axes": {k: v for k, v in AXES["axes"].items() if k != "locale"}}
+        before = ux_states.runs_of(SURFACES, plain)
+        after = ux_states.runs_of(SURFACES, AXES)
+        key = lambda r: (r["surface"], r["state"], r["theme"], r["width"])
+        self.assertTrue({key(r) for r in before} <= {key(r) for r in after if r.get("locale") == "fr"})
+        self.assertEqual(ux_states.missing_pairs(
+            [{k: r[k] for k in ("state", "theme", "width", "locale")} for r in after],
+            {"state": SURFACES["surface"]["s"]["states"], **AXES["axes"]}), [])
+
 
 if __name__ == "__main__":
     unittest.main()

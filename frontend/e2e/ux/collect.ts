@@ -121,8 +121,13 @@ export function collectNodes(args: {
       v.h < 1 ||
       s.visibility === "hidden" ||
       s.display === "none"
-    )
+    ) {
+      // Laid out but painting nothing in the state as reached (outside the window or a clipping box): focus may
+      // scroll it in later, the Tab walk then knows it was out of view (UX1-0b; H-21 measures the overflow).
+      if (r.width >= 1 && r.height >= 1 && s.visibility !== "hidden")
+        e.setAttribute("data-ux-off", "");
       continue;
+    }
     const role =
       explicit ||
       (tag === "input" && e.getAttribute("type") === "checkbox" ? "checkbox" : implicit[tag]) ||
@@ -723,4 +728,175 @@ export function outlineOf(i: number): string {
   if (!host) return "";
   const s = getComputedStyle(host);
   return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`;
+}
+
+/** What the locale checks read in one run (UX1-0b, H-19…H-24; types of src/ux/i18n.ts, kept structural here). */
+export interface RawLocale {
+  texts: {
+    el: string;
+    text: string;
+    hides: [boolean, boolean];
+    client: [number, number];
+    scroll: [number, number];
+    ellipsis: boolean;
+    user: boolean;
+    tooltip?: string;
+    name?: string;
+  }[];
+  boxes: {
+    el: string;
+    parent: string;
+    box: [number, number, number, number];
+    bar: boolean;
+    scroller?: [number, number, number, number];
+  }[];
+  marked: {
+    el: string;
+    where: "text" | "aria-label" | "title" | "placeholder" | "alt";
+    text: string;
+  }[];
+  ink: {
+    el: string;
+    ink: [number, number];
+    clip: [number, number];
+    lines: number;
+    lineHeight: number;
+    fontSize: number;
+  }[];
+  /** Whether a PL-1 marker is visible anywhere (the run guard of H-26). */
+  marker: boolean;
+}
+
+/**
+ * The records of H-19…H-24, outside the excluded containers, visible elements only: each text-bearing element
+ * (its overflow, client and scroll sizes, ellipsis, tooltip and name), each `data-el` box (its `data-el` parent,
+ * whether a bar holds it, the ancestor that scrolls it), each text node and labelling attribute, each text's ink
+ * (canvas `measureText` with its computed font, around the baseline of each line box) and its nearest clip box.
+ * `fixture` names the values that are the person's content (IL-2): their ellipsis may pass (H-19).
+ */
+export function collectLocale(args: { excluded: string[]; fixture: string[] }): RawLocale {
+  const out: RawLocale = { texts: [], boxes: [], marked: [], ink: [], marker: false };
+  const fixture = new Set(args.fixture);
+  const skip = (e: Element) => args.excluded.some((s) => e.closest(s));
+  // Visible: more than one pixel each way (a visually hidden live region is 1 × 1 px, clipped on purpose).
+  const shown = (e: Element) => {
+    const r = e.getBoundingClientRect();
+    const s = getComputedStyle(e);
+    return (
+      r.width > 1 &&
+      r.height > 1 &&
+      s.visibility !== "hidden" &&
+      !e.closest("[inert], [aria-hidden=true]")
+    );
+  };
+  const elOf = (e: Element) => e.closest("[data-el]")?.getAttribute("data-el") ?? "";
+  const rect = (r: DOMRect): [number, number, number, number] => [r.left, r.top, r.right, r.bottom];
+  const clipped = (s: CSSStyleDeclaration, a: "X" | "Y") =>
+    !["visible", ""].includes(a === "X" ? s.overflowX : s.overflowY);
+  const clipOf = (e: Element): DOMRect | undefined => {
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (clipped(s, "Y")) return p.getBoundingClientRect();
+    }
+    return undefined;
+  };
+  const canvas = document.createElement("canvas").getContext("2d");
+  const textOf = (e: Element) =>
+    [...e.childNodes]
+      .filter((n) => n.nodeType === Node.TEXT_NODE)
+      .map((n) => n.textContent ?? "")
+      .join("")
+      .trim();
+  for (const e of document.body.querySelectorAll("*")) {
+    if (skip(e) || !shown(e) || e.closest("svg")) continue;
+    const s = getComputedStyle(e);
+    const el = elOf(e);
+    const own = textOf(e);
+    if (own.includes("⟦") || own.includes("⟧")) out.marker = true;
+    if (own && el) {
+      const h = e as HTMLElement;
+      const named = e.closest("[aria-label]")?.getAttribute("aria-label") ?? undefined;
+      out.texts.push({
+        el,
+        text: own,
+        hides: [clipped(s, "X"), clipped(s, "Y")],
+        client: [h.clientWidth, h.clientHeight],
+        scroll: [h.scrollWidth, h.scrollHeight],
+        ellipsis: s.textOverflow === "ellipsis",
+        user: fixture.has(own),
+        tooltip: e.closest("[title]")?.getAttribute("title") ?? undefined,
+        name: named ?? (h.textContent?.trim() || undefined),
+      });
+      // Ink: each line box of each text node, its baseline at the font's ascent below the box's top.
+      const tops = new Set<number>();
+      let top = Number.POSITIVE_INFINITY;
+      let bottom = Number.NEGATIVE_INFINITY;
+      if (canvas) canvas.font = s.font || `${s.fontSize} ${s.fontFamily}`;
+      for (const n of e.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE || !n.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const m = canvas?.measureText(n.textContent);
+        for (const r of range.getClientRects()) {
+          if (r.width === 0) continue;
+          tops.add(Math.round(r.top));
+          const base = r.top + (m?.fontBoundingBoxAscent ?? r.height * 0.8);
+          top = Math.min(top, base - (m?.actualBoundingBoxAscent ?? 0));
+          bottom = Math.max(bottom, base + (m?.actualBoundingBoxDescent ?? 0));
+        }
+      }
+      const clip = clipOf(e) ?? (clipped(s, "Y") ? e.getBoundingClientRect() : undefined);
+      const fontSize = Number.parseFloat(s.fontSize);
+      // Only a text whose element lies inside its clip box: a row scrolled out of a list is hidden by scrolling,
+      // not clipped (H-24 judges the glyphs that overflow the box the text sits in).
+      const at = e.getBoundingClientRect();
+      const within = !clip || (at.top >= clip.top - 1 && at.bottom <= clip.bottom + 1);
+      if (Number.isFinite(top) && within)
+        out.ink.push({
+          el,
+          ink: [top, bottom],
+          clip: clip ? [clip.top, clip.bottom] : [top, bottom],
+          lines: tops.size,
+          lineHeight: Number.parseFloat(s.lineHeight) || (m0(canvas, s) ?? 1.2 * fontSize),
+          fontSize,
+        });
+    }
+    // HTML's `translate="no"` (code, a product name): its text and attributes are not messages (H-22).
+    const kept = !!e.closest('[translate="no"]');
+    for (const where of kept ? [] : (["aria-label", "title", "placeholder", "alt"] as const)) {
+      const v = e.getAttribute(where);
+      if (v?.trim()) out.marked.push({ el, where, text: v.trim() });
+    }
+    const data = e.getAttribute("data-el");
+    if (data) {
+      let scroller: Element | null = null;
+      for (let p = e.parentElement; p && !scroller; p = p.parentElement)
+        if (["auto", "scroll"].includes(getComputedStyle(p).overflowX)) scroller = p;
+      out.boxes.push({
+        el: data,
+        parent: e.parentElement ? elOf(e.parentElement) : "",
+        box: rect(e.getBoundingClientRect()),
+        bar: !!e.closest("header, footer, [role=toolbar]"),
+        ...(scroller ? { scroller: rect(scroller.getBoundingClientRect()) } : {}),
+      });
+    }
+  }
+  // Text nodes, each one by itself: a node that joins two messages is concat (H-22).
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const p = n.parentElement;
+    const text = n.textContent?.trim() ?? "";
+    if (!p || !text || skip(p) || !shown(p) || p.closest('script, style, [translate="no"]'))
+      continue;
+    out.marked.push({ el: elOf(p), where: "text", text });
+  }
+  return out;
+
+  /** `line-height: normal`: the font's own ascent and descent. */
+  function m0(c: CanvasRenderingContext2D | null, st: CSSStyleDeclaration): number | undefined {
+    if (!c) return undefined;
+    c.font = st.font || `${st.fontSize} ${st.fontFamily}`;
+    const m = c.measureText("Hg");
+    return m.fontBoundingBoxAscent + m.fontBoundingBoxDescent || undefined;
+  }
 }

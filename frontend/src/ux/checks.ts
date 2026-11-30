@@ -29,7 +29,19 @@ export interface Finding {
 }
 
 /** The kinds whose value is a measure: a listed value may tighten, never get worse. The others are facts. */
-export const MEASURED = new Set(["contrast", "indicator-area", "target", "arrows"]);
+export const MEASURED = new Set([
+  "contrast",
+  "indicator-area",
+  "target",
+  "arrows",
+  // UX1-0b's measured kinds (H-19..H-21, H-24, H-25): a share or a ratio, lower worse.
+  "clipped",
+  "overlap",
+  "overflow",
+  "glyph-clip",
+  "line-height",
+  "composing",
+]);
 
 const lin = (v: number) => {
   const s = v / 255;
@@ -373,6 +385,9 @@ export const engineOf = (run: string) => run.split("/")[3] ?? "";
 /** The platform of a finding's run (`state/theme/width/engine/platform`, FOC1s); empty for a 4-part key. */
 export const platformOfRun = (run: string) => run.split("/")[4] ?? "";
 
+/** The locale of a finding's run (UX1-0b, H-16): its sixth part; empty for fr, whose runs keep five. */
+export const localeOfRun = (run: string) => run.split("/")[5] ?? "";
+
 /**
  * Where the browser that measures runs (FOC1s): fonts, anti-aliasing and sub-pixel layout differ from one to another,
  * so a pixel measure is exact only where it was recorded. Stated sources, in order: GitHub Actions' runner variables
@@ -429,19 +444,22 @@ export function compareFindings(
   listed: readonly Listed[],
   engines: ReadonlySet<string>,
   platform?: string,
+  // UX1-0b H-26: the runs this E walks; every run when absent. Entries of other runs are not this E's to judge.
+  scope: (run: string) => boolean = () => true,
 ): string[] {
   const bad: string[] = [];
   const exact = (engine: string) =>
     platform === undefined || RECORDED_PLATFORM[engine] === platform;
-  const fact = (f: { check: string; el: string; kind: string }, engine: string) =>
-    `${f.check}|${f.el}|${f.kind}|${engine}`;
+  // A locale run's fact carries its locale (UX1-0b, H-26): one locale's fact hides no other's.
+  const fact = (f: { check: string; el: string; kind: string; run: string }, engine: string) =>
+    `${f.check}|${f.el}|${f.kind}|${engine}|${localeOfRun(f.run)}`;
   const want = new Map<string, number>();
   const facts = new Set<string>();
   for (const l of listed)
     for (const [run, v] of Object.entries(l.runs)) {
       const engine = engineOf(run);
-      if (!engines.has(engine)) continue;
-      if (!exact(engine)) facts.add(fact(l, engine));
+      if (!engines.has(engine) || !scope(run)) continue;
+      if (!exact(engine)) facts.add(fact({ ...l, run }, engine));
       else if (platform === undefined || platformOfRun(run) === platform)
         want.set(keyOf(l.check, l.el, l.kind, run), v);
     }
@@ -481,6 +499,8 @@ export function shrinkList(
   listed: readonly Listed[],
   found: readonly Finding[],
   engines: ReadonlySet<string>,
+  // UX1-0b H-26: the runs this E walks; every run when absent. The others are kept as they are.
+  scope: (run: string) => boolean = () => true,
 ): { list: Listed[]; unfiled: Finding[] } {
   const got = worst(found);
   const list: Listed[] = [];
@@ -490,7 +510,7 @@ export function shrinkList(
     for (const [run, v] of Object.entries(l.runs)) {
       const key = keyOf(l.check, l.el, l.kind, run);
       known.add(key);
-      if (!engines.has(engineOf(run))) runs[run] = v;
+      if (!engines.has(engineOf(run)) || !scope(run)) runs[run] = v;
       else {
         const f = got.get(key);
         if (f) runs[run] = MEASURED.has(l.kind) ? Math.max(v, f.measured) : v;

@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
+import type { CDPSession, Locator, Page } from "@playwright/test";
 import {
   changedPixels,
   contrastFinding,
@@ -19,10 +19,19 @@ import {
   runtimeProblems,
   targetFinding,
 } from "../../src/ux/checks";
+import {
+  clipFindings,
+  type ElBox,
+  inkFindings,
+  markerFindings,
+  overflowFindings,
+  overlapFindings,
+} from "../../src/ux/i18n";
 import { ROLES } from "../../src/ux/static";
 import {
   CANDIDATES,
   changedPairs,
+  collectLocale,
   collectNodes,
   collectTexts,
   coloursIn,
@@ -72,6 +81,8 @@ export interface Run {
   state: string;
   theme: "light" | "dark";
   width: number;
+  /** The run's locale (UX1-0b, H-16): fr for UX1-0a's runs. */
+  locale: string;
 }
 
 /** The runs of docs/ux/elements/states.toml (H-4). */
@@ -98,8 +109,49 @@ export function eachLiterals(): Set<string> {
   return new Set(sites.filter((s) => s.each && s.el && !s.el.startsWith("{")).map((s) => s.el));
 }
 
-/** `state/theme/width/engine`, the key of a run in runtime.json; findings.json adds `/platform` (FOC1s). */
+/**
+ * `state/theme/width/engine`, the key of a run in runtime.json; findings.json adds `/platform` (FOC1s), and the
+ * locale when it is not fr (UX1-0b, H-16: `findingRun`).
+ */
 export const runKey = (r: Run, engine: string) => `${r.state}/${r.theme}/${r.width}/${engine}`;
+
+/** A finding's run: `state/theme/width/engine/platform`, then the locale when it is not fr (H-16). */
+export const findingRun = (r: Run, engine: string, platform: string) =>
+  `${runKey(r, engine)}/${platform}${r.locale && r.locale !== "fr" ? `/${r.locale}` : ""}`;
+
+/** What the person's own content is in the fixture project (IL-2, H-22): its file, its stem, the avatar's initial. */
+export const FIXTURE_VALUES = ["main.typ", "main", "P"];
+
+/** What the locale checks found in one run (UX1-0b, H-19…H-24), and the boxes the mirror compares. */
+export interface LocaleCapture {
+  findings: Finding[];
+  boxes: ElBox[];
+  /** Whether a PL-1 marker is visible (the run guard of H-26). */
+  marker: boolean;
+}
+
+/**
+ * Measures one run for H-19…H-24 (UX1-0b) on a page already in its state; `pseudo` adds H-22 (PL-1's markers).
+ * The mirror (H-23) compares two captures, so the boxes are given back.
+ */
+export async function localeCapture(
+  page: Page,
+  key: string,
+  opts: { excluded: string[]; width: number; pseudo: boolean },
+): Promise<LocaleCapture> {
+  const raw = await page.evaluate(collectLocale, {
+    excluded: opts.excluded,
+    fixture: FIXTURE_VALUES,
+  });
+  const findings = [
+    ...raw.texts.flatMap((t) => clipFindings(t, key)),
+    ...overlapFindings(raw.boxes, key),
+    ...overflowFindings(raw.boxes, opts.width, key),
+    ...inkFindings(raw.ink, key),
+    ...(opts.pseudo ? markerFindings(raw.marked, new Set(FIXTURE_VALUES), key) : []),
+  ];
+  return { findings, boxes: raw.boxes, marker: raw.marker };
+}
 
 /** What one run measured. */
 export interface Capture {
@@ -402,6 +454,9 @@ async function tabWalk(
     const region = regions.get(f.i);
     const before = unfocused.get(f.i);
     if (!node || !region || !before) {
+      // A stop that painted nothing when the state was reached (a longer text pushed it out, UX1-0b): focus scrolls
+      // its clipping container to show it. Its ring has no unfocused picture to compare; H-21 files the overflow.
+      if (await page.evaluate(() => document.activeElement?.hasAttribute("data-ux-off"))) continue;
       problems.push(`${key}: a Tab stop the list did not hold (${f.el || "no data-el"})`);
       continue;
     }
@@ -521,6 +576,7 @@ export async function capture(
   problems.push(...walked.problems);
   await page.evaluate(() => {
     for (const e of document.querySelectorAll("[data-ux]")) e.removeAttribute("data-ux");
+    for (const e of document.querySelectorAll("[data-ux-off]")) e.removeAttribute("data-ux-off");
   });
   return {
     nodes,
@@ -529,4 +585,44 @@ export async function capture(
     animations: settled.infinite.map((a) => a.name),
     ms: Date.now() - t0,
   };
+}
+
+/**
+ * H-25 on one field (UX1-0b, Chromium's CDP `Input.imeSetComposition`): with a composition open, Enter and Escape
+ * change nothing (the field keeps its focus and its composition, an overlay open stays open). `text` is what is
+ * composed: a command's name in the palette, so that an Enter let through would run it. Returns the keys that held
+ * and the ones that acted.
+ */
+export async function compositionKeys(
+  page: Page,
+  cdp: CDPSession,
+  field: Locator,
+  overlay?: Locator,
+  text = "にほん",
+): Promise<{ held: string[]; acted: string[] }> {
+  const out = { held: [] as string[], acted: [] as string[] };
+  const open = overlay ? await overlay.isVisible() : false;
+  for (const key of ["Enter", "Escape"]) {
+    // The field gone or hidden (the overlay closed, another opened over it): the key before acted.
+    if (!(await field.isVisible()) || (open && overlay && !(await overlay.isVisible()))) {
+      out.acted.push(key);
+      continue;
+    }
+    await field.focus();
+    await field.fill("");
+    await cdp.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+    await page.keyboard.press(key);
+    const held =
+      (await field.isVisible()) &&
+      (await field.evaluate((e) => e === document.activeElement)) &&
+      (await field.inputValue()).includes(text) &&
+      (!open || (overlay ? await overlay.isVisible() : true));
+    (held ? out.held : out.acted).push(key);
+    if (await field.isVisible()) await cdp.send("Input.insertText", { text: "" });
+  }
+  return out;
 }

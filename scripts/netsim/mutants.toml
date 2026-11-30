@@ -5966,3 +5966,216 @@ why = "GitHub's runner variables ignored: the runner taken for the host"
 file = "frontend/src/ux/checks.ts"
 before = "  if (env.GITHUB_ACTIONS === \"true\") return `gh-${env.ImageOS ?? \"unknown\"}`;"
 after = "  if (false) return `gh-${env.ImageOS ?? \"unknown\"}`;"
+
+# Block UX1-0b (docs/plans/2026-11-29-ux10b-i18n-checks.md §3): UB1..UB12 break the generators and the pure locale
+# checks, each named by the title of the Vitest test of its rule; UB13..UB15 break the real shell or the harness's
+# routing, each caught by its E with the word it fails with.
+[[mutant]]
+id = "UB1"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/pseudo.test.ts"
+name = "UX1-0b H-17 PL-1 accents, stacks, brackets every message and variant, within its IL-3 band"
+clause = "UX1-0b H-17"
+why = "PL-1's IL-3 band ignored: every text grows by 40 %"
+[[mutant.edit]]
+file = "frontend/src/ux/pseudo.ts"
+before = '''const extra = Math.round(n * (expansion(n) - 1));'''
+after = '''const extra = Math.round(n * 0.4);'''
+
+[[mutant]]
+id = "UB2"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/pseudo.test.ts"
+name = "UX1-0b H-17 PL-1 accents, stacks, brackets every message and variant, within its IL-3 band"
+clause = "UX1-0b H-17"
+why = "a variant left unbracketed: its opening marker dropped"
+[[mutant.edit]]
+file = "frontend/src/ux/pseudo.ts"
+before = '''    OPEN,
+    ...mapText(p, (s) => accent(s, letters)),'''
+after = '''    ...mapText(p, (s) => accent(s, letters)),'''
+
+[[mutant]]
+id = "UB3"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/pseudo.test.ts"
+name = "UX1-0b H-17 every generator keeps placeholders and variant keys, compiles, and is deterministic"
+clause = "UX1-0b H-17"
+why = "a placeholder's name transformed with the text"
+[[mutant.edit]]
+file = "frontend/src/ux/pseudo.ts"
+before = '''tidy(p.map((x) => (typeof x === "string" ? f(x) : x)));'''
+after = '''tidy(p.map((x) => (typeof x === "string" ? f(x) : x.type === "expression" && x.arg?.type === "variable" ? { ...x, arg: { ...x.arg, name: `${x.arg.name}x` } } : x)));'''
+
+[[mutant]]
+id = "UB4"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/pseudo.test.ts"
+name = "UX1-0b H-18 the samples keep placeholders, carry no space where the script has none, and are deterministic"
+clause = "UX1-0b H-18"
+why = "the ja, zh-Hans and th samples joined by spaces"
+[[mutant.edit]]
+file = "frontend/src/ux/pseudo.ts"
+before = '''  if (UNSPACED.has(script)) return body.replace(/[ 　]/g, "");'''
+after = '''  if (UNSPACED.has(script)) return [...body].join(" ");'''
+
+[[mutant]]
+id = "UB5"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/i18n.test.ts"
+name = "UX1-0b H-19 clipped text is found, and an ellipsis passes only on user content with its tooltip and full name"
+clause = "UX1-0b H-19"
+why = "an ellipsis accepted on chrome text that has a tooltip"
+[[mutant.edit]]
+file = "frontend/src/ux/i18n.ts"
+before = '''return t.user && whole(t.tooltip) && whole(t.name)'''
+after = '''return whole(t.tooltip) && whole(t.name)'''
+
+[[mutant]]
+id = "UB6"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/i18n.test.ts"
+name = "UX1-0b H-20 sibling boxes of a bar that intersect overlap"
+clause = "UX1-0b H-20"
+why = "overlap never compared"
+[[mutant.edit]]
+file = "frontend/src/ux/i18n.ts"
+before = '''if (w <= 1 || h <= 1) continue;'''
+after = '''continue;'''
+
+[[mutant]]
+id = "UB7"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/i18n.test.ts"
+name = "UX1-0b H-21 a box outside the window overflows unless a scrolling ancestor holds it"
+clause = "UX1-0b H-21"
+why = "overflow judged against the document, as wide as its content, not the window"
+[[mutant.edit]]
+file = "frontend/src/ux/i18n.ts"
+before = '''const inside = (b: Box) => b[0] >= -1 && b[2] <= width + 1;'''
+after = '''const inside = (b: Box) => b[0] >= -1 && b[2] <= Number.POSITIVE_INFINITY;'''
+
+[[mutant]]
+id = "UB8"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/i18n.test.ts"
+name = "UX1-0b H-22 chrome text and attributes without markers are unmarked, fixture values compared whole"
+clause = "UX1-0b H-22"
+why = "attributes not read by « unmarked »"
+[[mutant.edit]]
+file = "frontend/src/ux/i18n.ts"
+before = '''const where = t.where === "text" ? "" : ` (${t.where})`;'''
+after = '''if (t.where !== "text") continue;
+    const where = "";'''
+
+[[mutant]]
+id = "UB9"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/i18n.test.ts"
+name = "UX1-0b H-22 chrome text and attributes without markers are unmarked, fixture values compared whole"
+clause = "UX1-0b H-22"
+why = "a fixture value matched as a substring"
+[[mutant.edit]]
+file = "frontend/src/ux/i18n.ts"
+before = '''.filter((s) => /\p{L}/u.test(s) && !fixture.has(s));'''
+after = '''.filter((s) => /\p{L}/u.test(s) && ![...fixture].some((v) => s.includes(v)));'''
+
+[[mutant]]
+id = "UB10"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/i18n.test.ts"
+name = "UX1-0b H-23 every box of the rtl run mirrors its ltr twin within 1 px"
+clause = "UX1-0b H-23"
+why = "the mirror compares unmirrored boxes"
+[[mutant.edit]]
+file = "frontend/src/ux/i18n.ts"
+before = '''      Math.abs(r.box[0] - (width - t.box[2])),
+      Math.abs(r.box[2] - (width - t.box[0])),'''
+after = '''      Math.abs(r.box[0] - t.box[0]),
+      Math.abs(r.box[2] - t.box[2]),'''
+
+[[mutant]]
+id = "UB11"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/i18n.test.ts"
+name = "UX1-0b H-24 ink outside the clip box and wrapped text under 1.45 line height are found"
+clause = "UX1-0b H-24"
+why = "the clip box taken for the ink: no glyph is ever outside it"
+[[mutant.edit]]
+file = "frontend/src/ux/i18n.ts"
+before = '''const [top, bottom] = t.ink;'''
+after = '''const [top, bottom] = t.clip;'''
+
+[[mutant]]
+id = "UB12"
+block = "UX1-0b"
+kind = "vitest"
+test = "frontend/src/ux/i18n.test.ts"
+name = "UX1-0b H-24 ink outside the clip box and wrapped text under 1.45 line height are found"
+clause = "UX1-0b H-24"
+why = "the line-height limit 1.2 instead of IL-5's 1.45"
+[[mutant.edit]]
+file = "frontend/src/ux/i18n.ts"
+before = '''if (t.lines > 1 && ratio < 1.45 - 0.005)'''
+after = '''if (t.lines > 1 && ratio < 1.2 - 0.005)'''
+
+[[mutant]]
+id = "UB13"
+block = "UX1-0b"
+kind = "playwright"
+spec = "frontend/e2e/ux/elements.spec.ts"
+grep = "UX1-0b-E1"
+project = "chromium"
+error = "locale"
+clause = "UX1-0b-E1"
+why = "the catalog route not installed: the shipped en catalog shows, no PL-1 marker"
+[[mutant.edit]]
+file = "frontend/e2e/ux/elements.spec.ts"
+before = '''await context.route(/\/assets\/[^/]+\.json\.catalog-[^/]+\.js$/, async (route) => {'''
+after = '''await context.route(/\/no-catalog-is-routed$/, async (route) => {'''
+
+[[mutant]]
+id = "UB14"
+block = "UX1-0b"
+kind = "playwright"
+spec = "frontend/e2e/ux/elements.spec.ts"
+grep = "UX1-0b-E2"
+project = "chromium"
+error = "composing"
+clause = "UX1-0b-E2"
+why = "the palette's composition guard removed: Enter runs a command mid-composition"
+[[mutant.edit]]
+file = "frontend/src/ui/command/Palette.svelte"
+before = '''  if (composing(e)) return;'''
+after = '''  if (false) return;'''
+
+[[mutant]]
+id = "UB15"
+block = "UX1-0b"
+kind = "playwright"
+spec = "frontend/e2e/ux/elements.spec.ts"
+grep = "UX1-0b-E1"
+project = "chromium"
+error = "clipped"
+clause = "UX1-0b-E1"
+why = "the header's title given a fixed width with its overflow hidden: its PL-1 text clipped"
+[[mutant.edit]]
+file = "frontend/src/ui/shell/HeaderBar.svelte"
+before = '''  h1 {
+    margin: 0;'''
+after = '''  h1 {
+    width: 40px;
+    overflow: hidden;
+    white-space: nowrap;
+    margin: 0;'''

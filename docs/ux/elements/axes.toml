@@ -3,3 +3,6 @@
 [axes]
 theme = ["light", "dark"]
 width = [1280, 640]
+# UX1-0b, H-16: French first (UX1-0a's runs), the pseudo-locales (en-XA long and accented, en-XS short, ar-XB
+# mirrored), then the real scripts.
+locale = ["fr", "en-XA", "en-XS", "ar-XB", "ja", "zh-Hans", "ko", "th", "ar", "hi", "tr"]

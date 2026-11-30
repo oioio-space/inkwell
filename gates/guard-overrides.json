@@ -2589,6 +2589,31 @@
       "id": "82559b3f22bff01a09f59afccca99bad648ff4edaf01602a1550a75d548bc307",
       "reason": "scripts/mise-install-ci.sh: new — CI3g's one install path for the CI's tools (starts again only on GitHub's 618 + a checksum refusal of the same URL)",
       "decision": "docs/plans/2026-11-30-ci3g-mise-618.md"
+    },
+    {
+      "id": "77835ff08fb4b6a753971126fad43690c7bd3292c6dd7dbbb7ea0dde200dea8d",
+      "reason": "frontend/e2e/ux/elements.spec.ts: added test skip — new test UX1-0b-E2 (H-25 composition) runs on Chromium only: it drives CDP Input.imeSetComposition, which WebKit has not; WebKitGTK input methods are UX1-D's walk (gates/UX1-0b/REVIEW.md)",
+      "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
+    },
+    {
+      "id": "e56a28a8ec75a3ebbd6b2306924a2546127facc87309cb8bb29457016b2eb535",
+      "reason": "frontend/e2e/ux/elements.spec.ts: timeout increased — not raised: UX1-0a-E1 keeps its 600_000 inside a new serial describe; the other setTimeout calls belong to the new tests UX1-0b-E1, E2, E3",
+      "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
+    },
+    {
+      "id": "bc3e8a68496ad05306f85fbcfddbddc7051aa5a0ec46878d533e2d60a2d86eb4",
+      "reason": "frontend/e2e/ux/harness.spec.ts: added test skip — the new harness test of H-25 composition is Chromium-only for the same CDP reason as UX1-0b-E2",
+      "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
+    },
+    {
+      "id": "0d0fc06df2c770cb02e8a1c9cda00a0015c23aefd56faa1d7255dcefe18a73cf",
+      "reason": "scripts/ux_states.py: gate dependency changed — UX1-0b adds the locale axis (run key's sixth part) to the states expansion, the block's own scope",
+      "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
+    },
+    {
+      "id": "31ce3f0f09efcc23344b294ff1d7a19100ab1c8b6f7040067cd4954e64351627",
+      "reason": "scripts/ux_states_test.py: gate dependency changed — the two H-16 locale-axis tests of UX1-0b",
+      "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
     }
   ]
 }
