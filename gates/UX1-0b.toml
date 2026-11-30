@@ -1,0 +1,452 @@
+# Written 2026-11-29 at step 1 of block UX1-0b, before any code.
+# UX1-0b, second slice of UX1-0 (the proof harness), I18N1-c's checks: every state of every surface walked under a
+# locale axis (pseudo-locales en-XA long and accented, en-XS short, ar-XB mirrored; real-script samples ja, zh-Hans,
+# ko, th, ar, hi, tr), with the checks clipped, truncated, overlap, overflow, unmarked, concat, cut, mirror,
+# glyph-clip, line-height and composing, filed in the shrink-only findings.json. The application does not change: the
+# harness routes the page and the en catalog chunk of its own browser context (step plan §1, measured §5).
+# Rigour: standard (tooling that proves; UX1 plan §2.3). Plan: docs/plans/2026-11-29-ux10b-i18n-checks.md (rules
+# H-16..H-26, mutants UB1..UB15, step 1 measures); the slice is UX1-0's (docs/plans/2026-11-29-ux10-harness.md §1).
+# Shape from gates/UX1-0as.toml and gates/FOC1r.toml. Lessons applied:
+# - findings are NOT pinned at step 1 (UX1-0a was superseded twice for pinning a probe's list): `structure` asks
+#   that the merge-base's entries only shrink and that every new entry or new run is a UX1-0b kind or a locale run,
+#   filed by hand naming UX1-0b; E1..E3 then require that the list is exactly what they measure;
+# - no script the block creates is named here (gate-guard's self-test requires every named script to exist):
+#   generators and checks are reached through the named tests, the Python test through the test:py task;
+# - `e2e` asks only that the run changes nothing in docs/ux/elements/ (hashes before and after), so it holds before
+#   and after the commit (UX1-0ar's freeze defect 3);
+# - every comparison is against `git merge-base HEAD main`, so FOC1, merged first, is the base.
+# Amended 2026-11-30 after the cross-family pre-freeze review (gates/UX1-0b/REVIEW.md: finding -> change); not yet frozen.
+# Rebased 2026-11-30 on main 174258c (FOC1 merged, gates/FOC1s.toml): a finding's run is `state/theme/width/engine/
+# platform`, values compare only on the engine's recording platform (chromium linux-host, webkit pw-container), facts
+# elsewhere. So: a locale run's key appends the locale as a sixth part (engineOf and platformOfRun read it unchanged);
+# `structure` checks every run's form and platform; each E compares and shrinks only its own runs (one H-26 title);
+# `e2e-foreign` runs UX1-0b-E1 as on CI's runner (fact mode passes, the update refused); `frontend` takes FOC1s's
+# shape (Biome on the touched files, Vitest of src/ux), since nothing outside src/ux may change (`structure`).
+# Every long command is `timeout -k 10 N …/scripts/heavy.sh …` (the timeout covers the wait for a slot); e2e criteria
+# exclusive; no nested gate. Declared changes: none visible (frontend/src changes only under frontend/src/ux/).
+# Caps: 30 + 240 + (60 + 10) + (60 + 150 + 60 + 150) + 30 + 30 + (200 + 300) + 420 + (120 + 60) + (20 + 20 + 700)
+# + 30 = 2690 s <= 2700 s
+# (measured at step 1: test-py 24 s, e2e 64 s with UX1-0a's runs; WebKit 6.7 s per run, so UX1-0b-E1
+# and E3's 44 runs about 295 s; Chromium 2.8 s per run, so UX1-0b-E1's 16 runs about 55 s inside a playwright
+# mutant's 80 s test cap; FOC1s's measured caps for Biome, svelte-check and Vitest of src/ux)
+# (rule G-1). Order: `e2e` builds bin/inkwell-server and frontend/dist, which `e2e-webkit`, `e2e-foreign` and
+# `mutants` use. Merged only after a green GitHub run of the candidate branch (step plan §1: CI's fonts).
+max_minutes = 45
+raw_results = ["docs/plans/2026-11-29-ux10b-i18n-checks.md", "docs/plans/2026-11-29-ux10-harness.md", "gates/UX1-0b/*"]
+
+[[criteria]]
+# The decisions are written and found where they are looked for: the step plan's rules H-16..H-26 and sections; the
+# UX1-0 step plan's split row, the I18N1 plan's I18N1-c line, PROGRESS's UX1 line and requirement W88 name it; the
+# decision is logged as a UX1-0b row.
+id = "docs"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, sys
+bad = []
+PLAN = "2026-11-29-ux10b-i18n-checks.md"
+step = pathlib.Path("docs/plans", PLAN)
+text = step.read_text() if step.is_file() else ""
+bad += [f"step plan row H-{i}" for i in range(16, 27) if f"\n| H-{i} |" not in text]
+bad += [f"step plan lacks « {h} »" for h in ("## 1. Contract and split", "## 2. Rules", "## 3. Mutants", "## 5. Measured at step 1", "## Sources") if h not in text]
+if "gates/UX1-0b.toml" not in text:
+    bad.append("the step plan does not name gates/UX1-0b.toml")
+ux10 = pathlib.Path("docs/plans/2026-11-29-ux10-harness.md").read_text()
+row = next((l for l in ux10.splitlines() if l.startswith("| **UX1-0b**")), "")
+if PLAN not in row:
+    bad.append("the UX1-0 step plan's split row « UX1-0b » does not name the step plan")
+i18n = pathlib.Path("docs/plans/2026-11-25-i18n1-languages.md").read_text()
+line = next((l for l in i18n.splitlines() if l.startswith("- **I18N1-c**")), "")
+if PLAN not in line:
+    bad.append("the I18N1 plan's I18N1-c line does not name the step plan")
+prog = next((l for l in pathlib.Path("PROGRESS.md").read_text().splitlines() if l.lstrip().startswith("- **UX1**")), "")
+if PLAN not in prog:
+    bad.append("PROGRESS's UX1 line does not name the step plan")
+w88 = next((l for l in pathlib.Path("docs/exigences.md").read_text().splitlines() if l.startswith("| W88 |")), "")
+if PLAN not in w88:
+    bad.append("requirement W88 does not name the step plan")
+dec = [l for l in pathlib.Path("docs/autonomous-decisions.md").read_text().splitlines() if "→ UX1-0b" in l]
+if not any(PLAN in l for l in dec):
+    bad.append("docs/autonomous-decisions.md lacks a « → UX1-0b » row naming the step plan")
+sys.exit(f"UX1-0b docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The Go and repository lint the push runs. A guard: green on the unchanged tree.
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The Python tests of the tooling, the locale axis's (H-16) among them: each named test is defined in a
+# scripts/*_test.py file the test:py task runs, so a green run means it passed.
+id = "test-py"
+command = '''set -eu
+timeout -k 10 60 mise run test:py
+timeout -k 10 10 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+# UX1-0a's covering tests too (cross-family review, finding 2): the committed states.toml is the generator's output
+# and every pair of factors, locale included, is covered.
+need = ["test_ux1_0b_h16_every_locale_meets_every_state", "test_ux1_0b_h16_fr_rows_of_ux1_0a_kept",
+        "test_ux1_0a_h4_every_pair_is_covered", "test_ux1_0a_h4_generated_states_are_committed"]
+run = " ".join(tomllib.load(open("mise.toml", "rb"))["tasks"]["test:py"]["run"])
+bad = []
+for n in need:
+    homes = [f for f in pathlib.Path("scripts").rglob("*_test.py") if re.search(rf"^\s*def {n}\(", f.read_text(), re.M)]
+    if not homes:
+        bad.append(f"{n}: defined in no scripts/**/*_test.py")
+    elif not any(f.as_posix() in run for f in homes):
+        bad.append(f"{n}: its file {homes[0]} is not run by the test:py task")
+sys.exit(f"UX1-0b test-py: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Biome on the files the block touches, svelte-check, the static list's check, and Vitest of src/ux from one JSON
+# report (FOC1s's shape: `structure` keeps every file outside src/ux the merge-base's, so the application's tests
+# cannot move): each named rule test passed (absent or skipped fails), no test failed. Frozen tests: UX1-0a's and
+# FOC1's rule tests (checks.test.ts) and the static list's, unchanged.
+id = "frontend"
+command = '''set -eu
+mkdir -p .task/ux10b
+rm -f .task/ux10b/vitest.json
+files=$( (git diff --name-only --diff-filter=d "$(git merge-base HEAD main)" -- frontend; git ls-files --others --exclude-standard -- frontend) | sort -u | grep -E '\.(ts|js|svelte|css|json)$' | sed 's|^frontend/||' || true)
+test -n "$files" || { echo "UX1-0b frontend: no frontend file touched yet" >&2; exit 1; }
+cd frontend
+timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check $files
+timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json
+timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false run check:elements
+rc=0
+timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/ux --reporter=json --outputFile=../.task/ux10b/vitest.json || rc=$?
+cd ..
+python3 -I - "$rc" <<'PY'
+import json, pathlib, subprocess, sys
+need = [
+    "UX1-0b H-17 PL-1 accents, stacks, brackets every message and variant, within its IL-3 band",
+    "UX1-0b H-17 PL-1 expands each plural to Arabic's six categories, each reached under ar rules",
+    "UX1-0b H-17 PL-2 halves every word and PL-3 reverses text parts only",
+    "UX1-0b H-17 every generator keeps placeholders and variant keys, compiles, and is deterministic",
+    "UX1-0b H-18 the samples keep placeholders, carry no space where the script has none, and are deterministic",
+    "UX1-0b H-19 clipped text is found, and an ellipsis passes only on user content with its tooltip and full name",
+    "UX1-0b H-20 sibling boxes of a bar that intersect overlap",
+    "UX1-0b H-21 a box outside the window overflows unless a scrolling ancestor holds it",
+    "UX1-0b H-22 chrome text and attributes without markers are unmarked, fixture values compared whole",
+    "UX1-0b H-22 markers split in one node are concat, an unbalanced marker or a leading mark is cut",
+    "UX1-0b H-23 every box of the rtl run mirrors its ltr twin within 1 px",
+    "UX1-0b H-24 ink outside the clip box and wrapped text under 1.45 line height are found",
+    "UX1-0b H-26 a finding of the new kinds follows the list: filed, only shrinks",
+    "UX1-0b H-26 each E compares and shrinks only its own runs, a locale run keyed state/theme/width/engine/platform/locale",
+    "UX1-0b H-26 off the recording platform a locale run's fact carries its locale: one locale's fact hides no other's",
+]
+report = pathlib.Path(".task/ux10b/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+problems = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+show = lambda f: subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True, text=True).stdout
+for f in ("frontend/src/ux/checks.test.ts", "frontend/src/ux/static.test.ts"):
+    if pathlib.Path(f).read_text() != show(f):
+        problems.append(f"{f} changed")
+if bad or failed or problems or sys.argv[1] != "0":
+    sys.exit(f"UX1-0b frontend: exit {sys.argv[1]}, rule tests {bad}, failed {failed[:20]}, {problems}")
+PY'''
+
+[[criteria]]
+# Source and data rules (every run in findings.json in FOC1s's form, a locale run with its sixth part): nothing of the application changes (frontend/src only under frontend/src/ux/: no catalog
+# added to src/i18n, which L-4 would offer, no attribute added to a Svelte source); the locale axis is exactly the
+# plan's (H-16); states.toml meets every locale with every state, theme and width and keeps the merge-base's fr rows;
+# the real-script corpus holds its seven scripts, with no space in ja, zh-Hans and th (H-18); findings.json only
+# shrinks against the merge-base, and what is new is a UX1-0b kind or a locale run, filed by hand naming UX1-0b, with
+# a known block (H-26); runtime.json, the frozen helpers and configuration are the merge-base's; the harness's modules
+# are imported by no application module.
+id = "structure"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tomllib
+sys.path.insert(0, "scripts")
+from inventory import block_ids, filed, hand_filed
+bad = []
+mb = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+show = lambda f: subprocess.run(["git", "show", f"{mb}:{f}"], capture_output=True, text=True).stdout
+changed = set(subprocess.check_output(["git", "diff", "--name-only", mb, "--", "frontend/src"], text=True).split())
+changed |= set(subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "--", "frontend/src"], text=True).split())
+bad += [f"{f}: changed or added outside frontend/src/ux/ (no application change)" for f in sorted(changed) if not f.startswith("frontend/src/ux/")]
+for f in ("frontend/e2e/fixtures.ts", "frontend/e2e/helpers.ts", "frontend/e2e/instance.ts", "frontend/e2e/ports.ts",
+          "frontend/playwright.config.ts", "frontend/package.json", "mise.toml", "scripts/inventory.py",
+          "scripts/inventory_test.py", "docs/ux/elements/runtime.json", "docs/ux/elements/surfaces.toml"):
+    if pathlib.Path(f).read_text() != show(f):
+        bad.append(f"{f} changed")
+E = pathlib.Path("docs/ux/elements")
+LOCALES = ["fr", "en-XA", "en-XS", "ar-XB", "ja", "zh-Hans", "ko", "th", "ar", "hi", "tr"]
+axes = tomllib.loads((E / "axes.toml").read_text()).get("axes", {})
+old_axes = tomllib.loads(show("docs/ux/elements/axes.toml")).get("axes", {})
+if axes.get("locale") != LOCALES:
+    bad.append(f"axes.toml locale = {axes.get('locale')}, want {LOCALES} (H-16)")
+if {k: v for k, v in axes.items() if k != "locale"} != old_axes:
+    bad.append("axes.toml: the other axes changed (H-16)")
+rows = tomllib.loads((E / "states.toml").read_text()).get("run", [])
+shell = [r for r in rows if r.get("surface") == "shell"]
+bad += [f"states.toml: locale {r.get('locale')!r} not on the axis (H-16)" for r in rows if r.get("locale") not in LOCALES]
+states = {r["state"] for r in shell}
+for other in ("state", "theme", "width"):
+    vals = states if other == "state" else {r[other] for r in shell}
+    have = {(r.get("locale"), r[other]) for r in shell}
+    miss = [(l, v) for l in LOCALES for v in sorted(vals, key=str) if (l, v) not in have]
+    bad += [f"states.toml: locale {l} never meets {other} {v} (H-16)" for l, v in miss[:20]]
+old_rows = tomllib.loads(show("docs/ux/elements/states.toml")).get("run", [])
+keep = lambda r: (r["surface"], r["state"], r["theme"], r["width"])
+fr_now = {keep(r) for r in rows if r.get("locale") == "fr"}
+bad += [f"states.toml: UX1-0a's run {keep(r)} not kept as an fr row (H-16)" for r in old_rows if keep(r) not in fr_now]
+corpus_p = pathlib.Path("frontend/src/ux/corpus.json")
+SCRIPTS = {"ja", "zh-Hans", "ko", "th", "ar", "hi", "tr"}
+if not corpus_p.is_file():
+    bad.append("frontend/src/ux/corpus.json absent (H-18)")
+else:
+    corpus = json.loads(corpus_p.read_text())
+    if set(corpus) != SCRIPTS:
+        bad.append(f"corpus.json scripts {sorted(corpus)}, want {sorted(SCRIPTS)} (H-18)")
+    def strings(v):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, dict):
+            for x in v.values():
+                yield from strings(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from strings(x)
+    BANDS = {"1-10", "11-20", "21-30", "31-70", "71+"}
+    for tag in SCRIPTS & set(corpus):
+        v = corpus[tag]
+        if not isinstance(v, dict) or not re.search(r"unicode\.org/(udhr|cldr|reports/tr35)", str(v.get("source", ""))) or set(v.get("bands", {})) != BANDS:
+            bad.append(f"corpus.json {tag}: not {{source: a UDHR or CLDR address, bands: {sorted(BANDS)}}} (H-18)")
+        s = list(strings(v.get("bands", {}) if isinstance(v, dict) else v))
+        if not s or any(not x for x in s):
+            bad.append(f"corpus.json {tag}: empty (H-18)")
+        if tag in ("ja", "zh-Hans", "th") and any(" " in x or "　" in x for x in s):
+            bad.append(f"corpus.json {tag}: a space where the script has none (H-18)")
+known = block_ids(pathlib.Path("PROGRESS.md").read_text())
+NEW_KINDS = {"clipped", "truncated", "overlap", "overflow", "unmarked", "concat", "cut", "mirror", "glyph-clip", "line-height", "composing"}
+findings = json.loads((E / "findings.json").read_text())
+was = json.loads(show("docs/ux/elements/findings.json") or "[]")
+val = lambda fs: {(f["check"], f["el"], f.get("kind", ""), run): v for f in fs for run, v in f.get("runs", {}).items()}
+now_v, was_v = val(findings), val(was)
+entry = {(f["check"], f["el"], f.get("kind", "")): f for f in findings}
+# FOC1s's run form: state/theme/width/engine/platform, the engine's recording platform; a locale run appends its
+# non-fr locale as a sixth part (H-16).
+REC = {"chromium": "linux-host", "webkit": "pw-container"}
+for f in findings:
+    for run in f.get("runs", {}):
+        p = run.split("/")
+        if len(p) not in (5, 6) or REC.get(p[3]) != p[4] or (len(p) == 6 and p[5] not in LOCALES[1:]):
+            bad.append(f"findings.json {f['check']} {f['el']} {run}: not state/theme/width/engine/<recording platform>[/<non-fr locale>] (H-16)")
+old_runs = {f"{r['state']}/{r['theme']}/{r['width']}/{e}/{REC[e]}" for r in old_rows for e in REC}
+bad += [f"findings.json {f.get('check')} {f.get('el')}: block {f.get('block')!r} not a PROGRESS block or step of one" for f in findings if not filed(str(f.get("block")), known)]
+bad += [f"findings.json: {k} worse than at the merge-base ({was_v[k]} -> {v})" for k, v in now_v.items() if k in was_v and v < was_v[k] - 0.01]
+ids = [(f["check"], f["el"], f.get("kind", "")) for f in findings]
+bad += [f"findings.json: {k} has more than one entry (H-26)" for k in sorted(set(i for i in ids if ids.count(i) > 1))]
+was_entry = {(f["check"], f["el"], f.get("kind", "")): f for f in was}
+for k in sorted(set(now_v) - set(was_v), key=str):
+    check, el, kind, run = k
+    f = entry[(check, el, kind)]
+    # A UX1-0a kind may be found anew only in a run the merge-base did not walk (a locale run, or an fr row the
+    # covering adds): on UX1-0a's own runs its list only shrinks.
+    if kind not in NEW_KINDS and run in old_runs:
+        bad.append(f"findings.json: {k} new in one of UX1-0a's runs (only shrinks there)")
+    # A new entry names UX1-0b; an entry of the merge-base that gains a run keeps its filed text as its start and
+    # names UX1-0b after it (cross-family review, 2026-11-30).
+    old = was_entry.get((check, el, kind))
+    text = str(f.get("filed", ""))
+    tail = text[len(str(old.get("filed", ""))):] if old and text.startswith(str(old.get("filed", ""))) else (None if old else text)
+    if tail is None or "UX1-0b" not in tail or not hand_filed(f, known):
+        bad.append(f"findings.json: {k} new, but its entry is not filed by hand naming UX1-0b (after the merge-base's text) and its block (H-26)")
+bad += [f"findings.json {f['check']} {f['el']}: kind {f.get('kind')} without a run" for f in findings if not f.get("runs")]
+app = [f for f in pathlib.Path("frontend/src").rglob("*") if f.suffix in (".ts", ".svelte") and "/ux/" not in f.as_posix() and ".test." not in f.name]
+bad += [f"{f}: imports the harness (src/ux)" for f in app if re.search(r"""from\s+["'][./]*(?:[\w./]*/)?ux/""", f.read_text())]
+sys.exit(f"UX1-0b structure: {len(bad)} problems: {bad[:60]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Check 8 « ui-elements » finds nothing (its shrink-only guards on findings.json and surfaces.toml included). Not the
+# whole inventory: it also reads the CI of main, red at step 1 for another block's run (46310557155, ci-e2e), the very
+# freeze defect 2 of gates/UX1-0a.toml; `pregate` runs it before any push.
+id = "inventory"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import inventory
+root = pathlib.Path(".")
+found = inventory.check_ui_elements(root, inventory.block_ids((root / "PROGRESS.md").read_text()))
+sys.exit(f"UX1-0b inventory: check 8 finds {len(found)}: {found[:10]}" if found else 0)
+PY'''
+
+[[criteria]]
+# End to end in Chromium, first attempt only, nothing skipped: UX1-0b-E1 (pseudo-locale runs and the ar-XB twins),
+# UX1-0b-E2 (composition), UX1-0b-E3 (real-script runs): every measure green or a finding of findings.json, every
+# listed finding still found, the locale in force in every run; the seeds UX1-0b-T1..T13 each red on their check; and,
+# since the harness changes, UX1-0a-E1, E2 and S1..S19 still pass. The run changes nothing in docs/ux/elements/ (the
+# gate never sets INKWELL_UX_UPDATE). Exclusive.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/ux10b
+rm -f .task/ux10b/e2e.json
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/ux10b/elements.before
+rc=0
+(cd frontend && env -u INKWELL_UX_UPDATE PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/ux10b/e2e.json INKWELL_E2E_BROWSER=chromium timeout -k 10 300 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ux/elements.spec.ts ux/harness.spec.ts --grep "UX1-0[ab]-" --reporter=json > /dev/null) || rc=$?
+snap > .task/ux10b/elements.after
+python3 -I - "$rc" .task/ux10b/e2e.json <<'PY'
+import json, pathlib, sys
+need = (["UX1-0b-E1", "UX1-0b-E2", "UX1-0b-E3"] + [f"UX1-0b-T{i}" for i in range(1, 14)]
+        + ["UX1-0a-E1", "UX1-0a-E2"] + [f"UX1-0a-S{i}" for i in range(1, 20)])
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in need:
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if pathlib.Path(".task/ux10b/elements.before").read_text() != pathlib.Path(".task/ux10b/elements.after").read_text():
+    bad["docs/ux/elements"] = "changed by the run"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"UX1-0b e2e: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# WebKit (the engine of the Linux build): UX1-0b-E1 and UX1-0b-E3 under `mise run e2e:webkit` (Playwright's WebKit in
+# its official container), first attempt only: mirroring, clipping and real scripts in the engine people use.
+# Exclusive slot, reused by the nested heavy.sh.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/ux10b
+rm -f .task/ux10b/e2e-webkit.json
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/ux10b/webkit.before
+rc=0
+env -u INKWELL_UX_UPDATE PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/ux10b/e2e-webkit.json" timeout -k 10 420 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- ux/elements.spec.ts --grep "UX1-0b-E[13]" --reporter=json > /dev/null || rc=$?
+snap > .task/ux10b/webkit.after
+python3 -I - "$rc" .task/ux10b/e2e-webkit.json <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in ("UX1-0b-E1", "UX1-0b-E3"):
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if pathlib.Path(".task/ux10b/webkit.before").read_text() != pathlib.Path(".task/ux10b/webkit.after").read_text():
+    bad["docs/ux/elements"] = "changed by the run"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"UX1-0b e2e-webkit: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# e2e-foreign (FOC1s's platform rule on the locale runs, simulated): UX1-0b-E1 in Chromium with GitHub's runner
+# variables (GITHUB_ACTIONS=true, ImageOS=ubuntu24), so its platform is `gh-ubuntu24`, not Chromium's recording
+# `linux-host`: its raw findings (.task/ux/UX1-0b-E1-findings-chromium.json, E1's own, not UX1-0a-E1's) name that
+# platform and their locale, only facts compare, and the run passes first time; then INKWELL_UX_UPDATE on that
+# platform is refused by UX1-0b-E1 and E3 alike, before any measure, and changes nothing. CI's real fonts are the candidate branch's GitHub run,
+# required before the merge (step plan §1). Exclusive.
+id = "e2e-foreign"
+command = '''set -eu
+mkdir -p .task/ux10b
+rm -f .task/ux10b/e2e-foreign.json .task/ux10b/e2e-foreign-update.log .task/ux/UX1-0b-E1-findings-chromium.json
+rc=0
+(cd frontend && env -u INKWELL_UX_UPDATE GITHUB_ACTIONS=true ImageOS=ubuntu24 PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/ux10b/e2e-foreign.json INKWELL_E2E_BROWSER=chromium timeout -k 10 120 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ux/elements.spec.ts --grep "UX1-0b-E1" --reporter=json > /dev/null) || rc=$?
+cp .task/ux/UX1-0b-E1-findings-chromium.json .task/ux10b/e2e-foreign-findings.json 2>/dev/null || rm -f .task/ux10b/e2e-foreign-findings.json
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/ux10b/foreign.before
+urc=0
+(cd frontend && env INKWELL_UX_UPDATE=1 GITHUB_ACTIONS=true ImageOS=ubuntu24 INKWELL_E2E_BROWSER=chromium timeout -k 10 60 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ux/elements.spec.ts --grep "UX1-0b-E[13]" --reporter=line > ../.task/ux10b/e2e-foreign-update.log 2>&1) || urc=$?
+snap > .task/ux10b/foreign.after
+python3 -I - "$rc" .task/ux10b/e2e-foreign.json "$urc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+mine = [ok for title, ok in tests if title == "UX1-0b-E1" or title.startswith("UX1-0b-E1 ")]
+bad = {} if mine and all(mine) else {"UX1-0b-E1": "absent" if not mine else "not passing first time on gh-ubuntu24"}
+raw = pathlib.Path(".task/ux10b/e2e-foreign-findings.json")
+runs = {f["run"] for f in json.loads(raw.read_text())} if raw.is_file() else set()
+ok = lambda r: len(r.split("/")) == 6 and r.split("/")[3:5] == ["chromium", "gh-ubuntu24"] and r.split("/")[5] in ("en-XA", "en-XS", "ar-XB")
+if not runs or not all(ok(r) for r in runs):
+    bad["platform"] = f"E1's findings do not name the runner's platform and a pseudo-locale: {sorted(runs)[:3]}"
+log = pathlib.Path(".task/ux10b/e2e-foreign-update.log").read_text()
+if sys.argv[3] == "0" or log.count("writes chromium's findings only on linux-host, not gh-ubuntu24") < 2:
+    bad["update"] = f"INKWELL_UX_UPDATE was not refused on gh-ubuntu24 by both UX1-0b-E1 and E3 (exit {sys.argv[3]})"
+if pathlib.Path(".task/ux10b/foreign.before").read_text() != pathlib.Path(".task/ux10b/foreign.after").read_text():
+    bad["docs/ux/elements"] = "changed by the refused update"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"UX1-0b e2e-foreign: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# A check that asserts nothing must fail the gate. Block UX1-0b's mutants (scripts/netsim/mutants.toml, written with
+# the code, step plan §3): UB1..UB12 kind vitest on the generators and the pure checks, each naming its rule's test;
+# UB13..UB15 kind playwright on the real shell (the catalog route not installed; the palette's composition guard
+# removed; a header text clipped), each caught by its E saying why. The catalogue checks clean.
+id = "mutants"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "UX1-0b"}
+VT = {"UB1": "H-17", "UB2": "H-17", "UB3": "H-17", "UB4": "H-18", "UB5": "H-19", "UB6": "H-20", "UB7": "H-21",
+      "UB8": "H-22", "UB9": "H-22", "UB10": "H-23", "UB11": "H-24", "UB12": "H-24"}
+PW = {"UB13": ("UX1-0b-E1", "locale"), "UB14": ("UX1-0b-E2", "composing"), "UB15": ("UX1-0b-E1", "clipped")}
+bad = []
+for mid, rule in VT.items():
+    m = ms.get(mid, {})
+    if m.get("kind") != "vitest" or m.get("retired") or not m.get("test", "").startswith("frontend/src/ux/") or not m.get("name", "").startswith(f"UX1-0b {rule} "):
+        bad.append(mid)
+for mid, (grep, error) in PW.items():
+    m = ms.get(mid, {})
+    if m.get("kind") != "playwright" or m.get("retired") or m.get("spec") != "frontend/e2e/ux/elements.spec.ts" or m.get("grep") != grep or m.get("project") != "chromium" or m.get("error") != error:
+        bad.append(mid)
+sys.exit(f"UX1-0b mutants: entries missing or wrong: {bad}" if bad else 0)
+PY
+timeout -k 10 20 python3 -I scripts/netsim/mutants.py --check
+timeout -k 10 700 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py UX1-0b UB1 UB2 UB3 UB4 UB5 UB6 UB7 UB8 UB9 UB10 UB11 UB12 UB13 UB14 UB15'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+
+report = Path("gates/UX1-0b/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("UX1-0b /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("UX1-0b /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"UX1-0b /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"UX1-0b /simplify review is empty under {heading}")
+PY'''
