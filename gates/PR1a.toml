@@ -1,0 +1,225 @@
+# Frozen acceptance for block PR1a (remote carets and selections drawn beside the editable text; rigour standard),
+# written before implementation. Plan: docs/plans/2026-11-30-pr1a-remote-carets-layer.md. Closes the W58a-E2E flake of
+# run 46310557155 (PROGRESS « Travaux en cours », → PR1): under WebKit, text that arrives without a key event
+# (insertText: Playwright's `keyboard.type` of « è », an input method, dictation) lands at the line start when another
+# person's caret, drawn today as a `Decoration.widget` inside `.cm-content`, has just been added or moved on that line.
+# Rules: R-1 no remote caret, name or selection is a node of `.cm-content` (they are drawn by two CodeMirror `layer()`s,
+# `cm-remoteSelectionLayer` below the text and `cm-remoteCaretLayer` above it, children of `.cm-scroller`, as
+# drawSelection draws the local ones); R-2 text inserted without a key event lands at the local caret whatever the
+# remote carets do; R-3 the caret keeps its name label (`.cm-remote-name`, colour is never the only cue) and its
+# person's colour slot (`cm-who-N`); the layers are aria-hidden (CodeMirror sets it on every layer).
+# Shape from gates/FOC1s.toml: every long command is `timeout -k 10 N …/scripts/heavy.sh …`, e2e criteria exclusive and
+# judged on their JSON report (first attempt only, absent or skipped fails); no nested gate.
+# Caps: (60 + 150 + 150) + 20 + 20 + (300 + 360) + 420 + 600 + 240 + 60 + 20 = 2400 s <= 2700 s (rule G-1; 300 s of headroom
+# for the `-k 10` grace, the Python judges and mise; measured: e2e-chromium about 60 s, e2e-webkit-caret about 170 s).
+# Order: `e2e-chromium` builds what the WebKit criteria use (`mise run e2e:webkit` rebuilds it, a no-op when fresh).
+raw_results = ["docs/plans/2026-11-30-pr1a-remote-carets-layer.md", "gates/PR1a/*"]
+max_minutes = 45
+
+[[criteria]]
+# fe-check: Biome on the frontend files the block touches, svelte-check, and Vitest of the files that reach
+# remoteCursors.ts (its own test; amSync.test.ts through presence.ts; keytables and ex0c3 through setup.ts; the whole of
+# src/editor takes 330 s under load, past any cap here) from one JSON report:
+# the PR1a DOM tests (R-1: nothing remote inside `.cm-content`; the two layers beside it, aria-hidden) and the two
+# earlier remote-cursor tests passed (absent or skipped fails), no test failed.
+id = "fe-check"
+command = '''set -eu
+mkdir -p .task/pr1a
+rm -f .task/pr1a/vitest.json
+files=$( (git diff --name-only --diff-filter=d "$(git merge-base HEAD main)" -- frontend; git ls-files --others --exclude-standard -- frontend) | sort -u | grep -E '\.(ts|js|svelte|css|json)$' | sed 's|^frontend/||')
+test -n "$files" || { echo "PR1a fe-check: no frontend file touched yet" >&2; exit 1; }
+cd frontend
+timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check $files
+timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json
+rc=0
+timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/editor/remoteCursors.test.ts src/editor/amSync.test.ts src/extensions/keytables.test.ts src/ui/command/ex0c3.test.ts --reporter=json --outputFile=../.task/pr1a/vitest.json || rc=$?
+cd ..
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = [
+    "PR1a no remote caret, name or selection is a descendant of .cm-content",
+    "PR1a remote carets and selections have their own layers beside the text",
+    "maps a remote cursor through a concurrent local edit",
+    "clamps cursors announced beyond the end of the document",
+]
+p = pathlib.Path(".task/pr1a/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"PR1a fe-check: exit {sys.argv[1]}, named {bad}, failed {failed[:20]}")
+PY'''
+
+[[criteria]]
+# structure (R-1, R-3, static, comments stripped): remoteCursors.ts draws with `layer(` and names both layer classes,
+# and has no `Decoration.` (widget, mark, replace, line) nor `WidgetType` nor `EditorView.decorations` left; no other
+# source under frontend/src draws `cm-remote-caret`, `cm-remote-name` or `cm-remote-selection`; the name label and the
+# colour slot stay. How many `layer(` calls is not checked (a helper may build both): fe-check and E1-E3 check them.
+id = "structure"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+raw = pathlib.Path("frontend/src/editor/remoteCursors.ts").read_text()
+src = re.sub(r"/\*.*?\*/|//[^\n]*", "", raw, flags=re.S)
+bad = []
+if not re.search(r"\blayer\(", src):
+    bad.append("remoteCursors.ts does not call layer(")
+for cls in ("cm-remoteSelectionLayer", "cm-remoteCaretLayer", "cm-remote-caret", "cm-remote-name", "cm-remote-selection", "cm-who-"):
+    if cls not in src:
+        bad.append(f"remoteCursors.ts lacks {cls}")
+for inline in (r"\bDecoration\.", r"\bWidgetType\b", r"\bEditorView\.decorations\b"):
+    if re.search(inline, src):
+        bad.append(f"remoteCursors.ts still draws in the text: {inline}")
+others = sorted(str(p) for p in pathlib.Path("frontend/src").rglob("*") if p.suffix in (".ts", ".svelte", ".css")
+                and ".test." not in p.name and p.name != "remoteCursors.ts"
+                and re.search(r"cm-remote-(caret|name|selection)", p.read_text()))
+if others:
+    bad.append(f"other sources draw remote carets: {others}")
+sys.exit(f"PR1a structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# docs: the plan exists, names its sources (CodeMirror's layer reference, y-codemirror.next's remote selections) and
+# every named test of this gate.
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-11-30-pr1a-remote-carets-layer.md")
+t = p.read_text() if p.is_file() else ""
+need = ["codemirror.net/docs/ref/#view.layer", "y-codemirror.next", "PR1a-E2E1", "PR1a-E2E2", "PR1a-E2E3",
+        "PR1a no remote caret, name or selection is a descendant of .cm-content",
+        "PR1a remote carets and selections have their own layers beside the text"]
+miss = [n for n in need if n not in t]
+sys.exit(f"PR1a docs: plan missing {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# e2e-chromium (no regression in the other engine), first attempt only: PR1a-E2E1..E3 (R-1..R-3), both
+# W58a-E2E tests, and collab.spec.ts (each person sees the other's named caret). Exclusive.
+id = "e2e-chromium"
+command = '''set -eu
+mkdir -p .task/pr1a
+rm -f .task/pr1a/e2e-chromium.json
+timeout -k 10 300 ./scripts/heavy.sh mise run e2e:build
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/pr1a/e2e-chromium.json INKWELL_E2E_BROWSER=chromium timeout -k 10 360 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test e2e/remote-caret.spec.ts e2e/foreign-project.spec.ts e2e/collab.spec.ts --retries=0 --reporter=json > /dev/null) || rc=$?
+python3 -I - "$rc" .task/pr1a/e2e-chromium.json <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+need = ["PR1a-E2E1", "PR1a-E2E2", "PR1a-E2E3", "W58a-E2E a second profile reads and cannot invite",
+        "W58a-E2E a non-member asks for an invitation, joins and can write",
+        "two people type in the same file, see each other, and undo only their own text"]
+bad = {}
+for n in need:
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"PR1a e2e-chromium: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# e2e-webkit-caret (R-2 where the defect lives, R-1 in the page), under `mise run e2e:webkit` (WebKit, the engine of
+# the Linux build), each test repeated 3 times and passing first time every time. PR1a-E2E1 is the behavioural proof:
+# the real remoteCursors() in a bare editor, the first remote caret drawn at the line start and Playwright's insertText
+# a few milliseconds later, 20 trials per run, every one landing at the caret (with the inline widget: 16-20/20
+# misplaced per run, 6 runs; the spec runs untraced, as Playwright's trace closes the window). PR1a-E2E2 replays W58a's
+# order in the app (the page's answer and the insertion take 30-60 ms, past WebKit's window: 0 of 12 rounds misplaced
+# before the fix) and checks R-1 in the app's page, a separate assertion. PR1a-E2E3 (R-1, R-3): a selection 6..16 and
+# its caret are drawn in their layers, with the colour slot and the name, where CodeMirror places offsets 6 and 16.
+# Exclusive.
+id = "e2e-webkit-caret"
+command = '''set -eu
+mkdir -p .task/pr1a
+rm -f .task/pr1a/e2e-webkit-caret.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/pr1a/e2e-webkit-caret.json" timeout -k 10 420 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- e2e/remote-caret.spec.ts --repeat-each=3 --retries=0 --reporter=json > /dev/null || rc=$?
+python3 -I - "$rc" .task/pr1a/e2e-webkit-caret.json <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, runs = list(report["suites"]), {}
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        name = spec["title"].split(" ")[0]
+        if name in ("PR1a-E2E1", "PR1a-E2E2", "PR1a-E2E3"):
+            for t in spec["tests"]:
+                runs.setdefault(name, []).append(t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"])
+bad = {n: runs.get(n, []) for n in ("PR1a-E2E1", "PR1a-E2E2", "PR1a-E2E3") if runs.get(n, []) != [True, True, True]}
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"PR1a e2e-webkit-caret: exit {sys.argv[1]}, runs first-time-passed {bad} (want 3 x True each), errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# e2e-webkit-w58a (the flake itself): both W58a-E2E tests under WebKit, repeated 3 times, each passing first time.
+# Exclusive.
+id = "e2e-webkit-w58a"
+command = '''set -eu
+mkdir -p .task/pr1a
+rm -f .task/pr1a/e2e-webkit-w58a.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/pr1a/e2e-webkit-w58a.json" timeout -k 10 600 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- e2e/foreign-project.spec.ts --grep "W58a-E2E" --repeat-each=3 --retries=0 --reporter=json > /dev/null || rc=$?
+python3 -I - "$rc" .task/pr1a/e2e-webkit-w58a.json <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, runs = list(report["suites"]), {}
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        if spec["title"].startswith("W58a-E2E "):
+            for t in spec["tests"]:
+                runs.setdefault(spec["title"], []).append(t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"])
+need = ["W58a-E2E a second profile reads and cannot invite", "W58a-E2E a non-member asks for an invitation, joins and can write"]
+bad = {n: runs.get(n, []) for n in need if runs.get(n, []) != [True, True, True]}
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"PR1a e2e-webkit-w58a: exit {sys.argv[1]}, runs first-time-passed {bad} (want 3 x True each), errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# A guard: green on the unchanged tree.
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# A guard: every open item carries a block (the W58a flake line of PROGRESS « Travaux en cours » is closed or kept → PR1).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written (Reviewer, Applied, Set aside, Verified, each non-empty).
+id = "simplify-report"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/PR1a/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("PR1a /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("PR1a /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"PR1a /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"PR1a /simplify review is empty under {heading}")
+PY'''
