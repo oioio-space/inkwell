@@ -282,3 +282,7 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
 
 - **Le refus reste retenu 2 minutes** (règle IV-4) : une personne refusée ne peut pas redemander aussitôt et redéranger tous les membres ; une erreur de refus se répare en envoyant soi-même une invitation, que la règle ne bloque pas.
 - **À faire dans UX1-D :** juste après un refus, un message discret « Demande refusée — Annuler » qui envoie aussitôt une invitation à la personne.
+
+## Polices embarquées et liste des défauts connus (UX1-0b2, 2026-12-01)
+
+- **Une seule remise à zéro des mesures** : embarquer Adwaita Sans et Adwaita Mono change presque toutes les mesures de l'interface d'un coup ; la liste des défauts connus (`docs/ux/elements/findings.json`) est réenregistrée une fois, dans le bloc qui change la police, avec la décision écrite (`docs/ux/elements/rebaselines.toml`, plan `docs/plans/2026-12-01-ux10b2-bundled-fonts.md`). Chaque nouveau défaut est rangé sous le bloc UX1 qui le corrigera, et la règle « la liste ne fait que diminuer » s'applique de nouveau aussitôt après. Choix retenu parmi : tout corriger d'abord (plus long), ou renoncer à embarquer les polices.

@@ -1,0 +1,291 @@
+# UX1-0b2 (standard tier): the interface carries its fonts, and the header never overlaps
+# (docs/plans/2026-12-01-ux10b2-bundled-fonts.md). GitHub run 46372247338 found 11 facts in UX1-0b-E1's pseudo-locale
+# runs that the recording platform never shows: no font of --font-ui is installed on either test platform (nor on
+# stock Ubuntu 24.04), each falls to its own sans-serif, and the longer strings made the header overlap. Rule: Adwaita
+# Sans and Mono committed as woff2 (Fontsource 5.3.0, upstream 49.0, OFL-1.1) with upstream's licence and a SHA-256
+# manifest, declared by @font-face (font-display: block), covering every catalog and pseudo-locale character (markers
+# ⁅ ⁆); their licence in the tarball, deb and rpm; the header's title and subtitle truncate with an ellipsis and a
+# tooltip; findings.json re-recorded once (the user's decision of 2026-12-01): new facts filed by hand, lower values
+# accepted for the content rebaselines.toml lists, check 8 judging the next change again. This gate runs on the branch
+# that carries UX1-0b (local branch UX1-0b, 05f25f6) and UX1-0b2 on top.
+# Red on that branch for the right reason: no font files, no @font-face, the new tests absent, the header overlaps.
+# Caps: 30 + 240 + 120 + 150 + (200 + 600) + 600 + 60 + 80 + 60 + 300 + 120 + 30 = 2590 s <= 2700 s (rule G-1). No
+# nested gate.
+raw_results = ["gates/UX1-0b2/*", "docs/plans/2026-12-01-ux10b2-bundled-fonts.md"]
+max_minutes = 45
+
+[[criteria]]
+# The fonts: seven woff2 files in frontend/src/theme/fonts/ (Adwaita Sans 400, 600, 700, 800, 400 italic; Adwaita Mono
+# 400, 700) whose SHA-256 match fonts/MANIFEST.sha256, upstream's OFL text beside them (OFL.txt, « SIL OPEN FONT
+# LICENSE Version 1.1 »), the manifest naming Fontsource 5.3.0 and upstream 49.0.
+id = "fonts"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import hashlib, pathlib, re, sys
+d = pathlib.Path("frontend/src/theme/fonts")
+want = ["adwaita-sans-latin-400-normal.woff2", "adwaita-sans-latin-600-normal.woff2",
+        "adwaita-sans-latin-700-normal.woff2", "adwaita-sans-latin-800-normal.woff2",
+        "adwaita-sans-latin-400-italic.woff2", "adwaita-mono-latin-400-normal.woff2",
+        "adwaita-mono-latin-700-normal.woff2"]
+bad = []
+man = d / "MANIFEST.sha256"
+text = man.read_text() if man.is_file() else ""
+listed = dict((n, h) for h, n in re.findall(r"^([0-9a-f]{64})  (\S+)$", text, re.M))
+if sorted(listed) != sorted(want):
+    bad.append(f"manifest lists {sorted(listed)}")
+for n in want:
+    f = d / n
+    if not f.is_file():
+        bad.append(f"{n} absent")
+    elif hashlib.sha256(f.read_bytes()).hexdigest() != listed.get(n):
+        bad.append(f"{n} does not match the manifest")
+    elif f.read_bytes()[:4] != b"wOF2":
+        bad.append(f"{n} is not woff2")
+for need in ("@fontsource/adwaita-sans@5.3.0", "@fontsource/adwaita-mono@5.3.0", "adwaita-fonts 49.0", "OFL-1.1"):
+    if need not in text:
+        bad.append(f"the manifest does not name {need}")
+ofl = d / "OFL.txt"
+if not ofl.is_file() or "SIL OPEN FONT LICENSE Version 1.1" not in ofl.read_text():
+    bad.append("OFL.txt absent or not the OFL 1.1")
+sys.exit(f"UX1-0b2 fonts: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# Python, named: the bundled fonts cover every catalog and the pseudo-locales' letters and markers, ⟦ ⟧ gone
+# (scripts/ux_fonts_test.py); the re-baseline of check 8 and the shrink-only rule it keeps
+# (scripts/ux_inventory_test.py).
+id = "tests-py"
+command = '''set -eu
+mkdir -p .task/ux10b2
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh python3 -m unittest -v scripts/ux_fonts_test.py scripts/ux_inventory_test.py > .task/ux10b2/unittest.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/ux10b2/unittest.log").read_text()
+ok = set(re.findall(r"^(test_\w+) \(.*\) \.\.\. ok$", log, re.M))
+need = ["test_ux1_0b2_sans_covers_catalogs_and_pseudo_locales", "test_ux1_0b2_mono_covers_pseudo_locales",
+        "test_ux1_0b2_markers_are_drawn_by_the_font", "test_ux1_0b2_rebaseline_lets_values_change_once_for_one_content",
+        "test_ux1_0a_review_findings_only_shrink_against_the_base"]
+bad = [n for n in need if n not in ok]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"UX1-0b2 tests-py: exit {sys.argv[1]}, not ok: {bad}")
+PY'''
+
+[[criteria]]
+# Vitest, named: the @font-face rules name each committed file once, with its family, weight and style, font-display
+# block, and only files that exist; --font-ui and --font-mono start with the two families.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/ux10b2
+rm -f .task/ux10b2/vitest.json
+rc=0
+(cd frontend && timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/theme/fonts.test.ts --reporter=json --outputFile=../.task/ux10b2/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["UX1-0b2-V1 every committed font file has one @font-face with its family, weight, style and font-display block",
+        "UX1-0b2-V2 every @font-face names a committed file",
+        "UX1-0b2-V3 --font-ui and --font-mono start with Adwaita Sans and Adwaita Mono"]
+p = pathlib.Path(".task/ux10b2/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+if bad or sys.argv[1] != "0":
+    sys.exit(f"UX1-0b2 vitest: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# Chromium: UX1-0b2-F1 (each bundled face loaded by layout, no load() or check() first; in Chromium the header title and
+# an editor line drawn with a custom font, CDP), UX1-0b2-H1 (no header overlap at 640 px with long texts; ellipsis and
+# tooltip), UX1-0a's E1, E2 and S-tests, UX1-0b's E1–E3 and T-tests, first attempt; docs/ux/elements unchanged by the
+# run.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/ux10b2
+rm -f .task/ux10b2/e2e.json
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/ux10b2/elements.before
+rc=0
+(cd frontend && env -u INKWELL_UX_UPDATE PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/ux10b2/e2e.json INKWELL_E2E_BROWSER=chromium timeout -k 10 600 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test fonts.spec.ts ux/elements.spec.ts ux/harness.spec.ts --grep "UX1-0(a|b|b2)-" --reporter=json > /dev/null) || rc=$?
+snap > .task/ux10b2/elements.after
+python3 -I - "$rc" .task/ux10b2/e2e.json <<'PY'
+import json, pathlib, sys
+need = (["UX1-0b2-F1", "UX1-0b2-H1", "UX1-0b-E1", "UX1-0b-E2", "UX1-0b-E3"] + [f"UX1-0b-T{i}" for i in range(1, 14)]
+        + ["UX1-0a-E1", "UX1-0a-E2"] + [f"UX1-0a-S{i}" for i in range(1, 20)])
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in need:
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if pathlib.Path(".task/ux10b2/elements.before").read_text() != pathlib.Path(".task/ux10b2/elements.after").read_text():
+    bad["docs/ux/elements"] = "changed by the run"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"UX1-0b2 e2e: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# WebKit in its official container (the engine of the Linux build): UX1-0b2-F1, UX1-0b2-H1, UX1-0a-E1, UX1-0b-E1 and
+# UX1-0b-E3, first attempt; docs/ux/elements unchanged by the run.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/ux10b2
+rm -f .task/ux10b2/e2e-webkit.json
+snap() { find docs/ux/elements -type f | sort | xargs sha256sum; }
+snap > .task/ux10b2/webkit.before
+rc=0
+env -u INKWELL_UX_UPDATE PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/ux10b2/e2e-webkit.json" timeout -k 10 600 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- fonts.spec.ts ux/elements.spec.ts --grep "UX1-0b2-|UX1-0a-E1|UX1-0b-E[13]" --reporter=json > /dev/null || rc=$?
+snap > .task/ux10b2/webkit.after
+python3 -I - "$rc" .task/ux10b2/e2e-webkit.json <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[2])
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+suites, tests = list(report["suites"]), []
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            tests.append((spec["title"], t["status"] == "expected" and [r["status"] for r in t["results"]] == ["passed"]))
+bad = {}
+for n in ("UX1-0b2-F1", "UX1-0b2-H1", "UX1-0a-E1", "UX1-0b-E1", "UX1-0b-E3"):
+    mine = [ok for title, ok in tests if title == n or title.startswith(n + " ")]
+    if not mine or not all(mine):
+        bad[n] = "absent" if not mine else "not passing first time"
+if pathlib.Path(".task/ux10b2/webkit.before").read_text() != pathlib.Path(".task/ux10b2/webkit.after").read_text():
+    bad["docs/ux/elements"] = "changed by the run"
+if bad or report.get("errors") or sys.argv[1] != "0":
+    sys.exit(f"UX1-0b2 e2e-webkit: exit {sys.argv[1]}, {bad}, errors {report.get('errors')}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# findings.json against UX1-0b (05f25f6), by check 8's own functions: every (check, el, kind, run) fact it lacks is in
+# an entry filed by hand under a listed block; a lower value only if this exact content is listed in rebaselines.toml;
+# the list names this content once, with this plan as its decision.
+id = "findings"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import hashlib, json, pathlib, subprocess, sys, tomllib
+sys.path.insert(0, "scripts")
+import inventory
+root = pathlib.Path(".")
+known = inventory.block_ids((root / "PROGRESS.md").read_text())
+path = root / "docs/ux/elements/findings.json"
+now_list = json.loads(path.read_text())
+base = subprocess.run(["git", "show", "05f25f6:docs/ux/elements/findings.json"], capture_output=True, text=True, check=True)
+was = inventory.finding_values(json.loads(base.stdout))
+now = inventory.finding_values(now_list)
+hand = {(f["check"], f["el"], f.get("kind", "")) for f in now_list if inventory.hand_filed(f, known)}
+bad = [f"new, not filed: {k}" for k in sorted(now.keys() - was.keys(), key=str) if k[:3] not in hand]
+listed, problems = inventory.rebaselined_content(root, path)
+bad += problems
+if not listed and any(k in was and v < was[k] - 0.01 for k, v in now.items()):
+    bad.append("values lower than UX1-0b's and this content is not listed in rebaselines.toml")
+reb_path = root / "docs/ux/elements/rebaselines.toml"
+reb = tomllib.loads(reb_path.read_text()).get("rebaseline", []) if reb_path.is_file() else []
+mine = [e for e in reb if e.get("decision") == "docs/plans/2026-12-01-ux10b2-bundled-fonts.md"]
+if len(mine) != 1 or mine[0].get("sha256") != hashlib.sha256(path.read_bytes()).hexdigest():
+    bad.append("rebaselines.toml does not name this findings.json once, with this plan as its decision")
+sys.exit(f"UX1-0b2 findings: {bad[:8]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The font licences travel with every copy (OFL-1.1 §2): the tarball, the deb and the rpm carry fonts-OFL-Adwaita.txt
+# and fonts-OFL-Inter.txt; goreleaser accepts the configuration.
+id = "packaging"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, sys
+g = pathlib.Path(".goreleaser.yaml").read_text()
+need = ["src: frontend/src/theme/fonts/OFL.txt", "src: internal/typst/fonts/Inter-LICENSE.txt",
+        "dst: fonts-OFL-Adwaita.txt", "dst: fonts-OFL-Inter.txt",
+        "dst: /usr/share/licenses/inkwell/fonts-OFL-Adwaita.txt", "dst: /usr/share/licenses/inkwell/fonts-OFL-Inter.txt",
+        "dst: /usr/share/doc/inkwell/fonts-OFL-Adwaita.txt", "dst: /usr/share/doc/inkwell/fonts-OFL-Inter.txt"]
+bad = [n for n in need if n not in g]
+sys.exit(f"UX1-0b2 packaging: missing {bad}" if bad else 0)
+PY
+timeout -k 10 60 mise x -- goreleaser check'''
+
+[[criteria]]
+# The GitHub measure: the candidate run named in gates/UX1-0b2/GITHUB.md (« run: <id> ») is a workflow_dispatch of
+# ci.yml on a candidate/ux10b2* branch whose head has this tree's frontend, docs/ux, packaging and check 8, and carries
+# UX1-0b (05f25f6); the run and its jobs ci, ci-frontend, ci-e2e-1, ci-e2e-2 and netsim succeeded.
+id = "github"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/UX1-0b2/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("UX1-0b2 github: gates/UX1-0b2/GITHUB.md names no « run: <id> »")
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{m.group(1)}")
+bad = []
+if run.get("path", "").split("@")[0] != ".github/workflows/ci.yml" or run.get("event") != "workflow_dispatch":
+    bad.append("not a workflow_dispatch of ci.yml")
+if not str(run.get("head_branch") or "").startswith("candidate/ux10b2"):
+    bad.append(f"branch {run.get('head_branch')!r} is not candidate/ux10b2*")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+paths = ["frontend", "docs/ux", ".goreleaser.yaml", "scripts/inventory.py", "mise.toml"]
+if subprocess.run(["git", "diff", "--quiet", sha, "--", *paths], capture_output=True).returncode != 0:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in {paths}")
+if subprocess.run(["git", "merge-base", "--is-ancestor", "05f25f6", sha], capture_output=True).returncode != 0:
+    bad.append("the run's head does not carry UX1-0b (05f25f6)")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = {j["name"]: j.get("conclusion") for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+for name in ("ci", "ci-frontend", "ci-e2e-1", "ci-e2e-2", "netsim"):
+    if jobs.get(name) != "success":
+        bad.append(f"job {name}: {jobs.get(name)!r}")
+sys.exit(f"UX1-0b2 github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# A guard: the tooling's Python tests, the new files among them (mise.toml test:py lists them).
+id = "test-py"
+command = '''set -eu
+grep -q 'scripts/ux_fonts_test.py' mise.toml
+timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block; check 8 « ui-elements » runs the shrink-only guards of docs/ux/elements.
+id = "inventory"
+command = '''timeout -k 10 120 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/UX1-0b2/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("UX1-0b2 /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("UX1-0b2 /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"UX1-0b2 /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"UX1-0b2 /simplify review is empty under {heading}")
+PY'''
