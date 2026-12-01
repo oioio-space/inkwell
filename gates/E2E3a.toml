@@ -1,0 +1,111 @@
+# E2E3a (light tier, tooling): CI keeps the traces of first attempts that failed
+# (docs/plans/2026-12-01-e2e3a-flaky-traces.md). The 14 WebKit tests that fail first and pass on retry left no trace:
+# ci.yml uploaded frontend/test-results/ only when the job failed. Rule: upload the failed attempts' trace.zip and
+# error-context.md after every e2e shard (`if: always() && matrix.part == 'e2e'`), named per shard and run attempt,
+# `if-no-files-found: ignore`, 7 days; nothing else changes.
+# Red on main for the right reason: the step's condition is `failure() && …`.
+# Caps: 20 + 60 + 60 + 60 + 60 + 30 = 290 s <= 600 s (rule G-1). No nested gate.
+raw_results = ["gates/E2E3a/*", "docs/plans/2026-12-01-e2e3a-flaky-traces.md"]
+max_minutes = 10
+
+[[criteria]]
+# The workflow rule: the e2e trace step uploads after every e2e shard whatever the result, nothing when no attempt
+# failed; retries, timeouts and the trace mode unchanged.
+id = "workflow"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+ci = pathlib.Path(".github/workflows/ci.yml").read_text()
+m = re.search(r"\n      - name: Keep Playwright traces[^\n]*\n((?:        [^\n]*\n)+)", ci)
+step = m.group(1) if m else ""
+bad = []
+for need in ("if: always() && matrix.part == 'e2e'", "name: playwright-traces-${{ matrix.shard }}-${{ github.run_attempt }}",
+             "frontend/test-results/**/trace.zip", "frontend/test-results/**/error-context.md", "retention-days: 7",
+             "if-no-files-found: ignore"):
+    if need not in step:
+        bad.append(f"the trace step lacks « {need} »")
+if "failure()" in step:
+    bad.append("the trace step still waits for a failed job")
+if re.search(r"path: frontend/test-results/\s*$", step, re.M):
+    bad.append("the trace step uploads the whole test-results folder (screenshots of passing tests)")
+pw = pathlib.Path("frontend/playwright.config.ts").read_text()
+if "retries: process.env.CI ? 1 : 0" not in pw or 'trace: "retain-on-failure"' not in pw:
+    bad.append("playwright.config.ts changed its retries or its trace mode")
+sys.exit(f"E2E3a workflow: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint-yaml"
+command = '''timeout -k 10 60 mise run lint:yaml'''
+
+[[criteria]]
+id = "lint-actions"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# The GitHub run: the candidate run named in gates/E2E3a/GITHUB.md (« run: <id> ») on a candidate/e2e3a* branch whose
+# head has this tree's ci.yml; it succeeded; both e2e jobs ran the trace step, and each has a playwright-traces-<shard>-*
+# artifact if and only if its Playwright summary counts a flaky test (a green run without one uploads nothing).
+id = "github"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/E2E3a/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("E2E3a github: gates/E2E3a/GITHUB.md names no « run: <id> »")
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{m.group(1)}")
+bad = []
+if not str(run.get("head_branch") or "").startswith("candidate/e2e3a"):
+    bad.append(f"branch {run.get('head_branch')!r} is not candidate/e2e3a*")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+if subprocess.run(["git", "diff", "--quiet", sha, "--", ".github/workflows/ci.yml"], capture_output=True).returncode:
+    bad.append(f"the run's head {sha[:12]} has another ci.yml")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = {j["name"]: j for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+arts = {a["name"] for a in api(f"{base}/runs/{m.group(1)}/artifacts?per_page=100")["artifacts"]}
+for name, shard in (("ci-e2e-1", "1"), ("ci-e2e-2", "2")):
+    job = jobs.get(name) or {}
+    steps = [s for s in job.get("steps", []) if s["name"].startswith("Keep Playwright traces")]
+    if not steps or steps[0].get("conclusion") != "success":
+        bad.append(f"{name}: the trace step did not run ({steps[0].get('conclusion') if steps else 'absent'})")
+        continue
+    log = subprocess.run(["gh", "api", "--allow-escape-sequences", f"{base}/jobs/{job['id']}/logs"],
+                         capture_output=True, text=True).stdout
+    flaky = sum(int(n) for n in re.findall(r"\b(\d+) flaky\b", re.sub(r"\x1b\[[0-9;]*m", "", log)))
+    kept = any(a.startswith(f"playwright-traces-{shard}-") for a in arts)
+    if bool(flaky) != kept:
+        bad.append(f"{name}: {flaky} flaky test(s) but trace artifact {'present' if kept else 'absent'}")
+sys.exit(f"E2E3a github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/E2E3a/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("E2E3a /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("E2E3a /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"E2E3a /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"E2E3a /simplify review is empty under {heading}")
+PY'''
