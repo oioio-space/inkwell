@@ -105,7 +105,7 @@ run() {
     case "$name" in
       RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*) assigned=1/3 ;;
       SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*) assigned=2/3 ;;
-      SyncIndicator*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
+      SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;
     esac
     [[ "$assigned" == "$shard" ]] || return 0
@@ -211,6 +211,11 @@ run ConnCreditHonest ConnCreditHonest.cfg ConnCredit sound
 run ConnCreditDishonest ConnCreditDishonest.cfg ConnCredit sound
 run SyncIndicator SyncIndicator.cfg SyncIndicator sound
 run SyncIndicatorMesh SyncIndicatorMesh.cfg SyncIndicator sound
+# AdmissionHold (README "AdmissionHold", block E2E3b): a message whose admission waits for the scope is held, then judged.
+run AdmissionHold AdmissionHold.cfg AdmissionHold sound
+run AdmissionHoldEpoch AdmissionHoldEpoch.cfg AdmissionHold sound
+run AdmissionHoldByz AdmissionHoldByz.cfg AdmissionHold sound
+run AdmissionHoldWide AdmissionHoldWide.cfg AdmissionHold safety
 run WriteBudget WriteBudget.cfg WriteBudget sound
 run WriteBudgetAny WriteBudgetAny.cfg WriteBudget sound
 # SendPath (README "SendPath", design W38) and block SP1 (README "SP1"): one module, two rule sets.
@@ -579,6 +584,31 @@ MemberKeeps ServedSpent
 MemberSpendsRefused RefusalChangesNothing
 WitnessMemberServed NoMemberServed
 WitnessInviteAfterSpend NoInviteAfterSpend
+MUTANTS
+
+# AdmissionHold mutants and witnesses (README "AdmissionHold", block E2E3b): each caught by the property named.
+while read -r m prop; do
+  run "AdmissionHold$m" "mutants/AdmissionHold$m.cfg" mutants/AdmissionHoldMutants mutant "$prop"
+done <<'MUTANTS'
+DropUndecided EventuallySynced
+JudgeEarly EventuallySynced
+NeverJudge HeldJudged
+DirectDeliver PairOrder
+HoldUnbounded HoldBounded
+NoCountBound HoldBounded
+NoByteFloor HoldBounded
+FailNeverSettles HeldJudged
+EpochNoRestart EventuallySynced
+JudgeAdmitsAll NeverForeign
+SkipUnheard SyncedHonest
+ResidualTight EventuallySynced
+WitnessEqualHeld NoEqualHeld
+WitnessReadyWait NoReadyWait
+WitnessEpochReadyWait NoEpochReadyWait
+WitnessOverflow NoOverflow
+WitnessCooldownDrop NoCooldownDrop
+WitnessFailHeld NoFailHeld
+WitnessForgedHeld NoForgedHeld
 MUTANTS
 
 exit "$fail"

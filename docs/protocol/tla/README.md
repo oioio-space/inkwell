@@ -130,6 +130,163 @@ java -cp tla2tools.jar tlc2.TLC -workers 2 -config SyncIndicator.cfg SyncIndicat
 java -cp tla2tools.jar tlc2.TLC -workers 2 -config mutants/SyncIndicatorPeerCount.cfg mutants/SyncIndicatorMutants
 ```
 
+## AdmissionHold (block E2E3b, a message whose admission is not yet decidable)
+
+Defect (PROGRESS.md, E2E3, « Class A proven », trace of run 46593596911): at a join the guest's admitted set
+(`net/scope.ts`) holds the root at once but adds the root's variants only after the root is loaded and read
+(`workspace.svelte.ts`, `open()`: `setRoot`, `repo.find`, `refresh`). The host's first sync for a variant both
+already hold with equal heads arrives in that window; `parsePeerMessage` (`admission.ts`) rejects it as « invalid
+peer message » for good (`WailsNetworkAdapter.ts`, `#receiveMessage`). The guest's own sync then marks the variant
+« nothing heard » (`#shared`), and the host never answers: its Automerge sync state has its heads unchanged, a reply
+already given, and the guest's heads equal to its own with nothing to send, so `generate_sync_message` returns no
+message ([automerge `sync.rs`](https://github.com/automerge/automerge/blob/main/rust/automerge/src/sync.rs)). The
+guest shows « Vérification… » forever, the host « Synchronisé ». Spec §5.5 rule H does not cure it: a history page
+carries no heads and does not touch the sync state (§9.6), so with equal heads nothing is ever heard.
+
+Candidate rule (amends spec §9.4 step 2; block E2E3b; AH-5 and AH-6 and the bounds of AH-3 follow the cross-family
+review `gates/E2E3b/REVIEW.md`, findings 1, 2, 5, 6, 7 and 10):
+
+- **Held types**: `sync`, `request` and `doc-unavailable` (a message for a document: the model's `"sync"` frames);
+  `ephemeral` is never held (dropped when its document is not admitted and ready), nor are handshakes;
+- **AH-1** a message for a document absent from the admitted set while that set is still loading (root set, its
+  variants not yet read) is **undecided**: it is held, not refused;
+- **AH-2** once the set is known, every held message is judged: admitted and ready → delivered to the `Repo`;
+  admitted, not ready → kept (the existing hold, `load` asked); never admitted → dropped without answer
+  (`#not-admitted`);
+- **AH-3** the hold is bounded per peer and document (4), per peer in count (4 × 257 = 1028, whatever the number of
+  document ids a peer invents) and per peer in bytes (8 MiB), each held message charged at least a floor (1 KiB) so a
+  zero-byte `doc-unavailable` or empty sync still costs; an overflow empties the queue, `G`'s repo drops the peer and
+  `G` enters the doubling cooldown, discarding every frame from it, while the peer keeps its state and sends on; when
+  the cooldown ends `G` re-arrives and both sync states start over;
+- **AH-4** while a (peer, document) pair has a held message, no frame for that document is delivered directly. The
+  rule the code follows (`#receiveMessage`): on a frame for a pair that has held messages, first judge, in the same
+  task and in order, the pair's held messages that are decidable (`known` and either not admitted or admitted and
+  ready): deliver or refuse each; then deliver the new frame only if none of the pair's messages is left held, else
+  hold it behind them. The model states the same thing: `ReceiveG` never takes a frame while its pair has a due
+  held message (`Admit`'s guard `~(Behind(m) /\ DueFor(m.d))`; `Judge` runs first), and a frame for a pair still held
+  queues behind it. Draining only from the scope listener and the loader is not enough: readiness comes later than
+  `known`, from `BootstrapLoader`, in another task, and frames arriving before that task runs would fill the pair's
+  four slots and overflow an honest peer (round 2, finding 2). The scope listener and the loader drain as well;
+- **AH-5** a root that cannot be loaded (`repo.find` rejects) settles the set as known with the root only, so held
+  messages are judged (refused), never held forever;
+- **AH-6** an epoch change (`setRoot` to a new root, `scopeChanged`) clears the queues and restarts the sync session
+  with every announced peer, as a re-arrival (`#gone`, then `arrive`; the peer's `welcome` opens the new session).
+
+`AdmissionHold.tla` models the host `H` and the guest `G` over one ordered stream per direction and four document ids
+(`R` the root, `V` a variant `R` lists, `X` a document no root of `G` lists, which `H` still syncs from an old
+project, `Y` an id a Byzantine `H` fabricates: no document behind it, a zero-byte or a full-size message), `G` holding
+or lacking `R` and `V` at the start. The Automerge sync state per (sender, receiver, document) follows `sync.rs`: a
+first message carries heads and no change, changes go once the peer's heads are known, minus `sent_hashes`; no
+message when the heads are unchanged since the last sent, a reply was given, and either the peer's heads equal mine
+with nothing to send or a message is in flight. `G`'s admitted set loads in two phases (`RootLoad`: `repo.find(root)`
+resolves once `G` holds `R`; `Refresh`: the variants are read) or settles on a failed load (`RootFail`, AH-5); `V`'s
+handle becomes ready after the refresh, in its own step (`LoadVariant`). Overflow is asymmetric (AH-3): `G` resets its
+side and enters a cooldown (`cool`) in which `ReceiveG` discards every frame; `CooldownEnd` sends `arrive` on `G`'s
+stream; `H` resets its side on it and answers `welcome`, and `G` drops `H`'s frames until that `welcome` (old
+session). `EpochChange` (AH-6) returns the set to loading, clears the hold and re-arrives; `V`'s handle stays ready
+or becomes not ready (a new root that brings `V` unloaded, round 2 finding 6), so `LoadVariant` and the wait for
+readiness are explored after an epoch change too. Sizes are in units of the
+floor; a message's size is its number of changes (honest) or 0 or the byte bound (forged). The indicator is
+`syncIndicator.ts` `peerSyncState` over the adapter's `#heard` map (documents delivered from the peer, and documents
+sent to it within the scope as « nothing heard »), « offline » while `G` has `H` unannounced. Weak fairness on
+sending, receiving, judging, the loading steps, readiness, the cooldown's end and reconnection; edits, outages,
+forgeries, root failures and epoch changes are bounded and unfair.
+
+Abstracted, with the reason: several variants (one stands for all; the bounds per document are per document, the
+count bound is exercised by `V`, `X` and `Y`); the new root of an epoch change lists the same documents `R` and `V`
+(the worst case of finding 6: both already hold them with equal heads); the root's own readiness (always ready: its
+find starts at `setRoot`; a not-ready root takes `V`'s path); the window before the first `setRoot` (the model starts
+at it, see the residuals below); the adapter's `#heard` is the repo's `their_heads` (they differ only under
+`scopeChanged`, which AH-6 resets with the session); `arrive`'s rate limit and `#schedulePending` (an `arrive` is
+accepted, later at worst, see the residuals below); the doubling of the cooldown and its length (one cooldown, of any length); the
+single-frame limit (64 MiB; a lone held message may exceed the byte bound); Automerge's bloom-filter rounds; transport
+losses (rule L: SyncIndicator); presence and ephemeral messages (never held).
+
+Outside the model, settled by the code or left as residuals (round 2, findings 1 and 7):
+
+- **Before the first `setRoot`, and start exits that open no root** (finding 1): `start()` connects the `Repo` and
+  the adapter before `openStart()` has read the pending join and the current project, so frames can arrive while
+  `G`'s set has no root yet; and `openStart()` can end without calling `open()` (a pending join, a project not
+  present, a root to replace that throws, a superseded start), or `open()` can fail after a newer `open()` started.
+  The model starts at `setRoot` and has one epoch at a time, so it does not show these. The code must settle them
+  (plan `2026-12-01-e2e3b-admission-hold.md`, AH-5; proven by the block's unit tests, mutant M6 of
+  `gates/E2E3b.toml`): the set starts not known (frames are held, AH-1); every
+  start exit that opens no root, and `stop()`, call `settle(epoch)` (known with the root only, or empty), so held
+  messages are judged (AH-5, the model's `RootFail`); a late failure of an older `open()` calls `settle` with its own
+  epoch, which is a no-op once a newer epoch has started, so it never settles the newer root before its variants are
+  read.
+- **`arrive`'s rate limit spent by epoch changes** (finding 7, residual → E2E3): `H` accepts `arrive` from a peer at
+  3 in a burst and then 1 per 20 s (`admission.ts`, `Admission.arrive`). Each epoch change re-arrives (AH-6) after
+  `G` has already dropped `H` (`#gone`); if a connection, the start's `setRoot` and two more epoch changes or
+  reconnections fall within 20 s, `H` defers the fourth `arrive` (`#schedulePending`), and `G` shows `H` offline, or
+  alone, until it is accepted, at most about 20 s later. The stall is bounded and ends by itself (the model's
+  « accepted, later at worst »); only a user who changes project repeatedly can cause it, never a peer (no message
+  from a peer calls `setRoot`). E2E3 measures it and decides whether `scopeChanged()` should send a dedicated
+  « new epoch » handshake outside the `arrive` bucket.
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `SyncedHonest` | W33 (plan 2026-11-08-netsim-impaired-plan.md, honest sync indicator), E2E3b | « Synchronisé » only with the link up, at least one tracked document, and for each heads heard, equal to mine, and mine held by the other |
+| `NeverForeign` | §4.10, §9.4 step 2 (`#not-admitted`), AH-2 | a document `G` never admits, real (`X`) or fabricated (`Y`), never reaches `G`'s repo |
+| `HoldBounded` | §9.4 (4 per document and peer, 8 MiB per peer), AH-3 (1028 per peer, 1 KiB floor) | the hold is bounded per document, in count, and in bytes as the spec measures them (each message at least the floor) |
+| `PairOrder` | AH-4 | a held message is never older than what `G` already took from `H` for that document (no newer message of a pair overtakes a held one) |
+| `TheirSound` | lemma | heads heard from a device are heads that device has |
+| `EventuallySynced` (fairness above) | W33 liveness, §5.5 (a held message is not a silent loss), AH-1, AH-2, AH-3, AH-4, AH-6 | with finitely many edits, outages, forgeries and epoch changes, both indicators end at « Synchronisé » and stay there, unless `G`'s root could not be loaded |
+| `HeldJudged` | AH-2, AH-5 | every held message is eventually judged |
+
+Constants common to the configurations: `MaxEdits 1`, `HoldPerDoc 1`, `HoldCount 2`, `HoldBytes 3`, `Floor 1`,
+`QMax 1` (Wide: `QMax 2`, `HoldPerDoc 2`, `HoldCount 3`, `HoldBytes 4`).
+
+| Configuration | Result (TLC 2 workers) |
+|---|---|
+| `AdmissionHold.cfg`: honest `H`, `MaxDown 1`, `MaxFail 1` | **exhaustive, no error**: 415 970 states, 125 151 distinct, depth 44, liveness included, 20 s |
+| `AdmissionHoldEpoch.cfg`: `MaxEpoch 1` | **exhaustive, no error**: 533 469 states, 178 408 distinct, depth 45, liveness included, 26 s |
+| `AdmissionHoldByz.cfg`: `MaxForge 1` | **exhaustive, no error**: 933 970 states, 278 594 distinct, depth 48, liveness included, 52 s |
+| `AdmissionHoldWide.cfg`: every event at once (`MaxForge 1`, `MaxFail 1`, `MaxEpoch 1`), invariants only | **exhaustive, no error**: 17 134 602 states, 4 368 121 distinct, depth 55, 1 min 58 s |
+
+Mutants (`mutants/AdmissionHoldMutants.tla`, each config overrides one definition of the sound model, anchor = the
+override line in the config; the sound module is never edited; each uses the constants of the configuration named).
+Witnesses and the residual use the sound definitions and name an invariant or property the sound model must violate
+(anti-vacuity, and no claim the design does not give).
+
+| Mutant | Config | Anchor (config line) | Broken rule | Caught by (TLC) |
+|---|---|---|---|---|
+| `AdmissionHoldDropUndecided` | main | `Undecided <- NeverUndecided` | today's rule: dropped at once while the set loads (the proven class A trace: `G` « checking », `H` quiet) | `EventuallySynced`, 79 927 distinct, 20 s |
+| `AdmissionHoldJudgeEarly` | main | `CanJudge <- JudgeAtRootLoad` | judged when `repo.find(root)` resolves (the loader's drain), before the variants are read | `EventuallySynced`, 136 067 distinct, 33 s |
+| `AdmissionHoldNeverJudge` | main | `CanJudge <- NoJudge` | held for good | `HeldJudged`, 14-state trace, 3 s |
+| `AdmissionHoldDirectDeliver` | main | `Behind <- NeverBehind` | finding 2: the receive path checks only `ready`; once `V`'s handle is ready a newer frame for `V` is delivered before the held older one the drain has not reached | `PairOrder`, 9-state trace, 2 s |
+| `AdmissionHoldHoldUnbounded` | main | `Fits <- AlwaysFits` | no bound | `HoldBounded`, 6-state trace, 1 s |
+| `AdmissionHoldNoCountBound` | Byz | `RoomFor <- AlwaysRoom` | finding 1: no per-peer count; `V`, `X` and a zero-byte `Y` exceed it | `HoldBounded`, 7-state trace, 1 s |
+| `AdmissionHoldNoByteFloor` | Byz | `Charge <- PayloadOnly` | finding 1: no floor; `H`'s heads-only `V` (zero bytes, charged nothing), then a full-size `Y`, exceed the bytes as the spec measures them | `HoldBounded`, 5-state trace, 1 s |
+| `AdmissionHoldFailNeverSettles` | main | `FailPhase <- StillLoading` | finding 5: a failed root load leaves the set loading; held messages wait for ever | `HeldJudged`, 11-state trace, 3 s |
+| `AdmissionHoldEpochNoRestart` | Epoch | `RestartOnEpoch <- NoRestart` | finding 6: the epoch change drops a held `V` and keeps the session; `H`'s sync state has equal heads and never resends (`G` « checking ») | `EventuallySynced`, 401 817 distinct, 1 min 6 s |
+| `AdmissionHoldJudgeAdmitsAll` | main | `Admits <- AdmitsAll` | a held message is delivered whatever its document | `NeverForeign`, 5-state trace, 1 s |
+| `AdmissionHoldSkipUnheard` | main | `PeerState <- SkipUnheardState` | the symptom silenced: a document « nothing heard » no longer keeps « checking » | `SyncedHonest`, 4-state trace, 1 s |
+| `AdmissionHoldWitnessEqualHeld` | main | `NoEqualHeld` | witness: `H`'s sync for `V` with `G`'s own heads waits in the hold (the defect's scenario is reached) | violated, 3-state trace |
+| `AdmissionHoldWitnessReadyWait` | main | `NoReadyWait` | witness: `V` admitted, its handle not ready, a message for it held (finding 2's window) | violated, 5-state trace |
+| `AdmissionHoldWitnessEpochReadyWait` | Epoch | `NoEpochReadyWait` | witness: after an epoch change, the new root's `V` admitted, its handle not ready, a message for it held (round 2, finding 6) | violated, 8-state trace |
+| `AdmissionHoldWitnessOverflow` | main | `NoOverflow` | witness: the bound is reached and the overflow path taken | violated, 6-state trace |
+| `AdmissionHoldWitnessCooldownDrop` | main | `NoCooldownDrop` | witness: `G` in cooldown while `H`'s sync frames are on the way (they are discarded) | violated, 7-state trace |
+| `AdmissionHoldWitnessFailHeld` | main | `NoFailHeld` | witness: a root load fails while a message is held | violated, 4-state trace |
+| `AdmissionHoldWitnessForgedHeld` | Byz | `NoForgedHeld` | witness: a fabricated id reaches the hold | violated, 3-state trace |
+| `AdmissionHoldResidualTight` | main | `HoldCount = 1` | residual: a per-peer count below the documents a peer syncs before the root lands livelocks (hold `V`, `X` overflows, cooldown, re-arrive, again) | `EventuallySynced`, 171 208 distinct, 32 s |
+
+The two byte rules are each binding in some regime, which is why each mutant is caught: with zero-byte messages the
+count binds (no count: three held at cost 3 ≤ `HoldBytes`); with one full-size message the floor binds (no floor: the
+full one plus a zero-byte one pass a payload sum of 3, cost 4). With the real values (1028 × 1 KiB = 1 MiB < 8 MiB),
+a flood of zero-byte messages meets the count first; the floor keeps the byte bound true to memory when large and
+empty messages mix.
+
+The residual is why AH-3's per-peer count must exceed what an honest peer sends before the guest's set is known: one
+first message per shared document (heads only, no change), and a peer shares at most its own 257 admitted documents
+(`AdmittedSet`, `shareAdmitted`); 1028 leaves a factor 4. A Byzantine member can still force resets, each followed by
+the doubling cooldown; with finitely many forgeries the honest traffic still converges (`AdmissionHoldByz.cfg`).
+
+```
+java -cp tla2tools.jar tlc2.TLC -workers 2 -config AdmissionHold.cfg AdmissionHold
+java -cp tla2tools.jar tlc2.TLC -workers 2 -config mutants/AdmissionHoldDirectDeliver.cfg mutants/AdmissionHoldMutants
+```
+
 ## WriteBudget (block WB, sync/1 write budget)
 
 **Superseded by SendPath** (design W38, RC6): this model has no transport window and no reverse path, so the

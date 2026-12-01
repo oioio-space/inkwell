@@ -1,0 +1,259 @@
+# E2E3b (complete tier: bytes from a peer and their admission): a message whose admission is not yet decidable is held,
+# then judged (docs/plans/2026-12-01-e2e3b-admission-hold.md, docs/protocol/tla/README.md « AdmissionHold »).
+# Defect proven from the trace of run 46593596911 (ZZ-1): at a join the host's sync for a variant arrives before the
+# guest's admitted set reads the root's variants; parsePeerMessage refuses it, the adapter drops it for good, and with
+# equal heads the host never answers again: the guest shows « Vérification… » forever. Rules AH-1..AH-6 (revised after
+# the cross-family review of round 1, gates/E2E3b/REVIEW.md): undecided → held (sync, request, doc-unavailable; never
+# ephemeral); judged once the set is known; three bounds (per document, per peer in count, per peer in bytes with a
+# 1 KiB floor), overflow resets the peer; order per (peer, document); known also when the root cannot be read; an epoch
+# change restarts the announced peers' sessions.
+# Red on main for the right reason: AdmittedSet has no `known`, the tests and the mutant catalogue are absent, spec
+# §9.4 lacks AH-1..AH-6.
+# Caps: 900 + 240 + (240 + 300) + 1500 + 300 + 20 + (200 + 600) + 600 + 300 + 60 + 60 + 300 + 30 = 5650 s <= 5700 s
+# (rule G-1). No nested gate.
+raw_results = ["gates/E2E3b/*", "docs/plans/2026-12-01-e2e3b-admission-hold.md"]
+max_minutes = 95
+
+[[criteria]]
+# TLA+: the four sound configurations (liveness in three), the mutants and witnesses with their expected verdicts,
+# through the formal task's own runner, no verdict cache.
+id = "formal"
+command = '''set -eu
+mkdir -p .task/e2e3b
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^AdmissionHold' timeout -k 10 900 ./scripts/heavy.sh ./scripts/tla-check.sh > .task/e2e3b/tla.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/e2e3b/tla.log").read_text()
+need = [f"✓ AdmissionHold{c}: no error" for c in ("", "Epoch", "Byz", "Wide")] + [
+    f"✓ AdmissionHold{m}: violation detected ({p})" for m, p in [
+        ("DropUndecided", "EventuallySynced"), ("JudgeEarly", "EventuallySynced"), ("NeverJudge", "HeldJudged"),
+        ("DirectDeliver", "PairOrder"), ("HoldUnbounded", "HoldBounded"), ("NoCountBound", "HoldBounded"),
+        ("NoByteFloor", "HoldBounded"), ("FailNeverSettles", "HeldJudged"), ("EpochNoRestart", "EventuallySynced"),
+        ("JudgeAdmitsAll", "NeverForeign"), ("SkipUnheard", "SyncedHonest"), ("ResidualTight", "EventuallySynced"),
+        ("WitnessEqualHeld", "NoEqualHeld"), ("WitnessReadyWait", "NoReadyWait"), ("WitnessOverflow", "NoOverflow"),
+        ("WitnessCooldownDrop", "NoCooldownDrop"), ("WitnessFailHeld", "NoFailHeld"),
+        ("WitnessForgedHeld", "NoForgedHeld"), ("WitnessEpochReadyWait", "NoEpochReadyWait")]]
+bad = [n for n in need if n not in log]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"E2E3b formal: exit {sys.argv[1]}, missing {bad}")
+PY'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# Vitest, named (frontend/src/net/admission-hold.test.ts, scope.test.ts): one test per rule AH-1..AH-6 and the defect's
+# deterministic reproduction; every existing test of src/net and src/workspace green; svelte-check without error.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e3b
+rm -f .task/e2e3b/vitest.json
+rc=0
+(cd frontend && timeout -k 10 240 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/net src/workspace --reporter=json --outputFile=../.task/e2e3b/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["E2E3b-T1 AH-1 an undecided sync, request or doc-unavailable is held; an ephemeral one for a document not admitted is dropped",
+        "E2E3b-T2 AH-2 once known, a held message is delivered if admitted and ready, dropped and counted if refused",
+        "E2E3b-T3 AH-3 the hold's three bounds; an overflow empties the queue and resets the peer",
+        "E2E3b-T4 AH-4 a message is never delivered past an older held one of the same peer and document",
+        "E2E3b-T5 AH-5 the set becomes known after the root's first reading or when the root cannot be read",
+        "E2E3b-T6 AH-6 an epoch change restarts the sync sessions of the announced peers",
+        "E2E3b-R1 the host's variant sync before the guest's refresh: both indicators end synced"]
+p = pathlib.Path(".task/e2e3b/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"E2E3b vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}")
+PY
+(cd frontend && timeout -k 10 300 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error)'''
+
+[[criteria]]
+# Code mutants from the catalogue frontend/src/net/admission-hold.mutants.toml ([[mutant]]: id, file, anchor,
+# replacement): exactly the ids below, each in its file; the anchor found exactly once and the replacement different;
+# applied in a temporary copy of frontend/; the Vitest run (heavy.sh) exits non-zero and the mutant's own rule test
+# (need_kill below) is among the failures.
+id = "code-mutants"
+command = '''set -eu
+timeout -k 10 1500 python3 -I - <<'PY'
+import json, os, pathlib, shutil, subprocess, sys, tempfile, tomllib
+want = {"M1": "frontend/src/net/WailsNetworkAdapter.ts",    # an undecided message dropped instead of held (AH-1)
+        "M2": "frontend/src/net/scope.ts",                  # the set judged before it is known (AH-2)
+        "M3": "frontend/src/net/WailsNetworkAdapter.ts",    # a message delivered past a held one (AH-4)
+        "M4": "frontend/src/net/admission.ts",              # no per-peer count bound (AH-3)
+        "M5": "frontend/src/net/admission.ts",              # no byte floor (AH-3)
+        "M6": "frontend/src/net/scope.ts",                  # known never settles when the root fails (AH-5, openScope)
+        "M7": "frontend/src/net/WailsNetworkAdapter.ts"}    # no session restart on an epoch change (AH-6)
+# Each mutant must be killed by its own rule's test (at least one of these fails).
+need_kill = {"M1": ["E2E3b-T1", "E2E3b-R1"], "M2": ["E2E3b-T2"], "M3": ["E2E3b-T4"], "M4": ["E2E3b-T3"],
+             "M5": ["E2E3b-T3"], "M6": ["E2E3b-T5"], "M7": ["E2E3b-T6"]}
+cat = tomllib.loads(pathlib.Path("frontend/src/net/admission-hold.mutants.toml").read_text()).get("mutant", [])
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"catalogue ids {ids}, expected {sorted(want)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("file") != want.get(m.get("id")):
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected {want.get(m.get('id'))}")
+        continue
+    text = pathlib.Path(m["file"]).read_text()
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
+        root = pathlib.Path(d) / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        target = root / pathlib.Path(m["file"]).relative_to("frontend")
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        out = pathlib.Path(d) / "v.json"
+        rc = subprocess.run(["timeout", "-k", "10", "200", str(heavy), "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/net/admission-hold.test.ts",
+                             "src/net/scope.test.ts", "--reporter=json", f"--outputFile={out}"],
+                            cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        status = {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+        killers = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+        if rc == 0 or not killers:
+            bad.append(f"{m['id']} survived (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {killers}")
+sys.exit(f"E2E3b code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Rule G-2: the block changes docs/protocol/spec.md, so the protocol module's tests run.
+id = "protocol"
+command = '''cd protocol && timeout -k 10 300 ../scripts/heavy.sh go test ./...'''
+
+[[criteria]]
+# The rule in the spec, in its section: §9.4 (up to §9.5) names AH-1..AH-6 and the model; the TLA+ README's
+# « AdmissionHold » section names AH-1 and AH-6.
+id = "spec"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+m = re.search(r"^#+ 9\.4\b.*?(?=^#+ 9\.5\b)", spec, re.M | re.S)
+sec = m.group(0) if m else ""
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+r = re.search(r"^## AdmissionHold\b.*?(?=^## )", readme, re.M | re.S)
+rsec = r.group(0) if r else ""
+bad = [f"spec.md §9.4 lacks {k}" for k in ("AH-1", "AH-2", "AH-3", "AH-4", "AH-5", "AH-6", "AdmissionHold") if k not in sec]
+bad += [f"tla/README.md AdmissionHold section lacks {k}" for k in ("AH-1", "AH-6") if k not in rsec]
+sys.exit(f"E2E3b spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Chromium: the class-A specs, retries 0, first attempt (non-regression: class A is a race the e2e cannot force; the
+# proof is the model and E2E3b-R1).
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/e2e3b
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+(cd frontend && INKWELL_E2E_BROWSER=chromium timeout -k 10 600 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test history.spec.ts preview.spec.ts present.spec.ts sheet.spec.ts --retries=0 --reporter=line) > .task/e2e3b/e2e.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# WebKit in its official container (the engine where class A was seen): the same specs, retries 0.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/e2e3b
+timeout -k 10 600 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- history.spec.ts preview.spec.ts present.spec.ts sheet.spec.ts --retries=0 --reporter=line > .task/e2e3b/e2e-webkit.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# The GitHub measure: the candidate run named in gates/E2E3b/GITHUB.md on a candidate/e2e3b* branch whose head has this
+# tree's frontend and docs/protocol; green, both e2e jobs green; every kept first-attempt trace artifact downloaded
+# (exit 0), and none of the kept error contexts or paths is a class-A spec.
+id = "github"
+command = '''timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tempfile
+g = pathlib.Path("gates/E2E3b/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("E2E3b github: gates/E2E3b/GITHUB.md names no « run: <id> »")
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{m.group(1)}")
+bad = []
+if not str(run.get("head_branch") or "").startswith("candidate/e2e3b"):
+    bad.append(f"branch {run.get('head_branch')!r} is not candidate/e2e3b*")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+if subprocess.run(["git", "diff", "--quiet", sha, "--", "frontend", "docs/protocol"], capture_output=True).returncode:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in frontend or docs/protocol")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = {j["name"]: j.get("conclusion") for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+bad += [f"job {n}: {jobs.get(n)!r}" for n in ("ci-e2e-1", "ci-e2e-2") if jobs.get(n) != "success"]
+names = [a["name"] for a in api(f"{base}/runs/{m.group(1)}/artifacts?per_page=100")["artifacts"]]
+hits = []
+with tempfile.TemporaryDirectory() as d:
+    for n in names:
+        if not n.startswith("playwright-traces-"):
+            continue
+        if subprocess.run(["gh", "run", "download", m.group(1), "-n", n, "-D", f"{d}/{n}"], capture_output=True).returncode:
+            bad.append(f"artifact {n} could not be downloaded")
+            continue
+        for f in pathlib.Path(d, n).rglob("*"):
+            text = f.read_text(errors="replace") if f.name == "error-context.md" else ""
+            if f.name == "trace.zip":
+                import zipfile
+                with zipfile.ZipFile(f) as z:
+                    text = " ".join(z.read(i).decode(errors="replace")[:20000] for i in z.namelist() if i.endswith(".trace"))
+            if re.search(r"ZZ-1|PRV-108|PRS-37|SHEET-MU-01", f"{f.relative_to(d)} {text}"):
+                hits.append(str(f.relative_to(d)))
+# The job logs too: Playwright's summary lists each flaky test by name.
+for jn in ("ci-e2e-1", "ci-e2e-2"):
+    jid = next((j["id"] for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"] if j["name"] == jn), None)
+    log = subprocess.run(["gh", "api", "--allow-escape-sequences", f"{base}/jobs/{jid}/logs"], capture_output=True, text=True).stdout
+    flaky = re.search(r"\d+ flaky(.*?)(?:\d+ passed|\Z)", re.sub(r"\x1b\[[0-9;]*m", "", log), re.S)
+    if flaky and re.search(r"ZZ-1|PRV-108|PRS-37|SHEET-MU-01", flaky.group(1)):
+        hits.append(f"{jn} flaky list")
+if hits:
+    bad.append(f"class-A specs still failed their first attempt: {sorted(set(hits))[:5]}")
+sys.exit(f"E2E3b github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "fe-check"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check src/net src/workspace'''
+
+[[criteria]]
+# A guard: every open item carries a block.
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# A guard: the TLA+ shard tests (the shard map names AdmissionHold) and the tooling's Python tests.
+id = "test-py"
+command = '''timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/E2E3b/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("E2E3b /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("E2E3b /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"E2E3b /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"E2E3b /simplify review is empty under {heading}")
+PY'''

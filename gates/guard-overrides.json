@@ -2654,6 +2654,16 @@
       "id": "d287300d71acd6efc71bd250a33520053be4393be321d2dc7295395684170f83",
       "reason": "PROGRESS.md: E2E3's line now quotes the CI errors of its triage (« 30 s test timeout », « never a higher timeout ») and names E2E3a; prose describing failures, no timeout of any test or job changed",
       "decision": "docs/plans/2026-12-01-e2e3a-flaky-traces.md"
+    },
+    {
+      "id": "2e9e3c9633433695e2ec0aee7d0615ab8c8b80e86db32ede096d224c3299a8d7",
+      "reason": "scripts/tla-check.sh: gate dependency changed: the AdmissionHold model (E2E3b) is registered — shard 3/3, four sound configurations, its mutants and witnesses with their expected properties; no other model changed",
+      "decision": "docs/plans/2026-12-01-e2e3b-admission-hold.md"
+    },
+    {
+      "id": "b3a6b89a17cf34a25eaf0f1f7505f888947d8c2b9ca8904f4c17ec943819f5cc",
+      "reason": "PROGRESS.md: E2E3's line quotes the CI errors of its triage (« 30 s test timeout », « never a higher timeout ») and now records class A's proven cause and E2E3b; prose, no timeout of any test or job changed",
+      "decision": "docs/plans/2026-12-01-e2e3b-admission-hold.md"
     }
   ]
 }
