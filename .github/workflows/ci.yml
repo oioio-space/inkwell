@@ -13,7 +13,10 @@ env:
   MISE_EXPERIMENTAL: true
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    # e2e installs Playwright's system libraries from lists made for one Ubuntu release (.github/apt, CI3h): its runner
+    # is pinned to that release, as netsim's is; ubuntu-latest moved to 26.04, where those package names do not exist
+    # (candidate run 46725752086). Moving e2e to a new release regenerates the lists with it.
+    runs-on: ${{ matrix.part == 'e2e' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     # Three parts on three runners (CI1b): `checks` (`ci:checks` after ~10 min of setup), `frontend` (`fe:check`
     # alone: beside test:ci it ran 5 to 15 times slower, runs 43979066870 and 44010837492) and `e2e` (the desktop
     # build and the two-instance end-to-end tests); in one job they passed its 35 min (run 44002604121).
@@ -53,13 +56,14 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      # Wails v3 builds on GTK4 / WebKitGTK 6.0 with cgo (ADR 0003, 0009) — needed before
-      # mise installs the wails3 CLI and before any Go build.
-      - name: Install GTK4 / WebKitGTK 6.0, and the validators of `mise run pkg:lint`
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev \
-            desktop-file-utils appstream libxml2-utils shared-mime-info groff strace
+      # Wails v3 builds on GTK4 / WebKitGTK 6.0 with cgo (ADR 0003, 0009) — needed before mise installs the wails3 CLI
+      # and before any Go build. The e2e part adds WebKit's libraries, so `playwright install` needs no apt of its own.
+      # One apt transaction from a cache keyed on the image (CI3h, .github/actions/apt-packages): a slow Ubuntu mirror
+      # no longer decides how long the job's setup takes.
+      - name: Install the system packages
+        uses: ./.github/actions/apt-packages # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
+        with:
+          lists: ${{ matrix.part == 'e2e' && 'gtk playwright-webkit' || 'gtk' }}
       # mise and the pinned tools, through the one install path (CI3g, .github/actions/mise-tools).
       - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
       - name: Cache pnpm store
@@ -77,6 +81,17 @@ jobs:
             internal/sidecar/bin/**/*.gz
             ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
+      # The browser of the e2e tests, keyed on its name and the pinned version (each version needs its own build).
+      - name: Read the pinned Playwright version
+        id: playwright
+        if: matrix.part == 'e2e'
+        run: echo "version=$(jq -r '.devDependencies["@playwright/test"]' frontend/package.json)" >> "$GITHUB_OUTPUT"
+      - name: Cache the Playwright browser
+        if: matrix.part == 'e2e'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-webkit-${{ steps.playwright.outputs.version }}
       - name: Trace pinned sidecars on PM-1
         if: matrix.part == 'checks'
         run: mise run sidecar:trace
@@ -98,7 +113,7 @@ jobs:
       # outside any user manager: there the sandbox keeps its per-process fallback (ADR 0042, plan rule T-6), and the
       # cgroup path would never run. The runner user's manager is already running (lingering) and `systemd-run --user
       # --scope` places a step's command under it (scripts/sandbox-probe.sh Q5 on ubuntu-24.04, 2026-11-14); the
-      # suite runs there, with the session bus the sandbox talks to (dbus-user-session, installed if the image lacks it).
+      # suite runs there, with the session bus the sandbox talks to (dbus-user-session, in .github/apt/gtk.txt).
       - name: Give the suite a delegated systemd user scope
         run: |
           uid="$(id -u)"
@@ -109,7 +124,6 @@ jobs:
           loginctl show-user "$USER" -p Linger | grep -qx 'Linger=yes' || sudo loginctl enable-linger "$USER"
           sudo systemctl start "user@${uid}.service"
           if [ ! -S "${XDG_RUNTIME_DIR}/bus" ]; then
-            sudo apt-get install -y -qq dbus-user-session
             systemctl --user daemon-reload
             systemctl --user start dbus.socket
           fi
@@ -253,10 +267,20 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - name: Install GTK4 / WebKitGTK 6.0
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev
-      - name: Install the network tools
-        run: sudo apt-get install -y socat nftables bison flex pkg-config
+      # One apt transaction from a cache keyed on the image (CI3h, .github/actions/apt-packages).
+      - name: Install the system packages
+        uses: ./.github/actions/apt-packages # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
+        with:
+          lists: gtk netsim playwright-chromium
+      # The browser of the netsim tests, keyed on its name and the pinned version (each version needs its own build).
+      - name: Read the pinned Playwright version
+        id: playwright
+        run: echo "version=$(jq -r '.devDependencies["@playwright/test"]' frontend/package.json)" >> "$GITHUB_OUTPUT"
+      - name: Cache the Playwright browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-chromium-${{ steps.playwright.outputs.version }}
       # `tc netem ... seed` (every impaired scenario seeds its qdiscs) needs iproute2 6.6.0; Ubuntu 24.04
       # ships 6.1.0 ("What is "seed"?"). The pinned release (SHA-256 checked) is built once, cached by
       # the script that pins it, and its tc is put first on PATH.
@@ -285,12 +309,14 @@ jobs:
       # namespace cannot load a module: the job loads it, with nf_tables (scripts/netsim checks both).
       - name: Load the netem and nftables kernel modules
         run: |
-          sudo apt-get install -y -qq iproute2
+          # sudo resets the environment: APT_CONFIG (exported by apt-packages) is kept so that these calls see the
+          # same package lists and .deb cache as the job's one transaction (CI3h).
+          sudo --preserve-env=APT_CONFIG apt-get install -y -qq iproute2
           # The extra-modules package is needed only where the image does not ship sch_netem, and it
           # does not exist for every runner kernel: install it only when the module is missing.
           sudo modprobe sch_netem || {
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo --preserve-env=APT_CONFIG apt-get update -qq
+            sudo --preserve-env=APT_CONFIG apt-get install -y -qq "linux-modules-extra-$(uname -r)"
             sudo modprobe sch_netem
           }
           sudo modprobe nf_tables

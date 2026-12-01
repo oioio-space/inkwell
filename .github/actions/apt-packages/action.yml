@@ -1,0 +1,37 @@
+# The one way a workflow installs system packages (block CI3h, docs/plans/2026-12-01-ci3h-e2e-setup.md).
+# The Ubuntu mirror of the runner image is sometimes slow (a step took 1018 s instead of 30 s), so the package lists
+# and the downloaded .debs are cached on the package set and the image: an exact hit installs with no network, an
+# older image fetches only the .debs the cache lacks. scripts/ci-apt.sh does the install under a time budget that
+# fails naming the phase, and exports APT_CONFIG so the job's later apt calls see the same lists.
+name: apt-packages
+description: Install the system packages of .github/apt/<list>.txt in one apt transaction, from a cache keyed on the image
+inputs:
+  lists:
+    description: Names of the lists of .github/apt, space-separated
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: key
+      name: Name the cache of the system packages
+      shell: bash
+      env:
+        LISTS: ${{ inputs.lists }}
+      # The list names are split into words on purpose.
+      run: scripts/ci-apt.sh --key $LISTS >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ci-apt
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.restore-key }}
+    - name: Install the system packages from the lists
+      shell: bash
+      env:
+        LISTS: ${{ inputs.lists }}
+      run: scripts/ci-apt.sh $LISTS
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ci-apt
+        key: ${{ steps.key.outputs.key }}

@@ -1,0 +1,10 @@
+# Wails v3 build (GTK4 / WebKitGTK 6.0), the validators of `mise run pkg:lint`, the sandbox tests' session bus
+libgtk-4-dev
+libwebkitgtk-6.0-dev
+desktop-file-utils
+appstream
+libxml2-utils
+shared-mime-info
+groff
+strace
+dbus-user-session
