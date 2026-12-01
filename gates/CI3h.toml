@@ -1,0 +1,297 @@
+# CI3h (light tier, tooling): the e2e jobs' system packages no longer depend on the Ubuntu mirror's speed
+# (docs/plans/2026-12-01-ci3h-e2e-setup.md). E2E3e's candidates 46694097955 (ci-e2e-1: apt step 401 s, e2e:build
+# 634.7 s) and 46711098262 (ci-e2e-2: apt step 1018 s, e2e:build 783.5 s; main: 27-33 s and 147-151 s) were cancelled
+# at the 35 min cap: both slow phases are downloads from the image's Azure Ubuntu mirror, the second one inside
+# `playwright install --with-deps webkit >/dev/null`, and nothing is cached. Rule: one install path,
+# .github/actions/apt-packages + scripts/ci-apt.sh, one apt transaction per job from .github/apt/*.txt (WebKit's and
+# Chromium's libraries from Playwright's own table, --no-install-recommends), lists and .debs cached on the package
+# set and the image (exact hit: `apt-get install --no-download`, no network; partial hit: only missing .debs fetched),
+# APT_CONFIG exported for later apt calls, every apt call shown and under `timeout` with the remaining budget, which
+# fails naming the phase; e2e:build only checks the libraries (`install-deps --dry-run`) and downloads the browser,
+# shown, when the browser cache (keyed on browser and version) lacks it. The job cap is not raised. Blind Opus review
+# (8 points) applied before the freeze; release.yml and sandbox-probe.yml are block CI3i. Red on main for the right reason: the composite,
+# the script, its tests and the lists are absent; e2e:build installs with --with-deps into /dev/null.
+# Caps: 120 + 20 + 30 + 20 + 180 + 60 + 60 + 300 + 60 + 30 = 880 s <= 900 s (rule G-1). No nested gate.
+raw_results = ["gates/CI3h/*", "docs/plans/2026-12-01-ci3h-e2e-setup.md"]
+max_minutes = 15
+
+[[criteria]]
+# The script against a stub `sudo`/`apt-get` on PATH (scripts/ci_apt_test.py): every case of the plan, named.
+id = "tests-py"
+command = '''set -eu
+mkdir -p .task/ci3h
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh python3 -m unittest -v scripts/ci_apt_test.py > .task/ci3h/unittest.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/ci3h/unittest.log").read_text()
+ok = set(re.findall(r"^(test_\w+) \(.*\) \.\.\. ok$", log, re.M))
+need = ["test_ci3h_key_follows_image_arch_and_package_set",   # apt-v1-<ImageOS>-<arch>-<sethash>-<ImageVersion>; same set in any order -> same key
+        "test_ci3h_exact_hit_installs_without_network",       # marker == key: no update, no download, install --no-download
+        "test_ci3h_partial_hit_reuses_debs",                  # older marker: update, --download-only fetches only absent .debs, install
+        "test_ci3h_miss_updates_downloads_then_installs",      # update, install --download-only, install; Acquire::Retries=3; autoclean before save
+        "test_ci3h_one_transaction_for_all_lists",             # one install call, the union of the lists, --no-install-recommends
+        "test_ci3h_cached_dirs_used_and_owned_by_runner",      # Dir::State::Lists / Dir::Cache::Archives under the cache dir, chowned after
+        "test_ci3h_apt_config_exported",                       # APT_CONFIG naming those dirs appended to $GITHUB_ENV
+        "test_ci3h_over_budget_names_the_phase",               # hanging stub apt: exit 124 within CI_APT_BUDGET_S + 5 s, « over budget in <phase> »
+        "test_ci3h_apt_failure_keeps_its_exit_code",           # an apt failure ends at once with apt's code, no retry loop
+        "test_ci3h_unknown_list_fails",                        # a list name without .github/apt/<name>.txt fails before apt
+        "test_ci3h_output_shown_and_phases_timed"]             # no -qq, « ci-apt: cache hit|partial|miss », one « ci-apt: <phase> <n>s » per phase
+bad = [n for n in need if n not in ok]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"CI3h tests-py: exit {sys.argv[1]}, not ok: {bad}")
+PY'''
+
+[[criteria]]
+# The workflows: .github/actions/apt-packages is a composite whose steps are, in order, the key from
+# `scripts/ci-apt.sh --key`, a restore with actions/cache/restore, `scripts/ci-apt.sh` on the lists, a save with
+# actions/cache/save conditioned on the restore not hitting the exact key; the restore has an image-less restore-key.
+# In ci.yml, the jobs ci (matrix: every part) and netsim use it in a step « Install the system packages » placed before
+# mise-tools (both jobs) and before build-iproute2.sh (netsim); the e2e part passes `gtk playwright-webkit`, the others
+# `gtk`, netsim `gtk netsim playwright-chromium`; outside comments no line runs `apt-get update` in ci and only
+# netsim's modules fallback does in netsim; the only remaining `apt-get install` lines are netsim's iproute2 and
+# linux-modules-extra ones. The browsers' cache (~/.cache/ms-playwright) is restored in the e2e part and in netsim
+# with a key line `playwright-<os>-<arch>-<browser>-<version>`, the version being the pinned @playwright/test read
+# from frontend/package.json. No job's timeout-minutes changed (ci 35, netsim 50).
+id = "workflow"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+act = pathlib.Path(".github/actions/apt-packages/action.yml")
+a = act.read_text() if act.is_file() else ""
+steps = re.split(r"\n    - ", a.split("\n  steps:\n", 1)[1]) if "\n  steps:\n" in a else []
+want = ["scripts/ci-apt.sh --key", "actions/cache/restore@", "scripts/ci-apt.sh $", "actions/cache/save@"]
+if len(steps) != len(want):
+    bad.append(f"the composite has {len(steps)} steps, expected {len(want)}")
+for n, (s, k) in enumerate(zip(steps, want)):
+    if k not in s:
+        bad.append(f"composite step {n + 1} lacks « {k} »")
+if len(steps) == 4 and "cache-hit != 'true'" not in steps[3]:
+    bad.append("the composite saves even on an exact hit")
+if len(steps) == 4 and "restore-keys:" not in steps[1]:
+    bad.append("the composite's restore has no image-less restore-key")
+if any(re.search(r"@(?![0-9a-f]{40}\b)", line.split("#", 1)[0]) for line in a.splitlines() if "uses:" in line):
+    bad.append("an action of the composite is not pinned by SHA")
+ci = pathlib.Path(".github/workflows/ci.yml").read_text()
+jobs = dict(re.findall(r"(?ms)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)", ci))
+use = "uses: ./.github/actions/apt-packages"
+for job, lists in (("ci", ("'gtk playwright-webkit'", "'gtk'")), ("netsim", ("gtk netsim playwright-chromium",))):
+    body = jobs.get(job, "")
+    at = body.find(use)
+    if at < 0:
+        bad.append(f"job {job} does not use apt-packages")
+        continue
+    if "- name: Install the system packages\n" not in body[max(0, at - 200):at]:
+        bad.append(f"job {job}: the apt-packages step is not named « Install the system packages »")
+    if not all(l in body[at:at + 400] for l in lists):
+        bad.append(f"job {job}: apt-packages lists are not {lists}")
+    code = [l.split("#", 1)[0] for l in body.splitlines()]
+    # netsim keeps one update: the fallback that installs linux-modules-extra only when sch_netem is missing.
+    if sum("apt-get update" in l for l in code) != (1 if job == "netsim" else 0):
+        bad.append(f"job {job} runs apt-get update outside the composite (beyond netsim's modules fallback)")
+    for l in code:
+        if "apt-get install" in l and not (job == "netsim" and re.search(r"iproute2|linux-modules-extra", l)):
+            bad.append(f"job {job} installs outside the composite: {l.strip()[:80]}")
+    for later in ("uses: ./.github/actions/mise-tools",) + (("build-iproute2.sh",) if job == "netsim" else ()):
+        if not 0 <= at < body.find(later):
+            bad.append(f"job {job}: the system packages are not installed before « {later} »")
+    keys = [l for l in code if re.match(r"\s*key:\s*playwright-", l)]
+    if len(keys) != 1 or not re.search(r"playwright-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-"
+                                       r"(webkit|chromium|\$\{\{[^}]*\}\})-\$\{\{ steps\.[\w-]+\.outputs\.[\w-]+ \}\}\s*$", keys[0]):
+        bad.append(f"job {job}: no single key line playwright-<os>-<arch>-<browser>-<version>: {keys}")
+    if "~/.cache/ms-playwright" not in body or "@playwright/test" not in body:
+        bad.append(f"job {job}: the browser cache is not ~/.cache/ms-playwright or its version is not read from @playwright/test")
+if "matrix.part == 'e2e'" not in jobs.get("ci", "")[jobs.get("ci", "").find(use) - 300:][:700]:
+    bad.append("job ci: the e2e lists are not chosen by matrix.part == 'e2e'")
+for job, cap in (("ci", 35), ("netsim", 50)):
+    if f"timeout-minutes: {cap}\n" not in jobs.get(job, ""):
+        bad.append(f"job {job}: timeout-minutes is no longer {cap}")
+for name in ("gtk", "netsim", "playwright-webkit", "playwright-chromium"):
+    if not pathlib.Path(f".github/apt/{name}.txt").is_file():
+        bad.append(f".github/apt/{name}.txt is absent")
+sys.exit(f"CI3h workflow: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The lists: .github/apt/playwright-webkit.txt and playwright-chromium.txt hold exactly Playwright's `tools` +
+# browser entries of its ubuntu24.04-x64 table, for the @playwright/test version pinned in frontend/package.json (the
+# table install-deps reads, in the installed playwright-core); gtk.txt holds the packages of today's GTK step plus
+# dbus-user-session (its conditional install goes).
+id = "lists"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+bad = []
+def names(p):
+    f = pathlib.Path(f".github/apt/{p}.txt")
+    return {l.split("#", 1)[0].strip() for l in f.read_text().splitlines()} - {""} if f.is_file() else None
+pin = json.loads(pathlib.Path("frontend/package.json").read_text())["devDependencies"]["@playwright/test"]
+core = subprocess.run(["node", "-p", 'require.resolve("playwright-core/package.json",{paths:[require.resolve("@playwright/test")]})'],
+                      cwd="frontend", capture_output=True, text=True)
+if core.returncode:
+    sys.exit(f"CI3h lists: playwright-core not resolvable from frontend/ (run `mise run fe:install`): {core.stderr[:200]}")
+root = pathlib.Path(core.stdout.strip()).parent
+if json.loads((root / "package.json").read_text())["version"] != pin:
+    bad.append(f"installed playwright-core is not the pinned {pin}")
+src = "".join(p.read_text() for p in (root / "lib").rglob("*.js") if '"ubuntu24.04-x64"' in p.read_text())
+seg = src[src.find('"ubuntu24.04-x64"'):][:12000]
+def table(k):
+    m = re.search(k + r":\s*\[(.*?)\]", seg, re.S)
+    return set(re.findall(r'"([^"]+)"', m.group(1))) if m else set()
+tools = table("tools")
+for browser in ("webkit", "chromium"):
+    want = tools | table(browser)
+    got = names(f"playwright-{browser}")
+    if not table(browser) or not tools:
+        bad.append(f"Playwright's ubuntu24.04-x64 table for {browser} not found")
+    elif got != want:
+        bad.append(f"playwright-{browser}.txt: missing {sorted(want - (got or set()))}, extra {sorted((got or set()) - want)}")
+gtk = {"libgtk-4-dev", "libwebkitgtk-6.0-dev", "desktop-file-utils", "appstream", "libxml2-utils",
+       "shared-mime-info", "groff", "strace", "dbus-user-session"}
+if names("gtk") != gtk:
+    bad.append(f"gtk.txt is not {sorted(gtk)}")
+if names("netsim") != {"socat", "nftables", "bison", "flex", "pkg-config"}:
+    bad.append("netsim.txt is not socat nftables bison flex pkg-config")
+sys.exit(f"CI3h lists: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# e2e:build: no install output discarded, no --with-deps; in CI the libraries are checked with
+# `playwright install-deps --dry-run "$browser"` before the browser's download, which stays behind the presence check.
+id = "e2e-build"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import re, sys, tomllib
+run = tomllib.load(open("mise.toml", "rb"))["tasks"]["e2e:build"]["run"]
+bad = []
+if "--with-deps" in run:
+    bad.append("e2e:build still installs system packages (--with-deps)")
+if re.search(r">\s*/dev/null", run):
+    bad.append("e2e:build discards output (>/dev/null)")
+dry = run.find('install-deps --dry-run "$browser"')
+inst = run.find('playwright install "$browser"')
+if dry < 0 or inst < 0 or dry > inst:
+    bad.append("e2e:build does not check the libraries (install-deps --dry-run) before installing the browser")
+if inst >= 0 and not 0 <= run.find("executablePath()") < inst:
+    bad.append("the browser download is no longer behind the presence check")
+sys.exit(f"CI3h e2e-build: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The measure on GitHub: gates/CI3h/GITHUB.md names « miss: <id> » and « hit: <id> », two workflow_dispatch runs of
+# ci.yml on ONE candidate/ci3h* branch (GitHub's cache is scoped to the branch; the hit run is dispatched with
+# `gh workflow run ci.yml --ref <branch>` after the miss run ended), whose heads have this tree's workflow, composite,
+# script, lists and mise.toml, both successful. Miss run: some e2e shard logs « ci-apt: cache miss » and « Cache saved
+# with key: apt-v1- ». Hit run: ci-e2e-1, ci-e2e-2 and netsim each log « ci-apt: cache hit », restore the Playwright
+# browsers (« Cache restored from key: playwright- ») and log no « Downloading WebKit » / « Downloading Chromium »;
+# their « Install the system packages » step lasts <= 120 s; in both e2e shards « [e2e:build] Finished in <s>s » <= 240 s.
+id = "github"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+from datetime import datetime
+g = pathlib.Path("gates/CI3h/GITHUB.md")
+text = g.read_text() if g.is_file() else ""
+ids = {k: re.search(rf"^{k}: (\d+)$", text, re.M) for k in ("miss", "hit")}
+if not all(ids.values()):
+    sys.exit("CI3h github: gates/CI3h/GITHUB.md does not name both « miss: <id> » and « hit: <id> »")
+def api(path, raw=False):
+    out = subprocess.run(["gh", "api", *(["--allow-escape-sequences"] if raw else []), path], check=True,
+                         capture_output=True, text=True).stdout
+    return out if raw else json.loads(out)
+def ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+base = "repos/oioio-space/inkwell/actions"
+files = [".github/workflows/ci.yml", ".github/actions/apt-packages/action.yml", ".github/apt", "scripts/ci-apt.sh", "mise.toml"]
+bad, runs, logs = [], {}, {}
+for kind, m in ids.items():
+    run = runs[kind] = api(f"{base}/runs/{m.group(1)}")
+    if run.get("path", "").split("@")[0] != ".github/workflows/ci.yml" or run.get("event") != "workflow_dispatch":
+        bad.append(f"{kind}: not a workflow_dispatch of ci.yml")
+    if not str(run.get("head_branch") or "").startswith("candidate/ci3h"):
+        bad.append(f"{kind}: branch {run.get('head_branch')!r} is not candidate/ci3h*")
+    sha = str(run.get("head_sha") or "")
+    subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+    if subprocess.run(["git", "diff", "--quiet", sha, "--", *files], capture_output=True).returncode != 0:
+        bad.append(f"{kind}: the run's head {sha[:12]} differs from this tree in {files}")
+    if run.get("conclusion") != "success":
+        bad.append(f"{kind}: run conclusion {run.get('conclusion')!r}")
+    jobs = {j["name"]: j for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+    for name in ("ci-e2e-1", "ci-e2e-2", "netsim"):
+        j = jobs.get(name)
+        if not j or j.get("conclusion") != "success":
+            bad.append(f"{kind} job {name}: {j and j.get('conclusion')!r}")
+            continue
+        log = re.sub(r"\x1b\[[0-9;]*m", "", api(f"{base}/jobs/{j['id']}/logs", raw=True))
+        logs[kind, name] = (j, log)
+if runs["hit"].get("head_branch") != runs["miss"].get("head_branch"):
+    bad.append(f"the hit run's branch {runs['hit'].get('head_branch')!r} is not the miss run's {runs['miss'].get('head_branch')!r}")
+if not bad and ts(runs["hit"]["run_started_at"]) < ts(runs["miss"]["updated_at"]):
+    bad.append("the hit run started before the miss run ended")
+if not any("ci-apt: cache miss" in l and "Cache saved with key: apt-v1-" in l
+           for (k, n), (_, l) in logs.items() if k == "miss" and n.startswith("ci-e2e")):
+    bad.append("miss: no e2e shard missed the apt cache and saved it")
+for (kind, name), (j, log) in logs.items():
+    if kind != "hit":
+        continue
+    if "ci-apt: cache hit" not in log:
+        bad.append(f"hit {name}: the apt cache did not hit")
+    if not re.search(r"Cache restored from key: playwright-", log):
+        bad.append(f"hit {name}: the Playwright browsers were not restored from the cache")
+    if re.search(r"Downloading (WebKit|Chromium)", log):
+        bad.append(f"hit {name}: a browser was downloaded despite the cache")
+    step = [s for s in j.get("steps", []) if s["name"] == "Install the system packages"]
+    if len(step) != 1:
+        bad.append(f"hit {name}: {len(step)} apt-packages steps found")
+    else:
+        dur = (ts(step[0]["completed_at"]) - ts(step[0]["started_at"])).total_seconds()
+        if dur > 120:
+            bad.append(f"hit {name}: system packages took {dur:.0f} s > 120 s")
+    if name.startswith("ci-e2e"):
+        f = re.findall(r"\[e2e:build\] Finished in ([0-9.]+)s", log)
+        if len(f) != 1 or float(f[0]) > 240:
+            bad.append(f"hit {name}: e2e:build durations {f}, expected one <= 240 s")
+sys.exit(f"CI3h github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint-sh"
+command = '''timeout -k 10 60 mise run lint:sh'''
+
+[[criteria]]
+# actionlint + zizmor, .github/actions included (the composite).
+id = "lint-actions"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# A guard: the tooling's Python tests, the new file among them (mise.toml test:py lists it).
+id = "test-py"
+command = '''set -eu
+grep -q 'scripts/ci_apt_test.py' mise.toml
+timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block.
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/CI3h/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("CI3h /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("CI3h /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"CI3h /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"CI3h /simplify review is empty under {heading}")
+PY'''
