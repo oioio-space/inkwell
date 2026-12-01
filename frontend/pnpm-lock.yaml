@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   '@lezer/common@1.5.4': ab97bf3952785af9b3e76154c7f7eeaa85f8dea9251288d463bb24ad2285c667
-  '@lezer/markdown@1.8.1': 5ae438eaf252e9eb739027bcf86f1eb20c1e915eca0abca9aa847922394561e2
+  '@lezer/markdown@1.8.1': 372651f51bdb538cd23893718effef95b74550334b3e8a8a262e0c46b2a4e3f2
   codemirror-lang-typst@0.6.0: 684f1ef45ae1658e70524572afb1f60dc84c5929e3a2e8bc22a67773ed1004d3
 
 importers:
@@ -1093,7 +1093,7 @@ snapshots:
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
       '@lezer/common': 1.5.4(patch_hash=ab97bf3952785af9b3e76154c7f7eeaa85f8dea9251288d463bb24ad2285c667)
-      '@lezer/markdown': 1.8.1(patch_hash=5ae438eaf252e9eb739027bcf86f1eb20c1e915eca0abca9aa847922394561e2)
+      '@lezer/markdown': 1.8.1(patch_hash=372651f51bdb538cd23893718effef95b74550334b3e8a8a262e0c46b2a4e3f2)
 
   '@codemirror/language@6.13.1':
     dependencies:
@@ -1185,7 +1185,7 @@ snapshots:
     dependencies:
       '@lezer/common': 1.5.4(patch_hash=ab97bf3952785af9b3e76154c7f7eeaa85f8dea9251288d463bb24ad2285c667)
 
-  '@lezer/markdown@1.8.1(patch_hash=5ae438eaf252e9eb739027bcf86f1eb20c1e915eca0abca9aa847922394561e2)':
+  '@lezer/markdown@1.8.1(patch_hash=372651f51bdb538cd23893718effef95b74550334b3e8a8a262e0c46b2a4e3f2)':
     dependencies:
       '@lezer/common': 1.5.4(patch_hash=ab97bf3952785af9b3e76154c7f7eeaa85f8dea9251288d463bb24ad2285c667)
       '@lezer/highlight': 1.2.5

@@ -1,8 +1,23 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..a6d75e19a2f7645a3cd1a59f7002b03dd9d71ab5 100644
+index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..49205be2b83e156ea5ae79b5e2813e9eb3875fff 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1893,6 +1893,14 @@ class FragmentCursor {
+@@ -268,8 +268,13 @@ const DefaultSkipMarkup = {
+         return true;
+     },
+     [Type.ListItem](bl, _cx, line) {
+-        if (line.next < 0 ? bl.blankFirstLine && bl.children.length == 1 : line.indent < line.baseIndent + bl.value)
++        // LF0c: an item that starts blank is empty only until its first content line passes the indent
++        // check. Counting children instead saw a reused paragraph but not a pending one, so a fresh parse
++        // closed the item at a blank line where an incremental parse continued it.
++        if (line.next < 0 ? bl.blankFirstLine : line.indent < line.baseIndent + bl.value)
+             return false;
++        if (line.next >= 0)
++            bl.blankFirstLine = false;
+         line.moveBaseColumn(line.baseIndent + bl.value);
+         return true;
+     },
+@@ -1893,6 +1898,14 @@ class FragmentCursor {
              let end = this.fragment.to;
              while (end > 0 && this.input.read(end - 1, end) != "\n")
                  end--;
@@ -17,7 +32,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..a6d75e19a2f7645a3cd1a59f7002b03d
              this.fragmentEnd = end ? end - 1 : 0;
          }
          let c = this.cursor;
-@@ -1920,13 +1928,15 @@ class FragmentCursor {
+@@ -1920,13 +1933,15 @@ class FragmentCursor {
      takeNodes(cx) {
          let cur = this.cursor, off = this.fragment.offset, fragEnd = this.fragmentEnd - (this.fragment.openEnd ? 1 : 0);
          let start = cx.absoluteLineStart, end = start, blockI = cx.block.children.length;
@@ -37,7 +52,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..a6d75e19a2f7645a3cd1a59f7002b03d
                  if (cur.type.isAnonymous && cur.firstChild())
                      continue;
                  break;
-@@ -1945,9 +1955,13 @@ class FragmentCursor {
+@@ -1945,9 +1960,13 @@ class FragmentCursor {
              // after an indented code block, since those can continue after
              // any number of blank lines.
              if (cur.type.isAnonymous || cur.type.is("Block")) {
@@ -54,7 +69,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..a6d75e19a2f7645a3cd1a59f7002b03d
                      end = cur.to - off;
                      blockI = cx.block.children.length;
                  }
-@@ -1972,15 +1986,17 @@ class FragmentCursor {
+@@ -1972,15 +1991,17 @@ class FragmentCursor {
          return end - start;
      }
  }
@@ -76,10 +91,25 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..a6d75e19a2f7645a3cd1a59f7002b03d
  // Convert an input-stream-relative position to a
  // Markdown-doc-relative position by subtracting the size of all input
 diff --git a/dist/index.js b/dist/index.js
-index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..267fa0412384ce08a0039ba3b89d4bb2f4eb7b33 100644
+index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..0602dec7966f04efb14bdf28a90a2909702564ba 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1891,6 +1891,14 @@ class FragmentCursor {
+@@ -266,8 +266,13 @@ const DefaultSkipMarkup = {
+         return true;
+     },
+     [Type.ListItem](bl, _cx, line) {
+-        if (line.next < 0 ? bl.blankFirstLine && bl.children.length == 1 : line.indent < line.baseIndent + bl.value)
++        // LF0c: an item that starts blank is empty only until its first content line passes the indent
++        // check. Counting children instead saw a reused paragraph but not a pending one, so a fresh parse
++        // closed the item at a blank line where an incremental parse continued it.
++        if (line.next < 0 ? bl.blankFirstLine : line.indent < line.baseIndent + bl.value)
+             return false;
++        if (line.next >= 0)
++            bl.blankFirstLine = false;
+         line.moveBaseColumn(line.baseIndent + bl.value);
+         return true;
+     },
+@@ -1891,6 +1896,14 @@ class FragmentCursor {
              let end = this.fragment.to;
              while (end > 0 && this.input.read(end - 1, end) != "\n")
                  end--;
@@ -94,7 +124,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..267fa0412384ce08a0039ba3b89d4bb2
              this.fragmentEnd = end ? end - 1 : 0;
          }
          let c = this.cursor;
-@@ -1918,13 +1926,15 @@ class FragmentCursor {
+@@ -1918,13 +1931,15 @@ class FragmentCursor {
      takeNodes(cx) {
          let cur = this.cursor, off = this.fragment.offset, fragEnd = this.fragmentEnd - (this.fragment.openEnd ? 1 : 0);
          let start = cx.absoluteLineStart, end = start, blockI = cx.block.children.length;
@@ -114,7 +144,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..267fa0412384ce08a0039ba3b89d4bb2
                  if (cur.type.isAnonymous && cur.firstChild())
                      continue;
                  break;
-@@ -1943,9 +1953,13 @@ class FragmentCursor {
+@@ -1943,9 +1958,13 @@ class FragmentCursor {
              // after an indented code block, since those can continue after
              // any number of blank lines.
              if (cur.type.isAnonymous || cur.type.is("Block")) {
@@ -131,7 +161,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..267fa0412384ce08a0039ba3b89d4bb2
                      end = cur.to - off;
                      blockI = cx.block.children.length;
                  }
-@@ -1970,15 +1984,17 @@ class FragmentCursor {
+@@ -1970,15 +1989,17 @@ class FragmentCursor {
          return end - start;
      }
  }
