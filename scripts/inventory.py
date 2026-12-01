@@ -484,10 +484,32 @@ def hand_filed(finding, known):
     return isinstance(text, str) and any(filed(m, known) for m in FILED_BLOCK.findall(text))
 
 
+def rebaselined_content(root, findings_path):
+    """(whether findings.json's exact content is listed in docs/ux/elements/rebaselines.toml, problems of that list):
+    each `[[rebaseline]]` names a `sha256`, a `reason` and a `decision`, a document of the repository that exists."""
+    import hashlib
+    import tomllib
+    path = root / "docs/ux/elements/rebaselines.toml"
+    if not path.is_file() or not findings_path.is_file():
+        return False, []
+    problems, listed = [], set()
+    for n, entry in enumerate(tomllib.loads(path.read_text()).get("rebaseline", []), 1):
+        sha, reason, decision = entry.get("sha256", ""), entry.get("reason", ""), entry.get("decision", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(sha)) or not str(reason).strip() or not (root / str(decision)).is_file():
+            problems.append(f"docs/ux/elements/rebaselines.toml entry {n}: needs sha256, a reason and an existing "
+                            f"decision document")
+            continue
+        listed.add(sha)
+    return hashlib.sha256(findings_path.read_bytes()).hexdigest() in listed, problems
+
+
 def check_ui_guards(root, known):
     """The lists of docs/ux/elements/ that may only shrink, against the merge-base and, on main, the parent: a
     finding (check, element, kind, run) not at the base unless its entry is filed by hand (`filed`, naming a listed
-    block), a value lower than the base's, a new key of `[excluded]` or `[not_visual]` (UX1-0a review, item 1)."""
+    block), a value lower than the base's, a new key of `[excluded]` or `[not_visual]` (UX1-0a review, item 1).
+    A value lower than the base's is not judged for a findings.json whose exact content (SHA-256) is listed in
+    rebaselines.toml with a reason and an existing decision document: a design change that moves every measure is
+    re-recorded once (UX1-0b2, the user's decision of 2026-12-01); new facts still need `filed`."""
     import tomllib
     elements = root / "docs/ux/elements"
     bases, reason = guard_bases(root)
@@ -498,6 +520,8 @@ def check_ui_guards(root, known):
     findings = json.loads(findings_path.read_text()) if findings_path.is_file() else []
     now = finding_values(findings)
     hand = {(f["check"], f["el"], f.get("kind", "")) for f in findings if hand_filed(f, known)}
+    rebaselined, problems = rebaselined_content(root, findings_path)
+    found += problems
     surfaces_path = elements / "surfaces.toml"
     surfaces = tomllib.loads(surfaces_path.read_text()) if surfaces_path.is_file() else {}
     for base in bases:
@@ -506,8 +530,9 @@ def check_ui_guards(root, known):
             was = finding_values(json.loads(was_text))
             found += [f"docs/ux/elements/findings.json: {k} is new since {base[:10]}; a defect is filed by hand (`filed`)"
                       for k in sorted(now.keys() - was.keys(), key=str) if k[:3] not in hand]
-            found += [f"docs/ux/elements/findings.json: {k} got worse since {base[:10]} ({was[k]} -> {v})"
-                      for k, v in sorted(now.items(), key=str) if k in was and v < was[k] - 0.01]
+            if not rebaselined:
+                found += [f"docs/ux/elements/findings.json: {k} got worse since {base[:10]} ({was[k]} -> {v})"
+                          for k, v in sorted(now.items(), key=str) if k in was and v < was[k] - 0.01]
         was_surfaces = at_commit(root, base, "docs/ux/elements/surfaces.toml")
         if was_surfaces is not None:
             old = tomllib.loads(was_surfaces)

@@ -4,6 +4,7 @@ import {
   StartupID,
   TakeOver,
 } from "../../bindings/github.com/oioio-space/inkwell/internal/app/session";
+import "../theme/fonts.css";
 import "../theme/tokens.css";
 import "./restart.css";
 import { ready } from "../i18n";

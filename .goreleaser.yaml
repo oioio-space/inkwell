@@ -50,6 +50,12 @@ archives:
       - LICENSE
       - README.md
       - CHANGELOG.md
+      # The fonts the binary carries (OFL-1.1 §2: every copy ships their licence): the interface's Adwaita Sans and
+      # Mono (UX1-0b2) and Typst's Inter.
+      - src: frontend/src/theme/fonts/OFL.txt
+        dst: fonts-OFL-Adwaita.txt
+      - src: internal/typst/fonts/Inter-LICENSE.txt
+        dst: fonts-OFL-Inter.txt
 
 nfpms:
   - id: linux
@@ -147,6 +153,27 @@ nfpms:
           mode: 0644
       - src: LICENSE
         dst: /usr/share/doc/inkwell/copyright
+        packager: deb
+        file_info:
+          mode: 0644
+      # The licences of the fonts the binary carries (OFL-1.1 §2): Adwaita Sans and Mono (UX1-0b2), Typst's Inter.
+      - src: frontend/src/theme/fonts/OFL.txt
+        dst: /usr/share/licenses/inkwell/fonts-OFL-Adwaita.txt
+        packager: rpm
+        file_info:
+          mode: 0644
+      - src: internal/typst/fonts/Inter-LICENSE.txt
+        dst: /usr/share/licenses/inkwell/fonts-OFL-Inter.txt
+        packager: rpm
+        file_info:
+          mode: 0644
+      - src: frontend/src/theme/fonts/OFL.txt
+        dst: /usr/share/doc/inkwell/fonts-OFL-Adwaita.txt
+        packager: deb
+        file_info:
+          mode: 0644
+      - src: internal/typst/fonts/Inter-LICENSE.txt
+        dst: /usr/share/doc/inkwell/fonts-OFL-Inter.txt
         packager: deb
         file_info:
           mode: 0644

@@ -1,0 +1,10 @@
+# Adwaita Sans and Adwaita Mono (upstream adwaita-fonts 49.0, https://gitlab.gnome.org/GNOME/adwaita-fonts), OFL-1.1, as
+# published in @fontsource/adwaita-sans@5.3.0 (sha512-uv3c6Pu0ArIy2d8xYfd+hU6iSSFmxDHJO012dt6qLtCHqFw0YFC4ShZIZU8+ZQ9BVJkM//Gw8oDqcGpzE9OwSQ==) and
+# @fontsource/adwaita-mono@5.3.0 (sha512-bKIQPNKcB0u0Pd/T5BdVXY/FW+YrwymIhWjE3lZoTamLSH2fOuMqfcoXbbFnF+VmdPXRson1LMeoMyB6hvK8zA==), files/*.woff2 (UX1-0b2).
+e129951b3553f8f6c7d7a2cc8ee9b996fff00b6c812380d9b0ee506c267d2b09  adwaita-mono-latin-400-normal.woff2
+55cf39595365d0423963c48a55466f7be4e31d43e1c3e4752cd93d4b37c408ea  adwaita-mono-latin-700-normal.woff2
+1903414a10387551fba42a8995552887aefcf238d6569c16cdd8ca361890b993  adwaita-sans-latin-400-italic.woff2
+a9f87113e45e5da01a952a63e843b08f2ab1bd2794e7c65dc81f0c47b37696c7  adwaita-sans-latin-400-normal.woff2
+3ec404971f3d98ec1b9e9a7ce2e2dfc0de02a11f8c437c45b5d5278fd7b7b358  adwaita-sans-latin-600-normal.woff2
+b79689953f1c0def3955f2d0b78af3efc40ee26cb8e58bbd7182144c7e89e3e3  adwaita-sans-latin-700-normal.woff2
+5a213e03af1ec360f7bed2434faf6214d952cdd1fecc8aece95534c68700eb35  adwaita-sans-latin-800-normal.woff2

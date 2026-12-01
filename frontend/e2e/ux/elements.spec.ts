@@ -44,7 +44,9 @@ import {
 const ROOT = resolve(import.meta.dirname, "../../..");
 const ELEMENTS = resolve(ROOT, "docs/ux/elements");
 const OUT = resolve(ROOT, ".task/ux");
-const UPDATE = process.env.INKWELL_UX_UPDATE === "1";
+// INKWELL_UX_REBASELINE=1 (UX1-0b2, once, the user's decision of 2026-12-01): the update also writes lower measures.
+const REBASELINE = process.env.INKWELL_UX_REBASELINE === "1";
+const UPDATE = process.env.INKWELL_UX_UPDATE === "1" || REBASELINE;
 
 let own: ChildProcess | undefined;
 test.beforeAll(async () => {
@@ -197,7 +199,7 @@ function shrinkPart(
   scope: (run: string) => boolean,
   mine: (l: Listed) => boolean,
 ): { list: Listed[]; unfiled: Finding[] } {
-  const shrunk = shrinkList(listed.filter(mine), found, engines, scope);
+  const shrunk = shrinkList(listed.filter(mine), found, engines, scope, REBASELINE);
   const kept = new Map(shrunk.list.map((l) => [id(l), l]));
   const list = listed.flatMap((l) =>
     mine(l) ? (kept.has(id(l)) ? [kept.get(id(l)) as Listed] : []) : [l],

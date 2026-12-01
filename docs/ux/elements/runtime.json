@@ -721,9 +721,7 @@
     "cmd": "",
     "stateOf": "",
     "runs": [
-      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
-      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
       "shell.main-menu/dark/1280/chromium",
       "shell.main-menu/light/640/chromium"

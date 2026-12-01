@@ -370,7 +370,7 @@ async function measureLocale(
 
 const found = (c: LocaleCapture, kind: string, el: string) =>
   c.findings.some((f) => f.kind === kind && f.el === el);
-const LONG = "⟦Ŝĥåŕé ţĥé ðöçûɱéñţ öñé ţŵö⟧";
+const LONG = "⁅Ŝĥåŕé ţĥé ðöçûɱéñţ öñé ţŵö⁆";
 const CLIP = "width:60px;overflow:hidden;white-space:nowrap";
 
 test("UX1-0b-T1 a 60 px button with PL-1 text and its overflow hidden is clipped", async ({
@@ -396,9 +396,9 @@ test("UX1-0b-T2 chrome text ending in an ellipsis without a tooltip is truncated
 test("UX1-0b-T3 two buttons of a bar overlapping by 4 px overlap", async ({ browser }) => {
   const c = await measureLocale(
     browser,
-    `<div role="toolbar" aria-label="⟦ƀåŕ⟧" data-el="seed.bar" style="position:relative;height:40px">
-      <button data-el="seed.a" style="position:absolute;left:0;width:40px;height:30px">⟦å⟧</button>
-      <button data-el="seed.b" style="position:absolute;left:36px;width:40px;height:30px">⟦ƀ⟧</button></div>`,
+    `<div role="toolbar" aria-label="⁅ƀåŕ⁆" data-el="seed.bar" style="position:relative;height:40px">
+      <button data-el="seed.a" style="position:absolute;left:0;width:40px;height:30px">⁅å⁆</button>
+      <button data-el="seed.b" style="position:absolute;left:36px;width:40px;height:30px">⁅ƀ⁆</button></div>`,
   );
   expect(found(c, "overlap", "seed.b")).toBe(true);
 });
@@ -406,7 +406,7 @@ test("UX1-0b-T3 two buttons of a bar overlapping by 4 px overlap", async ({ brow
 test("UX1-0b-T4 a button at left 620 px in a 640 px window overflows", async ({ browser }) => {
   const c = await measureLocale(
     browser,
-    `<button data-el="seed.far" style="position:absolute;left:620px;width:60px">⟦ẋ⟧</button>`,
+    `<button data-el="seed.far" style="position:absolute;left:620px;width:60px">⁅ẋ⁆</button>`,
     { width: 640 },
   );
   expect(found(c, "overflow", "seed.far")).toBe(true);
@@ -423,24 +423,24 @@ test("UX1-0b-T5 a hard-coded « Partager » under PL-1 is unmarked", async ({ br
 });
 
 test("UX1-0b-T6 two messages in one text node are concat", async ({ browser }) => {
-  const c = await measureLocale(browser, `<p data-el="seed.join">⟦å⟧ ⟦ƀ⟧</p>`);
+  const c = await measureLocale(browser, `<p data-el="seed.join">⁅å⁆ ⁅ƀ⁆</p>`);
   expect(found(c, "concat", "seed.join")).toBe(true);
 });
 
 test("UX1-0b-T7 a message sliced by code unit is cut", async ({ browser }) => {
-  const c = await measureLocale(browser, `<p data-el="seed.cut">⟦åƀç</p>`);
+  const c = await measureLocale(browser, `<p data-el="seed.cut">⁅åƀç</p>`);
   expect(found(c, "cut", "seed.cut")).toBe(true);
 });
 
 test("UX1-0b-T8 margin-left where margin-inline-start belongs breaks the mirror", async ({
   browser,
 }) => {
-  const body = `<div data-el="seed.box" style="margin-left:20px;width:100px;height:20px">⟦ƀöẋ⟧</div>`;
+  const body = `<div data-el="seed.box" style="margin-left:20px;width:100px;height:20px">⁅ƀöẋ⁆</div>`;
   const rtl = await measureLocale(browser, body, { lang: "ar-XB", dir: "rtl", width: 640 });
   const ltr = await measureLocale(browser, body, { lang: "ar-XB", dir: "ltr", width: 640 });
   const bad = mirrorFindings(rtl.boxes, ltr.boxes, 640, "seed");
   expect(bad.map((f) => `${f.el} ${f.kind}`)).toContain("seed.box mirror");
-  const good = `<div data-el="seed.box" style="margin-inline-start:20px;width:100px;height:20px">⟦ƀöẋ⟧</div>`;
+  const good = `<div data-el="seed.box" style="margin-inline-start:20px;width:100px;height:20px">⁅ƀöẋ⁆</div>`;
   const [r2, l2] = [
     await measureLocale(browser, good, { lang: "ar-XB", dir: "rtl", width: 640 }),
     await measureLocale(browser, good, { lang: "ar-XB", dir: "ltr", width: 640 }),
@@ -480,7 +480,7 @@ test("UX1-0b-T11 a field that submits on Enter while composing is a composing fa
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.setContent(`<!doctype html><html lang="ja"><body>
-    <input data-el="seed.field" aria-label="⟦ƒîéļð⟧">
+    <input data-el="seed.field" aria-label="⁅ƒîéļð⁆">
     <script>document.querySelector("input").addEventListener("keydown", (e) => {
       if (e.key === "Enter") e.target.remove(); });</script></body></html>`);
   const cdp = await context.newCDPSession(page);

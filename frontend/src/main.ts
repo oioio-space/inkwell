@@ -3,6 +3,7 @@ import { mount } from "svelte";
 import { preloadStartup } from "./extensions/loader";
 import { type Answer, ready, switchLanguage } from "./i18n";
 import { installReactiveLanguage } from "./i18n/reactive.svelte";
+import "./theme/fonts.css";
 import "./theme/tokens.css";
 import "./theme/adwaita.css";
 

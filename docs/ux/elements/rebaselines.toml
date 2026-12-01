@@ -1,0 +1,9 @@
+# findings.json contents re-recorded once for a design change that moves every measure (scripts/inventory.py check 8:
+# « got worse » is not judged for a content listed here; new facts still need `filed`; the next change is judged).
+
+[[rebaseline]]
+# UX1-0b2: Adwaita Sans and Mono carried by the application; the user's decision of 2026-12-01
+# (docs/design/decisions-utilisatrice.md). Re-recorded on Chromium (linux-host) and WebKit (pw-container).
+sha256 = "27b15246b8f9a2bb56bb4891c0b7e0e8805886ba7b63b53a47112c5ec570571f"
+reason = "the bundled Adwaita fonts replace each platform's fallback font, which moves nearly every measure"
+decision = "docs/plans/2026-12-01-ux10b2-bundled-fonts.md"

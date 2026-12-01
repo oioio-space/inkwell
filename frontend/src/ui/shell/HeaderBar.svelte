@@ -46,8 +46,8 @@ let {
     </span>
   </div>
   <div class="ttl">
-    <h1 data-el="header.title">{title}</h1>
-    <small data-el="header.subtitle">{#if unsaved}<span class="unsaved" data-testid="unsaved-dot" role="img" aria-label={t("save.unsaved")} title={t("save.unsaved")}></span>{/if}{subtitle}</small>
+    <h1 data-el="header.title" title={title}>{title}</h1>
+    <small data-el="header.subtitle" title={subtitle}>{#if unsaved}<span class="unsaved" data-testid="unsaved-dot" role="img" aria-label={t("save.unsaved")} title={t("save.unsaved")}></span>{/if}{subtitle}</small>
   </div>
   <div class="end">
     <LocationBar location="header/end" groups={["view"]} />
@@ -63,7 +63,9 @@ let {
   .hb {
     box-sizing: border-box;
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    /* The button groups never shrink below their content; the title takes what is left and ends in an ellipsis,
+       whatever the font and the language (UX1-0b2: with `1fr auto 1fr` the groups spilled over a long title). */
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
     align-items: center;
     gap: 6px;
     height: 47px;
@@ -81,9 +83,15 @@ let {
     justify-content: flex-end;
   }
   .ttl {
+    min-width: 0;
     text-align: center;
     line-height: 1.25;
     white-space: nowrap;
+  }
+  h1,
+  small {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   h1 {
     margin: 0;

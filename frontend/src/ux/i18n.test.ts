@@ -17,7 +17,7 @@ const RUN = "shell.document/light/640/chromium/linux-host/en-XA";
 const kinds = (fs: readonly Finding[]) => fs.map((f) => f.kind).sort();
 const text = (o: Partial<TextRecord>): TextRecord => ({
   el: "header.title",
-  text: "⟦Ŝĥåŕé⟧",
+  text: "⁅Ŝĥåŕé⁆",
   hides: [false, false],
   client: [100, 20],
   scroll: [100, 20],
@@ -58,7 +58,7 @@ describe("UX1-0b H-19..H-24 checks", () => {
     ).toEqual([]);
     expect(kinds(clipFindings(text({ ...cut, ellipsis: true }), RUN))).toEqual(["truncated"]);
     // Chrome text stays truncated even with its whole text in its tooltip and name: only user content may.
-    const chrome = "⟦Ŝĥåŕé⟧";
+    const chrome = "⁅Ŝĥåŕé⁆";
     expect(
       kinds(clipFindings(text({ ...cut, ellipsis: true, tooltip: chrome, name: chrome }), RUN)),
     ).toEqual(["truncated"]);
@@ -108,7 +108,7 @@ describe("UX1-0b H-19..H-24 checks", () => {
         { el: "c", where: "text", text: "main.typ" },
         { el: "d", where: "text", text: "P" },
         { el: "e", where: "text", text: "1 234 %" },
-        { el: "f", where: "title", text: "⟦Ŝĥåŕé⟧" },
+        { el: "f", where: "title", text: "⁅Ŝĥåŕé⁆" },
         { el: "g", where: "text", text: "main.typ2" },
       ],
       fixture,
@@ -124,14 +124,14 @@ describe("UX1-0b H-19..H-24 checks", () => {
   it("UX1-0b H-22 markers split in one node are concat, an unbalanced marker or a leading mark is cut", () => {
     const at = (t: string) =>
       kinds(markerFindings([{ el: "x", where: "text", text: t }], new Set(), RUN));
-    expect(at("⟦å⟧ ⟦ƀ⟧")).toEqual(["concat"]);
-    expect(at("⟦åƀç")).toEqual(["cut"]);
-    expect(at("⟦́åƀ⟧")).toEqual(["cut"]);
-    expect(at("⟦å\ud800⟧")).toEqual(["cut"]);
-    expect(at("⟦åƀç⟧")).toEqual([]);
+    expect(at("⁅å⁆ ⁅ƀ⁆")).toEqual(["concat"]);
+    expect(at("⁅åƀç")).toEqual(["cut"]);
+    expect(at("⁅́åƀ⁆")).toEqual(["cut"]);
+    expect(at("⁅å\ud800⁆")).toEqual(["cut"]);
+    expect(at("⁅åƀç⁆")).toEqual([]);
     // A message whose placeholder holds another message nests: composition, neither cut nor concat nor unmarked.
-    expect(at("⟦⟦Ţýþšţ⟧ ƒöŕɱåţ⟧")).toEqual([]);
-    expect(at("⟦⟦å⟧ ƀ⟧ ⟦ç⟧")).toEqual(["concat"]);
+    expect(at("⁅⁅Ţýþšţ⁆ ƒöŕɱåţ⁆")).toEqual([]);
+    expect(at("⁅⁅å⁆ ƀ⁆ ⁅ç⁆")).toEqual(["concat"]);
   });
 
   it("UX1-0b H-23 every box of the rtl run mirrors its ltr twin within 1 px", () => {

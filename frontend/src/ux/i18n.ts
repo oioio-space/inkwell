@@ -153,25 +153,25 @@ export function overflowFindings(boxes: readonly ElBox[], width: number, run: st
 
 const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 /**
- * A text split at its top-level markers: even parts are outside every ⟦…⟧, odd parts each one message (nested ones
- * kept inside: a message whose placeholder holds another message, « ⟦⟦Typst⟧ formatting⟧ », is composition, not a
+ * A text split at its top-level markers: even parts are outside every ⁅…⁆, odd parts each one message (nested ones
+ * kept inside: a message whose placeholder holds another message, « ⁅⁅Typst⁆ formatting⁆ », is composition, not a
  * cut); `paired` when the markers pair up.
  */
 function split(s: string): { parts: string[]; paired: boolean } {
   const parts = [""];
   let depth = 0;
   for (const c of s) {
-    if (c === "⟦" && depth++ === 0) parts.push("");
-    else if (c === "⟧" && depth === 0) return { parts, paired: false };
-    else if (c === "⟧" && --depth === 0) parts.push("");
+    if (c === "⁅" && depth++ === 0) parts.push("");
+    else if (c === "⁆" && depth === 0) return { parts, paired: false };
+    else if (c === "⁆" && --depth === 0) parts.push("");
     else parts[parts.length - 1] += c;
   }
   return { parts, paired: depth === 0 };
 }
 
 /**
- * H-22 under PL-1: a text or attribute holding a letter outside ⟦…⟧ is unmarked (hard-coded) unless that text is a
- * fixture value, whole; ⟧…⟦ in one node is concat; an unbalanced marker, a leading combining mark or a lone
+ * H-22 under PL-1: a text or attribute holding a letter outside ⁅…⁆ is unmarked (hard-coded) unless that text is a
+ * fixture value, whole; ⁆…⁅ in one node is concat; an unbalanced marker, a leading combining mark or a lone
  * surrogate is cut. Letter-free text (digits, signs) is formatting, not a message.
  */
 export function markerFindings(
@@ -183,11 +183,11 @@ export function markerFindings(
   for (const t of texts) {
     const where = t.where === "text" ? "" : ` (${t.where})`;
     const { parts, paired } = split(t.text);
-    if (!paired || /(^|⟦)\p{M}/u.test(t.text) || LONE.test(t.text)) {
+    if (!paired || /(^|⁅)\p{M}/u.test(t.text) || LONE.test(t.text)) {
       out.push(fact("H-22", t.el, run, "cut", `« ${t.text} »${where} is cut`));
       continue;
     }
-    // Two messages side by side at depth 0 (⟧…⟦): the text was assembled from pieces, each named in English by
+    // Two messages side by side at depth 0 (⁆…⁅): the text was assembled from pieces, each named in English by
     // inverting PL-1 (n top-level messages give 2n + 1 parts).
     const messages = parts.filter((_, i) => i % 2 === 1);
     if (messages.length > 1)

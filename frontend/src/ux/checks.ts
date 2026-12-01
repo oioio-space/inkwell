@@ -467,7 +467,9 @@ export function compareFindings(
   for (const [key, f] of got) {
     if (!exact(engineOf(f.run))) {
       if (!facts.has(fact(f, engineOf(f.run))))
-        bad.push(`new finding ${f.check} ${f.el} (${f.kind}) on ${platform}: ${f.detail}`);
+        bad.push(
+          `new finding ${f.check} ${f.el} (${f.kind}) on ${platform} in ${f.run} (measured ${f.measured}): ${f.detail}`,
+        );
       got.delete(key);
       continue;
     }
@@ -493,7 +495,9 @@ export function compareFindings(
 /**
  * The list INKWELL_UX_UPDATE may write (H-12, UX1-0a review): only shrunk and tightened, never grown. Entries the
  * run no longer finds lose their runs (and go when none is left); a better measure replaces the listed one; a new
- * finding is never written, it is returned to be filed by hand with its block.
+ * finding is never written, it is returned to be filed by hand with its block. `rebaseline` (UX1-0b2, the user's
+ * decision of 2026-12-01: once, for a design change that moves every measure) writes the measure even when lower;
+ * check 8 then accepts it only for the content docs/ux/elements/rebaselines.toml lists.
  */
 export function shrinkList(
   listed: readonly Listed[],
@@ -501,6 +505,7 @@ export function shrinkList(
   engines: ReadonlySet<string>,
   // UX1-0b H-26: the runs this E walks; every run when absent. The others are kept as they are.
   scope: (run: string) => boolean = () => true,
+  rebaseline = false,
 ): { list: Listed[]; unfiled: Finding[] } {
   const got = worst(found);
   const list: Listed[] = [];
@@ -513,7 +518,12 @@ export function shrinkList(
       if (!engines.has(engineOf(run)) || !scope(run)) runs[run] = v;
       else {
         const f = got.get(key);
-        if (f) runs[run] = MEASURED.has(l.kind) ? Math.max(v, f.measured) : v;
+        if (f)
+          runs[run] = MEASURED.has(l.kind)
+            ? rebaseline
+              ? f.measured
+              : Math.max(v, f.measured)
+            : v;
       }
     }
     if (Object.keys(runs).length > 0) list.push({ ...l, runs });

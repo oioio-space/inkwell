@@ -46,12 +46,12 @@ describe("UX1-0b H-17 pseudo-locales", () => {
     ]);
     for (const [key, source] of sample) {
       const out = pseudoMessage("en-XA", source);
-      for (const part of textParts(out).join("").split("⟧").slice(0, -1))
-        expect(part.includes("⟦"), `${key}: every text bracketed`).toBe(true);
+      for (const part of textParts(out).join("").split("⁆").slice(0, -1))
+        expect(part.includes("⁅"), `${key}: every text bracketed`).toBe(true);
       const plain = textParts(source).join("");
       const shown = textParts(out)
         .join("")
-        .replace(/[⟦⟧]/g, "")
+        .replace(/[⁅⁆]/g, "")
         .normalize("NFD")
         .replace(/\p{M}/gu, "");
       expect(

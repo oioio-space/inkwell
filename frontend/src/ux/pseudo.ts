@@ -13,8 +13,8 @@ export type Pseudo = "en-XA" | "en-XS" | "ar-XB";
 export type Script = "ja" | "zh-Hans" | "ko" | "th" | "ar" | "hi" | "tr";
 
 /** Where an expanded message starts and ends (PL-1): text outside them was never a message. */
-export const OPEN = "⟦";
-export const CLOSE = "⟧";
+export const OPEN = "⁅";
+export const CLOSE = "⁆";
 
 const PLAIN = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 // One fixed accented letter per Latin letter (Latin-1 Supplement, Latin Extended-A/B and Additional).
@@ -161,7 +161,7 @@ export function unpseudo(marked: string): string {
   const plain = [...marked.normalize("NFD").replace(/[̀-ͯ]/g, "")]
     .map((c) => UNACCENT.get(c.normalize("NFC")) ?? c)
     .join("")
-    .replace(/[⟦⟧]/g, "")
+    .replace(/[⁅⁆]/g, "")
     .replace(/ ~\w+$/, "");
   for (let i = 0; i < plain.length; i++)
     if (FILLER.startsWith(plain.slice(i))) return plain.slice(0, i);

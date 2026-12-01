@@ -139,6 +139,39 @@ class UiElementsTest(unittest.TestCase):
         self.write(root, "findings.json", [finding(), finding(el="status.words"), finding(kind="other")])
         self.assertIn("'other'", " ".join(inventory.check_ui_guards(root, KNOWN)))
 
+    def test_ux1_0b2_rebaseline_lets_values_change_once_for_one_content(self):
+        # UX1-0b2 (the user's decision of 2026-12-01): a design change that moves every measure (the bundled fonts)
+        # re-records findings.json once; docs/ux/elements/rebaselines.toml names that exact content (SHA-256), its
+        # reason and decision; « got worse » is then not judged for that content; a new fact still needs `filed`.
+        import hashlib
+        root = self.tree({"header.status": record("header.status")})
+        (root / "docs/decision.md").write_text("decided\n")
+        self.write(root, "findings.json", [finding()])
+        commit(root, "findings")
+        self.write(root, "findings.json", [finding(v=20)])
+        worse = (root / "docs/ux/elements/findings.json").read_bytes()
+        self.assertIn("got worse", " ".join(inventory.check_ui_guards(root, KNOWN)))
+        entry = lambda sha, decision="docs/decision.md": (
+            f'[[rebaseline]]\nsha256 = "{sha}"\nreason = "the bundled fonts move every measure"\n'
+            f'decision = "{decision}"\n')
+        reb = root / "docs/ux/elements/rebaselines.toml"
+        reb.write_text(entry(hashlib.sha256(worse).hexdigest()))
+        self.assertEqual(inventory.check_ui_guards(root, KNOWN), [])
+        # Another content (one byte more) is judged again.
+        self.write(root, "findings.json", [finding(v=19)])
+        self.assertIn("got worse", " ".join(inventory.check_ui_guards(root, KNOWN)))
+        # A listed content still needs a new fact filed by hand.
+        self.write(root, "findings.json", [finding(v=20), finding(el="status.words")])
+        listed = (root / "docs/ux/elements/findings.json").read_bytes()
+        reb.write_text(entry(hashlib.sha256(listed).hexdigest()))
+        self.assertIn("status.words", " ".join(inventory.check_ui_guards(root, KNOWN)))
+        # An entry without an existing decision document, or without a reason, is itself a finding.
+        self.write(root, "findings.json", [finding(v=20)])
+        reb.write_text(entry(hashlib.sha256(worse).hexdigest(), decision="docs/absent.md"))
+        self.assertIn("rebaselines.toml", " ".join(inventory.check_ui_guards(root, KNOWN)))
+        reb.write_text(f'[[rebaseline]]\nsha256 = "{hashlib.sha256(worse).hexdigest()}"\ndecision = "docs/decision.md"\n')
+        self.assertIn("rebaselines.toml", " ".join(inventory.check_ui_guards(root, KNOWN)))
+
     def test_ux1_0a_review_excluded_and_not_visual_only_shrink(self):
         root = self.tree({"header.status": record("header.status")})
         base = '[surface.shell]\nstates = ["shell.document"]\nfiles = ["frontend/src/ui/shell/"]\n'

@@ -812,7 +812,7 @@ export function collectLocale(args: { excluded: string[]; fixture: string[] }): 
     const s = getComputedStyle(e);
     const el = elOf(e);
     const own = textOf(e);
-    if (own.includes("⟦") || own.includes("⟧")) out.marker = true;
+    if (own.includes("⁅") || own.includes("⁆")) out.marker = true;
     if (own && el) {
       const h = e as HTMLElement;
       const named = e.closest("[aria-label]")?.getAttribute("aria-label") ?? undefined;

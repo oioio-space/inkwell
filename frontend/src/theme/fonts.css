@@ -1,0 +1,61 @@
+/* The interface's fonts, carried by the application (UX1-0b2, docs/plans/2026-12-01-ux10b2-bundled-fonts.md):
+   Adwaita Sans and Adwaita Mono (OFL-1.1, fonts/OFL.txt; files and their SHA-256 in fonts/MANIFEST.sha256), so that
+   the decided Adwaita look is the same on every distribution, whatever fonts it has installed. Only the weights the
+   styles use; `block` because local files load at once and no fallback is ever laid out first.
+   The CSP allows them: font-src 'self' (index.html). */
+
+@font-face {
+  font-family: "Adwaita Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("./fonts/adwaita-sans-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Adwaita Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url("./fonts/adwaita-sans-latin-600-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Adwaita Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url("./fonts/adwaita-sans-latin-700-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Adwaita Sans";
+  font-style: normal;
+  font-weight: 800;
+  font-display: block;
+  src: url("./fonts/adwaita-sans-latin-800-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Adwaita Sans";
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+  src: url("./fonts/adwaita-sans-latin-400-italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Adwaita Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("./fonts/adwaita-mono-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Adwaita Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url("./fonts/adwaita-mono-latin-700-normal.woff2") format("woff2");
+}

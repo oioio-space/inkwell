@@ -367,6 +367,19 @@ describe("UX1-0a findings (H-12)", () => {
     expect(shrinkList([zoom], [f("status.zoom", 20)], chromium).list).toEqual([zoom]);
   });
 
+  it("UX1-0b2 the one re-baseline writes a lower measure, and still never a new finding", () => {
+    const re = shrinkList(
+      [zoom],
+      [f("status.zoom", 20), f("status.words", 28)],
+      chromium,
+      undefined,
+      true,
+    );
+    expect(re.list).toEqual([{ ...zoom, runs: { [RUN]: 20 } }]);
+    expect(re.unfiled.map((x) => x.el)).toEqual(["status.words"]);
+    expect(shrinkList([zoom], [], chromium, undefined, true).list).toEqual([]);
+  });
+
   it("UX1-0a review a box under an infinite animation is found by overlap", () => {
     expect(intersects([0, 0, 10, 10], [5, 5, 20, 20])).toBe(true);
     expect(intersects([0, 0, 10, 10], [10, 0, 20, 10])).toBe(false);
@@ -456,6 +469,10 @@ describe("FOC1s field text and platforms", () => {
     expect(compareFindings([on("format.bold", ci, 10)], listed, webkit, "gh-ubuntu24")[0]).toMatch(
       /new finding H-10 format.bold \(indicator-area\) on gh-ubuntu24/,
     );
+    // UX1-0b2: the message names the run and the measure, so the fact can be filed by hand from CI's log.
+    expect(
+      compareFindings([on("format.bold", ci, 10)], listed, webkit, "gh-ubuntu24")[0],
+    ).toContain(`in ${ci} (measured 10)`);
     // The same values on the recording platform are judged exactly.
     expect(
       compareFindings([on("format.heading", rec, 158)], listed, webkit, "pw-container").join(),

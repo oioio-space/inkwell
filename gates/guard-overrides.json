@@ -2614,6 +2614,41 @@
       "id": "31ce3f0f09efcc23344b294ff1d7a19100ab1c8b6f7040067cd4954e64351627",
       "reason": "scripts/ux_states_test.py: gate dependency changed — the two H-16 locale-axis tests of UX1-0b",
       "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
+    },
+    {
+      "id": "81cdd689359a43c6db000e0c5a692d5933ddb90d02b7f4ad19a5e7b9f70385e9",
+      "reason": "frontend/e2e/ux/elements.spec.ts: added test skip — new test UX1-0b-E2 (H-25 composition) runs on Chromium only: it drives CDP Input.imeSetComposition, which WebKit has not; WebKitGTK input methods are UX1-D's walk (gates/UX1-0b/REVIEW.md) (unchanged; the file's content changed for UX1-0b2: INKWELL_UX_REBASELINE)",
+      "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
+    },
+    {
+      "id": "e5633fb74a444c003b92c04995c6d369e3731ade23a44259f1b54c99870092a5",
+      "reason": "frontend/e2e/ux/elements.spec.ts: timeout increased — not raised: UX1-0a-E1 keeps its 600_000 inside a new serial describe; the other setTimeout calls belong to the new tests UX1-0b-E1, E2, E3 (unchanged; the file's content changed for UX1-0b2: INKWELL_UX_REBASELINE)",
+      "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
+    },
+    {
+      "id": "4262376f90ebae239026d8fe53a854dfebbfe963c7a7f0507f83d6d95a035d18",
+      "reason": "frontend/e2e/ux/harness.spec.ts: added test skip — the new harness test of H-25 composition is Chromium-only for the same CDP reason as UX1-0b-E2 (unchanged; the file's content changed for UX1-0b2: the markers ⁅ ⁆)",
+      "decision": "docs/plans/2026-11-29-ux10b-i18n-checks.md"
+    },
+    {
+      "id": "bb5659f5c4fb36296a50e7539601c9ad6bcb641b5ed22e1c58a0b5495f1295bc",
+      "reason": "mise.toml: gate dependency changed: test:py gains scripts/ux_fonts_test.py, UX1-0b2's font coverage test; nothing else changes",
+      "decision": "docs/plans/2026-12-01-ux10b2-bundled-fonts.md"
+    },
+    {
+      "id": "d46800c6a3f63a41258a10909281966f1d10044860a77b45be354061a73d851e",
+      "reason": "mise.toml: timeout expression rewritten — only because the same test:py run list gains scripts/ux_fonts_test.py (UX1-0b2); its timeouts are unchanged",
+      "decision": "docs/plans/2026-12-01-ux10b2-bundled-fonts.md"
+    },
+    {
+      "id": "abdd63b5a5600484827911907837c7d1ca45ef881d39d337a0e2ccf6d42bcf7a",
+      "reason": "scripts/inventory.py: gate dependency changed: check 8 does not judge « got worse » for a findings.json content listed in rebaselines.toml with a reason and an existing decision (UX1-0b2, the user's decision of 2026-12-01); new facts still need `filed`",
+      "decision": "docs/plans/2026-12-01-ux10b2-bundled-fonts.md"
+    },
+    {
+      "id": "53f0259937ead50b24a448b7dc99e6e4178264fe2ef0f528960a4d95b84f8c2e",
+      "reason": "scripts/ux_inventory_test.py: gate dependency changed: the test of the re-baseline (UX1-0b2); the other tests unchanged",
+      "decision": "docs/plans/2026-12-01-ux10b2-bundled-fonts.md"
     }
   ]
 }

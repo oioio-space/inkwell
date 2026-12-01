@@ -107,7 +107,7 @@
   --person-7: #cc79a7;
   --person-8: #999999;
 
-  /* Type & shape — system fonts only (CSP: no font loading) */
+  /* Type & shape — Adwaita Sans and Mono are carried by the app (fonts.css, UX1-0b2); the rest are fallbacks */
   --font-ui: "Adwaita Sans", "Inter", system-ui, sans-serif;
   --font-mono: "Adwaita Mono", "JetBrains Mono", ui-monospace, monospace;
   --font-serif: "Source Serif 4", Georgia, serif;
