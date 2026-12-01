@@ -139,13 +139,19 @@ jobs:
         env:
           INKWELL_E2E_SHARD: ${{ matrix.shard }}/2
         run: mise run e2e
-      - name: Keep Playwright traces on failure
-        if: failure() && matrix.part == 'e2e'
+      # The traces of every attempt that failed, the retried ones included: a test that fails first and passes on its
+      # retry keeps its failed attempt's trace (E2E3a, docs/plans/2026-12-01-e2e3a-flaky-traces.md); only the traces
+      # and error contexts, since passing tests write screenshots there too; nothing when no attempt failed.
+      - name: Keep Playwright traces of failed attempts
+        if: always() && matrix.part == 'e2e'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces-${{ matrix.shard }}
-          path: frontend/test-results/
+          name: playwright-traces-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: |
+            frontend/test-results/**/trace.zip
+            frontend/test-results/**/error-context.md
           retention-days: 7
+          if-no-files-found: ignore
       - name: Upload coverage to Codecov
         if: matrix.part == 'checks'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
