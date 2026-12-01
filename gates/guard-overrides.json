@@ -2669,6 +2669,11 @@
       "id": "420eeac0674287cb679878fbadea862524a247627df025b05425475ea516206b",
       "reason": "PROGRESS.md: E2E3's line quotes the CI errors of its triage (« 30 s test timeout », « never a higher timeout ») and records E2E3b done; prose, no timeout of any test or job changed",
       "decision": "docs/plans/2026-12-01-e2e3b-admission-hold.md"
+    },
+    {
+      "id": "e08b2c65ea185c35230986e63a1e0d5db600fbe6074365ae06432eb932f1612d",
+      "reason": "PROGRESS.md: E2E3's line quotes its CI errors (« 30 s test timeout ») and now files class C as E2E3c and E2E3d; prose, no timeout of any test or job changed",
+      "decision": "docs/plans/2026-12-01-e2e3b-admission-hold.md"
     }
   ]
 }
