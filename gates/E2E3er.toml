@@ -1,0 +1,404 @@
+# E2E3er supersedes gates/E2E3e.toml: identical criteria but the cap of go-p2p's full package run. E2E3e capped it
+# at 480 s without a measurement; at rest (heavy.sh --exclusive, 2026-12-01) the package takes 562 s on main without
+# E2E3e and 566 s with it, so E2E3e's criterion could not pass on a correct tree and E2E3e does not slow it. Cap now
+# 900 s (1.6 x the measured run); the named OB-6 run, every other criterion and every other cap are unchanged.
+# Caps total 6990 s <= 117 min (rule G-1).
+# E2E3e (complete tier: state between peers, an honest peer is cut and refused): the bridge never resets a peer for a
+# queue length (docs/plans/2026-12-01-e2e3e-no-count-reset.md, docs/protocol/tla/README.md « BridgeOutbox »).
+# Defect proven 2026-12-01 (PROGRESS « E2E3e »): Router.enqueue drops the message and calls Reset once 64 messages wait
+# for a peer (outboxDepth), whatever its progress; a typing burst fills 64 in ~120 ms while the sender is held, and
+# Node.Reset closes the peer and refuses it 2 s doubling to 60 s, an invitation included. Root cause: a count is read
+# as « does not read ». Rules OB-1..OB-6: one cut, in the transport; two classes (kind 13 Presence, webview → Go);
+# presence lossy (≤ 128 messages, ≤ 128 KiB per peer); sync bounded at 16 MiB of Σ(len + 64); overflow keeps the
+# prefix and resyncs after the drain; a resync is paced (§7.3 cadence), never refused.
+# Red on main for the right reason: router.go still has outboxDepth, the « peer does not read » reset and Resetter,
+# node.go has isHeld and Node.Reset; the OB tests, the kind-13 Vitest, the bridge-presence vector and the code-mutant
+# catalogue are absent; spec §16.3/§19 lack OB-1..OB-6 and A.1 kind 13 is « les deux », not implemented webview → Go;
+# EX0b1-E1 logs « bridge: peer does not read, resetting it » (.task/e2e3c/e2e.log, 2026-12-01).
+# Caps: 600 + 240 + (120 + 480) + (120 + 900) + 300 + 240 + 60 + 600 + 20 + 20 + (200 + 600) + 600
+# + (120 + 480 + 900) + 300 + 60 + 30 = 6990 s <= 7020 s (rule G-1). No nested gate.
+raw_results = ["gates/E2E3e/*", "docs/plans/2026-12-01-e2e3e-no-count-reset.md"]
+max_minutes = 117
+
+[[criteria]]
+# TLA+: the four sound configurations (liveness checked), the twelve mutants and seven witnesses with their expected
+# verdicts, through the formal task's own runner, no verdict cache.
+id = "formal"
+command = '''set -eu
+mkdir -p .task/e2e3e
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^BridgeOutbox' timeout -k 10 600 ./scripts/heavy.sh ./scripts/tla-check.sh > .task/e2e3e/tla.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/e2e3e/tla.log").read_text()
+need = [f"✓ BridgeOutbox{c}: no error" for c in ("Honest", "PresenceBurst", "JoinBurst", "Any")] + [
+    f"✓ BridgeOutbox{m}: violation detected ({p})" for m, p in [
+        ("CountReset", "HonestNoResync"), ("RouterTimer", "HonestNoResync"), ("RouterTimerLive", "DeliveredHonest"),
+        ("PresenceAsSync", "HonestNoResync"), ("Unbounded", "Bounded"), ("PresenceUnbounded", "Bounded"),
+        ("EmptyOnOverflow", "Converges"), ("DropSecondLarge", "NoSilentLoss"), ("UnpacedResync", "ResyncPaced"),
+        ("RefuseWhileHeld", "NeverRefused"), ("BlockWhenFull", "NeverWaits"), ("BlockWhenFullLive", "OtherPeerLive"),
+        ("WitnessOverflow", "NoOverflow"), ("WitnessPresenceDrop", "NoPresenceDrop"),
+        ("WitnessSecondLarge", "NoSecondLarge"), ("WitnessPacedWait", "NoPacedWait"), ("WitnessHeldOpen", "NoHeldOpen"),
+        ("WitnessCut", "NoCut"), ("WitnessFullStopped", "NoFullStopped")]]
+bad = [n for n in need if n not in log]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"E2E3e formal: exit {sys.argv[1]}, missing {bad}")
+PY'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# Go, named (testing/synctest, memnet, the gated/slowNode fakes, fixed payload sizes): OB-1, OB-3, OB-4, OB-5 in
+# internal/bridge and the repo port forwarding Resync in internal/app, each passed; then both packages' full tests.
+id = "go-bridge-app"
+command = '''set -eu
+mkdir -p .task/e2e3e
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh go test -count=1 -race -timeout=110s -json -run '^(TestOB1BurstNeverResyncsAnHonestPeer|TestOB1RouterHasNoTimer|TestOB3PresenceBurstOnASlowLink|TestOB4BoundIsBytesPlusOverhead|TestOB4OversizedWaitsAlone|TestOB5OverflowResyncsAfterTheDrain|TestOB5SecondLargeIsNeverSilent|TestRepoPortForwardsResync)$' ./internal/bridge/ ./internal/app/ > .task/e2e3e/go-bridge-app.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["TestOB1BurstNeverResyncsAnHonestPeer", "TestOB1RouterHasNoTimer", "TestOB3PresenceBurstOnASlowLink",
+        "TestOB4BoundIsBytesPlusOverhead", "TestOB4OversizedWaitsAlone", "TestOB5OverflowResyncsAfterTheDrain",
+        "TestOB5SecondLargeIsNeverSilent", "TestRepoPortForwardsResync"]
+passed = set()
+for line in pathlib.Path(".task/e2e3e/go-bridge-app.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Action") == "pass" and e.get("Test"):
+        passed.add(e["Test"])
+bad = [n for n in need if n not in passed]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"E2E3e go-bridge-app: exit {sys.argv[1]}, not passed {bad}")
+PY
+timeout -k 10 480 ./scripts/heavy.sh go test -count=1 -race -timeout=470s ./internal/bridge/... ./internal/app/...'''
+
+[[criteria]]
+# Go, named: OB-6 on the p2p natNet (five Resyncs at 2, 4, 8, 16 s spacing on one connection, a SetOpen invitation
+# admitted meanwhile); then the package's full tests.
+id = "go-p2p"
+command = '''set -eu
+mkdir -p .task/e2e3e
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh go test -count=1 -race -timeout=110s -json -run '^TestOB6ResyncIsPacedNeverRefused$' ./internal/transport/p2p/ > .task/e2e3e/go-p2p.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+passed = set()
+for line in pathlib.Path(".task/e2e3e/go-p2p.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Action") == "pass" and e.get("Test"):
+        passed.add(e["Test"])
+if "TestOB6ResyncIsPacedNeverRefused" not in passed or sys.argv[1] != "0":
+    sys.exit(f"E2E3e go-p2p: exit {sys.argv[1]}, TestOB6ResyncIsPacedNeverRefused not passed")
+PY
+timeout -k 10 900 ./scripts/heavy.sh go test -count=1 -race -timeout=890s ./internal/transport/p2p/...'''
+
+[[criteria]]
+# Rule G-2: the block changes docs/protocol/spec.md, so the protocol module's tests run. The bridge-presence vector
+# exists in protocol/vectors/bridge-internal.json, and the Go/TS envelope vectors (internal/bridge/testdata/
+# envelopes.json, read by envelope_test.go and envelope.test.ts) hold a Presence envelope.
+id = "protocol"
+command = '''set -eu
+(cd protocol && timeout -k 10 300 ../scripts/heavy.sh go test -count=1 ./...)
+python3 -I - <<'PY'
+import json, pathlib, sys
+bad = []
+v = json.loads(pathlib.Path("protocol/vectors/bridge-internal.json").read_text())["vectors"]
+if not any(x.get("id") == "bridge-presence" for x in v):
+    bad.append("protocol/vectors/bridge-internal.json has no bridge-presence vector")
+e = json.loads(pathlib.Path("internal/bridge/testdata/envelopes.json").read_text())
+if not any(x.get("kind") == "Presence" for x in e):
+    bad.append("internal/bridge/testdata/envelopes.json has no Presence envelope")
+sys.exit(f"E2E3e protocol: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Vitest, named (OB-2: #sendTo sets kind 13 for an ephemeral message, payload unchanged); every test of src/net green.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e3e
+rm -f .task/e2e3e/vitest.json
+rc=0
+(cd frontend && timeout -k 10 240 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/net --reporter=json --outputFile=../.task/e2e3e/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["E2E3e-V1 OB-2 an ephemeral message goes out as kind 13 Presence, its payload unchanged"]
+p = pathlib.Path(".task/e2e3e/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"E2E3e vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}")
+PY'''
+
+[[criteria]]
+id = "biome"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check src/net'''
+
+[[criteria]]
+# Code mutants from the catalogue internal/bridge/outbox.mutants.toml ([[mutant]]: id, file, anchor, replacement),
+# mirroring the model's mutants: exactly the ids below, each in a non-test file of its package; the anchor found
+# exactly once and the replacement different; applied through a `go test -overlay` (no tree copy); the package's run
+# of its rule tests (heavy.sh) exits non-zero and one of the mutant's own rule tests (need_kill) fails (a build
+# failure kills nothing).
+id = "code-mutants"
+command = '''set -eu
+timeout -k 10 600 python3 -I - <<'PY'
+import json, os, pathlib, subprocess, sys, tempfile, tomllib
+B, A, P = "internal/bridge", "internal/app", "internal/transport/p2p"
+want = {"CountReset": (B, ["TestOB1BurstNeverResyncsAnHonestPeer"]),          # today's count bound + Reset (OB-1)
+        "RouterTimer": (B, ["TestOB1RouterHasNoTimer", "TestOB1BurstNeverResyncsAnHonestPeer"]),  # a router timer (OB-1)
+        "PresenceAsSync": (B, ["TestOB3PresenceBurstOnASlowLink"]),           # no class: presence charged to OB-4 (OB-2)
+        "PresenceOverflowResync": (B, ["TestOB3PresenceBurstOnASlowLink"]),   # presence beyond its bound marks the peer owed (OB-3)
+        "PresenceUnbounded": (B, ["TestOB3PresenceBurstOnASlowLink"]),        # OB-3's bound off
+        "Unbounded": (B, ["TestOB4BoundIsBytesPlusOverhead"]),                # OB-4 off
+        "EmptyOnOverflow": (B, ["TestOB5OverflowResyncsAfterTheDrain"]),      # the admitted prefix canceled (OB-5)
+        "DropSecondLarge": (B, ["TestOB5SecondLargeIsNeverSilent"]),          # a second oversized dropped silently (OB-5)
+        "BlockWhenFull": (B, ["TestOB5OverflowResyncsAfterTheDrain", "TestOB4OversizedWaitsAlone"]),  # router waits
+        "UnpacedResync": (P, ["TestOB6ResyncIsPacedNeverRefused"]),           # no cadence (OB-6)
+        "RefuseWhileHeld": (P, ["TestOB6ResyncIsPacedNeverRefused"])}         # admitted reads the cadence (OB-6)
+tests = {B: ["TestOB1BurstNeverResyncsAnHonestPeer", "TestOB1RouterHasNoTimer", "TestOB3PresenceBurstOnASlowLink",
+             "TestOB4BoundIsBytesPlusOverhead", "TestOB4OversizedWaitsAlone", "TestOB5OverflowResyncsAfterTheDrain",
+             "TestOB5SecondLargeIsNeverSilent"],
+         P: ["TestOB6ResyncIsPacedNeverRefused"]}
+cat = tomllib.loads(pathlib.Path("internal/bridge/outbox.mutants.toml").read_text()).get("mutant", [])
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"catalogue ids {ids}, expected {sorted(want)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    pkg, kill = want.get(m.get("id"), (None, []))
+    f = pathlib.Path(str(m.get("file")))
+    if pkg is None or f.parent.as_posix() != pkg or f.suffix != ".go" or f.name.endswith("_test.go") or not f.is_file():
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected a non-test .go file of {pkg}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor", "")) != 1 or not m.get("anchor") or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
+        mut = pathlib.Path(d) / f.name
+        mut.write_text(text.replace(m["anchor"], m["replacement"]))
+        ov = pathlib.Path(d) / "overlay.json"
+        ov.write_text(json.dumps({"Replace": {str(f.resolve()): str(mut)}}))
+        r = subprocess.run(["timeout", "-k", "10", "120", str(heavy), "go", "test", "-count=1", f"-overlay={ov}",
+                            "-timeout=110s", "-json", "-run", "^(" + "|".join(tests[pkg]) + ")$", f"./{pkg}/"],
+                           capture_output=True, text=True)
+        failed = set()
+        for line in r.stdout.splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("Action") == "fail" and e.get("Test"):
+                failed.add(e["Test"])
+        killers = sorted(failed & set(kill))
+        if r.returncode == 0 or not killers:
+            bad.append(f"{m['id']} survived (exit {r.returncode}, failed {sorted(failed)[:3]})")
+        else:
+            print(f"{m['id']} killed by {killers}")
+sys.exit(f"E2E3e code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# What the block deletes stays deleted (OB-1, OB-6), in every Go file of internal/, tests included: the count bound,
+# the « peer does not read » reset, the router's Resetter, Node.Reset and isHeld; and the four tests that asserted the
+# defect or the refusal (replaced, reasons in SIMPLIFY.md).
+id = "static"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+gone = {"outboxDepth": r"\boutboxDepth\b", "peer does not read": r"peer does not read", "isHeld": r"\bisHeld\b",
+        "Resetter": r"\bResetter\b", "Node.Reset": r"func \(\w+ \*Node\) Reset\(",
+        "TestFullQueueResetsThePeer": r"\bTestFullQueueResetsThePeer\b",
+        "TestLinkResetsCountedOnOverflow": r"\bTestLinkResetsCountedOnOverflow\b",
+        "TestResetReconnectsAfterBackoff": r"\bTestResetReconnectsAfterBackoff\b",
+        "TestWantAgainClearsResetHold": r"\bTestWantAgainClearsResetHold\b"}
+hits = []
+for f in sorted(pathlib.Path("internal").rglob("*.go")):
+    text = f.read_text(errors="replace")
+    for name, rx in gone.items():
+        for m in re.finditer(rx, text):
+            hits.append(f"{name} at {f}:{text.count(chr(10), 0, m.start()) + 1}")
+sys.exit(f"E2E3e static: {len(hits)} left: {hits[:8]}" if hits else 0)
+PY'''
+
+[[criteria]]
+# The rules in the spec, only what E2E3e makes true: §16.3 and §19 name OB-1..OB-6 and the 16 Mio bound; A.1's kind
+# 13 row says implemented webview → Go; the inventaire's R-Reset row is no longer open and names E2E3e; the send-path
+# design's « reset on outboxDepth » line says sync/1 too; the TLA+ README's « BridgeOutbox » section names OB-1, OB-6.
+id = "spec"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+def sec(rx_from, rx_to, text):
+    m = re.search(rx_from + r".*?(?=" + rx_to + ")", text, re.M | re.S)
+    return m.group(0) if m else ""
+s163 = sec(r"^### 16\.3\b", r"^## 17\.", spec)
+s19 = sec(r"^## 19\.", r"^## 20\.", spec)
+a1 = sec(r"^### A\.1\b", r"^### A\.2\b", spec)
+bad = [f"spec.md §16.3/§19 lack {k}" for k in ("OB-1", "OB-2", "OB-3", "OB-4", "OB-5", "OB-6", "16 Mio")
+       if k not in s163 + s19]
+row = next((l for l in a1.splitlines() if re.match(r"\|\s*13\s*\|\s*Presence\s*\|", l)), "")
+if "webview → Go" not in row or not re.search(r"impl[ée]ment", row, re.I):
+    bad.append(f"A.1 kind 13 row is not « implemented webview → Go »: {row.strip()!r}")
+inv = next((l for l in pathlib.Path("docs/protocol/inventaire.md").read_text().splitlines() if l.startswith("| R-Reset |")), "")
+cols = [c.strip() for c in inv.split("|")]
+if len(cols) < 6 or "ouvert" in cols[4] or "E2E3e" not in inv:
+    bad.append("inventaire.md R-Reset is still open or does not name E2E3e")
+design = [l for l in pathlib.Path("docs/plans/2026-11-09-send-path-design.md").read_text().splitlines() if "outboxDepth" in l]
+if not design or not any("sync/1" in l for l in design):
+    bad.append("send-path design: the outboxDepth reset is not said removed on sync/1 too")
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+rsec = sec(r"^## BridgeOutbox\b", r"^## |\Z", readme)
+bad += [f"tla/README.md BridgeOutbox section lacks {k}" for k in ("OB-1", "OB-6") if k not in rsec]
+sys.exit(f"E2E3e spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Chromium: EX0b1-E1 six times, no retry; no [WebServer] line says a peer does not read, an overflow or a refusal.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/e2e3e
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+(cd frontend && INKWELL_E2E_BROWSER=chromium timeout -k 10 600 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ex0b1.spec.ts --grep "EX0b1-E1" --repeat-each=6 --retries=0 --reporter=line) > .task/e2e3e/e2e.log 2>&1
+python3 -I - <<'PY'
+import pathlib, re, sys
+lines = [l for l in pathlib.Path(".task/e2e3e/e2e.log").read_text(errors="replace").splitlines() if "[WebServer]" in l]
+hits = [l for l in lines if re.search(r"does not read|overflow|refus|resetting|backoff|not admitted", l, re.I)]
+if not lines or hits:
+    sys.exit(f"E2E3e e2e: {len(lines)} [WebServer] lines, {len(hits)} reset/overflow/refusal: {hits[:3]}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# WebKit in its official container: EX0b1-E1 six times, no retry; the same log check.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/e2e3e
+timeout -k 10 600 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- ex0b1.spec.ts --grep "EX0b1-E1" --repeat-each=6 --retries=0 --reporter=line > .task/e2e3e/e2e-webkit.log 2>&1
+python3 -I - <<'PY'
+import pathlib, re, sys
+lines = [l for l in pathlib.Path(".task/e2e3e/e2e-webkit.log").read_text(errors="replace").splitlines() if "[WebServer]" in l]
+hits = [l for l in lines if re.search(r"does not read|overflow|refus|resetting|backoff|not admitted", l, re.I)]
+if not lines or hits:
+    sys.exit(f"E2E3e e2e-webkit: {len(lines)} [WebServer] lines, {len(hits)} reset/overflow/refusal: {hits[:3]}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# Netsim, the slow real link and arrival through `admitted`: scenario 2 (symmetric NAT, relayed) and scenario 6 (NI-2)
+# seed 1, then scenario 7 (NI-3, 8 KiB/s relay) seeds 1-3, characterize (declared known failures reported, not
+# blocking); every scenario-7 run's C3 passes with « resyncs 0, 0 », and scenario 6 has no failed clause.
+id = "netsim"
+command = '''set -eu
+rm -rf .task/e2e3e/netsim && mkdir -p .task/e2e3e/netsim
+timeout -k 10 120 ./scripts/heavy.sh mise run e2e:build
+a=0; b=0
+NETSIM_SCENARIOS="2 6" NETSIM_SEEDS=1 NETSIM_EXPECT=characterize INKWELL_E2E_BROWSER=chromium INKWELL_PERF_LOAD_WAIT=180 timeout -k 10 480 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh || a=$?
+cp .task/netsim/results/*.json .task/e2e3e/netsim/ 2>/dev/null || true
+NETSIM_SCENARIOS="7" NETSIM_SEEDS="1 2 3" NETSIM_EXPECT=characterize INKWELL_E2E_BROWSER=chromium INKWELL_PERF_LOAD_WAIT=180 timeout -k 10 900 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh || b=$?
+cp .task/netsim/results/*.json .task/e2e3e/netsim/ 2>/dev/null || true
+python3 -I - "$a" "$b" <<'PY'
+import json, pathlib, re, sys
+d = pathlib.Path(".task/e2e3e/netsim")
+bad = [f"run {i} exit {c}" for i, c in (("2+6", sys.argv[1]), ("7", sys.argv[2])) if c != "0"]
+def clauses(run):
+    p = d / f"{run}.json"
+    return {c["id"]: c for c in json.loads(p.read_text())["clauses"]} if p.is_file() else None
+c6 = clauses("6-s1")
+if c6 is None or any(c.get("status") == "fail" for c in c6.values()):
+    bad.append(f"6-s1: {None if c6 is None else {k: v.get('status') for k, v in c6.items()}}")
+for s in (1, 2, 3):
+    c = clauses(f"7-s{s}")
+    m = re.search(r"resyncs ([^(]*)\(", (c or {}).get("C3", {}).get("measured", ""))
+    rs = [x.strip() for x in m.group(1).split(",")] if m else None
+    if c is None or c["C3"].get("status") != "pass" or not rs or any(x != "0" for x in rs):
+        bad.append(f"7-s{s}: C3 {None if c is None else c.get('C3', {}).get('measured')}")
+sys.exit(f"E2E3e netsim: {bad}" if bad else 0)
+PY'''
+exclusive = true
+
+[[criteria]]
+# The GitHub measure: the candidate run named in gates/E2E3e/GITHUB.md on a candidate/e2e3e* branch whose head has this
+# tree's internal, frontend, protocol and docs/protocol; green (every job, netsim included); no e2e job log has a
+# « peer does not read » / overflow / refusal [WebServer] line, and EX0b1-E1 is not in a flaky list.
+id = "github"
+command = '''timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/E2E3e/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("E2E3e github: gates/E2E3e/GITHUB.md names no « run: <id> »")
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{m.group(1)}")
+bad = []
+if not str(run.get("head_branch") or "").startswith("candidate/e2e3e"):
+    bad.append(f"branch {run.get('head_branch')!r} is not candidate/e2e3e*")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+if subprocess.run(["git", "diff", "--quiet", sha, "--", "internal", "frontend", "protocol", "docs/protocol"],
+                  capture_output=True).returncode:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in internal, frontend, protocol or docs/protocol")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]
+bad += [f"job {j['name']}: {j.get('conclusion')!r}" for j in jobs if j.get("conclusion") not in ("success", "skipped")]
+for jn in ("ci-e2e-1", "ci-e2e-2"):
+    jid = next((j["id"] for j in jobs if j["name"] == jn), None)
+    if jid is None:
+        bad.append(f"job {jn} absent")
+        continue
+    log = re.sub(r"\x1b\[[0-9;]*m", "", subprocess.run(["gh", "api", f"{base}/jobs/{jid}/logs"],
+                                                       capture_output=True, text=True).stdout)
+    hits = [l for l in log.splitlines() if "[WebServer]" in l and re.search(r"does not read|overflow|refus|resetting|backoff|not admitted", l, re.I)]
+    if hits:
+        bad.append(f"{jn}: {len(hits)} reset/overflow/refusal lines: {hits[:2]}")
+    flaky = re.search(r"\d+ flaky(.*?)(?:\d+ passed|\Z)", log, re.S)
+    if flaky and "EX0b1-E1" in flaky.group(1):
+        bad.append(f"{jn}: EX0b1-E1 flaky")
+sys.exit(f"E2E3e github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# A guard: every open item carries a block.
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written, and gives the reason each replaced test is gone.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/E2E3e/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("E2E3e /simplify review evidence is absent")
+text = report.read_text()
+lines = text.splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("E2E3e /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"E2E3e /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"E2E3e /simplify review is empty under {heading}")
+gone = [t for t in ("TestFullQueueResetsThePeer", "TestLinkResetsCountedOnOverflow", "TestResetReconnectsAfterBackoff",
+                    "TestWantAgainClearsResetHold") if t not in text]
+if gone:
+    sys.exit(f"E2E3e /simplify review gives no reason for the replaced {gone}")
+PY'''
