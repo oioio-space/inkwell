@@ -1,0 +1,123 @@
+# LF0c (standard tier): a list item that starts blank keeps its content whatever the parse
+# (docs/plans/2026-12-01-lf0c-blank-first-item.md). @lezer/markdown 1.8.1 (DefaultSkipMarkup[ListItem]) decides that a
+# blank-first item is still empty with `bl.children.length == 1`, which counts a reused paragraph but not a pending one:
+# a fresh parse closes the item at a blank line where an incremental one continues it (CommonMark rule 3, example 278:
+# the incremental tree is right). Rule: the item is empty only until its first non-blank content line, by state, in the
+# project's patch (frontend/patches/@lezer__markdown@1.8.1.patch, dist/index.cjs and dist/index.js); the lockfile
+# carries the patch's new hash. Revised after a blind review (gates/LF0c/REVIEW.md).
+# Red on main for the right reason: the tests, the vendored examples and the script are absent; the patch lacks the hunk.
+# Caps: 200 + 200 + 400 + 120 + 60 + 240 + 60 + 30 = 1310 s <= 1500 s (rule G-1). No nested gate.
+raw_results = ["gates/LF0c/*", "docs/plans/2026-12-01-lf0c-blank-first-item.md"]
+max_minutes = 25
+
+[[criteria]]
+# Vitest, named (frontend/src/editor/lf0c.test.ts): the minimal case's two trees equal the expected one; every list
+# example of CommonMark 0.31.2 §5.2–§5.3, vendored with its SHA-256, parses the same fresh and incrementally.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/lf0c
+rm -f .task/lf0c/vitest.json
+python3 -I - <<'PY'
+import hashlib, json, pathlib, sys
+p = pathlib.Path("frontend/src/editor/testdata/commonmark-lists.json")
+d = json.loads(p.read_text()) if p.is_file() else {}
+ex = d.get("examples", [])
+body = json.dumps(ex, ensure_ascii=False, sort_keys=True).encode()
+bad = []
+if d.get("source") != "https://spec.commonmark.org/0.31.2/spec.json":
+    bad.append("source is not CommonMark 0.31.2's spec.json")
+if not ex or {e.get("section") for e in ex} != {"List items", "Lists"}:
+    bad.append("not exactly the examples of §5.2 List items and §5.3 Lists")
+if {278, 279, 280} - {e.get("example") for e in ex}:
+    bad.append("examples 278–280 missing")
+if d.get("sha256") != hashlib.sha256(body).hexdigest():
+    bad.append("sha256 does not match the examples")
+sys.exit(f"LF0c vitest (vendored examples): {bad}" if bad else 0)
+PY
+rc=0
+(cd frontend && timeout -k 10 200 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/editor/lf0c.test.ts --reporter=json --outputFile=../.task/lf0c/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["LF0c-1 a blank-first list item keeps its content after an edit: both trees equal the expected one",
+        "LF0c-2 every list example of CommonMark 0.31.2 §5.2–§5.3 parses the same fresh and incrementally"]
+p = pathlib.Path(".task/lf0c/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+if bad or sys.argv[1] != "0":
+    sys.exit(f"LF0c vitest: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The committed patch is what runs, and the fixture catches the defect: the package from `npm pack` (integrity checked
+# against the lockfile), patched with frontend/patches/@lezer__markdown@1.8.1.patch, gives dist/index.js and
+# dist/index.cjs byte-equal to the installed ones; frontend/src/editor/lf0c-upstream.mjs DIST prints « differs » for
+# the unpatched dist/index.js and « equal » for the patched one (the minimal case's incremental vs fresh trees).
+id = "patch-applied"
+command = '''set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+(cd "$d" && timeout -k 10 120 npm pack --prefer-offline @lezer/markdown@1.8.1 > /dev/null 2>&1)
+want=$(grep -A3 "^  '@lezer/markdown@1.8.1':$" frontend/pnpm-lock.yaml | grep -o "sha512-[A-Za-z0-9+/=]*" | head -1)
+got="sha512-$(openssl dgst -sha512 -binary "$d/lezer-markdown-1.8.1.tgz" | base64 -w0)"
+[ -n "$want" ] && [ "$want" = "$got" ] || { echo "LF0c patch-applied: npm pack integrity $got, lockfile $want"; exit 1; }
+mkdir "$d/up" "$d/fix"
+tar -xzf "$d/lezer-markdown-1.8.1.tgz" -C "$d/up"
+tar -xzf "$d/lezer-markdown-1.8.1.tgz" -C "$d/fix"
+(cd "$d/fix/package" && patch -s -p1 < "$OLDPWD/frontend/patches/@lezer__markdown@1.8.1.patch")
+inst=$(cd frontend && node -e 'const {createRequire}=require("module");const r=createRequire(require.resolve("@codemirror/lang-markdown"));console.log(require("path").dirname(r.resolve("@lezer/markdown")))')
+cmp "$d/fix/package/dist/index.js" "$inst/index.js"
+cmp "$d/fix/package/dist/index.cjs" "$inst/index.cjs"
+out=$(cd frontend && timeout -k 10 60 node src/editor/lf0c-upstream.mjs "$d/up/package/dist/index.js")
+[ "$out" = "differs" ] || { echo "LF0c patch-applied: the unpatched package gave « $out »"; exit 1; }
+out=$(cd frontend && timeout -k 10 60 node src/editor/lf0c-upstream.mjs "$d/fix/package/dist/index.js")
+[ "$out" = "equal" ] || { echo "LF0c patch-applied: the patched package gave « $out »"; exit 1; }'''
+
+[[criteria]]
+# The whole highlighting equivalence suite (LF0a2, LF0a3) still green with the patched parser.
+id = "equivalence"
+command = '''cd frontend && timeout -k 10 400 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/editor/highlight.equivalence.test.ts src/editor/highlight.test.ts'''
+
+[[criteria]]
+# The lockfile carries the patch's hash, and pnpm accepts it frozen.
+id = "lockfile"
+command = '''set -eu
+h=$(sha256sum frontend/patches/@lezer__markdown@1.8.1.patch | cut -d' ' -f1)
+grep -q "$h" frontend/pnpm-lock.yaml || { echo "LF0c lockfile: pnpm-lock.yaml lacks the patch's hash $h"; exit 1; }
+(cd frontend && timeout -k 10 120 pnpm install --frozen-lockfile --prefer-offline > /dev/null)'''
+
+[[criteria]]
+id = "biome"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check src/editor'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/LF0c/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("LF0c /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("LF0c /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"LF0c /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"LF0c /simplify review is empty under {heading}")
+PY'''
