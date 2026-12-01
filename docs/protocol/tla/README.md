@@ -1684,3 +1684,104 @@ device is IV-1's ordinary case; `x` holds the first ticket's text only; a served
 `TestMemberRedeemSpendsTicket`), more than one open ticket at once (`MaxOpen` = 1: the bound's 16 places behave
 alike), a re-invited member's new join after it joined (its retry within the same join reaches the same decision), the
 Byzantine host (the joiner's verification of the chain, §8.2, and `protocol/trust`).
+
+## BridgeOutbox (block E2E3e, the bridge never resets a peer for a queue length)
+
+Rules OB-1 to OB-6: plan `docs/plans/2026-12-01-e2e3e-no-count-reset.md` (defect, audit, review). Until now no model
+covered the bridge (spec §10.7, « argumentés, non modélisés »). Defect: `Router.enqueue` (`internal/bridge/router.go`)
+drops the message and calls `Reset` once 64 messages wait for a peer, whatever its progress. A typing burst to a peer
+whose stream opening is held fills 64 in about 120 ms, and `Node.Reset` closes the honest peer and refuses it for 2 s,
+doubling to 60 s, an invitation included. The root cause is that a count is read as « does not read ».
+
+`BridgeOutbox.tla` models the webview's one ordered stream to Go (`fifo`, `FifoMax` frames), the router, and two peers
+`P` and `Q`, each with its outbox (`q[x]`, head first, the head being the message in writing) and its outbound stream.
+The webview sends each peer, in a fixed (causal) order, the units it lacks, one per sync message. A unit's message has
+size 1 or `Large` = 3 > `W` = 2 (the oversized messages are the units in `Big`). It also sends `P` a burst of
+`MaxPres` presence messages. A resync (rule L, PeerDown then PeerUp: `Down`) replaces the stream, which must open
+again, and the webview sends again what the peer still lacks (`wsent := got`, Automerge's sync state reset). The
+router takes the FIFO head and never waits (OB-1). Presence (kind 13, OB-2) fits under `PresBound` = 1, else it is
+dropped (OB-3). A sync message fits if the small ones' sizes plus its own stay ≤ `W`, or, if it is oversized, if no
+other oversized one waits (OB-4). Otherwise it is dropped, the peer is marked `owed`, and its later sync frames are
+dropped. The peer's sender drains what was admitted, then calls `Resync`, which runs at the cadence's end (OB-5). The
+cadence is 1 tick after the first resync, then 2 (OB-6, §7.3 rules I and R). The stream opening is never refused for
+it. The transport cuts a write after `Tp` = 2 ticks without progress (OB-1, sync/1 `frame.WriteProgress`), and the
+cut is rule L. Time is a variable (`Tick`, Lamport's upper-bound timers, as WriteBudget). An honest peer whose stream
+is open never lets `Tp` ticks pass without progress, but its stream opening may be held for any finite time (H1, the
+opening after a join). A peer in `Stoppable` (`Any`) is any peer: it may stop reading for good, and nothing that
+concerns it is fair, its cut included.
+
+Fairness: weak on the router, time, and, for every peer not in `Stoppable`, its stream opening, reading, cut and
+resync. It is strong on the webview's sync sends, because the FIFO they share with the other peer may be full each
+time a send is due: the webview's `#sendTo` hands each frame to its socket (`socket.send`), which buffers it and never
+refuses it. Presence and the mutants'
+`RouterReset` have no fairness.
+
+Abstracted, with the reason. The 64 B overhead per message (it bounds the count, `node.go`) is left out: sizes are in
+units, the overhead only scales `W`. A write is one step, and OB-1's total bound `S/FloorRate` is WriteBudget's. The
+cadence never decays: §7.3's 10 min memory lies beyond the model's horizon. Several documents are not modelled: one
+FIFO order stands for Automerge's per-document messages, and OB-4 is per peer. Invitations are represented only by the
+guard `Admitted` on the stream opening (`TestOB6ResyncIsPacedNeverRefused` covers them). E2E3f's keyed conflation is
+out of scope. The cut's rule L is not paced: `sendFailed` does not go through OB-6's cadence, so `ResyncPaced` is about
+the router's `Resync` (open question below).
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `Bounded` | OB-3, OB-4, §16.2 | what waits for a peer: small sync bytes ≤ `W`, at most one oversized message, presence ≤ `PresBound` |
+| `NeverWaits` | OB-1 | the router can always take the FIFO head: it never waits on a peer |
+| `NoSilentLoss` | OB-5, §5.5 rule L | a unit sent in this session is delivered, still on its way, or the peer is owed a resync |
+| `HonestNoResync` | OB-1 to OB-4 | a peer that is not `Stoppable`, whose sync fits OB-4, is never resynced, reset or cut |
+| `NeverRefused` | OB-6 | a peer is never refused, its resync waiting or not |
+| `ResyncPaced` | OB-6, §7.3 rules I and R | two resyncs of a peer are at least its cadence apart |
+| `DeliveredHonest` (fairness above) | OB-1 to OB-5 | every unit reaches every peer (Honest, PresenceBurst) |
+| `Converges` | OB-5 | a join beyond `W` ends with everything delivered and no resync owed (JoinBurst) |
+| `OtherPeerLive` | OB-1 | whatever `P` does, and whether or not it is ever cut, `Q` gets everything (Any) |
+
+Constants common to the configurations: `W 2`, `Large 3`, `PresBound 1`, `Tp 2`.
+
+| Configuration | Result (TLC 2 workers) |
+|---|---|
+| `BridgeOutboxHonest.cfg`: `NP 3` (unit 1 oversized, then `W` of small ones), `NQ 2`, `FifoMax 3`; `DeliveredHonest` | **exhaustive, no error**: 6 138 states, 1 636 distinct, liveness included, < 1 s |
+| `BridgeOutboxPresenceBurst.cfg` (review F8): `NP 1`, `NQ 1`, `MaxPres 3` to the slow `P`, `FifoMax 3`; `DeliveredHonest` | **exhaustive, no error**: 9 953 states, 2 604 distinct, liveness included, < 1 s |
+| `BridgeOutboxJoinBurst.cfg`: `NP 5` (three small, then two oversized: both overflow kinds), `NQ 2`, `FifoMax 3`; `Converges` (not `HonestNoResync`: beyond `W` a resync is the design) | **exhaustive, no error**: 276 687 states, 72 304 distinct, depth 48, liveness included, 4 s |
+| `BridgeOutboxAny.cfg`: `Stoppable {P}`, `NP 3`, `NQ 1`, `FifoMax 2`; `OtherPeerLive` (`FifoMax 3`: 852 808 distinct, 35 s, no new class) | **exhaustive, no error**: 1 285 670 states, 306 254 distinct, depth 80, liveness included, 12 s |
+
+Mutants (`mutants/BridgeOutboxMutants.tla`). Each config overrides definitions of the sound model, and the anchor is
+the override line in the config. The sound module is never edited. Each mutant uses the constants of the
+configuration named and lists only the property that must catch it. A witness uses the sound definitions and names an
+invariant the sound model must violate (anti-vacuity).
+
+| Mutant | Config | Anchor (config line) | Broken rule | Caught by (TLC) |
+|---|---|---|---|---|
+| `BridgeOutboxCountReset` | Honest | `SyncFits <- CountFits`, `OnSyncFull <- ResetAtOnce` | today: a count bound (64, here 1) whatever the bytes, then Reset at once | `HonestNoResync`, 5-state trace |
+| `BridgeOutboxRouterTimer` | Honest | `RouterCuts <- TimerCuts` | the router judges from time: a head that waited a tick behind a held opening resets the peer | `HonestNoResync`, 5-state trace |
+| `BridgeOutboxRouterTimerLive` | Honest | `RouterCuts <- TimerCuts` | the same: reset again at each opening, the honest peer never gets its units | `DeliveredHonest`, 886 587 distinct, 66 s |
+| `BridgeOutboxPresenceAsSync` | PresenceBurst | `IsPresence <- NoClass` | review F8: no class, presence charged to OB-4, its overflow resyncs a slow honest peer | `HonestNoResync`, 11-state trace |
+| `BridgeOutboxUnbounded` | JoinBurst | `SyncFits <- AlwaysFits` | OB-4 off | `Bounded`, 7-state trace |
+| `BridgeOutboxPresenceUnbounded` | PresenceBurst | `PresFits <- AlwaysPresFits` | OB-3's bound off | `Bounded`, 5-state trace |
+| `BridgeOutboxEmptyOnOverflow` | JoinBurst | `OnSyncFull <- EmptyAndOwe` | the overflow also cancels the admitted prefix (as today): each resync sends the whole join again, which overflows again | `Converges`, 946 379 distinct, 50 s |
+| `BridgeOutboxDropSecondLarge` | JoinBurst | `OnSyncFull <- DropLargeSilently` | review F3: a second oversized message dropped without `owed` | `NoSilentLoss`, 13-state trace |
+| `BridgeOutboxUnpacedResync` | JoinBurst | `Paced <- Unpaced` | review F2: the hold removed and nothing in its place | `ResyncPaced`, 18-state trace (two resyncs 0 ticks apart) |
+| `BridgeOutboxRefuseWhileHeld` | JoinBurst | `Admitted <- NotInCadence` | today's `isHeld` read by `admitted`: refused within the cadence | `NeverRefused`, 11-state trace |
+| `BridgeOutboxBlockWhenFull` | Any | `CanRoute <- RouteWhenRoom` | the router waits for room in a full outbox | `NeverWaits`, 6-state trace |
+| `BridgeOutboxBlockWhenFullLive` | Any | `CanRoute <- RouteWhenRoom` | the same: `Q`'s frame waits behind `P`'s for as long as `P` is not cut | `OtherPeerLive`, 77 006 distinct, 3 s |
+| `BridgeOutboxWitnessOverflow` | JoinBurst | — | witness: OB-5's path is taken | `NoOverflow`, 7-state trace |
+| `BridgeOutboxWitnessPresenceDrop` | PresenceBurst | — | witness: OB-3's drop is reached | `NoPresenceDrop`, 4-state trace |
+| `BridgeOutboxWitnessSecondLarge` | JoinBurst | — | witness: a second oversized message meets the first (F3) | `NoSecondLarge`, 12-state trace |
+| `BridgeOutboxWitnessPacedWait` | JoinBurst | — | witness: a resync waits for its cadence (OB-6 binds) | `NoPacedWait`, 17-state trace |
+| `BridgeOutboxWitnessHeldOpen` | Honest | — | witness: an honest peer's queue waits a tick behind a held opening (H1) | `NoHeldOpen`, 4-state trace |
+| `BridgeOutboxWitnessCut` | Any | — | witness: OB-1's transport cut is reached | `NoCut`, 7-state trace |
+| `BridgeOutboxWitnessFullStopped` | Any | — | witness: `P` stopped, owed, with a queue it never drains | `NoFullStopped`, 8-state trace |
+
+`BlockWhenFull` breaks `OtherPeerLive` only because `Any` assumes no fairness for `P`'s cut. With a fair cut, `Q`'s
+stall is bounded by `Tp` for each of `P`'s messages (90 s each in the product), so the liveness holds and only
+`NeverWaits` catches it. The property therefore states that `Q`'s progress needs nothing from `P`'s side, not even
+OB-1's cut. `NeverWaits` and `NeverRefused` hold by definition on the sound model, since they pin rules that are
+definitions (`CanRoute`, `Admitted`). Their teeth are the mutants and the liveness each mutant also breaks.
+
+Open modelling questions. First, whether the cut's rule L should go through OB-6's cadence as well. The plan has
+`Node` keep « one cadence per peer » and calls `Resync` « the rule L of a failed write ». The model paces only
+`Resync`, as `sendFailed` does today. Second, the honest precondition of `HonestNoResync`: at most one oversized
+message waiting per peer. Two oversized messages in one session resync by design (F3), so `Honest` sends one.
+
+Twenty-three runs (`INKWELL_TLA_ONLY='^BridgeOutbox'`): 4 sound, 12 mutants, 7 witnesses, 2 min 33 s here without the
+cache (2026-12-01, `heavy.sh`, 2 workers; TLA shard 1/3).

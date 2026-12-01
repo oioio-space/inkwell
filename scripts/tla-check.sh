@@ -103,7 +103,7 @@ run() {
     local assigned
     # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
     case "$name" in
-      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*) assigned=1/3 ;;
+      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*) assigned=1/3 ;;
       SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*) assigned=2/3 ;;
       SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;
@@ -609,6 +609,36 @@ WitnessOverflow NoOverflow
 WitnessCooldownDrop NoCooldownDrop
 WitnessFailHeld NoFailHeld
 WitnessForgedHeld NoForgedHeld
+MUTANTS
+
+# BridgeOutbox (README "BridgeOutbox", block E2E3e, rules OB-1 to OB-6): the bridge never resets a peer for a queue
+# length; presence is lossy, sync bounded in bytes, an overflow resyncs after the drain, paced, never refused.
+for c in Honest PresenceBurst JoinBurst Any; do
+  run "BridgeOutbox$c" "BridgeOutbox$c.cfg" BridgeOutbox sound
+done
+# BridgeOutbox mutants and witnesses: each caught by the property named.
+while read -r m prop; do
+  run "BridgeOutbox$m" "mutants/BridgeOutbox$m.cfg" mutants/BridgeOutboxMutants mutant "$prop"
+done <<'MUTANTS'
+CountReset HonestNoResync
+RouterTimer HonestNoResync
+RouterTimerLive DeliveredHonest
+PresenceAsSync HonestNoResync
+Unbounded Bounded
+PresenceUnbounded Bounded
+EmptyOnOverflow Converges
+DropSecondLarge NoSilentLoss
+UnpacedResync ResyncPaced
+RefuseWhileHeld NeverRefused
+BlockWhenFull NeverWaits
+BlockWhenFullLive OtherPeerLive
+WitnessOverflow NoOverflow
+WitnessPresenceDrop NoPresenceDrop
+WitnessSecondLarge NoSecondLarge
+WitnessPacedWait NoPacedWait
+WitnessHeldOpen NoHeldOpen
+WitnessCut NoCut
+WitnessFullStopped NoFullStopped
 MUTANTS
 
 exit "$fail"
