@@ -1495,7 +1495,8 @@ describe("PC1 a join restarts Inkwell (J-1, J-2)", () => {
     await withMutant<{ workspace: Workspace }, void>(
       "workspace/workspace.svelte.ts",
       "pc1mutant-j2fresh",
-      "if (pending.waiting) return this.#resumeJoin(pending, generation);",
+      // E2E3b: the join is resumed inside the `pending.waiting` branch, after its empty scope is settled.
+      "return this.#resumeJoin(pending, generation);",
       "",
       async (m) => {
         try {

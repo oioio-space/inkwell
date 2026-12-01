@@ -19,7 +19,7 @@ import type { Meta } from "../history/types";
 import { t } from "../i18n";
 import { errorCode } from "../i18n/errors";
 import { links } from "../net/links.svelte";
-import { AdmittedSet } from "../net/scope";
+import { AdmittedSet, bindScope, openScope } from "../net/scope";
 import { shareAdmitted } from "../net/sharing";
 import {
   type GlobalSyncState,
@@ -522,6 +522,8 @@ class Workspace {
     for (const cancel of this.#projectWaits) cancel();
     this.#offScope?.();
     this.#offScope = undefined;
+    // No root will be read any more: what is held is judged, never held for good (AH-5).
+    this.#admitted.settle(this.#admitted.epoch);
     this.#offAdmission?.();
     this.#offAdmission = undefined;
     this.#offSize?.();
@@ -561,6 +563,7 @@ class Workspace {
 
     const adapter = new WailsNetworkAdapter(() => Stream("net") as unknown as SocketLike, {
       admitted: this.#admitted.has,
+      known: () => this.#admitted.known,
       ready: (id) =>
         Object.hasOwn(this.#repo?.handles ?? {}, id) &&
         !!this.#repo?.handles[id as DocumentId]?.inState(["ready", "requesting", "unavailable"]),
@@ -609,15 +612,17 @@ class Workspace {
     };
 
     this.#loader = new BootstrapLoader(this.#repo as Repo, this.#admitted, () => adapter.drain());
-    let epoch = this.#admitted.epoch;
-    this.#offScope = this.#admitted.onChange(() => {
-      if (epoch !== this.#admitted.epoch) {
-        adapter.scopeChanged();
-        epoch = this.#admitted.epoch;
-      }
+    // First: a scope change restarts the sessions and judges what is held before the repo shares
+    // anew or the loader starts (AH-2, AH-6).
+    const offBind = bindScope(this.#admitted, adapter);
+    const offShare = this.#admitted.onChange(() => {
       this.#repo?.shareConfigChanged();
       for (const id of this.#admitted.ids) this.#loader?.ensure(id);
     });
+    this.#offScope = () => {
+      offBind();
+      offShare();
+    };
 
     observeSaveNow(() => this.saveNow());
     observeVariantHeads(
@@ -639,11 +644,20 @@ class Workspace {
   async openStart(generation = this.#generation): Promise<void> {
     const repo = this.#repo;
     if (!repo) throw new Error("workspace not started");
+    // Each exit that opens no root settles this epoch, so held messages are judged (AH-5); a root
+    // opened meanwhile is a newer epoch, which this never settles.
+    const epoch = this.#admitted.epoch;
+    const openNone = () => this.#admitted.settle(epoch);
     const pending = await Session.PendingJoin();
     if (generation !== this.#generation) return;
     // The way back to the document open before the join, waiting or not (PC1b, J-2 and J-9).
     this.canReturn = pending.canReturn ?? false;
-    if (pending.waiting) return this.#resumeJoin(pending, generation);
+    if (pending.waiting) {
+      // No root until the join is complete: known and empty meanwhile; the join's root is a new
+      // epoch, whose sessions start over (AH-6).
+      openNone();
+      return this.#resumeJoin(pending, generation);
+    }
     const saved = (await Projects.Current()).RootURL;
     if (generation !== this.#generation) return;
     if (saved && isValidAutomergeUrl(saved)) {
@@ -660,6 +674,7 @@ class Workspace {
     // The saved document is still stored, or Go cannot tell: nothing is written (rule A-4).
     const unreadable = () => notice.show(t("start.rootUnreadable"), "alert");
     if (state !== "absent") {
+      openNone();
       unreadable();
       return;
     }
@@ -670,6 +685,7 @@ class Workspace {
       } catch {
         // Go refused: the root stays, and the document made to replace it goes with its chunks.
         repo.delete(fresh);
+        openNone();
         unreadable();
         return;
       }
@@ -702,6 +718,8 @@ class Workspace {
       if (!repo || generation !== this.#generation) return;
       try {
         root ??= await this.#announced(inviter);
+        // The project is announced before the root's epoch restarts the sessions (AH-6).
+        this.#adapter?.setProject(root);
         this.#admitted.setRoot(root);
         const handle = await repo.find<Doc>(root);
         await repo.flush([handle.documentId]);
@@ -726,18 +744,19 @@ class Workspace {
 
   async open(url: AutomergeUrl): Promise<void> {
     if (!this.#repo) throw new Error("workspace not started");
+    const repo = this.#repo;
     this.#offAdmission?.();
-    this.#admitted.setRoot(url);
-    const epoch = this.#admitted.epoch;
+    this.#offAdmission = undefined;
+    // The project is announced before the root's epoch restarts the sessions (AH-6).
+    this.#adapter?.setProject(url);
     const generation = this.#generation;
-    const handle = await this.#repo.find<Doc>(url);
-    if (generation !== this.#generation || epoch !== this.#admitted.epoch) return;
+    const handle = await openScope(this.#admitted, url, (root) => repo.find<Doc>(root));
+    if (!handle || generation !== this.#generation) return;
     this.#openTicket++;
     clearInterval(this.#watch);
     this.current = MAIN_FILE;
     this.opened = undefined;
     const refresh = () => this.#admitted.refresh(handle.doc());
-    refresh();
     handle.on("change", refresh);
     this.#offAdmission = () => handle.off("change", refresh);
     this.variant = undefined;
@@ -748,7 +767,6 @@ class Workspace {
     this.handle = handle;
     this.big = undefined;
     this.#watchSize(handle);
-    this.#adapter?.setProject(url);
     await Projects.SetRootURL(url);
     if (generation !== this.#generation) return;
     const storage = this.#storage;

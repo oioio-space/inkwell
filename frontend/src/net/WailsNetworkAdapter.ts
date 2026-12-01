@@ -7,7 +7,13 @@ import {
   type PeerMetadata,
 } from "@automerge/automerge-repo";
 import { type CBORValue, encodeCBOR } from "@inkwell/protocol";
-import { Admission, type Context, type Handshake, parsePeerMessage } from "./admission";
+import {
+  Admission,
+  type Context,
+  type Handshake,
+  parsePeerMessage,
+  type Verdict,
+} from "./admission";
 import { Coverage } from "./coverage";
 import {
   decodeEnvelope,
@@ -37,6 +43,11 @@ export interface SocketLike {
 
 export interface AdapterOptions {
   admitted?: ReadonlySet<string> | ((id: string) => boolean);
+  /**
+   * Whether the admitted set is known (AH-5); until it is, a message for a document outside it is
+   * held, then judged (AH-1, AH-2). Absent: always known.
+   */
+  known?: () => boolean;
   ready?: (id: string) => boolean;
   load?: (id: string) => void;
   /** Project document announced to peers (the host sets it; a joiner learns it). */
@@ -85,17 +96,52 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   #admission = new Admission(Date.now, Math.random().toString(36).slice(2, 15));
   #pendingTimers = new Map<PeerId, ReturnType<typeof setTimeout>>();
 
+  /**
+   * A new epoch (a new root): what is held and what was heard concerned the old one (SI1-A), and
+   * the sync session with each announced peer starts over as a re-arrival (AH-6), so a document
+   * both already hold with equal heads is offered again. The project is set before.
+   */
   scopeChanged(): void {
     this.#admission.clearQueues();
-    // New scope (SI1-A): what was heard concerned the old one.
     this.#heard.clear();
+    for (const peer of [...this.#announced]) this.#restart(peer);
     this.#notifySync();
   }
+  /** The repo forgets its sync state with the peer, which is asked to arrive again. */
+  #restart(peer: PeerId): void {
+    this.#announced.delete(peer);
+    this.#gone(peer);
+    this.#sendHandshake(peer, "arrive");
+  }
+  /** Judges every held message that is decidable now (AH-2). */
   drain(): void {
-    for (const peer of this.#announced) {
-      for (const msg of this.#admission.drain(peer, this.#opts.ready ?? (() => true)))
-        this.#deliver(msg);
-    }
+    for (const peer of [...this.#announced]) this.#judge(peer);
+  }
+  /**
+   * Delivers or refuses, in order, the peer's held messages that are decidable — only those of
+   * `doc` when given — and keeps the others (AH-2, AH-4).
+   */
+  #judge(peer: PeerId, doc?: string): void {
+    const { deliver, refused } = this.#admission.drain(peer, (d) =>
+      doc === undefined || d === doc ? this.#verdict(d) : "keep",
+    );
+    for (const _ of refused) this.#drop("not admitted");
+    for (const msg of deliver) this.#deliver(msg);
+  }
+  #verdict(doc: string): Verdict {
+    if (!this.#admits(doc)) return this.#known() ? "refuse" : "keep";
+    return this.#isReady(doc) ? "deliver" : "keep";
+  }
+  #admits(doc: string): boolean {
+    const admitted = this.#opts.admitted;
+    if (typeof admitted === "function") return admitted(doc);
+    return admitted?.has(doc) ?? false;
+  }
+  #known(): boolean {
+    return this.#opts.known?.() ?? true;
+  }
+  #isReady(doc: string): boolean {
+    return this.#opts.ready?.(doc) ?? true;
   }
 
   /** Waits for Go's outbound handoff of the earlier frames on this net stream. */
@@ -455,10 +501,11 @@ export class WailsNetworkAdapter extends NetworkAdapter {
       me: this.peerId ?? "",
       announced: this.#announced.has(from),
       admitted: admittedSet,
+      known: this.#known(),
     };
     if (admittedFn) ctx.admittedFn = admittedFn;
-    const msg = parsePeerMessage(payload, ctx);
-    if (!msg) {
+    const parsed = parsePeerMessage(payload, ctx);
+    if (!parsed) {
       this.#drop("invalid peer message");
       return;
     }
@@ -466,7 +513,7 @@ export class WailsNetworkAdapter extends NetworkAdapter {
       this.#drop("reset cooldown");
       return;
     }
-    if (isSyncData(msg.type)) bump(this.#syncRecv, from);
+    const msg = parsed.message;
     if (msg.type === "arrive" || msg.type === "welcome") {
       const hs = msg as Handshake;
       if (hs.type === "arrive" && !this.#admission.arrive(from, hs)) {
@@ -477,29 +524,43 @@ export class WailsNetworkAdapter extends NetworkAdapter {
       this.#acceptHandshake(from, hs);
       return;
     }
-    let message = msg as Message;
+    const message = msg as Message;
     if (message.type === "ephemeral") {
       const rewritten = this.#admission.ephemeral(from, message);
       if (!rewritten) {
         this.#drop("ephemeral rate or count");
         return;
       }
-      message = rewritten;
+      // Never held: a cursor for a document still loading is dropped (its rate budget is already spent).
+      if (!message.documentId || this.#isReady(message.documentId)) this.#deliver(rewritten);
+      return;
     }
-    if (message.documentId && !(this.#opts.ready?.(message.documentId) ?? true)) {
-      if (message.type === "ephemeral") return;
-      if (!this.#admission.hold(from, message)) {
-        this.#drop("hold queue overflow");
-        clearTimeout(this.#pendingTimers.get(from));
-        this.#pendingTimers.delete(from);
-        this.#scheduleReset(from);
-        if (this.#announced.delete(from)) this.#gone(from);
-        return;
-      }
-      this.#opts.load?.(message.documentId);
+    const doc = message.documentId;
+    if (!doc) {
+      this.#deliver(message);
+      return;
+    }
+    // AH-4: the pair's decidable held messages go first, in order; the frame then waits behind
+    // any still held, as an undecided one or one for a document not ready does.
+    if (this.#admission.holds(from, doc)) this.#judge(from, doc);
+    if (parsed.undecided || this.#admission.holds(from, doc) || !this.#isReady(doc)) {
+      this.#hold(from, message, !parsed.undecided);
       return;
     }
     this.#deliver(message);
+  }
+
+  /** Holds a message; past the hold's bounds the peer is reset with a cooldown (AH-3). */
+  #hold(from: PeerId, message: Message, admitted: boolean): void {
+    if (!this.#admission.hold(from, message)) {
+      this.#drop("hold queue overflow");
+      clearTimeout(this.#pendingTimers.get(from));
+      this.#pendingTimers.delete(from);
+      this.#scheduleReset(from);
+      if (this.#announced.delete(from)) this.#gone(from);
+      return;
+    }
+    if (admitted && message.documentId) this.#opts.load?.(message.documentId);
   }
 
   #scheduleReset(from: PeerId): void {
@@ -539,7 +600,9 @@ export class WailsNetworkAdapter extends NetworkAdapter {
     this.#announce(from, hs);
   }
 
+  /** Hands a message to the repo: only then is it counted as received (AH-2). */
   #deliver(msg: Message): void {
+    if (isSyncData(msg.type)) bump(this.#syncRecv, msg.senderId);
     this.#hear(msg);
     const checked = this.#enforce(msg as Message);
     if (checked) this.emit("message", checked);

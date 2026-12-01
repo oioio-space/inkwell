@@ -44,7 +44,18 @@ export type Context = {
   announced: boolean;
   admitted: ReadonlySet<string>;
   admittedFn?: (id: string) => boolean;
+  /**
+   * Whether the admitted set is known (AH-5). While it is not, a `sync`, `request` or
+   * `doc-unavailable` for a document outside it is undecided rather than refused (AH-1). Absent
+   * means known: nothing is held.
+   */
+  known?: boolean;
 };
+/**
+ * A message that passed every check. `undecided` (AH-1): its document is outside the admitted set
+ * while that set is not known yet, so it is held until the set is, then judged.
+ */
+export type Parsed = { message: Handshake | Message; undecided: boolean };
 const plain = (v: unknown): v is Record<string, unknown> =>
   v !== null &&
   typeof v === "object" &&
@@ -114,7 +125,7 @@ function admitEphemeral(data: Uint8Array): Uint8Array | undefined {
   }
 }
 /** Decode untrusted bytes without retaining extra fields or peer metadata. */
-export function parsePeerMessage(payload: Uint8Array, c: Context): Handshake | Message | undefined {
+export function parsePeerMessage(payload: Uint8Array, c: Context): Parsed | undefined {
   try {
     let v: unknown;
     try {
@@ -141,27 +152,27 @@ export function parsePeerMessage(payload: Uint8Array, c: Context): Handshake | M
           !isValidAutomergeUrl(url))
       )
         return;
-      return {
+      const message: Handshake = {
         type,
         senderId: senderId as PeerId,
         targetId: targetId as PeerId,
         peerMetadata: { isEphemeral: true },
         ...(url ? { projectUrl: url as NonNullable<Handshake["projectUrl"]> } : {}),
       };
+      return { message, undecided: false };
     }
     if (!["sync", "request", "ephemeral", "doc-unavailable"].includes(type as string)) return;
     const documentId = own(v, "documentId");
-    if (
-      !c.announced ||
-      !id(documentId) ||
-      !(c.admittedFn ? c.admittedFn(documentId) : c.admitted.has(documentId))
-    )
-      return;
+    if (!c.announced || !id(documentId)) return;
+    const admitted = c.admittedFn ? c.admittedFn(documentId) : c.admitted.has(documentId);
+    // An ephemeral message is never held: not admitted, it goes before any rate budget (AH-1).
+    if (!admitted && (type === "ephemeral" || c.known !== false)) return;
+    const undecided = !admitted;
     const base = { type, senderId, targetId, documentId };
-    if (type === "doc-unavailable") return base as Message;
+    if (type === "doc-unavailable") return { message: base as Message, undecided };
     const data = own(v, "data");
     if (!(data instanceof Uint8Array)) return;
-    if (type !== "ephemeral") return { ...base, data } as Message;
+    if (type !== "ephemeral") return { message: { ...base, data } as Message, undecided };
     const sessionId = own(v, "sessionId"),
       count = own(v, "count");
     if (
@@ -172,9 +183,10 @@ export function parsePeerMessage(payload: Uint8Array, c: Context): Handshake | M
       data.length > 1024
     )
       return;
-    const admitted = admitEphemeral(data);
-    if (!admitted) return;
-    return { ...base, data: admitted, sessionId, count } as unknown as Message;
+    const ephemeralData = admitEphemeral(data);
+    if (!ephemeralData) return;
+    const message = { ...base, data: ephemeralData, sessionId, count } as unknown as Message;
+    return { message, undecided: false };
   } catch {
     return;
   }
@@ -186,9 +198,26 @@ type Peer = {
   session?: string;
   count: number;
   pending?: unknown;
+  /** Held messages, oldest first, with their charged bytes and their count per document. */
   queue: Message[];
   bytes: number;
+  perDoc: Map<string, number>;
 };
+/** The hold's bounds (spec §9.4, AH-3): per (peer, document), per peer in count, in bytes. */
+export const HOLD_PER_DOC = 4;
+/** Four messages for each document the admitted set may hold (257). */
+export const HOLD_COUNT = 4 * 257;
+export const HOLD_BYTES = 8 * 1024 * 1024;
+/** What a held message costs at least, so an empty one still counts against HOLD_BYTES. */
+export const HOLD_FLOOR = 1024;
+/** The largest frame (a lone held message may exceed HOLD_BYTES). */
+const MAX_FRAME = 64 * 1024 * 1024;
+/** What the hold charges for a message. */
+function holdCost(m: Message): number {
+  return Math.max(m.data?.byteLength ?? 0, HOLD_FLOOR);
+}
+/** What becomes of a held message for a document: delivered, refused, or kept for later. */
+export type Verdict = "deliver" | "refuse" | "keep";
 /** Per authenticated peer budgets and cooldowns outlive link resets. */
 export class Admission {
   #peers = new Map<string, Peer>();
@@ -221,6 +250,7 @@ export class Admission {
         count: 0,
         queue: [],
         bytes: 0,
+        perDoc: new Map(),
       };
       this.#peers.set(id, p);
     }
@@ -246,11 +276,13 @@ export class Admission {
     p.pending = undefined;
     this.reset(id);
   }
+  #empty(p: Peer): void {
+    p.queue = [];
+    p.bytes = 0;
+    p.perDoc.clear();
+  }
   clearQueues(): void {
-    for (const p of this.#peers.values()) {
-      p.queue = [];
-      p.bytes = 0;
-    }
+    for (const p of this.#peers.values()) this.#empty(p);
   }
   ephemeral(id: string, msg: Message): Message | undefined {
     const p = this.#peer(id);
@@ -285,44 +317,70 @@ export class Admission {
     if (!p) return;
     delete p.session;
     p.count = 0;
-    p.queue = [];
-    p.bytes = 0;
+    this.#empty(p);
   }
+  /**
+   * Holds a message for a document (AH-3): at most HOLD_PER_DOC per document, HOLD_COUNT and
+   * HOLD_BYTES per peer, each message charged at least HOLD_FLOOR. Past a bound the queue is
+   * emptied and the peer enters the doubling cooldown (30 s to 600 s); the answer is then false.
+   */
   hold(id: string, msg: Message): boolean {
     if (this.blocked(id)) return false;
     const p = this.#peer(id);
     if (!p) return false;
-    const bytes = msg.data?.byteLength ?? 0;
+    const doc = msg.documentId ?? "";
+    const cost = holdCost(msg);
+    const perDoc = p.perDoc.get(doc) ?? 0;
     if (
-      p.queue.filter((m) => m.documentId === msg.documentId).length >= 4 ||
-      (p.queue.length > 0 && p.bytes + bytes > 8 * 1024 * 1024) ||
-      bytes > 64 * 1024 * 1024
+      perDoc >= HOLD_PER_DOC ||
+      p.queue.length >= HOLD_COUNT ||
+      (p.queue.length > 0 && p.bytes + cost > HOLD_BYTES) ||
+      // A lone message above the frame limit resets at once; smaller ones count against the byte bound.
+      (msg.data?.byteLength ?? 0) > MAX_FRAME
     ) {
-      p.queue = [];
-      p.bytes = 0;
+      this.#empty(p);
       const delay = Math.min(600000, (this.#cooldowns.get(id)?.delay ?? 15000) * 2);
       // Every cooldown belongs to a member and is pruned on departure.
       this.#cooldowns.set(id, { until: this.now() + delay, delay });
       return false;
     }
     p.queue.push(msg);
-    p.bytes += bytes;
+    p.bytes += cost;
+    p.perDoc.set(doc, perDoc + 1);
     return true;
   }
   held(id: string): number {
     return this.#peers.get(id)?.queue.length ?? 0;
   }
-  drain(id: string, ready: (doc: string) => boolean): Message[] {
+  /** Whether a message of the peer for the document is held (AH-4). */
+  holds(id: string, doc: string): boolean {
+    return (this.#peers.get(id)?.perDoc.get(doc) ?? 0) > 0;
+  }
+  /**
+   * Judges the peer's held messages (AH-2): `judge` gives each document's verdict, asked once per
+   * document, so the order of each document's messages is kept. What leaves the queue releases its
+   * bytes; the messages to deliver and the refused ones come back in queue order.
+   */
+  /** `judge` is asked at most once per document per call; its verdict holds for all that document's messages. */
+  drain(id: string, judge: (doc: string) => Verdict): { deliver: Message[]; refused: Message[] } {
+    const out = { deliver: [] as Message[], refused: [] as Message[] };
     const p = this.#peers.get(id);
-    if (!p) return [];
-    const out: Message[] = [];
+    if (!p) return out;
+    const verdicts = new Map<string, Verdict>();
     p.queue = p.queue.filter((m) => {
-      if (m.documentId && ready(m.documentId)) {
-        out.push(m);
-        p.bytes -= m.data?.byteLength ?? 0;
-        return false;
+      const doc = m.documentId ?? "";
+      let verdict = verdicts.get(doc);
+      if (verdict === undefined) {
+        verdict = judge(doc);
+        verdicts.set(doc, verdict);
       }
-      return true;
+      if (verdict === "keep") return true;
+      (verdict === "deliver" ? out.deliver : out.refused).push(m);
+      p.bytes -= holdCost(m);
+      const left = (p.perDoc.get(doc) ?? 1) - 1;
+      if (left > 0) p.perDoc.set(doc, left);
+      else p.perDoc.delete(doc);
+      return false;
     });
     return out;
   }

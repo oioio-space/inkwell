@@ -118,3 +118,98 @@ Prompt: the session scratch `e2e3b/review-prompt.md`; files reviewed: the plan, 
 10. **minor** — [workspace.svelte.ts:523, 612-620](frontend/src/workspace/workspace.svelte.ts#L612-L620) and [2026-12-01-e2e3b-admission-hold.md:58-59](docs/plans/2026-12-01-e2e3b-admission-hold.md#L58-L59):
     **Problem:** If `bindScope(admitted, adapter)` is registered after `workspace.svelte.ts:613-620`, `repo.shareConfigChanged()` runs before `adapter.scopeChanged()` disconnects peers on an epoch change, and `stop()` (`line 523`) currently tracks only one `#offScope` callback.
     **Fix:** Specify installing `bindScope` before `shareConfigChanged`/`loader.ensure` and unsubscribing both in `#offScope`.
+
+## Code review after the smoke (OpenRouter, deepseek/deepseek-v4-pro, scripts/review-or.py, 2026-12-01)
+
+Gemini's quota was spent (resets in 7 days); the fallback of method v2. Cost: 0.058 + about 0.09 USD (a first call cut by its reasoning budget).
+
+# Code Review Findings for E2E3b
+
+## Finding 1 (Major) – `frontend/src/net/WailsNetworkAdapter.ts` (≈ line 505–510)
+**Problem:** In `#receiveMessage`, the early ephemeral delivery path
+```ts
+if (!message.documentId || this.#isReady(message.documentId)) this.#deliver(rewritten);
+return;
+```
+delivers an ephemeral message only if the document is ready, otherwise the message is silently dropped.
+The plan declares (AH‑1) that an ephemeral for a *not admitted* document is dropped before any rate budget is spent, but it does **not** explicitly drop an ephemeral for an *admitted‑but‑not‑ready* document. The old code behaved identically (direct return), so this is not a regression. However, the comment `// Never held: …` is ambiguous about the budget consumption: the budget **has already been spent** inside `this.#admission.ephemeral(from, message)`, so a peer’s ephemeral budget is consumed even though the message is discarded. This is the existing behaviour, but it should be clearly documented that ephemeral for a not‑ready document consumes budget and is dropped.
+
+**Fix:** Add a short comment explaining that the budget is spent before the readiness check, e.g. `// Budget consumed; drop if not ready (never held).`
+
+---
+
+## Finding 2 (Major) – `frontend/src/net/WailsNetworkAdapter.ts` (≈ line 490–500)
+**Problem:** The `#judge(peer, doc?)` path uses
+```ts
+const { deliver, refused } = this.#admission.drain(peer, (d) =>
+  doc === undefined || d === doc ? this.#verdict(d) : "keep",
+);
+```
+When `doc` is specified (the receive‑path judge), messages for **other** documents are kept (`"keep"`), even if they are already decidable (admitted and ready). This means that a held message for a ready document may be left in the queue until the next full `drain()` (triggered by a scope change or loader completion). The plan’s AH‑4 only mandates judging the pair’s messages on frame arrival, so this is **correct**, but it introduces a non‑obvious latency: a ready message for a different document will not be delivered until the next epoch change or loader callback, possibly delaying the sync indicator.
+
+**Fix:** No change required, but consider augmenting `drain` to also flush other ready documents when a frame for a specific pair is received, to reduce unnecessary delays. Alternatively, document this behaviour explicitly.
+
+---
+
+## Finding 3 (Minor) – `frontend/src/net/admission.ts` (line `HOLD_FLOOR` usage)
+**Problem:** The `holdCost` function charges `HOLD_FLOOR` (1024) for every message, including those with a very small payload. This matches the spec’s floor, but when a message is later delivered or refused, the same `holdCost` is used to release bytes. The byte accounting is consistent.
+However, the overflow condition `(msg.data?.byteLength ?? 0) > MAX_FRAME` still uses the raw byte length without the floor, so a single message just above `MAX_FRAME` triggers an immediate reset, while a series of small messages that cumulatively exceed the byte bound may be held until the bound is hit. This asymmetry is by design (a lone message may exceed the byte bound), but it is easy to miss.
+
+**Fix:** Add a short comment next to the `MAX_FRAME` check explaining the lone‑message exception.
+
+---
+
+## Finding 4 (Minor) – `frontend/src/net/scope.ts` (`bindScope` ordering)
+**Problem:** The `bindScope` listener fires **before** the workspace’s share/loader listener on the same `onChange`. This guarantees that the adapter drains held messages before the loader starts ensuring new documents. Consequently, a held undecided message for a newly‑admitted document will remain “kept” after `drain` because ready returns false, and it will be delivered only later when the loader finishes and triggers `drain()` again. The design is correct but adds a full drain‑keep‑redrain cycle for every such message.
+
+**Fix:** Consider calling `loader.ensure(id)` synchronously before draining, or within the `drain` callback for still‑held messages. Not required for correctness.
+
+---
+
+## Finding 5 (Minor) – `frontend/src/net/WailsNetworkAdapter.ts` (≈ line 530–535)
+**Problem:** The `scopeChanged()` method clears `#heard` but does **not** reset the `syncRecv` counters. The plan states “what was heard concerned the old one”; clearing `#heard` is sufficient for the protocol, but the accumulated receive counters now span epochs and may confuse diagnostics.
+
+**Fix:** Reset `syncRecv` inside `scopeChanged()` to keep per‑epoch statistics clean.
+
+```ts
+this.#syncRecv = new Map();
+```
+
+---
+
+## Finding 6 (Minor) – `frontend/src/net/admission.ts` (`drain` verdict cache)
+**Problem:** The `drain` method caches the `Verdict` for each document in a local `verdicts` map to avoid calling the `judge` function repeatedly. While the adapter’s `judge` is pure, a caller that passes a stateful function could receive stale verdicts for the same document within one drain. The implementation is safe as used, but the documentation of `drain` does not warn that the judge function may be called at most once per document.
+
+**Fix:** Add a JSDoc note that `judge` is called at most once per document and the result is reused.
+
+---
+
+## Finding 7 (Minor) – `frontend/src/net/admission.ts` (`holdCost` with undefined data)
+**Problem:** For `doc-unavailable` messages (which lack a `data` field), `holdCost` evaluates `m.data?.byteLength ?? 0` → 0, then `Math.max(0, HOLD_FLOOR)` → `HOLD_FLOOR`. This correctly applies the floor. However, TypeScript may infer `m.data` as `Uint8Array | undefined`, making the `??` work. No runtime issue.
+
+**Fix:** None.
+
+---
+
+## Finding 8 (Minor) – `frontend/src/net/admission-hold.test.ts` test `E2E3b-T3`
+**Problem:** The test for AH‑3 creates an `Admission` with `now = 0` and never advances `now` between operations. The overflow cooldown’s `until` is set to `0 + delay`, so `retryAfter` (likely `until - now`) returns the full delay. This works, but if the `Admission` implementation later changes to use `Date.now()` internally, the test will become time‑sensitive.
+
+**Fix:** Advance `now` to a realistic value (e.g., `1_000_000`) to make the test robust against future changes.
+
+---
+
+## Finding 9 (Minor) – `frontend/src/net/WailsNetworkAdapter.ts` (≈ line 460–470)
+**Problem:** When `scopeChanged()` restarts sessions, it iterates over `[...this.#announced]`, deleting each peer and sending an `arrive` handshake. If a peer’s old `welcome` (from the previous session) arrives after the deletion, `#acceptHandshake` will treat it as a new peer and add it back, potentially causing the repo to have two overlapping sync states for the same peer. The existing handshake logic likely guards against this by checking the project URL; however, the window exists and could lead to a transient duplicate entry.
+
+**Fix:** In `#acceptHandshake`, ensure that duplicate peers are handled idempotently (the existing `announced` set and `#gone`/`#arrive` logic may already do this). Verify with a test.
+
+---
+
+## Finding 10 (Minor) – `frontend/src/net/admission.ts` `clearQueues` vs `#empty`
+**Problem:** `clearQueues()` and the overflow reset both call `this.#empty(p)`, which resets `p.queue`, `p.bytes`, and `p.perDoc`. However, `clearQueues` does **not** clear the cooldown timer for the peer. If an epoch change occurs while a peer is in cooldown, the cooldown map still holds the entry, and the peer will remain blocked until it expires, even though its queue is empty. The plan says “held messages never outlive their peer’s session”, and an epoch change should drop any cooldown as part of the restart. The current `scopeChanged` does not call `forget` to clear the cooldown.
+
+**Fix:** In `clearQueues`, also call `this.forget(id)` for each peer, or in `scopeChanged`, iterate over `#admission` peers and forget cooldowns.
+
+---
+
+These ten findings cover the most significant deviations, edge cases, and documentation gaps. No blocker was identified: the implementation fulfills AH‑1 through AH‑6 and matches the model within the stated bounds.

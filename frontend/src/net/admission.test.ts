@@ -30,8 +30,8 @@ const binaryString = fc.string({ unit: "binary" });
 const encodeValid = (v: unknown) => encodeCBOR(v as CBORValue);
 /** Encodes an arbitrary JS value as CBOR (may produce invalid CBOR per §9.2.1). */
 const encodeArbitrary = (v: unknown) => arbitraryEncode(v);
-const parseValid = (v: unknown) => parsePeerMessage(encodeValid(v), context);
-const parseArbitrary = (v: unknown) => parsePeerMessage(encodeArbitrary(v), context);
+const parseValid = (v: unknown) => parsePeerMessage(encodeValid(v), context)?.message;
+const parseArbitrary = (v: unknown) => parsePeerMessage(encodeArbitrary(v), context)?.message;
 it.each([
   null,
   undefined,
@@ -333,7 +333,7 @@ it("7 byte limit, MaxFrame exception, isolation and exponential reset cooldown",
   expect(a.hold("honest", { ...request, data: new Uint8Array(64 * 1024 * 1024) } as never)).toBe(
     true,
   );
-  expect(a.drain("honest", () => true)).toHaveLength(1);
+  expect(a.drain("honest", () => "deliver").deliver).toHaveLength(1);
   for (let attempt = 0; attempt < 7; attempt++) {
     now += 600000;
     a.forget("bad");

@@ -2240,8 +2240,8 @@ Un message de document n'atteint le `Repo` qu'après **toutes** ces étapes, dan
 1. **profil** (§9.2.1), **schéma et contexte** (§9.2.3) ;
 2. **admission** : l'émetteur est un appareil membre actif non suspendu (la table des pairs
    de la webview ne contient que des membres) ; `documentId` est dans l'ensemble admis
-   (§4.10), sinon le message est jeté sans réponse (`#not-admitted`) ; budgets de la poignée
-   de main et des éphémères ;
+   (§4.10), sinon le message est jeté sans réponse (`#not-admitted`), sauf s'il est
+   **indécidable** (AH-1 ci-dessous) ; budgets de la poignée de main et des éphémères ;
 3. **couverture** ([ADR 0018], T10) : pour `sync`, `request` et `history-page`, chaque
    modification apportée est une tête attestée (§4.3) par un appareil qui écrit, actuel et non
    suspendu, ou un ancêtre d'une telle tête. Une modification non encore couverte **attend**
@@ -2252,8 +2252,48 @@ Un message de document n'atteint le `Repo` qu'après **toutes** ces étapes, dan
    auteur, 30 s, puis refus et règle H) ;
 5. **`Repo`**.
 
-Un message pour un document admis pas encore chargé **PEUT** attendre (4 par document et par
-pair, 8 Mio par pair) ; au-delà, refus et règle H.
+Un message pour un document admis pas encore chargé **PEUT** attendre, dans la file d'attente
+du pair décrite par AH-3 ; au-delà, la file est vidée et le pair réinitialisé avec une pause
+qui double de 30 s à 600 s (AH-3).
+
+**Message indécidable** (bloc E2E3b ; plan `docs/plans/2026-12-01-e2e3b-admission-hold.md` ;
+modèle [tla/AdmissionHold.tla](tla/AdmissionHold.tla), section « AdmissionHold » de
+[tla/README.md](tla/README.md)). L'ensemble admis d'une époque (une racine) n'est **connu**
+qu'une fois la racine lue : la racine y entre aussitôt, ses variantes seulement après sa
+lecture. Dans cet intervalle, un pair peut déjà synchroniser une variante que les deux
+détiennent avec les mêmes têtes ; la jeter pour de bon laisserait l'indicateur sur
+« Vérification… », car Automerge ne renvoie rien quand les têtes sont égales.
+
+- **AH-1** Un message `sync`, `request` ou `doc-unavailable`, entièrement validé (émetteur,
+  cible, identifiant de document, données), pour un document absent de l'ensemble admis tant
+  que cet ensemble n'est pas encore connu, est **indécidable** : il **DOIT** être mis en
+  attente, non refusé. Un `ephemeral` pour un document non admis est jeté aussitôt, avant toute
+  dépense de budget ; il n'est jamais mis en attente.
+- **AH-2** Une fois l'ensemble connu, chaque message en attente est jugé : admis, il est remis
+  au `Repo` quand son document est prêt (l'attente ci-dessus le garde jusque-là) ; jamais
+  admis, il est jeté sans réponse, compté `not admitted`, et ses octets sont libérés. Seul un
+  message remis compte comme reçu. Un message refusé alors que l'ensemble est déjà connu est
+  jeté aussitôt, comme à l'étape 2.
+- **AH-3** Une file d'attente par pair, à trois bornes : 4 messages par document, 8 Mio par
+  pair, chaque message comptant au moins 1 Kio (un message vide coûte ce plancher), et
+  4 × 257 messages par pair (l'ensemble admis compte au plus 257 documents). Un dépassement
+  vide la file et réinitialise le pair avec la pause qui double (30 s à 600 s) ; les messages
+  en attente ne survivent jamais à la session de leur pair.
+- **AH-4** Ordre par (pair, document) : quand une trame arrive pour un couple qui a des
+  messages en attente, ceux d'entre eux qui sont décidables sont jugés d'abord (remis ou
+  refusés, dans l'ordre) ; la trame n'est remise directement que s'il n'en reste aucun en
+  attente, sinon elle attend derrière eux. Le jugement a lieu aussi dans la tâche même du
+  changement de l'ensemble admis, et quand le chargeur rend un document prêt.
+- **AH-5** L'ensemble commence non connu. Il devient connu après la première lecture de la
+  racine de l'époque, ou dès qu'aucune racine ne sera lue dans cette époque : l'ouverture
+  échoue, le démarrage se termine sans ouvrir de racine (une invitation en attente, un projet
+  absent, une racine à remplacer), ou l'espace de travail s'arrête — connu avec la racine
+  seule, ou vide. L'échec tardif d'une ouverture plus ancienne ne règle jamais une époque plus
+  récente.
+- **AH-6** Un changement d'époque (une nouvelle racine) jette ce qui est en attente et ce qui a
+  été entendu, et redémarre la session de synchronisation avec chaque pair annoncé (comme une
+  nouvelle arrivée, qui annonce le nouveau projet), si bien qu'un document que les deux
+  détiennent déjà avec les mêmes têtes est proposé de nouveau.
 
 ### 9.5 Éphémère
 

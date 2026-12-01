@@ -299,8 +299,8 @@ clause = "C4"
 why = "the adapter announces a peer as gone and back on every message received from it, which resets the sync state: sync messages multiply and never stop"
 [[mutant.edit]]
 file = "frontend/src/net/WailsNetworkAdapter.ts"
-before = "    this.#deliver(message);\n  }\n\n  #scheduleReset"
-after = "    if (this.#announced.has(from)) {\n      this.emit(\"peer-disconnected\", { peerId: from });\n      this.emit(\"peer-candidate\", { peerId: from, peerMetadata: {} });\n    }\n    this.#deliver(message);\n  }\n\n  #scheduleReset"
+before = "    this.#deliver(message);\n  }\n\n  /** Holds a message; past"
+after = "    if (this.#announced.has(from)) {\n      this.emit(\"peer-disconnected\", { peerId: from });\n      this.emit(\"peer-candidate\", { peerId: from, peerMetadata: {} });\n    }\n    this.#deliver(message);\n  }\n\n  /** Holds a message; past"
 
 [[mutant]]
 id = "RL1a"

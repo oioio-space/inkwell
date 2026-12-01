@@ -1,0 +1,53 @@
+# E2E3b code mutants (gates/E2E3b.toml, criterion « code-mutants »): each breaks one rule of
+# docs/plans/2026-12-01-e2e3b-admission-hold.md, is applied in a temporary copy of frontend/ (anchor
+# found exactly once in its file), and must be killed by its own rule's test in
+# src/net/admission-hold.test.ts or src/net/scope.test.ts.
+
+[[mutant]]
+id = "M1"
+rule = "AH-1: an undecided message is dropped instead of held (the defect's old behaviour)"
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = "    if (!parsed) {\n"
+replacement = "    if (!parsed || parsed.undecided) {\n"
+
+[[mutant]]
+id = "M2"
+rule = "AH-2: the set is judged before it is known (known from the start)"
+file = "frontend/src/net/scope.ts"
+anchor = "    return this.#known;\n"
+replacement = "    return true;\n"
+
+[[mutant]]
+id = "M3"
+rule = "AH-4: a frame is delivered past an older held message of its pair"
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = "    if (this.#admission.holds(from, doc)) this.#judge(from, doc);\n    if (parsed.undecided || this.#admission.holds(from, doc) || !this.#isReady(doc)) {\n"
+replacement = "    if (parsed.undecided || !this.#isReady(doc)) {\n"
+
+[[mutant]]
+id = "M4"
+rule = "AH-3: no per-peer count bound"
+file = "frontend/src/net/admission.ts"
+anchor = "      p.queue.length >= HOLD_COUNT ||\n"
+replacement = "      false ||\n"
+
+[[mutant]]
+id = "M5"
+rule = "AH-3: no byte floor (an empty message costs nothing)"
+file = "frontend/src/net/admission.ts"
+anchor = "  return Math.max(m.data?.byteLength ?? 0, HOLD_FLOOR);\n"
+replacement = "  return m.data?.byteLength ?? 0;\n"
+
+[[mutant]]
+id = "M6"
+rule = "AH-5: known never settles when the root cannot be read (openScope)"
+file = "frontend/src/net/scope.ts"
+anchor = "    admitted.settle(epoch);\n    throw error;\n"
+replacement = "    throw error;\n"
+
+[[mutant]]
+id = "M7"
+rule = "AH-6: no session restart on an epoch change"
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = "    for (const peer of [...this.#announced]) this.#restart(peer);\n"
+replacement = "    // mutant M7: the sessions are not restarted\n"
