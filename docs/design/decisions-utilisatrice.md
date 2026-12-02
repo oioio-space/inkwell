@@ -294,3 +294,6 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   dépôt, publiée sur `ghcr.io/oioio-space`, et épinglée par empreinte dans `ci.yml` ; plus aucun apt pendant les tests.
   Choisie après deux tours de cache apt (CI3h, CI3k) restés exposés à des miroirs lents et à des images mélangées.
   Écartés : continuer le cache apt, épingler les images des runners.
+- **L'image est publique** (2026-12-02) : comme le dépôt ; téléchargements sans connexion pour les forks et les essais
+  locaux. Décision irréversible (un paquet GHCR rendu public ne redevient pas privé) ; l'image ne contient ni secret ni
+  code privé. Écarté : privée (forks et essais locaux authentifiés).
