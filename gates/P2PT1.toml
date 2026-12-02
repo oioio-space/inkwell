@@ -1,0 +1,154 @@
+# P2PT1 (standard tier, test defect): the « kept two circuits » arm of TestUpgradeLateLinkClosed stages its scene by
+# construction (docs/plans/2026-12-02-p2pt1-upgrade-late-arm.md).
+# Defect: upgrade_late_sim_test.go:511 (H-19) asserts that b registers an Outbound direct connection. In 3 of 1440
+# traced runs b's first Dial is cancelled when b's second circuit registers (H-6, spec §8.6), nobody calls while two
+# circuits are held (H-15), b's next call waits H-4's 1 s, and a's libp2p one-shot plain dial lands first (Inbound at
+# b): valid behaviour, the arm asserted one of two legal winners. Not a product defect.
+# Red on main for the right reason: TestUpgradeLateLinkClosed/two_circuits_negative_control and
+# TestUpgradeLateTwoCircuitsSeeds do not exist (go-named, sweep); Options.directDial does not exist (static);
+# gates/P2PT1/RED.md is absent (red-record).
+# Caps: 240 + 300 + 300 + 20 + 120 + 20 + 900 + 60 + 30 = 1990 s <= 2040 s (rule G-1). No nested gate.
+raw_results = ["gates/P2PT1/*", "docs/plans/2026-12-02-p2pt1-upgrade-late-arm.md"]
+max_minutes = 34
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# Go, named, -race: the arm on its seed, the negative control (the scene check rejects a's landing, deterministic
+# red), and the seed sweep once (seeds 1-120), each passed. Top-level alternation: testing's splitRegexp splits on
+# « | » then « / ».
+id = "go-named"
+command = '''set -eu
+mkdir -p .task/p2pt1
+rc=0
+timeout -k 10 300 ./scripts/heavy.sh go test -count=1 -race -timeout=290s -json -run '^TestUpgradeLateLinkClosed$/^(kept_two_circuits|two_circuits_negative_control)$|^TestUpgradeLateTwoCircuitsSeeds$' ./internal/transport/p2p/ > .task/p2pt1/go-named.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["TestUpgradeLateLinkClosed/kept_two_circuits", "TestUpgradeLateLinkClosed/two_circuits_negative_control",
+        "TestUpgradeLateTwoCircuitsSeeds"]
+passed, failed, seeds = set(), set(), 0
+for line in pathlib.Path(".task/p2pt1/go-named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(e, dict) or not e.get("Test"):
+        continue
+    if e.get("Action") == "pass":
+        passed.add(e["Test"])
+        seeds += e["Test"].startswith("TestUpgradeLateTwoCircuitsSeeds/seed")
+    elif e.get("Action") == "fail":
+        failed.add(e["Test"])
+bad = [n for n in need if n not in passed]
+if bad or failed or seeds != 120 or sys.argv[1] != "0":
+    sys.exit(f"P2PT1 go-named: exit {sys.argv[1]}, not passed {bad}, failed {sorted(failed)[:5]}, seeds passed {seeds}/120")
+PY'''
+
+[[criteria]]
+# The sweep: seeds 1-120 x 4 repeats = 480 runs, zero failures (the old arm failed 3 of 1440 traced runs).
+id = "sweep"
+command = '''set -eu
+mkdir -p .task/p2pt1
+rc=0
+timeout -k 10 300 ./scripts/heavy.sh go test -count=4 -timeout=290s -json -run '^TestUpgradeLateTwoCircuitsSeeds$' ./internal/transport/p2p/ > .task/p2pt1/sweep.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ok = bad = 0
+fails = []
+for line in pathlib.Path(".task/p2pt1/sweep.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(e, dict) or not str(e.get("Test", "")).startswith("TestUpgradeLateTwoCircuitsSeeds/seed"):
+        continue
+    if e.get("Action") == "pass":
+        ok += 1
+    elif e.get("Action") == "fail":
+        bad += 1
+        fails.append(e["Test"])
+if ok != 480 or bad or sys.argv[1] != "0":
+    sys.exit(f"P2PT1 sweep: exit {sys.argv[1]}, {ok}/480 passed, {bad} failed {fails[:5]}")
+print(f"P2PT1 sweep: {ok}/480 passed")
+PY'''
+
+[[criteria]]
+# The one production seam is a test seam: Options.directDial is declared in node.go and assigned only in export_test.go
+# (no other Go file of internal/ assigns it or sets it in a literal). The scene's behaviour is asserted in the tests.
+id = "static"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+decl = re.compile(r"^\s*directDial\s+func\(", re.M)
+assign = re.compile(r"\.directDial\s*=[^=]|\bdirectDial\s*:")
+bad, declared, setters = [], False, []
+for f in sorted(pathlib.Path("internal").rglob("*.go")):
+    text = f.read_text(errors="replace")
+    if f.as_posix() == "internal/transport/p2p/node.go" and decl.search(text):
+        declared = True
+    for m in assign.finditer(text):
+        where = f"{f}:{text.count(chr(10), 0, m.start()) + 1}"
+        (setters if f.as_posix() == "internal/transport/p2p/export_test.go" else bad).append(where)
+if not declared:
+    bad.append("node.go declares no Options.directDial")
+if not setters:
+    bad.append("export_test.go never sets directDial")
+sys.exit(f"P2PT1 static: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "vet"
+command = '''timeout -k 10 120 ./scripts/heavy.sh go vet ./internal/transport/p2p/'''
+
+[[criteria]]
+# The diagnosis, recorded (the reproducible red is the negative control above): RED.md quotes the old arm's failing
+# traces verbatim, three failures in 1440 runs.
+id = "red-record"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/P2PT1/RED.md")
+if not p.is_file():
+    sys.exit("P2PT1 red-record: gates/P2PT1/RED.md is absent")
+text = p.read_text()
+need = ["TestTraceTwoCircuits/55_1", "TestTraceTwoCircuits/44_1", "TestTraceTwoCircuits/108_2", "1440", "H-6",
+        "b DIAL upgrader direct returned failed to dial: context canceled",
+        "a CONNECTED Outbound /ip4/2.2.2.1/udp/8000/quic-v1",
+        "b CONNECTED Inbound /ip4/2.2.1.1/udp/8000/quic-v1",
+        "REPRO: no outbound direct at b"]
+bad = [k for k in need if k not in text]
+sys.exit(f"P2PT1 red-record lacks {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The package's full tests, -race (562 s measured at rest, E2E3er; cap 900 s).
+id = "go-p2p"
+command = '''timeout -k 10 900 ./scripts/heavy.sh go test -count=1 -race -timeout=890s ./internal/transport/p2p/...'''
+
+[[criteria]]
+# A guard: every open item carries a block.
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/P2PT1/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("P2PT1 /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("P2PT1 /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"P2PT1 /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"P2PT1 /simplify review is empty under {heading}")
+PY'''
