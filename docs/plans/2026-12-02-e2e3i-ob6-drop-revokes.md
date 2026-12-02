@@ -16,4 +16,4 @@ before `b.Drop(a.Local())`; a late connection is then refused at b's gate. No pr
 each of 1, 2 and 4 CPUs under -race with no failure; the full p2p package; lint; inventory.
 
 **Residual.** Drop does not stop a dial already in flight; with revocation the gate refuses the late connection,
-except perhaps one whose handshake was approved before the revocation — an unproven window, filed as DROP1.
+except perhaps one whose handshake was approved before the revocation — an unproven window → DROP1.
