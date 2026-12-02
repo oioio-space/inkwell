@@ -12,8 +12,9 @@ import (
 // peerCounts are the failures of the sends to one peer (plan W33, §7).
 type peerCounts struct {
 	// sendFailures counts writes given up, the detector of a broken stream;
-	// resets counts the peer resets after its queue overflowed.
-	sendFailures, resets atomic.Uint64
+	// resyncs counts the resyncs asked after the sync queue overflowed, presenceDrops the presence
+	// messages dropped and owedDrops the sync frames dropped while the peer was owed.
+	sendFailures, resyncs, presenceDrops, owedDrops atomic.Uint64
 }
 
 // countsOf returns the counters of peer, creating them.
@@ -37,9 +38,15 @@ type PeerLink struct {
 	PendingMsgs, PendingBytes int
 	// OldestPending is how long the message being sent has waited, or zero.
 	OldestPending time.Duration
-	// SendFailures counts writes given up and Resets the peer resets after
-	// a queue overflow, since the router started.
+	// SendFailures counts writes given up and Resets the resyncs asked after
+	// a sync queue overflow (the field keeps the name of the wire, spec A.1
+	// Links), since the router started.
 	SendFailures, Resets uint64
+	// PresenceDrops counts the presence messages dropped at their bound
+	// (rule OB-3); it is not on the wire.
+	PresenceDrops uint64
+	// OwedDrops counts the sync frames dropped while the peer was owed a resync (rule OB-5).
+	OwedDrops uint64
 }
 
 // Quality is the level of the link the person is shown: the probe's, unknown while it has no figure
@@ -90,7 +97,8 @@ func (r *Router) Links() []PeerLink {
 			}
 		}
 		if c := counts[i]; c != nil {
-			pl.SendFailures, pl.Resets = c.sendFailures.Load(), c.resets.Load()
+			pl.SendFailures, pl.Resets = c.sendFailures.Load(), c.resyncs.Load()
+			pl.PresenceDrops, pl.OwedDrops = c.presenceDrops.Load(), c.owedDrops.Load()
 		}
 		out = append(out, pl)
 	}

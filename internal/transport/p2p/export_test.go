@@ -562,3 +562,32 @@ func SetAdmitObserve(o *Options, f func(AdmitEvent)) { o.admitObserve = f }
 
 // SetRelayAdmitObserve makes the relay of o tell f of each opening and handshake its admission layer decides on.
 func SetRelayAdmitObserve(o *RelayOptions, f func(AdmitEvent)) { o.admitObserve = f }
+
+// Admitted reports whether the node admits id now: Options.Admit, the stranger window or an allowance.
+func (n *Node) Admitted(who transport.PeerID) bool {
+	id, ok := parseID(who)
+	return ok && n.admitted(id)
+}
+
+// PacedPeers is how many peers have a resync cadence.
+func (n *Node) PacedPeers() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.paced)
+}
+
+// LoseOut loses the outbound stream to who as a transport fault does, with no resync: the peer stays
+// announced and the stream opens again.
+func (n *Node) LoseOut(who transport.PeerID) {
+	id, _ := parseID(who)
+	n.mu.Lock()
+	ps := n.peers[id]
+	var s network.Stream
+	if ps != nil {
+		s = ps.out
+	}
+	n.mu.Unlock()
+	if s != nil {
+		n.outLost(ps, s, false, false, false)
+	}
+}

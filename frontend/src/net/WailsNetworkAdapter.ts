@@ -680,9 +680,9 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   #sendTo(to: PeerId, value: Handshake | Message): void {
     const socket = this.#socket;
     if (!socket || !this.#member(to)) return;
-    socket.send(
-      encodeEnvelope({ kind: Kind.Message, peer: to, payload: encodeCBOR(value as CBORValue) }),
-    );
+    // OB-2: Go tells the two classes apart by the kind, never by looking inside the payload.
+    const kind = value.type === "ephemeral" ? Kind.Presence : Kind.Message;
+    socket.send(encodeEnvelope({ kind, peer: to, payload: encodeCBOR(value as CBORValue) }));
     if (isSyncData(value.type)) {
       bump(this.#syncSent, to);
       this.#shared(to, (value as Message).documentId);

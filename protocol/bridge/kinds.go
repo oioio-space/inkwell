@@ -47,9 +47,15 @@ const (
 	// suspension: Peer is the admin who made it, and Payload is one byte, 1 if
 	// this device was suspended and 0 if it was let back.
 	Suspended Kind = 9
+	// Presence (webview to Go) carries the opaque bytes of an ephemeral
+	// message (a cursor, a selection) to Peer, like Message but in the lossy
+	// class: the router bounds what waits for a peer and drops the excess,
+	// never resetting or resyncing the peer for it (spec §16.3, rule OB-3).
+	// Peer is the destination; Payload is unchanged.
+	Presence Kind = 13
 
 	// Links (Go to webview) reports the state of the link to each peer, see
-	// [EncodeLinks]. Peer is the local device. Kinds 10 to 19 belong to the
+	// [EncodeLinks]. Peer is the local device. Kinds 10 to 19, except 13, belong to the
 	// protocol but are not carried by this package.
 	Links Kind = 20
 )
@@ -75,6 +81,8 @@ func (k Kind) String() string {
 		return "Roles"
 	case Suspended:
 		return "Suspended"
+	case Presence:
+		return "Presence"
 	case Links:
 		return "Links"
 	}

@@ -773,6 +773,8 @@ func generate(dir, casesPath string) {
 	hp, _ := bridge.EncodeHeads(bridge.Heads{Doc: "4NMNnkMhL8jXrdJ9jamS58PAVdXu", Heads: [][32]byte{h1, h2}})
 	env2, _ := bridge.Encode(bridge.Envelope{Kind: bridge.Attest, Peer: hostID, Payload: hp})
 	gv = append(gv, vector{ID: "bridge-attest", Status: "normative", Desc: "Enveloppe Attest (webview → Go) : Heads = len(doc) u16 || doc || têtes.", Decoder: "bridge_envelope", Input: hx(env2), Verdict: "accept"})
+	prs, _ := bridge.Encode(bridge.Envelope{Kind: bridge.Presence, Peer: hostID, Payload: payload})
+	gv = append(gv, vector{ID: "bridge-presence", Status: "normative", Desc: "Enveloppe Presence (kind 13, webview → Go) : message éphémère, charge opaque inchangée, classe avec perte (OB-2, OB-3).", Decoder: "bridge_envelope", Input: hx(prs), Verdict: "accept"})
 	_, err = bridge.Decode(append([]byte{2}, env[1:]...))
 	gv = append(gv, vector{ID: "bridge-bad-version", Status: "normative", Desc: "Version d'enveloppe 2 : refusée.", Decoder: "bridge_envelope", Input: hx(append([]byte{2}, env[1:]...)), Verdict: verdict(err)})
 	msgGen := append(binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, 7), 2), payload...) // session 7, generation 2

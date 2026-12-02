@@ -365,7 +365,7 @@ describe("l'adaptateur demande l'attestation", () => {
       data: new Uint8Array([1]),
     });
     w.adapter.send(outgoing(A.init<Doc>(), new Uint8Array([0x42, 0, 0, 0, 0])));
-    expect(w.kinds()).toEqual([Kind.Message, Kind.Message]);
+    expect(w.kinds()).toEqual([Kind.Presence, Kind.Message]); // OB-2: the ephemeral is kind 13
   });
 
   it("de nouveau après une révocation, avec les dernières têtes", () => {

@@ -2672,11 +2672,33 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 |---|---|---|
 | enveloppe `net` | 64 Mio (limite Wails) ; pair ≤ 64 o | refus |
 | crédit par (pair, époque, voie) | en ligne : fenêtre 4 Mio ; LARGE : 1 objet | violation : session du pont fermée, la webview se recharge |
-| présence | pas de crédit ; 16 par pair coalescées côté Go | la plus ancienne remplacée |
+| présence (kind 13, v1 : webview → Go, OB-2, OB-3) | pas de crédit ; au plus 128 messages et 128 Kio en attente par pair, côté Go | le message qui ne tient pas est jeté et compté, jamais une resynchronisation ni une coupure ; la coalescence par clé vient avec E2E3f |
 | notifications d'état (rôles, attestations, suspension, ensemble admis) | coalescées : dernière valeur par clé | — |
 | `store` | 1026 voies ; page ≤ 1 Mio ; valeur ≤ 32 Mio ; clé ≤ 4 composants de 128 o | refus |
 | `preview` | requête ≤ 1 Kio ; 40 pages ; trame ≤ 48 Mio | refus |
 | `present` | trame ≤ 8 Mio ; 6 fenêtres ; 256 trames / 32 Mio par fenêtre | trame suivante jetée |
+
+**Boîte d'envoi par pair (E2E3e, règles OB-1 à OB-6 ; modèle `tla/BridgeOutbox.tla`).** Le routeur ne juge jamais un
+pair sur la longueur de sa file, ni par un compte ni par une minuterie : une file qui grandit n'est pas un pair qui
+ne lit pas.
+- **OB-1, une seule coupure, dans le transport.** Seul le transport dit « ne lit pas » : sync/1 par
+  `frame.WriteProgress` (90 s sans progrès par écriture de fragment, plus `S/FloorRate`), puis règle L ; sync/2 par SP-4.
+  Le routeur n'attend jamais un pair : les autres pairs ne sont pas retardés.
+- **OB-2, deux classes.** Le routeur les distingue par le kind : 13 Presence (message `ephemeral`) et 3 Message
+  (synchronisation) ; la charge reste opaque et inchangée.
+- **OB-3, la présence est avec perte.** Au plus 128 messages et 128 Kio en attente par pair ; au-delà, le message est
+  jeté et compté, jamais une resynchronisation, jamais compté dans OB-4.
+- **OB-4, la synchronisation est bornée en octets** : 16 Mio de Σ (longueur + 64 o) ; un message trop gros est compté
+  à part, un seul à la fois, et attend seul dans la voie LARGE.
+- **OB-5, au débordement, garder le début et resynchroniser après la vidange** : rien d'admis n'est annulé ; une fois
+  la file vide, l'expéditeur du pair appelle `Resync` (règle L : flux remplacé sur la connexion ouverte, PeerDown puis
+  PeerUp), le flux remplacé étant fermé et non réinitialisé, de sorte que rien de ce qui lui a été écrit n'est perdu chez le
+  pair ; la présence est aussi jetée tant que le pair est dû, pour que la file se vide ; si le transport ne promet pas de
+  PeerDown, le routeur ferme lui-même l'époque (PeerDown puis PeerUp vers la webview) ; Automerge n'envoie alors que ce
+  qui manque au pair, donc le cycle converge.
+- **OB-6, une resynchronisation est cadencée, jamais refusée** : une par pair toutes les 2 s, doublant jusqu'à 60 s dans
+  les 10 minutes (§7.3, règles I et R) ; une demande trop proche s'exécute à la fin de la cadence ; le pair reste
+  connecté et admis, invitation comprise. Une coupure du transport (OB-1) n'est pas cadencée : elle coûte déjà 90 s.
 
 ## 17. Considérations de sécurité
 
@@ -2754,7 +2776,9 @@ l'[ADR 0034] ; l'[inventaire](inventaire.md) relie chaque écart à `fichier:lig
 notables de l'existant : clé non validée (N-1) ; l'adaptateur webview encode avec `encode` de
 `cbor-x` sans réglage (tag 64, refusé par §9.2.1) et décode avec `cbor-x`, qui accepte les clés
 en double (N-12) ; le pointeur de présentation est en flottants (§9.5) ; `handshake` sans
-`targetId`.
+`targetId`. Le pont v1 (E2E3e) suit les règles OB-1 à OB-6 du §16.3 : kind 13 (webview → Go), file de
+présence avec perte, file de synchronisation bornée à 16 Mio, resynchronisation après la vidange et cadencée ; le
+`Reset` du pair par une longueur de file, avec son refus de 2 s à 60 s, n'existe plus (inventaire, R-Reset).
 
 ## 20. Registres
 
@@ -3056,7 +3080,7 @@ enveloppe { version u8 = 1 ; kind u8 ; peer str8 (PeerID, 1–64) ; payload [res
 | 10 | Decide | webview → Go | intention d'admin |
 | 11 | Policy | Go → webview | état plié des décisions |
 | 12 | Credit | les deux | `session u32 ; generation u32 ; lane u8 (0 en ligne, 1 LARGE) ; consumed u64 ; window u32` |
-| 13 | Presence | les deux | message `ephemeral` (sans crédit) |
+| 13 | Presence | les deux ; v1 : webview → Go, implémenté (E2E3e, OB-2) | message `ephemeral` (sans crédit) ; charge opaque inchangée, classe avec perte (§16.3) |
 | 14 | Reset | webview → Go | `session u32 ; generation u32` : la webview demande la règle I |
 | 15 | Sign | webview → Go | lot de (`seq`, `hash`) à signer pour un `epoch` (§4.7) |
 | 16 | Authored | Go → webview | tuples d'auteur vérifiés (§4.7) |

@@ -2,7 +2,6 @@ package bridge_test
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -19,11 +18,7 @@ type gated struct {
 	transport.Transport
 	release  chan struct{}
 	canceled *atomic.Bool // set when a send to "slow" is interrupted
-	dropped  *atomic.Value
 }
-
-// Reset records the peer the router reset.
-func (g gated) Reset(who transport.PeerID) { g.dropped.Store(who) }
 
 func (g gated) Send(ctx context.Context, to transport.PeerID, p []byte) error {
 	if to == "slow" {
@@ -92,39 +87,7 @@ func messages(t *testing.T, nd transport.Transport) []string {
 }
 
 func newGated(t transport.Transport) gated {
-	return gated{Transport: t, release: make(chan struct{}), canceled: new(atomic.Bool), dropped: new(atomic.Value)}
-}
-
-// TestFullQueueResetsThePeer: a peer that does not read fills its queue; the
-// router then drops the message and resets that peer instead of waiting,
-// which would stall every other peer.
-func TestFullQueueResetsThePeer(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		n := memnet.New(1, memnet.Faults{})
-		a, _, fast := n.Join("a"), n.Join("slow"), n.Join("fast")
-		n.Link("a", "slow")
-		n.Link("a", "fast")
-		g := newGated(a)
-		r := newRouter(g, quietLogger())
-		c := newFakeConn(t)
-		serveDone := wait(func() { r.Serve(c) })
-		c.next(t)
-		c.next(t)
-
-		for i := range 200 { // far more than the queue holds
-			c.push(mustEncode(t, bridge.Envelope{Kind: bridge.Message, Peer: "slow", Payload: []byte(fmt.Sprint(i))}))
-		}
-		c.push(mustEncode(t, bridge.Envelope{Kind: bridge.Message, Peer: "fast", Payload: []byte("f1")}))
-		synctest.Wait()
-		if got := messages(t, fast); !slices.Equal(got, []string{"f1"}) {
-			t.Fatalf("fast received %q behind a full queue, want [f1]", got)
-		}
-		if who, _ := g.dropped.Load().(transport.PeerID); who != "slow" {
-			t.Errorf("Reset(%q), want the slow peer reset", who)
-		}
-		c.close()
-		<-serveDone
-	})
+	return gated{Transport: t, release: make(chan struct{}), canceled: new(atomic.Bool)}
 }
 
 // TestPeerDownStopsItsSender: when a peer goes down, the send stuck on it is

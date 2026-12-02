@@ -1,0 +1,81 @@
+# E2E3e code mutants (gates/E2E3e.toml, criterion « code-mutants »): each breaks one rule of
+# docs/plans/2026-12-01-e2e3e-no-count-reset.md and mirrors a mutant of docs/protocol/tla/BridgeOutbox.tla.
+# It is applied through `go test -overlay` (anchor found exactly once in its file, replacement different)
+# and must be killed by its own rule's test (internal/bridge/outbox_test.go, internal/transport/p2p/dial_test.go).
+
+[[mutant]]
+id = "CountReset"
+rule = "OB-1: a count bound on the queue again, as the old outboxDepth (the router judges the peer by a length)"
+file = "internal/bridge/router.go"
+anchor = "if o.sync.bytes+n+msgOverhead > SyncWindow {"
+replacement = "if len(o.q) >= 64 || o.sync.bytes+n+msgOverhead > SyncWindow {"
+
+[[mutant]]
+id = "RouterTimer"
+rule = "OB-1: the router acts on a head that waited a minute (a timer in the router)"
+file = "internal/bridge/router.go"
+anchor = "\tcase droppedOwed:\n\t\tr.countsOf(peer).owedDrops.Add(1)\n\tcase admitted:\n"
+replacement = "\tcase droppedOwed:\n\t\tr.countsOf(peer).owedDrops.Add(1)\n\tcase admitted:\n\t\tif h := o.head.Load(); h != 0 && time.Duration(r.stamp()-h) > time.Minute {\n\t\t\tr.resync(s, peer)\n\t\t}\n"
+
+[[mutant]]
+id = "PresenceAsSync"
+rule = "OB-2: no class, presence goes to the router as sync and is charged to the sync bound"
+file = "internal/bridge/router.go"
+anchor = "r.enqueue(s, e.Peer, e.Payload, classPresence)"
+replacement = "r.enqueue(s, e.Peer, e.Payload, classSync)"
+
+[[mutant]]
+id = "PresenceOverflowResync"
+rule = "OB-3: presence beyond its bound leaves the peer owed a resync"
+file = "internal/bridge/router.go"
+anchor = "\t\t\to.presLost = true\n\t\t\treturn droppedPresence\n"
+replacement = "\t\t\to.presLost = true\n\t\t\to.owed = true\n\t\t\to.wakeUp()\n\t\t\treturn droppedPresence\n"
+
+[[mutant]]
+id = "PresenceUnbounded"
+rule = "OB-3: presence has no bound"
+file = "internal/bridge/router.go"
+anchor = "if o.owed || o.pres.msgs >= PresenceMsgs || o.pres.bytes+n > PresenceBytes {"
+replacement = "if o.owed {"
+
+[[mutant]]
+id = "Unbounded"
+rule = "OB-4: sync has no bound"
+file = "internal/bridge/router.go"
+anchor = "if o.sync.bytes+n+msgOverhead > SyncWindow {"
+replacement = "if false {"
+
+[[mutant]]
+id = "EmptyOnOverflow"
+rule = "OB-5: the admitted prefix is canceled at an overflow"
+file = "internal/bridge/router.go"
+anchor = "r.warn(\"bridge: sync queue full, the peer is resynced once it is drained\", \"peer\", peer)"
+replacement = "r.warn(\"bridge: sync queue full, the peer is resynced once it is drained\", \"peer\", peer)\n\t\to.mu.Lock()\n\t\to.q = nil\n\t\to.mu.Unlock()"
+
+[[mutant]]
+id = "DropSecondLarge"
+rule = "OB-5: a second oversized message is dropped silently, no resync owed"
+file = "internal/bridge/router.go"
+anchor = "\t\t\tif o.large.msgs > 0 {\n\t\t\t\to.owed = true\n\t\t\t\to.wakeUp()\n\t\t\t\treturn overflowed\n\t\t\t}\n"
+replacement = "\t\t\tif o.large.msgs > 0 {\n\t\t\t\treturn droppedOwed\n\t\t\t}\n"
+
+[[mutant]]
+id = "BlockWhenFull"
+rule = "OB-1: the router waits when a queue is full"
+file = "internal/bridge/router.go"
+anchor = "r.warn(\"bridge: sync queue full, the peer is resynced once it is drained\", \"peer\", peer)"
+replacement = "r.warn(\"bridge: sync queue full, the peer is resynced once it is drained\", \"peer\", peer)\n\t\t<-s.ctx.Done()"
+
+[[mutant]]
+id = "UnpacedResync"
+rule = "OB-6: no cadence, a resync runs as soon as asked"
+file = "internal/transport/p2p/node.go"
+anchor = "p.until, p.last = now.Add(p.gap), now"
+replacement = "p.until, p.last = now, now"
+
+[[mutant]]
+id = "RefuseWhileHeld"
+rule = "OB-6: admission reads the cadence, the peer is refused while its resync waits"
+file = "internal/transport/p2p/node.go"
+anchor = "\treturn n.opts.Admit == nil || n.opts.Admit(name) || n.isOpen() || n.isAllowed(p)\n"
+replacement = "\tn.mu.Lock()\n\tpc := n.paced[p]\n\theld := pc != nil && time.Now().Before(pc.until)\n\tn.mu.Unlock()\n\tif held {\n\t\treturn false\n\t}\n\treturn n.opts.Admit == nil || n.opts.Admit(name) || n.isOpen() || n.isAllowed(p)\n"

@@ -513,7 +513,7 @@
     "constants": {}
   },
   {
-    "row": "| présence | pas de crédit ; 16 par pair coalescées côté Go | la plus ancienne remplacée |",
+    "row": "| présence (kind 13, v1 : webview → Go, OB-2, OB-3) | pas de crédit ; au plus 128 messages et 128 Kio en attente par pair, côté Go | le message qui ne tient pas est jeté et compté, jamais une resynchronisation ni une coupure ; la coalescence par clé vient avec E2E3f |",
     "constants": {}
   },
   {

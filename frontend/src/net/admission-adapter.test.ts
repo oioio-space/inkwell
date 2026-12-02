@@ -3,7 +3,7 @@ import { next as A } from "@automerge/automerge";
 import { type PeerId, Repo } from "@automerge/automerge-repo";
 import { type CBORValue, encodeCBOR } from "@inkwell/protocol";
 import { expect, it, vi } from "vitest";
-import { encodeEnvelope, encodeRoles, Kind } from "./envelope";
+import { decodeEnvelope, encodeEnvelope, encodeRoles, Kind } from "./envelope";
 import { inventedIds, peerMessage } from "./testkit";
 import { type SocketLike, WailsNetworkAdapter } from "./WailsNetworkAdapter";
 
@@ -96,6 +96,36 @@ it("5 filters presence before Repo, rewrites one session and drops outbound rela
   expect(x.socket.send).toHaveBeenCalledTimes(before);
   x.adapter.disconnect();
   vi.useRealTimers();
+});
+it("E2E3e-V1 OB-2 an ephemeral message goes out as kind 13 Presence, its payload unchanged", () => {
+  const x = setup();
+  const sent = () =>
+    vi.mocked(x.socket.send).mock.calls.map(([frame]) => decodeEnvelope(frame as Uint8Array));
+  const before = sent().length;
+  const data = encodeCBOR({ __presence: { type: "cursor" } });
+  const ephemeral = {
+    type: "ephemeral",
+    senderId: "me",
+    targetId: "peer",
+    documentId: "doc",
+    sessionId: "s",
+    count: 1,
+    data,
+  };
+  x.adapter.send(ephemeral as never);
+  x.adapter.send({
+    type: "sync",
+    senderId: "me",
+    targetId: "peer",
+    documentId: "doc",
+    data: new Uint8Array([1]),
+  } as never);
+  const [eph, sync] = sent().slice(before);
+  expect(eph?.kind).toBe(Kind.Presence);
+  expect(eph?.peer).toBe("peer");
+  expect(eph?.payload).toEqual(encodeCBOR(ephemeral as never));
+  expect(sync?.kind).toBe(Kind.Message);
+  x.adapter.disconnect();
 });
 it("6 overrides every storageId and throttles forty re-arrives", () => {
   vi.useFakeTimers();

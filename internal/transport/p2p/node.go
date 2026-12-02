@@ -139,17 +139,23 @@ const (
 	maxBuffered = 256 << 20
 )
 
-// hold is the state of a peer that was reset.
-type hold struct {
+// pace is the cadence of the resyncs asked of one peer (rule OB-6, spec §7.3 rules I and R).
+type pace struct {
+	// until is the earliest the next resync may run and last is when the previous one ran;
+	// gap is the cadence the previous one set.
 	until, last time.Time
-	backoff     time.Duration
+	gap         time.Duration
+	// timer is the resync that waits for until, at most one.
+	timer *time.Timer
 }
 
 const (
-	// minResetBackoff is how long a peer that was reset is kept out; it
-	// doubles at each reset within resetMemory of the last, up to maxBackoff.
-	minResetBackoff = 2 * time.Second
-	resetMemory     = 10 * time.Minute
+	// minResyncGap is the cadence of the resyncs of a peer: once per 2 s, doubling at each
+	// resync within resyncMemory of the last, up to maxBackoff (spec §7.3).
+	minResyncGap = 2 * time.Second
+	resyncMemory = 10 * time.Minute
+	// maxResyncGap is the longest cadence (spec §7.3).
+	maxResyncGap = time.Minute
 )
 
 // Options tunes a [Node]. The zero value listens on random ports and admits
@@ -286,10 +292,24 @@ type peerState struct {
 	// upgrading: a goroutine is moving the outbound stream to a direct
 	// connection (or off a duplicate circuit, rule H-15).
 	upgrading bool
-	// retiring is the outbound stream the last move replaced. The next move
-	// waits for its reset or the end of the sync ordering window (P-9), so
-	// the peer holds at most two of our sync streams.
-	retiring network.Stream
+	// retiring holds the outbound streams that were replaced and are being drained: the one a move
+	// replaced (the next move waits for its reset or the end of the sync ordering window, P-9, so
+	// the peer holds at most two of our sync streams) and those a resync closed. A stream in it is
+	// closed by its watcher, never reset: what was written to it must reach the peer.
+	retiring map[network.Stream]struct{}
+	// downs counts the PeerDowns announced for the peer.
+	downs int
+	// resyncOwed: a resync was asked while no stream was open; the next opening announces the
+	// peer down, then up.
+	resyncOwed bool
+}
+
+// retire adds s to the streams being drained.
+func (ps *peerState) retire(s network.Stream) {
+	if ps.retiring == nil {
+		ps.retiring = make(map[network.Stream]struct{})
+	}
+	ps.retiring[s] = struct{}{}
 }
 
 // Node is a libp2p peer; it implements [transport.Transport].
@@ -355,9 +375,9 @@ type Node struct {
 	want map[peer.ID]*wanted
 	// ups are the direct upgraders of the members the node holds a circuit with, wanted or not, and mup
 	// the member loops of those it does not want (upgrade.go); under mu.
-	ups  map[peer.ID]*upgrader
-	mup  map[peer.ID]*memberDrive
-	held map[peer.ID]hold // the peers that were reset, see Reset; under mu
+	ups   map[peer.ID]*upgrader
+	mup   map[peer.ID]*memberDrive
+	paced map[peer.ID]*pace // the cadence of the resyncs of each peer, see Resync; under mu
 	// connecting counts, per peer, the calls of Connect in flight: a reason to keep an outbound direct
 	// connection (H-19, see lateLink). Under mu.
 	connecting map[peer.ID]int
@@ -476,7 +496,7 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		lobbying:   make(map[peer.ID]int),
 		allowed:    make(map[peer.ID]allowance),
 		proofs:     newProofSet(),
-		held:       make(map[peer.ID]hold),
+		paced:      make(map[peer.ID]*pace),
 		found:      make(map[peer.ID]nearbyEntry),
 		heard:      make(map[peer.ID][]ma.Multiaddr),
 		kick:       make(chan struct{}),
@@ -771,9 +791,6 @@ func (n *Node) admitted(p peer.ID) bool {
 	if !ok {
 		return false
 	}
-	if n.isHeld(p) {
-		return false
-	}
 	return n.opts.Admit == nil || n.opts.Admit(name) || n.isOpen() || n.isAllowed(p)
 }
 
@@ -1003,7 +1020,7 @@ func (n *Node) Drop(who transport.PeerID) {
 	}
 	n.unwant(id)
 	n.mu.Lock()
-	delete(n.held, id) // a removed peer is refused by Admit, not by an old backoff
+	n.forgetPaceLocked(id) // a removed peer is refused by Admit, and has no resync to run
 	n.mu.Unlock()
 	_ = n.h.Network().ClosePeer(id)
 	n.forgetAddrs(id)
@@ -1039,40 +1056,96 @@ func (n *Node) forgetAddrs(id peer.ID) {
 	n.h.Peerstore().ClearAddrs(id)
 }
 
-// Reset closes the connections to peer like [Node.Drop], but does not ban it:
-// the peer stays wanted and known, and may reconnect, from either side, once
-// a backoff has passed. The backoff is 2 s, doubling at each reset within ten
-// minutes of the last one, up to a minute. It is for a peer that does not read
-// what it is sent, such as a slow link; use Drop for a suspended or removed
-// member. The peer's PeerDown follows.
-func (n *Node) Reset(who transport.PeerID) {
+// Resync restarts the sync with peer on its open connection, as the failure of a write does (spec
+// rule L): the outbound stream is closed gracefully, so that what was written to it reaches the
+// peer, and replaced, and the peer is announced down, then up when the new stream opens. The peer
+// stays connected and admitted, an invitation included: nothing is refused. The resyncs of a peer
+// are paced (rule OB-6, spec §7.3): one is run at once, a later one waits until 2 s have passed
+// since the previous, 4 s after that one, doubling up to a minute and back to 2 s after ten quiet
+// minutes. It does not block: a resync asked while another waits is that one.
+//
+// It reports whether a PeerDown of the peer follows, or already happened since the ask: false for
+// a peer the node does not know, for itself and for a closed node. With no stream open at the
+// moment (it is being replaced), the next opening announces the peer down, then up.
+func (n *Node) Resync(who transport.PeerID) bool {
 	id, ok := parseID(who)
 	if !ok || id == n.h.ID() {
+		return false
+	}
+	n.mu.Lock()
+	ps := n.peers[id]
+	if n.closed || ps == nil {
+		n.mu.Unlock()
+		return false
+	}
+	p := n.paced[id]
+	if p == nil {
+		p = new(pace)
+		n.paced[id] = p
+	}
+	now := time.Now()
+	switch wait := p.until.Sub(now); {
+	case p.timer != nil: // the one that waits covers this ask
+		n.mu.Unlock()
+	case ps.out == nil: // no stream to replace: the opening that follows is the restart
+		ps.resyncOwed = ps.connected || ps.opening
+		n.mu.Unlock()
+		return ps.resyncOwed
+	case wait > 0:
+		downs := ps.downs
+		p.timer = time.AfterFunc(wait, func() { n.paceFired(id, p, ps, downs) })
+		n.mu.Unlock()
+	default:
+		p.claim(now)
+		s := ps.out
+		n.mu.Unlock()
+		n.retireOut(ps, s)
+	}
+	return true
+}
+
+// claim records a resync run at now and sets the cadence of the next.
+func (p *pace) claim(now time.Time) {
+	switch {
+	case p.gap == 0 || now.Sub(p.last) > resyncMemory:
+		p.gap = minResyncGap
+	default:
+		p.gap = min(2*p.gap, maxResyncGap)
+	}
+	p.until, p.last = now.Add(p.gap), now
+}
+
+// paceFired runs the resync that waited for the end of p's cadence, unless the peer went down
+// since it was asked (the webview started afresh then) or settled.
+func (n *Node) paceFired(id peer.ID, p *pace, ps *peerState, downs int) {
+	n.mu.Lock()
+	if n.closed || n.paced[id] != p || p.timer == nil || n.peers[id] != ps || ps.downs != downs {
+		n.mu.Unlock()
 		return
 	}
-	n.mu.Lock()
-	h := n.held[id]
-	now := time.Now()
-	h.backoff = resetBackoff(h, now)
-	h.until, h.last = now.Add(h.backoff), now
-	n.held[id] = h
-	n.mu.Unlock()
-	_ = n.h.Network().ClosePeer(id)
-}
-
-// resetBackoff is the backoff of the next reset of a peer that was reset as h.
-func resetBackoff(h hold, now time.Time) time.Duration {
-	if h.backoff == 0 || now.Sub(h.last) > resetMemory {
-		return minResetBackoff
+	p.timer = nil
+	p.claim(time.Now())
+	s := ps.out
+	if s == nil { // being replaced: the opening that follows is the restart
+		ps.resyncOwed = ps.connected || ps.opening
 	}
-	return min(2*h.backoff, maxBackoff)
+	n.mu.Unlock()
+	if s != nil {
+		n.retireOut(ps, s)
+	}
 }
 
-// isHeld reports whether p was reset and its backoff has not passed.
-func (n *Node) isHeld(p peer.ID) bool {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return time.Now().Before(n.held[p].until)
+// forgetPaceLocked forgets the cadence of id, and the resync that waits. n.mu is held.
+func (n *Node) forgetPaceLocked(id peer.ID) {
+	if p := n.paced[id]; p != nil && p.timer != nil {
+		p.timer.Stop()
+	}
+	delete(n.paced, id)
+}
+
+// retireOut replaces the outbound stream s of ps, closing it gracefully.
+func (n *Node) retireOut(ps *peerState, s network.Stream) {
+	n.lostOut(ps, s, false, true, false, true)
 }
 
 // Recv returns the next event, blocking until one arrives, ctx is done or
@@ -1139,6 +1212,9 @@ func (n *Node) Close() error {
 		n.closed = true
 		if n.openTimer != nil {
 			n.openTimer.Stop()
+		}
+		for id := range n.paced {
+			n.forgetPaceLocked(id)
 		}
 		n.queue = nil
 		if n.bulk != nil {

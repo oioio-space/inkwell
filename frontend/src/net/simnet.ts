@@ -42,7 +42,8 @@ class SimSocket implements SocketLike {
   }
   send(data: Uint8Array): void {
     const env = decodeEnvelope(data);
-    if (env.kind === Kind.Message) this.net.route(this.peer, env.peer, env.payload.slice());
+    if (env.kind === Kind.Message || env.kind === Kind.Presence)
+      this.net.route(this.peer, env.peer, env.payload.slice());
     else if (env.kind === Kind.Attest) this.net.attest(this.peer, decodeHeads(env.payload));
     // Go drops every other kind from the webview.
   }

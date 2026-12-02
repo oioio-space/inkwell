@@ -20,6 +20,14 @@
       "verdict": "accept"
     },
     {
+      "id": "bridge-presence",
+      "status": "normative",
+      "description": "Enveloppe Presence (kind 13, webview → Go) : message éphémère, charge opaque inchangée, classe avec perte (OB-2, OB-3).",
+      "decoder": "bridge_envelope",
+      "input_hex": "010d34313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c357056a164747970656473796e63",
+      "verdict": "accept"
+    },
+    {
       "id": "bridge-bad-version",
       "status": "normative",
       "description": "Version d'enveloppe 2 : refusée.",

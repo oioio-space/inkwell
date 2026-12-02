@@ -37,6 +37,8 @@ export const Kind = {
   Sealed: 7,
   Roles: 8,
   Suspended: 9,
+  /** Webview to Go: an ephemeral message, lossy class (OB-2, OB-3). */
+  Presence: 13,
   Links: 20,
 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
@@ -75,6 +77,7 @@ const KINDS: ReadonlySet<number> = new Set(Object.values(Kind));
 function carriesPayload(kind: Kind): boolean {
   return (
     kind === Kind.Message ||
+    kind === Kind.Presence ||
     kind === Kind.Attest ||
     kind === Kind.Attested ||
     kind === Kind.Roles ||

@@ -16,9 +16,8 @@ import (
 
 // ProtocolFill is the netsim filler's stream. It exists only in the `-tags server` build, the one the
 // network-simulation tests run (plan C5S, harness 3): typing gives about 8 packets a second, far
-// under the 3000 packets per 30 s window that rule R2 needs, and typing faster trips the bridge's
-// « peer does not read » reset. The filler is a fixed-rate source of packets that goes around the
-// bridge: it carries nothing and changes nothing the product does outside netsim.
+// under the 3000 packets per 30 s window that rule R2 needs. The filler is a fixed-rate source of
+// packets that goes around the bridge: it carries nothing and changes nothing the product does outside netsim.
 const ProtocolFill = "/inkwell/netsim-fill/1.0.0"
 
 // The filler's rate: one 200-byte message every 1/120 s per direction, three times faster during the

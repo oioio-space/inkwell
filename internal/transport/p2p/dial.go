@@ -112,7 +112,6 @@ func (n *Node) Want(peers map[transport.PeerID][]string) {
 			w.known = known
 			continue
 		}
-		delete(n.held, id) // wanted anew (a new pairing): an earlier reset no longer keeps it out
 		ctx, cancel := context.WithCancel(n.ctx)
 		w := &wanted{id: id, known: known, cancel: cancel, wake: make(chan struct{}, 1)}
 		if d := n.mup[id]; d != nil { // its dial loop takes the upgrader over from the member loop, as it is

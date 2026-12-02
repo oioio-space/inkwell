@@ -137,6 +137,10 @@ func (n *Node) openOut(ps *peerState, preferCircuit bool, named network.Conn) {
 	}
 	ps.opening = false
 	ps.out = s
+	if ps.resyncOwed { // a resync was asked while no stream was open (rule OB-5)
+		ps.resyncOwed = false
+		n.announceDownLocked(ps, true)
+	}
 	announced := !ps.up
 	if announced {
 		ps.up = true
@@ -350,9 +354,15 @@ func outEndedByConn(n int, err error, connClosed bool) bool {
 // and up again when the new stream opens, so that the repo layer drops its sync
 // state and sends again what the lost stream carried (spec rule L).
 func (n *Node) outLost(ps *peerState, s network.Stream, refused, resync, preferCircuit bool) {
+	n.lostOut(ps, s, refused, resync, preferCircuit, false)
+}
+
+// lostOut is outLost; with graceful the stream is closed rather than reset, so that the frames
+// already written to it reach the peer (the resync of rule OB-5 loses nothing admitted).
+func (n *Node) lostOut(ps *peerState, s network.Stream, refused, resync, preferCircuit, graceful bool) {
 	n.mu.Lock()
 	if ps.out != s {
-		retiring := ps.retiring == s
+		_, retiring := ps.retiring[s]
 		n.mu.Unlock()
 		if !retiring {
 			_ = s.Reset()
@@ -361,13 +371,16 @@ func (n *Node) outLost(ps *peerState, s network.Stream, refused, resync, preferC
 		// Close frees the predecessor's slot and lets buffered writes flush.
 		_ = s.Close()
 		n.mu.Lock()
-		ps.retiring = nil
+		delete(ps.retiring, s)
 		n.changedLocked()
 		n.mu.Unlock()
 		n.maybeUpgrade(ps)
 		return
 	}
 	ps.out = nil
+	if graceful {
+		ps.retire(s) // watchOut then closes it, as for a move, never resets what it holds
+	}
 	n.changedLocked()
 	if resync && ps.connected && !n.closed {
 		n.announceDownLocked(ps, true)
@@ -378,7 +391,12 @@ func (n *Node) outLost(ps *peerState, s network.Stream, refused, resync, preferC
 	// replacement meanwhile, on that connection or before the slot is free.
 	ps.opening = true
 	n.mu.Unlock()
-	_ = s.Reset()
+	if graceful {
+		_ = s.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_ = s.Close() // flushes what was written, as the retiring path does
+	} else {
+		_ = s.Reset()
+	}
 	if closeConn {
 		_ = s.Conn().Close() // P-16: this connection, never ClosePeer
 	}
@@ -397,6 +415,7 @@ func (n *Node) settleLocked(ps *peerState) {
 	}
 	if n.peers[ps.id] == ps {
 		delete(n.peers, ps.id)
+		n.forgetPaceLocked(ps.id) // nothing left to resync
 	}
 	n.announceDownLocked(ps, false)
 	n.changedLocked()
@@ -411,6 +430,7 @@ func (n *Node) announceDownLocked(ps *peerState, resync bool) {
 		return
 	}
 	ps.up = false
+	ps.downs++
 	n.linkDown(ps.id, resync)
 	if ps.bulkOut != nil {
 		_ = ps.bulkOut.Reset()
@@ -476,7 +496,7 @@ func (n *Node) outStream(ctx context.Context, p peer.ID) (*peerState, network.St
 // (spec rule L), which has the layer above send again what was lost. The
 // exception is a write the caller canceled: its frame is lost with no event,
 // and the caller that cancels owns that loss (the bridge ends the peer's
-// sender and resets the peer, or ends its whole session).
+// sender, or its whole session).
 func (n *Node) Send(ctx context.Context, to transport.PeerID, payload []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -607,7 +627,7 @@ func (n *Node) maybeUpgrade(ps *peerState) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	old := ps.out
-	if n.closed || ps.upgrading || ps.retiring != nil || old == nil || !isCircuit(old.Conn().RemoteMultiaddr()) {
+	if n.closed || ps.upgrading || len(ps.retiring) > 0 || old == nil || !isCircuit(old.Conn().RemoteMultiaddr()) {
 		return
 	}
 	ps.upgrading = true
@@ -745,7 +765,8 @@ func (n *Node) swapOut(ps *peerState, old, s network.Stream) bool {
 		_ = s.Reset()
 		return false
 	}
-	ps.out, ps.retiring = s, old
+	ps.out = s
+	ps.retire(old)
 	// The watcher can finish retirement as soon as the write side closes.
 	ps.upgrading = false
 	n.changedLocked()

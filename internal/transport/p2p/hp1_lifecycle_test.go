@@ -80,7 +80,7 @@ func TestRetiringSyncStreamReleasesAtOrderDeadline(t *testing.T) {
 		time.Sleep(reorderWait - time.Nanosecond)
 		synctest.Wait()
 		n.mu.Lock()
-		draining := ps.retiring == old
+		_, draining := ps.retiring[old]
 		n.mu.Unlock()
 		if !draining {
 			t.Fatal("old stream lost its drain window")
@@ -88,7 +88,7 @@ func TestRetiringSyncStreamReleasesAtOrderDeadline(t *testing.T) {
 		time.Sleep(time.Nanosecond)
 		synctest.Wait()
 		n.mu.Lock()
-		moved := ps.retiring == nil && ps.out == next
+		moved := len(ps.retiring) == 0 && ps.out == next
 		n.mu.Unlock()
 		if !moved {
 			t.Fatal("silent predecessor still blocks moves at the sync ordering deadline")

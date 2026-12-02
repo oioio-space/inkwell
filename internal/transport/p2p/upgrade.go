@@ -387,7 +387,7 @@ func (n *Node) resolveDuplicate(p peer.ID) {
 		ourOff = old.Conn() != dup
 		// Off the duplicate onto the other circuit, unless a direct connection is there: the session
 		// moves to it anyway (maybeUpgrade), and one move at a time.
-		if !ourOff && !direct && !ps.upgrading && ps.retiring == nil {
+		if !ourOff && !direct && !ps.upgrading && len(ps.retiring) == 0 {
 			ps.upgrading = true
 			n.wg.Go(func() { n.moveOut(ps, old, keep) })
 		}

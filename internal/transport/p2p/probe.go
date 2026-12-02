@@ -514,7 +514,7 @@ func (n *Node) probeRoles(c network.Conn) linkprobe.Roles {
 	if _, ok := n.relays[id]; ok {
 		r |= linkprobe.Relay
 	}
-	if name, ok := peerName(id); ok && !n.isHeld(id) && (n.opts.Admit == nil || n.opts.Admit(name)) {
+	if name, ok := peerName(id); ok && (n.opts.Admit == nil || n.opts.Admit(name)) {
 		r |= linkprobe.Member
 	}
 	return r

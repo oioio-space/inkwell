@@ -120,25 +120,6 @@ func TestLinkSendFailuresCounted(t *testing.T) {
 	})
 }
 
-// Plan §7, resets: a queue that overflows resets the peer, and it is counted.
-func TestLinkResetsCountedOnOverflow(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		n := memnet.New(1, memnet.Faults{})
-		node := &slowNode{Node: n.Join("a"), release: make(chan struct{})}
-		n.Join("b")
-		r, c := attach(t, node, n)
-
-		for range 80 { // the depth is 64, plus the message in flight
-			c.push(message(t, "b", 1))
-		}
-		synctest.Wait()
-		l := linkTo(t, r, "b")
-		if l.Resets < 1 {
-			t.Errorf("Resets = %d after an overflow, want at least 1", l.Resets)
-		}
-	})
-}
-
 // Plan §7, ownership 2: the router merges its figures into the transport's
 // snapshot, and falls back to the connected peers when the transport reports
 // no links.

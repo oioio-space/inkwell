@@ -154,7 +154,7 @@ Progress, pacing and resumption all read **one** number, `consumed`, reported by
 | yamux write valve and ping timeouts (`ConnectionWriteTimeout`), keepalive every 30 s (RC8, RC9) | session liveness: **each is a cut of the whole session** | today 10 s, the package default; **SP-9**: a stated constant `T_mux` ≥ the longest honest wait of a session frame (v2: ≥ `L_int` + `D`, proposal `T_mux` = `T_p` = 40 s; SP1: open decision D-SP1-1) | session lost: rule L for every stream |
 | rule I/R cadence | rate limit | 2 s doubling to 60 s | delayed |
 
-Removed by v2: `WriteIdle`, `FloorRate` per frame and per message, `partialTTL`, the reset on `outboxDepth`
+Removed by v2: `WriteIdle`, `FloorRate` per frame and per message, `partialTTL`, the reset on `outboxDepth` (removed on sync/1 too by E2E3e)
 (inventory #1, #7, #8, #11-#13). `SlowSend` stays as a metric only.
 
 ### 3.5 Mapping onto ADR 0034

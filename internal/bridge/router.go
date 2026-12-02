@@ -61,29 +61,77 @@ type session struct {
 	mu  sync.Mutex
 }
 
-// outbox is the queue of the messages for one peer and the stop of the
-// goroutine that sends them.
+// outbox is what waits to be sent to one peer and the stop of the goroutine
+// that sends it. The router never waits on it and never judges the peer from
+// it (rule OB-1): what does not fit is dropped (presence, OB-3) or leaves the
+// peer owed a resync (sync, OB-4 and OB-5).
 type outbox struct {
-	q      chan queuedMsg
-	done   chan struct{}
-	cancel context.CancelFunc
+	// mu guards q, sync, large, pres, owed, asked and presLost.
+	mu sync.Mutex
+	q  []queuedMsg // head first; the sender takes the head
+	// sync, large and pres are what waits (the message being written included) of each class:
+	// sync charges len + [msgOverhead] to its bytes, large is at most one oversized message,
+	// pres charges the payload.
+	sync, large, pres lane
+	// owed: a sync message did not fit, so the later ones are dropped and the sender resyncs the
+	// peer once q is empty; asked: it did.
+	owed, asked bool
+	// presLost: a presence message was dropped since the last presence barrier was queued.
+	presLost bool
+	wake     chan struct{} // 1 deep: q grew or the peer is owed
+	done     chan struct{}
+	cancel   context.CancelFunc
 	// msgs and bytes are what waits to be sent, the message being sent
 	// included; head is when that one was enqueued (see [Router.stamp]), or 0.
 	msgs, bytes, head atomic.Int64
 }
 
+// lane counts what waits of one class.
+type lane struct{ msgs, bytes int }
+
+// class says which bound a queued message is charged to.
+type class uint8
+
+const (
+	classSync     class = iota // charged to [SyncWindow]
+	classLarge                 // an oversized sync message, alone in its lane
+	classPresence              // charged to the presence bound
+)
+
 // queuedMsg is a payload with the stamp of the time it was handed to the router.
 type queuedMsg struct {
 	payload []byte
 	at      int64 // [Router.stamp]
+	class   class
 	barrier chan<- bool
+	// lost, of a barrier: a presence message was dropped before it was queued.
+	lost bool
 }
 
-// Resetter is implemented by a transport that can reset a peer: close its
-// connections so that the peer goes down and its sync starts afresh, but
-// let it reconnect after a short backoff ([p2p.Node.Reset]), unlike a drop,
-// which is for a suspended or removed member.
-type Resetter interface{ Reset(who transport.PeerID) }
+// Bounds of what waits for one peer (spec §16.3, rules OB-3 and OB-4).
+const (
+	// SyncWindow bounds the sync bytes (each message counted with
+	// [msgOverhead]) that wait for a peer, one oversized message excluded
+	// (spec §16.2: 16 Mio).
+	SyncWindow = 16 << 20
+	// PresenceMsgs and PresenceBytes bound the presence messages that wait
+	// for a peer: the receiver's own burst (spec §16.2).
+	PresenceMsgs  = 128
+	PresenceBytes = 128 << 10
+	// msgOverhead is charged to the sync bound on top of each payload, as the
+	// transport charges its own queues.
+	msgOverhead = 64
+)
+
+// Resyncer is implemented by a transport that can restart the sync with a
+// peer on its open connection: the stream is replaced, PeerDown then PeerUp
+// follow ([p2p.Node.Resync], spec rule L). It never refuses and never closes
+// the connection; it is paced, so a call made early runs when the cadence of
+// the peer allows (rule OB-6). It must not block. It reports whether a PeerDown
+// of the peer will follow (or has): if not, the router ends the epoch itself.
+type Resyncer interface {
+	Resync(who transport.PeerID) bool
+}
 
 // NewRouter returns a router over t that logs to log. If t implements
 // [Source] the router relays its envelopes, and if it implements [Attester]
@@ -270,7 +318,9 @@ func (r *Router) serveFrames(s *session) {
 		}
 		switch e.Kind {
 		case Message:
-			r.enqueue(s, e.Peer, e.Payload)
+			r.enqueue(s, e.Peer, e.Payload, classSync)
+		case Presence:
+			r.enqueue(s, e.Peer, e.Payload, classPresence)
 		case Attest:
 			r.attest(c.Context(), e.Payload)
 		default:
@@ -280,39 +330,138 @@ func (r *Router) serveFrames(s *session) {
 	}
 }
 
-// outboxDepth is how many messages may wait for a peer. A peer that lets more
-// pile up is not reading: waiting for it would stall every other peer, so the
-// router resets it instead.
-const outboxDepth = 64
+// verdict is what [outbox.admit] did with a message.
+type verdict uint8
 
-// enqueue hands payload to the sender of peer, starting it if needed. It never
-// waits: if the queue is full, the message is dropped and the peer is reset
-// (see [Resetter]), so that the webview sees it go down and syncs again.
-func (r *Router) enqueue(s *session, peer transport.PeerID, payload []byte) {
+const (
+	admitted verdict = iota
+	droppedPresence
+	overflowed // a sync message that does not fit: the peer is now owed a resync
+	droppedOwed
+)
+
+// admit queues m unless a bound refuses it (OB-3, OB-4, OB-5).
+func (o *outbox) admit(m queuedMsg) verdict {
+	n := len(m.payload)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	switch m.class {
+	case classPresence:
+		// While the peer is owed, presence is dropped too: a queue that presence keeps full never
+		// drains, and the resync waits for it.
+		if o.owed || o.pres.msgs >= PresenceMsgs || o.pres.bytes+n > PresenceBytes {
+			o.presLost = true
+			return droppedPresence
+		}
+		o.pres.add(n)
+	default:
+		if o.owed {
+			return droppedOwed // it belongs to the epoch that is ending
+		}
+		if m.class == classLarge {
+			if o.large.msgs > 0 {
+				o.owed = true
+				o.wakeUp()
+				return overflowed
+			}
+			o.large.add(n)
+		} else {
+			if o.sync.bytes+n+msgOverhead > SyncWindow {
+				o.owed = true
+				o.wakeUp()
+				return overflowed
+			}
+			o.sync.add(n + msgOverhead)
+		}
+	}
+	o.msgs.Add(1)
+	o.bytes.Add(int64(n))
+	o.q = append(o.q, m)
+	o.wakeUp()
+	return admitted
+}
+
+func (l *lane) add(bytes int) { l.msgs++; l.bytes += bytes }
+func (l *lane) sub(bytes int) { l.msgs--; l.bytes -= bytes }
+
+// wakeUp tells the sender that q grew or that the peer is owed. o.mu is held.
+func (o *outbox) wakeUp() {
+	select {
+	case o.wake <- struct{}{}:
+	default:
+	}
+}
+
+// release gives back what m was charged once it is sent.
+func (o *outbox) release(m queuedMsg) {
+	n := len(m.payload)
+	o.mu.Lock()
+	switch m.class {
+	case classPresence:
+		o.pres.sub(n)
+	case classLarge:
+		o.large.sub(n)
+	default:
+		o.sync.sub(n + msgOverhead)
+	}
+	o.mu.Unlock()
+	o.msgs.Add(-1)
+	o.bytes.Add(-int64(n))
+}
+
+// next returns the head of the queue. With the queue empty and the peer owed
+// it reports resync once (the admitted prefix is drained, OB-5); otherwise it
+// waits for ctx or for more.
+func (o *outbox) next(ctx context.Context) (m queuedMsg, resync, ok bool) {
+	for {
+		o.mu.Lock()
+		switch {
+		case len(o.q) > 0:
+			m = o.q[0]
+			o.q[0] = queuedMsg{}
+			o.q = o.q[1:]
+			o.mu.Unlock()
+			return m, false, true
+		case o.owed && !o.asked:
+			o.asked = true
+			o.mu.Unlock()
+			return m, true, true
+		}
+		o.mu.Unlock()
+		select {
+		case <-o.wake:
+		case <-ctx.Done():
+			return m, false, false
+		}
+	}
+}
+
+// enqueue hands payload of class c to the sender of peer, starting it if needed. It never waits
+// and never judges the peer (rule OB-1): presence beyond its bound is dropped (OB-3), a sync
+// message beyond [SyncWindow] is dropped and the peer is resynced once what was admitted is
+// delivered (OB-4, OB-5).
+func (r *Router) enqueue(s *session, peer transport.PeerID, payload []byte, c class) {
 	s.omu.Lock()
 	o := s.out[peer]
 	if o == nil {
 		pctx, cancel := context.WithCancel(s.ctx)
-		o = &outbox{q: make(chan queuedMsg, outboxDepth), done: make(chan struct{}), cancel: cancel}
+		o = &outbox{wake: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel}
 		s.out[peer] = o
-		s.wg.Go(func() { r.sendTo(pctx, peer, o) })
+		s.wg.Go(func() { r.sendTo(pctx, s, peer, o) })
 	}
 	s.omu.Unlock()
-	// Count before queueing, so that the sender never sees a message it was
-	// not told about.
-	o.msgs.Add(1)
-	o.bytes.Add(int64(len(payload)))
-	select {
-	case o.q <- queuedMsg{payload: payload, at: r.stamp()}:
-	default:
-		o.msgs.Add(-1)
-		o.bytes.Add(-int64(len(payload)))
-		r.warn("bridge: peer does not read, resetting it", "peer", peer)
-		r.countsOf(peer).resets.Add(1)
-		r.stopPeer(s, peer)
-		if d, ok := r.t.(Resetter); ok {
-			d.Reset(peer)
-		}
+	if c == classSync && len(payload)+msgOverhead > SyncWindow {
+		c = classLarge
+	}
+	switch o.admit(queuedMsg{payload: payload, at: r.stamp(), class: c}) {
+	case droppedPresence:
+		r.countsOf(peer).presenceDrops.Add(1)
+		r.warn("bridge: presence dropped, the peer reads slowly", "peer", peer)
+	case overflowed:
+		r.warn("bridge: sync queue full, the peer is resynced once it is drained", "peer", peer)
+	case droppedOwed:
+		r.countsOf(peer).owedDrops.Add(1)
+	case admitted:
 	}
 }
 
@@ -327,36 +476,55 @@ func (r *Router) stopPeer(s *session, peer transport.PeerID) {
 	}
 }
 
-// sendTo sends the payloads of o to peer, in order, until ctx is done.
-func (r *Router) sendTo(ctx context.Context, peer transport.PeerID, o *outbox) {
+// sendTo sends the payloads of o to peer, in order, until ctx is done. Once
+// the queue is drained and the peer is owed, it resyncs it (OB-5); the peer's
+// PeerDown then ends this sender with its outbox.
+func (r *Router) sendTo(ctx context.Context, s *session, peer transport.PeerID, o *outbox) {
 	defer close(o.done)
 	failed := false
 	for {
-		select {
-		case m := <-o.q:
-			if m.barrier != nil {
-				m.barrier <- !failed
-				failed = false
-				continue
-			}
-			if ctx.Err() != nil {
-				o.msgs.Add(-1)
-				o.bytes.Add(-int64(len(m.payload)))
-				return
-			}
-			o.head.Store(m.at)
-			err := r.t.Send(ctx, peer, m.payload)
-			o.head.Store(0)
-			o.msgs.Add(-1)
-			o.bytes.Add(-int64(len(m.payload)))
-			if err != nil {
-				failed = failed || !errors.Is(err, transport.ErrUnknownPeer)
-				r.countsOf(peer).sendFailures.Add(1)
-				r.warn("bridge: send to peer", "peer", peer, "err", err)
-			}
-		case <-ctx.Done():
+		m, resync, ok := o.next(ctx)
+		switch {
+		case !ok:
+			return
+		case resync:
+			r.resync(s, peer)
+			continue
+		case m.barrier != nil:
+			m.barrier <- !failed && !m.lost // a dropped presence message may be the goodbye
+			failed = false
+			continue
+		}
+		if ctx.Err() != nil {
+			o.release(m)
 			return
 		}
+		o.head.Store(m.at)
+		err := r.t.Send(ctx, peer, m.payload)
+		o.head.Store(0)
+		o.release(m)
+		if err != nil {
+			failed = failed || !errors.Is(err, transport.ErrUnknownPeer)
+			r.countsOf(peer).sendFailures.Add(1)
+			r.warn("bridge: send to peer", "peer", peer, "err", err)
+		}
+	}
+}
+
+// resync restarts the sync with peer, after an overflow (OB-5). If the transport cannot promise a
+// PeerDown of the peer, the router ends the epoch itself: the peer's queue is dropped (the next
+// frame starts a fresh one, no longer owed), and the webview is told PeerDown then, if the peer is
+// still connected, PeerUp, so that it sends again what the peer lacks.
+func (r *Router) resync(s *session, peer transport.PeerID) {
+	r.countsOf(peer).resyncs.Add(1)
+	if d, ok := r.t.(Resyncer); ok && d.Resync(peer) {
+		return
+	}
+	r.warn("bridge: no PeerDown follows the resync, ending the epoch", "peer", peer)
+	r.stopPeer(s, peer)
+	r.send(s, Envelope{Kind: PeerDown, Peer: peer})
+	if slices.Contains(r.t.Peers(), peer) {
+		r.send(s, Envelope{Kind: PeerUp, Peer: peer})
 	}
 }
 
@@ -393,13 +561,11 @@ func (r *Router) presenceBarrier(s *session, token []byte) {
 
 func handoff(ctx context.Context, o *outbox) bool {
 	reply := make(chan bool, 1)
-	select {
-	case o.q <- queuedMsg{barrier: reply}:
-	case <-o.done:
-		return true
-	case <-ctx.Done():
-		return false
-	}
+	o.mu.Lock()
+	o.q = append(o.q, queuedMsg{barrier: reply, lost: o.presLost})
+	o.presLost = false
+	o.wakeUp()
+	o.mu.Unlock()
 	select {
 	case ok := <-reply:
 		return ok

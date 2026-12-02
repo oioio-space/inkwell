@@ -32,6 +32,9 @@ const PeerDown = p.PeerDown
 // Message is defined by the protocol.
 const Message = p.Message
 
+// Presence is defined by the protocol.
+const Presence = p.Presence
+
 // Attest is defined by the protocol.
 const Attest = p.Attest
 
