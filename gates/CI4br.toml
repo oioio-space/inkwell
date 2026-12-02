@@ -1,0 +1,525 @@
+# CI4br supersedes gates/CI4b.toml: identical criteria but the package comparison of `github`. CI4b required the
+# passing packages to equal the packages with tests, but since Go 1.22 `go test -coverpkg` reports a package without
+# test files as passing (it runs it to report its coverage): internal/transport/transporttest (a helper, no test file)
+# made run 46982001208 fail although every package with tests passed. Rule now: every package with tests passes, and
+# an extra passing package has no test files.
+# CI4b (standard tier, tooling): the CI jobs run on the image CI4a pins (.github/ci-image-pin.env); no apt at test time
+# (the user's decisions of 2026-12-01 and 2026-12-02; plan docs/plans/2026-12-02-ci4b-jobs-on-image.md, which names the
+# sources and records the review findings it applies). Per job: checks (name `ci`), the ci matrix (ci-frontend,
+# ci-e2e-*) and netsim are privileged container jobs on the image, on ubuntu-24.04 (same host kernel, the userns knob
+# lifted from inside as today); the sandbox's tier N with its delegated scope stays on the bare host in sandbox-tier-n
+# ($INKWELL_HOST_TESTS, the list sandbox-stock runs); a coverage job merges the profiles; ci.yml's ci-image job verifies
+# the pin through scripts/ci_image.py before any container job can start. CI3h's gate is retired (gates/retired.txt).
+# Supersedes CI3k. Red on main for the right reason: ci.yml still installs with apt, no ci-image/sandbox-tier-n/coverage
+# jobs, CI3h's apt path in place, no retired list.
+# The freeze is pushed with the code: the gate-guard self-test (test:py) needs what this gate names to exist.
+# Caps: 30 + 210 + 30 + 180 + 180 + 390 + 60 + 60 + 60 + 60 + 330 + 60 + 30 = 1680 s <= 1800 s (rule G-1). No nested gate.
+# guard-overrides.json is listed: the overrides the plan lists (§3), written once mise.toml and ci.yml are final.
+# ci.yml writes each container block out (no YAML anchors), so each job is checked on its own text.
+raw_results = ["gates/CI4b/*", "gates/CI4br/*", "docs/plans/2026-12-02-ci4b-jobs-on-image.md", "gates/guard-overrides.json", "gates/retired.txt"]
+max_minutes = 30
+
+[[criteria]]
+# ci.yml: top-level permissions contents: read; per job, ci-image exactly {contents: read, attestations: read} and every
+# other job at most contents: read; no id-token, packages or credentials anywhere; no image digest of its own; the host
+# list in one env line. ci-image (host): a sparse checkout of scripts/ci_image.py, its inputs, frontend/package.json and
+# the pin file; `ci_image.py verify-pin` and `ci_image.py pinned` (no pattern re-implemented); gh attestation verify
+# (repo, signer workflow, hosted runners, --format json, the source-ref pattern) for provenance and the CycloneDX SBOM,
+# each followed by its own « ci-image: verified » line; the label against `ci_image.py inputs-hash` (skopeo); GH_TOKEN;
+# the image as output. checks (name ci), ci (matrix frontend/e2e) and netsim: runs-on ubuntu-24.04, container on that
+# output with --privileged --init --ipc=host --user 1001, the userns knob lifted, caps 35/35/50. checks runs
+# ci:checks:image and sidecar:trace and uploads seccomp-traces, coverage-checks and go-test-json-checks; netsim mounts
+# /lib/modules and runs `modprobe -a sch_netem nf_tables`; sandbox-tier-n (host): linger, user@<uid> started, the bus
+# from .github/ci-host (ready unit files and session.conf), the /proc/self/cgroup check, the scoped -json coverage run of
+# $INKWELL_HOST_TESTS, today's tier assertions, artifacts coverage-host and go-test-json-tier-n; coverage needs
+# [checks, sandbox-tier-n], `test -s` on six files, merges, uploads to Codecov; sandbox-stock runs $INKWELL_HOST_TESTS;
+# no apt; every action pinned by SHA; no YAML anchors.
+id = "ci-workflow"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys
+raw = pathlib.Path(".github/workflows/ci.yml").read_text()
+code = "\n".join(re.sub(r"(^|\s)#.*$", "", l) for l in raw.splitlines())
+head, _, body = code.partition("\njobs:\n")
+jobs = dict(re.findall(r"(?ms)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)", body))
+bad = []
+def perms(b):
+    m = re.search(r"(?m)^    permissions:\n((?:      \S[^\n]*\n)+)", b + "\n")
+    return dict(re.findall(r"(?m)^      ([\w-]+):\s*(\w+)", m.group(1))) if m else None
+if not re.search(r"(?m)^permissions:\n  contents: read\n(?!  )", head + "\n"):
+    bad.append("top-level permissions are not exactly contents: read")
+for n, b in jobs.items():
+    p = perms(b)
+    if n == "ci-image":
+        if p != {"contents": "read", "attestations": "read"}:
+            bad.append(f"job ci-image permissions are {p}, expected exactly contents: read, attestations: read")
+    elif p not in (None, {}, {"contents": "read"}):
+        bad.append(f"job {n} permissions are {p}, expected at most contents: read")
+if re.search(r"(?m)^\s*(id-token|packages|credentials):", code):
+    bad.append("ci.yml grants id-token or packages, or passes registry credentials")
+if "inkwell-ci@" in code or re.search(r"sha256:[0-9a-f]{64}|\[0-9a-f\]\{64\}", code):
+    bad.append("ci.yml names an image digest or re-implements its pattern (the pin lives in .github/ci-image-pin.env)")
+hosts = "./internal/sidecar/... ./internal/typst/... ./internal/language/... ./internal/app/..."
+if not re.search(rf"(?m)^  INKWELL_HOST_TESTS:\s*\"?{re.escape(hosts)}\"?\s*$", head):
+    bad.append(f"env INKWELL_HOST_TESTS is not « {hosts} »")
+for name in ("ci-image", "checks", "ci", "netsim", "sandbox-tier-n", "coverage", "sandbox-stock", "sidecars-arm64", "formal"):
+    if name not in jobs:
+        bad.append(f"job {name} is missing")
+v = jobs.get("ci-image", "")
+sparse = v.split("sparse-checkout:", 1)[1][:600] if "sparse-checkout:" in v else ""
+for f in ("scripts/ci_image.py", ".github/ci-image", "scripts/netsim/build-iproute2.sh", "scripts/fetch_pinned.py",
+          "frontend/package.json", ".github/ci-image-pin.env"):
+    if f not in sparse:
+        bad.append(f"job ci-image's sparse checkout lacks {f}")
+for k in (r"scripts/ci_image\.py verify-pin", r"scripts/ci_image\.py pinned", r"scripts/ci_image\.py inputs-hash",
+          r"gh attestation verify\s+\"?oci://", r"--repo\b", r"--signer-workflow\s+\S*\.github/workflows/ci-image\.yml",
+          r"--deny-self-hosted-runners", r"--format\s+json", r"sourceRepositoryRef", r"refs/heads/\(main\|candidate/\.\+\)",
+          r"--predicate-type\s+https://cyclonedx\.org/bom", r"ci-image: verified ", r"skopeo inspect", r"io\.inkwell\.ci-inputs",
+          r"GH_TOKEN:", r"(?m)^    outputs:\n\s+image:"):
+    if not re.search(k, v):
+        bad.append(f"job ci-image lacks {k}")
+if "container:" in v:
+    bad.append("job ci-image runs in a container")
+for name, cap in (("checks", 35), ("ci", 35), ("netsim", 50)):
+    j = jobs.get(name, "")
+    if not re.search(r"(?m)^    runs-on:\s*ubuntu-24\.04\s*$", j):
+        bad.append(f"job {name} does not run on ubuntu-24.04")
+    if not re.search(r"needs:\s*\[?[^\n]*\bci-image\b", j):
+        bad.append(f"job {name} does not need ci-image")
+    c = j.split("container:", 1)[1][:500] if "container:" in j else ""
+    if not re.search(r"image:\s*\$\{\{\s*needs\.ci-image\.outputs\.image\s*\}\}", c):
+        bad.append(f"job {name}: no container on needs.ci-image.outputs.image")
+    for opt in ("--privileged", "--init", "--ipc=host", "--user 1001"):
+        if opt not in c:
+            bad.append(f"job {name}: container options lack {opt}")
+    if "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" not in j:
+        bad.append(f"job {name} does not lift the userns knob")
+    for gone in ("ms-playwright", "apt-packages", "systemd-run", "build-iproute2", "inkwell-iproute2", "linux-modules-extra", "codecov"):
+        if gone in j:
+            bad.append(f"job {name} still has « {gone} »")
+    if f"timeout-minutes: {cap}\n" not in j:
+        bad.append(f"job {name}: timeout-minutes is not {cap}")
+ck = jobs.get("checks", "")
+if not re.search(r"(?m)^    name:\s*ci\s*$", ck):
+    bad.append("job checks is not named ci")
+for k in ("mise run ci:checks:image", "mise run sidecar:trace", "seccomp-traces", "coverage-checks", "coverage.out",
+          "coverage.protocol.out", "go-test-json-checks", "go-test.checks.json", "go-test.protocol.json"):
+    if k not in ck:
+        bad.append(f"job checks lacks « {k} »")
+ci = jobs.get("ci", "")
+parts = re.findall(r"part:\s*\[([^\]]*)\]", ci)
+if not parts or "checks" in parts[0]:
+    bad.append("the ci matrix still has a checks part (or no part list)")
+for k in ("format('ci-e2e-{0}', matrix.shard)", "format('ci-{0}', matrix.part)"):
+    if k not in ci:
+        bad.append(f"job ci lacks « {k} »")
+n = jobs.get("netsim", "")
+for k in ("/lib/modules:/lib/modules:ro", "modprobe -a sch_netem nf_tables"):
+    if k not in n:
+        bad.append(f"job netsim lacks « {k} »")
+t = jobs.get("sandbox-tier-n", "")
+if not re.search(r"(?m)^    runs-on:\s*ubuntu-24\.04\s*$", t) or "container:" in t:
+    bad.append("job sandbox-tier-n is not a host job on ubuntu-24.04")
+for k in ("actions/setup-go@", "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", "enable-linger",
+          'systemctl start "user@', "/proc/self/cgroup", ".github/ci-host/dbus.socket", ".github/ci-host/dbus.service",
+          ".github/ci-host/session.conf", "systemd-run --user --scope", "-json", "-short", "-timeout=8m", "-covermode=atomic",
+          "-coverpkg=./...", "-coverprofile=coverage.host.out", "$INKWELL_HOST_TESTS", "tier-report: tier=N n=available",
+          "scope-report: scope=available", "--- PASS: TestCgroupSessionScopeDelegated", "coverage-host",
+          "go-test-json-tier-n", "go-test.host.json"):
+    if k not in t:
+        bad.append(f"job sandbox-tier-n lacks « {k} »")
+cv = jobs.get("coverage", "")
+if not re.search(r"needs:\s*\[\s*(checks,\s*sandbox-tier-n|sandbox-tier-n,\s*checks)\s*\]", cv):
+    bad.append("job coverage does not need [checks, sandbox-tier-n]")
+for k in ("actions/download-artifact@", "scripts/cover.sh --check", "codecov/codecov-action@"):
+    if k not in cv:
+        bad.append(f"job coverage lacks « {k} »")
+for f in ("coverage.out", "coverage.protocol.out", "coverage.host.out", "go-test.checks.json", "go-test.protocol.json", "go-test.host.json"):
+    if not re.search(rf"test -s\s+\S*{re.escape(f)}", cv):
+        bad.append(f"job coverage does not check `test -s` on {f}")
+if "$INKWELL_HOST_TESTS" not in jobs.get("sandbox-stock", ""):
+    bad.append("job sandbox-stock does not run $INKWELL_HOST_TESTS")
+for k in ("apt-get", "apt install", "install-deps", "--with-deps", "ci-apt", ".github/apt"):
+    if k in code:
+        bad.append(f"ci.yml still has « {k} » outside comments")
+for u in re.findall(r"uses:\s*(\S+)", code):
+    if not (u.startswith("./") or re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", u)):
+        bad.append(f"action not pinned by SHA: {u}")
+if re.search(r"(?m)^\s*\S+:\s*[&*]\w", code) or "<<:" in code:
+    bad.append("ci.yml uses YAML anchors (each container block is written out and checked per job)")
+host = pathlib.Path(".github/ci-host")
+read = lambda f: (host / f).read_text() if (host / f).is_file() else ""
+if "ListenStream=%t/bus" not in read("dbus.socket"):
+    bad.append(".github/ci-host/dbus.socket is absent or does not listen on %t/bus")
+svc = read("dbus.service")
+if not re.search(r"ExecStart=/usr/bin/dbus-daemon --config-file=\S+session\.conf --address=systemd: --nofork --nopidfile --systemd-activation", svc):
+    bad.append(".github/ci-host/dbus.service does not run /usr/bin/dbus-daemon with the shipped session.conf")
+if any(re.search(r"@[A-Z_]+@", read(f)) for f in ("dbus.socket", "dbus.service", "session.conf")):
+    bad.append(".github/ci-host still holds template placeholders (@...@)")
+conf = read("session.conf")
+if "<type>session</type>" not in conf or "<auth>EXTERNAL</auth>" not in conf:
+    bad.append(".github/ci-host/session.conf is absent or is not a session bus with EXTERNAL auth")
+sys.exit(f"CI4b ci-workflow: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The split: ci:checks = ci:checks:image + cover:check, ci:checks:image = everything ci:checks ran but cover:check;
+# test:ci takes its packages from scripts/test-pkgs.sh, keeps -short -timeout=8m -covermode=atomic -coverpkg=./...,
+# keeps -race for the protocol module, and writes a gotestsum --jsonfile per module; go-test.*.json are in .gitignore and
+# in scripts/clean-artifacts.sh; test-pkgs.sh prints `go list ./...` without $INKWELL_HOST_TESTS when set and all of it
+# otherwise (a partition, checked by running it); cover.sh merges coverage.host.out, requires it when
+# INKWELL_HOST_TESTS is set and reads the module from go.mod; .env.reference declares INKWELL_HOST_TESTS and no longer
+# CI3h's apt variables.
+id = "split"
+command = '''set -eu
+timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+t = tomllib.load(open("mise.toml", "rb"))["tasks"]
+bad = []
+before = {"test:py", "lint:env", "lint:claude-md", "lint:mutants", "arch", "deadcode", "scan:secrets", "scan:code",
+          "scan:sbom", "lint", "lint:sh", "lint:yaml", "lint:actions", "pkg:lint", "test:ci"}
+img = set(t.get("ci:checks:image", {}).get("depends", []))
+if not before <= img or "cover:check" in img:
+    bad.append(f"ci:checks:image is not ci:checks without cover:check: missing {sorted(before - img)}")
+if set(t.get("ci:checks", {}).get("depends", [])) != {"ci:checks:image", "cover:check"}:
+    bad.append("ci:checks is not ci:checks:image + cover:check")
+run = t.get("test:ci", {}).get("run", [])
+run = run if isinstance(run, list) else [run]
+root = [r for r in run if "scripts/test-pkgs.sh" in r]
+proto = [r for r in run if "cd protocol" in r]
+if len(root) != 1 or not all(f in root[0] for f in ("-short", "-timeout=8m", "-covermode=atomic", "-coverpkg=./...", "--jsonfile")):
+    bad.append("test:ci's root command does not take scripts/test-pkgs.sh with -short -timeout=8m -covermode=atomic -coverpkg=./... and a --jsonfile")
+if len(proto) != 1 or not all(f in proto[0] for f in ("-race", "-short", "-timeout=8m", "-covermode=atomic", "-coverpkg=./...", "--jsonfile")):
+    bad.append("test:ci's protocol command lost -race, its coverage flags or its --jsonfile")
+if not re.search(r"(?m)^go-test\.\*\.json$", pathlib.Path(".gitignore").read_text()):
+    bad.append(".gitignore does not ignore go-test.*.json")
+if "go-test.*.json" not in pathlib.Path("scripts/clean-artifacts.sh").read_text():
+    bad.append("scripts/clean-artifacts.sh does not clean go-test.*.json")
+cover = pathlib.Path("scripts/cover.sh").read_text()
+if "coverage.host.out" not in cover or "INKWELL_HOST_TESTS" not in cover or "go list -m" in cover:
+    bad.append("cover.sh does not merge (and, when split, require) coverage.host.out, or still needs `go list -m`")
+env = pathlib.Path(".env.reference").read_text()
+if not re.search(r"(?m)^INKWELL_HOST_TESTS=", env) or re.search(r"(?m)^(APT_CONFIG|CI_APT_\w*)=", env):
+    bad.append(".env.reference does not declare INKWELL_HOST_TESTS or still declares CI3h's apt variables")
+sys.exit(f"CI4b split: {bad}" if bad else 0)
+PY
+test -x scripts/test-pkgs.sh || { echo "CI4b split: scripts/test-pkgs.sh is absent or not executable"; exit 1; }
+d=.task/ci4b; mkdir -p "$d"
+hosts="./internal/sidecar/... ./internal/typst/... ./internal/language/... ./internal/app/..."
+timeout -k 10 60 go list ./... | sort > "$d/all"
+# shellcheck disable=SC2086
+timeout -k 10 60 go list $hosts | sort > "$d/host"
+INKWELL_HOST_TESTS= timeout -k 10 30 scripts/test-pkgs.sh | sort > "$d/unset"
+INKWELL_HOST_TESTS="$hosts" timeout -k 10 30 scripts/test-pkgs.sh | sort > "$d/set"
+cmp -s "$d/all" "$d/unset" || { echo "CI4b split: without INKWELL_HOST_TESTS, test-pkgs.sh is not go list ./..."; exit 1; }
+sort "$d/set" "$d/host" > "$d/union"
+test -s "$d/host" && test -z "$(comm -12 "$d/set" "$d/host")" && cmp -s "$d/all" "$d/union" \
+  || { echo "CI4b split: test-pkgs.sh and INKWELL_HOST_TESTS do not partition go list ./..."; exit 1; }'''
+
+[[criteria]]
+# CI3h's apt path is gone (the composite, the script, its test, the lists); nothing outside gates/ and docs/ (history)
+# names it; e2e:build neither installs system packages nor, in CI, downloads a browser (an absent browser fails).
+id = "removed"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys, tomllib
+bad = [p for p in ("scripts/ci-apt.sh", "scripts/ci_apt_test.py", ".github/actions/apt-packages", ".github/apt") if pathlib.Path(p).exists()]
+files = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True, check=True).stdout.split()
+for f in files:
+    if f.startswith(("gates/", "docs/", ".remember/")) or f == "PROGRESS.md" or not pathlib.Path(f).is_file():
+        continue
+    try:
+        text = pathlib.Path(f).read_text()
+    except (UnicodeDecodeError, OSError):
+        continue
+    if re.search(r"ci-apt\.sh|ci_apt_test|apt-packages|\.github/apt\b", text):
+        bad.append(f"{f} still names CI3h's apt path")
+run = tomllib.load(open("mise.toml", "rb"))["tasks"]["e2e:build"]["run"]
+if "install-deps" in run or "--with-deps" in run:
+    bad.append("e2e:build still installs system packages")
+a, b = run.find("executablePath()"), run.find('playwright install "$browser"')
+if a < 0 or b < a or "${CI:-}" not in run[a:b] or "exit 1" not in run[a:b]:
+    bad.append("in CI, e2e:build does not fail on an absent browser before any download")
+sys.exit(f"CI4b removed: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The retired gates: gates/retired.txt is a closed list (like gates/legacy-no-deadline.txt); against main's merge-base
+# the only line added is CI3h, with a comment naming CI4b and its reason; scripts/gate-guard.py reads it; the
+# gate-guard self-test passes and prints its named case « retired gates: pass » (a listed gate naming a missing script
+# passes, an unlisted one fails, a listed gate whose file is absent fails).
+id = "retired"
+command = '''set -eu
+timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+bad = []
+p = pathlib.Path("gates/retired.txt")
+lines = p.read_text().splitlines() if p.is_file() else []
+entries = [l.split("#", 1)[0].strip() for l in lines if l.split("#", 1)[0].strip()]
+base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True).stdout.strip()
+old = subprocess.run(["git", "show", f"{base}:gates/retired.txt"], capture_output=True, text=True)
+before = [l.split("#", 1)[0].strip() for l in (old.stdout if old.returncode == 0 else "").splitlines() if l.split("#", 1)[0].strip()]
+if sorted(set(entries) - set(before)) != ["CI3h"] or not set(before) <= set(entries):
+    bad.append(f"gates/retired.txt does not add exactly CI3h to main's list {before}: {entries}")
+if not any(re.match(r"\s*CI3h\s+#.*\bCI4b\b.*\S", l) for l in lines):
+    bad.append("the CI3h line does not name CI4b and its reason in a comment")
+if "gates/retired.txt" not in pathlib.Path("scripts/gate-guard.py").read_text():
+    bad.append("scripts/gate-guard.py does not read gates/retired.txt")
+sys.exit(f"CI4b retired: {bad}" if bad else 0)
+PY
+mkdir -p .task/ci4b
+timeout -k 10 150 ./scripts/heavy.sh python3 scripts/gate-guard.py --self-test > .task/ci4b/selftest.log 2>&1 \
+  || { tail -20 .task/ci4b/selftest.log; echo "CI4b retired: the gate-guard self-test failed"; exit 1; }
+grep -qx 'retired gates: pass' .task/ci4b/selftest.log || { echo "CI4b retired: the self-test has no « retired gates » case"; exit 1; }
+grep -qx 'gate guard self-tests: pass' .task/ci4b/selftest.log'''
+
+[[criteria]]
+# CI4b's guard tests: scripts/ci_image.py check on ci.yml and the coverage merge, against fixtures
+# (scripts/ci_image_test.py and scripts/cover_test.py, listed in mise's test:py task, read with tomllib).
+id = "guard-tests"
+command = '''set -eu
+mkdir -p .task/ci4b
+timeout -k 10 30 python3 -I -c 'import sys, tomllib; sys.exit(0 if "cover_test" in str(tomllib.load(open("mise.toml", "rb"))["tasks"]["test:py"]["run"]) else "CI4b guard-tests: test:py does not list scripts/cover_test.py")'
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh python3 -m unittest -v scripts/ci_image_test.py scripts/cover_test.py > .task/ci4b/unittest.log 2>&1 || rc=$?
+timeout -k 10 30 python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/ci4b/unittest.log").read_text()
+# unittest -v prints « name (module.Class.name) », then, when the test has a docstring, its first line, then « ... ok ».
+ok = set(re.findall(r"(?m)^(test_\w+) \([^)\n]*\)(?:\n[^\n]*?)?(?: \.\.\. |\n\.\.\. )ok$", log))
+need = ["test_ci4b_no_apt_in_ci_workflow_code",                   # apt-get / apt install / install-deps / --with-deps in a run line refused; in a comment accepted
+        "test_ci4b_no_image_reference_in_ci_workflow",             # a digest or inkwell-ci@ in ci.yml code refused (the pin file is the one home)
+        "test_ci4b_cover_merges_the_host_profile",                 # a block covered only in coverage.host.out counts as covered; module read from go.mod
+        "test_ci4b_cover_requires_the_host_profile_when_split"]    # INKWELL_HOST_TESTS set and coverage.host.out absent or empty: exit != 0 naming it
+bad = [n for n in need if n not in ok]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"CI4b guard-tests: exit {sys.argv[1]}, not ok: {bad}")
+PY'''
+
+[[criteria]]
+# The measure on GitHub. gates/CI4b/GITHUB.md names « ci: <id> », a ci.yml run on a candidate/ci4b* branch whose head
+# has this tree's pin file, image inputs, CI files and Go sources, successful, and optional « baseline: <id> » lines
+# (green ci.yml runs of the pre-CI4b layout with this tree's Go sources, used when main's Go sources have moved).
+# Checks: the pin file's D is attested; every job succeeded; ci-image printed « ci-image: verified <predicate> D
+# ref=<refs/heads/main|candidate/...> » for two predicates; each container job
+# (ci, ci-frontend, ci-e2e-1, ci-e2e-2, netsim) pulled D with « Initialize containers » <= 180 s; each e2e:build of the
+# e2e shards and netsim <= 240 s; no job's log shows real apt/dpkg output or a browser download; the checks job's trace
+# step passed and seccomp-traces is non-empty; sandbox-tier-n is a host job with the tier N and scope lines. Coverage:
+# (1) from go-test-json-checks and go-test-json-tier-n, the union of passing packages = the packages with test files of
+# both modules, and every skip reason is on the allow-list of reasons that already hold on today's host runner (short
+# mode, other platforms, opt-in, kernel version, data-dependent cases; an mDNS, sandbox-tier, root, socket, /proc or
+# link skip fails); (2) every package line and the total of the coverage job >= the lowest of up
+# to three baselines (named ones first, then green main runs) with this tree's Go sources, minus 0.1 point, the spread
+# over five runs on 2026-12-01 (46674954096, 46655125439, 46645122827, 46593596911, 46636162446).
+# A GHCR outage makes the run red: rerun after GitHub's status shows the incident, never a fallback.
+id = "github"
+command = '''timeout -k 10 390 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tempfile, urllib.request
+from datetime import datetime
+g = pathlib.Path("gates/CI4b/GITHUB.md")
+text = g.read_text() if g.is_file() else ""
+ids = {k: re.search(rf"^{k}: (\d+)$", text, re.M) for k in ("ci",)}
+if not all(ids.values()):
+    sys.exit("CI4b github: gates/CI4b/GITHUB.md does not name « ci: <id> »")
+named_baselines = re.findall(r"^baseline: (\d+)$", text, re.M)
+repo, D_RE = "oioio-space/inkwell", r"ghcr\.io/oioio-space/inkwell-ci@sha256:([0-9a-f]{64})"
+base = f"repos/{repo}/actions"
+def api(path, raw=False):
+    out = subprocess.run(["gh", "api", *(["--allow-escape-sequences"] if raw else []), path], check=True,
+                         capture_output=True, text=True).stdout
+    return out if raw else json.loads(out)
+def log(job_id):
+    return re.sub(r"\x1b\[[0-9;]*m", "", api(f"{base}/jobs/{job_id}/logs", raw=True))
+def ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+def same(sha, paths):
+    subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+    return subprocess.run(["git", "diff", "--quiet", sha, "--", *paths], capture_output=True).returncode == 0
+GO = ["*.go", "go.mod", "go.sum", "protocol/go.mod", "protocol/go.sum"]
+INPUTS = [".github/ci-image", ".github/workflows/ci-image.yml", "scripts/netsim/build-iproute2.sh", "scripts/fetch_pinned.py"]
+CI = INPUTS + [".github/ci-image-pin.env", ".github/workflows/ci.yml", ".github/ci-host", "mise.toml", "scripts/cover.sh", "scripts/test-pkgs.sh",
+               "scripts/ci_image.py", ".env.reference", "frontend/package.json"] + GO
+bad = []
+r = api(f"{base}/runs/{ids['ci'].group(1)}")
+if r.get("path", "").split("@")[0] != ".github/workflows/ci.yml":
+    bad.append("ci: not a run of ci.yml")
+if not str(r.get("head_branch") or "").startswith("candidate/ci4b"):
+    bad.append(f"ci: branch {r.get('head_branch')!r} is not candidate/ci4b*")
+if r.get("conclusion") != "success":
+    bad.append(f"ci: conclusion {r.get('conclusion')!r}")
+if not same(str(r.get("head_sha") or ""), CI):
+    bad.append(f"ci: the run's head differs from this tree in {CI}")
+pf = pathlib.Path(".github/ci-image-pin.env")
+pins = re.findall(r"(?m)^CI_IMAGE=" + D_RE + r"$", pf.read_text() if pf.is_file() else "")
+if len(pins) != 1:
+    sys.exit(f"CI4b github: .github/ci-image-pin.env holds {len(pins)} digests (CI4a must be merged); {bad}")
+D = pins[0]
+try:
+    if len(api(f"repos/{repo}/attestations/sha256:{D}").get("attestations", [])) < 2:
+        bad.append("GitHub holds fewer than two attestations (provenance, SBOM) for D")
+except subprocess.CalledProcessError as e:
+    bad.append(f"no attestations for D: {e.stderr[:200]}")
+jobs = {j["name"]: j for j in api(f"{base}/runs/{ids['ci'].group(1)}/jobs?per_page=100")["jobs"]}
+need = ["ci-image", "ci", "ci-frontend", "ci-e2e-1", "ci-e2e-2", "netsim", "sandbox-tier-n", "sandbox-stock", "sidecars-arm64", "coverage", "formal"]
+for n in need:
+    if jobs.get(n, {}).get("conclusion") != "success":
+        bad.append(f"ci job {n}: {jobs.get(n, {}).get('conclusion')!r}")
+# Real apt/dpkg output only (a command echoed in a step header is not an install).
+APT = re.compile(r"^Reading package lists\.\.\.|^Setting up \S+ \(|^Unpacking \S+ \(|^Get:\d+ https?://|^Selecting previously unselected package"
+                 r"|Downloading (WebKit|Chromium|Firefox)")
+logs = {}
+for n, j in jobs.items():
+    logs[n] = log(j["id"])
+    hits = [l for l in (re.sub(r"^\S+Z ", "", x) for x in logs[n].splitlines()) if APT.search(l)]
+    if hits:
+        bad.append(f"job {n} shows apt/dpkg output or a browser download: {hits[0][:120]}")
+verified = re.findall(r"ci-image: verified (\S+) " + D + r" ref=(\S+)", logs.get("ci-image", ""))
+if len({p for p, _ in verified}) < 2 or any(not re.fullmatch(r"refs/heads/(main|candidate/.+)", ref) for _, ref in verified):
+    bad.append(f"job ci-image did not print « ci-image: verified <predicate> D ref=<main|candidate/...> » for two predicates: {verified}")
+for n in ("ci", "ci-frontend", "ci-e2e-1", "ci-e2e-2", "netsim"):
+    st = [s for s in jobs.get(n, {}).get("steps", []) if s["name"] == "Initialize containers"]
+    if len(st) != 1:
+        bad.append(f"job {n} is not a container job")
+    elif (ts(st[0]["completed_at"]) - ts(st[0]["started_at"])).total_seconds() > 180:
+        bad.append(f"job {n}: Initialize containers took more than 180 s")
+    if f"inkwell-ci@sha256:{D}" not in logs.get(n, ""):
+        bad.append(f"job {n} did not pull D")
+for n in ("ci-e2e-1", "ci-e2e-2", "netsim"):
+    f = [float(x) for x in re.findall(r"\[e2e:build\] Finished in ([0-9.]+)s", logs.get(n, ""))]
+    if not f or max(f) > 240:
+        bad.append(f"job {n}: e2e:build durations {f}, expected each <= 240 s")
+trace = [s for s in jobs.get("ci", {}).get("steps", []) if "sidecar" in s["name"].lower() and "trace" in s["name"].lower()]
+cart = {a["name"]: a for a in api(f"{base}/runs/{ids['ci'].group(1)}/artifacts?per_page=100")["artifacts"]}
+if not trace or any(s.get("conclusion") != "success" for s in trace) or not cart.get("seccomp-traces", {}).get("size_in_bytes"):
+    bad.append("the checks job's sidecar trace did not pass or seccomp-traces is empty")
+t = logs.get("sandbox-tier-n", "")
+if any(s["name"] == "Initialize containers" for s in jobs.get("sandbox-tier-n", {}).get("steps", [])):
+    bad.append("sandbox-tier-n ran in a container")
+for k in ("tier-report: tier=N n=available", "scope-report: scope=available", "--- PASS: TestCgroupSessionScopeDelegated"):
+    if k not in t:
+        bad.append(f"sandbox-tier-n lacks « {k} »")
+# Coverage (1): the test set, from the JSON test files; the allow-list holds reasons already true on today's host runner.
+ALLOW = re.compile(r"(?i)\bshort\b|windows|no unix modes|this platform has no|linux-only|unsupported on this os|no link count on this platform"
+                   r"|INKWELL_OOM_BACKSTOP|PIDFD_INFO_COREDUMP|io controller not delegated|TODO ADR 0021|covered by FuzzFragment"
+                   r"|taken meanwhile|race detector|writes 40 MB|tree of 10000 long paths|nobody can flood|no admin left")
+with tempfile.TemporaryDirectory() as tmp:
+    for name in ("go-test-json-checks", "go-test-json-tier-n"):
+        if subprocess.run(["gh", "run", "download", ids["ci"].group(1), "-R", repo, "-n", name, "-D", f"{tmp}/{name}"],
+                          capture_output=True).returncode != 0:
+            bad.append(f"artifact {name} is missing")
+    passed, outputs, skipped = set(), {}, set()
+    for f in pathlib.Path(tmp).rglob("*.json"):
+        for line in f.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            key = (e.get("Package"), e.get("Test"))
+            if e.get("Action") == "pass" and not e.get("Test"):
+                passed.add(e.get("Package"))
+            elif e.get("Action") == "output" and e.get("Test"):
+                outputs.setdefault(key, []).append(e.get("Output", ""))
+            elif e.get("Action") == "skip" and e.get("Test"):
+                skipped.add(key)
+fmt = "{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}"
+want = set()
+for cwd in (".", "protocol"):
+    want |= set(subprocess.run(["go", "list", "-f", fmt, "./..."], cwd=cwd, capture_output=True, text=True).stdout.split())
+# A package without test files still reports « ok » under -coverpkg since Go 1.22 (it is run to report coverage), so
+# an extra passing package is accepted only when it has no test files; every package with tests must pass.
+extra_with_tests = sorted(p for p in passed - want if subprocess.run(["go", "list", "-f", "{{len .TestGoFiles}}{{len .XTestGoFiles}}", p], capture_output=True, text=True).stdout.strip() not in ("00", ""))
+if not want or (want - passed) or extra_with_tests:
+    bad.append(f"coverage: packages with tests not passing: {sorted(want - passed)[:8]}; extra with tests: {extra_with_tests[:8]}")
+for key in sorted(skipped, key=str):
+    reason = " ".join(l.strip() for l in outputs.get(key, []) if l.strip() and not l.lstrip().startswith(("=== ", "--- SKIP")))
+    if not ALLOW.search(reason):
+        bad.append(f"coverage: {key[0]} {key[1]} skipped for a reason off the allow-list: {reason[:140]!r}")
+# Coverage (2): the figures against the baselines.
+COV = re.compile(r"(github\.com/oioio-space/inkwell/\S+): ([0-9.]+)% \(minimum")
+TOT = re.compile(r"Total coverage \(after exemptions\): ([0-9.]+)%")
+def figures(text):
+    f = {p: float(v) for p, v in COV.findall(text)}
+    t = TOT.findall(text)
+    if t:
+        f["total"] = float(t[-1])
+    return f
+cand = figures(logs.get("coverage", ""))
+candidates = [api(f"{base}/runs/{i}") for i in named_baselines]
+candidates += api(f"{base}/workflows/ci.yml/runs?branch=main&status=success&per_page=30")["workflow_runs"]
+baselines = []
+for r in candidates:
+    if len(baselines) == 3:
+        break
+    if r.get("conclusion") != "success" or not same(r["head_sha"], GO):
+        continue
+    for j in api(f"{base}/runs/{r['id']}/jobs?per_page=100")["jobs"]:
+        if j["name"] in ("ci", "coverage"):
+            f = figures(log(j["id"]))
+            if "total" in f:
+                baselines.append(f)
+                break
+if not baselines:
+    bad.append("no green baseline run (named, or main) with this tree's Go sources to compare coverage with")
+for p in sorted({p for b in baselines for p in b}):
+    low = min(b[p] for b in baselines if p in b)
+    if p not in cand:
+        bad.append(f"coverage: {p} is missing from the coverage job")
+    elif cand[p] < low - 0.1 - 1e-9:
+        bad.append(f"coverage: {p} {cand[p]}% < lowest baseline {low}% - 0.1")
+sys.exit(f"CI4b github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# actionlint + zizmor over .github/workflows and .github/actions, and the static scripts/ci_image.py check.
+id = "lint-actions"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# yamlfmt over .github/workflows.
+id = "lint-yaml"
+command = '''timeout -k 10 60 mise run lint:yaml'''
+
+[[criteria]]
+# shellcheck, scripts/test-pkgs.sh among them.
+id = "lint-sh"
+command = '''timeout -k 10 60 mise run lint:sh'''
+
+[[criteria]]
+# Every variable read is declared in .env.reference (INKWELL_HOST_TESTS in, CI3h's apt variables out).
+id = "lint-env"
+command = '''timeout -k 10 60 mise run lint:env'''
+
+[[criteria]]
+# A guard: the tooling's Python tests, ci_image_test.py and cover_test.py in, ci_apt_test.py out, and the gate-guard
+# self-test (checked in mise's test:py task with tomllib).
+id = "test-py"
+command = '''set -eu
+timeout -k 10 30 python3 -I -c 'import sys, tomllib; r = str(tomllib.load(open("mise.toml", "rb"))["tasks"]["test:py"]["run"]); sys.exit(0 if "cover_test" in r and "ci_apt_test" not in r else "CI4b test-py: test:py does not list cover_test.py or still lists ci_apt_test.py")'
+timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block (CI3k closed, CI3i and CI3j re-scoped in PROGRESS.md).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/CI4b/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("CI4b /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("CI4b /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"CI4b /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"CI4b /simplify review is empty under {heading}")
+PY'''
