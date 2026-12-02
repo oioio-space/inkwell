@@ -1,0 +1,398 @@
+# CI4ar supersedes gates/CI4a.toml: identical criteria but two. (1) build-workflow's ordered step search ran over the
+# whole workflow, so `on.paths` naming scripts/ci-image-smoke.sh came first and the workflow had to put `on:` last to
+# pass; the search now runs from `jobs:` on. (2) image-smoke required dbus-user-session absent from the image, but the
+# Playwright base installs it and GTK4 depends on it (dconf-service: `apt-get purge -s dbus-user-session` removes
+# libgtk-4-dev); the rule's intent, that the image does not ask for it (the systemd scope tests run on the host, CI4b),
+# stays in the dockerfile criterion's packages.txt check.
+# CI4a (standard tier, tooling): the CI image — built, smoke-tested, scanned, pushed, attested and public — with its
+# pin (.github/ci-image-pin.env), its guard (scripts/ci_image.py) and its round trip (scripts/candidate.sh --image);
+# ci.yml is untouched (CI4b moves the jobs onto the image). The user's decisions of 2026-12-01 (image on GHCR, pinned by
+# digest, no apt at test time) and 2026-12-02 (public package); plan docs/plans/2026-12-02-ci4a-ci-image.md, which names
+# the sources and records the review findings this block applies (blind Opus on CI4, then the blind check of this gate).
+# Red on main for the right reason: no Dockerfile, no build workflow, no pin file, no guard, no --image mode.
+# Caps: 30 + 30 + 90 + 180 + 1440 + 240 + 60 + 60 + 60 + 60 + 330 + 60 + 30 = 2670 s <= 2700 s (rule G-1). No nested gate.
+raw_results = ["gates/CI4a/*", "gates/CI4ar/*", "docs/plans/2026-12-02-ci4a-ci-image.md"]
+max_minutes = 45
+
+[[criteria]]
+# The image definition: every FROM pinned by digest, the final stage Playwright's noble image for the version
+# frontend/package.json pins; one apt layer that upgrades then installs packages.txt without recommends and drops the
+# lists; iproute2 built by build-iproute2.sh in a stage and copied to /opt/iproute2, on PATH with TC_LIB_DIR; pwuser
+# with NOPASSWD sudo and USER pwuser; the source label and the inputs label (ARG CI_INPUTS); no script piped into a
+# shell. packages.txt: GTK/WebKitGTK and Wails build set, pkg:lint validators, netsim's tools (iproute2 for ip), the
+# runner tools the jobs use implicitly; no dbus-user-session (CI4b keeps the scope on the host). grype.yaml (flow-style
+# ignore rules, one per line, as the plan mandates): only-fixed, fail on high, and its ignore section holds only
+# {type: npm}, {type: binary} or {location: /ms-playwright/**} package rules.
+id = "dockerfile"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, re, sys
+bad = []
+d = pathlib.Path(".github/ci-image/Dockerfile")
+if not d.is_file():
+    sys.exit("CI4a dockerfile: .github/ci-image/Dockerfile is absent")
+src = "\n".join(l for l in d.read_text().splitlines() if not l.lstrip().startswith("#"))
+pin = json.loads(pathlib.Path("frontend/package.json").read_text())["devDependencies"]["@playwright/test"]
+froms = re.findall(r"(?mi)^FROM\s+(\S+)", src)
+for f in froms:
+    if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", f):
+        bad.append(f"FROM not pinned by digest: {f}")
+if not froms or not re.fullmatch(rf"mcr\.microsoft\.com/playwright:v{re.escape(pin)}-noble@sha256:[0-9a-f]{{64}}", froms[-1]):
+    bad.append(f"the final stage is not mcr.microsoft.com/playwright:v{pin}-noble by digest: {froms[-1:]}")
+if len(froms) < 2 or "build-iproute2.sh" not in src or not re.search(r"COPY\s+--from=\S+\s+/opt/iproute2\b", src):
+    bad.append("iproute2 is not built by build-iproute2.sh in a stage and copied to /opt/iproute2")
+inst = [l for l in re.split(r"(?m)^RUN\b", src) if "apt-get install" in l and "packages.txt" in l]
+if len(inst) != 1:
+    bad.append("no single RUN installs packages.txt")
+else:
+    for need in ("apt-get update", "apt-get upgrade -y", "--no-install-recommends", "rm -rf /var/lib/apt/lists"):
+        if need not in inst[0]:
+            bad.append(f"the packages layer lacks « {need} »")
+if not re.search(r"(?m)^ENV\b.*?/opt/iproute2/sbin", src) or not re.search(r"(?m)^ENV\b.*?TC_LIB_DIR=/opt/iproute2/", src):
+    bad.append("ENV does not put /opt/iproute2/sbin on PATH with TC_LIB_DIR")
+if not re.search(r"pwuser\s+ALL=\(ALL(:ALL)?\)\s+NOPASSWD:\s*ALL", src) or not re.search(r"(?m)^USER\s+pwuser\s*$", src):
+    bad.append("pwuser has no NOPASSWD sudo or is not the image's USER")
+if 'org.opencontainers.image.source="https://github.com/oioio-space/inkwell"' not in src:
+    bad.append("the source label is missing")
+if not re.search(r"(?m)^ARG\s+CI_INPUTS\b", src) or not re.search(r"(?m)^LABEL\b.*io\.inkwell\.ci-inputs=\"?\$\{?CI_INPUTS", src):
+    bad.append("the inputs label io.inkwell.ci-inputs=$CI_INPUTS is missing")
+if re.search(r"\|\s*(sudo\s+)?(ba)?sh\b", src):
+    bad.append("a script is piped into a shell")
+p = pathlib.Path(".github/ci-image/packages.txt")
+names = {l.split("#", 1)[0].strip() for l in p.read_text().splitlines()} - {""} if p.is_file() else set()
+need = {"libgtk-4-dev", "libwebkitgtk-6.0-dev", "build-essential", "pkg-config", "desktop-file-utils", "appstream",
+        "libxml2-utils", "shared-mime-info", "groff", "strace", "socat", "nftables", "iproute2", "kmod", "sudo",
+        "python3", "jq", "curl", "xz-utils", "unzip", "procps"}
+if need - names:
+    bad.append(f"packages.txt lacks {sorted(need - names)}")
+if "dbus-user-session" in names:
+    bad.append("packages.txt still has dbus-user-session (the scope runs on the host)")
+gy = pathlib.Path(".github/ci-image/grype.yaml")
+lines = [l.split("#", 1)[0].rstrip() for l in gy.read_text().splitlines()] if gy.is_file() else []
+lines = [l for l in lines if l.strip()]
+top = {l.split(":", 1)[0]: l.split(":", 1)[1].strip().strip('"') for l in lines if not l[0].isspace() and ":" in l and not l.startswith("-")}
+if top.get("only-fixed") != "true" or top.get("fail-on-severity") != "high":
+    bad.append(f"grype.yaml is not only-fixed: true with fail-on-severity: high: {top}")
+rules, inside = [], False
+for l in lines:
+    if not l[0].isspace() and not l.startswith("-"):
+        inside = l.startswith("ignore:")
+    elif inside:
+        rules.append(l.strip())
+ok = re.compile(r"-\s*package:\s*\{\s*(type:\s*\"?(npm|binary)\"?|location:\s*\"?/ms-playwright/\*\*\"?)\s*\}")
+if not rules or any(not ok.fullmatch(r) for r in rules):
+    bad.append(f"grype.yaml's ignore section is not only flow-style {{type: npm|binary}} / {{location: /ms-playwright/**}} rules: {rules}")
+sys.exit(f"CI4a dockerfile: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The build workflow: push to candidate/** on its inputs (.github/ci-image/**, the workflow, build-iproute2.sh,
+# fetch_pinned.py, ci-image-smoke.sh, ci_image.py), weekly schedule, dispatch, never pull_request*; permissions {} at the
+# top and, per job, exactly what it needs: the job that pushes has contents: read, packages: write, id-token: write,
+# attestations: write and nothing else, every other job at most contents: read; actions pinned by SHA, only actions/*
+# and jdx/mise-action; in order: inputs hash, build with --build-arg CI_INPUTS, the smoke (scripts/ci-image-smoke.sh,
+# before anything is pushed), syft, grype with grype.yaml, the full non-failing report (uploaded as grype-full), login
+# with the token on stdin, push, two actions/attest (provenance; SBOM via sbom-path) pushed to the registry with
+# create-storage-record: false; the digest printed and uploaded as image-ref; on schedule, `scripts/ci_image.py stale`.
+id = "build-workflow"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys
+w = pathlib.Path(".github/workflows/ci-image.yml")
+if not w.is_file():
+    sys.exit("CI4a build-workflow: .github/workflows/ci-image.yml is absent")
+code = "\n".join(re.sub(r"(^|\s)#.*$", "", l) for l in w.read_text().splitlines())
+bad = []
+on = code.split("\non:", 1)[1].split("\njobs:", 1)[0] if "\non:" in code else ""
+for k in ("push:", "schedule:", "workflow_dispatch:", "candidate/**", ".github/ci-image/**", ".github/workflows/ci-image.yml",
+          "scripts/netsim/build-iproute2.sh", "scripts/fetch_pinned.py", "scripts/ci-image-smoke.sh", "scripts/ci_image.py"):
+    if k not in on:
+        bad.append(f"trigger lacks « {k} »")
+if "pull_request" in code:
+    bad.append("the workflow runs on pull_request")
+if not re.search(r"(?m)^permissions:\s*\{\s*\}\s*$", code):
+    bad.append("top-level permissions are not {}")
+jobs = dict(re.findall(r"(?ms)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)", code.partition("\njobs:\n")[2]))
+def perms(body):
+    m = re.search(r"(?m)^    permissions:\n((?:      \S[^\n]*\n)+)", body + "\n")
+    return dict(re.findall(r"(?m)^      ([\w-]+):\s*(\w+)", m.group(1))) if m else None
+pushers = [n for n, b in jobs.items() if "docker push" in b]
+if len(pushers) != 1:
+    bad.append(f"not exactly one job pushes: {pushers}")
+for n, b in jobs.items():
+    p = perms(b)
+    want = {"contents": "read", "packages": "write", "id-token": "write", "attestations": "write"} if n in pushers else None
+    if want and p != want:
+        bad.append(f"job {n} permissions are {p}, expected {want}")
+    if not want and p not in ({}, {"contents": "read"}):
+        bad.append(f"job {n} permissions are {p}, expected at most contents: read")
+for u in re.findall(r"uses:\s*(\S+)", code):
+    if not re.fullmatch(r"(actions/[\w-]+|jdx/mise-action)@[0-9a-f]{40}", u):
+        bad.append(f"action not pinned by SHA or not allowed: {u}")
+order = [r"scripts/ci_image\.py inputs-hash", r"docker (buildx )?build\b[^\n]*--build-arg CI_INPUTS=|--build-arg CI_INPUTS=[^\n]*docker (buildx )?build\b",
+         r"scripts/ci-image-smoke\.sh", r"\bsyft\b", r"\bgrype\b[^\n]*grype\.yaml", r"\bgrype\b(?![^\n]*grype\.yaml)[^\n]*grype-full",
+         r"docker login ghcr\.io[^\n]*--password-stdin", r"docker push", r"actions/attest@"]
+jobs_at = code.find("\njobs:")
+steps_code = code[jobs_at:] if jobs_at >= 0 else ""
+at = [re.search(p, steps_code) for p in order]
+if not all(at) or [m.start() for m in at] != sorted(m.start() for m in at):
+    bad.append(f"steps are not, in order: inputs-hash, build (CI_INPUTS), smoke, syft, grype (grype.yaml), full grype report, login (stdin), push, attest: {[bool(m) for m in at]}")
+if not re.search(r"name:\s*grype-full", code):
+    bad.append("the full grype report is not uploaded as grype-full")
+if (len(re.findall(r"uses:\s*actions/attest@", code)) != 2 or "sbom-path:" not in code
+        or len(re.findall(r"push-to-registry:\s*true", code)) != 2 or len(re.findall(r"create-storage-record:\s*false", code)) != 2):
+    bad.append("not two actions/attest steps (provenance, SBOM via sbom-path), both push-to-registry: true and create-storage-record: false")
+for k in ("image: ghcr.io/oioio-space/inkwell-ci@", "image-ref", "scripts/ci_image.py stale", "timeout-minutes:"):
+    if k not in code:
+        bad.append(f"the workflow lacks « {k} »")
+if not re.search(r"if:.*github\.event_name\s*==\s*'schedule'[\s\S]{0,400}ci_image\.py stale", code):
+    bad.append("the staleness check does not run on schedule")
+sys.exit(f"CI4a build-workflow: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The pin and the split guard: .github/ci-image-pin.env (outside .github/ci-image, so a pin commit never rebuilds) is
+# exactly three lines, CI_IMAGE (a digest of ghcr.io/oioio-space/inkwell-ci), CI_IMAGE_INPUTS (16 hex) and
+# CI_IMAGE_PINNED (a date); lint:actions runs the static `scripts/ci_image.py check` and not `verify-pin` (an input
+# change must still pass the pre-push hook of the push that rebuilds it); `check` and `verify-pin` (the pin's inputs ==
+# the tree's inputs-hash) both accept this tree; no script or task uses --no-verify; the tasks ci-image:build (podman,
+# named context, CI_INPUTS) and e2e:webkit (the pinned image) exist; ci.yml is unchanged against main's merge-base.
+id = "pin-and-tasks"
+command = '''set -eu
+timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys, tomllib
+bad = []
+p = pathlib.Path(".github/ci-image-pin.env")
+lines = [l for l in p.read_text().splitlines() if l.strip() and not l.startswith("#")] if p.is_file() else []
+pats = [r"CI_IMAGE=ghcr\.io/oioio-space/inkwell-ci@sha256:[0-9a-f]{64}", r"CI_IMAGE_INPUTS=[0-9a-f]{16}", r"CI_IMAGE_PINNED=\d{4}-\d{2}-\d{2}"]
+if len(lines) != 3 or not all(any(re.fullmatch(q, l) for l in lines) for q in pats):
+    bad.append(f".github/ci-image-pin.env is not the three pin lines: {lines}")
+t = tomllib.load(open("mise.toml", "rb"))["tasks"]
+la = str(t.get("lint:actions", {}).get("run", ""))
+if "scripts/ci_image.py check" not in la or "verify-pin" in la:
+    bad.append("lint:actions does not run `scripts/ci_image.py check` alone (verify-pin must stay out of the pre-push path)")
+if any("verify-pin" in str(t.get(k, {})) for k in t if k in ("pregate", "ci:core", "ci:checks")):
+    bad.append("verify-pin is in a pre-push task")
+b = str(t.get("ci-image:build", {}).get("run", ""))
+for k in ("podman build", ".github/ci-image", "--build-context scripts=scripts", "inkwell-ci:local", "CI_INPUTS"):
+    if k not in b:
+        bad.append(f"ci-image:build lacks « {k} »")
+w = str(t.get("e2e:webkit", {}).get("run", ""))
+if "scripts/ci_image.py pinned" not in w or "mcr.microsoft.com/playwright" in w:
+    bad.append("e2e:webkit does not run WebKit from the pinned CI image")
+for f in ["scripts/candidate.sh", "scripts/ci_image.py", "scripts/ci-image-smoke.sh", "mise.toml"]:
+    if pathlib.Path(f).is_file() and "--no-verify" in pathlib.Path(f).read_text():
+        bad.append(f"{f} uses --no-verify")
+base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True).stdout.strip()
+if not base or subprocess.run(["git", "diff", "--quiet", base, "--", ".github/workflows/ci.yml"]).returncode != 0:
+    bad.append("ci.yml changed (CI4b's job)")
+sys.exit(f"CI4a pin-and-tasks: {bad}" if bad else 0)
+PY
+test -f scripts/ci_image.py || { echo "CI4a pin-and-tasks: scripts/ci_image.py is absent"; exit 1; }
+timeout -k 10 30 python3 -I scripts/ci_image.py check
+timeout -k 10 30 python3 -I scripts/ci_image.py verify-pin'''
+
+[[criteria]]
+# The guard scripts/ci_image.py (inputs-hash, browsers, pin, pinned, check, verify-pin, stale) and
+# candidate.sh --image, against fixtures, a stub `gh` on PATH and a temp repository with a bare origin and a real
+# pre-push hook (scripts/ci_image_test.py, listed in mise's test:py task, read with tomllib).
+id = "guard-tests"
+command = '''set -eu
+mkdir -p .task/ci4a
+timeout -k 10 30 python3 -I -c 'import sys, tomllib; sys.exit(0 if "ci_image_test" in str(tomllib.load(open("mise.toml", "rb"))["tasks"]["test:py"]["run"]) else "CI4a guard-tests: test:py does not list scripts/ci_image_test.py")'
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh python3 -m unittest -v scripts/ci_image_test.py > .task/ci4a/unittest.log 2>&1 || rc=$?
+timeout -k 10 30 python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/ci4a/unittest.log").read_text()
+# unittest -v prints « name (module.Class.name) », then, when the test has a docstring, its first line, then « ... ok ».
+ok = set(re.findall(r"(?m)^(test_\w+) \([^)\n]*\)(?:\n[^\n]*?)?(?: \.\.\. |\n\.\.\. )ok$", log))
+need = ["test_ci4a_check_accepts_a_conforming_tree",               # fixture tree mirroring the plan: exit 0
+        "test_ci4a_check_is_static",                                # check passes with CI_IMAGE_INPUTS stale (that is verify-pin's job)
+        "test_ci4a_playwright_version_must_match",                  # FROM v1.64.1 vs package.json 1.65.0: refused, both named
+        "test_ci4a_every_from_pinned_by_digest",                    # a tag-only FROM in any stage: refused
+        "test_ci4a_pin_file_is_one_digest_of_the_repository",       # a tag, two images, another registry, a missing line: each refused
+        "test_ci4a_verify_pin_matches_inputs",                      # verify-pin: CI_IMAGE_INPUTS != inputs-hash (an input edited, no new pin) -> exit != 0; equal -> 0
+        "test_ci4a_inputs_hash_follows_each_input_only",            # each of Dockerfile, packages.txt, build-iproute2.sh, fetch_pinned.py changes it; the pin file or another file does not
+        "test_ci4a_browsers_reads_the_pinned_revisions",            # node_modules at the pinned version read; another version -> npm pack (stub) of the pinned one
+        "test_ci4a_pin_verifies_before_rewriting",                  # stub gh: verify fails -> pin file byte-identical, exit != 0; ok -> the three lines written, CI_IMAGE_PINNED = today
+        "test_ci4a_pin_refuses_another_repository",                 # an image-ref outside ghcr.io/oioio-space/inkwell-ci: refused before gh runs
+        "test_ci4a_pin_refuses_a_label_other_than_the_inputs",      # io.inkwell.ci-inputs != tree hash: refused, pin file untouched
+        "test_ci4a_stale_pin_fails_after_28_days",                  # in a shallow clone (--depth 1) of a fixture: pinned 29 days ago -> exit != 0 naming the age; 27 days -> 0
+        "test_ci4a_candidate_image_pins_then_dispatches",           # stub gh + git: the full ordered call log is exactly push, wait for the head's ci-image.yml run, pin, pin commit, push, dispatch ci.yml (no dispatch before the pin commit)
+        "test_ci4a_candidate_image_refuses_an_unchanged_image",     # inputs-hash == pinned CI_IMAGE_INPUTS: refused before any push, naming plain candidate.sh
+        "test_ci4a_candidate_image_fails_when_no_run_appears",      # no ci-image.yml run for the head: exit != 0 within CI_IMAGE_WAIT_S (stubbed short), naming the head
+        "test_ci4a_candidate_image_first_push_runs_the_pre_push_hook"]  # temp repo, bare origin, a recording pre-push hook: the hook ran on the first push; no --no-verify in any call
+bad = [n for n in need if n not in ok]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"CI4a guard-tests: exit {sys.argv[1]}, not ok: {bad}")
+PY'''
+
+[[criteria]]
+# Local parity: `mise run ci-image:build` builds the image with podman (the repository's container tool), and the
+# image, run as uid 1001 (= pwuser), has what the jobs use: sudo, the tools (ip, unshare, curl among them), tc from
+# /opt/iproute2 at the pinned version with its tables, a GTK4 + WebKitGTK 6.0 program compiled and linked, and the
+# WebKit and Chromium builds of the pinned Playwright (revisions from its browsers.json, under /ms-playwright), no
+# dbus-user-session; then the workflow's own smoke script passes on it with podman. Needs `mise run fe:install`.
+id = "image-smoke"
+command = '''set -eu
+mkdir -p .task/ci4a
+test -f .github/ci-image/Dockerfile || { echo "CI4a image-smoke: .github/ci-image/Dockerfile is absent"; exit 1; }
+timeout -k 10 1080 ./scripts/heavy.sh mise run ci-image:build > .task/ci4a/build.log 2>&1 || { tail -40 .task/ci4a/build.log; echo "CI4a image-smoke: the build failed"; exit 1; }
+revs=$(cd frontend && timeout -k 10 30 node -e 'const p=require("path"),fs=require("fs");const d=p.dirname(require.resolve("playwright-core/package.json",{paths:[require.resolve("@playwright/test")]}));const b=JSON.parse(fs.readFileSync(p.join(d,"browsers.json"))).browsers;const r=n=>b.find(x=>x.name===n).revision;console.log(r("webkit")+" "+r("chromium"))')
+wk=${revs% *}; cr=${revs#* }
+iproute=$(sed -n 's/^version=//p' scripts/netsim/build-iproute2.sh)
+timeout -k 10 120 podman run --rm --user 1001 -e WK="$wk" -e CR="$cr" -e IPROUTE="$iproute" inkwell-ci:local bash -euc '
+test "$(getent passwd 1001 | cut -d: -f1)" = pwuser
+test "$(id -u)" = 1001
+sudo -n true
+for t in gcc pkg-config strace socat nft ip unshare curl modprobe desktop-file-validate appstreamcli xmllint update-mime-database groff git zstd python3 jq unzip xz xvfb-run node tc; do
+  command -v "$t" >/dev/null || { echo "CI4a image-smoke: $t is missing"; exit 1; }
+done
+test "$(command -v tc)" = /opt/iproute2/sbin/tc
+tc -V | grep -q "iproute2-$IPROUTE"
+test -f "$TC_LIB_DIR/normal.dist"
+printf "#include <gtk/gtk.h>\n#include <webkit/webkit.h>\nint main(void){return gtk_get_major_version()==4?0:1;}\n" > /tmp/t.c
+cc /tmp/t.c $(pkg-config --cflags --libs gtk4 webkitgtk-6.0) -o /tmp/t
+/tmp/t
+test "$PLAYWRIGHT_BROWSERS_PATH" = /ms-playwright
+test -d "/ms-playwright/webkit-$WK" || { echo "CI4a image-smoke: no /ms-playwright/webkit-$WK"; exit 1; }
+test -d "/ms-playwright/chromium-$CR" || { echo "CI4a image-smoke: no /ms-playwright/chromium-$CR"; exit 1; }
+'
+timeout -k 10 180 env CONTAINER_ENGINE=podman scripts/ci-image-smoke.sh inkwell-ci:local | tail -1 | grep -qx 'ci-image smoke: ok' \
+  || { echo "CI4a image-smoke: scripts/ci-image-smoke.sh (the workflow's smoke) did not pass on the local image"; exit 1; }
+echo "CI4a image-smoke: ok, $(timeout -k 10 30 podman image inspect inkwell-ci:local --format '{{.Size}}') bytes"'''
+
+[[criteria]]
+# The measure on GitHub: gates/CI4a/GITHUB.md names « image: <id> », a ci-image.yml run (push, or workflow_dispatch
+# after a failed push run) on a candidate/ci4a* branch whose head has this tree's image inputs, successful. Its build job
+# printed « ci-image smoke: ok » before « image: », exactly one digest D, and uploaded grype-full; this tree's pin file
+# holds D, its CI_IMAGE_INPUTS is this tree's inputs-hash and its CI_IMAGE_PINNED is not before the run's creation date
+# (the integrator ran `ci_image.py pin <run-id>` after the run, in the block worktree); GitHub's attestations for D,
+# decoded, include a SLSA provenance v1 statement and an SBOM statement (CycloneDX or SPDX) whose subject digest is D;
+# D's manifest is read with an anonymous registry token (the package is public).
+id = "github"
+command = '''timeout -k 10 240 python3 -I - <<'PY'
+import base64, json, pathlib, re, subprocess, sys, urllib.request
+g = pathlib.Path("gates/CI4a/GITHUB.md")
+m = re.search(r"^image: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("CI4a github: gates/CI4a/GITHUB.md does not name « image: <id> »")
+repo, D_RE = "oioio-space/inkwell", r"ghcr\.io/oioio-space/inkwell-ci@sha256:([0-9a-f]{64})"
+base = f"repos/{repo}/actions"
+def api(path, raw=False):
+    out = subprocess.run(["gh", "api", *(["--allow-escape-sequences"] if raw else []), path], check=True,
+                         capture_output=True, text=True).stdout
+    return out if raw else json.loads(out)
+bad = []
+r = api(f"{base}/runs/{m.group(1)}")
+INPUTS = [".github/ci-image", ".github/workflows/ci-image.yml", "scripts/netsim/build-iproute2.sh", "scripts/fetch_pinned.py",
+          "scripts/ci-image-smoke.sh", "scripts/ci_image.py"]
+if r.get("path", "").split("@")[0] != ".github/workflows/ci-image.yml" or r.get("event") not in ("push", "workflow_dispatch"):
+    bad.append(f"not a push or workflow_dispatch run of ci-image.yml: {r.get('path')} {r.get('event')}")
+if not str(r.get("head_branch") or "").startswith("candidate/ci4a"):
+    bad.append(f"branch {r.get('head_branch')!r} is not candidate/ci4a*")
+if r.get("conclusion") != "success":
+    bad.append(f"conclusion {r.get('conclusion')!r}")
+subprocess.run(["git", "fetch", "-q", "origin", str(r.get("head_sha"))], capture_output=True)
+if subprocess.run(["git", "diff", "--quiet", str(r.get("head_sha")), "--", *INPUTS], capture_output=True).returncode != 0:
+    bad.append(f"the run's head differs from this tree in {INPUTS}")
+text = "".join(re.sub(r"\x1b\[[0-9;]*m", "", api(f"{base}/jobs/{j['id']}/logs", raw=True))
+               for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"])
+digests = set(re.findall(r"image: " + D_RE, text))
+if len(digests) != 1:
+    sys.exit(f"CI4a github: the run printed {len(digests)} digests, expected one; {bad}")
+D = digests.pop()
+smoke, image = text.find("ci-image smoke: ok"), text.find("image: ghcr.io/oioio-space/inkwell-ci@")
+if smoke < 0 or smoke > image:
+    bad.append("the smoke did not pass before the image was printed")
+arts = {a["name"]: a for a in api(f"{base}/runs/{m.group(1)}/artifacts?per_page=100")["artifacts"]}
+if not arts.get("grype-full", {}).get("size_in_bytes"):
+    bad.append("the full grype report was not uploaded")
+pin = pathlib.Path(".github/ci-image-pin.env")
+pt = pin.read_text() if pin.is_file() else ""
+inputs = subprocess.run(["python3", "-I", "scripts/ci_image.py", "inputs-hash"], capture_output=True, text=True, timeout=30).stdout.strip()
+if re.findall(r"(?m)^CI_IMAGE=" + D_RE + r"$", pt) != [D]:
+    bad.append(f"the pin file does not hold the run's {D[:12]}")
+if not inputs or re.findall(r"(?m)^CI_IMAGE_INPUTS=([0-9a-f]{16})$", pt) != [inputs]:
+    bad.append(f"CI_IMAGE_INPUTS is not this tree's inputs-hash {inputs!r}")
+pinned = re.findall(r"(?m)^CI_IMAGE_PINNED=(\d{4}-\d{2}-\d{2})$", pt)
+if len(pinned) != 1 or pinned[0] < str(r.get("created_at", ""))[:10]:
+    bad.append(f"CI_IMAGE_PINNED {pinned} is before the run's creation date {str(r.get('created_at'))[:10]}")
+types = set()
+try:
+    for a in api(f"repos/{repo}/attestations/sha256:{D}").get("attestations", []):
+        bundle = a.get("bundle") or (json.load(urllib.request.urlopen(a["bundle_url"], timeout=30)) if a.get("bundle_url") else {})
+        st = json.loads(base64.b64decode(bundle["dsseEnvelope"]["payload"]))
+        if any(s.get("digest", {}).get("sha256") == D for s in st.get("subject", [])):
+            types.add(st.get("predicateType", ""))
+except Exception as e:
+    bad.append(f"the attestations for D could not be read and decoded: {e}")
+if "https://slsa.dev/provenance/v1" not in types:
+    bad.append(f"no SLSA provenance v1 statement for D: {sorted(types)}")
+if not any(t.startswith(("https://cyclonedx.org/bom", "https://spdx.dev/Document")) for t in types):
+    bad.append(f"no SBOM statement (CycloneDX or SPDX) for D: {sorted(types)}")
+try:
+    tok = json.load(urllib.request.urlopen("https://ghcr.io/token?scope=repository:oioio-space/inkwell-ci:pull", timeout=30))["token"]
+    req = urllib.request.Request(f"https://ghcr.io/v2/oioio-space/inkwell-ci/manifests/sha256:{D}", method="HEAD",
+                                 headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"})
+    if urllib.request.urlopen(req, timeout=30).status != 200:
+        bad.append("D's manifest is not readable anonymously")
+except Exception as e:
+    bad.append(f"D is not pullable anonymously (the package is not public?): {e}")
+sys.exit(f"CI4a github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# actionlint + zizmor over .github/workflows and .github/actions, and the static scripts/ci_image.py check.
+id = "lint-actions"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# yamlfmt over .github/workflows (ci-image.yml among them).
+id = "lint-yaml"
+command = '''timeout -k 10 60 mise run lint:yaml'''
+
+[[criteria]]
+# shellcheck, scripts/ci-image-smoke.sh and scripts/candidate.sh among them.
+id = "lint-sh"
+command = '''timeout -k 10 60 mise run lint:sh'''
+
+[[criteria]]
+# Every variable read is declared in .env.reference (CONTAINER_ENGINE and CI_IMAGE_WAIT_S among them).
+id = "lint-env"
+command = '''timeout -k 10 60 mise run lint:env'''
+
+[[criteria]]
+# A guard: the tooling's Python tests, ci_image_test.py among them (checked in mise's test:py task with tomllib).
+id = "test-py"
+command = '''set -eu
+timeout -k 10 30 python3 -I -c 'import sys, tomllib; sys.exit(0 if "ci_image_test" in str(tomllib.load(open("mise.toml", "rb"))["tasks"]["test:py"]["run"]) else "CI4a test-py: test:py does not list scripts/ci_image_test.py")'
+timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block.
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/CI4a/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("CI4a /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("CI4a /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"CI4a /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"CI4a /simplify review is empty under {heading}")
+PY'''
