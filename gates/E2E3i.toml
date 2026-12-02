@@ -1,0 +1,58 @@
+# E2E3i (light, a test defect): TestOB6CadenceIsForgottenWhenThePeerSettles drops a peer it never revoked
+# (docs/plans/2026-12-02-e2e3i-ob6-drop-revokes.md). Node.Drop documents that an admitted peer may reconnect at once; a
+# dial in flight before the Drop did reconnect a (16 of 300 at GOMAXPROCS=1), so no PeerDown was owed.
+# Red on main for the right reason: the test gives b no Admit and sets no revocation before the Drop.
+# Caps: 20 + 900 + 900 + 240 + 60 + 30 = 2150 s <= 2160 s (rule G-1). No nested gate.
+raw_results = ["gates/E2E3i/*", "docs/plans/2026-12-02-e2e3i-ob6-drop-revokes.md"]
+max_minutes = 36
+
+[[criteria]]
+# The test's text: b's Options carry an Admit that refuses a once revoked, and the revocation is set before b.Drop.
+id = "rule"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("internal/transport/p2p/dial_test.go").read_text()
+m = re.search(r"func TestOB6CadenceIsForgottenWhenThePeerSettles\(t \*testing\.T\) \{.*?\n\}\n", src, re.S)
+body = m.group(0) if m else ""
+bad = []
+if not re.search(r"b := nn\.node\(t, 2, p2p\.Options\{[^\n]*Admit:", body):
+    bad.append("b has no Admit")
+rv, dr = body.find("revoked.Store(true)"), body.find("b.Drop(a.Local())")
+if rv < 0 or dr < 0 or rv > dr:
+    bad.append("the revocation is not set before b.Drop")
+sys.exit(f"E2E3i rule: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The test 300 times at each of 1, 2 and 4 CPUs under -race: no failure.
+id = "repeat"
+command = '''timeout -k 10 900 ./scripts/heavy.sh go test -race -count=300 -cpu 1,2,4 -timeout=880s -run '^TestOB6CadenceIsForgottenWhenThePeerSettles$' ./internal/transport/p2p/'''
+
+[[criteria]]
+# The full p2p package under -race (562 s measured at rest).
+id = "go-p2p"
+command = '''timeout -k 10 900 ./scripts/heavy.sh go test -count=1 -race -timeout=890s ./internal/transport/p2p/...'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 240 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/E2E3i/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("E2E3i /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("E2E3i /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"E2E3i /simplify review lacks {h}")
+PY'''
