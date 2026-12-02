@@ -291,7 +291,9 @@ func TestOB6CadenceIsForgottenWhenThePeerSettles(t *testing.T) {
 		nn := newNatNet(1)
 		relays := nn.relay(t, p2p.RelayOptions{})
 		a := nn.node(t, 1, p2p.Options{Relays: relays})
-		b := nn.node(t, 2, p2p.Options{Relays: relays})
+		aID := idOf(key(1))
+		var revoked atomic.Bool
+		b := nn.node(t, 2, p2p.Options{Relays: relays, Admit: func(id transport.PeerID) bool { return !revoked.Load() || id != aID }})
 		a.Want(map[transport.PeerID][]string{b.Local(): nil})
 		expectUp(t, a, b)
 		a.Resync(b.Local())
@@ -300,6 +302,9 @@ func TestOB6CadenceIsForgottenWhenThePeerSettles(t *testing.T) {
 			t.Fatalf("%d cadences after a resync, want 1", got)
 		}
 		a.Want(nil)
+		// Gone for good: b revokes a, then drops it (Node.Drop: an admitted peer may reconnect at once, and a dial
+		// b started before the Drop can still land).
+		revoked.Store(true)
 		b.Drop(a.Local())
 		expectEventWithin(t, a, transport.PeerDown, b.Local(), wait)
 		time.Sleep(time.Minute)
