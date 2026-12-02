@@ -1,0 +1,69 @@
+# DEP3r supersedes gates/DEP3.toml: identical criteria but `lockfile`. DEP3's « unrelated line » filter kept only
+# lines naming ws or 8.2, so it flagged the integrity line of ws's own entry (a correct change). Rule now: ws >= 8.23.0,
+# and the lockfile equals origin/main's once ws's entries and dependents' ws lines are removed from both.
+# DEP3 (light, dependencies): ws 8.22.0 → 8.23.0 for GHSA-37g9-w4hg-h9qr (High), found 2026-12-02 by the pre-push
+# scan:sbom (grype --fail-on high) of E2E3e's candidate; ws comes only through happy-dom 21.0.4 (^8.21.0, Vitest's
+# DOM environment), so the fix is the lockfile's resolution, no override and no range change.
+# Red on main for the right reason: pnpm-lock.yaml resolves ws 8.22.0 and grype fails on the advisory.
+# Caps: 20 + 600 + 420 + 60 + 30 = 1130 s <= 1200 s (rule G-1). No nested gate.
+raw_results = ["gates/DEP3/*", "gates/DEP3r/*"]
+max_minutes = 20
+
+[[criteria]]
+# The lockfile resolves ws to 8.23.0 or later, and once every ws entry (its block under packages: and snapshots:, and
+# the lines naming ws@ in its dependents) is removed from both, the lockfile equals origin/main's.
+id = "lockfile"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import re, subprocess, sys
+def strip(text):
+    out, skip = [], False
+    for l in text.splitlines():
+        if re.match(r"^  ws@\d", l):
+            skip = True
+            continue
+        if skip and (l.startswith("    ") or not l.strip()):
+            continue
+        skip = False
+        if re.match(r"^\s+ws: \d", l):
+            continue
+        out.append(l)
+    return out
+lock = open("frontend/pnpm-lock.yaml").read()
+vers = sorted(set(re.findall(r"(?m)^  ws@(\d+\.\d+\.\d+)", lock)))
+bad = [v for v in vers if tuple(map(int, v.split("."))) < (8, 23, 0)]
+if not vers or bad:
+    sys.exit(f"DEP3 lockfile: ws versions {vers}, below 8.23.0: {bad}")
+base = subprocess.run(["git", "show", "origin/main:frontend/pnpm-lock.yaml"], capture_output=True, text=True, check=True).stdout
+if strip(lock) != strip(base):
+    sys.exit("DEP3 lockfile: lines other than ws's entries changed")
+PY'''
+
+[[criteria]]
+# The SBOM scan the pre-push CI runs: no vulnerability at or above high.
+id = "scan-sbom"
+command = '''timeout -k 10 600 ./scripts/heavy.sh mise run scan:sbom'''
+
+[[criteria]]
+# Vitest, whose DOM environment (happy-dom) is ws's only user.
+id = "vitest"
+command = '''cd frontend && timeout -k 10 420 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/DEP3/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("DEP3 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("DEP3 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"DEP3 /simplify review lacks {h}")
+PY'''
