@@ -408,6 +408,15 @@ func SetPuncher(o *Options, f func(ctx context.Context, to transport.PeerID) err
 	}
 }
 
+// SetDirectDial replaces the direct dial of the direct upgrade (the call of a side that only dialled a circuit, H-3)
+// by f (block P2PT1): with SetPuncher, a node that cannot open a direct link by itself.
+func SetDirectDial(o *Options, f func(ctx context.Context, to transport.PeerID) error) {
+	o.directDial = func(ctx context.Context, p peer.ID) error {
+		name, _ := peerName(p)
+		return f(ctx, name)
+	}
+}
+
 // SetOnRound makes the node tell f of the connection each DCUtR round it initiates opens on (H-20).
 func SetOnRound(o *Options, f func(c network.Conn)) { o.onRound = f }
 

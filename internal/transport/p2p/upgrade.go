@@ -213,9 +213,12 @@ func (n *Node) launch(ctx context.Context, w *wanted, act directup.Action, epoch
 		defer close(c.done)
 		defer cancel()
 		var err error
-		if act == directup.Dial {
+		switch {
+		case act == directup.Dial && n.opts.directDial != nil:
+			err = n.opts.directDial(cctx, w.id)
+		case act == directup.Dial:
 			err = n.dialDirect(cctx, w.id)
-		} else {
+		default:
 			err = n.punch(cctx, w.id, n.roundCircuit(w.id, u))
 		}
 		n.pgate.release(w.id, leaseEnd)

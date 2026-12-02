@@ -205,11 +205,13 @@ type Options struct {
 	// (rule P-13); only the witness arm of the default windows uses it.
 	quicWindows *[2]uint64
 	// punch, if not nil, replaces the host's hole-punch call of the direct
-	// upgrade; localReady, if not nil, replaces the check of our /libp2p/dcutr
-	// handler; failUpgrade, if not nil and true, makes a move of the session to
-	// a direct connection fail at once; onCall is told of each call the
-	// upgrader starts. Tests use them (block HP1).
+	// upgrade; directDial, if not nil, replaces its direct dial; localReady,
+	// if not nil, replaces the check of our /libp2p/dcutr handler;
+	// failUpgrade, if not nil and true, makes a move of the session to a
+	// direct connection fail at once; onCall is told of each call the
+	// upgrader starts. Tests use them (blocks HP1, P2PT1).
 	punch       func(context.Context, peer.ID) error
+	directDial  func(context.Context, peer.ID) error
 	onCall      func(peer.ID, directup.Action)
 	localReady  func() bool
 	failUpgrade func() bool

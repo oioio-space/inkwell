@@ -3,6 +3,8 @@ package p2p_test
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -480,35 +482,25 @@ func TestUpgradeLateLinkClosed(t *testing.T) {
 	})
 
 	t.Run("kept_two_circuits", func(t *testing.T) {
-		// Two circuits (both dial at once), then b stops wanting a: one circuit is closed (H-15), the landing
-		// is kept for the other.
+		// Two circuits (both dial at once), then b stops wanting a: one circuit is closed (H-15), and b's own
+		// dial, started after the close, lands while b holds the other: kept (H-19). Only b can open the link
+		// (see circuitScene): a's own landing would be another, legal, winner.
+		runTwoCircuits(t, 8)
+	})
+
+	t.Run("two_circuits_negative_control", func(t *testing.T) {
+		// The scene check rejects the other winner: a's one-shot is on, b's dial blocks, both NATs let the
+		// other in, and a's plain dial lands Inbound at b.
 		synctest.Test(t, func(t *testing.T) {
-			nn := newNatNet(8)
-			nn.setDirectDelay(lateDelay)
-			nn.blockDirect(true)
-			relays := nn.relay(t, p2p.RelayOptions{})
-			a := nn.node(t, 1, p2p.Options{Relays: relays})
-			b := nn.node(t, 2, p2p.Options{Relays: relays})
-			// Start both dials with reserved circuit addresses and keep the
-			// direct path blocked until the two circuits are observed.
-			waitRelayAddr(t, a)
-			waitRelayAddr(t, b)
-			bc := watchConns(t, b, a)
-			start := time.Now()
-			a.Want(map[transport.PeerID][]string{b.Local(): relayAddrs(b)})
-			b.Want(map[transport.PeerID][]string{a.Local(): relayAddrs(a)})
-			deadline := time.Now().Add(wait)
-			for in, out := b.Circuits(a.Local()); in+out < 2; in, out = b.Circuits(a.Local()) {
-				if time.Now().After(deadline) || len(bc.direct(start, false)) > 0 {
-					t.Fatalf("b never held two circuits to a: %v", conns(b, a.Local()))
-				}
-				time.Sleep(time.Millisecond)
+			sc := newCircuitScene(t, 8, true)
+			sc.play(t, true)
+			rec := &tbRecorder{TB: t}
+			sc.checkScene(rec)
+			if !slices.ContainsFunc(rec.msgs, func(m string) bool {
+				return strings.HasPrefix(m, "scene: b's direct connection is Inbound")
+			}) {
+				t.Fatalf("the scene check did not reject a's landing at b: %q", rec.msgs)
 			}
-			b.Want(nil)
-			nn.blockDirect(false)
-			waitDirect(t, a, b, time.Minute, "H-19 kept link closed (two circuits)")
-			time.Sleep(5 * time.Second)
-			expectKept(t, b, a.Local(), bc, start, "two circuits")
 		})
 	})
 
