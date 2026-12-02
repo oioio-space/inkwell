@@ -1,6 +1,0 @@
-# The network tools of the netsim job
-socat
-nftables
-bison
-flex
-pkg-config

@@ -8,6 +8,8 @@
 # Test & scan output (regenerable — see scripts/clean-artifacts.sh)
 coverage.out
 coverage.protocol.out
+coverage.host.out
+go-test.*.json
 coverage.html
 junit.xml
 sbom.cdx.json

@@ -1,0 +1,10 @@
+# The session bus of the CI host job, derived from upstream's bus/systemd-user/dbus.service.in: the same daemon, started on
+# the socket's activation, with the session.conf of this folder (the job copies it to ~/.config/inkwell-ci).
+[Unit]
+Description=D-Bus User Message Bus
+Documentation=man:dbus-daemon(1)
+Requires=dbus.socket
+
+[Service]
+ExecStart=/usr/bin/dbus-daemon --config-file=%h/.config/inkwell-ci/session.conf --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only
+ExecReload=/usr/bin/dbus-send --print-reply --session --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig

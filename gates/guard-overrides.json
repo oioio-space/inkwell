@@ -2759,6 +2759,151 @@
       "id": "2f1aa6653693c95af654fea14520505f04deb981b7b2267b2b8a50bd50d0d1ec",
       "reason": "scripts/ci_image_test.py: new, CI4a's named tests (29 mutants killed)",
       "decision": "docs/plans/2026-12-02-ci4a-ci-image.md"
+    },
+    {
+      "id": "e0f3b0eb354539487e2a70104f9d32a33764e687d93a16d4bb99c27b5357d2eb",
+      "reason": "ci.yml timeout-minutes: more caps, none raised: new jobs ci-image (10), sandbox-tier-n (30, fetch 5), coverage (15); checks and ci keep 35, netsim 50, the tier assertion 3, formal 45/5, arm64 25/20, sandbox-stock 30/5/1/20 (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "3b7e6866e05c15b5e387aff2596a9abf380cfb119640aaf8d322c89f355c8659",
+      "reason": "mise.toml ci:checks is ci:checks:image + cover:check, the same set of tasks; the container job runs the first, the coverage job the check (CI4b split, plan section 1)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "5a9dae447b1cd24431ba4f764973f48dd2e6df8b625344558d98b7a102dace97",
+      "reason": "mise.toml e2e:build no longer runs install-deps; in CI an absent browser fails instead of a download (CI4b, no apt at test time)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "99e3ac500627314cffbab623c49745210dd246135994a67bb1e7c3158ed3d59a",
+      "reason": "mise.toml test:ci takes its packages from scripts/test-pkgs.sh (a failure stops the task) and writes gotestsum JSON files; its flags and the protocol module's -race are kept (CI4b split)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "d66a09c6dda19c4a139447eef0968f509015b139e0afc355bb09644c04d66e00",
+      "reason": "mise.toml test:py drops ci_apt_test.py (deleted with CI3h's apt path) and adds cover_test.py and test_pkgs_test.py (CI4b)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "b9ee656c091a5293be9b6b77d16df178742f4313ab93261f4c0e2eb51a83167b",
+      "reason": "mise.toml test:ci's run line rewritten for scripts/test-pkgs.sh and --jsonfile; -timeout=8m kept in both modules (CI4b split)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "d0d9608a53dd6ed3d8a8bf259680610faec1fda5ed1d3ca3bac692f6e3846b8c",
+      "reason": "mise.toml test:py's run line: the list of tests changed (ci_apt_test.py out, cover_test.py and test_pkgs_test.py in); its timeout 300 and timeout 120 are unchanged (CI4b)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "00b900188145b63b5f23ab4f1d2ac4e2e43f2e1054b31bb097770f2507a4fbb6",
+      "reason": "scripts/ci-apt.sh deleted with CI3h's apt path; CI3h is retired in gates/retired.txt and CI4b's removed criterion asserts the absence (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "083ce61685e6e4098795140c4ab27869f5bd6b7ce867cdc7e932485a1304f761",
+      "reason": "scripts/ci-apt.sh deleted with CI3h's apt path: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "f812b3fee4215c21d786d2693e74e5c2848b625b1e2598360c38ce81b1f780a6",
+      "reason": "scripts/ci-apt.sh deleted with CI3h's apt path: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "0ec670862284ae30b001a4e06a44470b5a27bfa0bf52ccdcf2042efb1ccfbf59",
+      "reason": "scripts/ci-apt.sh deleted with CI3h's apt path: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "a7a0071dc046f75fb32ea1c62a43d8487911eb1ab1530134536320dc80cd7188",
+      "reason": "scripts/ci_apt_test.py deleted with the script it tested (CI3h retired, CI4b plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "3b807768f8966edd637e4308687e14760374afe14c5e3250838f7a567169501e",
+      "reason": "scripts/ci_apt_test.py deleted with the script it tested: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "9882c9aad32ccdbf9e883993ce11afc4d3822f5c9b0581fa2e9454291d47b70a",
+      "reason": "scripts/ci_apt_test.py deleted with the script it tested: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "b708baaa233ff3f14f158716de06f54f1bee91b5e7dcd1825d916415ad552c95",
+      "reason": "scripts/ci_apt_test.py deleted with the script it tested: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "63510c3be72a94e1c4f4da67259f9c80aa51db0ff774b6453d42e40ccbdc6228",
+      "reason": "scripts/ci_apt_test.py deleted with the script it tested: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "8a0d5b8c2b7b1d1d3b832495a25d2687cdc9e74777663696372b85babaf8fdf4",
+      "reason": "scripts/ci_apt_test.py deleted with the script it tested: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "d56c5be160e90eb78bd673708fb60ea9732fcd4560879ea286d53f350d0c8471",
+      "reason": "scripts/ci_apt_test.py deleted with the script it tested: its timeouts go with it (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "6a420269ee26f65637947a5f4554a081b29d4ce34385413d8a348c233c71f31a",
+      "reason": "scripts/ci_image.py check also refuses an image reference and an apt install in ci.yml's code (CI4b, plan section 2)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "a33ba342d7595a815b7a93eae5f35c92e5029d2dc67fd94ec273c3e26ae0220d",
+      "reason": "scripts/ci_image_test.py: the two named CI4b tests of ci_image.py check, added only (CI4b guard-tests)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "595b0fda7c92d63961a8e152d789c1c7be1b8819ad39cba51476f20ae32b9117",
+      "reason": "scripts/clean-artifacts.sh also removes go-test.*.json, the gotestsum files of test:ci (CI4b, plan section 1)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "13b18fd84874c5b2d40c654dd43df50e8a0ab17fcef57646c25c190d71d8d35d",
+      "reason": "scripts/cover.sh merges coverage.host.out in a split run (required when INKWELL_HOST_TESTS is set, ignored otherwise) and reads the module from go.mod (CI4b split)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "5bfdee295e95c13443c3ce14a3daf9b3831b681630f327229d0fe057fac4fb7a",
+      "reason": "scripts/cover_test.py: new, CI4b's named tests of the coverage merge",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "0cbdf1f1cb33187f72860e919093aa485a50dab88074177aca565f175c85e942",
+      "reason": "scripts/gate-guard.py reads gates/retired.txt: a retired gate's criteria are exempt from the existence check, and the retiring block's gate may assert the removed scripts' absence as quoted literals; the base guard's dependency closure is unchanged (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "1b7dd75942230398cef3b6b9fdfaf445d69bdddc980e84cb80b3510ab65e6aad",
+      "reason": "scripts/gate-guard.py reads gates/retired.txt: a retired gate's criteria are exempt from the existence check, and the retiring block's gate may assert the removed scripts' absence as quoted literals; the base guard's dependency closure is unchanged (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "13e3e71c867e3482652ae8ffc57d680b313b9835df7ac0e7a01ba433ead699f3",
+      "reason": "scripts/test-pkgs.sh: new, the packages of test:ci less INKWELL_HOST_TESTS; fails on an empty or failing host list (CI4b split)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "18cb92c9235f3bce9a5fd3c2a884a95af972a1b12237a342888244861c16f451",
+      "reason": "ci.yml timeout-minutes after the frontend part's fetch-depth fix (fe:check needs main's history for ux_elements' base): the same caps as e0f3b0eb — none raised; new jobs ci-image (10), sandbox-tier-n (30, fetch 5), coverage (15); checks and ci keep 35, netsim 50 (CI4b, plan section 3)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "171bd266c50c86ee5994f9ec1973874897604d51dd7524a984412dc8790c1c9e",
+      "reason": "scripts/gate-guard.py: designed_absences also treats a gate whose first line declares « <lot> supersedes gates/<block>.toml » as the retiring block's gate (CI4br supersedes CI4b and carries its `removed` absence assertions); three named self-test cases (a superseding gate passes, superseding another gate fails, a mere mention fails)",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
+    },
+    {
+      "id": "b6a2cfdff1117df15cc31d120e79e2adb867a7f726e3374120668f7eb1bfb4eb",
+      "reason": "scripts/gate-guard.py machinery: the same narrow extension of the absence rule to a superseding gate, reviewed by the integrator; every other rule unchanged",
+      "decision": "docs/plans/2026-12-02-ci4b-jobs-on-image.md"
     }
   ]
 }

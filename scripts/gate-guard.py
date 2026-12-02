@@ -304,6 +304,115 @@ def run(base):
     return bool(failed)
 
 
+RETIRED = "gates/retired.txt"
+RETIRED_LINE = re.compile(r"^\s*([\w.-]+)\s*(?:#\s*([\w.-]+):.*)?$")  # « LOT  # BLOCK: reason », BLOCK removed LOT's subject
+
+
+def retired_lots(read):
+    """gates/retired.txt as {lot: the block that retired it, or ""}: gates whose subject a later block removed (a closed
+    list, one lot per line, « LOT  # BLOCK: reason »)."""
+    lots = {}
+    for line in (read(RETIRED) or "").splitlines():
+        if line.split("#", 1)[0].strip() and (m := RETIRED_LINE.match(line)):
+            lots[m.group(1)] = m.group(2) or ""
+    return lots
+
+
+def quoted_literal_only(script, command):
+    """Every mention of script in command is a whole quoted literal, "script" or 'script': data, not a call."""
+    mentions = [m for m in SCRIPT_REF.finditer(command) if m.group(1) == script]
+    return bool(mentions) and all(
+        m.start() == m.start(1) and m.start() > 0 and command[m.start() - 1] in "'\"" and command[m.end():m.end() + 1] == command[m.start() - 1]
+        for m in mentions)
+
+
+def designed_absences(gate_files, retired, read):
+    """The (gate, script) pairs where a missing script is expected: the gate is the block that retired a lot (its name in
+    gates/retired.txt), the script is one the retired lot's gate names, and the gate names it only as a quoted literal,
+    the form of an assertion that it is gone (CI4b's `removed`). A call, another gate, or another script is not exempt."""
+    removed = {}
+    for lot, block in retired.items():
+        for criterion in tomllib.loads(read(f"gates/{lot}.toml") or "").get("criteria", []):
+            for f in SCRIPT_REF.findall(criterion.get("command", "")):
+                removed.setdefault(f"gates/{block}.toml", set()).add(f)
+    # A gate that supersedes the block's gate (its first line « <lot> supersedes gates/<block>.toml », as CI4br does
+    # CI4b) is the same block's gate: it carries the same absence assertions.
+    for name in gate_files:
+        first = (read(name) or "").split("\n", 1)[0]
+        m = re.match(r"#\s*\S+ supersedes (gates/\S+\.toml)\b", first)
+        if m and m.group(1) in removed:
+            removed.setdefault(name, set()).update(removed[m.group(1)])
+    pairs = set()
+    for name in gate_files:
+        for criterion in tomllib.loads(read(name) or "").get("criteria", []) if name in removed else []:
+            command = criterion.get("command", "")
+            pairs |= {(name, f) for f in removed[name] if quoted_literal_only(f, command)}
+    return pairs
+
+
+def unresolved(gate_files, retired, read, is_file, tasks, deps):
+    """What the criteria of the gates name and does not exist: a task, a script, or a retired lot's own gate file.
+    A retired gate's criteria are not resolved: their subject was removed on purpose, by the block that retired it; that
+    block's gate may assert the removed scripts' absence (designed_absences)."""
+    problems = [f"retired lot {lot} has no gates/{lot}.toml" for lot in sorted(retired) if f"gates/{lot}.toml" not in gate_files]
+    absences = designed_absences(gate_files, retired, read)
+    for name in gate_files:
+        if pathlib.Path(name).stem in retired:
+            continue
+        for criterion in tomllib.loads(read(name) or "").get("criteria", []):
+            command = criterion.get("command", "")
+            problems += [f"{name} {criterion['id']}: task {t}" for t in TASK_REF.findall(command) if t not in tasks or t not in deps.tasks]
+            for f in dict.fromkeys(SCRIPT_REF.findall(command)):
+                if (not is_file(f) and (name, f) not in absences) or (is_file(f) and f not in deps.files):
+                    problems.append(f"{name} {criterion['id']}: script {f}")
+    return problems
+
+
+def retired_gates_test():
+    """A listed gate naming a missing script passes, an unlisted one fails, a listed gate whose file is absent fails."""
+    gate = '[[criteria]]\nid="a"\ncommand="scripts/gone.sh"\n'
+    read = {"gates/X.toml": gate, "gates/retired.txt": "# why\nX  # CI4b: its script went\n\n"}.get
+    deps = Dependencies(frozenset(), frozenset())
+    none = lambda f: False
+    assert retired_lots(lambda n: read(n, "")) == {"X": "CI4b"}
+    assert unresolved(["gates/X.toml"], {"X": "CI4b"}, lambda n: read(n, ""), none, {}, deps) == []
+    assert unresolved(["gates/X.toml"], {}, lambda n: read(n, ""), none, {}, deps) == ["gates/X.toml a: script scripts/gone.sh"]
+    assert unresolved(["gates/X.toml"], {"Y": "CI4b"}, lambda n: read(n, ""), none, {}, deps) == [
+        "retired lot Y has no gates/Y.toml", "gates/X.toml a: script scripts/gone.sh"]
+    print("retired gates: pass")
+
+
+def absence_assertions_test():
+    """The block that retired X may assert, as a quoted literal, that a script X's gate named is gone; a quoted missing
+    script anywhere else, a call, or a script X never named still fails."""
+    deps = Dependencies(frozenset(), frozenset())
+    none = lambda f: False
+    retired = {"X": "B"}
+    asserts = '[[criteria]]\nid="removed"\ncommand="""python3 -c \'import os; assert not os.path.exists("scripts/gone.sh")\'"""\n'
+    files = {"gates/X.toml": '[[criteria]]\nid="a"\ncommand="scripts/gone.sh"\n', "gates/B.toml": asserts}
+
+    def check(**gates):
+        texts = dict(files, **{f"gates/{k}.toml": v for k, v in gates.items()})
+        return unresolved(sorted(texts), retired, lambda n: texts.get(n, ""), none, {}, deps)
+    assert check() == [], "the retiring block asserts the absence of the retired gate's script"
+    assert check(C=asserts) == ["gates/C.toml removed: script scripts/gone.sh"], "a quoted missing script in another gate"
+    assert check(Br="# Br supersedes gates/B.toml: one criterion changed.\n" + asserts) == [], "a gate superseding B is B's"
+    assert check(Cr="# Cr supersedes gates/C.toml: one criterion changed.\n" + asserts) == [
+        "gates/Cr.toml removed: script scripts/gone.sh"], "superseding a gate that is not the retiring block's"
+    assert check(D="# see gates/B.toml\n" + asserts) == ["gates/D.toml removed: script scripts/gone.sh"], "a mention is no supersession"
+    called = '[[criteria]]\nid="removed"\ncommand="bash scripts/gone.sh"\n'
+    assert check(B=called) == ["gates/B.toml removed: script scripts/gone.sh"], "the retiring block calls it"
+    both = asserts.replace('"""\n', '; bash scripts/gone.sh"""\n')
+    assert check(B=both) == ["gates/B.toml removed: script scripts/gone.sh"], "quoted once, called once"
+    other = asserts.replace("scripts/gone.sh", "scripts/other.sh")
+    assert check(B=other) == ["gates/B.toml removed: script scripts/other.sh"], "a script the retired gate never named"
+    prefixed = asserts.replace('"scripts/gone.sh"', '"./scripts/gone.sh"')
+    assert check(B=prefixed) == ["gates/B.toml removed: script scripts/gone.sh"], "not the literal path"
+    assert unresolved(sorted(files), {"X": ""}, lambda n: files.get(n, ""), none, {}, deps) == [
+        "gates/B.toml removed: script scripts/gone.sh"], "a retired line that names no block exempts no gate"
+    print("absence assertions: pass")
+
+
 def self_test():
     assert inspect("gates/X.toml", '[[criteria]]\nid="a"\n', "") == ["removed criterion a"]
     assert inspect("docs/perf/x/thresholds.json", '{"max":10}', '{"max":11}')
@@ -360,20 +469,20 @@ def self_test():
         path = ROOT / name
         return path.read_text() if path.is_file() else ""
     gate_files = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "gates").glob("*.toml"))
-    deps = dependencies(read, gate_files)
+    retired = retired_lots(read)
+    deps = dependencies(read, [n for n in gate_files if pathlib.Path(n).stem not in retired])
     tasks = tomllib.loads(read("mise.toml"))["tasks"]
-    for name in gate_files:
-        for criterion in tomllib.loads(read(name)).get("criteria", []):
-            command = criterion.get("command", "")
-            for task in TASK_REF.findall(command):
-                assert task in tasks and task in deps.tasks, (name, criterion["id"], task)
-            for script in SCRIPT_REF.findall(command):
-                assert (ROOT / script).is_file() and script in deps.files, (name, criterion["id"], script)
+    problems = unresolved(gate_files, retired, read, lambda f: (ROOT / f).is_file(), tasks, deps)
+    assert not problems, problems
+    retired_gates_test()
+    absence_assertions_test()
     assert {"arch", "test", "lint", "gate", "sidecar:fetch"} <= deps.tasks, deps.tasks
     assert {".golangci.yml", "frontend/vite.config.ts", "scripts/lint.sh", "scripts/arch-check.sh",
             "scripts/arch-exec-check.sh", "scripts/heavy.sh", "scripts/rtkx.sh", "scripts/gate.sh",
             "scripts/sidecar-no-tools.sh", "scripts/perf/baseline.py", "scripts/perf/automerge.cjs"} <= deps.files, deps.files
-    assert all((ROOT / f).is_file() for f in deps.files), [f for f in deps.files if not (ROOT / f).is_file()]
+    # Every dependency exists, but a script whose absence the retiring block's gate asserts (designed_absences).
+    absent = {f for _, f in designed_absences(gate_files, retired, read)}
+    assert all((ROOT / f).is_file() or f in absent for f in deps.files), [f for f in deps.files if not (ROOT / f).is_file()]
     # A fixture path inside a dependency's text is not a dependency (scripts/netsim/affected_test.py names
     # scripts/perf/p.py as test data, 2026-11-11).
     assert "scripts/perf/p.py" not in deps.files

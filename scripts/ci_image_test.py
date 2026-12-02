@@ -272,6 +272,34 @@ tar -czf "$dest/playwright-core-1.64.1.tgz" -C "$dest" package; echo playwright-
                 if not ok:
                     self.assertIn("in the future" if age < 0 else f"{age} days", out.stderr)
 
+    def write_workflow(self, body):
+        f = self.tree / ".github/workflows/ci.yml"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(body)
+
+    def test_ci4b_no_apt_in_ci_workflow_code(self):
+        """rule: ci.yml installs nothing with apt (the image carries the packages); a comment may name apt."""
+        self.write_workflow("jobs:\n  a:\n    steps:\n      # apt-get install is what the image replaced\n      - run: echo ok\n")
+        self.assertEqual(self.guard("check").returncode, 0)
+        for line in ("sudo apt-get install -y x", "sudo apt install x", "npx playwright install-deps webkit",
+                     "npx playwright install --with-deps webkit"):
+            with self.subTest(line=line):
+                self.write_workflow(f"jobs:\n  a:\n    steps:\n      - run: {line}\n")
+                out = self.guard("check")
+                self.assertNotEqual(out.returncode, 0)
+                self.assertIn("system packages", out.stderr)
+
+    def test_ci4b_no_image_reference_in_ci_workflow(self):
+        """rule: the pin file is the one home of the image: ci.yml code names no digest and no inkwell-ci@ reference."""
+        self.write_workflow("jobs:\n  a:\n    steps:\n      # the image is ghcr.io/x/inkwell-ci@sha256:abc, pinned elsewhere\n      - run: echo ok\n")
+        self.assertEqual(self.guard("check").returncode, 0)
+        for line in (f"image: {PIN_REF}", "image: ghcr.io/oioio-space/inkwell-ci@latest", f"image: x@sha256:{'c' * 64}"):
+            with self.subTest(line=line):
+                self.write_workflow(f"jobs:\n  a:\n    container:\n      {line}\n")
+                out = self.guard("check")
+                self.assertNotEqual(out.returncode, 0)
+                self.assertIn("image", out.stderr)
+
 
 class CandidateImage(Tree):
     """scripts/candidate.sh --image, in a temporary repository with a bare origin and a real pre-push hook."""

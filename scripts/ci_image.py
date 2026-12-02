@@ -6,7 +6,8 @@
   browsers      the WebKit and Chromium revisions of the Playwright version frontend/package.json pins
   pin RUN-ID    pin the image a ci-image.yml run built: the pin file is rewritten only after the image is checked
   pinned        the pinned image reference
-  check         static: the pin file, the Playwright version of the final FROM, every FROM by digest (run by lint:actions)
+  check         static: the pin file, the Playwright version of the final FROM, every FROM by digest, and in ci.yml no image
+                reference and no apt install (run by lint:actions)
   verify-pin    the pin's inputs equal the tree's inputs-hash (the gate and CI4b's job; never a pre-push check, because
                 the commit that changes an input necessarily precedes its image)
   stale         fail when the pin is older than --days (28)
@@ -33,6 +34,9 @@ INPUTS = (".github/ci-image/Dockerfile", ".github/ci-image/packages.txt", "scrip
           "scripts/fetch_pinned.py")
 REF = re.compile(re.escape(REPO) + r"@sha256:[0-9a-f]{64}")
 FROM = re.compile(r"(?mi)^FROM\s+(\S+)")
+WORKFLOW = ".github/workflows/ci.yml"
+IMAGE_REF = re.compile(r"inkwell-ci@|sha256:[0-9a-f]{64}")
+APT = re.compile(r"apt-get|apt install|install-deps|--with-deps")
 
 
 def utc_today():
@@ -106,8 +110,24 @@ def check(root):
         problems.append(f"the final FROM is not mcr.microsoft.com/playwright:v<version>-noble by digest: {froms[-1:]}")
     elif final.group(1) != pinned:
         problems.append(f"the final FROM has Playwright {final.group(1)} but frontend/package.json pins {pinned}")
+    problems += workflow_problems(root)
     if problems:
         raise Refused("\n".join(problems))
+
+
+def workflow_problems(root):
+    """ci.yml's code (comments aside): the pin file is the one home of the image, and the image carries the packages."""
+    try:
+        text = (root / WORKFLOW).read_text()
+    except OSError:
+        return []
+    code = "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in text.splitlines())
+    problems = []
+    if IMAGE_REF.search(code):
+        problems.append(f"{WORKFLOW} names an image digest or reference; the pin lives in {PIN}")
+    if m := APT.search(code):
+        problems.append(f"{WORKFLOW} installs system packages ({m.group(0)!r}): they are in the image (.github/ci-image/packages.txt)")
+    return problems
 
 
 def verify_pin(root):

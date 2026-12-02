@@ -30,6 +30,13 @@ Every job runs on `runs-on: ubuntu-24.04`. Top-level permissions are `contents: 
   ./internal/app/...` is set in the workflow `env` and declared in `.env.reference`. It is unset locally, so
   `mise run ci` does not change. `test:ci` keeps `-short -timeout=8m -covermode=atomic -coverpkg=./...`, and the
   protocol module keeps `-race`. `go-test.*.json` join `.gitignore` and `scripts/clean-artifacts.sh`.
+- **`-coverpkg=./...` on the bare host** builds no GTK. `go test` selects the covered packages among the dependencies of
+  the packages it tests (`load.SelectCoverPackages` over `load.TestPackageList`, [go-coverpkg]), and the test graph of
+  `$INKWELL_HOST_TESTS` has no package with `#cgo pkg-config` (`go list -deps -test`: only `net`, `os/user`,
+  `runtime/cgo` use cgo). Measured on 2026-12-02 with an empty `GOCACHE` and `PKG_CONFIG=/bin/false`: the host
+  packages' tests build with that flag (exit 0), while `go build ./cmd/inkwell` fails on wails' pkg-config (exit 1).
+  The coverage proof holds: the profiles are `-covermode=atomic` both, `cover.sh` sums each block's counts across them,
+  and the covered set of the two runs is the union of their dependency graphs, which is the graph of `./...`.
 - **sidecar:trace** stays in `checks`, because the host has no strace and apt is excluded. Under `--privileged` no
   Docker filter sits between the traced binaries and the kernel. Those binaries run bare: typst is the static musl
   build, tinymist is the gnu build on noble's glibc.
@@ -73,6 +80,15 @@ every script and task a gate names exists. New closed list, `gates/retired.txt`,
 - the self-test skips the existence check for a listed gate;
 - a line is added only by the block that removes the subject, and the self-test case « retired gates » proves both the
   skip and the refusal for an unlisted gate.
+- **Absence assertions** (review of the implementation, Opus, 2026-12-02). CI4b's own `removed` criterion names
+  `scripts/ci-apt.sh` and `scripts/ci_apt_test.py` to assert they are gone, so the existence check would refuse the very
+  gate that proves the removal. The exemption is the narrowest that keeps that proof: a missing script is accepted in a
+  live gate only when (a) the gate is the block that retired a lot, read from the line's `# BLOCK:` comment, (b) the
+  retired lot's gate names that script, and (c) every mention is a whole quoted literal (`"scripts/x.sh"`), the form of
+  data, never of a call. A broader rule (« any quoted path is data ») was refused: `bash "scripts/x.sh"` is a call. The
+  self-test case « absence assertions » proves the pass and five refusals (another gate, a call, quoted and called, a
+  script the retired gate never named, a retired line without a block). The base guard keeps every gate, retired ones
+  included, in its dependency closure: the removal shows as findings, overridden below.
 
 **Guard overrides** [CI4]. Written once `mise.toml` and `ci.yml` are final, one reviewed entry per finding the guard
 reports, each citing this plan:
@@ -82,6 +98,15 @@ reports, each citing this plan:
 - mise tasks changed: `test:ci`, `test:py`, `e2e:build`;
 - timeout expressions rewritten: `test:ci`'s, and `ci.yml`'s `timeout-minutes` (the new `checks` job, the moved tier
   assertion).
+- also reported once the code was final, each judged a consequence of this plan (reviewed one by one, 2026-12-02):
+  - mise task `ci:checks`: now `ci:checks:image` + `cover:check`, the same set of tasks (§1, the split);
+  - `test:py`'s run line, as a timeout expression: its `timeout 300` and `timeout 120` are unchanged; the list of
+    tests changed (`ci_apt_test.py` out, `cover_test.py` and `test_pkgs_test.py` in);
+  - the timeouts of `scripts/ci-apt.sh` (3) and `scripts/ci_apt_test.py` (6): the files are deleted;
+  - gate dependencies changed: `scripts/ci_image_test.py` (the named tests, added only), `scripts/clean-artifacts.sh`
+    (`go-test.*.json`), and the new `scripts/cover_test.py` and `scripts/test-pkgs.sh` that the frozen gate names;
+  - `ci.yml`'s `timeout-minutes` count: the new jobs `ci-image` (10), `sandbox-tier-n` (30, the sidecar fetch 5),
+    `coverage` (15); every cap of the jobs that existed is unchanged (35, 35, 50, 3, 45, 5, 25, 20, 30, 5, 1, 20).
 
 **Freeze.** The gate commit is pushed together with the code. The self-test in `test:py` requires
 `scripts/test-pkgs.sh`, `scripts/cover_test.py` and `ci:checks:image` to exist, so a frozen gate pushed alone would turn
@@ -149,3 +174,4 @@ reports, each citing this plan:
 [gh-av]: https://cli.github.com/manual/gh_attestation_verify
 [ri]: https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md
 [dbus-units]: https://gitlab.freedesktop.org/dbus/dbus/-/tree/main/bus/systemd-user
+[go-coverpkg]: https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/cmd/go/internal/test/test.go

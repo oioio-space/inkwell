@@ -1,0 +1,4 @@
+# Gates whose subject a later block removed (a closed list, like gates/legacy-no-deadline.txt).
+# scripts/gate-guard.py --self-test requires every script and task a gate's criteria name to exist; a listed gate is
+# exempt, but its gates/<lot>.toml must exist. A line is added only by the block that removes the subject.
+CI3h  # CI4b: the apt path (the composite, scripts/ci-apt.sh and its test, the lists) is gone; the CI image carries the packages

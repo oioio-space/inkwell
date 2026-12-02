@@ -11,30 +11,78 @@ permissions:
   contents: read
 env:
   MISE_EXPERIMENTAL: true
+  # The packages the host job `sandbox-tier-n` and `sandbox-stock` test: they need the runner's systemd user manager and
+  # AppArmor, which a container job lacks (CI4b); scripts/test-pkgs.sh leaves them out of the container's tests.
+  INKWELL_HOST_TESTS: "./internal/sidecar/... ./internal/typst/... ./internal/language/... ./internal/app/..."
 jobs:
-  ci:
-    # e2e installs Playwright's system libraries from lists made for one Ubuntu release (.github/apt, CI3h): its runner
-    # is pinned to that release, as netsim's is; ubuntu-latest moved to 26.04, where those package names do not exist
-    # (candidate run 46725752086). Moving e2e to a new release regenerates the lists with it.
-    runs-on: ${{ matrix.part == 'e2e' && 'ubuntu-24.04' || 'ubuntu-latest' }}
-    # Three parts on three runners (CI1b): `checks` (`ci:checks` after ~10 min of setup), `frontend` (`fe:check`
-    # alone: beside test:ci it ran 5 to 15 times slower, runs 43979066870 and 44010837492) and `e2e` (the desktop
-    # build and the two-instance end-to-end tests); in one job they passed its 35 min (run 44002604121).
-    # The formal models run on separate runners and the impaired-network scenarios once, in the `netsim` job.
-    # The checks part keeps the job name `ci`, which frozen gates read through the API (gates/SB2a1.toml, `github`).
-    # The e2e part runs in 2 shards, `ci-e2e-1` and `ci-e2e-2`, each with this cap and its own app build and two
-    # instances: in one job the suite took 28.8 of 35 min (run 46351908074) and then passed the cap (run 46372247338).
-    # The cap is never raised (docs/plans/2026-11-30-ci3f-e2e-shards.md).
-    name: ${{ matrix.part == 'checks' && 'ci' || matrix.part == 'e2e' && format('ci-e2e-{0}', matrix.shard) || format('ci-{0}', matrix.part) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [checks, frontend, e2e]
-        shard: [1, 2]
-        exclude:
-          - {part: checks, shard: 2}
-          - {part: frontend, shard: 2}
+  # Verifies the image the container jobs run on, before any of them starts (CI4b, docs/plans/2026-12-02-ci4b-jobs-on-image.md):
+  # the pin file's inputs equal the tree's, the image is attested (SLSA provenance and CycloneDX SBOM) by ci-image.yml of
+  # this repository on a hosted runner, from main or a candidate branch, and carries the label of its inputs. It runs on
+  # the host and pulls nothing; the pin and its patterns are read through scripts/ci_image.py, never re-implemented here.
+  ci-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      image: ${{ steps.verify.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci_image.py
+            .github/ci-image
+            scripts/netsim/build-iproute2.sh
+            scripts/fetch_pinned.py
+            frontend/package.json
+            .github/ci-image-pin.env
+          sparse-checkout-cone-mode: false
+      - name: Verify the pinned CI image
+        id: verify
+        run: |
+          set -euo pipefail
+          python3 -I scripts/ci_image.py verify-pin
+          image="$(python3 -I scripts/ci_image.py pinned)"
+          digest="${image##*sha256:}"
+          # --format json prints no success sentence: each predicate gets its own line, which the gate counts. Every
+          # certificate must come from main or a candidate branch of this repository.
+          confirm() {
+            local refs ref
+            refs="$(jq -r '.[].verificationResult.signature.certificate.sourceRepositoryRef' "$2")"
+            test -n "$refs"
+            while read -r ref; do
+              printf '%s\n' "$ref" | grep -Eq '^refs/heads/(main|candidate/.+)$' || { echo "ci-image: $1 attestation is from ${ref}" >&2; return 1; }
+              echo "ci-image: verified $1 ${digest} ref=${ref}"
+            done <<< "$refs"
+          }
+          gh attestation verify "oci://${image}" --repo "${GITHUB_REPOSITORY}" --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/ci-image.yml" --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1 --format json > provenance.json
+          confirm provenance provenance.json
+          gh attestation verify "oci://${image}" --repo "${GITHUB_REPOSITORY}" --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/ci-image.yml" --deny-self-hosted-runners --predicate-type https://cyclonedx.org/bom --format json > sbom.json
+          confirm sbom sbom.json
+          label="$(skopeo inspect --config "docker://${image}" | jq -r '.config.Labels["io.inkwell.ci-inputs"]')"
+          want="$(python3 -I scripts/ci_image.py inputs-hash)"
+          test "$label" = "$want" || { echo "ci-image: label io.inkwell.ci-inputs=${label}, the tree's inputs-hash is ${want}" >&2; exit 1; }
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+  # The checks part (`ci:checks:image` after the setup, then the sidecar trace), in the container; the sandbox's tier N, which
+  # needs the runner's systemd user manager, is the host job below, and `coverage` merges the profiles (CI4b). The job
+  # keeps the name `ci`, which frozen gates read through the API (gates/SB2a1.toml, `github`).
+  checks:
+    name: ci
+    needs: ci-image
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
+    # The image CI4a pins (.github/ci-image-pin.env), verified by ci-image: the system packages, the validators and the
+    # browsers are in it, nothing is installed at test time. The options are the host runner's powers the tests need:
+    # --privileged lifts Docker's seccomp and AppArmor profiles (they refuse user namespaces), --init reaps the
+    # instances the end-to-end tests leave, --ipc=host gives the browsers a real /dev/shm, --user 1001 is the image's
+    # pwuser, the owner of the runner's work folder.
+    container:
+      image: ${{ needs.ci-image.outputs.image }} # zizmor: ignore[unpinned-images] -- the digest of .github/ci-image-pin.env, verified by ci-image
+      options: --privileged --init --ipc=host --user 1001
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,9 +91,7 @@ jobs:
           # lists of docs/ux/elements (scripts/guard-bases.sh, fe:check) need the merge-base of HEAD with origin/main,
           # since a checkout of a candidate or pull-request branch has no local main (CI3e, run 46364255643).
           fetch-depth: 0
-      # Restore Go caches BEFORE mise-action (go-installed tools create read-only
-      # files; restoring after would fail with "Cannot open: File exists").
-      - name: Cache Go & tool caches
+      - name: Cache the Go build and tool caches
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -56,17 +102,9 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      # Wails v3 builds on GTK4 / WebKitGTK 6.0 with cgo (ADR 0003, 0009) — needed before mise installs the wails3 CLI
-      # and before any Go build. The e2e part adds WebKit's libraries, so `playwright install` needs no apt of its own.
-      # One apt transaction from a cache keyed on the image (CI3h, .github/actions/apt-packages): a slow Ubuntu mirror
-      # no longer decides how long the job's setup takes.
-      - name: Install the system packages
-        uses: ./.github/actions/apt-packages # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
-        with:
-          lists: ${{ matrix.part == 'e2e' && 'gtk playwright-webkit' || 'gtk' }}
       # mise and the pinned tools, through the one install path (CI3g, .github/actions/mise-tools).
       - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
-      - name: Cache pnpm store
+      - name: Cache the pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/pnpm/store
@@ -81,70 +119,104 @@ jobs:
             internal/sidecar/bin/**/*.gz
             ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
-      # The browser of the e2e tests, keyed on its name and the pinned version (each version needs its own build).
-      - name: Read the pinned Playwright version
-        id: playwright
-        if: matrix.part == 'e2e'
-        run: echo "version=$(jq -r '.devDependencies["@playwright/test"]' frontend/package.json)" >> "$GITHUB_OUTPUT"
-      - name: Cache the Playwright browser
-        if: matrix.part == 'e2e'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-webkit-${{ steps.playwright.outputs.version }}
+      # Ubuntu's AppArmor restriction on user namespaces is the host's: the privileged container lifts it as the host job
+      # did, so the sandbox runs in tier N here too (ADR 0044, decision D6; `sandbox-stock` proves tier F).
+      - name: Allow unprivileged user namespaces (tier N)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Checks and tests (the host job's packages left out)
+        run: mise run ci:checks:image
       - name: Trace pinned sidecars on PM-1
-        if: matrix.part == 'checks'
         run: mise run sidecar:trace
       - name: Keep seccomp trace evidence
-        if: always() && matrix.part == 'checks'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: seccomp-traces
           path: gates/L1/ci-seccomp-traces/
           retention-days: 7
-      # The sandbox tiers (ADR 0044, decision D6, revised 2026-11-16 after the candidate's coverage gate): this job
-      # lifts Ubuntu's AppArmor restriction so that the whole suite, coverage included, runs in tier N; the
-      # `sandbox-stock` job keeps the stock restriction and proves tier F, the application tests included;
-      # `sidecars-arm64` proves the refusal. Together GitHub exercises every tier on every push.
-      - name: Allow unprivileged user namespaces (tier N)
+      - name: Keep the coverage profiles
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-checks
+          path: |
+            coverage.out
+            coverage.protocol.out
+          if-no-files-found: error
+          retention-days: 7
+      - name: Keep the structured test results (read by the coverage job and the gate)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-test-json-checks
+          path: |
+            go-test.checks.json
+            go-test.protocol.json
+          if-no-files-found: error
+          retention-days: 30
+  # The frontend gate (`fe:check` alone: beside test:ci it ran 5 to 15 times slower, runs 43979066870 and 44010837492) and the
+  # end-to-end tests (the desktop build and the two-instance tests, in 2 shards, `ci-e2e-1` and `ci-e2e-2`, each with this
+  # cap and its own app build and two instances: in one job the suite took 28.8 of 35 min, run 46351908074, then passed the
+  # cap, run 46372247338; the cap is never raised, docs/plans/2026-11-30-ci3f-e2e-shards.md). Each part has a runner of its own.
+  ci:
+    name: ${{ matrix.part == 'e2e' && format('ci-e2e-{0}', matrix.shard) || format('ci-{0}', matrix.part) }}
+    needs: ci-image
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [frontend, e2e]
+        shard: [1, 2]
+        exclude:
+          - {part: frontend, shard: 2}
+    timeout-minutes: 35
+    # The image CI4a pins (.github/ci-image-pin.env), verified by ci-image: the system packages, the validators and the
+    # browsers are in it, nothing is installed at test time. The options are the host runner's powers the tests need:
+    # --privileged lifts Docker's seccomp and AppArmor profiles (they refuse user namespaces), --init reaps the
+    # instances the end-to-end tests leave, --ipc=host gives the browsers a real /dev/shm, --user 1001 is the image's
+    # pwuser, the owner of the runner's work folder.
+    container:
+      image: ${{ needs.ci-image.outputs.image }} # zizmor: ignore[unpinned-images] -- the digest of .github/ci-image-pin.env, verified by ci-image
+      options: --privileged --init --ipc=host --user 1001
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The frontend part runs fe:check, whose shrink-only lists (scripts/ux_elements.mjs, scripts/guard-bases.sh)
+          # need the merge-base of HEAD with origin/main: a depth-1 checkout has no main ref (candidate run 46969130376).
+          fetch-depth: ${{ matrix.part == 'frontend' && '0' || '1' }}
+      - name: Cache the Go build and tool caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+            ~/.cache/grype/db
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      # mise and the pinned tools, through the one install path (CI3g, .github/actions/mise-tools).
+      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
+      - name: Cache the pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-pnpm-
+      # typst and tinymist (pinned in internal/sidecar/manifest.json) are fetched by
+      # `mise run sidecar:fetch`, a dependency of the test tasks; keep them between runs.
+      - name: Cache the sidecar binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            internal/sidecar/bin/**/*.gz
+            ~/.cache/inkwell/sidecar-dl
+          key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
+      - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # Tier N bounds a run's memory in a cgroup of a delegated user scope (ADR 0044 point 1g), which the sandbox asks
-      # of the user's systemd manager for the slice the app runs in. A step runs in the hosted agent's system service,
-      # outside any user manager: there the sandbox keeps its per-process fallback (ADR 0042, plan rule T-6), and the
-      # cgroup path would never run. The runner user's manager is already running (lingering) and `systemd-run --user
-      # --scope` places a step's command under it (scripts/sandbox-probe.sh Q5 on ubuntu-24.04, 2026-11-14); the
-      # suite runs there, with the session bus the sandbox talks to (dbus-user-session, in .github/apt/gtk.txt).
-      - name: Give the suite a delegated systemd user scope
-        run: |
-          uid="$(id -u)"
-          if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
-            export XDG_RUNTIME_DIR="/run/user/${uid}"
-            echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}" >> "$GITHUB_ENV"
-          fi
-          loginctl show-user "$USER" -p Linger | grep -qx 'Linger=yes' || sudo loginctl enable-linger "$USER"
-          sudo systemctl start "user@${uid}.service"
-          if [ ! -S "${XDG_RUNTIME_DIR}/bus" ]; then
-            systemctl --user daemon-reload
-            systemctl --user start dbus.socket
-          fi
-          test -S "${XDG_RUNTIME_DIR}/bus"
-          systemd-run --user --scope --quiet --collect -- cat /proc/self/cgroup | grep "/user@${uid}.service/"
-      - if: matrix.part == 'checks'
-        run: systemd-run --user --scope --quiet --collect -- mise run ci:checks
       - if: matrix.part == 'frontend'
         run: mise run fe:check
-      # Lifting the sysctl does not prove tier N ran, nor the user manager that its cgroup ran: the sandbox's own tier
-      # report and the scope suite's report must say so (internal/sidecar, tier_helpers_linux_test.go and
-      # scope_linux_test.go), and the scope test must pass with its run in a cgroup.
-      - name: Assert the sandbox ran in tier N with its aggregate memory scope
-        if: matrix.part == 'checks'
-        timeout-minutes: 3
-        run: |
-          out="$(systemd-run --user --scope --quiet --collect -- go test -count=1 -v -run '^(TestIsolationReportsTier|TestCgroupSessionScopeDelegated)$' ./internal/sidecar/ 2>&1)" || { echo "$out"; exit 1; }
-          echo "$out" | grep -E 'tier-report:|scope-report:'
-          echo "$out" | grep -q 'tier-report: tier=N n=available'
-          echo "$out" | grep -q 'scope-report: scope=available'
-          echo "$out" | grep -q -- '--- PASS: TestCgroupSessionScopeDelegated'
       - name: Build the desktop app (Linux)
         if: matrix.part == 'e2e'
         run: mise run app:build
@@ -166,11 +238,191 @@ jobs:
             frontend/test-results/**/error-context.md
           retention-days: 7
           if-no-files-found: ignore
+  # Two instances behind NATs and a public relay, in network namespaces created without
+  # root by the script itself (scripts/netsim); the same command runs locally. The pinned iproute2 (tc with netem seed)
+  # and the tools are in the image; the kernel modules are the host's, so /lib/modules is mounted and the job loads them.
+  netsim:
+    needs: ci-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      INKWELL_E2E_BROWSER: chromium
+    # The image CI4a pins (.github/ci-image-pin.env), verified by ci-image: the system packages, the validators and the
+    # browsers are in it, nothing is installed at test time. The options are the host runner's powers the tests need:
+    # --privileged lifts Docker's seccomp and AppArmor profiles (they refuse user namespaces), --init reaps the
+    # instances the end-to-end tests leave, --ipc=host gives the browsers a real /dev/shm, --user 1001 is the image's
+    # pwuser, the owner of the runner's work folder.
+    container:
+      image: ${{ needs.ci-image.outputs.image }} # zizmor: ignore[unpinned-images] -- the digest of .github/ci-image-pin.env, verified by ci-image
+      options: --privileged --init --ipc=host --user 1001
+      volumes:
+        - /lib/modules:/lib/modules:ro
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache the Go build and tool caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      # mise and the pinned tools, through the one install path (CI3g, .github/actions/mise-tools).
+      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
+      - name: Cache the pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-pnpm-
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # sch_netem (traffic impairment) and nf_tables are modules of the host's kernel, and a user namespace cannot load a
+      # module: the job loads them from the mounted /lib/modules. A missing module fails here by name; there is no fallback.
+      - name: Load the netem and nftables kernel modules
+        run: sudo modprobe -a sch_netem nf_tables
+      - name: Network simulation (cone and symmetric NAT, offline, change of network)
+        run: mise run e2e:netsim
+      - name: Impaired network (bad Wi-Fi, blackout, slow relay, three-device mesh)
+        run: mise run e2e:netsim:impaired
+      - name: Keep Playwright traces and instance logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: netsim-traces
+          path: |
+            frontend/test-results/
+            .task/netsim/
+          retention-days: 7
+  # The sandbox's tier N with its aggregate memory scope (ADR 0044, decision D6, revised 2026-11-16): on the bare host, because the
+  # scope is the runner user's systemd manager's, which a container lacks. The job lifts Ubuntu's AppArmor restriction so that
+  # the whole suite, coverage included, runs in tier N; `sandbox-stock` keeps the stock restriction and proves tier F,
+  # `sidecars-arm64` proves the refusal. Together GitHub exercises every tier on every push. The packages are
+  # $INKWELL_HOST_TESTS, which the container job leaves out (scripts/test-pkgs.sh); the profile goes to the coverage job.
+  sandbox-tier-n:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # typst and tinymist (pinned in internal/sidecar/manifest.json) are fetched by
+      # `mise run sidecar:fetch`, a dependency of the test tasks; keep them between runs.
+      - name: Cache the sidecar binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            internal/sidecar/bin/**/*.gz
+            ~/.cache/inkwell/sidecar-dl
+          key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
+      - name: Fetch the pinned sidecars (SHA-256 verified)
+        timeout-minutes: 5
+        run: go run ./cmd/sidecar-fetch
+      - name: Allow unprivileged user namespaces (tier N)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Tier N bounds a run's memory in a cgroup of a delegated user scope (ADR 0044 point 1g), which the sandbox asks
+      # of the user's systemd manager for the slice the app runs in. A step runs in the hosted agent's system service,
+      # outside any user manager: there the sandbox keeps its per-process fallback (ADR 0042, plan rule T-6), and the
+      # cgroup path would never run. The runner user's manager is already running (lingering) and `systemd-run --user
+      # --scope` places a step's command under it (scripts/sandbox-probe.sh Q5 on ubuntu-24.04, 2026-11-14). The runner
+      # has dbus-daemon but not dbus-user-session, so the session bus the sandbox talks to is started from the ready files
+      # of .github/ci-host (units and session.conf, derived from upstream's).
+      - name: Give the suite a delegated systemd user scope
+        run: |
+          uid="$(id -u)"
+          if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+            export XDG_RUNTIME_DIR="/run/user/${uid}"
+            echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}" >> "$GITHUB_ENV"
+          fi
+          loginctl show-user "$USER" -p Linger | grep -qx 'Linger=yes' || sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@${uid}.service"
+          mkdir -p "$HOME/.config/inkwell-ci" "$HOME/.config/systemd/user"
+          cp .github/ci-host/session.conf "$HOME/.config/inkwell-ci/session.conf"
+          cp .github/ci-host/dbus.socket .github/ci-host/dbus.service "$HOME/.config/systemd/user/"
+          systemctl --user daemon-reload
+          systemctl --user start dbus.socket
+          test -S "${XDG_RUNTIME_DIR}/bus"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR}/bus" >> "$GITHUB_ENV"
+          systemd-run --user --scope --quiet --collect -- cat /proc/self/cgroup | grep "/user@${uid}.service/"
+      - name: Tests of the host packages, in the delegated scope
+        run: |
+          rc=0
+          # The package patterns are split into words on purpose.
+          # shellcheck disable=SC2086
+          systemd-run --user --scope --quiet --collect -- go test -json -short -timeout=8m -covermode=atomic -coverpkg=./... -coverprofile=coverage.host.out $INKWELL_HOST_TESTS > go-test.host.json || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            jq -r 'select(.Action == "output") | (.Output // "")' go-test.host.json | grep -E '^(--- FAIL|FAIL|panic)' | head -50 || true
+            exit "$rc"
+          fi
+      # Lifting the sysctl does not prove tier N ran, nor the user manager that its cgroup ran: the sandbox's own tier
+      # report and the scope suite's report must say so (internal/sidecar, tier_helpers_linux_test.go and
+      # scope_linux_test.go), and the scope test must pass with its run in a cgroup.
+      - name: Assert the sandbox ran in tier N with its aggregate memory scope
+        timeout-minutes: 3
+        run: |
+          out="$(systemd-run --user --scope --quiet --collect -- go test -count=1 -v -run '^(TestIsolationReportsTier|TestCgroupSessionScopeDelegated)$' ./internal/sidecar/ 2>&1)" || { echo "$out"; exit 1; }
+          echo "$out" | grep -E 'tier-report:|scope-report:'
+          echo "$out" | grep -q 'tier-report: tier=N n=available'
+          echo "$out" | grep -q 'scope-report: scope=available'
+          echo "$out" | grep -q -- '--- PASS: TestCgroupSessionScopeDelegated'
+      - name: Keep the coverage profile
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-host
+          path: coverage.host.out
+          if-no-files-found: error
+          retention-days: 7
+      - name: Keep the structured test results (read by the coverage job and the gate)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-test-json-tier-n
+          path: go-test.host.json
+          if-no-files-found: error
+          retention-days: 30
+  # The two halves of the tests meet here: every profile and test result is checked present, scripts/cover.sh merges the
+  # profiles (the per-package 85 % gate), and the figures go to Codecov.
+  coverage:
+    needs: [checks, sandbox-tier-n]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+      # By name, not by a pattern: go-test-json-* would also take sandbox-stock's and sidecars-arm64's go-test.json,
+      # jobs this one does not wait for.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-test-json-checks
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-test-json-tier-n
+      - name: Every profile and test result is there
+        run: |
+          test -s coverage.out
+          test -s coverage.protocol.out
+          test -s coverage.host.out
+          test -s go-test.checks.json
+          test -s go-test.protocol.json
+          test -s go-test.host.json
+      - name: Merge the profiles and check the coverage of every package
+        run: scripts/cover.sh --check
       - name: Upload coverage to Codecov
-        if: matrix.part == 'checks'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: ./coverage.out
+          files: ./coverage.out,./coverage.host.out
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
   # CI2 balances TLC by the timings in run 45030441084. Each matrix entry has its own runner.
@@ -247,92 +499,6 @@ jobs:
           for result in "$FORMAL_RESULT" "$TLA_1_RESULT" "$TLA_2_RESULT" "$TLA_3_RESULT" "$ALLOY_RESULT"; do
             test "$result" = success
           done
-  # Two instances behind NATs and a public relay, in network namespaces created without
-  # root by the script itself (scripts/netsim); the same command runs locally.
-  netsim:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    env:
-      INKWELL_E2E_BROWSER: chromium
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Cache Go & tool caches
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-
-      # One apt transaction from a cache keyed on the image (CI3h, .github/actions/apt-packages).
-      - name: Install the system packages
-        uses: ./.github/actions/apt-packages # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
-        with:
-          lists: gtk netsim playwright-chromium
-      # The browser of the netsim tests, keyed on its name and the pinned version (each version needs its own build).
-      - name: Read the pinned Playwright version
-        id: playwright
-        run: echo "version=$(jq -r '.devDependencies["@playwright/test"]' frontend/package.json)" >> "$GITHUB_OUTPUT"
-      - name: Cache the Playwright browser
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-chromium-${{ steps.playwright.outputs.version }}
-      # `tc netem ... seed` (every impaired scenario seeds its qdiscs) needs iproute2 6.6.0; Ubuntu 24.04
-      # ships 6.1.0 ("What is "seed"?"). The pinned release (SHA-256 checked) is built once, cached by
-      # the script that pins it, and its tc is put first on PATH.
-      - name: Cache the pinned iproute2
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/inkwell-iproute2
-          key: ${{ runner.os }}-${{ runner.arch }}-iproute2-${{ hashFiles('scripts/netsim/build-iproute2.sh') }}
-      - name: Build the pinned iproute2 (tc with netem seed)
-        run: |
-          scripts/netsim/build-iproute2.sh "$HOME/.cache/inkwell-iproute2"
-          echo "$HOME/.cache/inkwell-iproute2/sbin" >> "$GITHUB_PATH"
-          echo "TC_LIB_DIR=$HOME/.cache/inkwell-iproute2/lib/tc" >> "$GITHUB_ENV"
-      # Ubuntu 24.04 restricts unprivileged user namespaces with AppArmor.
-      - name: Allow unprivileged user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # mise and the pinned tools, through the one install path (CI3g, .github/actions/mise-tools).
-      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
-      - name: Cache pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/pnpm/store
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
-          restore-keys: ${{ runner.os }}-pnpm-
-      # sch_netem (traffic impairment) is in the extra kernel modules of the runner image, and a user
-      # namespace cannot load a module: the job loads it, with nf_tables (scripts/netsim checks both).
-      - name: Load the netem and nftables kernel modules
-        run: |
-          # sudo resets the environment: APT_CONFIG (exported by apt-packages) is kept so that these calls see the
-          # same package lists and .deb cache as the job's one transaction (CI3h).
-          sudo --preserve-env=APT_CONFIG apt-get install -y -qq iproute2
-          # The extra-modules package is needed only where the image does not ship sch_netem, and it
-          # does not exist for every runner kernel: install it only when the module is missing.
-          sudo modprobe sch_netem || {
-            sudo --preserve-env=APT_CONFIG apt-get update -qq
-            sudo --preserve-env=APT_CONFIG apt-get install -y -qq "linux-modules-extra-$(uname -r)"
-            sudo modprobe sch_netem
-          }
-          sudo modprobe nf_tables
-      - name: Network simulation (cone and symmetric NAT, offline, change of network)
-        run: mise run e2e:netsim
-      - name: Impaired network (bad Wi-Fi, blackout, slow relay, three-device mesh)
-        run: mise run e2e:netsim:impaired
-      - name: Keep Playwright traces and instance logs on failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: netsim-traces
-          path: |
-            frontend/test-results/
-            .task/netsim/
-          retention-days: 7
   # typst and tinymist are shipped for arm64 too: the same tests on a native arm64 runner
   # (the pinned archives are the aarch64 builds; nothing is cross-compiled or emulated).
   sidecars-arm64:
@@ -414,7 +580,9 @@ jobs:
         timeout-minutes: 20
         run: |
           rc=0
-          go test -json -race -count=1 ./internal/sidecar/... ./internal/typst/... ./internal/language/... ./internal/app/... > go-test.json || rc=$?
+          # The package patterns are split into words on purpose.
+          # shellcheck disable=SC2086
+          go test -json -race -count=1 $INKWELL_HOST_TESTS > go-test.json || rc=$?
           python3 -I scripts/gojson_check.py go-test.json --exit "$rc" --inventory gates/inventories/SB2a1.toml --columns stock-amd64
       - name: Keep the structured test results (read by scripts/gh-verdict.py)
         if: always()

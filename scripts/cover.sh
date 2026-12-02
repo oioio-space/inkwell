@@ -4,6 +4,8 @@
 #   scripts/cover.sh --check  # reuse coverage.out (or generate) + check every package
 #
 # COVER_MIN defaults to 85; exemptions are listed explicitly below.
+# When CI splits the tests between two machines (CI4b), INKWELL_HOST_TESTS names the packages the host job ran: its
+# profile, coverage.host.out, is then required, and merged with the others.
 set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
@@ -23,7 +25,13 @@ fi
 
 # Explicit exemptions only: main wiring covered by e2e, and a test helper.
 # cmd/sidecar-fetch, cmd/inkwell-relay and internal/sidecar/fetch are NOT exempt.
-module="$(go list -m)"
+module="$(sed -n 's/^module[[:space:]]\{1,\}\([^[:space:]]\{1,\}\).*/\1/p' go.mod | head -n 1)"
+profiles=(coverage.out coverage.protocol.out)
+# Only a split run reads the host profile: a stale coverage.host.out left in a local tree never counts.
+if [[ -n "${INKWELL_HOST_TESTS:-}" ]]; then
+  [[ -s coverage.host.out ]] || { echo "✗ coverage: INKWELL_HOST_TESTS is set, so coverage.host.out is required and it is absent or empty" >&2; exit 1; }
+  profiles+=(coverage.host.out)
+fi
 min="${COVER_MIN:-85}"
 awk -v module="$module" -v min="$min" '
 $1 == "mode:" { next }
@@ -54,4 +62,4 @@ END {
   if (all_statements) printf "Total coverage (after exemptions): %.1f%%\n", 100*all_covered/all_statements
   if (!all_statements) { print "✗ coverage: empty profile" > "/dev/stderr"; failed=1 }
   exit failed
-}' coverage.out coverage.protocol.out
+}' "${profiles[@]}"
