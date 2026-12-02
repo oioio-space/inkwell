@@ -13,15 +13,17 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "candidate.sh"
 
 FAKE_GH = """#!/usr/bin/env bash
-# Records dispatches; `run list` answers the number of dispatches made so far on the branch (0 = none).
+# Records dispatches and answers like gh 2.103 with GitHub on 2026-12-02: `workflow run` prints the created run's URL
+# (1000 + the dispatches so far; FAKE_GH_NO_URL: the confirmation alone), and `run list` filtered by --branch or --event
+# does not list the run yet (the lagging index that made run 46930665030 « not appear »).
 log="$FAKE_GH_LOG"
-if [[ $1 == workflow && $2 == run ]]; then echo "dispatch ${@: -1}" >> "$log"; exit 0; fi
-if [[ $1 == run && $2 == list ]]; then
-  b=""; while [[ $# -gt 0 ]]; do [[ $1 == --branch ]] && b=$2; shift; done
-  n=$(grep -c "dispatch $b\\$" "$log" 2>/dev/null || true)
-  [[ $n -gt 0 ]] && echo $((1000 + n)) || echo 0
+if [[ $1 == workflow && $2 == run ]]; then
+  echo "dispatch ${@: -1}" >> "$log"
+  echo "✓ Created workflow_dispatch event for ci.yml at ${@: -1}"
+  [[ -n ${FAKE_GH_NO_URL:-} ]] || echo "https://github.com/o/r/actions/runs/$((1000 + $(grep -c '^dispatch ' "$log")))"
   exit 0
 fi
+if [[ $1 == run && $2 == list ]]; then echo 0; exit 0; fi
 echo "unexpected gh $*" >&2; exit 9
 """
 
@@ -68,7 +70,7 @@ class Candidate(unittest.TestCase):
         self.assertEqual(sum(line.startswith("push ") for line in log), 1, log)
         self.assertEqual([line for line in log if line.startswith("dispatch")],
                          [f"dispatch candidate/x-{i}" for i in (1, 2, 3)])
-        self.assertEqual(out.stdout.splitlines(), ["run: 1001", "run: 1001", "run: 1001"])
+        self.assertEqual(out.stdout.splitlines(), ["run: 1001", "run: 1002", "run: 1003"])
         heads = subprocess.run(["git", "-C", str(self.repo), "ls-remote", "--heads", "origin"], capture_output=True,
                                text=True, check=True).stdout
         self.assertEqual(sorted(line.split("refs/heads/")[1] for line in heads.splitlines()),
@@ -86,6 +88,18 @@ class Candidate(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("already exists", out.stderr)
         self.assertNotIn("push", self.log.read_text())
+
+    def test_the_run_is_the_one_the_dispatch_answers(self):
+        """2026-12-02: the dispatch printed run 46930665030's URL, then « no run appeared »: the run list filtered by
+        branch and event lagged. The run id is the dispatch's own answer, with no list to wait for."""
+        out = self.run_script("w")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.splitlines(), ["run: 1001"])
+        self.env["FAKE_GH_NO_URL"] = "1"
+        out = self.run_script("v")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("did not answer the created run for candidate/v", out.stderr)
+        self.assertEqual(out.stdout, "")
 
     def test_bad_arguments_are_refused(self):
         for args in ((), ("a b",), ("x", "HEAD", "0"), ("x", "nope")):

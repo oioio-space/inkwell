@@ -1,0 +1,26 @@
+# The system packages of the CI jobs, installed once into the image (no apt at test time).
+# Wails v3 build (GTK4 / WebKitGTK 6.0), the validators of `mise run pkg:lint`, the sandbox tests' tools
+libgtk-4-dev
+libwebkitgtk-6.0-dev
+build-essential
+pkg-config
+desktop-file-utils
+appstream
+libxml2-utils
+shared-mime-info
+groff
+strace
+# The netsim job's tools (iproute2 gives `ip`; tc comes from /opt/iproute2)
+socat
+nftables
+iproute2
+# Runner tools the jobs use without naming them (CI4b's candidate run finds any that is missing)
+kmod
+sudo
+python3
+jq
+curl
+xz-utils
+unzip
+procps
+ca-certificates

@@ -1,0 +1,10 @@
+# The build's vulnerability policy (docs/plans/2026-12-02-ci4a-ci-image.md § 1): a fixed High or Critical fails the build.
+# The ignore rules cover only what Playwright's base image carries and its next release fixes (npm packages, Go binaries
+# and /ms-playwright); a fixed High CVE in a deb package, which `apt-get upgrade` owns, fails. One flow-style rule per
+# line: the CI4a gate reads this file without a YAML library.
+only-fixed: true
+fail-on-severity: high
+ignore:
+  - package: {type: npm}
+  - package: {type: binary}
+  - package: {location: "/ms-playwright/**"}

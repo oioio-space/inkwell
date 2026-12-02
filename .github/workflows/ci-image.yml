@@ -1,0 +1,127 @@
+# Builds the CI image (block CI4a, docs/plans/2026-12-02-ci4a-ci-image.md): built, smoke-tested BEFORE anything is pushed,
+# scanned, pushed to ghcr.io/oioio-space/inkwell-ci, attested (SLSA provenance and SBOM) and printed as one digest. The
+# digest reaches the pin file .github/ci-image-pin.env through `scripts/ci_image.py pin <run-id>` (scripts/candidate.sh
+# --image does it).
+name: ci-image
+on:
+  push:
+    branches: ["candidate/**"]
+    paths:
+      - ".github/ci-image/**"
+      - ".github/workflows/ci-image.yml"
+      - "scripts/netsim/build-iproute2.sh"
+      - "scripts/fetch_pinned.py"
+      - "scripts/ci-image-smoke.sh"
+      - "scripts/ci_image.py"
+  # Weekly from main: a rebuild picks up the base's and Ubuntu's security updates (nothing pins it automatically).
+  schedule:
+    - cron: "17 3 * * 1"
+  # Reruns a failed push run.
+  workflow_dispatch:
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The one job that pushes: exactly what the push and the two attestations need, nothing else.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    # Only syft and grype are installed here: `mise exec` must not install the rest of mise.toml (wails3 needs
+    # WebKitGTK on the host, run 46933462916).
+    env:
+      MISE_AUTO_INSTALL: "false"
+      MISE_EXEC_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Hash the image inputs
+        id: inputs
+        run: echo "hash=$(python3 -I scripts/ci_image.py inputs-hash)" >> "$GITHUB_OUTPUT"
+      # The classic image store's pusher makes a 404 on the HEAD that follows each blob upload fatal (« unknown blob »,
+      # no retry; run 46934787039), and GHCR can answer that 404 for a blob it has just accepted. containerd's pusher
+      # checks the upload's own answer instead; it is Docker's documented containerd image store.
+      - name: Use the containerd image store
+        run: |
+          sudo python3 -I -c 'import json, pathlib; p = pathlib.Path("/etc/docker/daemon.json"); c = json.loads(p.read_text()) if p.exists() else {}; c.setdefault("features", {})["containerd-snapshotter"] = True; p.write_text(json.dumps(c))'
+          sudo systemctl restart docker
+          docker info -f '{{json .DriverStatus}}' | grep -q io.containerd.snapshotter.v1
+      - name: Build the image
+        env:
+          INPUTS: ${{ steps.inputs.outputs.hash }}
+        run: docker buildx build --load --provenance=false --sbom=false --build-context scripts=scripts --build-arg CI_INPUTS="$INPUTS" --tag inkwell-ci:candidate .github/ci-image
+      - name: Smoke the image as pwuser
+        run: scripts/ci-image-smoke.sh inkwell-ci:candidate
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          cache: false
+          install: false
+          env: false
+      - name: Install syft and grype only
+        run: scripts/mise-install-ci.sh syft grype
+      - name: Write the SBOM
+        run: mise exec -- syft scan docker:inkwell-ci:candidate -o cyclonedx-json=sbom.cdx.json
+      - name: Scan with the policy (a fixed High fails the build)
+        run: mise exec -- grype docker:inkwell-ci:candidate --config .github/ci-image/grype.yaml
+      - name: Write the full report (never fails)
+        if: ${{ !cancelled() }}
+        run: mise exec -- grype docker:inkwell-ci:candidate -o json --file grype-full.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: grype-full
+          path: grype-full.json
+          if-no-files-found: ignore
+      - name: Log in to the registry just before the push
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Push the image
+        id: push
+        env:
+          INPUTS: ${{ steps.inputs.outputs.hash }}
+          RUN_ID: ${{ github.run_id }}
+        # The digest is the registry's own answer for the run's unique tag, not text parsed from the push output.
+        run: |
+          repo=ghcr.io/oioio-space/inkwell-ci
+          dated="$INPUTS-$(date -u +%Y%m%d)-$RUN_ID"
+          docker tag inkwell-ci:candidate "$repo:$INPUTS"
+          docker tag inkwell-ci:candidate "$repo:$dated"
+          docker push "$repo:$dated"
+          docker push "$repo:$INPUTS"
+          digest=$(docker buildx imagetools inspect "$repo:$dated" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no digest for $repo:$dated: $digest" >&2; exit 1; }
+          # The image pushed is the image smoked and scanned: its local id is the registry's digest.
+          local=$(docker image inspect -f '{{.Id}}' inkwell-ci:candidate)
+          [[ $local == "$digest" ]] || { echo "pushed $digest is not the smoked image $local" >&2; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/oioio-space/inkwell-ci
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/oioio-space/inkwell-ci
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Print the digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          echo "image: ghcr.io/oioio-space/inkwell-ci@$DIGEST"
+          echo "ghcr.io/oioio-space/inkwell-ci@$DIGEST" > image-ref.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-ref
+          path: image-ref.txt
+      - name: Fail when the pin is stale
+        if: github.event_name == 'schedule'
+        run: python3 -I scripts/ci_image.py stale

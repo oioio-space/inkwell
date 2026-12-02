@@ -122,7 +122,15 @@ Subcommands:
    `--no-verify` is never used.
 7. It dispatches `ci.yml`.
 
-It prints `image: <id>` and `run: <id>`.
+It prints `image: <id>` and `run: <id>`. It also refuses when the worktree's image inputs differ from the commit's
+(the pin is written in the worktree). Run again with the same arguments after a failure past the first push, it
+resumes: a branch whose head is the commit is not pushed again. This is how the first image is pinned: its package is
+private until the one-time switch below, so the first `pin` fails; after the switch, the same command resumes.
+
+Run ids come from GitHub's own answers, never from a filtered run list: GitHub serves `run list --branch/--event`
+from an index that lagged by minutes on 2026-12-02 (run 46930665030 never « appeared »), and `--workflow ci-image.yml`
+answers 404 while the workflow is not on the default branch. The dispatch's answer gives `ci.yml`'s run; the image run
+is the unfiltered list's push run of `ci-image` whose head is the commit.
 
 If a push run fails and is rerun through `workflow_dispatch`, the integrator runs `ci_image.py pin <run-id>` in the
 block worktree after that run.

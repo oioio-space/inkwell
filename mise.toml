@@ -160,7 +160,7 @@ run = "yamlfmt -lint .golangci.yml .github/workflows"
 
 [tasks."lint:actions"]
 description = "Lint GitHub Actions workflows with actionlint and zizmor (security: pinned actions, injection, secrets)"
-run = ["actionlint", "zizmor --offline --min-severity low .github/workflows .github/actions"]
+run = ["actionlint", "zizmor --offline --min-severity low .github/workflows .github/actions", "python3 -I scripts/ci_image.py check"]
 
 [tasks."scan:secrets"]
 description = "Scan full git history for leaked secrets (gitleaks)"
@@ -204,7 +204,7 @@ run = "./scripts/deadcode.sh"
 
 [tasks."test:py"]
 description = "Python tests of the gate, perf and formal tooling (unittest)"
-run = ["cd scripts/perf && ../heavy.sh python3 -m unittest $(ls *_test.py | grep -v -e '^pbmodel_test\\.py$' -e '^paired_e2e_test\\.py$' -e '^rgmodel_test\\.py$' -e '^regression_test\\.py$' -e '^regression_layout_test\\.py$' -e '^regression_falsify_test\\.py$' | sed 's/\\.py$//')", "./scripts/heavy.sh python3 -m unittest scripts/alloy_check_test.py scripts/formal_cache_test.py scripts/heavy_tmpdir_test.py scripts/heavy_scope_test.py scripts/tla_shards_test.py scripts/block_done_test.py scripts/fetch_pinned_test.py scripts/check_claude_md_test.py scripts/check_mise_lock_test.py scripts/inventory_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/llm_test.py scripts/netsim/affected_test.py scripts/netsim/mutants_test.py scripts/gojson_check_test.py scripts/scratch_guard_test.py scripts/scratch_test.py scripts/pre_push_hook_test.py scripts/gate_spec_tests_test.py scripts/review_or_test.py scripts/worktree_test.py scripts/candidate_test.py scripts/port_worktree_test.py scripts/i18n_gen_test.py scripts/ux_states_test.py scripts/ux_inventory_test.py scripts/guard_bases_test.py scripts/mise_install_ci_test.py scripts/ci_apt_test.py scripts/ux_fonts_test.py", "./scripts/heavy.sh timeout 300 python3 scripts/gate-selftest.py", "./scripts/heavy.sh timeout 120 python3 scripts/gate-guard.py --self-test"]
+run = ["cd scripts/perf && ../heavy.sh python3 -m unittest $(ls *_test.py | grep -v -e '^pbmodel_test\\.py$' -e '^paired_e2e_test\\.py$' -e '^rgmodel_test\\.py$' -e '^regression_test\\.py$' -e '^regression_layout_test\\.py$' -e '^regression_falsify_test\\.py$' | sed 's/\\.py$//')", "./scripts/heavy.sh python3 -m unittest scripts/alloy_check_test.py scripts/formal_cache_test.py scripts/heavy_tmpdir_test.py scripts/heavy_scope_test.py scripts/tla_shards_test.py scripts/block_done_test.py scripts/fetch_pinned_test.py scripts/check_claude_md_test.py scripts/check_mise_lock_test.py scripts/inventory_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/llm_test.py scripts/netsim/affected_test.py scripts/netsim/mutants_test.py scripts/gojson_check_test.py scripts/scratch_guard_test.py scripts/scratch_test.py scripts/pre_push_hook_test.py scripts/gate_spec_tests_test.py scripts/review_or_test.py scripts/worktree_test.py scripts/candidate_test.py scripts/port_worktree_test.py scripts/i18n_gen_test.py scripts/ux_states_test.py scripts/ux_inventory_test.py scripts/guard_bases_test.py scripts/mise_install_ci_test.py scripts/ci_apt_test.py scripts/ux_fonts_test.py scripts/ci_image_test.py", "./scripts/heavy.sh timeout 300 python3 scripts/gate-selftest.py", "./scripts/heavy.sh timeout 120 python3 scripts/gate-guard.py --self-test"]
 
 [tasks."lint:claude-md"]
 description = "Everything CLAUDE.md cites exists: mise tasks, paths, agents, skills, Claude hooks"
@@ -406,7 +406,7 @@ INKWELL_E2E_BROWSER="$browser" ../scripts/heavy.sh ./node_modules/.bin/playwrigh
 """
 
 [tasks."e2e:webkit"]
-description = "End-to-end under WebKit, as CI runs it, on a machine where Playwright's WebKit does not run (Fedora): WebKit in the official Playwright container (podman), tests and instances on the host"
+description = "End-to-end under WebKit, as CI runs it, on a machine where Playwright's WebKit does not run (Fedora): WebKit in the pinned CI image (.github/ci-image-pin.env, podman), tests and instances on the host"
 depends = ["e2e:build"]
 dir = "frontend"
 run = """
@@ -416,8 +416,9 @@ version=$(node -p "require('./package.json').devDependencies['@playwright/test']
 port=${INKWELL_E2E_WS_PORT:-$((37000 + $(printf %s "$PWD" | cksum | cut -d" " -f1) % 1000))}
 name="inkwell-webkit-$port"
 podman rm -f "$name" >/dev/null 2>&1 || true
+image=$(python3 -I ../scripts/ci_image.py pinned)
 podman run -d --rm --name "$name" --network host --ipc host --init \
-  "mcr.microsoft.com/playwright:v$version-noble" \
+  "$image" \
   npx -y "playwright@$version" run-server --port "$port" --host 127.0.0.1 >/dev/null
 trap 'podman rm -f "$name" >/dev/null 2>&1 || true' EXIT
 ready=
@@ -426,6 +427,10 @@ for _ in $(seq 60); do (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && { ready
 [ -n "$ready" ] || { echo "e2e:webkit: container not ready: nothing listens on 127.0.0.1:$port after 60 s" >&2; podman logs "$name" 2>&1 | tail -20 >&2; exit 1; }
 INKWELL_E2E_BROWSER=webkit INKWELL_E2E_WS="ws://127.0.0.1:$port/" ../scripts/heavy.sh pnpm exec playwright test "$@"
 """
+
+[tasks."ci-image:build"]
+description = "Build the CI image locally with podman, as .github/workflows/ci-image.yml does (named context `scripts`, CI_INPUTS): inkwell-ci:local; check it with scripts/ci-image-smoke.sh inkwell-ci:local (CONTAINER_ENGINE=podman)"
+run = "podman build --build-context scripts=scripts --build-arg CI_INPUTS=$(python3 -I scripts/ci_image.py inputs-hash) --tag inkwell-ci:local .github/ci-image"
 
 [tasks."mutate:go"]
 description = "Mutation testing of Go packages (gremlins), memory-capped: mise run mutate:go -- ./internal/trust"
