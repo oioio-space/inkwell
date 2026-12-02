@@ -1,0 +1,161 @@
+# E2E3j (standard tier, a product defect in the history): another person's claim does not split a session
+# (docs/plans/2026-12-03-e2e3j-claim-keeps-session.md, rules CS-1..CS-6, revised after a blind Opus review). Defect
+# proven from the kept WebKit trace of E2E3c's gate (EX0b1-E1, 2 of 5): Alice's claim-only step, landing between Bob's
+# edits, opened a hidden session of its own in sessionsOf (frontend/src/history/log.ts), and Bob's next edit opened
+# another: his typing shown in two sessions.
+# Red on main for the right reason: the named E2E3j tests, the fixture and the mutant catalogue are absent, and R1/T1
+# fail on the current grouping.
+# EX0b1-E1 is not run here (its own spec race is E2E3c's); E2E3c's frozen gate proves it on WebKit x5 once E2E3j is on
+# main. No nested gate.
+# Caps: (240 + 300) + 700 + 600 + 600 + 60 + 60 + 30 = 2590 s <= 2640 s (rule G-1).
+raw_results = ["gates/E2E3j/*", "docs/plans/2026-12-03-e2e3j-claim-keeps-session.md"]
+max_minutes = 44
+
+[[criteria]]
+# Vitest, named (frontend/src/history/log.test.ts; G1 in versions.test.ts): one test per rule, the trace's replay from
+# the committed fixture, the Automerge dependency probe (D1) and the two properties; every test of src/history and
+# src/ui/history green; svelte-check without error.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e3j
+rm -f .task/e2e3j/vitest.json
+rc=0
+(cd frontend && timeout -k 10 240 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/history src/ui/history --reporter=json --outputFile=../.task/e2e3j/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["E2E3j-R1 the trace of EX0b1-E1: Alice's claim between Bob's edits leaves Bob's edits one visible session",
+        "E2E3j-T1 CS-1 another person's claim at any position leaves Bob's edits one visible session",
+        "E2E3j-T2 CS-6 another person's real edit still closes the session",
+        "E2E3j-T3 CS-6 the gap is the person's own: a carried claim does not move the session's end",
+        "E2E3j-T4 CS-4 a claim not in the last visit between two visited steps is carried; sessionsBefore is unchanged",
+        "E2E3j-T4b CS-4 the person's own steps on both sides of the last visit still split",
+        "E2E3j-T5 CS-6 the person's own claim joins and counts as before",
+        "E2E3j-T6 CS-2 a claim after an action is not carried: the action stays an entry of its own",
+        "E2E3j-T7 CS-6 with carried claims, the newest claim of each actor names it",
+        "E2E3j-T8 CS-3 a carried claim never seeds its claimant's later session",
+        "E2E3j-T9 CS-5 a carried claim with a fast clock leaves the carrying session not skewed",
+        "E2E3j-G1 CS-6 a session carrying a claim at its tail has its graph row at its last own step",
+        "E2E3j-D1 Automerge 3.5.0 lists the committing actor's previous change even when it is an ancestor of the heads",
+        "E2E3j-P1 the visible sessions do not change when someone who never edits claims anywhere; sessions cover every step and chain their heads",
+        "E2E3j-P2 with claimants who edit, the visible sessions equal the reference grouping"]
+fixture = pathlib.Path("frontend/src/history/testdata/e2e3j-trace.json")
+if not fixture.is_file():
+    sys.exit("E2E3j vitest: the trace fixture frontend/src/history/testdata/e2e3j-trace.json is absent")
+p = pathlib.Path(".task/e2e3j/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"E2E3j vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}")
+PY
+(cd frontend && timeout -k 10 300 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error)'''
+
+[[criteria]]
+# Code mutants from the catalogue frontend/src/history/claim-session.mutants.toml ([[mutant]]: id, rule, file, anchor,
+# replacement): exactly the ids below, each in its file; the anchor found exactly once and the replacement different;
+# applied in a temporary copy of frontend/ under .task/e2e3j (never /tmp); the E2E3j tests (heavy.sh) exit non-zero and
+# the mutant's own rule test (need_kill below) is among the failures.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/e2e3j
+timeout -k 10 700 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+log, graph = "frontend/src/history/log.ts", "frontend/src/history/graph.ts"
+want = {"M1": log,     # carrying disabled: another person's claim opens a session (the defect) (CS-1)
+        "M2": log,     # a carried claim counted as a change (CS-1)
+        "M3": log,     # any step of another person carried, not only a claim (CS-6)
+        "M4": log,     # the visit compared with the last step, not the last own step (CS-4)
+        "M5": log,     # a carried claim moves the session's end (CS-6)
+        "M6": log,     # a claim carried into an action (CS-2)
+        "M7": log,     # a carried claim left out of the session's range (CS-1: contiguity, chain)
+        "M8": log,     # a carried claim's time believed: it taints skew (CS-5)
+        "M9": graph,   # the graph row at `to`, not at `last` (CS-6)
+        "M10": log}    # sessionsBefore counts carried indices (CS-4)
+need_kill = {"M1": ["E2E3j-T1", "E2E3j-R1", "E2E3j-P1"], "M2": ["E2E3j-T1", "E2E3j-P1"], "M3": ["E2E3j-T2", "E2E3j-P2"],
+             "M4": ["E2E3j-T4"], "M5": ["E2E3j-T3"], "M6": ["E2E3j-T6"], "M7": ["E2E3j-P1"], "M8": ["E2E3j-T9"],
+             "M9": ["E2E3j-G1"], "M10": ["E2E3j-T4"]}
+cat = tomllib.loads(pathlib.Path("frontend/src/history/claim-session.mutants.toml").read_text()).get("mutant", [])
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"catalogue ids {ids}, expected {sorted(want)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("file") != want.get(m.get("id")):
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected {want.get(m.get('id'))}")
+        continue
+    text = pathlib.Path(m["file"]).read_text()
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/e2e3j") as d:
+        root = pathlib.Path(d).resolve() / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        target = root / pathlib.Path(m["file"]).relative_to("frontend")
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        out = root.parent / "v.json"
+        rc = subprocess.run(["timeout", "-k", "5", "55", str(heavy), "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/history/log.test.ts",
+                             "src/history/versions.test.ts", "-t", "E2E3j-", "--reporter=json", f"--outputFile={out}"],
+                            cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        status = {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+        killers = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+        if rc == 0 or not killers:
+            bad.append(f"{m['id']} survived (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {killers}")
+sys.exit(f"E2E3j code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# WebKit in its official container (where the split was seen): E2E3j-E1 five times, no retry. The spec itself fails the
+# run when Alice's claim did not arrive while Bob was typing (a vacuous run).
+id = "e2e-webkit-e1"
+command = '''set -eu
+mkdir -p .task/e2e3j
+timeout -k 10 600 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- history.spec.ts --grep "E2E3j-E1" --repeat-each=5 --retries=0 --reporter=line > .task/e2e3j/e2e-webkit-e1.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# WebKit: the other history and EX0b1 specs once, retries 0 (non-regression). EX0b1-E1 is E2E3c's proof.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/e2e3j
+timeout -k 10 600 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- history.spec.ts ex0b1.spec.ts --grep-invert "EX0b1-E1|E2E3j-E1" --retries=0 --reporter=line > .task/e2e3j/e2e-webkit.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+id = "fe-check"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check src/history'''
+
+[[criteria]]
+# A guard: every open item carries a block (the dependency note of PROGRESS « E2E3j » closed, not left open).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/E2E3j/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("E2E3j /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("E2E3j /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"E2E3j /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"E2E3j /simplify review is empty under {heading}")
+PY'''
