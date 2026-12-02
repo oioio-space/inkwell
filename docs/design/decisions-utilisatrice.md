@@ -286,3 +286,11 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
 ## Polices embarquées et liste des défauts connus (UX1-0b2, 2026-12-01)
 
 - **Une seule remise à zéro des mesures** : embarquer Adwaita Sans et Adwaita Mono change presque toutes les mesures de l'interface d'un coup ; la liste des défauts connus (`docs/ux/elements/findings.json`) est réenregistrée une fois, dans le bloc qui change la police, avec la décision écrite (`docs/ux/elements/rebaselines.toml`, plan `docs/plans/2026-12-01-ux10b2-bundled-fonts.md`). Chaque nouveau défaut est rangé sous le bloc UX1 qui le corrigera, et la règle « la liste ne fait que diminuer » s'applique de nouveau aussitôt après. Choix retenu parmi : tout corriger d'abord (plus long), ou renoncer à embarquer les polices.
+
+## Paquets système de la CI : une image publiée (CI4, 2026-12-01)
+
+- **Une image de conteneur du projet, publiée sur GHCR** : les paquets système des jobs (GTK4, WebKitGTK 6.0, les
+  bibliothèques et navigateurs de Playwright) sont préinstallés une fois dans une image construite par un workflow du
+  dépôt, publiée sur `ghcr.io/oioio-space`, et épinglée par empreinte dans `ci.yml` ; plus aucun apt pendant les tests.
+  Choisie après deux tours de cache apt (CI3h, CI3k) restés exposés à des miroirs lents et à des images mélangées.
+  Écartés : continuer le cache apt, épingler les images des runners.
