@@ -20,8 +20,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The document every device starts from, written by a device of its own: call it once per test (see S1). */
-const base = (text = BASE): A.Doc<HDoc> => A.from({ text }, { actor: "0a01" }) as A.Doc<HDoc>;
+/**
+ * The document every device starts from, written by a device of its own. Automerge stamps a change with the wall
+ * clock, so two `A.from` calls a second apart are two different seq-1 changes of 0a01 that refuse to merge
+ * (« duplicate seq 1 »): the first call per text is saved and every call loads those bytes, so all bases are one change.
+ */
+const bases = new Map<string, Uint8Array>();
+const base = (text = BASE): A.Doc<HDoc> => {
+  let bytes = bases.get(text);
+  if (!bytes) {
+    bytes = A.save(A.from({ text }, { actor: "0a01" }));
+    bases.set(text, bytes);
+  }
+  return A.load<HDoc>(bytes, { actor: "0a01" });
+};
 
 /** A device: a handle on its own copy of `from`, writing as `actor`; `watch` false: a device without the fix. */
 function device(actor: string, from: A.Doc<HDoc>, watch = true): DocHandle<HDoc> {
