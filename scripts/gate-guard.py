@@ -216,8 +216,9 @@ def inspect(name, old, new, deps=Dependencies(frozenset(), frozenset())):
     # A skip split across lines escapes the per-line check, not the count.
     if skip_count(name, new) > skip_count(name, old) and "added test skip" not in issues:
         issues.append("added test skip")
-    # Check timeout settings in tests, configs and commands alike.
-    before, after = timeout_values(old), timeout_values(new)
+    # Check timeout settings in tests, configs and commands alike. Markdown is prose: nothing reads a
+    # bound from it (GG-1, docs/plans/2026-12-03-gg1-guard-prose.md); a .md that ever holds one joins CONFIGS.
+    before, after = ({}, {}) if name.lower().endswith(".md") else (timeout_values(old), timeout_values(new))
     for key, values in before.items():
         if key not in after:
             if any(TIMEOUT.search(line) for line in new.splitlines()):
@@ -368,6 +369,30 @@ def unresolved(gate_files, retired, read, is_file, tasks, deps):
     return problems
 
 
+def prose_timeout_test():
+    def timed(issues):
+        return any(i.startswith("timeout") for i in issues)
+
+    line = "- **E2E3** ... (30 s test timeout) on candidate run 1\n"
+    assert not inspect("PROGRESS.md", line, line.replace("run 1", "run 2")), "GG-1 prose"
+    assert not inspect("docs/X.MD", line, line.replace("run 1", "run 2")), "GG-1 prose"
+    assert not inspect("PROGRESS.md", line, ""), "GG-1 prose"
+    deps = Dependencies(frozenset(), frozenset({"docs/x.md"}))
+    assert inspect("docs/x.md", line, line.replace("run 1", "run 2"), deps) == ["gate dependency changed"], \
+        "GG-2 dependency"
+    assert inspect("docs/perf/baseline/x/README.md", "timeout: 10\n", "timeout: 20\n"), "GG-2 baseline"
+    crit = '[[criteria]]\nid="a"\ncommand="timeout -k 10 60 go test ./..."\n'
+    for name, old, new in (("x.ts", "timeout: 100", "timeout: 200"),
+                           ("x.go", "WithTimeout(ctx, 2*time.Second)", "WithTimeout(ctx, 3*time.Second)"),
+                           ("gates/Z.toml", crit, crit.replace(" 60 ", " 120 ")),
+                           (".github/workflows/x.yml", "    timeout-minutes: 30\n", "    timeout-minutes: 60\n"),
+                           ("protocol/limits.go", "HelloTimeout = 10 * time.Second", "HelloTimeout = 20 * time.Second"),
+                           ("notes.txt", "timeout 30", "timeout 60")):
+        assert timed(inspect(name, old, new)), "GG-3 code: " + name
+    for name in ("x.md.ts", "README.mdx"):
+        assert timed(inspect(name, "timeout: 100", "timeout: 200")), "GG-3 near-miss: " + name
+
+
 def retired_gates_test():
     """A listed gate naming a missing script passes, an unlisted one fails, a listed gate whose file is absent fails."""
     gate = '[[criteria]]\nid="a"\ncommand="scripts/gone.sh"\n'
@@ -476,6 +501,7 @@ def self_test():
     assert not problems, problems
     retired_gates_test()
     absence_assertions_test()
+    prose_timeout_test()
     assert {"arch", "test", "lint", "gate", "sidecar:fetch"} <= deps.tasks, deps.tasks
     assert {".golangci.yml", "frontend/vite.config.ts", "scripts/lint.sh", "scripts/arch-check.sh",
             "scripts/arch-exec-check.sh", "scripts/heavy.sh", "scripts/rtkx.sh", "scripts/gate.sh",
