@@ -218,10 +218,10 @@ l'appelle. Un plan de bloc commence par sa place sur cette carte (règle 6 de `d
 | Notion | Responsable unique (cible) | Écart relevé | Bloc |
 |---|---|---|---|
 | Fichier | le « fichier courant » (contexte unique) et la liste des fichiers ; `main.typ` est un fichier comme les autres, avec la propriété « point d'entrée de la compilation » | `mainFile`, `handle`, `active`, `opened` choisis à la main ; ≈ 25 littéraux `"main.typ"` ; drapeau `main` sans lecteur côté Go | ED1 (ce qu'il touche), puis COH1a |
-| Nom et chemin valides | règles de noms de Go (`internal/project/names.go`), portées dans l'interface avec les vecteurs partagés ; aussi pour les noms de dossier de projet, de copie mise de côté et d'arrivée, avec un seul schéma de suffixe | trois règles (Go, `validFilePath`, `validComponent`), deux nettoyeurs de nom de dossier, trois schémas « nom (x) », cinq constantes 1024, profondeur 32 contre 64 | ED1 (TS), COH1a (Go) |
+| Nom et chemin valides | règles de noms de Go (`internal/project/names.go`), portées dans l'interface avec les vecteurs partagés ; aussi pour les noms de dossier de projet, de copie mise de côté et d'arrivée, avec un seul schéma de suffixe | trois règles (Go, `validFilePath`, `validComponent`), deux nettoyeurs de nom de dossier, un nom de copie mise de côté fixe à côté du schéma « nom (n) » de `makeFolder` et `freeJoinName`, cinq constantes 1024, profondeur 32 contre 64 | ED1 (TS), COH1a (Go) |
 | Document reçu | un seul contrôle de forme (`isFileDoc`) partout où le texte est lu | sept types `Doc` locaux ; éditeur et tableau lisent un `text` absent comme "" | ED1 |
 | Appareil et auteur | `authorActor` et les déclarations d'appareil | l'ensemble « mes appareils » reconstruit trois fois | COH1a |
-| Rôles et droits | la liste signée (`protocol/trust` : `Role`, `ParseRole`) ; une seule fonction « peut modifier » avec sa raison | `roleName`, `parseRole`, `roleLevel` ; deux types de rôle TS ; test « suspendu » écrit quatre fois ; `sealed` hors de `locked` | COH1a |
+| Rôles et droits | la liste signée (`protocol/trust` : `Role`, `ParseRole`) ; une seule fonction « peut modifier » avec sa raison | `roleName`, `parseRole`, `roleLevel` ; deux types de rôle TS ; test « suspendu » écrit quatre fois ; `sealed` hors de `locked` | ED1 (`sealed` dans `locked`, raisons de lecture seule), COH1a (le reste) |
 | Enregistrer | une seule écriture de tous les fichiers (Ctrl+S, export, fermeture) et un « non enregistré » par fichier | export PDF n'écrit que `main.typ` ; trois signaux pour un booléen | ED1 |
 | Modification hors de l'application | la surveillance de Go, poussée pour tout fichier ouvert ou possédé | sondage toutes les 2 s en plus ; deux lectures de texte (HTTP et flux) ; un contournement du point de synchronisation | ED1 (contournement), COH1a |
 | Messages à l'écran | un hôte de bandeaux et un hôte de notifications (spec L-8, L-9) ; un seul composant « deux versions d'un fichier » pour la modification extérieure, l'homonyme et la copie d'un lecteur, avec une seule paire de verbes | sept bandeaux empilés, trois canaux de notifications, onze dialogues ; quatre formulations du même choix | ED1 (ses bandeaux), UX1-3 |
@@ -231,8 +231,8 @@ l'appelle. Un plan de bloc commence par sa place sur cette carte (règle 6 de `d
 | Mots à l'écran | le glossaire, en table vérifiée (`docs/ux/vocabulary.toml`, UX1-0) | « Synchronisé » et « À jour » ; six phrases « lecture seule » ; « Rétablir » pour refaire et restaurer ; « Fusionner » banni mais affiché ; document, projet et dossier mêlés | COH1b |
 | Admission | quatre mécanismes, quatre noms : connexion (`admit`), appartenance (`Membership`), octets d'un pair (`admission`), fichiers (ADR 0047) | un mot pour quatre choses | COH1a |
 
-Blocs prévus, un seul responsable chacun : SR1 dans UX1-2 (recherche) ; ED1 pour l'index `G` et les opérations d'arbre,
-FM1 pour les binaires et les dossiers ; VR3 dans VAR1 (variantes par fichier) ; U11, U12, N39 à RV1, W65 n'y renvoie ;
+Blocs prévus, un seul responsable chacun : SR1 dans UX1-2 (recherche) ; ED1 pour l'index `G` et la création des nœuds de
+texte, FM1 pour renommer, la corbeille, les binaires et les dossiers (plan ED1 §3.6) ; VR3 dans VAR1 (variantes par fichier) ; U11, U12, N39 à RV1, W65 n'y renvoie ;
 COH1 trace la carte et tranche entre couches, UX1 l'applique écran par écran ; LK1 étend le verrou d'ED1 (ED-11) au
 lieu d'en créer un second ; une seule case d'état par ligne de fichier reçoit tous les états à venir (non enregistré, en
 attente, non synchronisé, verrouillé, qui modifie, deux versions). Les identifiants RP1 et RG1, chacun donné à deux
@@ -241,3 +241,8 @@ blocs, sont renommés (COH1b).
 Ordre (décision du 2026-12-03) : cette carte d'abord ; ED1 n'est fusionné que conforme à la carte pour ce qu'il touche
 (colonne « Bloc ») ; puis COH1a (cœur Go, limites, rôles, admission), COH1b (mots, identifiants, blocs prévus) ; puis
 TY1 et la suite, chacun vérifié contre la carte avant d'être écrit.
+
+Corrections du 2026-12-03 (relecture de la carte par la spécification ED1 §9) : renommer et la corbeille vont à FM1, pas
+à ED1 ; `sealed` est traité dans ED1 (K8) ; le schéma « nom (n) » existe déjà, partagé par `makeFolder` et
+`freeJoinName`, seul le nom de copie mise de côté s'en écarte (K7). Mots du composant « deux versions » : le verbe est
+toujours « Garder » suivi du nom de la version ; « Intégrer » seulement là où les deux textes se réunissent.
