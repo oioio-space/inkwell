@@ -1,0 +1,77 @@
+# GG1 (light, tooling): the gate guard judges timeouts where they can be set, not in Markdown prose
+# (docs/plans/2026-12-03-gg1-guard-prose.md, rules GG-1..GG-4).
+# Red on main for the right reason: today's inspect flags all 12 replayed PROGRESS.md commits ("timeout expression
+# removed or rewritten"), and the named self-test cases are absent.
+# Caps: 20 + 60 + 60 + 300 + 60 + 30 = 530 s <= 540 s (rule G-1). No nested gate.
+raw_results = ["gates/GG1/*", "docs/plans/2026-12-03-gg1-guard-prose.md", "gates/guard-overrides.json"]
+max_minutes = 9
+
+[[criteria]]
+# The named cases of the plan are in the self-test, and self_test() calls them.
+id = "cases"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("scripts/gate-guard.py").read_text()
+m = re.search(r"\ndef self_test\(\):\n(.*?)\n(?=def |\S)", src, re.S)
+called = m and re.search(r"^\s+prose_timeout_test\(\)", m.group(1), re.M)
+missing = [] if called else ["self_test() does not call prose_timeout_test()"]
+for name in ("GG-1 prose", "GG-2 dependency", "GG-2 baseline", "GG-3 code", "GG-3 near-miss"):
+    if f'"{name}' not in src:
+        missing.append(name)
+sys.exit(f"GG1 cases: {missing}" if missing else 0)
+PY'''
+
+[[criteria]]
+# The guard's self-test, the new cases included (0.5 s measured at rest).
+id = "self-test"
+command = '''timeout -k 10 60 python3 scripts/gate-guard.py --self-test'''
+
+[[criteria]]
+# Replay: the 12 PROGRESS.md commits today's guard flags pass the new inspect; code timeout raises still fail.
+id = "replay"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import importlib.util, subprocess, sys
+spec = importlib.util.spec_from_file_location("guard", "scripts/gate-guard.py")
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+show = lambda rev: subprocess.run(["git", "show", rev], capture_output=True, check=True).stdout.decode("utf-8", "surrogateescape")
+CRIT = "[[criteria]]\nid = \"a\"\ncommand = '" + "time" + "out -k 10 %s true'\n"
+bad = []
+for c in ("1d0c56d", "a8f0d42", "8844792", "1fcd2f1", "8f1194b", "16de539", "e611a26", "5221522", "1646d2c",
+          "6373b34", "58f660a", "f0dbfe4"):
+    if issues := g.inspect("PROGRESS.md", show(f"{c}^:PROGRESS.md"), show(f"{c}:PROGRESS.md")):
+        bad.append((c, [i[:60] for i in issues]))
+for name, old, new in (("frontend/playwright.config.ts", "timeout: 30_000,", "timeout: 60_000,"),
+                       ("internal/app/x_test.go", "ctx, cancel := context.WithTimeout(ctx, 5*time.Second)",
+                        "ctx, cancel := context.WithTimeout(ctx, 9*time.Second)"),
+                       (".github/workflows/ci.yml", "    timeout-minutes: 30", "    timeout-minutes: 60"),
+                       # A criterion cap raised (the word is split so rule G-1 does not count it as this gate's cap).
+                       ("gates/Z.toml", CRIT % "60", CRIT % "120")):
+    if not any(i.startswith("timeout") for i in g.inspect(name, old, new)):
+        bad.append((name, "timeout raise not flagged as a timeout finding"))
+sys.exit(f"GG1 replay: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "test-py"
+command = '''timeout -k 10 300 mise run test:py'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/GG1/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("GG1 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("GG1 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"GG1 /simplify review lacks {h}")
+PY'''
