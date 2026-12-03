@@ -1,0 +1,455 @@
+# Supersedes gates/ED1r.toml (and so gates/ED1.toml) as a whole (2026-12-03, integrator's decision).
+# Why: the third code review (Opus, independent) found 1 blocking and 6 major defects with four shared causes; per
+# method v2 rule 3 they were fixed as a design decision, « one owner per boundary » (plan §8: one path authority, one
+# document validity predicate, one actor identity, Go's results are facts; the fake disk applies Go's checkTree). What
+# changed from ED1r: the vitest criterion also names the eleven round-3 tests; the go criterion also names the three
+# SetAside tests and fuzzes the new store op (FuzzSetAside, 60 s, cap 90 s; caps sum 6910 s <= 7440 s); the perf-mem
+# test is named for what it measures (process RSS over three runs; the 1200 MB cap unchanged). Every other criterion is
+# byte-identical to gates/ED1r.toml (ED1-T13 keeps ED1r's hex-only title). Not yet frozen (cross-family review first).
+# ED1 (complete tier: bytes from a peer, three or more actors on shared durable state, writes the app makes on several
+# devices): a person edits any text file of the project, with others (docs/plans/2026-12-03-ed1-edit-any-file.md, rules
+# ED-1..ED-17; model docs/protocol/tla/FileDocs.tla, README « FileDocs »; Alloy docs/protocol/alloy/Tree.als). Cause
+# proven: lot G-0a made every file but main.typ read-only on purpose (docs/architecture/spec.md:1057; commit d42a73e),
+# G-0b waited on ADR 0034 step 8 (after R1), and the test hook __inkwellTestTable (App.svelte:476-477) hid the gap.
+# Red on main for the right reason: FileDocsReaderOutside and FileDocsTakeTheirs (model extensions) are absent; the ED1-
+# tests, ed1.spec.ts, the mutant catalogues, ClaimText and the vector are absent; files.spec.ts:33 still asserts a
+# read-only csv; __inkwellTestTable is present.
+# No nested gate. netsim: scenario 8 (three devices, arrival through carol, editor variant), because ED1 adds documents
+# to the admitted set and to sync (CLAUDE.md, « Pièges connus »).
+# Measured at the freeze on main at rest (2026-12-03): formal 336 s, alloy 35 s, go 128 s (the -race run), e2e-webkit
+# 134 s, netsim 310 s (build and scenario), test-py 40 s. Every measured criterion has at least twice its time as cap:
+#   - formal 700 (2.1x);
+#   - alloy 120 (3.4x);
+#   - go 300 + 90 for the 60 s fuzz (2.3x on the run);
+#   - e2e-webkit 500 (3.7x);
+#   - netsim 240 + 400 = 640 (2.1x);
+#   - test-py 120 (3x).
+# Not yet measurable (the code does not exist): vitest, code-mutants, go-mutants, e2e and perf-mem. They are measured
+# on the first candidate; a time above half its cap re-splits the block, and a cap is never raised.
+# Deadline: 124 minutes, accepted by the integrator (2026-12-03). The block is complete tier, for which method v2
+# rule 4 sets no minute cap (standard tier: <= 45); the precedent is E2E3b at 95 min.
+# Caps: 700 + 120 + 240 + (120 + 300 + 300) + 900 + 600 + (300 + 90 + 90) + 300 + 20 + (20 + 240 + 900) + 500 + (240 + 400)
+#       + 240 + 20 + 60 + 120 + 60 + 30 = 6910 s <= 7440 s (rule G-1). The per-mutant caps inside the Python runners
+#       (65 s x 13 TS mutants, 120 s x 4 Go mutants) sit within their criterion's outer cap.
+raw_results = ["gates/ED1/*", "docs/plans/2026-12-03-ed1-edit-any-file.md"]
+max_minutes = 124
+
+[[criteria]]
+# TLA+: the 10 sound configurations, among them the model extensions of the plan's §5 (ReaderOutside and Promote for
+# ED-17; TakeTheirs for ED-14 « Prendre la leur »), the 19 mutants each caught by its property and the 13 witnesses,
+# through the formal task's own runner, with no verdict cache. TakeTheirs covers both branches of ED-14: the swap of
+# an adopted file, and a never-adopted file moved aside under a local, unshared suffixed name before the shared version
+# is written. Nothing of hers is shared (OpenSharesNothing) and nothing is destroyed (UserFileKept); the
+# formal-modeler extends the model for the never-adopted case before the freeze.
+id = "formal"
+command = '''set -eu
+mkdir -p .task/ed1
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^FileDocs' timeout -k 10 700 ./scripts/heavy.sh ./scripts/tla-check.sh > .task/ed1/tla.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/ed1/tla.log").read_text()
+# The README « FileDocs » table and scripts/tla-check.sh: 10 sound configurations (HomonymThree checks invariants
+# only), 19 mutants and 13 witnesses, each caught by the property named.
+sound = ["", "Outside", "Same", "Homonym", "HomonymThree", "Byz", "Reader", "ReaderOutside", "Promote", "TakeTheirs"]
+caught = [("AdmitBeforeNode", "NeverUnadmitted"), ("PublishOnOpen", "OpenSharesNothing"),
+          ("RandomGenesisActor", "OneDocPerFile"), ("NoHashCheck", "NoClobber"), ("NoPull", "Converges"),
+          ("NoAnchor", "AnchorOnly"), ("GenesisActorReused", "UniqueSeq"), ("TreeBeforeDoc", "ProjectionComplete"),
+          ("NodeBeforeClaim", "PublishedIsClaimed"), ("ClaimNoCheck", "NoClobber"), ("OverwriteOwn", "UserFileKept"),
+          ("SilentSuffix", "ToldWhenSuffixed"), ("SuffixSameBytes", "NoDuplicateCopy"),
+          ("ReaderOverwritten", "ReaderEditKept"), ("ReaderShares", "ReaderEditNotShared"),
+          ("PromoteShares", "ReaderEditNotShared"), ("TakeTheirsNoCheck", "NoClobber"),
+          ("TakeTheirsDestroys", "UserFileKept"),
+          ("ReaderWrites", "ReaderNeverPublishes")]
+witnesses = [("WitnessTrap", "NoTrap"), ("WitnessClaimFail", "NoClaimFail"), ("WitnessHashWait", "NoHashWait"),
+             ("WitnessInPlace", "NoInPlace"), ("WitnessRename", "NoRename"), ("WitnessSuffixOwn", "NoSuffixOwn"),
+             ("WitnessDiverged", "NoDiverged"), ("WitnessRestore", "NoRestore"), ("WitnessKept", "NoKept"),
+             ("WitnessKeptPromoted", "NoKeptPromoted"), ("WitnessTook", "NoTook"), ("WitnessTookLocal", "NoTookLocal"),
+             ("WitnessRivalRefused", "NoRivalRefused")]
+assert (len(sound), len(caught), len(witnesses)) == (10, 19, 13)
+need = [f"✓ FileDocs{c}: no error" for c in sound] + [
+    f"✓ FileDocs{m}: violation detected ({p})" for m, p in caught + witnesses]
+bad = [n for n in need if n not in log]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"ED1 formal: exit {sys.argv[1]}, missing {bad}")
+PY'''
+
+[[criteria]]
+# Alloy: every model holds and every mutant is caught (Tree.als: OneNodePerFile, DistinctFilesDistinctPaths and their
+# three mutants), with no verdict cache.
+id = "alloy"
+command = '''set -eu
+mkdir -p .task/ed1
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 timeout -k 10 120 ./scripts/heavy.sh python3 scripts/alloy_check.py > .task/ed1/alloy.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/ed1/alloy.log").read_text()
+need = ["Tree.als check OneNodePerFile: ok", "Tree.als check DistinctFilesDistinctPaths: ok",
+        "mutant Tree.als -> OneNodePerFile: caught"]
+bad = [n for n in need if n not in log] + (["a DistinctFilesDistinctPaths mutant not caught twice"]
+       if log.count("mutant Tree.als -> DistinctFilesDistinctPaths: caught") != 2 else [])
+if bad or "NOT CAUGHT" in log or ": FAIL" in log or sys.argv[1] != "0":
+    sys.exit(f"ED1 alloy: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 240 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# Vitest, named, on the real Repo, DocHandle and Automerge 3.5.0 (plan §6). Every test of the touched suites is green,
+# and so is svelte-check. The protocol package's own runner comes first (rule G-2's TS side).
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/ed1
+rm -f .task/ed1/vitest.json
+(cd frontend/packages/protocol && timeout -k 10 120 ../../../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner)
+rc=0
+(cd frontend && timeout -k 10 300 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/net src/workspace src/store src/editor/csv src/ui/sheet src/history --reporter=json --outputFile=../.task/ed1/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["ED1-V1 ED-1 the file genesis vector: bytes, documentId and node id; an empty file; two paths with the same content give two documents",
+        "ED1-V2 ED-1 the index G genesis vector (ADR 0030 §3): bytes and documentId",
+        "ED1-T1 ED-1 the changes after the genesis carry the device's actor, never aF",
+        "ED1-T2 ED-2 opening a file writes nothing to G, announces nothing and serves nothing",
+        "ED1-T3 ED-3 the first change: ClaimText, then the node in G, then the document's change attested; a failed claim publishes nothing and re-reads the file",
+        "ED1-T4 ED-4 the admitted set is root, G, the variants and the text nodes of G; known once root and G are read",
+        "ED1-T5 ED-5 a change with deps [] that is not the document's genesis is refused and counted",
+        "ED1-T6 ED-6 a cached handle admitted late: B's opened genesis is in the cache, A's first frame is dropped, B reads the node; find alone starts no sync (hasPeer false, heads unequal), shareConfigChanged makes both sides equal",
+        "ED1-T7 ED-7 FM-OPEN-6 a closed file changed by a peer is written to its path; a changed disk is never overwritten",
+        "ED1-T8 ED-7 FM-OPEN-4 open A, B, A: each file keeps its own projection and outside-edit merge",
+        "ED1-T9 ED-8 an outside edit of a closed adopted file merges from its sync point",
+        "ED1-T10 ED-10 manual mode: Ctrl+S writes every changed file; unsaved is per file",
+        "ED1-T11 ED-11 a reader, a suspended, a removed person and a sealed list: every file read-only, nothing published",
+        "ED1-T12 ED-13 at 256 nodes or 8 Mi characters an unpublished file opens read-only with the banner naming the bound; published files stay editable; the 257th node is admitted by no device",
+        "ED1-T13 ED-14 her own file keeps the plain path; the winning node is suffixed with the id's hex only; the banner is raised",
+        "ED1-T14 ED-14 « Prendre la leur » swaps both files under the hash check; no byte lost",
+        "ED1-T14b ED-14 « Prendre la leur » on her open never-adopted file: her file moved aside, her editor shows the shared version at the path, a keystroke after the move publishes nothing",
+        "ED1-T15 ED-15 her unchanged file with a published genesis is adopted in place, never suffixed",
+        "ED1-T16 ED-17 a reader's outside edit is kept, never shared; restoring the shared version converges",
+        "ED1-T17 ED-17 a file kept unshared stays unshared when its reader is promoted; only « Partager ma version » shares it",
+        "ED1-C1 automerge-repo 2.5.6 import(genesis, {docId}) over a stored document keeps its later changes",
+        "ED1-P1 ED-1..ED-8 three repos over simnet, random adopt, edit, sync and disk-edit steps, ten seeds: the FileDocs invariants hold and all converge",
+        "ED1 round 3 B1: checkTree refuses exactly the paths Go's checkTree refuses, in its order",
+        "ED1 round 3 B1: names and paths are refused where Go's ValidateName and ValidatePath refuse them, for the same reason",
+        "ED1 round 3 F1: « Prendre la leur » on a file Go did not move aside (the name is taken) keeps her file, Go owns nothing, the banner stays",
+        "ED1 round 3 F2: a change under an actor derived from aF is a rival genesis, and only the genesis change gets the « ajouté par » claim",
+        "ED1 round 3 F3: a document admitted as a file stays one when its node is repointed: its rival geneses are still refused",
+        "ED1 round 3 F4: her own file keeps the plain path where the winner's 6-hex suffix is already a node's path: every file has a path of its own",
+        "ED1 round 3 F5: a case-folded homonym: her « notes.md » keeps its path, with the banner, when « Notes.md » wins",
+        "ED1 round 3 F6: a node whose name Go refuses is never sent nor retried, and is shown",
+        "ED1 round 3 F7: a deleted `text` key is refused, never projected as an empty file",
+        "ED1 round 3 F8: the fake disk refuses the tree entries Go's checkTree refuses",
+        "ED1 round 3 F9: ED-13 counts the characters of text documents only: a bound document whose text is not a string leaves the bound in force"]
+p = pathlib.Path(".task/ed1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"ED1 vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}")
+PY
+(cd frontend && timeout -k 10 300 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error)'''
+
+[[criteria]]
+# Code mutants from the TS catalogue frontend/src/workspace/ed1.mutants.toml ([[mutant]]: id, rule, file, anchor,
+# replacement). The ids must be exactly the ones below, each in its file; each anchor is found exactly once and its
+# replacement differs. Each mutant is applied in a temporary copy of frontend/ under .task/ed1 (never /tmp). It is
+# killed only if the ED1- tests exit non-zero and its own rule's test is among the failures. File paths are the
+# plan's, to be confirmed when the code exists, before the freeze.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/ed1
+timeout -k 10 900 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+gen, scope, adm, files = ("frontend/src/store/genesis.ts", "frontend/src/net/scope.ts",
+                          "frontend/src/net/admission.ts", "frontend/src/workspace/files.svelte.ts")
+want = {"M1": gen,     # a random genesis actor (ED-1)
+        "M2": gen,     # the genesis actor kept for the next change (ED-1)
+        "M3": files,   # publish on open (ED-2)
+        "M4": files,   # node written before ClaimText (ED-3)
+        "M5": scope,   # any document admitted (ED-4)
+        "M6": adm,     # no anchor check (ED-5)
+        "M7": scope,   # find without shareConfigChanged (ED-6); killed by ED1-T6's cached-handle case
+        "M8": files,   # projection bound to the open file only (ED-7)
+        "M9": files,   # outside-edit merge for the open file only (ED-8)
+        "M10": files,  # a reader's outside edit merged (ED-17)
+        "M11": files,  # her own file suffixed instead of the winning node (ED-14)
+        "M12": files,  # same bytes suffixed, not adopted in place (ED-15)
+        "M13": files}  # promotion publishes a kept-unshared file (ED-17)
+need_kill = {"M1": ["ED1-V1", "ED1-P1"], "M2": ["ED1-T1"], "M3": ["ED1-T2"], "M4": ["ED1-T3"], "M5": ["ED1-T4"],
+             "M6": ["ED1-T5"], "M7": ["ED1-T6"], "M8": ["ED1-T7"], "M9": ["ED1-T9"], "M10": ["ED1-T16"],
+             "M11": ["ED1-T13"], "M12": ["ED1-T15"], "M13": ["ED1-T17"]}
+cat = tomllib.loads(pathlib.Path("frontend/src/workspace/ed1.mutants.toml").read_text()).get("mutant", [])
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"catalogue ids {ids}, expected {sorted(want)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("file") != want.get(m.get("id")):
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected {want.get(m.get('id'))}")
+        continue
+    text = pathlib.Path(m["file"]).read_text()
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/ed1") as d:
+        root = pathlib.Path(d).resolve() / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        target = root / pathlib.Path(m["file"]).relative_to("frontend")
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        out = root.parent / "v.json"
+        rc = subprocess.run(["timeout", "-k", "5", "65", str(heavy), "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/net", "src/workspace", "src/store",
+                             "-t", "ED1-", "--reporter=json", f"--outputFile={out}"],
+                            cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        status = {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+        killers = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+        if rc == 0 or not killers:
+            bad.append(f"{m['id']} survived (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {killers}")
+sys.exit(f"ED1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Go mutants from internal/project/ed1.mutants.toml (same format): G1 ClaimText without the unchanged-since-read check
+# (ED-3); G2 ApplyTree takes a path holding a file Go does not own (ED-14, tree.go:259); G3 moveRenamed without the
+# hash check (ED-14, tree.go:333); G4 the ClaimText decoder accepts a truncated frame. Each is applied in a copy and
+# killed by its named test failing in its own `go test -json` events (a build failure or a timeout is no catch).
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/ed1
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+want = {"G1": ("internal/project/tree.go", "./internal/project", "TestClaimTextRefusesChangedFile"),
+        "G2": ("internal/project/tree.go", "./internal/project", "TestApplyTreeOwnsClaimedTextOnly"),
+        "G3": ("internal/project/tree.go", "./internal/project", "TestMoveRenamedNeedsRecordedHash"),
+        "G4": ("internal/bridge/storestream.go", "./internal/bridge", "TestDecodeClaimTextRefusesTruncated")}
+cat = tomllib.loads(pathlib.Path("internal/project/ed1.mutants.toml").read_text()).get("mutant", [])
+bad = [] if sorted(m.get("id") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    f, pkg, test = want.get(m.get("id"), (None, None, None))
+    if m.get("file") != f:
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected {f}")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/ed1") as d:
+        root = pathlib.Path(d).resolve() / "repo"
+        shutil.copytree(".", root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates"))
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", "120", str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
+                             cwd=root, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if not any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            bad.append(f"{m['id']} survived: {test} did not fail")
+        else:
+            print(f"{m['id']} killed by {test}")
+sys.exit(f"ED1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Go, with the race detector: the named tests pass in one `go test -json` run over the touched packages (every other
+# test of those packages is green too), then the new decoder is fuzzed for 60 s.
+id = "go"
+command = '''set -eu
+mkdir -p .task/ed1
+rc=0
+timeout -k 10 300 ./scripts/heavy.sh go test -json -count=1 -race ./internal/project/... ./internal/bridge/... ./internal/app/... > .task/ed1/go.json || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = {"TestClaimTextRefusesChangedFile", "TestClaimTextRecordsSyncPoint", "TestApplyTreeOwnsClaimedTextOnly",
+        "TestMoveRenamedNeedsRecordedHash", "TestDecodeClaimTextRefusesTruncated", "TestStoreClaimTextTreeWrite",
+        "TestSetAsideReportsTheMove", "TestStoreSetAsideReportsTheMove", "TestDecodeSetAsideRefusesMalformed"}
+ev = [json.loads(l) for l in pathlib.Path(".task/ed1/go.json").read_text().splitlines() if l.startswith("{")]
+passed = {e["Test"] for e in ev if e.get("Action") == "pass" and e.get("Test")}
+failed = sorted({e.get("Test") or e.get("Package") for e in ev if e.get("Action") == "fail"})
+missing = sorted(need - passed)
+if missing or failed or sys.argv[1] != "0":
+    sys.exit(f"ED1 go: exit {sys.argv[1]}, missing {missing}, failed {failed[:5]}")
+PY
+timeout -k 10 90 ./scripts/heavy.sh go test -run '^$' -fuzz '^FuzzClaimText$' -fuzztime 60s ./internal/bridge
+timeout -k 10 90 ./scripts/heavy.sh go test -run '^$' -fuzz '^FuzzSetAside$' -fuzztime 60s ./internal/bridge'''
+
+[[criteria]]
+# Rule G-2: the block changes docs/protocol/spec.md (§4.10, §9.4), so the protocol module's tests run (the vectors
+# FILE-GENESIS and G-GENESIS included).
+id = "protocol"
+command = '''cd protocol && timeout -k 10 300 ../scripts/heavy.sh go test ./...'''
+
+[[criteria]]
+# The rules in the spec and the ADRs: §4.10 names the interim admitted set and ED-4; §9.4 names ED-5 and ED-6; ADR 0047
+# exists; ADR 0023 is accepted for text nodes and its suffix carries the id's hex; the FileDocs README section names
+# ED-17 and « Prendre la leur ».
+id = "spec"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+def section(text, start, end):
+    m = re.search(rf"^#+ {start}\b.*?(?=^#+ {end})", text, re.M | re.S)
+    return m.group(0) if m else ""
+s410, s94 = section(spec, r"4\.10", r"5\. "), section(spec, r"9\.4", r"9\.5\b")
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+r = re.search(r"^## FileDocs\b.*?(?=^## |\Z)", readme, re.M | re.S)
+adr23 = pathlib.Path("docs/adr/0023-projet-multi-fichiers-blobs.md").read_text()
+bad = [f"§4.10 lacks {k}" for k in ("ED-4", "FileDocs") if k not in s410]
+bad += [f"§9.4 lacks {k}" for k in ("ED-5", "ED-6", "shareConfigChanged") if k not in s94]
+bad += [] if list(pathlib.Path("docs/adr").glob("0047-*.md")) else ["ADR 0047 absent"]
+bad += [] if re.search(r"^status: accepted", adr23, re.M) else ["ADR 0023 not accepted"]
+bad += [] if re.search(r"hex", adr23) else ["ADR 0023 suffix without the id's hex"]
+bad += [f"README FileDocs lacks {k}" for k in ("ED-17", "Prendre la leur") if not r or k not in r.group(0)]
+sys.exit(f"ED1 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Chromium, retries 0. ed1.spec.ts:
+#   - ED1-E2E-1, the proof (two real instances joined by invitation): Alice's folder holds a CRLF data.csv, and a click
+#     in the sidebar shows the grid with aria-readonly="false". She types in cell (1,1) and presses Enter. Her disk is
+#     polled until its bytes equal the expected CRLF bytes exactly. Bob's sidebar lists data.csv; his click shows the
+#     cell, and his disk equals the text with LF exactly. Bob edits cell (2,1), and Alice's grid and her disk (CRLF)
+#     follow.
+#   - ED1-E2E-2: notes.md has the bar; Bold, then typing, and the disk holds **x**.
+#   - ED1-E2E-3: an outside edit of the open data.csv is merged, marked, and reaches Bob.
+#   - ED1-E2E-4: for a reader, the grid is read-only and the reader banner shows.
+#   - ED1-E2E-5 (ED-17): a reader's outside edit leaves the diverged banner, and Alice's text stays unchanged; this is
+#     asserted on her heads, equal to Bob's under « Synchronisé », not on a wait.
+# Before the run, a static check proves the path: each named test clicks its sidebar row, and no test hook is used.
+# Then come the moved specs: sheet.spec.ts entirely through the sidebar (sheetHelpers.openSheet clicks a real .csv;
+# SHEET-BIG uses a 12 MB file), files.spec.ts (the csv is now editable), ex0c1.spec.ts (the .md has a bar), and
+# join.spec.ts.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/ed1
+timeout -k 10 20 python3 -I - <<'PY'
+# The real path is the sidebar.
+#   - Each named ED1-E2E test clicks its file's sidebar row ([data-path=...]).
+#   - ed1.spec.ts uses no test hook at all (no __inkwell identifier).
+#   - sheetHelpers.openSheet enters through a sidebar click.
+import pathlib, re, sys
+spec = pathlib.Path("frontend/e2e/ed1.spec.ts").read_text()
+bad = ["ed1.spec.ts uses a test hook (__inkwell...)"] if "__inkwell" in spec else []
+rows = {"ED1-E2E-1": "data.csv", "ED1-E2E-2": "notes.md", "ED1-E2E-3": "data.csv", "ED1-E2E-4": "data.csv", "ED1-E2E-5": "data.csv"}
+for name, path in rows.items():
+    m = re.search(rf"test\(\s*\S{name}\b.*?(?=^\s*test\(|\Z)", spec, re.S | re.M)
+    body = m.group(0) if m else ""
+    if not body:
+        bad.append(f"{name} absent")
+    elif not re.search(rf"\[data-path=\S{re.escape(path)}\S\]\S?\)\s*\.click\(", body):
+        bad.append(f"{name} does not click the sidebar row of {path}")
+helpers = pathlib.Path("frontend/e2e/sheetHelpers.ts").read_text()
+m = re.search(r"export async function openSheet\b.*?(?=^export )", helpers, re.S | re.M)
+if not m or "[data-path=" not in m.group(0) or "__inkwell" in helpers:
+    bad.append("sheetHelpers.openSheet does not enter through a sidebar row, or uses a test hook")
+sys.exit(f"ED1 e2e path: {bad}" if bad else 0)
+PY
+timeout -k 10 240 ./scripts/heavy.sh mise run e2e:build
+(cd frontend && INKWELL_E2E_BROWSER=chromium timeout -k 10 900 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ed1.spec.ts sheet.spec.ts files.spec.ts ex0c1.spec.ts join.spec.ts --retries=0 --reporter=line) > .task/ed1/e2e.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# WebKit in its official container, retries 0: the real path again (ed1.spec.ts), plus non-regression of
+# history.spec.ts and ex0b1.spec.ts. Those specs read the active handle's log and the claim, which ED1's
+# per-file documents could disturb. Their 114 s measured at rest is E2E3d's.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/ed1
+timeout -k 10 500 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- ed1.spec.ts history.spec.ts ex0b1.spec.ts --retries=0 --reporter=line > .task/ed1/e2e-webkit.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# netsim scenario 8 (NI-4: three devices, alice-bob down, converge through carol), editor variant, two seeds, strict.
+# The caps are E2E3d's frozen ones on the same scenario. ED1 adds documents to the admitted set, so arrival and sync
+# must still converge with all clauses C1-C5 passing.
+id = "netsim"
+command = '''rm -f .task/netsim/results/8-editor-s2077[12]-r1.json && timeout -k 10 240 ./scripts/heavy.sh mise run e2e:build && { NETSIM_SCENARIOS=8 NETSIM_VARIANTS=editor NETSIM_SEEDS="20771 20772" NETSIM_REPEAT=1 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 400 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh; rc=$?; python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+rc, bad = int(sys.argv[1]), []
+for seed in (20771, 20772):
+    p = pathlib.Path(f".task/netsim/results/8-editor-s{seed}-r1.json")
+    if not p.exists():
+        bad.append(f"{p.name} missing")
+        continue
+    r = json.loads(p.read_text())
+    ids = {c["id"] for c in r["clauses"]}
+    red = [f'{c["id"]} {c["status"]}: {c.get("measured", "")}' for c in r["clauses"] if c["status"] != "pass"]
+    if r.get("expect") != "strict" or not {"C1", "C2", "C3", "C4", "C5"} <= ids or red:
+        bad.append(f"{p.name}: expect {r.get('expect')}, clauses {sorted(ids)}, red {red}")
+if rc or bad:
+    sys.exit(f"ED1 netsim: exit {rc}, {bad}")
+PY
+}'''
+exclusive = true
+
+[[criteria]]
+# PERF-MEM, the ED-13 bound measured: 256 published text nodes holding 8 Mi characters in all, admitted, synced between
+# two repos and projected. Heap growth and time stay within the limits fixed at the freeze; the spec step measures them,
+# plan §7 (5). It runs only with ED1_BENCH=1 (it.runIf; declared in .env.reference like X04B_BENCH), so the vitest
+# and mutant criteria never time it.
+id = "perf-mem"
+command = '''set -eu
+mkdir -p .task/ed1
+rm -f .task/ed1/bench.json
+rc=0
+(cd frontend && ED1_BENCH=1 timeout -k 10 240 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace -t "ED1-B" --reporter=json --outputFile=../.task/ed1/bench.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["ED1-B1 ED-13 PERF-MEM 256 text nodes and 8 Mi characters: process RSS growth over three runs and time within the frozen limits"]
+p = pathlib.Path(".task/ed1/bench.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+if bad or sys.argv[1] != "0":
+    sys.exit(f"ED1 perf-mem: exit {sys.argv[1]}, named {bad}")
+PY'''
+
+[[criteria]]
+# ED-16: no test hook stands in for a way in. __inkwellTestTable appears nowhere in the code or the tests (the docs
+# that tell its history are left out), and openAsTable is never called on main.typ.
+id = "hook-absent"
+command = '''timeout -k 10 20 bash -c '! git grep -n -e __inkwellTestTable -- frontend internal cmd scripts && ! git grep -n -e "openAsTable(workspace.project, \"main.typ\")" -- frontend' '''
+
+[[criteria]]
+id = "fe-check"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check src/net src/workspace src/store src/ui/sheet e2e'''
+
+[[criteria]]
+# A guard: the TLA+ shard map names FileDocs (tla_shards_test), and the tooling's Python tests pass.
+id = "test-py"
+command = '''timeout -k 10 120 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block (VR3 for the per-file variants; G-0c for the ED-13 lift; PT4 for step 8).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/ED1/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("ED1 /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("ED1 /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"ED1 /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"ED1 /simplify review is empty under {heading}")
+PY'''
