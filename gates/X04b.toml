@@ -1,0 +1,203 @@
+# X04b (standard tier, a product defect): the X-04 heading correction runs in the app and converges
+# (docs/plans/2026-12-03-x04b-heading-watch.md, rules HW-1..HW-7; decision of 2026-12-03 in docs/autonomous-decisions.md:
+# state-based, after two review rounds broke the event-based election). Cause proven from the pinned source:
+# watchHeadings (frontend/src/history/normalize.ts:73) returns when patchInfo.source === "change", and automerge-repo
+# 2.5.6 sets source "change" on every change event (dist/DocHandle.js:214), so normalizeHeadings never runs.
+# Red on main for the right reason: the named X04b tests, X04b-E1 and the mutant catalogue are absent; X04b-T1, T3d
+# and T6 fail on main's normalize.ts.
+# No nested gate. netsim is not run: the block changes no transport, arrival or invitation path, only a text write that
+# reacts to a heading conflict in the merged state; a spurious write is covered by T2, P1 (quiet within 3 rounds) and
+# X04b-E1 on two real instances, and netsim's editor variant never edits heading levels concurrently.
+# Caps: (240 + 300) + 900 + 300 + 300 + 120 + 60 + 60 + 30 = 2310 s <= 2340 s (rule G-1). vitest and svelte-check keep
+# E2E3d's frozen caps on the same suites (P1 adds about 1 s per 1000 runs, node simulation measured 2026-12-03);
+# e2e-webkit: history.spec.ts + ex0b1.spec.ts measured 114 s at rest (E2E3d freeze), cap 300; code-mutants: 15 mutants
+# x 55 s + copies <= 900 s, each 55 s cap including a heavy.sh slot wait; e2e-x04: the test's own budget 120 s +
+# e2e:build (cached) + container start, cap 300; bench: B1-B3 measured in node 113-190 ms each, limit 500 ms, cap 120. Measure at the freeze on main at rest: one mutant run (the X04b- tests
+# on a copy), the vitest suites, and e2e-x04 on the candidate; a time above half its cap re-splits, never raises a cap.
+raw_results = ["gates/X04b/*", "docs/plans/2026-12-03-x04b-heading-watch.md"]
+max_minutes = 39
+
+[[criteria]]
+# Vitest on real Repo/DocHandle/Automerge, named (frontend/src/history/normalize.test.ts and normalize.rules.test.ts: S1, T1-T8, P1;
+# frontend/src/ui/history/heading-watch.test.ts: T6); every test of src/history and src/ui/history green (the X-04 test
+# of versions.test.ts, E2E3d, E2E3j kept); svelte-check without error.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/x04b
+rm -f .task/x04b/vitest.json
+rc=0
+(cd frontend && timeout -k 10 240 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/history src/ui/history --reporter=json --outputFile=../.task/x04b/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["X04b-S1 automerge-repo 2.5.6 emits source change for a local change and for a merge alike",
+        "X04b-T1 HW-3 HW-5 two people change one heading's level at once: same text, the smaller raw actor's level, same deleted op set, unchanged by two more sync rounds",
+        "X04b-T2 HW-2 HW-5 typing a level, two people raising it one after the other, and the fix's own event write nothing",
+        "X04b-T2b HW-3 a fork of this device is corrected to one level",
+        "X04b-T3 HW-5 three devices receiving the edits one at a time or bundled, in every order, end on the same text",
+        "X04b-T3b HW-5 a third device with the smallest actor receiving the edits one at a time ends on the same text",
+        "X04b-T3c HW-3 an unrelated smaller-actor change bundled with the edit does not change the result",
+        "X04b-T3d HW-5 B types after receiving A's edit; A receives B's edit and the typing in one sync: corrected",
+        "X04b-T3e HW-3 the repeat: one fix deletes the side concurrent with the winner, then the larger of two raises built on it",
+        "X04b-T3f HW-3 a raise built on the winner's change, concurrent with the winner's later typing elsewhere, is kept",
+        "X04b-T3g HW-2 a run a person raised on a device without the fix is a level someone wrote: untouched",
+        "X04b-T4 HW-4 a write queued by an earlier listener before the heading does not move the deletions",
+        "X04b-T4b HW-4 targets already deleted by a queued write: no change written",
+        "X04b-T4c HW-2 a key typed in the title concurrently does not stop the correction",
+        "X04b-T4d HW-2 two headings with one title: only the run in conflict is touched",
+        "X04b-T4e HW-4 a queued write deleting a target and the line's newline: only the remaining targets go, neighbours intact",
+        "X04b-T5 HW-1 a load into a document without text and an attach on it write nothing and throw nothing",
+        "X04b-T5b HW-1 a throwing write is reported and a later listener still runs",
+        "X04b-T6 HW-6 an open history corrects a peer's concurrent level with a key waiting above, in both listener orders, corrects a document opened in conflict, and stops once detached",
+        "X04b-T7 HW-2 a run fixed by hand to exactly one writer's length, and two people lowering by deletion, are untouched",
+        "X04b-T8 HW-4 a forged change with old deps that wins is named as the cause in the fix's history entry",
+        "X04b-P1 HW-5 the shipped judgment on random concurrent level edits, bundlings, orders, forks, hand deletions and device deaths: same text, no conflict, quiet within three rounds, the smallest raw actor's characters kept"]
+p = pathlib.Path(".task/x04b/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"X04b vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}")
+PY
+(cd frontend && timeout -k 10 300 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error)'''
+
+[[criteria]]
+# Code mutants from the catalogue frontend/src/history/heading-watch.mutants.toml ([[mutant]]: id, rule, file, anchor,
+# replacement): exactly the ids below, each in its file; the anchor found exactly once and the replacement different;
+# applied in a temporary copy of frontend/ under .task/x04b (never /tmp); the X04b tests (heavy.sh) exit non-zero and
+# the mutant's own rule test (need_kill below) is among the failures.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/x04b
+timeout -k 10 900 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+norm, hist = "frontend/src/history/normalize.ts", "frontend/src/ui/history/history.svelte.ts"
+want = {"M1": norm,    # the source guard restored: no correction in the app (HW-1, the defect)
+        "M2": norm,    # different actors taken for concurrent changes (HW-2)
+        "M3": norm,    # the largest actor wins (HW-3)
+        "M4": norm,    # the write-time identity check removed (HW-4)
+        "M5": norm,    # positions as indices from the listener's document (HW-4)
+        "M6": norm,    # the no-text guard removed (HW-1)
+        "M7": hist,    # attach does not arm the watch (HW-6)
+        "M8": norm,    # one pass instead of repeating until no conflict (HW-3)
+        "M9": norm,    # only events adding another actor's change judged: the round-1 rule (HW-1, HW-3)
+        "M10": norm,   # the listener body unwrapped (HW-1)
+        "M11": norm,   # no scan at attach (HW-6)
+        "M12": norm,   # Lamport bound off by one: a direct child (startOp = maxOp + 1) pruned (HW-7; the looser side is equivalent)
+        "M13": norm,   # the winner's characters taken from all its changes, not those in the run (HW-3)
+        "M14": norm,   # the length predicate >= instead of >: a run at a writer's own length cut (HW-2)
+        "M15": norm}   # only concurrent writers counted in the length predicate (HW-2)
+need_kill = {"M1": ["X04b-T1", "X04b-T6"], "M2": ["X04b-T2"], "M3": ["X04b-T1"], "M4": ["X04b-T4e"],
+             "M5": ["X04b-T4"], "M6": ["X04b-T5"], "M7": ["X04b-T6"], "M8": ["X04b-T3e"], "M9": ["X04b-T2b"],
+             "M10": ["X04b-T5b"], "M11": ["X04b-T6"], "M12": ["X04b-T2"], "M13": ["X04b-T3f"],
+             "M14": ["X04b-T7"], "M15": ["X04b-T3g"]}
+cat = tomllib.loads(pathlib.Path("frontend/src/history/heading-watch.mutants.toml").read_text()).get("mutant", [])
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"catalogue ids {ids}, expected {sorted(want)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("file") != want.get(m.get("id")):
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected {want.get(m.get('id'))}")
+        continue
+    text = pathlib.Path(m["file"]).read_text()
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/x04b") as d:
+        root = pathlib.Path(d).resolve() / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        target = root / pathlib.Path(m["file"]).relative_to("frontend")
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        out = root.parent / "v.json"
+        rc = subprocess.run(["timeout", "-k", "5", "55", str(heavy), "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/history/normalize.test.ts",
+                             "src/history/normalize.rules.test.ts", "src/ui/history/heading-watch.test.ts", "-t", "X04b-", "--reporter=json", f"--outputFile={out}"],
+                            cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        status = {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+        killers = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+        if rc == 0 or not killers:
+            bad.append(f"{m['id']} survived (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {killers}")
+sys.exit(f"X04b code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# WebKit in its official container: the history specs and EX0b1 once, no retry (non-regression: the correction now
+# runs in the app for the first time; a spurious fix entry would change their history counts).
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/x04b
+timeout -k 10 300 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- history.spec.ts ex0b1.spec.ts --retries=0 --reporter=line > .task/x04b/e2e-webkit.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# X-04 on two real instances (the relay rig of offline.spec.ts): the relay stopped while Alice makes the heading level 2
+# and Bob level 3, then restarted: both texts equal, the line exactly the level of the side whose raw actor is smaller
+# (each page's actor from its own claim, __inkwellClaims), heads unchanged 3 s later. The spec
+# fails as vacuous unless, before the restart, each side shows its own level and not the other's. WebKit, retries 0.
+id = "e2e-x04"
+command = '''set -eu
+mkdir -p .task/x04b
+timeout -k 10 300 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- offline.spec.ts --grep "X04b-E1" --retries=0 --reporter=line > .task/x04b/e2e-x04.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# Cost bound (HW-7), measured: B1 20 000 changes with two writers in conflict <= 500 ms (median of 5); B2 a run of 1000
+# concurrent changes and 64 forks over 20 000 changes (beyond the 64-character and 16-writer caps) <= 500 ms each, heap
+# growth <= 64 MB; B3 a 1 MB document, two writers in conflict (two views, 74 ms each in node) <= 500 ms. B1-B2 run only with X04B_BENCH=1 (it.runIf), so the vitest and mutant criteria never time them. Node measurements on the installed packages (2026-12-03): 113-117 ms index, 14 ms long run, a view 1.7 ms (21 kB), 74 ms (1 MB).
+id = "bench"
+command = '''set -eu
+mkdir -p .task/x04b
+rm -f .task/x04b/bench.json
+rc=0
+(cd frontend && X04B_BENCH=1 timeout -k 10 120 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/history/normalize.rules.test.ts -t "X04b-B" --reporter=json --outputFile=../.task/x04b/bench.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["X04b-B1 HW-7 20000 changes with two writers in conflict: index and judgment within 500 ms",
+        "X04b-B2 HW-7 a 1000-change run and 64 forks over 20000 changes, beyond the caps: each within 500 ms and 64 MB",
+        "X04b-B3 HW-7 a 1 MB document with two writers in conflict: two views and the judgment within 500 ms"]
+p = pathlib.Path(".task/x04b/bench.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+if bad or sys.argv[1] != "0":
+    sys.exit(f"X04b bench: exit {sys.argv[1]}, named {bad}")
+PY'''
+
+[[criteria]]
+id = "fe-check"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check src/history src/ui/history'''
+
+[[criteria]]
+# A guard: every open item carries a block (the plan's open question filed, not left open).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/X04b/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("X04b /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("X04b /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"X04b /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"X04b /simplify review is empty under {heading}")
+PY'''
