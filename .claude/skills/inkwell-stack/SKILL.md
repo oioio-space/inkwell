@@ -50,6 +50,11 @@ check the pinned version in the repo, then write. Wails v3 is beta and APIs move
 - **automerge-codemirror 0.2 does not mark remote changes out of history**: add a
   `transactionExtender` that sets `Transaction.addToHistory.of(false)` on doc changes
   without a `userEvent`, or undo will revert other people's text.
+- **Automerge 3.5 derived actors**: `changeAt` at heads lacking the actor's latest change writes under a derived
+  actor (`13b22309` ‖ LEB128 level ‖ actor); every reader of authorship goes through `authorActor`
+  (`frontend/src/history/log.ts`, E2E3d). An in-place `changeAt` also leaves automerge-repo's `before` heads stale.
+- **automerge-repo 2.5.6 change events always carry `source: "change"`** (`DocHandle.js:214`): never filter on it
+  (X-04's correction never ran because of such a filter, X04b).
 - **No Go code imports Automerge** (ADR 0011): automerge-go is stale (2024, Automerge 2 core).
 - **Remote changes must be marked out of CodeMirror's history** so local undo stays local.
 - **Typst downloads packages at compile time**: always pass `--package-cache-path
