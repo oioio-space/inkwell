@@ -1,0 +1,60 @@
+# E2E3d code mutants (gates/E2E3d.toml, criterion « code-mutants »): each breaks one rule of
+# docs/plans/2026-12-03-e2e3d-own-actor.md, is applied in a temporary copy of frontend/ (anchor found exactly once in
+# its file), and must be killed by its own rule's test (E2E3d-*) in src/history/log.test.ts or
+# src/ui/history/own-actor.test.ts. Format: frontend/src/history/claim-session.mutants.toml.
+
+[[mutant]]
+id = "M1"
+rule = "OA-1: authorActor returns its input, an isolated actor is someone else (the defect)"
+file = "frontend/src/history/log.ts"
+anchor = "export function authorActor(actor: string): string {\n"
+replacement = "export function authorActor(actor: string): string {\n  return actor;\n"
+
+[[mutant]]
+id = "M2"
+rule = "OA-1: a one-byte level, no LEB128 continuation: levels from 128 on are someone else"
+file = "frontend/src/history/log.ts"
+anchor = "/^13b22309((?:[89a-f][0-9a-f])*[0-7][0-9a-f])(.+)$/i"
+replacement = "/^13b22309([0-7][0-9a-f])(.+)$/i"
+
+[[mutant]]
+id = "M3"
+rule = "OA-1: stepsOf keeps the raw actor, the sessions and claims read the derived one"
+file = "frontend/src/history/log.ts"
+anchor = "actor: authorActor(c.actor),"
+replacement = "actor: c.actor,"
+
+[[mutant]]
+id = "M4"
+rule = "OA-1, C-1: #wroteHere compares the raw actor, an isolated write does not arm the claim"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "(m) => authorActor(m.actor) === me,"
+replacement = "(m) => m.actor === this.myActor,"
+
+[[mutant]]
+id = "M5"
+rule = "OA-2: the pause writes the claim while a key waits (the defect)"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "if (when === \"pause\" && this.#handle && typingWaits(this.#handle)) {"
+replacement = "if (false) {"
+
+[[mutant]]
+id = "M6"
+rule = "OA-2, C-5: the pause with a key waiting returns without starting again, the owed claim is lost"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "this.#armClaim(); // typing waits: the pause starts again"
+replacement = ""
+
+[[mutant]]
+id = "M7"
+rule = "OA-3: a claim without a pause does not write the waiting typing first"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "    flushTyped(handle);\n"
+replacement = ""
+
+[[mutant]]
+id = "M8"
+rule = "OA-2: typingWaits always false"
+file = "frontend/src/editor/amSync.ts"
+anchor = "return waitingEditor(handle) !== undefined;"
+replacement = "return false;"

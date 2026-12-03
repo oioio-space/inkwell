@@ -306,6 +306,23 @@ describe("amSync: the editor and the document, with the size gate and chunks (AD
       p.view.destroy();
     });
 
+    it("E2E3d-T9 OA-4 a peer's change while a key waits is rebased under this device's actor", () => {
+      const p = atEnd("abc");
+      const actor = A.getActorId(p.handle.doc());
+      type(p.view, "d");
+      const peer = A.change(A.merge(A.init<Doc>(), p.handle.doc()), (d) =>
+        A.splice(d, ["text"], 0, 0, ">"),
+      );
+      p.handle.update((d) => A.merge(d, peer));
+      expect(textOf(p)).toEqual({ doc: ">abcd", editor: ">abcd" });
+      const metas = A.getChangesMetaSince(p.handle.doc(), []);
+      expect(new Set(metas.map((m) => m.actor))).toEqual(new Set([actor, A.getActorId(peer)]));
+      const heads = A.getHeads(p.handle.doc());
+      const key = metas.find((m) => heads.includes(m.hash) && m.actor === actor);
+      expect(key, "the key's change is under this device's actor").toBeDefined();
+      p.view.destroy();
+    });
+
     it("a key waiting when the document is replaced: the editor follows it, and still syncs", async () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const p = atEnd("abc");

@@ -2,7 +2,7 @@ import { next as A } from "@automerge/automerge";
 import type { DocHandle } from "@automerge/automerge-repo";
 import { t } from "../i18n";
 import { PERSON_COLORS, personIndex } from "../ui/people";
-import type { DeviceClaim } from "./log";
+import { authorActor, type DeviceClaim } from "./log";
 import { actionMessage, type HDoc } from "./types";
 
 /** What the shell knows about people: the signed member list and who is present now. */
@@ -41,6 +41,7 @@ export function authorBook(
   dir: Directory,
 ): (actor: string) => Author {
   const known = claims ?? {};
+  const own = new Set([...(dir.myActors ?? [])].map(authorActor));
   const cache = new Map<string, Author>();
   return (actor) => {
     let a = cache.get(actor);
@@ -60,7 +61,7 @@ export function authorBook(
       index,
       color: PERSON_COLORS[index - 1] as string,
       peer,
-      mine: dir.myActors?.has(actor) ?? false,
+      mine: own.has(authorActor(actor)),
       known: claim !== undefined,
     };
     cache.set(actor, a);

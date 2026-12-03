@@ -39,9 +39,17 @@ export function flushAllTyped(strict = false): void {
   }
 }
 
+const waitingEditor = (handle: DocHandle<unknown>): Waiting | undefined =>
+  [...(editorsOf.get(handle) ?? [])].find((e) => e.waiting);
+
+/** Whether keys typed in an editor of `handle` are not in the document yet (a key waits, or a rebase is in flight). */
+export function typingWaits(handle: DocHandle<unknown>): boolean {
+  return waitingEditor(handle) !== undefined;
+}
+
 /** Runs `fn` once the keys typed in every editor of `handle` are in the document: now if none wait. */
 export function whenWritten(handle: DocHandle<unknown>, fn: () => void): void {
-  const editor = [...(editorsOf.get(handle) ?? [])].find((e) => e.waiting);
+  const editor = waitingEditor(handle);
   if (editor) editor.onceWritten(() => whenWritten(handle, fn));
   else fn();
 }

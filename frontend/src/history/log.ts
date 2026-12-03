@@ -47,6 +47,31 @@ const FUTURE_MS = 5 * 60_000;
 /** A step this much earlier than what it follows is out of order. */
 const BACKWARD_MS = 60_000;
 
+/** The actor Automerge derives for a change written at heads without the actor's latest change (D1). */
+const ISOLATED = /^13b22309((?:[89a-f][0-9a-f])*[0-7][0-9a-f])(.+)$/i;
+
+/**
+ * OA-1 (E2E3d). The author of a change is `authorActor(change.actor)`: an actor `13b22309` followed by
+ * LEB128(n >= 1, at most 10 bytes) and then a non-empty *B* is *B*, the actor it was derived from;
+ * any other string is itself. Automerge 3.5.0 derives such an actor (`with_concurrency(n)` of
+ * automerge-rs, `pub(crate)`) when `changeAt` writes at heads without the actor's latest change: an
+ * outside edit merged at its base (`integrate`), a key typed while the claim lands. It is still the
+ * same person writing, on every peer and in documents that already hold such changes. Stored
+ * documents keep these ids forever, so this format is accepted permanently, even if an upgrade adds
+ * another (D1 fails on such an upgrade: add the new format, never remove this one). Every reader of
+ * change authorship goes through it, and both sides of a comparison with this device's actors do.
+ */
+export function authorActor(actor: string): string {
+  const m = ISOLATED.exec(actor);
+  const level = m?.[1];
+  const base = m?.[2];
+  if (!level || !base || level.length > 20) return actor;
+  // A level of zero (every 7-bit group zero) is not one Automerge derives.
+  for (let i = 0; i < level.length; i += 2)
+    if (Number.parseInt(level.slice(i, i + 2), 16) & 0x7f) return base;
+  return actor;
+}
+
 /** The steps of a document, cheap: only the metadata of each change is read. */
 export function stepsOf(doc: A.Doc<unknown>): Step[] {
   const meta = A.getChangesMetaSince(doc, []);
@@ -55,7 +80,7 @@ export function stepsOf(doc: A.Doc<unknown>): Step[] {
     const c = meta[i] as A.ChangeMetadata;
     steps[i] = {
       hash: c.hash,
-      actor: c.actor,
+      actor: authorActor(c.actor),
       time: c.time * 1000,
       deps: c.deps,
       message: c.message,
@@ -202,10 +227,10 @@ export function claimsOf(steps: readonly Step[]): Record<string, DeviceClaim> {
  * the same session. Any other actor is a person of its own: what a device says about itself is not
  * enough to put its edits into someone else's session, nor into mine.
  */
-export const personOfMine =
-  (mine: ReadonlySet<string> | undefined) =>
-  (actor: string): string =>
-    mine?.has(actor) ? "me" : actor;
+export const personOfMine = (mine: ReadonlySet<string> | undefined) => {
+  const own = mine && new Set([...mine].map(authorActor));
+  return (actor: string): string => (own?.has(authorActor(actor)) ? "me" : actor);
+};
 
 /** The sessions of a document, oldest first. */
 export function history(

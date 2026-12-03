@@ -1,7 +1,9 @@
 import { next as A } from "@automerge/automerge";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { changeMarks } from "./gutter";
 import {
+  authorActor,
   claimsOf,
   history,
   pastOf,
@@ -12,8 +14,10 @@ import {
   sessionsOf,
   stepsOf,
 } from "./log";
+import { authorBook } from "./people";
 import trace from "./testdata/e2e3j-trace.json";
 import { Device } from "./testkit";
+import { blameOf } from "./track";
 import { actionMessage } from "./types";
 
 const MIN = 60;
@@ -568,5 +572,157 @@ describe("E2E3j another person's claim does not split a session", () => {
         { numRuns: 300 },
       );
     });
+  });
+});
+
+// E2E3d (docs/plans/2026-12-03-e2e3d-own-actor.md): the author of a change is the actor it was written
+// for, not the one Automerge derived when a change is written at heads without that actor's latest change.
+describe("E2E3d the author of a change (OA-1)", () => {
+  const PREFIX = "13b22309";
+  /** LEB128 of `n`, as the hex of its bytes. */
+  const leb = (n: number): string => {
+    let out = "";
+    let rest = n;
+    do {
+      const byte = rest & 0x7f;
+      rest = Math.floor(rest / 128);
+      out += (rest > 0 ? byte | 0x80 : byte).toString(16).padStart(2, "0");
+    } while (rest > 0);
+    return out;
+  };
+  const derive = (level: number, base: string): string => PREFIX + leb(level) + base;
+  const X = "aa01bb02cc03dd04";
+  const hexBytes = (bytes: number[]): string =>
+    bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  /** The change written under `A.changeAt` for the new heads, as its metadata says. */
+  const written = (doc: A.Doc<unknown>, before: A.Heads): A.ChangeMetadata => {
+    const metas = A.getChangesMetaSince(doc, before).filter((m) => !before.includes(m.hash));
+    return metas.at(-1) as A.ChangeMetadata;
+  };
+
+  it("E2E3d-D1 Automerge 3.5.0 commits a change at heads without the actor's latest change under 13b22309 01 and the actor, with exactly those heads as deps, and a second such change under 13b22309 02", () => {
+    let doc = A.from({ text: "" }, { actor: X });
+    doc = A.change(doc, (d) => A.splice(d, ["text"], 0, 0, "a"));
+    const h1 = A.getHeads(doc);
+    doc = A.change(doc, (d) => A.splice(d, ["text"], 1, 0, "b"));
+    const h2 = A.getHeads(doc);
+    // The actor's latest change is not in the heads: isolated.
+    const first = A.changeAt(doc, h1, (d) => A.splice(d, ["text"], 0, 0, "1"));
+    const m1 = written(first.newDoc, h2);
+    expect(m1.actor).toBe(`${PREFIX}01${X}`);
+    expect(m1.deps).toEqual(h1);
+    // The level-1 actor's latest change is outside the heads too: the next level.
+    const second = A.changeAt(first.newDoc, h1, (d) => A.splice(d, ["text"], 0, 0, "2"));
+    const m2 = written(second.newDoc, A.getHeads(first.newDoc));
+    expect(m2.actor).toBe(`${PREFIX}02${X}`);
+    expect(m2.deps).toEqual(h1);
+    // The actor's latest change is among the heads: written under the actor itself.
+    const third = A.changeAt(second.newDoc, A.getHeads(second.newDoc), (d) =>
+      A.splice(d, ["text"], 0, 0, "3"),
+    );
+    expect(written(third.newDoc, A.getHeads(second.newDoc)).actor).toBe(X);
+  });
+
+  it("E2E3d-T4 OA-1 authorActor maps an isolated actor to its base and leaves every other actor unchanged; an own actor starting with the prefix stays one person with its changes", () => {
+    for (const level of [1, 127, 128, 300]) expect(authorActor(derive(level, X))).toBe(X);
+    for (const plain of [
+      X,
+      "",
+      "aa01",
+      PREFIX,
+      `${PREFIX}01`,
+      `${PREFIX}80`,
+      `${PREFIX}8080`,
+      `13b22308${leb(1)}${X}`,
+    ])
+      expect(authorActor(plain), plain).toBe(plain);
+    // A level of zero is not an isolated actor (OA-1: n >= 1), nor one of eleven bytes.
+    expect(authorActor(derive(0, X))).toBe(derive(0, X));
+    // An overlong level (eleven bytes), a zero level in two bytes, and a huge base in linear time.
+    const overlong = `${PREFIX}${"80".repeat(10)}01${X}`;
+    expect(authorActor(overlong)).toBe(overlong);
+    expect(authorActor(`${PREFIX}8000${X}`)).toBe(`${PREFIX}8000${X}`);
+    const big = "ab".repeat(50_000);
+    const started = performance.now();
+    expect(authorActor(derive(300, big))).toBe(big);
+    expect(performance.now() - started).toBeLessThan(200);
+    // A device whose own random actor happens to start with the prefix: it is still one person.
+    const odd = `${PREFIX}0abeef01`;
+    expect(authorActor(odd)).toBe("beef01");
+    const d = new Device(odd).type("a ", 0, 1);
+    const later = new Device("aa01", d.doc).type("b", 2, 1);
+    const mine = new Set([odd, "aa01"]);
+    const sessions = history(later.doc, later.clock * 1000, mine);
+    expect(sessions).toHaveLength(1);
+    expect(
+      authorBook(claimsOf(stepsOf(later.doc)), { myActors: mine })(sessions[0]?.actor ?? "").mine,
+    ).toBe(true);
+  });
+
+  it("E2E3d-P1 OA-1 for any base and any level, multi-byte included, the derived actor's author is the base; actors without the prefix are unchanged", () => {
+    const base = fc
+      .array(fc.integer({ min: 0, max: 255 }), { minLength: 1, maxLength: 16 })
+      .map(hexBytes);
+    const level = fc.oneof(
+      fc.integer({ min: 1, max: 127 }),
+      fc.integer({ min: 128, max: 2 ** 20 }),
+    );
+    fc.assert(
+      fc.property(level, base, (n, b) => {
+        expect(authorActor(derive(n, b))).toBe(b);
+      }),
+      { numRuns: 300 },
+    );
+    fc.assert(
+      fc.property(fc.string(), (actor) => {
+        fc.pre(!actor.startsWith(PREFIX));
+        expect(authorActor(actor)).toBe(actor);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  /** X types, says who it is, and writes once more at heads without its claim: one isolated change. */
+  function isolated() {
+    const dev = new Device(X).type("a ", 0, 1);
+    const h1 = dev.heads;
+    dev.claim("Alice", "peer-alice").type("b ", 2, 1);
+    const at = A.changeAt(dev.doc, h1, { time: dev.clock + 1 }, (d) =>
+      A.splice(d, ["text"], 0, 0, "i"),
+    );
+    dev.doc = at.newDoc;
+    dev.type("c", 3, 1);
+    return dev;
+  }
+
+  it("E2E3d-T5 OA-1 this device's isolated change is in its session, mine, named by its claim, unmarked", async () => {
+    const dev = isolated();
+    const steps = stepsOf(dev.doc);
+    expect(new Set(steps.map((s) => s.actor)), "every step is the device's").toEqual(new Set([X]));
+    expect(A.getChangesMetaSince(dev.doc, []).some((m) => m.actor === derive(1, X))).toBe(true);
+    const mine = new Set([X]);
+    const sessions = history(dev.doc, dev.clock * 1000 + 1000, mine);
+    expect(sessions.filter((s) => !s.claimOnly)).toHaveLength(1);
+    const book = authorBook(claimsOf(steps), { myActors: mine });
+    for (const s of sessions)
+      expect(book(s.actor)).toMatchObject({ name: "Alice", mine: true, known: true });
+    const blame = await blameOf(dev.doc, sessions);
+    expect(changeMarks(dev.doc, blame, 0, book)).toEqual([]);
+  });
+
+  it("E2E3d-T6 OA-1 a peer names this device's isolated change with its claim, in its session", async () => {
+    const dev = isolated();
+    const peer = new Device("bb09", dev.doc);
+    const steps = stepsOf(peer.doc);
+    const sessions = history(peer.doc, dev.clock * 1000 + 1000, new Set(["bb09"]));
+    const visible = sessions.filter((s) => !s.claimOnly);
+    expect(visible).toHaveLength(1);
+    expect(visible[0]?.actor).toBe(X);
+    expect(visible[0]?.count).toBe(
+      history(dev.doc, dev.clock * 1000 + 1000, new Set([X])).find((s) => !s.claimOnly)?.count,
+    );
+    const who = authorBook(claimsOf(steps), { myActors: new Set(["bb09"]) })(X);
+    expect(who).toMatchObject({ name: "Alice", mine: false, known: true });
   });
 });

@@ -2924,6 +2924,11 @@
       "id": "3463317377f644e724d09696d3da85012f3361ed94bbd457fef1deb826047c74",
       "reason": "PROGRESS.md: E2E3's line marks E2E3c done; prose quoting CI errors, no timeout of any test or job changed (the guard's handling of prose is block GG1, next after E2E3d)",
       "decision": "docs/plans/2026-12-01-e2e3c-ex0b1-claim.md"
+    },
+    {
+      "id": "8aa27db9914bd158f829fa9117ed77b2ca5b1f767fcd9989ed7b3eb097e823cb",
+      "reason": "PROGRESS.md: E2E3's line marks E2E3d done and closes its residual; prose quoting CI errors, no timeout of any test or job changed (the guard's handling of prose is block GG1, the next block)",
+      "decision": "docs/plans/2026-12-03-e2e3d-own-actor.md"
     }
   ]
 }

@@ -6,6 +6,7 @@ import {
   isValidAutomergeUrl,
 } from "@automerge/automerge-repo";
 import { Session as Backend } from "../../../bindings/github.com/oioio-space/inkwell/internal/app/index";
+import { flushTyped, typingWaits } from "../../editor/amSync";
 import {
   type Analysis,
   type Analyzer,
@@ -16,8 +17,7 @@ import {
 import { type Filters, filterSessions, NO_FILTER } from "../../history/filters";
 import { buildGraph, type Row } from "../../history/graph";
 import { sinceHeads } from "../../history/gutter";
-import type { DeviceClaim, Session } from "../../history/log";
-import { textAt } from "../../history/log";
+import { authorActor, type DeviceClaim, type Session, textAt } from "../../history/log";
 import { watchHeadings } from "../../history/normalize";
 import { type Author, authorBook, claimActor, type Directory } from "../../history/people";
 import type { HDoc, Heads, Variant, Version } from "../../history/types";
@@ -256,7 +256,10 @@ class HistoryState {
 
   /** Whether the event brings a change this device's actor wrote, by whatever call wrote it. */
   #wroteHere({ before, after }: DocHandleChangePayload<HDoc>["patchInfo"]): boolean {
-    return A.getChangesMetaSince(after, A.getHeads(before)).some((m) => m.actor === this.myActor);
+    const me = authorActor(this.myActor);
+    return A.getChangesMetaSince(after, A.getHeads(before)).some(
+      (m) => authorActor(m.actor) === me,
+    );
   }
 
   /** Starts the pause again: the claim owed is settled once it ends. */
@@ -270,10 +273,22 @@ class HistoryState {
    * waiting for it when the document or the page is left. A claim that could not be written (rights
    * unknown, no identity yet) is tried again a pause later, for as long as the document is open: no
    * change is needed to wake it.
+   *
+   * - OA-2 (C-3 made exact, E2E3d) A key waiting in an editor of the handle is typing: when the pause
+   *   ends while one waits, nothing is written and the pause restarts; the key's own write re-arms it,
+   *   so the claim lands `CLAIM_PAUSE_MS` after the key's write. A claim written at the key's heads
+   *   would make the editor write the key concurrently with it, under an actor Automerge derives.
+   * - OA-3 A claim written without a pause (leaving the document or the page, a new name) writes the
+   *   waiting typing first (`#claim`): its heads hold every key typed before it, whatever the order of
+   *   the listeners.
    */
   #settle(when: "pause" | "detach" | "hidden"): void {
     clearTimeout(this.#claimTimer);
     if (!this.#owed) return;
+    if (when === "pause" && this.#handle && typingWaits(this.#handle)) {
+      this.#armClaim(); // typing waits: the pause starts again
+      return;
+    }
     this.#claim(true);
     if (!this.#owed || when === "detach") return;
     this.#armClaim(); // owed and not written: retried
@@ -289,7 +304,7 @@ class HistoryState {
   #owedFrom(result: Analysis): void {
     if (!this.#opening) return;
     this.#opening = false;
-    const actor = this.myActor;
+    const actor = authorActor(this.myActor);
     const wrote = result.sessions.some((s) => s.actor === actor);
     if (this.#owed || !wrote || result.claims[actor]) return;
     this.#owed = true;
@@ -305,8 +320,9 @@ class HistoryState {
     // A document too big to edit is only read: nothing is written into it (ADR 0026).
     if (!handle || this.readOnly || !workspace.myId || tooBigToEdit(handle.doc()?.text.length ?? 0))
       return;
-    const known = this.#claimed ?? this.analysis?.claims[this.myActor];
+    const known = this.#claimed ?? this.analysis?.claims[authorActor(this.myActor)];
     if (!known && !create) return;
+    flushTyped(handle);
     claimActor(handle, { id: workspace.myId, name: workspace.myName }, known);
     this.#claimed = { name: workspace.myName, peer: workspace.myId };
     this.#owed = false;
