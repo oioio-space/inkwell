@@ -1,0 +1,172 @@
+# E2E3g (standard tier, a product defect in the project watcher): one outside save is reported once
+# (docs/plans/2026-12-03-e2e3g-one-read.md, rules WR-1..WR-5). Cause proven 2026-12-03: Watch decides from two reads,
+# emptied() then check() (the second read added by 4d24275 for this same CI failure); a truncate between them reports
+# the empty file, then the write's flush reports the save again (main red, run 47031839823: watch_test.go:65 in 0.24 s;
+# replayed 20/20 with go test -overlay and a hook between the two reads). Residuals (a writer pausing > 2 debounces, a
+# chunked read of a large file mid-write) -> FW1.
+# Red on main for the right reason: TestWatchDecidesOnOneRead and the hooks are absent, the mutant catalogue is absent,
+# watch_test.go still uses time.Sleep and watchDebounce, no SIMPLIFY.md.
+# No nested gate. No separate replay criterion: TestWatchDecidesOnOneRead is deterministic (its hook blocks the watch
+# goroutine at the decision's read) and go-named runs each of its subtests 30 times.
+# Caps: (360 + 60) + 420 + 300 + 400 + 600 + 20 + 180 + 60 + 30 = 2430 s <= 2700 s (rule G-1).
+# Measured at the draft on main at rest (2026-12-03): go test -race ./internal/project/... 105 s; consumers
+# (internal/app, internal/bridge, internal/language, cmd/inkwell) -race 130 s; golangci-lint on the package 0.4 s
+# (cached; cap kept at BLOB1's 180 s for a cold cache); TestExternalEditNotified 1.02-1.22 s per run without -race
+# (420 runs in 432 s). The named-test and mutant caps cannot be measured before the code exists: they assume a rewritten
+# watch test of <= 0.5 s (two debounces, no silence windows), x2 for -race, and 6 mutants x 90 s.
+raw_results = ["gates/E2E3g/*", "docs/plans/2026-12-03-e2e3g-one-read.md"]
+max_minutes = 45
+
+[[criteria]]
+# Named tests, -race, every -cpu, enough repeats that a wall-clock dependence shows (10 x 3 = 30 runs of each).
+id = "go-named"
+command = '''set -eu
+mkdir -p .task/e2e3g
+rc=0
+timeout -k 10 360 ./scripts/heavy.sh go test -count=10 -cpu 1,2,4 -race -timeout=350s -json -run '^(TestWatchDecidesOnOneRead|TestExternalEditNotified|TestTruncateThenWriteIsOneEdit|TestEmptiedFileIsReported|TestExternalEditViaRename|TestExternalEditWhileClosedNotified|TestProjectionIgnoresOwnWrites|TestWatchIgnoresOtherFiles|TestDeletedFileNotified)$' ./internal/project/ > .task/e2e3g/go-named.json 2>&1 || rc=$?
+timeout -k 10 60 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["TestWatchDecidesOnOneRead/startup", "TestWatchDecidesOnOneRead/flush", "TestExternalEditNotified",
+        "TestTruncateThenWriteIsOneEdit", "TestEmptiedFileIsReported", "TestExternalEditViaRename",
+        "TestExternalEditWhileClosedNotified", "TestProjectionIgnoresOwnWrites", "TestWatchIgnoresOtherFiles",
+        "TestDeletedFileNotified"]
+passes, failed = {}, set()
+for line in pathlib.Path(".task/e2e3g/go-named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(e, dict) or not e.get("Test"):
+        continue
+    if e.get("Action") == "pass":
+        passes[e["Test"]] = passes.get(e["Test"], 0) + 1
+    elif e.get("Action") == "fail":
+        failed.add(e["Test"])
+short = {n: passes.get(n, 0) for n in need if passes.get(n, 0) < 30}
+if short or failed or sys.argv[1] != "0":
+    sys.exit(f"E2E3g go-named: exit {sys.argv[1]}, under 30 passes {short}, failed {sorted(failed)}")
+PY'''
+
+[[criteria]]
+# The test that failed on main, stressed: 300 runs, -race, every -cpu (0/420 failures were seen on main at rest without
+# -race, so this is non-regression of the signal-based rewrite, not the proof of the fix: TestWatchDecidesOnOneRead in go-named is).
+id = "go-stress"
+command = '''timeout -k 10 420 ./scripts/heavy.sh go test -count=100 -cpu 1,2,4 -race -timeout=410s -run '^TestExternalEditNotified$' ./internal/project/'''
+
+[[criteria]]
+# The whole package.
+id = "go-project"
+command = '''timeout -k 10 300 ./scripts/heavy.sh go test -count=1 -race -timeout=290s ./internal/project/...'''
+
+[[criteria]]
+# The package's consumers (go list: every importer of internal/project).
+id = "go-consumers"
+command = '''timeout -k 10 400 ./scripts/heavy.sh go test -count=1 -race -timeout=390s ./internal/app/... ./internal/bridge/... ./internal/language/... ./cmd/inkwell/...'''
+
+[[criteria]]
+# Code mutants from internal/project/watch.mutants.toml ([[mutant]]: id, rule, file, anchor, replacement): exactly the
+# ids below, each a non-test .go file of internal/project; anchor found exactly once, replacement different; applied
+# with go test -overlay in a temporary directory under TMPDIR (heavy.sh's), killed by its own rule's test.
+id = "code-mutants"
+command = '''set -eu
+timeout -k 10 600 python3 -I - <<'PY'
+import json, os, pathlib, subprocess, sys, tempfile, tomllib
+P = "internal/project"
+want = {"TwoReads": ["TestWatchDecidesOnOneRead"],                                       # WR-1: re-read after decided
+        "NoHold": ["TestTruncateThenWriteIsOneEdit", "TestWatchDecidesOnOneRead"],         # WR-2
+        "HoldForever": ["TestEmptiedFileIsReported"],                                      # WR-2
+        "NoStartupCheck": ["TestExternalEditWhileClosedNotified"],                         # WR-3
+        "NoDedupe": ["TestExternalEditNotified"],                                          # WR-4
+        "GoneSticky": ["TestDeletedFileNotified"]}                                         # WR-4
+tests = sorted({t for ts in want.values() for t in ts})
+cat = tomllib.loads(pathlib.Path(f"{P}/watch.mutants.toml").read_text()).get("mutant", [])
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"catalogue ids {ids}, expected {sorted(want)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    kill = want.get(m.get("id"))
+    f = pathlib.Path(str(m.get("file")))
+    if kill is None or f.parent.as_posix() != P or f.suffix != ".go" or f.name.endswith("_test.go") or not f.is_file():
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected a non-test .go file of {P}")
+        continue
+    text = f.read_text()
+    if not m.get("anchor") or text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
+        mut = pathlib.Path(d) / f.name
+        mut.write_text(text.replace(m["anchor"], m["replacement"]))
+        ov = pathlib.Path(d) / "overlay.json"
+        ov.write_text(json.dumps({"Replace": {str(f.resolve()): str(mut)}}))
+        r = subprocess.run(["timeout", "-k", "5", "90", str(heavy), "go", "test", "-count=3", f"-overlay={ov}",
+                            "-timeout=80s", "-json", "-run", "^(" + "|".join(tests) + ")$", f"./{P}/"],
+                           capture_output=True, text=True)
+        failed = set()
+        for line in r.stdout.splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("Action") == "fail" and e.get("Test"):
+                failed.add(e["Test"].split("/")[0])
+        killers = sorted(failed & set(kill))
+        if r.returncode == 0 or not killers:
+            bad.append(f"{m['id']} survived (exit {r.returncode}, failed {sorted(failed)})")
+        else:
+            print(f"{m['id']} killed by {killers}")
+sys.exit(f"E2E3g code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# WR-5: no wall-clock silence in the watch tests: neither watchDebounce nor time.Sleep( anywhere in watch_test.go;
+# time.After (and any other timer) only inside func expect, the 5 s ceiling on a report that must come.
+id = "no-wall-clock"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("internal/project/watch_test.go").read_text()
+m = re.search(r"^func expect\(.*?^}$", src, re.S | re.M)
+if not m:
+    sys.exit("E2E3g no-wall-clock: func expect not found")
+body = m.group(0)
+rest = src[:m.start()] + src[m.end():]
+hits = [h.group(0) for h in re.finditer(r"watchDebounce|time\.Sleep\(", src)]
+hits += [h.group(0) for h in re.finditer(r"time\.(After|AfterFunc|NewTimer|NewTicker|Tick)\(", rest)]
+if "time.After(" not in body:
+    hits.append("expect has no time.After ceiling")
+sys.exit(f"E2E3g no-wall-clock: {hits}" if hits else 0)
+PY'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 180 golangci-lint run ./internal/project/...'''
+
+[[criteria]]
+# A guard: every open item carries a block (E2E3g's PROGRESS line closed).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/E2E3g/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("E2E3g /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("E2E3g /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"E2E3g /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"E2E3g /simplify review is empty under {heading}")
+PY'''
