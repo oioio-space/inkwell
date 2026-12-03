@@ -310,3 +310,8 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   reste de l'application (règle 6 de `docs/engineering-principles.md` § 0) ; audit et refactorisation de l'existant par
   couches : bloc COH1, juste après ED1 et TY1, avant les autres blocs. Raison : les corrections du 2026-12-03 (E2E3d,
   X04b, CL2, ED1, TY1) touchent toutes la couche des documents partagés et risquaient de s'empiler.
+- **2026-12-03, 20:03 — Cohérence d'ensemble avant tout morceau.** « À chaque fois, tu me parles de morceaux et tu ne vois
+  jamais l'ensemble » : chaque morceau se juge contre une carte de toute l'application, construite et prévue. Mise en
+  œuvre : la carte de `docs/architecture/coherence.md` §7 (chaque notion, un seul responsable) est faite d'abord ;
+  ED1 n'est fusionné que conforme à elle ; COH1a et COH1b suivent ; tout plan de bloc commence par sa place sur la carte
+  (règle 6 de `docs/engineering-principles.md` § 0).
