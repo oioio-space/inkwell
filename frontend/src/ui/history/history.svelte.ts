@@ -17,8 +17,14 @@ import {
 import { type Filters, filterSessions, NO_FILTER } from "../../history/filters";
 import { buildGraph, type Row } from "../../history/graph";
 import { sinceHeads } from "../../history/gutter";
-import { authorActor, type DeviceClaim, type Session, textAt } from "../../history/log";
-import { watchHeadings } from "../../history/normalize";
+import {
+  authorActor,
+  type DeviceClaim,
+  oneEntryPerFix,
+  type Session,
+  textAt,
+} from "../../history/log";
+import { fixCause, watchHeadings } from "../../history/normalize";
 import { type Author, authorBook, claimActor, type Directory } from "../../history/people";
 import type { HDoc, Heads, Variant, Version } from "../../history/types";
 import {
@@ -84,6 +90,10 @@ const INLINE_MAX_CHARS = 100_000;
 const CLAIM_PAUSE_MS = 2_000;
 
 const HIDDEN = new Set(["version", "variant", "merge", "claim"]);
+
+/** The sessions that are entries of their own: no bookkeeping, and one entry per heading correction. */
+const entriesOf = (sessions: readonly Session[]): Session[] =>
+  oneEntryPerFix(sessions.filter((s) => !s.claimOnly && !(s.action && HIDDEN.has(s.action.kind))));
 
 class HistoryState {
   open = $state(false);
@@ -404,19 +414,14 @@ class HistoryState {
 
   /** The sessions that are entries of their own (not the bookkeeping of versions and variants). */
   get entries(): Session[] {
-    return (this.analysis?.sessions ?? []).filter(
-      (s) => !s.claimOnly && !(s.action && HIDDEN.has(s.action.kind)),
-    );
+    return entriesOf(this.analysis?.sessions ?? []);
   }
 
   filtered = $derived.by(() => {
     const doc = this.doc;
     const a = this.analysis;
     if (!doc || !a) return { shown: [] as Session[], total: 0 };
-    const entries = a.sessions.filter(
-      (s) => !s.claimOnly && !(s.action && HIDDEN.has(s.action.kind)),
-    );
-    return filterSessions(entries, this.filters, {
+    return filterSessions(entriesOf(a.sessions), this.filters, {
       author: this.author,
       now: Date.now(),
       doc,
@@ -536,8 +541,15 @@ class HistoryState {
         return t("history.row.revert", { name: label });
       case "undo":
         return t("history.row.undo");
-      case "fix":
-        return label;
+      case "fix": {
+        // X04b HW-4: the entry names the person whose level was kept.
+        const kept = fixCause(label);
+        if (!kept) return label;
+        const a = this.author(kept.actor);
+        return a.mine
+          ? t("history.heading.fixed.mine")
+          : t("history.heading.fixed", { name: a.name });
+      }
       default:
         return label;
     }
@@ -712,8 +724,12 @@ class HistoryState {
     return s ? this.author(s.actor).index : 1;
   }
 
+  /** Who made an entry: a heading correction is Inkwell's own, whichever device wrote it (X04b). */
   authorOf(session: Session): Author {
-    return this.author(session.actor);
+    const a = this.author(session.actor);
+    return session.action?.kind === "fix"
+      ? { ...a, name: t("history.app"), mine: false, known: true, peer: undefined }
+      : a;
   }
 
   versionBy(v: Version): Author {

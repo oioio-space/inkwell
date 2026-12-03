@@ -2,9 +2,10 @@ import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Browser, Page } from "@playwright/test";
 import { mainTypIn, readDisk } from "./disk";
 import { expect, test } from "./fixtures";
-import { docText, open, pair, typeAtEnd } from "./helpers";
+import { clear, docText, editor, open, pair, typeAtEnd } from "./helpers";
 import { signalOwned, spawnOwned } from "./own";
 import { OFFLINE_ALICE_PORT, OFFLINE_BOB_PORT, RELAY_PORT } from "./ports";
 
@@ -71,20 +72,26 @@ async function stop(proc: ChildProcess) {
   await exited;
 }
 
-test.beforeAll(() => {
+// Children and folder per test: the next test reuses the relay's and the instances' ports.
+test.beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "inkwell-offline-"));
 });
 
-test.afterAll(() => {
-  for (const c of children) signalOwned(c, "SIGKILL");
+test.afterEach(async () => {
+  await Promise.all(
+    children.splice(0).map(async (c) => {
+      if (c.exitCode !== null || c.signalCode !== null) return;
+      const exited = new Promise((r) => c.once("exit", r));
+      signalOwned(c, "SIGKILL");
+      await exited;
+    }),
+  );
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("a relay killed and restarted: both sides keep typing offline and converge", async ({
-  browser,
-}) => {
-  test.setTimeout(180_000);
-  let relay = await startRelay();
+/** Starts the relay and both instances in relay-only mode, opens both pages and pairs them. */
+async function up(browser: Browser) {
+  const relay = await startRelay();
   for (const [who, port] of Object.entries(ports)) {
     start(bin("inkwell-server"), [], {
       INKWELL_SERVER_PORT: String(port),
@@ -100,6 +107,21 @@ test("a relay killed and restarted: both sides keep typing offline and converge"
   const alice = await open(browser, `http://127.0.0.1:${ports.alice}/`);
   const bob = await open(browser, `http://127.0.0.1:${ports.bob}/`, true);
   await pair(alice, bob);
+  return { relay, alice, bob };
+}
+
+/** The relay goes away: the link between the two cannot survive without it. */
+async function cut(relay: ChildProcess, alice: Page, bob: Page) {
+  await stop(relay);
+  for (const p of [alice, bob])
+    await expect(p.getByRole("banner").getByRole("status")).toHaveText(/Seul/, { timeout: 30_000 });
+}
+
+test("a relay killed and restarted: both sides keep typing offline and converge", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  let { relay, alice, bob } = await up(browser);
 
   await typeAtEnd(alice, "avant ");
   // Bob's page opens Alice's document once it has arrived through the relay (`repo.find`): the
@@ -107,12 +129,7 @@ test("a relay killed and restarted: both sides keep typing offline and converge"
   // like the 30 s waits below, not an editor refresh.
   await expect(bob.locator(".cm-content")).toContainText("avant", { timeout: 30_000 });
 
-  // The relay goes away: the link between them cannot survive without it.
-  await stop(relay.proc);
-  await expect(alice.getByRole("banner").getByRole("status")).toHaveText(/Seul/, {
-    timeout: 30_000,
-  });
-  await expect(bob.getByRole("banner").getByRole("status")).toHaveText(/Seul/, { timeout: 30_000 });
+  await cut(relay.proc, alice, bob);
   await typeAtEnd(alice, "alice-hors-ligne ");
   await typeAtEnd(bob, "bob-hors-ligne ");
   // Nothing crossed while the relay was down.
@@ -146,4 +163,61 @@ test("a relay killed and restarted: both sides keep typing offline and converge"
   }
   await expect.poll(() => docText(alice)).toBe(await docText(bob));
   await expect(alice.getByRole("banner").getByRole("status")).toHaveText(/Synchronisé/);
+});
+
+test("X04b-E1 two people change one heading's level offline: after the restart one level everywhere, the smaller actor's, and quiet", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  let { relay, alice, bob } = await up(browser);
+  await clear(alice);
+  await typeAtEnd(alice, "= Titre");
+  await expect.poll(() => docText(bob), { timeout: 30_000 }).toBe("= Titre");
+
+  await cut(relay.proc, alice, bob);
+  /** Raises the heading of the first line by typing `marks` at its start. */
+  const raise = async (p: Page, marks: string) => {
+    await editor(p).click();
+    await p.keyboard.press("ControlOrMeta+Home");
+    await p.keyboard.type(marks);
+  };
+  await raise(alice, "=");
+  await raise(bob, "==");
+  // Not vacuous: before the restart each side has its own level and not the other's.
+  await expect.poll(() => docText(alice)).toBe("== Titre");
+  await expect.poll(() => docText(bob)).toBe("=== Titre");
+  // Each page's actor, from its own claim (written a pause after its first edit).
+  type Claim = { actor: string; mine: boolean };
+  const actor = async (p: Page) => {
+    let mine: string | undefined;
+    await expect
+      .poll(
+        async () => {
+          const claims = await p.evaluate(
+            () => (globalThis as { __inkwellClaims?: () => Claim[] }).__inkwellClaims?.() ?? [],
+          );
+          mine = claims.filter((c) => c.mine).at(-1)?.actor;
+          return mine;
+        },
+        { timeout: 30_000 },
+      )
+      .toBeDefined();
+    return mine as string;
+  };
+  const [a, b] = [await actor(alice), await actor(bob)];
+  expect(a).not.toBe(b);
+  const want = `${a < b ? "==" : "==="} Titre`;
+
+  relay = await startRelay();
+  for (const p of [alice, bob]) await expect.poll(() => docText(p), { timeout: 30_000 }).toBe(want);
+  const heads = (p: Page) =>
+    p.evaluate(() => (globalThis as { __inkwellHeads?: () => string[] }).__inkwellHeads?.() ?? []);
+  await expect
+    .poll(async () => (await heads(alice)).join() === (await heads(bob)).join())
+    .toBe(true);
+  const settled = await heads(alice);
+  expect(settled.length).toBeGreaterThan(0);
+  await alice.waitForTimeout(3_000);
+  expect([await heads(alice), await heads(bob)]).toEqual([settled, settled]);
+  expect([await docText(alice), await docText(bob)]).toEqual([want, want]);
 });

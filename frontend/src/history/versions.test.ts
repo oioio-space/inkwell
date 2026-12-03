@@ -249,22 +249,20 @@ describe("X-04 two people change the level of one heading", () => {
     // A makes it level 2, B makes it level 3, at the same time.
     ha.change((d) => A.splice(d, ["text"], 0, 0, "="));
     hb.change((d) => A.splice(d, ["text"], 0, 0, "=="));
-    const beforeA = ha.doc();
-    const beforeB = hb.doc();
     const docA = ha.doc();
     const docB = hb.doc();
     ha.update((d) => A.merge(d, docB));
     hb.update((d) => A.merge(d, docA));
     expect(ha.doc().text.startsWith("====")).toBe(true);
-    // Each side runs the rule on the merge; only one writes the correction.
-    const fixedA = normalizeHeadings(ha, beforeA);
-    const fixedB = normalizeHeadings(hb, beforeB);
-    expect([fixedA, fixedB].filter(Boolean)).toHaveLength(1);
-    // The correction travels to the other side.
+    // Each side judges the merged state alike (X04b HW-3, HW-5): the smaller actor's level is kept.
+    expect(normalizeHeadings(ha)).toBe(true);
+    expect(normalizeHeadings(hb)).toBe(true);
+    // The corrections travel; deleting the same characters twice changes nothing.
     ha.update((d) => A.merge(d, hb.doc()));
     hb.update((d) => A.merge(d, ha.doc()));
     expect(ha.doc().text).toBe(hb.doc().text);
-    expect(ha.doc().text).toBe("=== Titre\ncorps\n");
+    const aWins = A.getActorId(docA) < A.getActorId(docB);
+    expect(ha.doc().text).toBe(`${aWins ? "==" : "==="} Titre\ncorps\n`);
     expect(textAt(ha.doc(), heads(ha))).toBe(ha.doc().text);
   });
 });

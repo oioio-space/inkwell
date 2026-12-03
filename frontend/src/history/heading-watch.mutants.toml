@@ -1,0 +1,115 @@
+# X04b code mutants (gates/X04b.toml, criterion « code-mutants »): each breaks one rule of
+# docs/plans/2026-12-03-x04b-heading-watch.md, is applied in a temporary copy of frontend/ (anchor found exactly once in
+# its file), and must be killed by its own rule's test (X04b-*) in src/history/normalize.test.ts,
+# src/history/normalize.rules.test.ts or src/ui/history/heading-watch.test.ts. Format: own-actor.mutants.toml.
+
+[[mutant]]
+id = "M1"
+rule = "HW-1: the source guard restored, the correction never runs in the app (the defect)"
+file = "frontend/src/history/normalize.ts"
+anchor = "    if (touchesMarker(patchInfo.after, patches)) normalizeHeadings(handle, index);\n"
+replacement = "    if (patchInfo.source === \"change\") return;\n    if (touchesMarker(patchInfo.after, patches)) normalizeHeadings(handle, index);\n"
+
+[[mutant]]
+id = "M2"
+rule = "HW-2: changes of different actors taken for concurrent ones"
+file = "frontend/src/history/normalize.ts"
+anchor = "    return x.hash !== y.hash && !this.inPast(x, y) && !this.inPast(y, x);\n"
+replacement = "    return x.actor !== y.actor;\n"
+
+[[mutant]]
+id = "M3"
+rule = "HW-3: the largest actor wins"
+file = "frontend/src/history/normalize.ts"
+anchor = ".reduce((best, c) => (c.w.actor < best.w.actor ? c : best));"
+replacement = ".reduce((best, c) => (c.w.actor > best.w.actor ? c : best));"
+
+[[mutant]]
+id = "M4"
+rule = "HW-4: the write-time identity check removed, a deleted target's old position is deleted"
+file = "frontend/src/history/normalize.ts"
+anchor = "      if (A.getCursor(d, TEXT, p) !== t.op) continue;\n"
+replacement = "      // no identity check\n"
+
+[[mutant]]
+id = "M5"
+rule = "HW-4: positions taken as indices from the listener's document"
+file = "frontend/src/history/normalize.ts"
+anchor = "      const p = A.getCursorPosition(d, TEXT, t.op);\n"
+replacement = "      const p = t.at;\n"
+
+[[mutant]]
+id = "M6"
+rule = "HW-1: the no-text guard removed"
+file = "frontend/src/history/normalize.ts"
+anchor = "  if (typeof text !== \"string\") return undefined;\n"
+replacement = "  // no guard\n"
+
+[[mutant]]
+id = "M7"
+rule = "HW-6: attach does not arm the watch"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "      watchHeadings(handle),\n"
+replacement = "      // not armed\n"
+
+[[mutant]]
+id = "M8"
+rule = "HW-3: one pass instead of repeating until the run is no longer in conflict"
+file = "frontend/src/history/normalize.ts"
+anchor = "    chars = chars.filter((c) => !lost.includes(c));\n"
+replacement = "    return;\n"
+
+[[mutant]]
+id = "M9"
+rule = "HW-1, HW-3: only events adding another person's change judged (the round-1 rule): a fork of this device never is"
+file = "frontend/src/history/normalize.ts"
+anchor = "  const react = ({ patches, patchInfo }: DocHandleChangePayload<HDoc>) => {\n"
+replacement = '''
+  const react = ({ patches, patchInfo }: DocHandleChangePayload<HDoc>) => {
+    const author = (a: string) => a.replace(/^13b22309(?:[89a-f][0-9a-f])*[0-7][0-9a-f]/, "");
+    const me = author(A.getActorId(patchInfo.after));
+    const added = A.getChangesMetaSince(patchInfo.after, A.getHeads(patchInfo.before));
+    if (!added.some((m) => author(m.actor) !== me)) return;
+'''
+
+[[mutant]]
+id = "M10"
+rule = "HW-1: the listener body unwrapped, an error reaches the handle"
+file = "frontend/src/history/normalize.ts"
+anchor = "  const on = (e: DocHandleChangePayload<HDoc>) => guarded(handle, () => react(e));\n"
+replacement = "  const on = (e: DocHandleChangePayload<HDoc>) => react(e);\n"
+
+[[mutant]]
+id = "M11"
+rule = "HW-6: no scan at attach"
+file = "frontend/src/history/normalize.ts"
+anchor = "  guarded(handle, () => normalizeHeadings(handle, index));\n"
+replacement = "  // no scan\n"
+
+[[mutant]]
+id = "M12"
+rule = "HW-7: the Lamport bound off by one, a direct child (startOp = maxOp + 1) pruned"
+file = "frontend/src/history/normalize.ts"
+anchor = "if (x.maxOp >= y.startOp) return false;"
+replacement = "if (x.maxOp + 1 >= y.startOp) return false;"
+
+[[mutant]]
+id = "M13"
+rule = "HW-3: the winner's characters taken from all its changes, not those in the run"
+file = "frontend/src/history/normalize.ts"
+anchor = "    const kept = writers.filter((w) => w.actor === winner.w.actor);\n"
+replacement = "    const kept = A.getChangesMetaSince(doc, []).filter((w) => w.actor === winner.w.actor);\n"
+
+[[mutant]]
+id = "M14"
+rule = "HW-2: the length predicate >= instead of >, a run at a writer's own length cut"
+file = "frontend/src/history/normalize.ts"
+anchor = "L > index.ownRun("
+replacement = "L >= index.ownRun("
+
+[[mutant]]
+id = "M15"
+rule = "HW-2: only concurrent writers counted in the length predicate"
+file = "frontend/src/history/normalize.ts"
+anchor = "    const judged = writers;\n"
+replacement = "    const judged = contested;\n"

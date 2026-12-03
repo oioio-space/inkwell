@@ -190,6 +190,22 @@ export function sessionsOf(
   return out;
 }
 
+/**
+ * X04b: every device that sees a heading conflict writes the correction itself (the convergence needs
+ * it), so one correction arrives as several « fix » steps with the same label (it names the cause: the
+ * change kept and the changes that lost characters). The history shows it once: the first such
+ * session stays, the later ones are left out.
+ */
+export function oneEntryPerFix(sessions: readonly Session[]): Session[] {
+  const seen = new Set<string>();
+  return sessions.filter((s) => {
+    if (s.action?.kind !== "fix") return true;
+    if (seen.has(s.action.label)) return false;
+    seen.add(s.action.label);
+    return true;
+  });
+}
+
 /** What a device says about itself in a change of its own: who it is, and the name it writes under. */
 export interface DeviceClaim {
   name: string;

@@ -28,7 +28,7 @@ const activity = $derived.by(() => {
     if (s.action)
       out.push({
         key: `s${s.id}`,
-        text: `${history.author(s.actor).name} · ${history.actionTitle(s)}`,
+        text: `${history.authorOf(s).name} · ${history.actionTitle(s)}`,
         when: s.end,
       });
   }

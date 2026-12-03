@@ -2964,6 +2964,26 @@
       "id": "71e766ab05fd278e148ca824c44db834f601275f0cefb55b6fc94f58e83cecf1",
       "reason": "internal/project/watch_test.go: expectNothing's wall-clock silence window (time.After(d), 4×debounce) is removed by WR-4: absence is now asserted on an explicit flush signal, a stronger check, not a longer wait",
       "decision": "docs/plans/2026-12-03-e2e3g-one-read.md"
+    },
+    {
+      "id": "54759a4f2f2404a3a8ca3e7c20402eda5dac81150f494477d007bb8268a83f2f",
+      "reason": "frontend/e2e/offline.spec.ts: the relay test keeps test.setTimeout(180_000); the new X04b-E1 test adds its own test.setTimeout(120_000) (the gate's e2e-x04 cap holds it); no existing bound raised",
+      "decision": "docs/plans/2026-12-03-x04b-heading-watch.md"
+    },
+    {
+      "id": "c5441eebdb9b814e9d062d979f42e02ab4074ba9d5530548b8957a942106903b",
+      "reason": "frontend/e2e/offline.spec.ts: the relay test's `timeout: 30_000` moves unchanged into the per-test start helper shared with X04b-E1; same value",
+      "decision": "docs/plans/2026-12-03-x04b-heading-watch.md"
+    },
+    {
+      "id": "0c32af08d10ac79fa25fa01b64fde32939bddda410da25302b544c3bab060b10",
+      "reason": "frontend/e2e/offline.spec.ts: the « Seul » wait keeps { timeout: 30_000 }, moved into the helper that waits on each page (p) instead of bob only; same value",
+      "decision": "docs/plans/2026-12-03-x04b-heading-watch.md"
+    },
+    {
+      "id": "fc9592f646e19f5ffc3e82d6f38581afe1c88f1f2f09ebb575d419e3cdc67d63",
+      "reason": "frontend/src/history/normalize.rules.test.ts: new file; the cost benchmarks B1-B3 run only with X04B_BENCH=1 (it.runIf), declared in .env.reference and run by the frozen gate's bench criterion; not a skipped check",
+      "decision": "docs/plans/2026-12-03-x04b-heading-watch.md"
     }
   ]
 }

@@ -6,6 +6,7 @@ import {
   authorActor,
   claimsOf,
   history,
+  oneEntryPerFix,
   pastOf,
   SESSION_GAP_MS,
   type Session,
@@ -18,7 +19,7 @@ import { authorBook } from "./people";
 import trace from "./testdata/e2e3j-trace.json";
 import { Device } from "./testkit";
 import { blameOf } from "./track";
-import { actionMessage } from "./types";
+import { actionMessage, parseAction } from "./types";
 
 const MIN = 60;
 
@@ -724,5 +725,29 @@ describe("E2E3d the author of a change (OA-1)", () => {
     );
     const who = authorBook(claimsOf(steps), { myActors: new Set(["bb09"]) })(X);
     expect(who).toMatchObject({ name: "Alice", mine: false, known: true });
+  });
+});
+
+describe("X04b one correction, one entry (UX-X04b-2)", () => {
+  it("X04b-T16 UX-X04b-2 fix steps with the same cause written by several devices are one entry; another cause is another", () => {
+    const base = new Device("0a01").set("= Titre\n");
+    const a = new Device("11aa", base.doc);
+    const b = new Device("33aa", base.doc);
+    const same = actionMessage("fix", '[{"kept":{"change":"k1","actor":"11aa"},"lost":["l1"]}]');
+    const other = actionMessage("fix", '[{"kept":{"change":"k2","actor":"11aa"},"lost":["l2"]}]');
+    a.edit((d) => A.splice(d, ["text"], 0, 1, ""), 1, same);
+    b.edit((d) => A.splice(d, ["text"], 0, 1, ""), 1, same);
+    b.type("x", 0, 1);
+    a.sync(b);
+    a.edit((d) => A.splice(d, ["text"], 0, 1, ""), 1, other);
+    const fixes = (ss: Session[]) => ss.filter((s) => s.action?.kind === "fix");
+    const all = sessionsOf(stepsOf(a.doc));
+    expect(fixes(all), "precondition: three fix steps, each its own session").toHaveLength(3);
+    const shown = oneEntryPerFix(all);
+    expect(fixes(shown).map((s) => s.action?.label)).toEqual([
+      parseAction(same)?.label,
+      parseAction(other)?.label,
+    ]);
+    expect(shown.filter((s) => !s.action)).toEqual(all.filter((s) => !s.action));
   });
 });

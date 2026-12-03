@@ -47,12 +47,17 @@ probe), and headings are matched by title. So the judgment moves from the event 
   loop). The predicate depends only on the run's op ids and the change graph (a writer's own run never changes), so
   every device judges one state alike; after a fix the run is no longer than a writer's, so nothing follows.
 - **HW-6 (wiring).** `HistoryState.attach` arms the watch and scans once; `detach` stops it.
-- **HW-7 (cost).** Characters are grouped by writer (concurrency per distinct change). « x is in y's past » walks
-  `deps` from y with a visited set only, expanding n only when `n.startOp > x.maxOp` (Lamport); no ancestor set is kept.
-  The op → change index is built once on first need, then extended from each event's added changes. Views (HW-2 b) are
-  taken only after (a) holds and a free bound is inconclusive (a writer whose currently visible characters in its past
-  already number the run's length settles « no conflict »); one view per writer, at most 16 writers per run, each
-  writer's run length cached for the handle's life (it never changes). Not judged, left as is with `console.warn` once
+- **HW-7 (cost).** Characters are grouped by writer (concurrency per distinct change). « x is in y's past » is false
+  at once when `x.maxOp ≥ y.startOp` (Lamport); otherwise it reads y's past, a bit set over the changes numbered in
+  causal order, built once per writer by a walk that stops at every change whose past is already known (a later
+  writer's walk ends at an earlier one's), so the attach scan reads the history about once, whoever wrote the
+  headings (review 2026-12-03: 200 headings each raised later by another person over 24 000 changes, half of them
+  written each by an author of their own: 527 ms per scan with the earlier walks, 109-111 ms now, index kept 10.9 MB;
+  B1). The op → change index is built once on first need, then extended from each
+  event's added changes. Views (HW-2 b) are taken only after (a) holds and a free bound is inconclusive (a writer whose
+  currently visible characters in its past already number the run's length settles « no conflict »); one view per
+  writer and line (one change may raise several headings), at most 16 writers per run, each run length cached by
+  writer and line for the handle's life (it never changes). Not judged, left as is with `console.warn` once
   per document: a run longer than 64 characters or with more than 16 writers (more than ten people raising one heading
   at once, or a crafted run). Measured (node, installed packages): metadata of 20 001 changes 113-117 ms; a view with
   its text 1.7 ms on a 21 kB document, 74 ms on 1 MB; a 1000-change run 14 ms.

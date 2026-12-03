@@ -596,7 +596,9 @@ interface InkwellMessageArgs {
   "history.before.revert": { name: string | number };
   "history.before.merge": { name: string | number };
   "history.undo.revert": undefined;
-  "history.heading.fixed": undefined;
+  "history.heading.fixed": { name: string | number };
+  "history.heading.fixed.mine": undefined;
+  "history.app": undefined;
   "history.mark.label": { name: string | number; time: string | number };
   "history.mark.added": undefined;
   "history.mark.modified": undefined;
