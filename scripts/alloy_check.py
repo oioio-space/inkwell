@@ -46,6 +46,18 @@ MUTANTS = [
     ("Tree.als", "OneParent",
      "(no n.parent or n in breakers) => p = Root else p = n.parent",
      "(n in breakers) => p = Root else p = n.parent"),
+    # ED1 (plan 2026-12-03-ed1-edit-any-file.md §5): a genesis actor per device, the id no longer a function of the file.
+    ("Tree.als", "OneNodePerFile",
+     "(origin[a] = origin[b] and a.name = b.name and a.content = b.content) => a.id = b.id",
+     "(origin[a] = origin[b] and a.name = b.name and a.content = b.content) => some a.id"),
+    # ED1, ED-14: ADR 0023's suffix as written (the member's name alone): two homonyms of one member collide.
+    ("Tree.als", "DistinctFilesDistinctPaths",
+     "a not in keepsName => (a.by = b.by and a.id = b.id)  -- suffix",
+     "a not in keepsName => a.by = b.by  -- suffix"),
+    # ED1, ED-14: homonyms that do not keep the name are shown with no suffix.
+    ("Tree.als", "DistinctFilesDistinctPaths",
+     "a not in keepsName => (a.by = b.by and a.id = b.id)  -- suffix",
+     "a not in keepsName => a in Node  -- no suffix"),
     # HP1 (plan 2026-11-16-hp1-direct-upgrade.md §3.4, H-3): who initiates the DCUtR exchange.
     ("DirectUpgradeRoles.als", "SomeEligibleAccepted",   # lower PeerID only: stalls on the lower side's outbound
      "pred eligible[s: Side] { holdsInbound[s] }",

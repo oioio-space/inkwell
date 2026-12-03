@@ -1785,3 +1785,146 @@ message waiting per peer. Two oversized messages in one session resync by design
 
 Twenty-three runs (`INKWELL_TLA_ONLY='^BridgeOutbox'`): 4 sound, 12 mutants, 7 witnesses, 2 min 33 s here without the
 cache (2026-12-01, `heavy.sh`, 2 workers; TLA shard 1/3).
+
+## FileDocs (block ED1, a person edits any text file of the project)
+
+Rules ED-1 to ED-17: plan `docs/plans/2026-12-03-ed1-edit-any-file.md` (§4, §5, §7 « Decided by the integrator »).
+Each text file gets its own Automerge document with a deterministic genesis (ED-1): one change of the actor `aF`,
+seq 1, time 0, deps `[]`, holding the file's text; its `documentId` is a hash of that change. Opening imports the
+genesis locally and shares nothing (ED-2). The first change publishes it: `ClaimText`, then the node in `G`, then the
+document goes out (ED-3). The admitted set is root ∪ `G` ∪ the text nodes of `G` (ED-4). The trap the plan names
+(ED-6) is AH-2's: a receiver whose admitted set is already known drops (`#not-admitted`) a sync for a file document
+whose node it has not read yet. The sender's first message for a document carries heads and no change, and the
+sender then stays silent while its heads are unchanged ([automerge `sync.rs`](https://github.com/automerge/automerge/blob/main/rust/automerge/src/sync.rs),
+`generate_sync_message`). So the receiver must pull when its set grows. For a handle it already holds (an opened
+genesis), `find` returns the cached handle and starts no sync; automerge-repo 2.5.6's `repo.shareConfigChanged()`
+(`CollectionSynchronizer.reevaluateDocumentShare`) does.
+
+`FileDocs.tla` models three devices `A`, `B`, `C` (two where a rule is local to a device, said per configuration).
+Each has its person's disk at the file's path `P` and the homonym's suffixed path `P2` (ADR 0023), Go's ownership of
+a path and the content it recorded there (the disk hash of ED-7), the index `G` it has read, and its file documents.
+There is one ordered stream per direction. A hostile writer `Z` (a member who writes) sends `B` forged frames: a rival
+genesis of the file (deps `[]`, its own text) and a document no node names. Text is a set of atoms (what a person wrote,
+in the editor or on disk), and a merge is a union, so « no byte lost » is « no atom vanishes ». The homonym rule is
+ADR 0023's (the smallest id keeps the name) with decision 6 of the plan: the person's own file keeps `P` (her claimed
+document, or her file not adopted), and a node suffixed because of it raises the banner. A node whose genesis is her own
+unchanged file is that document: it is adopted in place (ED-15), then claimed.
+
+Fairness: weak on the streams, the index's arrival with the pull, the transfer of an open session, adoption in place,
+the claim, the node's write, and Go's work (bind, rename, projection, outside-edit merge). Opening, typing, outside
+edits and forgeries are bounded and unfair.
+
+Abstracted, with the reason:
+- The index `G` is always admitted. Its own sync converges (AdmissionHold, SyncOrder), so a node read by one device
+  reaches another in one step (`Gossip`), in any order with file frames. The pull (ED-6) runs in the same step: the
+  scope listener of `G`'s change. A frame accepted between the two is admitted already.
+- The root is admitted and the set is known from the start: AdmissionHold covers the undecided window (AH-1).
+- Automerge's sync is reduced to what ED-6 depends on; the full `sync.rs` state machine is AdmissionHold's. A first
+  message carries heads only. The sender then waits, silent until its heads change (then heads only again). Once the
+  receiver accepts a message, the session is open both ways, and data between two peers that admit the document is
+  one atomic `Transfer`: no frame of an admitted document is lost (reliable streams, admission only grows). Without
+  this reduction, the base configuration alone has 783 737 distinct states (5 min).
+- Go's first projection write is in `Bind`: the path is free, so no outside edit can come between.
+- ED-9 (format per device), ED-10 (saving), ED-12 (opening rules), ED-13 (bounds) and ED-16 are not concurrency
+  rules: vectors and tests (plan §6). Attestation (ED-3 step 3, coverage §9.4) is per document already and not
+  modelled. Deletions are not modelled: no text is removed, by a person or by a merge.
+- An outside edit is modelled only on a file Go owns or that the person has opened. An edit before any opening is a
+  different initial content, which `Homonym` covers.
+- ED-13 scope: every run stays within the bounds (`ASSUME Cardinality(Files) <= 256`; text sizes are abstract, an atom
+  being any amount of text). Past a bound the file opens read-only with a banner saying why; vitest `ED-ADM-*` tests
+  that behaviour, the model does not.
+
+ED-17 and the role change. A reader may edit a projected file outside the app (`ReaderOutside`). The edit is never
+merged (`MergeOK`: a writer, and not a diverged file) and never overwritten (ED-7's hash check); the file is marked
+diverged. The banner is answered, weakly fair, by « Restaurer la version partagée » (`Restore`: her edit dropped by
+her choice, the document projected again) or « Garder la mienne (non partagée) » (`Keep`: the path stops following
+its document). A reader may become a writer (`Promote`); what she kept as a reader is then shared only by her choice
+(`Share`, unfair). ED-14's « Prendre la leur » (`TakeTheirs`) swaps her claimed file (to `P3`) and the winning node
+(to `P`) by two Go renames, under the hash check on both paths (`SwapOK`). On her file never adopted
+(`TakeTheirsLocal`, integrator's decision of 2026-12-03: never shared, never destroyed), Go moves her file aside to a
+local, unshared suffixed name (`P3`, not owned), then the winning node's file from `P2` to `P` under the hash check;
+her open view of that file closes with the move. Without that, her next change starts a publication of a path that
+is no longer hers and `Converges` fails (found by the model).
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `NeverUnadmitted` | ED-4, §4.10, §9.4 step 2 | no document is accepted from a peer unless its node is in the receiver's `G`; the fabricated id never lands |
+| `AnchorOnly` | ED-5 | the only change with deps `[]` in a file's document is its genesis |
+| `OpenSharesNothing` | ED-2 | a node is in `G` only for a document someone changed; no device sends a frame for a document it has not published or admitted |
+| `OneDocPerFile` | ED-1, §5 « adoption is deterministic » | one published document per (path, content) |
+| `UniqueSeq` | ED-1 | no two changes of a document share an (actor, seq), which Automerge would refuse: the genesis actor never writes again |
+| `PublishedIsClaimed` | ED-3 | a device wrote a node only after its claim succeeded |
+| `NoClobber` | ED-7, ED-8, ED-15, §5 « no write clobbers an unacknowledged outside edit » | what a device's person wrote is on her disk or in her documents |
+| `UserFileKept` | ED-14, decision 6 | her own file's bytes stay on her disk |
+| `ToldWhenSuffixed` | ED-14, decision 6 | a node suffixed because her own file holds `P` raised the banner |
+| `NoDuplicateCopy` | ED-15, plan §3.2 | a device never shows a document beside its own unadopted copy of that document |
+| `ProjectionComplete` | ED-7, ED-3 | a projected file always holds at least its document's genesis, never a partial document |
+| `ReaderNeverPublishes` | ED-11 | a reader writes no node and none of its atoms reaches a document |
+| `ReaderEditKept` | ED-17 | a reader's outside edit stays on her disk unless she chose « Restaurer » |
+| `ReaderEditNotShared` | ED-17, ED-11, role change | what she wrote outside the app as a reader is in no document on any device, unless she chose to share it once a writer |
+| `Converges` (fairness above) | ED-3, ED-6, ED-7, ED-8, plan §5 liveness | `G`, every document and every owned disk path converge to the text (but a path she chose to keep, ED-17), and every change typed in an editor is published |
+
+| Configuration | Result (TLC 4 workers) |
+|---|---|
+| `FileDocs.cfg` (base): only `A`'s disk holds the file, `A` types once, `B` and `C` receive (with `A`'s outside edit: 598 492 distinct, 2 min 33 s, hence `Outside`) | **exhaustive, no error**: 168 064 states, 41 511 distinct, depth 24, liveness included, 11 s |
+| `FileDocsOutside.cfg`: two devices, `A` and `B` each type once and edit outside the app once (three devices: more than 727 670 distinct after 3 min) | **exhaustive, no error**: 8 861 states, 3 173 distinct, depth 23, liveness included, < 1 s |
+| `FileDocsSame.cfg`: two devices whose disks hold the same file; each may type and publish | **exhaustive, no error**: 7 289 states, 2 522 distinct, depth 17, liveness included, < 1 s |
+| `FileDocsHomonym.cfg`: two devices, `A` holds content I1 and `B` I2 at the same path; each may type and publish | **exhaustive, no error**: 15 735 states, 4 981 distinct, depth 27, liveness included, 2 s |
+| `FileDocsHomonymThree.cfg`: `Homonym` with `C`, which holds no file: `C` renames when a smaller id arrives; `A` and `B` reach each other only through `C` (`LinkAB FALSE`; fully connected: more than 3.5 million distinct after 2 min) (invariants; liveness: `Homonym`) | **exhaustive, no error**: 15 240 209 states, 3 016 337 distinct, depth 42, 4 min 19 s |
+| `FileDocsByz.cfg`: two devices, `Z` forges twice to `B` (three devices: 454 065 distinct, 2 min 10 s) | **exhaustive, no error**: 1 678 states, 605 distinct, depth 17, liveness included, < 1 s |
+| `FileDocsReaderOutside.cfg`: two devices (the rule is local to the reader's device); `A` publishes, `B` is a reader and edits the projected file outside the app (ED-17) | **exhaustive, no error**: 178 states, 95 distinct, depth 15, liveness included, < 1 s |
+| `FileDocsPromote.cfg`: `ReaderOutside`, and `B` may become a writer | **exhaustive, no error**: 2 234 states, 934 distinct, depth 20, liveness included, < 1 s |
+| `FileDocsTakeTheirs.cfg`: two devices, homonyms as in `Homonym`, `A` edits its own file outside the app, « Prendre la leur » on a claimed file and on a file never adopted (ED-14) | **exhaustive, no error**: 127 729 states, 34 876 distinct, depth 31, liveness included, 9 s |
+| `FileDocsReader.cfg`: `C` is a reader (the same graph as the base, where `C` never types; `ReaderNeverPublishes` bites here) | **exhaustive, no error**: 168 064 states, 41 511 distinct, depth 24, liveness included, 11 s |
+
+Mutants (`mutants/FileDocsMutants.tla`). Each config overrides definitions of the sound model; the anchor is the
+override line in the config. The sound module is never edited. Each mutant uses the constants of the configuration
+named and lists only the property that must catch it. The first eight are the plan's §5 list. A witness uses the sound
+definitions and names an invariant the sound model must violate (anti-vacuity).
+
+| Mutant | Config | Anchor (config line) | Broken rule | Caught by (TLC) |
+|---|---|---|---|---|
+| `FileDocsAdmitBeforeNode` | base | `Admitted <- AdmitsAny` | ED-4: a file document admitted before its node is in `G` | `NeverUnadmitted`, 7-state trace |
+| `FileDocsPublishOnOpen` | base | `OnOpen <- PublishAtOpen` | ED-2: opening writes the node and announces the document | `OpenSharesNothing`, 2-state trace |
+| `FileDocsRandomGenesisActor` | Same | `GenActor <- DeviceGenActor` | ED-1: each device builds the genesis with its own actor | `OneDocPerFile`, 9-state trace |
+| `FileDocsNoHashCheck` | Outside | `HashOK <- AnyHash` | ED-7: Go writes an owned path whatever its disk content | `NoClobber`, 6-state trace |
+| `FileDocsNoPull` | base | `PullOnGrowth <- NoPullOnGrowth` | ED-6: no pull when the admitted set grows | `Converges`, 17-state trace: `A`'s and `C`'s first frames reach `B` before its node, both dropped, `B` never asks; 2 109 distinct, 1 s |
+| `FileDocsNoAnchor` | Byz | `AnchorOK <- AnyAnchor` | ED-5: a change with deps `[]` accepted whatever it is | `AnchorOnly`, 8-state trace |
+| `FileDocsGenesisActorReused` | Same | `EdActor <- GenesisEdActor` | ED-1: the changes after the genesis keep `aF`; two devices write (`aF`, 2) | `UniqueSeq`, 5-state trace |
+| `FileDocsTreeBeforeDoc` | base | `Complete <- AlwaysComplete` | ED-7, ED-3: the tree reaches Go before the document is loaded; an empty file is written | `ProjectionComplete`, 7-state trace |
+| `FileDocsNodeBeforeClaim` | base | `NodeDue <- NodeAnyTime` | ED-3: the node written before `ClaimText` succeeded | `PublishedIsClaimed`, 4-state trace |
+| `FileDocsClaimNoCheck` | Outside | `ClaimOK <- AlwaysClaims` | ED-3, ED-15: the claim takes a file changed since it was read; the projection overwrites the change | `NoClobber`, 6-state trace |
+| `FileDocsOverwriteOwn` | Homonym | `Keeper <- PureKeeper`, `Free <- OwnedFree` | ED-14, decision 6: the smallest id takes the plain name over her own file | `UserFileKept`, 10-state trace |
+| `FileDocsSilentSuffix` | Homonym | `Tell <- NeverTell` | ED-14, decision 6: suffixed because of her own file, no banner | `ToldWhenSuffixed`, 10-state trace |
+| `FileDocsSuffixSameBytes` | Same | `InPlace <- NeverInPlace` | ED-14 read without ED-15: the node of her own unchanged file is suffixed, one document shown twice | `NoDuplicateCopy`, 10-state trace |
+| `FileDocsReaderOverwritten` | ReaderOutside | `HashOK <- ReaderSkipsHash` | ED-17: the hash check skipped for a reader's file | `ReaderEditKept`, 12-state trace |
+| `FileDocsReaderShares` | ReaderOutside | `MergeOK <- MergeAny` | ED-17: the outside-edit merge runs for a reader | `ReaderEditNotShared`, 12-state trace |
+| `FileDocsPromoteShares` | Promote | `MergeOK <- MergeIgnoresDiverged` | role change: once promoted, her kept file is merged without her choice | `ReaderEditNotShared`, 13-state trace |
+| `FileDocsTakeTheirsNoCheck` | TakeTheirs | `SwapOK <- AnySwap`, `SwapMove <- SwapRewrite` | ED-14: the swap rewrites both paths without the hash check, an unmerged outside edit is lost | `NoClobber`, 15-state trace |
+| `FileDocsTakeTheirsDestroys` | TakeTheirs | `LocalMove <- DestroyMove` | ED-14: the shared version written over her file never adopted, not moved aside | `UserFileKept`, 11-state trace |
+| `FileDocsReaderWrites` | Reader | `CanWrite <- AnyWrite` | ED-11: a reader's view is editable | `ReaderNeverPublishes`, 11-state trace |
+| `FileDocsWitnessTrap` | base | — | witness: ED-6's trap, a file frame dropped before its node is read | `NoTrap`, 7-state trace |
+| `FileDocsWitnessClaimFail` | Outside | — | witness: a claim fails, the file is re-read as an outside edit (ED-3) | `NoClaimFail`, 5-state trace |
+| `FileDocsWitnessHashWait` | Outside | — | witness: a document change waits behind an unmerged outside edit (ED-7 binds) | `NoHashWait`, 5-state trace |
+| `FileDocsWitnessInPlace` | Same | — | witness: a device adopts in place a document another published (ED-15) | `NoInPlace`, 8-state trace |
+| `FileDocsWitnessRename` | HomonymThree | — | witness: `C` moves a node's file to the suffixed name when a smaller id arrives | `NoRename`, 16-state trace |
+| `FileDocsWitnessSuffixOwn` | Homonym | — | witness: a node suffixed because of her own file, banner raised | `NoSuffixOwn`, 10-state trace |
+| `FileDocsWitnessDiverged` | ReaderOutside | — | witness: a reader's file diverges (ED-17) | `NoDiverged`, 11-state trace |
+| `FileDocsWitnessRestore` | ReaderOutside | — | witness: she restores the shared version | `NoRestore`, 12-state trace |
+| `FileDocsWitnessKept` | ReaderOutside | — | witness: she keeps hers | `NoKept`, 12-state trace |
+| `FileDocsWitnessKeptPromoted` | Promote | — | witness: she keeps hers, then becomes a writer | `NoKeptPromoted`, 13-state trace |
+| `FileDocsWitnessTook` | TakeTheirs | — | witness: « Prendre la leur » is done | `NoTook`, 14-state trace |
+| `FileDocsWitnessTookLocal` | TakeTheirs | — | witness: « Prendre la leur » on a file never adopted | `NoTookLocal`, 11-state trace |
+| `FileDocsWitnessRivalRefused` | Byz | — | witness: `Z`'s rival genesis reaches an admitted document and is refused | `NoRivalRefused`, 8-state trace |
+
+What the models showed in the plan (corrected in ED-14, 2026-12-03). First, ED-14 read alone suffixes the node of the
+person's own unchanged file, a second copy of one document (`SuffixSameBytes`): same path and same bytes must be
+re-adopted in place (ED-15). Second, ADR 0023's suffix, the member's name alone, gives two homonyms of one member the
+same visible path (Alloy `Tree.als`, `DistinctFilesDistinctPaths`): the suffix carries the id's hex as well.
+
+Decided after the first model (plan §7): the pull also calls `repo.shareConfigChanged()` (an opened handle is
+not synced by `find`); ED-17 covers a reader's outside edit; ED-14 names the third device's rename and the
+« Prendre la leur » branch, all modelled above.
+
+Forty-two runs (`INKWELL_TLA_ONLY='^FileDocs'`): 10 sound, 19 mutants, 13 witnesses, 5 min 51 s here without the cache
+(2026-12-03, `heavy.sh`, 4 workers; TLA shard 2/3).

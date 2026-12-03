@@ -657,3 +657,19 @@ décision : [ADR 0046](../adr/0046-idempotent-lobby-admission.md).
 | Un `Declined` perdu : la reprise IV-5 de l'Ask redemandait aux personnes (revue de sécurité de l'étape 2) | un appareil refusé par une personne ou par `T_ask` reçoit `2 Declined` à tout Ask pendant `T_ask`, sans nouvelle question ; au plus 64 appareils retenus | §8.2.2 |
 | La taille vérifiée avant la signature, la liste pouvant grandir d'ailleurs entre-temps : `TooLarge` après un ajout signé (revue de sécurité de l'étape 2) | délai et taille vérifiés de nouveau juste avant la signature, là où les changements de la liste sont sérialisés | §8.2.1 |
 | Le ticket qu'un membre présente restait en cours (IV-2 « sans toucher aux tickets ») : une invitation déjà servie restait utilisable par un autre appareil pendant 15 min et occupait l'une des 16 places de l'hôte, qui refusait d'en créer d'autres après 16 reprises (SHEET-MU sous WebKit, exécution candidate IV1) | un Redeem d'un membre servi par un Welcome consomme le ticket en cours qu'il présente, sans rien signer ; un refus ou une absence de réponse n'y touche pas (vecteur `lobby-redeem-member-ticket-outstanding`) | §8.2.1 |
+
+# Bloc ED1 : un document par fichier texte, admis par l'index G (2026-12-03, proposé)
+
+Constat : WIRE1, constat A-1 (`docs/plans/2026-12-03-wire1-audit.md`) : tout fichier autre que `main.typ` s'ouvre en
+lecture seule ; le tableur et la barre Markdown sont inaccessibles par le vrai chemin. Plan :
+[2026-12-03-ed1-edit-any-file.md](../plans/2026-12-03-ed1-edit-any-file.md) ; décision : [ADR 0047](../adr/0047-file-genesis-and-interim-file-admission.md).
+
+| Constat | Changement | Où |
+|---|---|---|
+| L'ensemble admis ne lit que la racine et ses variantes ; G et les annonces attendent l'étape 8 | ensemble intérimaire racine ∪ G ∪ variantes ∪ 256 premiers nœuds texte de G, par identifiant de nœud ; G calculé dès maintenant (ADR 0030 §3) ; plafond 513 (ED-4, ED-13) | §4.10.1 |
+| Deux appareils qui adoptent le même fichier dupliqueraient son texte | genèse déterministe et auto-certifiante (acteur `aF`, `time 0`, identifiant dérivé de son empreinte) ; nœud dérivé de l'identifiant (ED-1) | §4.10.1 |
+| Une genèse rivale sous le même identifiant mêlerait deux histoires | ancre : seule la genèse dérivée est acceptée à `deps []`, sinon `#rival-genesis` (ED-5) | §9.4 |
+| Un premier message jeté avant la lecture du nœud n'est jamais renvoyé | le receveur demande le document et réévalue le partage (`shareConfigChanged`) quand l'ensemble grandit (ED-6) | §9.4 |
+| La file d'AH-3 comptait 4 × 257 | 4 × N, N plafond de l'ensemble admis (513) | §9.4 AH-3 |
+| Compatibilité | aucun format de message changé ; un appareil plus ancien n'admet ni G ni les documents de fichier et continue sur la racine | §4.10.1 |
+| Preuves | modèle `FileDocs` (10 configurations, 19 mutants, 13 témoins) ; Alloy `Tree.als` ; vecteurs `filegenesis.json` ; revue DeepSeek V4 Pro du 2026-12-03 (verdict « changes », constats repris) | `tla/FileDocs.tla`, `alloy/Tree.als`, `protocol/vectors/filegenesis.json` |

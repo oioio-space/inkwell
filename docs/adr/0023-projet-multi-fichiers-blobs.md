@@ -1,10 +1,16 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-25
 decision-makers: [Mathieu]
 ---
 
 # Projet multi-fichiers : index Automerge à nœuds stables, blobs BLAKE3 en flux vérifié (Bao)
+
+**Statut (2026-12-03).** Acceptée pour les nœuds texte, avec le bloc ED1 (décision 4 de l'intégratrice ; ADR 0047,
+plan `docs/plans/2026-12-03-ed1-edit-any-file.md`) : nœuds à identifiant stable, matérialisation, homonymes, noms
+portables, propriété des fichiers. Le reste (blobs, flux bulk, suppression sur accord, paquets) est accepté comme
+direction et sera précisé par FM1. L'index n'est plus la racine : c'est G (ADR 0030 §3). La genèse d'un nœud texte
+est celle de l'ADR 0047.
 
 ## Contexte et problème
 
@@ -96,8 +102,14 @@ avec des vecteurs partagés avec Go.
 - **Homonymes.** Deux nœuds d'un même parent sont homonymes si leurs noms sont égaux après
   normalisation NFC et pliage de casse (`Notes.md` et `notes.md`, ou le NFD de macOS).
   - L'id minimal garde le nom.
-  - Les autres deviennent `notes (Bob).md`, avec le nom du membre, ou à défaut 6 caractères hex de
-    l'id (PRJ-07).
+  - Les autres deviennent `notes (Bob 3fa9c1).md` : le nom du membre **et** les 6 premiers caractères hex de l'id
+    du nœud, ou ces 6 caractères seuls à défaut de nom (PRJ-07). Le nom seul ne suffit pas : un même membre peut
+    publier deux contenus au même chemin depuis deux appareils, et les deux auraient le même nom visible (Alloy
+    `Tree.als`, `DistinctFilesDistinctPaths` et son mutant ; ED-14).
+  - Exception (ED-14, décision 6 du plan ED1) : sur son appareil, le fichier de la personne elle-même (son document
+    revendiqué, ou son fichier non adopté) garde le chemin ; le nœud gagnant est projeté sous le nom suffixé, et un
+    bandeau demande lequel garder (« Garder le mien », « Prendre la leur »), sans qu'aucun octet ne se perde. Un
+    fichier dont les octets sont la genèse du nœud est ce document : il est adopté sur place, jamais suffixé (ED-15).
 - **Références cassées :** on analyse les littéraux de `#include`, `image(…)` et `read(…)`. L'analyse
   deviendra exacte avec tinymist en vague C (PRJ-05).
 - **Plafonds :** 10 000 nœuds, profondeur 32. Au-delà, les nœuds sont ignorés par ordre d'id et

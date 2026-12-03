@@ -2984,6 +2984,16 @@
       "id": "fc9592f646e19f5ffc3e82d6f38581afe1c88f1f2f09ebb575d419e3cdc67d63",
       "reason": "frontend/src/history/normalize.rules.test.ts: new file; the cost benchmarks B1-B3 run only with X04B_BENCH=1 (it.runIf), declared in .env.reference and run by the frozen gate's bench criterion; not a skipped check",
       "decision": "docs/plans/2026-12-03-x04b-heading-watch.md"
+    },
+    {
+      "id": "65f0c44565a843ee46b3b805828aee56af49171fc785aec45e045fdc94d2a6b4",
+      "reason": "scripts/alloy_check.py: registers Tree.als's new ED1 assertion and its three mutants (step 1 of ED1, complete tier); no existing check removed or loosened",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "1676c886214a3e63b5082bb21ee85e8f05518b44437922b3ef248dd92da1d731",
+      "reason": "scripts/tla-check.sh: registers the FileDocs model's configurations, mutants and witnesses in shard 2/3 (step 1 of ED1, complete tier; tla_shards_test passes); no existing run removed or loosened",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
     }
   ]
 }

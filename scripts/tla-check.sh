@@ -104,7 +104,7 @@ run() {
     # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
     case "$name" in
       RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*) assigned=1/3 ;;
-      SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*) assigned=2/3 ;;
+      SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|FileDocs*) assigned=2/3 ;;
       SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;
     esac
@@ -639,6 +639,51 @@ WitnessPacedWait NoPacedWait
 WitnessHeldOpen NoHeldOpen
 WitnessCut NoCut
 WitnessFullStopped NoFullStopped
+MUTANTS
+
+# FileDocs (README "FileDocs", block ED1, rules ED-1 to ED-16): one document per text file with a deterministic genesis,
+# published on its first change, admitted from G; a frame dropped before its node is read is pulled again (ED-6).
+for c in "" Outside Same Homonym Byz Reader ReaderOutside Promote TakeTheirs; do
+  run "FileDocs$c" "FileDocs$c.cfg" FileDocs sound
+done
+run FileDocsHomonymThree FileDocsHomonymThree.cfg FileDocs safety
+# FileDocs mutants (the eight of the plan's §5, then one per remaining property) and witnesses (anti-vacuity): each
+# caught by the property named.
+while read -r m prop; do
+  run "FileDocs$m" "mutants/FileDocs$m.cfg" mutants/FileDocsMutants mutant "$prop"
+done <<'MUTANTS'
+AdmitBeforeNode NeverUnadmitted
+PublishOnOpen OpenSharesNothing
+RandomGenesisActor OneDocPerFile
+NoHashCheck NoClobber
+NoPull Converges
+NoAnchor AnchorOnly
+GenesisActorReused UniqueSeq
+TreeBeforeDoc ProjectionComplete
+NodeBeforeClaim PublishedIsClaimed
+ClaimNoCheck NoClobber
+OverwriteOwn UserFileKept
+SilentSuffix ToldWhenSuffixed
+SuffixSameBytes NoDuplicateCopy
+ReaderOverwritten ReaderEditKept
+ReaderShares ReaderEditNotShared
+PromoteShares ReaderEditNotShared
+TakeTheirsNoCheck NoClobber
+TakeTheirsDestroys UserFileKept
+ReaderWrites ReaderNeverPublishes
+WitnessTrap NoTrap
+WitnessClaimFail NoClaimFail
+WitnessHashWait NoHashWait
+WitnessInPlace NoInPlace
+WitnessRename NoRename
+WitnessSuffixOwn NoSuffixOwn
+WitnessDiverged NoDiverged
+WitnessRestore NoRestore
+WitnessKept NoKept
+WitnessKeptPromoted NoKeptPromoted
+WitnessTook NoTook
+WitnessTookLocal NoTookLocal
+WitnessRivalRefused NoRivalRefused
 MUTANTS
 
 exit "$fail"

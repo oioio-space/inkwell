@@ -25,7 +25,7 @@ connaître la raison — pas pour le reste. Modèle : [`template.md`](template.m
 | [0020](0020-storage-in-go-store-stream.md) | Stockage en Go par un Stream `store` : KV atomique et vérifié, dossier projet | acceptée |
 | [0021](0021-suspension.md) | Suspension : déconnecter et laisser revenir (op signées) | proposée |
 | [0022](0022-zones-verrouillees.md) | Zones verrouillées : verrous dans le document, admission déterministe | proposée |
-| [0023](0023-projet-multi-fichiers-blobs.md) | Projet multi-fichiers : index à nœuds stables, blobs BLAKE3/Bao | proposée |
+| [0023](0023-projet-multi-fichiers-blobs.md) | Projet multi-fichiers : index à nœuds stables, blobs BLAKE3/Bao | acceptée (nœuds texte, ED1 ; le reste avec FM1) |
 | [0024](0024-sidecars-typst-tinymist.md) | Sidecars Typst : `typst` compile, `tinymist` sert l'éditeur ; récupérés à la construction, embarqués, vérifiés | acceptée |
 | [0025](0025-versions-et-paquets.md) | Versions SemVer par tags, paquets .deb/.rpm natifs par architecture, installés avant publication | acceptée |
 | [0026](0026-grille-csv.md) | Tableur CSV/TSV : grille Svelte maison virtualisée, texte Automerge pour seule source | proposée |
@@ -42,3 +42,4 @@ connaître la raison — pas pour le reste. Modèle : [`template.md`](template.m
 | [0038](0038-paired-performance.md) | Performance criteria are paired and interleaved, and judged as non-inferiority bounds | acceptée |
 | [0042](0042-sandbox-memory-scope-and-no-core-helper.md) | The sandboxed sidecar gets its memory limit from a transient systemd user scope, and never reaches a crash helper | acceptée |
 | [0046](0046-idempotent-lobby-admission.md) | A lobby admission is idempotent for the admitted device, and the joiner retries a request lost in transport (block IV1) | acceptée |
+| [0047](0047-file-genesis-and-interim-file-admission.md) | A text file's document has a self-certifying genesis, admitted through the index G before ADR 0034 step 8 (block ED1) | acceptée |

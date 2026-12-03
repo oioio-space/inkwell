@@ -523,6 +523,65 @@ admis = racine ∪ G ∪ annonces debout sous le point de gel ∪ documents adop
 Le détail (purge, finalité, arbitrage `equiv/`) est dans [ADR 0031] §2 ; ce paragraphe en
 est l'énoncé normatif minimal pour décider l'admission d'un `documentId`.
 
+#### 4.10.1 Ensemble admis intérimaire et documents de fichier (bloc ED1, ADR 0047)
+
+Jusqu'à l'étape 8 de l'[ADR 0034] (PT4), les annonces n'existent pas. Chaque fichier texte du projet a son propre
+document (règles ED-1 à ED-17 du plan `docs/plans/2026-12-03-ed1-edit-any-file.md` ; [ADR 0047]). L'ensemble admis
+est alors :
+
+```
+admis = racine ∪ G ∪ variantes(racine)
+        ∪ { url des 256 premiers nœuds texte de materialize(G), par identifiant de nœud croissant }
+```
+
+- **ED-4.** Un pair **DOIT** admettre exactement cet ensemble, et aucun autre `documentId`. G est calculé localement,
+  octet pour octet, comme ci-dessus (ADR 0030 §3), et chargé par `import(octets, {docId})`.
+  - L'ensemble est **connu** (AH-5, §9.4) une fois la racine **et** G lus.
+  - Il ne fait que croître dans une époque.
+  - Un nœud dont l'`url` n'est pas une URL automerge valide, ou dépasse la longueur des URL de projet, est ignoré.
+  - Plafond (ED-13) : 2 + 255 variantes + 256 nœuds texte, soit **513 documents**.
+  - Au-delà de 256 nœuds texte, le 257ᵉ n'est admis par **aucun** pair, l'ordre étant le même partout. Son fichier
+    est affiché « en attente ».
+- **Genèse d'un document de fichier (ED-1).** C'est une seule modification Automerge :
+  - acteur `aF = BLAKE3("inkwell/file-actor/v1" ‖ ProjectID)[:16]`, `seq = 1`, `startOp = 1`, `time = 0`,
+    `deps = []` ;
+  - ops : à la racine, `text` (un texte, contenu UTF-8 avec fins de ligne LF) et `origin` (le chemin d'adoption,
+    une chaîne).
+  - `documentId = BLAKE3("inkwell/file/v1" ‖ ProjectID ‖ empreinte)[:16]`, où l'empreinte est le hachage de cette
+    modification.
+  - Nœud : `BLAKE3("inkwell/file-node/v1" ‖ documentId)[:16]` ; dossier :
+    `BLAKE3("inkwell/dir-node/v1" ‖ ProjectID ‖ chemin)[:16]`.
+  - Les préfixes `…/v1` sont les identifiants versionnés de cette partie : un changement de forme **DOIT** en changer
+    la version.
+  - Aucune autre modification **NE DOIT** porter l'acteur `aF`.
+- **Publication (ED-2, ED-3).** Ouvrir un fichier importe sa genèse localement et ne publie rien : le document n'est
+  pas admis, il n'est ni annoncé ni servi. La première modification locale **DOIT** suivre cet ordre :
+  1. le chemin est revendiqué localement (`ClaimText`, interne) ;
+  2. le nœud est écrit dans G ;
+  3. la modification du document est attestée puis envoyée.
+  - Une revendication qui échoue ne publie rien.
+  - Un lecteur ne publie jamais (ED-11).
+- **Autorité.** Le nœud porte l'autorité, pas la genèse : un document de fichier compte parce qu'un nœud de G le
+  nomme, écrit par un écrivain couvert (T10). La genèse n'en porte aucune, comme un blob.
+- **Interopérabilité.** Rien ne se négocie, et aucun message ne change de forme (§9). Un appareil qui ne connaît pas
+  cette partie n'admet ni G ni les documents de fichier : il en jette les messages (`#not-admitted`) et continue sur
+  la racine.
+- **Sécurité** (écrivains pleinement byzantins). C'est le même niveau que pour la racine et les variantes
+  aujourd'hui.
+  - Un écrivain peut créer au plus 256 nœuds texte.
+  - Il peut nommer n'importe quel document ; chaque modification de ce document doit encore être couverte.
+  - Jusqu'à la garde structurelle (ADR 0030 §4, PT4), il peut effacer des nœuds de G, comme il peut effacer le texte
+    de la racine ; l'historique les rend.
+  - La genèse ne peut pas être contrefaite (ED-5, §9.4).
+  - Confidentialité : un fichier seulement ouvert ne quitte jamais l'appareil (ED-2).
+- **Preuves :**
+  - vecteurs `protocol/vectors/filegenesis.json` (FILE-GENESIS-1..3, G-GENESIS-1) ;
+  - modèle [tla/FileDocs.tla](tla/FileDocs.tla), section « FileDocs » de [tla/README.md](tla/README.md) :
+    10 configurations, 19 mutants, 13 témoins, borné en deçà des plafonds d'ED-13 ;
+  - Alloy [alloy/Tree.als](alloy/Tree.als) (`OneNodePerFile`, `DistinctFilesDistinctPaths`) ;
+  - porte `gates/ED1.toml`.
+- **À l'étape 8**, l'exception G12 de la genèse de fichier (ADR 0047 §4) s'ajoute à celles de G et de `past(L_d)`.
+
 ## 5. Session : `/inkwell/{control,repo,presence,large}/2.0.0`
 
 ### 5.1 Session, flux et préambule
@@ -2276,7 +2335,7 @@ détiennent avec les mêmes têtes ; la jeter pour de bon laisserait l'indicateu
   jeté aussitôt, comme à l'étape 2.
 - **AH-3** Une file d'attente par pair, à trois bornes : 4 messages par document, 8 Mio par
   pair, chaque message comptant au moins 1 Kio (un message vide coûte ce plancher), et
-  4 × 257 messages par pair (l'ensemble admis compte au plus 257 documents). Un dépassement
+  4 × N messages par pair, N étant le plafond de l'ensemble admis (257 documents avant ED1, 513 depuis, §4.10.1). Un dépassement
   vide la file et réinitialise le pair avec la pause qui double (30 s à 600 s) ; les messages
   en attente ne survivent jamais à la session de leur pair.
 - **AH-4** Ordre par (pair, document) : quand une trame arrive pour un couple qui a des
@@ -2294,6 +2353,25 @@ détiennent avec les mêmes têtes ; la jeter pour de bon laisserait l'indicateu
   été entendu, et redémarre la session de synchronisation avec chaque pair annoncé (comme une
   nouvelle arrivée, qui annonce le nouveau projet), si bien qu'un document que les deux
   détiennent déjà avec les mêmes têtes est proposé de nouveau.
+
+**Documents de fichier** (bloc ED1, §4.10.1, [ADR 0047] ; modèle [tla/FileDocs.tla](tla/FileDocs.tla)) :
+
+- **ED-5 Ancre.** Pour un document de fichier, une modification à `deps = []` **DOIT** être sa genèse : acteur `aF`,
+  `seq = 1`, `startOp = 1`, `time = 0`, et la dérivation du §4.10.1 redonne son `documentId`. Toute autre modification
+  à `deps = []` est refusée, comptée `#rival-genesis`, et son message est jeté sans réponse. Le contrôle s'ajoute à la
+  couverture (étape 3) et la précède. Une modification de l'acteur `aF` autre que la genèse est refusée de même.
+- **ED-6 Admission tardive.** Quand l'ensemble admis grandit (un nœud de G lu), le pair **DOIT**, pour chaque document
+  nouvellement admis :
+  - le demander (`find`) ;
+  - réévaluer le partage de tous ses documents avec chaque pair : avec automerge-repo, `repo.shareConfigChanged()`.
+  Le premier message d'un pair pour un document porte des têtes sans modification, puis ce pair se tait tant que ses
+  têtes ne changent pas. Jeté avant la lecture du nœud (AH-2), ce message n'est donc jamais renvoyé, d'où la demande
+  du receveur. `find` seul ne suffit pas : une poignée déjà en cache (une genèse ouverte, non publiée) revient sans
+  qu'aucune synchronisation ne démarre (automerge-repo 2.5.6, `dist/Repo.js:398`). `shareConfigChanged`
+  (`dist/Repo.js:749-750`, `CollectionSynchronizer.reevaluateDocumentShare`) la démarre avec chaque pair que la
+  politique de partage autorise désormais.
+- **Bornes.** La file d'attente d'AH-3 compte au plus 4 messages par document de l'ensemble admis, soit 4 × 513 par
+  pair depuis ED1 ; les autres bornes d'AH-3 sont inchangées.
 
 ### 9.5 Éphémère
 
@@ -3051,6 +3129,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [ADR 0036]: ../adr/0036-link-probe.md
 [ADR 0045]: ../adr/0045-direct-upgrade-retry.md
 [ADR 0046]: ../adr/0046-idempotent-lobby-admission.md
+[ADR 0047]: ../adr/0047-file-genesis-and-interim-file-admission.md
 
 ## Annexe A — Pont interne Go ↔ webview (hors contrat public)
 
