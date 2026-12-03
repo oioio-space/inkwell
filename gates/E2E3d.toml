@@ -1,0 +1,178 @@
+# E2E3d (standard tier, a product defect in the history, HIS-04): my own typing is never someone else's
+# (docs/plans/2026-12-03-e2e3d-own-actor.md, rules OA-1..OA-5). Cause proven from the code and the pinned Automerge
+# source: the claim, written at the pause while a typed key waits for the paint, makes amSync's rebaseWaiting write the
+# key with A.changeAt at heads without the claim; Automerge 3.5.0 isolates it under with_concurrency(1) of the device's
+# actor (13b22309 || LEB128 level || actor), which the history reads as another person.
+# Red on main for the right reason: the named E2E3d tests and the mutant catalogue are absent, and R1 fails on main
+# (an isolated actor in the document, the typing not mine).
+# No nested gate.
+# Caps: (240 + 300) + 700 + 600 + (240 + 360) + 60 + 60 + 30 = 2590 s <= 2640 s (rule G-1). The vitest, e2e and
+# netsim caps are E2E3j's and CL1's frozen ones on the same suites; code-mutants: 8 mutants x 55 s + copies <= 700 s.
+# Measured at the freeze on main at rest (2026-12-03): e2e-webkit 114 s, netsim (build + scenario 8) 260 s, both green;
+# vitest red in 7 s and code-mutants red at once (named tests and catalogue absent), inventory and simplify-report red
+# for their own reasons. The vitest and mutant caps cannot be measured before the code exists: they keep E2E3j's
+# measured vitest cap on the same suites, and 8 mutants x 55 s for the mutants.
+raw_results = ["gates/E2E3d/*", "docs/plans/2026-12-03-e2e3d-own-actor.md"]
+max_minutes = 44
+
+[[criteria]]
+# Vitest, named (frontend/src/history/log.test.ts: D1, T4, P1, T5, T6; frontend/src/ui/history/own-actor.test.ts: R1,
+# T2, T2b, T3, T7; frontend/src/editor/amSync.test.ts: T9); every test of src/history, src/ui/history and
+# amSync.test.ts green (CL1, E2E3j, amSync kept); svelte-check without error.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e3d
+rm -f .task/e2e3d/vitest.json
+rc=0
+(cd frontend && timeout -k 10 240 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/history src/ui/history src/editor/amSync.test.ts --reporter=json --outputFile=../.task/e2e3d/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["E2E3d-D1 Automerge 3.5.0 commits a change at heads without the actor's latest change under 13b22309 01 and the actor, with exactly those heads as deps, and a second such change under 13b22309 02",
+        "E2E3d-R1 the pause ends while a key waits: no isolated actor, the claim lands a pause after the key's write, the typing is mine and named",
+        "E2E3d-T2 OA-2 nothing is written when the pause ends while a key waits or a rebase is in flight; the claim lands CLAIM_PAUSE_MS after the key's write",
+        "E2E3d-T2b OA-2 a waiting key that cannot be written still leaves the owed claim written a pause later",
+        "E2E3d-T3 OA-3 leaving the page, leaving the document or renaming with a key waiting writes the key first, then the claim, whatever the listener order",
+        "E2E3d-T4 OA-1 authorActor maps an isolated actor to its base and leaves every other actor unchanged; an own actor starting with the prefix stays one person with its changes",
+        "E2E3d-P1 OA-1 for any base and any level, multi-byte included, the derived actor's author is the base; actors without the prefix are unchanged",
+        "E2E3d-T5 OA-1 this device's isolated change is in its session, mine, named by its claim, unmarked",
+        "E2E3d-T6 OA-1 a peer names this device's isolated change with its claim, in its session",
+        "E2E3d-T7 OA-1 C-1 an isolated change this device writes re-arms the claim pause",
+        "E2E3d-T9 OA-4 a peer's change while a key waits is rebased under this device's actor"]
+p = pathlib.Path(".task/e2e3d/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"E2E3d vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}")
+PY
+(cd frontend && timeout -k 10 300 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error)'''
+
+[[criteria]]
+# Code mutants from the catalogue frontend/src/history/own-actor.mutants.toml ([[mutant]]: id, rule, file, anchor,
+# replacement): exactly the ids below, each in its file; the anchor found exactly once and the replacement different;
+# applied in a temporary copy of frontend/ under .task/e2e3d (never /tmp); the E2E3d tests (heavy.sh) exit non-zero and
+# the mutant's own rule test (need_kill below) is among the failures.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/e2e3d
+timeout -k 10 700 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+log, hist, sync = "frontend/src/history/log.ts", "frontend/src/ui/history/history.svelte.ts", "frontend/src/editor/amSync.ts"
+want = {"M1": log,    # authorActor returns its input: an isolated actor is someone else (OA-1)
+        "M2": log,    # a one-byte level, no LEB128 continuation (OA-1)
+        "M3": log,    # stepsOf keeps the raw actor (OA-1)
+        "M4": hist,   # #wroteHere compares the raw actor: an isolated write does not arm the claim (OA-1, C-1)
+        "M5": hist,   # the pause writes the claim while a key waits (OA-2: the defect)
+        "M6": hist,   # the pause with a key waiting returns without re-arming (OA-2, C-5)
+        "M7": hist,   # #claim does not write the waiting typing first (OA-3)
+        "M8": sync}   # typingWaits always false (OA-2)
+need_kill = {"M1": ["E2E3d-T4", "E2E3d-P1", "E2E3d-T5", "E2E3d-T6"], "M2": ["E2E3d-T4", "E2E3d-P1"],
+             "M3": ["E2E3d-T5", "E2E3d-T6"], "M4": ["E2E3d-T7"], "M5": ["E2E3d-R1", "E2E3d-T2"],
+             "M6": ["E2E3d-T2b"], "M7": ["E2E3d-T3"], "M8": ["E2E3d-R1", "E2E3d-T2"]}
+cat = tomllib.loads(pathlib.Path("frontend/src/history/own-actor.mutants.toml").read_text()).get("mutant", [])
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"catalogue ids {ids}, expected {sorted(want)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("file") != want.get(m.get("id")):
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected {want.get(m.get('id'))}")
+        continue
+    text = pathlib.Path(m["file"]).read_text()
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/e2e3d") as d:
+        root = pathlib.Path(d).resolve() / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        target = root / pathlib.Path(m["file"]).relative_to("frontend")
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        out = root.parent / "v.json"
+        rc = subprocess.run(["timeout", "-k", "5", "55", str(heavy), "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/history/log.test.ts",
+                             "src/ui/history/own-actor.test.ts", "-t", "E2E3d-", "--reporter=json", f"--outputFile={out}"],
+                            cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        status = {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+        killers = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+        if rc == 0 or not killers:
+            bad.append(f"{m['id']} survived (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {killers}")
+sys.exit(f"E2E3d code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# WebKit in its official container: the history specs (HIS-04, E2E3j-E1) and EX0b1 once, no retry (non-regression; the
+# race is one frame wide, proven deterministically by R1 above).
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/e2e3d
+timeout -k 10 600 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- history.spec.ts ex0b1.spec.ts --retries=0 --reporter=line > .task/e2e3d/e2e-webkit.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# CL1 C-4 on the real stack (OA-2 moves when a claim is written): netsim scenario 8, editor variant, two seeds, strict;
+# each device wrote one claim of its own, every one before the quiescence baseline. Same check as gates/CL1.toml.
+id = "netsim"
+command = '''rm -f .task/netsim/results/8-editor-s2077[12]-r1.json && timeout -k 10 240 ./scripts/heavy.sh mise run e2e:build && { NETSIM_SCENARIOS=8 NETSIM_VARIANTS=editor NETSIM_SEEDS="20771 20772" NETSIM_REPEAT=1 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 360 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh; rc=$?; python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+rc = int(sys.argv[1])
+bad = []
+for seed in (20771, 20772):
+    p = pathlib.Path(f".task/netsim/results/8-editor-s{seed}-r1.json")
+    if not p.exists():
+        bad.append(f"{p.name} missing")
+        continue
+    r = json.loads(p.read_text())
+    ids = {c["id"] for c in r["clauses"]}
+    red = [f'{c["id"]} {c["status"]}: {c.get("measured", "")}' for c in r["clauses"] if c["status"] != "pass"]
+    if r.get("expect") != "strict" or not {"C1", "C2", "C3", "C4", "C5"} <= ids or red:
+        bad.append(f"{p.name}: expect {r.get('expect')}, clauses {sorted(ids)}, red {red}")
+    own = [c for c in (r.get("claims") or []) if c.get("mine")]
+    late = [f'device {c["device"]} at {c["fromBaselineMs"]:+d} ms' for c in own if c["fromBaselineMs"] >= 0]
+    if r.get("claims") is None:
+        bad.append(f"{p.name}: claims not exposed by the build (window.__inkwellClaims)")
+    elif sorted(c["device"] for c in own) != [0, 1, 2] or late:
+        bad.append(f"{p.name}: one claim per device before the baseline: devices {sorted(c['device'] for c in own)}, late {late}")
+if rc or bad:
+    sys.exit(f"E2E3d netsim: exit {rc}, {bad}")
+PY
+}'''
+exclusive = true
+
+[[criteria]]
+id = "fe-check"
+command = '''cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check src/history src/ui/history src/editor/amSync.ts src/editor/amSync.test.ts'''
+
+[[criteria]]
+# A guard: every open item carries a block (E2E3j's dependency note closed by OA-5, the watchHeadings finding filed).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/E2E3d/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("E2E3d /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("E2E3d /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"E2E3d /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"E2E3d /simplify review is empty under {heading}")
+PY'''
