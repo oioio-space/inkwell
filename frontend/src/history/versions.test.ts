@@ -2,7 +2,7 @@ import { next as A } from "@automerge/automerge";
 import type { DocHandle } from "@automerge/automerge-repo";
 import { describe, expect, it } from "vitest";
 import { buildGraph } from "./graph";
-import { claimsOf, history, stepsOf, textAt } from "./log";
+import { claimsOf, history, type Step, sessionsOf, stepsOf, textAt } from "./log";
 import { normalizeHeadings } from "./normalize";
 import { authorBook, claimActor } from "./people";
 import { memoryRepo } from "./testkit";
@@ -336,4 +336,32 @@ describe("the limits and the locked zones (ADR 0028, ADR 0022)", () => {
     expect(() => mergeVariant(h, handle, variant)).toThrow(TooBig);
     expect(h.doc().meta?.variants?.[0]?.state).toBe("open");
   }, 60_000);
+});
+
+describe("E2E3j a carried claim in the graph", () => {
+  it("E2E3j-G1 CS-6 a session carrying a claim at its tail has its graph row at its last own step", () => {
+    const at = (i: number, who: string, message: string | null): Step => ({
+      hash: `h${i}`,
+      actor: who,
+      time: 1_700_000_000_000 + i * 1000,
+      deps: i === 0 ? [] : [`h${i - 1}`],
+      message,
+      maxOp: i,
+    });
+    const claim = `inkwell:claim:${JSON.stringify({ name: "Alice", peer: "p" })}`;
+    const steps = [at(0, "bob", null), at(1, "bob", null), at(2, "alice", claim)];
+    const sessions = sessionsOf(steps, 1_700_000_100_000);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({ to: 2, last: 1 });
+    const rows = buildGraph({
+      order: steps.map((s) => s.hash),
+      sessions,
+      versions: [{ name: "v", heads: ["h1"], by: "bob", at: 1 }],
+      variants: [],
+    });
+    const session = rows.findIndex((r) => r.kind === "session");
+    expect(rows[session]?.pos).toBe(1);
+    // Newest first: the version named at the same step sits above the session.
+    expect(rows.findIndex((r) => r.kind === "version")).toBeLessThan(session);
+  });
 });

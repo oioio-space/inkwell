@@ -69,8 +69,8 @@ export function buildGraph({
       key: `s:${s.id}`,
       kind: "session",
       lane: 0,
-      pos: s.to,
-      order: s.to + 0,
+      pos: s.last,
+      order: s.last + 0,
       session: s,
       through: [],
     });

@@ -18,9 +18,13 @@ export interface Session {
   /** The hash of the first step: stable while the session grows. */
   id: string;
   actor: string;
-  /** First and last step, inclusive. */
+  /** First and last step, inclusive (a carried claim at the tail is inside `to`). */
   from: number;
   to: number;
+  /** The last step that is the session's own: `to`, unless a claim of someone else is carried at the tail. */
+  last: number;
+  /** The steps inside the session that are claims of another person, carried (CS-1); never counted. */
+  carried: number[];
   /** Times, on the author's clock. */
   start: number;
   end: number;
@@ -64,7 +68,22 @@ export function stepsOf(doc: A.Doc<unknown>): Step[] {
 /**
  * Groups steps into sessions: one author, no pause over ten minutes, and an action of Inkwell's
  * (revert, undo, merge) always on its own. The order is the document's causal order, so a device
- * with a wrong clock cannot reorder anything.
+ * with a wrong clock cannot reorder anything. A session is *plain* when it is not an action (a
+ * hidden `claimOnly` session is plain: it may carry a claim and stays hidden).
+ *
+ * - CS-1 A claim of another person than the current plain session's neither closes nor opens a
+ *   session: that session carries it. `to` and `after` extend over it (every step is in exactly one
+ *   session, contiguous, `after[i] === before[i+1]`); its index joins `carried`; `count`, `end`,
+ *   `last`, `skewed`, `claimOnly`, `actor` and `id` do not change.
+ * - CS-2 Never into an action, and never with no current session: the claim then opens its own
+ *   hidden `claimOnly` session.
+ * - CS-3 A carried claim never seeds its claimant's later session: their next edit opens it.
+ * - CS-4 The last visit (`past`) is a causal down-set: the boundary is checked between a step and
+ *   the session's last own step (`last`), never against a carried claim.
+ * - CS-5 A carried claim's own time is not believed: it adds no skew, and what depends on it is
+ *   judged by the time of its dependencies.
+ * - CS-6 A step of another person that is not a claim closes the session; the gap is measured from
+ *   `end`; the person's own claim joins and counts.
  */
 export function sessionsOf(
   steps: readonly Step[],
@@ -80,7 +99,8 @@ export function sessionsOf(
   const snapshot = (): Heads => [...heads].sort();
   let cur: Session | undefined;
   let curAction = false;
-  let lastHash = "";
+  // The last step that is the session's own (a carried claim never is).
+  let lastOwn = "";
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i] as Step;
     const parsed = parseAction(s.message);
@@ -88,6 +108,16 @@ export function sessionsOf(
     // its own only when it is all they did (then the entry is hidden).
     const claim = parsed?.kind === "claim";
     const action = claim ? undefined : parsed;
+    // Another person's claim, while a plain session is open: carried (CS-1, CS-2).
+    if (claim && cur && !curAction && personOf(cur.actor) !== personOf(s.actor)) {
+      // Its own clock is not believed (CS-5): it stands for the latest of its dependencies.
+      timeOf.set(s.hash, Math.max(0, ...s.deps.map((d) => timeOf.get(d) ?? 0)));
+      cur.to = i;
+      cur.carried.push(i);
+      for (const d of s.deps) heads.delete(d);
+      heads.add(s.hash);
+      continue;
+    }
     const skew =
       s.time > now + FUTURE_MS || s.deps.some((d) => (timeOf.get(d) ?? 0) - s.time > BACKWARD_MS);
     timeOf.set(s.hash, s.time);
@@ -96,10 +126,11 @@ export function sessionsOf(
       !action &&
       !curAction &&
       personOf(cur.actor) === personOf(s.actor) &&
-      (!past || past.has(lastHash) === past.has(s.hash)) &&
+      (!past || past.has(lastOwn) === past.has(s.hash)) &&
       Math.max(0, s.time - cur.end) <= SESSION_GAP_MS;
     if (joins && cur) {
       cur.to = i;
+      cur.last = i;
       cur.end = Math.max(cur.end, s.time);
       cur.count++;
       cur.skewed ||= skew;
@@ -112,6 +143,8 @@ export function sessionsOf(
         actor: s.actor,
         from: i,
         to: i,
+        last: i,
+        carried: [],
         start: s.time,
         end: s.time,
         count: 1,
@@ -126,7 +159,7 @@ export function sessionsOf(
     }
     for (const d of s.deps) heads.delete(d);
     heads.add(s.hash);
-    lastHash = s.hash;
+    lastOwn = s.hash;
   }
   if (cur) cur.after = snapshot();
   return out;
@@ -213,7 +246,11 @@ export function sessionsBefore(
   while (n < sessions.length) {
     const s = sessions[n] as Session;
     let inside = true;
-    for (let i = s.from; i <= s.to && inside; i++) inside = past.has((steps[i] as Step).hash);
+    let c = 0;
+    for (let i = s.from; i <= s.to && inside; i++) {
+      if (s.carried[c] === i) c++;
+      else inside = past.has((steps[i] as Step).hash);
+    }
     if (!inside) break;
     n++;
   }

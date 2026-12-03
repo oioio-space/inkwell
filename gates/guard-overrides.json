@@ -2909,6 +2909,11 @@
       "id": "ff25e04fe052a59989d8f15255341a5e48af21b5370a4025519824dce9ee5da9",
       "reason": "PROGRESS.md: E2E3's line quotes its CI errors (« 30 s test timeout ») and now files E2E3j; prose, no timeout of any test or job changed (the guard's handling of prose is block GG1)",
       "decision": "docs/plans/2026-12-03-e2e3j-claim-keeps-session.md"
+    },
+    {
+      "id": "161adbede231663024108e1e2a1db17c6793c5f11bfa0aceaf26df0d09f908dc",
+      "reason": "PROGRESS.md: E2E3's line marks E2E3j done and moves a residual to E2E3d; prose quoting CI errors, no timeout of any test or job changed (the guard's handling of prose is block GG1, next after E2E3d)",
+      "decision": "docs/plans/2026-12-03-e2e3j-claim-keeps-session.md"
     }
   ]
 }

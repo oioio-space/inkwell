@@ -1,0 +1,325 @@
+{
+  "note": "EX0b1-E1 on WebKit, E2E3c gate 2026-12-03, rep1 trace: Alice (d6183073) seq 9-41, Bob (d8e1e2fc) seq 1-7. Claims (seq 41 Alice, seq 7 Bob) carry inkwell:claim: messages; hashes shortened.",
+  "steps": [
+    {
+      "hash": "0820bc38",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["2b8ed20f"],
+      "message": null,
+      "maxOp": 200
+    },
+    {
+      "hash": "6942113c",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["0820bc38"],
+      "message": null,
+      "maxOp": 201
+    },
+    {
+      "hash": "d5a2ebf9",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["6942113c"],
+      "message": null,
+      "maxOp": 202
+    },
+    {
+      "hash": "4296375f",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["d5a2ebf9"],
+      "message": null,
+      "maxOp": 203
+    },
+    {
+      "hash": "8b10871f",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["4296375f"],
+      "message": null,
+      "maxOp": 204
+    },
+    {
+      "hash": "b38ff6ef",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["8b10871f"],
+      "message": null,
+      "maxOp": 205
+    },
+    {
+      "hash": "da83e5e3",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["b38ff6ef"],
+      "message": null,
+      "maxOp": 206
+    },
+    {
+      "hash": "cc79103a",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["da83e5e3"],
+      "message": null,
+      "maxOp": 207
+    },
+    {
+      "hash": "1682875d",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["cc79103a"],
+      "message": null,
+      "maxOp": 208
+    },
+    {
+      "hash": "0889bbfc",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["1682875d"],
+      "message": null,
+      "maxOp": 209
+    },
+    {
+      "hash": "c1248bfb",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["0889bbfc"],
+      "message": null,
+      "maxOp": 210
+    },
+    {
+      "hash": "02a81804",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["c1248bfb"],
+      "message": null,
+      "maxOp": 211
+    },
+    {
+      "hash": "82ab1609",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["02a81804"],
+      "message": null,
+      "maxOp": 212
+    },
+    {
+      "hash": "8c386654",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["82ab1609"],
+      "message": null,
+      "maxOp": 213
+    },
+    {
+      "hash": "4151fbe2",
+      "actor": "d6183073",
+      "time": 1796254673000,
+      "deps": ["8c386654"],
+      "message": null,
+      "maxOp": 214
+    },
+    {
+      "hash": "55e2839b",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["4151fbe2"],
+      "message": null,
+      "maxOp": 215
+    },
+    {
+      "hash": "7f0543b7",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["55e2839b"],
+      "message": null,
+      "maxOp": 216
+    },
+    {
+      "hash": "82ad80d3",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["7f0543b7"],
+      "message": null,
+      "maxOp": 217
+    },
+    {
+      "hash": "e15ec455",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["82ad80d3"],
+      "message": null,
+      "maxOp": 218
+    },
+    {
+      "hash": "5b2b9b70",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["e15ec455"],
+      "message": null,
+      "maxOp": 219
+    },
+    {
+      "hash": "9b2b0d79",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["5b2b9b70"],
+      "message": null,
+      "maxOp": 220
+    },
+    {
+      "hash": "dca46089",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["9b2b0d79"],
+      "message": null,
+      "maxOp": 221
+    },
+    {
+      "hash": "989f9fe5",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["dca46089"],
+      "message": null,
+      "maxOp": 222
+    },
+    {
+      "hash": "db405cf1",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["989f9fe5"],
+      "message": null,
+      "maxOp": 223
+    },
+    {
+      "hash": "0a0a8d47",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["db405cf1"],
+      "message": null,
+      "maxOp": 224
+    },
+    {
+      "hash": "501ab2ea",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["0a0a8d47"],
+      "message": null,
+      "maxOp": 225
+    },
+    {
+      "hash": "bc655748",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["501ab2ea"],
+      "message": null,
+      "maxOp": 226
+    },
+    {
+      "hash": "c59533a3",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["bc655748"],
+      "message": null,
+      "maxOp": 227
+    },
+    {
+      "hash": "512e0167",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["c59533a3"],
+      "message": null,
+      "maxOp": 229
+    },
+    {
+      "hash": "948e5d8d",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["512e0167"],
+      "message": null,
+      "maxOp": 230
+    },
+    {
+      "hash": "c7575b52",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["948e5d8d"],
+      "message": null,
+      "maxOp": 231
+    },
+    {
+      "hash": "9b3287f2",
+      "actor": "d6183073",
+      "time": 1796254674000,
+      "deps": ["c7575b52"],
+      "message": null,
+      "maxOp": 232
+    },
+    {
+      "hash": "165da13f",
+      "actor": "d8e1e2fc",
+      "time": 1796254674000,
+      "deps": ["9b3287f2"],
+      "message": null,
+      "maxOp": 233
+    },
+    {
+      "hash": "a326bbd9",
+      "actor": "d8e1e2fc",
+      "time": 1796254674000,
+      "deps": ["165da13f"],
+      "message": null,
+      "maxOp": 234
+    },
+    {
+      "hash": "162edfdc",
+      "actor": "d8e1e2fc",
+      "time": 1796254675000,
+      "deps": ["a326bbd9"],
+      "message": null,
+      "maxOp": 235
+    },
+    {
+      "hash": "4d0da72f",
+      "actor": "d8e1e2fc",
+      "time": 1796254675000,
+      "deps": ["162edfdc"],
+      "message": null,
+      "maxOp": 236
+    },
+    {
+      "hash": "956b4297",
+      "actor": "d6183073",
+      "time": 1796254676000,
+      "deps": ["4d0da72f", "9b3287f2"],
+      "message": "inkwell:claim:{\"name\":\"Alice\",\"peer\":\"peer-d6183073\"}",
+      "maxOp": 237
+    },
+    {
+      "hash": "32aab9ff",
+      "actor": "d8e1e2fc",
+      "time": 1796254676000,
+      "deps": ["4d0da72f", "956b4297"],
+      "message": null,
+      "maxOp": 238
+    },
+    {
+      "hash": "33ba18ce",
+      "actor": "d8e1e2fc",
+      "time": 1796254676000,
+      "deps": ["32aab9ff"],
+      "message": null,
+      "maxOp": 239
+    },
+    {
+      "hash": "5dcc2117",
+      "actor": "d8e1e2fc",
+      "time": 1796254678000,
+      "deps": ["33ba18ce"],
+      "message": "inkwell:claim:{\"name\":\"Bob\",\"peer\":\"peer-d8e1e2fc\"}",
+      "maxOp": 240
+    }
+  ]
+}

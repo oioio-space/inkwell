@@ -1,0 +1,74 @@
+# E2E3j code mutants (gates/E2E3j.toml, criterion « code-mutants »): each breaks one rule of
+# docs/plans/2026-12-03-e2e3j-claim-keeps-session.md, is applied in a temporary copy of frontend/ (anchor found
+# exactly once in its file), and must be killed by its own rule's test (E2E3j-*) in src/history/log.test.ts or
+# src/history/versions.test.ts. Format: frontend/src/net/admission-hold.mutants.toml.
+
+[[mutant]]
+id = "M1"
+rule = "CS-1: carrying disabled, another person's claim opens a session (the defect)"
+file = "frontend/src/history/log.ts"
+anchor = "if (claim && cur && !curAction && personOf(cur.actor) !== personOf(s.actor)) {"
+replacement = "if (claim && cur && !curAction && personOf(cur.actor) !== personOf(s.actor) && false) {"
+
+[[mutant]]
+id = "M2"
+rule = "CS-1: a carried claim counted as a change of the session"
+file = "frontend/src/history/log.ts"
+anchor = "      cur.carried.push(i);\n"
+replacement = "      cur.carried.push(i);\n      cur.count++;\n"
+
+[[mutant]]
+id = "M3"
+rule = "CS-6: any step of another person carried, not only a claim"
+file = "frontend/src/history/log.ts"
+anchor = "if (claim && cur && !curAction &&"
+replacement = "if (cur && !curAction &&"
+
+[[mutant]]
+id = "M4"
+rule = "CS-4: the visit compared with the previous step, not the last own step"
+file = "frontend/src/history/log.ts"
+anchor = "(!past || past.has(lastOwn) === past.has(s.hash)) &&"
+replacement = "(!past || past.has(i > 0 ? (steps[i - 1] as Step).hash : lastOwn) === past.has(s.hash)) &&"
+
+[[mutant]]
+id = "M5"
+rule = "CS-6: a carried claim moves the session's end"
+file = "frontend/src/history/log.ts"
+anchor = "      cur.carried.push(i);\n"
+replacement = "      cur.carried.push(i);\n      cur.end = Math.max(cur.end, s.time);\n"
+
+[[mutant]]
+id = "M6"
+rule = "CS-2: a claim carried into an action"
+file = "frontend/src/history/log.ts"
+anchor = "!curAction && personOf(cur.actor) !== personOf(s.actor)) {"
+replacement = "personOf(cur.actor) !== personOf(s.actor)) {"
+
+[[mutant]]
+id = "M7"
+rule = "CS-1: a carried claim left out of the session's range (contiguity, chain)"
+file = "frontend/src/history/log.ts"
+anchor = "      cur.to = i;\n      cur.carried.push(i);"
+replacement = "      cur.carried.push(i);"
+
+[[mutant]]
+id = "M8"
+rule = "CS-5: a carried claim's time believed, it taints the skew of what depends on it"
+file = "frontend/src/history/log.ts"
+anchor = "timeOf.set(s.hash, Math.max(0, ...s.deps.map((d) => timeOf.get(d) ?? 0)));"
+replacement = "timeOf.set(s.hash, s.time);"
+
+[[mutant]]
+id = "M9"
+rule = "CS-6: the graph row of a session at `to`, not at its last own step"
+file = "frontend/src/history/graph.ts"
+anchor = "pos: s.last,\n      order: s.last + 0,"
+replacement = "pos: s.to,\n      order: s.to + 0,"
+
+[[mutant]]
+id = "M10"
+rule = "CS-4: sessionsBefore counts the carried indices"
+file = "frontend/src/history/log.ts"
+anchor = "      if (s.carried[c] === i) c++;"
+replacement = "      if (s.carried[c] === i && false) c++;"

@@ -71,11 +71,17 @@ step, not the last own step → T4; M5 a carried claim moves `end` → T3; M6 ca
 `to` → P1; M8 a carried claim's time believed (taints skew) → T9; M9 the graph row at `to` → G1; M10 `sessionsBefore`
 counts carried indices → T4.
 
-**E2E.** New **E2E3j-E1** in `frontend/e2e/history.spec.ts`: Alice types; Bob types one character every 200 ms for
-5 s, starting as soon as Alice's text reaches him; the test asserts (Bob's `__inkwellClaims`) that Alice's claim
-arrived while Bob was typing, else it fails as vacuous; Alice's history then shows exactly one option matching `^Bob`
-(polled: with the defect both of Bob's sessions take his name at once, two options), and its diff shows Bob's hunks.
-WebKit, `--repeat-each=5 --retries=0`; the other `history.spec.ts` and `ex0b1.spec.ts` specs once, as non-regression.
+**E2E.** New **E2E3j-E1** in `frontend/e2e/history.spec.ts`: Alice writes her text (one edit) and waits for her first
+claim and for the text to reach Bob; her name field is then open in front of her and Bob's cursor is at the start of
+the document (where nothing Alice wrote at the end can land at his cursor and split his text). Bob types one character
+every 200 ms for about 8 s (40 characters); after his fourth character Alice changes her name, which writes her claim
+again at once (CL1: the name changed, the document says it), so the claim lands at a moment the test chooses (her first
+claim lands when the pairing and a cold page decide, which made the first repeat vacuous in three runs, measured
+2026-12-03). The test reads `startedAt` after Bob's first keystroke and asserts (Bob's `__inkwellClaims`) that a claim of
+another person arrived in `[startedAt, endedAt - 400]`, so at least two Bob keystrokes follow it, else it fails as
+vacuous; Alice's history then shows exactly `earlier + 1` options matching `^Bob` (`earlier` = the Bob entries of
+earlier runs, counted first; polled: with the defect both of Bob's sessions take his name, one more option), and its
+diff shows Bob's hunks. WebKit, `--repeat-each=5 --retries=0`; the other `history.spec.ts` and `ex0b1.spec.ts` specs once, as non-regression.
 EX0b1-E1 stays E2E3c's proof (its own spec race): E2E3c's frozen gate runs it on WebKit ×5 once E2E3j is on `main`.
 
 **Files.** `frontend/src/history/log.ts` (`sessionsOf`, `Session.last`, `Session.carried`, `sessionsBefore`),

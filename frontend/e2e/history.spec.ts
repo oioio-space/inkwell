@@ -12,6 +12,7 @@ import {
   freshInvitation,
   open,
   pair,
+  pasteAtEnd,
   rename,
   typeAtEnd,
 } from "./helpers";
@@ -321,4 +322,70 @@ test("ZZ-2 a variant created by a person who then leaves is still available to t
   } finally {
     if (!stopped) await stopInstance(carolApp);
   }
+});
+
+test("E2E3j-E1 another person's claim arriving while Bob types leaves Bob's typing one entry of the history", async ({
+  browser,
+}) => {
+  const alice = await open(browser, ALICE_URL);
+  const bob = await open(browser, BOB_URL, true);
+  // No clearing here: a page's claim is written once, after its first change, so a change made
+  // before Bob is connected would write Alice's claim too early for it to meet his typing. What the
+  // earlier runs left in the history is counted first and subtracted.
+  await pair(alice, bob);
+  type Claim = { actor: string; mine: boolean; at: number };
+  const claims = (p: Page) =>
+    p.evaluate(() => (globalThis as { __inkwellClaims?: () => Claim[] }).__inkwellClaims?.() ?? []);
+  await openDrawer(alice);
+  const bobs = alice
+    .getByRole("listbox", { name: "Moments de l'historique" })
+    .getByRole("option", { name: /^Bob/ });
+  const earlier = await bobs.count();
+  // Alice writes her text as one edit, and her claim follows CLAIM_PAUSE_MS later (CL1 C-3): from then on
+  // she has a claim, and a change of her name writes it again at once (CL1: the name changed, the document
+  // says it). That second claim is the one that lands in Bob's typing, at a moment the test chooses (the
+  // first one lands when the pairing and the cold page decide, which is what made this run vacuous).
+  await pasteAtEnd(alice, "= Commun\nUn texte de Alice.\n");
+  await expect
+    .poll(async () => (await claims(alice)).some((c) => c.mine), { timeout: 30_000 })
+    .toBe(true);
+  await expect.poll(() => docText(bob), { timeout: 20_000 }).toContain("Un texte de Alice");
+  // Both pages are ready before the stretch starts: Alice's name field is in front of her, Bob's cursor
+  // is at the start of the document, where nothing Alice wrote at the end can land and split his text.
+  await alice.getByRole("button", { name: "Partager" }).click();
+  await alice.getByLabel(/Votre nom/).waitFor();
+  await editor(bob).click();
+  await bob.keyboard.press("ControlOrMeta+Home");
+  // Bob's own page clock: the claims he sees are stamped by it.
+  const now = () => bob.evaluate(() => Date.now());
+  // Bob types one character every 200 ms for 8 s; Alice changes her name after the fourth.
+  const typed = "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+  await bob.keyboard.type(typed[0] as string);
+  const startedAt = await now();
+  let renamed: Promise<void> | undefined;
+  for (const [i, ch] of [...typed].slice(1).entries()) {
+    if (i === 3) renamed = rename(alice, "Alicia");
+    await bob.waitForTimeout(200);
+    await bob.keyboard.type(ch);
+  }
+  const endedAt = await now();
+  await renamed;
+  await rename(alice, "Alice");
+  await alice.getByRole("button", { name: "Fermer" }).click();
+  // Alice's claim must come with at least two of Bob's keystrokes after it (400 ms), else the run is vacuous.
+  const during = (c: Claim) => !c.mine && c.at >= startedAt && c.at <= endedAt - 400;
+  // The run proves something only if Alice's claim reached Bob while he was typing.
+  const all = await claims(bob);
+  if (!all.some(during)) await bob.waitForTimeout(3000);
+  const later = await claims(bob);
+  const seen = all.filter(during);
+  expect(
+    seen.length,
+    `Alice's claim arrived while Bob was typing, two keystrokes before he stopped (else this run is vacuous); typing ${startedAt}-${endedAt}, bob sees ${JSON.stringify(all)}, 3 s later ${JSON.stringify(later)}, alice ${JSON.stringify(await claims(alice))}`,
+  ).toBeGreaterThan(0);
+  await expect.poll(() => docText(alice), { timeout: 20_000 }).toContain(typed);
+  await expect.poll(() => bobs.count(), { timeout: 20_000 }).toBe(earlier + 1);
+  await bobs.first().click();
+  await alice.getByRole("button", { name: "Voir les changements" }).click();
+  await expect(alice.getByTestId("diff-view").locator("ins.add").first()).toContainText(typed);
 });
