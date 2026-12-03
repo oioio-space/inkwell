@@ -305,7 +305,8 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   X-04 n'a jamais tourné dans l'application alors que son test passait, et X04b a demandé trois conceptions parce qu'il
   avait été classé « standard ». Écarté : continuer bloc par bloc (les défauts de la même classe sortiraient un à un).
 - **Cohérence de toute l'application** (2026-12-03, « je veux que ce soit toujours cohérent avec l'ensemble et dans TOUTE
-  l'application ») : un concept, une mise en œuvre et un vocabulaire partout ; chaque bloc vérifie la cohérence avec le
+  l'application », puis « par rapport à ce qui a été fait et par rapport aux fonctions à venir ») : un concept, une mise en
+  œuvre et un vocabulaire partout, et toute conception vérifiée contre les fonctions prévues ; chaque bloc vérifie la cohérence avec le
   reste de l'application (règle 6 de `docs/engineering-principles.md` § 0) ; audit et refactorisation de l'existant par
   couches : bloc COH1, juste après ED1 et TY1, avant les autres blocs. Raison : les corrections du 2026-12-03 (E2E3d,
   X04b, CL2, ED1, TY1) touchent toutes la couche des documents partagés et risquaient de s'empiler.
