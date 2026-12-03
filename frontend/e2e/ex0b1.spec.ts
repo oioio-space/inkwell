@@ -102,11 +102,14 @@ test("EX0b1-E1 keys run their commands: the last letter saved, a held Ctrl+S onc
   await expect.poll(() => docText(alice), { timeout: 20_000 }).toContain("trois B");
   const drawer = alice.getByTestId("history-drawer");
   if (!(await drawer.isVisible())) await alice.locator('header [data-cmd="app.review"]').click();
-  await alice
+  // Bob's newest session is named only once his claim arrives, after his pause (CL1 C-3); until then an older
+  // session of his would match a name (E2E3c): hold the newest session, wait for its name, click that one.
+  const newest = alice
     .getByRole("listbox", { name: "Moments de l'historique" })
-    .getByRole("option", { name: /^Bob/ })
-    .first()
-    .click({ timeout: 20_000 });
+    .locator('[role="option"][data-kind="session"]')
+    .first();
+  await expect(newest).toHaveAccessibleName(/^Bob/, { timeout: 20_000 });
+  await newest.click();
   await alice.getByRole("button", { name: "Voir les changements" }).click();
   const info = alice.getByTestId("diff-info");
   await expect(info).toContainText("Changement 1 sur 3");

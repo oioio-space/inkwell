@@ -2914,6 +2914,16 @@
       "id": "161adbede231663024108e1e2a1db17c6793c5f11bfa0aceaf26df0d09f908dc",
       "reason": "PROGRESS.md: E2E3's line marks E2E3j done and moves a residual to E2E3d; prose quoting CI errors, no timeout of any test or job changed (the guard's handling of prose is block GG1, next after E2E3d)",
       "decision": "docs/plans/2026-12-03-e2e3j-claim-keeps-session.md"
+    },
+    {
+      "id": "aa395e756e39477435a77d50c5822e9e60e6555ef0714c3da94f602ab868e164",
+      "reason": "frontend/e2e/ex0b1.spec.ts: the same 20 s bound moves from the click (which waited on a wrong match) to the awaited session name (the event the product promises); no bound raised",
+      "decision": "docs/plans/2026-12-01-e2e3c-ex0b1-claim.md"
+    },
+    {
+      "id": "3463317377f644e724d09696d3da85012f3361ed94bbd457fef1deb826047c74",
+      "reason": "PROGRESS.md: E2E3's line marks E2E3c done; prose quoting CI errors, no timeout of any test or job changed (the guard's handling of prose is block GG1, next after E2E3d)",
+      "decision": "docs/plans/2026-12-01-e2e3c-ex0b1-claim.md"
     }
   ]
 }
