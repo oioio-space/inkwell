@@ -1,0 +1,45 @@
+# E2E3g code mutants (gates/E2E3g.toml, criterion « code-mutants »): each breaks one rule of
+# docs/plans/2026-12-03-e2e3g-one-read.md. It is applied through `go test -overlay` (anchor found exactly once in
+# its file, replacement different) and must be killed by its own rule's test (internal/project/watch_test.go).
+
+[[mutant]]
+id = "TwoReads"
+rule = "WR-1: the decision reads again after the hook and uses the second read (the defect)"
+file = "internal/project/watch.go"
+anchor = "\tp.watchHooks.onDecided(rel, current, report)\n"
+replacement = "\tp.watchHooks.onDecided(rel, current, report)\n\tif again, _, err := p.diskHash(rel); err == nil && exists {\n\t\tcurrent = again\n\t\treport = current != recorded && current != p.notified[rel]\n\t}\n"
+
+[[mutant]]
+id = "NoHold"
+rule = "WR-2: an empty file is reported at once"
+file = "internal/project/watch.go"
+anchor = "hold = news && current == emptyHash && !held"
+replacement = "hold = false"
+
+[[mutant]]
+id = "HoldForever"
+rule = "WR-2: a held empty file is never reported"
+file = "internal/project/watch.go"
+anchor = "hold = news && current == emptyHash && !held"
+replacement = "hold = news && current == emptyHash"
+
+[[mutant]]
+id = "NoStartupCheck"
+rule = "WR-3: refresh does not mark the fresh files"
+file = "internal/project/watch.go"
+anchor = "\t\t\tfresh = append(fresh, rel)\n"
+replacement = "\t\t\t_ = rel\n"
+
+[[mutant]]
+id = "NoDedupe"
+rule = "WR-4: a content already reported is reported again"
+file = "internal/project/watch.go"
+anchor = "news := current != recorded && current != p.notified[rel]"
+replacement = "news := current != recorded"
+
+[[mutant]]
+id = "GoneSticky"
+rule = "WR-4: the deletion mark is never cleared when the file comes back"
+file = "internal/project/watch.go"
+anchor = "delete(p.notified, rel) // back"
+replacement = "_ = rel // back"

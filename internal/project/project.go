@@ -140,6 +140,8 @@ type Project struct {
 	claimed   map[string]bool
 	// points holds the sync point of the files that have one (see ownedRec).
 	points map[string]json.RawMessage
+	// watchHooks observes [Project.Watch] in tests; nil in production.
+	watchHooks *watchHooks
 }
 
 // Create makes a new project folder named after title (made unique and safe

@@ -416,18 +416,31 @@ func TestTreeIsPersisted(t *testing.T) {
 func TestWatchFollowsTheTree(t *testing.T) {
 	base := newBase(t)
 	p := create(t, base, "p")
-	got := startWatch(t, p)
+	pr := startWatch(t, p)
 	if _, err := p.ApplyTree([]TreeEntry{text("sub/ch1.typ")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.WriteProjection("sub/ch1.typ", []byte("= One\n")); err != nil {
 		t.Fatal(err)
 	}
-	expectNothing(t, got, 2*watchDebounce) // Inkwell's own write is not news
-	if err := base.WriteFile("p/sub/ch1.typ", []byte("= One, edited elsewhere\n"), 0o600); err != nil {
+	ownHash := hashOf([]byte("= One\n"))
+	own := expect(t, pr.events, func(e event) bool {
+		return e.kind == evDecided && e.rel == "sub/ch1.typ" && e.hash == ownHash
+	}, "a decision that read Inkwell's own write")
+	if got := reportsIn(own); len(got) != 0 {
+		t.Fatalf("Inkwell's own write was reported: %q", got)
+	}
+	if d := own[len(own)-1]; d.report {
+		t.Fatalf("the decision that read Inkwell's own write %q reported it", d.hash)
+	}
+	edited := "= One, edited elsewhere\n"
+	if err := base.WriteFile("p/sub/ch1.typ", []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, got, "sub/ch1.typ")
+	seen := expectReport(t, pr, "sub/ch1.typ")
+	if got, want := decidedHash(t, seen, "sub/ch1.typ"), hashOf([]byte(edited)); got != want {
+		t.Fatalf("the report came from a read of %q, want the outside content %q", got, want)
+	}
 }
 
 func TestOpenFile(t *testing.T) {

@@ -2954,6 +2954,16 @@
       "id": "1773aa1f5d64bfd3fbfd2619507fdaf382518758e157e774a400c1c2892122da",
       "reason": "PROGRESS.md: GG1's own line marks it done; the base guard still runs the pre-GG1 check on this diff (the last Markdown prose override, per the GG1 plan)",
       "decision": "docs/plans/2026-12-03-gg1-guard-prose.md"
+    },
+    {
+      "id": "41cbe960917c66f496655e7402f5a1671139df1971168d921194342da2875415",
+      "reason": "internal/project/watch_test.go: the 5 s failure ceiling of expectReport keeps its value, now held in one `ceiling := time.After(5 * time.Second)` for the whole wait (it re-armed on every event before); no bound raised",
+      "decision": "docs/plans/2026-12-03-e2e3g-one-read.md"
+    },
+    {
+      "id": "71e766ab05fd278e148ca824c44db834f601275f0cefb55b6fc94f58e83cecf1",
+      "reason": "internal/project/watch_test.go: expectNothing's wall-clock silence window (time.After(d), 4×debounce) is removed by WR-4: absence is now asserted on an explicit flush signal, a stronger check, not a longer wait",
+      "decision": "docs/plans/2026-12-03-e2e3g-one-read.md"
     }
   ]
 }
