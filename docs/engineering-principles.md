@@ -48,6 +48,7 @@ une relecture doit confirmer, pas découvrir. Avant toute relecture, l'auteur d'
    règle dont le mutant survit reçoit un vecteur ;
 4. fondé tout chiffre sur plusieurs graines, avec un intervalle de confiance.
 5. donné à chaque exigence au moins un test qui passe par le vrai chemin de l'application (le vrai branchement, le vrai magasin, les vrais événements), jamais par un double du chemin testé ni par un appel direct à la fonction seule ; une attente d'absence se prouve sur un signal explicite, jamais sur un silence chronométré (règle de l'utilisatrice, 2026-12-03 : X04 n'a jamais tourné dans l'application alors que son test passait ; audit de l'existant : bloc WIRE1).
+6. vérifié la cohérence avec toute l'application, pas seulement avec le bloc : un même concept (document partagé, auteur, écriture, attente, fichier, droit, signal) a une seule mise en œuvre et un seul vocabulaire partout ; un doublon, un cas spécial ou une règle contradictoire trouvés ailleurs sont soit corrigés dans le bloc quand ils en sont la cause, soit inscrits dans un bloc de cohérence (COH…) de `PROGRESS.md`, jamais laissés ; le `/simplify` de chaque bloc le vérifie sur le diff et ses voisins (règle de l'utilisatrice, 2026-12-03 : « toujours cohérent avec l'ensemble et dans TOUTE l'application » ; audit de l'existant : bloc COH1).
 
 ## 1. Moderne
 

@@ -199,7 +199,9 @@ modernise et le linter `modernize` (`.golangci.yml`) refuse les idiomes dépass�
 - énoncer ses hypothèses avant d'agir ; dans le doute, vérifier dans le code (ne demander que ce que la liste fermée
   d'« Autonomie » réserve à l'utilisatrice) ;
 - modifications chirurgicales : chaque ligne changée se rattache à une exigence ou une porte, sans nettoyage
-  opportuniste hors du périmètre (le `/simplify` porte sur le diff du lot) ;
+  opportuniste hors du périmètre (le `/simplify` porte sur le diff du lot) ; mais toujours cohérent avec toute
+  l'application : un doublon ou un cas spécial trouvé ailleurs est corrigé s'il est la cause, sinon inscrit en bloc de
+  cohérence (règle 6 de `docs/engineering-principles.md` § 0, décision de l'utilisatrice du 2026-12-03) ;
 - critère de réussite vérifiable par une machine avant d'écrire du code (porte du lot, test) ;
 - ne jamais affaiblir un test, un seuil ou un délai pour faire passer une porte ;
 - **règle d'or** (2026-11-09, précisée les 2026-11-10 et 2026-11-22) : traiter chaque problème à la racine,
