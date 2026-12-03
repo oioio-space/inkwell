@@ -91,7 +91,7 @@ opératoire :
   est commité avant que le suivant commence (deux blocs mêlés ne se vérifient plus séparément).
 - **Rigueur selon le risque**, choisie d'abord : « complet » (modèles avec mutants, acceptation statistique)
   seulement pour la liste fermée — fil et état entre pairs, confiance et admission, frontière du bac à sable, octets
-  venus d'un pair, trois acteurs concurrents ou plus sur un état durable ; sinon « standard » (tests nommés, porte
+  venus d'un pair, trois acteurs concurrents ou plus sur un état durable (dont toute écriture automatique de l'application sur plusieurs appareils) ; sinon « standard » (tests nommés, porte
   ≤ 45 min, plan ≤ 2 pages) ou « léger » (outillage, docs). Un plafond dépassé fait redécouper, jamais retirer
   une preuve indispensable.
 - **Revue d'une autre famille** sur la spécification et la porte **avant le gel**, puis une sur le code

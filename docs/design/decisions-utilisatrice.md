@@ -297,3 +297,10 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
 - **L'image est publique** (2026-12-02) : comme le dépôt ; téléchargements sans connexion pour les forks et les essais
   locaux. Décision irréversible (un paquet GHCR rendu public ne redevient pas privé) ; l'image ne contient ni secret ni
   code privé. Écarté : privée (forks et essais locaux authentifiés).
+- **Deux règles de méthode après X04b** (2026-12-03, « mets en place tes propositions ») : (1) toute écriture
+  automatique de l'application sur plusieurs appareils dans un document partagé relève du niveau « complet » (modèle et
+  mutants avant le code, revue d'une autre famille), même entre deux personnes ; (2) chaque exigence a au moins un test
+  qui passe par le vrai chemin de l'application, jamais par un double du chemin ni par un appel direct à la fonction
+  seule, et une absence se prouve sur un signal explicite. Audit de l'existant : bloc WIRE1, avant TY1 et CL2. Raison :
+  X-04 n'a jamais tourné dans l'application alors que son test passait, et X04b a demandé trois conceptions parce qu'il
+  avait été classé « standard ». Écarté : continuer bloc par bloc (les défauts de la même classe sortiraient un à un).

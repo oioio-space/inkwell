@@ -36,7 +36,7 @@ dans sa porte :
 Les relectures indépendantes sont faites par des agents neufs, jamais par l'utilisatrice ; elle décide (ADR, choix
 de portée) et teste l'usage lors d'une courte séance devant l'application.
 
-Le niveau « complet » est réservé à une liste fermée : protocole et état entre pairs, confiance et admission, frontière du bac à sable, octets venus d'un pair, et trois acteurs concurrents ou plus sur un état durable partagé ; toute autre exception nomme l'invariant et une défaillance concrète, revue avant le gel. En cas de doute : « standard » plus une revue du plan (méthode v2, `docs/plans/2026-11-12-method-v2.md`, règle 4, avec ses plafonds de taille de plan et de durée de porte).
+Le niveau « complet » est réservé à une liste fermée : protocole et état entre pairs, confiance et admission, frontière du bac à sable, octets venus d'un pair, et trois acteurs concurrents ou plus sur un état durable partagé — ce qui comprend toute écriture automatique faite par l'application sur plusieurs appareils dans un document partagé (correction, fusion, rattachement), même entre deux personnes (règle de l'utilisatrice, 2026-12-03, après X04b) ; toute autre exception nomme l'invariant et une défaillance concrète, revue avant le gel. En cas de doute : « standard » plus une revue du plan (méthode v2, `docs/plans/2026-11-12-method-v2.md`, règle 4, avec ses plafonds de taille de plan et de durée de porte).
 
 **Bien faire du premier coup (décision du 2026-11-10).** Ce n'est pas le nombre de relectures qui fait la qualité :
 une relecture doit confirmer, pas découvrir. Avant toute relecture, l'auteur d'une spécification a :
@@ -47,6 +47,7 @@ une relecture doit confirmer, pas découvrir. Avant toute relecture, l'auteur d'
 3. réimplémenté sa spécification à partir du seul texte, puis muté cette réimplémentation contre les vecteurs : toute
    règle dont le mutant survit reçoit un vecteur ;
 4. fondé tout chiffre sur plusieurs graines, avec un intervalle de confiance.
+5. donné à chaque exigence au moins un test qui passe par le vrai chemin de l'application (le vrai branchement, le vrai magasin, les vrais événements), jamais par un double du chemin testé ni par un appel direct à la fonction seule ; une attente d'absence se prouve sur un signal explicite, jamais sur un silence chronométré (règle de l'utilisatrice, 2026-12-03 : X04 n'a jamais tourné dans l'application alors que son test passait ; audit de l'existant : bloc WIRE1).
 
 ## 1. Moderne
 
