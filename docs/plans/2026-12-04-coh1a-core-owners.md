@@ -70,11 +70,15 @@ fallback)` (D1) whose result always passes `ValidateName` with room for `" (99)"
 **a5 roles** (complete for the adapter's member filter; M ≈ 250). `trust.ParseRole`, `List.IsMember`; `app` and
 `invite` call them; TS `Role = RoleName`, `ROLES` everywhere, `activeMember(m, me)` used by the adapter, `workspace`
 and `rowsOf`. Red: `map`; `TestParseRoleInvertsString`; vitest « COH1a5 one active-member rule » (generated rosters,
-10 seeds: adapter `#member`, `canPilot`, `inviteState`, `rowsOf` agree); code mutant on `activeMember` killed.
+10 seeds: adapter `#member`, `canPilot`, `inviteState`, `rowsOf` agree); code mutant on `activeMember` killed;
+`FuzzParseRole` (≥ 60 s: `ParseRole(String(r))` is the identity, any other byte string is refused) and vectors
+`role-*` in `protocol/vectors` run by the Go runner and `conformance.test.ts` (cross-family review, 2026-12-04).
 
 **a6 limits from one table** (complete if D3 adds §16 rows; M ≈ 400). Generator `protocol/cmd/limitsgen` writes
 `limits.gen.ts` from `limits.json` (D4); `gen:check` in the gate; TS mirrors and Go internals of §1 import the owner.
-Red: `map` (every `MAX_*` literal of §1); `TestLimitsMatchSpecification` red while the new rows lack constants.
+Red: `map` (every `MAX_*` literal of §1); `TestLimitsMatchSpecification` red while the new rows lack constants;
+`FuzzFileTree` (≥ 60 s: a generated tree past any new §16 row is refused by Go's `checkTree`, one at the bound is
+accepted) and vectors `tree-bound-*` run by the Go runner and `conformance.test.ts` (cross-family review, 2026-12-04).
 
 **a7 document URL** (complete; M ≈ 350). `protocol.ParseDocumentURL(s) (id string, heads bool, ok bool)`: `automerge:`,
 base58check id ≤ `MaxDocumentIDBytes`, whole ≤ `MaxProjectURLBytes` (D2); Go callers of §1 use it (roots and tree
@@ -82,16 +86,21 @@ entries refuse heads); `documentIdOf` checked on the same vectors. Red: vectors 
 `TestRootURLRefusedOver80`, `TestTreeEntryURLIsADocumentURL`, `TestJoinRefusesAWelcomeRootWithABadChecksum`;
 `FuzzParseDocumentURL`.
 
-**a8 outside edit by push** (standard, M+ ≈ 500; after FW1, D5). `Project.Follow(rel) (release func())`, reference
+**FW1 merges before a8** (its own block, `PROGRESS.md`): the watcher internals a8 builds on; a8 never merges before it.
+
+**a8 outside edit by push** (standard, M+ ≈ 500; after FW1, D5). « Owned » = a path Go's tree wrote and still owns
+(`project.Tree` ownership records, the ones `ApplyTree` keeps); « followed » = a path the webview opened and follows. `Project.Follow(rel) (release func())`, reference
 counted, scoped to the store stream connection (ops `OpFollow`, `OpUnfollow`; released when the stream closes); the
 watcher's set = owned ∪ followed; WR-4 becomes « owned or followed files only ». The poll, `#versionOf`,
 `Project.Version` and the HEAD route go. Red: `TestWatchReportsAFollowedFile` and `TestUnfollowedFileIsNotRead`
 (proved by the `flushed` hook's `checked` list, never a timed silence), `TestFollowEndsWithItsStream`, vitest « COH1a8
-an open file not yet shared follows Go's push » (fake timers: no interval), `map`.
+an open file not yet shared follows Go's push » (fake timers: no interval), `map`; e2e « COH1a8 an opened file
+edited outside shows the question at once » (Chromium and WebKit), new beside the existing outside-edit specs.
 
 **a9 one text read** (standard, M ≈ 400). Store op `OpReadText` for any listed file (text, `Binary`, `TooLarge`,
 `InvalidText`); `/project-text` goes, `/project-image` stays. Red: vitest « COH1a9 a read tells binary from too large »,
-`TestStoreReadTextRefusesUnlisted`, `map` (`/project-text` in `frontend/src`).
+`TestStoreReadTextRefusesUnlisted`, `map` (`/project-text` in `frontend/src`); e2e « COH1a9 a binary and a too-large
+file each open with their own sentence » (Chromium and WebKit), new.
 
 ## 4. Decisions for the integrator
 
@@ -103,7 +112,9 @@ an open file not yet shared follows Go's push » (fake timers: no interval), `ma
 - **D2 URL parity.** (a) shape only in Go; (b) full base58check in `protocol` (stdlib SHA-256, about 40 lines), as
   automerge-repo 2.5.6 (`AutomergeUrl.js`: `bs58check`). **Recommend (b)**: today Go accepts `0OIl` and bad checksums the
   webview refuses. The trust codec keeps 512: signed history must decode unchanged; the check applies where a URL is used.
-- **D3 file-tree bounds.** Path 1024 B, name 255, depth 32, nodes 10 000, text nodes 256 bound peer-written `G` but are
+- **D3 file-tree bounds.** Mixed versions: a device without the new rows refuses nothing new; the rows only bound
+  what every release already refuses through `internal/project`, so no accepted tree changes meaning (no wire bump).
+  Path 1024 B, name 255, depth 32, nodes 10 000, text nodes 256 bound peer-written `G` but are
   no §16 row. (a) §16 rows + `limits.go` (protocol change, ten points of `docs/protocol/README.md`); (b) stay in
   `internal/project` with their own vector. **Recommend (a)**: every implementation must refuse the same tree.
 - **D4 TS limits.** (a) a test mapping TS names to `limits.json`; (b) generated module + `gen:check` (precedent:
