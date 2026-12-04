@@ -320,3 +320,7 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   les principes modernes, comme les arbres d'empreintes, qui feraient gagner du temps). Mise en œuvre : la règle
   « Research-first » de `CLAUDE.md` couvre désormais aussi chaque correctif (après la cause prouvée), l'outillage et la
   méthode ; premier usage : le bloc CA1 (ne refaire une vérification que si l'empreinte de ses entrées a changé).
+- **2026-12-04, 18:38 — Propositions en amont : préparées, puis validées par l'utilisatrice.** L'audit de l'existant
+  propose d'envoyer trois correctifs à go-libp2p (le fork) et la lecture partielle de Bao à la bibliothèque d'empreintes.
+  Choix : chaque proposition (texte et code) est préparée dans le projet, l'utilisatrice la lit et donne son feu vert
+  avant tout envoi (bloc UP1).
