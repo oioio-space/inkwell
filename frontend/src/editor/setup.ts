@@ -202,7 +202,11 @@ export function createEditor(
       theme,
     ],
   });
-  view.focus();
+  // A new editor takes the keyboard only when no control holds it: since ED1 a file opened from the
+  // tree mounts an editor, and a file opened with Space keeps the focus on its row (UX-L2-3); the
+  // one who opened it (`app.files`) gives the focus to the content otherwise.
+  const held = parent.ownerDocument.activeElement;
+  if (!held || held === parent.ownerDocument.body) view.focus();
   onView?.(view);
   onState?.(view.state, []);
   // A writer may turn the document into something else while it is open: it becomes read-only.

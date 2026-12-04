@@ -5,6 +5,7 @@ import { docsRoot, mainTypIn } from "../disk";
 import { expect, test } from "../fixtures";
 import { clear, editor, open, pair } from "../helpers";
 import { ALICE_PORT, ALICE_URL, BOB_URL } from "../ports";
+import { bigTable } from "../sheetHelpers";
 
 // Defects of the L2 walkthrough (opening a file for real), found by looking at the screen.
 
@@ -74,10 +75,20 @@ test("UX-L2-1 a picture or an info card does not wear main.typ's page, problems 
 
 test("UX-L2-2 a table opened read-only says so once, not twice", async ({ browser }) => {
   const page = await open(browser, ALICE_URL);
-  await withFiles(page, async () => {
-    await page.locator('[data-path="figures.csv"]').click();
-    await expect(page.getByRole("grid")).toHaveAttribute("aria-readonly", "true");
-    await expect(page.getByText(/lecture seule|pas le modifier/)).toHaveCount(1);
+  await withFiles(page, async (dir) => {
+    // A table opens editable since ED1 (plan ED-12: « Any text file up to MAX_EDITABLE_CHARS opens
+    // editable … Bigger files keep the read-only big path »): a table past that bound is read-only.
+    const big = join(dir, "big.csv");
+    writeFileSync(big, bigTable());
+    try {
+      await page.locator('[data-path="big.csv"]').click();
+      await expect(page.getByRole("grid")).toHaveAttribute("aria-readonly", "true", {
+        timeout: 20_000,
+      });
+      await expect(page.getByText(/lecture seule|pas le modifier/)).toHaveCount(1);
+    } finally {
+      unlinkSync(big);
+    }
   });
   await page.context().close();
 });

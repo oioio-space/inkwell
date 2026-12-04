@@ -12,6 +12,12 @@ export const rowHead = (p: Page, r: number) => p.locator(`[data-rowhead="${r}"]`
 /** The file every sheet test edits: a real .csv of the project, opened from the sidebar (ED1). */
 export const SHEET = "sheet.csv";
 
+/**
+ * A table longer than MAX_EDITABLE_CHARS (2 Mi characters, `store/limits.ts`): it takes the
+ * read-only big path (ED1 plan ED-12). It starts « n,v / a,1 / b,2 ».
+ */
+export const bigTable = () => `n,v\na,1\nb,2\n${"x,0\n".repeat(600_000)}`;
+
 /** The project folder of the instance at `url` (or of the one whose documents are in `docs`). */
 export async function projectDir(url: string, docs?: string): Promise<string> {
   const instance = docs ?? join(docsRoot, new URL(url).port);

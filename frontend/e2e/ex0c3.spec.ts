@@ -2,11 +2,11 @@
 // location, the formatting language the `format` entry of a grammar, in the real application. E1:
 // every item of the Insert menu is the location's resolved item, in order, or a fixed widget of a
 // closed list, so a hard-coded item fails, named « stray » (the gate's MI8 adds one); each item is
-// named by its label and described by its description and syntax; a note and a table have no bar;
-// the palette lists the insert commands and opens a step item at its picker. E2: insertions in
-// Typst, the picker's types, cite without a bibliography, the status bar's language and words.
-// A note opens read-only (a projection), so Markdown's own menu (its frozen CSV copy, its note) is
-// proved by the rule tests F-4 and F-5 (ui/command/ex0c3.test.ts).
+// named by its label and described by its description and syntax; a note's menu is Markdown's
+// resolved items, a table has no bar; the palette lists the insert commands and opens a step item
+// at its picker. E2: insertions in Typst, the picker's types, cite without a bibliography, the
+// status bar's language and words. Markdown's own items (its frozen CSV copy, its note) are proved
+// by the rule tests F-4 and F-5 (ui/command/ex0c3.test.ts).
 import { unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
@@ -124,12 +124,22 @@ test("EX0c3-E1 the Insert menu is the insert location's items in order, or fixed
     await page.keyboard.press("Escape");
     await expect(menu(page)).toBeHidden();
 
-    // A note and a table have no bar, so no Insert menu.
-    for (const name of ["c3-notes.md", "c3-data.csv"]) {
-      await page.locator(`[data-path="${name}"]`).click();
-      await expect(page.locator(".ttl small")).toHaveText(name);
-      await expect(bar(page)).toHaveCount(0);
-    }
+    // A Markdown note has its formatting bar (ED1 plan §1: « the Markdown note in the editor with
+    // its formatting bar »): its Insert menu is Markdown's resolved items, or fixed widgets.
+    await page.locator('[data-path="c3-notes.md"]').click();
+    await expect(page.locator(".ttl small")).toHaveText("c3-notes.md");
+    await expect(bar(page)).toHaveCount(1);
+    await trigger(page).click();
+    await expect(menu(page)).toBeVisible();
+    const noteItems = await controls(menu(page));
+    expect(of(noteItems, "stray"), "stray items in the note's Insert menu").toEqual([]);
+    expect(of(noteItems, "cmd")).toEqual(await resolved(page, "insert"));
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toBeHidden();
+    // A table has no bar, so no Insert menu.
+    await page.locator('[data-path="c3-data.csv"]').click();
+    await expect(page.locator(".ttl small")).toHaveText("c3-data.csv");
+    await expect(bar(page)).toHaveCount(0);
 
     // The palette lists the insert commands; a step item opens the menu at its picker.
     await page.locator('[data-path="main.typ"]').click();

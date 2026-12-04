@@ -130,8 +130,11 @@ export class ExternalSync {
   /** A banner about a file that is gone or not text is showing. */
   #problem = false;
   readonly #o: ExternalSyncOptions;
-  readonly #onChange = (payload: { patchInfo: { source: string } }) => {
-    if (!this.#own && payload.patchInfo.source === "change") this.#typed = true;
+  // Typing is a change of the text: a change that leaves it alone (a history claim in `meta`, a
+  // named version) is no typing, so Ctrl+Z still takes the outside edit back after it.
+  readonly #onChange = (payload: { patches: A.Patch[]; patchInfo: { source: string } }) => {
+    if (this.#own || payload.patchInfo.source !== "change") return;
+    if (payload.patches.some((p) => p.path[0] === "text")) this.#typed = true;
   };
 
   constructor(options: ExternalSyncOptions) {

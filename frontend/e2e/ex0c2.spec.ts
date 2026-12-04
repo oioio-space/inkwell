@@ -12,7 +12,7 @@ import { docsRoot, mainTypIn } from "./disk";
 import { expect, test } from "./fixtures";
 import { clear, docText, editor, open, pair, typeAtEnd } from "./helpers";
 import { ALICE_PORT, ALICE_URL, BOB_URL } from "./ports";
-import { cell, grid, openSheet, pick, setText } from "./sheetHelpers";
+import { bigTable, cell, grid, openSheet, pick, setText } from "./sheetHelpers";
 
 test.beforeEach(() => test.setTimeout(150_000));
 
@@ -107,7 +107,9 @@ test("EX0c2-E1 the sides, the grid's bar and menu, the view bar, the history str
   await expect(viewbar).toHaveCount(0);
   await page.context().close();
 
-  // A table read from the disk is read-only: the bar greys its editing items, the menu hides them.
+  // A read-only table: the bar greys its editing items, the menu hides them. Since ED1 a table
+  // opens editable (plan ED-12: « Any text file up to MAX_EDITABLE_CHARS opens editable … Bigger
+  // files keep the read-only big path »), so this one is past that bound.
   const alice = await open(browser, ALICE_URL);
   await clear(alice);
   await editor(alice).fill("= Rapport\n");
@@ -115,7 +117,7 @@ test("EX0c2-E1 the sides, the grid's bar and menu, the view bar, the history str
   await expect.poll(() => mainTypIn(join(docsRoot, String(ALICE_PORT)))).toBeTruthy();
   const dir = dirname(mainTypIn(join(docsRoot, String(ALICE_PORT))));
   const csv = join(dir, "c2-stock.csv");
-  writeFileSync(csv, "n,v\na,1\nb,2\n");
+  writeFileSync(csv, bigTable());
   try {
     await expect(alice.locator('[data-path="c2-stock.csv"]')).toBeVisible({ timeout: 15_000 });
     await alice.locator('[data-path="c2-stock.csv"]').click();

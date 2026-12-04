@@ -118,10 +118,14 @@ test("B2 gutter, versions, who wrote what, readable differences, going back (HIS
 
   // HIS-07: going back to the version: preview first, then the text of the version, on both sides.
   const full = await docText(alice);
+  // The count before: the instances keep the history of the tests run before this one, so it is
+  // not a constant (CI run 47260196263, after other specs, counted 22 after the typing where a lone run counts 7).
+  const count = alice.getByTestId("history-count");
+  const entriesBefore = (await count.textContent()) ?? "";
   await typeAtEnd(alice, "Trop tard.\n");
   // The new entry lands above the version once the history refreshes: wait for it, or the click
   // can land while the row moves and leave the earlier selection (Bob's entry) in place.
-  await expect(alice.getByTestId("history-count")).toHaveText("7 entrées");
+  await expect(count).not.toHaveText(entriesBefore);
   const versionRow = alice
     .getByRole("listbox", { name: "Moments de l'historique" })
     .getByRole("option", { name: /Version « Relecture DSI »/ });

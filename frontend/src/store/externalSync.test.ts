@@ -312,6 +312,18 @@ describe("outside changes (EXT-*)", () => {
     expect(r.sync.canKeyUndo).toBe(false);
   });
 
+  it("EXT-01 a change that leaves the text alone (a history claim) is no typing: Ctrl+Z still takes the outside edit back", async () => {
+    const r = await rig("a\nb\n");
+    await r.outside("a\nB\n");
+    // The claim of `claimActor` (history/people.ts): its own change, in `meta`, 2 s after an edit.
+    r.h.change((d) => {
+      (d as { meta?: { claimedAt?: number } }).meta = { claimedAt: 1 };
+    });
+    expect(r.sync.canKeyUndo).toBe(true);
+    r.sync.undo();
+    expect(r.h.doc().text).toBe("a\nb\n");
+  });
+
   it("EXT-02 a change outside while I type elsewhere keeps both", async () => {
     const r = await rig("one\ntwo\nthree\n");
     await vi.advanceTimersByTimeAsync(1100);
