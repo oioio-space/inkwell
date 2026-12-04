@@ -212,15 +212,6 @@ func (inv *invites) hold(j *invite.Joined, addrs []string) (JoinResult, error) {
 	return res, nil
 }
 
-// suffixed returns the n-th name tried for a joined folder named name: name itself, then
-// « name (2) », « name (3) », and so on.
-func suffixed(name string, n int) string {
-	if n <= 1 {
-		return name
-	}
-	return fmt.Sprintf("%s (%d)", name, n)
-}
-
 // freeJoinName returns the first name [installJoin] would find free in the folder at parent for
 // a joined folder named name, as far as can be told now; name itself when none is free or the
 // folder cannot be read (the install then decides, and fails when none is).
@@ -231,8 +222,8 @@ func freeJoinName(parent, name string) string {
 	}
 	defer func() { _ = root.Close() }() // read-only handle
 	for n := 1; n <= maxJoinSuffix; n++ {
-		if _, err := root.Lstat(suffixed(name, n)); errors.Is(err, fs.ErrNotExist) {
-			return suffixed(name, n)
+		if _, err := root.Lstat(project.SuffixedFolderName(name, n)); errors.Is(err, fs.ErrNotExist) {
+			return project.SuffixedFolderName(name, n)
 		}
 	}
 	return name
@@ -350,7 +341,7 @@ func installJoin(st *opStore, parent *os.Root, staging, name string) (string, er
 		return "", err
 	}
 	for n := 1; n <= maxJoinSuffix; n++ {
-		dst := suffixed(name, n)
+		dst := project.SuffixedFolderName(name, n)
 		err := project.RenameNoReplace(parent, staging, dst)
 		if errors.Is(err, fs.ErrExist) {
 			continue

@@ -150,18 +150,69 @@ export function decodeTree(b: Uint8Array): TreeEntry[] {
   return out;
 }
 
-/** Encodes the payload of a Tree response: the number of entries Go refused. */
-export function encodeTreeResult(rejected: number): Uint8Array {
-  const out = new Uint8Array(5);
+/**
+ * Why Go refused a tree entry (internal/project `RejectReason`), a fact the webview acts on (ED1
+ * round 4): `name`, the tree's own rules (sending it again changes nothing); `taken`, a file or
+ * folder of the person's is there; `disk`, a failure of the disk for that entry.
+ */
+export const RejectReason = { name: 1, taken: 2, disk: 3 } as const;
+export type RejectReason = keyof typeof RejectReason;
+const REASONS = Object.fromEntries(Object.entries(RejectReason).map(([k, v]) => [v, k])) as Record<
+  number,
+  RejectReason
+>;
+
+/** An entry Go refused, and why. */
+export interface Refusal {
+  path: string;
+  reason: RejectReason;
+}
+
+const utf8Out = new TextEncoder();
+const utf8In = new TextDecoder("utf-8", { fatal: true });
+
+/** Encodes the payload of a Tree response: version | count u32 | (reason u8 | len u16 | path)*. */
+export function encodeTreeResult(rejected: readonly Refusal[]): Uint8Array {
+  const paths = rejected.map((r) => utf8Out.encode(r.path));
+  const out = new Uint8Array(5 + paths.reduce((n, p) => n + 3 + p.length, 0));
+  const view = new DataView(out.buffer);
   out[0] = VERSION;
-  new DataView(out.buffer).setUint32(1, rejected);
+  view.setUint32(1, rejected.length);
+  let at = 5;
+  rejected.forEach((r, i) => {
+    const p = paths[i] as Uint8Array;
+    out[at] = RejectReason[r.reason];
+    view.setUint16(at + 1, p.length);
+    out.set(p, at + 3);
+    at += 3 + p.length;
+  });
   return out;
 }
 
-/** Decodes the payload of a Tree response: the number of entries Go refused. */
-export function decodeTreeResult(b: Uint8Array): number {
-  if (b.length !== 5 || b[0] !== VERSION) throw new ProtocolError("bad tree result");
-  return new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(1);
+/** Decodes the payload of a Tree response: each entry Go refused, with its reason. */
+export function decodeTreeResult(b: Uint8Array): Refusal[] {
+  if (b.length < 5 || b[0] !== VERSION) throw new ProtocolError("bad tree result");
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const count = view.getUint32(1);
+  if (count > (b.length - 5) / 3) throw new ProtocolError("bad tree result count");
+  const out: Refusal[] = [];
+  let at = 5;
+  for (let i = 0; i < count; i++) {
+    if (b.length - at < 3) throw new ProtocolError("truncated refusal");
+    const reason = REASONS[b[at] as number];
+    const n = view.getUint16(at + 1);
+    if (!reason || b.length - at - 3 < n) throw new ProtocolError("bad refusal");
+    let path: string;
+    try {
+      path = utf8In.decode(b.subarray(at + 3, at + 3 + n));
+    } catch {
+      throw new ProtocolError("refusal path is not UTF-8");
+    }
+    out.push({ path, reason });
+    at += 3 + n;
+  }
+  if (at !== b.length) throw new ProtocolError("trailing bytes in tree result");
+  return out;
 }
 
 /** Encodes the data of a Referenced request: the hashes the index refers to, 32 bytes each. */

@@ -41,6 +41,7 @@ type storeVector struct {
 		EOL      string `json:"eol"`
 		BOM      bool   `json:"bom"`
 		Mixed    bool   `json:"mixed"`
+		Owned    bool   `json:"owned"`
 	} `json:"info"`
 	Entries []struct {
 		Key     []string `json:"key"`
@@ -55,7 +56,8 @@ var storeOps = map[string]bridge.StoreOp{
 	"WriteProjection": bridge.OpWriteProjection, "ReadProjection": bridge.OpReadProjection,
 	"Acknowledge": bridge.OpAcknowledge, "ListFiles": bridge.OpListFiles, "FileInfo": bridge.OpFileInfo,
 	"WriteProjectionAt": bridge.OpWriteProjectionAt, "ReadSyncPoint": bridge.OpReadSyncPoint, "SetSyncPoint": bridge.OpSetSyncPoint,
-	"Tree": bridge.OpTree, "Referenced": bridge.OpReferenced, "PutBlob": bridge.OpPutBlob,
+	"Tree": bridge.OpTree, "Referenced": bridge.OpReferenced, "PutBlob": bridge.OpPutBlob, "ClaimText": bridge.OpClaimText,
+	"SetAside": bridge.OpSetAside,
 }
 
 var eols = map[string]project.EOL{"LF": project.LF, "CRLF": project.CRLF, "CR": project.CR}
@@ -143,7 +145,7 @@ func TestStoreVectors(t *testing.T) {
 					t.Errorf("DecodeFileList = %+v, %v; want %+v", dec, err, files)
 				}
 			case "fileinfo":
-				info := bridge.FileInfo{Encoding: v.Info.Encoding, EOL: eols[v.Info.EOL], BOM: v.Info.BOM, Mixed: v.Info.Mixed}
+				info := bridge.FileInfo{Encoding: v.Info.Encoding, EOL: eols[v.Info.EOL], BOM: v.Info.BOM, Mixed: v.Info.Mixed, Owned: v.Info.Owned}
 				if got := bridge.EncodeFileInfo(info); !bytes.Equal(got, wire) {
 					t.Errorf("EncodeFileInfo = %x, want %x", got, wire)
 				}
@@ -171,7 +173,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "short header", wire: []byte{0, 0, 0, 1, 1}},
 		{name: "id zero", wire: []byte{0, 0, 0, 0, 1, 1, 1, 'a'}},
 		{name: "unknown op 0", wire: []byte{0, 0, 0, 5, 0, 1, 1, 'a'}, id: 5},
-		{name: "unknown op 17", wire: []byte{0, 0, 0, 5, 17, 1, 1, 'a'}, id: 5},
+		{name: "unknown op 19", wire: []byte{0, 0, 0, 5, 19, 1, 1, 'a'}, id: 5},
 		{name: "list files with a key", wire: []byte{0, 0, 0, 5, 9, 1, 1, 'a'}, id: 5},
 		{name: "data on list files", wire: []byte{0, 0, 0, 5, 9, 0, 1}, id: 5},
 		{name: "file info without name", wire: []byte{0, 0, 0, 5, 10, 0}, id: 5},
@@ -393,14 +395,14 @@ func (s *fakeStorage) List() ([]project.File, error) {
 	return out, nil
 }
 
-func (s *fakeStorage) SetTree(entries []project.TreeEntry) (int, error) {
+func (s *fakeStorage) SetTree(entries []project.TreeEntry) ([]project.Rejection, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.trees = append(s.trees, slices.Clone(entries))
-	rejected := 0
+	var rejected []project.Rejection
 	for _, e := range entries {
 		if project.ValidatePath(e.Path) != nil {
-			rejected++
+			rejected = append(rejected, project.Rejection{Path: e.Path, Reason: project.RejectName})
 		}
 	}
 	return rejected, nil
@@ -560,7 +562,7 @@ func TestStoreServerFiles(t *testing.T) {
 
 	got = c.call(bridge.OpFileInfo, []string{"main.typ"}, "")
 	info, err := bridge.DecodeFileInfo(got.Payload)
-	want := bridge.FileInfo{Encoding: project.EncodingWindows1252, EOL: project.CRLF, Mixed: true}
+	want := bridge.FileInfo{Encoding: project.EncodingWindows1252, EOL: project.CRLF, Mixed: true, Owned: true} // the fake owns its files
 	if got.Status != bridge.StatusOK || err != nil || info != want {
 		t.Errorf("FileInfo = %d %+v, %v; want %+v", got.Status, info, err, want)
 	}
@@ -596,7 +598,7 @@ func TestDecodeFilesRejects(t *testing.T) {
 	for name, wire := range map[string][]byte{
 		"empty":        nil,
 		"bad version":  {2, 0, 0, 1, 'a'},
-		"bad flags":    {1, 4, 0, 1, 'a'},
+		"bad flags":    {1, 8, 0, 1, 'a'},
 		"mixed as eol": {1, 0, 3, 1, 'a'},
 		"short name":   {1, 0, 0, 5, 'a'},
 		"long name":    {1, 0, 0, 1, 'a', 'b'},

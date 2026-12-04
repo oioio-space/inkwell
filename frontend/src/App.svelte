@@ -43,11 +43,13 @@ import { exportPdf, jumpFromCursor, jumpFromPage, jumpToProblem } from "./previe
 import { lastChangeSeconds } from "./preview/docTime";
 import Preview from "./preview/Preview.svelte";
 import { preview } from "./preview/preview.svelte";
+import { entryPath } from "./store/fileIndex";
 import { SaveError } from "./store/GoStorageAdapter";
+import { textOf } from "./store/genesis";
 import { settings } from "./store/settings.svelte";
 import { zoom } from "./store/zoom.svelte";
 import AboutDialog, { type BuildInfo } from "./ui/AboutDialog.svelte";
-import Banner from "./ui/Banner.svelte";
+import BannerHost from "./ui/banners/BannerHost.svelte";
 import CommandDialogs from "./ui/command/CommandDialogs.svelte";
 import { dialogShell } from "./ui/command/dialogs.svelte";
 import FormatBar from "./ui/command/FormatBar.svelte";
@@ -58,10 +60,12 @@ import ViewBar from "./ui/command/ViewBar.svelte";
 import ExternalBanner from "./ui/ExternalBanner.svelte";
 import ExternalChangeToast from "./ui/ExternalChangeToast.svelte";
 import { session } from "./ui/editorSession.svelte";
+import FileBanners from "./ui/FileBanners.svelte";
 import HistoryBars, { keepCaret } from "./ui/history/HistoryBars.svelte";
 import HistoryDialogs from "./ui/history/HistoryDialogs.svelte";
 import { history } from "./ui/history/history.svelte";
 import JoinWaiting from "./ui/JoinWaiting.svelte";
+import LargeFileBanner from "./ui/LargeFileBanner.svelte";
 import NoticeToast from "./ui/NoticeToast.svelte";
 import { notice } from "./ui/notice.svelte";
 import ProjectionBanner from "./ui/ProjectionBanner.svelte";
@@ -77,6 +81,7 @@ import { ClosePage, closePublisher } from "./workspace/closePage";
 import { nativeCloseProbe } from "./workspace/nativeCloseProbe";
 import { observeDocText, observeHeads, observeLinks } from "./workspace/observe";
 import { OpenRequests } from "./workspace/openRequests";
+import { readOnlyText } from "./workspace/readOnly";
 import { offersTable, viewChoice } from "./workspace/viewChoice.svelte";
 import { workspace } from "./workspace/workspace.svelte";
 
@@ -92,15 +97,18 @@ const me = $derived({ id: workspace.myId, name: workspace.myName });
 
 // The text editor and Typst's grammar: the main document opens with them.
 activateStartup();
-const mainFile = $derived(workspace.current === "main.typ");
-/** How the open file opens (ADR 0027): the main document is text; another file as Go read it. */
+/** K1, the one « current file »: everything below follows it, never a pick of its own. */
+const file = $derived(workspace.file);
+/** A Typst file (a chapter, or the entry): it shows the entry's preview and offers Present (MF-8). */
+const typst = $derived(file.isEntry || file.kind?.id === LANGUAGE_TYPE);
+/** How the open file opens (ADR 0027): the entry is text; another file as Go read it. */
 const opening = $derived(
-  mainFile
-    ? registry.open(workspace.current, {
-        choice: viewChoice.typeFor(workspace.project, workspace.current),
+  file.isEntry
+    ? registry.open(file.path, {
+        choice: viewChoice.typeFor(workspace.project, file.path),
         content: "text",
       })
-    : workspace.opened?.opening,
+    : file.opening,
 );
 /** The view shown: the one the person switched to (the text of a table), else the default. */
 const shown = $derived(
@@ -116,9 +124,7 @@ const viewerStatus = $derived(shown?.ownStatus === true);
 /** The file's formatting language: its grammar's format entry (EX0c3); undefined is plain text. */
 const lang = $derived(registry.format(opening?.type.grammar));
 /** The text of a file read from the disk, one object per read (a grid keeps its session by it). */
-const openedText = $derived(
-  workspace.opened?.text !== undefined ? { text: workspace.opened.text } : undefined,
-);
+const openedText = $derived(file.text !== undefined ? { text: file.text } : undefined);
 
 /**
  * After a switch of view, the keyboard goes to the view just shown (UX-EX0-4): the editor, or
@@ -137,9 +143,9 @@ function focusShown() {
 
 /** A text file that reads as a table is offered as one (never the main document, so not at start). */
 const offerTable = $derived(
-  !mainFile &&
-    workspace.opened !== undefined &&
-    offersTable(workspace.opened.opening, workspace.opened.text),
+  !file.isEntry &&
+    file.opening !== undefined &&
+    offersTable(file.opening, file.text ?? textOf(file.handle?.doc())),
 );
 /** Opens the current file as a table from now on, on this device. */
 function openAsTable() {
@@ -162,13 +168,16 @@ function showText(offset: number) {
   viewChoice.show(workspace.project, workspace.current, textEditor.id, offset);
   focusShown();
 }
-/** A file whose formats show an item of the `format` location has a bar (L-6); csv, bib, txt none. */
-const hasBar = $derived(mainFile && locationShows("format", { formats: formatsOf(lang) }));
+/**
+ * A file whose formats show an item of the `format` location has a bar (L-6); csv, bib, txt none.
+ * It depends on the language, not on the main file: a Markdown note has its bar too (ED1).
+ */
+const hasBar = $derived(locationShows("format", { formats: formatsOf(lang) }));
 const barVisible = $derived(hasBar && !workspace.big && settings.toolbarVisible(workspace.project));
 const sidebarOpen = $derived(settings.sidebarVisible(workspace.project));
 const previewOpen = $derived(settings.previewVisible(workspace.project));
-/** The main document is presented: its pages are the slides (Present is Typst's, its `when`). */
-const canPresent = $derived(mainFile);
+/** The entry is presented, from any Typst file: its pages are the slides (Present is Typst's). */
+const canPresent = $derived(typst);
 /** The presentation takes the preview's place: it is the one that asks Go for pages. */
 const presenting = $derived(presentSession.current !== undefined);
 
@@ -197,12 +206,12 @@ function togglePreview() {
 }
 
 /** Not in the file yet: shown when saving with Ctrl+S, or when a write failed or has no file to go to. */
-const unsaved = $derived(
-  mainFile &&
-    workspace.dirty &&
-    (settings.saveMode === "manual" ||
-      workspace.projectionFailed ||
-      workspace.notice?.kind === "deleted"),
+const unsaved = $derived(workspace.unsavedOf(file.path));
+/** K8: the one sentence of the file's read-only reason, which the editor and the grid show. */
+const readOnlyMessage = $derived(
+  file.readOnly === undefined
+    ? undefined
+    : readOnlyText(file.readOnly, file.path, workspace.big?.text.length),
 );
 
 $effect(() => {
@@ -225,17 +234,17 @@ $effect(() => {
 
 $effect(() => {
   const view = session.view;
-  const file = workspace.current;
+  const path = file.path;
   const entries = problems.entries;
   if (!view) return;
-  const handle = file === "main.typ" ? workspace.handle : undefined;
+  const handle = file.handle;
   // Anchors are places in the document: resolved once the keys typed since the paint are in it.
   const mark = () => {
     if (view !== session.view) return;
     const doc = handle?.doc();
     const text = view.state.doc.toString();
     const marks = entries
-      .filter((d) => d.file === file && !d.stale)
+      .filter((d) => d.file === path && !d.stale)
       .map((d) => ({
         ...d,
         ...(doc && d.anchor
@@ -257,18 +266,19 @@ $effect(() => {
   untrack(() => void problems.compilerVerified(diagnostics, revision, hashes));
 });
 
-// Projection views announce the active file without publishing main-document cursors. A file
-// name peers would refuse (List does not validate names: NFD, a backslash, hidden characters) is
-// not announced at all, rather than letting peers place this person on main.typ.
+// « Where each person is » is announced on the root's presence, whatever file is shown (K1; ED1
+// K review 2): the root's editor does it when the root is the document shown, else this does; a
+// file document's presence carries only its cursors (editor/presence.ts). A name peers would
+// refuse (List does not validate names: NFD, a backslash, hidden characters) is not announced.
 $effect(() => {
   const handle = workspace.handle;
-  const file = workspace.current;
+  const path = file.path;
   const name = workspace.myName;
-  if (!handle || file === "main.typ" || !validFilePath(file)) return;
+  if (!handle || file.handle === handle || !validFilePath(path)) return;
   const presence = new Presence<CursorState, import("./workspace/workspace.svelte").Doc>({
     handle,
   });
-  presence.start({ initialState: { name, file } });
+  presence.start({ initialState: { name, file: path } });
   const unregister = closePublisher(
     () => presence.stop(),
     () => presence.start({ initialState: presence.getLocalState() }),
@@ -280,6 +290,7 @@ $effect(() => {
         name: p.value.name,
         ...(p.value.file ? { file: p.value.file } : {}),
       })),
+      handle,
     );
   for (const event of ["update", "snapshot", "goodbye", "pruning"] as const)
     presence.on(event, refresh);
@@ -345,7 +356,7 @@ configurePanels({
 });
 
 // A step asked for from the palette belongs to this file and this bar (EX0c3 review).
-$effect(() => noteInsertHost({ file: workspace.current, bar: !!barVisible }));
+$effect(() => noteInsertHost({ file: file.path, bar: !!barVisible }));
 
 // What `when` clauses read (extensions/when.ts): the open file and the panels.
 $effect(() => {
@@ -354,7 +365,7 @@ $effect(() => {
     formats: formatsOf(lang),
     inserts: insertsOf(lang),
     // A big file opens read-only (ADR 0028): the format and Insert commands say so.
-    readOnly: !mainFile || workspace.locked || workspace.big !== undefined,
+    readOnly: !file.handle || file.readOnly !== undefined || workspace.locked,
     hasToolbar: hasBar,
     toolbarVisible: barVisible,
     previewOpen,
@@ -362,8 +373,8 @@ $effect(() => {
     reviewOpen: history.open,
     canPresent,
     canReturn: workspace.canReturn && !workspace.leaving,
-    main: mainFile,
-    text: mainFile || workspace.opened?.text !== undefined,
+    main: file.isEntry,
+    text: file.isEntry || file.text !== undefined || !!file.handle,
   });
 });
 
@@ -391,7 +402,7 @@ $effect(() => {
         profileNativeStage("preview-noteEdit", () => preview.noteEdit(lastChangeSeconds(doc)));
         const text = profileNativeStage("automerge-doc-text", () => doc.text);
         const heads = profileNativeStage("automerge-getHeads", () => A.getHeads(doc).join(","));
-        profileNativeStage("language-didChange", () => language.open("main.typ", text, heads));
+        profileNativeStage("language-didChange", () => language.open(entryPath(), text, heads));
         profileNativeStage("problems-edit", () => problems.edit(text));
       });
       return;
@@ -399,7 +410,7 @@ $effect(() => {
     const doc = handle.doc();
     if (doc) preview.noteEdit(lastChangeSeconds(doc));
     if (doc) {
-      language.open("main.typ", doc.text, A.getHeads(doc).join(","));
+      language.open(entryPath(), doc.text, A.getHeads(doc).join(","));
       problems.edit(doc.text);
     }
   };
@@ -408,11 +419,23 @@ $effect(() => {
   return () => handle.off("change", note);
 });
 
+// Another Typst file shown (a chapter): the language service follows its text, from its own
+// document as it changes, else as read from the disk.
 $effect(() => {
-  const file = workspace.current;
-  const text = workspace.opened?.text;
-  if (file !== "main.typ" && workspace.fileTypeOf(file)?.id === LANGUAGE_TYPE && text !== undefined)
-    language.open(file, text);
+  const path = file.path;
+  if (file.isEntry || file.kind?.id !== LANGUAGE_TYPE) return;
+  const handle = file.handle;
+  if (!handle) {
+    if (file.text !== undefined) language.open(path, file.text);
+    return;
+  }
+  const note = () => {
+    const doc = handle.doc();
+    if (doc) language.open(path, doc.text, A.getHeads(doc).join(","));
+  };
+  untrack(note);
+  handle.on("change", note);
+  return () => handle.off("change", note);
 });
 
 $effect(() => {
@@ -422,7 +445,7 @@ $effect(() => {
     problems.reset();
     language.reset();
     const doc = workspace.handle?.doc();
-    if (doc) language.open("main.typ", doc.text, A.getHeads(doc).join(","));
+    if (doc) language.open(entryPath(), doc.text, A.getHeads(doc).join(","));
   });
   return () => language.stop();
 });
@@ -473,8 +496,6 @@ onMount(() => {
         __inkwellInvite?: (role: string) => Promise<{ refused?: string }>;
       }
     ).__inkwellInvite = (role) => Session.Invite(role);
-    (globalThis as typeof globalThis & { __inkwellTestTable?: () => void }).__inkwellTestTable =
-      () => viewChoice.openAsTable(workspace.project, "main.typ");
     (globalThis as typeof globalThis & { __inkwellSaves?: () => number }).__inkwellSaves = () =>
       saves;
     // What a location shows now, by the registry (EX0c1-E1, E2): its items, or the status bar's.
@@ -524,7 +545,7 @@ onMount(() => {
       return {
         ...(error.message === "disk-full" ? { reason: "disk-full" } : {}),
         ...(error.document && error.document === workspace.handle?.documentId
-          ? { files: ["main.typ"] }
+          ? { files: [entryPath()] }
           : {}),
       };
     },
@@ -615,11 +636,11 @@ onMount(() => {
           streams: WailsSocket.prototype,
           view: () => session.view,
           revision: () => {
-            const doc = workspace.active?.doc();
+            const doc = workspace.file.handle?.doc();
             return doc ? A.getHeads(doc).join(",") : "";
           },
           foreignChange: (before, after) => {
-            const doc = workspace.active?.doc();
+            const doc = workspace.file.handle?.doc();
             if (!doc || !before || !after) return undefined;
             try {
               return A.diff(doc, before.split(","), after.split(",")).map((p) => p.path.join("/"));
@@ -689,71 +710,72 @@ onMount(() => {
       ondefault={showDefault}
     />
     <ProjectionBanner />
-    {#if workspace.tier === "large" && !workspace.big}
-      <Banner role="status">{t("limit.slow")}</Banner>
-    {/if}
+    <LargeFileBanner />
     <ExternalBanner />
+    <FileBanners />
     <PresentBanner />
+    <BannerHost />
     <HistoryBars />
     <main data-el="shell.main">
-      <div class="pane side-source" class:projection={!mainFile}>
-        {#if !mainFile}
-          {#key workspace.current}
-            {#if workspace.opened && shown}
+      <div class="pane side-source" class:projection={!file.isEntry}>
+        {#if workspace.waitingFor !== undefined && file.isEntry}
+          <JoinWaiting />
+        {:else}
+          {#key `${file.path}|${file.handle?.url ?? ""}|${workspace.big ? "big" : ""}`}
+            {#if workspace.big && opening && shown}
+              <!-- A file grown too big to take in (ADR 0028): read from the disk, read-only. -->
               <ViewerHost
                 viewer={shown}
-                opening={workspace.opened.opening}
-                path={workspace.current}
+                {opening}
+                path={file.path}
                 {lang}
                 {me}
-                big={openedText}
-                readOnly
-                readOnlyReason={t("file.readOnly")}
-                failed={workspace.opened.failed}
-                large={workspace.opened.large}
+                big={workspace.big}
                 startOffset={viewChoice.offset}
                 onshowtext={showText}
                 readImage={(path) => workspace.readImage(path)}
               />
-            {:else}
-              <div data-el="shell.file-loading" class="file-view" tabindex="-1" role="status"><h2>{workspace.current}</h2><p>{t("file.loading")}</p></div>
+            {:else if file.handle && opening && shown}
+              <!-- The file's document (the root for the entry, its variant if one is open): editable
+                   unless it has a read-only reason (K8). -->
+              <ViewerHost
+                viewer={shown}
+                {opening}
+                path={file.path}
+                {lang}
+                {me}
+                handle={file.handle}
+                readOnly={file.readOnly !== undefined || workspace.locked}
+                readOnlyReason={readOnlyMessage}
+                startOffset={viewChoice.offset}
+                onshowtext={showText}
+                readImage={(path) => workspace.readImage(path)}
+              />
+            {:else if !file.isEntry && opening && shown}
+              <!-- Shown without a document: too big for one (ADR 0028), at a bound, or not text. -->
+              <ViewerHost
+                viewer={shown}
+                {opening}
+                path={file.path}
+                {lang}
+                {me}
+                big={openedText}
+                readOnly
+                readOnlyReason={readOnlyMessage}
+                failed={file.failed}
+                large={file.large}
+                startOffset={viewChoice.offset}
+                onshowtext={showText}
+                readImage={(path) => workspace.readImage(path)}
+              />
+            {:else if !file.isEntry}
+              <div data-el="shell.file-loading" class="file-view" tabindex="-1" role="status"><h2>{file.path}</h2><p>{t("file.loading")}</p></div>
             {/if}
-          {/key}
-        {:else if workspace.big && opening && shown}
-          {#key workspace.big}
-            <ViewerHost
-              viewer={shown}
-              {opening}
-              path={workspace.current}
-              {lang}
-              {me}
-              big={workspace.big}
-              startOffset={viewChoice.offset}
-              onshowtext={showText}
-              readImage={(path) => workspace.readImage(path)}
-            />
-          {/key}
-        {:else if workspace.waitingFor !== undefined}
-          <JoinWaiting />
-        {:else if workspace.active && opening && shown}
-          {@const active = workspace.active}
-          {#key active.url}
-            <ViewerHost
-              viewer={shown}
-              {opening}
-              path={workspace.current}
-              {lang}
-              {me}
-              handle={active}
-              startOffset={viewChoice.offset}
-              onshowtext={showText}
-              readImage={(path) => workspace.readImage(path)}
-            />
           {/key}
         {/if}
       </div>
       <!-- While the document of a join is waited for there is nothing to preview (PC1b, J-2). -->
-      {#if mainFile && previewOpen && !viewerStatus && !presenting && !workspace.big && workspace.waitingFor === undefined}
+      {#if typst && previewOpen && !viewerStatus && !presenting && !workspace.big && workspace.waitingFor === undefined}
         <div class="pane side-preview">
           <Preview
             onSourceJump={jumpFromPage}
@@ -772,7 +794,6 @@ onMount(() => {
         peerCount={workspace.peers.length}
         editorState={session.state}
         info={workspace.fileInfo}
-        ofMain={mainFile}
         onProblem={jumpToProblem}
         problemsNav
         {unsaved}

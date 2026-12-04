@@ -1,6 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import type { DocHandle } from "@automerge/automerge-repo";
 import { t } from "../i18n";
+import { isFileDoc } from "../store/genesis";
 import { PERSON_COLORS, personIndex } from "../ui/people";
 import { authorActor, type DeviceClaim } from "./log";
 import { actionMessage, type HDoc } from "./types";
@@ -13,6 +14,13 @@ export interface Directory {
   nameOfPeer?: (peer: string) => string | undefined;
   /** Names announced by presence, by peer id. */
   present?: Readonly<Record<string, string>>;
+  /**
+   * A file document's genesis (ED1, decision 7), by its change hash: the history names who added it
+   * (« ajouté par ») by the claim of the actor that created its node in G, the word of that device
+   * as any claim; without a claim it is unknown, as any actor. Only the genesis change gets it,
+   * never another change under the genesis actor (round 3, B3): see {@link sessionAuthor}.
+   */
+  genesis?: { hash: string; claim: DeviceClaim | undefined };
 }
 
 export interface Author {
@@ -46,27 +54,52 @@ export function authorBook(
   return (actor) => {
     let a = cache.get(actor);
     if (a) return a;
-    const claim: DeviceClaim | undefined = known[actor];
-    const peer = claim?.peer;
-    // The name the device gave itself; only without one, what presence or the member list know.
-    const name =
-      claim?.name ||
-      (peer ? dir.present?.[peer] : undefined) ||
-      (peer ? (dir.nameOfPeer?.(peer) ?? undefined) : undefined) ||
-      t("history.someone");
-    const index = personIndex(peer ?? actor);
-    a = {
-      actor,
-      name,
-      index,
-      color: PERSON_COLORS[index - 1] as string,
-      peer,
-      mine: own.has(authorActor(actor)),
-      known: claim !== undefined,
-    };
+    a = authorOf(actor, known[actor], dir, own);
     cache.set(actor, a);
     return a;
   };
+}
+
+/** The author `actor` is by `claim` (the word of its device), with what this device knows. */
+function authorOf(
+  actor: string,
+  claim: DeviceClaim | undefined,
+  dir: Directory,
+  own: ReadonlySet<string>,
+): Author {
+  const peer = claim?.peer;
+  // The name the device gave itself; only without one, what presence or the member list know.
+  const name =
+    claim?.name ||
+    (peer ? dir.present?.[peer] : undefined) ||
+    (peer ? (dir.nameOfPeer?.(peer) ?? undefined) : undefined) ||
+    t("history.someone");
+  const index = personIndex(peer ?? actor);
+  return {
+    actor,
+    name,
+    index,
+    color: PERSON_COLORS[index - 1] as string,
+    peer,
+    mine: own.has(authorActor(actor)),
+    known: claim !== undefined,
+  };
+}
+
+/**
+ * Who made the session `s`: its actor's author in `book`, except a file's genesis on its own (the
+ * session is that one change, found by its hash: ED1 decision 7, round 3 B3), which is whoever
+ * added the file by the claim in G. Any other change under the genesis actor, a derived one
+ * included, is an unclaimed actor's.
+ */
+export function sessionAuthor(
+  book: (actor: string) => Author,
+  s: { id: string; actor: string; from: number; to: number },
+  dir: Directory,
+): Author {
+  const g = dir.genesis;
+  if (!g || s.id !== g.hash || s.from !== s.to) return book(s.actor);
+  return authorOf(s.actor, g.claim, dir, new Set([...(dir.myActors ?? [])].map(authorActor)));
 }
 
 /** The Automerge actor this device writes under in `handle`. */
@@ -76,7 +109,8 @@ export const actorOf = (handle: DocHandle<HDoc>): string | undefined => {
 };
 
 /**
- * Says, in a change of its own (it changes no text), who this device is: its peer and its name.
+ * Says, in a change of its own (it changes no text), who this device is: its peer and its name,
+ * in the root or a file document (K3d).
  * Done once per actor and name; nothing is written when the claim is already right.
  */
 export function claimActor(
@@ -84,8 +118,9 @@ export function claimActor(
   me: { id: string; name: string },
   known: DeviceClaim | undefined,
 ): void {
-  const doc = handle.doc();
-  if (!doc) return;
+  const doc: unknown = handle.doc();
+  // Only into a text document, the root's or a file's (K3d): never G, whose shape has no text.
+  if (!isFileDoc(doc)) return;
   if (known && known.peer === me.id && known.name === me.name) return;
   const message = actionMessage("claim", JSON.stringify({ name: me.name, peer: me.id }));
   // A change with no operation is not carried by every peer: the claim also stamps the time.

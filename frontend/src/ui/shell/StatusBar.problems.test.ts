@@ -56,7 +56,6 @@ const mountBar = (props: Record<string, unknown> = {}) => {
     },
     info: undefined,
     ...rest,
-    ...(ofMain === undefined ? {} : { ofMain }),
   });
 };
 

@@ -23,6 +23,7 @@ const (
 	flagMain  = 1 << 0 // list entry: the project's main document
 	flagBOM   = 1 << 0 // info: the file starts with a byte order mark
 	flagMixed = 1 << 1 // info: the file mixed line endings
+	flagOwned = 1 << 2 // info: Go owns the file (Inkwell wrote it, or the person claimed it)
 )
 
 // EncodeFileList serializes files as the payload of an OpListFiles response:
@@ -70,6 +71,9 @@ type FileInfo struct {
 	// Mixed is true if the file mixed line endings, which saving unifies
 	// into EOL.
 	Mixed bool
+	// Owned is true if Go owns the file: Inkwell wrote it, or the person claimed it
+	// (ED1). A file of the person's that Inkwell never took is not owned.
+	Owned bool
 }
 
 // InfoOf describes how t is stored.
@@ -81,7 +85,7 @@ func InfoOf(t project.Text) FileInfo {
 //
 //	version u8 | flags u8 | eol u8 | len u8 | encoding
 //
-// flags bit 0 is BOM and bit 1 Mixed; eol is 0 LF, 1 CRLF or 2 CR.
+// flags bit 0 is BOM, bit 1 Mixed and bit 2 Owned; eol is 0 LF, 1 CRLF or 2 CR.
 func EncodeFileInfo(i FileInfo) []byte {
 	var flags byte
 	if i.BOM {
@@ -89,6 +93,9 @@ func EncodeFileInfo(i FileInfo) []byte {
 	}
 	if i.Mixed {
 		flags |= flagMixed
+	}
+	if i.Owned {
+		flags |= flagOwned
 	}
 	b := []byte{fileInfoVersion, flags, byte(i.EOL), byte(len(i.Encoding))} // #nosec G115 -- the encoding names are short.
 	return append(b, i.Encoding...)

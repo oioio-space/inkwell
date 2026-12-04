@@ -1,7 +1,6 @@
 // Generated from src/i18n/fr.json by `node scripts/i18n-types.mjs` (frontend/): do not edit (I18N1-a rule I-4).
 /** Each message key and its arguments (src/i18n/index.ts reads it as `MessageKey` and `ArgsOf`). */
 interface InkwellMessageArgs {
-  "file.readOnly": undefined;
   "file.info": undefined;
   "file.loading": undefined;
   "file.unavailable": undefined;
@@ -47,8 +46,7 @@ interface InkwellMessageArgs {
   "error.join": undefined;
   "error.host": undefined;
   "external.message": { name: string | number };
-  "external.integrate": undefined;
-  "external.keep": undefined;
+  "external.open": undefined;
   "external.merged": { count: number };
   "external.locked": undefined;
   "external.view": undefined;
@@ -271,7 +269,6 @@ interface InkwellMessageArgs {
   "sheet.lostEdit": undefined;
   "sheet.undo": undefined;
   "sheet.column": { name: string | number };
-  "sheet.readOnly": undefined;
   "sheet.openAsTable": undefined;
   "sheet.detected": { expected: string | number; found: string | number };
   "sheet.detected.use": { name: string | number };
@@ -451,7 +448,6 @@ interface InkwellMessageArgs {
   "preview.fail.retry": undefined;
   "preview.fail.internal": undefined;
   "preview.jump.unknown": undefined;
-  "preview.jump.otherFile": { file: string | number; line: string | number };
   "problems.label": undefined;
   "problems.none": undefined;
   "problems.errors": { count: number };
@@ -558,6 +554,9 @@ interface InkwellMessageArgs {
   "people.admin.only": undefined;
   "people.empty": undefined;
   "access.reader": undefined;
+  "readOnly.rightsUnknown": undefined;
+  "readOnly.suspended": undefined;
+  "readOnly.malformed": undefined;
   "access.suspended": { name: string | number; time: string | number };
   "access.suspended.at": { time: string | number };
   "access.suspended.by": undefined;
@@ -914,4 +913,23 @@ interface InkwellMessageArgs {
   "desktop.feature.1": undefined;
   "desktop.feature.2": undefined;
   "desktop.feature.3": undefined;
+  "files.bound.nodes": { name: string | number };
+  "files.bound.chars": { name: string | number };
+  "files.homonym": { name: string | number; theirs: string | number };
+  "files.diverged": { name: string | number };
+  "files.kept": { name: string | number };
+  "files.invalid": { name: string | number };
+  "files.unnamed": { name: string | number };
+  "versions.keepMine": undefined;
+  "versions.keepProject": undefined;
+  "versions.share": undefined;
+  "banners.more.question": { count: number };
+  "banners.more.other": { count: number };
+  "banners.list": undefined;
+  "files.aside.changed": { name: string | number };
+  "files.aside.taken": { aside: string | number };
+  "files.aside.notHers": { name: string | number };
+  "files.aside.failed": { name: string | number };
+  "files.aside.moved": { name: string | number; aside: string | number };
+  "history.added": { name: string | number };
 }

@@ -1,0 +1,94 @@
+# ED1 code mutants (gates/ED1.toml, criterion « code-mutants »): each breaks one rule of
+# docs/plans/2026-12-03-ed1-edit-any-file.md. The gate applies it in a copy of frontend/ (anchor found exactly once in
+# its file, replacement different) and requires the ED1- tests to fail, its own rule's test among them.
+
+[[mutant]]
+id = "M1"
+rule = "ED-1: a random genesis actor"
+file = "frontend/src/store/genesis.ts"
+anchor = "const actor = toHex(fileActor(projectId));"
+replacement = "const actor = toHex(crypto.getRandomValues(new Uint8Array(16)));"
+
+[[mutant]]
+id = "M2"
+rule = "ED-1: the genesis actor kept for the next change (the handle's document takes aF)"
+file = "frontend/src/store/genesis.ts"
+anchor = "if (stored) handle.update((d) => A.merge(d, stored));"
+replacement = "handle.update((d) => A.merge(A.load<T>(g.change, { actor: g.actor }), stored ? A.merge(d, stored) : d));"
+
+[[mutant]]
+id = "M3"
+rule = "ED-2: opening a file publishes it"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    this.#opened = opened;\n"
+replacement = "    this.#opened = opened;\n    opened.stage = \"claim\";\n    void this.#enqueue(() => this.#publish(opened));\n"
+
+[[mutant]]
+id = "M4"
+rule = "ED-3: the node is written in G before ClaimText"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    const claimed = await this.#claim(o);"
+replacement = "    this.#writeNode(o);\n    const claimed = await this.#claim(o);"
+
+[[mutant]]
+id = "M5"
+rule = "ED-4: any document is admitted"
+file = "frontend/src/net/scope.ts"
+anchor = "has = (id: string): boolean => this.#ids.has(id);"
+replacement = "has = (id: string): boolean => id.length > 0;"
+
+[[mutant]]
+id = "M6"
+rule = "ED-5: no anchor check"
+file = "frontend/src/net/admission.ts"
+anchor = "      if ((c.deps.length === 0 || c.actor === anchor.actor) && !anchor.isGenesis(c)) return true;"
+replacement = "      if (c.deps.length < 0) return true;"
+
+[[mutant]]
+id = "M7"
+rule = "ED-6: find without shareConfigChanged"
+file = "frontend/src/net/scope.ts"
+anchor = "  repo.shareConfigChanged();"
+replacement = "  void repo;"
+
+[[mutant]]
+id = "M8"
+rule = "ED-7: the projection is bound to the open file only"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    for (const [url, path] of want) {"
+replacement = "    for (const [url, path] of want) {\n      if (path !== this.current && !this.#bound.has(url)) continue;"
+
+[[mutant]]
+id = "M9"
+rule = "ED-8: the outside-edit merge runs for the open file only"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    sync.notify(path);"
+replacement = "    if (path === this.current) sync.notify(path);"
+
+[[mutant]]
+id = "M10"
+rule = "ED-17: a reader's outside edit is merged"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    if (this.#o.locked() || d) {"
+replacement = "    if (d) {"
+
+[[mutant]]
+id = "M11"
+rule = "ED-14: her own file suffixed instead of the winning node"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "        // ED-14: her own published file keeps the plain path on her device.\n        want.set(holding.url, holding.plain);"
+replacement = "        continue;\n        want.set(holding.url, holding.plain);"
+
+[[mutant]]
+id = "M12"
+rule = "ED-15: same bytes suffixed, not adopted in place"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (g && g.url === winner.url && text !== undefined) {"
+replacement = "if (g && g.url === winner.url && text !== undefined && false) {"
+
+[[mutant]]
+id = "M13"
+rule = "ED-17: promotion publishes a kept-unshared file"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    for (const d of this.#diverged.values()) if (d.kept) d.canShare = !this.#o.locked();"
+replacement = "    for (const [p, d] of this.#diverged) if (d.kept && !this.#o.locked()) void this.share(p);"

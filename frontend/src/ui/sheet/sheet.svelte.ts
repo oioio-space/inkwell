@@ -31,6 +31,7 @@ import {
 import { compileQuery, type QuerySpec } from "../../editor/search/query";
 import { megabytesOf, t } from "../../i18n";
 import { MAX_GROWN_CHARS } from "../../store/limits";
+import { readOnlyText } from "../../workspace/readOnly";
 
 /** A cell of the grid: `r` counts data rows as displayed (after sort and filter), `c` columns. */
 export interface Pos {
@@ -85,6 +86,11 @@ export interface SheetOptions {
   locked?: () => boolean;
   /** Why the sheet is read-only when it is not the person's role (a file this version only shows). */
   readOnlyReason?: string;
+  /**
+   * Whether a banner of the host says why the file is read-only (`statedByHost`, UX-5-1): read
+   * live; a refused edit then shows no toast saying it a second time (UX-5-3).
+   */
+  stated?: () => boolean;
   /** Record/column coordinates of a cell in a locked zone (ADR 0022). */
   isLocked?: (record: number, col: number) => boolean;
   /**
@@ -109,6 +115,8 @@ const MAX_WIDTH = 5000;
 export interface Notice {
   text: string;
   action?: { label: string; run: () => void };
+  /** A refused edit of a read-only sheet: it holds only while the sheet is read-only. */
+  refusal?: true;
 }
 
 /**
@@ -135,7 +143,19 @@ export class SheetController {
   remotes = $state.raw<Remote[]>([]);
   /** Cells that another person (or the disk) changed lately, as "record:col". */
   changed = $state.raw<ReadonlySet<string>>(new Set());
-  notice = $state.raw<Notice | undefined>();
+  #notice = $state.raw<Notice | undefined>();
+  /**
+   * The toast. A read-only refusal is shown only while the sheet stays read-only and the host does
+   * not say why already (UX-5-3): made a writer again, it is gone.
+   */
+  get notice(): Notice | undefined {
+    const n = this.#notice;
+    if (n?.refusal && (!this.readOnly || this.opts.stated?.() === true)) return undefined;
+    return n;
+  }
+  set notice(n: Notice | undefined) {
+    this.#notice = n;
+  }
   /** A paste waiting for the person's yes (more than 1 000 cells). */
   pending = $state.raw<{ rows: string[][]; at: Pos } | undefined>();
   /** Quoting oddities in the file, found when idle (never repaired). */
@@ -193,11 +213,14 @@ export class SheetController {
     this.tick;
     return this.opts.readOnly === true || this.opts.locked?.() === true || this.doc.tooBig;
   }
-  /** Why the sheet cannot be edited: the file is too big, the given reason, or the person may only read. */
+  /**
+   * Why the sheet cannot be edited: the file is too big, the given reason, or the person may only
+   * read; each the one sentence of K8's table (ED1 K review 11).
+   */
   get readOnlyText(): string {
     this.tick;
-    if (!this.doc.tooBig) return this.opts.readOnlyReason ?? t("sheet.readOnly");
-    return t("limit.tooBig", { size: megabytesOf(this.model.text.length) });
+    if (!this.doc.tooBig) return this.opts.readOnlyReason ?? readOnlyText("reader", "");
+    return readOnlyText("tooBig", "", this.model.text.length);
   }
   /** Displayed data rows. */
   get rowCount(): number {
@@ -654,7 +677,9 @@ export class SheetController {
   }
 
   #refuse() {
-    this.notice = { text: this.readOnly ? this.readOnlyText : t("sheet.locked") };
+    this.notice = this.readOnly
+      ? { text: this.readOnlyText, refusal: true }
+      : { text: t("sheet.locked") };
   }
 
   /** Enter and Tab outside an edit: the next cell, cycling inside a multi-cell selection. */

@@ -151,14 +151,14 @@ func TestFileInfoStrictness(t *testing.T) {
 	}
 	rejectsEveryPrefixAndExtension(t, "file info", enc, func(b []byte) error { _, err := bridge.DecodeFileInfo(b); return err })
 	// The longest-lived corner: no encoding name at all, and each flag alone.
-	for _, i := range []bridge.FileInfo{{}, {BOM: true}, {Mixed: true}, {EOL: project.CR}, {EOL: project.LF}} {
+	for _, i := range []bridge.FileInfo{{}, {BOM: true}, {Mixed: true}, {Owned: true}, {EOL: project.CR}, {EOL: project.LF}} {
 		got, err := bridge.DecodeFileInfo(bridge.EncodeFileInfo(i))
 		if err != nil || got != i {
 			t.Errorf("round trip of %+v = %+v, %v", i, got, err)
 		}
 	}
 	for name, wire := range map[string][]byte{
-		"unknown flag":  {1, 4, 0, 0},
+		"unknown flag":  {1, 8, 0, 0},
 		"mixed EOL":     {1, 0, byte(project.Mixed), 0},
 		"eol past CR":   {1, 0, byte(project.CR) + 1, 0},
 		"wrong version": {2, 0, 0, 0},
@@ -353,16 +353,20 @@ func TestReferencedAndSmallPayloads(t *testing.T) {
 	if _, _, err := bridge.DecodeBlobInfo(huge); !errors.Is(err, bridge.ErrMalformed) {
 		t.Errorf("DecodeBlobInfo(size 2^63) = %v, want ErrMalformed", err)
 	}
-	res := bridge.EncodeTreeResult(41)
+	refused := []project.Rejection{{Path: "CON.md", Reason: project.RejectName}, {Path: "a.md", Reason: project.RejectTaken}}
+	res := bridge.EncodeTreeResult(refused)
 	rejectsEveryPrefixAndExtension(t, "tree result", res, func(b []byte) error { _, err := bridge.DecodeTreeResult(b); return err })
-	if n, err := bridge.DecodeTreeResult(res); err != nil || n != 41 {
-		t.Errorf("DecodeTreeResult = %d, %v", n, err)
+	if got, err := bridge.DecodeTreeResult(res); err != nil || !slices.Equal(got, refused) {
+		t.Errorf("DecodeTreeResult = %v, %v", got, err)
 	}
-	if n, _ := bridge.DecodeTreeResult(bridge.EncodeTreeResult(math.MaxUint32 + 5)); n != math.MaxUint32 {
-		t.Errorf("EncodeTreeResult(over uint32) decodes to %d, want it clamped to %d", n, uint32(math.MaxUint32))
-	}
-	if n, _ := bridge.DecodeTreeResult(bridge.EncodeTreeResult(-3)); n < 0 {
-		t.Errorf("EncodeTreeResult(-3) decodes to %d, want a non-negative count", n)
+	for _, bad := range [][]byte{
+		{1, 0, 0, 0, 1, 9, 0, 1, 'a'},        // an unknown reason
+		{1, 0, 0, 0, 1, 1, 0, 1, 0xff},       // a path that is not UTF-8
+		{1, 0xff, 0xff, 0xff, 0xff, 1, 0, 0}, // a count the payload cannot hold
+	} {
+		if _, err := bridge.DecodeTreeResult(bad); !errors.Is(err, bridge.ErrMalformed) {
+			t.Errorf("DecodeTreeResult(%x) = %v, want ErrMalformed", bad, err)
+		}
 	}
 }
 

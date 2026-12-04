@@ -9,6 +9,7 @@ import { withMutant } from "../mutant";
 import { encodeEnvelope, encodeRoles, Kind } from "../net/envelope";
 import { type SocketLike, WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
 import { workspace } from "../workspace/workspace.svelte";
+import { renderWithHost } from "./banners/withHost";
 import Editor from "./Editor.svelte";
 import { session } from "./editorSession.svelte";
 import { notice } from "./notice.svelte";
@@ -163,14 +164,14 @@ describe("W58a access (N-3)", () => {
 
   it("W58a not a member: read-only, one sentence", async () => {
     await readOnlyChecks(workspace, "notNamed");
-    const host = render(AccessBanner, {});
+    const host = renderWithHost(AccessBanner, {});
     const banner = host.querySelector("[data-testid=access-banner]");
     expect(banner && text(banner)).toBe(fr["foreign.notNamed"]);
   });
 
   it("W58a removed: its own sentence", async () => {
     await readOnlyChecks(workspace, "removed");
-    const host = render(AccessBanner, {});
+    const host = renderWithHost(AccessBanner, {});
     const banner = host.querySelector("[data-testid=access-banner]");
     expect(banner && text(banner)).toBe(fr["foreign.removed"]);
     expect([...host.querySelectorAll("button")].map(text)).toEqual([
@@ -181,11 +182,11 @@ describe("W58a access (N-3)", () => {
 
   it("W58a a member sees no foreign action", async () => {
     await arm(workspace, "member", "writer");
-    const host = render(AccessBanner, {});
+    const host = renderWithHost(AccessBanner, {});
     expect(host.querySelector("button")).toBeNull();
     await arm(workspace, "member", "reader");
     expect(workspace.access).toBe("reader");
-    expect(render(AccessBanner, {}).querySelector("button")).toBeNull();
+    expect(renderWithHost(AccessBanner, {}).querySelector("button")).toBeNull();
   });
 
   it("W58a mutant N-3 access is caught", async () => {
@@ -240,7 +241,7 @@ describe("W58a the lock at start (N-3)", () => {
     await arm(workspace, "member", undefined, false);
     const asked = workspace.refreshStanding();
     const view = mountEditor(Component);
-    const banner = render(AccessBanner, {});
+    const banner = renderWithHost(AccessBanner, {});
     flushSync();
     lockedChecks(view, "N-3 lock before the rights");
     expect(banner.querySelector("[data-testid=access-banner]"), "no banner flashes").toBeNull();
@@ -264,7 +265,7 @@ describe("W58a the lock at start (N-3)", () => {
     vi.mocked(Session.Standing).mockImplementation((async () => standingNow) as never);
     await arm(workspace, "notNamed");
     const view = mountEditor(Editor);
-    const banner = render(AccessBanner, {});
+    const banner = renderWithHost(AccessBanner, {});
     lockedChecks(view, "N-3 not a member stays locked");
     expect(banner.querySelector("[data-testid=access-banner]")?.textContent).toBe(
       fr["foreign.notNamed"],
@@ -402,7 +403,7 @@ describe("W58a standing and the share dialog (N-1)", () => {
   it("W58a ask for an invitation opens the join dialog", async () => {
     await arm(workspace, "notNamed");
     const onAsk = vi.fn();
-    const banner = render(AccessBanner, { onAsk });
+    const banner = renderWithHost(AccessBanner, { onAsk });
     click(button(banner, fr["foreign.ask"]));
     expect(onAsk).toHaveBeenCalledTimes(1);
     const dialog = render(ShareDialog, { open: true });

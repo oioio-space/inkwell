@@ -46,7 +46,7 @@ const next = () => {
       </span>
     </button>
   {/if}
-{:else if bar.ofMain && preview.hasResult}
+{:else if preview.hasResult}
   <MenuButton data-el="status.problems-menu" bind:open up align="end" width={460} label={t("problems.label")} name={`${t("problems.label")} : ${name}`}>
     {#snippet trigger()}
       <span class="problems" data-testid="problems" data-errors={preview.errors} data-warnings={preview.warnings}>

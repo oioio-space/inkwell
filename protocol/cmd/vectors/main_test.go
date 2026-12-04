@@ -17,9 +17,10 @@ import (
 const casesSHA256 = "08e47a36d9aead288664930505584f353fff113ab854f2800db1e4f5b3540450"
 
 // notGenerated lists the committed files that this generator does not produce:
-// repo.json comes from cmd/repo-vectors (Node), policy.json is kept by hand
-// while the policy codec is absent (generators bullet of docs/protocol/spec.md).
-var notGenerated = []string{"repo.json", "policy.json"}
+// repo.json and filegenesis.json come from cmd/repo-vectors (Node: they need
+// Automerge, which no Go code imports), policy.json is kept by hand while the
+// policy codec is absent (generators bullet of docs/protocol/spec.md).
+var notGenerated = []string{"repo.json", "filegenesis.json", "policy.json"}
 
 // TestGenerateMatchesCommittedCorpus proves the rule of docs/protocol/spec.md,
 // section "Générateurs": the committed vectors/*.json are exactly what

@@ -77,6 +77,8 @@ export class SimNet {
   #links = new Map<string, number>(); // "a|b" → epoch
   #epoch = 0;
   #inFlight = 0;
+  #delivered = 0; // messages handed over, all time: settle's budget counts from its start
+  #pending = new Map<string, number>(); // "kind from→to" → in flight, named when a budget is spent
   #roles = new Map<string, Role>();
   #known = new Map<string, Known>(); // device → attestations it holds
   #revoked = new Map<string, Map<string, boolean>>(); // device → writers it knows lost write access → removed from the project too
@@ -171,13 +173,11 @@ export class SimNet {
     const key = SimNet.#key(from, to);
     const epoch = this.#links.get(key);
     if (epoch === undefined) return;
-    this.#inFlight++;
     // Async but ordered per link: macrotasks run FIFO.
-    setTimeout(() => {
-      this.#inFlight--;
+    this.#post(`message ${from}→${to}`, () => {
       if (this.#links.get(key) === epoch)
         this.#sockets.get(to)?.deliver(Kind.Message, from, payload);
-    }, 0);
+    });
   }
 
   /**
@@ -185,11 +185,9 @@ export class SimNet {
    * for a frame that was already on its way when the member was removed.
    */
   inject(to: string, from: string, payload: Uint8Array): void {
-    this.#inFlight++;
-    setTimeout(() => {
-      this.#inFlight--;
-      this.#sockets.get(to)?.deliver(Kind.Message, from, payload);
-    }, 0);
+    this.#post(`injected ${from}→${to}`, () =>
+      this.#sockets.get(to)?.deliver(Kind.Message, from, payload),
+    );
   }
 
   /** Go signs the heads of a writer and gossips them; it refuses anyone else. */
@@ -213,15 +211,54 @@ export class SimNet {
     if (this.#sockets.get(s.peer) === s) this.#sockets.delete(s.peer);
   }
 
-  /** Resolves once nothing has been in flight for a few event-loop turns. */
-  async settle(maxMs = 5000): Promise<void> {
-    const deadline = Date.now() + maxMs;
+  /**
+   * Resolves once nothing has been in flight for `quietSteps` event-loop steps in a row
+   * (method v2 rule 16: a budget of steps and messages, never the clock, so a loaded
+   * machine only makes each step slower). Throws, naming what is still in flight, once
+   * more than `maxMessages` messages were delivered since the call: a traffic that never
+   * ends. With `maxSteps`, also throws once that many steps passed without the network
+   * being quiet: a test's explicit bound on what a traffic may cost. Returns the messages
+   * delivered and the steps taken.
+   */
+  async settle({
+    maxMessages = 20_000,
+    quietSteps = 5,
+    maxSteps = Number.POSITIVE_INFINITY,
+  } = {}): Promise<{ messages: number; steps: number }> {
+    const start = this.#delivered;
     let quiet = 0;
-    while (quiet < 5) {
-      if (Date.now() > deadline) throw new Error("network did not settle");
+    let steps = 0;
+    while (quiet < quietSteps) {
+      const over =
+        this.#delivered - start > maxMessages
+          ? `over ${maxMessages} messages delivered`
+          : steps >= maxSteps
+            ? `not quiet after ${maxSteps} steps`
+            : undefined;
+      if (over) {
+        const inFlight = [...this.#pending].map(([k, n]) => `${k} ×${n}`).join(", ");
+        throw new Error(`network did not settle: ${over}; in flight: ${inFlight}`);
+      }
+      // A step lets every queued delivery and the repos' own timers run.
       await new Promise((r) => setTimeout(r, 10));
+      steps++;
       quiet = this.#inFlight === 0 ? quiet + 1 : 0;
     }
+    return { messages: this.#delivered - start, steps };
+  }
+
+  /** Queues one delivery as a macrotask (FIFO, so ordered per link) and counts it. */
+  #post(label: string, deliver: () => void): void {
+    this.#inFlight++;
+    this.#pending.set(label, (this.#pending.get(label) ?? 0) + 1);
+    setTimeout(() => {
+      this.#inFlight--;
+      const n = (this.#pending.get(label) ?? 1) - 1;
+      if (n === 0) this.#pending.delete(label);
+      else this.#pending.set(label, n);
+      this.#delivered++;
+      deliver();
+    }, 0);
   }
 
   // — Go's side —
@@ -265,11 +302,9 @@ export class SimNet {
     const have = known.get(key)?.heads.heads.join();
     if (have === heads.heads.join()) return;
     known.set(key, { signer, heads });
-    this.#inFlight++;
-    setTimeout(() => {
-      this.#inFlight--;
-      this.#sockets.get(holder)?.deliver(Kind.Attested, signer, encodeHeads(heads));
-    }, 0);
+    this.#post(`attested ${signer}→${holder}`, () =>
+      this.#sockets.get(holder)?.deliver(Kind.Attested, signer, encodeHeads(heads)),
+    );
   }
 
   #learnRevoked(member: string, peer: string, removed: boolean): void {

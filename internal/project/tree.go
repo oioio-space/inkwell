@@ -83,10 +83,30 @@ func (e TreeEntry) ref() string {
 type Rejection struct {
 	// Path is the path as given, which may be hostile: log it only quoted.
 	Path string
+	// Reason is the class of the refusal, the fact the webview acts on.
+	Reason RejectReason
 	// Err explains the refusal; it wraps [ErrInvalidName] for a bad name and
 	// [ErrTreeConflict] for a collision.
 	Err error
 }
+
+// RejectReason classes the refusal of a tree entry for the webview (ED1 round 4,
+// rule B4: Go's results are facts). The values cross the bridge: they are
+// stable.
+type RejectReason uint8
+
+// The reasons.
+const (
+	// RejectName is a path the tree's own rules refuse: a name that is not
+	// portable, a tree too deep, a collision once case is ignored, a file where
+	// a folder is needed ([checkTree]). Sending it again changes nothing.
+	RejectName RejectReason = 1
+	// RejectTaken is a path where a file or folder of the user is, which
+	// Inkwell did not write.
+	RejectTaken RejectReason = 2
+	// RejectDisk is a failure of the disk for that entry.
+	RejectDisk RejectReason = 3
+)
 
 // ErrTreeConflict is wrapped by the [Rejection] of an entry that collides with
 // another: the same name once case and normalization are ignored, or a file
@@ -117,11 +137,11 @@ func checkTree(entries []TreeEntry) (accepted []TreeEntry, rejected []Rejection)
 	seats := map[string]seat{}
 	for _, e := range sorted {
 		if err := checkEntry(e); err != nil {
-			rejected = append(rejected, Rejection{Path: e.Path, Err: err})
+			rejected = append(rejected, Rejection{Path: e.Path, Reason: RejectName, Err: err})
 			continue
 		}
 		if err := claim(seats, e); err != nil {
-			rejected = append(rejected, Rejection{Path: e.Path, Err: err})
+			rejected = append(rejected, Rejection{Path: e.Path, Reason: RejectName, Err: err})
 			continue
 		}
 		accepted = append(accepted, e)
@@ -230,7 +250,11 @@ func (p *Project) ApplyTree(entries []TreeEntry) (TreeResult, error) {
 	errs := p.moveRenamed(next)
 	for _, e := range accepted {
 		if err := p.apply(e); err != nil {
-			res.Rejected = append(res.Rejected, Rejection{Path: e.Path, Err: err})
+			reason := RejectDisk
+			if errors.Is(err, ErrTreeConflict) || errors.Is(err, ErrLink) {
+				reason = RejectTaken // a file, folder or link of the user's is in the way
+			}
+			res.Rejected = append(res.Rejected, Rejection{Path: e.Path, Reason: reason, Err: err})
 			delete(next, e.Path)
 			continue
 		}
@@ -422,6 +446,142 @@ func (p *Project) Claim(rel, sum string) error {
 	}
 	p.claimed[rel] = true
 	return p.record(rel, sum, nil)
+}
+
+// ClaimText takes the text file rel into the project, for a document of its own
+// (ED1 rule ED-3): the user changed it in Inkwell, so its genesis is about to be
+// published. sum is the SHA-256 of the text the genesis holds, as
+// [Project.ReadProjectText] decoded it (UTF-8, LF), and point the file's sync
+// point, the genesis heads (required). The claim fails with [ErrExternalEdit],
+// and the file stays the user's, if the file no longer decodes to that text:
+// it changed since it was read, and the webview reads it again as an outside
+// edit. Unlike [Project.Claim], the file is not marked as the user's: from now
+// on its content is the document's, which the tree names, so a tree may move it
+// under the hash check (ED-14, « Prendre la leur »).
+func (p *Project) ClaimText(rel string, sum [32]byte, point []byte) error {
+	if len(point) == 0 {
+		return fmt.Errorf("%w: empty", ErrSyncPoint)
+	}
+	if err := checkSyncPoint(point); err != nil {
+		return err
+	}
+	if err := ValidatePath(rel); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotOwned, err)
+	}
+	if !listedPath(rel) {
+		return fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if exists, err := p.regular(rel); err != nil {
+		return err
+	} else if !exists {
+		return fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
+	}
+	raw, err := readText(p.root, rel, store.MaxValue)
+	if err != nil {
+		return err
+	}
+	t, err := Decode(raw)
+	if err != nil {
+		return fmt.Errorf("project: %s: %w", rel, err)
+	}
+	if sha256.Sum256([]byte(t.Body)) != sum {
+		return fmt.Errorf("%w: %q changed since it was read", ErrExternalEdit, rel)
+	}
+	return p.record(rel, hashOf(raw), point)
+}
+
+// AsideOutcome is what [Project.SetAside] did, the fact the webview acts on.
+// The values cross the bridge: they are stable.
+type AsideOutcome uint8
+
+// maxAsideNames is the last n of [SuffixedName] that [Project.SetAside] tries.
+const maxAsideNames = 99
+
+// The outcomes.
+const (
+	// AsideChanged: the file changed since it was read; nothing moved.
+	AsideChanged AsideOutcome = 0
+	// AsideMoved: the file is at the aside name.
+	AsideMoved AsideOutcome = 1
+	// AsideTaken: none of the 99 names « stem (tag).ext », « stem (tag 2).ext » …
+	// is free; nothing moved.
+	AsideTaken AsideOutcome = 2
+	// AsideNotHers: Go owns the file; nothing moved.
+	AsideNotHers AsideOutcome = 3
+)
+
+// SetAside moves the user's text file rel to the first free of
+// [SuffixedName](rel, tag, n), n = 1..99, that Go does not own (compared by
+// [CollisionKey]) and that is a valid listed path, if rel still decodes to the text
+// whose SHA-256 is sum (ED1 rule ED-14, « Prendre la leur » on a file of hers
+// that no document holds). Go owns neither path, before or after: the file
+// stays the user's, unshared, under its new name. It returns what it did and
+// the name it used (the first candidate when none is free), the only facts the
+// webview acts on; nothing changed unless the outcome is [AsideMoved]. It
+// fails for an invalid or unlisted path or tag, an absent file, or a failure
+// of the disk.
+func (p *Project) SetAside(rel, tag string, sum [32]byte) (AsideOutcome, string, error) {
+	first := SuffixedName(rel, tag, 1)
+	if first == "" {
+		return 0, "", fmt.Errorf("%w: no aside name for %d bytes", ErrNotOwned, len(rel))
+	}
+	for _, r := range []string{rel, first} {
+		if err := ValidatePath(r); err != nil {
+			return 0, "", fmt.Errorf("%w: %w", ErrNotOwned, err)
+		}
+		if !listedPath(r) {
+			return 0, "", fmt.Errorf("project: %s: %w", r, fs.ErrNotExist)
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ownsRel := p.m.Files[rel]
+	if ownsRel {
+		return AsideNotHers, first, nil // Inkwell's file: the tree moves it, under the hash check
+	}
+	ownedKeys := make(map[string]struct{}, len(p.m.Files))
+	for f := range p.m.Files {
+		ownedKeys[CollisionKey(f)] = struct{}{}
+	}
+	if exists, err := p.regular(rel); err != nil {
+		return 0, first, err
+	} else if !exists {
+		return 0, first, fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
+	}
+	raw, err := readText(p.root, rel, store.MaxValue)
+	if err != nil {
+		return 0, first, err
+	}
+	t, err := Decode(raw)
+	if err != nil {
+		return 0, first, fmt.Errorf("project: %s: %w", rel, err)
+	}
+	if got := sha256.Sum256([]byte(t.Body)); got != sum {
+		return AsideChanged, first, nil // changed since it was read: it stays where it is
+	}
+	for n := 1; n <= maxAsideNames; n++ {
+		dst := SuffixedName(rel, tag, n)
+		if dst == "" {
+			break
+		}
+		if _, owned := ownedKeys[CollisionKey(dst)]; owned {
+			continue // Inkwell's file is never replaced, nor is its name taken
+		}
+		if ValidatePath(dst) != nil || !listedPath(dst) {
+			continue // not a name the project can hold or list: never used
+		}
+		err := p.renameNoReplace(rel, dst)
+		if errors.Is(err, fs.ErrExist) {
+			continue // taken, or something appeared there meanwhile: the next name
+		}
+		if err != nil {
+			return 0, dst, fmt.Errorf("project: move %q: %w", rel, err)
+		}
+		return AsideMoved, dst, nil
+	}
+	return AsideTaken, first, nil
 }
 
 // BlobPaths returns the paths where the current tree lists the blob hash, in

@@ -30,32 +30,29 @@ test("FM-OPEN-1 FM-OPEN-2 FM-OPEN-3: sidebar opens each projection and names the
       await page.locator(`[data-path="${name}"]`).click();
       await expect(page.locator(".ttl small")).toHaveText(name);
       await expect(page.locator(`[data-path="${name}"]`)).toHaveAttribute("aria-current", "page");
+      // ED1: every text file opens editable, the grid included; opening shares nothing (ED-2).
       if (name.endsWith(".csv")) {
-        await expect(page.getByRole("grid")).toHaveAttribute("aria-readonly", "true");
+        await expect(page.getByRole("grid")).toHaveAttribute("aria-readonly", "false");
         await expect(page.getByRole("grid")).toContainText("Apple");
         for (const colorScheme of ["light", "dark"] as const) {
           await page.emulateMedia({ colorScheme });
-          await page.screenshot({ path: info.outputPath(`files-readonly-${colorScheme}.png`) });
+          await page.screenshot({ path: info.outputPath(`files-editable-${colorScheme}.png`) });
         }
         await page.emulateMedia({ colorScheme: "light" });
       } else if (typeof text === "string") {
         await expect(editor(page)).toContainText(text);
-        await expect(editor(page)).toHaveAttribute("aria-readonly", "true");
-        await editor(page).click();
-        await page.keyboard.type("MUTATION");
-        await expect(editor(page)).not.toContainText("MUTATION");
+        await expect(editor(page)).not.toHaveAttribute("aria-readonly", "true");
       } else if (name.endsWith(".png")) {
         await expect(page.getByRole("img", { name })).toBeVisible();
       } else {
         await expect(page.getByText("Aucun aperçu pour ce type de fichier.")).toBeVisible();
       }
-      // Every text, the grid included, carries the wording of design §4.16 / spec §6.6.
-      if (typeof text === "string")
-        await expect(
-          page.getByText("Dans cette version, ce fichier s'affiche en lecture seule", {
-            exact: true,
-          }),
-        ).toBeVisible();
+      // The read-only wording of lot G-0a is gone: ED1 replaces it (design §4.16, spec §6.6).
+      await expect(
+        page.getByText("Dans cette version, ce fichier s'affiche en lecture seule", {
+          exact: true,
+        }),
+      ).toHaveCount(0);
     }
     // Edited, then deleted outside Inkwell while open (design §4.16): the view follows the
     // disk, then a toast says the file is gone and the main document comes back.

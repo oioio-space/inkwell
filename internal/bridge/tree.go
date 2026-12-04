@@ -119,12 +119,21 @@ func DecodeTree(b []byte) ([]project.TreeEntry, error) {
 
 // EncodeTreeResult serializes the payload of an OpTree response:
 //
-//	version u8 | rejected u32
+//	version u8 | count u32 | count × (reason u8 | length u16 | path)
 //
-// rejected is the number of entries Go refused (hostile or colliding names).
-func EncodeTreeResult(rejected int) []byte {
-	b := []byte{treeVersion}
-	return binary.BigEndian.AppendUint32(b, uint32(min(rejected, math.MaxUint32))) // #nosec G115 -- clamped.
+// one record per entry Go refused, with its [project.RejectReason]: the
+// webview takes each as a fact (ED1 round 4) and never sends that entry again.
+// A path longer than a u16 cannot be a refused entry's (tree paths are at most
+// [project.MaxPathLen] bytes); it is cut, which the decoder never sees.
+func EncodeTreeResult(rejected []project.Rejection) []byte {
+	b := binary.BigEndian.AppendUint32([]byte{treeVersion}, uint32(min(len(rejected), math.MaxUint32))) // #nosec G115 -- clamped.
+	for _, r := range rejected {
+		pth := r.Path[:min(len(r.Path), math.MaxUint16)]
+		b = append(b, byte(r.Reason))
+		b = binary.BigEndian.AppendUint16(b, uint16(len(pth))) // #nosec G115 -- cut above.
+		b = append(b, pth...)
+	}
+	return b
 }
 
 // DecodeReferenced parses the data built by [EncodeReferenced].

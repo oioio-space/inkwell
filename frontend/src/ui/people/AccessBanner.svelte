@@ -1,7 +1,7 @@
 <script lang="ts">
 import { t, uiLocale } from "../../i18n";
 import { workspace } from "../../workspace/workspace.svelte";
-import Banner from "../Banner.svelte";
+import { useBanner } from "../banners/banners.svelte";
 import TakeOverDialog from "./TakeOverDialog.svelte";
 
 /**
@@ -43,25 +43,37 @@ const text = $derived.by(() => {
     : "";
   return t("access.suspended", { name, time: at ? t("access.suspended.at", { time: at }) : "" });
 });
+
+// Who cannot edit is told why and how to come back: a state that blocks writing (L-8), by the banner host.
+useBanner("access", "blocking", () =>
+  access
+    ? {
+        text,
+        tone: "info",
+        testid: "access-banner",
+        actions:
+          foreign && !waiting
+            ? [
+                { label: t("foreign.ask"), testid: "ask-invitation", run: onAsk },
+                ...(workspace.canTakeOver
+                  ? [
+                      {
+                        label: t("foreign.takeOver"),
+                        testid: "take-over",
+                        disabled: workspace.leaving,
+                        run: () => {
+                          confirming = true;
+                        },
+                      },
+                    ]
+                  : []),
+              ]
+            : [],
+      }
+    : null,
+);
 </script>
 
-{#if access}
-  <Banner role="status">
-    <span data-testid="access-banner" data-access={access}>{text}</span>
-    {#snippet action()}
-      {#if foreign && !waiting}
-        <button type="button" class="btn" data-testid="ask-invitation" onclick={onAsk}>
-          {t("foreign.ask")}
-        </button>
-        {#if workspace.canTakeOver}
-          <button type="button" class="btn" data-testid="take-over" disabled={workspace.leaving} onclick={() => (confirming = true)}>
-            {t("foreign.takeOver")}
-          </button>
-        {/if}
-      {/if}
-    {/snippet}
-  </Banner>
-  {#if confirming}
-    <TakeOverDialog onyes={takeOver} onno={() => (confirming = false)} />
-  {/if}
+{#if access && confirming}
+  <TakeOverDialog onyes={takeOver} onno={() => (confirming = false)} />
 {/if}

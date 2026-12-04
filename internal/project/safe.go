@@ -83,7 +83,7 @@ func (p *Project) mkdir(dir string) error {
 		case info.Mode()&fs.ModeSymlink != 0:
 			return fmt.Errorf("%w: %q", ErrLink, cur)
 		case !info.IsDir():
-			return fmt.Errorf("project: %q is not a folder", cur)
+			return fmt.Errorf("%w: %q is not a folder", ErrTreeConflict, cur)
 		}
 	}
 	return nil

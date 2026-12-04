@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/oioio-space/inkwell/internal/bridge"
+	"github.com/oioio-space/inkwell/internal/project"
 )
 
 // FuzzSmallCodecs feeds bytes to the small fixed-layout decoders no other fuzz
@@ -17,7 +18,7 @@ func FuzzSmallCodecs(f *testing.F) {
 	f.Add([]byte{0, 0, 0, 1, byte(bridge.StatusTooLarge), 'x'})
 	f.Add([]byte{0, 3, 'a', 'b', 'c', 't', 'e', 'x', 't'})
 	f.Add(bridge.EncodeBlobInfo([32]byte{1}, 9))
-	f.Add(bridge.EncodeTreeResult(3))
+	f.Add(bridge.EncodeTreeResult([]project.Rejection{{Path: "a", Reason: project.RejectTaken}}))
 	f.Add(bridge.EncodeFileInfo(bridge.FileInfo{Encoding: "utf-8", BOM: true}))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		if r, err := bridge.DecodeStoreResponse(b); err == nil {

@@ -6,7 +6,13 @@ import { type DocHandle, Repo } from "@automerge/automerge-repo";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { amSync } from "../../editor/amSync";
-import { ChangeIndex, deleteTargets, fixMessage, judgeHeadings } from "../../history/normalize";
+import {
+  ChangeIndex,
+  deleteTargets,
+  fixMessage,
+  headingWatch,
+  judgeHeadings,
+} from "../../history/normalize";
 import { type HDoc, parseAction } from "../../history/types";
 import { t } from "../../i18n";
 import { workspace } from "../../workspace/workspace.svelte";
@@ -126,6 +132,17 @@ describe("X04b the history arms the heading correction (HW-6)", () => {
       await paint();
       expect(d.handle.doc().text).toBe("intro\n==== Titre\ncorps\n");
     }
+  });
+  it("ED1 K review 7: a reader's open history writes no heading fix: a file opened in a merged conflict stays as merged", async () => {
+    vi.spyOn(Object.getPrototypeOf(workspace), "access", "get").mockReturnValue("reader");
+    expect(workspace.locked, "precondition: a reader is locked").toBe(true);
+    const b0 = base();
+    const mine = A.change(A.clone(b0, { actor: "ffff" }), (d) => A.splice(d, TEXT, AT, 0, "="));
+    const conflicted = A.merge(mine, peerLevel3(b0));
+    const r = rig(conflicted, true);
+    await paint();
+    expect(r.handle.doc().text).toBe("intro\n==== Titre\ncorps\n");
+    expect(headingWatch.holders(r.handle as never)).toBe(0);
   });
   it("X04b-T11 HW-4 the fix entry names whose level was kept: this device's person as « your level », another by name, a label of another form as it is", () => {
     const r = rig(base(), false);

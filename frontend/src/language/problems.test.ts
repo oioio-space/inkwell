@@ -3,12 +3,22 @@ import { next as A } from "@automerge/automerge";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sourceDoc = A.from({ text: "#bad" });
+const chapterDoc = A.from({ text: "= C\n#oops" });
 vi.mock("../workspace/workspace.svelte", () => ({
   workspace: {
     handle: { doc: () => sourceDoc },
     current: "main.typ",
+    // K1: the current file, here the entry shown on the root.
+    file: { path: "main.typ", isEntry: true, handle: { doc: () => sourceDoc }, text: undefined },
     files: [{ path: "main.typ" }, { path: "chapter.typ" }],
     openFile: vi.fn(async () => {}),
+    // K1: each file's own document on this device, the root for the entry.
+    documentAt: (path: string) =>
+      path === "main.typ"
+        ? { doc: () => sourceDoc }
+        : path === "chapter.typ"
+          ? { doc: () => chapterDoc }
+          : undefined,
   },
 }));
 vi.mock("../ui/editorSession.svelte", () => ({ session: {} }));
@@ -22,6 +32,15 @@ describe("ER-1 source reconciliation and LSP-STALE compiler diagnostics", () => 
   let model: Problems;
   beforeEach(() => {
     model = new Problems();
+  });
+  it("ED1 K review 12: a problem in a chapter not shown is anchored in that chapter's own document, like the entry's", () => {
+    model.compiler(
+      [{ severity: "error", message: "unknown variable: oops", file: "chapter.typ", line: 2 }],
+      1,
+      false,
+    );
+    expect(model.entries[0]?.from).toBe(4);
+    expect(model.entries[0]?.anchor, "anchored in chapter.typ's document").toBeDefined();
   });
   it("keeps unmatched compiler revisions visible and inactive", () => {
     model.compiler(

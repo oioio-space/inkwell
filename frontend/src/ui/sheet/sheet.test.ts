@@ -4,6 +4,7 @@ import { CsvModel } from "../../editor/csv/model";
 import { openCsv } from "../../editor/csv/open";
 import { type DocPort, MAX_EDITABLE_CHARS, SheetDoc } from "../../editor/csv/sheetDoc";
 import { MAX_GROWN_CHARS } from "../../store/limits";
+import { readOnlyText } from "../../workspace/readOnly";
 import { SheetController, type SheetOptions } from "./sheet.svelte";
 
 const DIALECT = { delimiter: ";", header: true, decimal: "," } as const;
@@ -117,7 +118,7 @@ describe("editing", () => {
 
   it("says why it is read-only: the reader role by default, else the reason given", () => {
     expect(open(BASE, { readOnly: true }).sheet.readOnlyText).toBe(
-      "Vous pouvez lire ce tableau mais pas le modifier.",
+      "Vous lisez ce document sans pouvoir le modifier. Pour écrire, demandez à un admin de vous donner le rôle Écriture.",
     );
     const projection = open(BASE, {
       readOnly: true,
@@ -128,6 +129,25 @@ describe("editing", () => {
     );
     projection.startEdit("x");
     expect(projection.notice?.text).toBe(projection.readOnlyText);
+  });
+
+  it("ED1 K review 11: the grid says the one sentence of the read-only table, never one of its own", async () => {
+    // No reason given: the reader's sentence of the one table (K8), not a grid-only fallback.
+    expect(open(BASE, { readOnly: true }).sheet.readOnlyText).toBe(readOnlyText("reader", ""));
+    // Too big: the table's too-big sentence, with the real size.
+    const rows = Math.ceil(MAX_EDITABLE_CHARS / 22) + 1000;
+    const big = `nom;qte;prix\n${Array.from({ length: rows }, (_, i) => `ligne ${i};${i % 97};${i},5`).join("\n")}\n`;
+    expect(big.length).toBeGreaterThan(MAX_EDITABLE_CHARS);
+    const model = await openCsv(big, { dialect: DIALECT });
+    const port: DocPort = {
+      fixed: true,
+      text: () => big,
+      change: () => {},
+      cursor: () => "",
+      resolve: () => 0,
+    };
+    const sheet = new SheetController(new SheetDoc(port, model));
+    expect(sheet.readOnlyText).toBe(readOnlyText("tooBig", "big.csv", big.length));
   });
 
   it("W58a a sheet writes nothing while the rights are unknown", () => {
@@ -142,6 +162,22 @@ describe("editing", () => {
     locked = false;
     sheet.tick++; // the controller is told that what it reads changed, as the workspace does
     expect(sheet.readOnly).toBe(false);
+  });
+
+  it("ED1 UX 5: typing as a reader never repeats the host's sentence, and a refusal goes when the role does", () => {
+    let locked = true; // a reader: the workspace locks the text
+    let stated = true; // the access banner already says why
+    const { sheet } = open(BASE, { locked: () => locked, stated: () => stated });
+    sheet.startEdit("x");
+    expect(sheet.notice, "the banner says it: no toast saying it again").toBeUndefined();
+    // A host that does not state the reason: the grid says it once, as a toast.
+    stated = false;
+    sheet.startEdit("x");
+    expect(sheet.notice?.text).toBe(sheet.readOnlyText);
+    // Made a writer again: the refusal no longer holds, its toast is gone.
+    locked = false;
+    sheet.tick++;
+    expect(sheet.notice).toBeUndefined();
   });
 
   it("CSV-18 a reader cannot edit, but can copy, sort and filter locally", () => {

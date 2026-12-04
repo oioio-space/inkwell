@@ -16,7 +16,8 @@ const PATH = ["text"];
  */
 export function sheetPresence(
   handle: DocHandle<Doc>,
-  me: { name: string },
+  /** Who announces, and the file shown on this document (K1): only its cursors show here. */
+  me: { name: string; file: string },
   sheet: SheetController,
   onPeople: (people: Person[]) => void = () => {},
 ): {
@@ -26,7 +27,7 @@ export function sheetPresence(
   stop: () => void;
 } {
   const presence = new Presence<CursorState, Doc>({ handle });
-  presence.start({ initialState: { name: me.name, file: "main.typ" } });
+  presence.start({ initialState: { name: me.name, file: me.file } });
   const unregister = closePublisher(
     () => presence.stop(),
     () => presence.start({ initialState: presence.getLocalState() }),
@@ -47,7 +48,7 @@ export function sheetPresence(
     const remotes: Remote[] = [];
     for (const peer of states) {
       const { name, anchor, head } = peer.value;
-      if (peer.value.file && peer.value.file !== "main.typ") continue;
+      if (peer.value.file && peer.value.file !== me.file) continue;
       if (!anchor || !head) continue;
       try {
         const a = getCursorPosition(doc, PATH, anchor);

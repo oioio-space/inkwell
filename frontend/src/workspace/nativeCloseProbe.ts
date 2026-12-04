@@ -1,10 +1,11 @@
+import { next as A } from "@automerge/automerge";
 import { Stream } from "@wailsio/runtime";
 import { tick } from "svelte";
 import { t } from "../i18n";
 import type { SocketLike } from "../net/WailsNetworkAdapter";
+import { textOf } from "../store/genesis";
 import { session } from "../ui/editorSession.svelte";
 
-import { viewChoice } from "./viewChoice.svelte";
 import { workspace } from "./workspace.svelte";
 
 interface ProbeCommand {
@@ -30,7 +31,7 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
     }
   };
   const inspect = () => ({
-    text: editing() ?? workspace.active?.doc()?.text ?? "",
+    text: editing() ?? textOf(workspace.file.handle?.doc()) ?? "",
     unsaved: document.querySelector("[data-testid=unsaved]")?.textContent?.trim() ?? "",
     remote: document.querySelectorAll(".cell.rem").length,
     peers: workspace.peers.length,
@@ -80,7 +81,7 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
           }, 0);
           break;
         case "write": {
-          const handle = workspace.active;
+          const handle = workspace.file.handle;
           if (!handle || value === undefined) throw new Error("document is missing");
           handle.change((doc) => {
             doc.text = value;
@@ -113,12 +114,37 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
           send(command);
           break;
         }
-        case "sheet":
-          viewChoice.openAsTable(workspace.project, "main.typ");
-          await tick();
-          await waitFor(() => document.querySelector("#cell-2-2") !== null);
+        case "sheet": {
+          // A real .csv of the project, opened as the sidebar opens it (ED1, ED-16): on the guest,
+          // once the host's publication made it a file of the joined project.
+          const path = value ?? "sheet.csv";
+          let asking = false;
+          await waitFor(() => {
+            if (!asking && workspace.current !== path) {
+              asking = true;
+              void workspace
+                .refreshFiles()
+                .then(() => workspace.openFile(path))
+                .finally(() => {
+                  asking = false;
+                });
+            }
+            return document.querySelector("#cell-2-2") !== null;
+          }, 20_000);
           send(command, inspect());
           break;
+        }
+        case "publish": {
+          // One key typed and taken back in the open file: its first change publishes it (ED-3),
+          // its text unchanged.
+          const handle = workspace.opened?.handle;
+          if (!handle) throw new Error("no file document is open");
+          const end = textOf(handle.doc())?.length ?? 0;
+          handle.change((doc) => A.splice(doc, ["text"], end, 0, "x"));
+          handle.change((doc) => A.splice(doc, ["text"], end, 1));
+          send(command, inspect());
+          break;
+        }
         case "select": {
           const first = document.querySelector("#cell-1-1");
           const last = document.querySelector("#cell-2-2");

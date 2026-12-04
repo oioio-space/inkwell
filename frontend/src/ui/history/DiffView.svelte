@@ -54,7 +54,7 @@ $effect(() => {
 function whenOf(f: Frag): string | undefined {
   if (req.session) return stamp(req.session.end, req.session.skewed, who?.name ?? "");
   const s = f.s === undefined ? undefined : blame?.sessions[f.s];
-  return s ? stamp(s.end, s.skewed, history.author(s.actor).name) : undefined;
+  return s ? stamp(s.end, s.skewed, history.whoMade(s).name) : undefined;
 }
 
 /** Who made run `i` and when, for the line under the toolbar. */
@@ -74,7 +74,7 @@ const info = $derived.by(() => {
   const s = chunk ? sessionAt(blame, chunk.fromB) : -1;
   const session = s >= 0 ? blame.sessions[s] : undefined;
   return session
-    ? `${head} · ${history.author(session.actor).name} · ${stamp(session.end, session.skewed, history.author(session.actor).name)}`
+    ? `${head} · ${history.whoMade(session).name} · ${stamp(session.end, session.skewed, history.whoMade(session).name)}`
     : head;
 });
 

@@ -1,0 +1,107 @@
+<script lang="ts">
+import { t } from "../i18n";
+import type { FileBanner } from "../workspace/files.svelte";
+import { readOnlyText } from "../workspace/readOnly";
+import { workspace } from "../workspace/workspace.svelte";
+import { type Posted, useBanners } from "./banners/banners.svelte";
+
+let busy = $state(false);
+
+async function run(action: () => Promise<void> | void) {
+  busy = true;
+  try {
+    await action();
+  } finally {
+    busy = false;
+  }
+}
+
+// ED1: what happened to the project's other files, one banner each, shown by the banner host (never
+// a toast: ED-14, ED-17). The two questions are « which version do you keep? ».
+useBanners(() =>
+  // The banner about the file shown comes first in its class (UX-3-2).
+  workspace.fileBanners.map((banner) => ({
+    ...post(`file:${banner.kind}:${banner.path}`, banner.path, banner),
+    here: banner.path === workspace.current,
+  })),
+);
+
+function post(id: string, path: string, banner: FileBanner): Posted {
+  switch (banner.kind) {
+    case "bound":
+      return {
+        id,
+        // K8: a read-only reason, class « blocking », in the table's one sentence.
+        cls: "blocking",
+        banner: {
+          text: readOnlyText(banner.bound === "nodes" ? "boundNodes" : "boundChars", path),
+        },
+      };
+    case "homonym": {
+      const aside = banner.aside
+        ? // Go's answer to « Garder la version du projet », never only a log (ED1 round 4, F5).
+          banner.aside.outcome === "taken"
+          ? t("files.aside.taken", { aside: banner.aside.name })
+          : t(`files.aside.${banner.aside.outcome}`, { name: path })
+        : "";
+      return {
+        id,
+        cls: "question",
+        banner: {
+          two: {
+            source: "homonym",
+            name: path,
+            text: [t("files.homonym", { name: path, theirs: banner.theirs }), aside]
+              .filter(Boolean)
+              .join(" "),
+            busy,
+            onMine: () => workspace.keepMine(path),
+            onProject: () => run(() => workspace.takeTheirs(path)),
+          },
+        },
+      };
+    }
+    case "invalid":
+      return {
+        id,
+        cls: "information",
+        banner: { text: t("files.invalid", { name: path }), tone: "warning" },
+      };
+    case "unnamed":
+      // A name from a peer that Go refuses: its controls and invisible characters are shown as �.
+      return {
+        id,
+        cls: "information",
+        banner: {
+          text: t("files.unnamed", { name: path.replace(/[\p{Cc}\p{Cf}]/gu, "�") }),
+          tone: "warning",
+        },
+      };
+    case "moved":
+      // K7: where Go moved her file, unshared (« Garder la version du projet »).
+      return {
+        id,
+        cls: "information",
+        banner: { text: t("files.aside.moved", { name: path, aside: banner.aside }) },
+      };
+    default:
+      return {
+        id,
+        cls: "question",
+        banner: {
+          two: {
+            source: "reader",
+            name: path,
+            text: t(banner.kept ? "files.kept" : "files.diverged", { name: path }),
+            kept: banner.kept,
+            canShare: banner.canShare,
+            busy,
+            onMine: () => workspace.keepUnshared(path),
+            onProject: () => run(() => workspace.restoreShared(path)),
+            onShare: () => run(() => workspace.shareMine(path)),
+          },
+        },
+      };
+  }
+}
+</script>

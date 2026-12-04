@@ -439,10 +439,7 @@ describe("EX0c1 locations and the status point", () => {
     setLive({ ...typstMain });
     preview.receive(result());
     const mount = () =>
-      render(StatusBar, { ...bar(), ofMain: true, unsaved: true } as unknown as Record<
-        string,
-        unknown
-      >);
+      render(StatusBar, { ...bar(), unsaved: true } as unknown as Record<string, unknown>);
     const host = mount();
     flushSync();
     const order = () =>
@@ -608,7 +605,7 @@ describe("EX0c1 review fixes: the status bar at start", () => {
     });
     useRegistry(r, { system: "linux" });
     setLive({ ...typstMain });
-    const host = render(StatusBar, { ...bar(), ofMain: true, unsaved: true } as unknown as Record<
+    const host = render(StatusBar, { ...bar(), unsaved: true } as unknown as Record<
       string,
       unknown
     >);

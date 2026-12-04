@@ -119,13 +119,18 @@ test("B2 gutter, versions, who wrote what, readable differences, going back (HIS
   // HIS-07: going back to the version: preview first, then the text of the version, on both sides.
   const full = await docText(alice);
   await typeAtEnd(alice, "Trop tard.\n");
-  await alice
+  // The new entry lands above the version once the history refreshes: wait for it, or the click
+  // can land while the row moves and leave the earlier selection (Bob's entry) in place.
+  await expect(alice.getByTestId("history-count")).toHaveText("7 entrées");
+  const versionRow = alice
     .getByRole("listbox", { name: "Moments de l'historique" })
-    .getByRole("option", { name: /Version « Relecture DSI »/ })
-    .click();
+    .getByRole("option", { name: /Version « Relecture DSI »/ });
+  await versionRow.click();
+  await expect(versionRow).toHaveAttribute("aria-selected", "true");
   await alice.getByRole("button", { name: "Revenir à cette version" }).click();
   const dialog = alice.getByTestId("apply-dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Relecture DSI");
   await expect(alice.getByTestId("apply-summary")).toContainText(/supprimé/);
   await shot(alice, "revert-preview", false);
   await dialog.getByRole("button", { name: "Revenir à ce moment" }).click();

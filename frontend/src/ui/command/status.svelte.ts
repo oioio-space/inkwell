@@ -28,8 +28,6 @@ export interface StatusBarProps {
   problemsNav: boolean;
   /** The text is not in the file yet (saving with Ctrl+S, or a write that failed). */
   unsaved: boolean;
-  /** The open file is main.typ (the problems list's own branch, outside the main window). */
-  ofMain: boolean;
 }
 
 /** An item's component receives its contribution and the bar's values. */

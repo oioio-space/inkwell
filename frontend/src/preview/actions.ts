@@ -9,9 +9,6 @@ import { preview } from "./preview.svelte";
 import type { Diagnostic } from "./protocol";
 import { lineAt, pairUp, placeOf } from "./sync";
 
-/** The file the editor shows: today the project's main document. */
-const shownFile = () => workspace.current;
-
 /** Puts the caret at `line` (and `column`, in characters) of the editor and shows it. */
 export function placeCaret(line: number, column = 1): boolean {
   const view = session.view;
@@ -28,15 +25,30 @@ export function placeCaret(line: number, column = 1): boolean {
   return true;
 }
 
-/** Jumps from a problem of the list to its place in the source. */
-export function jumpToProblem(d: Diagnostic): void {
+/** Jumps from a problem of the list to its place in the source: its file opens first (K6). */
+export async function jumpToProblem(d: Diagnostic): Promise<void> {
   if (d.line === undefined) return;
   const { file, line } = d;
-  if (file !== undefined && file !== shownFile()) {
-    notice.showLive(() => t("preview.jump.otherFile", { file, line }));
-    return;
+  if (file !== undefined && file !== workspace.file.path) {
+    await workspace.openFile(file);
+    if (workspace.file.path !== file || !(await editorOf(file))) return;
   }
-  placeCaret(d.line, d.column ?? 1);
+  placeCaret(line, d.column ?? 1);
+}
+
+/**
+ * Resolves once the editor shows the document of `path`, the file just opened (its view is mounted
+ * after the open, in a later frame); false if it does not within a few frames (not a text).
+ */
+async function editorOf(path: string, frames = 30): Promise<boolean> {
+  for (let i = 0; i < frames; i++) {
+    const text = workspace.file.handle?.doc()?.text;
+    if (workspace.file.path !== path) return false;
+    if (session.view && text !== undefined && session.view.state.doc.toString() === text)
+      return true;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+  return false;
 }
 
 /** Jumps from the caret to the page that shows the paragraph or heading it is in. */
@@ -78,7 +90,7 @@ export async function jumpFromPage(page: number, _x: number, y: number): Promise
 export async function exportPdf(): Promise<void> {
   try {
     // The PDF is made from the project folder: what was typed a moment ago must be there first.
-    await workspace.flushProjection();
+    await workspace.writeAll();
     const r = await PreviewService.ExportPDF();
     if (r.Cancelled) return;
     if (r.Reason === "errors") notice.showLive(() => t("export.errors"), "alert");

@@ -44,6 +44,9 @@ const title = $derived.by(() => {
 
 const sub = $derived.by(() => {
   if (row.kind === "now") return t("history.now.sub");
+  // A file's genesis has no date: it says who added the file (ED1, decision 7).
+  if (row.kind === "session" && session && author && session.end === 0)
+    return t("history.added", { name: author.mine ? t("history.you") : author.name });
   if (row.kind === "session" && session && author) {
     const when = stamp(session.end, session.skewed, author.name);
     return session.action

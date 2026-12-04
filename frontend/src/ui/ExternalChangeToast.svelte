@@ -2,6 +2,7 @@
 import { revealExternal } from "../editor/external";
 import { t } from "../i18n";
 import { workspace } from "../workspace/workspace.svelte";
+import { useBanner, useBanners } from "./banners/banners.svelte";
 import { session } from "./editorSession.svelte";
 import Toast from "./Toast.svelte";
 
@@ -32,6 +33,46 @@ $effect(() => {
   const timer = setTimeout(() => workspace.dismissNotice(), SHOW_MS);
   return () => clearTimeout(timer);
 });
+
+// A file changed outside in « Demander » mode is a question: the banner host asks which version stays.
+// It is about the file shown, so it comes before the questions listed for the others (UX-3-2).
+useBanner(
+  "external.ask",
+  "question",
+  () => {
+    const ask = notice?.kind === "ask" ? notice : undefined;
+    if (!ask) return null;
+    return {
+      two: {
+        source: "outside",
+        name: ask.name,
+        text: t("external.message", { name: ask.name }),
+        busy,
+        mineDisabled: workspace.locked,
+        onMine: () => resolve(() => workspace.integrateExternal()),
+        onProject: () => resolve(() => workspace.keepOurs()),
+      },
+    };
+  },
+  undefined,
+  true,
+);
+
+// The same question for a file not shown is listed, never dropped (K3a, I-1): it is answered once
+// its file is open, where it shows as above.
+useBanners(() =>
+  workspace.questions.map(({ path }) => ({
+    id: `external.ask:${path}`,
+    cls: "question" as const,
+    banner: {
+      text: t("external.message", { name: path }),
+      tone: "warning" as const,
+      actions: [
+        { label: t("external.open"), suggested: true, run: () => workspace.openFile(path) },
+      ],
+    },
+  })),
+);
 </script>
 
 {#if notice?.kind === "merged"}
@@ -40,22 +81,13 @@ $effect(() => {
     {#snippet actions()}
       {#if notice.ranges.length > 0}
         <button type="button" class="fb lbl" onclick={view}>{t("external.view")}</button>
-        <button type="button" class="fb lbl" disabled={workspace.locked} onclick={() => workspace.undoExternal()}>
-          {t("external.undo")}
-        </button>
+        <!-- Someone who cannot write is offered no undo (N-3, UX-5-2): only to see what came in. -->
+        {#if !workspace.locked}
+          <button type="button" data-el="external.undo" class="fb lbl" onclick={() => workspace.undoExternal()}>
+            {t("external.undo")}
+          </button>
+        {/if}
       {/if}
-    {/snippet}
-  </Toast>
-{:else if notice?.kind === "ask"}
-  <Toast role="alert">
-    {t("external.message", { name: notice.name })}
-    {#snippet actions()}
-      <button type="button" class="fb lbl" disabled={busy || workspace.locked} onclick={() => resolve(() => workspace.integrateExternal())}>
-        {t("external.integrate")}
-      </button>
-      <button type="button" class="fb lbl" disabled={busy} onclick={() => resolve(() => workspace.keepOurs())}>
-        {t("external.keep")}
-      </button>
     {/snippet}
   </Toast>
 {/if}

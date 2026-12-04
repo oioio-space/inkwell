@@ -1,4 +1,7 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { type Browser, expect, type Page } from "@playwright/test";
+import { docsRoot, mainTypIn } from "./disk";
 
 /** The grid of a sheet and one of its cells (by displayed row and column, from 0). */
 export const grid = (p: Page) => p.getByRole("grid");
@@ -6,7 +9,27 @@ export const cell = (p: Page, r: number, c: number) => p.locator(`#cell-${r}-${c
 export const head = (p: Page, c: number) => p.locator(`[data-colhead="${c}"]`);
 export const rowHead = (p: Page, r: number) => p.locator(`[data-rowhead="${r}"]`).first();
 
-/** Opens one instance with `data.csv` as its file: the editor area shows it as a sheet. */
+/** The file every sheet test edits: a real .csv of the project, opened from the sidebar (ED1). */
+export const SHEET = "sheet.csv";
+
+/** The project folder of the instance at `url` (or of the one whose documents are in `docs`). */
+export async function projectDir(url: string, docs?: string): Promise<string> {
+  const instance = docs ?? join(docsRoot, new URL(url).port);
+  let main = "";
+  await expect
+    .poll(() => {
+      try {
+        main = mainTypIn(instance);
+      } catch {
+        return "";
+      }
+      return main;
+    })
+    .not.toBe("");
+  return dirname(main);
+}
+
+/** Opens one instance with `sheet.csv` as its file: the editor area shows it as a sheet. */
 export async function openSheet(
   browser: Browser,
   url: string,
@@ -16,6 +39,10 @@ export async function openSheet(
     height?: number;
     /** Preferences already chosen, as the Preferences dialog would store them. */
     settings?: Record<string, unknown>;
+    /** The instance's documents folder, when it is not the shared one (a spare instance). */
+    docs?: string;
+    /** The file's content, written before it is opened; else it keeps what it holds (or empty). */
+    content?: string;
   } = {},
 ): Promise<Page> {
   const context = await browser.newContext({
@@ -43,16 +70,20 @@ export async function openSheet(
   });
   (page as Page & { csp?: string[] }).csp = violations;
   await page.goto(url);
-  await showAsTable(page);
+  await page.locator(".cm-content").waitFor();
+  const file = join(await projectDir(url, opts.docs), SHEET);
+  if (opts.content !== undefined) writeFileSync(file, opts.content);
+  else if (!existsSync(file)) writeFileSync(file, "");
+  // The way a person opens it: a click on its row in the sidebar.
+  await page.locator(`[data-path="${SHEET}"]`).click({ timeout: 20_000 });
+  await expect(grid(page)).toBeVisible({ timeout: 20_000 });
   return page;
 }
 
-/** Shows the open document as a table: the view mode is not kept across a reload. */
+/** Shows the sheet again after a reload, which comes back on main.typ: a click on its row. */
 export async function showAsTable(page: Page): Promise<void> {
   await page.locator(".cm-content").waitFor();
-  await page.evaluate(() =>
-    (globalThis as typeof globalThis & { __inkwellTestTable: () => void }).__inkwellTestTable(),
-  );
+  await page.locator(`[data-path="${SHEET}"]`).click({ timeout: 20_000 });
   await expect(grid(page)).toBeVisible({ timeout: 20_000 });
 }
 

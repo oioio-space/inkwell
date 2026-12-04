@@ -3,6 +3,8 @@ import { tick } from "svelte";
 import { flushTyped } from "../editor/amSync";
 import { registry } from "../extensions";
 import type { Diagnostic } from "../preview/protocol";
+import { entryPath } from "../store/fileIndex";
+import { textOf } from "../store/genesis";
 import { settings } from "../store/settings.svelte";
 import { openPanel, PANEL } from "../ui/command/panelSelection.svelte";
 import { session } from "../ui/editorSession.svelte";
@@ -16,6 +18,17 @@ import {
   resolveRange,
   toOffset,
 } from "./positions";
+
+/**
+ * The document of `file` as this device holds it (K1): the one shown for the file shown (its
+ * variant, if open), else the file's own, the root for the entry; undefined for a file without one,
+ * whose text is read from the disk (ED1 K review 12: every file, not the entry alone).
+ */
+function docOf(file: string): { text: string } | undefined {
+  if (file === workspace.file.path) return workspace.file.handle?.doc();
+  return workspace.documentAt(file)?.doc();
+}
+
 export interface Problem {
   source: string;
   file: string;
@@ -46,9 +59,9 @@ export class Problems {
   errors = $derived(this.entries.filter((d) => d.severity === "error").length);
   warnings = $derived(this.entries.filter((d) => d.severity === "warning").length);
   publish(file: string, version: number, items: LanguageDiagnostic[]) {
-    const doc = file === "main.typ" ? workspace.handle?.doc() : undefined;
+    const doc = docOf(file);
     const text =
-      doc?.text ?? (workspace.current === file ? workspace.opened?.text : undefined) ?? "";
+      textOf(doc) ?? (workspace.file.path === file ? workspace.file.text : undefined) ?? "";
     const next = items.map((d) => {
       const from = toOffset(text, d.range.start),
         to = toOffset(text, d.range.end);
@@ -72,9 +85,9 @@ export class Problems {
   }
   compiler(items: readonly Diagnostic[], version: number, stale = true) {
     const next: Problem[] = items.map((d) => {
-      const file = d.file ?? "main.typ";
-      const doc = file === "main.typ" ? workspace.handle?.doc() : undefined;
-      const from = toOffset(doc?.text ?? "", {
+      const file = d.file ?? entryPath();
+      const doc = docOf(file);
+      const from = toOffset(textOf(doc) ?? "", {
         line: (d.line ?? 1) - 1,
         character: (d.column ?? 1) - 1,
       });
@@ -105,10 +118,13 @@ export class Problems {
   ) {
     const ticket = ++this.#compilerTicket;
     this.compiler(items, version, true);
-    const doc = workspace.handle?.doc();
     const texts = new Map<string, string>();
-    for (const file of new Set(items.map((d) => d.file ?? "main.typ"))) {
-      const text = file === "main.typ" ? doc?.text : await workspace.readFile(file);
+    /** Each file's document as read: one changed meanwhile makes the verification stale. */
+    const read = new Map<string, { text: string } | undefined>();
+    for (const file of new Set(items.map((d) => d.file ?? entryPath()))) {
+      const own = workspace.documentAt(file)?.doc();
+      read.set(file, own);
+      const text = own ? textOf(own) : await workspace.readFile(file);
       if (text === undefined || !hashes[file]) continue;
       const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
       const hash = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join(
@@ -116,10 +132,12 @@ export class Problems {
       );
       if (hash === hashes[file]) texts.set(file, text);
     }
-    if (ticket !== this.#compilerTicket || workspace.handle?.doc() !== doc) return;
+    const changed = [...read].some(([file, doc]) => workspace.documentAt(file)?.doc() !== doc);
+    if (ticket !== this.#compilerTicket || changed) return;
     this.sources = this.sources.map((d) => {
       const text = texts.get(d.file);
       if (d.source !== "compiler" || text === undefined || !d.position) return d;
+      const own = read.get(d.file);
       const line = d.position.start.line;
       const lineStart = toOffset(text, { line, character: 0 });
       const lineText = text.slice(lineStart).split("\n")[0] ?? "";
@@ -139,7 +157,7 @@ export class Problems {
         position: { start: { line, character }, end: { line, character: character + length } },
         stale: false,
         ...(hashes[d.file] ? { verifiedHash: hashes[d.file] } : {}),
-        ...(d.file === "main.typ" && doc ? { anchor: anchorRange(doc, from, to) } : {}),
+        ...(own ? { anchor: anchorRange(own, from, to) } : {}),
       };
     });
   }
@@ -221,8 +239,9 @@ export class Problems {
     }
 
     // The anchor is a place in the document: what was typed since the paint goes in first.
-    if (d.file === "main.typ" && workspace.handle) flushTyped(workspace.handle);
-    const doc = d.file === "main.typ" ? workspace.handle?.doc() : undefined;
+    const shown = d.file === workspace.file.path ? workspace.file.handle : undefined;
+    if (shown) flushTyped(shown);
+    const doc = shown?.doc();
     const text = view.state.doc.toString();
     const range =
       doc && d.anchor

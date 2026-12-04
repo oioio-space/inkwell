@@ -233,9 +233,10 @@ func (f *Files) poke() {
 }
 
 // SetTree projects the tree of the webview (see [project.Project.ApplyTree]) and
-// starts bringing in the blobs it lists. It returns how many entries were
-// refused; a refusal of a hostile name is a security event in the log.
-func (f *Files) SetTree(entries []project.TreeEntry) (int, error) {
+// starts bringing in the blobs it lists. It returns the entries it refused,
+// each with its reason; a refusal of a hostile name is a security event in the
+// log.
+func (f *Files) SetTree(entries []project.TreeEntry) ([]project.Rejection, error) {
 	res, err := f.ApplyTree(entries)
 	for _, rej := range res.Rejected {
 		f.log.Warn("tree entry refused", "event", "security", "path", rej.Path, "why", rej.Err)
@@ -258,7 +259,7 @@ func (f *Files) SetTree(entries []project.TreeEntry) (int, error) {
 	f.mu.Unlock()
 	f.poke()
 	f.wrote("")
-	return len(res.Rejected), err
+	return res.Rejected, err
 }
 
 // SetReferenced records the hashes the project refers to: only those are served

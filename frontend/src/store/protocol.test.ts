@@ -9,12 +9,14 @@ import {
   encodeFileList,
 } from "./files";
 import {
+  decodeAside,
   decodeRange,
   decodeRequest,
   decodeResponse,
   encodeRange,
   encodeRequest,
   encodeResponse,
+  encodeSetAside,
   Op,
   ProtocolError,
   Status,
@@ -88,8 +90,12 @@ describe("store protocol golden vectors (shared with Go)", () => {
         expect(hex(encodeTree(entries))).toBe(v.wireHex);
         expect(decodeTree(unhex(v.wireHex))).toEqual(entries);
       } else if (v.type === "treeresult") {
-        expect(hex(encodeTreeResult(v.rejected as number))).toBe(v.wireHex);
-        expect(decodeTreeResult(unhex(v.wireHex))).toBe(v.rejected);
+        const rejected = (v.rejected as { path: string; reason: number }[]).map((r) => ({
+          path: r.path,
+          reason: (["", "name", "taken", "disk"] as const)[r.reason] as "name",
+        }));
+        expect(hex(encodeTreeResult(rejected))).toBe(v.wireHex);
+        expect(decodeTreeResult(unhex(v.wireHex))).toEqual(rejected);
       } else if (v.type === "referenced") {
         const hashes = (v.hashes as string[]).map(unhex);
         expect(hex(encodeReferenced(hashes))).toBe(v.wireHex);
@@ -169,7 +175,7 @@ describe("file payload decoders reject what Go would", () => {
   it.each([
     ["empty", ""],
     ["bad version", "0200000161"],
-    ["bad flags", "0104000161"],
+    ["bad flags", "0108000161"],
     ["mixed as eol", "0100030161"],
     ["short name", "0100000561"],
     ["long name", "010000016162"],
@@ -285,5 +291,26 @@ describe("tree payload decoders reject what Go would", () => {
     expect(() => encodeReferenced([new Uint8Array(5)])).toThrow(ProtocolError);
     expect(() => decodeBlobInfo(unhex("0102"))).toThrow(ProtocolError);
     expect(() => decodeTreeResult(unhex("01"))).toThrow(ProtocolError);
+  });
+});
+
+// ED-14 (ED1 rounds 3 and 4, B4): SetAside's data and its answer, as Go builds them.
+describe("set aside", () => {
+  const byName = (name: string) => vectors.find((v) => v.name === name) as (typeof vectors)[number];
+  it("its data and its answer match the vectors; any other answer is refused", () => {
+    expect(hex(encodeSetAside("ma version", new Uint8Array(32).fill(0xcd)))).toBe(
+      byName("set aside op").dataHex,
+    );
+    expect(decodeAside(unhex(byName("set aside response: moved").payloadHex as string))).toEqual({
+      outcome: "moved",
+      name: "notes (ma version).md",
+    });
+    expect(decodeAside(unhex("02"))).toEqual({ outcome: "taken", name: "" });
+    for (const bad of ["", "04", "01", "00ff"])
+      expect(() => decodeAside(unhex(bad))).toThrow(ProtocolError);
+  });
+  it("a tree result with an unknown reason, a cut path or bytes left over is refused", () => {
+    for (const bad of ["010000000109000161", "0100000001010002", "010000000001"])
+      expect(() => decodeTreeResult(unhex(bad))).toThrow(ProtocolError);
   });
 });

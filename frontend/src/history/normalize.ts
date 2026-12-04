@@ -337,3 +337,36 @@ export function watchHeadings(handle: DocHandle<HDoc>): () => void {
   guarded(handle, () => normalizeHeadings(handle, index));
   return () => handle.off("change", on);
 }
+
+/**
+ * The one registry of heading watches (K3c): a handle is watched once, however many hold it — each
+ * follower of a file while its device may write (released when locked: a reader never writes a
+ * fix, ED-11), and `HistoryState.attach` for the document attached. The watch stops with its last
+ * holder. Every writing device judges the same state alike, so concurrent fixes converge (HW-5).
+ */
+class HeadingWatch {
+  #watched = new Map<DocHandle<HDoc>, { holders: number; stop: () => void }>();
+
+  /** Holds `handle`'s watch; the returned function releases this hold, once. */
+  hold(handle: DocHandle<HDoc>): () => void {
+    const w = this.#watched.get(handle);
+    if (w) w.holders++;
+    else this.#watched.set(handle, { holders: 1, stop: watchHeadings(handle) });
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      const now = this.#watched.get(handle);
+      if (!now || --now.holders > 0) return;
+      this.#watched.delete(handle);
+      now.stop();
+    };
+  }
+
+  /** How many holds `handle`'s one watch has (0: not watched). */
+  holders(handle: DocHandle<HDoc>): number {
+    return this.#watched.get(handle)?.holders ?? 0;
+  }
+}
+
+export const headingWatch = new HeadingWatch();

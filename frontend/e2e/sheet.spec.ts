@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
@@ -19,9 +19,11 @@ import {
   openSheet,
   pasteInTextView,
   pick,
+  projectDir,
   readClipboard,
   readText,
   rowHead,
+  SHEET,
   setClipboard,
   setText,
   shot,
@@ -667,13 +669,10 @@ test.describe("a file too big to edit (SHEET-BIG)", () => {
     const docs = mkdtempSync(join(tmpdir(), "inkwell-e2e-big-"));
     const instance = await startInstance(SPARE_PORT, docs);
     try {
-      const page = await openSheet(browser, SPARE_URL);
       const rows = 500_000; // about 12 MB
       const csv = `nom;qte;prix\n${Array.from({ length: rows }, (_, i) => `ligne ${i};${i % 97};${i},5`).join("\n")}\n`;
-      // The project folder exists once the instance runs: another program writes the file.
-      await expect.poll(() => readdirSync(docs).filter((d) => !d.startsWith(".")).length).toBe(1);
-      const dir = join(docs, readdirSync(docs).filter((d) => !d.startsWith("."))[0] ?? "");
-      writeFileSync(join(dir, "main.typ"), csv);
+      // Another program wrote the 12 MB file into the project; a click on its row opens it.
+      const page = await openSheet(browser, SPARE_URL, { docs, content: csv });
       await expect(cell(page, 0, 0)).toHaveText("ligne 0", { timeout: 120_000 });
 
       // Said clearly, and the toolbar's editing buttons are off.
@@ -729,14 +728,15 @@ test.describe("a file too big to edit (SHEET-BIG)", () => {
     const docs = mkdtempSync(join(tmpdir(), "inkwell-e2e-big-"));
     const instance = await startInstance(SPARE_PORT, docs);
     try {
-      const page = await openSheet(browser, SPARE_URL, { settings: { externalPolicy: "ask" } });
       const csv = (tag: string) =>
         `nom;qte\n${Array.from({ length: 150_000 }, (_, i) => `ligne ${i};${tag}`).join("\n")}\n`;
-      await expect.poll(() => readdirSync(docs).filter((d) => !d.startsWith(".")).length).toBe(1);
-      const dir = join(docs, readdirSync(docs).filter((d) => !d.startsWith("."))[0] ?? "");
-      const file = join(dir, "main.typ");
       const first = csv("a");
-      writeFileSync(file, first);
+      const page = await openSheet(browser, SPARE_URL, {
+        docs,
+        content: first,
+        settings: { externalPolicy: "ask" },
+      });
+      const file = join(await projectDir(SPARE_URL, docs), SHEET);
       await expect(cell(page, 0, 0)).toHaveText("ligne 0", { timeout: 60_000 });
       const second = csv("b");
       writeFileSync(file, second);
@@ -1084,21 +1084,9 @@ test.describe("two people on one sheet (SHEET-MU)", () => {
       settings: { saveMode: "auto", saveDelay: 1, externalPolicy: "import" },
     });
     await setText(page, DATA);
-    // The file is made at the first save: the document is projected into it.
-    let file = "";
-    await expect
-      .poll(
-        () => {
-          try {
-            file = mainTypIn(join(docsRoot, String(ALICE_PORT)));
-          } catch {
-            return undefined;
-          }
-          return readDisk(file);
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(DATA);
+    // The file is the sheet itself: its document is projected into it.
+    const file = join(await projectDir(ALICE_URL), SHEET);
+    await expect.poll(() => readDisk(file), { timeout: 10_000 }).toBe(DATA);
 
     // My own edit first: the outside edit lands next to it, and both stay.
     await pick(page, 0, 0);
@@ -1110,7 +1098,7 @@ test.describe("two people on one sheet (SHEET-MU)", () => {
     await expect(cell(page, 2, 1)).not.toHaveClass(/fresh/);
     await expect(cell(page, 0, 0)).toHaveText("Mine");
     const toast = page.getByRole("status").filter({ hasText: "Modifié hors d'Inkwell" });
-    await expect(toast).toContainText("intégrée");
+    await expect(toast).toContainText("reprise");
 
     // "Voir" goes to the changed cell.
     await pick(page, 3, 2);

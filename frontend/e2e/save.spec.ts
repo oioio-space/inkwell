@@ -149,7 +149,7 @@ test("EXT-01 EXT-12 a file changed outside is taken in, its lines are marked, Ct
   await start(page, "base");
 
   writeFileSync(aliceFile(), "base\nvenu de dehors\n");
-  await expect(toast(page, "Modifié hors d'Inkwell")).toContainText("1 ligne intégrée");
+  await expect(toast(page, "Modifié hors d'Inkwell")).toContainText("1 ligne reprise");
   await expect.poll(() => docText(page)).toBe("basevenu de dehors");
   await expect(page.locator(".cm-external-gutter").first()).toBeVisible();
 
@@ -161,7 +161,7 @@ test("EXT-01 EXT-12 a file changed outside is taken in, its lines are marked, Ct
 
   // "Annuler" after typing elsewhere removes only the integration.
   writeFileSync(aliceFile(), "base\nencore\n");
-  await expect(toast(page, "Modifié hors d'Inkwell")).toContainText("intégrée");
+  await expect(toast(page, "Modifié hors d'Inkwell")).toContainText("reprise");
   await expect.poll(() => docText(page)).toBe("baseencore");
   await editor(page).click();
   await page.keyboard.press("ControlOrMeta+Home");
@@ -215,7 +215,7 @@ test("EXT-11 a file rewritten as binary is not taken in; Inkwell's version can b
   const banner = page.getByRole("alert").filter({ hasText: "n'est plus un texte" });
   await expect(banner).toBeVisible();
   expect(await docText(page)).toBe("du texte");
-  await banner.getByRole("button", { name: "Garder la version d'Inkwell" }).click();
+  await banner.getByRole("button", { name: "Garder la version du projet" }).click();
   await expect.poll(() => readDisk(aliceFile())).toBe("du texte");
   await expect(banner).toBeHidden();
 });
@@ -234,13 +234,13 @@ test("EXT-13 with « Me demander », nothing happens until the person chooses", 
   const ask = page.getByRole("alert").filter({ hasText: "modifié en dehors d'Inkwell" });
   await expect(ask).toBeVisible();
   expect(await docText(page)).toBe("ma version");
-  await ask.getByRole("button", { name: "Garder la version d'Inkwell" }).click();
+  await ask.getByRole("button", { name: "Garder la version du projet" }).click();
   await expect.poll(() => readDisk(aliceFile())).toBe("ma version");
   expect(await docText(page)).toBe("ma version");
 
   writeFileSync(aliceFile(), "ma version et la leur\n");
   await expect(ask).toBeVisible();
-  await ask.getByRole("button", { name: "Intégrer" }).click();
+  await ask.getByRole("button", { name: "Garder ma version" }).click();
   await expect.poll(() => docText(page)).toBe("ma version et la leur");
 });
 

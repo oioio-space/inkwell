@@ -31,7 +31,10 @@ type treeVector struct {
 	} `json:"entries"`
 	Hashes   []string `json:"hashes"`
 	Size     int64    `json:"size"`
-	Rejected int      `json:"rejected"`
+	Rejected []struct {
+		Path   string `json:"path"`
+		Reason uint8  `json:"reason"`
+	} `json:"rejected"`
 }
 
 var nodeTypes = map[string]project.NodeType{"dir": project.NodeDir, "text": project.NodeText, "blob": project.NodeBlob}
@@ -85,11 +88,15 @@ func checkTreeVector(t *testing.T, raw []byte, v storeVector, wire []byte) {
 			}
 		}
 	case "treeresult":
-		if got := bridge.EncodeTreeResult(tv.Rejected); !bytes.Equal(got, wire) {
+		var want []project.Rejection
+		for _, r := range tv.Rejected {
+			want = append(want, project.Rejection{Path: r.Path, Reason: project.RejectReason(r.Reason)})
+		}
+		if got := bridge.EncodeTreeResult(want); !bytes.Equal(got, wire) {
 			t.Errorf("EncodeTreeResult = %x, want %x", got, wire)
 		}
-		if n, err := bridge.DecodeTreeResult(wire); err != nil || n != tv.Rejected {
-			t.Errorf("DecodeTreeResult = %d, %v; want %d", n, err, tv.Rejected)
+		if got, err := bridge.DecodeTreeResult(wire); err != nil || !slices.Equal(got, want) {
+			t.Errorf("DecodeTreeResult = %v, %v; want %v", got, err, want)
 		}
 	case "referenced":
 		var hashes [][bridge.HashSize]byte
@@ -283,8 +290,8 @@ func TestStoreServerTreeAndReferenced(t *testing.T) {
 	if resp.Status != bridge.StatusOK {
 		t.Fatalf("Tree status = %d (%s)", resp.Status, resp.Payload)
 	}
-	if n, err := bridge.DecodeTreeResult(resp.Payload); err != nil || n != 1 {
-		t.Errorf("Tree result = %d, %v; want 1 refused", n, err)
+	if n, err := bridge.DecodeTreeResult(resp.Payload); err != nil || len(n) != 1 || n[0].Reason != project.RejectName {
+		t.Errorf("Tree result = %v, %v; want 1 refused for its name", n, err)
 	}
 	if len(st.trees) != 1 || len(st.trees[0]) != 4 {
 		t.Errorf("storage got %d trees, first of %d entries; want one of 4", len(st.trees), len(st.trees[0]))

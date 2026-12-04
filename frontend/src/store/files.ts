@@ -40,6 +40,8 @@ export interface FileInfo {
   bom: boolean;
   /** The file mixed line endings, which saving unifies. */
   mixed: boolean;
+  /** Go owns the file: Inkwell wrote it, or the person claimed it (ED1); absent when not. */
+  owned?: boolean;
 }
 
 function concat(pieces: Uint8Array[]): Uint8Array {
@@ -110,7 +112,7 @@ function decodePath(b: Uint8Array): string {
 export function encodeFileInfo(i: FileInfo): Uint8Array {
   const name = textEncoder.encode(i.encoding);
   if (name.length > 0xff) throw new ProtocolError("encoding name too long");
-  const flags = (i.bom ? 1 : 0) | (i.mixed ? 2 : 0);
+  const flags = (i.bom ? 1 : 0) | (i.mixed ? 2 : 0) | (i.owned ? 4 : 0);
   return concat([Uint8Array.from([FILE_INFO_VERSION, flags, i.eol, name.length]), name]);
 }
 
@@ -121,7 +123,7 @@ export function decodeFileInfo(b: Uint8Array): FileInfo {
   if (
     b.length < 4 ||
     b[0] !== FILE_INFO_VERSION ||
-    flags > 3 ||
+    flags > 7 ||
     eol > Eol.CR ||
     b.length !== 4 + (b[3] ?? 0)
   ) {
@@ -132,6 +134,7 @@ export function decodeFileInfo(b: Uint8Array): FileInfo {
     eol: eol as Eol,
     bom: (flags & 1) !== 0,
     mixed: (flags & 2) !== 0,
+    ...((flags & 4) !== 0 ? { owned: true } : {}),
   };
 }
 

@@ -1,0 +1,181 @@
+{
+ "comment": "Trees and the paths Go's checkTree refuses (internal/project/tree.go; ADR 0023). The webview's checkTree (frontend/src/store/names.ts) must refuse exactly the same paths: materialize never sends one, and the tests' fake disk refuses them as Go does (ED1 round 3, B1 and B5). type is text unless given; rejected is in Go's order (by path, UTF-8 bytes).",
+ "trees": [
+  {
+   "name": "case homonyms: the path that sorts first wins",
+   "entries": [
+    {
+     "path": "notes.md"
+    },
+    {
+     "path": "Notes.md"
+    }
+   ],
+   "rejected": [
+    "notes.md"
+   ]
+  },
+  {
+   "name": "a folder spelled two ways",
+   "entries": [
+    {
+     "path": "Docs/a.md"
+    },
+    {
+     "path": "docs/b.md"
+    }
+   ],
+   "rejected": [
+    "docs/b.md"
+   ]
+  },
+  {
+   "name": "a file where a folder is needed",
+   "entries": [
+    {
+     "path": "a"
+    },
+    {
+     "path": "a/b.md"
+    }
+   ],
+   "rejected": [
+    "a/b.md"
+   ]
+  },
+  {
+   "name": "a folder entry above a file",
+   "entries": [
+    {
+     "path": "chapters",
+     "type": "dir"
+    },
+    {
+     "path": "chapters/a.md"
+    }
+   ],
+   "rejected": []
+  },
+  {
+   "name": "names Go refuses",
+   "entries": [
+    {
+     "path": "CON.md"
+    },
+    {
+     "path": "a:b.md"
+    },
+    {
+     "path": "x."
+    },
+    {
+     "path": ".git/c.md"
+    },
+    {
+     "path": ".inkwell/x.md"
+    },
+    {
+     "path": "INKWEL~1"
+    },
+    {
+     "path": "ok.md"
+    }
+   ],
+   "rejected": [
+    ".git/c.md",
+    ".inkwell/x.md",
+    "CON.md",
+    "INKWEL~1",
+    "a:b.md",
+    "x."
+   ]
+  },
+  {
+   "name": "the same path twice",
+   "entries": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "a.md"
+    }
+   ],
+   "rejected": [
+    "a.md"
+   ]
+  },
+  {
+   "name": "NFC and NFD of the same name: byte order decides",
+   "entries": [
+    {
+     "path": "é.md"
+    },
+    {
+     "path": "é.md"
+    }
+   ],
+   "rejected": [
+    "é.md"
+   ]
+  },
+  {
+   "name": "full case folding",
+   "entries": [
+    {
+     "path": "Straße.md"
+    },
+    {
+     "path": "STRASSE.md"
+    }
+   ],
+   "rejected": [
+    "Straße.md"
+   ]
+  },
+  {
+   "name": "the Kelvin sign folds to k",
+   "entries": [
+    {
+     "path": "K.md"
+    },
+    {
+     "path": "k.md"
+    }
+   ],
+   "rejected": [
+    "K.md"
+   ]
+  },
+  {
+   "name": "fullwidth letters fold together; an emoji is its own name",
+   "entries": [
+    {
+     "path": "😀.md"
+    },
+    {
+     "path": "ａ.md"
+    },
+    {
+     "path": "Ａ.md"
+    }
+   ],
+   "rejected": [
+    "ａ.md"
+   ]
+  },
+  {
+   "name": "too deep",
+   "entries": [
+    {
+     "path": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/x.md"
+    },
+    {
+     "path": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/y.md"
+    }
+   ],
+   "rejected": [
+    "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/x.md"
+   ]
+  }
+ ]
+}

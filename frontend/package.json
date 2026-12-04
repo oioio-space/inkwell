@@ -13,7 +13,8 @@
     "fmt": "biome check --write .",
     "test": "vitest run --configLoader runner",
     "test:watch": "vitest",
-    "vectors:repo": "NODE_PATH=./node_modules node ../protocol/cmd/repo-vectors/main.cjs"
+    "vectors:repo": "NODE_PATH=./node_modules node ../protocol/cmd/repo-vectors/main.cjs",
+    "vectors:filegenesis": "node ../protocol/cmd/repo-vectors/filegenesis.mjs"
   },
   "dependencies": {
     "@automerge/automerge": "3.5.0",

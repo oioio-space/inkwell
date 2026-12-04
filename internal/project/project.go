@@ -662,10 +662,7 @@ func readLimited(r *os.Root, name string, limit int64) ([]byte, error) {
 // if it exists, and returns the name it created.
 func makeFolder(base *os.Root, name string) (string, error) {
 	for n := 1; n <= maxCollisions; n++ {
-		candidate := name
-		if n > 1 {
-			candidate = fmt.Sprintf("%s (%d)", name, n)
-		}
+		candidate := SuffixedFolderName(name, n)
 		err := base.Mkdir(candidate, 0o700)
 		if err == nil {
 			return candidate, nil

@@ -189,3 +189,42 @@ func FuzzValidatePath(f *testing.F) {
 		}
 	})
 }
+
+// suffixCase is one line of testdata/suffix.json, shared with the TypeScript fake of Go.
+type suffixCase struct {
+	Rel   string `json:"rel"`
+	Label string `json:"label"`
+	N     int    `json:"n"`
+	Want  string `json:"want"`
+	Note  string `json:"note"`
+}
+
+// ED1-K7: SuffixedName is the one shape of every « name (label n).ext »: the aside name, the
+// homonym suffix, the join folders.
+func TestSuffixedNameVectors(t *testing.T) {
+	raw, err := os.ReadFile("testdata/suffix.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []suffixCase
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("no vectors")
+	}
+	for _, c := range cases {
+		if got := SuffixedName(c.Rel, c.Label, c.N); got != c.Want {
+			t.Errorf("SuffixedName(%q, %q, %d) = %q, want %q (%s)", c.Rel, c.Label, c.N, got, c.Want, c.Note)
+		}
+	}
+}
+
+// A folder keeps its dots: no extension split.
+func TestSuffixedFolderNameKeepsDots(t *testing.T) {
+	for n, want := range map[int]string{1: "Thesis v1.2", 2: "Thesis v1.2 (2)", 99: "Thesis v1.2 (99)"} {
+		if got := SuffixedFolderName("Thesis v1.2", n); got != want {
+			t.Errorf("SuffixedFolderName(n=%d) = %q, want %q", n, got, want)
+		}
+	}
+}

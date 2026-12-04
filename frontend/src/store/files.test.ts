@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import vectors from "../../../internal/bridge/testdata/storestream.json";
-import { decodeFileInfo, decodeFileList, Eol } from "./files";
+import { decodeFileInfo, decodeFileList, Eol, encodeFileInfo } from "./files";
 import { decodeBlobInfo, decodeReferenced, decodeTree, decodeTreeResult } from "./tree";
 
 const unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => Number.parseInt(b, 16));
@@ -42,4 +42,12 @@ describe("file list v2", () => {
       expect(() => decodeReferenced(unhex(v.wireHex))).not.toThrow();
     for (const v of of("blobinfo")) expect(() => decodeBlobInfo(unhex(v.wireHex))).not.toThrow();
   });
+});
+
+it("ED1 review 8: FileInfo carries whether Go owns the file (flag bit 2)", () => {
+  const info = { encoding: "utf-8", eol: Eol.CRLF, bom: false, mixed: false, owned: true };
+  const wire = encodeFileInfo(info);
+  expect(wire[1]).toBe(4);
+  expect(decodeFileInfo(wire)).toEqual(info);
+  expect(decodeFileInfo(encodeFileInfo({ ...info, owned: false }))).not.toHaveProperty("owned");
 });

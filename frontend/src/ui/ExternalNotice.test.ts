@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TYPST } from "../editor/format/testkit";
 import { registry } from "../extensions";
 import { workspace } from "../workspace/workspace.svelte";
+import { renderWithHost } from "./banners/withHost";
 import ExternalBanner from "./ExternalBanner.svelte";
 import ExternalChangeToast from "./ExternalChangeToast.svelte";
 import HeaderBar from "./shell/HeaderBar.svelte";
@@ -35,7 +36,7 @@ describe("notices about outside changes", () => {
     const lock = vi.spyOn(Object.getPrototypeOf(workspace), "locked", "get");
     const action = (label: string) =>
       [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
-    const host = render(ExternalChangeToast, {});
+    const host = renderWithHost(ExternalChangeToast, {});
     const merged: typeof workspace.notice = {
       kind: "merged",
       id: 1,
@@ -51,9 +52,13 @@ describe("notices about outside changes", () => {
     ] as const) {
       lock.mockReturnValue(locked);
       show(merged);
-      expect(action("Annuler")?.disabled, `N-3 undo, locked=${locked}`).toBe(disabled);
+      // Locked: no undo is offered at all (ED1 UX 4), stricter than a disabled one.
+      if (locked) expect(action("Annuler"), "N-3 undo, locked=true: absent").toBeUndefined();
+      else expect(action("Annuler")?.disabled, "N-3 undo, locked=false: offered").toBe(false);
       show(ask);
-      expect(action("Intégrer")?.disabled, `N-3 integrate, locked=${locked}`).toBe(disabled);
+      expect(action("Garder ma version")?.disabled, `N-3 integrate, locked=${locked}`).toBe(
+        disabled,
+      );
     }
     // The workspace itself refuses too (the Ctrl+Z path does not go through the button).
     lock.mockReturnValue(true);
@@ -63,8 +68,25 @@ describe("notices about outside changes", () => {
     lock.mockRestore();
   });
 
+  it("ED1 UX 4: someone who cannot write is offered no undo of an outside edit, only to see it", () => {
+    vi.spyOn(Object.getPrototypeOf(workspace), "locked", "get").mockReturnValue(true);
+    const host = renderWithHost(ExternalChangeToast, {});
+    show({
+      kind: "merged",
+      id: 1,
+      name: "data.csv",
+      lines: 3,
+      ranges: [{ from: 0, to: 1 }],
+      skipped: [],
+    });
+    // The close cross has no text: the actions are « Voir » alone.
+    expect(buttons(host).filter(Boolean)).toEqual(["Voir"]);
+  });
+
   it("EXT-01 the toast says how many lines were taken in and offers View and Undo", () => {
-    const host = render(ExternalChangeToast, {});
+    // Someone who may write (the undo is not offered otherwise: ED1 UX 4).
+    vi.spyOn(Object.getPrototypeOf(workspace), "locked", "get").mockReturnValue(false);
+    const host = renderWithHost(ExternalChangeToast, {});
     show({
       kind: "merged",
       id: 1,
@@ -73,7 +95,7 @@ describe("notices about outside changes", () => {
       ranges: [{ from: 0, to: 4 }],
       skipped: [],
     });
-    expect(host.textContent).toContain("Modifié hors d'Inkwell : 3 lignes intégrées");
+    expect(host.textContent).toContain("Modifié hors d'Inkwell : 3 lignes reprises");
     expect(buttons(host)).toEqual(expect.arrayContaining(["Voir", "Annuler"]));
     show({
       kind: "merged",
@@ -83,13 +105,13 @@ describe("notices about outside changes", () => {
       ranges: [{ from: 0, to: 4 }],
       skipped: [],
     });
-    expect(host.textContent).toContain("1 ligne intégrée");
+    expect(host.textContent).toContain("1 ligne reprise");
   });
 
   it("EXT-01 the toast goes away by itself, the lines stay marked", () => {
     vi.useFakeTimers();
     try {
-      const host = render(ExternalChangeToast, {});
+      const host = renderWithHost(ExternalChangeToast, {});
       show({
         kind: "merged",
         id: 1,
@@ -108,7 +130,7 @@ describe("notices about outside changes", () => {
   });
 
   it("X-15 an edit that only touched a locked zone says so and offers nothing to undo", () => {
-    const host = render(ExternalChangeToast, {});
+    const host = renderWithHost(ExternalChangeToast, {});
     show({
       kind: "merged",
       id: 1,
@@ -121,15 +143,15 @@ describe("notices about outside changes", () => {
     expect(buttons(host)).not.toContain("Annuler");
   });
 
-  it("EXT-13 'ask' offers to integrate or keep Inkwell's version", () => {
-    const host = render(ExternalChangeToast, {});
+  it("EXT-13 'ask' offers the version changed outside or the project's", () => {
+    const host = renderWithHost(ExternalChangeToast, {});
     show({ kind: "ask", name: "main.typ" });
     expect(host.textContent).toContain("main.typ a été modifié en dehors d'Inkwell");
-    expect(buttons(host)).toEqual(["Intégrer", "Garder la version d'Inkwell"]);
+    expect(buttons(host)).toEqual(["Garder ma version", "Garder la version du projet"]);
   });
 
   it("EXT-08 a deleted file: the text stays, Recreate or Close", () => {
-    const host = render(ExternalBanner, {});
+    const host = renderWithHost(ExternalBanner, {});
     show({ kind: "deleted", name: "main.typ" });
     expect(host.textContent).toContain("supprimé du disque");
     expect(host.textContent).toContain("Son texte reste dans Inkwell");
@@ -140,14 +162,14 @@ describe("notices about outside changes", () => {
   });
 
   it("EXT-11 a file that is no longer text: Inkwell keeps its version", () => {
-    const host = render(ExternalBanner, {});
+    const host = renderWithHost(ExternalBanner, {});
     show({ kind: "binary", name: "main.typ" });
     expect(host.textContent).toContain("n'est plus un texte");
-    expect(buttons(host)).toEqual(["Garder la version d'Inkwell"]);
+    expect(buttons(host)).toEqual(["Garder la version du projet"]);
   });
 
   it("EXT-10 unreadable bytes name the line", () => {
-    const host = render(ExternalBanner, {});
+    const host = renderWithHost(ExternalBanner, {});
     show({ kind: "invalid", name: "main.typ", line: 12 });
     expect(host.textContent).toContain("(ligne 12)");
   });

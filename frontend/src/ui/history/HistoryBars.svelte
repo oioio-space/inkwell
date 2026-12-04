@@ -25,7 +25,7 @@ import { setLive } from "../../extensions/live.svelte";
 import { t } from "../../i18n";
 import { zoom } from "../../store/zoom.svelte";
 import { workspace } from "../../workspace/workspace.svelte";
-import Banner from "../Banner.svelte";
+import { useBanner } from "../banners/banners.svelte";
 import LocationBar from "../command/LocationBar.svelte";
 import { history } from "./history.svelte";
 
@@ -37,7 +37,8 @@ import { history } from "./history.svelte";
 let count = $state(0);
 
 $effect(() => {
-  const h = workspace.handle;
+  // The history of the file shown (K1): its own document, the root for the entry.
+  const h = workspace.file.own;
   if (h) untrack(() => history.attach(h as never));
   return () => untrack(() => history.detach());
 });
@@ -84,7 +85,7 @@ $effect(() => {
   for (const sp of a.blame.spans) {
     const s = a.blame.sessions[sp.s];
     if (!s) continue;
-    const who = history.author(s.actor);
+    const who = history.whoMade(s);
     spans.push({
       from: sp.from,
       to: sp.to,
@@ -134,16 +135,19 @@ $effect(() => {
 });
 
 const sinceText = $derived(history.sinceAt ? stamp(history.sinceAt, false, "") : "");
+
+// A variant being edited is said by the one banner host (K6; ED1 K review 9), with its way back.
+useBanner("variant", "information", () =>
+  workspace.variant
+    ? {
+        text: t("history.variant.editing", { name: history.variantName }),
+        actions: [{ label: t("history.variant.back"), run: () => history.backToMain() }],
+      }
+    : null,
+);
 </script>
 
-{#if workspace.variant}
-  <Banner role="status">
-    {t("history.variant.editing", { name: history.variantName })}
-    {#snippet action()}
-      <button type="button" class="btn" onclick={() => history.backToMain()}>{t("history.variant.back")}</button>
-    {/snippet}
-  </Banner>
-{:else if count > 0}
+{#if !workspace.variant && count > 0}
   <div class="strip" data-testid="change-strip">
     <span class="since" data-fixed="since">{t("history.since", { when: sinceText })}</span>
     <span class="legend" aria-label={t("history.legend")} data-fixed="legend">

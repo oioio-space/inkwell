@@ -10,7 +10,9 @@ import { surface } from "../../extensions/commands";
 import type { Viewer } from "../../extensions/registry";
 import { t } from "../../i18n";
 import { problems } from "../../language/problems.svelte";
+import { textOf } from "../../store/genesis";
 import { closeBuffer } from "../../workspace/closePage";
+import { statedByHost } from "../../workspace/readOnly";
 import { type Doc, workspace } from "../../workspace/workspace.svelte";
 import LocationMenuAt from "../command/LocationMenuAt.svelte";
 import LocationToolbar from "../command/LocationToolbar.svelte";
@@ -135,8 +137,8 @@ $effect(() => {
         sheetDoc.receive(patchWindow(patches));
       doc.on("change", onChange);
       off = () => doc.off("change", onChange);
-      presence = sheetPresence(doc, me, c, (people) => {
-        workspace.hearNames(people);
+      presence = sheetPresence(doc, { ...me, file: path }, c, (people) => {
+        workspace.hearNames(people, doc);
         // While someone else has this file open, cells are written in the form that merges safely.
         c.model.safeQuoting = people.length > 0;
       });
@@ -148,7 +150,7 @@ $effect(() => {
     failure = "";
     contradiction = undefined;
     ctrl = undefined;
-    const text = b ? b.text : (h?.doc()?.text ?? "");
+    const text = b ? b.text : (textOf(h?.doc()) ?? "");
     const key = b ?? h;
     if (!key) return;
     const port: DocPort = b ? plainPort(b.text) : handlePort(h as DocHandle<Doc>);
@@ -182,6 +184,7 @@ $effect(() => {
           locked: () => workspace.locked,
           closing: () => workspace.closing,
           ...(readOnlyReason ? { readOnlyReason } : {}),
+          stated: () => stated,
           onUndoKey: () => workspace.undoWithKey(),
           onDialect: (d) => rememberDelimiter(workspace.project, p, d.delimiter),
           ...(isLocked ? { isLocked } : {}),
@@ -360,6 +363,8 @@ function barKey(e: KeyboardEvent) {
   }
 }
 
+/** The banner host already says why the file is read-only (K8, UX-5-1): one sentence, not two. */
+const stated = $derived(workspace.current === path && statedByHost(workspace.file.readOnly));
 const bar = $derived.by(() => {
   const c = ctrl;
   if (!c || c.rowCount === 0) return "";
@@ -457,7 +462,7 @@ const totalRows = $derived.by(() => {
         </button>
       </div>
     {/if}
-    {#if ctrl.readOnly}
+    {#if ctrl.readOnly && !stated}
       <div class="banner" data-testid="readonly" aria-live="polite">
         {ctrl.readOnlyText}
       </div>

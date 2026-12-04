@@ -45,6 +45,12 @@ export interface IntegrateOptions {
    * applied: a locked zone (ADR 0022). Its change is returned in `skipped` instead. Default: none.
    */
   skip?: ((range: Range) => boolean) | undefined;
+  /**
+   * The person chose the file (« Garder ma version »): where the outside edit and the document's
+   * changes since `base` touch the same lines, the file's lines are taken, so no text typed since
+   * is left inside the text the file replaced. Elsewhere both stay. Default: a plain merge.
+   */
+  fileWins?: boolean;
 }
 
 // The text of a document seen through patches is followed as a list of segments: stretches of the
@@ -334,6 +340,8 @@ export function integrate(
 
   const skipped: Skipped[] = [];
   let apply: A.ChangeFn<Doc>;
+  /** The regions of the outside edit that are applied, when they were computed. */
+  let regions: Region[] | undefined;
   if (opts.skip) {
     const keep = lineRegions(baseText, text).filter((r) => {
       if (!opts.skip?.({ from: r.from, to: r.to })) return true;
@@ -341,6 +349,7 @@ export function integrate(
       return false;
     });
     if (keep.length === 0) return skippedOnly(skipped);
+    regions = keep;
     apply = (d) => {
       // From the end, so the spans (as of `base`) stay valid while applying them.
       for (const r of keep.toReversed()) A.splice(d, ["text"], r.from, r.to - r.from, r.text);
@@ -359,7 +368,16 @@ export function integrate(
       doc = result.newDoc;
       if (result.newHeads) heads = branch = result.newHeads;
     }
-    return doc;
+    if (!opts.fileWins || !branch) return doc;
+    // The merge kept what was typed since `base` inside the lines the file changed: those lines
+    // become the file's, one change on top of the merge (the branch still holds the file as is).
+    const merged = doc.text;
+    const target = fileWinsMerge(baseText, regions ?? lineRegions(baseText, text), current.text);
+    if (merged === target) return doc;
+    return A.change(doc, (d) => {
+      for (const e of planRewrite(merged, target).edits)
+        A.splice(d, ["text"], e.at, e.remove, e.put);
+    });
   });
   if (!branch) return undefined;
   const after = handle.doc();
@@ -385,6 +403,46 @@ export function integrate(
     lines,
     skipped,
   };
+}
+
+/**
+ * A three-way merge by lines where the file wins its conflicts: from `base`, the regions the file
+ * changed (`file`) and those `current` changed. Regions that overlap (or insert at the same place)
+ * form one conflict, which takes the file's side; every other region is applied as its side wrote
+ * it.
+ */
+function fileWinsMerge(base: string, file: readonly Region[], current: string): string {
+  const all = [
+    ...file.map((r) => ({ ...r, file: true })),
+    ...lineRegions(base, current).map((r) => ({ ...r, file: false })),
+  ].sort((x, y) => x.from - y.from || x.to - y.to);
+  let out = "";
+  let pos = 0;
+  for (let i = 0; i < all.length; ) {
+    const first = all[i] as (typeof all)[number];
+    const from = first.from;
+    let to = first.to;
+    let j = i + 1;
+    for (; j < all.length; j++) {
+      const r = all[j] as (typeof all)[number];
+      const sameInsert = r.from === r.to && from === to && r.from === from;
+      if (r.from >= to && !sameInsert) break;
+      to = Math.max(to, r.to);
+    }
+    const cluster = all.slice(i, j);
+    const wins = cluster.some((r) => r.file);
+    out += base.slice(pos, from);
+    let at = from;
+    for (const r of cluster) {
+      if (r.file !== wins) continue;
+      out += base.slice(at, r.from) + r.text;
+      at = r.to;
+    }
+    out += base.slice(at, to);
+    pos = to;
+    i = j;
+  }
+  return out + base.slice(pos);
 }
 
 function skippedOnly(skipped: Skipped[]): Integration {

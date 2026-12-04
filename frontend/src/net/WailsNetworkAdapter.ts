@@ -10,8 +10,10 @@ import { type CBORValue, encodeCBOR } from "@inkwell/protocol";
 import {
   Admission,
   type Context,
+  type FileAnchor,
   type Handshake,
   parsePeerMessage,
+  rivalGenesis,
   type Verdict,
 } from "./admission";
 import { Coverage } from "./coverage";
@@ -56,6 +58,8 @@ export interface AdapterOptions {
   reconnectDelayMs?: number;
   /** Diagnostics for dropped frames; never receives payload bytes. */
   onDrop?: (reason: string) => void;
+  /** The anchor of a file document (ED-5); undefined for any other document. */
+  fileAnchor?: (documentId: string) => FileAnchor | undefined;
 }
 
 /**
@@ -633,6 +637,12 @@ export class WailsNetworkAdapter extends NetworkAdapter {
    */
   #enforce(msg: Message): Message | undefined {
     if (msg.type !== "sync" && msg.type !== "request") return msg;
+    // ED-5: a rival genesis of a file document is refused whole, before coverage.
+    const anchor = msg.documentId && this.#opts.fileAnchor?.(msg.documentId);
+    if (anchor && msg.data && rivalGenesis(msg.data, anchor)) {
+      this.#drop("rival-genesis");
+      return undefined;
+    }
     const data =
       msg.documentId && msg.data && this.#coverage.filter(msg.documentId, msg.senderId, msg.data);
     if (!data) {

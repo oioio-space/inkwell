@@ -1,6 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import type { DocHandle } from "@automerge/automerge-repo";
 import { applyEdits } from "../../store/chunked";
+import { textOf } from "../../store/genesis";
 import { growthRefused, MAX_EDITABLE_CHARS, tooBigToEdit, tooBigToGrow } from "../../store/limits";
 import type { Dialect } from "./dialect";
 import { detectDialect } from "./dialect";
@@ -26,8 +27,10 @@ export interface DocPort {
 export function handlePort(handle: DocHandle<{ text: string }>): DocPort {
   const path = ["text"];
   return {
-    text: () => handle.doc()?.text ?? "",
+    // ED1 round 4 (B2): a document that is not `{text: string}` reads as empty and takes no edit.
+    text: () => textOf(handle.doc()) ?? "",
     change(splices) {
+      if (textOf(handle.doc()) === undefined) return;
       applyEdits(
         handle,
         [...splices]
@@ -62,8 +65,11 @@ interface Undo {
   parts: { before: string; after: string; ins: string; restore: string }[];
   /** The column an edit of a single cell touched, to notice when it ends up elsewhere. */
   col?: number;
-  /** The whole cell as written, as anchors on its first character and the one after it. */
-  span?: { start: string; end: string };
+  /**
+   * The whole cell as written, as anchors on its first character and the one after it; `filled`
+   * when it held text then.
+   */
+  span?: { start: string; end: string; filled: boolean };
 }
 
 /**
@@ -167,6 +173,7 @@ export class SheetDoc {
         entry.span = {
           start: this.#anchor(cell.start, next),
           end: this.#anchor(cell.end, next),
+          filled: cell.end > cell.start,
         };
       }
     }
@@ -215,6 +222,8 @@ export class SheetDoc {
       const start = this.#where({ at: e.span.start });
       const end = this.#where({ at: e.span.end });
       if (start === undefined || end === undefined) continue;
+      // Its text was removed, not moved (its row deleted, an outside edit kept): nothing to find.
+      if (e.span.filled && end <= start) continue;
       const { r, c } = this.model.locate(start);
       const cell = this.model.record(r)[c];
       if (!cell || cell.start !== start || cell.end !== end || c !== e.col) this.onMoved(e.col);

@@ -1,0 +1,128 @@
+[
+ {
+  "rel": "data.csv",
+  "label": "ma version",
+  "n": 1,
+  "want": "data (ma version).csv",
+  "note": "extension"
+ },
+ {
+  "rel": "data.csv",
+  "label": "ma version",
+  "n": 2,
+  "want": "data (ma version 2).csv",
+  "note": ""
+ },
+ {
+  "rel": "data.csv",
+  "label": "ma version",
+  "n": 99,
+  "want": "data (ma version 99).csv",
+  "note": "last name tried"
+ },
+ {
+  "rel": "Makefile",
+  "label": "aside",
+  "n": 1,
+  "want": "Makefile (aside)",
+  "note": "no extension"
+ },
+ {
+  "rel": "Makefile",
+  "label": "aside",
+  "n": 2,
+  "want": "Makefile (aside 2)",
+  "note": ""
+ },
+ {
+  "rel": ".env",
+  "label": "aside",
+  "n": 1,
+  "want": ".env (aside)",
+  "note": "a leading dot is not an extension"
+ },
+ {
+  "rel": "a/b/notes.md",
+  "label": "aside",
+  "n": 1,
+  "want": "a/b/notes (aside).md",
+  "note": "nested dir"
+ },
+ {
+  "rel": "a/b.d/notes",
+  "label": "aside",
+  "n": 2,
+  "want": "a/b.d/notes (aside 2)",
+  "note": "a dot in a folder is not an extension"
+ },
+ {
+  "rel": "archive.tar.gz",
+  "label": "x",
+  "n": 1,
+  "want": "archive.tar (x).gz",
+  "note": "only the last extension"
+ },
+ {
+  "rel": "notes.md",
+  "label": "",
+  "n": 1,
+  "want": "notes.md",
+  "note": "empty label, first name is the name itself"
+ },
+ {
+  "rel": "notes.md",
+  "label": "",
+  "n": 2,
+  "want": "notes (2).md",
+  "note": ""
+ },
+ {
+  "rel": "d/notes.md",
+  "label": "",
+  "n": 99,
+  "want": "d/notes (99).md",
+  "note": ""
+ },
+ {
+  "rel": "notes.md",
+  "label": "3fa9c1",
+  "n": 1,
+  "want": "notes (3fa9c1).md",
+  "note": "hex homonym shape"
+ },
+ {
+  "rel": "notes.md",
+  "label": "3fa9c1",
+  "n": 2,
+  "want": "notes (3fa9c1 2).md",
+  "note": ""
+ },
+ {
+  "rel": "notes.md",
+  "label": "0123456789abcdef0123456789abcdef",
+  "n": 2,
+  "want": "notes (0123456789abcdef0123456789abcdef 2).md",
+  "note": "counter shape"
+ },
+ {
+  "rel": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé.md",
+  "label": "x",
+  "n": 1,
+  "want": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé (x).md",
+  "note": "long stem cut at 255 bytes, 2-byte runes"
+ },
+ {
+  "rel": "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€.md",
+  "label": "x",
+  "n": 2,
+  "want": "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ (x 2).md",
+  "note": "long stem cut, 3-byte runes (room 246)"
+ },
+ {
+  "rel": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
+  "label": "",
+  "n": 2,
+  "want": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (2).md",
+  "note": "cut with empty label"
+ }
+]

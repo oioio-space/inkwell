@@ -1,0 +1,233 @@
+import { next as A } from "@automerge/automerge";
+import {
+  type AutomergeUrl,
+  type DocHandle,
+  type DocumentId,
+  type PeerId,
+  Repo,
+} from "@automerge/automerge-repo";
+import { expect } from "vitest";
+import { AdmittedSet } from "../net/scope";
+import { shareAdmitted } from "../net/sharing";
+import { SimNet } from "../net/simnet";
+import { WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
+import type { Notice } from "../store/externalSync";
+import { admittedUrls } from "../store/fileIndex";
+import { Followers } from "../store/follow";
+import { fileGenesis, type IndexDoc, indexGenesis, openGenesis } from "../store/genesis";
+import { FakeDisk } from "./fakeDisk";
+import { FileDocs } from "./files.svelte";
+import { BootstrapLoader } from "./loader";
+
+/** The project id of the ED1 tests (32 bytes). */
+export const PROJECT = Uint8Array.from({ length: 32 }, (_, i) => 255 - i);
+
+/** One device of an ED1 test: its repo, its admitted set, its disk and its file documents. */
+export interface Device {
+  id: string;
+  repo: Repo;
+  set: AdmittedSet;
+  adapter: WailsNetworkAdapter;
+  disk: FakeDisk;
+  docs: FileDocs;
+  /** The device's followed files: its projections, `writeAll` and per-file dirtiness (K2). */
+  followers: Followers;
+  /** ED-11: set to make the device a reader (or suspended, removed, sealed). */
+  locked: boolean;
+  manual: boolean;
+  notices: { path: string; notice: Notice | null }[];
+  /** Messages the adapter dropped, by reason. */
+  drops: Map<string, number>;
+  /** G, imported from its genesis. */
+  index: DocHandle<IndexDoc>;
+  /** A new FileDocs over the same repo and disk, not started: a page reload. */
+  remake: () => FileDocs;
+}
+
+/**
+ * Builds devices over `net` sharing the root `root` (created by the first), each with G imported
+ * from its deterministic genesis and FileDocs following it. The caller links them.
+ */
+export async function devices(
+  net: SimNet,
+  ids: string[],
+  opts: {
+    start?: boolean;
+    maxChars?: number;
+  } = {},
+): Promise<{ all: Device[]; root: AutomergeUrl }> {
+  const all: Device[] = [];
+  let root: AutomergeUrl | undefined;
+  for (const id of ids) {
+    const set = new AdmittedSet();
+    let repo: Repo | undefined;
+    let loader: BootstrapLoader | undefined;
+    let docs: FileDocs | undefined;
+    const drops = new Map<string, number>();
+    const adapter = new WailsNetworkAdapter(() => net.socket(id), {
+      admitted: set.has,
+      known: () => set.known,
+      ready: (doc) =>
+        !!repo?.handles[doc as DocumentId]?.inState(["ready", "requesting", "unavailable"]),
+      load: (doc) => loader?.ensure(doc),
+      onDrop: (reason) => drops.set(reason, (drops.get(reason) ?? 0) + 1),
+      fileAnchor: (doc) =>
+        docs?.isFileDocument(doc)
+          ? {
+              actor: docs.genesisActor,
+              isGenesis: (c) => docs?.isGenesis(doc, c) ?? false,
+            }
+          : undefined,
+    });
+    repo = new Repo({
+      peerId: id as PeerId,
+      network: [adapter],
+      isEphemeral: true,
+      shareConfig: shareAdmitted(set),
+    });
+    loader = new BootstrapLoader(repo, set, () => adapter.drain());
+    root ??= repo.create({ text: "" }).url;
+    set.setRoot(root);
+    const g = indexGenesis(PROJECT, root);
+    set.setIndex(g.documentId);
+    set.refresh(undefined);
+    const index = await openGenesis<IndexDoc>(repo, g);
+    const disk = new FakeDisk();
+    const followers = new Followers();
+    const device: Device = {
+      id,
+      repo,
+      set,
+      adapter,
+      disk,
+      followers,
+      docs: undefined as unknown as FileDocs,
+      locked: false,
+      manual: false,
+      notices: [],
+      drops,
+      index,
+      remake: () => {
+        throw new Error("not ready");
+      },
+    };
+    const l = loader;
+    const r = repo;
+    const top = root as AutomergeUrl;
+    const make = (): FileDocs =>
+      new FileDocs({
+        repo: r,
+        projectId: PROJECT,
+        me: id,
+        name: () => id.toUpperCase(),
+        root: top,
+        disk,
+        admitted: set,
+        locked: () => device.locked,
+        manual: () => device.manual,
+        saveDelayMs: () => 0,
+        policy: () => "import",
+        onNotice: (path, notice) => device.notices.push({ path, notice }),
+        ensure: (doc) => l.ensure(doc),
+        followers,
+        ...(opts.maxChars === undefined ? {} : { maxChars: opts.maxChars }),
+      });
+    docs = make();
+    device.remake = make;
+    device.docs = docs;
+    if (opts.start !== false) docs.start(index);
+    all.push(device);
+  }
+  return { all, root: root as AutomergeUrl };
+}
+
+/** Shuts every device down. */
+export async function shutdown(all: Device[]): Promise<void> {
+  for (const d of all) d.docs.stop();
+  await Promise.all(all.map((d) => d.repo.shutdown()));
+}
+
+/** Types `text` at the start of the file document open at `path` on `d`. */
+export function type(d: Device, path: string, text: string, at = 0): void {
+  const handle = d.docs.handleAt(path);
+  if (!handle) throw new Error(`${d.id}: ${path} is not open`);
+  handle.change((doc) => A.splice(doc, ["text"], at, 0, text));
+}
+
+/** The devices a test made, shut down by {@link shutdownLive} after it. */
+export const live: Device[] = [];
+
+/** Shuts down the devices of the test that ends. */
+export async function shutdownLive(): Promise<void> {
+  await shutdown(live.splice(0));
+}
+
+export async function project(
+  ids = ["a", "b"],
+  opts: Parameters<typeof devices>[2] = {},
+  seed = 1,
+) {
+  const net = new SimNet(seed);
+  const { all, root } = await devices(net, ids, opts);
+  live.push(...all);
+  for (let i = 0; i < ids.length; i++)
+    for (let j = i + 1; j < ids.length; j++) net.link(ids[i] as string, ids[j] as string);
+  await net.settle();
+  return { net, all, root };
+}
+
+/** Waits until the network is quiet and every device's file work is done. */
+export async function quiet(net: SimNet, all: Device[]) {
+  for (let i = 0; i < 3; i++) {
+    await net.settle();
+    await Promise.all(all.map((d) => d.docs.settled()));
+  }
+}
+
+/** `toEqual`'s equality, as a value. */
+function reached<T>(got: T, want: T): boolean {
+  try {
+    expect(got).toEqual(want);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Lets the network and the file work run, a quiet round at a time, until `read` gives
+ * `want`; after `maxRounds` rounds it fails on the last value read. Bounded by rounds,
+ * never by the clock (method v2 rule 16).
+ */
+export async function until<T>(
+  net: SimNet,
+  all: Device[],
+  read: () => T,
+  want: T,
+  { maxRounds = 20 } = {},
+): Promise<number> {
+  for (let round = 1; round <= maxRounds; round++) {
+    await quiet(net, all);
+    if (reached(read(), want)) return round;
+  }
+  expect(read(), `not reached after ${maxRounds} quiet rounds`).toEqual(want);
+  return maxRounds;
+}
+
+export const nodesOf = (d: Device) => admittedUrls(d.index.doc(), undefined).length - 1; // the root's node
+
+/** `a` publishes `path` holding `text`, then types `typed` at its start. */
+export async function publish(
+  net: SimNet,
+  all: Device[],
+  a: Device,
+  path: string,
+  text: string,
+  typed = "",
+) {
+  a.disk.files.set(path, text);
+  await a.docs.open(path);
+  type(a, path, typed || "!");
+  await until(net, all, () => a.disk.files.get(path), (typed || "!") + text);
+  return fileGenesis(PROJECT, path, text);
+}

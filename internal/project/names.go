@@ -3,8 +3,10 @@ package project
 import (
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -224,4 +226,53 @@ func ValidatePath(p string) error {
 // It is meant for valid names.
 func CollisionKey(name string) string {
 	return norm.NFC.String(cases.Fold().String(norm.NFC.String(name)))
+}
+
+// SuffixedName is the n-th name tried for rel with label, beside it: « stem (label).ext » for
+// n = 1, « stem (label n).ext » from n = 2 (n up to 99 in practice). With an empty label, n = 1
+// is rel itself and n >= 2 is « stem (n).ext ». The extension is what follows the last dot of the
+// last component, unless that dot starts it. The stem is shortened at a character boundary so
+// that the name and the path stay within [MaxNameLen] and [MaxPathLen] bytes; the result is ""
+// when no stem fits. It is the one shape of the aside name, the homonym suffix and, through
+// [SuffixedFolderName], the join and project folders.
+func SuffixedName(rel, label string, n int) string {
+	dir, name := path.Split(rel)
+	stem, ext := name, ""
+	if i := strings.LastIndexByte(name, '.'); i > 0 {
+		stem, ext = name[:i], name[i:]
+	}
+	return suffixedName(dir, stem, ext, label, n)
+}
+
+// SuffixedFolderName is [SuffixedName] for a folder name, which has no extension: « Thesis v1.2 »
+// stays « Thesis v1.2 (2) ».
+func SuffixedFolderName(name string, n int) string {
+	return suffixedName("", name, "", "", n)
+}
+
+// suffixedName is the core: dir + stem + the suffix for label and n + ext.
+func suffixedName(dir, stem, ext, label string, n int) string {
+	var tag string
+	switch {
+	case label == "" && n <= 1:
+	case label == "":
+		tag = " (" + strconv.Itoa(n) + ")"
+	case n <= 1:
+		tag = " (" + label + ")"
+	default:
+		tag = " (" + label + " " + strconv.Itoa(n) + ")"
+	}
+	suffix := tag + ext
+	room := min(MaxNameLen, MaxPathLen-len(dir)) - len(suffix)
+	if room < 1 {
+		return ""
+	}
+	for len(stem) > room {
+		_, size := utf8.DecodeLastRuneInString(stem)
+		stem = stem[:len(stem)-size]
+	}
+	if stem == "" {
+		return ""
+	}
+	return dir + stem + suffix
 }

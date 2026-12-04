@@ -22,6 +22,14 @@
  * records its data as the point without writing the file (EditedOutside if the file changed). Acknowledge's data,
  * if any, is the sync point to record with it; without data the file has none.
  *
+ * ClaimText takes a text file of the project into it before its document's first change is
+ * published (ED1 rule ED-3): its data is point length u16 | point | the SHA-256 of the text the
+ * genesis holds (see {@link encodeClaimText}); EditedOutside if the file changed since it was read.
+ * SetAside moves a person's text file no document holds aside, to the name Go makes from a tag
+ * (ED-14, « Prendre la leur »), framed as ClaimText with the tag in place of the point (see
+ * {@link encodeSetAside}); Go owns neither path, and its payload says what it did and where (see
+ * {@link decodeAside}).
+ *
  * Tree and Referenced carry the payloads of ./tree.ts: the project tree the webview materialized
  * from the index, and the hashes the index refers to. PutBlob answers with a blob info payload.
  */
@@ -43,6 +51,8 @@ export const Op = {
   WriteProjectionAt: 14,
   ReadSyncPoint: 15,
   SetSyncPoint: 16,
+  ClaimText: 17,
+  SetAside: 18,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -108,6 +118,8 @@ const PATH_OPS: ReadonlySet<number> = new Set([
   Op.WriteProjectionAt,
   Op.ReadSyncPoint,
   Op.SetSyncPoint,
+  Op.ClaimText,
+  Op.SetAside,
 ]);
 const MAX_PATH_DEPTH = 32;
 const MAX_PATH_COMPONENT = 255;
@@ -160,6 +172,42 @@ export function encodeWriteAt(point: Uint8Array, text: Uint8Array): Uint8Array {
   out.set(point, 2);
   out.set(text, 2 + point.length);
   return out;
+}
+
+/** The data of a ClaimText request: the length of `point` as a u16, `point`, then the 32-byte `sum`. */
+export function encodeClaimText(point: Uint8Array, sum: Uint8Array): Uint8Array {
+  if (point.length === 0 || point.length > 0xffff || sum.length !== 32)
+    throw new ProtocolError(
+      `claim with a point of ${point.length} bytes and a sum of ${sum.length}`,
+    );
+  const out = new Uint8Array(2 + point.length + 32);
+  out.set([point.length >>> 8, point.length & 0xff]);
+  out.set(point, 2);
+  out.set(sum, 2 + point.length);
+  return out;
+}
+
+/** The data of a SetAside request: framed as {@link encodeClaimText}, the tag for the point. */
+export function encodeSetAside(tag: string, sum: Uint8Array): Uint8Array {
+  return encodeClaimText(textEncoder.encode(tag), sum);
+}
+
+/** What Go's SetAside did (internal/project `AsideOutcome`): only `moved` moved anything. */
+export type AsideOutcome = "changed" | "moved" | "taken" | "notHers";
+const OUTCOMES: readonly AsideOutcome[] = ["changed", "moved", "taken", "notHers"];
+
+/** The payload of a SetAside answer: the outcome byte, then the aside name (UTF-8). */
+export function decodeAside(payload: Uint8Array): { outcome: AsideOutcome; name: string } {
+  const outcome = OUTCOMES[payload[0] ?? 255];
+  let name: string | undefined;
+  try {
+    name = new TextDecoder("utf-8", { fatal: true }).decode(payload.subarray(1));
+  } catch {
+    name = undefined;
+  }
+  if (!outcome || name === undefined || (outcome === "moved" && name === ""))
+    throw new ProtocolError(`set aside payload of ${payload.length} bytes`);
+  return { outcome, name };
 }
 
 /** Splits the data of a WriteProjectionAt request. Only Go-side fakes and tests need it. */

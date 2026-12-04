@@ -102,10 +102,13 @@ avec des vecteurs partagés avec Go.
 - **Homonymes.** Deux nœuds d'un même parent sont homonymes si leurs noms sont égaux après
   normalisation NFC et pliage de casse (`Notes.md` et `notes.md`, ou le NFD de macOS).
   - L'id minimal garde le nom.
-  - Les autres deviennent `notes (Bob 3fa9c1).md` : le nom du membre **et** les 6 premiers caractères hex de l'id
-    du nœud, ou ces 6 caractères seuls à défaut de nom (PRJ-07). Le nom seul ne suffit pas : un même membre peut
-    publier deux contenus au même chemin depuis deux appareils, et les deux auraient le même nom visible (Alloy
-    `Tree.als`, `DistinctFilesDistinctPaths` et son mutant ; ED-14).
+  - Les autres deviennent `notes (3fa9c1).md` : les 6 premiers caractères hex de l'id du nœud (PRJ-07). Le nom du
+    membre seul ne suffit pas : un même membre peut publier deux contenus au même chemin depuis deux appareils, et
+    les deux auraient le même nom visible (Alloy `Tree.als`, `DistinctFilesDistinctPaths` et son mutant ; ED-14).
+    Le suffixe ne porte aucun nom de membre (seconde revue d'ED1, 2026-12-03) : la liste des membres est la
+    connaissance propre de chaque appareil, et deux appareils qui nomment un membre autrement matérialiseraient deux
+    arbres différents. Le chemin est une fonction de G seul : si le chemin suffixé est pris, l'hex s'allonge (8, 10,
+    … 32 caractères), puis un compteur suit l'id entier (`notes (<id> 2).md`).
   - Exception (ED-14, décision 6 du plan ED1) : sur son appareil, le fichier de la personne elle-même (son document
     revendiqué, ou son fichier non adopté) garde le chemin ; le nœud gagnant est projeté sous le nom suffixé, et un
     bandeau demande lequel garder (« Garder le mien », « Prendre la leur »), sans qu'aucun octet ne se perde. Un

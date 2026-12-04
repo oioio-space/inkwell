@@ -122,10 +122,16 @@ describe("EX0b1 keys owned by others", () => {
       const parent = document.createElement("div");
       document.body.append(parent);
       let view: import("@codemirror/view").EditorView | undefined;
-      const editor = createEditor(parent, handle, { id: "me", name: "Moi" }, undefined, {
-        lang,
-        onView: (v) => (view = v),
-      });
+      const editor = createEditor(
+        parent,
+        handle,
+        { id: "me", name: "Moi", file: "main.typ" },
+        undefined,
+        {
+          lang,
+          onView: (v) => (view = v),
+        },
+      );
       const bindings = (view?.state.facet(keymap) ?? []).flat();
       const expected = [
         ...defaultKeymap,

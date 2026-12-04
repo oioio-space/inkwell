@@ -22,6 +22,15 @@ afterEach(() => kit.shutdown());
 
 vi.setConfig({ testTimeout: 90_000 });
 const SEEDS = Array.from({ length: 10 }, (_, i) => i + 1);
+/**
+ * What a forger may cost the network once the honest peers converged (ED1 K review 15): the old
+ * bound was 8 s of the clock (≈ 800 steps of 10 ms); a budget of steps and messages replaces it,
+ * tighter and load-independent. Measured on the ten seeds of each test here (2026-12-03): after
+ * convergence the network settles within 13 messages and 10 steps (forger ≤ 13/5, demoted ≤ 11/5,
+ * then ≤ 6/10). Five times the messages and ten times the steps leave room for the seeds' spread
+ * while a forger that kept the peers trading (a refused change re-sent in a loop) spends it at once.
+ */
+const FORGER_BUDGET = { maxMessages: 64, maxSteps: 100 };
 
 function type(h: DocHandle<Doc>, s: string): void {
   h.change((d) => A.splice(d, ["text"], d.text.length, 0, s));
@@ -82,7 +91,7 @@ describe("un lecteur forge une modification", () => {
       type(hr, "X"); // one more, on a healed network
 
       await until(() => converged(ha, hb), 10_000, "honest peers did not converge");
-      await net.settle(8000); // a forger does not keep the network busy
+      await net.settle(FORGER_BUDGET); // a forger does not keep the network busy
 
       expect(text(ha)).not.toContain("X");
       expect(text(hb)).toBe(text(ha));
@@ -199,7 +208,7 @@ describe("écrivain révoqué hors ligne", () => {
       net.link("x", "a"); // x comes back, still a member
       net.link("x", "b");
       await until(() => converged(ha, hb), 10_000, "honest peers did not converge");
-      await net.settle(8000);
+      await net.settle(FORGER_BUDGET);
 
       expect(text(ha)).not.toContain("Z");
       expect(text(ha)).toContain("x"); // what was accepted before stays
@@ -207,7 +216,7 @@ describe("écrivain révoqué hors ligne", () => {
       expect(a.adapter.coverageStats.removed + b.adapter.coverageStats.removed).toBeGreaterThan(0);
       // x learned it is a reader: its later attestations are refused.
       type(hx, "Z");
-      await net.settle(8000);
+      await net.settle(FORGER_BUDGET);
       expect(net.refused).toContain("x");
       expect(text(ha)).not.toContain("Z");
     });

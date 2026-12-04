@@ -18,9 +18,9 @@ afterEach(() => {
 
 describe("names (UX-S7-3)", () => {
   it("keeps the name of a person who is no longer present", () => {
-    workspace.hearNames([{ peerId: "paul", name: "Paul" }]);
+    workspace.hearNames([{ peerId: "paul", name: "Paul" }], workspace.handle);
     expect(workspace.nameOf("paul")).toBe("Paul");
-    workspace.hearNames([]); // Paul went quiet: the list of people present no longer has him
+    workspace.hearNames([], workspace.handle); // Paul went quiet: the list of people present no longer has him
     expect(workspace.names.paul).toBeUndefined();
     expect(workspace.nameOf("paul")).toBe("Paul");
     expect(workspace.knownName("nobody")).toBeUndefined();

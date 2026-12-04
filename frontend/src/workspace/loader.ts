@@ -1,4 +1,5 @@
 import type { DocumentId, Repo } from "@automerge/automerge-repo";
+import { MAX_ADMITTED } from "../net/admission";
 import type { AdmittedSet } from "../net/scope";
 /** FIFO bootstrap, including loading handles; never waits for network readiness. */
 export class BootstrapLoader {
@@ -18,7 +19,7 @@ export class BootstrapLoader {
       this.#epoch = this.set.epoch;
     }
     const key = `${this.set.epoch}:${id}`;
-    if (!this.set.has(id) || this.#pending.has(key) || this.#queue.length >= 257) return;
+    if (!this.set.has(id) || this.#pending.has(key) || this.#queue.length >= MAX_ADMITTED) return;
     this.#pending.add(key);
     this.#queue.push({ id, epoch: this.set.epoch });
     this.#pump();

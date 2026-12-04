@@ -53,9 +53,9 @@ $effect(() => {
     createEditor(
       host,
       h,
-      me,
+      { ...me, file: workspace.file.path },
       (people) => {
-        workspace.hearNames(people);
+        workspace.hearNames(people, h);
       },
       {
         lang: l,

@@ -49,7 +49,7 @@ replacement = "  // no guard\n"
 id = "M7"
 rule = "HW-6: attach does not arm the watch"
 file = "frontend/src/ui/history/history.svelte.ts"
-anchor = "      watchHeadings(handle),\n"
+anchor = "      holdWhileWriting(handle),\n"
 replacement = "      // not armed\n"
 
 [[mutant]]

@@ -22,7 +22,7 @@ test("UX-S9-1 only the lines that came from the disk are marked, not the old lin
   const page = await openWith(browser, ALICE_URL, { saveMode: "auto", saveDelay: 1 });
   await start(page, "= Titre");
   writeFileSync(file(), "= Titre\nUne ligne\nvenue d'ailleurs\n");
-  await expect(page.getByRole("status").filter({ hasText: "2 lignes intégrées" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "2 lignes reprises" })).toBeVisible();
   // Lines 2 and 3 are marked in the gutter; line 1 is what the person had.
   await expect(page.locator(".cm-external-gutter")).toHaveCount(2);
   await expect(page.locator(".cm-external-gutter").first()).toHaveText("2");

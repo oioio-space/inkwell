@@ -3,7 +3,7 @@ import type { LanguageSupport } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { untrack } from "svelte";
 import { createReadOnlyEditor } from "../editor/setup";
-import { megabytesOf, t } from "../i18n";
+import { readOnlyText } from "../workspace/readOnly";
 import Banner from "./Banner.svelte";
 import { session } from "./editorSession.svelte";
 
@@ -53,7 +53,7 @@ $effect(() => editor?.setSupport(support));
 
 <div class="wrap">
   <Banner role="status">
-    <span data-testid="readonly">{message ?? t("limit.tooBig", { size: megabytesOf(text.length) })}</span>
+    <span data-testid="readonly">{message ?? readOnlyText("tooBig", "", text.length)}</span>
   </Banner>
   <div class="page" bind:this={host}></div>
 </div>

@@ -6,6 +6,7 @@ import {
   type PeerId,
   Repo,
 } from "@automerge/automerge-repo";
+import { fromHex } from "@inkwell/protocol";
 import { Stream } from "@wailsio/runtime";
 import { tick } from "svelte";
 import {
@@ -15,11 +16,12 @@ import {
 import { flushAllTyped } from "../editor/amSync";
 import type { Span } from "../editor/external";
 import { type FileType, type Opening, registry } from "../extensions";
+import type { DeviceClaim } from "../history/log";
 import type { Meta } from "../history/types";
 import { t } from "../i18n";
 import { errorCode } from "../i18n/errors";
 import { links } from "../net/links.svelte";
-import { AdmittedSet, bindScope, openScope } from "../net/scope";
+import { AdmittedSet, bindScope, openScope, pullAdmitted } from "../net/scope";
 import { shareAdmitted } from "../net/sharing";
 import {
   type GlobalSyncState,
@@ -33,18 +35,34 @@ import {
 } from "../net/syncIndicator";
 import { type SocketLike, WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
 import { type LeaveKind, markLeave } from "../restart/mark";
-import { ExternalSync, type Notice } from "../store/externalSync";
+import type { ExternalSync, Notice } from "../store/externalSync";
+import { entryPath, MAIN_PATH } from "../store/fileIndex";
 import type { FileInfo, ProjectFile } from "../store/files";
-import { ExternalEditError, GoStorageAdapter, NotTextError } from "../store/GoStorageAdapter";
-import { type SizeTier, sizeTier } from "../store/limits";
-import { type Projection, startProjection } from "../store/projection";
+import { type Follower, Followers } from "../store/follow";
+import { GoStorageAdapter } from "../store/GoStorageAdapter";
+import {
+  type FileDoc,
+  type IndexDoc,
+  indexGenesis,
+  isFileDoc,
+  openGenesis,
+  textOf,
+} from "../store/genesis";
+import { type SizeTier, tooBigToEdit } from "../store/limits";
+import type { Projection } from "../store/projection";
 import { safeGet, safeSet } from "../store/safeStorage";
 import { settings } from "../store/settings.svelte";
+import { myActors, rememberActor } from "../store/visit";
 import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
 import { flushCloseBuffers, pauseClosePresence, resumeClosePresence } from "./closePage";
+import { type CurrentFile, currentFile, type Shown, sameOrNext } from "./current";
+import { type FileBanner, type FileDisk, FileDocs } from "./files.svelte";
 import { BootstrapLoader } from "./loader";
+import { NoticeBoard } from "./notices.svelte";
 import { observeSaveNow, observeSession, observeVariantHeads } from "./observe";
+import { locks, readOnlyReason } from "./readOnly";
+import { SizeWatch } from "./size.svelte";
 import { watchSuperseded } from "./superseded";
 import { viewChoice } from "./viewChoice.svelte";
 
@@ -73,9 +91,6 @@ export function statusOf(
   return shown === "offline" ? "checking" : shown;
 }
 
-/** The projection of the document, in the project folder. */
-const MAIN_FILE = "main.typ";
-
 const NAME_KEY = "inkwell.name";
 
 /** How long the lines taken from the disk stay marked in the gutter. */
@@ -99,7 +114,15 @@ const WATCH_MS = 2000;
  * A file other than the main document, as it opens: how (its type and viewer, ADR 0027), its text
  * when Go read it as text, or that it could not be read.
  */
-type Opened = { opening: Opening; text?: string; failed?: boolean; large?: boolean };
+type Opened = {
+  opening: Opening;
+  text?: string;
+  failed?: boolean;
+  large?: boolean;
+  /** The file's own document (ED1): its view edits it, unless `readOnly` (a bound of ED-13, rights). */
+  handle?: DocHandle<FileDoc>;
+  readOnly?: boolean;
+};
 /** The answers of `Session.InvitationState` (PC1b, rule J-8). */
 export type InvitationState = "open" | "used" | "expired";
 
@@ -154,16 +177,50 @@ class Workspace {
   /** Every name heard since the start, kept when the person goes quiet (UX-S7-3). */
   #heard: Record<string, string> = {};
   error = $state("");
-  /** What happened to the project file outside Inkwell, for the toast or banner; null if nothing. */
-  notice = $state.raw<Notice | null>(null);
+  /** What each file was told about outside Inkwell, by path (K3a). */
+  #notices = new NoticeBoard();
+  /** What happened to the file shown outside Inkwell, for the toast or banner; null if nothing. */
+  get notice(): Notice | null {
+    return this.#notices.of(this.current);
+  }
+  /** Its ED-13 bound when `path` opened read-only at one (FileDocs' banner). */
+  #boundOf(path: string): "nodes" | "chars" | undefined {
+    for (const b of this.fileBanners) if (b.kind === "bound" && b.path === path) return b.bound;
+    return undefined;
+  }
+  /** Sets the shown file's notice (what its follower reports; tests). */
+  set notice(notice: Notice | null) {
+    this.#notices.set(this.current, notice);
+  }
+  /** The outside-edit questions of the files not shown, oldest first: listed by the banner host. */
+  get questions(): { path: string; notice: Notice }[] {
+    return this.#notices.questionsBesides(this.current);
+  }
   /** The lines the last outside edit brought in, for the gutter; cleared after a while. */
   marks = $state.raw<{ id: number; spans: Span[] } | null>(null);
-  /** True while the document differs from the file on disk (always briefly, in automatic saving). */
-  dirty = $state(false);
-  /** True while the project file cannot be written (disk full, no permission...). */
-  projectionFailed = $state(false);
-  /** Why it cannot be written, as Go says it; empty if unknown. */
-  projectionReason = $state("");
+  /**
+   * K2, the one « unsaved » predicate, per file: saving waits for Ctrl+S and the file differs from
+   * its disk copy, or its write failed, or the disk holds something else until she answers (deleted,
+   * changed in « Demander » mode, no longer text: every notice but a done merge, UX-3-2). The header dot, the status item
+   * and the tab title read it. Each term is read from its one reactive owner (the followers, the
+   * notice board), so a write that fails re-renders them like a keystroke (ED1 K review 1).
+   */
+  unsavedOf(path: string): boolean {
+    return (
+      (settings.saveMode === "manual" && this.#followers.dirty(path)) ||
+      this.#followers.failed(path) !== undefined ||
+      (this.#notices.of(path)?.kind ?? "merged") !== "merged"
+    );
+  }
+  /** True while the file shown cannot be written (disk full, no permission...). */
+  get projectionFailed(): boolean {
+    return this.#followers.failed(this.current) !== undefined;
+  }
+  /** Why it cannot be written, as a code the banner says in the language in force (L-9). */
+  get projectionReason(): string {
+    const err = this.#followers.failed(this.current);
+    return err instanceof Error ? errorCode(err) : "";
+  }
   /** Counts the reports of the members' roles from Go, so that what depends on rights recomputes. */
   rolesVersion = $state(0);
   /** The people of the project with their roles and suspensions, as Go reports them. */
@@ -187,11 +244,51 @@ class Workspace {
   /** True once the member list is full: this device signs no more, so edits stay local. */
   sealed = $state(false);
   handle = $state.raw<DocHandle<Doc> | undefined>();
-  /** A variant being edited instead of the main document (B2); undefined when the main one is. */
-  variant = $state.raw<DocHandle<Doc> | undefined>();
-  /** The document the editor shows: the variant if one is open, else the project's. */
-  get active(): DocHandle<Doc> | undefined {
-    return this.variant ?? this.handle;
+  /** The variants open instead of their file (B2), by the path of the file each was forked from. */
+  #variants = $state.raw<ReadonlyMap<string, DocHandle<Doc>>>(new Map());
+  /** The variant open for the file shown; set to open one for it (or undefined to close it). */
+  get variant(): DocHandle<Doc> | undefined {
+    return this.#variants.get(this.current);
+  }
+  set variant(handle: DocHandle<Doc> | undefined) {
+    const next = new Map(this.#variants);
+    if (handle) next.set(this.current, handle);
+    else next.delete(this.current);
+    this.#variants = next;
+    this.#size.follow(this.file.handle);
+  }
+  /**
+   * K1, the one « current file »: its path, node, kind, whether it is the compile entry, the
+   * document shown (its variant, else its own, the root for the entry) and its read-only reason.
+   */
+  get file(): CurrentFile<Doc> {
+    this.#file = sameOrNext(this.#file, this.#currentFile());
+    return this.#file;
+  }
+  /** The last current file handed out: kept while its values do not change (see `sameOrNext`). */
+  #file: CurrentFile<Doc> | undefined;
+  #currentFile(): CurrentFile<Doc> {
+    const path = this.current;
+    const shown = this.opened as Shown<Doc> | undefined;
+    const own = shown?.handle;
+    const malformed = own?.isReady() === true && !isFileDoc(own.doc());
+    return currentFile<Doc>({
+      path,
+      entry: entryPath(),
+      root: this.handle,
+      shown,
+      variants: this.#variants,
+      node: this.#fileDocs?.nodeAt(path),
+      kind: this.fileTypeOf(path),
+      readOnly: readOnlyReason({
+        rightsKnown: this.rightsKnown,
+        access: this.access,
+        sealed: this.sealed,
+        malformed,
+        bound: this.#boundOf(path),
+        tooBig: this.big !== undefined,
+      }),
+    });
   }
   /** Asked before Ctrl+Z undoes; the first to return true has used the key (see `undoWithKey`). */
   keyUndoHooks: (() => boolean)[] = [];
@@ -200,10 +297,21 @@ class Workspace {
    * read-only, in no Automerge document. An object, so each text is its own key.
    */
   big = $state.raw<{ text: string } | undefined>();
-  /** How big the open document is: "large" earns a discreet notice (ADR 0028 D1). */
-  tier = $state<SizeTier>("fluid");
-  /** The file shown in the editor (today the project's main document). */
-  current = $state(MAIN_FILE);
+  /** How big the document shown is (K3b): "large" earns a discreet notice (ADR 0028 D1). */
+  #size = new SizeWatch();
+  get tier(): SizeTier {
+    return this.#size.tier;
+  }
+  #current = $state(entryPath());
+  /** The file shown in the editor. */
+  get current(): string {
+    return this.#current;
+  }
+  /** Another file is shown: the merge report of the one left goes with it (UX-5-2). */
+  set current(path: string) {
+    if (path !== this.#current) this.#notices.leave(this.#current);
+    this.#current = path;
+  }
   opened = $state.raw<Opened>();
   #openTicket = 0;
   /** Polls the open file (not main.typ, which Go watches) while it is shown. */
@@ -217,23 +325,48 @@ class Workspace {
     if (!this.files.some((file) => file.path === path)) return;
     const ticket = ++this.#openTicket;
     clearInterval(this.#watch);
-    if (path === MAIN_FILE) {
+    if (path === entryPath()) {
       this.current = path;
       this.opened = undefined;
-      // Back on the main document: its encoding and line ending show again.
+      this.#size.follow(this.file.handle);
+      const big = this.#bigs.get(path);
+      this.big = big === undefined ? undefined : { text: big };
       void this.refreshInfo();
       return;
     }
     // The file shown stays whole until the new one is read: the name and the content change
     // together, so no frame shows no file (the status bar's caret, words and language blinked).
     const version = await this.#versionOf(path);
-    const result = await this.#load(path);
+    const result = await this.#view(path);
     if (ticket !== this.#openTicket) return;
     this.current = path;
     this.opened = result;
     this.#version = version;
+    this.#size.follow(this.file.handle);
+    const big = this.#bigs.get(path);
+    this.big = big === undefined ? undefined : { text: big };
+    // Polled for an outside edit or a deletion; a published file's edits are merged instead (ED-8).
     this.#watch = setInterval(() => void this.#checkOpened(ticket), WATCH_MS);
+    this.#refreshFiles();
     void this.refreshInfo();
+    // The new view is mounted after this tick: a closed unpublished file's document can go.
+    void tick().then(() => this.#fileDocs?.release());
+  }
+
+  /**
+   * How path opens: read (see {@link #load}), then, for a text file that fits a document, on its
+   * own document, editable (ED-12); opening shares nothing (ED-2). A text too big for a document
+   * keeps the read-only path of ADR 0026/0028.
+   */
+  async #view(path: string): Promise<Opened> {
+    const loaded = await this.#load(path);
+    const docs =
+      loaded.text !== undefined && !tooBigToEdit(loaded.text.length) ? this.#fileDocs : undefined;
+    if (docs) await docs.ready;
+    const view = docs ? await docs.open(path) : undefined;
+    if (view?.handle)
+      return { opening: loaded.opening, handle: view.handle, readOnly: view.readOnly };
+    return view ? { ...loaded, readOnly: true } : loaded;
   }
 
   /**
@@ -328,11 +461,15 @@ class Workspace {
         await this.refreshFiles();
         // Another file may have been opened while the list refreshed.
         if (ticket !== this.#openTicket) return;
-        await this.openFile(MAIN_FILE);
+        await this.openFile(entryPath());
         return;
       }
       if (version === undefined || version === this.#version) return;
-      const result = await this.#load(path);
+      if (this.#fileDocs?.paths.includes(path)) {
+        this.#version = version; // published: Go reports the edit and FileDocs merges it (ED-8)
+        return;
+      }
+      const result = await this.#view(path);
       if (ticket !== this.#openTicket) return;
       this.#version = version;
       this.opened = result;
@@ -346,6 +483,12 @@ class Workspace {
   fileInfo = $state.raw<FileInfo | undefined>();
 
   #rosterTicket = 0;
+  /** ED1: the project's text files, each its own document; undefined before a root opens. */
+  #fileDocs: FileDocs | undefined;
+  /** The banners of the files (ED-13, ED-14, ED-17), for FileBanners. */
+  fileBanners = $state.raw<FileBanner[]>([]);
+  /** Who added the file shown, for its history (ED1, decision 7); undefined for main.typ. */
+  genesisAuthor = $state.raw<{ hash: string; claim: DeviceClaim | undefined } | undefined>();
   #admitted = new AdmittedSet();
   /** The scope the sync indicator counts documents of: the admitted set, or a test's own. */
   #scope: AdmittedSet = this.#admitted;
@@ -358,12 +501,18 @@ class Workspace {
 
   #adapter: WailsNetworkAdapter | undefined;
   #storage: GoStorageAdapter | undefined;
-  #projection: Projection | undefined;
-  #sync: ExternalSync | undefined;
-  /** Outside edits Go reported before the project was open. */
-  #early: string[] = [];
+  /**
+   * The followed files of this page: main.typ's and each ED1 file's projection and merge, one
+   * mechanism for all (store/follow.ts), and the outside-edit reports for a file not yet followed.
+   */
+  #followers = new Followers();
+  #main: Follower | undefined;
+  get #projection(): Projection | undefined {
+    return this.#main?.projection;
+  }
+  /** The files grown too big to take in (ADR 0028), by path, read from the disk. */
+  #bigs = new Map<string, string>();
   #marksTimer: ReturnType<typeof setTimeout> | undefined;
-  #offSize: (() => void) | undefined;
   #offPageGone: (() => void) | undefined;
 
   #projectWaits = new Set<() => void>();
@@ -443,7 +592,8 @@ class Workspace {
 
   /** Writes the file now unless saving waits for Ctrl+S, where a departure leaves it as it is. */
   #autoProjectionFlush(): Promise<void> | undefined {
-    return settings.saveMode === "manual" ? undefined : this.#projection?.flush();
+    // Every file of the project: what a close or a project change keeps (WC1 W-2).
+    return settings.saveMode === "manual" ? undefined : this.writeAll();
   }
 
   private async closeBeforeRestart(): Promise<void> {
@@ -526,14 +676,13 @@ class Workspace {
     this.#admitted.settle(this.#admitted.epoch);
     this.#offAdmission?.();
     this.#offAdmission = undefined;
-    this.#offSize?.();
-    this.#offSize = undefined;
+    this.#size.stop();
     this.#loader = undefined;
     clearTimeout(this.#marksTimer);
-    this.#projection?.stop();
-    this.#sync?.stop();
-    this.#projection = undefined;
-    this.#sync = undefined;
+    this.#followers.stop();
+    this.#main = undefined;
+    this.#fileDocs?.stop();
+    this.#fileDocs = undefined;
     const repo = this.#repo;
     this.#repo = undefined;
     this.#adapter = undefined;
@@ -569,6 +718,12 @@ class Workspace {
         !!this.#repo?.handles[id as DocumentId]?.inState(["ready", "requesting", "unavailable"]),
       load: (id) => this.#loader?.ensure(id),
       onDrop: (reason) => console.warn("bridge: dropped frame:", reason),
+      fileAnchor: (doc) => {
+        const docs = this.#fileDocs;
+        return docs?.isFileDocument(doc)
+          ? { actor: docs.genesisActor, isGenesis: (c) => docs.isGenesis(doc, c) }
+          : undefined;
+      },
     });
     adapter.onLinks((list) => {
       links.set(list);
@@ -579,10 +734,7 @@ class Workspace {
       this.sealed = true;
     });
     const storage = new GoStorageAdapter(() => Stream("store") as unknown as SocketLike);
-    storage.onExternal((name) => {
-      if (this.#sync) this.#sync.notify(name);
-      else this.#early.push(name);
-    });
+    storage.onExternal((name) => this.#followers.notify(name));
     // Go took a project change while this page still wrote: the write is refused, never lost in
     // silence (PC1, rule N-16).
     storage.onLeaving(() => notice.showLive(() => t("change.flushFailed"), "alert"));
@@ -616,8 +768,8 @@ class Workspace {
     // anew or the loader starts (AH-2, AH-6).
     const offBind = bindScope(this.#admitted, adapter);
     const offShare = this.#admitted.onChange(() => {
-      this.#repo?.shareConfigChanged();
-      for (const id of this.#admitted.ids) this.#loader?.ensure(id);
+      const repo = this.#repo;
+      if (repo) pullAdmitted(repo, this.#admitted.ids, (id) => this.#loader?.ensure(id));
     });
     this.#offScope = () => {
       offBind();
@@ -750,23 +902,37 @@ class Workspace {
     // The project is announced before the root's epoch restarts the sessions (AH-6).
     this.#adapter?.setProject(url);
     const generation = this.#generation;
-    const handle = await openScope(this.#admitted, url, (root) => repo.find<Doc>(root));
+    // ED1: G, computed from the project id with no network (ADR 0030 §3); none without a project.
+    const projectId = await Promise.resolve()
+      .then(() => Session.ProjectID())
+      .catch(() => "");
+    const index = /^[0-9a-f]{64}$/.test(projectId)
+      ? indexGenesis(fromHex(projectId), url)
+      : undefined;
+    // G is in the repo before it is admitted: the loader's find of it then returns it at once,
+    // instead of asking the network for a document every device computes.
+    const indexHandle = index ? await openGenesis<IndexDoc>(repo, index) : undefined;
+    const handle = await openScope(
+      this.#admitted,
+      url,
+      (root) => repo.find<Doc>(root),
+      index?.documentId,
+    );
     if (!handle || generation !== this.#generation) return;
     this.#openTicket++;
     clearInterval(this.#watch);
-    this.current = MAIN_FILE;
+    this.current = entryPath();
     this.opened = undefined;
     const refresh = () => this.#admitted.refresh(handle.doc());
     handle.on("change", refresh);
     this.#offAdmission = () => handle.off("change", refresh);
-    this.variant = undefined;
-    this.#projection?.stop();
-    this.#sync?.stop();
-    this.#sync = undefined;
-    this.notice = null;
+    this.#variants = new Map();
+    if (this.#main) this.#followers.unfollow(this.#main);
+    this.#main = undefined;
+    this.#notices.clear();
     this.handle = handle;
     this.big = undefined;
-    this.#watchSize(handle);
+    this.#size.follow(this.file.handle);
     await Projects.SetRootURL(url);
     if (generation !== this.#generation) return;
     const storage = this.#storage;
@@ -774,67 +940,135 @@ class Workspace {
     // Saving with Ctrl+S: the file keeps what it holds until asked, so dirty is known from it.
     const known =
       settings.saveMode === "manual"
-        ? await storage.readProjection(MAIN_FILE).catch(() => undefined)
+        ? await storage.readProjection(entryPath()).catch(() => undefined)
         : undefined;
-    const sync = new ExternalSync({
+    this.#main = this.#followers.follow({
+      ...this.#followOptions(entryPath(), storage),
       handle,
-      name: MAIN_FILE,
+      known,
+      legacyKey: `inkwell.sync.${url}.${MAIN_PATH}`,
+      onDirty: () => {},
+    });
+    this.#fileDocs?.stop();
+    this.#fileDocs = undefined;
+    if (indexHandle) this.#startFiles(repo, storage, url, fromHex(projectId), indexHandle);
+  }
+
+  /**
+   * What following any project file reports to this page (main.typ and every ED1 file): its
+   * outside-edit notice, its failed write (ProjectionBanner) and a text grown too big to take in
+   * (ADR 0028), each for the file shown.
+   */
+  #followOptions(path: string, storage: GoStorageAdapter) {
+    return {
+      name: path,
       storage,
-      projection: () => this.#projection,
       policy: () => settings.externalPolicy,
       manual: () => settings.saveMode === "manual",
-      onNotice: (notice) => this.#show(notice),
-      onBig: (text) => {
-        this.big = text === undefined ? undefined : { text };
+      saveDelayMs: () => settings.saveDelay * 1000,
+      onNotice: (notice: Notice | null) => {
+        // Kept by path (K3a): a hidden file's question is listed, and shown when the file opens.
+        // The report of a merge is the moment's: none for a file not shown (UX-5-2).
+        this.#notices.set(path, notice?.kind === "merged" && path !== this.current ? null : notice);
+        if (path === this.current) this.#mark(notice);
       },
-      notText: (err) => (err instanceof NotTextError ? err : undefined),
-      legacyKey: `inkwell.sync.${url}.${MAIN_FILE}`,
-    });
-    this.#sync = sync;
-    this.#projection = startProjection(handle, storage, {
-      name: MAIN_FILE,
-      schedule: () => (settings.saveMode === "manual" ? undefined : settings.saveDelay * 1000),
-      known,
-      onDirty: (dirty) => {
-        this.dirty = dirty;
+      onFailed: (err: unknown) => this.#fileFailed(path, err),
+      onBig: (text: string | undefined) => {
+        if (text === undefined) this.#bigs.delete(path);
+        else this.#bigs.set(path, text);
+        if (path === this.current) this.big = text === undefined ? undefined : { text };
       },
-      onError: (err) => {
-        console.warn("projection:", err instanceof Error ? err.message : "failed");
-        // A refused write means the file was edited outside: the notice already asks the person.
-        if (err instanceof ExternalEditError) return;
-        this.projectionFailed = true;
-        // A code, written by the banner in the language in force (I18N1-b rule L-9).
-        this.projectionReason = err instanceof Error ? errorCode(err) : "";
-      },
-      onWritten: () => {
-        this.projectionFailed = false;
-      },
-      retryable: (err) => !(err instanceof ExternalEditError),
-    });
-    for (const name of this.#early.splice(0)) sync.notify(name);
-  }
-
-  /** Keeps `tier` at the size of the open document, measured at most twice a second. */
-  #watchSize(handle: DocHandle<Doc>): void {
-    this.#offSize?.();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const measure = () => {
-      timer = undefined;
-      this.tier = sizeTier(handle.doc()?.text.length ?? 0);
-    };
-    const onChange = () => {
-      timer ??= setTimeout(measure, 500);
-    };
-    measure();
-    handle.on("change", onChange);
-    this.#offSize = () => {
-      clearTimeout(timer);
-      handle.off("change", onChange);
     };
   }
 
-  #show(notice: Notice | null): void {
-    this.notice = notice;
+  /**
+   * A file's write failed (or, with undefined, succeeded). The failure itself is kept by its
+   * follower (Followers, K2), which ProjectionBanner and {@link unsavedOf} read; this only logs it.
+   */
+  #fileFailed(_path: string, err: unknown): void {
+    if (err !== undefined)
+      console.warn("projection:", err instanceof Error ? err.message : "failed");
+  }
+
+  /** ED1: G is imported and every text file of the project gets its own document. */
+  #startFiles(
+    repo: Repo,
+    storage: GoStorageAdapter,
+    root: AutomergeUrl,
+    projectId: Uint8Array,
+    index: DocHandle<IndexDoc>,
+  ): void {
+    const disk: FileDisk = {
+      readText: (path) => this.readFile(path),
+      listPaths: async () => (await storage.listFiles()).map((f) => f.path),
+      readProjection: (name) => storage.readProjection(name),
+      writeProjection: (name, text, point) => storage.writeProjection(name, text, point),
+      setSyncPoint: (name, point) => storage.setSyncPoint(name, point),
+      readSyncPoint: (name) => storage.readSyncPoint(name),
+      acknowledge: (name, point) => storage.acknowledge(name, point),
+      claimText: (name, point, sum) => storage.claimText(name, point, sum),
+      sendTree: (entries) => storage.sendTree(entries),
+      setAside: (name, to, sum) => storage.setAside(name, to, sum),
+      owned: async (path) => (await storage.fileInfo(path).catch(() => undefined))?.owned === true,
+    };
+    const docs = new FileDocs({
+      repo,
+      projectId,
+      me: this.myId,
+      name: () => this.myName,
+      actors: {
+        has: (actor) => myActors(index.url).has(actor),
+        add: (actor) => rememberActor(index.url, actor),
+      },
+      root,
+      disk,
+      admitted: this.#admitted,
+      locked: () => this.locked,
+      manual: () => settings.saveMode === "manual",
+      saveDelayMs: () => settings.saveDelay * 1000,
+      policy: () => settings.externalPolicy,
+      onChange: () => this.#refreshFiles(),
+      onNotice: (path, notice) => this.#followOptions(path, storage).onNotice(notice),
+      onFailed: (path, err) => this.#fileFailed(path, err),
+      onBig: (path, text) => this.#followOptions(path, storage).onBig(text),
+      followers: this.#followers,
+      onReopen: (path) => void this.openFile(path),
+      ensure: (id) => this.#loader?.ensure(id),
+    });
+    this.#fileDocs = docs;
+    docs.start(index);
+  }
+
+  /** Reads the files' banners and unsaved flags again (FileDocs changed). */
+  #refreshFiles(): void {
+    const docs = this.#fileDocs;
+    this.fileBanners = docs?.banners ?? [];
+    this.genesisAuthor = docs?.genesisAuthor(this.opened?.handle?.url);
+  }
+
+  /** ED-14 « Garder le mien ». */
+  keepMine(path: string): void {
+    this.#fileDocs?.keepMine(path);
+  }
+  /** ED-14 « Prendre la leur ». */
+  takeTheirs(path: string): Promise<void> {
+    return this.#fileDocs?.takeTheirs(path) ?? Promise.resolve();
+  }
+  /** ED-17 « Restaurer la version partagée ». */
+  restoreShared(path: string): Promise<void> {
+    return this.#fileDocs?.restore(path) ?? Promise.resolve();
+  }
+  /** ED-17 « Garder la mienne (non partagée) ». */
+  keepUnshared(path: string): void {
+    this.#fileDocs?.keep(path);
+  }
+  /** ED-17 « Partager ma version ». */
+  shareMine(path: string): Promise<void> {
+    return this.#fileDocs?.share(path) ?? Promise.resolve();
+  }
+
+  /** The lines an outside edit of the file shown brought in, marked in the gutter for a while. */
+  #mark(notice: Notice | null): void {
     if (notice?.kind !== "merged" || notice.ranges.length === 0) return;
     this.marks = { id: notice.id, spans: notice.ranges };
     clearTimeout(this.#marksTimer);
@@ -845,19 +1079,32 @@ class Workspace {
 
   /** Writes the file now (Ctrl+S): in automatic saving too, at once instead of after the pause. */
   async save(): Promise<void> {
-    if (this.notice?.kind === "deleted") return this.#sync?.recreate();
-    await this.#projection?.flush();
+    // The file shown, deleted outside, is written again through its own follower (I-1).
+    if (this.notice?.kind === "deleted") await this.#currentSync()?.recreate();
+    // ED-10: Ctrl+S writes every changed file.
+    await this.writeAll();
+  }
+
+  /** K2, the one « write all files »: every followed file's projection, the root's among them. */
+  writeAll(): Promise<void> {
+    return this.#followers.writeAll();
   }
 
   /** The save settings changed: apply them to what is waiting (manual to automatic writes at once). */
   saveSettingsChanged(): void {
     this.#projection?.reschedule();
+    this.#fileDocs?.reschedule();
+  }
+
+  /** The outside-edit merge of the file shown: its follower's, the entry's as any other (K1). */
+  #currentSync(): ExternalSync | undefined {
+    return this.#followers.at(this.current)?.sync;
   }
 
   /** Takes the last outside edit back: only what it brought in, not what others typed since. */
   undoExternal(): void {
     if (this.locked) return; // a user action that writes: nothing while the rights are unknown (N-3)
-    this.#sync?.undo();
+    this.#currentSync()?.undo();
     clearTimeout(this.#marksTimer);
     this.marks = null;
   }
@@ -865,7 +1112,7 @@ class Workspace {
   /** Ctrl+Z: takes the outside edit back if it is the last thing that happened to the text. */
   undoWithKey(): boolean {
     if (this.keyUndoHooks.some((hook) => hook())) return true;
-    if (!this.#sync?.canKeyUndo || this.locked) return false;
+    if (!this.#currentSync()?.canKeyUndo || this.locked) return false;
     this.undoExternal();
     return true;
   }
@@ -873,22 +1120,22 @@ class Workspace {
   /** "Ask" answered with "Integrate". */
   integrateExternal(): Promise<void> {
     if (this.locked) return Promise.resolve(); // writes the outside text in: not while locked (N-3)
-    return this.#sync?.integrateAsked() ?? Promise.resolve();
+    return this.#currentSync()?.integrateAsked() ?? Promise.resolve();
   }
 
-  /** Keep Inkwell's version: the file is written from the document (at the next save in manual mode). */
+  /** « Garder la version du projet »: the file is written from the document (at the next save in manual mode). */
   keepOurs(): Promise<void> {
-    return this.#sync?.keepOurs() ?? Promise.resolve();
+    return this.#currentSync()?.keepOurs() ?? Promise.resolve();
   }
 
   /** The file was deleted outside: write it again from the document. */
   recreate(): Promise<void> {
-    return this.#sync?.recreate() ?? Promise.resolve();
+    return this.#currentSync()?.recreate() ?? Promise.resolve();
   }
 
   /** Closes the toast or banner; what it said stays done. */
   dismissNotice(): void {
-    this.notice = null;
+    this.#notices.set(this.current, null);
   }
 
   /** The key a project's remembered layout is filed under. */
@@ -901,9 +1148,9 @@ class Workspace {
     if (!this.#storage) return;
     try {
       const files = await this.#storage.listFiles();
-      this.files = files.some((f) => f.path === MAIN_FILE)
+      this.files = files.some((f) => f.path === entryPath())
         ? files
-        : [{ path: MAIN_FILE, size: 0, main: true }, ...files];
+        : [{ path: entryPath(), size: 0, main: true }, ...files];
     } catch (err) {
       console.warn("files:", err instanceof Error ? err.message : "failed");
     }
@@ -912,24 +1159,26 @@ class Workspace {
   /** Reloads how the current file is stored (encoding, line ending). */
   async refreshInfo(): Promise<void> {
     if (!this.#storage) return;
-    // Only the main document has a file on disk until B4 gives every file its own document.
-    if (this.current !== MAIN_FILE) {
-      this.fileInfo = undefined;
-      return;
-    }
+    // Every file has its own encoding and line ending on this device (K1: the status bar follows
+    // the file shown).
+    const path = this.current;
     let info: FileInfo | undefined;
     try {
-      info = await this.#storage.fileInfo(this.current);
+      info = await this.#storage.fileInfo(path);
     } catch {
       info = undefined;
     }
-    // Another file may have been opened meanwhile: its (absent) info stands.
-    if (this.current === MAIN_FILE) this.fileInfo = info;
+    // Another file may have been opened meanwhile: its own info stands.
+    if (this.current === path) this.fileInfo = info;
   }
 
-  /** Writes the document to the project folder now, if a write is still waiting for a pause in typing. */
-  async flushProjection(): Promise<void> {
-    await this.#projection?.flush();
+  /**
+   * The document of the file at `path` on this device (K1): the root for the compile entry, its own
+   * bound document for any other file; undefined for a file without one (read from the disk).
+   */
+  documentAt(path: string): DocHandle<FileDoc> | undefined {
+    if (path === entryPath()) return this.handle as DocHandle<FileDoc> | undefined;
+    return this.#fileDocs?.handleAt(path);
   }
 
   /** The text of a project file as UTF-8 with LF; undefined if absent, too large or not text. */
@@ -978,7 +1227,13 @@ class Workspace {
    * editor still shows, selects and copies its text.
    */
   get locked(): boolean {
-    return this.closing || this.leaving || !this.rightsKnown || this.access !== undefined;
+    // K8: a rights reason or a sealed list locks every file, main.typ too (ED-11).
+    const reason = readOnlyReason({
+      rightsKnown: this.rightsKnown,
+      access: this.access,
+      sealed: this.sealed,
+    });
+    return this.closing || this.leaving || locks(reason);
   }
 
   /**
@@ -1044,10 +1299,19 @@ class Workspace {
     return this.names[peer] || this.#heard[peer] || undefined;
   }
 
-  /** The people present, from presence: a name once heard is remembered when they leave. */
-  hearNames(people: readonly { peerId: string; name: string; file?: string }[]): void {
+  /**
+   * The people present, from presence: a name once heard is remembered when they leave. « Where
+   * each person is » is the root's presence alone (each person announces the path shown on the
+   * root, K1): a file document's presence carries cursors only, so its list, `from` another
+   * document, never replaces the project's (ED1 K review 2).
+   */
+  hearNames(
+    people: readonly { peerId: string; name: string; file?: string }[],
+    from: DocHandle<unknown> | undefined,
+  ): void {
+    if (from !== this.handle) return;
     this.names = Object.fromEntries(people.map((p) => [p.peerId, p.name]));
-    this.peerFiles = Object.fromEntries(people.map((p) => [p.peerId, p.file ?? "main.typ"]));
+    this.peerFiles = Object.fromEntries(people.map((p) => [p.peerId, p.file ?? entryPath()]));
     for (const p of people) if (p.name) this.#heard[p.peerId] = p.name;
   }
 
@@ -1067,6 +1331,7 @@ class Workspace {
     this.#scope = admitted;
     adapter.onRoles(() => {
       this.rolesVersion++;
+      this.#fileDocs?.rightsChanged();
       void this.refreshRoster();
       void this.refreshStanding();
       void this.refreshInvitation();
@@ -1179,7 +1444,7 @@ class Workspace {
         this.joinOffer = {
           title: joined.title ?? "",
           folder: joined.folder ?? "",
-          current: this.handle?.doc()?.text.trim() ? (joined.current ?? "") : "",
+          current: textOf(this.handle?.doc())?.trim() ? (joined.current ?? "") : "",
         };
         return;
       }

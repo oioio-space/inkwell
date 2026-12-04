@@ -1,0 +1,96 @@
+{
+  "spec": "inkwell protocol",
+  "spec_version": "2.0.0-draft.11",
+  "generator": "protocol/cmd/repo-vectors/filegenesis.mjs (@automerge/automerge 3.5.0, @noble/hashes 2.4.0)",
+  "vectors": [
+    {
+      "id": "FILE-GENESIS-1",
+      "status": "proposed",
+      "enforce": "step-8",
+      "description": "Genèse d'un fichier texte (ED-1) : une modification de l'acteur aF, seq 1, startOp 1, time 0, deps [], qui pose text et origin ; documentId et nœud dérivés de son empreinte.",
+      "decoder": "file_genesis",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "path": "data.csv",
+        "text": "a,b\n1,2\n"
+      },
+      "verdict": "accept",
+      "expect": {
+        "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+        "change_hex": "856f4a833e13343001770010090bd6ee04a50690d1c3de031c92712c01010000000a010602061106130915103403420456075710700200010800000100010801000100020700000100017e0002060100017f047465787400087f066f726967696e0108017f0409017f0008167f8601612c620a312c320a646174612e6373760a00",
+        "change_hash": "3e133430138e791e9bd4e8c79e8809fcd0fefca34b1456e91632a279533a3b6f",
+        "document_id": "2U7QjTVDu8VfxH5mHTDBvxgH7JNF",
+        "node_id": "c5b28f25baf9cfb51b5fdd9f3eee9a17",
+        "dir_node_id": "bcdeea028525b8b81d8f882c99215246",
+        "dir_path": "tables"
+      }
+    },
+    {
+      "id": "FILE-GENESIS-2",
+      "status": "proposed",
+      "enforce": "step-8",
+      "description": "Genèse d'un fichier vide : text est un texte vide.",
+      "decoder": "file_genesis",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "path": "empty.txt",
+        "text": ""
+      },
+      "verdict": "accept",
+      "expect": {
+        "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+        "change_hex": "856f4a836f170f3b01440010090bd6ee04a50690d1c3de031c92712c010100000006150d340142035604570970027e0474657874066f726967696e027e04017e009601656d7074792e7478740200",
+        "change_hash": "6f170f3bde9d0e1238c767f3db91d94b1b2a88d74a035fd67b8bf5d4531bfff7",
+        "document_id": "3NE2v9rnSzxB9gjYpkPkTYXQzaTV",
+        "node_id": "ef3b9f77234e405b06094deaab52e06a"
+      }
+    },
+    {
+      "id": "FILE-GENESIS-3",
+      "status": "proposed",
+      "enforce": "step-8",
+      "description": "Deux chemins, même contenu : deux genèses (origin diffère), donc deux documents et deux nœuds.",
+      "decoder": "file_genesis",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "path": "b.md",
+        "text": "x\n",
+        "other_path": "a.md"
+      },
+      "verdict": "accept",
+      "expect": {
+        "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+        "change_hex": "856f4a83bd0c4007016a0010090bd6ee04a50690d1c3de031c92712c01010000000a010602061106130715103403420456065706700200010200000100010201000100027f00000100017e000200017f047465787400027f066f726967696e0102017f0403017f0002167f46780a622e6d640400",
+        "change_hash": "bd0c4007efac9a56368f3042dea9b6c92ffb37cc3a7c7dab097defaa8640de5f",
+        "document_id": "3znD1rDEagQ8HHKqk4KsXqBuiCLB",
+        "node_id": "c8d201e656a7167e1c2e8d8ec5330866",
+        "other": {
+          "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+          "change_hex": "856f4a835942837b016a0010090bd6ee04a50690d1c3de031c92712c01010000000a010602061106130715103403420456065706700200010200000100010201000100027f00000100017e000200017f047465787400027f066f726967696e0102017f0403017f0002167f46780a612e6d640400",
+          "change_hash": "5942837bbfbf698368bcbf67b14445df3aa52eef23f7c59c4f87d2fdd7ba3575",
+          "document_id": "3C2iNNpUeeAXf15HKDtHFfyfkMF8",
+          "node_id": "bd0d8f4aad9d4c54bae8cca9024ed3dd"
+        }
+      }
+    },
+    {
+      "id": "G-GENESIS-1",
+      "status": "proposed",
+      "enforce": "step-8",
+      "description": "Genèse de l'index G (ADR 0030 §3) : acteur a0, schema 1, nodes avec le nœud main.typ vers la racine, packages ; documentId dérivé de son empreinte.",
+      "decoder": "index_genesis",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "root_url": "automerge:4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+      },
+      "verdict": "accept",
+      "expect": {
+        "actor_hex": "228cfd21ef75ccf37fddd26d0b446ffe",
+        "change_hex": "856f4a833c24120701cd010010228cfd21ef75ccf37fddd26d0b446ffe01010000000801060208154d34014208560c5733700200020500000100027f02040300017806736368656d61056e6f646573203536653339663032643365616233393965373162633933353536613339613034046e616d6506706172656e7404747970650375726c087061636b61676573087f01020004017f007f1402007b86010046e60400016d61696e2e747970746578746175746f6d657267653a344e4d4e6e6b4d684c386a5872644a396a616d5335385041566458750800",
+        "change_hash": "3c2412073e8c7374c6baef4c999a16e8e7d9cfad45b7ea7e5265eb79a012091c",
+        "document_id": "3T1ca9X6PoQs4eTGL9iM1LqKC3Y1",
+        "main_node_id": "56e39f02d3eab399e71bc93556a39a04"
+      }
+    }
+  ]
+}

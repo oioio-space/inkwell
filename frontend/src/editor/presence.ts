@@ -23,12 +23,13 @@ const PATH = ["text"];
  */
 export function presenceSync(
   handle: DocHandle<Doc>,
-  me: { id: string; name: string },
+  /** Who announces, and the file shown on this document (K1): only its cursors show here. */
+  me: { id: string; name: string; file: string },
   getView: () => EditorView | undefined,
   onPeople: (people: Person[]) => void = () => {},
 ): { extension: Extension; rename: (name: string) => void; stop: () => void } {
   const presence = new Presence<CursorState, Doc>({ handle });
-  presence.start({ initialState: { name: me.name, file: "main.typ" } });
+  presence.start({ initialState: { name: me.name, file: me.file } });
   const unregister = closePublisher(
     () => presence.stop(),
     () => presence.start({ initialState: presence.getLocalState() }),
@@ -49,7 +50,7 @@ export function presenceSync(
     const cursors: RemoteCursor[] = [];
     for (const peer of states) {
       const { name, anchor, head } = peer.value;
-      if (peer.value.file && peer.value.file !== "main.typ") continue;
+      if (peer.value.file && peer.value.file !== me.file) continue;
       if (!anchor || !head) continue;
       try {
         cursors.push({

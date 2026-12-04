@@ -517,7 +517,11 @@ describe("amSync: the editor and the document, with the size gate and chunks (AD
           .mockImplementation((channel, value) => void sent.push([String(channel), value]));
         const handle = repo.create<Doc>({ text: "abc" });
         let view: EditorView | undefined;
-        const presence = presenceSync(handle, { id: "me", name: "Me" }, () => view);
+        const presence = presenceSync(
+          handle,
+          { id: "me", name: "Me", file: "main.typ" },
+          () => view,
+        );
         view = attach(handle, () => {}, presence.extension);
         view.dispatch({ selection: { anchor: 1 } });
         type(view, "x");

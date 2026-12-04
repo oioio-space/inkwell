@@ -197,7 +197,7 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | U1 | 2026-10-25 | UTF-8, fins de ligne par système, encodage, nombre de mots… et un très beau design | A2, A3, A4 | ✅ |
 | U2 | 2026-10-25 | Utiliser les skills de design pour la maquette | maquette Artifact | ✅ |
 | U3 | 2026-10-25 | Style reconnaissable Adwaita (GNOME) | A4, jetons libadwaita 1.8 | ✅ |
-| U4 | 2026-10-25 | Barre de mise en forme selon le type de fichier (titres, gras, souligné…) | A1, A4 | ✅ |
+| U4 | 2026-10-25 | Barre de mise en forme selon le type de fichier (titres, gras, souligné…) | A1, A4 ; ED1 (atteignable sur un vrai `.md`, 2026-12-04) | ✅ |
 | U5 | 2026-10-25 | Bloc de code **et** code en ligne | A1 FMT-14/16 | ✅ |
 | U6 | 2026-10-25 | Icônes par type de fichier dans la liste | A4 UI-08 | ✅ |
 | U7 | 2026-10-25 | Prendre en compte les modifications faites hors de l'interface | B1 EXT-* ; bloc FM1 | 🧪 fait et testé pour `main.typ` (fusion à partir des têtes du dernier accord avec le disque, lignes marquées, Voir/Annuler) ; EXT-09 (renommage) et les autres fichiers texte attendent B4b/B5 ; zones verrouillées : crochet `skip` prêt (ADR 0022) |
@@ -215,7 +215,7 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | U16 | 2026-10-25 | Voir dans la liste des fichiers qui édite quoi | B7 PRS-21…26 ; bloc EF1 | ⏳ |
 | U17 | 2026-10-25 | Liens vers images et fichiers marqués présents ou absents ; liens externes jamais testés (hors ligne) | B7 LNK-* ; bloc EF1 | ⏳ |
 | U18 | 2026-10-25 | Choisir la mise en page des Markdown, prise en compte par l'aperçu | B8 MDL-* ; bloc EF1 | ⏳ |
-| U19 | 2026-10-25 | Tableur CSV/TSV : édition complète, icônes, copier-coller facile, plusieurs Mo, graphiques dans Typst | B9 CSV-* ; bloc SH1 | 🧪 fusionné (B9), passe ux-walkthrough à faire |
+| U19 | 2026-10-25 | Tableur CSV/TSV : édition complète, icônes, copier-coller facile, plusieurs Mo, graphiques dans Typst | B9 CSV-* ; ED1 (un vrai `.csv` s'ouvre et se modifie depuis la barre latérale, 2026-12-04) ; bloc SH1 | 🧪 fusionné (B9, ED1), passe ux-walkthrough d'ED1 faite (2026-12-04), reste SH1 |
 | U20 | 2026-10-25 | Tableur extrêmement pratique et performant, UX type Microsoft/Apple | B9 SHEET-* ; bloc SH1 | 🧪 fusionné (B9), passe ux-walkthrough à faire |
 | U21 | 2026-10-25 | Priorité : copier-coller, tirer une ligne (poignée), ajout/suppression de lignes | B9 ; bloc SH1 | 🧪 fusionné (B9), passe ux-walkthrough à faire |
 | U22 | 2026-10-25 | Tous les problèmes des CSV : séparateur, cellules qui le contiennent, recherche… | B9 CSV-EDGE-* ; bloc SH1 | 🧪 fusionné (B9), passe ux-walkthrough à faire |

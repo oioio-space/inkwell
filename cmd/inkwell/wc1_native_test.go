@@ -814,22 +814,30 @@ func TestWC1NativeClose(t *testing.T) {
 	t.Run("SHEET-MU-01b", func(t *testing.T) {
 		keys := newWMKeys(t)
 		hostRoot, guestRoot := nativeFixture(t), nativeFixture(t)
-		makeNativeProject(t, hostRoot, sheetProjection)
+		// ED1: the sheet is a real .csv of the host's project, beside main.typ, opened from the
+		// sidebar; the host's first change publishes it, then the guest opens the shared file.
+		makeNativeProject(t, hostRoot, nativeProjection)
 		makeNativeProject(t, guestRoot, nativeProjection)
+		sheetFile := filepath.Join(hostRoot, "docs", "Project", "sheet.csv")
+		if err := os.WriteFile(sheetFile, []byte(sheetProjection), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		p := nativeProcessStart(t, hostRoot, "selection-hold", "SHEET-MU-01b", filepath.Base(hostRoot), proof)
 		p.ready(t)
-		p.seed(t, sheetProjection)
+		p.seed(t, nativeProjection)
 		q := nativeProcessStart(t, guestRoot, "guest", "", "", proof)
 		q.ready(t)
 		p.send(t, "invite")
 		ticket := eventValue[string](t, p.until(t, 10*time.Second, "invite").Value)
-		if _, got := q.joinRestarting(t, ticket); got.Text != sheetProjection {
-			t.Fatalf("the joined guest shows %q, want the host's %q", got.Text, sheetProjection)
+		if _, got := q.joinRestarting(t, ticket); got.Text != nativeProjection {
+			t.Fatalf("the joined guest shows %q, want the host's %q", got.Text, nativeProjection)
 		}
-		for _, person := range []*nativeProcess{p, q} {
-			person.send(t, "sheet")
-			person.until(t, 10*time.Second, "sheet")
-		}
+		p.send(t, "sheet")
+		p.until(t, 20*time.Second, "sheet")
+		p.send(t, "publish")
+		p.until(t, 5*time.Second, "publish")
+		q.send(t, "sheet")
+		q.until(t, 30*time.Second, "sheet")
 		keys.focus(t, p)
 		p.send(t, "select")
 		p.until(t, time.Second, "select")
@@ -844,8 +852,11 @@ func TestWC1NativeClose(t *testing.T) {
 		p.lifecycle(t, "process-exited", p.cmd.Process.Pid, &status)
 		reopened := nativeProcessStart(t, hostRoot, "reopen", "", "", proof)
 		p.lifecycle(t, "process-relaunched", reopened.cmd.Process.Pid, nil)
-		if got := reopened.ready(t); got.Text != sheetProjection {
-			t.Fatalf("reopened sheet text = %q, want %q", got.Text, sheetProjection)
+		if got := reopened.ready(t); got.Text != nativeProjection {
+			t.Fatalf("reopened main text = %q, want %q", got.Text, nativeProjection)
+		}
+		if got, err := os.ReadFile(sheetFile); err != nil || string(got) != sheetProjection {
+			t.Fatalf("sheet.csv = %q, %v; want %q", got, err, sheetProjection)
 		}
 		p.lifecycle(t, "project-reopened", reopened.cmd.Process.Pid, nil)
 	})

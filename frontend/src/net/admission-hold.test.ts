@@ -166,7 +166,7 @@ it("E2E3b-T2 AH-2 once known, a held message is delivered if admitted and ready,
 });
 
 it("E2E3b-T3 AH-3 the hold's three bounds; an overflow empties the queue and resets the peer", () => {
-  expect([HOLD_PER_DOC, HOLD_COUNT, HOLD_BYTES, HOLD_FLOOR]).toEqual([4, 4 * 257, 8 << 20, 1024]);
+  expect([HOLD_PER_DOC, HOLD_COUNT, HOLD_BYTES, HOLD_FLOOR]).toEqual([4, 4 * 529, 8 << 20, 1024]);
   let now = 0;
   const a = new Admission(() => now);
   a.setMembers(["doc", "count", "floor", "release", "honest"]);
@@ -180,7 +180,7 @@ it("E2E3b-T3 AH-3 the hold's three bounds; an overflow empties the queue and res
   expect(a.held("doc")).toBe(0);
   expect(a.holds("doc", "d")).toBe(false);
   expect(a.retryAfter("doc")).toBe(30000);
-  // Per peer in count: 4 × 257 messages for invented ids, whatever their number.
+  // Per peer in count: 4 × 529 messages for invented ids, whatever their number.
   for (let i = 0; i < HOLD_COUNT; i++) expect(a.hold("count", msg(`invented${i}`))).toBe(true);
   expect(a.hold("count", msg("one-more"))).toBe(false);
   expect(a.held("count")).toBe(0);

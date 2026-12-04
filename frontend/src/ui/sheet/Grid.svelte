@@ -652,6 +652,7 @@ const fillRect = $derived.by(() => {
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   bind:this={scroller}
+  data-el="sheet.grid"
   class="grid"
   role="grid"
   tabindex="0"
@@ -659,7 +660,7 @@ const fillRect = $derived.by(() => {
   aria-rowcount={rowCount + 1}
   aria-colcount={colCount}
   aria-multiselectable="true"
-  aria-readonly={ctrl.readOnly || undefined}
+  aria-readonly={ctrl.readOnly ? "true" : "false"}
   aria-activedescendant={rowCount > 0 ? activeId : undefined}
   style:--zoom={ctrl.zoom}
   onscroll={onscroll}

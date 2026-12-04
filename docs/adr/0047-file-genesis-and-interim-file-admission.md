@@ -71,15 +71,33 @@ A change of a file document with `deps []` is accepted only if it is that docume
 startOp 1, time 0, and the derivation above gives the document's id. Any other change is refused (`#rival-genesis`).
 This is G11's anchor for file documents, ahead of step 8.
 
+One actor identity (third review, 2026-12-03): an actor Automerge derives from `aF` (a change written at older heads)
+is `aF`. A change under it, other than the genesis, is refused too. The genesis is found by its change hash alone, and
+the history credits only that change to whoever added the file. A document admitted as a file document stays one,
+whatever node of G names it now (admission is sticky): the anchor applies to it from then on.
+
 ### 3. Interim admission (ED-4, ED-6, ED-13)
 
 - **The admitted set:**
 
-      admitted = root ∪ G ∪ variants(root) ∪ { url of the first 256 text nodes of materialize(G), in node-id order }
+      admitted = root ∪ G ∪ variants(root) ∪ T ∪ variants(T)
+      T        = { url of the first 256 text nodes of materialize(G), in node-id order }
+
+  `variants(T)` (plan §9, K4): the variants each admitted file document lists in its `meta.variants`, read by the one
+  reader of variants (`AdmittedSet.refreshVariants`, as for the root). Root and file variants share one budget of 255,
+  first come and sticky; past it a variant is not admitted on that device (ED-13's bounded divergence class). One
+  level: a variant lists no variants.
 
   G is the index of ADR 0030 §3, computed by each device and imported with `repo.import(bytes, {docId})`.
 - **The node carries the authority, not the genesis.** The genesis carries none, like a blob in ADR 0023. A file
   document counts because a node of G names it, and a writer covered by T10 wrote that node.
+- **One path authority, one value test** (third review, 2026-12-03). `materialize(G)` alone gives a node its path:
+  - case-folded homonyms;
+  - the hex suffix, then a counter;
+  - Go's name and tree rules, from the same vectors.
+  A path Go would refuse is never materialized nor sent, and a refusal Go reports anyway (per entry, with its reason)
+  is a fact: that node is never sent there again (fourth review). A file document's value is `{text: string}`. Any other
+  value, a missing `text` included, is refused (never projected, never read as an empty text).
 - **Late admission is pulled.** When the set grows, the device `find`s the new documents and calls
   `repo.shareConfigChanged()` (automerge-repo 2.5.6: `find` returns a cached handle without starting a sync).
 
@@ -113,7 +131,10 @@ PT4 decides whether ADR 0031's `node` announcement replaces the interim node poi
     text. History recovers it.
   - At most 256 text nodes until G-0c.
 - **Neutral:**
-  - The genesis time is 0, so history shows « ajouté par » from the node's `by`.
+  - The genesis time is 0, so history shows « ajouté par » with the claim of the actor that created the node in G:
+    the actor comes from the node map's object id (« counter@actor », through `authorActor` for a change made at
+    older heads), and the claim is in the message of the change that writes the node, as every history claim (X-20).
+    A text node carries no `by` (ADR 0023's field): a writer could name anyone in it.
 
 ### Confirmation
 

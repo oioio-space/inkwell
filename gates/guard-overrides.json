@@ -2994,6 +2994,46 @@
       "id": "1676c886214a3e63b5082bb21ee85e8f05518b44437922b3ef248dd92da1d731",
       "reason": "scripts/tla-check.sh: registers the FileDocs model's configurations, mutants and witnesses in shard 2/3 (step 1 of ED1, complete tier; tla_shards_test passes); no existing run removed or loosened",
       "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "55f13b20583511fd7ff4d3d09fbcc21ce9d734cfcb1a0a8aecc7026cbc1fac8e",
+      "reason": "frontend/e2e/sheet.spec.ts: the disk poll reads sheet.csv (the sheet is a real file since ED1) instead of main.typ's CSV; same 10 s bound, rewritten to one line",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "ab2414ddfad091caca52d032cd94e0a67e56ce66ff7bb761b8871f1698d8956e",
+      "reason": "frontend/e2e/sheetHelpers.ts: openSheet now opens sheet.csv from the sidebar as a person does (ED1), which first waits for the project folder and the file's row; the grid's 20 s visibility bound covers that new path, it replaces no shorter bound on the same step",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "96e83c2cc6218c2d87aee4957dd9f9777d6b8c9db76fecb639bed7cde393a1eb",
+      "reason": "frontend/src/net/simnet.ts: deliveries go through one #post that counts them by label (K11: settle is bounded by delivered messages and quiet steps, never wall-clock); the setTimeout(…, 0) delivery is unchanged",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "526ed49d50665fc22def417729b86e0fc76eab421dfa73554543284bf6aa34a5",
+      "reason": "frontend/src/workspace/files.bench.test.ts: new file; ED1-B1 PERF-MEM runs only under ED1_BENCH=1, which the gate's perf-mem criterion sets (a memory measure needs the machine to itself, not the shared vitest run)",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "61131eb9d0f79ab9da5445a2a2369d7fae4c9ba744080523ee48cd5561a4dc54",
+      "reason": "frontend/src/workspace/workspace.svelte.ts: the size-tier timer moved unchanged (500 ms) into workspace/size.svelte.ts (K3: SizeWatch follows the file shown)",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "7fb8be6b2b7b34827861472029e32e03578d4b4de7a54a0f124787ba70a9c40d",
+      "reason": "frontend/src/workspace/workspace.svelte.ts: clearTimeout of the size-tier timer moved with it into workspace/size.svelte.ts (K3)",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "d25b79e1bc46eb16b0c9a0178cae32866d8cff0eafdbe2ea1af2bb36a1b6cc77",
+      "reason": "frontend/src/workspace/workspace.svelte.ts: setTimeout(measure, 500) moved unchanged into workspace/size.svelte.ts (K3)",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "b4be7ee66e5c0bcdb00f89cf2b5969f710e38c722dbbd8537bc86b9abcba8f0b",
+      "reason": "frontend/vite.config.ts: @inkwell/protocol resolves through pnpm's link so the gate's mutant copies of frontend/ find its dependencies; same source file, no test or condition changed",
+      "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
     }
   ]
 }

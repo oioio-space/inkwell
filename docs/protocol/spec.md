@@ -530,18 +530,51 @@ document (règles ED-1 à ED-17 du plan `docs/plans/2026-12-03-ed1-edit-any-file
 est alors :
 
 ```
-admis = racine ∪ G ∪ variantes(racine)
-        ∪ { url des 256 premiers nœuds texte de materialize(G), par identifiant de nœud croissant }
+admis = racine ∪ G ∪ variantes(racine) ∪ T ∪ variants(T)
+T     = { url des 256 premiers nœuds texte de materialize(G), par identifiant de nœud croissant }
 ```
+
+`variants(T)` (K4 du plan ED1 §9) : les variantes que liste le `meta.variants` de chaque document de fichier admis,
+lues par le même lecteur que celles de la racine (`AdmittedSet.refreshVariants`). Racine et fichiers partagent **un
+seul budget de 255 variantes**, rempli dans l'ordre d'arrivée et collant ; au-delà, une variante n'est pas admise sur
+ce pair (même classe de divergence bornée qu'ED-13). Une variante n'a pas de variantes (un seul niveau) ; un document
+déjà admis garde la sorte sous laquelle il l'a été, sauf une variante que G nomme sous l'identifiant de nœud dérivé de
+son document (`fileNodeId`, ADR 0047) : c'est ce document de fichier, sur tout pair et quel que soit l'ordre de lecture
+(revue K de l'ED1, point 8 : une liste de variantes ne peut pas prendre d'avance l'identifiant prévisible de la genèse
+d'un fichier à venir).
 
 - **ED-4.** Un pair **DOIT** admettre exactement cet ensemble, et aucun autre `documentId`. G est calculé localement,
   octet pour octet, comme ci-dessus (ADR 0030 §3), et chargé par `import(octets, {docId})`.
   - L'ensemble est **connu** (AH-5, §9.4) une fois la racine **et** G lus.
   - Il ne fait que croître dans une époque.
-  - Un nœud dont l'`url` n'est pas une URL automerge valide, ou dépasse la longueur des URL de projet, est ignoré.
-  - Plafond (ED-13) : 2 + 255 variantes + 256 nœuds texte, soit **513 documents**.
-  - Au-delà de 256 nœuds texte, le 257ᵉ n'est admis par **aucun** pair, l'ordre étant le même partout. Son fichier
-    est affiché « en attente ».
+  - Un nœud dont l'`url` n'est pas une URL automerge valide, ou dont la partie document dépasse la longueur des URL
+    de projet, est ignoré ; une partie `#heads` désigne une version, jamais un autre document (K5).
+  - Plafond (ED-13) : 2 + 255 variantes + 256 nœuds texte, plus au plus 16 nœuds texte admis au-delà (voir
+    ci-dessous), soit **529 documents**.
+  - La **cible** est la même partout : les 256 premiers nœuds texte par identifiant de nœud croissant. L'admission
+    étant collante (elle ne fait que croître), un pair qui a admis un nœud avant qu'un identifiant plus petit n'arrive
+    le garde : il tient un débordement borné à **16** nœuds au-delà de la cible, signalé par le bandeau d'ED-13. Un
+    nœud hors de la cible qu'un pair n'a jamais admis ne l'est plus (décision de l'intégratrice, 2026-12-03). Son
+    fichier est affiché « en attente ».
+  - Tout pair synchronisé admet toute la cible **tant que son débordement a de la place**. Un pair dont les 16 places
+    sont prises n'admet plus un identifiant plus petit qui entre dans la cible : les cibles admises divergent alors
+    entre pairs. Borner ce cas (un rédacteur hostile qui fait tourner les identifiants) revient à PT4, avec le
+    durcissement de l'admission de tout document.
+  - Aucun nœud ne fait d'un document de la racine, de G ou d'une variante un document de fichier, hormis, pour une
+    variante, le nœud dérivé de son document ci-dessus ; l'ancre (ED-5) refuse alors toute modification d'un document
+    qui n'est pas sa genèse, si bien que nommer ainsi une vraie variante ne donne à un rédacteur rien de plus que la
+    retirer de sa liste.
+  - **Chemin.** `materialize(G)` seule donne un chemin à un nœud :
+    - la racine est à `main.typ` ;
+    - les homonymes se comparent après pliage de casse (`CollisionKey`) ;
+    - un homonyme prend le suffixe hexadécimal de son identifiant, puis un compteur.
+
+    Un nœud dont le chemin serait refusé par les règles de Go (`internal/project/names.go`, `checkTree` ; vecteurs
+    `names.json`, `collision.json` et `tree.json` d'`internal/project/testdata`) n'est ni matérialisé ni envoyé : un
+    bandeau le dit, sans nouvel essai. Un refus que Go rapporte malgré tout (par entrée, avec sa raison) est un fait :
+    le nœud n'y est plus jamais envoyé.
+  - **Valeur.** Un document de fichier est `{text: chaîne}`. Toute autre valeur, clé `text` absente comprise, est
+    refusée : jamais projetée, jamais lue comme un texte vide.
 - **Genèse d'un document de fichier (ED-1).** C'est une seule modification Automerge :
   - acteur `aF = BLAKE3("inkwell/file-actor/v1" ‖ ProjectID)[:16]`, `seq = 1`, `startOp = 1`, `time = 0`,
     `deps = []` ;
@@ -2335,7 +2368,7 @@ détiennent avec les mêmes têtes ; la jeter pour de bon laisserait l'indicateu
   jeté aussitôt, comme à l'étape 2.
 - **AH-3** Une file d'attente par pair, à trois bornes : 4 messages par document, 8 Mio par
   pair, chaque message comptant au moins 1 Kio (un message vide coûte ce plancher), et
-  4 × N messages par pair, N étant le plafond de l'ensemble admis (257 documents avant ED1, 513 depuis, §4.10.1). Un dépassement
+  4 × N messages par pair, N étant le plafond de l'ensemble admis (257 documents avant ED1, 529 depuis, §4.10.1). Un dépassement
   vide la file et réinitialise le pair avec la pause qui double (30 s à 600 s) ; les messages
   en attente ne survivent jamais à la session de leur pair.
 - **AH-4** Ordre par (pair, document) : quand une trame arrive pour un couple qui a des
@@ -2359,7 +2392,10 @@ détiennent avec les mêmes têtes ; la jeter pour de bon laisserait l'indicateu
 - **ED-5 Ancre.** Pour un document de fichier, une modification à `deps = []` **DOIT** être sa genèse : acteur `aF`,
   `seq = 1`, `startOp = 1`, `time = 0`, et la dérivation du §4.10.1 redonne son `documentId`. Toute autre modification
   à `deps = []` est refusée, comptée `#rival-genesis`, et son message est jeté sans réponse. Le contrôle s'ajoute à la
-  couverture (étape 3) et la précède. Une modification de l'acteur `aF` autre que la genèse est refusée de même.
+  couverture (étape 3) et la précède. Une modification de l'acteur `aF` autre que la genèse est refusée de même,
+  comme celle d'un acteur qu'Automerge dérive de `aF` (préfixe `13b22309`, une modification écrite à des têtes
+  anciennes) : c'est `aF`. La genèse se reconnaît à son empreinte seule. Un document admis comme document de fichier le
+  reste, quel que soit le nœud qui le nomme ensuite (l'admission est collante, ED-4) : l'ancre s'applique.
 - **ED-6 Admission tardive.** Quand l'ensemble admis grandit (un nœud de G lu), le pair **DOIT**, pour chaque document
   nouvellement admis :
   - le demander (`find`) ;
@@ -2370,7 +2406,7 @@ détiennent avec les mêmes têtes ; la jeter pour de bon laisserait l'indicateu
   qu'aucune synchronisation ne démarre (automerge-repo 2.5.6, `dist/Repo.js:398`). `shareConfigChanged`
   (`dist/Repo.js:749-750`, `CollectionSynchronizer.reevaluateDocumentShare`) la démarre avec chaque pair que la
   politique de partage autorise désormais.
-- **Bornes.** La file d'attente d'AH-3 compte au plus 4 messages par document de l'ensemble admis, soit 4 × 513 par
+- **Bornes.** La file d'attente d'AH-3 compte au plus 4 messages par document de l'ensemble admis, soit 4 × 529 par
   pair depuis ED1 ; les autres bornes d'AH-3 sont inchangées.
 
 ### 9.5 Éphémère
@@ -2975,7 +3011,8 @@ traitement, elle prend une majeure.
 - **Générateurs.** `protocol/cmd/vectors` (Go, vrais codecs : `trust`, `blob`, `invite`,
   `bridge`, `sig`, `crypto/ed25519` ; `policy.json` conservé tant que le codec
   `policy` est absent de cette branche) et
-  `protocol/cmd/repo-vectors/main.cjs` (Node : `cbor-x` 1.6.7, `@automerge/automerge` 3.5.0) ; les
+  `protocol/cmd/repo-vectors/main.cjs` (Node : `cbor-x` 1.6.7, `@automerge/automerge` 3.5.0), et
+  `protocol/cmd/repo-vectors/filegenesis.mjs` (Node : `filegenesis.json`, genèses de §4.10.1) ; les
   vecteurs `proposed` d'un format qui n'a pas encore de codec sont produits par des encodeurs
   écrits d'après cette spec, dans ces mêmes fichiers. Les cas `speccheck-*` viennent de
   `novifinancial/ed25519-speccheck` (`cases.json`, SHA-256 `08e47a36…3540450`).
@@ -2985,7 +3022,8 @@ traitement, elle prend une majeure.
   `compat.json`), `trust_fold` (`fold.json`), `author_batch+verify`, `evidence+verify`,
   `listing_op+verify`, `final_ack+verify`, `listing_admit` (`objects.json`), `guard_schema`,
   `repo_message`, `bridge_envelope` (interne), `linkprobe_message`, `linkprobe_prober`,
-  `linkprobe_responder`, `linkprobe_host`, `linkprobe_pto`, `linkprobe_level` (`linkprobe.json`, portée `transport`).
+  `linkprobe_responder`, `linkprobe_host`, `linkprobe_pto`, `linkprobe_level` (`linkprobe.json`, portée `transport`),
+  `file_genesis`, `index_genesis` (`filegenesis.json`, §4.10.1).
 - **Matrice de compatibilité** (N14) : `compat.json` (session) et `repo.json#compat-*`
   (couche dépôt) disent ce qu'un décodeur 2.0 fait d'octets d'une mineure future ou d'une
   autre majeure (extension ignorée, « à comprendre » refusé, rétrogradation détectée, GREASE

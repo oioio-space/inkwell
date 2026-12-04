@@ -8,9 +8,13 @@ import {
   type ProjectFile,
 } from "./files";
 import {
+  type AsideOutcome,
+  decodeAside,
   decodeRange,
   decodeResponse,
+  encodeClaimText,
   encodeRequest,
+  encodeSetAside,
   encodeWriteAt,
   Op,
   ProtocolError,
@@ -18,6 +22,7 @@ import {
   type Response,
   Status,
 } from "./protocol";
+import { decodeTreeResult, encodeTree, type Refusal, type TreeEntry } from "./tree";
 
 /** A storage request that Go refused or could not carry out. */
 export class StoreError extends Error {
@@ -88,10 +93,16 @@ const WRITES: ReadonlySet<Op> = new Set([
   Op.WriteProjectionAt,
   Op.SetSyncPoint,
   Op.PutBlob,
+  Op.ClaimText,
+  Op.SetAside,
+  Op.Tree,
 ]);
 
 const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();
+
+/** The key of a project file: one component per folder (internal/bridge validPathKey). */
+const pathKey = (name: string): string[] => name.split("/");
 
 /**
  * The automerge-repo storage adapter backed by Go (ADR 0020): chunks live in the project folder,
@@ -166,11 +177,11 @@ export class GoStorageAdapter implements StorageAdapterInterface {
    */
   async writeProjection(name: string, text: string, point?: string): Promise<void> {
     if (point === undefined) {
-      expectOk(await this.#call(Op.WriteProjection, [name], textEncoder.encode(text)));
+      expectOk(await this.#call(Op.WriteProjection, pathKey(name), textEncoder.encode(text)));
       return;
     }
     const data = encodeWriteAt(textEncoder.encode(point), textEncoder.encode(text));
-    expectOk(await this.#call(Op.WriteProjectionAt, [name], data));
+    expectOk(await this.#call(Op.WriteProjectionAt, pathKey(name), data));
   }
 
   /**
@@ -178,12 +189,12 @@ export class GoStorageAdapter implements StorageAdapterInterface {
    * document equal to it). Rejects with {@link ExternalEditError} if the file changed since.
    */
   async setSyncPoint(name: string, point: string): Promise<void> {
-    expectOk(await this.#call(Op.SetSyncPoint, [name], textEncoder.encode(point)));
+    expectOk(await this.#call(Op.SetSyncPoint, pathKey(name), textEncoder.encode(point)));
   }
 
   /** The point recorded with the file's hash by the last write or acknowledgement; undefined if none. */
   async readSyncPoint(name: string): Promise<string | undefined> {
-    const r = await this.#call(Op.ReadSyncPoint, [name]);
+    const r = await this.#call(Op.ReadSyncPoint, pathKey(name));
     if (r.status === Status.NotFound) return undefined;
     expectOk(r);
     return textDecoder.decode(r.payload);
@@ -195,10 +206,47 @@ export class GoStorageAdapter implements StorageAdapterInterface {
    * is not text.
    */
   async readProjection(name: string): Promise<string | undefined> {
-    const r = await this.#call(Op.ReadProjection, [name]);
+    const r = await this.#call(Op.ReadProjection, pathKey(name));
     if (r.status === Status.NotFound) return undefined;
     expectOk(r);
     return textDecoder.decode(r.payload);
+  }
+
+  /**
+   * Takes the text file `name` into the project before its document's first change is published
+   * (ED1 rule ED-3): Go checks the file still decodes to the text whose SHA-256 is `sum`, and records
+   * `point` as its sync point. Rejects with {@link ExternalEditError} if it changed since it was read.
+   */
+  async claimText(name: string, point: string, sum: Uint8Array): Promise<void> {
+    const data = encodeClaimText(textEncoder.encode(point), sum);
+    expectOk(await this.#call(Op.ClaimText, pathKey(name), data));
+  }
+
+  /**
+   * Moves the person's text file `name`, which no document holds, aside under the name Go makes
+   * from `tag`, if it still decodes to the text whose SHA-256 is `sum` (ED1 rule ED-14, « Prendre la
+   * leur »). Go owns neither path. Resolves with what Go did and the aside name: the facts the
+   * caller acts on, never the request.
+   */
+  async setAside(
+    name: string,
+    tag: string,
+    sum: Uint8Array,
+  ): Promise<{ outcome: AsideOutcome; name: string }> {
+    const r = await this.#call(Op.SetAside, pathKey(name), encodeSetAside(tag, sum));
+    expectOk(r);
+    return decodeAside(r.payload);
+  }
+
+  /**
+   * Sends Go the project tree the webview materialized from G (ADR 0023): Go owns and projects the
+   * text files it lists, and moves a renamed one under the hash check. Resolves with the entries Go
+   * refused, each with its reason.
+   */
+  async sendTree(entries: TreeEntry[]): Promise<Refusal[]> {
+    const r = await this.#call(Op.Tree, [], encodeTree(entries));
+    expectOk(r);
+    return decodeTreeResult(r.payload);
   }
 
   /** Lists the project's files (not Inkwell's own): folders first, then natural order. */
@@ -213,7 +261,7 @@ export class GoStorageAdapter implements StorageAdapterInterface {
    * conversion offer; undefined if it does not exist. Rejects with {@link NotTextError}.
    */
   async fileInfo(name: string): Promise<FileInfo | undefined> {
-    const r = await this.#call(Op.FileInfo, [name]);
+    const r = await this.#call(Op.FileInfo, pathKey(name));
     if (r.status === Status.NotFound) return undefined;
     expectOk(r);
     return decodeFileInfo(r.payload);
@@ -225,7 +273,11 @@ export class GoStorageAdapter implements StorageAdapterInterface {
    */
   async acknowledge(name: string, point?: string): Promise<void> {
     expectOk(
-      await this.#call(Op.Acknowledge, [name], point ? textEncoder.encode(point) : undefined),
+      await this.#call(
+        Op.Acknowledge,
+        pathKey(name),
+        point ? textEncoder.encode(point) : undefined,
+      ),
     );
   }
 

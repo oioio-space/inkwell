@@ -24,8 +24,14 @@ import {
   type Session,
   textAt,
 } from "../../history/log";
-import { fixCause, watchHeadings } from "../../history/normalize";
-import { type Author, authorBook, claimActor, type Directory } from "../../history/people";
+import { fixCause, headingWatch } from "../../history/normalize";
+import {
+  type Author,
+  authorBook,
+  claimActor,
+  type Directory,
+  sessionAuthor,
+} from "../../history/people";
 import type { HDoc, Heads, Variant, Version } from "../../history/types";
 import {
   abandonVariant,
@@ -42,6 +48,7 @@ import {
   whatChanged,
 } from "../../history/versions";
 import { t } from "../../i18n";
+import { textOf } from "../../store/genesis";
 import { tooBigToEdit } from "../../store/limits";
 import type { Skip } from "../../store/merge";
 import { settings } from "../../store/settings.svelte";
@@ -94,6 +101,26 @@ const HIDDEN = new Set(["version", "variant", "merge", "claim"]);
 /** The sessions that are entries of their own: no bookkeeping, and one entry per heading correction. */
 const entriesOf = (sessions: readonly Session[]): Session[] =>
   oneEntryPerFix(sessions.filter((s) => !s.claimOnly && !(s.action && HIDDEN.has(s.action.kind))));
+
+/**
+ * K3c: `handle`'s heading watch is held from now while this device may write, released while it is
+ * locked (a reader writes no fix, ED1 K review 7); returns the release.
+ */
+function holdWhileWriting(handle: DocHandle<HDoc>): () => void {
+  let release = workspace.locked ? undefined : headingWatch.hold(handle);
+  const stop = $effect.root(() => {
+    $effect(() => {
+      if (workspace.locked) {
+        release?.();
+        release = undefined;
+      } else release ??= headingWatch.hold(handle);
+    });
+  });
+  return () => {
+    stop();
+    release?.();
+  };
+}
 
 class HistoryState {
   open = $state(false);
@@ -180,6 +207,7 @@ class HistoryState {
     myActors: this.myActors,
     nameOfPeer: (peer) => this.members.find((m) => m.peers.includes(peer))?.name || undefined,
     present: workspace.names,
+    ...(workspace.genesisAuthor ? { genesis: workspace.genesisAuthor } : {}),
   });
 
   author = $derived(authorBook(this.analysis?.claims, this.directory));
@@ -218,7 +246,7 @@ class HistoryState {
     handle.on("change", onChange);
     this.#stop.push(
       () => handle.off("change", onChange),
-      watchHeadings(handle),
+      holdWhileWriting(handle),
       observeClaims(handle),
     );
     const leave = (e: Event) => {
@@ -328,7 +356,15 @@ class HistoryState {
   #claim(create = false): void {
     const handle = this.#handle;
     // A document too big to edit is only read: nothing is written into it (ADR 0026).
-    if (!handle || this.readOnly || !workspace.myId || tooBigToEdit(handle.doc()?.text.length ?? 0))
+    const text = textOf(handle?.doc());
+    // Nor into a document that is not text (ED1 round 4, B2).
+    if (
+      !handle ||
+      this.readOnly ||
+      !workspace.myId ||
+      text === undefined ||
+      tooBigToEdit(text.length)
+    )
       return;
     const known = this.#claimed ?? this.analysis?.claims[authorActor(this.myActor)];
     if (!known && !create) return;
@@ -384,7 +420,7 @@ class HistoryState {
     const handle = this.#handle;
     const analyzer = this.#analyzer;
     const doc = handle?.doc();
-    if (!handle || !analyzer || !doc) return;
+    if (!handle || !analyzer || !doc || textOf(doc) === undefined) return;
     const seq = ++this.#seq;
     this.busy = true;
     try {
@@ -458,13 +494,13 @@ class HistoryState {
   /** The people who wrote something, for the person filter. */
   get people(): string[] {
     const names = new Set<string>();
-    for (const s of this.entries) names.add(this.author(s.actor).name);
+    for (const s of this.entries) names.add(this.whoMade(s).name);
     return [...names].sort((x, y) => x.localeCompare(y));
   }
 
   /** The sections of the current text, for the section filter. */
   sections = $derived.by((): string[] => {
-    const text = this.doc?.text ?? "";
+    const text = textOf(this.doc) ?? "";
     const out: string[] = [];
     for (const m of text.matchAll(/^(?:={1,6}|#{1,6})[ \t]+(.+?)\s*$/gm)) {
       const title = (m[1] as string).replace(/\s*<[^<>\s]+>\s*$/, "").trim();
@@ -510,7 +546,7 @@ class HistoryState {
     this.diff = {
       title: t("history.compare.title", { name: label }),
       before: this.textAtHeads(heads),
-      after: this.doc?.text ?? "",
+      after: textOf(this.doc) ?? "",
       attributed: true,
       revert: { heads, label },
     };
@@ -522,14 +558,14 @@ class HistoryState {
     if (!handle || !this.doc) return;
     this.diff = {
       title: t("history.compare.variant", { name: variant.name }),
-      before: this.doc.text,
-      after: handle.doc().text,
+      before: textOf(this.doc) ?? "",
+      after: textOf(handle.doc()) ?? "",
       attributed: false,
     };
   }
 
   entryTitle(s: Session): string {
-    const a = this.author(s.actor);
+    const a = this.whoMade(s);
     if (s.action) return this.actionTitle(s);
     return a.mine ? t("history.you") : a.name;
   }
@@ -579,7 +615,8 @@ class HistoryState {
   askRevert(heads: Heads, label: string): void {
     const handle = this.#handle;
     if (!handle || this.readOnly) return;
-    if (tooBigToEdit(handle.doc().text.length)) {
+    const now = textOf(handle.doc());
+    if (now === undefined || tooBigToEdit(now.length)) {
       this.notice = t("history.refused");
       return;
     }
@@ -587,7 +624,7 @@ class HistoryState {
     this.apply = {
       kind: "revert",
       title: t("history.revert.title", { name: label }),
-      before: handle.doc().text,
+      before: now,
       after,
       confirm: () => {
         this.#try(() => {
@@ -605,14 +642,15 @@ class HistoryState {
   /** « Annuler cette modification »: the targeted inverse, previewed. */
   askUndo(session: Session): void {
     const handle = this.#handle;
-    if (!handle || this.readOnly) return;
+    const now = textOf(handle?.doc());
+    if (!handle || this.readOnly || now === undefined) return;
     const done = whatChanged(handle, session.before, session.after);
     if (!done) return;
     const label = this.entryTitle(session);
     this.apply = {
       kind: "undo",
       title: t("history.undo.title", { name: label }),
-      before: handle.doc().text,
+      before: now,
       after: previewUndo(handle, done, this.#guarded()),
       confirm: () => {
         this.#try(() => undoChange(handle, done, label, this.#guarded()));
@@ -720,13 +758,18 @@ class HistoryState {
 
   /** The colour slot of a person by name, for the legend of « Qui a écrit quoi ». */
   legendIndex(name: string): number {
-    const s = this.entries.find((e) => this.author(e.actor).name === name);
-    return s ? this.author(s.actor).index : 1;
+    const s = this.entries.find((e) => this.whoMade(e).name === name);
+    return s ? this.whoMade(s).index : 1;
   }
 
   /** Who made an entry: a heading correction is Inkwell's own, whichever device wrote it (X04b). */
+  /** Who made a session: its actor, or for a file's genesis alone, who added the file (ED1). */
+  whoMade(s: Session): Author {
+    return sessionAuthor(this.author, s, this.directory);
+  }
+
   authorOf(session: Session): Author {
-    const a = this.author(session.actor);
+    const a = this.whoMade(session);
     return session.action?.kind === "fix"
       ? { ...a, name: t("history.app"), mine: false, known: true, peer: undefined }
       : a;

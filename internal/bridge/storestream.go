@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -82,7 +83,7 @@ const (
 	// OpTree takes no key; its Data is the project tree the webview
 	// materialized from the index, built by [EncodeTree]. Go projects it:
 	// folders, the text files it lists, and the visible copies of the blobs.
-	// The response payload is decoded by [DecodeTreeResult].
+	// The webview decodes the response payload (store/tree.ts); Go's tests decode it with DecodeTreeResult (decode_test.go).
 	OpTree
 	// OpReferenced takes no key; its Data lists the hashes the index, the
 	// trash and the packages refer to, built by [EncodeReferenced]. Go serves
@@ -102,12 +103,25 @@ const (
 	// OpSetSyncPoint records Data as the sync point of the project file Key[0]
 	// without writing it; refused (StatusEditedOutside) if the file changed.
 	OpSetSyncPoint
+	// OpClaimText takes the text file Key into the project for a document of
+	// its own (ED1 rule ED-3), before the document's first change is
+	// published. Data is built by [EncodeClaimText]: the sync point (the
+	// genesis heads) and the SHA-256 of the text the genesis holds. Refused
+	// (StatusEditedOutside) if the file changed since it was read.
+	OpClaimText
+	// OpSetAside moves the user's text file Key aside, to the name Go picks
+	// from a tag ([project.SuffixedName]), if it is still the text read (ED1 rule
+	// ED-14, « Prendre la leur » on a file no document holds); Go owns neither
+	// path. Data is built by [EncodeSetAside]: the tag and the SHA-256 of the
+	// text. The response payload is the [project.AsideOutcome] and the aside
+	// name, built by [EncodeAside].
+	OpSetAside
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
 func isPathOp(op StoreOp) bool {
 	switch op {
-	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint:
+	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside:
 		return true
 	}
 	return false
@@ -182,7 +196,7 @@ func (r StoreRequest) validate() error {
 		if len(r.Key) != 0 {
 			err = fmt.Errorf("%d components, want 0", len(r.Key))
 		}
-	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint:
+	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside:
 		err = validPathKey(r.Key)
 	default:
 		err = fmt.Errorf("op %d", r.Op)
@@ -203,7 +217,7 @@ func (r StoreRequest) validate() error {
 // hasData reports whether an operation accepts a request payload.
 func (op StoreOp) hasData() bool {
 	switch op {
-	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced:
+	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced, OpClaimText, OpSetAside:
 		return true
 	}
 	return false
@@ -336,19 +350,28 @@ type Projection interface {
 	// SyncPoint returns the point recorded with the hash of rel, nil if none.
 	SyncPoint(rel string) ([]byte, error)
 	ReadText(rel string) (project.Text, error)
+	// ReadProjectText reads a listed file the project does not own (see
+	// [project.Project.ReadProjectText]).
+	ReadProjectText(rel string) (project.Text, error)
 	List() ([]project.File, error)
 }
 
 // Tree is the project tree and blob storage consumed by the store stream.
 type Tree interface {
 	// SetTree projects the project tree of the webview (see
-	// [project.Project.ApplyTree]) and returns how many entries it refused.
-	SetTree(entries []project.TreeEntry) (rejected int, err error)
+	// [project.Project.ApplyTree]) and returns the entries it refused.
+	SetTree(entries []project.TreeEntry) (rejected []project.Rejection, err error)
 	// SetReferenced records the blobs the project refers to.
 	SetReferenced(hashes [][HashSize]byte) error
 	// PutBlob stores the project file rel in the blob store. It returns a
 	// [*TooLargeError] for a file over the limit of a blob.
 	PutBlob(rel string) (hash [HashSize]byte, size int64, err error)
+	// ClaimText takes the text file rel into the project (see
+	// [project.Project.ClaimText]).
+	ClaimText(rel string, sum [sha256.Size]byte, point []byte) error
+	// SetAside moves the user's text file rel aside and reports what it did
+	// and where (see [project.Project.SetAside]).
+	SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error)
 }
 
 // StoreServer serves storage requests to the webview over the store stream.
@@ -537,7 +560,7 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 	switch req.Op {
 	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange:
 		payload, err = s.handleKV(req)
-	case OpTree, OpReferenced, OpPutBlob:
+	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside:
 		payload, err = s.handleTree(req)
 	default:
 		payload, err = s.handleProjection(req)
@@ -608,6 +631,26 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 		payload, err = s.setTree(req.Data)
 	case OpReferenced:
 		err = s.setReferenced(req.Data)
+	case OpClaimText:
+		var (
+			point []byte
+			sum   [sha256.Size]byte
+		)
+		if point, sum, err = DecodeClaimText(req.Data); err == nil {
+			err = s.tree.ClaimText(rel, sum, point)
+		}
+	case OpSetAside:
+		var (
+			tag     []byte
+			sum     [sha256.Size]byte
+			outcome project.AsideOutcome
+			name    string
+		)
+		if tag, sum, err = DecodeSetAside(req.Data); err == nil {
+			if outcome, name, err = s.tree.SetAside(rel, string(tag), sum); err == nil {
+				payload = EncodeAside(outcome, name)
+			}
+		}
 	case OpPutBlob:
 		var (
 			hash [HashSize]byte
@@ -645,6 +688,42 @@ func DecodeWriteAt(data []byte) (point, text []byte, err error) {
 	return data[2 : 2+n], data[2+n:], nil
 }
 
+// DecodeClaimText parses the Data of OpClaimText: the sync point's length
+// (u16), the sync point, then the 32-byte SHA-256 of the text. point aliases
+// data. It returns an error wrapping [ErrMalformed] unless the frame holds
+// exactly that, with a sync point that is not empty: the bytes come from the
+// webview, which relays a peer's document, so nothing is guessed.
+func DecodeClaimText(data []byte) (point []byte, sum [sha256.Size]byte, err error) {
+	return decodeWithSum(data, "claim")
+}
+
+// DecodeSetAside parses the Data of OpSetAside, framed as OpClaimText's: the
+// tag's length (u16), the tag, then the 32-byte SHA-256 of the text. tag
+// aliases data; the project validates the name it makes.
+func DecodeSetAside(data []byte) (tag []byte, sum [sha256.Size]byte, err error) {
+	return decodeWithSum(data, "set aside")
+}
+
+// decodeWithSum parses a u16-length-prefixed field that is not empty followed
+// by a 32-byte SHA-256, and nothing else.
+func decodeWithSum(data []byte, what string) (field []byte, sum [sha256.Size]byte, err error) {
+	if len(data) < 2 {
+		return nil, sum, fmt.Errorf("%w: truncated %s", ErrMalformed, what)
+	}
+	n := int(binary.BigEndian.Uint16(data))
+	if n == 0 || len(data) != 2+n+sha256.Size {
+		return nil, sum, fmt.Errorf("%w: %s of %d bytes with a field of %d", ErrMalformed, what, len(data), n)
+	}
+	copy(sum[:], data[2+n:])
+	return data[2 : 2+n], sum, nil
+}
+
+// EncodeAside builds the payload of an OpSetAside response: the outcome byte,
+// then the aside name.
+func EncodeAside(outcome project.AsideOutcome, name string) []byte {
+	return append([]byte{byte(outcome)}, name...)
+}
+
 // setTree runs OpTree.
 func (s *StoreServer) setTree(data []byte) ([]byte, error) {
 	entries, err := DecodeTree(data)
@@ -655,8 +734,8 @@ func (s *StoreServer) setTree(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rejected > 0 {
-		s.log.Warn("store stream: tree entries refused", "rejected", rejected, "of", len(entries))
+	if len(rejected) > 0 {
+		s.log.Warn("store stream: tree entries refused", "rejected", len(rejected), "of", len(entries))
 	}
 	return EncodeTreeResult(rejected), nil
 }
@@ -679,13 +758,20 @@ func (s *StoreServer) listFiles() ([]byte, error) {
 	return EncodeFileList(files)
 }
 
-// fileInfo runs OpFileInfo.
+// fileInfo runs OpFileInfo, for an owned file or any other listed file of the
+// project, which it reports as not owned.
 func (s *StoreServer) fileInfo(rel string) ([]byte, error) {
 	t, err := s.projection.ReadText(rel)
+	owned := err == nil
+	if errors.Is(err, project.ErrNotOwned) {
+		t, err = s.projection.ReadProjectText(rel)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return EncodeFileInfo(InfoOf(t)), nil
+	info := InfoOf(t)
+	info.Owned = owned
+	return EncodeFileInfo(info), nil
 }
 
 // loadRange runs OpLoadRange. Entries that could not be recovered are left

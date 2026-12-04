@@ -140,6 +140,40 @@ describe("two people, one CSV", () => {
     consistent(b.text, 3);
   });
 
+  it("ED1 UX 1: my edited cell removed with its row by someone else is not told as moved to another column", () => {
+    const [a, b] = pair(BASE);
+    b.edit(2, 0, "B1");
+    sync(a, b);
+    let moved = -1;
+    b.sheet.onMoved = (c) => {
+      moved = c;
+    };
+    // Rows 2 and 3 are replaced by one new row (an outside edit kept by « Garder ma version »).
+    const from = a.text.indexOf('"B1"');
+    const to = a.text.indexOf("\n", a.text.indexOf("9,10")) + 1;
+    a.doc = A.change(a.doc, (d) => A.splice(d, ["text"], from, to - from, "x,y,z,w\n"));
+    sync(a, b);
+    expect(b.text).toBe("a,b,c,d\n1,2,3,4\nx,y,z,w\n");
+    expect(moved).toBe(-1);
+  });
+
+  it("ED1 UX N1: a cell received from another person is kept byte for byte by the open grid", () => {
+    // Bob alone writes minimal quoting; Alice's grid is open on the same text and takes his row in.
+    const base = A.from<D>({ text: "nom,qte\nPommes,3\nKiwis,5\nPoires,7\nFigues,2\n" });
+    const alice = new Peer(A.clone(base), false);
+    const bob = new Peer(A.clone(base), false);
+    alice.m.safeQuoting = true; // Alice sees Bob in the file: her own writes would be quoted
+    bob.edit(3, 1, "6");
+    sync(alice, bob);
+    expect(alice.text).toBe("nom,qte\nPommes,3\nKiwis,5\nPoires,6\nFigues,2\n");
+    // Receiving re-serializes nothing; only the writer's quoting rule (ADR 0026) adds quotes.
+    expect(alice.m.record(3).map((c) => c.quoted)).toEqual([false, false]);
+    bob.m.safeQuoting = true;
+    bob.edit(4, 1, "4");
+    sync(alice, bob);
+    expect(alice.text).toBe('nom,qte\nPommes,3\nKiwis,5\nPoires,6\nFigues,"4"\n');
+  });
+
   it("SHEET-MU undo undoes only my own action, never the other person's", () => {
     const [a, b] = pair(BASE);
     a.edit(1, 0, "A1");

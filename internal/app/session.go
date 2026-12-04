@@ -78,6 +78,15 @@ func standingOf(list *trust.List, pub ed25519.PublicKey) string {
 	return StandingNotNamed
 }
 
+// ProjectID returns the open project's id in hex (spec §6.1: the hash of its trust genesis), from
+// which the webview derives the index G and every file genesis (ADR 0047); "" without a project.
+func (s *Session) ProjectID() string {
+	if s.inv == nil {
+		return ""
+	}
+	return s.inv.wiring.list().Project().String()
+}
+
 // Standing reports whether this device is in the member list of the open
 // project: "member", "removed" or "notNamed". It follows the list; the webview asks again
 // whenever it receives the roles event. A session without project is "notNamed".

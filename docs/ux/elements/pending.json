@@ -27,13 +27,6 @@
       "summary||#1"
     ]
   },
-  "frontend/src/present/PresentBanner.svelte": {
-    "count": 1,
-    "block": "PRS1",
-    "sites": [
-      "button||class=\"sug\" data-testid=\"present-banner-follow\" onclick={() => session.start(\"follower\")} type=\"button\"#1"
-    ]
-  },
   "frontend/src/present/PresenterView.svelte": {
     "count": 21,
     "block": "PRS1",
@@ -108,24 +101,11 @@
       "section||class=\"offline\"#1"
     ]
   },
-  "frontend/src/ui/ExternalBanner.svelte": {
-    "count": 3,
-    "block": "UX1",
-    "step": "UX1-3",
-    "sites": [
-      "button||class=\"btn\" disabled={busy} onclick={() => run(() => workspace.keepOurs())} type=\"button\"#1",
-      "button||class=\"btn\" disabled={busy} onclick={() => run(() => workspace.recreate())} type=\"button\"#1",
-      "button||class=\"btn\" onclick={() => workspace.dismissNotice()} type=\"button\"#1"
-    ]
-  },
   "frontend/src/ui/ExternalChangeToast.svelte": {
-    "count": 4,
+    "count": 1,
     "block": "UX1",
     "step": "UX1-3",
     "sites": [
-      "button||class=\"fb lbl\" disabled={busy || workspace.locked} onclick={() => resolve(() => workspace.integrateExternal())} type=\"button\"#1",
-      "button||class=\"fb lbl\" disabled={busy} onclick={() => resolve(() => workspace.keepOurs())} type=\"button\"#1",
-      "button||class=\"fb lbl\" disabled={workspace.locked} onclick={() => workspace.undoExternal()} type=\"button\"#1",
       "button||class=\"fb lbl\" onclick={view} type=\"button\"#1"
     ]
   },
@@ -207,12 +187,11 @@
     ]
   },
   "frontend/src/ui/history/HistoryBars.svelte": {
-    "count": 3,
+    "count": 2,
     "block": "W65",
     "sites": [
       "button|radio|aria-checked={history.colorBy === \"person\"} onclick={() => (history.colorBy = \"person\")} role=\"radio\" type=\"button\"#1",
-      "button|radio|aria-checked={history.colorBy === \"type\"} onclick={() => (history.colorBy = \"type\")} role=\"radio\" type=\"button\"#1",
-      "button||class=\"btn\" onclick={() => history.backToMain()} type=\"button\"#1"
+      "button|radio|aria-checked={history.colorBy === \"type\"} onclick={() => (history.colorBy = \"type\")} role=\"radio\" type=\"button\"#1"
     ]
   },
   "frontend/src/ui/history/HistoryPanel.svelte": {
@@ -251,15 +230,6 @@
     "block": "W65",
     "sites": [
       "div|option|aria-selected={selected} class:abandoned={row.variant?.state === \"abandoned\" && row.kind === \"variant\"} class:selected class=\"row\" data-key={row.key} data-kind={row.kind} onclick={onpick} onkeydown={(e) => (e.key === \"Enter\" || e.key === \" \") && onpick()} role=\"option\" style:height=\"{ROW_HEIGHT}px\" tabindex=\"-1\"#1"
-    ]
-  },
-  "frontend/src/ui/people/AccessBanner.svelte": {
-    "count": 2,
-    "block": "UX1",
-    "step": "UX1-6",
-    "sites": [
-      "button||class=\"btn\" data-testid=\"ask-invitation\" onclick={onAsk} type=\"button\"#1",
-      "button||class=\"btn\" data-testid=\"take-over\" disabled={workspace.leaving} onclick={() => (confirming = true)} type=\"button\"#1"
     ]
   },
   "frontend/src/ui/people/PeopleDialog.svelte": {
@@ -399,12 +369,11 @@
     ]
   },
   "frontend/src/ui/sheet/Grid.svelte": {
-    "count": 6,
+    "count": 5,
     "block": "SH1",
     "sites": [
       "button||aria-haspopup=\"dialog\" aria-label={t(\"sheet.filterColumn\", { name: ctrl.headerName(c) })} class:on={filtered} class=\"filterbtn\" onclick={(e) => onfilter(c, e.currentTarget)} tabindex=\"-1\" type=\"button\"#1",
       "div|gridcell|aria-colindex={c + 1} aria-readonly={!ctrl.canEdit(d, c) || undefined} aria-selected={inRange(ctrl.primary, d, c) || undefined} class:frozen={frozenCell} class:lastfrozen={frozenCell && c === frozen - 1} class=\"cell {cellClass(d, c)}\" data-c={c} data-r={d} id=\"cell-{d}-{c}\" role=\"gridcell\" style:left={frozenCell ? `${hw + (xs[c] as number)}px` : undefined} style:width=\"{ctrl.colW(c)}px\"#1",
-      "div|grid|aria-activedescendant={rowCount > 0 ? activeId : undefined} aria-colcount={colCount} aria-label={t(\"sheet.label\")} aria-multiselectable=\"true\" aria-readonly={ctrl.readOnly || undefined} aria-rowcount={rowCount + 1} bind:this={scroller} class=\"grid\" oncontextmenu={contextmenu} oncopy={(e) => copy(e)} oncut={(e) => copy(e, true)} ondblclick={dblclick} onkeydown={keydown} onpaste={paste} onpointercancel={up} onpointerdown={down} onpointermove={move} onpointerup={up} onscroll={onscroll} onwheel={wheel} role=\"grid\" style:--zoom={ctrl.zoom} tabindex=\"0\"#1",
       "div||aria-live=\"polite\" class=\"sr\"#1",
       "textarea||aria-label={t(\"sheet.editCell\", { name: ctrl.headerName(c) })} class=\"edit\" onblur={editBlur} oninput={(e) => ctrl.setEditValue(e.currentTarget.value)} onkeydown={editKey} use:focusEnd value={ed.value}#1",
       "textarea||aria-label={t(\"sheet.renameColumn\")} class=\"edit\" onblur={() => ctrl.blurEdit()} oninput={(e) => ctrl.setEditValue(e.currentTarget.value)} onkeydown={editKey} use:focusEnd value={ctrl.editing.value}#1"

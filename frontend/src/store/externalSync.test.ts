@@ -459,6 +459,31 @@ describe("outside changes (EXT-*)", () => {
     expect(r.last()).toBeNull();
   });
 
+  it("ED1 UX 1: « Garder ma version » after an in-app edit of the same lines gives the outside file byte for byte", async () => {
+    const r = await rig("nom,qte\nCerises,3\nAbricots,7\nBananes,5\n", { policy: "ask" });
+    await vi.advanceTimersByTimeAsync(1100);
+    await r.outside("nom,qte\nKiwis,9\n");
+    // A cell edited in the app while the question waits: « Bananes » becomes « Bananas ».
+    const at = r.h.doc().text.indexOf("Bananes");
+    r.h.change((d) => A.splice(d, ["text"], at, 7, "Bananas"));
+    await r.sync.integrateAsked();
+    expect(r.h.doc().text).toBe("nom,qte\nKiwis,9\n");
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(r.disk.text).toBe("nom,qte\nKiwis,9\n");
+  });
+
+  it("ED1 UX 1: « Garder ma version » keeps an in-app edit of lines the outside edit left alone", async () => {
+    const r = await rig("a\nb\nc\nd\n", { policy: "ask" });
+    await vi.advanceTimersByTimeAsync(1100);
+    await r.outside("A\nb\nc\nd\n");
+    r.h.change((d) => A.splice(d, ["text"], 6, 1, "D"));
+    await r.sync.integrateAsked();
+    expect(r.h.doc().text).toBe("A\nb\nc\nD\n");
+    // Taking the answer back restores what the app held, the in-app edit included.
+    r.sync.undo();
+    expect(r.h.doc().text).toBe("a\nb\nc\nD\n");
+  });
+
   it("EXT-13 'keep' never integrates", async () => {
     const r = await rig("a\n", { policy: "keep" });
     await vi.advanceTimersByTimeAsync(1100);

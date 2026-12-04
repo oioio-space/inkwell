@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -14,12 +15,13 @@ import (
 // DecodeFileInfo parses the payload built by [EncodeFileInfo]. It returns an
 // error wrapping [ErrMalformed] on an unknown version or any inconsistency.
 func DecodeFileInfo(b []byte) (FileInfo, error) {
-	if len(b) < 4 || b[0] != fileInfoVersion || b[1]&^(flagBOM|flagMixed) != 0 ||
+	if len(b) < 4 || b[0] != fileInfoVersion || b[1]&^(flagBOM|flagMixed|flagOwned) != 0 ||
 		project.EOL(b[2]) > project.CR || len(b) != 4+int(b[3]) {
 		return FileInfo{}, fmt.Errorf("%w: file info", ErrMalformed)
 	}
 	return FileInfo{
 		Encoding: string(b[4:]), EOL: project.EOL(b[2]), BOM: b[1]&flagBOM != 0, Mixed: b[1]&flagMixed != 0,
+		Owned: b[1]&flagOwned != 0,
 	}, nil
 }
 
@@ -121,6 +123,25 @@ func EncodeWriteAt(point, text []byte) ([]byte, error) {
 	return append(b, text...), nil
 }
 
+// EncodeClaimText builds the Data of an OpClaimText request: the length of
+// point as a u16, point, then the SHA-256 of the text. It returns an error
+// wrapping [ErrMalformed] if point does not fit a u16.
+func EncodeClaimText(point []byte, sum [sha256.Size]byte) ([]byte, error) {
+	if len(point) > math.MaxUint16 {
+		return nil, fmt.Errorf("%w: sync point of %d bytes", ErrMalformed, len(point))
+	}
+	b := binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(point)+sha256.Size), uint16(len(point))) // #nosec G115 -- checked above.
+	b = append(b, point...)
+	return append(b, sum[:]...), nil
+}
+
+// EncodeSetAside builds the Data of an OpSetAside request, framed as
+// [EncodeClaimText]'s: the length of the tag as a u16, the tag, then the
+// SHA-256 of the text.
+func EncodeSetAside(tag string, sum [sha256.Size]byte) ([]byte, error) {
+	return EncodeClaimText([]byte(tag), sum)
+}
+
 // DecodeBlobInfo parses the payload built by [EncodeBlobInfo].
 func DecodeBlobInfo(b []byte) (hash [hashLen]byte, size int64, err error) {
 	if len(b) != 1+hashLen+8 || b[0] != treeVersion {
@@ -132,14 +153,6 @@ func DecodeBlobInfo(b []byte) (hash [hashLen]byte, size int64, err error) {
 		return hash, 0, fmt.Errorf("%w: blob size", ErrMalformed)
 	}
 	return hash, int64(n), nil // #nosec G115 -- checked.
-}
-
-// DecodeTreeResult parses the payload built by [EncodeTreeResult].
-func DecodeTreeResult(b []byte) (rejected int, err error) {
-	if len(b) != 5 || b[0] != treeVersion {
-		return 0, fmt.Errorf("%w: tree result", ErrMalformed)
-	}
-	return int(binary.BigEndian.Uint32(b[1:])), nil
 }
 
 // EncodeReferenced serializes hashes as the data of an OpReferenced request:

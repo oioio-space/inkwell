@@ -1,4 +1,5 @@
 import { next as A } from "@automerge/automerge";
+import { textOf } from "../../store/genesis";
 import { type FileHits, type Hit, resolveHit } from "./project";
 import { unescapeExtended } from "./query";
 import type { Match } from "./scan";
@@ -67,7 +68,8 @@ export function replaceAll(
 ): ReplaceReport {
   const report: ReplaceReport = { replaced: 0, skippedLocked: 0, skippedStale: 0 };
   const doc = handle.doc();
-  if (!doc) return report;
+  // A document that is not text takes no replacement (ED1 round 4, B2): every hit is stale.
+  if (!doc || textOf(doc) === undefined) return { ...report, skippedStale: matches.length };
   const template = prepare(replacement, opts);
   const edits: Array<{ from: number; to: number; insert: string }> = [];
   for (const hit of matches) {

@@ -12,6 +12,7 @@ l'interrupteur « Détails techniques ».
 | version (nommée ou non) | version (named or not) | manifeste de têtes Automerge ; `Milestone` (projection go-git) | commit, tag, jalon, snapshot |
 | divergence | divergence | `Divergence` (modifications concurrentes sur une même zone) | conflit, merge |
 | variante | variant | variante Automerge (`history/graph.ts`) | branche, fork, brouillon |
+| version du projet / ma version | the project's version / my version | les deux versions d'un fichier : celle que le projet détient et celle de la personne (modifiée hors d'Inkwell, son propre fichier, sa copie de lectrice) ; verbes **Garder ma version** / **Garder la version du projet**, et **Partager ma version** une fois promue (ED1, K6) | intégrer, prendre la leur, garder le mien, restaurer, écraser |
 | proposer d'intégrer, intégrer | propose to integrate, integrate | fusion Automerge d'une variante | fusionner, merge, pull request |
 | protéger (le projet) | protect | chiffrement par objet (§6.10) | chiffrer, clé, DEK |
 | phrase de secours, kit de secours | recovery phrase, recovery kit | secret de secours, fichier de reprise (ST-8) | seed, mnémonique, BIP-39 |

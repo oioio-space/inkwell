@@ -1,0 +1,31 @@
+# ED1 Go mutants (gates/ED1.toml, criterion « go-mutants »): each breaks one rule of
+# docs/plans/2026-12-03-ed1-edit-any-file.md. The gate applies it in a copy of the repository (anchor found exactly
+# once in its file, replacement different) and requires its named test to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "G1"
+rule = "ED-3: ClaimText takes the file without checking that it still decodes to the text the genesis holds"
+file = "internal/project/tree.go"
+anchor = "if sha256.Sum256([]byte(t.Body)) != sum {"
+replacement = "if len(t.Body) < 0 {"
+
+[[mutant]]
+id = "G2"
+rule = "ED-14: ApplyTree takes a path holding a file Go does not own (a user's file nobody claimed)"
+file = "internal/project/tree.go"
+anchor = "if _, err := p.lstatPath(e.Path); err == nil {"
+replacement = "if _, err := p.lstatPath(e.Path); err == nil && false {"
+
+[[mutant]]
+id = "G3"
+rule = "ED-14: moveRenamed moves a file whose disk hash is no longer the recorded one (an outside edit)"
+file = "internal/project/tree.go"
+anchor = "if p.claimed[src] || !p.unchanged(src) {"
+replacement = "if p.claimed[src] {"
+
+[[mutant]]
+id = "G4"
+rule = "ED-3: the ClaimText decoder accepts a truncated frame"
+file = "internal/bridge/storestream.go"
+anchor = "if n == 0 || len(data) != 2+n+sha256.Size {"
+replacement = "if len(data) < 2+n {"

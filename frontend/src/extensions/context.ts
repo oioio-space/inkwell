@@ -8,6 +8,7 @@
 import type { DocHandle } from "@automerge/automerge-repo";
 import type { Component } from "svelte";
 import type { Lang } from "../editor/format";
+import { textOf } from "../store/genesis";
 import { NATIVE } from "./manifest";
 import type { Opening, Viewer } from "./registry";
 
@@ -69,7 +70,8 @@ export function viewerProps(
   props: NativeViewerProps,
 ): NativeViewerProps | FacadeProps {
   if (viewer.capabilities.includes(NATIVE)) return props;
-  const bytes = () => new TextEncoder().encode(props.big?.text ?? props.handle?.doc()?.text ?? "");
+  const bytes = () =>
+    new TextEncoder().encode(props.big?.text ?? textOf(props.handle?.doc()) ?? "");
   const ctx: ViewerContext = Object.freeze({
     name: props.path.slice(props.path.lastIndexOf("/") + 1),
     path: props.path,

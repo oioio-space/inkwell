@@ -1,0 +1,70 @@
+# Map conformance (plan ED1 §9, K1-K10): one mutant per item, each killed by its named test
+# (gates/ED1t.toml, criterion code-mutants-k). K7 lives in Go (vectors and named Go tests); K11 is
+# test-time control (ED1-K11).
+
+[[mutant]]
+id = "K1"
+rule = "K1: the current file's handle is its own variant, never another file's"
+file = "frontend/src/workspace/current.ts"
+anchor = "handle: i.variants.get(i.path) ?? own,"
+replacement = "handle: [...i.variants.values()][0] ?? own,"
+
+[[mutant]]
+id = "K2"
+rule = "K2: writeAll writes every followed file"
+file = "frontend/src/store/follow.ts"
+anchor = "await Promise.all([...this.#by.values()].map(({ f }) => f.projection.flush()));"
+replacement = "await [...this.#by.values()][0]?.f.projection.flush();"
+
+[[mutant]]
+id = "K3"
+rule = "K3c: every bound file document's heading watch is held while the device may write"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "} else b.release ??= headingWatch.hold(b.handle as unknown as DocHandle<HDoc>);"
+replacement = "} else void headingWatch;"
+
+[[mutant]]
+id = "K4"
+rule = "K4: a bound file document's variant list is read as it changes"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = 'handle.on("change", variants);'
+replacement = "void variants;"
+
+[[mutant]]
+id = "K5"
+rule = "K5: the one id parser bounds the document part of a url, so #heads never hides a node"
+file = "frontend/src/net/scope.ts"
+anchor = "if ((at < 0 ? url.length : at) > MAX_PROJECT_URL_LENGTH"
+replacement = "if (url.length > MAX_PROJECT_URL_LENGTH"
+
+[[mutant]]
+id = "K6"
+rule = "K6: L-8's order, questions before the other blocking states"
+file = "frontend/src/ui/banners/banners.svelte.ts"
+anchor = "question: 1, blocking: 2,"
+replacement = "question: 2, blocking: 1,"
+
+[[mutant]]
+id = "K8"
+rule = "K8: the reasons' order, a reader before a sealed list"
+file = "frontend/src/workspace/readOnly.ts"
+anchor = '''  "reader",
+  "sealed",
+  "malformed",'''
+replacement = '''  "sealed",
+  "reader",
+  "malformed",'''
+
+[[mutant]]
+id = "K9"
+rule = "K9: the opened view ends when its document is admitted"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = 'if (o && o.stage !== "aside" && this.isFileDocument(o.genesis.documentId)) this.#close(true);'
+replacement = "void o;"
+
+[[mutant]]
+id = "K10"
+rule = "K10: the handle is taken in every state the loader takes, and followed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '{ allowableStates: ["ready", "requesting", "unavailable"] }'
+replacement = '{ allowableStates: ["ready"] }'

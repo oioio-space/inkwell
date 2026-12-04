@@ -424,3 +424,17 @@ func TestReplaceFailureAtEachStep(t *testing.T) {
 		})
 	}
 }
+
+// ADR 0047: the webview derives G and every file genesis from the project id Go gives it: the
+// hash of the trust genesis of the open project, the same on every member's device.
+func TestSessionProjectID(t *testing.T) {
+	proj, _, _ := foreignFolder(t)
+	rt := startOn(t, proj)
+	got := rt.Session.ProjectID()
+	if want := rt.Session.inv.wiring.list().Project().String(); got != want || len(got) != 64 {
+		t.Errorf("ProjectID = %q, want %q (64 hex)", got, want)
+	}
+	if got := NewSession(noNet{}).ProjectID(); got != "" {
+		t.Errorf("ProjectID without a project = %q, want empty", got)
+	}
+}

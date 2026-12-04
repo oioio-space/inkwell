@@ -194,8 +194,8 @@ func runJoinerReceivesTheWholeTree(t *testing.T) {
 		}
 
 		// The joiner is told the tree and what is referenced, by its webview.
-		if n, err := b.files.SetTree(tree); err != nil || n != 0 {
-			t.Fatalf("joiner SetTree = %d, %v", n, err)
+		if n, err := b.files.SetTree(tree); err != nil || len(n) != 0 {
+			t.Fatalf("joiner SetTree = %v, %v", n, err)
 		}
 		if err := b.files.SetReferenced(hashes(tree)); err != nil {
 			t.Fatal(err)
@@ -421,8 +421,8 @@ func runHostileTreeFromAPeer(t *testing.T) {
 			{Path: strings.Repeat("n", 300), Type: project.NodeText, URL: "automerge:z"},
 		}
 		n, err := b.files.SetTree(tree)
-		if err != nil || n != 4 {
-			t.Fatalf("SetTree = %d refused, %v; want 4", n, err)
+		if err != nil || len(n) != 4 {
+			t.Fatalf("SetTree = %v refused, %v; want 4", n, err)
 		}
 		if got := b.log.events(); got != 4 {
 			t.Errorf("%d security events, want one per refused entry", got)

@@ -1,13 +1,40 @@
 import { next as A } from "@automerge/automerge";
 import type { DocHandle } from "@automerge/automerge-repo";
 import { tooBigToEdit } from "./limits";
-import { type Integration, integrate, type Range, type Skipped, undoIntegration } from "./merge";
+import {
+  type IntegrateOptions,
+  type Integration,
+  integrate,
+  type Range,
+  type Skipped,
+  undoIntegration,
+} from "./merge";
 import type { Projection } from "./projection";
 import { safeGet, safeRemove } from "./safeStorage";
 import type { ExternalPolicy } from "./settings.svelte";
-import { decodeSyncPoint, encodeSyncPoint, mergeHeads } from "./syncPoint";
+import { decodeSyncPoint, encodeSyncPoint, mergeHeads, type SyncPoint } from "./syncPoint";
 
 type Doc = { text: string };
+
+/**
+ * The one merge of an outside edit (K5): the file holds `text`; `point` is where it last agreed with
+ * the document (recorded, or as encoded). It is decoded, its heads kept if the document still has
+ * them with the text recorded, else the document's heads (a malformed or foreign point never
+ * throws), and `text` is integrated from there. Returns the integration and the heads the file now
+ * agrees with; undefined without a document.
+ */
+export function mergeOutside(
+  handle: DocHandle<Doc>,
+  point: SyncPoint | string | undefined,
+  text: string,
+  opts: IntegrateOptions = {},
+): { done: Integration | undefined; heads: A.Heads } | undefined {
+  const doc = handle.doc();
+  if (!doc) return undefined;
+  const base = mergeHeads(doc, typeof point === "string" ? decodeSyncPoint(point) : point);
+  const done = integrate(handle, base, text, opts);
+  return { done, heads: done && done.branch.length > 0 ? done.branch : base };
+}
 
 /** What the person is told about a file that changed (or vanished) outside Inkwell. */
 export type Notice =
@@ -146,7 +173,7 @@ export class ExternalSync {
     return this.#enqueue(() => this.#read(true));
   }
 
-  /** "Ask" answered with "Keep Inkwell's version" (or the same for a file that is no longer text). */
+  /** "Ask" answered with « Keep the project's version » (or the same for a file that is no longer text). */
   keepOurs(): Promise<void> {
     return this.#enqueue(() => this.#keep());
   }
@@ -209,7 +236,7 @@ export class ExternalSync {
       if (tooBigToEdit(text.length)) {
         // Decided before the policy and before Automerge sees a byte: whatever "ask" or "keep"
         // says, the file stays as it is on the disk and Inkwell does not write over it until the
-        // person chooses to ("Garder la version d'Inkwell").
+        // person chooses to (« Garder la version du projet »).
         projection?.hold(true);
         this.#o.onBig?.(text);
         if (this.#problem) {
@@ -233,7 +260,7 @@ export class ExternalSync {
         return;
       }
       this.#o.onBig?.(undefined);
-      await this.#merge(text);
+      await this.#merge(text, asked);
       const again = await storage.readProjection(name).catch(() => text);
       if (again === text) return;
     }
@@ -252,24 +279,27 @@ export class ExternalSync {
     if (!this.#o.manual()) await projection?.flush(true);
   }
 
-  async #merge(text: string): Promise<void> {
+  /** `asked`: the person chose the file (« Garder ma version »), so it wins the lines both changed. */
+  async #merge(text: string, asked: boolean): Promise<void> {
     const { handle, name, storage } = this.#o;
     const doc = handle.doc();
     if (!doc) return;
-    const base = mergeHeads(doc, await this.#readPoint());
+    const point = await this.#readPoint();
     this.#own = true;
-    let done: Integration | undefined;
+    let merged: ReturnType<typeof mergeOutside>;
     try {
-      done = integrate(handle, base, text, {
+      merged = mergeOutside(handle, point, text, {
         skip: this.#o.skip ? (range) => this.#o.skip?.(name, range) ?? false : undefined,
+        fileWins: asked,
       });
     } finally {
       this.#own = false;
     }
+    if (!merged) return;
+    const { done, heads } = merged;
     const projection = this.#o.projection();
     // The file holds `text` now. Its point of agreement with the document is the integration's own,
     // recorded by Go with the hash of the file as it is at the acknowledgement.
-    const heads = done && done.branch.length > 0 ? done.branch : base;
     await storage.acknowledge(
       name,
       encodeSyncPoint(heads, A.view(handle.doc() ?? doc, heads).text),

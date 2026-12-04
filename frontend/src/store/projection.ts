@@ -1,6 +1,8 @@
 import { next as A } from "@automerge/automerge";
 import type { DocHandle } from "@automerge/automerge-repo";
 import { flushTyped } from "../editor/amSync";
+import { MAIN_PATH } from "./fileIndex";
+import { isFileDoc, textOf } from "./genesis";
 import { encodeSyncPoint } from "./syncPoint";
 
 /** Where the projection goes: the project's `.typ` file, written by Go. */
@@ -99,7 +101,7 @@ export function startProjection(
   sink: ProjectionSink,
   opts: ProjectionOptions = {},
 ): Projection {
-  const name = opts.name ?? "main.typ";
+  const name = opts.name ?? MAIN_PATH;
   const delay = opts.delayMs ?? PROJECTION_DELAY_MS;
   const schedule = opts.schedule ?? (() => delay);
   const retryMs = opts.retryMs ?? PROJECTION_RETRY_MS;
@@ -110,7 +112,11 @@ export function startProjection(
   let held = false;
   let wasDirty = false;
 
-  const textDirty = () => (handle.doc()?.text ?? "") !== (last ?? "");
+  // A document that is not text is never written, so it is never « unsaved » either (B2).
+  const textDirty = () => {
+    const text = textOf(handle.doc());
+    return text !== undefined && text !== (last ?? "");
+  };
   // A reader takes the keys still waiting for the paint in the editors (save, export, compile);
   // the change listener does not write from inside the change.
   const isDirty = () => {
@@ -132,9 +138,15 @@ export function startProjection(
         again = false;
         flushTyped(handle);
         const doc = handle.doc();
-        const text = doc?.text ?? "";
+        if (!isFileDoc(doc)) {
+          // Fail closed (ED1 review DS-2, round 3 B2): a document that is not `{text: string}`, a
+          // deleted `text` among them, is never written as "": the file keeps its last text.
+          opts.onError?.(new Error("not a text document"));
+          return;
+        }
+        const text = doc.text;
         if (text === last) continue;
-        const heads = doc ? A.getHeads(doc) : [];
+        const heads = A.getHeads(doc);
         try {
           await sink.writeProjection(name, text, encodeSyncPoint(heads, text));
           last = text;

@@ -1,6 +1,9 @@
+import { next as A } from "@automerge/automerge";
 import { isValidAutomergeUrl, type Message, type PeerId } from "@automerge/automerge-repo";
 import { type CBORValue, decodeCBOR, encodeCBOR, InvalidCBOR } from "@inkwell/protocol";
+import { authorActor } from "../history/log";
 import { MARKER, parseWire } from "../present/wire";
+import { chunkChanges, splitChunks } from "./coverage";
 
 export type Handshake = {
   type: "arrive" | "welcome";
@@ -205,8 +208,19 @@ type Peer = {
 };
 /** The hold's bounds (spec §9.4, AH-3): per (peer, document), per peer in count, in bytes. */
 export const HOLD_PER_DOC = 4;
-/** Four messages for each document the admitted set may hold (257). */
-export const HOLD_COUNT = 4 * 257;
+/** The root, G and the variants together: 257 documents at most (2 + 255 variants since ED1). */
+export const MAX_BASE = 257;
+/** Text nodes of G admitted at most (ED-13, spec §4.10.1): the first ones in node-id order. */
+export const MAX_TEXT_NODES = 256;
+/**
+ * Text nodes a device may hold past the first 256 (ED-13): admission is sticky, so a node admitted
+ * before a smaller id arrived stays (integrator's decision, 2026-12-03).
+ */
+export const MAX_TEXT_OVERFLOW = 16;
+/** The admitted set's cap: root, G, 255 variants and 256 text nodes plus the overflow (spec §4.10.1). */
+export const MAX_ADMITTED = MAX_BASE + MAX_TEXT_NODES + MAX_TEXT_OVERFLOW;
+/** Four messages for each document the admitted set may hold (513 since ED1, spec §9.4 « Bornes »). */
+export const HOLD_COUNT = 4 * MAX_ADMITTED;
 export const HOLD_BYTES = 8 * 1024 * 1024;
 /** What a held message costs at least, so an empty one still counts against HOLD_BYTES. */
 export const HOLD_FLOOR = 1024;
@@ -384,4 +398,45 @@ export class Admission {
     });
     return out;
   }
+}
+
+/** What the anchor check (ED-5) knows of a file document: its genesis actor and its genesis test. */
+export interface FileAnchor {
+  /** aF, hex: no change but the genesis may carry it. */
+  actor: string;
+  /** Whether a change with deps [] is this document's genesis (see store/genesis isFileGenesis). */
+  isGenesis(
+    change: Pick<A.ChangeMetadata, "actor" | "seq" | "startOp" | "time" | "deps" | "hash">,
+  ): boolean;
+}
+
+/**
+ * ED-5 (spec §9.4): whether the sync message `data` for a file document carries a rival genesis: a
+ * change with deps [] that is not the document's genesis, or a change of the genesis actor (or of
+ * an actor Automerge derives from it, see history/log authorActor) other than it. Such a message is refused whole (#rival-genesis), before coverage. It fails closed: a
+ * change chunk that does not decode cannot be shown not to be a rival, so its message is refused
+ * too. A message whose envelope does not decode carries no change; coverage drops it.
+ */
+export function rivalGenesis(data: Uint8Array, anchor: FileAnchor): boolean {
+  let changes: Uint8Array[];
+  try {
+    changes = A.decodeSyncMessage(data).changes.flatMap(splitChunks);
+  } catch {
+    return false;
+  }
+  for (const chunk of changes) {
+    let metas: A.ChangeMetadata[];
+    try {
+      metas = chunkChanges(chunk);
+    } catch {
+      return true;
+    }
+    for (const m of metas) {
+      // One actor identity (round 3, B3): a change under an actor derived from aF is aF's, so
+      // it is no less a rival than one under aF itself; the genesis alone is found by its hash.
+      const c = { ...m, actor: authorActor(m.actor) };
+      if ((c.deps.length === 0 || c.actor === anchor.actor) && !anchor.isGenesis(c)) return true;
+    }
+  }
+  return false;
 }

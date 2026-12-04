@@ -22,7 +22,6 @@ let {
   peerCount,
   editorState,
   info,
-  ofMain = true,
   onProblem = () => {},
   problemsNav = false,
   unsaved = false,
@@ -32,8 +31,6 @@ let {
   peerCount: number;
   editorState: EditorState | undefined;
   info: FileInfo | undefined;
-  /** The open file is main.typ: only then do its problems apply (outside the main window). */
-  ofMain?: boolean;
   onProblem?: (d: Diagnostic) => void;
   problemsNav?: boolean;
   unsaved?: boolean;
@@ -49,7 +46,6 @@ const bar: StatusBarProps = $derived({
   onProblem,
   problemsNav,
   unsaved,
-  ofMain,
 });
 /** Squeezed by the side panels (640 px or less), the extensions' items go to ⋯ (L-4). */
 const layout = $derived(statusLayout(statusOf(), width <= 640));

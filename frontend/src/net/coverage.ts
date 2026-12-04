@@ -378,7 +378,7 @@ const MAGIC = [0x85, 0x6f, 0x4a, 0x83];
  * A chunk is magic (4) | checksum (4) | type (1) | length (LEB128) | data. Throws if
  * the entry is not a sequence of whole chunks.
  */
-function splitChunks(item: Uint8Array): Uint8Array[] {
+export function splitChunks(item: Uint8Array): Uint8Array[] {
   const out: Uint8Array[] = [];
   let at = 0;
   while (at < item.length) {
@@ -396,6 +396,24 @@ function splitChunks(item: Uint8Array): Uint8Array[] {
     at = pos + length;
   }
   return out;
+}
+
+/**
+ * The metadata of every change a sync message's chunk holds: one change, or each of a whole
+ * document's. Throws if the chunk does not decode.
+ */
+export function chunkChanges(bytes: Uint8Array): A.ChangeMetadata[] {
+  if (bytes[CHUNK_TYPE] === CHUNK_DOCUMENT)
+    return A.getChangesMetaSince(A.load<unknown>(bytes), []);
+  const c = A.decodeChange(bytes);
+  return [
+    {
+      ...c,
+      author: null,
+      maxOp: c.startOp + c.ops.length - 1,
+      extraBytes: null,
+    } as A.ChangeMetadata,
+  ];
 }
 
 function describeChunk(bytes: Uint8Array): Chunk {

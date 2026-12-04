@@ -30,6 +30,7 @@ import {
 import { FakeGoStore } from "../store/fakeStore";
 import { GoStorageAdapter } from "../store/GoStorageAdapter";
 import { JOIN_RETRY_MS, LEAVE_FLUSH_MS, workspace } from "../workspace/workspace.svelte";
+import { renderWithHost } from "./banners/withHost";
 import Editor from "./Editor.svelte";
 import { session } from "./editorSession.svelte";
 import JoinWaiting from "./JoinWaiting.svelte";
@@ -218,7 +219,7 @@ describe("PC1 the banner of a device the list does not name (N-9)", () => {
   /** The banner of a device the list does not name: its sentence and its two actions, no other. */
   async function bannerChecks(Component: Banner): Promise<void> {
     await arm(workspace, "notNamed");
-    const host = render(Component, {});
+    const host = renderWithHost(Component, {});
     const banner = host.querySelector("[data-testid=access-banner]");
     expect(banner && text(banner)).toBe(fr["foreign.notNamed"]);
     expect(buttons(host).map(text), "N-9 two actions, nothing else").toEqual([
@@ -232,21 +233,21 @@ describe("PC1 the banner of a device the list does not name (N-9)", () => {
     // A person the list removed has the same two ways out; a member has none.
     cleanup();
     await arm(workspace, "removed");
-    expect(buttons(render(AccessBanner, {})).map(text)).toEqual([
+    expect(buttons(renderWithHost(AccessBanner, {})).map(text)).toEqual([
       fr["foreign.ask"],
       fr["foreign.takeOver"],
     ]);
     cleanup();
     await arm(workspace, "member", "reader");
-    expect(buttons(render(AccessBanner, {}))).toEqual([]);
+    expect(buttons(renderWithHost(AccessBanner, {}))).toEqual([]);
   });
 
   it("PC1 mutant N-9 an extra action is caught", async () => {
     await withMutant<{ default: Banner }, void>(
       "ui/people/AccessBanner.svelte",
       "pc1mutant-n9extra",
-      "{/if}\n      {/if}\n    {/snippet}",
-      '{/if}\n        <button type="button" class="btn">+</button>\n      {/if}\n    {/snippet}',
+      '{ label: t("foreign.ask"), testid: "ask-invitation", run: onAsk },',
+      '{ label: t("foreign.ask"), testid: "ask-invitation", run: onAsk },{ label: "+", run: () => {} },',
       async (m) => {
         await expect(bannerChecks(m.default)).rejects.toThrow(/N-9 two actions, nothing else/);
       },
@@ -257,9 +258,10 @@ describe("PC1 the banner of a device the list does not name (N-9)", () => {
   async function noRestartChecks(Component: Banner): Promise<void> {
     vi.mocked(Session.CanTakeOver).mockResolvedValue(false as never);
     await arm(workspace, "notNamed");
-    expect(buttons(render(Component, {})).map(text), "R-8 no take-over where no restart").toEqual([
-      fr["foreign.ask"],
-    ]);
+    expect(
+      buttons(renderWithHost(Component, {})).map(text),
+      "R-8 no take-over where no restart",
+    ).toEqual([fr["foreign.ask"]]);
   }
 
   it("PC1 no take-over where Inkwell cannot restart", async () => {
@@ -270,8 +272,8 @@ describe("PC1 the banner of a device the list does not name (N-9)", () => {
     await withMutant<{ default: Banner }, void>(
       "ui/people/AccessBanner.svelte",
       "pc1mutant-r8",
-      "{#if workspace.canTakeOver}",
-      "{#if true}",
+      "...(workspace.canTakeOver",
+      "...(true",
       async (m) => {
         await expect(noRestartChecks(m.default)).rejects.toThrow(/R-8 no take-over/);
       },
@@ -282,7 +284,7 @@ describe("PC1 the banner of a device the list does not name (N-9)", () => {
   async function confirmationChecks(Component: Banner): Promise<void> {
     await arm(workspace, "notNamed");
     const leave = vi.spyOn(workspace, "leave").mockResolvedValue(true);
-    const host = render(Component, {});
+    const host = renderWithHost(Component, {});
     click(button(host, fr["foreign.takeOver"]));
     expect(leave, "N-9 one confirmation before anything").not.toHaveBeenCalled();
     const dialog = host.querySelector("dialog");
@@ -315,8 +317,8 @@ describe("PC1 the banner of a device the list does not name (N-9)", () => {
     await withMutant<{ default: Banner }, void>(
       "ui/people/AccessBanner.svelte",
       "pc1mutant-n9confirm",
-      "onclick={() => (confirming = true)}",
-      "onclick={takeOver}",
+      "confirming = true;",
+      "takeOver();",
       async (m) => {
         await expect(confirmationChecks(m.default)).rejects.toThrow(
           /N-9 one confirmation before anything/,
@@ -831,7 +833,7 @@ describe("PC1 the notice of the next start (N-12)", () => {
     // The document is as it was: readable, read-only, with its sentence and its two actions.
     expect(view.state.doc.toString()).toBe("hello");
     expect(view.state.readOnly).toBe(true);
-    const host = render(AccessBanner, {});
+    const host = renderWithHost(AccessBanner, {});
     expect(text(host.querySelector("[data-testid=access-banner]") as Element)).toBe(
       fr["foreign.notNamed"],
     );

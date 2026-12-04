@@ -126,12 +126,15 @@ test("EX0c1-E1 the header bar, the formatting bar and the preview's tools are th
   await expect(tools.getByRole("button", { name: "Réduire l'aperçu" })).toBeVisible();
   await expect(tools.getByRole("button", { name: "Agrandir l'aperçu" })).toBeVisible();
 
-  // A note and a table have no formatting bar; the header keeps its items, Present is Typst's.
+  // A Markdown note has its formatting bar (ED1: the bar follows the language, not the main file);
+  // a table has none. The header keeps its items, Present is Typst's.
   await withFiles(page, async () => {
     for (const name of ["c1-notes.md", "c1-figures.csv"]) {
       await page.locator(`[data-path="${name}"]`).click();
       await expect(page.locator(".ttl small")).toHaveText(name);
-      await expect(page.getByRole("toolbar", { name: /mise en forme/i })).toHaveCount(0);
+      await expect(page.getByRole("toolbar", { name: /mise en forme/i })).toHaveCount(
+        name.endsWith(".md") ? 1 : 0,
+      );
       const items = commandsOf(await controls(header.locator(".end"), fixedEnd));
       expect(items).toEqual(await resolved(page, "header/end"));
       expect(items).not.toContain("typst.present");

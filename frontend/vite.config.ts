@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import wails from "@wailsio/runtime/plugins/vite";
@@ -48,8 +50,12 @@ export default defineConfig({
   // tests, leave Vite's default conditions alone (an empty list would drop "browser").
   resolve: {
     alias: {
-      "@inkwell/protocol": fileURLToPath(
-        new URL("./packages/protocol/src/index.ts", import.meta.url),
+      // The workspace package where pnpm linked it, which is also where its own dependencies
+      // (@noble/hashes) are installed: through the link, even from a copy of frontend/ that has
+      // no nested node_modules (the gate's mutant copies link only frontend/node_modules).
+      "@inkwell/protocol": join(
+        realpathSync(fileURLToPath(new URL("./node_modules/@inkwell/protocol", import.meta.url))),
+        "src/index.ts",
       ),
     },
     ...(process.env.VITEST ? { conditions: ["browser"] } : {}),

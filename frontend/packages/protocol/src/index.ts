@@ -2,4 +2,5 @@
 export * from "./cbor";
 export * from "./conformance";
 export * from "./envelope";
+export * from "./fileids";
 export * from "./repo";

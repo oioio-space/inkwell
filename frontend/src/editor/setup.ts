@@ -22,6 +22,7 @@ import { LANGUAGE_TYPE } from "../language/client";
 import { writingHelp } from "../language/extension";
 import { diagnosticMarks } from "../language/marks";
 import { dispatchNativeTransactions, profileNativeStage } from "../perf/nativeDispatch";
+import { textOf } from "../store/genesis";
 import { amSync } from "./amSync";
 import { blameMarks } from "./blameMarks";
 import { changeGutter } from "./changeGutter";
@@ -123,7 +124,7 @@ export interface EditorOptions {
 export function createEditor(
   parent: HTMLElement,
   handle: DocHandle<Doc>,
-  me: { id: string; name: string },
+  me: { id: string; name: string; file: string },
   onPeople?: (people: Person[]) => void,
   { lang: fileType, support, onState, onView, onUndoKey, onRefused, at }: EditorOptions = {},
 ): {
@@ -136,7 +137,9 @@ export function createEditor(
   const language = new Compartment();
   const access = new Compartment();
   const presence = presenceSync(handle, me, () => view, onPeople);
-  const initial = handle.doc()?.text ?? "";
+  // ED1 round 4 (B2): a document that is not `{text: string}` opens read-only, never edited as "".
+  const malformed = () => textOf(handle.doc()) === undefined;
+  const initial = textOf(handle.doc()) ?? "";
   // Once per window: the first key typed must not pay for code never run (PERF-TYPE-native cold).
   prewarmTyping([
     cspNonce(),
@@ -178,7 +181,7 @@ export function createEditor(
       highlightActiveLine(),
       EditorView.lineWrapping,
       language.of(languageOf(support, fileType)),
-      access.of(readOnlyFacets(false)),
+      access.of(readOnlyFacets(malformed())),
       // The delegated `app.undo` (ext/app): the editor's own key, asked first about outside edits.
       Prec.highest(keymap.of([{ key: "Mod-z", run: () => onUndoKey?.() ?? false }])),
       keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -202,12 +205,22 @@ export function createEditor(
   view.focus();
   onView?.(view);
   onState?.(view.state, []);
+  // A writer may turn the document into something else while it is open: it becomes read-only.
+  let wanted = false;
+  const guard = () => {
+    if (malformed()) view?.dispatch({ effects: access.reconfigure(readOnlyFacets(true)) });
+  };
+  handle.on("change", guard);
   return {
     rename: presence.rename,
     setLanguage: (nextSupport, nextType) =>
       view?.dispatch({ effects: language.reconfigure(languageOf(nextSupport, nextType)) }),
-    setReadOnly: (on) => view?.dispatch({ effects: access.reconfigure(readOnlyFacets(on)) }),
+    setReadOnly: (on) => {
+      wanted = on;
+      view?.dispatch({ effects: access.reconfigure(readOnlyFacets(wanted || malformed())) });
+    },
     destroy: () => {
+      handle.off("change", guard);
       presence.stop();
       view?.destroy();
     },
