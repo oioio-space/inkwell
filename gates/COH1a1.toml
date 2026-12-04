@@ -1,0 +1,126 @@
+# Frozen acceptance for COH1a1 (« mine » once: one owner for « which actors are mine »), written before implementation.
+# Plan: docs/plans/2026-12-04-coh1a-core-owners.md, §1 row « Mine », §2 row a1, §3 « a1 « mine » once »; map:
+# docs/architecture/coherence.md §7. Standard tier (plan §3: S ≈ 80 lines, webview only, no Go, no bytes from a peer).
+# Owner after the slice: store/visit.ts `mineOf(doc)`, one set compared by `authorActor`; every reader takes it.
+# Red on main 6851f7a for the right reason: `map` (mineOf absent; `.map(authorActor)` rebuilt at history/log.ts:247,
+# history/people.ts:52 and :102; a raw Set compare fed to FileDocs at workspace.svelte.ts:1020 and a raw Set fallback
+# at files.svelte.ts:251, read by #isMine at :1072) and `vitest` (the COH1a1 test is absent). Every other criterion is
+# green on the unchanged tree (red run, gates/COH1a1/RED.md is not written: results in the integrator's report).
+# No nested gate. No netsim: the slice touches neither arrival, invitation nor sync (CLAUDE.md « Pièges connus »).
+# The e2e specs are those of plan §2 row a1 that run a reader of « mine », on Chromium and WebKit:
+#   - history.spec.ts: the margin (gutter), who wrote what, « Vous », E2E3j's claim (authorBook, personOfMine);
+#   - ed1.spec.ts: « ajouté par » of a file and Bob's people list per file (sessionAuthor, FileDocs.#isMine, ED-14);
+#   - ex0b1.spec.ts: Bob's session named once his claim arrives (sessionsOf through personOfMine);
+#   - ex0c2.spec.ts: the history strip, « what Bob added since Alice's last visit » (store/visit, sessions);
+#   - save.spec.ts: the outside-edit gutter and the history read at load (rememberActor/myActors per document);
+#   - sheet.spec.ts: a csv opened through FileDocs, SHEET-MU two people on one sheet (#isMine placement);
+#   - ux/UX-X04b.spec.ts: the heading-fix history entry, whole and once, read through the claims' « mine »;
+#   - ux/lup.spec.ts: back on main.typ from another file (FileDocs; its UX-LUP-1 history test is a fixme);
+#   - ux/w58a.spec.ts « W58a-UX-1d » only (history entry actions while read-only); the file is a walkthrough skipped
+#     unless W58A_UX=1, so that one test runs with it.
+# Left out: people.spec.ts. The people dialog's « (vous) » compares peer ids (PeopleDialog.svelte:56), not actors,
+# so no reader of « mine » runs there; Bob's per-file people list is in ed1.spec.ts (ED1-K1e). It is also red on
+# main 6851f7a, Chromium only: the people-admin-light.png reference (74 px row, 93 px rendered), a defect of its own.
+# Measured on the unchanged worktree (2026-12-04, at rest): lint 10 s, pregate 18 s, vitest 33 s, svelte-check 5 s,
+# fe-check 328 s, e2e 275 s (e2e:build up to date; people.spec.ts included), W58a-UX-1d 11 s, e2e-webkit 528 s
+# (people.spec.ts included). Caps (rule G-1): lint 60 + pregate 90 + map 20 + vitest (120 + 60) + fe-check 660
+#   + e2e (240 + 540) + e2e-webkit 900 = 2690 s <= 2700 s. Every cap is at least twice its measure except
+#   e2e-webkit (1.7x, still more than 1.7x once people.spec.ts is gone); a measure past half its cap re-splits the
+#   block, and a cap is never raised.
+raw_results = ["gates/COH1a1/*", "docs/plans/2026-12-04-coh1a-core-owners.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, mutants catalogue, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The coherence map (plan §1 row « Mine »), as checked text: store/visit.ts exports mineOf, the one owner; the history
+# panel and the workspace (the two places that learn this device's actors) take it; nowhere else in the webview's
+# sources is a set of my actors rebuilt by `.map(authorActor)` (history/log.ts personOfMine, history/people.ts
+# authorBook and sessionAuthor), nor does history/people.ts compare authors itself; the raw `myActors(…)` set is read in
+# store/visit.ts only (workspace.svelte.ts fed FileDocs a raw Set.has), FileDocs keeps no raw Set fallback, and the
+# claims observer (workspace/observe.ts, read by UX-X04b and netsim) asks mine instead of `m.actor === me` (integrator).
+id = "map"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("frontend/src")
+bad = []
+visit = (src / "store/visit.ts").read_text()
+if not re.search(r"export\s+(function|const)\s+mineOf\b", visit):
+    bad.append("store/visit.ts: no exported mineOf (the owner)")
+for rel in ("ui/history/history.svelte.ts", "workspace/workspace.svelte.ts"):
+    if not re.search(r"\bmineOf\b", (src / rel).read_text()):
+        bad.append(f"{rel}: does not take mineOf")
+rebuild = re.compile(r"\.map\(\s*(authorActor\s*\)|\(?\s*\w+\s*\)?\s*=>\s*authorActor\()")
+raw = re.compile(r"\bmyActors\(")
+for p in sorted(src.rglob("*")):
+    if p.suffix not in (".ts", ".svelte") or ".test." in p.name:
+        continue
+    rel, text = p.relative_to(src).as_posix(), p.read_text()
+    if rel == "store/visit.ts":
+        continue
+    if rebuild.search(text):
+        bad.append(f"{rel}: rebuilds a set of my actors with map(authorActor)")
+    if raw.search(text):
+        bad.append(f"{rel}: reads the raw myActors(...) set")
+if "authorActor" in (src / "history/people.ts").read_text():
+    bad.append("history/people.ts: compares authors itself (authorActor) instead of mine.has")
+if re.search(r"actors\s*\?\?\s*new\s+Set\b", (src / "workspace/files.svelte.ts").read_text()):
+    bad.append("workspace/files.svelte.ts: a raw Set fallback for FileDocs' actors")
+if re.search(r"\.actor\s*===\s*me\b", (src / "workspace/observe.ts").read_text()):
+    bad.append("workspace/observe.ts: the claims observer compares an actor to mine itself (m.actor === me)")
+sys.exit(f"COH1a1 map: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Vitest, named, on the real Automerge: the property over ten seeds (my actor, actors Automerge derives from it, a
+# stranger's actor and its derived ones) asks every reader of plan §3 (personOfMine, authorBook, sessionAuthor,
+# FileDocs.#isMine through a node created under that actor) and the owner, and all give one verdict. Every test of the
+# touched suites is green (store for visit.ts; history, ui/history, workspace for the readers), and so is svelte-check.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/coh1a1
+rm -f .task/coh1a1/vitest.json
+rc=0
+(cd frontend && timeout -k 10 120 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/store src/history src/ui/history src/workspace --reporter=json --outputFile=../.task/coh1a1/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["COH1a1 mine: every reader gives the same verdict for my actor, its derived actors and a stranger"]
+p = pathlib.Path(".task/coh1a1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"COH1a1 vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}")
+PY
+(cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error)'''
+
+[[criteria]]
+# The full frontend gate (Biome, svelte-check, every Vitest suite): a reader of « mine » outside the named folders,
+# or a consumer of the changed signatures, is caught here.
+id = "fe-check"
+command = '''timeout -k 10 660 mise run fe:check'''
+
+[[criteria]]
+# Chromium, retries 0: the specs listed in the header, then W58a-UX-1d alone with W58A_UX=1.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/coh1a1
+timeout -k 10 240 ./scripts/heavy.sh mise run e2e:build
+(cd frontend && INKWELL_E2E_BROWSER=chromium timeout -k 10 540 ../scripts/heavy.sh --exclusive sh -c './node_modules/.bin/playwright test history.spec.ts ed1.spec.ts ex0b1.spec.ts ex0c2.spec.ts save.spec.ts sheet.spec.ts ux/UX-X04b.spec.ts ux/lup.spec.ts --retries=0 --reporter=line && W58A_UX=1 ./node_modules/.bin/playwright test ux/w58a.spec.ts -g "W58a-UX-1d " --retries=0 --reporter=line') > .task/coh1a1/e2e.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# WebKit in its official container (e2e:webkit), retries 0: the same specs, then W58a-UX-1d alone.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/coh1a1
+timeout -k 10 900 ./scripts/heavy.sh --exclusive sh -c 'mise run e2e:webkit -- history.spec.ts ed1.spec.ts ex0b1.spec.ts ex0c2.spec.ts save.spec.ts sheet.spec.ts ux/UX-X04b.spec.ts ux/lup.spec.ts --retries=0 --reporter=line && W58A_UX=1 mise run e2e:webkit -- ux/w58a.spec.ts -g "W58a-UX-1d " --retries=0 --reporter=line' > .task/coh1a1/e2e-webkit.log 2>&1'''
+exclusive = true
