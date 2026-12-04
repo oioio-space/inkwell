@@ -179,7 +179,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
-- run 47319651692 (`main`, `345ef7a`, `ci` red: `TestOpenWindow`, a dial the gate refused left a swarm backoff that refused the explicit Connect once the window opened; fixed by MF3, remove once `main` is green) and worktree `inkwell-MF1` → OP1
+- worktree `inkwell-OP1` (block OP1, gate drafted, red pass running) → OP1
 - worktree `inkwell-COH1a3` (slice a3, gate drafted, waits for OP1) → COH1a
 - branches `candidate/ed1`, `candidate/ed1b` (`origin`, ED1's GitHub runs; delete once checked) → COH1a
 - run 45601671496 (`main`, `4147534`, `ci-e2e` WebKit red: the palette's warm open over budget on the runner) and worktree `inkwell-ci-fix2` (its diagnosis) → PAL1
