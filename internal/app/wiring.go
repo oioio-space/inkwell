@@ -32,29 +32,29 @@ const (
 	repoBuffer = 64
 )
 
-// Admission decides which peers may connect: the members of the project. A
+// Membership decides which peers may connect: the members of the project. A
 // stranger who must be let in to be admitted (a ticket, a request to join) is
 // the business of the node's open window (see p2p.Node.SetOpen), not of the
-// admission, so a stranger never counts as a peer of the project. It is safe
+// membership, so a stranger never counts as a peer of the project. It is safe
 // for concurrent use.
-type Admission struct {
+type Membership struct {
 	list atomic.Pointer[trust.List]
-	// hints are addresses known for some members before any link (see [Admission.hint]); set
-	// before the admission is shared, never changed after.
+	// hints are addresses known for some members before any link (see [Membership.hint]); set
+	// before the membership is shared, never changed after.
 	hints map[transport.PeerID][]string
 }
 
-// NewAdmission returns the admission policy of the project whose member list
+// NewMembership returns the membership policy of the project whose member list
 // is list.
-func NewAdmission(list *trust.List) *Admission {
-	a := &Admission{}
+func NewMembership(list *trust.List) *Membership {
+	a := &Membership{}
 	a.list.Store(list)
 	return a
 }
 
-// Admit reports whether peer id may connect: it is a member of the project. It
+// Allows reports whether peer id may connect: it is a member of the project. It
 // is meant for p2p.Options.Admit.
-func (a *Admission) Admit(id transport.PeerID) bool {
+func (a *Membership) Allows(id transport.PeerID) bool {
 	key, err := p2p.KeyFromID(id)
 	return err == nil && a.list.Load().Role(key) > 0
 }
@@ -62,22 +62,22 @@ func (a *Admission) Admit(id transport.PeerID) bool {
 // Scope names the project whose members are admitted now (its project ID). It
 // is meant for p2p.Options.Scope: the device's address book keeps a peer for
 // each project it is a member of.
-func (a *Admission) Scope() string { return a.list.Load().Project().String() }
+func (a *Membership) Scope() string { return a.list.Load().Project().String() }
 
 // reset makes list the project whose members are admitted.
-func (a *Admission) reset(list *trust.List) { a.list.Store(list) }
+func (a *Membership) reset(list *trust.List) { a.list.Store(list) }
 
 // wasMember reports whether key is, or ever was, the subject of an op of the
 // member list.
-func (a *Admission) wasMember(key ed25519.PublicKey) bool {
+func (a *Membership) wasMember(key ed25519.PublicKey) bool {
 	return slices.ContainsFunc(a.list.Load().Since(nil), func(op trust.Op) bool {
 		return op.Subject.Equal(key)
 	})
 }
 
 // hint gives addresses where the member peer was reached (the inviter of a join that restarted
-// Inkwell): [Admission.dialTargets] offers them. It is called before the admission is shared.
-func (a *Admission) hint(peer transport.PeerID, addrs []string) {
+// Inkwell): [Membership.dialTargets] offers them. It is called before the membership is shared.
+func (a *Membership) hint(peer transport.PeerID, addrs []string) {
 	if a.hints == nil {
 		a.hints = map[transport.PeerID][]string{}
 	}
@@ -86,7 +86,7 @@ func (a *Admission) hint(peer transport.PeerID, addrs []string) {
 
 // dialTargets returns the peers worth keeping connected: the other members, with the addresses
 // hinted for them.
-func (a *Admission) dialTargets(self transport.PeerID) map[transport.PeerID][]string {
+func (a *Membership) dialTargets(self transport.PeerID) map[transport.PeerID][]string {
 	out := make(map[transport.PeerID][]string)
 	for _, m := range a.list.Load().Members() {
 		if id := p2p.IDFromKey(m.Pub); id != "" && id != self {
@@ -139,7 +139,7 @@ type WiringOptions struct {
 type Wiring struct {
 	raw      transport.Transport
 	signer   trust.Signer
-	adm      *Admission // holds the member list, replaced by SwitchProject
+	adm      *Membership // holds the member list, replaced by SwitchProject
 	sync     *trust.Sync[transport.PeerID]
 	att      attestStore
 	log      *slog.Logger
@@ -181,7 +181,7 @@ type Wiring struct {
 // Wire starts a Wiring over t, whose events it consumes: t must have no other
 // reader. adm then admits the members of list, and follows the project of
 // the wiring. Canceling ctx or calling [Wiring.Close] stops it and closes t.
-func Wire(ctx context.Context, t transport.Transport, s trust.Signer, list *trust.List, adm *Admission, o WiringOptions) *Wiring {
+func Wire(ctx context.Context, t transport.Transport, s trust.Signer, list *trust.List, adm *Membership, o WiringOptions) *Wiring {
 	ctx, cancel := context.WithCancel(ctx)
 	pollCtx, cancelPoll := context.WithCancel(context.Background())
 	cancelPoll()
@@ -515,14 +515,14 @@ func (w *Wiring) afterChange() {
 func (w *Wiring) reconcile() {
 	// Scan members rather than revalidating every connected stranger on each event.
 	for _, p := range slices.Sorted(maps.Keys(w.adm.dialTargets(w.raw.Local()))) {
-		if _, up := w.up[p]; up && !w.isLinked(p) && w.adm.Admit(p) {
+		if _, up := w.up[p]; up && !w.isLinked(p) && w.adm.Allows(p) {
 			w.activate(p)
 		}
 	}
 	for _, p := range w.linkedPeers() {
 		if _, up := w.up[p]; !up {
 			w.deactivate(p)
-		} else if !w.adm.Admit(p) {
+		} else if !w.adm.Allows(p) {
 			w.deactivate(p)
 			w.drop(p)
 		}

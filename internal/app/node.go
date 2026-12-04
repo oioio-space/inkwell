@@ -211,14 +211,14 @@ func Start(ctx context.Context, home *os.Root, o Options) (*Runtime, error) {
 	if err != nil {
 		log.Warn("removing what an unfinished join left", "err", err) // the next start tries again
 	}
-	adm := NewAdmission(list)
+	adm := NewMembership(list)
 	// A folder that waits for the document of a join reaches the inviter at the addresses of
 	// its record; once linked, the node keeps them in its address book (rule J-1).
 	if rec, ok := o.Project.PendingJoin(); ok && rec.Project == list.Project().String() {
 		adm.hint(transport.PeerID(rec.Inviter), rec.Addrs)
 	}
 	no := netOptions(o.Port)
-	no.Admit, no.LAN, no.LANService, no.Book = adm.Admit, o.LAN, o.LANService, book
+	no.Admit, no.LAN, no.LANService, no.Book = adm.Allows, o.LAN, o.LANService, book
 	no.Scope, no.Log = adm.Scope, log
 	node, err := startNode(ctx, dev, no)
 	if err != nil {

@@ -26,7 +26,7 @@ func TestRepoPortForwardsResync(t *testing.T) {
 		dev := newDevice(t)
 		list := newProject(t, dev)
 		node := &resyncNode{Node: net.Join(p2p.IDFromKey(dev.Public())), asked: make(chan transport.PeerID, 1)}
-		w := Wire(t.Context(), node, dev, list, NewAdmission(list), WiringOptions{})
+		w := Wire(t.Context(), node, dev, list, NewMembership(list), WiringOptions{})
 		t.Cleanup(func() { _ = w.Close() })
 
 		port, ok := w.Repo().(bridge.Resyncer)

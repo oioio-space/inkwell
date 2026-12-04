@@ -189,8 +189,8 @@ func equalMaps(a, b map[string]string) bool {
 	return true
 }
 
-// adm returns the admission of the runtime's wiring.
-func (r *Runtime) adm() *Admission { return r.wiring.adm }
+// adm returns the membership of the runtime's wiring.
+func (r *Runtime) adm() *Membership { return r.wiring.adm }
 
 // N-1: Standing never answers from an older list. Since a join restarts Inkwell (PC1b, rule
 // J-1), the running session keeps its list and its standing until the end, whatever the Welcome

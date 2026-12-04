@@ -51,7 +51,7 @@ type member struct {
 	dev  *identity.Device
 	id   transport.PeerID
 	list *trust.List
-	adm  *Admission
+	adm  *Membership
 	node *dropNode
 	w    *Wiring
 }
@@ -74,7 +74,7 @@ func newDevice(t *testing.T) *identity.Device {
 func join(t *testing.T, net *memnet.Network, dev *identity.Device, list *trust.List, opts ...WiringOptions) *member {
 	t.Helper()
 	id := p2p.IDFromKey(dev.Public())
-	m := &member{dev: dev, id: id, list: list, adm: NewAdmission(list)}
+	m := &member{dev: dev, id: id, list: list, adm: NewMembership(list)}
 	m.node = &dropNode{Node: net.Join(id), net: net, drops: make(chan transport.PeerID, 8)}
 	var o WiringOptions
 	if len(opts) > 0 {
@@ -197,8 +197,8 @@ func TestRevokeDropsAndRefuses(t *testing.T) {
 		if got := <-a.node.drops; got != b.id {
 			t.Errorf("dropped %s, want B", got)
 		}
-		if a.adm.Admit(b.id) {
-			t.Error("Admit(revoked) = true, want false")
+		if a.adm.Allows(b.id) {
+			t.Error("Allows(revoked) = true, want false")
 		}
 		if err := a.w.Repo().Send(t.Context(), b.id, []byte("late")); !errors.Is(err, transport.ErrUnknownPeer) {
 			t.Errorf("Send(revoked) = %v, want ErrUnknownPeer", err)
@@ -310,26 +310,26 @@ func TestAttestationsGossip(t *testing.T) {
 	})
 }
 
-func TestAdmit(t *testing.T) {
+func TestAllows(t *testing.T) {
 	admin, member, stranger := newDevice(t), newDevice(t), newDevice(t)
 	list := newProject(t, admin)
 	if _, err := list.Issue(admin, trust.OpAdd, member.Public(), trust.RoleReader, "m"); err != nil {
 		t.Fatal(err)
 	}
-	adm := NewAdmission(list)
+	adm := NewMembership(list)
 	id := func(d *identity.Device) transport.PeerID { return p2p.IDFromKey(d.Public()) }
 
-	if !adm.Admit(id(admin)) || !adm.Admit(id(member)) {
-		t.Error("Admit(member) = false")
+	if !adm.Allows(id(admin)) || !adm.Allows(id(member)) {
+		t.Error("Allows(member) = false")
 	}
-	if adm.Admit(id(stranger)) || adm.Admit("not-a-key") {
-		t.Error("Admit(stranger) = true")
+	if adm.Allows(id(stranger)) || adm.Allows("not-a-key") {
+		t.Error("Allows(stranger) = true")
 	}
 	if _, err := list.Issue(admin, trust.OpRemove, member.Public(), 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	if adm.Admit(id(member)) {
-		t.Error("Admit(removed member) = true")
+	if adm.Allows(id(member)) {
+		t.Error("Allows(removed member) = true")
 	}
 }
 
@@ -374,8 +374,8 @@ func TestSwitchProject(t *testing.T) {
 		if len(saved) != 0 {
 			t.Errorf("SwitchProject saved %d ops that were already stored", len(saved))
 		}
-		if a.adm.Admit(o.id) || !a.adm.Admit(x.id) {
-			t.Error("the admission did not follow the project")
+		if a.adm.Allows(o.id) || !a.adm.Allows(x.id) {
+			t.Error("the membership did not follow the project")
 		}
 	})
 }
@@ -452,7 +452,7 @@ func TestWiringIdleShutdown(t *testing.T) {
 				dev := newDevice(t)
 				list := newProject(t, dev)
 				node := memnet.New(1, memnet.Faults{}).Join(p2p.IDFromKey(dev.Public()))
-				w := Wire(ctx, node, dev, list, NewAdmission(list), WiringOptions{})
+				w := Wire(ctx, node, dev, list, NewMembership(list), WiringOptions{})
 				t.Cleanup(func() { _ = w.Close() })
 				synctest.Wait()
 				select {

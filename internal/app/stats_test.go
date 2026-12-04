@@ -89,7 +89,7 @@ func TestOBS1P3NothingLeaves(t *testing.T) {
 			for what, b := range seeds {
 				g.seed(what, b)
 			}
-			w := Wire(t.Context(), g, dev, list, NewAdmission(list), WiringOptions{})
+			w := Wire(t.Context(), g, dev, list, NewMembership(list), WiringOptions{})
 			t.Cleanup(func() { _ = w.Close() })
 			meter := new(obs.Meter)
 			nm := newNetMeter(meter)

@@ -44,7 +44,7 @@ func TestRouterLinksCarryTheTransportFigures(t *testing.T) {
 				{Peer: idX, Kind: transport.LinkDirect, RTT: time.Millisecond},
 			},
 		}
-		w := Wire(t.Context(), node, devA, listA, NewAdmission(listA), WiringOptions{})
+		w := Wire(t.Context(), node, devA, listA, NewMembership(listA), WiringOptions{})
 		t.Cleanup(func() { _ = w.Close() })
 		join(t, net, devB, fork(t, listA))
 		x := net.Join(idX)

@@ -24,6 +24,10 @@ l'interrupteur « Détails techniques ».
 | empreinte | fingerprint | 4 mots dérivés de la clé Ed25519 | clé publique, hash |
 | relais | relay | relais libp2p circuit v2 | hole punching, NAT |
 | écriture / lecture / admin | write / read / admin | `RoleWriter`, `RoleReader`, `RoleAdmin` | ACL, capacité |
+| admission d'une connexion | connection admission | `protocol/admit` + `p2p/admission.go` : qui peut ouvrir un lien avec ce pair | accès, autorisation réseau |
+| admission d'un message | message admission | `net/admission.ts` : quel message d'un pair est reçu, retenu ou refusé | filtre, pare-feu |
+| admission d'un fichier | file admission | ADR 0047 (`net/fileAdmission`) : quel fichier venu d'un pair entre dans le projet | import, validation |
+| admission par appartenance au projet | membership admission | `app.Membership` (`Allows`) : la liste signée des membres décide qui peut se connecter | liste blanche, ACL |
 
 Noms d'interface figés : panneaux **Fichiers**, **Sommaire** ; tiroir **Rechercher**,
 **Relire** (Problèmes, Commentaires, Activité, Versions), **IA** ; dialogue **Personnes** ; vue
