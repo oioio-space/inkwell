@@ -1,7 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import type { AutomergeUrl, DocHandle, DocumentId, Repo } from "@automerge/automerge-repo";
 import { fileActor, toHex } from "@inkwell/protocol";
-import { authorActor, claimsOf, type DeviceClaim, stepsOf } from "../history/log";
+import { claimsOf, type DeviceClaim, stepsOf } from "../history/log";
 import { headingWatch } from "../history/normalize";
 import type { HDoc } from "../history/types";
 import { MAX_TEXT_NODES } from "../net/admission";
@@ -14,6 +14,7 @@ import {
 } from "../store/externalSync";
 import {
   admittedUrls,
+  createdByMine,
   creatorOf,
   derivedFileIds,
   type Keep,
@@ -41,6 +42,7 @@ import type { AsideOutcome } from "../store/protocol";
 import type { ExternalPolicy } from "../store/settings.svelte";
 import { encodeSyncPoint } from "../store/syncPoint";
 import { NodeType, type Refusal, type TreeEntry } from "../store/tree";
+import { mineInMemory } from "../store/visit";
 
 /**
  * ED1: every text file of the project is an Automerge document of its own (rules ED-1 to ED-17 of
@@ -123,7 +125,8 @@ export interface FileDocsOptions {
   name?: () => string;
   /**
    * The actors this device wrote G under, kept on this device only (store/visit, as the history's
-   * « mine »): a node one of them created is hers (ED-14). A set of this FileDocs when absent.
+   * « mine », compared by its owner `mineOf`): a node one of them created is hers (ED-14). Kept in
+   * memory by this FileDocs when absent.
    */
   actors?: { has(actor: string): boolean; add(actor: string): void };
   root: AutomergeUrl;
@@ -248,7 +251,7 @@ export class FileDocs {
   constructor(options: FileDocsOptions) {
     this.#o = options;
     this.#followers = options.followers ?? new Followers();
-    this.#actors = options.actors ?? new Set<string>();
+    this.#actors = options.actors ?? mineInMemory();
   }
 
   /** Starts following G: its text nodes are admitted, loaded, projected (ED-4, ED-6, ED-7). */
@@ -501,7 +504,7 @@ export class FileDocs {
   #writeNode(o: Opened): void {
     if (!this.#index) throw new Error("no index");
     const doc = this.#index.doc();
-    if (doc) this.#actors.add(authorActor(A.getActorId(doc)));
+    if (doc) this.#actors.add(A.getActorId(doc));
     writeTextNode(this.#index, this.#o.projectId, o.path, o.genesis.nodeId, o.genesis.url, {
       peer: this.#o.me,
       name: this.#o.name?.() ?? "",
@@ -1070,8 +1073,7 @@ export class FileDocs {
 
   /** Whether node `id` of G was created by one of this device's actors (never by a field of it). */
   #isMine(id: string): boolean {
-    const creator = creatorOf(this.#index?.doc(), id);
-    return creator !== undefined && this.#actors.has(creator);
+    return createdByMine(this.#index?.doc(), id, this.#actors);
   }
 
   /**

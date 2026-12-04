@@ -1,4 +1,5 @@
 import { next as A } from "@automerge/automerge";
+import type { Mine } from "../store/visit";
 import { type ActionKind, type Heads, parseAction } from "./types";
 
 /** One change of the document, in the order this replica applied them (causal order). */
@@ -243,17 +244,13 @@ export function claimsOf(steps: readonly Step[]): Record<string, DeviceClaim> {
  * the same session. Any other actor is a person of its own: what a device says about itself is not
  * enough to put its edits into someone else's session, nor into mine.
  */
-export const personOfMine = (mine: ReadonlySet<string> | undefined) => {
-  const own = mine && new Set([...mine].map(authorActor));
-  return (actor: string): string => (own?.has(authorActor(actor)) ? "me" : actor);
-};
+export const personOfMine =
+  (mine: Mine | undefined) =>
+  (actor: string): string =>
+    mine?.has(actor) ? "me" : actor;
 
 /** The sessions of a document, oldest first. */
-export function history(
-  doc: A.Doc<unknown>,
-  now = Date.now(),
-  mine?: ReadonlySet<string>,
-): Session[] {
+export function history(doc: A.Doc<unknown>, now = Date.now(), mine?: Mine): Session[] {
   return sessionsOf(stepsOf(doc), now, personOfMine(mine));
 }
 

@@ -52,7 +52,7 @@ import { type SizeTier, tooBigToEdit } from "../store/limits";
 import type { Projection } from "../store/projection";
 import { safeGet, safeSet } from "../store/safeStorage";
 import { settings } from "../store/settings.svelte";
-import { myActors, rememberActor } from "../store/visit";
+import { mineOf, rememberActor } from "../store/visit";
 import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
 import { flushCloseBuffers, pauseClosePresence, resumeClosePresence } from "./closePage";
@@ -1017,7 +1017,7 @@ class Workspace {
       me: this.myId,
       name: () => this.myName,
       actors: {
-        has: (actor) => myActors(index.url).has(actor),
+        has: (actor) => mineOf(index.url).has(actor),
         add: (actor) => rememberActor(index.url, actor),
       },
       root,

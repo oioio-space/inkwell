@@ -1,5 +1,6 @@
 import { next as A } from "@automerge/automerge";
 import { SLOW_CHARS } from "../store/limits";
+import type { Mine } from "../store/visit";
 import { afterPaint } from "../ui/afterPaint";
 import {
   claimsOf,
@@ -70,7 +71,7 @@ export async function analyze(
   doc: A.Doc<HDoc>,
   tracker: Tracker,
   since: Heads | undefined,
-  mine?: ReadonlySet<string>,
+  mine?: Mine,
   opts?: TrackOptions,
 ): Promise<Analysis> {
   const steps = stepsOf(doc);
@@ -108,11 +109,7 @@ const JOB_MS = 30_000;
 
 /** Computes analyses, on this thread or in a worker; the host never has to know which. */
 export interface Analyzer {
-  analyze(
-    doc: A.Doc<HDoc>,
-    since: Heads | undefined,
-    mine?: ReadonlySet<string>,
-  ): Promise<Analysis>;
+  analyze(doc: A.Doc<HDoc>, since: Heads | undefined, mine?: Mine): Promise<Analysis>;
   dispose(): void;
 }
 
@@ -228,7 +225,7 @@ export function workerAnalyzer(
       if (doc.text.length > HUGE_TEXT) return Promise.resolve(tooBig(doc));
       return new Promise<Analysis>((resolve, reject) => {
         pending?.reject(new Superseded());
-        pending = { doc, since, mine: [...(mine ?? [])], resolve, reject };
+        pending = { doc, since, mine: [...(mine?.actors ?? [])], resolve, reject };
         next();
       });
     },

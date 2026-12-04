@@ -262,6 +262,16 @@ export function creatorOf(doc: IndexDoc | undefined, id: string): string | undef
   return objId && at > 0 ? authorActor(objId.slice(at + 1)) : undefined;
 }
 
+/** Whether node `id` of G was created by one of my actors (ED-14): its creator, as `mine` (store/visit) judges it. */
+export function createdByMine(
+  doc: IndexDoc | undefined,
+  id: string,
+  mine: { has(actor: string): boolean },
+): boolean {
+  const creator = creatorOf(doc, id);
+  return creator !== undefined && mine.has(creator);
+}
+
 /**
  * ED-3 step 2: writes the text node `nodeId` for the document `url` at `path` into G, with the
  * folders above it (their ids derive from their paths, so two devices write the same ones). A node

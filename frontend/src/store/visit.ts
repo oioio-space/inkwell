@@ -1,3 +1,4 @@
+import { authorActor } from "../history/log";
 import { safeGet, safeSet } from "./safeStorage";
 
 const KEY = "inkwell.visit";
@@ -59,7 +60,7 @@ function allActors(): Record<string, unknown> {
  * loads). They are kept here, on this device, and nowhere else: they alone are "mine", so no peer
  * can make its edits pass for mine by what it writes in the document.
  */
-export function myActors(doc: string): Set<string> {
+function myActors(doc: string): Set<string> {
   const list = allActors()[doc];
   return new Set(Array.isArray(list) ? list.filter((a): a is string => typeof a === "string") : []);
 }
@@ -69,4 +70,44 @@ export function rememberActor(doc: string, actor: string): void {
   if (mine.has(actor)) return;
   mine.add(actor);
   safeSet(ACTORS, JSON.stringify({ ...allActors(), [doc]: [...mine].slice(-KEEP_ACTORS) }));
+}
+
+/**
+ * Which actors are mine (COH1a1, the one owner): the actors this device has written under, compared
+ * by {@link authorActor} on both sides, so an actor Automerge derives from one of mine is mine and
+ * any other actor is not. Every reader of « mine » asks this, never a set of its own.
+ */
+export interface Mine {
+  has(actor: string): boolean;
+  /** The actors as kept, for a reader across a boundary (the history worker) to rebuild with {@link mineFrom}. */
+  readonly actors: readonly string[];
+}
+
+/** « Mine » over `actors`: what {@link mineOf} reads, or what a worker received. */
+export function mineFrom(actors: Iterable<string>): Mine {
+  const list = [...actors];
+  const own = new Set(list.map(authorActor));
+  return { actors: list, has: (actor) => own.has(authorActor(actor)) };
+}
+
+/** The actors of `doc` that are mine, as this device kept them. */
+export function mineOf(doc: string): Mine {
+  return mineFrom(myActors(doc));
+}
+
+/**
+ * « Mine » kept in memory, for a holder with no document to keep it under (FileDocs without a
+ * workspace, in tests): the same comparison as {@link mineOf}.
+ */
+export function mineInMemory(): Mine & { add(actor: string): void } {
+  let mine = mineFrom([]);
+  return {
+    get actors() {
+      return mine.actors;
+    },
+    has: (actor) => mine.has(actor),
+    add(actor) {
+      if (!mine.actors.includes(actor)) mine = mineFrom([...mine.actors, actor]);
+    },
+  };
 }

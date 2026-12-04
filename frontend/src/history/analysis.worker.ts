@@ -1,5 +1,6 @@
 /// History worker: follows the document's changes off the UI thread (sessions, who wrote what).
 import { next as A } from "@automerge/automerge";
+import { mineFrom } from "../store/visit";
 import { analyze, type Wire } from "./analysis";
 import { Tracker } from "./track";
 import type { HDoc, Heads } from "./types";
@@ -28,7 +29,7 @@ scope.onmessage = (e) => {
   queue = queue.then(async () => {
     try {
       [doc] = A.applyChanges(doc, changes);
-      const result = await analyze(doc, tracker, since, new Set(mine));
+      const result = await analyze(doc, tracker, since, mineFrom(mine));
       const { sessions, ...rest } = result.blame;
       void sessions;
       const wire: Wire = { ...result, blame: rest };

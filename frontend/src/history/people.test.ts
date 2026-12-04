@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mineFrom } from "../store/visit";
 import { changeMarks } from "./gutter";
 import { claimsOf, history, stepsOf } from "./log";
 import { authorBook } from "./people";
@@ -47,7 +48,7 @@ describe("who is who (X-20): claims are only as good as their author", () => {
     expect(claims.aa01).toEqual({ name: "Alice", peer: "peer-a" });
     expect(claims.bb02).toEqual({ name: "Alice", peer: "peer-a" });
     // ... and what Mallory writes is not mine just because it names my device.
-    const book = authorBook(claims, { myActors: new Set(["aa01"]) });
+    const book = authorBook(claims, { mine: mineFrom(["aa01"]) });
     expect(book("aa01").mine).toBe(true);
     expect(book("bb02").mine).toBe(false);
   });
@@ -68,7 +69,7 @@ describe("who is who (X-20): claims are only as good as their author", () => {
     alice.sync(mallory);
     const sessions = history(alice.doc);
     const blame = await blameOf(alice.doc, sessions);
-    const book = authorBook(claimsOf(stepsOf(alice.doc)), { myActors: new Set(["aa01"]) });
+    const book = authorBook(claimsOf(stepsOf(alice.doc)), { mine: mineFrom(["aa01"]) });
     const first = sessions.findIndex((s) => s.actor === "bb02" && !s.claimOnly);
     const marks = changeMarks(alice.doc, blame, Math.max(0, first), book);
     expect(marks.length).toBeGreaterThan(0);

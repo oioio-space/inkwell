@@ -2,14 +2,15 @@ import { next as A } from "@automerge/automerge";
 import type { DocHandle } from "@automerge/automerge-repo";
 import { t } from "../i18n";
 import { isFileDoc } from "../store/genesis";
+import type { Mine } from "../store/visit";
 import { PERSON_COLORS, personIndex } from "../ui/people";
-import { authorActor, type DeviceClaim } from "./log";
+import type { DeviceClaim } from "./log";
 import { actionMessage, type HDoc } from "./types";
 
 /** What the shell knows about people: the signed member list and who is present now. */
 export interface Directory {
-  /** The Automerge actors this device has written under (kept on this device only): the only ones that are mine. */
-  myActors?: ReadonlySet<string>;
+  /** Which actors are mine (store/visit `mineOf`, kept on this device only): no claim makes an edit mine. */
+  mine?: Mine;
   /** The name the member list gives to the person who owns this device, if it does. */
   nameOfPeer?: (peer: string) => string | undefined;
   /** Names announced by presence, by peer id. */
@@ -41,32 +42,26 @@ export interface Author {
  * Who wrote what. Each device says, in a change of its own, which device it is and which name it
  * uses. That is a claim, and the word of that device only: the screen says so (« selon l'appareil
  * de Marie », X-20). A claim is read from the change's own actor, so nobody speaks for another.
- * What is mine is decided here, locally, from the actors this device has used: no claim, however
- * it names this device, can make an edit mine and hide it from my margin.
+ * What is mine is the owner's verdict (`dir.mine`, store/visit), from the actors this device has used:
+ * no claim, however it names this device, can make an edit mine and hide it from my margin.
  */
 export function authorBook(
   claims: Readonly<Record<string, DeviceClaim>> | undefined,
   dir: Directory,
 ): (actor: string) => Author {
   const known = claims ?? {};
-  const own = new Set([...(dir.myActors ?? [])].map(authorActor));
   const cache = new Map<string, Author>();
   return (actor) => {
     let a = cache.get(actor);
     if (a) return a;
-    a = authorOf(actor, known[actor], dir, own);
+    a = authorOf(actor, known[actor], dir);
     cache.set(actor, a);
     return a;
   };
 }
 
 /** The author `actor` is by `claim` (the word of its device), with what this device knows. */
-function authorOf(
-  actor: string,
-  claim: DeviceClaim | undefined,
-  dir: Directory,
-  own: ReadonlySet<string>,
-): Author {
+function authorOf(actor: string, claim: DeviceClaim | undefined, dir: Directory): Author {
   const peer = claim?.peer;
   // The name the device gave itself; only without one, what presence or the member list know.
   const name =
@@ -81,7 +76,7 @@ function authorOf(
     index,
     color: PERSON_COLORS[index - 1] as string,
     peer,
-    mine: own.has(authorActor(actor)),
+    mine: dir.mine?.has(actor) ?? false,
     known: claim !== undefined,
   };
 }
@@ -99,7 +94,7 @@ export function sessionAuthor(
 ): Author {
   const g = dir.genesis;
   if (!g || s.id !== g.hash || s.from !== s.to) return book(s.actor);
-  return authorOf(s.actor, g.claim, dir, new Set([...(dir.myActors ?? [])].map(authorActor)));
+  return authorOf(s.actor, g.claim, dir);
 }
 
 /** The Automerge actor this device writes under in `handle`. */

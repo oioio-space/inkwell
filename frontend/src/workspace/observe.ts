@@ -8,6 +8,7 @@ import {
 } from "@automerge/automerge-repo";
 import { type HDoc, parseAction } from "../history/types";
 import type { LinkView } from "../net/links.svelte";
+import { type Mine, mineOf } from "../store/visit";
 
 /** Whether this is a development or an explicitly instrumented e2e build. */
 const observing = () =>
@@ -129,10 +130,13 @@ export function observeClaims(handle: DocHandle<HDoc>): () => void {
   (globalThis as typeof globalThis & { __inkwellClaims?: () => ClaimSeen[] }).__inkwellClaims =
     () => [...(claimsSeen.get(followed) ?? [])];
   const onChange = ({ patchInfo: { before, after } }: DocHandleChangePayload<HDoc>) => {
-    const me = A.getActorId(after);
+    // Mine as the owner judges it (a claim under an actor derived from one of mine is mine), read once a claim comes.
+    let mine: Mine | undefined;
     for (const m of A.getChangesMetaSince(after, A.getHeads(before)))
-      if (parseAction(m.message)?.kind === "claim")
-        seen.push({ actor: m.actor, mine: m.actor === me, at: Date.now() });
+      if (parseAction(m.message)?.kind === "claim") {
+        mine ??= mineOf(handle.url);
+        seen.push({ actor: m.actor, mine: mine.has(m.actor), at: Date.now() });
+      }
   };
   handle.on("change", onChange);
   return () => handle.off("change", onChange);

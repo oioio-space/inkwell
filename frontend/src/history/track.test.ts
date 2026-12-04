@@ -1,6 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import { describe, expect, it } from "vitest";
 import type { ChangeMark } from "../editor/changeGutter";
+import { mineFrom } from "../store/visit";
 import { analyze } from "./analysis";
 import { changeMarks, END, resolver, sinceHeads } from "./gutter";
 import { claimsOf, history, sessionsBefore, stepsOf } from "./log";
@@ -32,7 +33,7 @@ async function marksFor(alice: Device, left: string[]): Promise<ChangeMark[]> {
     doc,
     blame,
     since,
-    authorBook(claimsOf(stepsOf(doc)), { myActors: new Set(["aa01"]) }),
+    authorBook(claimsOf(stepsOf(doc)), { mine: mineFrom(["aa01"]) }),
   );
 }
 
@@ -72,9 +73,7 @@ describe("change gutter since the last visit (HIS-01 to HIS-05)", () => {
     bob.type("ajout\n", 0, 1);
     alice.sync(bob);
     const [mark] = await marksFor(alice, left);
-    const author = authorBook(claimsOf(stepsOf(alice.doc)), { myActors: new Set(["aa01"]) })(
-      "bb02",
-    );
+    const author = authorBook(claimsOf(stepsOf(alice.doc)), { mine: mineFrom(["aa01"]) })("bb02");
     expect(author.name).toBe("Marie");
     expect(mark?.person).toBe(author.index);
     const session = history(alice.doc).find((s) => s.actor === "bb02" && !s.action);
@@ -123,7 +122,7 @@ describe("change gutter since the last visit (HIS-01 to HIS-05)", () => {
       alice.doc,
       result.blame,
       result.sinceIdx,
-      authorBook(claimsOf(stepsOf(alice.doc)), { myActors: new Set(["aa01"]) }),
+      authorBook(claimsOf(stepsOf(alice.doc)), { mine: mineFrom(["aa01"]) }),
     );
     const text = alice.doc.text;
     const resolve = resolver(alice.doc);

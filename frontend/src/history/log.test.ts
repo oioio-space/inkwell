@@ -1,6 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { mineFrom } from "../store/visit";
 import { changeMarks } from "./gutter";
 import {
   authorActor,
@@ -66,12 +67,12 @@ describe("sessions (B2)", () => {
     const a = new Device("aa01").type("un ", 0).claim("Marie", "peer-m");
     const b = new Device("aa02", a.doc).type("deux", 3).claim("Marie", "peer-m");
     a.sync(b);
-    const sessions = history(a.doc, b.clock * 1000, new Set(["aa01", "aa02"]));
+    const sessions = history(a.doc, b.clock * 1000, mineFrom(["aa01", "aa02"]));
     expect(sessions.filter((s) => !s.action)).toHaveLength(1);
     // Another device that says it is the same person is not put in the session.
-    expect(history(a.doc, b.clock * 1000, new Set(["aa01"])).filter((s) => !s.action)).toHaveLength(
-      2,
-    );
+    expect(
+      history(a.doc, b.clock * 1000, mineFrom(["aa01"])).filter((s) => !s.action),
+    ).toHaveLength(2);
   });
 
   it("an action of Inkwell's own is an entry of its own", () => {
@@ -653,12 +654,12 @@ describe("E2E3d the author of a change (OA-1)", () => {
     expect(authorActor(odd)).toBe("beef01");
     const d = new Device(odd).type("a ", 0, 1);
     const later = new Device("aa01", d.doc).type("b", 2, 1);
-    const mine = new Set([odd, "aa01"]);
+    const mine = mineFrom([odd, "aa01"]);
     const sessions = history(later.doc, later.clock * 1000, mine);
     expect(sessions).toHaveLength(1);
-    expect(
-      authorBook(claimsOf(stepsOf(later.doc)), { myActors: mine })(sessions[0]?.actor ?? "").mine,
-    ).toBe(true);
+    expect(authorBook(claimsOf(stepsOf(later.doc)), { mine })(sessions[0]?.actor ?? "").mine).toBe(
+      true,
+    );
   });
 
   it("E2E3d-P1 OA-1 for any base and any level, multi-byte included, the derived actor's author is the base; actors without the prefix are unchanged", () => {
@@ -702,10 +703,10 @@ describe("E2E3d the author of a change (OA-1)", () => {
     const steps = stepsOf(dev.doc);
     expect(new Set(steps.map((s) => s.actor)), "every step is the device's").toEqual(new Set([X]));
     expect(A.getChangesMetaSince(dev.doc, []).some((m) => m.actor === derive(1, X))).toBe(true);
-    const mine = new Set([X]);
+    const mine = mineFrom([X]);
     const sessions = history(dev.doc, dev.clock * 1000 + 1000, mine);
     expect(sessions.filter((s) => !s.claimOnly)).toHaveLength(1);
-    const book = authorBook(claimsOf(steps), { myActors: mine });
+    const book = authorBook(claimsOf(steps), { mine });
     for (const s of sessions)
       expect(book(s.actor)).toMatchObject({ name: "Alice", mine: true, known: true });
     const blame = await blameOf(dev.doc, sessions);
@@ -716,14 +717,14 @@ describe("E2E3d the author of a change (OA-1)", () => {
     const dev = isolated();
     const peer = new Device("bb09", dev.doc);
     const steps = stepsOf(peer.doc);
-    const sessions = history(peer.doc, dev.clock * 1000 + 1000, new Set(["bb09"]));
+    const sessions = history(peer.doc, dev.clock * 1000 + 1000, mineFrom(["bb09"]));
     const visible = sessions.filter((s) => !s.claimOnly);
     expect(visible).toHaveLength(1);
     expect(visible[0]?.actor).toBe(X);
     expect(visible[0]?.count).toBe(
-      history(dev.doc, dev.clock * 1000 + 1000, new Set([X])).find((s) => !s.claimOnly)?.count,
+      history(dev.doc, dev.clock * 1000 + 1000, mineFrom([X])).find((s) => !s.claimOnly)?.count,
     );
-    const who = authorBook(claimsOf(steps), { myActors: new Set(["bb09"]) })(X);
+    const who = authorBook(claimsOf(steps), { mine: mineFrom(["bb09"]) })(X);
     expect(who).toMatchObject({ name: "Alice", mine: false, known: true });
   });
 });

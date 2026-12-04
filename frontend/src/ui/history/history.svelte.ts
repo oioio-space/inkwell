@@ -52,7 +52,14 @@ import { textOf } from "../../store/genesis";
 import { tooBigToEdit } from "../../store/limits";
 import type { Skip } from "../../store/merge";
 import { settings } from "../../store/settings.svelte";
-import { lastVisit, myActors, rememberActor, saveVisit } from "../../store/visit";
+import {
+  lastVisit,
+  type Mine,
+  mineFrom,
+  mineOf,
+  rememberActor,
+  saveVisit,
+} from "../../store/visit";
 import { observeClaims } from "../../workspace/observe";
 import { workspace } from "../../workspace/workspace.svelte";
 import { PANEL, selectPanel } from "../command/panelSelection.svelte";
@@ -198,13 +205,13 @@ class HistoryState {
     return workspace.locked;
   }
 
-  /** The actors this device has written under in the open document (kept on this device only). */
-  myActors = $state.raw<ReadonlySet<string>>(new Set());
+  /** Which actors are mine in the open document (store/visit, kept on this device only). */
+  mine = $state.raw<Mine>(mineFrom([]));
   /** The actor of this device now. */
   myActor = "";
 
   directory: Directory = $derived({
-    myActors: this.myActors,
+    mine: this.mine,
     nameOfPeer: (peer) => this.members.find((m) => m.peers.includes(peer))?.name || undefined,
     present: workspace.names,
     ...(workspace.genesisAuthor ? { genesis: workspace.genesisAuthor } : {}),
@@ -288,7 +295,7 @@ class HistoryState {
   #actorIs(handle: DocHandle<HDoc>, actor: string): void {
     this.myActor = actor;
     rememberActor(handle.url, actor);
-    this.myActors = myActors(handle.url);
+    this.mine = mineOf(handle.url);
     this.#claimed = undefined;
   }
 
@@ -424,7 +431,7 @@ class HistoryState {
     const seq = ++this.#seq;
     this.busy = true;
     try {
-      const result = await analyzer.analyze(doc, this.since, this.myActors);
+      const result = await analyzer.analyze(doc, this.since, this.mine);
       if (seq !== this.#seq) return;
       this.analysis = result;
       this.doc = doc;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mineFrom } from "../store/visit";
 import { cellDiff } from "./csvdiff";
 import { attribute, compareTexts, entryDiff, hunksOf } from "./diffview";
 import { filterSessions, NO_FILTER, sectionsTouched } from "./filters";
@@ -47,7 +48,7 @@ describe("readable differences (DIF-01 to DIF-04)", () => {
       ["del", " Prévenir le responsable de permanence."],
       ["add", " Couper les accès externes."],
     ]);
-    const who = authorBook(claimsOf(stepsOf(alice.doc)), { myActors: new Set(["aa01"]) })("bb02");
+    const who = authorBook(claimsOf(stepsOf(alice.doc)), { mine: mineFrom(["aa01"]) })("bb02");
     const summary = summarize(before, after, e.ops, who.name);
     expect(summary.text).toBe(
       "Marie a supprimé 1 phrase dans « Bascule vers le site de secours » et ajouté 1 phrase dans « Étapes »",
@@ -134,7 +135,7 @@ describe("filters (DIF-06)", () => {
     paul.type("fin\n", paul.doc.text.length, 1);
     alice.sync(marie).sync(paul);
     const sessions = history(alice.doc);
-    const author = authorBook(claimsOf(stepsOf(alice.doc)), { myActors: new Set(["aa01"]) });
+    const author = authorBook(claimsOf(stepsOf(alice.doc)), { mine: mineFrom(["aa01"]) });
     const now = alice.clock * 1000 + 10_000_000_000 / 1000;
     const ctx = { author, now, doc: alice.doc };
 
@@ -187,7 +188,7 @@ describe("tables and clocks", () => {
     alice.type("trois", alice.doc.text.length, 5);
     const nowMs = (alice.clock + 600) * 1000;
     const sessions = history(alice.doc, nowMs);
-    const author = authorBook(claimsOf(stepsOf(alice.doc)), { myActors: new Set(["aa01"]) });
+    const author = authorBook(claimsOf(stepsOf(alice.doc)), { mine: mineFrom(["aa01"]) });
     const bySkew = sessions.filter((s) => s.skewed);
     expect(bySkew.length).toBeGreaterThan(0);
     const s = bySkew[0] as NonNullable<(typeof bySkew)[0]>;
