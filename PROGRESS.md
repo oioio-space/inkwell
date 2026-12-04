@@ -177,7 +177,6 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
-- worktree `inkwell-ED1` (branche `ED1`, porté dans `main` le 2026-12-04 ; à retirer après la CI candidate et le push) → ED1
 - run 45601671496 (`main`, `4147534`, `ci-e2e` WebKit red: the palette's warm open over budget on the runner) and worktree `inkwell-ci-fix2` (its diagnosis) → PAL1
 - `candidate/pc1b` (`origin`, `dc55270`): GitHub run of PC1b + WC1 R14 + CI3 /tmp before `main`; delete once `main` is pushed → PC1b
 - `agent-a8b133d4e69426085` (branch `worktree-agent-a8b133d4e69426085`, uncommitted since 2026-11-13: presence, roster colours) → PR1 (its code)
