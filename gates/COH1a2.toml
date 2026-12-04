@@ -1,0 +1,57 @@
+# Frozen acceptance for COH1a2 (« admission » words: the membership policy is no longer called Admission), written
+# before implementation. Plan: docs/plans/2026-12-04-coh1a-core-owners.md, §1 row « Admission (words) », §3 a2, D7.
+# Light tier (plan §3: S ≈ 60 lines; rename in internal/app plus four glossary rows; no protocol, no webview).
+# After the slice: `app.Membership` with `Allows(id)` (was `app.Admission` / `Admit`, `NewAdmission` → `NewMembership`);
+# `protocol/admit` (public, ADR 0034) and the webview's `net/admission.ts` keep their names (D7). docs/glossary.md's
+# « Code / docs » column gains four rows: connection admission, message admission, file admission, membership.
+# Only internal/app uses the Go type (grep: wiring.go, node.go and their _test.go; p2p has its own Options.Admit hook,
+# a func field, not this type). The TS `Admission` class (net/admission.ts) is unrelated to the Go name, so the
+# frontend is untouched and no vitest runs. No netsim, no e2e: no arrival, invitation or sync behaviour changes.
+# Red on main 0db00e3 for the right reason: `map` only (type Admission, NewAdmission, .Admit( present; the glossary
+# lacks the four rows). Every other criterion is green on the unchanged tree.
+# Measured on the unchanged worktree (2026-12-04): see the caps below; a cap is never raised.
+raw_results = ["gates/COH1a2/*", "docs/plans/2026-12-04-coh1a-core-owners.md"]
+max_minutes = 15
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 120 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The words, as checked text: no Go type Admission / NewAdmission / Admit method in internal/app (the Options.Admit
+# func field of p2p and protocol/admit are other things and stay), `Membership` with `Allows` exists, and the
+# glossary's table has the four admission rows (connection, message, file, membership) naming their owners.
+id = "map"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+app = pathlib.Path("internal/app")
+old = re.compile(r"type\s+Admission\s+struct|\bAdmission\{|\bNewAdmission\(|\*Admission\b|\)\s*Admit\(|\.Admit\(")
+for p in sorted(app.glob("*.go")):
+    for n, line in enumerate(p.read_text().splitlines(), 1):
+        if old.search(line):
+            bad.append(f"{p}:{n}: {line.strip()[:70]}")
+src = "".join(p.read_text() for p in app.glob("*.go") if not p.name.endswith("_test.go"))
+if not re.search(r"type\s+Membership\s+struct", src):
+    bad.append("internal/app: no type Membership")
+if not re.search(r"func\s+\(\w+\s+\*Membership\)\s+Allows\(", src):
+    bad.append("internal/app: no (*Membership).Allows")
+gl = pathlib.Path("docs/glossary.md").read_text()
+rows = [l for l in gl.splitlines() if l.startswith("|") and "admission" in l.lower()]
+for name, owner in (("connection", "protocol/admit"), ("message", "net/admission.ts"),
+                    ("file", "fileAdmission"), ("membership", "app.Membership")):
+    if not any(owner in r for r in rows):
+        bad.append(f"docs/glossary.md: no admission row for {name} ({owner})")
+sys.exit(f"COH1a2 map: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The only package that uses the type is internal/app (grep above); `go build ./...` catches any other consumer.
+id = "go-test"
+command = '''set -eu
+timeout -k 10 120 go build ./...
+timeout -k 10 300 ./scripts/heavy.sh go test -count=1 ./internal/app/...'''
