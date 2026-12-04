@@ -315,3 +315,8 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   œuvre : la carte de `docs/architecture/coherence.md` §7 (chaque notion, un seul responsable) est faite d'abord ;
   ED1 n'est fusionné que conforme à elle ; COH1a et COH1b suivent ; tout plan de bloc commence par sa place sur la carte
   (règle 6 de `docs/engineering-principles.md` § 0).
+- **2026-12-04, 18:06 — Chercher les meilleures solutions et l'existant, toujours.** « Inscris la recherche des
+  meilleures solutions et des existants en tant que règle, de façon cohérente dans le projet » (après la question sur
+  les principes modernes, comme les arbres d'empreintes, qui feraient gagner du temps). Mise en œuvre : la règle
+  « Research-first » de `CLAUDE.md` couvre désormais aussi chaque correctif (après la cause prouvée), l'outillage et la
+  méthode ; premier usage : le bloc CA1 (ne refaire une vérification que si l'empreinte de ses entrées a changé).

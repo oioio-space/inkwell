@@ -188,7 +188,11 @@ d'outillage ; dans cet ordre, que `mise run done -- <bloc>` (`scripts/block_done
 (WebSearch/WebFetch pour l'état de l'art, GitHub via `scripts/ghx.sh` pour l'existant, docs officielles), **puis va
 au-delà** : critiquer l'existant, chercher mieux, envisager du neuf ; comparer, recommander le meilleur (même peu
 courant), citer. Toute décision technique nouvelle s'écrit avec ses sources dans `docs/plans/` ou `docs/adr/` (rappel
-du hook `research-grounding.sh` ; la revue après le smoke vérifie qu'aucune décision du diff n'y manque).
+du hook `research-grounding.sh` ; la revue après le smoke vérifie qu'aucune décision du diff n'y manque). Elle vaut
+aussi (2026-12-04) pour chaque correctif, une fois sa cause racine prouvée : chercher la solution reconnue et
+l'existant (bibliothèque, motif, algorithme) avant d'écrire la sienne, et le message de commit dit ce qui a été retenu
+ou écarté ; et pour l'outillage et la méthode : chercher ce qui fait gagner du temps sans retirer de preuve (par
+exemple réutiliser un résultat de test dont l'empreinte des entrées n'a pas changé).
 
 **Go moderne (règle) :** toujours la dernière version stable de Go (`go.mod` des deux modules et `mise.toml` alignés
 sur https://go.dev/dl, montée à chaque version) et ses nouveautés quand elles vont avec le code. Le skill
