@@ -324,3 +324,8 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   propose d'envoyer trois correctifs à go-libp2p (le fork) et la lecture partielle de Bao à la bibliothèque d'empreintes.
   Choix : chaque proposition (texte et code) est préparée dans le projet, l'utilisatrice la lit et donne son feu vert
   avant tout envoi (bloc UP1).
+- **2026-12-05, 00:25 — Tout en post-quantique dès que possible.** « Je veux que l'on passe tout à des algorithmes
+  post-quantiques dès que possible » (après l'état des lieux face au rapport NIST IR 8547). Mise en œuvre : le bloc PQ1
+  passe juste après OP1 ; chaque échange de clés (liens QUIC et TCP, invitation) et chaque signature (appareils, liste
+  des membres) utilise un algorithme post-quantique normalisé (ML-KEM, ML-DSA), associé à l'algorithme classique
+  actuel (mode hybride, recommandé par l'ANSSI et le BSI) pour qu'une faille découverte dans l'un seul ne casse rien.
