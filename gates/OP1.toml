@@ -1,0 +1,299 @@
+# Frozen acceptance for OP1 (open a 1 MiB file within 200 ms again), written before implementation.
+# Plan: docs/plans/2026-12-04-op1-open-speed.md, §3 (D1, D2, D4), §5 and §6 « Decisions (integrator) »: open on the
+# text at once (one read); the genesis prebuilt in idle time after the paint, kept in memory, stored only at the first
+# change (ED-2); a keystroke before it is ready kept (K9b's rule); no `@hidden` automerge-repo API on the open path;
+# ED1's orphan stored copies purged once. OP1a and OP1b are gated together here, as one block (integrator, step 1):
+# the decisions of §6 make the prebuild (OP1b) part of the open that OP1a measures. Map: docs/architecture/coherence.md
+# §7 (« Fichier », « Texte d'un fichier »); ED1's rules: docs/plans/2026-12-03-ed1-edit-any-file.md (ED-1..ED-17).
+# Standard tier (plan header: no peer byte changes, the genesis bytes, ids and anchor unchanged). No nested gate. No
+# netsim: OP1 changes how this device opens a file, not arrival, invitation nor sync; ED-3's publication order is held
+# by OP1-T3 and ed1.spec.ts.
+# The budget is never raised: EX0-E2 PERF-EXT-VIEWER-CSV, p95 <= 200 ms (docs/plans/2026-11-24-ex0-contribution-
+# registry.md, « Performance budget »). ex0.spec.ts judges it only in an exclusive slot (`judgeBudget`); the e2e
+# criteria below parse the p95 each perf test prints and fail above 200 ms whatever the slot, on both engines, for
+# EX0-E2 and for the plan's OP1-E1 (the same CSV once published, after a reload) and OP1-E2 (a 1 MiB .md to its first
+# line). OP1-E3 (first keystroke in the unpublished 1 MiB CSV: in its cell, published) reports its first-edit build
+# time, unjudged until the integrator sets its budget (plan §5.4).
+# The e2e specs: ex0.spec.ts (all, the perf tests above included) and every spec that opens a file from the file panel
+# (`data-path=` or sheetHelpers' openSheet, grep on 262a8d1): ed1, sheet, save, files, ex0b1, ex0b2, ex0c1, ex0c2,
+# ex0c3, problems, ux/ex0, ux/l2, ux/lup.
+# Red on 262a8d1 for the right reason: `map` (FileDocs.open takes no text and reads the file itself; #view does not pass
+# its text; store/genesis.ts calls the @hidden `handle.update` and `repo.storageSubsystem`; the marks ex0:read,
+# ex0:doc, ex0:parsed absent), `vitest` (OP1-T1..T5 absent), `e2e` and `e2e-webkit` (EX0-E2 p95 ~2.6 s > 200 ms;
+# OP1-E1..E3 absent). lint, pregate, fe-check and bench are green on the unchanged tree.
+# Pre-existing @hidden uses outside the open path are counted, not removed (surgical scope): store/merge.ts (outside
+# edits merged, `handle.update` with changeAt) and editor/amSync.ts (`handle.update`), one each on 262a8d1; their count
+# may not grow. Filed for a coherence block by the integrator.
+# Measured on the unchanged worktree (2026-12-04, at rest, red pass): lint 10 s, pregate 18 s, map < 1 s, vitest 26 s
+# (svelte-check ~5 s), fe-check 317 s, bench 102 s (ED1-B1 median 33.4 s, RSS +335 MB), e2e 312 s (e2e:build up to
+# date, 6 s), e2e-webkit 505 s. Caps (rule G-1): lint 60 + pregate 90 + map 20 + vitest (120 + 60) + fe-check 640
+#   + bench 210 + e2e (240 + 480) + e2e-webkit 780 = 2700 s <= 2700 s. Every cap is at least twice its measure except
+#   e2e (1.54x) and e2e-webkit (1.54x), whose OP1-E1..E3 do not run yet; a measure past half its cap re-splits the
+#   block (OP1a / OP1b, as plan §5 first proposed), and a cap is never raised.
+raw_results = ["gates/OP1/*", "docs/plans/2026-12-04-op1-open-speed.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, mutants catalogue, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The design as checked text (plan §3 D1, D2, D4; §6.2), on the webview's sources without their comments:
+# - one read per open: FileDocs.open takes the text the workspace read and never reads the disk itself, and
+#   workspace #view passes it (`docs.open(path, …)`);
+# - no `A.decodeChange` in store/ (MF1: 1.8 s for a 1 MiB file);
+# - no @hidden automerge-repo API (DocHandle.update/metadata/setSyncInfo/unavailable/request, Repo.storageSubsystem/
+#   networkSubsystem/synchronizer/peerMetadataByPeerId) in store/, workspace/ or editor/, but the two pre-existing
+#   uses named in the header, whose count may not grow;
+# - the step marks of D4 (ex0:read, ex0:doc, ex0:parsed) in perf/openMarks.ts;
+# - unchanged from 262a8d1: the genesis vectors (protocol/vectors/filegenesis.json), the ED1-V1 and ED1-V2 tests of
+#   store/genesis.test.ts (byte-identical genesis, plan §5.6), and the frozen ED1-B1 limits (files.bench.test.ts);
+# - the ED1 code-mutant catalogues stay replayable: every anchor found exactly once in its file, a real replacement.
+id = "map"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys, tomllib
+BASE = "262a8d1"
+src = pathlib.Path("frontend/src")
+bad = []
+
+def code(text):
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"(?m)(^|[^:\\])//.*$", r"\1", text)
+
+def body(text, head):
+    m = re.search(head, text)
+    if not m:
+        return None
+    i = text.index("{", m.end())
+    depth = 0
+    for j in range(i, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[j], 0)
+        if depth == 0:
+            return m.group(0) + text[i : j + 1]
+    return None
+
+files = code((src / "workspace/files.svelte.ts").read_text())
+op = body(files, r"\n  async open\([^)]*\)")
+if op is None:
+    bad.append("workspace/files.svelte.ts: no FileDocs.open")
+else:
+    if not re.match(r"\n  async open\(\s*path\s*:\s*string\s*,\s*text\s*:", op):
+        bad.append("FileDocs.open does not take the text read by the workspace (open(path, text))")
+    if re.search(r"readText\(|readFile\(", op):
+        bad.append("FileDocs.open reads the file itself (a second read)")
+view = body(code((src / "workspace/workspace.svelte.ts").read_text()), r"\n  async #view\([^)]*\)")
+if view is None or not re.search(r"\.open\(\s*path\s*,", view):
+    bad.append("workspace #view does not pass the text it read to FileDocs.open")
+
+hidden = re.compile(
+    r"\.update\(\s*(\(\s*\w*\s*\)|\w+)\s*=>|\bstorageSubsystem\b|\bnetworkSubsystem\b|\.synchronizer\b"
+    r"|\bpeerMetadataByPeerId\b|\.metadata\(|\.setSyncInfo\(|\.unavailable\(\)|\.request\(\)"
+)
+allowed = {"store/merge.ts": 1, "editor/amSync.ts": 1}
+for d in ("store", "workspace", "editor"):
+    for p in sorted((src / d).rglob("*")):
+        if p.suffix not in (".ts", ".svelte") or ".test." in p.name:
+            continue
+        rel = p.relative_to(src).as_posix()
+        text = code(p.read_text())
+        n = len(hidden.findall(text))
+        if n > allowed.get(rel, 0):
+            bad.append(f"{rel}: {n} @hidden automerge-repo call(s), {allowed.get(rel, 0)} allowed")
+        if d == "store" and "decodeChange" in text:
+            bad.append(f"{rel}: A.decodeChange (MF1)")
+
+marks = (src / "perf/openMarks.ts").read_text()
+for mark in ("ex0:read", "ex0:doc", "ex0:parsed"):
+    if f'"{mark}"' not in marks:
+        bad.append(f"perf/openMarks.ts: no mark {mark} (D4)")
+
+def vblock(text):
+    a = text.find('it("ED1-V1')
+    b = text.find('it("ED1-V2')
+    c = text.find("\nit(", b + 1) if b >= 0 else -1
+    return text[a:c] if a >= 0 and c > b else None
+
+base_g = subprocess.run(["git", "show", f"{BASE}:frontend/src/store/genesis.test.ts"], capture_output=True, text=True).stdout
+now_g = vblock((src / "store/genesis.test.ts").read_text())
+if now_g is None or now_g != vblock(base_g):
+    bad.append("store/genesis.test.ts: the ED1-V1/ED1-V2 vector tests changed")
+for path in ("protocol/vectors/filegenesis.json", "frontend/src/workspace/files.bench.test.ts"):
+    if subprocess.run(["git", "diff", "--quiet", BASE, "--", path]).returncode != 0:
+        bad.append(f"{path}: changed from {BASE}")
+
+for cat in ("ed1", "ed1k"):
+    for m in tomllib.loads((src / f"workspace/{cat}.mutants.toml").read_text()).get("mutant", []):
+        text = pathlib.Path(m["file"]).read_text()
+        if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+            bad.append(f"{cat}.mutants.toml {m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+sys.exit(f"OP1 map: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Vitest by counts, not clocks (plan §5.7, rule 16), on the real Automerge and automerge-repo with an in-memory storage
+# adapter, named by id prefix (each id at least one test, every one passed):
+#   OP1-T1 a file only viewed: opening it reads it once, creates no document (no handle for its id) and stores nothing
+#          (0 saves), after the idle prebuild too (ED-2);
+#   OP1-T2 the genesis is built once across open, idle prebuild and first edit (one build of fileGenesis); the seeded
+#          handle has heads [g.hash], an actor other than aF (ED-1) and the read text; the prebuild is cancelled on leave;
+#   OP1-T3 a keystroke made before the prebuild is ready is kept and lands once it is (K9b's rule), and the edit
+#          publishes in ED-3's order;
+#   OP1-T4 a genesis already published elsewhere is adopted at the first edit (ED-15);
+#   OP1-T5 ED1's orphan stored copies (file genesis ids G does not name, never edited) are purged once: a second start
+#          purges nothing, an edited or named document is kept;
+# and, unchanged, ED1-V1, ED1-V2 (genesis vectors), ED1-C1 (automerge-repo contract) and ED1-K9b. Every test of the
+# touched suites is green (store, workspace, the sheet's DocPort in editor/csv and the text binding
+# editor/amSync; editor/highlight.equivalence.test.ts alone takes 296 s and is left to fe-check), and so is svelte-check.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/op1
+rm -f .task/op1/vitest.json
+rc=0
+(cd frontend && timeout -k 10 120 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/store src/workspace src/editor/csv src/editor/amSync --reporter=json --outputFile=../.task/op1/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["OP1-T1", "OP1-T2", "OP1-T3", "OP1-T4", "OP1-T5", "ED1-V1", "ED1-V2", "ED1-C1", "ED1-K9b"]
+p = pathlib.Path(".task/op1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+tests = [(a["title"], a["status"]) for f in r["testResults"] for a in f["assertionResults"]]
+bad = {}
+for n in need:
+    got = [s for t, s in tests if t.split()[0] == n]
+    if not got or any(s != "passed" for s in got):
+        bad[n] = got or "absent"
+failed = [t for t, s in tests if s == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"OP1 vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}")
+PY
+(cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error)'''
+
+[[criteria]]
+# The full frontend gate (Biome, svelte-check, every Vitest suite): a consumer of FileDocs.open, DocPort or the
+# genesis outside the named folders is caught here.
+id = "fe-check"
+command = '''timeout -k 10 640 mise run fe:check'''
+
+[[criteria]]
+# ED1-B1 (PERF-MEM, ED-13: 256 text nodes, 8 Mi characters, admitted, synced and projected) within its limits frozen
+# at ED1 (files.bench.test.ts, held unchanged by `map`); D1 also runs on its path. Exclusive: it times.
+id = "bench"
+command = '''set -eu
+mkdir -p .task/op1
+rm -f .task/op1/bench.json
+rc=0
+(cd frontend && ED1_BENCH=1 timeout -k 10 210 ../scripts/heavy.sh --exclusive pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace -t "ED1-B" --reporter=json --outputFile=../.task/op1/bench.json > ../.task/op1/bench.log 2>&1) || rc=$?
+grep -h "ED1-B1:" .task/op1/bench.log || true
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/op1/bench.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+got = [a["status"] for f in r["testResults"] for a in f["assertionResults"] if a["title"].startswith("ED1-B1 ")]
+if got != ["passed"] or sys.argv[1] != "0":
+    sys.exit(f"OP1 bench: exit {sys.argv[1]}, ED1-B1 {got or 'absent'}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# Chromium, retries 0, exclusive (the budgets are judged): the specs of the header. Every test passes first time;
+# EX0-E2, OP1-E1, OP1-E2 and OP1-E3 are present and pass; the p95 each perf test prints (« <label> ms: …; p95 N »,
+# label PERF-EXT-VIEWER-CSV, OP1-E1, OP1-E2) is <= 200 ms; OP1-E3 prints « OP1-E3 first-edit build ms: N ».
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/op1
+rm -f .task/op1/e2e.json
+timeout -k 10 240 ./scripts/heavy.sh mise run e2e:build
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/../.task/op1/e2e.json" INKWELL_E2E_BROWSER=chromium timeout -k 10 480 ../scripts/heavy.sh --exclusive ./node_modules/.bin/playwright test ex0.spec.ts ed1.spec.ts sheet.spec.ts save.spec.ts files.spec.ts ex0b1.spec.ts ex0b2.spec.ts ex0c1.spec.ts ex0c2.spec.ts ex0c3.spec.ts problems.spec.ts ux/ex0.spec.ts ux/l2.spec.ts ux/lup.spec.ts --retries=0 --reporter=line,json > ../.task/op1/e2e.log 2>&1) || rc=$?
+python3 -I - "$rc" .task/op1/e2e.json chromium <<'PY'
+import json, pathlib, re, sys
+rc, path, engine = sys.argv[1:]
+p = pathlib.Path(path)
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+need = ["EX0-E2", "OP1-E1", "OP1-E2", "OP1-E3"]
+label = {"EX0-E2": "PERF-EXT-VIEWER-CSV", "OP1-E1": "OP1-E1", "OP1-E2": "OP1-E2"}
+suites, ok, failed, out = list(report["suites"]), set(), [], {}
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        tag = spec["title"].split()[0]
+        for t in spec["tests"]:
+            statuses = [r["status"] for r in t["results"]]
+            out[tag] = out.get(tag, "") + "".join(x.get("text", "") for r in t["results"] for x in r.get("stdout", []))
+            if t["status"] == "skipped":
+                continue
+            if t["status"] == "expected" and statuses == ["passed"]:
+                ok.add(tag)
+            else:
+                failed.append(f"{spec['title'][:60]} {t['status']} {statuses}")
+bad = [f"{n} not passing first time" for n in need if n not in ok]
+for tag, lab in label.items():
+    m = re.search(re.escape(lab) + r" ms: [^;\n]*; p95 ([0-9.]+)", out.get(tag, ""))
+    if not m:
+        bad.append(f"{tag}: no p95 reported")
+    elif float(m.group(1)) > 200:
+        bad.append(f"{tag}: p95 {m.group(1)} ms > 200")
+    else:
+        print(f"{engine} {tag} p95 {m.group(1)} ms")
+m = re.search(r"OP1-E3 first-edit build ms: ([0-9.]+)", out.get("OP1-E3", ""))
+print(f"{engine} OP1-E3 first-edit build: {m.group(1) + ' ms' if m else 'not reported'}")
+if not m:
+    bad.append("OP1-E3: first-edit build time not reported")
+if bad or failed or report.get("errors") or rc != "0":
+    sys.exit(f"OP1 e2e {engine}: exit {rc}, {bad}, failed {failed[:6]}, errors {str(report.get('errors'))[:300]}")
+PY'''
+exclusive = true
+
+[[criteria]]
+# WebKit in its official container (e2e:webkit, which builds first), retries 0, exclusive: the same specs, the same
+# checks as `e2e`.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/op1
+rm -f .task/op1/e2e-webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/op1/e2e-webkit.json" timeout -k 10 780 ./scripts/heavy.sh --exclusive mise run e2e:webkit -- ex0.spec.ts ed1.spec.ts sheet.spec.ts save.spec.ts files.spec.ts ex0b1.spec.ts ex0b2.spec.ts ex0c1.spec.ts ex0c2.spec.ts ex0c3.spec.ts problems.spec.ts ux/ex0.spec.ts ux/l2.spec.ts ux/lup.spec.ts --retries=0 --reporter=line,json > .task/op1/e2e-webkit.log 2>&1 || rc=$?
+python3 -I - "$rc" .task/op1/e2e-webkit.json webkit <<'PY'
+import json, pathlib, re, sys
+rc, path, engine = sys.argv[1:]
+p = pathlib.Path(path)
+report = json.loads(p.read_text()) if p.is_file() else {"suites": [], "errors": ["no report"]}
+need = ["EX0-E2", "OP1-E1", "OP1-E2", "OP1-E3"]
+label = {"EX0-E2": "PERF-EXT-VIEWER-CSV", "OP1-E1": "OP1-E1", "OP1-E2": "OP1-E2"}
+suites, ok, failed, out = list(report["suites"]), set(), [], {}
+while suites:
+    s = suites.pop()
+    suites.extend(s.get("suites", []))
+    for spec in s.get("specs", []):
+        tag = spec["title"].split()[0]
+        for t in spec["tests"]:
+            statuses = [r["status"] for r in t["results"]]
+            out[tag] = out.get(tag, "") + "".join(x.get("text", "") for r in t["results"] for x in r.get("stdout", []))
+            if t["status"] == "skipped":
+                continue
+            if t["status"] == "expected" and statuses == ["passed"]:
+                ok.add(tag)
+            else:
+                failed.append(f"{spec['title'][:60]} {t['status']} {statuses}")
+bad = [f"{n} not passing first time" for n in need if n not in ok]
+for tag, lab in label.items():
+    m = re.search(re.escape(lab) + r" ms: [^;\n]*; p95 ([0-9.]+)", out.get(tag, ""))
+    if not m:
+        bad.append(f"{tag}: no p95 reported")
+    elif float(m.group(1)) > 200:
+        bad.append(f"{tag}: p95 {m.group(1)} ms > 200")
+    else:
+        print(f"{engine} {tag} p95 {m.group(1)} ms")
+m = re.search(r"OP1-E3 first-edit build ms: ([0-9.]+)", out.get("OP1-E3", ""))
+print(f"{engine} OP1-E3 first-edit build: {m.group(1) + ' ms' if m else 'not reported'}")
+if not m:
+    bad.append("OP1-E3: first-edit build time not reported")
+if bad or failed or report.get("errors") or rc != "0":
+    sys.exit(f"OP1 e2e {engine}: exit {rc}, {bad}, failed {failed[:6]}, errors {str(report.get('errors'))[:300]}")
+PY'''
+exclusive = true
