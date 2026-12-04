@@ -1,0 +1,129 @@
+# PQ1: hybrid post-quantum key exchange and signatures (2026-12-05)
+
+Draft for the integrator. Block line: `PROGRESS.md` « PQ1 » (W94). Base: `main` at `c266207`. The user's decision
+(`docs/design/decisions-utilisatrice.md`, 2026-12-05 00:25): every key exchange and every signature hybrid, the
+classical algorithm and its NIST standard together. Tier: **complete** (peer bytes, trust), per slice below.
+
+**Place on the map** (`docs/architecture/coherence.md` §7 has no row for these yet; PQ1c adds four, one owner each):
+« Clés d'appareil » → `internal/identity` (sole holder of private keys, Ed25519 and the ML-DSA-65 seed);
+« Signature » → `protocol/sig` (one signed-message builder, one verdict per algorithm; this closes COH1c I-9, the
+prefix built twice in `identity/device.go:177` and `protocol/trust/op.go:382`); « Sécurité des liens » →
+`internal/transport/p2p` (one predicate `requireHybridKEX`, used by the node and by `cmd/inkwell-relay`, which today
+duplicates the security options at `internal/transport/p2p/relay.go:141-146`); « Échange de clés de l'invitation » →
+`internal/invite` (wire format in `protocol/invite`). Invariants kept: libp2p only in `internal/transport/p2p`,
+wormhole-william only in `internal/invite`, Go never imports Automerge.
+
+## 1. Sources and measures
+
+- NIST IR 8547 final (2026-10-27): quantum-vulnerable public-key algorithms deprecated after 2030, disallowed after
+  2035 (<https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf>). FIPS 203 (ML-KEM), FIPS 204 (ML-DSA).
+- ANSSI strongly recommends hybrid for key establishment and signatures (2023 follow-up,
+  <https://messervices.cyber.gouv.fr/guides/en-follow-position-paper-post-quantum-cryptography>; summary
+  <https://postquantum.com/security-pqc/anssi-france-hybrid-pqc-position/>); BSI TR-02102-1 asks for hybrid and
+  category 3 or 5 parameters (<https://postquantum.com/security-pqc/bsi-tr-02102-cryptographic-guideline-update/>).
+  Hence ML-KEM-768 and ML-DSA-65 (category 3), not the 44 set.
+- RFC 10024 (Aug 2026), PQ/T hybrids for TLS 1.3: X25519MLKEM768 = 0x11EC, client share 1216 B, server 1120 B
+  (<https://www.rfc-editor.org/rfc/rfc10024.html>).
+- RFC 10073 (Nov 2026), composite ML-DSA: `COMPSIG-MLDSA65-Ed25519-SHA512`, M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖
+  SHA-512(M), signature = ML-DSA-65 (3309 B) ‖ Ed25519 (64 B), non-separability (§9.2-9.4), test vectors (App. E)
+  (<https://www.rfc-editor.org/rfc/rfc10073.html>).
+- X-Wing (ML-KEM-768 + X25519), draft-connolly-cfrg-xwing-kem-11, ISE stream
+  (<https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/>); Go 1.27 ships it as `hpke.MLKEM768X25519()`.
+- PQ PAKE: only individual drafts (draft-vos-cfrg-pqpake, CPaceOQUAKE, <https://datatracker.ietf.org/doc/draft-vos-cfrg-pqpake/>);
+  no implementation to adopt.
+- libp2p: no PQ peer identity yet (specs issues #710 ML-DSA keys and #711 PKIX keys, open since April 2026,
+  <https://github.com/libp2p/specs/issues/711>); Noise PQ only as a research PR (py-libp2p #1310, X-Wing HFS); go-libp2p
+  has nothing. Noise HFS is an unmerged extension (<https://github.com/rweather/noise_spec/blob/kyber/extensions/ext_kyber.md>).
+- Pinned stack, read: Go 1.27.4 `crypto/tls` defaults offer X25519MLKEM768 first, but `GODEBUG=tlsmlkem=0` in the
+  environment silently removes it unless `CurvePreferences` is explicit (`crypto/tls/common.go:1287`); our libp2p
+  fork's TLS identity sets no `CurvePreferences` (`p2p/security/tls/crypto.go:90`); `network.Conn.As(**quic.Conn)`
+  exposes the negotiated `CurveID` without a fork patch; `libp2ptls.conn` embeds `*tls.Conn`. Relayed circuits are
+  secured end to end by our configured stream security, today Noise X25519 only: a relay operator can harvest them.
+- Measured here (Go 1.27.4, this machine, `-count 3`, scratch benchmark, indicative): Ed25519 sign 15 µs, verify 33 µs; ML-DSA-65
+  sign 430-470 µs, verify 127 µs, key from seed 200 µs (196 KB alloc); ML-KEM-768 encaps+decaps 70 µs; X-Wing HPKE
+  seal+open 170 µs; TLS 1.3 handshake in memory 430 µs (X25519) vs 600 µs (X25519MLKEM768), +43 KB allocated.
+
+## 2. Slices, in merge order (each mergeable alone; key exchanges first: « harvest now, decrypt later »)
+
+**PQ1a — QUIC links require X25519MLKEM768** (standard: one predicate on a handshake result, no new state, no peer
+bytes parsed; cross-family review of the spec text; S, ≈ 150 lines). `requireHybridKEX(tls.ConnectionState) error`
+in `internal/transport/p2p/pqlink.go`; `gate.InterceptUpgraded` calls it through `c.As(&qc)` for QUIC links and
+refuses otherwise (fail closed, reason logged); the relay uses the same option builder. Spec: §1.4.3, §2 (L1), new
+normative line « a link MUST negotiate X25519MLKEM768 (RFC 10024) and MUST be closed otherwise », `CHANGES.md`.
+Tests (red first: T2): T1 `TestQUICLinkNegotiatesX25519MLKEM768` (two real nodes, loopback, reads `CurveID`); T2
+`TestClassicalOnlyPeerIsRefused` (helper subprocess node under `GODEBUG=tlsmlkem=0`, the real dial path; no session,
+reason seen); T3 `TestRelayLinkRequiresHybrid`. Gate: these under `heavy.sh` with `-race -count=20`, `go vet`,
+spec lint; `BenchmarkLinkHandshake` reported, not judged (rule 8).
+
+**PQ1b — TCP and relay circuits: libp2p TLS 1.3 instead of Noise** (standard+, S-M). Dropping TCP is not enough:
+circuits need a stream security too, and TCP is the path when UDP is blocked. `libp2p.Security(libp2ptls.ID, …)`
+wrapped by `pqSecurity`, whose `SecureInbound/Outbound` apply the same predicate before returning the conn; Noise
+removed (no fallback: an unauthenticated multistream choice would let an active attacker strip TLS). Tests: T4
+`TestTCPLinkIsTLSHybrid`, T5 `TestCircuitLinkIsTLSHybrid` (in-process relay), T6 `TestNoiseOnlyPeerIsRefused`, T7 the
+DCUtR TCP upgrade (simultaneous open under TLS) through the existing `directup` tests. Gate: T4-T7, the
+`internal/transport/p2p` package with `-race`, and `e2e:netsim:impaired` (pitfall PC1b: arrival and sync paths).
+
+**PQ1e — Invitation v2: PAKE then hybrid KEM** (complete: peer bytes and the invitation state machine; M). Today the
+wormhole carries the ticket (host PeerID, addresses, project, person, single-use secret) under SPAKE2 + secretbox; a
+later discrete-log break plus an offline search of the short code reveals it. wormhole-william has no API for more than
+one message, so we run the magic-wormhole client protocol ourselves on its public `rendezvous` package and its SPAKE2
+dependency, with a new AppID: phase `pake` (as today) → K; joiner → host: X-Wing public key (1216 B) in a secretbox
+under K (authenticated by the PAKE, so the mailbox server cannot swap it); host → joiner: `secretbox_K(HPKE-X-Wing(ticket,
+info = "inkwell/invite/v2" ‖ transcript))`. Breaking either SPAKE2 or ML-KEM alone leaves the ticket sealed (nested
+encryption under independent keys). Pasted-text invitations are unchanged (the person's own channel). Spec section,
+`invite.json` v2 vectors, fuzzed decoders for each phase, `Invitation.tla` extended (new phases, abort at each,
+replayed phase, mutants), security-auditor review. Tests: T8 `TestInviteV2SealsTicketUnderBothKeys` (decrypting with
+only K, or only the X-Wing key, fails), T9 `TestInviteV2RejectsSwappedKey`, T10 `TestInviteV1CodeSaysUpdate`. Gate:
+models, vectors, fuzz 10 min per decoder, `internal/invite` tests, netsim impaired.
+
+**PQ1c — ADR 0048 and spec: hybrid signatures and crypto agility** (complete, step 1: spec, Alloy model with mutants,
+vectors before code; M). Content: §3 a `sigalg` registry (1 = Ed25519 §3.3, 2 = RFC 10073 composite with ctx =
+`inkwell/<domain>/v2`); every signed object gets a new version whose signed bytes carry `sigalg u8` and a length set by
+it (op v3, attestation v2; policy-op, final-ack, listing-op, change are only proposed: born hybrid); a member key stays
+its Ed25519 key (PeerID, seniority, lists unchanged) and gains a **bound** ML-DSA-65 key with a proof of possession
+(Add v3 for newcomers, a self-authored `Bind` op for existing members, one per key); fold rules: once K is bound, a
+sigalg-1 object by K counts only if it is an ancestor of K's binding (list ops) and never otherwise; two concurrent
+bindings of K freeze K (read-only until removed); decision `crypto/min = 2` makes unbound keys read-only; v1 objects
+stay readable forever (§1.4.4). Limits (`protocol/testdata/limits.json`, §16): op v3 ≤ 16 KiB (2049 B of parents +
+3373 B signature + 1952 B key); the Welcome (256 KiB) can no longer hold 1024 hybrid ops (≈ 3.5 KiB each), so it carries
+the frontier and the list follows by the trust sync (80 KiB messages). Fingerprint v2 (four words) over SHA-256(Ed ‖
+ML-DSA key). Change signatures: one composite per author batch, not per change. Model `docs/protocol/alloy/KeyBinding.als`
+(mutants: no ancestor rule, classical accepted after binding, first binding wins); `Invitation.tla` for the Welcome.
+
+**PQ1d1 — `protocol/sig` and `internal/identity`** (complete, M): composite sign/verify against RFC 10073 App. E and
+our vectors; `Signer.Sign(domain, msg) (sigalg, sig)`; the ML-DSA seed stored as PKCS#8 (RFC 9881, Go `crypto/x509`)
+beside the Ed25519 key, created by the same race-safe `install`; TS reference verify with `@noble/post-quantum`
+(self-audited only: conformance runner, never an app verdict; ADR 0008 entry). Mutation ≥ 95 % on `protocol/sig`.
+
+**PQ1d2 — trust list v3, binding, migration** (complete, L; split again if the plan passes 2 pages): decoders and fold
+of §PQ1c, automatic `Bind` at first start of an updated device, Welcome then sync, verify-once cache keyed by op hash so
+reopening a project does not re-verify 1024 ops (≈ 165 ms measured cost otherwise; OP1's open budget). Mutation on
+`protocol/trust`; `ux-walkthrough` for the read-only reason « mettez à jour cet appareil ».
+
+**PQ1f — hybrid link authentication** (complete, M): libp2p still authenticates links with Ed25519 (TLS certificate
+extension). After the handshake each side sends a composite signature over the TLS exporter (`ExportKeyingMaterial`,
+QUIC via `As`, TCP via `pqSecurity`) and both PeerIDs; a bound member that does not prove it is dropped. Revisit when
+libp2p specs #710/#711 land (ADR trigger).
+
+## 3. Decisions (recommendation first)
+
+| # | Question | Recommended | Rejected, why |
+|---|---|---|---|
+| D1 | TCP and circuits | libp2p TLS 1.3 (hybrid by Go, standard, tested upstream) | drop TCP (circuits remain); Noise HFS / PQNoise (no Go code, not standard) |
+| D2 | Enforce the group | post-handshake predicate, no fork | `CurvePreferences` in the fork (one more patch; later via UP1) |
+| D3 | Invitation | own wormhole layer + nested X-Wing | payload minimisation only (not hybrid: the user's decision); wait for PQ-PAKE (drafts) |
+| D4 | Signature | RFC 10073 composite, domain as ctx | ad hoc concatenation; ML-DSA alone (not hybrid); ML-DSA-87 (+1.3 KB); FN-DSA (FIPS 206 not final) |
+| D5 | Identity | Ed25519 key as name + bound ML-DSA key | re-key every device (loses PeerID and seniority); wait for libp2p PQ IDs |
+| D6 | Binding author | self-authored `Bind`, one per key | admin-wrapped (migration stalls without an admin online) |
+| D7 | Welcome size | frontier, then trust sync | raise `MaxLobbyReply` to ≈ 4 MiB (memory per stranger) |
+
+## 4. Risks
+
+Sizes: an op grows ≈ 17×, a list of 1024 ops to ≈ 3.5 MiB, attestations +3.3 KB each (measure their rate before PQ1d2).
+CPU: hybrid sign ≈ 450 µs, verify ≈ 160 µs; fold of 1024 ops ≈ 165 ms; handshake +170 µs (all benchmarked in the
+slices, benchstat for `internal/transport/frame` and `internal/app` if touched). Mailbox servers may cap message size
+(2.4 KB hex for the X-Wing key: test against the public server in PQ1e's smoke). Key reuse (Ed25519 in v1, composite
+and the libp2p certificate) is safe only through distinct prefixes (RFC 10073 §9.3): a vector proves a composite's
+Ed25519 half never verifies as a v1 signature. A key not bound before a quantum computer exists is lost (its binding
+can be forged): the reason for « as soon as possible ». Breaking: after PQ1b and PQ1e every device and every deployed
+`inkwell-relay` must run the new version together (no published release, so no 12-month window, as in the 1 → 2 change).
