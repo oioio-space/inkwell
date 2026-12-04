@@ -257,7 +257,7 @@ export class FileDocs {
   /** Starts following G: its text nodes are admitted, loaded, projected (ED-4, ED-6, ED-7). */
   start(index: DocHandle<IndexDoc>): void {
     this.#index = index;
-    const changed = () => void this.#enqueue(() => this.#reconcile());
+    const changed = () => void this.#reconcileSoon();
     index.on("change", changed);
     this.#offIndex = () => index.off("change", changed);
     changed();
@@ -278,6 +278,7 @@ export class FileDocs {
 
   /** Runs after the jobs already queued: the reconciliations and publications, one at a time. */
   #enqueue(job: () => Promise<void>): Promise<void> {
+    this.#queuedReconcile = undefined;
     const next = this.#chain.then(job).catch((err: unknown) => {
       console.warn("files:", err instanceof Error ? err.message : "failed");
     });
@@ -285,9 +286,30 @@ export class FileDocs {
     return next;
   }
 
+  /**
+   * The last job queued, when it is a reconciliation that has not started: it reads G and the disk
+   * when it starts, so it already covers any later request (MF2).
+   */
+  #queuedReconcile: Promise<void> | undefined;
+
+  /**
+   * Queues a reconciliation, unless the last job queued is one that has not started yet: a burst of
+   * G's changes (a peer's many nodes, a sync of a large G) then costs one reconciliation, not one
+   * per change, each over every node (MF2: 256 changes cost 256 × 257 nodes).
+   */
+  #reconcileSoon(): Promise<void> {
+    if (this.#queuedReconcile) return this.#queuedReconcile;
+    const next = this.#enqueue(() => {
+      if (this.#queuedReconcile === next) this.#queuedReconcile = undefined;
+      return this.#reconcile();
+    });
+    this.#queuedReconcile = next;
+    return next;
+  }
+
   /** Reads G and the disk again: one reconciliation, after the queued work (tests, diagnostics). */
   refresh(): Promise<void> {
-    return this.#enqueue(() => this.#reconcile());
+    return this.#reconcileSoon();
   }
 
   /**
@@ -405,7 +427,7 @@ export class FileDocs {
     if (published) {
       // ED-15: her file is that document (same path, same bytes): it is adopted in place.
       const handle = await this.#adopt(path, genesis, text);
-      void this.#enqueue(() => this.#reconcile());
+      void this.#reconcileSoon();
       return { path, handle, readOnly: this.#o.locked() };
     }
     const handle = await openGenesis<FileDoc>(this.#o.repo, genesis);
@@ -680,7 +702,7 @@ export class FileDocs {
         if (this.#finding.get(id) === undefined) return; // bound or stopped meanwhile
         const changed = () => {
           if (this.#invalidIds.has(id) && !isFileDoc(handle.doc())) return;
-          void this.#enqueue(() => this.#reconcile());
+          void this.#reconcileSoon();
         };
         handle.on("heads-changed", changed);
         off = () => handle.off("heads-changed", changed);
@@ -835,7 +857,7 @@ export class FileDocs {
       onNotice: (notice) => {
         o.onNotice?.(path, notice);
         // A merged outside edit may unblock a move Go skipped: the next tree tries again.
-        if (notice?.kind === "merged") void this.#enqueue(() => this.#reconcile());
+        if (notice?.kind === "merged") void this.#reconcileSoon();
       },
       onDirty: () => o.onChange?.(), // per file, in the followers (K2: unsavedOf)
       onFailed: (err) => o.onFailed?.(path, err),
@@ -913,7 +935,7 @@ export class FileDocs {
         this.#refusals.set(b.url, fact);
         this.#unplace(b);
       }
-    void this.#enqueue(() => this.#reconcile());
+    void this.#reconcileSoon();
   }
 
   /** The tree of the bound files, main.typ first, each at `at`'s path for it ("" for none). */

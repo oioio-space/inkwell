@@ -79,6 +79,28 @@ it("ED1-T11 ED-11 a reader, a suspended, a removed person and a sealed list: eve
   }
 });
 
+it("MF2 a burst of G's changes costs one reconciliation, which still admits every node", async () => {
+  const { net, all } = await project();
+  const [a, b] = all as [Device, Device];
+  await quiet(net, all);
+  let reconciled = 0;
+  const list = a.disk.listPaths.bind(a.disk);
+  a.disk.listPaths = () => {
+    reconciled++; // each reconciliation lists the disk once
+    return list();
+  };
+  for (let i = 1; i <= 64; i++) {
+    const g = fileGenesis(PROJECT, `f${i}.md`, `${i}\n`);
+    writeTextNode(a.index, PROJECT, `f${i}.md`, g.nodeId, g.url, { peer: "a", name: "A" });
+  }
+  await a.docs.settled();
+  expect(reconciled).toBe(1);
+  expect(nodesOf(a)).toBe(64);
+  const urls = admittedUrls(a.index.doc(), undefined);
+  expect(urls.every((u) => a.set.has(u.slice(10)))).toBe(true);
+  await until(net, all, () => nodesOf(b), 64);
+});
+
 it("ED1-T12 ED-13 at 256 nodes or 8 Mi characters an unpublished file opens read-only with the banner naming the bound; published files stay editable; the 257th node is admitted by no device", async () => {
   expect(MAX_FILE_CHARS).toBe(8 * 1024 * 1024);
   expect(MAX_TEXT_NODES).toBe(256);
