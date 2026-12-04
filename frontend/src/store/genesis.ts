@@ -95,7 +95,10 @@ function genesisChange<T>(
 ): { change: Uint8Array; hash: string } {
   const doc = A.change(A.init<T>({ actor }), { time: 0 }, build);
   const change = A.getLastLocalChange(doc);
-  const hash = change && A.decodeChange(change).hash;
+  // The document holds this one change, so its one head is the change's hash. Never
+  // `A.decodeChange(change).hash`: it decodes every op into JS objects, 1.8 s for a 1 MiB file (MF1).
+  const heads = A.getHeads(doc);
+  const hash = heads.length === 1 ? heads[0] : undefined;
   if (!change || !hash) throw new Error("empty genesis");
   return { change, hash };
 }

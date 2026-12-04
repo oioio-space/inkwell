@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   acceptJoin,
@@ -340,7 +340,7 @@ test("E2E3j-E1 another person's claim arriving while Bob types leaves Bob's typi
   const bob = await open(browser, BOB_URL, true);
   // No clearing here: a page's claim is written once, after its first change, so a change made
   // before Bob is connected would write Alice's claim too early for it to meet his typing. What the
-  // earlier runs left in the history is counted first and subtracted.
+  // earlier runs left in the history is noted first and set apart.
   await pair(alice, bob);
   type Claim = { actor: string; mine: boolean; at: number };
   const claims = (p: Page) =>
@@ -349,7 +349,6 @@ test("E2E3j-E1 another person's claim arriving while Bob types leaves Bob's typi
   const bobs = alice
     .getByRole("listbox", { name: "Moments de l'historique" })
     .getByRole("option", { name: /^Bob/ });
-  const earlier = await bobs.count();
   // Alice writes her text as one edit, and her claim follows CLAIM_PAUSE_MS later (CL1 C-3): from then on
   // she has a claim, and a change of her name writes it again at once (CL1: the name changed, the document
   // says it). That second claim is the one that lands in Bob's typing, at a moment the test chooses (the
@@ -359,6 +358,25 @@ test("E2E3j-E1 another person's claim arriving while Bob types leaves Bob's typi
     .poll(async () => (await claims(alice)).some((c) => c.mine), { timeout: 30_000 })
     .toBe(true);
   await expect.poll(() => docText(bob), { timeout: 20_000 }).toContain("Un texte de Alice");
+  // The list draws only the rows in view (HistoryPanel), newest first: a new row pushes the older ones down
+  // and out of view, so counting Bob's drawn rows is not counting his entries (MF1, CI run 47305477924: his
+  // earlier row left the view as his typing came in, and the count stayed at 1). The sessions drawn before
+  // he types are noted by key (a session keeps its key as it grows; Alice's text makes one at least); his
+  // new entries are his rows drawn above all of them, where only a newer session can be.
+  const keysOf = (rows: Locator) =>
+    rows.evaluateAll((os) => os.map((o) => o.getAttribute("data-key") ?? ""));
+  const moments = alice
+    .getByRole("listbox", { name: "Moments de l'historique" })
+    .getByRole("option");
+  const sessions = async () => (await keysOf(moments)).filter((k) => k.startsWith("s:"));
+  await expect.poll(async () => (await sessions()).length, { timeout: 20_000 }).toBeGreaterThan(0);
+  const before = new Set(await sessions());
+  const newBobs = async () => {
+    const keys = await keysOf(moments);
+    const firstOld = keys.findIndex((k) => before.has(k));
+    const above = new Set(keys.slice(0, firstOld < 0 ? keys.length : firstOld));
+    return (await keysOf(bobs)).filter((k) => above.has(k)).length;
+  };
   // Both pages are ready before the stretch starts: Alice's name field is in front of her, Bob's cursor
   // is at the start of the document, where nothing Alice wrote at the end can land and split his text.
   await alice.getByRole("button", { name: "Partager" }).click();
@@ -393,7 +411,7 @@ test("E2E3j-E1 another person's claim arriving while Bob types leaves Bob's typi
     `Alice's claim arrived while Bob was typing, two keystrokes before he stopped (else this run is vacuous); typing ${startedAt}-${endedAt}, bob sees ${JSON.stringify(all)}, 3 s later ${JSON.stringify(later)}, alice ${JSON.stringify(await claims(alice))}`,
   ).toBeGreaterThan(0);
   await expect.poll(() => docText(alice), { timeout: 20_000 }).toContain(typed);
-  await expect.poll(() => bobs.count(), { timeout: 20_000 }).toBe(earlier + 1);
+  await expect.poll(newBobs, { timeout: 20_000 }).toBe(1);
   await bobs.first().click();
   await alice.getByRole("button", { name: "Voir les changements" }).click();
   await expect(alice.getByTestId("diff-view").locator("ins.add").first()).toContainText(typed);
