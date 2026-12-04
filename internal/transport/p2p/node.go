@@ -957,6 +957,9 @@ func (n *Node) Connect(ctx context.Context, to transport.PeerID, addrs []string)
 	n.connecting[id]++
 	n.mu.Unlock()
 	defer n.connectDone(id)
+	// The caller chose to try now (an invitation's retry, the window just opened):
+	// a dial refused earlier must not refuse this one for minutes.
+	n.forgetDialFailures(id)
 	if err := n.h.Connect(ctx, info); err != nil {
 		return fmt.Errorf("p2p: connect to %s: %w", to, err)
 	}

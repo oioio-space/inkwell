@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/network"
+	"github.com/libp2p/go-libp2p/p2p/net/swarm"
+	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/transport/p2p"
@@ -182,5 +184,33 @@ func TestNearby(t *testing.T) {
 			t.Skipf("mDNS multicast does not work on this machine: a sees %v", found)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// TestConnectIsNotRefusedByAnEarlierDialFailure pins the root cause of
+// TestOpenWindow's failure on CI (run 47319651692: « dial backoff »): a dial
+// the host's gate refused leaves a swarm backoff for minutes, and an explicit
+// Connect made once the window opens must not be refused by it — the caller
+// decides when to try again (an invitation's retries), as forgetDialFailures
+// already does for this node's own dial loop. The backoff is added here so
+// that the case does not depend on how the refusal reached the swarm.
+func TestConnectIsNotRefusedByAnEarlierDialFailure(t *testing.T) {
+	a, b := lobbyPair(t, nil)
+	id, ok := p2p.LibP2PID(a.Local())
+	if !ok {
+		t.Fatal("a has no libp2p id")
+	}
+	backoff := b.Host().Network().(interface{ Backoff() *swarm.DialBackoff }).Backoff()
+	for _, s := range loopbackAddrs(a, "/quic-v1") {
+		addr, err := ma.NewMultiaddr(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr, _ = ma.SplitLast(addr) // the swarm keys its backoff by the address without /p2p
+		backoff.AddBackoff(id, addr)
+	}
+	a.SetOpen(time.Now().Add(time.Hour))
+	if err := connect(t, b, a); err != nil {
+		t.Fatalf("Connect after an earlier refused dial: %v", err)
 	}
 }
