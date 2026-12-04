@@ -930,6 +930,6 @@ interface InkwellMessageArgs {
   "files.aside.taken": { aside: string | number };
   "files.aside.notHers": { name: string | number };
   "files.aside.failed": { name: string | number };
-  "files.aside.moved": { name: string | number; aside: string | number };
+  "files.aside.moved": { aside: string | number; name: string | number };
   "history.added": { name: string | number };
 }
