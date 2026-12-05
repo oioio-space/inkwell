@@ -86,7 +86,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	opts := p2p.RelayOptions{Listen: listen}
+	opts := p2p.RelayOptions{Listen: listen, Log: log}
 	for _, id := range allow {
 		opts.Allow = append(opts.Allow, transport.PeerID(id))
 	}

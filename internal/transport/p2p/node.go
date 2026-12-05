@@ -227,6 +227,9 @@ type Options struct {
 	// admitObserve, if not nil, is told of each opening and handshake the admission layer decides on
 	// (tests of block RF1).
 	admitObserve func(admitEvent)
+	// onRefused, if not nil, is told of each connection the gater closes after its handshake, with the reason
+	// (tests of block PQ1a).
+	onRefused func(peer.ID, error)
 	// Relays are the relays to use, as multiaddrs ending in /p2p/<id>. With
 	// at least one, the node reserves a slot on them so that peers can reach
 	// it from any network, dials peers through them when it has no better
@@ -262,8 +265,9 @@ type Options struct {
 	// projects its peer was seen a member of, and Drop removes only the current
 	// one. Nil is a single unnamed project.
 	Scope func() string
-	// Log, if not nil, receives the diagnostics of the address book: counts
-	// and categories, never an address or a peer ID. Nil discards them.
+	// Log, if not nil, receives the diagnostics of the address book (counts
+	// and categories) and the reason of each link refused after its handshake,
+	// never an address or a peer ID. Nil discards them.
 	Log *slog.Logger
 }
 
@@ -518,7 +522,8 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		n.pgate = newPunchGate(n.member, time.Now())
 		n.pgate.announced = n.announced
 	}
-	n.book = newAddrBook(o.Book, local, time.Now(), cmp.Or(o.Log, slog.New(slog.DiscardHandler)))
+	logger := cmp.Or(o.Log, slog.New(slog.DiscardHandler))
+	n.book = newAddrBook(o.Book, local, time.Now(), logger)
 	for id := range relays {
 		n.relayDown[id] = make(chan struct{}, 1)
 	}
@@ -542,7 +547,7 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		),
 		libp2p.ResourceManager(rm),
 		libp2p.ConnectionManager(cm),
-		libp2p.ConnectionGater(gate{BasicConnectionGater: base, admit: n.admitted, relays: relays, relayOnly: o.RelayOnly, wanted: n.member, punch: n.pgate}),
+		libp2p.ConnectionGater(gate{BasicConnectionGater: base, admit: n.admitted, relays: relays, relayOnly: o.RelayOnly, wanted: n.member, punch: n.pgate, refused: logRefused(logger, o.onRefused)}),
 		libp2p.DisableMetrics(),
 		// No black hole detector (rule H-18, ADR 0045): it refuses every new UDP (or IPv6) dial once fewer than
 		// 5 of the last 100 succeeded, with no time expiry and whoever chose the addresses, so a member that

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -81,6 +82,12 @@ type RelayOptions struct {
 	// admitObserve, if not nil, is told of each opening and handshake the relay's admission layer decides on
 	// (tests of block RF1).
 	admitObserve func(admitEvent)
+	// onRefused, if not nil, is told of each connection the relay's gater closes after its handshake, with the
+	// reason (tests of block PQ1a).
+	onRefused func(peer.ID, error)
+	// Log, if not nil, receives the reason of each link the relay refuses after its handshake, never an address
+	// or a peer ID. Nil discards them.
+	Log *slog.Logger
 	// Listen are the multiaddrs to listen on. Empty means QUIC on IPv4 and
 	// IPv6 and TCP, all at [DefaultRelayPort].
 	Listen []string
@@ -150,7 +157,7 @@ func RunRelay(ctx context.Context, key ed25519.PrivateKey, o RelayOptions) error
 		// With Allow, a peer that is not listed may neither reserve nor connect (the circuit-v2 ACL is checked per
 		// HOP message only): its connection is closed at its handshake, so it holds none of its address's
 		// places (RF-7, RF-2), and no connection lingers until the connection manager trims above relayConnHigh.
-		libp2p.ConnectionGater(gate{BasicConnectionGater: base, admit: func(p peer.ID) bool { return acl == nil || acl.has(p) }}),
+		libp2p.ConnectionGater(gate{BasicConnectionGater: base, admit: func(p peer.ID) bool { return acl == nil || acl.has(p) }, refused: logRefused(cmp.Or(o.Log, slog.New(slog.DiscardHandler)), o.onRefused)}),
 		// A relay is a public server: no relay of its own, no reachability probe.
 		libp2p.DisableRelay(),
 		libp2p.ForceReachabilityPublic(),

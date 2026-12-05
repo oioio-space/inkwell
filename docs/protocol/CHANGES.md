@@ -673,3 +673,14 @@ lecture seule ; le tableur et la barre Markdown sont inaccessibles par le vrai c
 | La file d'AH-3 comptait 4 × 257 | 4 × N, N plafond de l'ensemble admis (513) | §9.4 AH-3 |
 | Compatibilité | aucun format de message changé ; un appareil plus ancien n'admet ni G ni les documents de fichier et continue sur la racine | §4.10.1 |
 | Preuves | modèle `FileDocs` (10 configurations, 19 mutants, 13 témoins) ; Alloy `Tree.als` ; vecteurs `filegenesis.json` ; revue DeepSeek V4 Pro du 2026-12-03 (verdict « changes », constats repris) | `tla/FileDocs.tla`, `alloy/Tree.als`, `protocol/vectors/filegenesis.json` |
+
+# Bloc PQ1a : liens QUIC à échange de clés hybride X25519MLKEM768 (2026-12-05)
+
+Décision de l'utilisatrice (2026-12-05) : tout échange de clés et toute signature hybrides, dès que possible. Plan :
+[2026-12-05-pq1-post-quantum.md](../plans/2026-12-05-pq1-post-quantum.md), tranche PQ1a.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un lien QUIC acceptait tout groupe que TLS 1.3 négociait ; `GODEBUG=tlsmlkem=0` retirait X25519MLKEM768 en silence (« enregistrer maintenant, déchiffrer plus tard ») | une connexion QUIC DOIT négocier X25519MLKEM768 (0x11EC, RFC 10024) et DOIT être fermée sinon, entrante ou sortante, relais compris ; une session reprise est refusée | §1.4.3, §2 (L1) |
+| Compatibilité | aucun format changé ; un pair dont la pile TLS n'offre pas X25519MLKEM768 (Go antérieur à 1.24, ou `tlsmlkem=0`) n'est plus joignable en QUIC | §1.4.3 |
+| Preuves | tests nommés de `internal/transport/p2p` (`pqlink_test.go`), porte `gates/PQ1a.toml` | `internal/transport/p2p` |

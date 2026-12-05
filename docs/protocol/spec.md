@@ -86,6 +86,13 @@ ignorables sont comptées.
   vérifier que la majeure du flux est la plus haute commune entre ses majeures et `VERSIONS` ;
   sinon GOAWAY VERSION_DOWNGRADE (`compat.json#versions-downgrade`, `#versions-ok`).
 - Ce qui porte la sécurité est dans `core/2` et ne se négocie pas (§5.4).
+- **Échange de clés hybride (PQ1a)** : une connexion QUIC entre deux nœuds DOIT négocier X25519MLKEM768,
+  le groupe hybride de [RFC 10024] (point de code TLS 1.3 0x11EC), et DOIT être fermée sinon. Chaque point vérifie,
+  après la poignée de main, le groupe négocié de toute connexion QUIC, entrante ou sortante, vers un pair ou vers un
+  relais ; un autre groupe, ou une session reprise (aucune ne l'est : les tickets de session
+  sont désactivés des deux côtés), ferme la connexion. Un nœud ne s'en remet pas aux préférences par défaut de sa pile
+  TLS : `GODEBUG=tlsmlkem=0` les retire en silence, et la connexion est alors refusée, jamais classique. TCP + Noise
+  et les circuits de relais restent classiques jusqu'à PQ1b ([plan PQ1](../plans/2026-12-05-pq1-post-quantum.md)).
 
 #### 1.4.4 Objets signés et données stockées
 
@@ -188,7 +195,7 @@ reste possible à la 1.0 sans changer le chemin d'import si le module est servi 
                   /inkwell/bulk/2.0.0 : blobs (WANT/SLICE/MISSING/BUSY, Bao, BLAKE3)
                   /inkwell/lobby/1.0.0 : une requête, une réponse (inconnus invités)
                   /inkwell/linkprobe/1.0.0 : sonde de perte d'une connexion QUIC (§8.5)
- L1  transport    libp2p : QUIC v1 (TLS 1.3) ou TCP + Noise + yamux ; relais circuit v2 ;
+ L1  transport    libp2p : QUIC v1 (TLS 1.3, X25519MLKEM768 exigé, §1.4.3) ou TCP + Noise + yamux ; relais circuit v2 ;
                   DCUtR ; mDNS « _inkwell._udp » ; contrôle de flux par flux et par connexion
  L0  identité     clé Ed25519 par appareil · PeerID · signatures à domaine séparé
 ```
@@ -3128,6 +3135,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [RFC 9000 §4.1]: https://www.rfc-editor.org/rfc/rfc9000#section-4.1
 [RFC 9413]: https://www.rfc-editor.org/rfc/rfc9413
 [RFC 9368]: https://www.rfc-editor.org/rfc/rfc9368
+[RFC 10024]: https://www.rfc-editor.org/rfc/rfc10024.html
 [RFC 9052]: https://www.rfc-editor.org/rfc/rfc9052
 [RFC 9053]: https://www.rfc-editor.org/rfc/rfc9053
 [RFC 9420]: https://www.rfc-editor.org/rfc/rfc9420

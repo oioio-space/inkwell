@@ -1,10 +1,14 @@
 package p2p
 
 import (
+	"log/slog"
+
+	"github.com/libp2p/go-libp2p/core/control"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/p2p/net/conngater"
 	ma "github.com/multiformats/go-multiaddr"
+	"github.com/quic-go/quic-go"
 
 	"github.com/oioio-space/inkwell/internal/transport"
 )
@@ -24,6 +28,8 @@ type gate struct {
 	// stranger (a non-member, or a peer admitted only by the invitation window) is never wanted.
 	wanted func(peer.ID) bool
 	punch  *punchGate
+	// refused, if not nil, is told of each connection InterceptUpgraded closes, with the reason.
+	refused func(peer.ID, error)
 }
 
 func (g gate) isRelay(p peer.ID) bool {
@@ -67,8 +73,35 @@ func (g gate) InterceptSecured(_ network.Direction, p peer.ID, addrs network.Con
 	return g.admit(p)
 }
 
+// InterceptUpgraded closes, inbound or outbound, a QUIC connection whose keys did not come from the hybrid group
+// X25519MLKEM768 (spec §1.4.3), and tells refused why. It runs on the node and on the relay. TCP links and relay
+// circuits are secured by Noise, which has no hybrid group yet (plan PQ1, slice PQ1b), so they pass here.
+func (g gate) InterceptUpgraded(c network.Conn) (bool, control.DisconnectReason) {
+	var qc *quic.Conn
+	if !c.As(&qc) {
+		return true, 0
+	}
+	if err := requireHybridKEX(qc.ConnectionState().TLS); err != nil {
+		if g.refused != nil {
+			g.refused(c.RemotePeer(), err)
+		}
+		return false, 0
+	}
+	return true, 0
+}
+
 // isCircuit reports whether a goes through a relay circuit.
 func isCircuit(a ma.Multiaddr) bool {
 	_, err := a.ValueForProtocol(ma.P_CIRCUIT)
 	return err == nil
+}
+
+// logRefused returns the gater's refused hook: it logs the reason (never the peer) and tells observe, if not nil.
+func logRefused(log *slog.Logger, observe func(peer.ID, error)) func(peer.ID, error) {
+	return func(p peer.ID, err error) {
+		log.Warn("p2p: link refused after its handshake", "reason", err)
+		if observe != nil {
+			observe(p, err)
+		}
+	}
 }

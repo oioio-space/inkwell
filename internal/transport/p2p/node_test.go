@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,8 +26,14 @@ import (
 )
 
 // TestMain fails the run if a test leaves a goroutine behind. Nothing is
-// ignored: Node.Close must stop everything libp2p started.
-func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
+// ignored: Node.Close must stop everything libp2p started. A helper process of
+// the PQ1a tests runs its node instead (p2p.RunKEXChild).
+func TestMain(m *testing.M) {
+	if code, ok := p2p.RunKEXChild(); ok {
+		os.Exit(code)
+	}
+	goleak.VerifyTestMain(m)
+}
 
 const (
 	wait  = 10 * time.Second
