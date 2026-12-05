@@ -88,6 +88,28 @@ wormhole-william ; les tests existants d’invitation couvrent consommation,
 expiration et refus. Réexaminer cette décision si le canal transporte autre
 chose qu’un texte d’invitation ou si ses limites changent.
 
+### Amendement PQ1e (2026-12-05, proposé)
+
+Déclencheur prévu ci-dessus : le canal transporte désormais, en plus du ticket, la clé
+publique X-Wing qui le protège (décision de l’utilisatrice du 2026-12-05 : tout échange de clés
+hybride ; plan `docs/plans/2026-12-05-pq1-post-quantum.md`, D3). wormhole-william v1.0.8
+n’envoie qu’un message utile par échange (`SendText` : offre, puis accusé fixe) et n’expose
+pas son protocole client (`clientProtocol` non exporté). Son client `rendezvous` ne convient pas
+non plus : il garde toute trame reçue (`mailboxMsgs`, `pendingMsgs`) jusqu’à la fin du client,
+avec la limite de lecture par défaut du WebSocket (32 Kio), et parle `ws://` par défaut ; un
+serveur hostile pourrait ainsi faire grossir la mémoire du client sans borne (revue de sécurité
+PQ1e, 2026-12-05). Décision : `internal/invite` déroule lui-même le protocole client de
+magic-wormhole et tient son propre client du serveur de boîtes aux lettres (WebSocket
+`github.com/coder/websocket`, déjà dans le graphe de modules, successeur maintenu de
+`nhooyr.io/websocket` qu’utilise wormhole-william), sous les bornes de la spec §8.4.5 et sur
+`wss://relay.magic-wormhole.io/v1` par défaut ; SPAKE2 vient de `gospake2` (déjà la dépendance de
+wormhole-william), remplacé dans `go.mod` par une copie `third_party/gospake2` qui porte le
+correctif d’encodage sur 32 octets de wormhole-william (`f4634821`, interne, non publié), pour
+calculer `K` comme python-spake2 (spec §8.4.6). La frontière ne change pas : seul `internal/invite` importe gospake2, le client
+WebSocket du rendez-vous et wormhole-william (ce dernier pour son serveur de test seulement) ; le
+format des messages (sans E/S) vit dans `protocol/invite`. L’`AppID` passe à
+`inkwell.app/invite/v2`. Spécification : `docs/protocol/spec.md` §8.4.
+
 ## Plus d’informations
 
 Sources amont consultées le 31 octobre 2026 : documentation Magic-Wormhole et

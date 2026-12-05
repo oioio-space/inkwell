@@ -3054,6 +3054,11 @@
       "id": "4537da62ac7d01f61d141c778154ead83da1081c93425ebea41970bf1a8f41d6",
       "reason": "frontend/e2e/ex0.spec.ts: new tests OP1-E1, OP1-E2, OP1-E3 (the visibility waits, as EX0-E2's); no existing test's timeout or budget changed, the 200 ms p95 is judged as in EX0-E2",
       "decision": "docs/plans/2026-12-04-op1-open-speed.md"
+    },
+    {
+      "id": "167f7539f711619e6e78339a73a092c95230b369ad7e76bff1d550574c8fc00e",
+      "reason": "scripts/tla-check.sh: registers the InvitationCode model (PQ1e, spec §8.4): 6 sound or safety runs, 4 equivalent variants that must hold, 11 mutants and 5 witnesses each caught by its named property; no existing run removed or loosened",
+      "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
     }
   ]
 }

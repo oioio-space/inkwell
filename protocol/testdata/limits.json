@@ -419,6 +419,23 @@
     }
   },
   {
+    "row": "| rendez-vous d'invitation v2 (§8.4) | code en 8 s ; offre ≤ 15 min ; rejoindre ≤ 30 s ; pair silencieux 30 s (`T_pair`) ; trame du serveur ≤ 8192 o, 64 trames et 65 536 o par échange ; corps `pake` ≤ 256, `version` ≤ 2128, `\"0\"` 2514 (rejoint) et 4402 (hôte), `\"1\"` ≤ 84 caractères hexadécimaux ; 8 messages lus par échange ; un essai par code | par échange | fermeture (ErrRendezvous) ou Abort Invalid, échange fini | nouveau code |",
+    "constants": {
+      "InviteCodeSetup": "8000000000",
+      "InviteFetchTimeout": "30000000000",
+      "MaxInvitePakeBody": "256",
+      "MaxInviteVersionBody": "2128",
+      "InviteJoinerKeyBody": "2514",
+      "MaxInviteEndBody": "84",
+      "MaxInviteMessages": "8",
+      "InviteSealedBody": "4402",
+      "InvitePeerSilence": "30000000000",
+      "MaxRendezvousFrame": "8192",
+      "MaxRendezvousFrames": "64",
+      "MaxRendezvousBytes": "65536"
+    }
+  },
+  {
     "row": "| profil CBOR | profondeur 8 ; 4096 éléments ; map 64 ; tableau 256 ; entiers ≤ 2^53 − 1 | — | refus | — |",
     "constants": {
       "CBORMaxDepth": "8",

@@ -697,3 +697,22 @@ version (aucune version publiée).
 | Noise offert à côté de TLS permettrait de retirer TLS pendant multistream-select | Noise n'est plus offert par aucun nœud ni relais ; une seule option de sécurité, partagée par le nœud et le relais | §1.4.3 |
 | Compatibilité | un pair qui n'offre que Noise, ou dont TLS n'offre pas X25519MLKEM768, n'est plus joignable ni en TCP ni par un circuit | §1.4.3, §8.7.7, §17, §22 |
 | Preuves | tests nommés de `internal/transport/p2p` (`pqstream_test.go`), porte `gates/PQ1b.toml` | `internal/transport/p2p` |
+
+# Bloc PQ1e : invitation par code v2, ticket scellé sous X-Wing dans magic-wormhole (2026-12-05, proposé)
+
+Suite de PQ1a et PQ1b, même décision et même plan ([2026-12-05-pq1-post-quantum.md](../plans/2026-12-05-pq1-post-quantum.md),
+tranche PQ1e, décision D3). Rupture de format : `inkwell.app/invite/v1` est retiré (aucune version publiée). Revue de
+sécurité de l'étape 1 (2026-12-05) appliquée : bornes du serveur, minuteries de l'hôte, PSK, bourrage, résiduels.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Le ticket passait sous SPAKE2 + secretbox seuls : enregistré aujourd'hui, il s'ouvrirait après un cassage du logarithme discret et une recherche hors ligne du code (« enregistrer maintenant, déchiffrer plus tard ») | `AppID` `inkwell.app/invite/v2` ; celui qui rejoint envoie sous `K` une clé X-Wing neuve (Key) ; l'hôte renvoie, sous `K`, le ticket bourré à 1024 octets et scellé par HPKE en mode PSK (KEM `0x647A`, HKDF-SHA256, AES-256-GCM, PSK dérivée de `K`) avec la transcription `T` dans `info` (Sealed) ; Done ou Abort finissent l'échange | §8.4, §20.9 |
+| wormhole-william n'envoie qu'un message utile par échange, et son client `rendezvous` garde toute trame (≤ 32 Kio) pour toujours | inkwell déroule lui-même le protocole client de magic-wormhole (SPAKE2, phases, humeurs) avec son propre client du serveur, qui lit le WebSocket sous des bornes (8192 o par trame, 64 trames, 65 536 o par échange), sur `wss://` par défaut ; toujours dans `internal/invite` seul ([ADR 0032], amendée) ; le format vit dans `protocol/invite` | §8.4.1, §8.4.5 |
+| Un pair qui fait `pake` puis se tait retenait l'offre jusqu'à l'expiration du ticket | `T_pair` = 30 s chez l'hôte ; celui qui rejoint envoie `version` et Key aussitôt ; après Sealed, l'hôte n'envoie plus rien | §8.4.3 |
+| Un code de deux mots donnait une admission devinée sur 65 536 par code dépensé, sans accord d'une personne (Redeem) | codes de **trois mots** (`^[0-9]+(-[a-z]+){3}$`), une chance sur 16 777 216 ; celui qui rejoint refuse toute autre forme (décision D8) | §8.4.1, §8.4.5, §8.4.6 |
+| SPAKE2 : gospake2 (2021) encode un élément sur 256 environ sur 31 octets, et n'obtient alors pas la `K` de python-spake2 ; liste de mots non citée | SPAKE2 normatif = python-spake2 0.9, éléments sur 32 octets (`third_party/gospake2` porte le correctif `f4634821` de wormhole-william ; vecteurs `protocol/testdata/spake2-python.json`) ; liste `protocol/invite/pgp-words.txt` (SHA-256 épinglé), vecteurs `invite_v2_code` ; `m[1:]` doit se décoder en point | §8.4.1, §8.4.2, §8.4.6 |
+| Messages SPAKE2 et compte des messages | `m[0] = 0x53`, `m` différent du sien ; choix du côté du pair ; format de `side` ; tout message d'un autre côté compte dans les 8 | §8.4.1, §8.4.2 |
+| Versions | phase `version` : `app_versions` porte `"inkwell-invite": 2`, lexème canonique ; tout autre contenu donne Update | §8.4.2, §8.4.7 |
+| Bornes, erreurs | table §8.4.4, bornes §8.4.5 et §16.1 | §8.4.4, §8.4.5, §16.1 |
+| Résiduels | intermédiaire actif qui casse SPAKE2 en temps réel : invisible pendant l'échange, seul un Redeem refusé le montre ; dépense des codes sur le serveur public (une chance sur 16 777 216 par code avec les codes de trois mots, plan D8) ; écart d'interopérabilité de gospake2 | §8.4.6 |
+| Preuves | vecteurs `invite.json` (`invite_v2_*`, X-Wing contre draft-11, calendrier contre RFC 9180 `mode_psk`), tests nommés de `protocol/invite`, `internal/invite` et `internal/app`, porte `gates/PQ1e.toml` | §8.4.8 |

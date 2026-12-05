@@ -2,7 +2,7 @@
 # P-TLA (ADR 0034 step 3, docs/protocol/tla/README.md): fetch the pinned TLA+ tools
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
-# ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation).
+# ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -584,6 +584,40 @@ MemberKeeps ServedSpent
 MemberSpendsRefused RefusalChangesNothing
 WitnessMemberServed NoMemberServed
 WitnessInviteAfterSpend NoInviteAfterSpend
+MUTANTS
+# InvitationCode (README "InvitationCode", block PQ1e, spec §8.4): the invitation by code, v2. The ticket reaches only
+# the joiner whose X-Wing key the host sealed it to, bound to that exchange; nothing after an Abort; nothing to another
+# version; one exchange and one ticket per code; every exchange ends, an honest one with the ticket.
+run IV1CodeHonest InvitationCodeHonest.cfg InvitationCode sound
+run IV1CodeActive InvitationCodeActive.cfg InvitationCode sound
+run IV1CodeReoffer InvitationCodeReoffer.cfg InvitationCode sound
+run IV1CodeTwo InvitationCodeTwo.cfg InvitationCode sound
+run IV1CodeNowOne InvitationCodeNowOne.cfg InvitationCode safety
+run IV1CodeNow InvitationCodeNow.cfg InvitationCode safety
+# Equivalent variants (symbolic model): they must still hold, so the README's « equivalent » is checked, not claimed.
+for m in EquivNoPk EquivNoPsk EquivNoPkOne EquivNoPskOne; do
+  run "IV1Code$m" "mutants/InvitationCode$m.cfg" mutants/InvitationCodeMutants safety
+done
+# InvitationCode mutants (MC1-MC11), the residual witness (audit d) and the witnesses: each caught by the property named.
+while read -r m prop; do
+  run "IV1Code$m" "mutants/InvitationCode$m.cfg" mutants/InvitationCodeMutants mutant "$prop"
+done <<'MUTANTS'
+AcceptV1 NoTicketToOtherVersion
+AnySession OpenedOwnHost
+TicketBeforeKey TicketOnlyToKeyHolder
+ReuseNameplate OneExchangePerCode
+SealBeforeVersion NoTicketToOtherVersion
+ReadAfterAbort NoTicketAfterAbort
+SealAfterAbort NoTicketAfterAbort
+LateAbort OneBodyPerPhase
+SealAgain OneTicketPerCode
+NoJoinerTimer ExchangeEnds
+DropEarly HonestSucceeds
+WitnessMitm NoUndetectedMitm
+WitnessForeignSealed NoForeignSealed
+WitnessV1Refused NoV1Refused
+WitnessGuessFailed NoGuessFailed
+WitnessSealedAfterAbort NoSealedAfterJoinerAbort
 MUTANTS
 
 # AdmissionHold mutants and witnesses (README "AdmissionHold", block E2E3b): each caught by the property named.

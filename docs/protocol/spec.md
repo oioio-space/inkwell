@@ -1392,11 +1392,306 @@ Le texte fait au plus 1024 octets ; à la lecture, la casse, les espaces et les 
 ligne sont ignorés. Durée de vie : 15 min. Vecteur : `lobby.json#ticket-text`. Le ticket est
 un secret : quiconque le détient peut rejoindre le projet une fois.
 
-### 8.4 Rendez-vous Wormhole (*existant*, [ADR 0032])
+### 8.4 Rendez-vous Wormhole, version 2 (*proposé*, bloc PQ1e, [ADR 0032])
 
-Le texte du ticket peut voyager par magic-wormhole ([Wormhole]) : `AppID =
-"inkwell.app/invite/v1"`, texte seul, sans relais de transit ; code `^[0-9]+(-[a-z]+)+$`,
-≤ 64 caractères. Ce canal ne transporte rien d'autre.
+Le texte du ticket (§8.3) peut voyager par un **code court** (`7-guitarist-revenge`), sur un
+serveur de rendez-vous magic-wormhole ([Wormhole]). La version 2 garde l'authentification par le
+code (SPAKE2) et y ajoute un **échange de clés hybride post-quantique** : le ticket est scellé
+sous une clé X-Wing (ML-KEM-768 + X25519) que l'appareil qui rejoint vient de créer, **à
+l'intérieur** du chiffrement de magic-wormhole, et la clé de ce scellé dépend aussi de la clé
+SPAKE2 (HPKE en mode PSK). Quelqu'un qui enregistre l'échange aujourd'hui et casse demain SPAKE2
+ou X25519 (calculateur quantique), puis retrouve le code par une recherche hors ligne, n'ouvre
+toujours pas le ticket : il lui faudrait aussi casser ML-KEM-768 (« enregistrer maintenant,
+déchiffrer plus tard »). Le texte collé (§8.3) ne change pas : il voyage par le canal de la
+personne.
+
+Rôles : l'**hôte** crée le code et scelle le ticket ; l'appareil **qui rejoint** tape le code et
+ouvre le ticket. Ce canal ne transporte que ce qui suit (règle de l'[ADR 0032], amendée par
+PQ1e : un ticket et la clé publique qui le protège). La version 1 (`inkwell.app/invite/v1`,
+le ticket en clair dans le seul chiffrement de magic-wormhole) est **retirée** sans période de
+coexistence (aucune version publiée ; rupture acceptée par l'utilisatrice, plan PQ1 §2).
+
+#### 8.4.1 Couches et identifiants
+
+| Couche | Ce qui est repris | Référence |
+|---|---|---|
+| serveur de rendez-vous | protocole du serveur de boîtes aux lettres de magic-wormhole, **tel quel** (`bind`, `allocate`, `claim`, `open`, `add`, `release`, `close` ; trames JSON sur WebSocket) ; client **à nous** (`internal/invite`), qui lit lui-même le WebSocket sous les bornes du §8.4.5 | [Wormhole] « server protocol » |
+| transport vers le serveur | WebSocket sur TLS (`wss://`) ; par défaut `wss://relay.magic-wormhole.io/v1` (serveur public, TLS 1.3, vérifié le 2026-12-05 : il négocie X25519MLKEM768) ; un serveur configuré **DEVRAIT** être `wss://` ; `ws://` n'est permis que vers une adresse de bouclage (tests) | [RFC 6455] |
+| clé du code | SPAKE2 symétrique de magic-wormhole, **tel que le calcule python-spake2 0.9** (la référence normative) : groupe Ed25519, mot de passe = le code entier (UTF-8), identité = `AppID` ; message `m` de 33 octets, `m[0] = 0x53` ; clé `K` de 32 octets ; **tout élément du groupe** (dans `m` comme dans la transcription d'où sort `K`) **DOIT** être encodé sur exactement 32 octets ([RFC 8032] §5.1.2, zéros de poids fort compris) | [Wormhole] « client protocol », python-spake2 0.9 ; vecteurs `protocol/testdata/spake2-python.json` (SHA-256 `8d829d87…61bf86a`) |
+| messages chiffrés | phases de magic-wormhole, **telles quelles** : clé de phase `Kp(side, phase) = HKDF-SHA256(IKM = K, sel vide, info = "wormhole:phase:" ‖ SHA-256(side) ‖ SHA-256(phase), L = 32)` ([RFC 5869]) ; corps = hex minuscule de `nonce [24] ‖ secretbox_Kp(clair)` (XSalsa20-Poly1305 de NaCl, nonce aléatoire) | [Wormhole] « client protocol » |
+| scellé du ticket | HPKE ([RFC 9180]) **mode PSK** (`0x01`), KEM `0x647A` MLKEM768-X25519 (« X-Wing »), KDF `0x0001` HKDF-SHA256, AEAD `0x0002` AES-256-GCM ; `psk = HKDF-SHA256(IKM = K, sel vide, info = "inkwell/invite/v2/psk", L = 32)`, `psk_id = "inkwell/invite/v2"` ; appel unique (numéro de séquence 0, `aad` vide) | [draft-ietf-hpke-pq-05], [X-Wing] (draft-connolly-cfrg-xwing-kem-11) |
+
+- `AppID = "inkwell.app/invite/v2"` (registre §20.9) : le serveur range les codes par `AppID`, un
+  appareil de la version 1 ne rencontre donc jamais un code de la version 2.
+- Code : `^[0-9]+(-[a-z]+){3}$`, ≤ 64 caractères ; le numéro (*nameplate*) est celui que le serveur
+  alloue, suivi de **trois mots** de la liste PGP de magic-wormhole, `protocol/invite/pgp-words.txt`
+  (SHA-256 `cacd83bea851532c0fed1202da82620791f2e08c858cb5c56ab61d449befa404` ; 256 lignes
+  « octet en hexadécimal, mot pair, mot impair ») : premier et troisième mots dans la colonne
+  **impaire**, deuxième dans la colonne **paire**, chacun d'un octet tiré au hasard (comme
+  magic-wormhole et wormhole-william) ; décision D8 du plan PQ1, 2026-12-05 : un Redeem admet un appareil sans accord
+  d'une personne, la chance de deviner le code est donc une borne de sécurité). L'hôte **DOIT**
+  produire trois mots ; celui qui rejoint **DOIT** refuser, avant tout échange, un code d'une autre
+  forme (mal formé). Un code sert **une fois** : toute
+  issue de l'échange (réussite, erreur, mauvais code, délai) le consomme.
+- `side` : exactement `^[0-9a-f]{10}$` (5 octets aléatoires en hexadécimal minuscule), un par
+  appareil et par échange, comme magic-wormhole ; le serveur l'attache à chaque message.
+- **Le côté du pair** est celui du premier message `pake` **valide** (§8.4.2) venu d'un `side`
+  bien formé autre que le sien ; il ne change plus ensuite. Choix délibéré : attendre un message
+  authentifié (`version`) avant de fixer le pair obligerait à finir SPAKE2 avec plusieurs
+  candidats, donc à donner **plusieurs** essais de code par échange ; fixer le pair au premier
+  `pake` valide garde un seul essai, au prix d'un résiduel de déni de service (§8.4.6). Un message d'un `side` mal formé, d'un
+  autre côté que ce pair (troisième client), ou du côté propre (écho du serveur) est **ignoré**.
+- Une phase non numérique autre que `pake` et `version` est **ignorée** (règle de magic-wormhole).
+- Ignorer n'est pas oublier : **chaque** message de boîte reçu d'un autre `side` que le sien
+  (pair, troisième client, `side` mal formé, phase ignorée, message rejoué à l'identique) compte
+  dans la borne de 8 messages par échange (§8.4.5).
+
+#### 8.4.2 Messages
+
+Le serveur relaie des **corps** (chaînes) par phase. Corps des phases d'inkwell :
+
+```
+pake        corps = hex(JSON {"pake_v1": hex(m)})            m : message SPAKE2, 33 octets (non chiffré)
+version     corps = hex(nonce [24] ‖ secretbox_Kp(side,"version")(V))
+"0", "1"    corps = hex(nonce [24] ‖ secretbox_Kp(side,phase)(M))
+
+V  JSON UTF-8, ≤ 1024 octets : {"app_versions": {"inkwell-invite": 2}}
+M  { tag u8 :
+       0x01 Key     (rejoint → hôte, phase "0") : pk [1216]
+       0x02 Sealed  (hôte → rejoint, phase "0") : enc [1120] ‖ ct [1024 + 16]
+       0x03 Done    (rejoint → hôte, phase "1") : rien
+       0x04 Abort   (hôte : phase "0" ; rejoint : phase "1") : reason u8
+                     (1 Update : version incompatible ; 2 Invalid : message chiffré sous K mais faux) }
+```
+
+- **`pake`** : le corps est de l'hexadécimal minuscule d'un objet JSON dont le membre `pake_v1`
+  est une chaîne d'hexadécimal minuscule ; les autres membres sont ignorés. `m` **DOIT** faire
+  33 octets, avec `m[0] = 0x53` (SPAKE2 symétrique), et **DOIT** différer du `m` que l'appareil a
+  lui-même envoyé (un serveur qui renvoie notre message ne passe pas pour le pair), et `m[1:]`
+  **DOIT** se décoder en point d'Ed25519 ([RFC 8032] §5.1.3). Sinon : mal formé.
+- **`pk`** : clé publique X-Wing sérialisée : `pk_M [1184] ‖ pk_X [32]`. Celui qui rejoint
+  **DOIT** en créer une neuve à chaque code (graine de 32 octets d'un générateur sûr, développée
+  selon X-Wing §5.2), **NE DOIT PAS** la réutiliser et l'efface à la fin de l'échange. L'hôte
+  **DOIT** refuser une clé dont `pk_M` échoue au contrôle de FIPS 203 §7.2 (coefficient ≥ q), dont
+  `pk_X`, lu en petit-boutiste sur ses 256 bits, est ≥ p = 2^255 − 19 (forme non canonique, bit 255
+  compris), ou dont l'échange X25519 donne un secret nul (points d'ordre petit).
+- **`enc ‖ ct`** : `enc = ct_M [1088] ‖ ct_X [32]` (X-Wing), `ct` = AES-256-GCM du **clair
+  bourré** : le texte du ticket exactement tel que §8.3 le produit (`"inkwell1:"` et base32, sans
+  espace, 10 à 1024 octets), suivi d'octets `0x00` jusqu'à **1024 octets**. Sealed fait donc
+  **toujours** 1 + 1120 + 1024 + 16 = 2161 octets (sa taille ne dit plus rien du ticket) ; Key fait
+  exactement 1217 octets, Done 1, Abort 2. À l'ouverture, le texte est ce qui précède le premier
+  `0x00` (ou les 1024 octets) ; il **DOIT** faire au moins 10 octets, et tout octet après lui
+  **DOIT** être `0x00` ; sinon : mal formé.
+- **`info`** d'HPKE = `"inkwell/invite/v2" ‖ 0x00 ‖ T` (50 octets), où `T` est la **transcription** :
+
+```
+T = SHA-256( "inkwell/invite/v2/transcript" ‖ 0x00 ‖ lp(AppID) ‖ lp(nameplate)
+             ‖ lp(side_hôte) ‖ lp(side_rejoint) ‖ lp(m_hôte) ‖ lp(m_rejoint) ‖ lp(pk) )
+lp(x) = u16 (big-endian) |x| ‖ x
+```
+
+  L'ordre des champs suit les **rôles**, jamais l'ordre d'arrivée ; `nameplate` est la partie
+  numérique du code (ASCII) ; `m_*` sont les 33 octets SPAKE2 bruts. `T` lie le scellé à cet
+  échange-ci : le scellé d'un autre échange, ou fait pour une autre clé, ne s'ouvre pas.
+- **PSK** : la clé d'HPKE dépend à la fois du secret X-Wing et de `K` (par la PSK) : casser X-Wing
+  sans `K`, ou retrouver `K` sans casser X-Wing, ne donne pas la clé du scellé (défense en
+  profondeur, en plus de l'emboîtement sous `Kp`).
+- **`V`** : objet JSON ([RFC 8259]) ; `app_versions` **DOIT** être un objet et y porter
+  `"inkwell-invite"` dont la valeur est le **nombre entier 2 sous sa forme canonique**, c'est-à-dire
+  le lexème JSON `2` exactement (`2.0`, `2e0`, `"2"`, `1`, `3` ne le sont pas). Un `V` sans ce
+  membre, ou avec une autre valeur (le client de magic-wormhole envoie `{"app_versions": {}}`), donne
+  **Update**. Tout autre membre, à l'un ou l'autre niveau, est ignoré (§1.4.2). Un `V` qui n'est pas
+  du JSON valide, dépasse 1024 octets, n'est pas un objet, a un `app_versions` qui n'est pas un objet
+  ou répète un nom de membre est **mal formé**.
+- Décodage strict (§1.3) : un `M` dont le `tag` n'est pas celui attendu à cette phase et de ce
+  côté, ou dont la longueur n'est pas exactement celle de son `tag`, ou une raison d'Abort hors
+  {1, 2}, est **mal formé**. Un message est décodé **après** son ouverture : un corps qui n'est
+  pas de l'hexadécimal minuscule de longueur paire, plus court que 24 + 16 octets, ou plus long
+  que sa borne (§8.4.5), est refusé avant toute ouverture.
+
+#### 8.4.3 Déroulement et machines à états
+
+```
+hôte                                              rejoint
+allocate, claim, open ; pake(m_h) ──────────────► (attend le code tapé)
+                                                  claim, open ; pake(m_r)
+  ◄────────────────────────────────────────────── aussitôt K : version(V_r) ; "0" Key(pk)
+K ; version(V_h)  ─────────────────────────────►  K
+vérifie V_r ; lit "0" Key ; scelle ──── "0" Sealed ► vérifie V_h ; ouvre ; lit le ticket (§8.3)
+fini (« reçu ») ◄──────────────────────────────── "1" Done ; fermé
+```
+
+- **Hôte** : `attente-pake` → (pake reçu : `K`, envoie `version`) → `attente-version` → (V ouvert
+  et compatible) → `attente-clé` → (Key valide : scelle, envoie Sealed) → `attente-fin` → (Done)
+  → **reçu**. L'hôte **NE DOIT PAS** sceller avant d'avoir ouvert et accepté `V_r`. Chaque flèche ne
+  part que dans cet ordre ; un message de phase numérique arrivé avant son tour est gardé (au plus
+  un par phase) et lu à son tour.
+- **Rejoint** : `attente-pake` → (pake reçu : `K`) → envoie **aussitôt** `version` puis Key (il
+  **DOIT** les envoyer sans attendre `V_h`) → `attente-version` → (V ouvert et compatible) →
+  `attente-scellé` → (Sealed ouvert, ticket lu) → envoie Done → **fini**.
+- **Minuteries de l'hôte** (`T_pair` = 30 s) : après le `pake` du pair, l'hôte **DOIT** avoir reçu
+  `V_r` et Key en `T_pair` ; après l'envoi de Sealed, Done ou Abort en `T_pair`. Sinon il ferme
+  (`errory`), sans Abort après Sealed, et l'offre finit en ErrPeerSilent : un pair qui a fait
+  `pake` puis se tait (un essai de code, ou un appareil coupé) ne retient pas l'offre jusqu'à
+  l'expiration du ticket.
+- **Après Sealed, l'hôte n'envoie plus rien** : aucune phase `"1"` de l'hôte n'existe, et l'hôte
+  n'envoie jamais d'Abort après Sealed. Toute issue autre que Done (Abort du pair, message mal
+  formé, délai, coupure) le fait fermer avec l'humeur `errory`, et l'offre finit en erreur
+  (ErrNeedsUpdate, ErrMalformed ou ErrPeerSilent) ; le ticket reste en cours chez l'hôte jusqu'à son
+  expiration ou son usage (§8.2) : l'hôte ne sait pas si celui qui rejoint l'a lu.
+- Chaque appareil ferme la boîte (`close`) avec l'humeur de magic-wormhole : `happy` à la
+  réussite, `scary` si `version` ne s'ouvre pas (mauvais code ou serveur qui altère), `errory`
+  sinon. Avant de fermer pour une autre cause que `scary`, et seulement avant que l'hôte ait envoyé
+  Sealed, l'appareil envoie un Abort à sa phase suivante (hôte : `"0"` ; rejoint : `"1"`) :
+  **Update** s'il a vu une version incompatible, **Invalid** pour un message mal formé ou qui ne
+  s'ouvre pas sous HPKE. Celui qui rejoint envoie son Abort en `"1"` même après Sealed.
+- **Autres minuteries** : l'hôte obtient son code en 8 s (sinon « le serveur des codes ne répond
+  pas ») ; l'offre vit jusqu'à l'expiration du ticket (15 min), son retrait par la personne, ou
+  `T_pair` ; celui qui rejoint abandonne 30 s après avoir tapé le code. Ni l'un ni l'autre ne
+  réessaie un échange : un code sert une fois, un nouvel essai demande un nouveau code.
+- **Reconnexion** au serveur : non prévue ; une coupure finit l'échange en erreur (le code est
+  perdu, on en demande un nouveau).
+- **Envois croisés** : les deux appareils envoient `pake` sans s'attendre ; celui qui rejoint
+  envoie `version` et Key dès `K` connue ; aucune autre course n'existe (chaque phase numérique a
+  un seul émetteur).
+
+#### 8.4.4 Erreurs
+
+| Situation | Hôte | Rejoint |
+|---|---|---|
+| trame du serveur au-delà d'une borne du §8.4.5 (taille, nombre, octets), ou JSON du serveur mal formé | ferme le WebSocket ; ErrRendezvous | ferme le WebSocket ; ErrRendezvous |
+| corps `pake` mal formé (pas de l'hexadécimal minuscule, pas un objet JSON à un membre `pake_v1` chaîne hexadécimale minuscule, `m` autre que 33 octets, `m[0] ≠ 0x53`, `m` égal au sien, ou `m[1:]` qui ne se décode pas en point d'Ed25519) d'un `side` bien formé, avant que le pair soit fixé : ignoré (et compté) ; après : aucune clé, donc aucun Abort | `errory` ; ErrMalformed | `errory` ; ErrMalformed |
+| `version` ne s'ouvre pas (mauvais code, ou serveur qui altère) | `scary` ; « mauvais code » (ErrWrongCode) | `scary` ; « mauvais code » (ErrWrongCode) |
+| corps de phase `"0"` ou `"1"` du pair qui ne s'ouvre pas sous `Kp` (alors que `version` s'est ouvert) | Abort Invalid (avant Sealed seulement ; après Sealed : `errory` sans rien envoyer) ; ErrMalformed | Abort Invalid ; ErrMalformed |
+| version incompatible (v1, ou autre) | Abort Update ; « mettez à jour » (ErrNeedsUpdate) | Abort Update ; « mettez à jour » (ErrNeedsUpdate) |
+| corps ou `M` mal formé, phase en double avec un autre corps, phase numérique au-delà de celles du §8.4.2, plus de 8 messages | Abort Invalid (avant Sealed seulement) ; ErrMalformed | Abort Invalid ; ErrMalformed |
+| Key refusée (§8.4.2 : contrôle de FIPS 203 §7.2, `pk_X` ≥ p, secret X25519 nul) | Abort Invalid ; ErrMalformed ; rien n'est scellé | — |
+| Sealed qui ne s'ouvre pas sous HPKE (clé, `enc`, `ct`, `T` ou PSK différents) | — | Abort Invalid ; ErrSealedTicket ; aucun ticket rendu |
+| ticket ouvert mais bourrage ou texte refusés (§8.2, §8.3) | — | Abort Invalid ; ErrMalformed |
+| Abort reçu | Update : ErrNeedsUpdate ; Invalid : ErrMalformed | idem |
+| `T_pair` écoulé (§8.4.3) | `errory`, sans Abort après Sealed ; ErrPeerSilent | — |
+| délai de celui qui rejoint (30 s), coupure | — | fin sans ticket |
+
+- Un message rejoué (même côté, même phase, **même** corps) est ignoré (et compté) ; le même côté
+  et la même phase avec un **autre** corps est mal formé.
+- Celui qui rejoint **NE DOIT** rendre un ticket à l'application qu'une fois `V_h` accepté, Sealed
+  ouvert et le ticket décodé (§8.3) ; rien de ce qu'apporte un message refusé n'est gardé.
+
+#### 8.4.5 Bornes et débit
+
+- **Serveur** (le client lit lui-même le WebSocket ; rien n'est gardé au-delà de ce que l'état du
+  §8.4.3 demande) : une trame **≤ 8192 octets** (limite de lecture du WebSocket ; la plus grande
+  trame légitime, l'événement `message` d'un Sealed, en fait moins de 4700) ; au plus **64 trames**
+  et **65 536 octets** reçus du serveur par échange, **toutes** sortes comptées (`welcome`, `ack`,
+  `allocated`, `claimed`, `message` des deux côtés et échos compris, `released`, `closed`, `pong`,
+  `error`, inconnues). Au-delà : fermeture du WebSocket, ErrRendezvous.
+- **Corps** (caractères hexadécimaux) : `pake` ≤ 256 ; `version` ≤ 2 × (40 + 1024) = 2128 ; `"0"` de
+  celui qui rejoint = 2 × (40 + 1217) = 2514 ; `"0"` de l'hôte = 2 × (40 + 2161) = 4402 (ou 84 pour
+  un Abort) ; `"1"` ≤ 2 × (40 + 2) = 84.
+- **Messages** : au plus **8** messages de boîte d'un autre `side` que le sien par échange (§8.4.1 :
+  pair, troisième client, `side` mal formé, phases ignorées et rejeux compris) ; au-delà : mal formé.
+- **Essais** : un code, un essai ; une offre à la fois par ticket. Une attaque active réussit avec
+  une chance sur 16 777 216 (trois mots de 256) par échange qu'elle consomme, et chaque échec se
+  voit (« mauvais code »).
+
+#### 8.4.6 Sécurité et confidentialité
+
+- **Authentification** : SPAKE2 ; un attaquant actif (le serveur compris) n'a qu'**un** essai par
+  code. La clé X-Wing est chiffrée sous `K` : le serveur ne peut pas la remplacer sans connaître
+  `K`.
+- **Confidentialité du ticket** : chiffrements emboîtés sous des clés indépendantes (`Kp` de
+  SPAKE2 dehors, HPKE X-Wing dedans), et la clé d'HPKE dépend aussi de `K` (mode PSK) : casser
+  SPAKE2 seul, ou X-Wing seul, ne l'ouvre pas ; X-Wing lui-même reste sûr tant que ML-KEM-768
+  **ou** X25519 l'est.
+- **Résiduel accepté : un intermédiaire actif qui casse SPAKE2 pendant l'échange.** Un attaquant
+  qui casse SPAKE2 **en temps réel** (calculateur quantique, et le code retrouvé dans la fenêtre
+  de l'échange) se met au milieu : il donne sa propre clé X-Wing à l'hôte, ouvre le ticket, puis le
+  rescelle sous la vraie clé de celui qui rejoint avec la bonne `T` et la bonne PSK (il connaît
+  tout). **Ni celui qui rejoint ni l'hôte ne le voient** pendant l'échange : seul un Redeem refusé
+  ensuite (`1 Invalid`, l'attaquant ayant consommé le ticket le premier, §8.2) le montre, et
+  l'hôte voit alors un membre qu'il n'attendait pas. Il n'existe pas de PAKE post-quantique
+  normalisé ni d'implémentation à reprendre (plan PQ1 §1, draft-vos-cfrg-pqpake) ; réexaminer
+  quand il y en aura une.
+- **Résiduel accepté : dépense des codes sur le serveur public.** N'importe quel client peut
+  lister les numéros de l'`AppID` sur le serveur public, réclamer chacun et y tenter un mot de
+  passe : chaque code est consommé (l'hôte voit « mauvais code » et en demande un nouveau) et
+  chaque essai a une chance sur 16 777 216 (codes de trois mots, décision D8) de réussir, donc
+  d'obtenir le ticket et d'être admis sans accord d'une personne (IV-1). Parades : la personne qui
+  invite voit chaque échec (et un code qui échoue n'est jamais réutilisé) ; un serveur de
+  rendez-vous à soi.
+- **Liaison** : `T` lie le scellé aux deux côtés, aux deux messages SPAKE2, au numéro et à la clé :
+  un scellé d'un autre échange, ou une clé échangée par quelqu'un qui ne connaît pas `K`, ne
+  s'ouvre pas (ErrSealedTicket).
+- **SPAKE2 de la pile** : `salsa.debian.org/vasudev/gospake2` (dernière version, 2021, celle de
+  wormhole-william v1.0.8) encode environ un élément sur 256 sur 31 octets au lieu de 32 ; elle
+  échoue au vecteur « key » de `protocol/testdata/spake2-python.json` (mesuré le 2026-12-05) et
+  n'obtiendrait pas la `K` de python-spake2 environ une fois sur 256. Le correctif (`FillBytes` sur
+  32 octets, commit `f4634821` de wormhole-william du 2026-11-08) n'existe que dans une copie
+  interne de wormhole-william, qu'on ne peut pas importer. inkwell **DOIT** calculer comme
+  python-spake2 : `internal/invite` utilise gospake2 par un `replace` de `go.mod` vers une copie
+  dans le dépôt (`third_party/gospake2`, licence MIT) qui porte ce correctif d'une ligne, et ses
+  tests passent les deux vecteurs (le correctif les fait passer, mesuré). Aucun appareil n'a
+  publié l'ancien calcul (pas de version publiée).
+- **Résiduel accepté : le premier `pake` fixe le pair.** Quelqu'un qui atteint le numéro avant
+  celui qui rejoint (le serveur, ou un client qui liste les numéros) envoie un `pake` valide : il
+  devient le pair, n'a qu'un essai (§8.4.5), et le vrai appareil est ignoré ; le code est perdu
+  (« mauvais code » chez l'hôte, délai chez celui qui rejoint), comme dans le résiduel suivant.
+- **Serveur** : il ne garde, de nos échanges, que ce que son protocole impose ; un serveur qui
+  inonde ou grossit ses trames est coupé par les bornes du §8.4.5, et le client ne garde aucune
+  trame au-delà de son état.
+- **Confidentialité** : le serveur voit l'`AppID`, le numéro, les deux `side`, l'adresse IP de
+  chaque appareil (son message `welcome` la renvoie), les tailles (toutes fixes pour Key et
+  Sealed) et l'horaire ; la liaison TLS cache le reste à un observateur du réseau.
+- Aucun octet de `K`, de la PSK, de la graine X-Wing, du ticket ni du code n'est journalisé.
+
+#### 8.4.7 Compatibilité
+
+L'`AppID` change (`v1` → `v2`) : les deux versions ne partagent aucun code. Un client de
+magic-wormhole ordinaire (ou un appareil qui annoncerait une autre version) qui utiliserait
+l'`AppID` v2 est refusé à la phase `version` : l'appareil inkwell rend ErrNeedsUpdate et envoie
+Abort Update (que ce client ne sait pas lire : il échoue de son côté). Une future version **DOIT**
+changer l'`AppID` et la valeur de `"inkwell-invite"`.
+
+#### 8.4.8 Conformité
+
+Vecteurs : `invite.json`, décodeurs `invite_v2_code` (`input_hex` : le code, en octets ASCII ;
+`expect` : `nameplate` et `word_bytes`, les octets des trois mots, ou `error` : `malformed`),
+`invite_v2_pake` (`context.own_pake_hex` : le `m` envoyé ;
+`input_hex` : le corps, en octets ASCII ; `expect` : `pake_hex`, ou `error` : `malformed`),
+`invite_v2_transcript` (`context` : `nameplate`, `side_host`, `side_joiner`, `pake_host_hex`,
+`pake_joiner_hex`, `public_key_hex` ; `expect` : `transcript_hex`), `invite_v2_version` (`input_hex` :
+`V` ; `expect.error` si refus : `update` ou `malformed`), `invite_v2_key` (`input_hex` : `M` de phase
+`"0"` reçu par l'hôte ; `expect` : `public_key_hex`, ou `error` : `malformed`), `invite_v2_sealed`
+(`context` : `seed_hex` (graine X-Wing de celui qui rejoint), `transcript_hex`, `k_hex` (la clé
+SPAKE2 `K`) ; `input_hex` : `M` de phase `"0"` reçu par celui qui rejoint ; `expect` : `ticket_text`,
+ou `error` : `sealed` ou `malformed`), `invite_v2_end` (`input_hex` : `M` de phase `"1"` reçu par
+l'hôte, ou de phase `"0"` quand c'est un Abort ; `context.side` : `host` | `joiner`, celui qui
+reçoit ; `expect.result` : `done`, `update` ou `invalid`, ou `error` : `malformed`). Les scellés
+sont produits d'après ce texte (`protocol/cmd/vectors`, aléa fixé) ; leur X-Wing est vérifié
+contre les vecteurs de draft-connolly-cfrg-xwing-kem-11 (annexe C), leur calendrier de clés
+contre le vecteur `mode_psk` de RFC 9180 (CFRG), et le même encapsulat scellé en mode de base
+s'ouvre avec `crypto/hpke` de Go (qui n'a pas de mode PSK). La couche magic-wormhole (SPAKE2,
+`Kp`, secretbox) est reprise telle quelle ; SPAKE2 se vérifie contre les deux échanges de
+python-spake2 0.9 de `protocol/testdata/spake2-python.json` (un élément à octet de poids fort nul
+dans `K`, un dans `m`) ; le reste se prouve par l'échange avec le client de
+wormhole-william (test « version 1 refusée », §8.4.7), pas un vecteur. Décodeurs fuzzés : chacun
+de ceux-ci, et la lecture des trames du serveur.
+
+#### 8.4.9 Modèle
+
+La suite de messages est linéaire pour chaque rôle (§8.4.3), mais les deux machines, un serveur
+qui retient, rejoue, échange des messages entre deux échanges ou y glisse un client v1, le ticket
+à usage unique et les minuteries forment un état partagé : [tla/InvitationCode.tla](tla/InvitationCode.tla)
+(README « InvitationCode ») le vérifie, à côté de [tla/Invitation.tla](tla/Invitation.tla) qui
+suppose déjà qu'un appareil hostile détient le texte du ticket (le canal du code ne lui donne donc
+rien de plus). Cryptographie symbolique ; deux niveaux d'attaquant : `K` cassée après l'échange
+(enregistrer puis déchiffrer), `K` cassée pendant (le résiduel du §8.4.6, montré par un témoin et
+non affirmé). Propriétés : le ticket ne va qu'à celui qui tient la clé scellée dans cet échange
+(C1), rien après un Abort (C2), rien à une autre version (C3), un ticket et un échange par code
+(C4, C5), un seul corps par phase, donc pas d'Abort de l'hôte après Sealed (C6), un scellé ne
+s'ouvre que dans son échange (C7), tout échange finit et un échange honnête aboutit (L1, L2).
+Chaque propriété a un mutant détecté ; retirer `pk` de `T`, ou la PSK seule, ne change rien dans
+le modèle symbolique (vérifié) : leur garde est la couche des vecteurs.
 
 ### 8.5 `/inkwell/linkprobe/1.0.0` : sonde de perte d'un lien ([ADR 0036])
 
@@ -2775,6 +3070,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | attestations en attente de leur signataire | 2 périodes | par pair livreur | oubli | réconciliation |
 | refus notés (règle H) | 1 drapeau par (pair, document admis) ; `history-request` ≤ 1 par (pair, document) et par 60 s | par pair | — | page d'historique |
 | ticket | 1024 caractères ; 15 min ; usage unique | — | refus | nouveau ticket |
+| rendez-vous d'invitation v2 (§8.4) | code en 8 s ; offre ≤ 15 min ; rejoindre ≤ 30 s ; pair silencieux 30 s (`T_pair`) ; trame du serveur ≤ 8192 o, 64 trames et 65 536 o par échange ; corps `pake` ≤ 256, `version` ≤ 2128, `"0"` 2514 (rejoint) et 4402 (hôte), `"1"` ≤ 84 caractères hexadécimaux ; 8 messages lus par échange ; un essai par code | par échange | fermeture (ErrRendezvous) ou Abort Invalid, échange fini | nouveau code |
 
 ### 16.2 Webview (couche dépôt)
 
@@ -2882,7 +3178,8 @@ Selon [RFC 6973] :
   `Hello` du salon révèle le nom de la machine et le titre du projet. La découverte locale se
   désactive.
 - **Ticket** : il contient le `ProjectID`, le PeerID et les adresses de l'hôte ; il se
-  partage comme un mot de passe. Le serveur Wormhole public voit un code et un horaire.
+  partage comme un mot de passe. Le serveur Wormhole public voit le numéro du code, les deux
+  `side`, l'adresse IP de chaque appareil, des tailles fixes et l'horaire, jamais le ticket (§8.4.6).
 - **Entre membres** : HELLO révèle le `ProjectID` ; attestations et tuples d'auteur révèlent
   l'heure et le volume des modifications ; la présence, curseur et nom affiché. Rien ne sort
   du projet.
@@ -2972,6 +3269,14 @@ doit tenir dans le budget des ignorables (§8.5.4 : un par message critique, plu
 ne demande au lecteur que de la sauter, sans état ni réponse ; plus bavarde, ou exigeant un
 traitement, elle prend une majeure.
 
+### 20.9 Invitation par code (§8.4)
+
+`AppID` : `inkwell.app/invite/v2` (`inkwell.app/invite/v1` retiré, bloc PQ1e). `app_versions` :
+`"inkwell-invite": 2`. Messages `M` : `0x01` Key · `0x02` Sealed · `0x03` Done · `0x04` Abort ;
+raisons d'Abort : `1` Update · `2` Invalid. Suite HPKE : (`0x647A`, `0x0001`, `0x0002`), mode PSK `0x01`. Étiquettes :
+`"inkwell/invite/v2"` (info d'HPKE et `psk_id`), `"inkwell/invite/v2/transcript"` (transcription),
+`"inkwell/invite/v2/psk"` (dérivation de la PSK). Serveur par défaut : `wss://relay.magic-wormhole.io/v1`.
+
 ## 21. Conformité, vecteurs et modèle
 
 - **Vecteurs.** Les fichiers [vectors/](vectors/) sont normatifs :
@@ -3035,7 +3340,9 @@ traitement, elle prend une majeure.
   `listing_op+verify`, `final_ack+verify`, `listing_admit` (`objects.json`), `guard_schema`,
   `repo_message`, `bridge_envelope` (interne), `linkprobe_message`, `linkprobe_prober`,
   `linkprobe_responder`, `linkprobe_host`, `linkprobe_pto`, `linkprobe_level` (`linkprobe.json`, portée `transport`),
-  `file_genesis`, `index_genesis` (`filegenesis.json`, §4.10.1).
+  `file_genesis`, `index_genesis` (`filegenesis.json`, §4.10.1), `invite_v2_code`, `invite_v2_pake`, `invite_v2_transcript`,
+  `invite_v2_version`, `invite_v2_key`, `invite_v2_sealed`, `invite_v2_end` (`invite.json`, §8.4.8,
+  portée `transport`).
 - **Matrice de compatibilité** (N14) : `compat.json` (session) et `repo.json#compat-*`
   (couche dépôt) disent ce qu'un décodeur 2.0 fait d'octets d'une mineure future ou d'une
   autre majeure (extension ignorée, « à comprendre » refusé, rétrogradation détectée, GREASE
@@ -3080,7 +3387,7 @@ manque une pièce ; on n'écrit une couche à nous que si rien ne convient, avec
 | Liste des membres, rôles | MLS [RFC 9420] ; Keyhive (Ink & Switch, alpha) ; p2panda-auth 0.7 | **garder la liste signée** ; reprendre des idées | MLS exige un ordre total des commits (service de distribution), incompatible avec l'édition hors ligne sans serveur, et traite des clés de groupe, pas des droits ; Keyhive (niveaux read/edit/relay/admin, graphe de délégations, E2EE) est la cible la plus proche mais en alpha et sans implémentation Go ; p2panda-auth (CRDT d'ops, « strong removal ») ressemble à notre pli mais son API n'est pas stable et il est en Rust. À réexaminer quand Keyhive sera stable (le niveau « relay » est une idée à reprendre) |
 | Anti-entropie des ensembles signés | réconciliation par intervalles (RBSR, negentropy NIP-77), échange de frontières (Hypercore, SSB) | **frontières** (existant, §6.1) | ensembles ≤ 8192, graphes : la frontière est plus simple ; RBSR si les ensembles plats grandissent |
 | Blobs et modifications indivisibles | BLAKE3 + Bao (`lukechampine.com/blake3` v1.4.1), groupes de 16 Kio comme `bao-tree` d'iroh ; bitswap (IPFS) | **tel quel** (format) ; requêtes à nous (`bulk/2.0.0`, existant, étendu aux modifications indivisibles par leur racine, accord D1) | bitswap : blocs et CID SHA-256, plus lourd ; iroh-blobs : hors libp2p |
-| Invitation | magic-wormhole (ADR 0032) | **tel quel** | — |
+| Invitation | magic-wormhole (ADR 0032) ; HPKE [RFC 9180] avec X-Wing ([draft-ietf-hpke-pq-05]) | **serveur, SPAKE2 et phases tels quels ; scellé X-Wing à l'intérieur** (§8.4, PQ1e) | wormhole-william n'envoie qu'un message utile (texte ou fichier, puis accusé) : la clé de celui qui rejoint ne peut pas aller vers l'hôte ; PAKE post-quantique : brouillons seulement (draft-vos-cfrg-pqpake), sans implémentation |
 | Ticket | tickets iroh | **à nous** (existant) | pas de standard pour libp2p ; format figé (§8.3) |
 | Versionnement, extensibilité | [RFC 6709], [RFC 9413], [RFC 8701], [RFC 9368] | **méthodes reprises** | §1.4 |
 | Modèle formel | TLA+ / TLC | **tel quel** | §7.3 |
@@ -3166,6 +3473,12 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [TLA+]: https://lamport.azurewebsites.net/tla/book.html
 [Automerge format]: https://automerge.org/automerge-binary-format-spec/
 [Wormhole]: https://magic-wormhole.readthedocs.io/
+[RFC 5869]: https://www.rfc-editor.org/rfc/rfc5869.html
+[RFC 6455]: https://www.rfc-editor.org/rfc/rfc6455.html
+[RFC 9180]: https://www.rfc-editor.org/rfc/rfc9180.html
+[RFC 8259]: https://www.rfc-editor.org/rfc/rfc8259.html
+[draft-ietf-hpke-pq-05]: https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/05/
+[X-Wing]: https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/11/
 [ADR 0005]: ../adr/0005-trust-model-v1.md
 [ADR 0017]: ../adr/0017-member-list-seniority.md
 [ADR 0018]: ../adr/0018-signed-heads-write-control.md

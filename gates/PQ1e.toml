@@ -1,0 +1,447 @@
+# Frozen acceptance for PQ1e (the invitation by code, version 2: SPAKE2 of magic-wormhole kept for authentication,
+# and inside it the ticket sealed by HPKE under a fresh X-Wing key of the joiner, MLKEM768-X25519, so that a recorded
+# exchange stays closed if SPAKE2 or X25519 is broken later), written before the implementation. Plan:
+# docs/plans/2026-12-05-pq1-post-quantum.md, §2 slice PQ1e and decision D3; spec: docs/protocol/spec.md §8.4 (v2,
+# ten points), §16.1, §20.9, §21; ADR 0032 « Amendement PQ1e ». Tier: complete (bytes from a stranger, the
+# invitation's single-use state).
+# Research (2026-12-05):
+#   - wormhole-william v1.0.8 (pinned; last release 2025-03-30) sends one useful message per exchange (SendText: an
+#     offer, then the fixed answer « message_ack ok »); its client protocol (clientProtocol, derivePhaseKey) is not
+#     exported, so the joiner's key cannot travel to the host through it. Smallest change that keeps ADR 0032's
+#     boundary: run magic-wormhole's client protocol in internal/invite, with inkwell's own mailbox client (review 1
+#     below) and gospake2 (already wormhole-william's dependency); the wire format lives in protocol/invite.
+#   - X-Wing: draft-connolly-cfrg-xwing-kem-11 (ISE, 2026-09-23); in HPKE as MLKEM768-X25519, KEM 0x647A,
+#     draft-ietf-hpke-pq-05 (WG document, 2026-07-06): pk 1216, enc 1120, ss 32. Go 1.27.4 ships it as
+#     crypto/hpke.MLKEM768X25519 (pq.go: « a.k.a. X-Wing »), but crypto/hpke has no mode_psk (hpke.go: empty psk
+#     only), so the PSK of review 11 needs X-Wing and the key schedule from crypto/mlkem, crypto/ecdh, crypto/sha3
+#     and crypto/hkdf (protocol/testdata: draft-11 Appendix C and RFC 9180's CFRG mode_psk vector, both pinned by
+#     SHA-256 of their source).
+#   - gospake2 (salsa.debian.org, the version wormhole-william v1.0.8 uses) encodes about 1 point in 256 on 31 bytes
+#     (wormhole-william f4634821, 2026-11-08, fixed in its internal copy, unreleased): measured here, 0 failures in
+#     3000 Go-to-Go exchanges (both sides compute the same way); recorded as an interop-only deviation in §8.4.6.
+#   - No post-quantum PAKE to adopt (draft-vos-cfrg-pqpake only): an active attacker breaking SPAKE2 during the 15
+#     minutes stays a residual (§8.4.6).
+# Wire break: inkwell.app/invite/v1 is gone (no published release; the user accepted it, plan §2).
+# Security review of step 1 (security-auditor, 2026-12-05: crypto core sound, not ready to freeze), applied:
+#   1 wormhole-william's rendezvous.Client keeps every frame (<= 32 KiB) forever: inkwell owns the mailbox client
+#     and its WebSocket read loop (github.com/coder/websocket, SetReadLimit 8192, 64 frames and 65 536 bytes per
+#     exchange, every kind counted), default wss://relay.magic-wormhole.io/v1 (checked 2026-12-05: TLS 1.3,
+#     101 Switching Protocols, X25519MLKEM768 negotiated); 3 a live SPAKE2-breaking MITM is invisible to both sides,
+#     only a refused Redeem shows it; 4 T_pair = 30 s at the host, the joiner sends version + Key at once; 5 the host
+#     sends nothing after Sealed; 6 m[0] = 0x53, m_peer != m_own; 7 the peer's side, side's format, what counts
+#     toward the 8 messages; 8 the canonical integer 2; 9 code spending on the public server (residual; D8 decided:
+#     three-word codes, 1 in 16 777 216);
+#     10 X-Wing against draft-11 Appendix C, low-order and non-canonical X25519 vectors; 11 HPKE mode_psk with a PSK
+#     from K (Go's crypto/hpke has no PSK mode: X-Wing and the key schedule are built from crypto/mlkem, crypto/ecdh,
+#     crypto/sha3 and crypto/hkdf, checked against draft-11, RFC 9180's mode_psk vector and crypto/hpke in mode_base),
+#     the ticket padded to 1024 bytes (Sealed always 2161 bytes).
+# Cross-family review of §8.4 and this gate (2026-12-05: accept with changes), applied: (1) SPAKE2 is normatively
+#     python-spake2 0.9's computation, every element on 32 bytes; the latest gospake2 (2021) fails the « key » vector
+#     and passes with wormhole-william's one-line fix f4634821 (measured), so go.mod replaces it by third_party/gospake2
+#     carrying the fix; (2) the word list is protocol/invite/pgp-words.txt (SHA-256 pinned), vectors invite_v2_code;
+#     (3) the peer is fixed by the first valid pake (locking after authentication would give several guesses per
+#     code): DoS residual documented; (4) « refusé par SPAKE2 » replaced by « m[1:] decodes to an Ed25519 point »
+#     (vector pake-not-a-point); (5) a zero X25519 secret: vectors key-x25519-zero, -one, -order-8, enforced through
+#     TestInviteV2Vectors; also a phase "0"/"1" body failing under Kp is Abort Invalid (before Sealed).
+# Tests (named; red at step 1 because they do not exist):
+#   protocol/invite (pure codec, protocol/invite/wormhole.go):
+#     TestInviteV2Vectors                         every invite_v2_* case of vectors/invite.json through the reference
+#                                                 decoders of protocol/conformance (production code);
+#     TestSealTicketRoundTrip                     Seal then Open under the joiner's key, T and K gives the ticket back;
+#     TestOpenSealedRefusesTamperedKEMCiphertext  a byte of enc changed: ErrSealedTicket, no ticket;
+#     TestOpenSealedRefusesOtherTranscript        transcript binding: the Sealed of another exchange: ErrSealedTicket;
+#     TestOpenSealedNeedsK                        review 11: the X-Wing key without K (another PSK): ErrSealedTicket;
+#     TestDecodePakeRefusesReflectedOrUntagged    review 6: m equal to ours, or m[0] != 0x53: ErrMalformed;
+#     TestDecodeVersionNeedsCanonicalTwo          review 8: 2.0, 2e0, "2": ErrNeedsUpdate;
+#   internal/invite (I/O, internal/invite/wormhole.go and the mailbox client, over rendezvousservertest or a fake
+#   server for the bounds):
+#     TestWormholeV2RoundTrip                     a v2 invitation: the host offers, the joiner fetches the same
+#                                                 ticket, the host's done receives nil;
+#     TestWormholeV2RefusesV1Peer                 v1 refused, both ways, against wormhole-william's own client on the
+#                                                 v2 AppID: ErrNeedsUpdate on our side, and no ticket travels;
+#     TestWormholeV2WrongCode                     a wrong code: ErrWrongCode on both sides, the code is consumed;
+#     TestWormholeV2RefusesTamperedKEMCiphertext  a mailbox that knows K (a broken PAKE, test hook) flips a byte of
+#                                                 enc: the joiner gets ErrSealedTicket and no ticket;
+#     TestWormholeV2RejectsSwappedKey             swapped messages: that mailbox replaces the joiner's Key with its
+#                                                 own (or replays another exchange's Sealed): ErrSealedTicket;
+#     TestInviteV2SealsTicketUnderBothKeys        plan T8: the recorded Sealed body does not give the ticket with K
+#                                                 alone, nor with the X-Wing key alone; with both it does;
+#     TestWormholeV2RefusesReplayedPhase          a second, different body for a phase already read: ErrMalformed;
+#     TestMailboxFrameOverReadLimitCloses         review 1: a server frame of 8193 bytes closes the exchange:
+#                                                 ErrRendezvous;
+#     TestMailboxFrameCountCapped                 review 1: a 65th server frame (acks, pongs, unknown kinds): ErrRendezvous;
+#     TestMailboxByteBudgetCapped                 review 1: 65 537 bytes of frames, each under 8192: ErrRendezvous;
+#     TestDefaultRendezvousIsTLS                  review 1: the default URL is wss://relay.magic-wormhole.io/v1, and a
+#                                                 ws:// URL to a non-loopback host is refused;
+#     TestWormholeV2HostAbandonsSilentJoiner      review 4: a joiner that sends pake then nothing: the host's done is
+#                                                 ErrPeerSilent after T_pair (controlled clock), the offer is withdrawn;
+#     TestWormholeV2JoinerSendsKeyAtOnce          review 4: the joiner's version and Key reach the mailbox before the
+#                                                 host's version is delivered to it;
+#     TestWormholeV2HostSendsNothingAfterSealed   review 5: after Sealed, a malformed phase "1" (or silence) makes the
+#                                                 host close errory: ErrMalformed, and the mailbox holds no host
+#                                                 message after Sealed;
+#     TestWormholeV2RefusesReflectedPake          review 6: the server echoes our pake under another side: ErrMalformed;
+#     TestWormholeV2CountsEveryForeignMessage     review 7: a third side, ignored phases and identical replays count
+#                                                 toward the 8 messages: the 9th gives ErrMalformed;
+#     TestWormholeV2PeerSideIsFirstValidPake      review 7: a malformed side and a malformed pake before the real one
+#                                                 are ignored, the peer is the first valid pake's side;
+#     TestOfferCodeHasThreeWords                  decision D8: every code Offer returns (over many offers) is a
+#                                                 nameplate and three words of the PGP list, and Fetch refuses a
+#                                                 two-word code before any exchange: ErrMalformed;
+#   third_party/gospake2 (the replace target, its own module):
+#     TestSymmetricMatchesPythonWithZeroTopByte   cross-family review (1): python-spake2 0.9's two exchanges with a
+#                                                 zero top byte (in K, in m), from protocol/testdata/spake2-python.json;
+#   internal/app:
+#     TestJoinByCodeOverWormhole                  the join e2e by code: two real runtimes, the real v2 Wormhole
+#                                                 carrier on rendezvousservertest, the joiner becomes a member.
+# Netsim (pitfall PC1b, a block touching the invitation): scenario 1 (two real binaries behind NATs, joined by an
+# invitation through the lobby, then a direct link), one run, strict. Netsim runs with codes off
+# (INKWELL_RENDEZVOUS=off, frontend/e2e/instance.ts): the code path itself is proven by TestJoinByCodeOverWormhole and
+# by the smoke against the public server (plan §4), not by netsim.
+# Model (spec §8.4.9): docs/protocol/tla/InvitationCode.tla, a companion of Invitation.tla (which already gives a
+# hostile device the ticket's text), criterion formal: 26 runs, 36 s measured without the cache (2026-12-05, heavy.sh).
+# Not here: mutation of protocol/invite (`done` step 5), hybrid signatures (PQ1c-d).
+# Rule G-2: the block changes docs/protocol/spec.md, so the protocol module's tests run (criterion protocol).
+# Caps. Measured at step 1 on main at rest: lint 7 s, pregate 3 s, protocol 10 s, packages 50 s, netsim 6 + 13 s
+# (gates/PQ1e/STEP1.md). Not measurable yet (the code does not exist): named, fuzz, go-mutants; measured on the first
+# candidate, a time above half its cap re-splits the block, and a cap is never raised.
+# lint 30, pregate 60, docs 20, boundary 10, vectors 10 + 80, named 60 + 150 + 120 + 30, fuzz 6 x 85, go-mutants 600,
+# formal 85 (36 s measured), protocol 30, packages 100 + 200, netsim build 200 + run 400. Sum 2695 s of 2700 s
+# (rule G-1).
+raw_results = ["gates/PQ1e/*", "docs/plans/2026-12-05-pq1-post-quantum.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 30 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 60 mise run pregate'''
+
+[[criteria]]
+# The spec's §8.4 is the reviewed v2 text, §20.9 registers it, §21 names the decoders, CHANGES.md, ADR 0032 and the
+# plan (D8) record the block; no production code names the v1 AppID any more, and the named tests assert what they
+# claim (the sentinel of each refusal).
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+m = re.search(r"^### 8\.4 .*?(?=^### 8\.5 )", spec, re.S | re.M)
+sec = m.group(0) if m else ""
+for need in ('inkwell.app/invite/v2', '0x647A', 'HKDF-SHA256', 'AES-256-GCM', 'inkwell/invite/v2/transcript',
+             'mode PSK', 'inkwell/invite/v2/psk', '1024 octets', '2161 octets', 'wss://relay.magic-wormhole.io/v1',
+             '8192 octets', '64 trames', '65 536 octets', 'T_pair', "l'hôte n'envoie plus rien", 'm[0] = 0x53',
+             '^[0-9a-f]{10}$', 'Le côté du pair', 'lexème JSON `2`', 'Ni celui qui rejoint ni l\'hôte ne le voient',
+             'dépense des codes', '^[0-9]+(-[a-z]+){3}$', 'trois mots', '16 777 216',
+             'protocol/invite/pgp-words.txt', 'cacd83bea851532c0fed1202da82620791f2e08c858cb5c56ab61d449befa404',
+             'spake2-python.json', 'third_party/gospake2', 'python-spake2 0.9', 'exactement 32 octets',
+             'le premier `pake` fixe le pair', 'se décoder en point', 'ne s\'ouvre pas sous `Kp`', '0x01 Key', '0x02 Sealed', '0x03 Done', '0x04 Abort',
+             'ErrWrongCode', 'ErrNeedsUpdate', 'ErrSealedTicket', 'ErrRendezvous', 'ErrPeerSilent',
+             '#### 8.4.3', '#### 8.4.4', '#### 8.4.5', '#### 8.4.6', '#### 8.4.7', '#### 8.4.8', '#### 8.4.9', 'DOIT'):
+    if need not in sec:
+        bad.append(f"spec.md §8.4 lacks {need!r}")
+if "refusé par SPAKE2" in sec:
+    bad.append("spec.md §8.4 still says « refusé par SPAKE2 » (undefined)")
+if not re.search(r"^### 20\.9 .*\n(?:.*\n){0,4}.*inkwell\.app/invite/v2", spec, re.M):
+    bad.append("spec.md §20.9 does not register the v2 AppID")
+for d in ("invite_v2_code", "invite_v2_pake", "invite_v2_transcript", "invite_v2_version", "invite_v2_key", "invite_v2_sealed", "invite_v2_end"):
+    if spec.count(d) < 2:
+        bad.append(f"spec.md: decoder {d} not both specified (§8.4.8) and listed (§21)")
+changes = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+if not re.search(r"^# Bloc PQ1e\b.*?X-Wing.*?mode PSK", changes, re.S | re.M):
+    bad.append("CHANGES.md: no « # Bloc PQ1e » section naming X-Wing and the PSK mode")
+adr = pathlib.Path("docs/adr/0032-canal-invitation-wormhole.md").read_text()
+if "Amendement PQ1e" not in adr or "mailboxMsgs" not in adr:
+    bad.append("ADR 0032: no « Amendement PQ1e » recording the own mailbox client")
+if not re.search(r"^\| D8 \|", pathlib.Path("docs/plans/2026-12-05-pq1-post-quantum.md").read_text(), re.M):
+    bad.append("plan: no decision D8 (three-word codes)")
+for root in ("internal", "cmd", "protocol"):
+    for p in pathlib.Path(root).rglob("*.go"):
+        if not p.name.endswith("_test.go") and "inkwell.app/invite/v1" in p.read_text():
+            bad.append(f"{p} still names the v1 AppID")
+tests = {}
+for d in ("protocol/invite", "internal/invite", "internal/app"):
+    tests[d] = "".join(p.read_text() for p in pathlib.Path(d).glob("*_test.go"))
+def body(d, t):
+    m = re.search(rf"func {t}\(t \*testing\.T\) \{{(.*?)\n\}}", tests[d], re.S)
+    return m.group(1) if m else None
+def asserts(b, sentinel):
+    return re.search(rf"errors\.Is\([^\n]*?,\s*(?:\w+\.)?{sentinel}\)", b) is not None
+want = {
+    ("protocol/invite", "TestOpenSealedRefusesTamperedKEMCiphertext"): "ErrSealedTicket",
+    ("protocol/invite", "TestOpenSealedRefusesOtherTranscript"): "ErrSealedTicket",
+    ("protocol/invite", "TestOpenSealedNeedsK"): "ErrSealedTicket",
+    ("protocol/invite", "TestDecodePakeRefusesReflectedOrUntagged"): "ErrMalformed",
+    ("protocol/invite", "TestDecodeVersionNeedsCanonicalTwo"): "ErrNeedsUpdate",
+    ("internal/invite", "TestWormholeV2RefusesV1Peer"): "ErrNeedsUpdate",
+    ("internal/invite", "TestWormholeV2WrongCode"): "ErrWrongCode",
+    ("internal/invite", "TestWormholeV2RefusesTamperedKEMCiphertext"): "ErrSealedTicket",
+    ("internal/invite", "TestWormholeV2RejectsSwappedKey"): "ErrSealedTicket",
+    ("internal/invite", "TestWormholeV2RefusesReplayedPhase"): "ErrMalformed",
+    ("internal/invite", "TestMailboxFrameOverReadLimitCloses"): "ErrRendezvous",
+    ("internal/invite", "TestMailboxFrameCountCapped"): "ErrRendezvous",
+    ("internal/invite", "TestMailboxByteBudgetCapped"): "ErrRendezvous",
+    ("internal/invite", "TestWormholeV2HostAbandonsSilentJoiner"): "ErrPeerSilent",
+    ("internal/invite", "TestWormholeV2HostSendsNothingAfterSealed"): "ErrMalformed",
+    ("internal/invite", "TestWormholeV2RefusesReflectedPake"): "ErrMalformed",
+    ("internal/invite", "TestWormholeV2CountsEveryForeignMessage"): "ErrMalformed",
+}
+for (d, t), sentinel in want.items():
+    b = body(d, t)
+    if b is None or not asserts(b, sentinel):
+        bad.append(f"{d}: {t} absent, or no errors.Is(…, {sentinel}) assertion")
+for d, t in (("protocol/invite", "TestInviteV2Vectors"), ("protocol/invite", "TestSealTicketRoundTrip"),
+             ("internal/invite", "TestWormholeV2RoundTrip"), ("internal/invite", "TestInviteV2SealsTicketUnderBothKeys"),
+             ("internal/invite", "TestDefaultRendezvousIsTLS"), ("internal/invite", "TestWormholeV2JoinerSendsKeyAtOnce"),
+             ("internal/invite", "TestWormholeV2PeerSideIsFirstValidPake"), ("internal/invite", "TestOfferCodeHasThreeWords"),
+             ("internal/app", "TestJoinByCodeOverWormhole")):
+    if body(d, t) is None:
+        bad.append(f"{d}: {t} absent")
+b = body("internal/invite", "TestOfferCodeHasThreeWords") or ""
+if "ErrMalformed" not in b:
+    bad.append("TestOfferCodeHasThreeWords does not check that a two-word code is refused (ErrMalformed)")
+b = body("internal/invite", "TestDefaultRendezvousIsTLS") or ""
+if "wss://relay.magic-wormhole.io/v1" not in b:
+    bad.append("TestDefaultRendezvousIsTLS does not check wss://relay.magic-wormhole.io/v1")
+b = body("internal/app", "TestJoinByCodeOverWormhole") or ""
+if "rendezvousservertest" not in tests["internal/app"] or "memCarrier" in b:
+    bad.append("TestJoinByCodeOverWormhole does not use the real Wormhole carrier on rendezvousservertest")
+sys.exit(f"PQ1e docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# ADR 0032's boundary, map-style: in production code only internal/invite imports gospake2, the WebSocket client and
+# wormhole-william (the last one for tests only now: no production file imports it, neither its one-message client
+# nor its rendezvous.Client, which keeps every frame); internal/invite sets the read limit and defaults to the wss://
+# URL; protocol/invite does no I/O and builds X-Wing and the mode_psk schedule from the standard library.
+id = "boundary"
+command = '''timeout -k 10 10 python3 -I - <<'PY'
+import pathlib, sys
+bad = []
+owned = ("github.com/psanford/wormhole-william", "salsa.debian.org/vasudev/gospake2", "github.com/coder/websocket",
+         "nhooyr.io/websocket")
+for root in ("internal", "cmd", "protocol"):
+    for p in pathlib.Path(root).rglob("*.go"):
+        if p.name.endswith("_test.go"):
+            continue
+        s = p.read_text()
+        for imp in owned:
+            if f'"{imp}' in s and p.parent != pathlib.Path("internal/invite"):
+                bad.append(f"{p} imports {imp}")
+inv = "".join(p.read_text() for p in pathlib.Path("internal/invite").glob("*.go") if not p.name.endswith("_test.go"))
+for need in ('"salsa.debian.org/vasudev/gospake2"', '"github.com/coder/websocket"', "SetReadLimit(",
+             "wss://relay.magic-wormhole.io/v1"):
+    if need not in inv:
+        bad.append(f"internal/invite production code lacks {need}")
+if '"github.com/psanford/wormhole-william' in inv:
+    bad.append("internal/invite production code still imports wormhole-william (its clients keep frames unbounded)")
+gomod = pathlib.Path("go.mod").read_text()
+if "salsa.debian.org/vasudev/gospake2 => ./third_party/gospake2" not in gomod:
+    bad.append("go.mod does not replace gospake2 by ./third_party/gospake2")
+aff = pathlib.Path("third_party/gospake2/ed25519group/affine.go")
+if not aff.exists() or "FillBytes(make([]byte, 32))" not in aff.read_text():
+    bad.append("third_party/gospake2 does not carry the 32-byte encoding fix (wormhole-william f4634821)")
+w = pathlib.Path("protocol/invite/wormhole.go")
+if not w.exists():
+    bad.append("protocol/invite/wormhole.go is absent")
+else:
+    s = w.read_text()
+    for need in ('"crypto/mlkem"', '"crypto/ecdh"', '"crypto/sha3"', '"crypto/hkdf"', "inkwell/invite/v2/psk"):
+        if need not in s:
+            bad.append(f"protocol/invite/wormhole.go lacks {need}")
+    for imp in ('"net"', '"net/http"', '"os"', "wormhole-william", "gospake2", "websocket"):
+        if imp in s:
+            bad.append(f"protocol/invite/wormhole.go imports {imp}")
+sys.exit(f"PQ1e boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The vectors are the ones frozen with this gate (SHA-256 of the invite_v2_* cases, canonical JSON, without
+# « enforce »), every one is enforced from step 3 (so the CI's TestCorpus runs them), and they pass: the references
+# (X-Wing against draft-11, the key schedule against RFC 9180's mode_psk vector, TestInviteV2CryptoVectors), the
+# production decoders (TestInviteV2Vectors, TestCorpus), and the generator still regenerates the committed corpus.
+id = "vectors"
+command = '''set -eu
+timeout -k 10 10 python3 -I - <<'PY'
+import hashlib, json, sys
+d = json.load(open("protocol/vectors/invite.json"))
+vs = [v for v in d["vectors"] if v.get("decoder", "").startswith("invite_v2_")]
+canon = "\n".join(json.dumps({k: x for k, x in v.items() if k != "enforce"}, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")) for v in vs)
+got = hashlib.sha256(canon.encode()).hexdigest()
+bad = []
+if len(vs) != 80 or got != "81ab330726f34b255620bcae7d0d26f9761535755347c27e1f33e3e4bc004b93":
+    bad.append(f"the invite_v2 vectors changed: {len(vs)} cases, SHA-256 {got}")
+bad += [f"{v['id']}: enforce {v.get('enforce')!r}, want 'step-3'" for v in vs if v.get("enforce") != "step-3"]
+src = {"protocol/testdata/spake2-python.json": "8d829d8795bb13fa1e9bdcd12f4f5e2ad7d12b9eacecc4de02897a32361bf86a",
+       "protocol/invite/pgp-words.txt": "cacd83bea851532c0fed1202da82620791f2e08c858cb5c56ab61d449befa404",
+       "protocol/testdata/xwing-draft11.json": "67ed8fd0d43afc90e542fb13f5fff1488dcc877cfc85a6370b7890230c07c7ed", "protocol/testdata/hpke-rfc9180-psk.json": "35647ef80f51cb05d929b3fd3fcc66d2b4738321d11423ae4c5b51dab7ffa4d0"}
+for f, h in src.items():
+    if hashlib.sha256(open(f, "rb").read()).hexdigest() != h:
+        bad.append(f"{f} changed")
+sys.exit(f"PQ1e vectors: {bad}" if bad else 0)
+PY
+cd protocol
+names='TestInviteV2Vectors TestXWingMatchesDraft11 TestKeyScheduleMatchesRFC9180PSK TestInviteV2CryptoVectors TestGenerateMatchesCommittedCorpus TestCorpus'
+out=$(timeout -k 10 80 ../scripts/heavy.sh go test -count=1 -v -run "^($(echo $names | tr ' ' '|'))\$" ./invite/ ./cmd/vectors/ ./conformance/ 2>&1) || { echo "$out" | tail -40; exit 1; }
+for t in $names; do
+  echo "$out" | grep -q -- "^--- PASS: $t " || { echo "$out" | tail -40; echo "$t did not pass"; exit 1; }
+done
+n=$(echo "$out" | grep -c -- "^    --- PASS: TestCorpus/invite.json/invite-v2-")
+test "$n" -eq 80 || { echo "TestCorpus enforced $n invite-v2 cases of 80"; exit 1; }'''
+
+[[criteria]]
+# The named tests under the race detector, three times each (real rendezvous server or a fake one for the bounds,
+# controlled clock for T_pair, real nodes for the app test).
+id = "named"
+command = '''set -u
+pi='TestInviteV2Vectors TestSealTicketRoundTrip TestOpenSealedRefusesTamperedKEMCiphertext TestOpenSealedRefusesOtherTranscript TestOpenSealedNeedsK TestDecodePakeRefusesReflectedOrUntagged TestDecodeVersionNeedsCanonicalTwo'
+ii='TestWormholeV2RoundTrip TestWormholeV2RefusesV1Peer TestWormholeV2WrongCode TestWormholeV2RefusesTamperedKEMCiphertext TestWormholeV2RejectsSwappedKey TestInviteV2SealsTicketUnderBothKeys TestWormholeV2RefusesReplayedPhase TestMailboxFrameOverReadLimitCloses TestMailboxFrameCountCapped TestMailboxByteBudgetCapped TestDefaultRendezvousIsTLS TestWormholeV2HostAbandonsSilentJoiner TestWormholeV2JoinerSendsKeyAtOnce TestWormholeV2HostSendsNothingAfterSealed TestWormholeV2RefusesReflectedPake TestWormholeV2CountsEveryForeignMessage TestWormholeV2PeerSideIsFirstValidPake TestOfferCodeHasThreeWords'
+ai='TestJoinByCodeOverWormhole'
+pat() { echo "^($(echo $1 | tr ' ' '|'))\$"; }
+o1=$(cd protocol && timeout -k 10 60 ../scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$pi")" ./invite/ 2>&1); r1=$?
+o2=$(timeout -k 10 150 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$ii")" ./internal/invite/ 2>&1); r2=$?
+o3=$(timeout -k 10 120 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$ai")" ./internal/app/ 2>&1); r3=$?
+o4=$(cd third_party/gospake2 && timeout -k 10 30 ../../scripts/heavy.sh go test -count=3 -v -run '^TestSymmetricMatchesPythonWithZeroTopByte$' . 2>&1); r4=$?
+grep -q 'spake2-python.json' third_party/gospake2/*_test.go || { echo "the SPAKE2 test does not read protocol/testdata/spake2-python.json"; exit 1; }
+out="$o1
+$o2
+$o3
+$o4"
+echo "$out" | grep -E -- '^--- (PASS|FAIL)|^(ok|FAIL)\s' | tail -80
+test "$r1" -eq 0 && test "$r2" -eq 0 && test "$r3" -eq 0 && test "$r4" -eq 0 || exit 1
+for t in $pi $ii $ai TestSymmetricMatchesPythonWithZeroTopByte; do
+  n=$(echo "$out" | grep -c -- "^--- PASS: $t ")
+  test "$n" -eq 3 || { echo "$t passed $n times of 3"; exit 1; }
+done'''
+
+[[criteria]]
+# Every new decoder fuzzed for 60 s (a crash or a hang fails; the seed corpus includes the vectors' inputs), the
+# server's frames included. A run that fuzzed nothing (no such target: « no fuzz tests to fuzz », exit 0) is a
+# failure: each run must report elapsed fuzzing time.
+id = "fuzz"
+command = '''set -u
+fz() { out=$("$@" 2>&1); rc=$?; echo "$out" | tail -3
+       test "$rc" -eq 0 && echo "$out" | grep -q 'fuzz: elapsed: [0-9]' && ! echo "$out" | grep -q 'no fuzz tests to fuzz' || { echo "FAIL: $*"; exit 1; }; }
+cd protocol
+fz timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzDecodePakeBody$' -fuzztime 60s ./invite/
+fz timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzDecodeVersion$' -fuzztime 60s ./invite/
+fz timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzDecodeKeyMessage$' -fuzztime 60s ./invite/
+fz timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzOpenSealedTicket$' -fuzztime 60s ./invite/
+fz timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzDecodeEndMessage$' -fuzztime 60s ./invite/
+cd ..
+fz timeout -k 10 85 ./scripts/heavy.sh go test -run '^$' -fuzz '^FuzzMailboxFrames$' -fuzztime 60s ./internal/invite/'''
+
+[[criteria]]
+# Go mutants from internal/invite/pq1e.mutants.toml (format of internal/project/ed1.mutants.toml: id, rule, file,
+# anchor found exactly once, a different replacement), one per rule, each killed by its named test failing in its own
+# `go test -json` events (a build failure or a timeout is no catch):
+#   M1 T leaves out the joiner's key (§8.4.2);            M2 OpenSealed ignores T in info (§8.4.2);
+#   M3 the version check accepts any app_versions;        M4 the host seals before accepting V_r (§8.4.3);
+#   M5 the joiner returns the ticket before accepting V_h; M6 a phase "0" leaves without the secretbox under Kp;
+#   M7 a second, different body for a phase replaces it;  M8 the frame count is not capped (§8.4.5);
+#   M9 no read limit on the WebSocket (§8.4.5);           M10 no T_pair at the host (§8.4.3);
+#   M11 mode_base instead of mode_psk (§8.4.1);           M12 a reflected pake (m equal to ours) is taken (§8.4.2);
+#   M13 the SPAKE2 encoding fix reverted (Bytes() instead of 32 bytes: K differs from python-spake2, §8.4.1).
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1e
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+P, I = ("protocol/invite/wormhole.go", "protocol", "./invite"), ("internal/invite/wormhole.go", ".", "./internal/invite")
+M = ("internal/invite/mailbox.go", ".", "./internal/invite")
+want = {"M1": (*P, "TestInviteV2Vectors"), "M2": (*P, "TestOpenSealedRefusesOtherTranscript"),
+        "M3": (*P, "TestInviteV2Vectors"), "M4": (*I, "TestWormholeV2RefusesV1Peer"),
+        "M5": (*I, "TestWormholeV2RefusesV1Peer"), "M6": (*I, "TestInviteV2SealsTicketUnderBothKeys"),
+        "M7": (*I, "TestWormholeV2RefusesReplayedPhase"), "M8": (*M, "TestMailboxFrameCountCapped"),
+        "M9": (*M, "TestMailboxFrameOverReadLimitCloses"), "M10": (*I, "TestWormholeV2HostAbandonsSilentJoiner"),
+        "M11": (*P, "TestOpenSealedNeedsK"), "M12": (*P, "TestDecodePakeRefusesReflectedOrUntagged"),
+        "M13": ("third_party/gospake2/ed25519group/affine.go", "third_party/gospake2", ".", "TestSymmetricMatchesPythonWithZeroTopByte")}
+cat = tomllib.loads(pathlib.Path("internal/invite/pq1e.mutants.toml").read_text()).get("mutant", [])
+bad = [] if sorted(m.get("id") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    f, cwd, pkg, test = want.get(m.get("id"), (None, None, None, None))
+    if m.get("file") != f:
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected {f}")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1e") as d:
+        root = pathlib.Path(d).resolve() / "repo"
+        shutil.copytree(".", root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates"))
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", "45", str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
+                             cwd=root / cwd, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if not any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            bad.append(f"{m['id']} survived: {test} did not fail")
+        else:
+            print(f"{m['id']} killed by {test}")
+sys.exit(f"PQ1e go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The TLA+ model of §8.4 (spec §8.4.9; README « InvitationCode »), no verdict reused: 6 sound configurations (C1-C7,
+# L1-L2; the two at Level "now" check invariants only), the 4 variants that are equivalent in the symbolic model hold,
+# each of the 11 mutants (MC1-MC11) and 5 witnesses (the residual MITM of §8.4.6 among them) is caught by the property
+# named, and each mutant's config carries its anchor (the override line, the only difference from its sound config).
+id = "formal"
+command = '''set -eu
+mkdir -p .task/pq1e
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^IV1Code' timeout -k 10 85 ./scripts/tla-check.sh > .task/pq1e/tla.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/pq1e/tla.log").read_text()
+sound = ["Honest", "Active", "Reoffer", "Two", "NowOne", "Now"]
+equiv = ["EquivNoPk", "EquivNoPsk", "EquivNoPkOne", "EquivNoPskOne"]
+caught = [("AcceptV1", "NoTicketToOtherVersion", "Compatible <- CompatibleV1"),
+          ("AnySession", "OpenedOwnHost", "Binds <- BindsKeyOnly"),
+          ("TicketBeforeKey", "TicketOnlyToKeyHolder", "ClearOnVersion <- On"),
+          ("ReuseNameplate", "OneExchangePerCode", "Code <- CodeReused"),
+          ("SealBeforeVersion", "NoTicketToOtherVersion", "HKeyStates <- KeyEarly"),
+          ("ReadAfterAbort", "NoTicketAfterAbort", "JAbortEnds <- Off"),
+          ("SealAfterAbort", "NoTicketAfterAbort", "HAbortEnds <- Off"),
+          ("LateAbort", "OneBodyPerPhase", "LateAbort <- On"),
+          ("SealAgain", "OneTicketPerCode", "HKeyStates <- KeyAgain"),
+          ("NoJoinerTimer", "ExchangeEnds", "JTimerOn <- Off"),
+          ("DropEarly", "HonestSucceeds", "KeepEarly <- Off")]
+witnesses = [("WitnessMitm", "NoUndetectedMitm"), ("WitnessForeignSealed", "NoForeignSealed"),
+             ("WitnessV1Refused", "NoV1Refused"), ("WitnessGuessFailed", "NoGuessFailed"),
+             ("WitnessSealedAfterAbort", "NoSealedAfterJoinerAbort")]
+need = [f"✓ IV1Code{c}: no error" for c in sound + equiv] + [
+    f"✓ IV1Code{m}: violation detected ({p})" for m, p, _ in caught] + [
+    f"✓ IV1Code{m}: violation detected ({p})" for m, p in witnesses]
+bad = [n for n in need if n not in log]
+for m, _, anchor in caught:
+    cfg = pathlib.Path(f"docs/protocol/tla/mutants/InvitationCode{m}.cfg").read_text()
+    if cfg.count(f"  {anchor}\n") != 1:
+        bad.append(f"mutants/InvitationCode{m}.cfg lacks its anchor {anchor!r}")
+if bad or sys.argv[1] != "0":
+    sys.exit(f"PQ1e formal: exit {sys.argv[1]}, missing {bad}")
+PY'''
+
+[[criteria]]
+# Rule G-2: spec.md changes, so the protocol module's tests (TestLimitsMatchSpecification among them) run.
+id = "protocol"
+command = '''cd protocol && timeout -k 10 30 ../scripts/heavy.sh go test -count=1 ./...'''
+
+[[criteria]]
+# The touched packages whole, under the race detector: internal/invite (goleak in TestMain: the client protocol and
+# the mailbox client leave no goroutine behind) and the invitations of internal/app (every Invite and Join test).
+id = "packages"
+command = '''set -eu
+timeout -k 10 100 ./scripts/heavy.sh go test -count=1 -race ./internal/invite/...
+timeout -k 10 200 ./scripts/heavy.sh go test -count=1 -race -run 'Invite|Join|Code|Lobby' ./internal/app/'''
+
+[[criteria]]
+# The real binaries behind NATs: a device arrives by an invitation through the lobby, then the direct link; strict.
+id = "netsim"
+command = '''set -eu
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+NETSIM_SCENARIOS="1" NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 400 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh'''

@@ -116,6 +116,7 @@ libp2p specs #710/#711 land (ADR trigger).
 | D5 | Identity | Ed25519 key as name + bound ML-DSA key | re-key every device (loses PeerID and seniority); wait for libp2p PQ IDs |
 | D6 | Binding author | self-authored `Bind`, one per key | admin-wrapped (migration stalls without an admin online) |
 | D7 | Welcome size | frontier, then trust sync | raise `MaxLobbyReply` to ≈ 4 MiB (memory per stranger) |
+| D8 | Invitation codes on the public server (PQ1e; decided 2026-12-05, integrator) | **three words** (number + three PGP words): a guessed admission ≈ 1 in 16 777 216 per spent code; Redeem admits a writer with no approval, so the guess rate is a security bound, and one more word is a small cost to dictate | two words (magic-wormhole's default, 1 in 65 536 per code); a rendezvous server of our own (an operated service) |
 
 ## 4. Risks
 

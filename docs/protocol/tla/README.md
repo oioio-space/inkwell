@@ -1685,6 +1685,119 @@ device is IV-1's ordinary case; `x` holds the first ticket's text only; a served
 alike), a re-invited member's new join after it joined (its retry within the same join reaches the same decision), the
 Byzantine host (the joiner's verification of the chain, §8.2, and `protocol/trust`).
 
+## InvitationCode (block PQ1e, spec §8.4: the invitation by code, v2, delivers the ticket only to the key holder of this exchange)
+
+Model: [InvitationCode.tla](InvitationCode.tla); mutants and witnesses:
+[mutants/InvitationCodeMutants.tla](mutants/InvitationCodeMutants.tla); plan
+[2026-12-05-pq1-post-quantum.md](../../plans/2026-12-05-pq1-post-quantum.md) (slice PQ1e); spec §8.4.9.
+
+**Why a separate module, not new variables in `Invitation.tla`.** The code channel ends where the joiner holds a
+ticket's text; the lobby (§8.2) starts there. `Invitation.tla` already gives the Byzantine device `x` a copy of that
+text (worst case), so its properties hold whatever this channel leaks, and this model proves what the channel leaks
+(assume-guarantee). Merging them would multiply two state spaces for no rule; `IV1Redeem`, `IV1Ask` and
+`IV1Reinvite` keep their counts.
+
+- **Sessions and seats.** `NS` sessions run at once, each a host offering ticket `s` under a code. After a failed
+  exchange the person may offer again (`HReoffer`, never fair, up to `Offers`): a new code. The joiner seat (`Seats`)
+  types the current code once (`JType`). It holds a v2 device, a v1 client (a plain magic-wormhole client: another
+  version, expects the ticket in the clear, sends no Key) or a vx client (another version that still sends a Key).
+- **The two state machines** (§8.4.3): host `wpake → wver → wkey → wdone → recv`, joiner `wpake → wver → wsealed →
+  done`. Every error ends in `err`: scary (version does not open), errory before K, or an Abort at the device's next
+  phase (host `"0"`, joiner `"1"`). A numbered phase that arrives early is kept and read at its turn. A second body
+  for a phase already read is malformed (§8.4.4). Timers: the joiner's 30 s, and the host's (30 s after the peer's
+  pake for version and Key, and after Sealed for Done or Abort: `T_pair`, audit a; the offer's 15 min) end the exchange as
+  an error does. After Sealed the host sends nothing more (audit b).
+- **Symbolic cryptography** (Dolev-Yao, perfect primitives). A pake message is a fresh symbol per run, and
+  `K = [code, m_host, m_joiner]`: equal on both sides iff same code and each read the other's message. An outer body
+  opens iff its key is `<<K, sender role, phase>>` (magic-wormhole's `Kp(side, phase)`). A Sealed opens iff it was
+  sealed to the reader's key, with the reader's `T` as info and its `K` as psk (`Binds`; audit c: HPKE `mode_psk`).
+  Sides are folded into the fresh pake symbols (both unique per exchange). The cryptographic strength of HPKE and
+  X-Wing is not TLC's: see the CryptoVerif analysis of HPKE (Alwen et al., Eurocrypt 2021,
+  https://eprint.iacr.org/2020/1499) and draft-connolly-cfrg-xwing-kem.
+- **The attacker is the rendezvous server and the network**, within `MaxAdv` moves of the kinds in `Moves`: its own
+  pake (an online guess, always wrong: the 1/16 777 216 of §8.4.5 is not TLC's), junk bodies, copies of any message into
+  any mailbox (replays and swaps across offers and sessions), withholding a message from a reader (drops), and, at
+  `Level = "now"`, inner messages under any K. Under `"later"` the outer layer holds during the exchange and is broken
+  afterwards (record now, decrypt later): the attacker reads every inner plaintext (worst case) and writes none. Under
+  `"now"` SPAKE2 is broken during the exchange: the residual of §8.4.6. An exact replay is the same element of a
+  mailbox set: §8.4.4's « same body is ignored » makes it a no-op, and its code is checked by
+  `TestWormholeV2RefusesReplayedPhase` and Go mutant M7.
+- **Time by order.** With `Eager` a timer may fire in any waiting state (safety); without it, only when nothing else
+  can happen in the session (delays shorter than the timers: the liveness of an honest exchange).
+
+Rule operators (overridden by the mutants): `Code`, `Compatible`, `ClearOnVersion`, `HKeyStates`, `Binds`,
+`LateAbort`, `HAbortEnds`, `JAbortEnds`, `KeepEarly`, `JTimerOn`.
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `TicketOnlyToKeyHolder` (C1) | §8.4.2 Sealed and T, §8.4.6 | a ticket is held only by a joiner whose key the host sealed it to; the attacker never learns one, even reading every inner plaintext afterwards (`later` only: `now` is the residual) |
+| `NoTicketAfterAbort` (C2) | §8.4.3, §8.4.4 | the host seals nothing once it aborted; the joiner yields no ticket once it sent or read an Abort |
+| `NoTicketToOtherVersion` (C3) | §8.4.2 V, §8.4.7 | a v1 or vx client never gets the ticket |
+| `OneTicketPerCode` (C4) | §8.4.1 | at most one ticket leaves a host per code, sealed or not |
+| `OneExchangePerCode` (C5) | §8.4.1, §8.4.5 | one SPAKE2 run of a host per code: one guess per code |
+| `OneBodyPerPhase` (C6) | §8.4.4, audit b | an honest device sends one body per phase: no Abort from the host after its Sealed |
+| `OpenedOwnHost` (C7) | §8.4.2 T, audit c, §8.4.6 « Liaison » | a host's Sealed is opened only in that host's exchange, even when the attacker writes under K |
+| `ExchangeEnds` (L1) | §8.4.3 timers | every exchange ends on both sides, whatever the attacker does |
+| `HonestSucceeds` (L2) | §8.4.3 | with no attacker and fair delivery in any order, the joiner gets the ticket and the host « reçu » |
+
+| Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-12-05, `heavy.sh`) |
+|---|---|---|---|
+| `InvitationCodeHonest.cfg` | `IV1CodeHonest` | one session, v2, no attacker, timers when stuck; C1-C7, L1, L2 | **exhaustive, no error**: 15 states, 12 distinct, depth 9, liveness included, 0 s |
+| `InvitationCodeActive.cfg` | `IV1CodeActive` | one session, one offer, seat v2, v1 or vx; 2 moves of pake, junk, block; `later`; timers at any moment; C1-C7, L1 | **exhaustive, no error**: 76,097 states, 25,071 distinct, depth 11, liveness included, 2 s |
+| `InvitationCodeReoffer.cfg` | `IV1CodeReoffer` | one session, two offers in turn, a v2 seat; 1 move of pake, junk, copy across the offers, block; `later`; C1-C7, L1 | **exhaustive, no error**: 10,602 states, 4,220 distinct, depth 13, liveness included, 0 s |
+| `InvitationCodeTwo.cfg` | `IV1CodeTwo` | two concurrent sessions, two seats; 1 copy across them; `later`; C1-C7, L1 | **exhaustive, no error**: 122,517 states, 33,007 distinct, depth 18, liveness included, 7 s |
+| `InvitationCodeNowOne.cfg` | `IV1CodeNowOne` | one session; `now`: 5 moves of pake and inner writes; C2-C7 (C1 is the residual) | **exhaustive, no error**: 4,630 states, 2,191 distinct, depth 14, 0 s |
+| `InvitationCodeNow.cfg` | `IV1CodeNow` | two sessions, the second without an honest joiner (the attacker joins it); `now`, 4 moves; C2-C7 | **exhaustive, no error**: 34,586 states, 11,192 distinct, depth 17, 1 s |
+
+Checked once and not kept in the suite (2026-12-05): Active and Reoffer as one configuration (two offers, seat v2, v1
+or vx, 2 moves of pake, junk, copy, block): 571,723 states, 178,503 distinct, depth 14, liveness included, 15 s, no
+error; `InvitationCodeTwo.cfg` with 2 moves of pake, copy and block:
+1,123,237 states, 261,570 distinct, depth 19, 1 min 12 s, no error; `InvitationCodeNow.cfg` with both seats and 5
+moves: 5,766,253 states, 1,520,129 distinct, depth 22, 1 min 48 s, no error (with Done and Abort among the inner
+writes and timers at any moment it passed 1.38 million distinct states in 100 s, stopped). Every mutant and witness is
+caught on the kept configurations.
+
+Mutants: anchor = the override line in the mutant's config; the sound module is never edited.
+
+| Mutant (mutants/InvitationCodeMutants.tla) | Anchor (config line) | Broken rule | Caught by (trace length) |
+|---|---|---|---|
+| `IV1CodeAcceptV1` (MC1) | `Compatible <- CompatibleV1` | §8.4.2 V: version 1 accepted and served as v1 was, the ticket in the clear | `NoTicketToOtherVersion` (Active, 7) |
+| `IV1CodeAnySession` (MC2, « accept a Sealed from another session ») | `Binds <- BindsKeyOnly` | §8.4.2 T and psk: the joiner checks only its key | `OpenedOwnHost` (Now, 13: the attacker joins session 2 with joiner 1's key, carries host 2's Sealed into session 1, joiner 1 holds ticket 2) |
+| `IV1CodeTicketBeforeKey` (MC3) | `ClearOnVersion <- On` | §8.4.2: the ticket leaves in the clear under K before Key | `TicketOnlyToKeyHolder` (Active, 5: read once K is broken) |
+| `IV1CodeReuseNameplate` (MC4) | `Code <- CodeReused` | §8.4.1: a new offer keeps the first code | `OneExchangePerCode` (Reoffer, 6: a second SPAKE2 run, a second guess) |
+| `IV1CodeSealBeforeVersion` (MC5) | `HKeyStates <- KeyEarly` | §8.4.3: sealed before V_r is accepted | `NoTicketToOtherVersion` (Active, 7: a vx client gets the ticket) |
+| `IV1CodeReadAfterAbort` (MC6) | `JAbortEnds <- Off` | §8.4.3: the joiner reads on after its Abort | `NoTicketAfterAbort` (Active, 9) |
+| `IV1CodeSealAfterAbort` (MC7) | `HAbortEnds <- Off` | §8.4.3, audit a: the host reads on after its Abort (its 30 s timer among others) | `NoTicketAfterAbort` (Active, 7) |
+| `IV1CodeLateAbort` (MC8, the text before audit b) | `LateAbort <- On` | the host's Abort at `"0"` after its Sealed | `OneBodyPerPhase` (Active, 7) |
+| `IV1CodeSealAgain` (MC9) | `HKeyStates <- KeyAgain` | §8.4.4: a second Key is sealed to, not refused | `OneTicketPerCode` (NowOne, 8) |
+| `IV1CodeNoJoinerTimer` (MC10) | `JTimerOn <- Off` | §8.4.3: the joiner never gives up | `ExchangeEnds` (Active, 7) |
+| `IV1CodeDropEarly` (MC11) | `KeepEarly <- Off` | §8.4.3: an early numbered phase is dropped | `HonestSucceeds` (Honest, 11) |
+| `IV1CodeWitnessMitm` (residual, audit d) | — | `NoUndetectedMitm`: SPAKE2 broken live; the attacker's Key reaches the host first, the attacker opens the ticket and reseals it under the joiner's own T and psk; the joiner ends « done » and notices nothing (NowOne, 10) |
+| `IV1CodeWitnessForeignSealed` (witness) | — | `NoForeignSealed`: another session's Sealed for this joiner's key reaches it (C7 is not vacuous; Now, 12) |
+| `IV1CodeWitnessV1Refused` (witness) | — | `NoV1Refused`: a v1 client is refused (Active, 4) |
+| `IV1CodeWitnessGuessFailed` (witness) | — | `NoGuessFailed`: the attacker's own pake fails at the host (Active, 4) |
+| `IV1CodeWitnessSealedAfterAbort` (witness) | — | `NoSealedAfterJoinerAbort`: a Sealed for the joiner exists after its Abort (C2 is not vacuous; Active, 7) |
+
+**Equivalent in the symbolic model, checked to hold (safety runs, not mutants).** `IV1CodeEquivNoPk` and
+`IV1CodeEquivNoPkOne` (`Transcript <- TranscriptNoPk`, « drop the key from T »): the Sealed is sealed to the joiner's
+key, so a T without it changes nothing a perfect KEM would allow. Its guard is the vector layer (`invite_v2_transcript`
+fixes T's bytes, pk included; Go mutant M1), where the defect class lives: T's pk is defence in depth for a KEM
+weaker than its proof (key binding: Cremers, Dax, Medinger, « Keeping Up with the KEMs », CCS 2024,
+https://eprint.iacr.org/2023/1933; ML-KEM is not MAL-BIND-K-PK, Schmieg, https://eprint.iacr.org/2024/523). `IV1CodeEquivNoPsk` and
+`IV1CodeEquivNoPskOne` (`Binds <- BindsNoPsk`, the text before audit c): T alone binds the exchange (it names the
+nameplate and both pake messages), so the psk is defence in depth too; dropping both (MC2) is caught. Both hold on
+`Now` and `NowOne`, where the attacker writes under K.
+
+Twenty-six runs (`INKWELL_TLA_ONLY='^IV1Code'`): 6 sound, 4 equivalent, 11 mutants, 5 witnesses, 36 s without the
+cache (2026-12-05, `heavy.sh`), TLA shard 2/3 (gate PQ1e, criterion `formal`, cap 85 s).
+
+Not covered: the code's allocation (8 s) and the server's own protocol (`claim`, `crowded`: a third side is not
+modelled; the server's frame bounds), relabelled sides or phases (they change `Kp`, so they behave as junk; a
+reflected pake, refused by §8.4.2, ends in « mauvais code » here), the bound of 8 messages per exchange (`MaxAdv`
+bounds the attacker instead), a phase beyond §8.4.2's, a malformed
+X-Wing key (`NewPublicKey`, vectors `invite_v2_key`), the ticket's §8.3 decoding (vectors), the probability of a
+right guess (§8.4.5), the 30 s and 15 min values (order only), the lobby after the ticket (`Invitation.tla`).
+
 ## BridgeOutbox (block E2E3e, the bridge never resets a peer for a queue length)
 
 Rules OB-1 to OB-6: plan `docs/plans/2026-12-01-e2e3e-no-count-reset.md` (defect, audit, review). Until now no model

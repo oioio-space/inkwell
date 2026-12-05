@@ -293,6 +293,30 @@ const (
 	MaxTicketCharacters = 1024
 	// TicketLifetime is the validity duration of a ticket (§16, ticket row).
 	TicketLifetime = 15 * time.Minute
+	// InviteCodeSetup is how long the host waits for its code from the rendezvous server (§16, invitation v2 row).
+	InviteCodeSetup = 8 * time.Second
+	// InviteFetchTimeout is how long the joiner waits for the ticket after typing the code (§16, invitation v2 row).
+	InviteFetchTimeout = 30 * time.Second
+	// MaxInvitePakeBody bounds the body of the pake phase, in hex characters (§16, invitation v2 row).
+	MaxInvitePakeBody = 256
+	// MaxInviteVersionBody bounds the body of the version phase, in hex characters (§16, invitation v2 row).
+	MaxInviteVersionBody = 2 * (40 + 1024)
+	// InviteJoinerKeyBody is the exact body of the joiner's phase "0" (Key), in hex characters (§16, invitation v2 row).
+	InviteJoinerKeyBody = 2 * (40 + 1217)
+	// InviteSealedBody is the exact body of the host's phase "0" (Sealed), in hex characters (§16, invitation v2 row).
+	InviteSealedBody = 2 * (40 + 2161)
+	// InvitePeerSilence is how long the host waits for the joiner after its pake, and after Sealed (§16, invitation v2 row).
+	InvitePeerSilence = 30 * time.Second
+	// MaxRendezvousFrame bounds one WebSocket frame from the rendezvous server, in bytes (§16, invitation v2 row).
+	MaxRendezvousFrame = 8192
+	// MaxRendezvousFrames is the number of frames read from the rendezvous server in one exchange at most (§16, invitation v2 row).
+	MaxRendezvousFrames = 64
+	// MaxRendezvousBytes is the number of bytes read from the rendezvous server in one exchange at most (§16, invitation v2 row).
+	MaxRendezvousBytes = 64 << 10
+	// MaxInviteEndBody bounds the body of the joiner's phase "1" (Done or Abort), in hex characters (§16, invitation v2 row).
+	MaxInviteEndBody = 2 * (40 + 2)
+	// MaxInviteMessages is the number of mailbox messages read in one exchange at most (§16, invitation v2 row).
+	MaxInviteMessages = 8
 	// CBORMaxDepth is the maximum nesting depth of the CBOR profile (§16, CBOR profile row).
 	CBORMaxDepth = 8
 	// CBORMaxItems is the maximum number of items in one CBOR value (§16, CBOR profile row).

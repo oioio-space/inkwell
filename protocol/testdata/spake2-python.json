@@ -1,0 +1,22 @@
+{
+ "source": "wormhole-william commit f4634821 (2026-11-08), internal/gospake2/python_vectors_test.go: exchanges recorded from python-spake2 0.9, SPAKE2 symmetric, Ed25519 group, identity lothar.com/wormhole/text-or-file-xfer; an element whose 32-byte little-endian encoding ends in a zero byte: the shared element K in \u00ab key \u00bb, our message in \u00ab message \u00bb. salsa.debian.org/vasudev/gospake2 v0.0.0-20210510093858-d91629950ad1 fails \u00ab key \u00bb (measured 2026-12-05); with the one-line fix of f4634821 (FillBytes into 32 bytes) both pass.",
+ "identity": "lothar.com/wormhole/text-or-file-xfer",
+ "vectors": [
+  {
+   "zero_top_byte": "key",
+   "password": "208-guitarist-revenge",
+   "scalar": "6485487357952699380016374735734548472177072072108719038839059370176415877568",
+   "our_msg": "535ee9833f7279eef47b7e995294fa79602ceed04e2492101746c162b98e703324",
+   "peer_msg": "538c54f616367e705af5bb6f2f8ddf9890b4519c8fcb462c13bd45acf51e79c7f5",
+   "key": "ad2d9dc1ae62eabdc784a84f75abd1fcd598661763690f7cfa20bdb2651c04ef"
+  },
+  {
+   "zero_top_byte": "message",
+   "password": "315-guitarist-revenge",
+   "scalar": "927706291011165667635425598714659712457778887641391835826577945044718856476",
+   "our_msg": "53c2b9a067e3f394e92b8712a1ac9d4ccdea39ec0451b8b7aea4a8ca442fc98900",
+   "peer_msg": "5318c176811ba455aee0bbf26549723750b50df3e851f3f78010a1a449bf286feb",
+   "key": "61e5392e02947f8247bacbf26a57af364b852f3e8c2669a7dce7e6674d684bdd"
+  }
+ ]
+}
