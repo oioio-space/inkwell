@@ -99,20 +99,22 @@ export function amSync({
   handle,
   path,
   onRefused,
+  from,
 }: {
   handle: DocHandle<{ text: string }>;
   path: string[];
   onRefused?: (chars: number) => void;
+  /**
+   * The heads at which the document holds the editor's text, when it is not the document's own
+   * (an editor that ran on a file's text before its document was built, OP1): what the document
+   * holds beyond them is brought into the editor at once.
+   */
+  from?: A.Heads;
 }): Extension {
   if (!handle.isReady()) {
     throw new Error("ensure the handle is ready before initializing the sync");
   }
-  const gate = EditorState.transactionFilter.of((tr) => {
-    if (!tr.docChanged || isReconcileTx(tr)) return tr;
-    if (!growthRefused(tr.startState.doc.length, tr.newDoc.length)) return tr;
-    onRefused?.(tr.newDoc.length);
-    return [];
-  });
+  const gate = sizeGate(onRefused);
   // Set by CodeMirror's DOM input path (a typed character) just before it dispatches, which it
   // does synchronously: a handler that swallows the key leaves no flag for a later transaction.
   let typed = false;
@@ -127,7 +129,7 @@ export function amSync({
   );
   const plugin = ViewPlugin.fromClass(
     class implements Waiting {
-      reconciledHeads = A.getHeads(handle.doc());
+      reconciledHeads = from ?? A.getHeads(handle.doc());
       isProcessingCmTransaction = false;
       // Local edits not yet in the document, in order, in the coordinates of reconciledHeads.
       pending: Edit[] = [];
@@ -149,6 +151,8 @@ export function amSync({
         editorsOf.set(handle, editors.add(this));
         editorOfView.set(view, this);
         live.add(this);
+        // Out of the constructor: a view's update may not dispatch.
+        if (from && !A.equals(from, A.getHeads(handle.doc()))) queueMicrotask(this.onChange);
       }
       get waiting() {
         return this.pending.length > 0 || this.rebase !== undefined;
@@ -316,7 +320,21 @@ export function amSync({
 }
 
 /** Appends the local transactions' edits, each in the coordinates the previous ones left. */
-function collectEdits(transactions: readonly Transaction[], edits: Edit[]): void {
+/**
+ * The size gate of a local edit (ADR 0028): one that would take the text past 4 Mi characters is
+ * refused before anything is written (`onRefused` tells the person); a reconciliation never is.
+ */
+export function sizeGate(onRefused?: (chars: number) => void): Extension {
+  return EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || isReconcileTx(tr)) return tr;
+    if (!growthRefused(tr.startState.doc.length, tr.newDoc.length)) return tr;
+    onRefused?.(tr.newDoc.length);
+    return [];
+  });
+}
+
+/** The edits `transactions` made, in order, each in the coordinates the previous ones left. */
+export function collectEdits(transactions: readonly Transaction[], edits: Edit[]): void {
   for (const tr of transactions) {
     if (isReconcileTx(tr) || tr.changes.empty) continue;
     tr.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {

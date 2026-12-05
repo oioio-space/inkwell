@@ -12,7 +12,15 @@ import { encodeCBOR, fileActor, toHex } from "@inkwell/protocol";
 import { afterEach, expect, it } from "vitest";
 import { admittedUrls } from "../store/fileIndex";
 import { type FileDoc, fileGenesis, isFileGenesis } from "../store/genesis";
-import { type Device, devices, PROJECT, shutdown, type, until } from "../workspace/ed1kit";
+import {
+  type Device,
+  devices,
+  openFile,
+  PROJECT,
+  shutdown,
+  type,
+  until,
+} from "../workspace/ed1kit";
 import { rivalGenesis } from "./admission";
 import { AdmittedSet } from "./scope";
 import { SimNet } from "./simnet";
@@ -101,7 +109,7 @@ it("ED1-T5 ED-5 a change with deps [] that is not the document's genesis is refu
   net.link("a", "b");
   await net.settle();
   a.disk.files.set("data.csv", "a,b\n");
-  await a.docs.open("data.csv");
+  await openFile(a, "data.csv");
   type(a, "data.csv", "1");
   await until(net, all, () => b.docs.handleAt("data.csv")?.doc()?.text, "1a,b\n");
   const before = b.docs.handleAt("data.csv")?.heads();
@@ -131,7 +139,7 @@ it("ED1-T6 ED-6 a cached handle admitted late: B's opened genesis is in the cach
   // Both hold the same file: Bob opens his, so its genesis handle is in his cache, not admitted.
   for (const d of [a, b]) d.disk.files.set("data.csv", "a,b\n");
   const g = fileGenesis(PROJECT, "data.csv", "a,b\n");
-  await b.docs.open("data.csv");
+  await openFile(b, "data.csv");
   expect(b.repo.handles[g.documentId as DocumentId]?.isReady()).toBe(true);
   expect(b.set.has(g.documentId)).toBe(false);
   expect(b.set.known).toBe(true);
@@ -152,7 +160,7 @@ it("ED1-T6 ED-6 a cached handle admitted late: B's opened genesis is in the cach
     share();
   };
   // Alice publishes: her frames for the document reach Bob before he reads the node (AH-2).
-  await a.docs.open("data.csv");
+  await openFile(a, "data.csv");
   type(a, "data.csv", "1");
   await until(net, all, () => admittedUrls(b.index.doc(), undefined).includes(g.url), true);
   // Dropped as outside a known set (AH-2, parsePeerMessage: #not-admitted): Bob still has the genesis only.

@@ -230,6 +230,7 @@ l'appelle. Un plan de bloc commence par sa place sur cette carte (règle 6 de `d
 | Écriture atomique | `store.WriteAtomic` (options : mode, sans remplacement, synchronisation) | cinq copies, dont `identity.syncDir` identique | COH1a |
 | Mots à l'écran | le glossaire, en table vérifiée (`docs/ux/vocabulary.toml`, UX1-0) | « Synchronisé » et « À jour » ; six phrases « lecture seule » ; « Rétablir » pour refaire et restaurer ; « Fusionner » banni mais affiché ; document, projet et dossier mêlés | COH1b |
 | Admission | quatre mécanismes, quatre noms : connexion (`admit`), appartenance (`Membership`), octets d'un pair (`admission`), fichiers (ADR 0047) | un mot pour quatre choses | COH1a |
+| Durabilité d'une modification (document → magasin Go, jusqu'au rechargement) | `GoStorageAdapter` et son journal (`frontend/src/store/journal.ts`) : une modification que Go n'a pas encore confirmée part au journal de l'onglet à la fin de la page, dans le seul pas de fin de page commun à `saveNow` et `saveForClose` (WC1), et revient par l'import du dépôt au démarrage suivant | aucun doublon après OP1 (la perte au rechargement, SAV-03b, venait du transport : requête annulée, session Wails retirée) | OP1 |
 
 Blocs prévus, un seul responsable chacun : SR1 dans UX1-2 (recherche) ; ED1 pour l'index `G` et la création des nœuds de
 texte, FM1 pour renommer, la corbeille, les binaires et les dossiers (plan ED1 §3.6) ; VR3 dans VAR1 (variantes par fichier) ; U11, U12, N39 à RV1, W65 n'y renvoie ;

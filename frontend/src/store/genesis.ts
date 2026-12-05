@@ -68,7 +68,13 @@ export type ChangeHead = Pick<A.ChangeMetadata, "actor" | "seq" | "startOp" | "t
 
 /** A genesis: its one change, its hash, and the document it founds. */
 export interface Genesis {
-  change: Uint8Array;
+  /**
+   * The one change's bytes, encoded when first read (vectors, tests, a peer's anchor check): 0.3 s
+   * for a 1 MiB file, never paid to open or seed a document (OP1).
+   */
+  readonly change: Uint8Array;
+  /** The document holding the genesis alone, under the genesis actor; never changed (ED-1). */
+  readonly doc: A.Doc<unknown>;
   hash: string;
   documentId: DocumentId;
   url: AutomergeUrl;
@@ -88,32 +94,43 @@ export interface IndexGenesis extends Genesis {
 
 const str = (s: string) => new A.ImmutableString(s);
 
-/** One change of `actor`, seq 1, startOp 1, time 0, deps []: what `build` writes, and its hash. */
+/**
+ * One change of `actor`, seq 1, startOp 1, time 0, deps []: what `build` writes. Gives the document
+ * it makes, its one head (the change's hash), and the change's bytes, encoded when first asked.
+ */
 function genesisChange<T>(
   actor: string,
   build: (d: T) => void,
-): { change: Uint8Array; hash: string } {
+): { doc: A.Doc<T>; hash: string; change: () => Uint8Array } {
   const doc = A.change(A.init<T>({ actor }), { time: 0 }, build);
-  const change = A.getLastLocalChange(doc);
-  // The document holds this one change, so its one head is the change's hash. Never
-  // `A.decodeChange(change).hash`: it decodes every op into JS objects, 1.8 s for a 1 MiB file (MF1).
+  // The document holds this one change, so its one head is the change's hash. Never decoded to
+  // read it: decoding turns every op into JS objects, 1.8 s for a 1 MiB file (MF1).
   const heads = A.getHeads(doc);
   const hash = heads.length === 1 ? heads[0] : undefined;
-  if (!change || !hash) throw new Error("empty genesis");
-  return { change, hash };
+  if (!hash) throw new Error("empty genesis");
+  let bytes: Uint8Array | undefined;
+  const change = () => {
+    bytes ??= A.getLastLocalChange(doc);
+    if (!bytes) throw new Error("empty genesis");
+    return bytes;
+  };
+  return { doc, hash, change };
 }
 
 /** ED-1: the genesis of the file at `path` holding `text`, in the project `projectId`. */
 export function fileGenesis(projectId: Uint8Array, path: string, text: string): FileGenesis {
   const actor = toHex(fileActor(projectId));
-  const { change, hash } = genesisChange<FileDoc>(actor, (d) => {
+  const { doc, change, hash } = genesisChange<FileDoc>(actor, (d) => {
     d.text = text;
     d.origin = str(path);
   });
   const id = fileDocumentId(projectId, fromHex(hash));
   const documentId = interpretAsDocumentId(id as BinaryDocumentId);
   return {
-    change,
+    get change() {
+      return change();
+    },
+    doc,
     hash,
     actor,
     documentId,
@@ -128,7 +145,7 @@ export function fileGenesis(projectId: Uint8Array, path: string, text: string): 
 export function indexGenesis(projectId: Uint8Array, rootUrl: AutomergeUrl): IndexGenesis {
   const actor = toHex(indexActor(projectId));
   const main = toHex(mainNodeId(rootUrl));
-  const { change, hash } = genesisChange<IndexDoc>(actor, (d) => {
+  const { doc, change, hash } = genesisChange<IndexDoc>(actor, (d) => {
     d.schema = 1;
     d.nodes = {
       [main]: { type: str("text"), name: str(MAIN_PATH), parent: null, url: str(rootUrl) },
@@ -137,7 +154,10 @@ export function indexGenesis(projectId: Uint8Array, rootUrl: AutomergeUrl): Inde
   });
   const documentId = interpretAsDocumentId(indexDocumentId(fromHex(hash)) as BinaryDocumentId);
   return {
-    change,
+    get change() {
+      return change();
+    },
+    doc,
     hash,
     actor,
     documentId,
@@ -167,25 +187,51 @@ export function isFileGenesis(
   );
 }
 
+/** What {@link openGenesis} reads of the storage: whether anything is stored under a document. */
+export interface StoredDocs {
+  loadRange(prefix: string[]): Promise<{ key: string[]; data: Uint8Array | undefined }[]>;
+}
+
 /**
  * Loads a genesis into `repo` locally (ED-2, ED-15): the document `g` founds, with whatever this
  * device already stored of it, merged, never replaced. Nothing is announced: the share policy
  * admits it only once a node of G names it. The handle's own actor, not the genesis actor, makes
  * every later change (ED-1).
  *
- * The stored document is read before the import: automerge-repo 2.5.6 marks an imported handle
- * ready at once, so no later `find` reads the storage (ED1-C1). A handle already held has it, or
- * is asking the network after finding nothing stored.
+ * Only public automerge-repo calls (OP1, decision 2): a document stored here is found through the
+ * repo, which reads the storage, and the genesis imported over it; anything else is seeded from the
+ * genesis alone ({@link seedGenesis}). automerge-repo 2.5.6 marks an imported handle ready at once,
+ * so a later `find` never reads the storage again (ED1-C1): the stored copy is read first.
  */
-export async function openGenesis<T>(repo: Repo, g: Genesis): Promise<DocHandle<T>> {
+export async function openGenesis<T>(
+  repo: Repo,
+  g: Genesis,
+  storage?: StoredDocs,
+): Promise<DocHandle<T>> {
   const held = Object.hasOwn(repo.handles, g.documentId);
-  const stored = held
-    ? null
-    : await repo.storageSubsystem?.loadDoc<T>(g.documentId).catch(() => null);
-  const handle = repo.import<T>(g.change, { docId: g.documentId });
-  if (stored) handle.update((d) => A.merge(d, stored));
-  // A handle a `find` left asking the network (not stored here) holds the genesis now: it is
-  // ready, never later wiped as unavailable.
+  const stored =
+    !held &&
+    storage !== undefined &&
+    (await storage.loadRange([g.documentId]).catch(() => [])).length > 0;
+  if (stored) {
+    const found = await repo.find<T>(g.url).catch(() => undefined);
+    if (found) {
+      repo.import<T>(A.save(g.doc), { docId: g.documentId });
+      return found;
+    }
+  }
+  return seedGenesis<T>(repo, g);
+}
+
+/**
+ * The handle of `g`'s document seeded from the genesis, with what the repo already holds of it
+ * (a handle a `find` left asking the network holds the genesis now: ready, never later wiped as
+ * unavailable). Synchronous: the genesis is saved whole (`A.save`, ms) and loaded in one pass,
+ * not re-applied op by op as its change bytes would be (OP1: 0.5 s against 0.9–1.1 s for 1 MiB).
+ * Its handle's actor is a fresh one, never the genesis actor (ED-1).
+ */
+export function seedGenesis<T>(repo: Repo, g: Genesis): DocHandle<T> {
+  const handle = repo.import<T>(A.save(g.doc), { docId: g.documentId });
   if (!handle.isReady()) handle.doneLoading();
   return handle;
 }

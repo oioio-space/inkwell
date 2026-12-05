@@ -3039,6 +3039,21 @@
       "id": "03e5bc51d09cd491c111202247f2b2cfbc2b12d2bd1ef0238ecca129b2ac8788",
       "reason": "frontend/e2e/history.spec.ts E2E3j-E1: the count of Bob's rows is taken above the sessions already shown, not over the drawn rows the virtual list scrolls away (CI run 47305477924 trace); same 20 s poll, and a split typing still gives 2, so the check keeps its purpose",
       "decision": "docs/plans/2026-12-03-ed1-edit-any-file.md"
+    },
+    {
+      "id": "dc570226a818d2eb06667166da3b3bf0f1e08983e902d7c541e6ecfd666911c0",
+      "reason": "frontend/e2e/ex0.spec.ts: new tests OP1-E1, OP1-E2, OP1-E3 (the 20 s waits of a run, as EX0-E2's); no existing test's timeout or budget changed, the 200 ms p95 is judged as in EX0-E2",
+      "decision": "docs/plans/2026-12-04-op1-open-speed.md"
+    },
+    {
+      "id": "741e4763993fa85c1374b7c7320bee82d43babc4ec14220856c4a5cc0db5af1d",
+      "reason": "frontend/e2e/ex0.spec.ts: new tests OP1-E1, OP1-E2, OP1-E3 (the tests' own timeouts, as EX0-E2's); no existing test's timeout or budget changed, the 200 ms p95 is judged as in EX0-E2",
+      "decision": "docs/plans/2026-12-04-op1-open-speed.md"
+    },
+    {
+      "id": "4537da62ac7d01f61d141c778154ead83da1081c93425ebea41970bf1a8f41d6",
+      "reason": "frontend/e2e/ex0.spec.ts: new tests OP1-E1, OP1-E2, OP1-E3 (the visibility waits, as EX0-E2's); no existing test's timeout or budget changed, the 200 ms p95 is judged as in EX0-E2",
+      "decision": "docs/plans/2026-12-04-op1-open-speed.md"
     }
   ]
 }

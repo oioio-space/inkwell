@@ -24,6 +24,7 @@ import {
   devices,
   live,
   nodesOf,
+  openFile,
   PROJECT,
   project,
   publish,
@@ -100,9 +101,9 @@ async function sameFileTwice(seed: number, bobTypes = "") {
   await net.settle();
   for (const d of [a, b]) d.disk.files.set("data.csv", "a,b\n");
   const g = fileGenesis(PROJECT, "data.csv", "a,b\n");
-  await b.docs.open("data.csv");
+  await openFile(b, "data.csv");
   if (bobTypes) type(b, "data.csv", bobTypes);
-  await a.docs.open("data.csv");
+  await openFile(a, "data.csv");
   type(a, "data.csv", "1");
   await until(net, all, () => admittedUrls(b.index.doc(), undefined).includes(g.url), true);
   b.docs.start(b.index);
@@ -165,7 +166,7 @@ it("ED1-K10 a file named in G before any device holds it is bound and written on
   );
   // Then Alice holds it (her file, same bytes: adopted in place, ED-15) and sends it.
   a.disk.files.set("n.md", "N\n");
-  await a.docs.open("n.md");
+  await openFile(a, "n.md");
   await until(net, all, () => b.disk.files.get("n.md"), "N\n");
   expect(b.docs.paths).toContain("n.md");
   expect((b.docs.handleAt("n.md")?.doc() as FileDoc | undefined)?.text).toBe("N\n");
@@ -176,7 +177,7 @@ it("ED1-K5a a claim retried after an outside edit merges through mergeOutside: a
   const { net, all } = await project();
   const [a, b] = all as [Device, Device];
   a.disk.files.set("notes.md", "a\n");
-  await a.docs.open("notes.md");
+  await openFile(a, "notes.md");
   a.disk.edit("notes.md", "a\nb\n");
   type(a, "notes.md", "X");
   await until(net, all, () => b.disk.files.get("notes.md"), "Xa\nb\n");
@@ -213,7 +214,7 @@ it("ED1-K5b a node url written with #heads is admitted, bound and projected like
   expect(withHeads).toContain("#");
   a.disk.files.set("n.md", "N\n");
   writeTextNode(a.index, PROJECT, "n.md", g.nodeId, withHeads, { peer: "a", name: "A" });
-  await a.docs.open("n.md");
+  await openFile(a, "n.md");
   type(a, "n.md", "!");
   await until(net, all, () => b.disk.files.get("n.md"), "!N\n");
   for (const d of all) {

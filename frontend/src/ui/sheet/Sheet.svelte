@@ -5,12 +5,20 @@ import { type Start, startDialect, type TableType } from "../../editor/csv/diale
 import { openCsv } from "../../editor/csv/open";
 import { patchWindow } from "../../editor/csv/patchWindow";
 import type { Delimiter } from "../../editor/csv/records";
-import { type DocPort, handlePort, plainPort, SheetDoc } from "../../editor/csv/sheetDoc";
+import {
+  type DocPort,
+  handlePort,
+  pendingPort,
+  plainPort,
+  SheetDoc,
+} from "../../editor/csv/sheetDoc";
 import { surface } from "../../extensions/commands";
 import type { Viewer } from "../../extensions/registry";
 import { t } from "../../i18n";
 import { problems } from "../../language/problems.svelte";
+import { markStep, OPEN_STEPS } from "../../perf/openMarks";
 import { textOf } from "../../store/genesis";
+import type { PendingText } from "../../store/pendingText";
 import { closeBuffer } from "../../workspace/closePage";
 import { statedByHost } from "../../workspace/readOnly";
 import { type Doc, workspace } from "../../workspace/workspace.svelte";
@@ -37,6 +45,7 @@ import { SheetController, type SheetOptions } from "./sheet.svelte";
  */
 let {
   handle,
+  pending,
   big,
   me,
   path,
@@ -50,6 +59,8 @@ let {
 }: {
   /** The document holding the text; absent for a text too big for one (then `big`). */
   handle?: DocHandle<Doc> | undefined;
+  /** A file shown on its text before its document is built (OP1): edited through it. */
+  pending?: PendingText<Doc> | undefined;
   /** A text read from the disk, in no document: the sheet only reads it (ADR 0028). */
   big?: { text: string } | undefined;
   me: { id: string; name: string };
@@ -124,36 +135,53 @@ $effect(() => {
 // Open: parse (in a worker for big files), then build the sheet over the document.
 $effect(() => {
   const h = handle;
+  const pd = pending;
   const b = big;
   const p = path;
   const tab = table;
   let alive = true;
   let off: (() => void) | undefined;
   function start(c: SheetController, doc: DocHandle<Doc> | undefined) {
-    const sheetDoc = c.doc;
     if (startOffset !== undefined) c.placeAtOffset(startOffset);
-    if (doc) {
-      const onChange = ({ patches }: { patches: Parameters<typeof patchWindow>[0] }) =>
-        sheetDoc.receive(patchWindow(patches));
-      doc.on("change", onChange);
-      off = () => doc.off("change", onChange);
-      presence = sheetPresence(doc, { ...me, file: path }, c, (people) => {
-        workspace.hearNames(people, doc);
-        // While someone else has this file open, cells are written in the form that merges safely.
-        c.model.safeQuoting = people.length > 0;
+    if (doc) attach(c, doc);
+    // A pending text (OP1): the document's changes and the presence once it is built.
+    else if (pd) {
+      const stop = pd.onReady((made) => {
+        if (alive) attach(c, made);
       });
+      off = stop;
+      // Its document is built once the grid is painted, in idle time.
+      requestAnimationFrame(() => pd.shown());
     }
     ctrl = c;
+  }
+  function attach(c: SheetController, doc: DocHandle<Doc>) {
+    const sheetDoc = c.doc;
+    // What the document holds beyond the text shown (another device's, merged when it was built).
+    sheetDoc.receive(undefined);
+    const onChange = ({ patches }: { patches: Parameters<typeof patchWindow>[0] }) =>
+      sheetDoc.receive(patchWindow(patches));
+    doc.on("change", onChange);
+    off = () => doc.off("change", onChange);
+    presence = sheetPresence(doc, { ...me, file: path }, c, (people) => {
+      workspace.hearNames(people, doc);
+      // While someone else has this file open, cells are written in the form that merges safely.
+      c.model.safeQuoting = people.length > 0;
+    });
   }
   untrack(() => {
     progress = 0;
     failure = "";
     contradiction = undefined;
     ctrl = undefined;
-    const text = b ? b.text : (textOf(h?.doc()) ?? "");
-    const key = b ?? h;
+    const text = b ? b.text : pd ? pd.text() : (textOf(h?.doc()) ?? "");
+    const key = b ?? pd ?? h;
     if (!key) return;
-    const port: DocPort = b ? plainPort(b.text) : handlePort(h as DocHandle<Doc>);
+    const port: DocPort = b
+      ? plainPort(b.text)
+      : pd
+        ? pendingPort(pd)
+        : handlePort(h as DocHandle<Doc>);
     const remembered = rememberedDelimiter(workspace.project, p);
     const opening = startDialect(tab, text, remembered);
     contradiction = opening.contradiction;
@@ -178,6 +206,7 @@ $effect(() => {
     }).then(
       (model) => {
         if (!alive) return;
+        markStep(OPEN_STEPS.parsed);
         const sheetDoc = new SheetDoc(port, model, hint);
         const made = new SheetController(sheetDoc, {
           readOnly: readOnly || b !== undefined,

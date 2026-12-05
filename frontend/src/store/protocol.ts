@@ -53,6 +53,7 @@ export const Op = {
   SetSyncPoint: 16,
   ClaimText: 17,
   SetAside: 18,
+  LoadKeys: 19,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -280,6 +281,35 @@ export function encodeRange(entries: Entry[]): Uint8Array {
     at += p.length;
   }
   return out;
+}
+
+/** Decodes the payload of a LoadKeys response: the keys stored under a prefix, no value. */
+export function decodeKeys(b: Uint8Array): string[][] {
+  if (b.length < 4) throw new ProtocolError("truncated keys");
+  const count = readU32(b, 0);
+  const out: string[][] = [];
+  let at = 4;
+  for (let i = 0; i < count; i++) {
+    const nkey = b[at++];
+    if (nkey === undefined || nkey > MAX_DEPTH) throw new ProtocolError("bad key");
+    const key: string[] = [];
+    for (let k = 0; k < nkey; k++) {
+      const len = b[at];
+      if (len === undefined || at + 1 + len > b.length) throw new ProtocolError("truncated keys");
+      key.push(textDecoder.decode(b.subarray(at + 1, at + 1 + len)));
+      at += 1 + len;
+    }
+    out.push(key);
+  }
+  if (at !== b.length) throw new ProtocolError("trailing bytes in keys");
+  return out;
+}
+
+/** Encodes the payload of a LoadKeys response (the fake store's, as Go's EncodeKeys). */
+export function encodeKeys(keys: string[][]): Uint8Array {
+  const out: number[] = [...u32(keys.length)];
+  for (const k of keys) appendKey(out, k);
+  return Uint8Array.from(out);
 }
 
 /** Decodes the payload of a LoadRange response; the data are views on `b`. */

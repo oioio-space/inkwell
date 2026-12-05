@@ -99,6 +99,14 @@ const me = $derived({ id: workspace.myId, name: workspace.myName });
 activateStartup();
 /** K1, the one « current file »: everything below follows it, never a pick of its own. */
 const file = $derived(workspace.file);
+/**
+ * The file is shown on its text and edited through its pending document (OP1), also once that
+ * document is built, so the view is never remade under the person; a variant opened shows the
+ * variant's document.
+ */
+const viaPending = $derived(
+  file.pending !== undefined && (file.handle === undefined || file.handle === file.own),
+);
 /** A Typst file (a chapter, or the entry): it shows the entry's preview and offers Present (MF-8). */
 const typst = $derived(file.isEntry || file.kind?.id === LANGUAGE_TYPE);
 /** How the open file opens (ADR 0027): the entry is text; another file as Go read it. */
@@ -145,7 +153,7 @@ function focusShown() {
 const offerTable = $derived(
   !file.isEntry &&
     file.opening !== undefined &&
-    offersTable(file.opening, file.text ?? textOf(file.handle?.doc())),
+    offersTable(file.opening, file.text ?? file.pending?.text() ?? textOf(file.handle?.doc())),
 );
 /** Opens the current file as a table from now on, on this device. */
 function openAsTable() {
@@ -365,7 +373,7 @@ $effect(() => {
     formats: formatsOf(lang),
     inserts: insertsOf(lang),
     // A big file opens read-only (ADR 0028): the format and Insert commands say so.
-    readOnly: !file.handle || file.readOnly !== undefined || workspace.locked,
+    readOnly: !(file.handle || file.pending) || file.readOnly !== undefined || workspace.locked,
     hasToolbar: hasBar,
     toolbarVisible: barVisible,
     previewOpen,
@@ -374,7 +382,7 @@ $effect(() => {
     canPresent,
     canReturn: workspace.canReturn && !workspace.leaving,
     main: file.isEntry,
-    text: file.isEntry || file.text !== undefined || !!file.handle,
+    text: file.isEntry || file.text !== undefined || !!file.handle || !!file.pending,
   });
 });
 
@@ -426,7 +434,8 @@ $effect(() => {
   if (file.isEntry || file.kind?.id !== LANGUAGE_TYPE) return;
   const handle = file.handle;
   if (!handle) {
-    if (file.text !== undefined) language.open(path, file.text);
+    const text = file.text ?? file.pending?.text();
+    if (text !== undefined) language.open(path, text);
     return;
   }
   const note = () => {
@@ -721,7 +730,7 @@ onMount(() => {
         {#if workspace.waitingFor !== undefined && file.isEntry}
           <JoinWaiting />
         {:else}
-          {#key `${file.path}|${file.handle?.url ?? ""}|${workspace.big ? "big" : ""}`}
+          {#key `${file.path}|${viaPending ? "pending" : (file.handle?.url ?? "")}|${workspace.big ? "big" : ""}`}
             {#if workspace.big && opening && shown}
               <!-- A file grown too big to take in (ADR 0028): read from the disk, read-only. -->
               <ViewerHost
@@ -735,7 +744,7 @@ onMount(() => {
                 onshowtext={showText}
                 readImage={(path) => workspace.readImage(path)}
               />
-            {:else if file.handle && opening && shown}
+            {:else if (file.handle || viaPending) && opening && shown}
               <!-- The file's document (the root for the entry, its variant if one is open): editable
                    unless it has a read-only reason (K8). -->
               <ViewerHost
@@ -744,7 +753,8 @@ onMount(() => {
                 path={file.path}
                 {lang}
                 {me}
-                handle={file.handle}
+                handle={viaPending ? undefined : file.handle}
+                pending={viaPending ? file.pending : undefined}
                 readOnly={file.readOnly !== undefined || workspace.locked}
                 readOnlyReason={readOnlyMessage}
                 startOffset={viewChoice.offset}

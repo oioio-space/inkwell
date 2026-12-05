@@ -17,7 +17,7 @@ wormhole-william only in `internal/invite`, Go never imports Automerge.
 
 - NIST IR 8547 final (2026-10-27): quantum-vulnerable public-key algorithms deprecated after 2030, disallowed after
   2035 (<https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf>). FIPS 203 (ML-KEM), FIPS 204 (ML-DSA).
-- ANSSI strongly recommends hybrid for key establishment and signatures (2023 follow-up,
+- ANSSI strongly recommends hybrid for key establishment and signatures (its 2023 position paper,
   <https://messervices.cyber.gouv.fr/guides/en-follow-position-paper-post-quantum-cryptography>; summary
   <https://postquantum.com/security-pqc/anssi-france-hybrid-pqc-position/>); BSI TR-02102-1 asks for hybrid and
   category 3 or 5 parameters (<https://postquantum.com/security-pqc/bsi-tr-02102-cryptographic-guideline-update/>).

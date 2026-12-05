@@ -5,7 +5,7 @@ import { rng, SimNet } from "../net/simnet";
 import { materialize, writeTextNode } from "../store/fileIndex";
 import { type FileDoc, fileGenesis, type IndexDoc } from "../store/genesis";
 import { fold } from "../store/names";
-import { type Device, devices, PROJECT, shutdown, type } from "./ed1kit";
+import { type Device, devices, openFile, PROJECT, shutdown, type } from "./ed1kit";
 
 const ids = ["a", "b", "c"];
 const paths = ["f.md", "F.md", "g.csv"];
@@ -153,7 +153,7 @@ async function run(seed: number): Promise<void> {
       if (r < 0.3) {
         const path = pick(paths);
         if (!d.disk.files.has(path)) continue;
-        const view = await d.docs.open(path);
+        const view = await openFile(d, path);
         if (!view.handle || view.readOnly) continue;
         type(d, path, `<${d.id}${step}>`);
       } else if (r < 0.55) {

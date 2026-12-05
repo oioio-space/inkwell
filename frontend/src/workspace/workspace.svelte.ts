@@ -34,6 +34,7 @@ import {
   sendingCount,
 } from "../net/syncIndicator";
 import { type SocketLike, WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
+import { markStep, OPEN_STEPS } from "../perf/openMarks";
 import { type LeaveKind, markLeave } from "../restart/mark";
 import type { ExternalSync, Notice } from "../store/externalSync";
 import { entryPath, MAIN_PATH } from "../store/fileIndex";
@@ -48,7 +49,9 @@ import {
   openGenesis,
   textOf,
 } from "../store/genesis";
+import { SaveJournal } from "../store/journal";
 import { type SizeTier, tooBigToEdit } from "../store/limits";
+import type { PendingText } from "../store/pendingText";
 import type { Projection } from "../store/projection";
 import { safeGet, safeSet } from "../store/safeStorage";
 import { settings } from "../store/settings.svelte";
@@ -121,10 +124,24 @@ type Opened = {
   large?: boolean;
   /** The file's own document (ED1): its view edits it, unless `readOnly` (a bound of ED-13, rights). */
   handle?: DocHandle<FileDoc>;
+  /** Shown on its text, editable, its document built after the paint (OP1); `handle` once built. */
+  pending?: PendingText<FileDoc>;
   readOnly?: boolean;
 };
 /** The answers of `Session.InvitationState` (PC1b, rule J-8). */
 export type InvitationState = "open" | "used" | "expired";
+
+/** At most how often the journal's baseline advances by a flush while a document changed (SAV-03b). */
+const JOURNAL_FLUSH_MS = 10_000;
+
+/** This tab's sessionStorage, if the page may use it (a denied one leaves the journal off). */
+function webSession(): Storage | undefined {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
 
 /** How long the page waits for its edits to be saved before it leaves for a project change (rule N-15). */
 export const LEAVE_FLUSH_MS = 5000;
@@ -320,6 +337,18 @@ class Workspace {
   #version: string | null | undefined;
   #checking = false;
 
+  /**
+   * Shows `result`. A file shown on its text gets its document once built (OP1): the history, the
+   * presence and the K1 readers see it from then on; its view stays mounted on the same text.
+   */
+  #show(result: Opened): void {
+    this.opened = result;
+    result.pending?.onReady((handle) => {
+      markStep(OPEN_STEPS.doc);
+      if (this.opened === result) this.opened = { ...result, handle };
+    });
+  }
+
   /** Only the latest file click may install its projection. */
   async openFile(path: string): Promise<void> {
     if (!this.files.some((file) => file.path === path)) return;
@@ -328,6 +357,8 @@ class Workspace {
     if (path === entryPath()) {
       this.current = path;
       this.opened = undefined;
+      // A file shown on its text: its document is not built for nothing (OP1).
+      this.#fileDocs?.leave();
       this.#size.follow(this.file.handle);
       const big = this.#bigs.get(path);
       this.big = big === undefined ? undefined : { text: big };
@@ -340,7 +371,7 @@ class Workspace {
     const result = await this.#view(path);
     if (ticket !== this.#openTicket) return;
     this.current = path;
-    this.opened = result;
+    this.#show(result);
     this.#version = version;
     this.#size.follow(this.file.handle);
     const big = this.#bigs.get(path);
@@ -363,9 +394,12 @@ class Workspace {
     const docs =
       loaded.text !== undefined && !tooBigToEdit(loaded.text.length) ? this.#fileDocs : undefined;
     if (docs) await docs.ready;
-    const view = docs ? await docs.open(path) : undefined;
+    // The text read once (OP1): FileDocs opens on it, never reads the file again.
+    const view = docs && loaded.text !== undefined ? await docs.open(path, loaded.text) : undefined;
     if (view?.handle)
       return { opening: loaded.opening, handle: view.handle, readOnly: view.readOnly };
+    if (view?.pending)
+      return { opening: loaded.opening, pending: view.pending, readOnly: view.readOnly };
     return view ? { ...loaded, readOnly: true } : loaded;
   }
 
@@ -379,6 +413,7 @@ class Workspace {
     if (!registry.needsContent(path, { choice }))
       return { opening: registry.open(path, { choice }) };
     const read = await this.#readText(path);
+    markStep(OPEN_STEPS.read);
     if (typeof read === "object") {
       const firstLine = read.text.slice(0, 512).split("\n", 1)[0];
       const opening = registry.open(path, { choice, content: "text", firstLine });
@@ -472,7 +507,7 @@ class Workspace {
       const result = await this.#view(path);
       if (ticket !== this.#openTicket) return;
       this.#version = version;
-      this.opened = result;
+      this.#show(result);
     } finally {
       this.#checking = false;
     }
@@ -616,7 +651,22 @@ class Workspace {
    */
   async saveNow(): Promise<void> {
     flushAllTyped();
-    await this.#repo?.flush().catch(() => undefined);
+    this.#keepUnstored();
+    const repo = this.#repo;
+    if (repo)
+      await (this.#journal ? this.#journal.flush(repo) : repo.flush()).catch(() => undefined);
+  }
+
+  /**
+   * The one page-end step of both saves (`saveNow` on pagehide or when hidden, `saveForClose` at
+   * the window's close, WC1), synchronous, after the typed keys are in their documents: an edit
+   * typed before its file's document was built goes into it (OP1), then what Go may not have
+   * stored yet goes to the journal (store/journal.ts, SAV-03b). The flush that follows starts in
+   * the same tick, in the event's own microtasks (E2E1).
+   */
+  #keepUnstored(): void {
+    this.#fileDocs?.writeNow();
+    if (this.#repo) this.#journal?.write(this.#repo);
   }
 
   /** A page that never started its store can confirm an empty editing cut. */
@@ -635,6 +685,7 @@ class Workspace {
     await flushCloseBuffers();
     signal.throwIfAborted();
     flushAllTyped(true);
+    this.#keepUnstored();
     const ready = Object.values(repo.handles)
       .filter((handle) => handle.isReady())
       .map((handle) => handle.documentId);
@@ -681,7 +732,11 @@ class Workspace {
     clearTimeout(this.#marksTimer);
     this.#followers.stop();
     this.#main = undefined;
+    clearInterval(this.#journalTimer);
+    this.#journal = undefined;
     this.#fileDocs?.stop();
+    // Edits typed before their file's document was built are written before the repo shuts down.
+    const written = this.#fileDocs?.written().catch(() => undefined);
     this.#fileDocs = undefined;
     const repo = this.#repo;
     this.#repo = undefined;
@@ -696,6 +751,7 @@ class Workspace {
     this.canReturn = false;
     this.joinCancelled = false;
     try {
+      await written;
       await repo?.shutdown();
     } finally {
       storage?.close();
@@ -894,6 +950,31 @@ class Workspace {
     }
   }
 
+  /**
+   * SAV-03b: replays the edits the last page of this tab lost when it went (store/journal.ts),
+   * before any view opens, then journals this page's edits from now on: a flush every 10 s at
+   * most while a document changed, and the journal written in `pagehide`.
+   */
+  async #startJournal(repo: Repo, projectId: string): Promise<void> {
+    const session = webSession();
+    await SaveJournal.replay(repo, session, projectId).catch(() => 0);
+    const storage = this.#storage;
+    this.#journal = new SaveJournal({
+      storage: session,
+      project: projectId,
+      ...(storage ? { pending: () => storage.pendingWrites() } : {}),
+    });
+    this.#journal.watch(repo);
+    clearInterval(this.#journalTimer);
+    this.#journalTimer = setInterval(() => {
+      const r = this.#repo;
+      const j = this.#journal;
+      if (r && j?.changed(r)) void j.flush(r).catch(() => undefined);
+    }, JOURNAL_FLUSH_MS);
+  }
+  #journal: SaveJournal | undefined;
+  #journalTimer: ReturnType<typeof setInterval> | undefined;
+
   async open(url: AutomergeUrl): Promise<void> {
     if (!this.#repo) throw new Error("workspace not started");
     const repo = this.#repo;
@@ -911,7 +992,8 @@ class Workspace {
       : undefined;
     // G is in the repo before it is admitted: the loader's find of it then returns it at once,
     // instead of asking the network for a document every device computes.
-    const indexHandle = index ? await openGenesis<IndexDoc>(repo, index) : undefined;
+    const indexHandle = index ? await openGenesis<IndexDoc>(repo, index, this.#storage) : undefined;
+    if (projectId) await this.#startJournal(repo, projectId);
     const handle = await openScope(
       this.#admitted,
       url,
@@ -1022,6 +1104,8 @@ class Workspace {
       },
       root,
       disk,
+      ...(this.#storage ? { storage: this.#storage } : {}),
+      onSeeded: (id, heads) => this.#journal?.known(id, heads),
       admitted: this.#admitted,
       locked: () => this.locked,
       manual: () => settings.saveMode === "manual",

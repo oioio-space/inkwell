@@ -57,7 +57,7 @@ var storeOps = map[string]bridge.StoreOp{
 	"Acknowledge": bridge.OpAcknowledge, "ListFiles": bridge.OpListFiles, "FileInfo": bridge.OpFileInfo,
 	"WriteProjectionAt": bridge.OpWriteProjectionAt, "ReadSyncPoint": bridge.OpReadSyncPoint, "SetSyncPoint": bridge.OpSetSyncPoint,
 	"Tree": bridge.OpTree, "Referenced": bridge.OpReferenced, "PutBlob": bridge.OpPutBlob, "ClaimText": bridge.OpClaimText,
-	"SetAside": bridge.OpSetAside,
+	"SetAside": bridge.OpSetAside, "LoadKeys": bridge.OpLoadKeys,
 }
 
 var eols = map[string]project.EOL{"LF": project.LF, "CRLF": project.CRLF, "CR": project.CR}
@@ -173,7 +173,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "short header", wire: []byte{0, 0, 0, 1, 1}},
 		{name: "id zero", wire: []byte{0, 0, 0, 0, 1, 1, 1, 'a'}},
 		{name: "unknown op 0", wire: []byte{0, 0, 0, 5, 0, 1, 1, 'a'}, id: 5},
-		{name: "unknown op 19", wire: []byte{0, 0, 0, 5, 19, 1, 1, 'a'}, id: 5},
+		{name: "unknown op 20", wire: []byte{0, 0, 0, 5, 20, 1, 1, 'a'}, id: 5},
 		{name: "list files with a key", wire: []byte{0, 0, 0, 5, 9, 1, 1, 'a'}, id: 5},
 		{name: "data on list files", wire: []byte{0, 0, 0, 5, 9, 0, 1}, id: 5},
 		{name: "file info without name", wire: []byte{0, 0, 0, 5, 10, 0}, id: 5},
@@ -503,6 +503,15 @@ func TestStoreServerOperations(t *testing.T) {
 	entries, err := bridge.DecodeRange(got.Payload)
 	if got.Status != bridge.StatusOK || err != nil || len(entries) != 2 {
 		t.Fatalf("LoadRange = %d, %d entries, %v; want 2 entries", got.Status, len(entries), err)
+	}
+	// LoadKeys lists the same keys, no value (OP1's purge reads what is stored first).
+	listed := c.call(bridge.OpLoadKeys, nil, "")
+	keys, err := bridge.DecodeKeys(listed.Payload)
+	wantKeys := [][]string{key, {"doc", "incremental", hex.EncodeToString(inc[:])}}
+	if listed.Status != bridge.StatusOK || err != nil || len(keys) != 2 ||
+		!slices.ContainsFunc(keys, func(k []string) bool { return slices.Equal(k, wantKeys[0]) }) ||
+		!slices.ContainsFunc(keys, func(k []string) bool { return slices.Equal(k, wantKeys[1]) }) {
+		t.Fatalf("LoadKeys = %d, %v, %v; want %v", listed.Status, keys, err, wantKeys)
 	}
 	if got := c.call(bridge.OpRemoveRange, []string{"doc", "incremental"}, ""); got.Status != bridge.StatusOK {
 		t.Errorf("RemoveRange status = %d", got.Status)

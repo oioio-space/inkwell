@@ -1,5 +1,14 @@
 import { afterEach, expect, it } from "vitest";
-import { type Device, project, publish, quiet, shutdownLive, type, until } from "./ed1kit";
+import {
+  type Device,
+  openFile,
+  project,
+  publish,
+  quiet,
+  shutdownLive,
+  type,
+  until,
+} from "./ed1kit";
 
 afterEach(shutdownLive);
 
@@ -23,11 +32,11 @@ it("ED1-T8 ED-7 FM-OPEN-4 open A, B, A: each file keeps its own projection and o
   const [a, b] = all as [Device, Device];
   await publish(net, all, a, "a.md", "A\n");
   await publish(net, all, a, "b.md", "B\n");
-  await a.docs.open("a.md");
+  await openFile(a, "a.md");
   type(a, "a.md", "1");
-  await a.docs.open("b.md");
+  await openFile(a, "b.md");
   type(a, "b.md", "2");
-  await a.docs.open("a.md");
+  await openFile(a, "a.md");
   type(a, "a.md", "3");
   await until(net, all, () => [a.disk.files.get("a.md"), a.disk.files.get("b.md")], [
     "31!A\n",

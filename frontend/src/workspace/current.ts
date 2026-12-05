@@ -1,5 +1,6 @@
 import type { DocHandle } from "@automerge/automerge-repo";
 import type { FileType, Opening } from "../extensions";
+import type { PendingText } from "../store/pendingText";
 import type { ReadOnlyReason } from "./readOnly";
 
 /**
@@ -20,6 +21,11 @@ export interface CurrentFile<D = { text: string }> {
   handle: DocHandle<D> | undefined;
   /** Its own document, whatever variant is open: its history's (the root for the entry). */
   own: DocHandle<D> | undefined;
+  /**
+   * Shown on its text before its document is built (OP1): its view edits it, and keeps it once
+   * `own` is built (the view is not remade then).
+   */
+  pending: PendingText<D> | undefined;
   /** Why it cannot be edited (K8), undefined when it can. */
   readOnly: ReadOnlyReason | undefined;
   /** How it opens (its type and viewer, ADR 0027); undefined for the entry, which the editor shows. */
@@ -35,6 +41,7 @@ export interface CurrentFile<D = { text: string }> {
 export interface Shown<D> {
   opening: Opening;
   handle?: DocHandle<D> | undefined;
+  pending?: PendingText<D> | undefined;
   text?: string | undefined;
   failed?: boolean | undefined;
   large?: boolean | undefined;
@@ -67,6 +74,7 @@ export function currentFile<D>(i: CurrentInputs<D>): CurrentFile<D> {
     isEntry,
     handle: i.variants.get(i.path) ?? own,
     own,
+    pending: shown?.pending,
     readOnly: i.readOnly,
     opening: shown?.opening,
     text: shown?.text,

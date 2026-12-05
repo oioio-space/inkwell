@@ -4,6 +4,7 @@ import {
   decodeRequest,
   decodeWriteAt,
   type Entry,
+  encodeKeys,
   encodeRange,
   encodeResponse,
   Op,
@@ -82,7 +83,7 @@ export class FakeGoStore {
     const path = req.key.join("/");
     this.log.push([req.op, path]);
     if (this.leaving) return [Status.Error, textEncoder.encode(REASON_LEAVING)];
-    const keyless = req.op === Op.LoadRange || req.op === Op.ListFiles;
+    const keyless = req.op === Op.LoadRange || req.op === Op.LoadKeys || req.op === Op.ListFiles;
     if (!req.key.every(validComponent) || (req.key.length === 0 && !keyless)) {
       return [Status.Error, textEncoder.encode("invalid key")];
     }
@@ -100,6 +101,8 @@ export class FakeGoStore {
         return [Status.OK];
       case Op.LoadRange:
         return [Status.OK, encodeRange(this.#range(req.key))];
+      case Op.LoadKeys:
+        return [Status.OK, encodeKeys(this.#range(req.key).map((e) => e.key))];
       case Op.RemoveRange:
         for (const e of this.#range(req.key)) this.values.delete(e.key.join("/"));
         return [Status.OK];

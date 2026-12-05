@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { rng, SimNet } from "../net/simnet";
 import { admittedUrls } from "../store/fileIndex";
-import { type Device, devices, shutdown, type, until } from "./ed1kit";
+import { type Device, devices, openFile, shutdown, type, until } from "./ed1kit";
 
 const ids = ["a", "b", "c"];
 const paths = ["f.md", "g.csv"];
@@ -40,7 +40,7 @@ async function run(seed: number): Promise<void> {
       const r = random();
       if (r < 0.45) {
         if (!d.disk.files.has(path)) continue;
-        const view = await d.docs.open(path);
+        const view = await openFile(d, path);
         if (!view.handle) continue;
         type(d, path, token);
         typed.push(token);

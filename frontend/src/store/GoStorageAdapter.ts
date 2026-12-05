@@ -10,6 +10,7 @@ import {
 import {
   type AsideOutcome,
   decodeAside,
+  decodeKeys,
   decodeRange,
   decodeResponse,
   encodeClaimText,
@@ -164,6 +165,13 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     const r = await this.#call(Op.LoadRange, keyPrefix);
     expectOk(r);
     return decodeRange(r.payload);
+  }
+
+  /** The keys stored under `keyPrefix` (all for []), never a value (OP1's one-time purge). */
+  async loadKeys(keyPrefix: StorageKey): Promise<StorageKey[]> {
+    const r = await this.#call(Op.LoadKeys, keyPrefix);
+    expectOk(r);
+    return decodeKeys(r.payload);
   }
 
   async removeRange(keyPrefix: StorageKey): Promise<void> {

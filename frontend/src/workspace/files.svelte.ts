@@ -1,6 +1,13 @@
 import { next as A } from "@automerge/automerge";
-import type { AutomergeUrl, DocHandle, DocumentId, Repo } from "@automerge/automerge-repo";
-import { fileActor, toHex } from "@inkwell/protocol";
+import {
+  type AutomergeUrl,
+  type BinaryDocumentId,
+  type DocHandle,
+  type DocumentId,
+  interpretAsDocumentId,
+  type Repo,
+} from "@automerge/automerge-repo";
+import { fileActor, fileDocumentId, fromHex, toHex } from "@inkwell/protocol";
 import { claimsOf, type DeviceClaim, stepsOf } from "../history/log";
 import { headingWatch } from "../history/normalize";
 import type { HDoc } from "../history/types";
@@ -34,9 +41,12 @@ import {
   isFileDoc,
   isFileGenesis,
   openGenesis,
+  type StoredDocs,
+  seedGenesis,
   textOf,
 } from "../store/genesis";
 import { fold } from "../store/names";
+import { afterPaintIdle, type Idle, type MakeDoc, PendingText } from "../store/pendingText";
 import type { ProjectionSink } from "../store/projection";
 import type { AsideOutcome } from "../store/protocol";
 import type { ExternalPolicy } from "../store/settings.svelte";
@@ -81,6 +91,18 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   owned(path: string): Promise<boolean>;
 }
 
+/** What FileDocs reads and writes of this device's storage (automerge-repo's, plus Go's key list). */
+export interface FileStorage extends StoredDocs {
+  load(key: string[]): Promise<Uint8Array | undefined>;
+  save(key: string[], data: Uint8Array): Promise<void>;
+  removeRange(prefix: string[]): Promise<void>;
+  /** The keys stored under a prefix, never a value (Go's LoadKeys). */
+  loadKeys?(prefix: string[]): Promise<string[][]>;
+}
+
+/** The storage key that says ED1's orphan copies were purged on this device (OP1, once). */
+export const ORPHANS_PURGED = ["inkwell-op1-orphans-purged"];
+
 /** ED-13: the most characters loaded file documents hold together. */
 export const MAX_FILE_CHARS = 8 * 1024 * 1024;
 
@@ -111,6 +133,11 @@ export type FileBanner =
 export interface FileView {
   path: string;
   handle?: DocHandle<FileDoc>;
+  /**
+   * A file shown on its text before its document exists (OP1): editable, its document built after
+   * the first paint, in idle time (see {@link PendingText}).
+   */
+  pending?: PendingText<FileDoc>;
   /** The text, for a view that does not edit (a bound reached). */
   text?: string;
   readOnly: boolean;
@@ -146,6 +173,17 @@ export interface FileDocsOptions {
   onReopen?: (path: string) => void;
   /** Asks for a document admitted late (ED-6): the workspace's loader. */
   ensure?: (id: string) => void;
+  /** What is stored on this device: a document stored here opens with what it holds (ED1-C1). */
+  storage?: FileStorage;
+  /**
+   * A file's document was seeded here from its genesis (OP1): `heads`, the genesis, are derivable
+   * from its text, so what is only viewed is never journaled (store/journal.ts).
+   */
+  onSeeded?: (id: string, heads: string[]) => void;
+  /** When a pending file's document is built (OP1): after the next paint, in idle time by default. */
+  /** How long a file stays shown before its document is built (OP1; default `DWELL_MS`). */
+  dwellMs?: number;
+  idle?: Idle;
   /** ED-13's character bound; {@link MAX_FILE_CHARS} unless a test lowers it. */
   maxChars?: number;
   /** The page's followed files (main.typ's among them); a FileDocs of its own when absent. */
@@ -202,6 +240,8 @@ export class FileDocs {
   /** Published documents bound to a path here, by url. */
   #bound = new Map<string, Bound>();
   #opened: Opened | undefined;
+  /** The file shown on its text, its document not built yet (OP1); `read` is the text it opened on. */
+  #pending: { path: string; read: string; pt: PendingText<FileDoc> } | undefined;
   /**
    * Go's refusals of tree entries, facts it reported (ED1 round 4): by url, the node's plain path
    * then and each refused path with its reason. They hold while the node's plain path is the same
@@ -262,12 +302,59 @@ export class FileDocs {
     this.#offIndex = () => index.off("change", changed);
     changed();
     void this.#chain.then(this.#started);
+    void this.ready.then(() => this.#purgeOrphans());
+  }
+
+  /**
+   * Once per device (OP1, decision 3): removes the copies ED1 stored of files only viewed. Before
+   * OP1, opening a file imported its genesis and the repo stored it: one copy per file viewed,
+   * never shared, never used. Such a copy holds the genesis alone (its one head derives its id,
+   * ED-1) and no node of G names it; any other stored document (named, edited, held now, or not a
+   * file genesis) is kept. Each one is read in the page's idle time; a failed pass is retried at the
+   * next start, and the mark is written only once every copy was looked at.
+   */
+  async #purgeOrphans(): Promise<void> {
+    const storage = this.#o.storage;
+    if (!storage?.loadKeys || this.#stopped) return;
+    try {
+      if (await storage.load(ORPHANS_PURGED)) return;
+      const ids = new Set(
+        (await storage.loadKeys([])).filter((k) => k.length >= 2).map((k) => k[0] as string),
+      );
+      const idle = this.#o.idle ?? afterPaintIdle;
+      for (const id of ids) {
+        if (this.#stopped) return;
+        if (this.#o.admitted.has(id) || Object.hasOwn(this.#o.repo.handles, id)) continue;
+        await new Promise<void>((resolve) => idle(resolve));
+        // Read here, never through the repo: a document the repo loaded would stay in its cache.
+        let doc = A.init<FileDoc>();
+        for (const chunk of await storage.loadRange([id])) {
+          try {
+            if (chunk.data) doc = A.loadIncremental(doc, chunk.data);
+          } catch {
+            // Not a document's chunk (a sync state): nothing of the history.
+          }
+        }
+        const heads = A.getHeads(doc);
+        const own =
+          heads.length === 1 &&
+          interpretAsDocumentId(
+            fileDocumentId(this.#o.projectId, fromHex(heads[0] as string)) as BinaryDocumentId,
+          ) === id;
+        if (own && !this.#o.admitted.has(id) && !Object.hasOwn(this.#o.repo.handles, id))
+          await storage.removeRange([id]);
+      }
+      await storage.save(ORPHANS_PURGED, new Uint8Array([1]));
+    } catch (err) {
+      console.warn("files: orphans:", err instanceof Error ? err.message : "failed");
+    }
   }
 
   stop(): void {
     this.#stopped = true;
     this.#offIndex?.();
     this.#opened?.off();
+    this.#leavePending();
     this.#holdHeadings();
     for (const b of this.#bound.values()) {
       b.off();
@@ -376,17 +463,21 @@ export class FileDocs {
     const chars = (doc: unknown) => (isFileDoc(doc) ? doc.text.length : 0);
     let n = 0;
     for (const b of this.#bound.values()) n += chars(b.handle.doc());
-    return n + chars(this.#opened?.handle.doc());
+    const p = this.#pending;
+    return n + chars(this.#opened?.handle.doc()) + (p && !p.pt.handle ? p.read.length : 0);
   }
 
   /**
-   * Opens `path` for the editor (ED-12). A published file gives its document. Another file's
-   * genesis is imported locally, publishing nothing (ED-2): its first change publishes it (ED-3).
-   * At a bound of ED-13 it opens read-only with a banner naming the bound.
+   * Opens `path`, whose text the workspace just read, for the editor (ED-12): the file is read once
+   * (OP1). A published file gives its document. Any other file opens at once on its text, editable,
+   * its document built after the first paint (see {@link PendingText}): nothing is made nor stored
+   * for a file only viewed (ED-2), and its first change publishes it (ED-3). At a bound of ED-13 it
+   * opens read-only with a banner naming the bound.
    */
-  async open(path: string): Promise<FileView> {
+  async open(path: string, text: string): Promise<FileView> {
     await this.settled();
     this.current = path;
+    if (this.#pending?.path !== path) this.#leavePending();
     const held = [...this.#bound.values()].find((b) => b.path === path);
     // A document that is not `{text: string}` opens read-only (ED1 round 4, B2).
     const ro = (h: DocHandle<FileDoc>) => this.#o.locked() || !isFileDoc(h.doc());
@@ -399,24 +490,14 @@ export class FileDocs {
         .catch(() => undefined);
       if (handle) return { path, handle, readOnly: ro(handle) };
     }
-    const text = await this.#o.disk.readText(path);
-    if (text === undefined) return { path, readOnly: true };
     // The opened file again: the same view, unless the disk changed and nothing was typed in it.
     const o = this.#opened;
     if (o?.path === path && (o.read === text || textOf(o.handle.doc()) !== o.read))
       return { path, handle: o.handle, readOnly: this.#o.locked() };
-    const genesis = fileGenesis(this.#o.projectId, path, text);
-    // Published: admitted as a file document; a listed variant of the same id is not (K review 8).
-    const published = this.isFileDocument(genesis.documentId);
-    const g = this.#index?.doc();
-    const nodes = this.#fileUrls(g, derivedFileIds(g)).length;
-    const bound = published
-      ? undefined
-      : nodes >= MAX_TEXT_NODES
-        ? "nodes"
-        : this.#loadedChars() + text.length > (this.#o.maxChars ?? MAX_FILE_CHARS)
-          ? "chars"
-          : undefined;
+    const p = this.#pending;
+    if (p?.path === path && (p.read === text || p.pt.waiting > 0))
+      return { path, pending: p.pt, readOnly: this.#o.locked() };
+    const bound = this.#boundOf(path, text);
     if (bound) {
       this.#bounds.set(path, bound);
       this.#o.onChange?.();
@@ -424,13 +505,134 @@ export class FileDocs {
     }
     this.#bounds.delete(path);
     if (this.#opened?.path !== path) this.#close();
-    if (published) {
+    this.#leavePending();
+    const holder: { pt?: PendingText<FileDoc> } = {};
+    const make: MakeDoc<FileDoc> = (wait) => this.#make(path, text, wait, () => holder.pt);
+    const pt = new PendingText<FileDoc>(text, make, this.#o.idle, this.#o.dwellMs);
+    holder.pt = pt;
+    this.#pending = { path, read: text, pt };
+    return { path, pending: pt, readOnly: this.#o.locked() };
+  }
+
+  /**
+   * ED-13: the bound an unpublished file holding `text` would pass, if any. A file already
+   * published (its genesis admitted as a file document) is past no bound: it is adopted.
+   */
+  #boundOf(path: string, text: string): "nodes" | "chars" | undefined {
+    const g = this.#index?.doc();
+    const nodes = this.#fileUrls(g, derivedFileIds(g)).length;
+    const bound =
+      nodes >= MAX_TEXT_NODES
+        ? "nodes"
+        : this.#loadedChars() + text.length > (this.#o.maxChars ?? MAX_FILE_CHARS)
+          ? "chars"
+          : undefined;
+    // Rare: only at a bound is the genesis built now, to tell a published file (K review 8).
+    if (bound && this.isFileDocument(fileGenesis(this.#o.projectId, path, text).documentId))
+      return undefined;
+    return bound;
+  }
+
+  /** The file shown on its text is no longer shown (main.typ is): see {@link #leavePending}. */
+  leave(): void {
+    this.#leavePending();
+  }
+
+  /** The view of the pending file left: its build stops, unless an edit waits (never dropped). */
+  #leavePending(): void {
+    const p = this.#pending;
+    this.#pending = undefined;
+    if (!p) return;
+    p.pt.leave();
+    if (p.pt.waiting > 0) {
+      const done = p.pt.ready().then(() => undefined);
+      this.#writing.add(done);
+      this.#left.add(p);
+      void done.finally(() => {
+        this.#writing.delete(done);
+        this.#left.delete(p);
+      });
+    }
+  }
+
+  /** The builds of pending files left with edits waiting: each ends once its edits are written. */
+  #writing = new Set<Promise<void>>();
+  /** The pending files left with edits waiting, until their build ends (for {@link writeNow}). */
+  #left = new Set<{ path: string; read: string; pt: PendingText<FileDoc> }>();
+
+  /**
+   * The page goes (pagehide, the window's close): every edit typed on a file shown on its text
+   * before its document was built is written now, synchronously, into the document its genesis
+   * founds, seeded here (ED-1, ED-2), so the repo's flush that follows stores it in the event's own
+   * microtasks (E2E1, WC1). Nothing is published: the stored edits are this device's, merged with
+   * any copy stored before (same document), and published by the next change (ED-3).
+   */
+  writeNow(): void {
+    const all = [...this.#left, ...(this.#pending ? [this.#pending] : [])];
+    let failed = 0;
+    // Each file on its own: one that fails (its genesis, say) never keeps the others' keystrokes out.
+    for (const p of all) {
+      try {
+        p.pt.writeNow(() => {
+          const g = fileGenesis(this.#o.projectId, p.path, p.read);
+          const handle = seedGenesis<FileDoc>(this.#o.repo, g);
+          this.#o.onSeeded?.(handle.documentId, [g.hash]);
+          return { handle, base: [g.hash] };
+        });
+      } catch {
+        failed++;
+      }
+    }
+    if (failed > 0) console.warn(`files: ${failed} pending file(s) not written as the page went`);
+  }
+
+  /**
+   * Resolves once every edit typed on a file shown on its text is in a document (OP1): the
+   * pending one shown (its build asked for now) and those left. Saving and closing wait for it
+   * before they flush the repo, so a keystroke made before a document existed is stored as any
+   * other (K9b, WC1's close cut).
+   */
+  async written(): Promise<void> {
+    const p = this.#pending;
+    if (p && p.pt.waiting > 0) await p.pt.ready();
+    await Promise.all(this.#writing);
+  }
+
+  /**
+   * Builds the document of the file shown on its text (OP1, plan §6): the genesis in one idle
+   * moment, then, in the next, the document it founds: adopted if it is already published (ED-15),
+   * else seeded locally, publishing nothing (ED-2), its first change publishing it (ED-3).
+   */
+  async #make(
+    path: string,
+    text: string,
+    wait: () => Promise<boolean>,
+    self: () => PendingText<FileDoc> | undefined,
+  ): Promise<{ handle: DocHandle<FileDoc>; base: A.Heads } | undefined> {
+    // A view left or a FileDocs stopped stops the build, unless an edit waits: it is written to
+    // the document and stored, never dropped (K9b), as an edit made on the document would be.
+    const gone = () => {
+      const pt = self();
+      if ((pt?.waiting ?? 0) > 0) return false;
+      return this.#stopped || this.#pending?.pt !== pt;
+    };
+    if (!(await wait()) || gone()) return undefined;
+    const genesis = fileGenesis(this.#o.projectId, path, text);
+    if (!(await wait()) || gone()) return undefined;
+    await this.settled();
+    if (gone()) return undefined;
+    const base = [genesis.hash];
+    // Published: admitted as a file document; a listed variant of the same id is not (K review 8).
+    if (this.isFileDocument(genesis.documentId)) {
       // ED-15: her file is that document (same path, same bytes): it is adopted in place.
       const handle = await this.#adopt(path, genesis, text);
+      if (this.#pending?.pt === self()) this.#pending = undefined;
       void this.#reconcileSoon();
-      return { path, handle, readOnly: this.#o.locked() };
+      return { handle, base };
     }
-    const handle = await openGenesis<FileDoc>(this.#o.repo, genesis);
+    const handle = await openGenesis<FileDoc>(this.#o.repo, genesis, this.#o.storage);
+    this.#o.onSeeded?.(handle.documentId, base);
+    if (this.#opened?.path !== path) this.#close();
     const heads = A.getHeads(handle.doc() as A.Doc<FileDoc>);
     const onChange = () => {
       if (!this.#o.locked() && opened.stage === "idle" && this.#opened === opened) {
@@ -449,7 +651,8 @@ export class FileDocs {
     };
     handle.on("change", onChange);
     this.#opened = opened;
-    return { path, handle, readOnly: this.#o.locked() };
+    if (this.#pending?.pt === self()) this.#pending = undefined;
+    return { handle, base };
   }
 
   /**
@@ -539,7 +742,7 @@ export class FileDocs {
    * A reader only shows it (ED-11); a file changed since it was read stays hers.
    */
   async #adopt(path: string, g: FileGenesis, text: string): Promise<DocHandle<FileDoc>> {
-    const handle = await openGenesis<FileDoc>(this.#o.repo, g);
+    const handle = await openGenesis<FileDoc>(this.#o.repo, g, this.#o.storage);
     if (this.#bound.has(g.url) || this.#o.locked()) return handle;
     try {
       await this.#o.disk.claimText(path, encodeSyncPoint([g.hash], text), await sha256(text));

@@ -8,7 +8,17 @@ import { rivalGenesis } from "../net/admission";
 import { writeTextNode } from "../store/fileIndex";
 import { type FileDoc, fileGenesis, isFileGenesis, openGenesis } from "../store/genesis";
 import { NodeType } from "../store/tree";
-import { type Device, PROJECT, project, publish, quiet, shutdownLive, type, until } from "./ed1kit";
+import {
+  type Device,
+  openFile,
+  PROJECT,
+  project,
+  publish,
+  quiet,
+  shutdownLive,
+  type,
+  until,
+} from "./ed1kit";
 import { FakeDisk } from "./fakeDisk";
 
 afterEach(shutdownLive);
@@ -101,7 +111,7 @@ it("ED1 round 3 F4: her own file keeps the plain path where the winner's 6-hex s
   b.disk.files.set("notes.md", bob);
   await publish(net, all, a, `notes (${winner.nodeId.slice(0, 6)}).md`, "taken\n");
   await publish(net, all, a, "notes.md", alice);
-  await b.docs.open("notes.md");
+  await openFile(b, "notes.md");
   type(b, "notes.md", "!");
   await until(net, all, () => b.docs.paths.length, 3);
   expect(distinct(b)).toBe(true);
@@ -182,7 +192,7 @@ it("ED1 round 3 F9: ED-13 counts the characters of text documents only: a bound 
   });
   await quiet(net, all);
   a.disk.files.set("big.md", "x".repeat(20));
-  const view = await a.docs.open("big.md");
+  const view = await openFile(a, "big.md");
   expect(view.readOnly).toBe(true);
   expect(a.docs.banners).toContainEqual({ kind: "bound", path: "big.md", bound: "chars" });
 });

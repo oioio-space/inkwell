@@ -394,6 +394,66 @@ func (k *KV) LoadRange(prefix []string) ([]Entry, error) {
 	return out, corrupt
 }
 
+// Keys returns the key of every value whose key starts with prefix (the
+// prefix itself included), in LoadRange's order, without reading any value: what is
+// stored, for a caller that then decides what to load or remove (the webview's
+// one-time purge of documents it stored for nothing, OP1). The empty prefix
+// matches everything.
+func (k *KV) Keys(prefix []string) ([][]string, error) {
+	if err := ValidPrefix(prefix); err != nil {
+		return nil, err
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var out [][]string
+	if len(prefix) > 0 {
+		if fi, err := k.r.Lstat(filePath(prefix)); err == nil && fi.Mode().IsRegular() {
+			out = append(out, slices.Clone(prefix))
+		}
+	}
+	if err := k.walkKeys(dirPath(prefix), prefix, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// walkKeys appends the keys of the values in directory dir, whose keys start
+// with key; like walk, it ignores symbolic links and files that are not values.
+func (k *KV) walkKeys(dir string, key []string, out *[][]string) error {
+	d, err := k.r.Open(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: list %v: %w", key, err)
+	}
+	entries, err := d.ReadDir(-1)
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("store: list %v: %w", key, err)
+	}
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	for _, e := range entries {
+		name := e.Name()
+		switch {
+		case e.IsDir():
+			if len(key)+1 >= MaxDepth || !validComponent(name) {
+				continue
+			}
+			if err := k.walkKeys(path.Join(dir, name), append(slices.Clone(key), name), out); err != nil {
+				return err
+			}
+		case e.Type().IsRegular() && strings.HasSuffix(name, leafSuffix):
+			if comp := strings.TrimSuffix(name, leafSuffix); validComponent(comp) {
+				*out = append(*out, append(slices.Clone(key), comp))
+			}
+		}
+	}
+	return nil
+}
+
 // collect appends the value of key to out. A missing value is skipped and a
 // corrupt one recorded in corrupt.
 func (k *KV) collect(key []string, out *[]Entry, corrupt *error) error {

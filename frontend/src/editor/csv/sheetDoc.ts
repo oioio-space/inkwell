@@ -3,6 +3,7 @@ import type { DocHandle } from "@automerge/automerge-repo";
 import { applyEdits } from "../../store/chunked";
 import { textOf } from "../../store/genesis";
 import { growthRefused, MAX_EDITABLE_CHARS, tooBigToEdit, tooBigToGrow } from "../../store/limits";
+import type { PendingText } from "../../store/pendingText";
 import type { Dialect } from "./dialect";
 import { detectDialect } from "./dialect";
 import { CsvModel, windowOf } from "./model";
@@ -41,6 +42,26 @@ export function handlePort(handle: DocHandle<{ text: string }>): DocPort {
     },
     cursor: (pos) => A.getCursor(handle.doc(), path, pos),
     resolve: (c) => A.getCursorPosition(handle.doc(), path, c),
+  };
+}
+
+/**
+ * The port over a file shown on its text before its document is built (OP1): its edits wait in
+ * the pending text and reach the document once built, in order, never dropped (K9b); its anchors
+ * follow the edits made after them and then become the document's.
+ */
+export function pendingPort(pending: PendingText<{ text: string }>): DocPort {
+  return {
+    text: () => pending.text(),
+    change(splices) {
+      pending.edit(
+        [...splices]
+          .sort((a, b) => b.pos - a.pos)
+          .map((s) => ({ at: s.pos, remove: s.del, put: s.ins })),
+      );
+    },
+    cursor: (pos) => pending.cursor(pos),
+    resolve: (c) => pending.resolve(c),
   };
 }
 

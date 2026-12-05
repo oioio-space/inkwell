@@ -123,13 +123,11 @@ it("ED1-C1 automerge-repo 2.5.6 import(genesis, {docId}) over a stored document 
   await first.flush();
   await first.shutdown();
   // A new session imports the genesis again over the stored document: nothing is lost.
-  const second = new Repo({
-    peerId: "a" as PeerId,
-    network: [],
-    storage: new GoStorageAdapter(() => store.socket()),
-  });
+  const storage = new GoStorageAdapter(() => store.socket());
+  const second = new Repo({ peerId: "a" as PeerId, network: [], storage });
   try {
-    const h2 = await openGenesis<FileDoc>(second, g);
+    // What is stored is read through the repo (no @hidden storage API, OP1 decision 2).
+    const h2 = await openGenesis<FileDoc>(second, g, storage);
     expect(h2.isReady()).toBe(true);
     expect(h2.doc()?.text).toBe("a,b\n1,2\n");
     // And a find of the same id returns the same document.

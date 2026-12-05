@@ -6,7 +6,17 @@ import { authorBook, sessionAuthor } from "../history/people";
 import { creatorOf, materialize, writeTextNode } from "../store/fileIndex";
 import { Followers } from "../store/follow";
 import { fileGenesis, type IndexDoc } from "../store/genesis";
-import { type Device, PROJECT, project, publish, quiet, shutdownLive, type, until } from "./ed1kit";
+import {
+  type Device,
+  openFile,
+  PROJECT,
+  project,
+  publish,
+  quiet,
+  shutdownLive,
+  type,
+  until,
+} from "./ed1kit";
 
 afterEach(shutdownLive);
 
@@ -148,8 +158,8 @@ it("ED1 review 9: the handle of an unpublished file leaves the repo when its vie
   const [a] = all as [Device];
   a.disk.files.set("one.md", "1");
   a.disk.files.set("two.md", "2");
-  const one = await a.docs.open("one.md");
-  await a.docs.open("two.md");
+  const one = await openFile(a, "one.md");
+  await openFile(a, "two.md");
   a.docs.release(); // the workspace calls it once the next view is mounted
   await expect
     .poll(() => Object.hasOwn(a.repo.handles, one.handle?.documentId as DocumentId))
@@ -231,7 +241,7 @@ it("ED1 review DS-1: a homonym's suffix comes from G alone: two roster views giv
   const [a, b, c] = all as [Device, Device, Device];
   b.disk.files.set("notes.md", "bob\n");
   const ga = await publish(net, all, a, "notes.md", "alice\n");
-  await b.docs.open("notes.md");
+  await openFile(b, "notes.md");
   type(b, "notes.md", "?");
   const gb = fileGenesis(PROJECT, "notes.md", "bob\n");
   const loser = ga.nodeId < gb.nodeId ? gb : ga;
@@ -260,7 +270,7 @@ it("ED1 review DS-2: a document that is not a file document is refused with the 
   );
   expect(b.disk.files.has("bad.md")).toBe(false);
   expect(b.docs.paths).toEqual([]);
-  expect((await b.docs.open("bad.md")).handle).toBeUndefined();
+  expect((await openFile(b, "bad.md")).handle).toBeUndefined();
   // Alice's projection writes no list: her file keeps the last text.
   expect(a.disk.files.get("bad.md")).toBe("!z");
 });

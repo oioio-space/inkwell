@@ -1,12 +1,16 @@
 // Block EX0 (docs/plans/2026-11-24-ex0-contribution-registry.md, rule R-11): the entries of the
 // built-in extensions load on demand, and a lazily loaded table opens within its budget.
-import { rmSync, writeFileSync } from "node:fs";
+import type { ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Page } from "@playwright/test";
-import { docsRoot, mainTypIn } from "./disk";
+import type { Locator, Page } from "@playwright/test";
+import { docsRoot, mainTypIn, readDisk } from "./disk";
 import { expect, test } from "./fixtures";
-import { editor, judgeBudget, open } from "./helpers";
-import { ALICE_PORT, ALICE_URL } from "./ports";
+import { acceptJoin, editor, freshInvitation, judgeBudget, open, rename } from "./helpers";
+import { startInstance, stopInstance } from "./instance";
+import { ALICE_PORT, ALICE_URL, DAVE_PORT, SPARE_PORT } from "./ports";
+import { cell, projectDir as instanceDir, pick } from "./sheetHelpers";
 
 /** The chunks of the lazy entries, by their entry's name (Vite names a dynamic chunk after it). */
 const LAZY = { grid: /\/assets\/grid-[\w-]+\.js$/, markdown: /\/assets\/markdown-[\w-]+\.js$/ };
@@ -145,4 +149,171 @@ test("EX0-E2 PERF-EXT-VIEWER-CSV opens a 1 MiB table within budget", async ({ br
     rmSync(file, { force: true });
     await page.context().close();
   }
+});
+
+/**
+ * OP1 (docs/plans/2026-12-04-op1-open-speed.md §5): the click in the file panel to the first
+ * content of `path` (`ex0:open-render`), the page reloaded before each run as in EX0-E2, `shown`
+ * visible; 1 warm-up and 10 runs, sorted. The nearest-rank p95 of 10 is the slowest.
+ */
+async function opens(page: Page, path: string, shown: (p: Page) => Locator): Promise<number[]> {
+  const values: number[] = [];
+  for (let run = 0; run <= 10; run++) {
+    await page.reload();
+    await mainEditable(page);
+    await page.locator(`[data-path="${path}"]`).click();
+    await expect(shown(page)).toBeVisible({ timeout: 20_000 });
+    const ms = await page.waitForFunction(
+      () => performance.getEntriesByName("ex0:open-render")[0]?.duration,
+      undefined,
+      { timeout: 20_000 },
+    );
+    const value = (await ms.jsonValue()) as number;
+    if (run > 0) values.push(value);
+  }
+  return values.sort((a, b) => a - b);
+}
+
+/** Prints the runs and judges the p95 against PERF-EXT-VIEWER-CSV's 200 ms (in an exclusive slot). */
+function judgeOpens(label: string, sorted: number[]): void {
+  const p95 = sorted[Math.ceil(0.95 * sorted.length) - 1] ?? Number.POSITIVE_INFINITY;
+  console.log(`${label} ms: ${sorted.map((v) => v.toFixed(1)).join(" ")}; p95 ${p95.toFixed(1)}`);
+  expect(sorted).toHaveLength(10);
+  judgeBudget(`p95 ${p95.toFixed(1)} ms in a shared slot`, () =>
+    expect(p95).toBeLessThanOrEqual(200),
+  );
+}
+
+test("OP1-E1 the same 1 MiB table once published opens within budget after a reload", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const page = await open(browser, ALICE_URL);
+  const dir = await projectDir(page);
+  const file = join(dir, "published-1mib.csv");
+  try {
+    const text = table(1_048_576);
+    writeFileSync(file, text);
+    await page.reload();
+    await mainEditable(page);
+    // Her first change publishes it (ED-3): the disk then holds the edit.
+    await page.locator('[data-path="published-1mib.csv"]').click();
+    await pick(page, 1, 1);
+    await page.keyboard.type("P");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => readDisk(file)?.startsWith(secondNameAs(text, "P")), {
+        timeout: 60_000,
+      })
+      .toBe(true);
+    judgeOpens("OP1-E1", await opens(page, "published-1mib.csv", (p) => p.getByRole("grid")));
+  } finally {
+    rmSync(file, { force: true });
+    await page.context().close();
+  }
+});
+
+/**
+ * Notes of exactly `bytes` bytes as people write them: headings, short paragraphs, lists (never one
+ * paragraph of a megabyte, which no grammar parses in pieces).
+ */
+function notes(bytes: number): string {
+  const parts: string[] = ["# Notes\n\n"];
+  for (let i = 1, size = 9; size < bytes; i++) {
+    // ASCII, so characters are bytes.
+    const part = `## Point ${i}\n\nA line of notes, long enough to look like real text.\nAnd a second one, *in italics*, with a **bold word**.\n\n- one item\n- another\n\n`;
+    parts.push(part);
+    size += part.length;
+  }
+  return `${parts.join("").slice(0, bytes - 1)}\n`;
+}
+
+test("OP1-E2 a 1 MiB Markdown file shows its first line within budget", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const page = await open(browser, ALICE_URL);
+  const dir = await projectDir(page);
+  const file = join(dir, "notes-1mib.md");
+  try {
+    writeFileSync(file, notes(1_048_576));
+    judgeOpens(
+      "OP1-E2",
+      await opens(page, "notes-1mib.md", (p) =>
+        p.locator('[data-file="notes-1mib.md"] .cm-line').first(),
+      ),
+    );
+  } finally {
+    rmSync(file, { force: true });
+    await page.context().close();
+  }
+});
+
+/**
+ * `text` (a table of {@link table}) up to its second data row, whose name is set to `name`: the
+ * grid's cell (1, 1) (row 0 is the first data row, the header is the columns' heads).
+ */
+function secondNameAs(text: string, name: string): string {
+  const lines = text.split("\n", 3);
+  const fields = (lines[2] as string).split(",");
+  fields[1] = name;
+  return `${lines[0]}\n${lines[1]}\n${fields.join(",")}`;
+}
+
+test.describe("OP1-E3", () => {
+  let docsA = "";
+  let docsB = "";
+  let apps: ChildProcess[] = [];
+  const ALICE = `http://127.0.0.1:${SPARE_PORT}/`;
+  const BOB = `http://127.0.0.1:${DAVE_PORT}/`;
+
+  test.afterAll(async () => {
+    for (const app of apps) await stopInstance(app);
+    for (const d of [docsA, docsB]) if (d) rmSync(d, { recursive: true, force: true });
+  });
+
+  test("OP1-E3 the first keystroke in an unpublished 1 MiB table is kept, published and seen by the other person", async ({
+    browser,
+  }) => {
+    test.setTimeout(300_000);
+    docsA = mkdtempSync(join(tmpdir(), "inkwell-e2e-op1-a-"));
+    docsB = mkdtempSync(join(tmpdir(), "inkwell-e2e-op1-b-"));
+    apps = [await startInstance(SPARE_PORT, docsA), await startInstance(DAVE_PORT, docsB)];
+    const alice = await open(browser, ALICE);
+    const bob = await open(browser, BOB, true);
+    try {
+      const invitation = await freshInvitation(alice, "Alice");
+      await bob.getByRole("button", { name: "Partager" }).click();
+      await rename(bob, "Bob");
+      await bob.getByPlaceholder("Collez l'invitation ici").fill(invitation);
+      await acceptJoin(bob);
+      for (const p of [alice, bob])
+        await expect(p.getByRole("status").first()).toHaveText(/Synchronisé/, { timeout: 60_000 });
+      await bob.keyboard.press("Escape");
+      const text = table(1_048_576);
+      const file = join(await instanceDir(ALICE, docsA), "first-edit.csv");
+      writeFileSync(file, text);
+      await alice.reload();
+      await mainEditable(alice);
+      // At once: the keystroke may come before the document is built (OP1 §6.1, K9b).
+      await alice.locator('[data-path="first-edit.csv"]').click();
+      await pick(alice, 1, 1);
+      await alice.keyboard.type("Z");
+      const typed = await alice.evaluate(() => performance.now());
+      await alice.keyboard.press("Enter");
+      await expect(cell(alice, 1, 1)).toHaveText("Z", { timeout: 20_000 });
+      await expect
+        .poll(() => readDisk(file)?.startsWith(secondNameAs(text, "Z")), { timeout: 60_000 })
+        .toBe(true);
+      const built = await alice.evaluate(
+        () => performance.getEntriesByName("ex0:doc")[0]?.startTime ?? Number.NaN,
+      );
+      // The wait the keystroke paid for the build: 0 when the document was built before it.
+      const wait = Number.isNaN(built) ? Number.NaN : Math.max(0, built - typed);
+      console.log(`OP1-E3 first-edit build ms: ${wait.toFixed(1)}`);
+      expect(Number.isNaN(wait), "ex0:doc marked").toBe(false);
+      await bob.locator('[data-path="first-edit.csv"]').click({ timeout: 60_000 });
+      await expect(cell(bob, 1, 1)).toContainText("Z", { timeout: 60_000 });
+    } finally {
+      for (const p of [alice, bob]) await p.context().close();
+    }
+  });
 });

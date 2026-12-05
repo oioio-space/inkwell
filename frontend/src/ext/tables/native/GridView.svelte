@@ -8,6 +8,7 @@ import Sheet from "../../../ui/sheet/Sheet.svelte";
 let {
   opening,
   handle,
+  pending,
   big,
   me,
   path,
@@ -21,4 +22,4 @@ const table = $derived(tableType(opening.type.options, !opening.chosen));
 const viewer = registry.viewers.find((v) => v.id === "tables.grid");
 </script>
 
-<Sheet {handle} {big} {me} {path} {table} {readOnly} {readOnlyReason} {startOffset} {onshowtext} {viewer} />
+<Sheet {handle} {pending} {big} {me} {path} {table} {readOnly} {readOnlyReason} {startOffset} {onshowtext} {viewer} />

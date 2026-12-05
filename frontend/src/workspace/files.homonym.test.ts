@@ -5,6 +5,7 @@ import { fileGenesis } from "../store/genesis";
 import {
   type Device,
   nodesOf,
+  openFile,
   PROJECT,
   project,
   publish,
@@ -34,7 +35,7 @@ it("ED1-T13 ED-14 her own file keeps the plain path; the winning node is suffixe
     theirs: tag(ga),
   });
   // Bob publishes his: each device keeps its own at the plain path and the other suffixed.
-  await b.docs.open("notes.md");
+  await openFile(b, "notes.md");
   type(b, "notes.md", "?");
   const winner = ga.nodeId < gb.nodeId ? a : b;
   const loser = winner === a ? b : a;
@@ -86,13 +87,13 @@ it("ED1-T14b ED-14 « Prendre la leur » on her open never-adopted file: her fil
   const [a, b] = all as [Device, Device];
   b.disk.files.set("notes.md", "bob\n");
   const ga = await publish(net, all, a, "notes.md", "alice\n");
-  const mine = await b.docs.open("notes.md");
+  const mine = await openFile(b, "notes.md");
   await until(net, all, () => b.docs.banners.some((x) => x.kind === "homonym"), true);
   await b.docs.takeTheirs("notes.md");
   await quiet(net, all);
   expect(b.disk.files.get("notes (ma version).md")).toBe("bob\n");
   expect(b.disk.files.get("notes.md")).toBe("!alice\n");
-  const view = await b.docs.open("notes.md");
+  const view = await openFile(b, "notes.md");
   expect(view.handle?.documentId).toBe(ga.documentId);
   // A keystroke into the moved file's old view publishes nothing.
   const claims = b.disk.log.filter(([op]) => op === "claim").length;

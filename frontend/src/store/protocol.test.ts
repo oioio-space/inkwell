@@ -10,9 +10,11 @@ import {
 } from "./files";
 import {
   decodeAside,
+  decodeKeys,
   decodeRange,
   decodeRequest,
   decodeResponse,
+  encodeKeys,
   encodeRange,
   encodeRequest,
   encodeResponse,
@@ -313,4 +315,14 @@ describe("set aside", () => {
     for (const bad of ["010000000109000161", "0100000001010002", "010000000001"])
       expect(() => decodeTreeResult(unhex(bad))).toThrow(ProtocolError);
   });
+});
+
+it("OP1 review 4: decodeKeys bounds a key count by the bytes it holds, never allocates for the count", () => {
+  // The count says 2^32 - 1 keys and the payload holds none: refused at the first missing key,
+  // the array grown one decoded key at a time (no allocation sized by the count).
+  expect(() => decodeKeys(Uint8Array.from([0xff, 0xff, 0xff, 0xff]))).toThrow(ProtocolError);
+  expect(() => decodeKeys(Uint8Array.from([0, 0, 0, 1, 1, 9, 0x61]))).toThrow(ProtocolError);
+  const keys = [["doc", "snapshot", "h"], ["storage-adapter-id"]];
+  expect(decodeKeys(encodeKeys(keys))).toEqual(keys);
+  expect(() => decodeKeys(Uint8Array.from([...encodeKeys(keys), 0]))).toThrow(ProtocolError);
 });

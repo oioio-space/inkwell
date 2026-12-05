@@ -15,19 +15,26 @@ import { surface } from "../extensions/commands";
 import { createEditor } from "../editor/setup";
 import { megabytesOf, t } from "../i18n";
 import { MAX_GROWN_CHARS } from "../store/limits";
+import type { PendingText } from "../store/pendingText";
 import { type Doc, workspace } from "../workspace/workspace.svelte";
 import { session } from "./editorSession.svelte";
 import { notice } from "./notice.svelte";
 
 let {
   handle,
+  pending,
+  path,
   me,
   lang,
   fileType,
   support,
   at,
 }: {
-  handle: DocHandle<Doc>;
+  /** The document edited; or `pending`, a file shown on its text before its document is built (OP1). */
+  handle?: DocHandle<Doc> | undefined;
+  pending?: PendingText<Doc> | undefined;
+  /** The file shown, named on the page (the open marks find its first line by it). */
+  path?: string | undefined;
   me: { id: string; name: string };
   /** The formatting language (its commands on this surface); undefined is plain text. */
   lang: Lang | undefined;
@@ -45,17 +52,21 @@ let editor: ReturnType<typeof createEditor> | undefined;
 // reconfigured in place (a Compartment), so the text, caret and undo history stay.
 $effect(() => {
   const h = handle;
+  const p = pending;
+  const source = p ?? h;
+  if (!source) return;
   const l = untrack(() => fileType);
   const g = untrack(() => support);
-  const start = untrack(() => at) ?? carets.get(h.url);
+  const start = untrack(() => at) ?? (h ? carets.get(h.url) : undefined);
   let mine: EditorView | undefined;
   editor = untrack(() =>
     createEditor(
       host,
-      h,
+      source,
       { ...me, file: workspace.file.path },
       (people) => {
-        workspace.hearNames(people, h);
+        const doc = h ?? p?.handle;
+        if (doc) workspace.hearNames(people, doc);
       },
       {
         lang: l,
@@ -82,7 +93,7 @@ $effect(() => {
     ),
   );
   return () => {
-    if (mine) carets.set(h.url, mine.state.selection.main.head);
+    if (mine && h) carets.set(h.url, mine.state.selection.main.head);
     editor?.destroy();
     session.view = undefined;
     session.state = undefined;
@@ -107,7 +118,7 @@ $effect(() => editor?.setLanguage(support, fileType));
 $effect(() => editor?.setReadOnly(workspace.locked));
 </script>
 
-<div class="page" bind:this={host} use:surface={{ kind: "editor", handlers, viewer: registry.essentialViewer("text"), view }}></div>
+<div class="page" data-file={path} bind:this={host} use:surface={{ kind: "editor", handlers, viewer: registry.essentialViewer("text"), view }}></div>
 
 <style>
   /* The source reads like the page it becomes: quiet chrome, the text in its own view. */

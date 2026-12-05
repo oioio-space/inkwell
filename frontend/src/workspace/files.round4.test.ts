@@ -5,7 +5,16 @@ import { afterEach, expect, it } from "vitest";
 import { handlePort } from "../editor/csv/sheetDoc";
 import { MAX_COUNTER, materialize, writeTextNode } from "../store/fileIndex";
 import { type FileDoc, fileGenesis, type IndexDoc } from "../store/genesis";
-import { type Device, PROJECT, project, publish, quiet, shutdownLive, until } from "./ed1kit";
+import {
+  type Device,
+  openFile,
+  PROJECT,
+  project,
+  publish,
+  quiet,
+  shutdownLive,
+  until,
+} from "./ed1kit";
 
 afterEach(shutdownLive);
 
@@ -147,7 +156,7 @@ it("ED1 round 4 F6: a document that is no longer text opens read-only, and the t
     delete (d as Partial<FileDoc>).text;
   });
   await quiet(net, all);
-  expect((await a.docs.open("data.csv")).readOnly).toBe(true);
+  expect((await openFile(a, "data.csv")).readOnly).toBe(true);
   const port = handlePort(handle as never);
   expect(() => port.change([{ pos: 0, del: 0, ins: "x" }])).not.toThrow();
   expect(Object.hasOwn(handle?.doc() ?? {}, "text")).toBe(false);

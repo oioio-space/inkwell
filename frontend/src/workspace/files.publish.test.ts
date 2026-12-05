@@ -6,6 +6,7 @@ import { fileGenesis } from "../store/genesis";
 import {
   type Device,
   nodesOf,
+  openFile,
   PROJECT,
   project,
   publish,
@@ -22,7 +23,7 @@ it("ED1-T2 ED-2 opening a file writes nothing to G, announces nothing and serves
   const { net, all } = await project();
   const [a, b] = all as [Device, Device];
   a.disk.files.set("notes.md", "# private\n");
-  const view = await a.docs.open("notes.md");
+  const view = await openFile(a, "notes.md");
   expect(view.readOnly).toBe(false);
   const g = fileGenesis(PROJECT, "notes.md", "# private\n");
   expect(view.handle?.documentId).toBe(g.documentId);
@@ -44,7 +45,7 @@ it("ED1-T3 ED-3 the first change: ClaimText, then the node in G, then the docume
   const seen: number[] = [];
   a.disk.onClaim = () => seen.push(nodesOf(a));
   a.disk.files.set("data.csv", "a,b\n");
-  await a.docs.open("data.csv");
+  await openFile(a, "data.csv");
   // The file changes on disk after it was read: the first claim is refused.
   a.disk.edit("data.csv", "a,b\n1,2\n");
   type(a, "data.csv", "x");
@@ -67,8 +68,8 @@ it("ED1-T11 ED-11 a reader, a suspended, a removed person and a sealed list: eve
     await publish(net, all, a, "shared.md", "S\n");
     b.locked = true;
     b.disk.files.set("mine.md", "M\n");
-    const shared = await b.docs.open("shared.md");
-    const mine = await b.docs.open("mine.md");
+    const shared = await openFile(b, "shared.md");
+    const mine = await openFile(b, "mine.md");
     expect([who, shared.readOnly, mine.readOnly]).toEqual([who, true, true]);
     // Even a change that reaches the document (the editor refuses it) publishes nothing.
     type(b, "mine.md", "x");
@@ -122,16 +123,16 @@ it("ED1-T12 ED-13 at 256 nodes or 8 Mi characters an unpublished file opens read
   expect(all257.filter((u) => !a.set.has(u.slice(10)))).toHaveLength(1);
   // An unpublished file opens read-only, with the banner naming the bound.
   a.disk.files.set("late.md", "L\n");
-  const late = await a.docs.open("late.md");
+  const late = await openFile(a, "late.md");
   expect(late.readOnly).toBe(true);
   expect(a.docs.banners).toContainEqual({ kind: "bound", path: "late.md", bound: "nodes" });
   // A published file stays editable.
-  const old = await a.docs.open("first.md");
+  const old = await openFile(a, "first.md");
   expect(old.readOnly).toBe(false);
   expect(old.handle?.documentId).toBe(first.documentId);
   // The character bound (lowered to 64 here; the gate's PERF-MEM measures 8 Mi).
   b.disk.files.set("big.md", "x".repeat(65));
-  const big = await b.docs.open("big.md");
+  const big = await openFile(b, "big.md");
   expect(big.readOnly).toBe(true);
   expect(b.docs.banners.map((x) => x.kind === "bound" && x.bound)).toContain("nodes");
   await shutdownLive();
@@ -163,7 +164,7 @@ it("ED1-T12 ED-13 at 256 nodes or 8 Mi characters an unpublished file opens read
     [c, "x.md"],
     [d, "y.md"],
   ] as const) {
-    await who.docs.open(path);
+    await openFile(who, path);
     type(who, path, "!");
     await until(two.net, two.all, () => who.disk.files.get(path), `!${path === "x.md" ? tx : ty}`);
   }

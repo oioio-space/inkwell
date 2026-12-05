@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,6 +70,38 @@ func TestKeyAndKeyPrefixCoexist(t *testing.T) {
 		if err != nil || string(got) != want {
 			t.Errorf("Load(%s) = %q, %v; want %q", key, got, err, want)
 		}
+	}
+}
+
+// TestKeys lists what is stored without reading it: every key under the
+// prefix, the prefix itself included, ordered; nothing for an unknown one.
+func TestKeys(t *testing.T) {
+	kv, _ := openKV(t)
+	mustSave(t, kv, []string{"d1", "snapshot", "h1"}, "s1")
+	mustSave(t, kv, []string{"d1", "incremental", sum("i1")}, "i1")
+	mustSave(t, kv, []string{"d2", "snapshot", "h2"}, "s2")
+	mustSave(t, kv, []string{"d1"}, "whole")
+	mustSave(t, kv, []string{"storage-adapter-id"}, "id")
+	all, err := kv.Keys(nil)
+	// In the store's order, LoadRange's: a key after the keys it prefixes ("d1/" < "d1~").
+	want := [][]string{
+		{"d1", "incremental", sum("i1")},
+		{"d1", "snapshot", "h1"},
+		{"d1"},
+		{"d2", "snapshot", "h2"},
+		{"storage-adapter-id"},
+	}
+	if err != nil || !slices.EqualFunc(all, want, slices.Equal) {
+		t.Fatalf("Keys(nil) = %v, %v; want %v", all, err, want)
+	}
+	if d1, err := kv.Keys([]string{"d1"}); err != nil || len(d1) != 3 {
+		t.Errorf("Keys(d1) = %v, %v; want the key itself and 2 below", d1, err)
+	}
+	if none, err := kv.Keys([]string{"zz"}); err != nil || len(none) != 0 {
+		t.Errorf("Keys(unknown) = %v, %v; want empty", none, err)
+	}
+	if _, err := kv.Keys([]string{".."}); err == nil {
+		t.Error("Keys(..) accepted a bad component")
 	}
 }
 

@@ -9,6 +9,7 @@ import type { DocHandle } from "@automerge/automerge-repo";
 import type { Component } from "svelte";
 import type { Lang } from "../editor/format";
 import { textOf } from "../store/genesis";
+import type { PendingText } from "../store/pendingText";
 import { NATIVE } from "./manifest";
 import type { Opening, Viewer } from "./registry";
 
@@ -34,6 +35,11 @@ export interface NativeViewerProps {
   readonly me: { id: string; name: string };
   /** The document holding the text, for the main document. */
   readonly handle?: DocHandle<{ text: string }> | undefined;
+  /**
+   * A file shown on its text before its document is built (OP1): edited through it, whose
+   * document comes after the paint. Given in place of `handle`, for the whole life of the view.
+   */
+  readonly pending?: PendingText<{ text: string }> | undefined;
   /** A text read from the disk, in no document (a projection, or a text too big for one). */
   readonly big?: { text: string } | undefined;
   readonly readOnly?: boolean | undefined;
@@ -71,7 +77,9 @@ export function viewerProps(
 ): NativeViewerProps | FacadeProps {
   if (viewer.capabilities.includes(NATIVE)) return props;
   const bytes = () =>
-    new TextEncoder().encode(props.big?.text ?? textOf(props.handle?.doc()) ?? "");
+    new TextEncoder().encode(
+      props.big?.text ?? props.pending?.text() ?? textOf(props.handle?.doc()) ?? "",
+    );
   const ctx: ViewerContext = Object.freeze({
     name: props.path.slice(props.path.lastIndexOf("/") + 1),
     path: props.path,

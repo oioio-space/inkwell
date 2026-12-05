@@ -5,6 +5,7 @@ import {
   type DocumentId,
   type PeerId,
   Repo,
+  type StorageAdapterInterface,
 } from "@automerge/automerge-repo";
 import { expect } from "vitest";
 import { AdmittedSet } from "../net/scope";
@@ -15,8 +16,9 @@ import type { Notice } from "../store/externalSync";
 import { admittedUrls } from "../store/fileIndex";
 import { Followers } from "../store/follow";
 import { fileGenesis, type IndexDoc, indexGenesis, openGenesis } from "../store/genesis";
+import type { Idle } from "../store/pendingText";
 import { FakeDisk } from "./fakeDisk";
-import { FileDocs } from "./files.svelte";
+import { FileDocs, type FileView } from "./files.svelte";
 import { BootstrapLoader } from "./loader";
 
 /** The project id of the ED1 tests (32 bytes). */
@@ -29,7 +31,7 @@ export interface Device {
   set: AdmittedSet;
   adapter: WailsNetworkAdapter;
   disk: FakeDisk;
-  docs: FileDocs;
+  docs: KitDocs;
   /** The device's followed files: its projections, `writeAll` and per-file dirtiness (K2). */
   followers: Followers;
   /** ED-11: set to make the device a reader (or suspended, removed, sealed). */
@@ -41,7 +43,27 @@ export interface Device {
   /** G, imported from its genesis. */
   index: DocHandle<IndexDoc>;
   /** A new FileDocs over the same repo and disk, not started: a page reload. */
-  remake: () => FileDocs;
+  remake: () => KitDocs;
+}
+
+/**
+ * A device's FileDocs, whose `open` also takes a path alone, as the suites written before OP1 call
+ * it: the text is then read from the device's disk first, as the workspace reads it, and the
+ * document asked for now, as a first keystroke would ({@link openFile}).
+ */
+export type KitDocs = FileDocs & { open(path: string, text?: string): Promise<FileView> };
+
+function kitDocs(disk: FakeDisk, docs: FileDocs): KitDocs {
+  const open = docs.open.bind(docs);
+  docs.open = async (path: string, text?: string) => {
+    if (text !== undefined) return open(path, text);
+    const read = await disk.readText(path);
+    if (read === undefined) return { path, readOnly: true };
+    const view = await open(path, read);
+    const handle = view.pending ? await view.pending.ready() : view.handle;
+    return handle ? { ...view, handle } : view;
+  };
+  return docs as KitDocs;
 }
 
 /**
@@ -54,6 +76,10 @@ export async function devices(
   opts: {
     start?: boolean;
     maxChars?: number;
+    /** The device's storage (none by default): a page that stores its documents (OP1). */
+    storage?: (id: string) => StorageAdapterInterface;
+    /** When a pending file's document is built (OP1): the next macrotask by default. */
+    idle?: Idle;
   } = {},
 ): Promise<{ all: Device[]; root: AutomergeUrl }> {
   const all: Device[] = [];
@@ -62,7 +88,7 @@ export async function devices(
     const set = new AdmittedSet();
     let repo: Repo | undefined;
     let loader: BootstrapLoader | undefined;
-    let docs: FileDocs | undefined;
+    let docs: KitDocs | undefined;
     const drops = new Map<string, number>();
     const adapter = new WailsNetworkAdapter(() => net.socket(id), {
       admitted: set.has,
@@ -79,9 +105,11 @@ export async function devices(
             }
           : undefined,
     });
+    const storage = opts.storage?.(id);
     repo = new Repo({
       peerId: id as PeerId,
       network: [adapter],
+      ...(storage ? { storage } : {}),
       isEphemeral: true,
       shareConfig: shareAdmitted(set),
     });
@@ -91,7 +119,7 @@ export async function devices(
     const g = indexGenesis(PROJECT, root);
     set.setIndex(g.documentId);
     set.refresh(undefined);
-    const index = await openGenesis<IndexDoc>(repo, g);
+    const index = await openGenesis<IndexDoc>(repo, g, storage);
     const disk = new FakeDisk();
     const followers = new Followers();
     const device: Device = {
@@ -101,7 +129,7 @@ export async function devices(
       adapter,
       disk,
       followers,
-      docs: undefined as unknown as FileDocs,
+      docs: undefined as unknown as KitDocs,
       locked: false,
       manual: false,
       notices: [],
@@ -114,24 +142,30 @@ export async function devices(
     const l = loader;
     const r = repo;
     const top = root as AutomergeUrl;
-    const make = (): FileDocs =>
-      new FileDocs({
-        repo: r,
-        projectId: PROJECT,
-        me: id,
-        name: () => id.toUpperCase(),
-        root: top,
+    const make = (): KitDocs =>
+      kitDocs(
         disk,
-        admitted: set,
-        locked: () => device.locked,
-        manual: () => device.manual,
-        saveDelayMs: () => 0,
-        policy: () => "import",
-        onNotice: (path, notice) => device.notices.push({ path, notice }),
-        ensure: (doc) => l.ensure(doc),
-        followers,
-        ...(opts.maxChars === undefined ? {} : { maxChars: opts.maxChars }),
-      });
+        new FileDocs({
+          repo: r,
+          projectId: PROJECT,
+          me: id,
+          name: () => id.toUpperCase(),
+          root: top,
+          disk,
+          admitted: set,
+          locked: () => device.locked,
+          manual: () => device.manual,
+          saveDelayMs: () => 0,
+          policy: () => "import",
+          idle: opts.idle ?? nextTask,
+          dwellMs: 0,
+          ...(storage ? { storage } : {}),
+          onNotice: (path, notice) => device.notices.push({ path, notice }),
+          ensure: (doc) => l.ensure(doc),
+          followers,
+          ...(opts.maxChars === undefined ? {} : { maxChars: opts.maxChars }),
+        }),
+      );
     docs = make();
     device.remake = make;
     device.docs = docs;
@@ -140,6 +174,20 @@ export async function devices(
   }
   return { all, root: root as AutomergeUrl };
 }
+
+/**
+ * Opens `path` on `d` as the workspace does: its text read once, then given to FileDocs (OP1); the
+ * document of a file shown on its text is asked for now, as a first keystroke would.
+ */
+export function openFile(d: Device, path: string): Promise<FileView> {
+  return d.docs.open(path);
+}
+
+/** The page's idle time in tests: the next macrotask, never a frame (no paint here). */
+export const nextTask = (run: () => void): (() => void) => {
+  const id = setTimeout(run, 0);
+  return () => clearTimeout(id);
+};
 
 /** Shuts every device down. */
 export async function shutdown(all: Device[]): Promise<void> {
@@ -226,7 +274,7 @@ export async function publish(
   typed = "",
 ) {
   a.disk.files.set(path, text);
-  await a.docs.open(path);
+  await openFile(a, path);
   type(a, path, typed || "!");
   await until(net, all, () => a.disk.files.get(path), (typed || "!") + text);
   return fileGenesis(PROJECT, path, text);

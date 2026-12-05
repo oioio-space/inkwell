@@ -84,6 +84,29 @@ func DecodeRange(b []byte) ([]store.Entry, error) {
 	return out, nil
 }
 
+// DecodeKeys parses the payload of an OpLoadKeys response (the webview has its
+// own decoder; this one serves tests).
+func DecodeKeys(b []byte) ([][]string, error) {
+	if len(b) < 4 {
+		return nil, fmt.Errorf("%w: truncated keys", ErrMalformed)
+	}
+	count := binary.BigEndian.Uint32(b)
+	b = b[4:]
+	var out [][]string
+	for range count {
+		key, rest, err := parseKey(b, store.MaxDepth)
+		if err != nil {
+			return nil, fmt.Errorf("%w: bad key", ErrMalformed)
+		}
+		out = append(out, key)
+		b = rest
+	}
+	if len(b) != 0 {
+		return nil, fmt.Errorf("%w: %d trailing bytes", ErrMalformed, len(b))
+	}
+	return out, nil
+}
+
 // DecodeStoreResponse parses a frame from Go. The returned Payload aliases b.
 // The webview has its own decoder; this one serves tests and Go clients.
 func DecodeStoreResponse(b []byte) (StoreResponse, error) {

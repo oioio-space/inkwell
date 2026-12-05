@@ -116,6 +116,11 @@ const (
 	// text. The response payload is the [project.AsideOutcome] and the aside
 	// name, built by [EncodeAside].
 	OpSetAside
+	// OpLoadKeys returns the key of every value whose key starts with Key
+	// (maybe empty), never a value, as a payload built by [EncodeKeys]: what
+	// the webview stored, for its one-time purge of copies it stored for
+	// nothing (OP1).
+	OpLoadKeys
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
@@ -190,7 +195,7 @@ func (r StoreRequest) validate() error {
 	switch r.Op {
 	case OpLoad, OpSave, OpRemove, OpRemoveRange:
 		err = store.ValidKey(r.Key)
-	case OpLoadRange:
+	case OpLoadRange, OpLoadKeys:
 		err = store.ValidPrefix(r.Key)
 	case OpListFiles, OpTree, OpReferenced:
 		if len(r.Key) != 0 {
@@ -328,6 +333,28 @@ func EncodeRange(entries []store.Entry) ([]byte, error) {
 	return b, nil
 }
 
+// EncodeKeys serializes keys as the payload of an OpLoadKeys response: count
+// u32, then per key nkey u8 | components. It returns an error wrapping
+// [ErrMalformed] if the result would not fit a frame.
+func EncodeKeys(keys [][]string) ([]byte, error) {
+	size := 4
+	for _, k := range keys {
+		size += 1 + len(k)
+		for _, c := range k {
+			size += len(c)
+		}
+	}
+	if size > maxStoreWire-respHeaderLen {
+		return nil, fmt.Errorf("%w: %d keys in %d bytes", ErrMalformed, len(keys), size)
+	}
+	b := make([]byte, 0, size)
+	b = binary.BigEndian.AppendUint32(b, uint32(len(keys))) // #nosec G115 -- size bounds the count.
+	for _, k := range keys {
+		b = appendKey(b, k)
+	}
+	return b, nil
+}
+
 // KV is the key-value storage consumed by the store stream.
 type KV interface {
 	Load(key []string) ([]byte, error)
@@ -335,6 +362,7 @@ type KV interface {
 	Remove(key []string) error
 	LoadRange(prefix []string) ([]store.Entry, error)
 	RemoveRange(prefix []string) error
+	Keys(prefix []string) ([][]string, error)
 }
 
 // Projection is the project text and sync metadata consumed by the store stream.
@@ -558,7 +586,7 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 	var payload []byte
 	var err error
 	switch req.Op {
-	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange:
+	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange, OpLoadKeys:
 		payload, err = s.handleKV(req)
 	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside:
 		payload, err = s.handleTree(req)
@@ -582,6 +610,11 @@ func (s *StoreServer) handleKV(req StoreRequest) ([]byte, error) {
 		payload, err = s.loadRange(req.Key)
 	case OpRemoveRange:
 		err = s.kv.RemoveRange(req.Key)
+	case OpLoadKeys:
+		var keys [][]string
+		if keys, err = s.kv.Keys(req.Key); err == nil {
+			payload, err = EncodeKeys(keys)
+		}
 	}
 	return payload, err
 }
