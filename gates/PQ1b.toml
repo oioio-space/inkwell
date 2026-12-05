@@ -1,0 +1,182 @@
+# Frozen acceptance for PQ1b (TCP links and relay circuits are secured by libp2p TLS 1.3 instead of Noise, so every
+# link, on every transport, negotiates the hybrid group X25519MLKEM768 or is refused; Noise is offered by no node and
+# no relay), written before the implementation. Plan: docs/plans/2026-12-05-pq1-post-quantum.md, §2 slice PQ1b; the
+# active downgrade it closes: gates/PQ1a/SIMPLIFY.md item 2 (an attacker blocking UDP forced TCP + Noise, classical).
+# Tier: standard+, complete for peer bytes: the check decides on what a peer negotiated, so a classical peer is proven
+# refused inbound, outbound and through a relay.
+# Research (go-libp2p fork of v0.52.0, pinned in go.mod):
+#   - TCP: the upgrader's connection exposes only the muxer through As (p2p/net/upgrader/conn.go:26 → yamux
+#     conn.go:16, **yamux.Session only); the secure conn is not reachable from InterceptUpgraded. The secure conn
+#     libp2ptls returns (p2p/security/tls/conn.go:12) embeds *tls.Conn, so its ConnectionState() is promoted: a
+#     wrapper of the security transport (plan: pqSecurity, SecureInbound/SecureOutbound) applies requireHybridKEX
+#     before returning the conn. No fork patch.
+#   - Circuits v2: the client dials a relayed stream, then runs the host's own upgrader on it
+#     (p2p/protocol/circuitv2/client/transport.go:86, listener via UpgradeGatedMaListener), so the circuit's
+#     end-to-end security is the host's security transports: with TLS only, wrapped, a circuit is hybrid end to end
+#     or refused, and the relay operator sees TLS records only. Its listener side runs the same upgrader.
+#   - No Noise fallback: multistream-select picks the security protocol before any authentication, so offering
+#     Noise next to TLS would let an active attacker strip TLS. Noise leaves both node and relay options; the relay
+#     and the node share one security option (no duplicate).
+# Wire break: every device and every inkwell-relay update together (no published release; the user knows).
+# Tests (named; red at step 1 because they do not exist):
+#   TestTCPLinkIsTLSHybrid                 T4: two real nodes on loopback TCP; the link is secured by /tls/1.0.0
+#                                          and its keys come from X25519MLKEM768;
+#   TestClassicalOnlyTCPPeerIsRefused      outbound: our node dials, over TCP, a peer whose TLS offers classical
+#                                          groups only (the GODEBUG=tlsmlkem=0 helper subprocess); no session, and
+#                                          the refusal is errClassicalKEX;
+#   TestClassicalTCPPeerDialingUsIsRefused inbound: that peer dials our TCP listener; refused the same way;
+#   TestClassicalClientDialingRelayIsRefused  the classical helper dials the relay's TCP listener (RunRelay's
+#                                          security option); refused with errClassicalKEX;
+#   TestCircuitLinkIsTLSHybrid             T5: two nodes linked only through an in-process relay circuit; the
+#                                          circuit's own end-to-end handshake is TLS 1.3 with X25519MLKEM768;
+#   TestClassicalPeerThroughRelayIsRefused the classical helper dials our node through that relay's circuit; refused
+#                                          with errClassicalKEX (a relay never makes a classical circuit possible);
+#   TestNoiseOnlyPeerIsRefused             T6: a peer offering Noise only (test-only import) gets no link, dialing
+#                                          us or dialed by us;
+#   TestNoiseIsOfferedByNoNodeOrRelay      on the raw TCP listener of a node and of a relay, multistream-select
+#                                          answers « na » to /noise and accepts /tls/1.0.0;
+#   TestSimultaneousConnectTCPIsTLSHybrid  T7: the DCUtR direct dial on TCP (network.WithSimultaneousConnect, the
+#                                          role dcutr.go gives, both sides dialing) completes under TLS, hybrid;
+#   TestLoopbackSmoke/TCP_and_TLS          the existing TCP subtest, renamed (it was « TCP and Noise »);
+#   PQ1a's seven named tests               regression, in the same run (cheaper than a nested gate, rule 6).
+# Netsim (pitfall PC1b): scenario 1 (direct link after hole punching), 2 (the link to the relay and the relayed path,
+# through the real inkwell-relay) and 5 (NI-1, changing bad Wi-Fi: links re-established under loss), one seed, strict;
+# they now run with TLS on TCP and on circuits.
+# Rule G-2: the block changes docs/protocol/spec.md, so the protocol module's tests run (criterion protocol).
+# Not here: signatures (PQ1c-d), the invitation (PQ1e).
+# Caps from PQ1a's measures on the same package (2026-12-05: lint 6 s, pregate 8 s, named 22 s, p2p 581 s, protocol
+# 10 s, netsim 393 s), each cap at least twice the measure; a cap is never raised. lint 30, pregate 60, docs 20,
+# nonoise 10, named 360 + 60, p2p vet 60 + race 1200 + bench 60, protocol 30, netsim build 200 + run 600.
+# Sum 2690 s of 2700 s (rule G-1).
+raw_results = ["gates/PQ1b/*", "docs/plans/2026-12-05-pq1-post-quantum.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 30 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 60 mise run pregate'''
+
+[[criteria]]
+# The spec states TLS 1.3 with X25519MLKEM768 on every transport as a normative paragraph, Noise is gone from it
+# (§1.4.3 and the §2 L1 row; a line may name Noise only as PQ1b history), CHANGES.md records the block; the code
+# wraps the security transport with the PQ1a predicate, and the tests assert what they claim (the sentinel for a
+# classical refusal, the hybrid group for a link).
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+lines = spec.splitlines()
+for i, l in enumerate(lines, 1):
+    if "Noise" in l and "PQ1b" not in l:
+        bad.append(f"spec.md:{i} still names Noise")
+paras = re.split(r"\n\s*\n", spec)
+if not any("DOIT" in p and "X25519MLKEM768" in p and "TCP" in p and "circuit" in p and "TLS 1.3" in p for p in paras):
+    bad.append("spec.md: no normative paragraph (DOIT) requiring TLS 1.3 + X25519MLKEM768 on TCP and circuits")
+l1 = [i for i, l in enumerate(lines) if l.lstrip().startswith("L1 ")]
+if not l1:
+    bad.append("spec.md §2: no L1 row")
+else:
+    row = " ".join(lines[l1[0]:l1[0] + 2])
+    if not ("TCP" in row and "TLS 1.3" in row and "X25519MLKEM768" in row):
+        bad.append("spec.md §2: the L1 row does not state TCP under TLS 1.3 with X25519MLKEM768")
+changes = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+m = re.search(r"^# Bloc PQ1b\b.*?(?=^# |\Z)", changes, re.S | re.M)
+if not m or "Noise" not in m.group(0) or "X25519MLKEM768" not in m.group(0):
+    bad.append("CHANGES.md: no « # Bloc PQ1b » section recording Noise's removal and X25519MLKEM768")
+p2p = pathlib.Path("internal/transport/p2p")
+src = (p2p / "pqlink.go").read_text()
+for side in ("SecureInbound", "SecureOutbound"):
+    f = re.search(rf"func \(\w+ \*?pqSecurity\) {side}\(.*?\n\}}", src, re.S)
+    if not f:
+        bad.append(f"pqlink.go: no pqSecurity.{side}")
+    elif "requireHybridKEX(" not in f.group(0):
+        bad.append(f"pqlink.go: pqSecurity.{side} does not apply the predicate")
+if "requireHybridKEX(" not in (p2p / "gate.go").read_text():
+    bad.append("gate.go: the QUIC check of PQ1a is gone")
+tests = "".join(p.read_text() for p in p2p.glob("*_test.go"))
+def body(t):
+    m = re.search(rf"func {t}\(t \*testing\.T\) \{{(.*?)\n\}}", tests, re.S)
+    return m.group(1) if m else None
+assertion = re.compile(r"if\s+!errors\.Is\([^\n]*?,\s*errClassicalKEX\)\s*\{\s*\n\s*t\.(?:Errorf|Error|Fatalf|Fatal)\(")
+for t in ("TestClassicalOnlyTCPPeerIsRefused", "TestClassicalTCPPeerDialingUsIsRefused",
+          "TestClassicalClientDialingRelayIsRefused", "TestClassicalPeerThroughRelayIsRefused"):
+    b = body(t)
+    if b is None or not assertion.search(b):
+        bad.append(f"{t}: absent, or no errors.Is(…, errClassicalKEX) assertion")
+for t in ("TestTCPLinkIsTLSHybrid", "TestCircuitLinkIsTLSHybrid", "TestSimultaneousConnectTCPIsTLSHybrid"):
+    b = body(t)
+    if b is None or "X25519MLKEM768" not in b:
+        bad.append(f"{t}: absent, or does not check X25519MLKEM768")
+for t in ("TestNoiseOnlyPeerIsRefused", "TestNoiseIsOfferedByNoNodeOrRelay"):
+    if body(t) is None:
+        bad.append(f"{t}: absent")
+sys.exit(f"PQ1b docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Map-style: no production code under internal/ or cmd/ imports Noise or builds it, and the node and the relay share
+# one security option (a single libp2p.Security call), so they cannot drift apart again. Tests may import Noise to
+# play a Noise-only peer (TestNoiseOnlyPeerIsRefused).
+id = "nonoise"
+command = '''timeout -k 10 10 python3 -I - <<'PY'
+import pathlib, sys
+bad, security = [], []
+for root in ("internal", "cmd"):
+    for p in pathlib.Path(root).rglob("*.go"):
+        if p.name.endswith("_test.go"):
+            continue
+        s = p.read_text()
+        if "go-libp2p/p2p/security/noise" in s or "noise.New" in s:
+            bad.append(f"{p} uses Noise")
+        if "libp2p.Security(" in s:
+            security.append(f"{p}:{s.count('libp2p.Security(')}")
+if sum(int(x.rsplit(":", 1)[1]) for x in security) != 1:
+    bad.append(f"libp2p.Security( must appear exactly once in production code, found {security}")
+sys.exit(f"PQ1b nonoise: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named tests under the race detector, twenty times each (a handshake result read once could pass by luck), with
+# PQ1a's named tests as regression, and the renamed TCP subtest of the loopback smoke.
+id = "named"
+# Two runs: go test splits -run on '/' per level, so one pattern would also filter the named tests' own subtests.
+command = '''names='TestTCPLinkIsTLSHybrid TestClassicalOnlyTCPPeerIsRefused TestClassicalTCPPeerDialingUsIsRefused TestClassicalClientDialingRelayIsRefused TestCircuitLinkIsTLSHybrid TestClassicalPeerThroughRelayIsRefused TestNoiseOnlyPeerIsRefused TestNoiseIsOfferedByNoNodeOrRelay TestSimultaneousConnectTCPIsTLSHybrid TestRequireHybridKEX TestQUICLinkNegotiatesX25519MLKEM768 TestClassicalOnlyPeerIsRefused TestClassicalPeerDialingUsIsRefused TestTLSMLKEMOffIsRefused TestRelayLinkRequiresHybrid TestResumedLinkKeepsHybrid'
+pat="^($(echo $names | tr ' ' '|'))\$"
+out=$(timeout -k 10 360 ./scripts/heavy.sh go test -count=20 -race -v -run "$pat" ./internal/transport/p2p/ 2>&1); rc=$?
+tcp=$(timeout -k 10 60 ./scripts/heavy.sh go test -count=20 -race -v -run '^TestLoopbackSmoke$/^TCP_and_TLS$' ./internal/transport/p2p/ 2>&1); rc2=$?
+out="$out
+$tcp"
+echo "$out" | tail -40
+test "$rc" -eq 0 && test "$rc2" -eq 0 || exit 1
+for t in $names TestLoopbackSmoke/TCP_and_TLS; do
+  n=$(echo "$out" | grep -c -- "^ *--- PASS: $t ")
+  test "$n" -eq 20 || { echo "$t passed $n times of 20"; exit 1; }
+done'''
+
+[[criteria]]
+# The whole package under the race detector (every existing TCP, circuit, relay, DCUtR and upgrade test now runs over
+# TLS), go vet, and the handshake benchmarks reported, not judged (method v2 rule 8).
+id = "p2p"
+command = '''set -eu
+mkdir -p gates/PQ1b
+timeout -k 10 60 go vet ./internal/transport/p2p/ ./cmd/inkwell-relay/
+timeout -k 10 1200 ./scripts/heavy.sh go test -count=1 -race ./internal/transport/p2p/...
+timeout -k 10 60 ./scripts/heavy.sh go test -count=1 -run '^$' -bench '^BenchmarkLinkHandshake' -benchmem -benchtime=20x ./internal/transport/p2p/ | tee gates/PQ1b/bench.txt
+grep -q '^BenchmarkLinkHandshake' gates/PQ1b/bench.txt'''
+
+[[criteria]]
+# Rule G-2: spec.md changes, so the protocol module's tests (TestLimitsMatchSpecification among them) run.
+id = "protocol"
+command = '''cd protocol && timeout -k 10 30 ../scripts/heavy.sh go test -count=1 ./...'''
+
+[[criteria]]
+# The real binaries (inkwell-server, inkwell-relay) behind NATs: direct, relayed and impaired links all come up with
+# TLS on TCP and on circuits, and the documents converge. Strict: a declared known failure blocks too.
+id = "netsim"
+command = '''set -eu
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+NETSIM_SCENARIOS="1 2 5" NETSIM_SEEDS=20771 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 600 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh'''
