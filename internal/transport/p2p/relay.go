@@ -19,7 +19,6 @@ import (
 	"github.com/libp2p/go-libp2p/p2p/net/connmgr"
 	"github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/client"
 	"github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/relay"
-	"github.com/libp2p/go-libp2p/p2p/security/noise"
 	libp2pquic "github.com/libp2p/go-libp2p/p2p/transport/quic"
 	"github.com/libp2p/go-libp2p/p2p/transport/tcp"
 	ma "github.com/multiformats/go-multiaddr"
@@ -82,8 +81,8 @@ type RelayOptions struct {
 	// admitObserve, if not nil, is told of each opening and handshake the relay's admission layer decides on
 	// (tests of block RF1).
 	admitObserve func(admitEvent)
-	// onRefused, if not nil, is told of each connection the relay's gater closes after its handshake, with the
-	// reason (tests of block PQ1a).
+	// onRefused, if not nil, is told of each connection the relay refuses after its handshake (its gater for QUIC,
+	// its stream security for TCP), with the reason (tests of blocks PQ1a and PQ1b).
 	onRefused func(peer.ID, error)
 	// Log, if not nil, receives the reason of each link the relay refuses after its handshake, never an address
 	// or a peer ID. Nil discards them.
@@ -141,6 +140,7 @@ func RunRelay(ctx context.Context, key ed25519.PrivateKey, o RelayOptions) error
 		}
 		return admit.Stranger
 	}
+	refused := logRefused(cmp.Or(o.Log, slog.New(slog.DiscardHandler)), o.onRefused)
 	opts := []libp2p.Option{
 		libp2p.Identity(priv),
 		libp2p.ResourceManager(rm),
@@ -150,14 +150,14 @@ func RunRelay(ctx context.Context, key ed25519.PrivateKey, o RelayOptions) error
 		// the kernel spreads incoming connections between the two, so handshakes reach the
 		// wrong process. A busy port must fail the bind, so the caller falls back to a free one.
 		libp2p.Transport(tcp.NewTCPTransport, tcp.DisableReuseport()),
-		libp2p.Security(noise.ID, noise.New),
+		security(refused, nil),
 		muxer(),
 		libp2p.ListenAddrStrings(listen...),
 		libp2p.ConnectionManager(cm),
 		// With Allow, a peer that is not listed may neither reserve nor connect (the circuit-v2 ACL is checked per
 		// HOP message only): its connection is closed at its handshake, so it holds none of its address's
 		// places (RF-7, RF-2), and no connection lingers until the connection manager trims above relayConnHigh.
-		libp2p.ConnectionGater(gate{BasicConnectionGater: base, admit: func(p peer.ID) bool { return acl == nil || acl.has(p) }, refused: logRefused(cmp.Or(o.Log, slog.New(slog.DiscardHandler)), o.onRefused)}),
+		libp2p.ConnectionGater(gate{BasicConnectionGater: base, admit: func(p peer.ID) bool { return acl == nil || acl.has(p) }, refused: refused}),
 		// A relay is a public server: no relay of its own, no reachability probe.
 		libp2p.DisableRelay(),
 		libp2p.ForceReachabilityPublic(),

@@ -49,6 +49,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -75,7 +76,6 @@ import (
 	relayv2 "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/relay"
 	"github.com/libp2p/go-libp2p/p2p/protocol/holepunch"
 	"github.com/libp2p/go-libp2p/p2p/protocol/ping"
-	"github.com/libp2p/go-libp2p/p2p/security/noise"
 	libp2pquic "github.com/libp2p/go-libp2p/p2p/transport/quic"
 	"github.com/libp2p/go-libp2p/p2p/transport/quicreuse"
 	"github.com/libp2p/go-libp2p/p2p/transport/tcp"
@@ -227,9 +227,12 @@ type Options struct {
 	// admitObserve, if not nil, is told of each opening and handshake the admission layer decides on
 	// (tests of block RF1).
 	admitObserve func(admitEvent)
-	// onRefused, if not nil, is told of each connection the gater closes after its handshake, with the reason
-	// (tests of block PQ1a).
+	// onRefused, if not nil, is told of each connection refused after its handshake (by the gater for QUIC, by the
+	// stream security for TCP and circuits), with the reason (tests of blocks PQ1a and PQ1b).
 	onRefused func(peer.ID, error)
+	// onSecured, if not nil, is told of each TCP link and relay circuit the stream security accepted, with its TLS
+	// state (tests of block PQ1b).
+	onSecured func(peer.ID, tls.ConnectionState)
 	// Relays are the relays to use, as multiaddrs ending in /p2p/<id>. With
 	// at least one, the node reserves a slot on them so that peers can reach
 	// it from any network, dials peers through them when it has no better
@@ -528,6 +531,7 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		n.relayDown[id] = make(chan struct{}, 1)
 	}
 	n.ctx, n.cancel = context.WithCancel(ctx)
+	refused := logRefused(logger, o.onRefused)
 
 	opts := []libp2p.Option{
 		libp2p.Identity(priv),
@@ -538,7 +542,7 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		// the kernel spreads incoming connections between the two, so handshakes reach the
 		// wrong process. A busy port must fail the bind, so the caller falls back to a free one.
 		libp2p.Transport(tcp.NewTCPTransport, tcp.DisableReuseport()),
-		libp2p.Security(noise.ID, noise.New),
+		security(refused, o.onSecured),
 		muxer(),
 		libp2p.ListenAddrStrings(
 			fmt.Sprintf("/ip4/0.0.0.0/udp/%d/quic-v1", o.Port),
@@ -547,7 +551,7 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		),
 		libp2p.ResourceManager(rm),
 		libp2p.ConnectionManager(cm),
-		libp2p.ConnectionGater(gate{BasicConnectionGater: base, admit: n.admitted, relays: relays, relayOnly: o.RelayOnly, wanted: n.member, punch: n.pgate, refused: logRefused(logger, o.onRefused)}),
+		libp2p.ConnectionGater(gate{BasicConnectionGater: base, admit: n.admitted, relays: relays, relayOnly: o.RelayOnly, wanted: n.member, punch: n.pgate, refused: refused}),
 		libp2p.DisableMetrics(),
 		// No black hole detector (rule H-18, ADR 0045): it refuses every new UDP (or IPv6) dial once fewer than
 		// 5 of the last 100 succeeded, with no time expiry and whoever chose the addresses, so a member that

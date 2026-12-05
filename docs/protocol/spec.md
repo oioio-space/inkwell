@@ -78,7 +78,7 @@ ignorables sont comptées.
 #### 1.4.3 Négociation authentifiée, sans rétrogradation
 
 - multistream-select et HELLO passent **à l'intérieur** du canal chiffré et authentifié
-  (TLS 1.3 sur QUIC, Noise sur TCP, de bout en bout même à travers un relais circuit v2) : un
+  (TLS 1.3 sur QUIC comme sur TCP, de bout en bout même à travers un relais circuit v2) : un
   intermédiaire ne peut ni retirer un identifiant ni modifier le HELLO. Signer le HELLO
   n'ajouterait rien que le canal ne garantisse déjà.
 - **Liaison de la négociation** (comme la *Version Information* de [RFC 9368]) : le HELLO
@@ -86,13 +86,18 @@ ignorables sont comptées.
   vérifier que la majeure du flux est la plus haute commune entre ses majeures et `VERSIONS` ;
   sinon GOAWAY VERSION_DOWNGRADE (`compat.json#versions-downgrade`, `#versions-ok`).
 - Ce qui porte la sécurité est dans `core/2` et ne se négocie pas (§5.4).
-- **Échange de clés hybride (PQ1a)** : une connexion QUIC entre deux nœuds DOIT négocier X25519MLKEM768,
-  le groupe hybride de [RFC 10024] (point de code TLS 1.3 0x11EC), et DOIT être fermée sinon. Chaque point vérifie,
-  après la poignée de main, le groupe négocié de toute connexion QUIC, entrante ou sortante, vers un pair ou vers un
-  relais ; un autre groupe, ou une session reprise (aucune ne l'est : les tickets de session
-  sont désactivés des deux côtés), ferme la connexion. Un nœud ne s'en remet pas aux préférences par défaut de sa pile
-  TLS : `GODEBUG=tlsmlkem=0` les retire en silence, et la connexion est alors refusée, jamais classique. TCP + Noise
-  et les circuits de relais restent classiques jusqu'à PQ1b ([plan PQ1](../plans/2026-12-05-pq1-post-quantum.md)).
+- **Échange de clés hybride (PQ1a, PQ1b)** : toute connexion entre deux nœuds, QUIC, TCP ou circuit de relais, DOIT
+  être chiffrée par TLS 1.3 et négocier X25519MLKEM768, le groupe hybride de [RFC 10024] (point de code TLS 1.3
+  0x11EC), et DOIT être fermée sinon. Sur TCP et dans un circuit, la seule sécurité de flux offerte est TLS 1.3
+  (`/tls/1.0.0`) : multistream-select la choisit avant toute authentification, si bien qu'un second choix laisserait
+  un attaquant actif retirer TLS ; un pair qui n'offre qu'une autre sécurité de flux n'obtient aucune connexion. Un circuit v2
+  porte sa propre poignée de main TLS de bout en bout sur le flux relayé : le relais n'en voit que les
+  enregistrements chiffrés, et un relais qui ne vérifie rien ne rend pas pour autant un circuit classique possible.
+  Chaque point vérifie, après la poignée de main, le groupe négocié de toute connexion, entrante ou sortante, vers
+  un pair ou vers un relais ; un autre groupe, ou une session reprise (aucune ne l'est : les tickets de session sont
+  désactivés des deux côtés), ferme la connexion. Un nœud ne s'en remet pas aux préférences par défaut de sa pile
+  TLS : `GODEBUG=tlsmlkem=0` les retire en silence, et la connexion est alors refusée, jamais classique
+  ([plan PQ1](../plans/2026-12-05-pq1-post-quantum.md)).
 
 #### 1.4.4 Objets signés et données stockées
 
@@ -195,7 +200,7 @@ reste possible à la 1.0 sans changer le chemin d'import si le module est servi 
                   /inkwell/bulk/2.0.0 : blobs (WANT/SLICE/MISSING/BUSY, Bao, BLAKE3)
                   /inkwell/lobby/1.0.0 : une requête, une réponse (inconnus invités)
                   /inkwell/linkprobe/1.0.0 : sonde de perte d'une connexion QUIC (§8.5)
- L1  transport    libp2p : QUIC v1 (TLS 1.3, X25519MLKEM768 exigé, §1.4.3) ou TCP + Noise + yamux ; relais circuit v2 ;
+ L1  transport    libp2p : QUIC v1 ou TCP + yamux, TLS 1.3 et X25519MLKEM768 exigés (§1.4.3) ; relais circuit v2 ;
                   DCUtR ; mDNS « _inkwell._udp » ; contrôle de flux par flux et par connexion
  L0  identité     clé Ed25519 par appareil · PeerID · signatures à domaine séparé
 ```
@@ -2205,7 +2210,7 @@ chaque flux parti sans trame quitte l'ordre aussitôt ; l'accusé n'est jamais r
 dans un flux chiffré et authentifié de la connexion).
 
 **8.7.7 Sécurité et confidentialité.** L'accusé ne transporte rien : il est authentifié par la
-connexion (Noise ou TLS 1.3, §3.1) et lié au flux par le multiplexeur ; un tiers ne peut ni le
+connexion (TLS 1.3, §3.1) et lié au flux par le multiplexeur ; un tiers ne peut ni le
 forger ni le rejouer. Il ne prouve l'admission par le pair que si le pair est **conforme** : un pair
 byzantin peut écrire `0x01` sans appliquer `Admit`. La garantie de l'ouvreur reste donc sa propre
 admission locale, vérifiée avant d'ouvrir le flux et avant d'accepter les trames du pair (§8.7.3) ;
@@ -2828,7 +2833,7 @@ ne lit pas.
   parlent qu'au salon, pendant une fenêtre d'invitation. Les admins en place sont de confiance
   ([ADR 0017], résiduel R7 de l'[ADR 0031]). Une admission par le salon se rejoue sans effet par
   l'appareil admis et se refuse à tout autre (§8.2, IV-1 à IV-3).
-- **Authentification** : TLS 1.3 (QUIC) ou Noise (TCP) lie chaque connexion à une clé
+- **Authentification** : TLS 1.3 (sur QUIC comme sur TCP) lie chaque connexion à une clé
   Ed25519 ; le relais voit qui parle à qui et combien, jamais le contenu. Sans la validation
   du §3.2, une clé d'ordre petit enregistrée comme membre rend son identité publique (N-1).
 - **Autorisation** : la liste signée (§4.9) décide qui se connecte et avec quel rôle ; les
@@ -3056,7 +3061,7 @@ manque une pièce ; on n'écrit une couche à nous que si rien ne convient, avec
 
 | Mécanisme | Existant examiné | Choix | Justification |
 |---|---|---|---|
-| Transport, chiffrement, authentification | libp2p : QUIC v1 (TLS 1.3), TCP + Noise + yamux | **tel quel** | déjà retenu (ADR 0002) |
+| Transport, chiffrement, authentification | libp2p : QUIC v1 (TLS 1.3), TCP + TLS 1.3 + yamux | **tel quel** | déjà retenu (ADR 0002) |
 | Typage des flux, négociation de majeure | multistream-select | **tel quel** | un identifiant par classe (§5.1) remplace l'octet de classe de la révision 2.0 ; propose plusieurs majeures (§1.4) |
 | Contrôle de flux | crédit par flux de QUIC ([RFC 9000 §4.1]) et de yamux | **tel quel** | un flux par classe et par gros message (revue 02-fable) ; remplace OFFER/WANT/Bao et le cadrage par fragments |
 | Changement de génération | réinitialisation de flux (QUIC RESET_STREAM [RFC 9000 §3.5], yamux RST) | **tel quel** | jette atomiquement le contenu ; remplace la trame REPO_RESET |

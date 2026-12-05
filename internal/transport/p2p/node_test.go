@@ -186,7 +186,7 @@ func TestLoopbackSmoke(t *testing.T) {
 		sub  string // selects the dialed address
 	}{
 		{"QUIC", "/quic-v1"},
-		{"TCP and Noise", "/tcp/"},
+		{"TCP and TLS", "/tcp/"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

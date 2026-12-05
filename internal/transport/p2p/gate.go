@@ -75,7 +75,8 @@ func (g gate) InterceptSecured(_ network.Direction, p peer.ID, addrs network.Con
 
 // InterceptUpgraded closes, inbound or outbound, a QUIC connection whose keys did not come from the hybrid group
 // X25519MLKEM768 (spec §1.4.3), and tells refused why. It runs on the node and on the relay. TCP links and relay
-// circuits are secured by Noise, which has no hybrid group yet (plan PQ1, slice PQ1b), so they pass here.
+// circuits pass here: their stream security, pqSecurity, already refused them before they were upgraded (the
+// upgraded connection does not expose its TLS state).
 func (g gate) InterceptUpgraded(c network.Conn) (bool, control.DisconnectReason) {
 	var qc *quic.Conn
 	if !c.As(&qc) {

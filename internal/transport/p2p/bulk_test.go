@@ -175,7 +175,7 @@ func runRepoLatencyDuringBulk(t *testing.T) {
 // The bulk lane works over the real loopback interface, on both transports,
 // in both directions, and keeps its frames apart from the sync lane's.
 func TestBulkLoopback(t *testing.T) {
-	for _, tc := range []struct{ name, sub string }{{"QUIC", "/quic-v1"}, {"TCP and Noise", "/tcp/"}} {
+	for _, tc := range []struct{ name, sub string }{{"QUIC", "/quic-v1"}, {"TCP and TLS", "/tcp/"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := loopbackNode(t, 1, p2p.Options{})
 			b := loopbackNode(t, 2, p2p.Options{})

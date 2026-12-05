@@ -8,7 +8,7 @@
 
 | Échange | Où | Format | Bornes aujourd'hui | Propriétaire |
 |---|---|---|---|---|
-| Connexion libp2p (QUIC, TCP/Noise, relais v2, DCUtR, mDNS `_inkwell._udp`) | `internal/transport/p2p/node.go:80-120`, `gate.go:15-48`, `mdns.go:16`, `relay.go` | libp2p | 64 pairs, 256 Mio de gestionnaire de ressources (`node.go:88-91`, `:419-460`) | `p2p.Node` |
+| Connexion libp2p (QUIC, TCP/TLS 1.3, relais v2, DCUtR, mDNS `_inkwell._udp`) | `internal/transport/p2p/node.go:80-120`, `gate.go:15-48`, `mdns.go:16`, `relay.go` | libp2p | 64 pairs, 256 Mio de gestionnaire de ressources (`node.go:88-91`, `:419-460`) | `p2p.Node` |
 | Flux `/inkwell/sync/1.0.0`, un sortant par pair | `p2p/node.go:80`, `p2p/stream.go:83-117`, `:192-252` | `u32` longueur + charge (`frame/frame.go:29-104`) | trame ≤ `MaxFrame` = 64 Mio − 67 (`transport.go:36`) ; budget global 256 Mio (`node.go:116`, `stream.go:232-239`) ; écriture 20 s sans progrès + 16 Kio/s (`frame/progress.go:18-95`) | `p2p.Node` |
 | Canaux multiplexés dans sync : `0x01` dépôt, `0x02` membres, `0x03` attestations, `0xFF` fragment | `internal/app/wiring.go:22-25`, `transport/mux/mux.go:97-196` | 1 octet de canal + charge | file par canal 256 évènements / 32 Mio (`mux.go:58-67`) | `mux` (un seul lecteur pour tous les pairs) |
 | Fragmentation des messages > 64 Kio | `mux/fragment.go:16-37`, `:178-213`, `:237-311` ; † `mux/spill.go` | `0xFF ch id u32 total u32 offset u32` + 32 Kio | 1 message partiel par pair, 4 Mio en RAM puis disque, 128 Mio au total disque compris, 30 s sans progrès (†) | `mux` |

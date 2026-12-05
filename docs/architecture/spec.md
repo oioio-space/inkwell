@@ -180,7 +180,7 @@ fiabilité l'[ADR 0029](../adr/0029-reliability.md). Un budget marqué *proposé
 | | disponibilité | l'édition ne dépend ni d'un pair, ni d'un admin, ni du réseau | scénarios hors ligne ; ADR 0017 |
 | | tolérance aux fautes | un pair lent ou malveillant ne ralentit ni ne bloque les autres | portes P-BYZ, P-BORNES (ADR 0034) |
 | | récupérabilité | perte au plus 200 ms de frappe sur `kill -9` (I1), 500 ms sur coupure de courant (I2) ; jamais de fichier à moitié écrit (I3) ; disque plein sans perte, reprise automatique (I5) | `TestKillDuringWrite`, `TestKillAtRandomTimes`, LazyFS, `faultinject` |
-| Sécurité | confidentialité | 100 % du trafic entre appareils chiffré (TLS 1.3 ou Noise) ; aucune donnée de document dans les journaux, la trace réseau ou un rapport | test canari *(cible, §11)* |
+| Sécurité | confidentialité | 100 % du trafic entre appareils chiffré (TLS 1.3) ; aucune donnée de document dans les journaux, la trace réseau ou un rapport | test canari *(cible, §11)* |
 | | intégrité | tout octet stocké ou reçu vérifié avant usage (IKV1, Bao, signature) | `TestBitFlipQuarantined` ; fuzz |
 | | non-répudiation, responsabilité | chaque modification signée par l'appareil de son auteur (G12) ; attribution par personne | ADR 0031 ; vecteurs |
 | | authenticité | clés validées (ordre premier, encodage canonique) à l'entrée et au rechargement ; empreinte en 4 mots | vecteurs Chalkias ; N-1 |
@@ -213,7 +213,7 @@ le libellé dit ce qui passe.
  (VS Code…)  fichiers│ inkwell sur cet appareil   │     Documents/Inkwell/<Projet>/
                      └──┬────────┬────────┬───────┘
      libp2p (QUIC/TLS,  │  mDNS  │        │ texte d'invitation (PAKE)
-     TCP/Noise)         │ (LAN)  │        ▼
+     TCP/TLS)           │ (LAN)  │        ▼
                         │        │   Serveur de rendez-vous Wormhole
                         ▼        ▼   (public par défaut, configurable, auto-hébergeable)
          inkwell sur les appareils des autres personnes du projet
@@ -2143,7 +2143,7 @@ Cette section dit seulement qui l'implémente et comment l'application s'y branc
 | Couche du protocole | Implémentée par | Remarque |
 |---|---|---|
 | L0 identité, signatures à domaine séparé | `identity`, `protocol/sig` | clé par appareil ; ordre premier exigé |
-| L1 transport (QUIC v1/TLS 1.3, TCP/Noise/yamux, relais circuit v2, DCUtR, mDNS `_inkwell._udp`) | `internal/transport/p2p` (+ `protocol/libp2p`) | lien direct toujours préféré ; mode « relais seulement » |
+| L1 transport (QUIC v1/TLS 1.3, TCP/TLS 1.3/yamux, relais circuit v2, DCUtR, mDNS `_inkwell._udp`) | `internal/transport/p2p` (+ `protocol/libp2p`) | lien direct toujours préféré ; mode « relais seulement » |
 | L2 session (`/inkwell/{control,repo,presence,large}/2.0.0`, vrac, salon) | `internal/transport/session` *[cible]*, `p2p` (vrac, salon) | session = connexion ; passage relais → direct = nouvelle session |
 | L3 classes (SET, ATTEST, DÉPÔT, PRÉSENCE) | session (curseurs, files) + ledger (ensembles) | |
 | L4 dépôt (CBOR automerge-repo, admission, couverture, garde) | webview (`@inkwell/protocol`, adaptateur) | Go ne lit jamais l'intérieur |
@@ -2171,7 +2171,7 @@ Règles d'application :
 
 | # | Frontière | Ce qui la traverse | Contrôle principal |
 |---|---|---|---|
-| TB-1 | réseau → `p2p` | connexions, flux | TLS 1.3/Noise lié à la clé ; filtre de connexion (membres) ; salon seul pour les inconnus ; gestionnaire de ressources |
+| TB-1 | réseau → `p2p` | connexions, flux | TLS 1.3 lié à la clé ; filtre de connexion (membres) ; salon seul pour les inconnus ; gestionnaire de ressources |
 | TB-2 | `p2p` → session, ledger | trames, objets signés | ordre de vérification du §12 du protocole ; bornes §16 ; décodage strict |
 | TB-3 | Go → webview (contenu des pairs) | messages de dépôt | profil CBOR, admission, couverture, garde G1–G12, Worker borné |
 | TB-4 | webview → Go | enveloppes, requêtes de stockage, bindings | codecs bornés, validation en Go (B-2) |
@@ -2224,7 +2224,7 @@ Règles d'application :
 | Clé X25519 de chiffrement de l'appareil *[cible]* | `crypto/rand`, à la première protection d'un projet ; liée à la clé Ed25519 par une signature `inkwell-ext:enc-key:1` | **VK-1** : trousseau du système, **ou** enveloppée sous un mot de passe (Argon2id), **ou** sur un disque chiffré vérifié (oracles d'EN-4, liés au volume) ; jamais un fichier nu pour un projet protégé | destinataire « appareil » des enveloppes de DEK (EN-2) | perte : récupération par le secours (EN-2) ; appareil compromis : « Tout rechiffrer » |
 | DEK d'un projet *[cible]* | `crypto/rand`, par projet et par appareil | charge utile d'un fichier age `keyring/<époque>.age` (EN-2) | chiffrement des objets du coffre | « Tout rechiffrer » (nouvelle DEK, nouvelle époque) |
 | Secret de secours *[cible]* | `crypto/rand`, à l'activation de la sauvegarde ou de la protection | **jamais sur l'appareil** (SR-1) ; phrase et kit gardés par la personne | clés de sauvegarde, destinataire de secours (HKDF) | en cas de doute : nouveau secret, nouvelles enveloppes, nouvelle phrase |
-| Clés de session | éphémères, TLS 1.3 / Noise | mémoire | chiffrement d'une connexion | à chaque connexion (confidentialité persistante) |
+| Clés de session | éphémères, TLS 1.3 | mémoire | chiffrement d'une connexion | à chaque connexion (confidentialité persistante) |
 | Secret du ticket | `crypto/rand` | mémoire de l'hôte | admission par le salon | 15 min, usage unique |
 | Clé PAKE | SPAKE2 (wormhole-william) | mémoire | chiffrer le texte d'invitation | une par code |
 | Signature des versions publiées | cosign sans clé (OIDC du workflow) ; GPG pour `.deb`/`.rpm` | GitHub (environnement `release`) | vérification par la personne et par l'outil de mise à jour | rotation GPG documentée dans `docs/releasing.md` |

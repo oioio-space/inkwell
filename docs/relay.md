@@ -16,8 +16,9 @@ them. `inkwell-relay` is that program. One person of the group runs it, once.
 - It sees **who** connects to it and **who talks to whom** (peer identities and
   network addresses), and how many bytes.
 - It never sees **what** is said. Everything it carries is encrypted from end
-  to end between the two people (TLS 1.3 over QUIC, Noise over TCP); the relay
-  is not a party to that encryption.
+  to end between the two people (TLS 1.3 with the hybrid X25519MLKEM768
+  exchange, over QUIC and TCP alike); the relay is not a party to that
+  encryption.
 - It stores nothing. Stopping it loses nothing: people reconnect when it is back.
 
 ## Run it

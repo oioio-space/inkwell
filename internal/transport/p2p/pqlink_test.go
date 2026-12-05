@@ -14,21 +14,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	libp2ptls "github.com/libp2p/go-libp2p/p2p/security/tls"
+	"github.com/libp2p/go-libp2p/p2p/transport/tcp"
+	ma "github.com/multiformats/go-multiaddr"
 	"github.com/quic-go/quic-go"
 
 	"github.com/oioio-space/inkwell/internal/transport"
 )
 
 // kexChildEnv selects the helper mode of the test binary (TestMain): a node whose TLS stack offers classical groups
-// only, since the test runs it under GODEBUG=tlsmlkem=0. « listen » prints its identity and loopback QUIC address;
-// « dial » connects to the « <peer id> <address> » of $INKWELL_CHILD_ARG. Both print « refused <is classical> » for
-// each link their own gater refuses, and stop when their standard input closes.
+// only, since the test runs it under GODEBUG=tlsmlkem=0. « listen » prints its identity and loopback QUIC and TCP
+// addresses; « dial » connects to the « <peer id> <address> » of $INKWELL_CHILD_ARG. Both print « refused <is
+// classical> » for each link they refuse, and stop when their standard input closes. « plain-dial » is a plain
+// libp2p host instead of a node (runPlainChild).
 const kexChildEnv = "INKWELL_P2P_KEX_CHILD"
 
 // runKEXChild is the helper process of kexChildEnv; it returns the process's exit code.
 func runKEXChild(mode string) int {
+	if mode == "plain-dial" {
+		return runPlainChild()
+	}
 	o := Options{onRefused: func(_ peer.ID, err error) {
 		fmt.Printf("refused %t\n", errors.Is(err, errClassicalKEX))
 	}}
@@ -40,6 +48,7 @@ func runKEXChild(mode string) int {
 	defer func() { _ = n.Close() }()
 	fmt.Printf("id %s\n", n.Local())
 	fmt.Printf("addr %s\n", loopbackQUIC(n))
+	fmt.Printf("tcp %s\n", loopbackTCP(n))
 	if mode == "dial" {
 		id, addr, _ := strings.Cut(os.Getenv("INKWELL_CHILD_ARG"), " ")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -47,6 +56,37 @@ func runKEXChild(mode string) int {
 		cancel()
 		fmt.Printf("dialed %v\n", err)
 	}
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	return 0
+}
+
+// runPlainChild is the « plain-dial » helper: a plain libp2p host (TLS over TCP, none of our checks), as a peer
+// running other software would be; it dials the « <peer id> <address> » of $INKWELL_CHILD_ARG. Through a relay that
+// checks nothing either, its circuit reaches our node, whose own check is then the only one left.
+func runPlainChild() int {
+	h, err := libp2p.New(libp2p.NoTransports, libp2p.Transport(tcp.NewTCPTransport),
+		libp2p.Security(libp2ptls.ID, libp2ptls.New), libp2p.EnableRelay(), libp2p.NoListenAddrs, libp2p.DisableMetrics())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "libp2p.New:", err)
+		return 1
+	}
+	defer func() { _ = h.Close() }()
+	fmt.Printf("id %s\naddr -\ntcp -\n", h.ID())
+	id, addr, _ := strings.Cut(os.Getenv("INKWELL_CHILD_ARG"), " ")
+	target, err := peer.Decode(id)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "peer id:", err)
+		return 1
+	}
+	m, err := ma.NewMultiaddr(strings.TrimSuffix(addr, "/p2p/"+id))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "address:", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	err = h.Connect(ctx, peer.AddrInfo{ID: target, Addrs: []ma.Multiaddr{m}})
+	cancel()
+	fmt.Printf("dialed %v\n", err)
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	return 0
 }

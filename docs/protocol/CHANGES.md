@@ -684,3 +684,16 @@ Décision de l'utilisatrice (2026-12-05) : tout échange de clés et toute signa
 | Un lien QUIC acceptait tout groupe que TLS 1.3 négociait ; `GODEBUG=tlsmlkem=0` retirait X25519MLKEM768 en silence (« enregistrer maintenant, déchiffrer plus tard ») | une connexion QUIC DOIT négocier X25519MLKEM768 (0x11EC, RFC 10024) et DOIT être fermée sinon, entrante ou sortante, relais compris ; une session reprise est refusée | §1.4.3, §2 (L1) |
 | Compatibilité | aucun format changé ; un pair dont la pile TLS n'offre pas X25519MLKEM768 (Go antérieur à 1.24, ou `tlsmlkem=0`) n'est plus joignable en QUIC | §1.4.3 |
 | Preuves | tests nommés de `internal/transport/p2p` (`pqlink_test.go`), porte `gates/PQ1a.toml` | `internal/transport/p2p` |
+
+# Bloc PQ1b : TCP et circuits de relais sous TLS 1.3 hybride, Noise retiré (2026-12-05)
+
+Suite de PQ1a, même décision et même plan ([2026-12-05-pq1-post-quantum.md](../plans/2026-12-05-pq1-post-quantum.md),
+tranche PQ1b). Rupture de format : tout appareil et tout `inkwell-relay` déployé passent ensemble à la nouvelle
+version (aucune version publiée).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un attaquant actif qui bloque UDP forçait TCP + Noise (X25519 seul, classique) ; un circuit de relais était sécurisé par Noise, donc enregistrable par l'opérateur du relais | TCP et circuits sous TLS 1.3 de libp2p, qui DOIT négocier X25519MLKEM768 comme QUIC ; la vérification s'applique dans la sécurité de flux, à l'entrée comme à la sortie, nœud et relais | §1.4.3, §2 (L1) |
+| Noise offert à côté de TLS permettrait de retirer TLS pendant multistream-select | Noise n'est plus offert par aucun nœud ni relais ; une seule option de sécurité, partagée par le nœud et le relais | §1.4.3 |
+| Compatibilité | un pair qui n'offre que Noise, ou dont TLS n'offre pas X25519MLKEM768, n'est plus joignable ni en TCP ni par un circuit | §1.4.3, §8.7.7, §17, §22 |
+| Preuves | tests nommés de `internal/transport/p2p` (`pqstream_test.go`), porte `gates/PQ1b.toml` | `internal/transport/p2p` |

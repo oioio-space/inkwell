@@ -62,7 +62,7 @@ des deux est une vue.
 
 | La conception demande | L'architecture répond par |
 |---|---|
-| sans serveur, LAN ou code court | libp2p (QUIC, Noise, mDNS, relais optionnel), code Wormhole pour l'invitation |
+| sans serveur, LAN ou code court | libp2p (QUIC, TCP sous TLS 1.3, mDNS, relais optionnel), code Wormhole pour l'invitation |
 | hors ligne d'abord | chaque frappe persistée localement en moins de 200 ms ; fusion par Automerge |
 | qui a écrit quoi | chaque modification signée par son auteur ; historique Automerge complet |
 | confiance explicite | liste de membres signée, rôles, suspension, retrait ; modèle byzantin : une personne malveillante ne gêne jamais les autres |
