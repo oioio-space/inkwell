@@ -26,7 +26,10 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(engineDir)
 	}
 	if code == 0 {
-		if err := goleak.Find(); err != nil {
+		// The mailbox server of wormhole-william's test package (TestJoinByCodeOverWormhole) leaves one goroutine per
+		// opened mailbox, waiting on a channel nothing closes: not ours to stop (as in internal/invite's TestMain).
+		if err := goleak.Find(goleak.IgnoreAnyFunction(
+			"github.com/psanford/wormhole-william/rendezvous/rendezvousservertest.(*TestServer).handleWS.func5")); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			code = 1
 		}

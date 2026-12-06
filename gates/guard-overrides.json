@@ -3059,6 +3059,26 @@
       "id": "167f7539f711619e6e78339a73a092c95230b369ad7e76bff1d550574c8fc00e",
       "reason": "scripts/tla-check.sh: registers the InvitationCode model (PQ1e, spec §8.4): 6 sound or safety runs, 4 equivalent variants that must hold, 11 mutants and 5 witnesses each caught by its named property; no existing run removed or loosened",
       "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
+    },
+    {
+      "id": "fb3cc088672491ef8c019aa56ac549387d12a9d1f09492ff3dd2f3e208bebe7b",
+      "reason": "internal/invite/wormhole_test.go: the invitation v2 tests (PQ1e, spec §8.4) add exchanges, each under the file's existing withTimeout(t) helper; no existing wait is raised (the helper's value is unchanged)",
+      "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
+    },
+    {
+      "id": "1e605a744e9d3436e43c9eb3e681b6a499b5d3450a3bf6453ed7516efb6210c1",
+      "reason": "internal/invite/wormhole_test.go: the 10 s wait for a withdrawn offer's done is kept as is (TestWormholeOfferCancel, was TestWormholeWrongCodeAndCancel); new tests use the same 10 s bound for an offer's end (waitDone); none raised",
+      "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
+    },
+    {
+      "id": "8266d2acf01cf1031760609770323f2914c094d6583ef6a1744504d9ba35a047",
+      "reason": "scripts/arch-check.sh: wormhole-william's test mailbox server (rendezvousservertest) may be imported by any package's tests, never by production code (checked against the production imports), so that internal/app's join-by-code test (PQ1e) runs on it; every other wormhole-william import outside internal/invite is still refused",
+      "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
+    },
+    {
+      "id": "8f623ef085d5f39bdbf4dd760db0d5968541ddf18446704f723f248ba7881a87",
+      "reason": "scripts/sec-scan.sh: gosec skips third_party/, separate upstream modules vendored with a recorded minimal patch (third_party/gospake2/ORIGIN.md), as it skips vendor/ by default; every directory of our own module is still scanned and govulncheck is unchanged",
+      "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
     }
   ]
 }

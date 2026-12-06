@@ -61,6 +61,7 @@ done <<< "$roots"
 
 # Direct imports, tests included, of every package of the module.
 direct="$(go list -f '{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}' ./...)"
+production="$(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...)"
 while read -r pkg imports; do
   for imp in $imports; do
     case "$imp" in
@@ -69,6 +70,11 @@ while read -r pkg imports; do
           report "$pkg imports $imp (libp2p belongs to internal/transport/p2p or protocol/libp2p)"
         ;;
       github.com/psanford/wormhole-william*)
+        # Its test mailbox server may serve any package's tests (internal/app's join by code, block PQ1e), never production.
+        if [[ "$imp" == github.com/psanford/wormhole-william/rendezvous/rendezvousservertest && "$pkg" != "$module/internal/invite" ]]; then
+          grep -qE "^$pkg( .*)? $imp( |\$)" <<< "$production" && report "$pkg imports $imp outside its tests (a test server)"
+          continue
+        fi
         [[ "$pkg" == "$module/internal/invite" ]] ||
           report "$pkg imports $imp (wormhole-william belongs to internal/invite only)"
         ;;

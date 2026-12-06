@@ -27,7 +27,9 @@ fi
 # Agent worktrees under .claude/ are nested checkouts with work in progress, not this module.
 # The analyzer GOPATH fixtures intentionally use fake syscall packages and are
 # not module-buildable production code. analysistest checks their diagnostics.
-gosec -quiet -exclude-dir=.claude -exclude-dir=tools/archexec/testdata ./...
+# third_party/ holds separate upstream modules vendored with a minimal recorded patch (third_party/*/ORIGIN.md), as
+# vendor/ is for gosec by default: our own code is scanned, theirs is reviewed at vendoring (PQ1e, 2026-12-06).
+gosec -quiet -exclude-dir=.claude -exclude-dir=tools/archexec/testdata -exclude-dir=third_party ./...
 
 # govulncheck: only reports vulnerabilities reachable from this module's code.
 govulncheck ./...

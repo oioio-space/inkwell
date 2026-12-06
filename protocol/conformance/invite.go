@@ -3,7 +3,9 @@
 package conformance
 
 import (
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/oioio-space/inkwell/protocol/invite"
@@ -12,6 +14,112 @@ import (
 func init() {
 	decoderTable["lobby_decide"] = decoderSpec{check: (*referenceCase).lobbyDecide}
 	decoderTable["lobby_retry"] = decoderSpec{check: (*referenceCase).lobbyRetry}
+	decoderTable["invite_v2_code"] = decoderSpec{check: (*referenceCase).inviteCode}
+	decoderTable["invite_v2_pake"] = decoderSpec{check: (*referenceCase).invitePake}
+	decoderTable["invite_v2_transcript"] = decoderSpec{check: (*referenceCase).inviteTranscript}
+	decoderTable["invite_v2_version"] = decoderSpec{check: (*referenceCase).inviteVersion}
+	decoderTable["invite_v2_key"] = decoderSpec{check: (*referenceCase).inviteKey}
+	decoderTable["invite_v2_sealed"] = decoderSpec{check: (*referenceCase).inviteSealed}
+	decoderTable["invite_v2_end"] = decoderSpec{check: (*referenceCase).inviteEnd}
+}
+
+// inviteVerdict checks the verdict of an invitation v2 case (spec §8.4.8): an accepted input matches the expected
+// fields; a refused one carries the expected error class (update, malformed, sealed).
+func (c *referenceCase) inviteVerdict(err error, actual map[string]any) error {
+	c.verdictChecked = true
+	if c.vector.Verdict == "accept" {
+		if err != nil {
+			return fmt.Errorf("verdict accept: %w", err)
+		}
+		return c.matchExpect(actual)
+	}
+	if err == nil {
+		return errors.New("expected reject, decoder accepted input")
+	}
+	classes := map[string]error{"update": invite.ErrNeedsUpdate, "malformed": invite.ErrMalformed, "sealed": invite.ErrSealedTicket}
+	want, ok := classes[c.exp("error")]
+	if !ok {
+		return fmt.Errorf("unknown error class %q", c.exp("error"))
+	}
+	if !errors.Is(err, want) {
+		return fmt.Errorf("error %w, want class %s", err, c.exp("error"))
+	}
+	return nil
+}
+
+func (c *referenceCase) v2Context() (map[string]string, error) {
+	var ctx map[string]any
+	if err := c.vector.Decode("context", &ctx); err != nil {
+		return nil, fmt.Errorf("context: %w", err)
+	}
+	out := map[string]string{}
+	for k, v := range ctx {
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("context %s is not a string", k)
+		}
+		out[k] = s
+	}
+	return out, nil
+}
+
+func (c *referenceCase) inviteCode() error {
+	np, b, err := invite.ParseCode(string(c.input))
+	return c.inviteVerdict(err, map[string]any{"nameplate": np, "word_bytes": []int{int(b[0]), int(b[1]), int(b[2])}})
+}
+
+func (c *referenceCase) invitePake() error {
+	ctx, err := c.v2Context()
+	if err != nil {
+		return err
+	}
+	m, err := invite.DecodePakeBody(string(c.input), c.unhex(ctx["own_pake_hex"]))
+	return c.inviteVerdict(err, map[string]any{"pake_hex": hex.EncodeToString(m)})
+}
+
+func (c *referenceCase) inviteTranscript() error {
+	ctx, err := c.v2Context()
+	if err != nil {
+		return err
+	}
+	t := invite.Transcript(ctx["nameplate"], ctx["side_host"], ctx["side_joiner"], c.unhex(ctx["pake_host_hex"]),
+		c.unhex(ctx["pake_joiner_hex"]), c.unhex(ctx["public_key_hex"]))
+	return c.inviteVerdict(nil, map[string]any{"transcript_hex": hex.EncodeToString(t[:])})
+}
+
+func (c *referenceCase) inviteVersion() error {
+	return c.inviteVerdict(invite.DecodeVersion(c.input), map[string]any{})
+}
+
+func (c *referenceCase) inviteKey() error {
+	pk, err := invite.DecodeKeyMessage(c.input)
+	return c.inviteVerdict(err, map[string]any{"public_key_hex": hex.EncodeToString(pk)})
+}
+
+func (c *referenceCase) inviteSealed() error {
+	ctx, err := c.v2Context()
+	if err != nil {
+		return err
+	}
+	key, err := invite.NewJoinerKey(c.unhex(ctx["seed_hex"]))
+	if err != nil {
+		return err
+	}
+	t, err := invite.OpenSealedTicket(c.input, key, c.unhex(ctx["transcript_hex"]), c.unhex(ctx["k_hex"]))
+	return c.inviteVerdict(err, map[string]any{"ticket_text": t.Text()})
+}
+
+func (c *referenceCase) inviteEnd() error {
+	ctx, err := c.v2Context()
+	if err != nil {
+		return err
+	}
+	if ctx["side"] != "host" && ctx["side"] != "joiner" {
+		return fmt.Errorf("context side %q", ctx["side"])
+	}
+	r, err := invite.DecodeEnd(c.input, ctx["side"] == "host")
+	names := map[invite.EndResult]string{invite.EndDone: "done", invite.EndUpdate: "update", invite.EndInvalid: "invalid"}
+	return c.inviteVerdict(err, map[string]any{"result": names[r]})
 }
 
 // pickName returns the value names maps name to, or an error naming the field.

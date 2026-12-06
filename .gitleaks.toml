@@ -12,8 +12,9 @@ regexTarget = "line"
 regexes = ['''^\s*"gates/[^"]+": "[0-9a-f]{64}",?$''']
 
 # Published cryptographic test vectors (PQ1e, 2026-12-05): RFC 9180's CFRG mode_psk vector and python-spake2 0.9's
-# vectors carry fixed keys, PSKs and secrets by design — they are public reference data, copied verbatim so our
+# vectors, and the interop session keys printed in gospake2's upstream README (vendored, PQ1e), carry fixed keys, PSKs
+# and secrets by design — they are public reference data, copied verbatim so our
 # implementation is checked against them. Allowed by exact path only; every other file is scanned as usual.
 [[allowlists]]
 description = "published RFC 9180 and python-spake2 test vectors (public reference data)"
-paths = ['''^protocol/testdata/hpke-rfc9180-psk\.json$''', '''^protocol/testdata/spake2-python\.json$''']
+paths = ['''^protocol/testdata/hpke-rfc9180-psk\.json$''', '''^protocol/testdata/spake2-python\.json$''', '''^third_party/gospake2/README\.md$''']

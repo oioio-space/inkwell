@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/psanford/wormhole-william/rendezvous/rendezvousservertest"
+
 	"github.com/oioio-space/inkwell/internal/invite"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/transport"
@@ -222,6 +224,29 @@ func TestJoinByCode(t *testing.T) {
 	}
 	if _, err := b.Session.Join(t.Context(), "9-unknown-code"); err == nil {
 		t.Error("Join(unknown code) = nil")
+	}
+}
+
+// TestJoinByCodeOverWormhole is the join by code end to end (block PQ1e): two runtimes, the real Wormhole carrier
+// (invitation v2, spec §8.4) on wormhole-william's test mailbox server, then the lobby; the joiner becomes a member.
+func TestJoinByCodeOverWormhole(t *testing.T) {
+	srv := rendezvousservertest.NewServer()
+	t.Cleanup(srv.Close)
+	codes := invite.Wormhole{RendezvousURL: srv.WebSocketURL()}
+	a, _ := startRuntime(t, codes, false)
+	b, _ := startRuntime(t, codes, false)
+	inv, err := a.Session.Invite("writer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := invite.ParseCode(inv.Code); err != nil {
+		t.Fatalf("Invite() code = %q: %v", inv.Code, err)
+	}
+	if _, err := b.Session.Join(t.Context(), inv.Code); err != nil {
+		t.Fatalf("Join(code) = %v", err)
+	}
+	if got := a.role(b); got != trust.RoleWriter {
+		t.Errorf("host sees the joiner as %v, want writer", got)
 	}
 }
 

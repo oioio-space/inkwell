@@ -1544,7 +1544,9 @@ fini (« reçu ») ◄───────────────────�
   sinon. Avant de fermer pour une autre cause que `scary`, et seulement avant que l'hôte ait envoyé
   Sealed, l'appareil envoie un Abort à sa phase suivante (hôte : `"0"` ; rejoint : `"1"`) :
   **Update** s'il a vu une version incompatible, **Invalid** pour un message mal formé ou qui ne
-  s'ouvre pas sous HPKE. Celui qui rejoint envoie son Abort en `"1"` même après Sealed.
+  s'ouvre pas sous HPKE. Celui qui rejoint envoie son Abort en `"1"` même après Sealed, mais seulement
+  une fois sa version et sa Key envoyées (avant, il ferme sans rien envoyer). Un appareil qui **reçoit** un Abort
+  ferme sans rien envoyer.
 - **Autres minuteries** : l'hôte obtient son code en 8 s (sinon « le serveur des codes ne répond
   pas ») ; l'offre vit jusqu'à l'expiration du ticket (15 min), son retrait par la personne, ou
   `T_pair` ; celui qui rejoint abandonne 30 s après avoir tapé le code. Ni l'un ni l'autre ne

@@ -74,11 +74,20 @@ const MaxTextLen = p.MaxTextLen
 // ErrMalformed is defined by the protocol.
 var ErrMalformed = p.ErrMalformed
 
+// ErrNeedsUpdate is defined by the protocol (spec §8.4.4).
+var ErrNeedsUpdate = p.ErrNeedsUpdate
+
+// ErrSealedTicket is defined by the protocol (spec §8.4.4).
+var ErrSealedTicket = p.ErrSealedTicket
+
 // Ticket is the protocol type.
 type Ticket = p.Ticket
 
 // ParseText forwards to the protocol.
 var ParseText = p.ParseText
+
+// ParseCode forwards to the protocol: a code's nameplate and the bytes of its three words (spec §8.4.1).
+var ParseCode = p.ParseCode
 
 // Result is the protocol type (rule IV-5).
 type Result = p.Result

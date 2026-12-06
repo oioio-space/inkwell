@@ -1,0 +1,94 @@
+# PQ1e Go mutants (gates/PQ1e.toml, criterion « go-mutants »): each breaks one rule of docs/protocol/spec.md §8.4.
+# The gate applies it in a copy of the repository (anchor found exactly once in its file, replacement different) and
+# requires its named test to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "M1"
+rule = "§8.4.2: the transcript T leaves out the joiner's X-Wing key"
+file = "protocol/invite/wormhole.go"
+anchor = "[]byte(sideJoiner), pakeHost, pakeJoiner, pk}"
+replacement = "[]byte(sideJoiner), pakeHost, pakeJoiner}"
+
+[[mutant]]
+id = "M2"
+rule = "§8.4.2: the seal's info ignores T (a Sealed opens in another exchange)"
+file = "protocol/invite/wormhole.go"
+anchor = 'extract(nil, "info_hash", slices.Concat([]byte(infoLabel), []byte{0}, transcript))'
+replacement = 'extract(nil, "info_hash", []byte(infoLabel))'
+
+[[mutant]]
+id = "M3"
+rule = "§8.4.2: the version check accepts any app_versions"
+file = "protocol/invite/wormhole.go"
+anchor = 'if n, ok := apps["inkwell-invite"].(json.Number); !ok || n.String() != "2" {'
+replacement = 'if n, ok := apps["inkwell-invite"].(json.Number); !ok && n.String() == "never" {'
+
+[[mutant]]
+id = "M4"
+rule = "§8.4.3: the host seals without having accepted the joiner's version"
+file = "internal/invite/wormhole.go"
+anchor = "if err := ex.checkVersion(ctx, pair); err != nil {"
+replacement = "if err := ex.checkVersion(ctx, pair); err != nil && !errors.Is(err, ErrNeedsUpdate) {"
+
+[[mutant]]
+id = "M5"
+rule = "§8.4.4: the joiner goes on without having accepted the host's version"
+file = "internal/invite/wormhole.go"
+anchor = "if err := ex.checkVersion(ctx, giveUp); err != nil {"
+replacement = "if err := ex.checkVersion(ctx, giveUp); err != nil && !errors.Is(err, ErrNeedsUpdate) {"
+
+[[mutant]]
+id = "M6"
+rule = "§8.4.1: a phase \"0\" leaves without the secretbox under Kp"
+file = "internal/invite/wormhole.go"
+anchor = "if err := ex.addRaw(ctx, phase, hex.EncodeToString(secretbox.Seal(nonce[:], pt, &nonce, k))); err != nil {"
+replacement = "body := hex.EncodeToString(secretbox.Seal(nonce[:], pt, &nonce, k)); if phase == \"0\" { body = hex.EncodeToString(pt) }; if err := ex.addRaw(ctx, phase, body); err != nil {"
+
+[[mutant]]
+id = "M7"
+rule = "§8.4.4: a second, different body for a phase already read is taken silently"
+file = "internal/invite/wormhole.go"
+anchor = 'return fmt.Errorf("%w: phase %s twice with another body", ErrMalformed, f.Phase)'
+replacement = "return nil"
+
+[[mutant]]
+id = "M8"
+rule = "§8.4.5: the number of frames from the server is not capped"
+file = "internal/invite/mailbox.go"
+anchor = "case b.frames > transport.MaxRendezvousFrames:"
+replacement = "case b.frames > transport.MaxRendezvousFrames*1000:"
+
+[[mutant]]
+id = "M9"
+rule = "§8.4.5: no read limit of 8192 bytes on the WebSocket"
+file = "internal/invite/mailbox.go"
+anchor = "conn.SetReadLimit(transport.MaxRendezvousFrame)"
+replacement = "conn.SetReadLimit(1 << 20)"
+
+[[mutant]]
+id = "M10"
+rule = "§8.4.3: no T_pair at the host (a silent joiner holds the offer)"
+file = "internal/invite/wormhole.go"
+anchor = "pair := ex.w.after(transport.InvitePeerSilence)"
+replacement = "pair := (<-chan time.Time)(nil)"
+
+[[mutant]]
+id = "M11"
+rule = "§8.4.1: the seal ignores the PSK of K (mode_base in effect)"
+file = "protocol/invite/wormhole.go"
+anchor = 'secret, err := extract(ss, "secret", p)'
+replacement = 'secret, err := extract(ss, "secret", p[:0])'
+
+[[mutant]]
+id = "M12"
+rule = "§8.4.2: a pake equal to our own (reflected) is taken"
+file = "protocol/invite/wormhole.go"
+anchor = "case bytes.Equal(m, own):"
+replacement = "case bytes.Equal(m, own) && false:"
+
+[[mutant]]
+id = "M13"
+rule = "§8.4.1: SPAKE2 elements encoded by big.Int.Bytes() (31 bytes once in 256): K differs from python-spake2"
+file = "third_party/gospake2/ed25519group/affine.go"
+anchor = "resultBytes := result.FillBytes(make([]byte, 32))"
+replacement = "resultBytes := result.Bytes()"

@@ -8,7 +8,7 @@ package main
 // (RFC 9180 §5.1, mode_psk) are composed here by hand from crypto/mlkem, crypto/ecdh and crypto/sha3, with fixed
 // randomness. Three references check them (invitev2_test.go): the X-Wing vectors of draft-11, the CFRG mode_psk
 // vector of RFC 9180, and Go's crypto/hpke, which opens the same encapsulation sealed in mode_base (Go has no PSK
-// mode). Status proposed, no enforce: the reference decoders arrive with the code (gates/PQ1e.toml). Scope
+// mode). Status proposed, enforced from step 3: protocol/invite is the reference (protocol/conformance). Scope
 // transport: the webview never sees them.
 
 import (
@@ -208,7 +208,7 @@ func inviteV2Vectors() []vector {
 	const desc = "Invitation par code v2 (§8.4) : "
 	v := func(id, decoder, why string, ctx map[string]any, in []byte, verdict string, expect map[string]any) vector {
 		return vector{
-			ID: "invite-v2-" + id, Status: "proposed", Desc: desc + why, Decoder: decoder, Context: ctx,
+			ID: "invite-v2-" + id, Status: "proposed", Enforce: "step-3", Desc: desc + why, Decoder: decoder, Context: ctx,
 			Input: hx(in), Verdict: verdict, Expect: expect, Scope: "transport",
 		}
 	}
