@@ -68,6 +68,26 @@ class CodexGuard(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertIn("not gofmt-clean", p.stderr)
 
+    def test_gate_rewritten_by_any_path_reported_after_the_call(self):
+        """The outcome is checked, not the command: a committed gate changed by python3 -c is reported."""
+        repo = pathlib.Path(tempfile.mkdtemp(prefix="gate-intact-"))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(repo)])
+        (repo / "gates").mkdir()
+        (repo / "gates/X1.toml").write_text("a\n")
+        g = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run([*g, "add", "-A"], cwd=repo, check=True)
+        subprocess.run([*g, "commit", "-qm", "gate"], cwd=repo, check=True)
+        call = {"tool_name": "Bash", "cwd": str(repo), "tool_input": {"command": "python3 -c 'rewrite the gate'"}}
+        self.assertEqual(run("post", call).returncode, 0, "an intact gate passes")
+        (repo / "gates/X1.toml").write_text("b\n")
+        p = run("post", call)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("gates/X1.toml", p.stderr)
+        (repo / "gates/X2.toml").write_text("new\n")
+        (repo / "gates/X1.toml").write_text("a\n")
+        self.assertEqual(run("post", call).returncode, 0, "a gate not yet committed is not frozen")
+
     def test_other_tools_pass(self):
         self.assertEqual(run("pre", {"tool_name": "web_search", "cwd": str(ROOT), "tool_input": {}}).returncode, 0)
 

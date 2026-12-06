@@ -3,13 +3,27 @@
     "PreToolUse": [
       {
         "matcher": "^(Bash|apply_patch)$",
-        "hooks": [{"type": "command", "command": "bash \"$(git rev-parse --show-toplevel)/.codex/hooks/codex-guard.sh\" pre", "timeout": 30, "statusMessage": "inkwell guards"}]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.codex/hooks/codex-guard.sh\" pre",
+            "timeout": 30,
+            "statusMessage": "inkwell guards"
+          }
+        ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "^apply_patch$",
-        "hooks": [{"type": "command", "command": "bash \"$(git rev-parse --show-toplevel)/.codex/hooks/codex-guard.sh\" post", "timeout": 180, "statusMessage": "inkwell checks"}]
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.codex/hooks/codex-guard.sh\" post",
+            "timeout": 180,
+            "statusMessage": "inkwell checks"
+          }
+        ]
       }
     ]
   }

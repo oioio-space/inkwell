@@ -9,11 +9,12 @@ renvoie). Garde-fous automatiques :
   `$GIT_DIR/claude-simplify-ok`, lié au diff indexé exact ; « fini », étape 3) ; `--no-verify` en urgence seulement ;
 - hooks Claude (`.claude/settings.json`) : `pre-commit-simplify.sh` (bloque le commit sans revue attestée),
   `heavy-guard.sh` (« Mémoire »), `long-task-monitor.sh` (« Tâches longues »), `gate-freeze.sh` (refuse de modifier
-  une porte `gates/<bloc>.toml` commitée), `post-edit-check.sh` (après chaque édition : gofmt et go vet pour un `.go`,
+  une porte `gates/<bloc>.toml` commitée), `gate-intact.sh` (après chaque commande ou édition, une porte commitée
+  doit rester égale à `HEAD`, quel que soit le moyen d'écriture), `post-edit-check.sh` (après chaque édition : gofmt et go vet pour un `.go`,
   Biome pour le frontend, `lint:claude-md` pour les fichiers IA ; tout problème revient aussitôt à Claude),
   `research-grounding.sh` (rappel research-first à l'écriture d'un plan ou d'une ADR) ;
 - hooks Codex (`.codex/hooks.json`, lus dans l'arbre principal, aussi pour un worktree) : les mêmes gardes
-  (`pre-commit-simplify.sh`, `heavy-guard.sh`, `gate-freeze.sh`, `post-edit-check.sh`) appliquées aux workers Codex
+  (`pre-commit-simplify.sh`, `heavy-guard.sh`, `gate-freeze.sh`, `gate-intact.sh`, `post-edit-check.sh`) appliquées aux workers Codex
   par `.codex/hooks/codex-guard.sh`.
 
 ## Commandes (toutes via mise)
@@ -278,13 +279,18 @@ frontend, couverture, bout en bout, netsim, mutation gremlins et Stryker) passe 
 
 **Règle :** pour chaque tâche (agent, sous-tâche, skill, revue, audit), le modèle le moins cher et l'effort le plus bas
 qui gardent la qualité, choisis explicitement à chaque lancement (`model:` + `effort:`) ; chaque agent de
-`.claude/agents/` fixe son niveau dans son en-tête.
+`.claude/agents/` fixe son niveau dans son en-tête. Ordre de coût (2026-12-07) : d'abord ce qui ne coûte rien de plus,
+gratuit (OpenRouter `:free`, Gemini par clé, Groq) puis quota d'abonnement déjà payé (Codex, Gemini `agy`), en
+worker Orca ; Claude ensuite, Opus réservé à l'orchestration, à la sécurité et aux relectures qui font foi ; OpenRouter
+payant en dernier. Qualité constante : un modèle moins cher qui échoue à la porte ou à la relecture rend la tâche au
+niveau au-dessus, jamais un critère assoupli.
 
 | Tâche | Exécutant | Modèle / effort |
 |-------|-----------|-----------------|
 | Brouillons (message de commit, traduction i18n), tri de longs journaux | `scripts/llm.sh` (Groq → Cloudflare Workers AI → OpenRouter gratuit → OpenRouter payant ZDR ; traduction et rédaction : OpenRouter payant seul, ADR 0013 ; quotas : `mise run quotas`) ; texte mécanique seulement, jamais secret, sécurité, conception ni revue de code ; sortie 3 → Haiku | open-weight hébergé |
-| Revue adverse avant commit, de spécification ou de porte avant le gel, relecture d'une spec de sécurité ou d'une ADR, débat de conception, second avis | Gemini : `agy -p … --output-format text` ; quota épuisé : `scripts/review-or.py` (appel unique sur un dossier préparé, bloc complet ou décision qui le touche seulement) ; jamais Opus seul pour un bloc complet | Gemini gratuit (une revue par diff final) ; OpenRouter ≤ 0,50 $ par point, un seul appel ciblé |
-| Implémentation guidée par une porte, sans crédit | `mise x -- bash scripts/opencode-free.sh -m <modèle> < consigne.md` (modèles gratuits OpenRouter ou Zen ; rtk injecté) | gratuit ; jamais de sécurité ; ne commite jamais |
+| Revue adverse avant commit, de spécification ou de porte avant le gel, relecture d'une spec de sécurité ou d'une ADR, débat de conception, second avis | worker Orca Codex (quota d'abonnement) ; quota épuisé : Gemini `agy -p … --output-format text` ; quota épuisé : `scripts/review-or.py` (appel unique sur un dossier préparé, bloc complet ou décision qui le touche seulement) ; jamais Opus seul pour un bloc complet | Gemini gratuit (une revue par diff final) ; OpenRouter ≤ 0,50 $ par point, un seul appel ciblé |
+| Implémentation guidée par une porte, sans crédit | worker Orca opencode (défaut gratuit, liste mesurée dans `scripts/opencode-free.sh`) ou `mise x -- bash scripts/opencode-free.sh -m <modèle> < consigne.md` | gratuit ; jamais de sécurité ; ne commite jamais |
+| Implémentation difficile, diagnostic, catalogue de mutants | worker Orca Codex (`--model gpt-6-luna`, effort `medium`, `high` seulement pour un raisonnement de correction) | quota d'abonnement ; relu par Opus ; ne commite jamais |
 | Vérifications (lint, tests, ci, scans), format trivial | `quality-runner` | Haiku / low |
 | Docs, `PROGRESS.md`, messages de commit | `scribe` | Haiku / low |
 | Recherche de code ou de fichiers | `explorer` (ou `Explore` intégré) | Haiku / low |
