@@ -8,14 +8,16 @@ renvoie). Garde-fous automatiques :
   des fichiers frontend indexés (`fe:check:staged`) → style Go → **attestation `/simplify`** (marqueur
   `$GIT_DIR/claude-simplify-ok`, lié au diff indexé exact ; « fini », étape 3) ; `--no-verify` en urgence seulement ;
 - hooks Claude (`.claude/settings.json`) : `pre-commit-simplify.sh` (bloque le commit sans revue attestée),
-  `heavy-guard.sh` (« Mémoire »), `long-task-monitor.sh` (« Tâches longues »), `gate-freeze.sh` (refuse de modifier
-  une porte `gates/<bloc>.toml` commitée), `gate-intact.sh` (après chaque commande ou édition, une porte commitée
-  doit rester égale à `HEAD`, quel que soit le moyen d'écriture), `post-edit-check.sh` (après chaque édition : gofmt et go vet pour un `.go`,
-  Biome pour le frontend, `lint:claude-md` pour les fichiers IA ; tout problème revient aussitôt à Claude),
-  `research-grounding.sh` (rappel research-first à l'écriture d'un plan ou d'une ADR) ;
+  `heavy-guard.sh` (« Mémoire »), `route-guard.sh` (un sous-agent sans modèle explicite ou un worker Orca sans
+  `--model` et `--effort` est refusé, « Routage des modèles »), `long-task-monitor.sh` (« Tâches longues »),
+  `gate-freeze.sh` (refuse de modifier une porte `gates/<bloc>.toml` commitée), `gate-intact.sh` (après chaque
+  commande ou édition, une porte commitée doit rester égale à `HEAD`, quel que soit le moyen d'écriture),
+  `post-edit-check.sh` (après chaque édition : gofmt et go vet pour un `.go`, Biome pour le frontend,
+  `lint:claude-md` pour les fichiers IA ; tout problème revient aussitôt à Claude), `research-grounding.sh` (rappel
+  research-first à l'écriture d'un plan ou d'une ADR) ;
 - hooks Codex (`.codex/hooks.json`, lus dans l'arbre principal, aussi pour un worktree) : les mêmes gardes
-  (`pre-commit-simplify.sh`, `heavy-guard.sh`, `gate-freeze.sh`, `gate-intact.sh`, `post-edit-check.sh`) appliquées aux workers Codex
-  par `.codex/hooks/codex-guard.sh`.
+  (`pre-commit-simplify.sh`, `heavy-guard.sh`, `gate-freeze.sh`, `gate-intact.sh`, `post-edit-check.sh`) appliquées
+  aux workers Codex par `.codex/hooks/codex-guard.sh`.
 
 ## Commandes (toutes via mise)
 
