@@ -20,17 +20,21 @@ func refVerifyLinkProof(in, cb, client, server []byte, verifierRole string, expe
 	if len(in) != 3+1952+3373 || in[0] != 1 || in[1] != 2 {
 		return errRefused
 	}
-	wantRole, peer := byte(2), server
+	wantRole := byte(2) // the peer of a client is the server
 	if verifierRole == "server" {
-		wantRole, peer = 1, client
+		wantRole = 1
 	}
 	if in[2] != wantRole {
 		return errRefused
 	}
+	signer := server // the identity of the role the proof states
+	if in[2] == 1 {
+		signer = client
+	}
 	key, s := in[3:3+1952], in[3+1952:]
 	m := append([]byte{in[2]}, cb...)
 	m = append(append(m, client...), server...)
-	pub := append(bytes.Clone(key), peer...)
+	pub := append(bytes.Clone(key), signer...)
 	if refVerifyComposite(pub, []byte("inkwell/link-proof/v2"), m, s) != nil {
 		return errRefused
 	}

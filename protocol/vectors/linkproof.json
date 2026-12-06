@@ -29,6 +29,7 @@
     {
       "id": "lp-client-valid",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -44,6 +45,7 @@
     {
       "id": "lp-server-bound",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -60,6 +62,7 @@
     {
       "id": "lp-pin",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -76,6 +79,7 @@
     {
       "id": "lp-pin-mismatch",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -92,6 +96,7 @@
     {
       "id": "lp-wrong-key",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -108,6 +113,7 @@
     {
       "id": "lp-relay-other-exporter",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -123,6 +129,7 @@
     {
       "id": "lp-replay-earlier-connection",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -138,6 +145,7 @@
     {
       "id": "lp-reflected",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -153,6 +161,7 @@
     {
       "id": "lp-ids-swapped",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -168,6 +177,7 @@
     {
       "id": "lp-other-peer",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -183,6 +193,7 @@
     {
       "id": "lp-ed25519-of-other",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -198,6 +209,7 @@
     {
       "id": "lp-sigalg-1",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -213,6 +225,7 @@
     {
       "id": "lp-sigalg-unknown",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -228,6 +241,7 @@
     {
       "id": "lp-version-2",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -243,6 +257,7 @@
     {
       "id": "lp-role-zero",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -258,6 +273,7 @@
     {
       "id": "lp-truncated",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
@@ -273,6 +289,7 @@
     {
       "id": "lp-trailing",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "cb_hex": "6ef6ef7e411a854dd8545bf28ea9460b2b1ee070d9e6d39b040cf21608d2674a",
         "client_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",

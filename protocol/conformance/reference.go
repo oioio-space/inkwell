@@ -15,6 +15,7 @@ import (
 	"github.com/oioio-space/inkwell/protocol/blob"
 	"github.com/oioio-space/inkwell/protocol/bridge"
 	"github.com/oioio-space/inkwell/protocol/invite"
+	"github.com/oioio-space/inkwell/protocol/linkproof"
 	"github.com/oioio-space/inkwell/protocol/repo"
 	"github.com/oioio-space/inkwell/protocol/sig"
 	"github.com/oioio-space/inkwell/protocol/trust"
@@ -51,6 +52,7 @@ var decoderTable = map[string]decoderSpec{
 	"trust_op_v3+verify":    {hasInput: true, check: (*referenceCase).opV3},
 	"trust_list":            {check: (*referenceCase).listV3},
 	"attestation_v2+verify": {hasInput: true, check: (*referenceCase).attestationV2},
+	"link_proof+verify":     {hasInput: true, check: (*referenceCase).linkProof},
 }
 
 func fixture() (*trust.List, trust.ProjectID, error) {
@@ -606,6 +608,28 @@ func (c *referenceCase) attestationV2() error {
 		c.encoded = trust.EncodeAttestation(a)
 		c.err = l.Verify(a)
 	}
+	return nil
+}
+
+// linkProof verifies a link proof (spec §8.8.3) as the end of its context's role sees it.
+func (c *referenceCase) linkProof() error {
+	var ctx map[string]string
+	if err := c.vector.Decode("context", &ctx); err != nil {
+		return fmt.Errorf("link proof context: %w", err)
+	}
+	b := linkproof.Binding{Exporter: c.unhex(ctx["cb_hex"]), Client: c.unhex(ctx["client_hex"]), Server: c.unhex(ctx["server_hex"])}
+	own := linkproof.Client
+	if ctx["verifier_role"] == "server" {
+		own = linkproof.Server
+	}
+	var e linkproof.Expect
+	if k, ok := ctx["expected_key_hex"]; ok {
+		e.Key = c.unhex(k)
+	}
+	if k, ok := ctx["expected_key_sha256"]; ok {
+		e.KeySHA256 = c.unhex(k)
+	}
+	_, c.err = linkproof.Verify(c.input, own, b, e)
 	return nil
 }
 

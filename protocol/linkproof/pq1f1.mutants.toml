@@ -1,0 +1,66 @@
+# PQ1f1 Go mutants (gates/PQ1f1.toml, criterion « go-mutants »): each breaks one rule of docs/protocol/spec.md §8.8.3
+# that operator mutation (gremlins) cannot express. The gate applies it in a copy of protocol/ (anchor found exactly once
+# in its file, replacement different) and requires its vector to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "L1"
+rule = "§8.8.1: the exporter is left out of the signed message (relay, replay)"
+file = "protocol/linkproof/linkproof.go"
+anchor = "slices.Concat([]byte{byte(role)}, b.Exporter, b.Client, b.Server)"
+replacement = "slices.Concat([]byte{byte(role)}, b.Client, b.Server)"
+
+[[mutant]]
+id = "L2"
+rule = "§8.8.3 rule 1: the peer's role is not checked (reflection)"
+file = "protocol/linkproof/linkproof.go"
+anchor = "if role != own.peer() {"
+replacement = "if !role.valid() {"
+
+[[mutant]]
+id = "L3"
+rule = "§8.8.1: the identities are signed server first, not client then server"
+file = "protocol/linkproof/linkproof.go"
+anchor = "slices.Concat([]byte{byte(role)}, b.Exporter, b.Client, b.Server)"
+replacement = "slices.Concat([]byte{byte(role)}, b.Exporter, b.Server, b.Client)"
+
+[[mutant]]
+id = "L4"
+rule = "§8.8.3 rule 3: the expected bound key is not compared"
+file = "protocol/linkproof/linkproof.go"
+anchor = "if e.Key != nil && !bytes.Equal(key, e.Key) {"
+replacement = "if false && e.Key != nil && !bytes.Equal(key, e.Key) {"
+
+[[mutant]]
+id = "L5"
+rule = "§8.8.3 rule 3: the ticket pin is not compared"
+file = "protocol/linkproof/linkproof.go"
+anchor = "if subtle.ConstantTimeCompare(h[:], e.KeySHA256) != 1 {"
+replacement = "if subtle.ConstantTimeCompare(h[:], e.KeySHA256) != 1 && false {"
+
+[[mutant]]
+id = "L6"
+rule = "§8.8.1: the composite key is built with the verifier's identity, not the peer's"
+file = "protocol/linkproof/linkproof.go"
+anchor = "pub := append(bytes.Clone(key), b.identity(role)...)"
+replacement = "pub := append(bytes.Clone(key), b.identity(own)...)"
+
+[[mutant]]
+id = "R1"
+rule = "the runner's message leaves the exporter out"
+file = "protocol/cmd/vectors/linkproof_test.go"
+anchor = "m := append([]byte{in[2]}, cb...)"
+replacement = "m := []byte{in[2]}"
+
+[[mutant]]
+id = "R2"
+rule = "the runner does not check the peer's role"
+file = "protocol/cmd/vectors/linkproof_test.go"
+anchor = "if in[2] != wantRole {"
+replacement = "if false && in[2] != wantRole {"
+
+[[mutant]]
+id = "R3"
+rule = "the runner does not compare the expected key"
+file = "protocol/cmd/vectors/linkproof_test.go"
+anchor = "if expectedKey != nil && !bytes.Equal(key, expectedKey) {"
+replacement = "if false && expectedKey != nil && !bytes.Equal(key, expectedKey) {"

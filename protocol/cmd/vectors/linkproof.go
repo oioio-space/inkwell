@@ -9,8 +9,9 @@ import (
 	"slices"
 )
 
-// The link proof (spec §8.8; block PQ1f, ADR 0049). Proposed: no codec exists yet, so the encoder below is written from
-// the spec text; the runner of linkproof_test.go decodes and judges the cases independently.
+// The link proof (spec §8.8; block PQ1f, ADR 0049). Proposed, enforced from step 3 (protocol/linkproof verifies it,
+// PQ1f1); the encoder below is written from the spec text and the runner of linkproof_test.go judges the cases
+// independently.
 const (
 	linkProofVersion = 1
 	roleClient       = 1
@@ -88,7 +89,7 @@ func linkProofVectors(sc, ss signer) (map[string]any, []vector) {
 		lv("lp-trailing", "Preuve suivie d'un octet : refusée (5328 octets exactement).", append(slices.Clone(byS), 0), ctx("client", nil), "reject"),
 	}
 	for i := range vs {
-		vs[i].Status, vs[i].Scope = "proposed", "transport" // a link-layer object: the webview never sees it (§21)
+		vs[i].Status, vs[i].Scope, vs[i].Enforce = "proposed", "transport", hybridEnforce // a link-layer object: the webview never sees it (§21)
 	}
 	return keys, vs
 }

@@ -40,6 +40,10 @@ var ErrInvalidComposite = errors.New("sig: invalid composite signature")
 // mldsaOptions passes Label as the ML-DSA context, as RFC 10073 §3.2 requires.
 var mldsaOptions = &mldsa.Options{Context: compositeLabel}
 
+// MLDSAPrivateKey is the ML-DSA-65 private key [SignComposite] takes: the packages that sign through this one name it
+// here, so that ML-DSA itself stays in this package.
+type MLDSAPrivateKey = mldsa.PrivateKey
+
 // CompositePublicKey returns mldsa_pk || ed25519_pk, the composite key of §3.5.
 func CompositePublicKey(ml *mldsa.PublicKey, ed ed25519.PublicKey) []byte {
 	return append(ml.Bytes(), ed...)
