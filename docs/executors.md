@@ -61,8 +61,8 @@ No longer available (no credit left, owner, 2026-11-24): the second family is Ge
 ## Free models through opencode
 
 - `mise x -- bash scripts/opencode-free.sh [-m model] [-w dir] < prompt.md`. Default model and the ones known to
-  work with tools are listed in the script's header; Gemini Flash runs through it with
-  `GOOGLE_GENERATIVE_AI_API_KEY=$GEMINI_API_KEY … -m google/<model>`.
+  work with tools are listed in the script's header; Gemini runs through it with `-m google/<model>` (key mapping in
+  « Orca » below).
 - Prerequisites outside the repository: opencode installed in `~/.local/opencode`
   (`npm i --prefix ~/.local/opencode opencode-ai`).
 - opencode has no rtk hook and no Claude hook: the script prefixes the prompt with the rule (rtk, never commit
@@ -83,6 +83,27 @@ fall back to the cheapest Claude tier. Never secrets, security, design or code r
 - The free individual tier is small (a handful of tasks, reset about weekly) and `--effort` is rejected by some
   models. The second family since Codex is gone (2026-11-24); when its quota is out, OpenRouter (method v2).
 - Gemini CLI reads `GEMINI.md`, which imports `AGENTS.md`.
+
+## Orca (agent dashboard, trial since 2026-12-06)
+
+Orca (`orca` CLI, `orca agent installed`) launches Claude, Codex, Antigravity (`agy`) and opencode in its own
+worktrees under `~/orca/workspaces/inkwell/`. Other families reach it through opencode:
+
+- `~/.local/bin/opencode` is a wrapper that runs `~/.local/opencode/…/opencode` under `mise exec`, so a trusted
+  checkout's `mise.local.toml` keys are in its environment; no key is copied into opencode's files. Orca finds it on
+  `PATH` and lists every provider whose key is present (`orca agent models --agent opencode --worktree current`).
+- `~/.config/opencode/opencode.json` maps `provider.google.options.apiKey` to `{env:GEMINI_API_KEY}` and declares the
+  current Gemini model ids opencode's catalogue lacks (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, …); the dead
+  `gortex` MCP entry is disabled (gortex removed 2026-11-13).
+- An Orca worktree is not made by `scripts/worktree.sh`: before use, `mise trust mise.toml`, link the main tree's
+  `mise.local.toml` (checked ignored), trust it, then `mise run sidecar:fetch` and the frontend steps of that script.
+- Measured on 2026-12-06 (`opencode run -m <model> … </dev/null`; without `</dev/null` `opencode run` waits on stdin):
+  OpenRouter free and `google/gemini-3.5-flash-lite` answer in 2–3 s; `gemini-3.8-flash` hung on Google's 503
+  « high demand »; Gemini Pro is 429 on the free key; Groq's free tier caps input at 7,000 tokens a minute, below
+  opencode's ~17,000-token system prompt, so Groq stays with `scripts/llm.sh`; `agy` quota exhausted until about
+  2026-12-13.
+- `orca agent launch --agent opencode --model <provider/id> --prompt … --json`, then `orca agent read <sessionId>`.
+  The rules above still hold (no commit or stash by a delegated agent, Opus re-reads, heavy work through `heavy.sh`).
 
 ## A new machine
 
