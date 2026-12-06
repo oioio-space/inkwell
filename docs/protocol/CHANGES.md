@@ -748,3 +748,17 @@ règles (R-0, K-1, K-2) viennent avec PQ1d2.
 | Un appareil n'a qu'une clé Ed25519 | `internal/identity` : clé ML-DSA-65 créée une fois par appareil à côté de `device.key` (`device-mldsa.key`, PKCS#8 sous forme de graine, RFC 9881, mode 0600, même installation sans écrasement) ; un appareil existant garde son identité et gagne la clé ; une clé refusée n'est jamais remplacée | §3.5, §4.11.2 |
 | Vecteurs proposés seulement | les 14 cas `composite_signature` et `signature` de `hybrid.json` exigés dès l'étape 3 ; exécuteurs Go (`conformance`) et TS (`@noble/post-quantum` 0.7.1, référence de conformité seulement) | §3.5, §21 |
 | Preuves | tests nommés de `protocol/sig` et `internal/identity`, fuzz `FuzzVerifyComposite`, mutants S1-S6 et I1-I5, gremlins sur `protocol/sig` ; porte `gates/PQ1d1.toml` | §3.5 |
+
+# Bloc PQ1d2a : op v3 et attestation v2 dans `protocol/trust` (2026-12-06, proposé)
+
+Deuxième tranche de code de la liste hybride ([plan PQ1](../plans/2026-12-05-pq1-post-quantum.md), tranche PQ1d2a ;
+[ADR 0048](../adr/0048-hybrid-signatures-and-key-binding.md)). Le module pur seulement, par ajout : l'application garde
+ses listes v1 jusqu'à PQ1d2c.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Aucun code ne lit l'op v3 | `protocol/trust` : décodeur et encodeur de l'op v3 (`sigalg` lu en deuxième, longueurs bornées avant toute allocation, `ErrUnknownSigalg` pour un `sigalg` non attribué), `VerifyV3` ; une liste `NewV3` ne stocke que des ops v3, une liste classique jamais (R-0, `ErrClassical`) | §4.11.1, §4.11.2 |
+| Règles de la clé liée | `liée(S, K)` sur les admissions debout de `S` (balayage du §4.9 sur le passé de l'op), K-1 (`ErrUnbound`), K-2 (`ErrKeyConflict`), un retrait debout efface la clé liée, SetRole d'un appareil sans clé refusé ; `BoundKey` ; signature vérifiée sous la clé liée courante avant toute attente, puis de nouveau sur le passé de l'op | §4.11.3, §4.11.5 |
+| Attestation | attestation v2 (`sigalg` 2, domaine attest), vérifiée sous `liée(liste stockée, signer)` ; une attestation v1 sur une liste hybride est refusée sans sanction | §4.12 |
+| Vecteurs | les 36 cas de `hybrid.json` et les 17 de `attest_v2.json` exigés dès l'étape 3 (exécuteur de conformité Go) | §4.11.8, §4.12 |
+| Preuves | tests nommés, deux propriétés rapid (pli inchangé face à la v1 ; propriétés de `KeyBinding.als`), trois cibles de fuzz, mutants T1-T13 et R1-R3, gremlins ; porte `gates/PQ1d2a.toml` | §4.11.9 |

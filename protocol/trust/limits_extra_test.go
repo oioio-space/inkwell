@@ -68,7 +68,7 @@ func TestOpTextAndParentLimits(t *testing.T) {
 	ok := baseOp()
 	ok.Name = strings.Repeat("n", MaxName)
 	ok.Prev = hashes(MaxPrev)
-	if err := ok.validate(); err != nil {
+	if err := ok.valid(); err != nil {
 		t.Fatalf("validate(MaxName, MaxPrev) = %v, want nil", err)
 	}
 	back, err := Decode(Encode(ok))
@@ -90,7 +90,7 @@ func TestOpTextAndParentLimits(t *testing.T) {
 	} {
 		o := baseOp()
 		mutate(&o)
-		if err := o.validate(); !errors.Is(err, ErrMalformed) {
+		if err := o.valid(); !errors.Is(err, ErrMalformed) {
 			t.Errorf("validate(%s) = %v, want ErrMalformed", name, err)
 		}
 	}

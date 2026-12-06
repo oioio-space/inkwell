@@ -41,8 +41,14 @@ type Attestation struct {
 	Seq uint64
 	// Project is the project the attestation belongs to.
 	Project ProjectID
-	// Sig is the signature of Project and the fields above.
+	// Sig is the Ed25519 signature of a classical attestation (version 1): Project and the fields above.
 	Sig [64]byte
+	// CompositeSig is the composite signature of a version 2 attestation (§4.12).
+	CompositeSig []byte
+	// Version is 2 for a hybrid attestation (§4.12); 0 or 1 for a classical one, which a hybrid list refuses.
+	Version uint8
+	// Sigalg is the signature algorithm of a version 2 attestation, written second: 2 (§3.5).
+	Sigalg uint8
 }
 
 func (a Attestation) validate() error {
@@ -88,11 +94,21 @@ func NewAttestation(s Signer, project ProjectID, doc string, heads []Hash, seq u
 }
 
 // EncodeAttestation returns the canonical encoding of a.
-func EncodeAttestation(a Attestation) []byte { return append(a.body(), a.Sig[:]...) }
+func EncodeAttestation(a Attestation) []byte {
+	if a.Version == attestV2Version {
+		return append(a.bodyV2(), a.CompositeSig...)
+	}
+	return append(a.body(), a.Sig[:]...)
+}
 
-// DecodeAttestation parses the canonical encoding of an attestation, strictly.
-// The signature is not checked; [List.Verify] does.
+// DecodeAttestation parses the canonical encoding of an attestation, classical
+// (version 1) or hybrid (version 2, §4.12), strictly; a version 2 attestation
+// with an unassigned sigalg is [ErrUnknownSigalg]. The signature is not
+// checked; [List.Verify] does.
 func DecodeAttestation(b []byte) (Attestation, error) {
+	if len(b) > 0 && b[0] == attestV2Version {
+		return decodeAttestationV2(b)
+	}
 	if len(b) > MaxAttestationSize {
 		return Attestation{}, fmt.Errorf("%w: too large", ErrMalformed)
 	}
@@ -125,7 +141,10 @@ func DecodeAttestation(b []byte) (Attestation, error) {
 
 // Verify checks that a belongs to this project, is correctly signed, and that
 // its signer is currently a writer or an admin ([ErrNotWriter] otherwise) and
-// not suspended ([ErrSuspended]).
+// not suspended ([ErrSuspended]). A hybrid list ([NewV3]) takes version 2
+// attestations only, signed under the key bound to their signer (§4.12;
+// [ErrClassical] for a version 1 one, [ErrUnbound] without a bound key); a
+// classical list takes version 1 ones only.
 //
 // A consumer that gates document writes on Verify MUST also check
 // [List.Sealed] and, when it is true, tell the user "liste de membres
@@ -135,14 +154,24 @@ func (l *List) Verify(a Attestation) error {
 	if a.Project != l.id {
 		return ErrWrongProject
 	}
-	if err := a.validate(); err != nil {
-		return err
+	if (a.Version == attestV2Version) != l.hybrid {
+		return fmt.Errorf("%w: attestation version %d", ErrClassical, a.Version)
 	}
-	if err := sig.Verify(a.Signer, signingMessage(domainAttest, a.body()), a.Sig[:]); err != nil {
-		return ErrBadSignature
+	if !l.hybrid {
+		if err := a.validate(); err != nil {
+			return err
+		}
+		if err := sig.Verify(a.Signer, signingMessage(domainAttest, a.body()), a.Sig[:]); err != nil {
+			return ErrBadSignature
+		}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.hybrid {
+		if err := l.verifyV2(a); err != nil { // the bound key is read from the stored list.
+			return err
+		}
+	}
 	v := l.current()
 	i, ok := v.memberAt[string(a.Signer)]
 	switch {

@@ -182,8 +182,19 @@ type Op struct {
 	Person Hash
 	// Lamport is 0 for Genesis and 1 + the maximum parent Lamport otherwise.
 	Lamport uint64
-	// Sig is the Ed25519 signature, see [Signer].
+	// Sig is the Ed25519 signature of a classical op, see [Signer].
 	Sig [64]byte
+	// Seen and SeenListing are the frontiers a version 3 op carries (§4.11.1), each strictly ascending; empty for a
+	// genesis.
+	Seen, SeenListing []Hash
+	// Key is the subject's ML-DSA-65 public key, carried by a version 3 Genesis or Add (§4.11.2); empty otherwise.
+	Key []byte
+	// CompositeSig is the composite signature of a version 3 op (§3.5).
+	CompositeSig []byte
+	// Version is 3 for a hybrid op (§4.11); 0 or 1 for a classical one, which a hybrid list refuses.
+	Version uint8
+	// Sigalg is the signature algorithm of a version 3 op, written second in its encoding: 2 (§3.5).
+	Sigalg uint8
 	// Kind says what the op does.
 	Kind OpKind
 	// Role is the role granted by Add and SetRole; RoleAdmin for Genesis.
@@ -193,10 +204,15 @@ type Op struct {
 // Hash returns the SHA-256 of the op's canonical encoding.
 func (o Op) Hash() Hash { return sha256.Sum256(Encode(o)) }
 
-// validate checks the op's structure against the canonical rules.
-func (o Op) validate() error {
+// valid checks the op's structure against the canonical rules.
+func (o Op) valid() error { return o.validate(sig.ValidatePublicKey) }
+
+// validate checks the op's structure against the canonical rules, the
+// author's and subject's keys with keyOK ([sig.ValidatePublicKey], which
+// [List] memoizes, the keys of a list being few).
+func (o Op) validate(keyOK func([]byte) error) error {
 	for _, key := range []ed25519.PublicKey{o.Author, o.Subject} {
-		if err := sig.ValidatePublicKey(key); err != nil {
+		if err := keyOK(key); err != nil {
 			return fmt.Errorf("%w: %w", ErrMalformed, err)
 		}
 	}
@@ -275,7 +291,12 @@ func appendKey(b, k []byte) []byte {
 
 // Encode returns the canonical binary encoding of o. It is at most MaxOpSize
 // bytes for a valid op.
-func Encode(o Op) []byte { return append(encodeBody(o), o.Sig[:]...) }
+func Encode(o Op) []byte {
+	if o.hybrid() {
+		return append(encodeBodyV3(o), o.CompositeSig...)
+	}
+	return append(encodeBody(o), o.Sig[:]...)
+}
 
 // reader is a bounds-checked cursor over hostile bytes; the first failure
 // sticks and later reads return zero values.
@@ -341,10 +362,15 @@ func (r *reader) hashes(n int) []Hash {
 	return hs
 }
 
-// Decode parses the canonical encoding of an op. It is strict: any deviation
-// from the canonical form, including trailing bytes, is [ErrMalformed]. The
-// signature is not checked; [List.Apply] does.
+// Decode parses the canonical encoding of an op, classical (version 1) or
+// hybrid (version 3, §4.11.1). It is strict: any deviation from the canonical
+// form, including trailing bytes, is [ErrMalformed]; a version 3 op with an
+// unassigned sigalg is [ErrUnknownSigalg]. The signature is not checked;
+// [List.Apply] does.
 func Decode(b []byte) (Op, error) {
+	if len(b) > 0 && b[0] == opV3Version {
+		return decodeV3(b)
+	}
 	if len(b) > MaxOpSize {
 		return Op{}, fmt.Errorf("%w: too large", ErrMalformed)
 	}
@@ -372,7 +398,7 @@ func Decode(b []byte) (Op, error) {
 	if len(r.b) != 0 {
 		return Op{}, fmt.Errorf("%w: trailing bytes", ErrMalformed)
 	}
-	if err := o.validate(); err != nil {
+	if err := o.valid(); err != nil {
 		return Op{}, err
 	}
 	return o, nil

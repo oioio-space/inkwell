@@ -13,8 +13,9 @@ import (
 	"github.com/oioio-space/inkwell/protocol/trust"
 )
 
-// Attestation, version 2 (spec §4.12; block PQ1d2a, ADR 0048). Proposed: no codec exists yet, so the encoder below is
-// written from the spec text; the runner of attestv2_test.go decodes and judges the cases independently.
+// Attestation, version 2 (spec §4.12; block PQ1d2a, ADR 0048). Proposed, enforced from step 3 (protocol/trust decodes
+// and verifies it); the encoder below is written from the spec text and the runner of attestv2_test.go decodes and
+// judges the cases independently.
 const attestV2Version = 2
 
 // attestV2 is the attestation of §4.12: sigalg second, then the fields of version 1, then a composite signature in
@@ -143,7 +144,7 @@ func attestV2Vectors(sa, sb signer) (map[string]any, []vector) {
 	vs = append(vs, av("attv2-sigalg-unknown", "sigalg 9 (non attribué), deuxième octet : ignorée sans sanction après le seul contrôle de la taille (§3.5, §1.4.2).",
 		base.signed(kb, kb, "attest", 9).encode(), "ignore"))
 	for i := range vs {
-		vs[i].Status = "proposed"
+		vs[i].Status, vs[i].Enforce = "proposed", hybridEnforce
 	}
 	return keys, vs
 }

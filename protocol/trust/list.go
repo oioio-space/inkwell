@@ -75,6 +75,12 @@ type List struct {
 	gen     uint64 // incremented by every prunePending.
 	id      ProjectID
 	mu      sync.Mutex
+	hybrid  bool // made by [NewV3]: version 3 ops and version 2 attestations only.
+	// valid memoizes the Ed25519 keys found valid (§3.2), at most maxValidKeys.
+	valid map[string]struct{}
+	// skel is the order and ancestry of the stored ops with the admissions and
+	// removals of each key, for the bindings of hybrid ops; nil when stale.
+	skel *binder
 }
 
 // New returns an empty list for the project id. It stays empty until the
@@ -134,7 +140,14 @@ func (l *List) Sealed() bool {
 func (l *List) sealed() bool { return len(l.ops) >= maxOps }
 
 func (l *List) apply(op Op) ([]Op, error) {
-	if err := op.validate(); err != nil {
+	if err := l.checkMix(op); err != nil {
+		return nil, err
+	}
+	validate := op.validate
+	if op.hybrid() {
+		validate = op.validateV3Keys
+	}
+	if err := validate(l.keyOK); err != nil {
 		return nil, err
 	}
 	h := op.Hash()
@@ -144,21 +157,14 @@ func (l *List) apply(op Op) ([]Op, error) {
 	if op.Kind == OpGenesis && ProjectID(h) != l.id {
 		return nil, ErrWrongProject
 	}
-	if err := op.verify(l.id); err != nil {
+	if err := l.verifyOnArrival(op); err != nil {
 		return nil, err
 	}
 	if l.sealed() {
 		return nil, ErrTooManyOps
 	}
 	if !l.hasAll(op.Prev) {
-		if !l.standingAdmin(op.Author) {
-			return nil, ErrUnknownAuthor // not worth a slot; Since resends it in causal order.
-		}
-		if len(l.pending) >= maxPending {
-			return nil, ErrTooManyOps // refuse rather than evict: the buffer cannot be flushed by a flood.
-		}
-		l.pending = append(l.pending, pendingOp{op: op, hash: h, gen: l.gen})
-		return nil, nil
+		return nil, l.wait(op, h)
 	}
 	if err := l.integrate(op, h); err != nil {
 		return nil, err
@@ -180,6 +186,39 @@ func (l *List) apply(op Op) ([]Op, error) {
 		}
 	}
 	return added, nil
+}
+
+// verifyOnArrival checks the signature that can be checked before the op's
+// parents are: a classical op's, and a hybrid genesis's under its own key. Any
+// other version 3 op is verified under the key bound in its past
+// (integrateV3), or before it waits (wait).
+func (l *List) verifyOnArrival(op Op) error {
+	switch {
+	case !op.hybrid():
+		return op.verify(l.id)
+	case op.Kind == OpGenesis:
+		return verifyV3(op, l.id, nil) // validated above
+	}
+	return nil
+}
+
+// wait buffers op, some of whose parents are unknown, if its author is a
+// standing admin, its signature verifies under the key bound to its author in
+// the current list (version 3, §4.11.5), and the buffer has room.
+func (l *List) wait(op Op, h Hash) error {
+	if !l.standingAdmin(op.Author) {
+		return ErrUnknownAuthor // not worth a slot; Since resends it in causal order.
+	}
+	if op.hybrid() {
+		if err := l.verifyPending(op); err != nil {
+			return err // §4.11.5: checked before it may wait, dropped otherwise.
+		}
+	}
+	if len(l.pending) >= maxPending {
+		return ErrTooManyOps // refuse rather than evict: the buffer cannot be flushed by a flood.
+	}
+	l.pending = append(l.pending, pendingOp{op: op, hash: h, gen: l.gen})
+	return nil
 }
 
 // standingAdmin reports whether key is an admin in the current membership, and
@@ -225,16 +264,22 @@ func (l *List) integrate(op Op, h Hash) error {
 		if top == math.MaxUint64 || op.Lamport != top+1 {
 			return ErrBadLamport
 		}
-		if !l.everAdmin(op.Author, op.Prev) {
+		if op.hybrid() {
+			if err := l.integrateV3(op); err != nil { // everAdmin included, on the same past
+				return err
+			}
+		} else if !l.everAdmin(op.Author, op.Prev) {
 			return ErrUnknownAuthor
 		}
 	}
-	l.ops[h] = &node{op: op, hash: h}
+	nd := &node{op: op, hash: h}
+	l.ops[h] = nd
 	for _, p := range op.Prev {
 		delete(l.heads, p)
 	}
 	l.heads[h] = struct{}{}
 	l.view = nil
+	l.extendSkeleton(nd)
 	return nil
 }
 
@@ -406,7 +451,7 @@ func (l *List) build(v *view, s Signer, tmpl Op, prev []Hash, lamport uint64, se
 	if tmpl.Kind == OpRemove {
 		op.Role, op.Person, op.Name = 0, Hash{}, ""
 	}
-	if err := op.validate(); err != nil {
+	if err := op.valid(); err != nil {
 		return Op{}, err
 	}
 	leaves := subj == me && (op.Kind == OpRemove || op.Role != RoleAdmin)

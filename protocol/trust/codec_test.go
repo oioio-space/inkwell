@@ -95,7 +95,7 @@ func TestMaxSizeOpFitsLimit(t *testing.T) {
 	if n := len(Encode(op)); n > MaxOpSize {
 		t.Errorf("len(Encode(max op)) = %d, want <= %d", n, MaxOpSize)
 	}
-	if err := op.validate(); err != nil {
+	if err := op.valid(); err != nil {
 		t.Errorf("validate(max op) = %v", err)
 	}
 }

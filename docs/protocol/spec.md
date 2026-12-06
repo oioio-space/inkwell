@@ -763,6 +763,9 @@ stockée ni relayée, sans sanction (§6.1) :
 - **K-2, une clé par appareil.** Un Add de `K` qui porte une autre clé que `liée(passé(add), K)`, quand elle existe, est
   refusé ; avec la même clé, il est valable (`#list-one-key-per-device`). Un Remove de `K` debout efface la clé liée :
   `K` peut être admis de nouveau, sous le même PeerID, avec une nouvelle clé ML-DSA (`#list-readmitted-new-key`).
+  Quand les admissions debout de `K` dans ce passé portent déjà des clés différentes (`liée` n'existe pas), tout Add de
+  `K` est refusé jusqu'à un retrait debout de `K` : chacune de ces clés doit être celle que l'Add porte (modèle
+  `alloy/KeyBinding.als`, `no boundIn[o.past, o.subject] - o.carried`).
 - Un SetRole de `K` exige `liée(passé(op), K)` : aucun membre sans clé (`#list-hybrid`).
 - Le reste du stockage est celui du §4.1 (parents connus, Lamport exact, auteur qui a reçu le rôle admin dans son passé
   causal), et l'effet est le pli du §4.9, inchangé. Il n'y a ni liaison à part, ni gel, ni point de scellement.

@@ -4,6 +4,7 @@ package conformance
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,24 +30,27 @@ type decoderSpec struct {
 }
 
 var decoderTable = map[string]decoderSpec{
-	"bulk":                {hasInput: true, check: (*referenceCase).bulk},
-	"bridge_envelope":     {hasInput: true, check: (*referenceCase).bridge},
-	"trust_op":            {hasInput: true, check: (*referenceCase).op},
-	"trust_op+apply":      {hasInput: true, check: (*referenceCase).op},
-	"trust_sync":          {hasInput: true, check: (*referenceCase).sync},
-	"attestation":         {hasInput: true, check: (*referenceCase).attestation},
-	"attestation+verify":  {hasInput: true, check: (*referenceCase).attestation},
-	"lobby_request":       {hasInput: true, check: (*referenceCase).request},
-	"lobby_reply":         {hasInput: true, check: (*referenceCase).reply},
-	"repo_message":        {hasInput: true, check: (*referenceCase).repo},
-	"ticket_text":         {required: []string{"text"}, check: (*referenceCase).ticket},
-	"public_key":          {check: (*referenceCase).key},
-	"composite_signature": {hasInput: true, check: (*referenceCase).composite},
-	"signature":           {required: []string{"public_hex", "signed_bytes_hex"}, check: (*referenceCase).signature},
-	"signature+key":       {required: []string{"public_hex", "signature_hex"}, check: (*referenceCase).signature},
-	"":                    {required: []string{"public_hex", "signature_hex", "domain", "message_hex"}, check: (*referenceCase).signature},
-	"peer_id":             {required: []string{"peer_id"}, check: (*referenceCase).peer},
-	"trust_fold":          {required: []string{"members"}, check: (*referenceCase).fold},
+	"bulk":                  {hasInput: true, check: (*referenceCase).bulk},
+	"bridge_envelope":       {hasInput: true, check: (*referenceCase).bridge},
+	"trust_op":              {hasInput: true, check: (*referenceCase).op},
+	"trust_op+apply":        {hasInput: true, check: (*referenceCase).op},
+	"trust_sync":            {hasInput: true, check: (*referenceCase).sync},
+	"attestation":           {hasInput: true, check: (*referenceCase).attestation},
+	"attestation+verify":    {hasInput: true, check: (*referenceCase).attestation},
+	"lobby_request":         {hasInput: true, check: (*referenceCase).request},
+	"lobby_reply":           {hasInput: true, check: (*referenceCase).reply},
+	"repo_message":          {hasInput: true, check: (*referenceCase).repo},
+	"ticket_text":           {required: []string{"text"}, check: (*referenceCase).ticket},
+	"public_key":            {check: (*referenceCase).key},
+	"composite_signature":   {hasInput: true, check: (*referenceCase).composite},
+	"signature":             {required: []string{"public_hex", "signed_bytes_hex"}, check: (*referenceCase).signature},
+	"signature+key":         {required: []string{"public_hex", "signature_hex"}, check: (*referenceCase).signature},
+	"":                      {required: []string{"public_hex", "signature_hex", "domain", "message_hex"}, check: (*referenceCase).signature},
+	"peer_id":               {required: []string{"peer_id"}, check: (*referenceCase).peer},
+	"trust_fold":            {required: []string{"members"}, check: (*referenceCase).fold},
+	"trust_op_v3+verify":    {hasInput: true, check: (*referenceCase).opV3},
+	"trust_list":            {check: (*referenceCase).listV3},
+	"attestation_v2+verify": {hasInput: true, check: (*referenceCase).attestationV2},
 }
 
 func fixture() (*trust.List, trust.ProjectID, error) {
@@ -482,6 +486,125 @@ func (c *referenceCase) peer() error {
 		c.err = errors.New("peer ID envelope")
 	} else {
 		c.err = sig.ValidatePublicKey(raw[6:])
+	}
+	return nil
+}
+
+// hybridContext is the context of the hybrid.json and attest_v2.json cases (spec §4.11.8, §4.12).
+type hybridContext struct {
+	Project string   `json:"project_hex"`
+	Author  string   `json:"author_key_hex"`
+	List    []string `json:"list_hex"`
+}
+
+func (c *referenceCase) hybridContext() (hybridContext, trust.ProjectID, error) {
+	var ctx hybridContext
+	if err := c.vector.Decode("context", &ctx); err != nil {
+		return ctx, trust.ProjectID{}, fmt.Errorf("hybrid context: %w", err)
+	}
+	return ctx, trust.ProjectID(c.unhex(ctx.Project)), nil
+}
+
+// opV3 checks an op of version 3 (spec §4.11.1-§4.11.2) under the author's bound key of its context.
+func (c *referenceCase) opV3() error {
+	ctx, project, err := c.hybridContext()
+	if err != nil {
+		return err
+	}
+	c.roundTrip = true
+	var o trust.Op
+	o, c.err = trust.Decode(c.input)
+	if c.err != nil {
+		return nil
+	}
+	c.encoded = trust.Encode(o)
+	if c.err = trust.VerifyV3(o, project, c.unhex(ctx.Author)); c.err != nil {
+		return nil
+	}
+	for k, want := range map[string]string{"hash_hex": o.Hash().String(), "project_id_hex": o.Hash().String()} {
+		if got := c.exp(k); got != "" && got != want {
+			return fmt.Errorf("%s mismatch", k)
+		}
+	}
+	return nil
+}
+
+// listV3 applies the ops of a trust_list case to a hybrid list (spec §4.11.3) and checks which are stored and the
+// key bound to each device named.
+func (c *referenceCase) listV3() error {
+	_, project, err := c.hybridContext()
+	if err != nil {
+		return err
+	}
+	var inputs []string
+	if err := c.vector.Decode("inputs_hex", &inputs); err != nil {
+		return err
+	}
+	var exp struct {
+		Ops []struct {
+			Stored bool `json:"stored"`
+		} `json:"ops"`
+		Keys []struct {
+			Public string `json:"public_hex"`
+			Key    string `json:"key_sha256"`
+		} `json:"keys"`
+	}
+	raw, err := json.Marshal(c.expect)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, &exp); err != nil {
+		return fmt.Errorf("trust_list expectations: %w", err)
+	}
+	if len(exp.Ops) != len(inputs) {
+		return fmt.Errorf("trust_list expectations: %d ops for %d inputs", len(exp.Ops), len(inputs))
+	}
+	l := trust.NewV3(project)
+	for i, in := range inputs {
+		stored := false
+		if o, e := trust.Decode(c.unhex(in)); e == nil {
+			_ = l.Apply(o) // a refusal is the verdict under test
+			stored = l.Has(o.Hash())
+		}
+		if stored != exp.Ops[i].Stored {
+			return fmt.Errorf("op %d: stored %v", i, stored)
+		}
+	}
+	for _, k := range exp.Keys {
+		got := "none"
+		if b := l.BoundKey(c.unhex(k.Public)); b != nil {
+			h := sha256.Sum256(b)
+			got = hex.EncodeToString(h[:])
+		}
+		if got != k.Key {
+			return fmt.Errorf("bound key of %s: %s", k.Public, got)
+		}
+	}
+	return nil
+}
+
+// attestationV2 checks an attestation of version 2 (spec §4.12) against the list of its context.
+func (c *referenceCase) attestationV2() error {
+	ctx, project, err := c.hybridContext()
+	if err != nil {
+		return err
+	}
+	l := trust.NewV3(project)
+	for i, in := range ctx.List {
+		o, e := trust.Decode(c.unhex(in))
+		if e != nil {
+			return fmt.Errorf("context list op %d: %w", i, e)
+		}
+		if e := l.Apply(o); e != nil {
+			return fmt.Errorf("context list op %d: %w", i, e)
+		}
+	}
+	c.roundTrip = true
+	var a trust.Attestation
+	a, c.err = trust.DecodeAttestation(c.input)
+	if c.err == nil {
+		c.encoded = trust.EncodeAttestation(a)
+		c.err = l.Verify(a)
 	}
 	return nil
 }

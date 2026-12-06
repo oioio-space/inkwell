@@ -25,3 +25,9 @@ github.com/oioio-space/inkwell/protocol/syncack.QUICWindowOK
 # (protocol/conformance); VerifyComposite is reached when protocol/trust verifies op v3 (→ PQ1d2), which removes it here.
 github.com/oioio-space/inkwell/protocol/sig.VerifyComposite
 github.com/oioio-space/inkwell/protocol/sig.VerifyCompositeContext
+# PQ1d2a: the hybrid member list of spec §4.11, used by protocol/conformance; the app creates its lists with it when it
+# switches to v3 (→ PQ1d2c), which removes it here.
+github.com/oioio-space/inkwell/protocol/trust.NewV3
+# PQ1d2a: public verification of one op v3 under a given bound key (spec §4.11.2), used by protocol/conformance's
+# trust_op_v3+verify vectors; the list verifies through its internal form.
+github.com/oioio-space/inkwell/protocol/trust.VerifyV3

@@ -1,0 +1,116 @@
+# PQ1d2a Go mutants (gates/PQ1d2a.toml, criterion « go-mutants »): each breaks one rule of docs/protocol/spec.md
+# §4.11-§4.12 that operator mutation (gremlins) cannot express. The gate applies it in a copy of protocol/ (anchor found
+# exactly once in its file, replacement different) and requires its named test, or vector of the independent runner,
+# to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "T1"
+rule = "R-0: a classical op is stored in a hybrid list"
+file = "protocol/trust/listv3.go"
+anchor = "if op.hybrid() != l.hybrid {"
+replacement = "if op.hybrid() && !l.hybrid {"
+
+[[mutant]]
+id = "T2"
+rule = "K-1: an op verified under any key carried by its author's admissions that verifies, not the single bound one"
+file = "protocol/trust/listv3.go"
+anchor = "\tbound := single(b.boundIn(stands, past, string(op.Author)))\n\tif bound == nil {\n\t\treturn ErrUnbound\n\t}\n\tif err := verifyV3(op, l.id, bound); err != nil {\n\t\treturn err\n\t}\n"
+replacement = "\tvar bound []byte\n\tfor _, k := range b.boundIn(stands, past, string(op.Author)) {\n\t\tif verifyV3(op, l.id, k) == nil {\n\t\t\tbound = k\n\t\t}\n\t}\n\tif bound == nil {\n\t\treturn ErrUnbound\n\t}\n"
+
+[[mutant]]
+id = "T3"
+rule = "« liée » over every stored admission, standing or not"
+file = "protocol/trust/listv3.go"
+anchor = "if !member(i) || slices.ContainsFunc(rems, func(r int) bool { return b.v.anc[r].has(i) }) {"
+replacement = "if !(in == nil || in.has(i)) || slices.ContainsFunc(rems, func(r int) bool { return b.v.anc[r].has(i) }) {"
+
+[[mutant]]
+id = "T4"
+rule = "K-2 off: an Add carries another key than the one bound to its subject"
+file = "protocol/trust/listv3.go"
+anchor = "if slices.ContainsFunc(subject, func(k []byte) bool { return !bytes.Equal(k, op.Key) }) {"
+replacement = "if false && slices.ContainsFunc(subject, func(k []byte) bool { return !bytes.Equal(k, op.Key) }) {"
+
+[[mutant]]
+id = "T5"
+rule = "K-2: a standing Remove no longer clears the binding"
+file = "protocol/trust/listv3.go"
+anchor = "if !member(i) || slices.ContainsFunc(rems, func(r int) bool { return b.v.anc[r].has(i) }) {"
+replacement = "if !member(i) {"
+
+[[mutant]]
+id = "T6"
+rule = "§4.11.5: an op waits for its parents without its signature checked"
+file = "protocol/trust/list.go"
+anchor = "if err := l.verifyPending(op); err != nil {"
+replacement = "if err := l.verifyPending(op); err != nil && false {"
+
+[[mutant]]
+id = "T7"
+rule = "§4.11.5: an op is verified under the current binding of its author, not again on its own past"
+file = "protocol/trust/listv3.go"
+anchor = "past := make(bitset, skeletonWords)\n\tfor _, h := range op.Prev {"
+replacement = "past := make(bitset, skeletonWords)\n\tfor _, h := range l.frontier() {"
+
+[[mutant]]
+id = "T8"
+rule = "§3.5, §4.11.1: an unassigned sigalg makes the op malformed instead of ignored"
+file = "protocol/trust/opv3.go"
+anchor = "return Op{}, fmt.Errorf(\"%w: sigalg %d\", ErrUnknownSigalg, b[1])"
+replacement = "return Op{}, fmt.Errorf(\"%w: sigalg %d\", ErrMalformed, b[1])"
+
+[[mutant]]
+id = "T9"
+rule = "§4.11.1, §1.3: an announced number of hashes is allocated before it is bounded by the bytes left"
+file = "protocol/trust/opv3.go"
+anchor = "if r.err == nil && (n > limit || n*len(Hash{}) > len(r.b)) {"
+replacement = "if r.err == nil && n > limit {"
+
+[[mutant]]
+id = "T10"
+rule = "§4.11.2: the genesis is checked over its real ProjectID instead of 32 zeros"
+file = "protocol/trust/opv3.go"
+anchor = "project, bound = ProjectID{}, o.Key"
+replacement = "bound = o.Key"
+
+[[mutant]]
+id = "T11"
+rule = "§4.12: an attestation v2 verified under any key ever carried for its signer, not liée(liste stockée, signer)"
+file = "protocol/trust/attestv2.go"
+anchor = "bound := single(l.boundNow(a.Signer))"
+replacement = "var bound []byte\n\tfor _, nd := range l.ops {\n\t\tif nd.op.carries() && bytes.Equal(nd.op.Subject, a.Signer) {\n\t\t\tbound = nd.op.Key\n\t\t}\n\t}"
+
+[[mutant]]
+id = "T12"
+rule = "§4.12: an attestation v1 is accepted by a hybrid list"
+file = "protocol/trust/attest.go"
+anchor = "if (a.Version == attestV2Version) != l.hybrid {"
+replacement = "if a.Version == attestV2Version && !l.hybrid {"
+
+[[mutant]]
+id = "T13"
+rule = "§4.11.3: a SetRole of a device without a bound key is stored"
+file = "protocol/trust/listv3.go"
+anchor = "\tcase OpSetRole:\n\t\tif len(subject) != 1 {"
+replacement = "\tcase OpSetRole:\n\t\tif false {"
+
+[[mutant]]
+id = "R1"
+rule = "the runner's check of the signature under liée(liste stockée, signer) is off"
+file = "protocol/cmd/vectors/attestv2_test.go"
+anchor = "return refVerifyComposite(append(bytes.Clone(bound[0]), a.signer...), []byte(\"inkwell/attest/v2\"), a.body, a.sig)"
+replacement = "return nil"
+
+[[mutant]]
+id = "R2"
+rule = "the runner accepts sigalg 1 in an attestation v2"
+file = "protocol/cmd/vectors/attestv2_test.go"
+anchor = "case b[1] == 0 || b[1] == 1:"
+replacement = "case b[1] == 0:"
+
+[[mutant]]
+id = "R3"
+rule = "the runner no longer checks that the heads are strictly ascending"
+file = "protocol/cmd/vectors/attestv2_test.go"
+anchor = "if r.fail || (prev != nil && bytes.Compare(prev, h) >= 0) {"
+replacement = "if r.fail || (prev != nil && bytes.Compare(prev, h) > 1) {"

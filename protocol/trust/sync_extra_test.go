@@ -264,7 +264,7 @@ func sizedOp(t *testing.T, size int) Op {
 	if got := len(Encode(o)); got != size {
 		t.Fatalf("sizedOp(%d) encodes to %d bytes", size, got)
 	}
-	if err := o.validate(); err != nil {
+	if err := o.valid(); err != nil {
 		t.Fatalf("sizedOp(%d) is invalid: %v", size, err)
 	}
 	return o
