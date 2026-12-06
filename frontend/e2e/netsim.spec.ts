@@ -725,9 +725,22 @@ const range = (v: number | null | undefined, lo: number, hi: number) =>
 
 /** What the product's sampler logged for one link at one step (`-tags server`, internal/app/linklog_server.go). */
 interface LinkStepLog {
+  peer: string;
   t: number;
   kind: string;
   quality: string;
+  lossPermille: number;
+  /** The connection whose probe the sampler looked at ("" when none), and how many figures it had. */
+  conn: string;
+  figures: number;
+}
+
+/** A new figure of one connection's probe (`linkfigure`, block NC1): the level moves at each one (spec 8.5.5 step 6). */
+interface LinkFigureLog {
+  peer: string;
+  conn: string;
+  t: number;
+  seq: number;
   lossPermille: number;
 }
 const QUALITY = { unknown: 0, good: 1, fair: 2, poor: 3 } as const;
@@ -743,10 +756,34 @@ function droppedSteps(who: Who): number {
 function linkSteps(who: Who): LinkStepLog[] {
   const steps: LinkStepLog[] = [];
   for (const m of logOf(who).matchAll(
-    /msg=linkstep peer=\S+ t=(\d+) kind=(\S+) quality=(\S+) lossPermille=(\d+)/g,
+    /msg=linkstep peer=(\S+) t=(\d+) kind=(\S+) quality=(\S+) lossPermille=(\d+) conn=(\S+) figures=(\d+)/g,
   ))
-    steps.push({ t: Number(m[1]), kind: m[2], quality: m[3], lossPermille: Number(m[4]) });
+    steps.push({
+      peer: m[1],
+      t: Number(m[2]),
+      kind: m[3],
+      quality: m[4],
+      lossPermille: Number(m[5]),
+      conn: m[6] === '""' ? "" : m[6],
+      figures: Number(m[7]),
+    });
   return steps;
+}
+
+/** Every new figure the instance `who` logged, of any of its connections, in order. */
+function linkFigures(who: Who): LinkFigureLog[] {
+  const figures: LinkFigureLog[] = [];
+  for (const m of logOf(who).matchAll(
+    /msg=linkfigure peer=(\S+) conn=(\S+) t=(\d+) seq=(\d+) quality=\S+ lossPermille=(\d+)/g,
+  ))
+    figures.push({
+      peer: m[1],
+      conn: m[2],
+      t: Number(m[3]),
+      seq: Number(m[4]),
+      lossPermille: Number(m[5]),
+    });
+  return figures;
 }
 
 /**
@@ -907,8 +944,21 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
         dir,
         quality: QUALITY[s.quality as keyof typeof QUALITY] ?? 0,
         lossPermille: s.lossPermille,
+        conn: s.conn,
+        figures: s.figures,
       }));
   const steps = [...stepsFor("alice", "AB"), ...stepsFor("bob", "BA")].sort((x, y) => x.t - y.t);
+  // R1 (block NC1): the level moves at every new figure, not at the sampler's reads, so the judge
+  // replays it on the figure steps of the other side's peer, from the first one (before t = 0 too).
+  const figuresFor = (who: "alice" | "bob", dir: "AB" | "BA") => {
+    const peers = new Set(linkSteps(who).map((s) => s.peer));
+    return linkFigures(who)
+      .filter((f) => peers.has(f.peer))
+      .map((f) => ({ ...f, t: (f.t - tZero) / 1000 }))
+      .filter((f) => f.t <= 321)
+      .map((f) => ({ t: f.t, dir, lossPermille: f.lossPermille, conn: f.conn, seq: f.seq }));
+  };
+  const figures = [...figuresFor("alice", "AB"), ...figuresFor("bob", "BA")];
 
   await clause("C1", "path direct within 90 s of pairing", "direct <= 90 s", () => c1);
   await clause(
@@ -960,10 +1010,10 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
   );
   await clause(
     "C5",
-    "the level shown follows the injected loss: replayed exactly from every sampler step (level rule R1), the figure within tolerance of the qdisc truth (R2), the impairment happened (R3)",
+    "the level shown follows the injected loss: replayed exactly at every figure step, each sampler step showing the level of the last figure before it (level rule R1), the figure within tolerance of the qdisc truth (R2), the impairment happened (R3)",
     "c5model.py verdict: level = spec 8.5.5 step 6 applied to the figures; |figure - T*| <= k(class) (1.5 sqrt(T*/n) + c/n), k at 1e-7 false failures per run (c5model RULE.ks), n >= 3000",
     async () => {
-      const input = JSON.stringify({ counters, steps });
+      const input = JSON.stringify({ counters, steps, figures });
       writeFileSync(join(out, `${run}-c5.json`), input);
       const r = spawnSync("python3", ["-I", join(dirname(topology), "c5model.py"), "verdict"], {
         input,
@@ -979,7 +1029,7 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
       const dropped = droppedSteps("alice") + droppedSteps("bob");
       return {
         ok: r.status === 0 && dropped === 0,
-        measured: `${dropped} steps dropped by the logger; ${steps.length} sampler steps (${steps.filter((x) => x.quality > 0).length} with a level); ${JSON.stringify(why).slice(0, 600)}`,
+        measured: `${dropped} steps dropped by the logger; ${steps.length} sampler steps (${steps.filter((x) => x.quality > 0).length} with a level), ${figures.length} figure steps; ${JSON.stringify(why).slice(0, 600)}`,
       };
     },
   );

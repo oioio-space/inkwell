@@ -47,13 +47,23 @@ const (
 	ResetIn                        // reset the inbound stream
 	RefuseIn                       // reset the inbound stream just opened (Stream), unread
 	FinIn                          // close the inbound stream for writing
+	// Figure reports a new figure (§8.5.5 step 6): the level moved with it, whatever the cadence
+	// at which the level is read. Nothing goes on the wire; a diagnostics build logs it, so that a
+	// test can replay the level at every figure, not only at the reads.
+	Figure
 )
 
-// Action is one thing to do: Data for WriteOut and WriteIn, Stream for the inbound actions.
+// Action is one thing to do: Data for WriteOut and WriteIn, Stream for the inbound actions;
+// Loss, Level and Seq for Figure.
 type Action struct {
 	Kind   ActionKind
 	Data   []byte
 	Stream uint64
+	// Loss is the new figure in permille, Level the level it set, Seq its number on the
+	// connection (1 for the first), the count [Host.Figures] returns from then on.
+	Loss  uint16
+	Level Level
+	Seq   uint64
 }
 
 // reader keeps the incomplete head of a stream in a fixed buffer (§8.5.4: at most 65 bytes).
@@ -250,7 +260,8 @@ func (h *Host) Close(now time.Duration) []Action {
 	}
 }
 
-// OutboundData is bytes read from the outbound stream at now.
+// OutboundData is bytes read from the outbound stream at now. Each ECHO that yields a new figure
+// adds a Figure action, in the order of the ECHOes.
 func (h *Host) OutboundData(now time.Duration, b []byte, sentNow uint64, pto time.Duration) []Action {
 	if h.closing {
 		// Read and discarded, up to ClosingMaxBytes: an honest responder sends at most the ECHOes
@@ -265,20 +276,25 @@ func (h *Host) OutboundData(now time.Duration, b []byte, sentNow uint64, pto tim
 	if !h.prober.open {
 		return nil // ended or never opened: discarded
 	}
+	var out []Action
 	used := 0
 	for {
 		m, ok, err := h.out.next(b, &used)
 		if err != nil {
 			h.prober.violation(now)
 			h.out.n = 0
-			return []Action{{Kind: ResetOut}}
+			return append(out, Action{Kind: ResetOut})
 		}
 		if !ok {
-			return nil
+			return out
 		}
+		seen := h.prober.figures
 		if h.prober.Receive(now, m, sentNow, pto) == Violation {
 			h.out.n = 0
-			return []Action{{Kind: ResetOut}}
+			return append(out, Action{Kind: ResetOut})
+		}
+		if h.prober.figures != seen {
+			out = append(out, Action{Kind: Figure, Loss: h.prober.Loss(now), Level: h.prober.Level(now), Seq: h.prober.figures})
 		}
 	}
 }
@@ -345,6 +361,10 @@ func (h *Host) Loss(now time.Duration) uint16 { return h.prober.Loss(now) }
 // Level returns the level of the connection at now (Annex A.1 quality); call it once per sampler
 // step (see [Prober.Level]).
 func (h *Host) Level(now time.Duration) Level { return h.prober.Level(now) }
+
+// Figures returns how many figures the connection has had (the Seq of the last Figure action): a
+// level read at now is the one the Figures-th figure set, or unknown while the figure is unknown.
+func (h *Host) Figures() uint64 { return h.prober.figures }
 
 // RTT returns the round trip of the connection at now (Annex A.1 rttMs, rttVarMs, rttAgeMs); ok
 // false while the figure is unknown (see [Prober.RTT]).

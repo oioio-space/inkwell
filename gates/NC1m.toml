@@ -1,0 +1,29 @@
+# Companion gate of NC1 (gates/NC1.toml, header « Not here »), part 1 of 2: the judge's whole model test and the level
+# mutants that touch the probe's view. Run after NC1 merges, alone on the machine, never from inside another gate.
+# Tier: standard. What it proves: with R1 judged on figure steps (docs/plans/2026-11-09-c5-sound.md, R1 row), the
+# statistical model of C5 still holds (every test of scripts/netsim/c5model_test.py: rule power and false-failure bounds,
+# levels, windows), and the code mutants of block C5S still turn their clause red (scripts/netsim/mutants.toml):
+#   M5i, M5j (kind go): late echoes and reordering, their Go tests;
+#   M5d, M5e, M5f (kind e2e, scenario 5, clause C5): the level the sampler shows always good, always poor, swapped.
+# The remaining level mutants (M5g, M5h, M5k-M5n) are in gates/NC1n.toml: nine e2e mutants at about 380 s each (a build
+# of the mutated tree, warm cache, and one 330-360 s scenario-5 run, measured 2026-12-06) do not fit one 45 min gate.
+# M5b (block C5S, the figure itself, judged by R2 not R1) is not a level mutant: not here.
+# Measured 2026-12-06 on the NC1 worktree: c5model_test.py 662 s (27 tests); e2e:build 25 s warm; scenario 5, one seed,
+# 330 s. Caps: model 900, go mutants 400, build 60, e2e mutants 3 x 433 = 1300. Sum 2660 s of 2700 s (rule G-1).
+raw_results = ["gates/NC1m/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "model"
+command = '''timeout -k 10 900 ./scripts/heavy.sh python3 -m unittest scripts/netsim/c5model_test.py'''
+
+[[criteria]]
+id = "mutants-go"
+command = '''timeout -k 10 400 mise run netsim:mutants -- C5S M5i M5j'''
+
+[[criteria]]
+id = "mutants-view"
+# run.sh of the real tree drives the real frontend: its e2e bundle is built first (the mutants change Go only).
+command = '''set -eu
+timeout -k 10 60 ./scripts/heavy.sh mise run e2e:build
+timeout -k 10 1300 mise run netsim:mutants -- C5S M5d M5e M5f'''

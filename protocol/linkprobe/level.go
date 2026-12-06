@@ -85,6 +85,7 @@ func (p *Prober) advance(now time.Duration) {
 		p.lossLevel, p.rttLevel = LevelUnknown, LevelUnknown
 	}
 	p.knownAt = now
+	p.figures++
 	p.lossLevel = step(p.lossLevel, int64(p.Loss(now)), lossBands)
 	p.rttLevel = step(p.rttLevel, int64(medianRTT(ws)), rttBands)
 }

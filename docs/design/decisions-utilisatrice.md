@@ -329,3 +329,8 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   passe juste après OP1 ; chaque échange de clés (liens QUIC et TCP, invitation) et chaque signature (appareils, liste
   des membres) utilise un algorithme post-quantique normalisé (ML-KEM, ML-DSA), associé à l'algorithme classique
   actuel (mode hybride, recommandé par l'ANSSI et le BSI) pour qu'une faille découverte dans l'un seul ne casse rien.
+- **2026-12-06, 12:25 — Listes de membres entièrement hybrides dès la création, sans mélange.** Deux tours de relecture
+  (Gemini, DeepSeek) ont montré que faire cohabiter anciennes et nouvelles signatures dans une même liste restait très
+  complexe (encore 4 points bloquants après une refonte). Choix : toutes les listes signées en double (classique +
+  post-quantique) dès la genèse, les listes et opérations seulement classiques refusées ; aucune version n'est publiée,
+  les projets de test sont recréés (contenu réimportable). Mise en œuvre : PQ1c refait sur ce principe (ADR 0048).

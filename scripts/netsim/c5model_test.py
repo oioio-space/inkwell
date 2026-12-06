@@ -168,6 +168,82 @@ class Rule(unittest.TestCase):
         _, why = m.judge_run(m.RULE, rows)
         self.assertFalse([w for w in why if "gives" in w], why)  # R1 holds; R3 still asks for P0 to P2
 
+    def test_level_follows_figures_between_sampler_steps(self):
+        """R1 (block NC1): spec §8.5.5 step 6 moves the level at every new figure, not once per sampler
+        step. Run 5-s20793 on CI: the figure fell to 0.4 % between two sampler reads (good) and was back
+        at 0.5 % (inside good's band, so good) at the next read; a judge replaying only the sampler's
+        figures saw 0.6 % then 0.5 %, kept fair, and failed a correct prober. Replaying the logged
+        figure steps accepts it, and still refuses any sampler step whose level is not the replay's."""
+        nan = math.nan
+        app = m.Classifier()  # the prober of the spec: one update per new figure
+        figures = [("BA", t, fig) for t, fig in ((148.4, 0.012), (149.4, 0.006), (149.9, 0.004), (150.15, 0.005))]
+        level_at = {t: app.update(fig, now=t) for _, t, fig in figures}
+        self.assertEqual(level_at[150.15], m.GOOD)
+        reads = ((148.5, 148.4, 0.012), (149.5, 149.4, 0.006), (150.189, 150.15, 0.005))  # (sampler t, last figure t, figure)
+        rows = [("P2>P3", "BA", ts, level_at[tf], fig, 0, nan, nan) for ts, tf, fig in reads]
+
+        def gives(rows, figures=None):
+            return [w for w in m.judge_run(m.RULE, rows, figures)[1] if "gives" in w]
+
+        # Without the figure steps the sampler never saw 0.4 %: the CI failure, reproduced.
+        self.assertEqual(len(gives(rows)), 1)
+        self.assertFalse(gives(rows, figures), "a correct prober is refused although every figure is logged")
+        # A missing figure step brings the failure back: the replay needs every figure, not a subset.
+        self.assertEqual(len(gives(rows, [f for f in figures if f[1] != 149.9])), 1)
+        # No loosening: a sampler step showing another level than the replay's is refused, named by its instant.
+        for wrong in (m.FAIR, m.POOR, m.UNKNOWN):
+            bad = rows[:-1] + [rows[-1][:3] + (wrong,) + rows[-1][4:]]
+            why = gives(bad, figures)
+            self.assertEqual(len(why), 1, (wrong, why))
+            self.assertIn("t=150.189", why[0])
+            self.assertIn("gives good", why[0])
+        # A sampler step whose figure is unknown shows unknown, whatever the replay says.
+        stale = rows + [("P3", "BA", 151.189, m.UNKNOWN, nan, 0, nan, nan)]
+        self.assertFalse(gives(stale, figures))
+        stale[-1] = stale[-1][:3] + (m.GOOD,) + stale[-1][4:]
+        self.assertEqual(len(gives(stale, figures)), 1)
+        # A known level shown before any figure step is refused (the replay is still unknown there).
+        self.assertIn("t=148.5:", gives(rows, figures[1:])[0])
+
+    def test_replay_by_figure_number(self):
+        """R1 (block NC1), as the product logs it: each figure step carries its connection and its number
+        there, each sampler step the connection it looked at and how many figures it had, so the level it
+        must show is that figure's, however close the instants. Another connection's figures do not count,
+        and a figure step missing from the log is named, not read as a quiet second."""
+        nan = math.nan
+        figs = [("BA", t, fig, "c1", k + 1) for k, (t, fig) in enumerate(((148.4, 0.012), (149.4, 0.006), (149.9, 0.004), (150.15, 0.005)))]
+        other = [("BA", 150.0, 0.2, "c0", 1)]  # the hop to a relay, say: its own probe, its own level
+        rows = [("P2>P3", "BA", ts, lv, fig, 0, nan, nan, "c1", nf)
+                for ts, lv, fig, nf in ((148.5, m.FAIR, 0.012, 1), (149.5, m.FAIR, 0.006, 2), (150.15, m.GOOD, 0.005, 4))]
+
+        def why(figures, rows=rows):
+            return [w for w in m.judge_run(m.RULE, rows, figures)[1] if "shown" in w]
+
+        self.assertFalse(why(figs + other))
+        self.assertIn("figure 4 of its connection was not logged", why(figs[:3])[0])
+        self.assertIn("figure 3 of its connection was not logged", why(figs[:2] + figs[3:])[0])
+        wrong = rows[:2] + [rows[2][:3] + (m.FAIR,) + rows[2][4:]]
+        self.assertIn("gives good", why(figs, wrong)[0])
+
+    def test_verdict_replays_figure_steps(self):
+        """R1 (block NC1): `c5model.py verdict` reads the figure steps netsim.spec.ts logs (`figures`:
+        {t, dir, lossPermille}) and replays the level on them; a run without any figure step is refused
+        (a judge falling back to the sampler's cadence is the defect NC1 removes)."""
+        data = {"counters": {}, "steps": [], "figures": []}
+        for i, d in enumerate(("AB", "BA")):
+            tr_ = m.trace(m.design_traffic(), random.Random(i), detect=False)
+            shown = m.levels_of(tr_)
+            data["counters"][d] = [{"t": sec, "hops": [{"sent": a, "dropped": b} for a, b in hops]}
+                                   for sec, hops in tr_.counters]
+            for k, (t, figs, _, label, *_) in enumerate(tr_.steps):
+                lp = 0xFFFF if math.isnan(figs["honest"]) else round(figs["honest"] * 1000)
+                data["steps"].append({"t": t, "phase": label, "dir": d, "quality": shown[k], "lossPermille": lp})
+                if lp != 0xFFFF:  # the model's prober computes one figure per step, just before it
+                    data["figures"].append({"t": t - 0.01, "dir": d, "lossPermille": lp})
+        self.assertEqual(self.verdict(data), (0, True))
+        self.assertEqual(self.verdict({**data, "figures": []}), (1, False))
+        self.assertEqual(self.verdict({k: v for k, v in data.items() if k != "figures"}), (1, False))
+
     def test_truth_from_qstats(self):
         n, t = m.truth_of("P1", [(980, 20), (970, 10)])
         self.assertEqual(n, 1000)
@@ -176,8 +252,9 @@ class Rule(unittest.TestCase):
 
     def test_verdict_command(self):
         """netsim.spec.ts pipes its measures to `c5model.py verdict`: one rule, one place. Here a
-        run of the model goes through the JSON path, then one step is turned wrong."""
-        data = {"counters": {}, "steps": []}
+        run of the model goes through the JSON path, then one step is turned wrong. The model's prober
+        computes one figure per step, logged as a figure step just before it (R1, block NC1)."""
+        data = {"counters": {}, "steps": [], "figures": []}
         for i, d in enumerate(("AB", "BA")):
             tr_ = m.trace(m.design_traffic(), random.Random(i), detect=False)
             shown = m.levels_of(tr_)
@@ -186,6 +263,8 @@ class Rule(unittest.TestCase):
             data["steps"] += [{"t": t, "phase": label, "dir": d, "quality": shown[k],
                                "lossPermille": 0xFFFF if math.isnan(figs["honest"]) else round(figs["honest"] * 1000)}
                               for k, (t, figs, _, label, *_) in enumerate(tr_.steps)]
+            data["figures"] += [{"t": t - 0.01, "dir": d, "lossPermille": round(figs["honest"] * 1000)}
+                                for t, figs, *_ in tr_.steps if not math.isnan(figs["honest"])]
         self.assertEqual(self.verdict(data), (0, True))
         bad = json.loads(json.dumps(data))
         next(r for r in bad["steps"] if r["phase"] == "P3")["quality"] = m.POOR

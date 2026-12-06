@@ -347,3 +347,81 @@ func TestHostExhausted(t *testing.T) {
 		}
 	}
 }
+
+// Spec §8.5.5 step 6 (block NC1): the level moves at every new figure, so the Host reports each one
+// as a Figure action — the figure, the level it set and its number — and nothing else does: no
+// action before the figure is known, none for a late ECHO, none for a violation. Replaying the
+// reported figures through the level rule gives each reported level, and Figures counts them.
+func TestHostReportsEachNewFigure(t *testing.T) {
+	h := linkprobe.NewHost(linkprobe.QUIC, linkprobe.Member, 0)
+	if a := h.Tick(0, 0, true); len(a) != 1 || a[0].Kind != linkprobe.OpenOut {
+		t.Fatalf("first tick: %+v", a)
+	}
+	echo := func(seq uint32, received uint64) []byte {
+		b, err := linkprobe.Encode(linkprobe.Message{Type: linkprobe.TypeEcho, Seq: seq, Received: received})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	figuresOf := func(as []linkprobe.Action) []linkprobe.Action {
+		var fs []linkprobe.Action
+		for _, a := range as {
+			if a.Kind == linkprobe.Figure {
+				fs = append(fs, a)
+			}
+		}
+		return fs
+	}
+	var sent, received, seq uint64
+	replay, seen := linkprobe.LevelUnknown, map[linkprobe.Level]bool{}
+	for i := range 75 {
+		now := time.Duration(i) * time.Second
+		sent += 100
+		var as []linkprobe.Action
+		if i == 0 {
+			as = h.Negotiated(now, true, sent, true)
+		} else {
+			as = h.Tick(now, sent, true)
+		}
+		if len(as) != 1 || as[0].Kind != linkprobe.WriteOut {
+			t.Fatalf("t=%v: %+v, want one PROBE", now, as)
+		}
+		lost := uint64(0)
+		if i >= 30 && i < 50 { // 6 % for 20 s: the window's figure crosses into fair, then falls back
+			lost = 6
+		}
+		received += 100 - lost
+		pto := time.Second
+		if i == 60 {
+			pto = 10 * ms // the ECHO comes 50 ms after its PROBE: late, discarded (§8.5.5 step 3)
+		}
+		at := now + 50*ms
+		got := figuresOf(h.OutboundData(at, echo(uint32(i+1), received), sent, pto)) // #nosec G115 -- i < 75.
+		switch {
+		case i == 60 || h.Loss(at) == linkprobe.Unknown:
+			if len(got) != 0 || h.Figures() != seq {
+				t.Fatalf("t=%v (late or no figure): %+v, Figures %d, want none and %d", at, got, h.Figures(), seq)
+			}
+		case len(got) != 1:
+			t.Fatalf("t=%v: %d Figure actions, want one per new figure", at, len(got))
+		default:
+			seq++
+			f := got[0]
+			replay = max(linkprobe.StepLoss(replay, int64(f.Loss)), linkprobe.StepRTT(linkprobe.LevelUnknown, 50*ms))
+			if f.Seq != seq || h.Figures() != seq || f.Loss != h.Loss(at) || f.Level != h.Level(at) || f.Level != replay {
+				t.Fatalf("t=%v: %+v (Figures %d, loss %d, level %v), want seq %d, the figure and level read at that instant, level %v replayed",
+					at, f, h.Figures(), h.Loss(at), h.Level(at), seq, replay)
+			}
+			seen[f.Level] = true
+		}
+	}
+	if !seen[linkprobe.LevelGood] || !seen[linkprobe.LevelFair] || seq < 50 {
+		t.Fatalf("levels reported %v over %d figures: the run must cross a band", seen, seq)
+	}
+	// A violation (an ECHO of a seq already echoed) resets the stream and reports no figure.
+	as := h.OutboundData(75*time.Second, echo(74, received), sent, time.Second)
+	if len(figuresOf(as)) != 0 || len(as) != 1 || as[0].Kind != linkprobe.ResetOut || h.Figures() != seq {
+		t.Fatalf("violation: %+v, Figures %d, want one ResetOut and %d", as, h.Figures(), seq)
+	}
+}

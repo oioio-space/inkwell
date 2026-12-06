@@ -805,6 +805,9 @@ func TestLinkLevelLogsEverySample(t *testing.T) {
 		var mu sync.Mutex
 		var steps []p2p.LinkStep
 		a, b := directPair(t, nn, p2p.Options{OnLinkStep: func(s p2p.LinkStep) {
+			if s.Figure {
+				return // the figure steps between them: TestLinkLevelLogsEveryFigure
+			}
 			mu.Lock()
 			steps = append(steps, s)
 			mu.Unlock()
@@ -832,6 +835,67 @@ func TestLinkLevelLogsEverySample(t *testing.T) {
 		last, l := steps[len(steps)-1], linkOf(t, a, b.Local())
 		if l.ProbeLoss == nil || last.LossPermille != *l.ProbeLoss || last.Level != l.ProbeLevel {
 			t.Errorf("last step = %+v, Links() shows level %v figure %s: the log is not what is shown", last, l.ProbeLevel, figure(l.ProbeLoss))
+		}
+	})
+}
+
+// TestLinkLevelLogsEveryFigure (block NC1): spec §8.5.5 step 6 moves the level at every new
+// figure, so every figure of the probe reaches OnLinkStep as a figure step, numbered in order on
+// its connection, and each sampler step names the connection it looked at and how many figures it
+// had: the level it shows is the one of that figure step (unknown with no figure, or an unknown
+// figure). A test replaying the figures can then judge every sampler step exactly.
+func TestLinkLevelLogsEveryFigure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		nn := newNatNet(9)
+		var mu sync.Mutex
+		var steps []p2p.LinkStep
+		a, b := directPair(t, nn, p2p.Options{OnLinkStep: func(s p2p.LinkStep) {
+			mu.Lock()
+			steps = append(steps, s)
+			mu.Unlock()
+		}}, p2p.Options{})
+		stop := both(t, a, b, 10*time.Millisecond)
+		defer stop()
+		time.Sleep(60 * time.Second)
+
+		mu.Lock()
+		defer mu.Unlock()
+		figs := map[string][]p2p.LinkStep{} // by connection, in order
+		judged := 0
+		for i, s := range steps {
+			if s.Figure {
+				if s.Peer != b.Local() || s.Conn == "" || s.Kind != 0 || s.LossPermille == p2p.LossUnknown {
+					t.Fatalf("figure step %d = %+v: want b's peer, a connection, no path kind, a known figure", i, s)
+				}
+				if prev := figs[s.Conn]; s.Figures != uint64(len(prev))+1 {
+					t.Fatalf("figure step %d is figure %d of %s, want %d: a figure was not reported", i, s.Figures, s.Conn, len(prev)+1)
+				}
+				figs[s.Conn] = append(figs[s.Conn], s)
+				continue
+			}
+			want := transport.QualityUnknown
+			if s.Conn != "" && s.Figures > 0 && s.LossPermille != p2p.LossUnknown {
+				known := figs[s.Conn]
+				if uint64(len(known)) < s.Figures {
+					t.Fatalf("sampler step %d saw %d figures of %s, only %d reported before it", i, s.Figures, s.Conn, len(known))
+				}
+				f := known[s.Figures-1]
+				want = f.Level
+				if f.LossPermille != s.LossPermille {
+					t.Errorf("sampler step %d shows figure %d, its last figure step %d", i, s.LossPermille, f.LossPermille)
+				}
+				judged++
+			}
+			if s.Level != want {
+				t.Errorf("sampler step %d shows %v, the level of its last figure is %v", i, s.Level, want)
+			}
+		}
+		n := 0
+		for _, fs := range figs {
+			n += len(fs)
+		}
+		if n < 30 || judged < 30 {
+			t.Fatalf("%d figure steps and %d sampler steps with a figure in 60 s: the figure is known after 15 s, one per ECHO", n, judged)
 		}
 	})
 }

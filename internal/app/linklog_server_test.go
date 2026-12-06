@@ -17,10 +17,24 @@ import (
 func TestLinkStepLogLine(t *testing.T) {
 	var buf lockedBuffer
 	sink, _ := linkStepSink(t.Context(), &buf)
-	sink(p2p.LinkStep{Peer: "peerA", At: time.UnixMilli(1_700_000_000_123), Kind: transport.LinkDirect, Level: transport.QualityFair, LossPermille: 37})
+	sink(p2p.LinkStep{Peer: "peerA", At: time.UnixMilli(1_700_000_000_123), Kind: transport.LinkDirect, Level: transport.QualityFair, LossPermille: 37, Conn: "c7", Figures: 12})
 	sink(p2p.LinkStep{Peer: "peerA", At: time.UnixMilli(1_700_000_001_123), Kind: transport.LinkRelayed, Level: transport.QualityUnknown, LossPermille: p2p.LossUnknown})
-	want := "msg=linkstep peer=peerA t=1700000000123 kind=LinkDirect quality=fair lossPermille=37\n" +
-		"msg=linkstep peer=peerA t=1700000001123 kind=LinkRelayed quality=unknown lossPermille=65535\n"
+	want := "msg=linkstep peer=peerA t=1700000000123 kind=LinkDirect quality=fair lossPermille=37 conn=c7 figures=12\n" +
+		"msg=linkstep peer=peerA t=1700000001123 kind=LinkRelayed quality=unknown lossPermille=65535 conn=\"\" figures=0\n"
+	for end := time.Now().Add(5 * time.Second); buf.String() != want && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	}
+	if got := buf.String(); got != want {
+		t.Errorf("log = %q, want %q", got, want)
+	}
+}
+
+// A figure step (block NC1) is one linkfigure line, on the sampler's clock (t in Unix ms), with its
+// connection and its number there: netsim.spec.ts replays the level from these lines.
+func TestLinkFigureLogLine(t *testing.T) {
+	var buf lockedBuffer
+	sink, _ := linkStepSink(t.Context(), &buf)
+	sink(p2p.LinkStep{Peer: "peerA", At: time.UnixMilli(1_700_000_000_456), Level: transport.QualityGood, LossPermille: 4, Figure: true, Conn: "c7", Figures: 13})
+	want := "msg=linkfigure peer=peerA conn=c7 t=1700000000456 seq=13 quality=good lossPermille=4\n"
 	for end := time.Now().Add(5 * time.Second); buf.String() != want && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 	}
 	if got := buf.String(); got != want {

@@ -54,6 +54,9 @@ type probeSet struct {
 	// afterNewStream, if not nil, runs in an outbound attempt once its stream is open and before the
 	// negotiation: a test holds the attempt there to cancel it meanwhile.
 	afterNewStream func()
+	// onFigure, if not nil, receives each new figure of a connection, with its peer, under that
+	// connection's lock, so it must not block nor call back into the probe (set before any attach).
+	onFigure func(LinkStep)
 }
 
 // newProbeSet returns a probe set that stops with ctx or [probeSet.close].
@@ -268,6 +271,7 @@ func (pc *probeConn) view() probeView {
 	now := pc.ps.now()
 	v := probeView{loss: pc.host.Loss(now), level: transport.Quality(pc.host.Level(now))}
 	v.hasLoss = v.loss != linkprobe.Unknown
+	v.conn, v.figures = pc.c.ID(), pc.host.Figures() // under pc.mu with the level: the figure it is of
 	if rtt, dev, age, ok := pc.host.RTT(now); ok && rtt > 0 {
 		v.rtt, v.rttDev, v.rttAge, v.hasRTT = rtt, dev, age, true
 	}
@@ -311,6 +315,15 @@ func (pc *probeConn) do(acts []linkprobe.Action) {
 		case linkprobe.ResetIn, linkprobe.RefuseIn:
 			if in := pc.ins[a.Stream]; in != nil {
 				_ = in.s.Reset()
+			}
+		case linkprobe.Figure:
+			if f := pc.ps.onFigure; f != nil {
+				name, _ := peerName(pc.c.RemotePeer())
+				// time.Now under pc.mu, as the sampler's view: a figure and a look are ordered.
+				f(LinkStep{
+					Peer: name, At: time.Now(), Level: transport.Quality(a.Level), LossPermille: a.Loss,
+					Figure: true, Conn: pc.c.ID(), Figures: a.Seq,
+				})
 			}
 		}
 	}

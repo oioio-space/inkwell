@@ -3084,6 +3084,16 @@
       "id": "46048fb7c0aacff0b11a5154e3e98cbd7b8790910b11d71a52a9850055299468",
       "reason": "scripts/cover.sh: only this module and its protocol module are measured; a vendored upstream module (third_party/gospake2, PQ1e) entered the profile through -coverpkg with its replace. Every package of ours keeps the 85% minimum, unchanged; protocol/conformance raised to 86% by a new test of the invite v2 runner's broken-fixture paths",
       "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
+    },
+    {
+      "id": "30375fbf23876669f03a3b04bdf1fd889bb17c3649db56297f2255f678b2e78b",
+      "reason": "scripts/netsim/c5model.py: gate dependency changed by block NC1: judge_run replays the level on the figure steps (replay_figures) and judges each sampler step against the last figure step before it, as spec 8.5.5 step 6 moves the level at every figure; verdict reads the figure steps and refuses a run without them; no tolerance, band, constant or seed changed",
+      "decision": "docs/plans/2026-11-09-c5-sound.md"
+    },
+    {
+      "id": "530ae52e063a1d14423e60e9ab16e304921bae7d6109f7c819d78db59ecf8cf1",
+      "reason": "scripts/netsim/c5model_test.py: gate dependency changed by block NC1: three tests added (test_level_follows_figures_between_sampler_steps, test_replay_by_figure_number, test_verdict_replays_figure_steps); test_verdict_command now also gives its figure steps (one per model step), its refusals unchanged; no threshold or seed changed",
+      "decision": "docs/plans/2026-11-09-c5-sound.md"
     }
   ]
 }

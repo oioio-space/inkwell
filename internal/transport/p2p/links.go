@@ -43,11 +43,17 @@ type probeView struct {
 	// rttVarMs »), only if hasRTT is set, which is when the figure is known.
 	rtt, rttDev, rttAge time.Duration
 	hasRTT              bool
+	// conn is the connection the probe runs on; figures is how many figures it had when looked
+	// at, so the level shown is the one its figures-th figure set ([linkprobe.Host.Figures]).
+	conn    string
+	figures uint64
 }
 
 // LinkStep is what one step of the link sampler saw of a link: the level and the
-// figure of its probe, known or not. A diagnostics build records every step, so
-// that a test can replay the level from the figures (plan C5S, R1).
+// figure of its probe, known or not; or, with Figure set, a new figure of the probe
+// of one connection, at the instant it was computed. A diagnostics build records
+// every step, so that a test can replay the level at every figure and check it at
+// every sampler step (plan C5S, R1; block NC1).
 type LinkStep struct {
 	Peer transport.PeerID
 	At   time.Time
@@ -59,6 +65,14 @@ type LinkStep struct {
 	Level transport.Quality
 	// LossPermille is the probe's figure, [LossUnknown] while it is unknown.
 	LossPermille uint16
+	// Figure marks a figure step: Peer is the connection's peer, Kind is zero, Level is the
+	// level the figure set (spec §8.5.5 step 6) and LossPermille the figure.
+	Figure bool
+	// Conn is the connection whose probe the step is of, empty when none was looked at.
+	Conn string
+	// Figures is the number of figures of Conn's probe: of this figure for a figure step, the
+	// count when the sampler looked for a sampler step.
+	Figures uint64
 }
 
 // LossUnknown is the LossPermille of a step whose figure is unknown (Annex A.1).
@@ -67,7 +81,10 @@ const LossUnknown = linkprobe.Unknown
 // step returns what the sampler saw of the peer id at now; the caller holds n.lmu.
 func (pl *peerLink) step(id peer.ID, now time.Time) LinkStep {
 	name, _ := peerName(id)
-	st := LinkStep{Peer: name, At: now, Kind: pl.path.kind, Level: pl.probe.level, LossPermille: LossUnknown}
+	st := LinkStep{
+		Peer: name, At: now, Kind: pl.path.kind, Level: pl.probe.level, LossPermille: LossUnknown,
+		Conn: pl.probe.conn, Figures: pl.probe.figures,
+	}
 	if pl.probe.hasLoss {
 		st.LossPermille = pl.probe.loss
 	}

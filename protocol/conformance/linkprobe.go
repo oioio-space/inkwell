@@ -362,6 +362,9 @@ func roles(names []string) (linkprobe.Roles, error) {
 func actionStrings(as []linkprobe.Action) []string {
 	out := []string{}
 	for _, a := range as {
+		if a.Kind == linkprobe.Figure {
+			continue // a report for diagnostics, no I/O: the vectors list what goes on the streams
+		}
 		s := lpActions[a.Kind]
 		switch a.Kind {
 		case linkprobe.WriteOut:

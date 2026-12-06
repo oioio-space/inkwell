@@ -1,0 +1,16 @@
+# Companion gate of NC1 (gates/NC1.toml, header « Not here »), part 2 of 2: the level mutants of the rule itself, each
+# required to turn clause C5 red with R1 judged on figure steps (docs/plans/2026-11-09-c5-sound.md, R1 row). Run after
+# gates/NC1m.toml, alone on the machine, never from inside another gate. Tier: standard.
+#   M5g (the « 60 s window », protocol/limits.go), M5h (the figure from QUIC's own loss count, probe.go),
+#   M5k (thresholds x2, limits.go), M5l, M5m, M5n (no hysteresis, sticky level, entry against up; level.go).
+# Measured 2026-12-06: e2e:build 25 s warm; one e2e mutant about 380 s (warm build of the mutated tree and one
+# scenario-5 run of 330-360 s). Caps: build 60, mutants 6 x 430 = 2580. Sum 2640 s of 2700 s (rule G-1).
+raw_results = ["gates/NC1n/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "mutants-rule"
+# run.sh of the real tree drives the real frontend: its e2e bundle is built first (the mutants change Go only).
+command = '''set -eu
+timeout -k 10 60 ./scripts/heavy.sh mise run e2e:build
+timeout -k 10 2580 mise run netsim:mutants -- C5S M5g M5h M5k M5l M5m M5n'''

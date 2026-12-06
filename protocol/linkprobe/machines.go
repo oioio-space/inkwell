@@ -130,6 +130,7 @@ type Prober struct {
 	lossLevel    Level // the levels of §8.5.5 step 6, each with its hysteresis
 	rttLevel     Level
 	knownAt      time.Duration // when the levels last stepped
+	figures      uint64        // how many times the levels stepped: one per new figure
 }
 
 // NewProber returns the state of a new connection: no stream, no sample.

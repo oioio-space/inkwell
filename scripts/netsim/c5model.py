@@ -1127,16 +1127,65 @@ def margin_used(rule: Rule, rows) -> dict:
     return worst
 
 
-def judge_run(rule: Rule, rows) -> tuple[bool, list]:
-    """rows: [(label, dir, t, level, figure, n, lo T*, hi T*)] for every sampler step, in time order
-    (the test logs each step's `quality` and `lossPermille`). R1: the level is the level of spec
-    §8.5.5 step 6 applied to the figures shown (the round-trip level good: every profile of
+def replay_figures(figures) -> dict:
+    """{(dir, conn): [(t, seq, level)]}: the level of spec §8.5.5 step 6 after each figure step of
+    each connection, replayed in the order of the figures (their number on the connection, else
+    their instant); figures: [(dir, t, figure[, conn[, seq]])]."""
+    by: dict = {}
+    for f in figures:
+        d, t, fig = f[:3]
+        conn = f[3] if len(f) > 3 else None
+        seq = f[4] if len(f) > 4 else None
+        by.setdefault((d, conn), []).append((seq if seq is not None else 0, t, fig))
+    out = {}
+    for key, fs in by.items():
+        c = Classifier()
+        out[key] = [(t, seq or None, c.update(fig, math.nan, t)) for seq, t, fig in sorted(fs, key=lambda x: (x[0], x[1]))]
+    return out
+
+
+def _replayed_level(hist, row) -> tuple[int, str]:
+    """(the level of the last figure step before the sampler step row, or -1 with the reason the
+    replay cannot say). With the count of figures the sampler step saw, that figure; else the last
+    figure step at or before its instant."""
+    nfig = row[9] if len(row) > 9 else None
+    if nfig is None:
+        i = bisect.bisect_right([t for t, _, _ in hist], row[2])
+        return (hist[i - 1][2] if i else UNKNOWN), ""
+    if nfig == 0:
+        return UNKNOWN, ""
+    for k in range(min(nfig, len(hist))):
+        if hist[k][1] != k + 1:  # numbered from 1, in order: a gap is a figure the replay missed
+            return -1, f"figure {k + 1} of its connection was not logged"
+    if nfig > len(hist):
+        return -1, f"figure {len(hist) + 1} of its connection was not logged"
+    return hist[nfig - 1][2], ""
+
+
+def judge_run(rule: Rule, rows, figures=None) -> tuple[bool, list]:
+    """rows: [(label, dir, t, level, figure, n, lo T*, hi T*[, conn, figures seen])] for every
+    sampler step, in time order (the test logs each step's `quality` and `lossPermille`, and the
+    connection it looked at with the count of its figures); figures: the figure steps of the run
+    (`replay_figures`), or None for a prober that computes its figure at each sampler step (the
+    model's). R1 (block NC1): spec §8.5.5 step 6 moves the level at every new figure, so the level
+    is replayed on the figure steps and each sampler step shows the level of the last figure step
+    before it, unknown while its figure is unknown (the round-trip level good: every profile of
     scenario 5 is far below 400 ms). R2: once a window lies in the run, the figure is within the
     tolerance of the qdisc truth, on at least n_min packets. R3: P0, P1 and P2 were impaired."""
     why, tsum, judges = [], {}, {}
-    for label, d, t, level, fig, n, lo_t, hi_t in rows:
-        c = judges.setdefault(d, Classifier())
-        want = c.update(fig, math.nan, t)
+    replay = None if figures is None else replay_figures(figures)
+    for row in rows:
+        label, d, t, level, fig, n, lo_t, hi_t = row[:8]
+        if replay is None:
+            want = judges.setdefault(d, Classifier()).update(fig, math.nan, t)
+        else:
+            judges.setdefault(d, None)
+            want, missing = UNKNOWN, ""
+            if not math.isnan(fig):
+                want, missing = _replayed_level(replay.get((d, row[8] if len(row) > 8 else None), []), row)
+            if missing:
+                why.append(f"{label} {d} t={t:g}: {NAMES[level]} shown, {missing}")
+                want = level
         if level != want:
             why.append(f"{label} {d} t={t:g}: {NAMES[level]} shown, the figure {fig:.3f} gives {NAMES[want]}")
         if math.isnan(lo_t):
@@ -1575,10 +1624,13 @@ def cmd_profiles(args):
 
 def cmd_verdict(_args):
     """Reads {"counters": {dir: [{"t", "hops": [{"sent", "dropped"}, ...]}]}, "steps": [{"t", "phase",
-    "dir", "quality", "lossPermille"}]}: the cumulative qdisc counters of each direction's two hops,
-    in path order, every whole second, and every sampler step the prober logged (its level and its
-    figure, 65535 = unknown), in time order; `phase` is the phase the step's window lies in, or
-    "A>B" across two."""
+    "dir", "quality", "lossPermille", "conn", "figures"}], "figures": [{"t", "dir", "lossPermille",
+    "conn", "seq"}]}: the cumulative qdisc counters of each direction's two hops, in path order,
+    every whole second; every sampler step the prober logged (its level and its figure, 65535 =
+    unknown, the connection it looked at and how many figures that connection had), in time order,
+    `phase` being the phase the step's window lies in, or "A>B" across two; and every figure step
+    (the new figure, its connection and its number there). "conn", "figures" and "seq" are optional
+    (the replay then goes by the instants)."""
     data = json.load(sys.stdin)
     snaps = {d: {round(c["t"]): [(h["sent"], h["dropped"]) for h in c["hops"]] for c in cs}
              for d, cs in data["counters"].items()}
@@ -1596,8 +1648,14 @@ def cmd_verdict(_args):
                 return truth_of(label, [(sb - sa, db - da) for (sa, da), (sb, db) in zip(a, b)])
 
             n, lo_t, hi_t = window_range(truth, r_t)
-        rows.append((label, d, r_t, int(r["quality"]), fig, n, lo_t, hi_t))
-    ok, why = judge_run(RULE, rows)
+        rows.append((label, d, r_t, int(r["quality"]), fig, n, lo_t, hi_t, r.get("conn"), r.get("figures")))
+    # R1 (NC1): the level is replayed on the figure steps; a run that logged none is not judged.
+    figures = [(f["dir"], float(f["t"]), math.nan if f["lossPermille"] == 0xFFFF else f["lossPermille"] / 1000,
+                f.get("conn"), f.get("seq")) for f in data.get("figures") or []]
+    ok, why = judge_run(RULE, rows, figures)
+    if not figures:
+        ok = False
+        why.insert(0, "no figure steps: the level cannot be replayed at every figure (R1)")
     seen = {p for p, *_ in rows}
     want = {p for p, _ in PLAN}
     if not want <= seen:

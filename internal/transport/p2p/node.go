@@ -168,9 +168,10 @@ type Options struct {
 	// Nil admits everyone, which is for tests only.
 	Admit func(transport.PeerID) bool
 	// OnLinkStep, if not nil, receives what the link sampler saw of each link at
-	// every step (once a second), from the sampler's goroutine, so it must not
-	// block. The network-simulation build logs them. It never influences the
-	// node.
+	// every step (once a second), from the sampler's goroutine, and every new
+	// figure of a connection's probe (a figure step), from that probe's
+	// goroutines: it must be safe for concurrent use and must not block. The
+	// network-simulation build logs them. It never influences the node.
 	OnLinkStep func(LinkStep)
 	// extra is applied after the node's own libp2p options; tests use it to
 	// run on a simulated network.
@@ -617,6 +618,7 @@ func (n *Node) startTransport() error {
 	}
 	n.addrSub = addrSub
 	n.probes = newProbeSet(n.ctx, h, n.probeRoles)
+	n.probes.onFigure = n.opts.OnLinkStep
 	n.fillRegister()
 	n.notifee = &network.NotifyBundle{
 		ConnectedF: func(_ network.Network, c network.Conn) {

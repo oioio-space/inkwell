@@ -7,24 +7,35 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strconv"
 	"sync/atomic"
 
 	"github.com/oioio-space/inkwell/internal/transport/p2p"
 )
 
-// withLinkStepLog makes the node record every step of the link sampler, one line each, so that the
-// network simulation can replay the level from the figures it was derived from (plan C5S, rule R1):
+// withLinkStepLog makes the node record every step of the link sampler and every new figure of a
+// connection's probe, one line each (`linkstep`, `linkfigure`), so that the network simulation can
+// replay the level at every figure and judge each sampler step against it (plan C5S, rule R1; NC1):
 // the headless build the end-to-end tests run (`-tags server`) logs them; the desktop build never
 // does, and never sets the option (TestLinkProbeOnlyBridgeReads).
 func withLinkStepLog(ctx context.Context, o *p2p.Options) {
-	o.OnLinkStep, _ = linkStepSink(ctx, os.Stderr)
+	sink, _ := linkStepSink(ctx, os.Stderr)
+	// libp2p numbers connections from 1 in each process: the process id keeps a connection of a
+	// restarted process apart from its predecessor's in one log, so the replay never mixes them.
+	proc := strconv.Itoa(os.Getpid()) + "/"
+	o.OnLinkStep = func(s p2p.LinkStep) {
+		if s.Conn != "" {
+			s.Conn = proc + s.Conn
+		}
+		sink(s)
+	}
 }
 
 // linkStepQueue is how many steps wait for the logger before the sampler drops one.
 const linkStepQueue = 256
 
 // linkStepSink returns the callback of [p2p.Options.OnLinkStep] writing to w, and the count of
-// steps it dropped. The callback runs on the sampler's goroutine and must not wait for the log: it
+// steps it dropped. The callback runs on the sampler's and the probes' goroutines and must not wait for the log: it
 // hands the step to a goroutine through a buffer, and drops it, counted, when the buffer is full.
 // A drop is written as its own line (`linkstepdropped count=N`) so the test that replays the steps
 // knows a step is missing, instead of reading a gap as a quiet second.
@@ -50,7 +61,11 @@ func linkStepSink(ctx context.Context, w io.Writer) (func(p2p.LinkStep), *atomic
 					log.Info("linkstepdropped", "count", d-reported)
 					reported = d
 				}
-				log.Info("linkstep", "peer", string(s.Peer), "t", s.At.UnixMilli(), "kind", s.Kind.String(), "quality", s.Level.String(), "lossPermille", int(s.LossPermille))
+				if s.Figure {
+					log.Info("linkfigure", "peer", string(s.Peer), "conn", s.Conn, "t", s.At.UnixMilli(), "seq", s.Figures, "quality", s.Level.String(), "lossPermille", int(s.LossPermille))
+					continue
+				}
+				log.Info("linkstep", "peer", string(s.Peer), "t", s.At.UnixMilli(), "kind", s.Kind.String(), "quality", s.Level.String(), "lossPermille", int(s.LossPermille), "conn", s.Conn, "figures", s.Figures)
 			}
 		}
 	}()
