@@ -133,5 +133,30 @@ class Worktree(unittest.TestCase):
         self.assertFalse((self.path / "mise.local.toml").exists())
 
 
+    def prepare(self, *args):
+        return subprocess.run(["bash", str(SCRIPTS / "worktree-prepare.sh"), *args], cwd=self.main, env=self.env,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_prepare_twice_keeps_the_link(self):
+        """An Orca worktree (made by Orca, prepared by orca.yaml) may be prepared again: same state, no error."""
+        git(self.main, "worktree", "add", "-q", "-b", "B1", str(self.path))
+        for _ in range(2):
+            p = self.prepare(str(self.path), str(self.main))
+            self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual((self.path / "mise.local.toml").resolve(), (self.main / "mise.local.toml").resolve())
+        self.assertEqual(git(self.path, "status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_prepare_refuses_a_foreign_secrets_file(self):
+        git(self.main, "worktree", "add", "-q", "-b", "B1", str(self.path))
+        (self.path / "mise.local.toml").write_text("[env]\n")
+        p = self.prepare(str(self.path), str(self.main))
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("not a link", p.stderr)
+        self.assertFalse((self.path / "mise.local.toml").is_symlink(), "left alone")
+
+    def test_prepare_bad_arguments_refused(self):
+        for args in ([], [str(self.tmp / "nope"), str(self.main)], [str(self.main)]):
+            self.assertEqual(self.prepare(*args).returncode, 2, args)
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+""".codex/hooks/codex-guard.sh holds Codex workers to the project's hooks (block ORC1).
+
+Each case feeds a payload of Codex's shape (tool_name « Bash » with tool_input.command, or « apply_patch » with the
+patch as tool_input.command) to the adapter run in this checkout, and checks the decision of the Claude guard script
+it reaches: exit 2 refuses, exit 0 lets the call through, a JSON « deny » on stdout refuses a commit.
+"""
+import json
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+GUARD = ROOT / ".codex/hooks/codex-guard.sh"
+FROZEN = next(p for p in sorted((ROOT / "gates").glob("*.toml"))
+              if subprocess.run(["git", "cat-file", "-e", f"HEAD:gates/{p.name}"], cwd=ROOT).returncode == 0)
+
+
+def bash(command):
+    return {"tool_name": "Bash", "cwd": str(ROOT), "tool_input": {"command": command}}
+
+
+def patch(*lines):
+    body = "\n".join(["*** Begin Patch", *lines, "*** End Patch"])
+    return {"tool_name": "apply_patch", "cwd": str(ROOT), "tool_input": {"command": body}}
+
+
+def run(phase, payload):
+    return subprocess.run(["bash", str(GUARD), phase], input=json.dumps(payload), capture_output=True, text=True,
+                          timeout=150, cwd=ROOT)
+
+
+class CodexGuard(unittest.TestCase):
+    def test_uncapped_test_run_refused(self):
+        p = run("pre", bash("go test ./internal/app/"))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("heavy-guard", p.stderr)
+
+    def test_capped_test_run_allowed(self):
+        self.assertEqual(run("pre", bash("./scripts/heavy.sh go test ./internal/app/")).returncode, 0)
+
+    def test_shell_write_to_frozen_gate_refused(self):
+        p = run("pre", bash(f"sed -i s/a/b/ gates/{FROZEN.name}"))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("gate-freeze", p.stderr)
+
+    def test_patch_of_frozen_gate_refused(self):
+        p = run("pre", patch(f"*** Update File: gates/{FROZEN.name}", "@@", "-a", "+b"))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("gate-freeze", p.stderr)
+
+    def test_patch_of_ordinary_file_allowed(self):
+        self.assertEqual(run("pre", patch("*** Update File: docs/glossary.md", "@@", "-a", "+b")).returncode, 0)
+
+    def test_commit_without_attestation_denied(self):
+        verb = "com" + "mit"  # kept out of this file's literal text, which Claude's own hook would read as a commit
+        p = run("pre", bash(f"git {verb} -m x"))
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_badly_formatted_go_reported_after_patch(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".go", dir=ROOT / "internal", delete=False) as f:
+            f.write("package internal\nfunc  F( ) {}\n")
+        path = pathlib.Path(f.name)
+        self.addCleanup(path.unlink)
+        p = run("post", patch(f"*** Add File: {path.relative_to(ROOT)}"))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("not gofmt-clean", p.stderr)
+
+    def test_other_tools_pass(self):
+        self.assertEqual(run("pre", {"tool_name": "web_search", "cwd": str(ROOT), "tool_input": {}}).returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -28,6 +28,6 @@ trap cleanup EXIT
 
 git -C "$main" worktree add -q -b "$block" "$path" "$base"
 created=1
-"$main/scripts/worktree-prepare.sh" "$path" "$main"
+"$(dirname "$0")/worktree-prepare.sh" "$path" "$main"
 created=
 echo "$path"

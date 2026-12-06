@@ -11,7 +11,10 @@ renvoie). Garde-fous automatiques :
   `heavy-guard.sh` (« Mémoire »), `long-task-monitor.sh` (« Tâches longues »), `gate-freeze.sh` (refuse de modifier
   une porte `gates/<bloc>.toml` commitée), `post-edit-check.sh` (après chaque édition : gofmt et go vet pour un `.go`,
   Biome pour le frontend, `lint:claude-md` pour les fichiers IA ; tout problème revient aussitôt à Claude),
-  `research-grounding.sh` (rappel research-first à l'écriture d'un plan ou d'une ADR).
+  `research-grounding.sh` (rappel research-first à l'écriture d'un plan ou d'une ADR) ;
+- hooks Codex (`.codex/hooks.json`, lus dans l'arbre principal, aussi pour un worktree) : les mêmes gardes
+  (`pre-commit-simplify.sh`, `heavy-guard.sh`, `gate-freeze.sh`, `post-edit-check.sh`) appliquées aux workers Codex
+  par `.codex/hooks/codex-guard.sh`.
 
 ## Commandes (toutes via mise)
 

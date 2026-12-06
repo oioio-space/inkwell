@@ -41,8 +41,11 @@ second family again; when it is out, method v2's « When Codex is absent » appl
 - From Orca: `orca agent launch --agent codex --model gpt-6-luna --effort <level> --prompt … --json`, then
   `orca agent read <sessionId>` (checked 2026-12-07: it ran `mise run lint:claude-md` in an Orca worktree). Orca uses
   `~/.codex` and the system account (`orca account list`).
-- Trap: Codex is not subject to the Claude hooks. The brief repeats: tests only through `mise run …` or
-  `scripts/heavy.sh` with a `timeout`.
+- Codex is held to the project's guards by `.codex/hooks.json` → `.codex/hooks/codex-guard.sh` (2026-12-07):
+  uncapped tests, writes to a frozen gate and an unattested commit are refused, an edited file is checked at once
+  (tests: `scripts/codex_guard_test.py`). Codex reads that file from the main checkout, also when it runs in a
+  worktree, and runs project hooks only once trusted: approve them once with `/hooks` in a Codex session. The brief
+  still repeats the rules for what no hook covers.
 
 ## Claude through OpenRouter or the API key (no subscription quota)
 
