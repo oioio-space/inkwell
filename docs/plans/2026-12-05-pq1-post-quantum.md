@@ -138,10 +138,23 @@ that reopening a project does not re-verify 1024 ops (≈ 165 ms otherwise; OP1'
 refusal message; netsim. A TS reference for op v3 only if the webview turns out to need to decode member-list ops
 (decision of 2026-12-06, `docs/autonomous-decisions.md`). Proves that no classical op is ever written or accepted again.
 
-**PQ1f — hybrid link authentication** (complete, M): libp2p still authenticates links with Ed25519 (TLS certificate
-extension). After the handshake each side sends a composite signature over the TLS exporter (`ExportKeyingMaterial`,
-QUIC via `As`, TCP via `pqSecurity`) and both PeerIDs; a bound member that does not prove it is dropped. Revisit when
-libp2p specs #710/#711 land (ADR trigger).
+**PQ1f — hybrid link proof** (complete, M; ADR 0049, spec §8.8; comes before PQ1d2b's inkwell half, order decided
+2026-12-06). libp2p authenticates links with Ed25519 only, so a quantum adversary forging it can relay between two
+peers; the ticket pin of PQ1d2b alone does not stop it. Each end of every link between two nodes proves, on
+`/inkwell/linkproof/1.0.0` before any other `/inkwell/*` stream, that it holds its ML-DSA-65 key and is the TLS end of
+this connection: a composite signature (RFC 10073) of its TLS role, the RFC 9266 `tls-exporter` binding and both TLS
+identities. Chosen over RFC 9261 Exported Authenticators (no composite TLS `SignatureScheme` nor RFC 9261 in Go's
+`crypto/tls`) and over a bare signature of a nonce (relayed unchanged). The verifier compares the proven key with the
+bound key (PQ1d2c) or the ticket pin (PQ1d2b); failure closes the link, no fallback. Proven by `alloy/LinkProof.als`
+(mutants: relay, replay, reflection, another key), `linkproof.json` (17 cases, independent runner), the codec and the
+exchange on QUIC, TCP and a relayed circuit, fuzzing, mutation and netsim. Revisit when libp2p specs #710/#711 land. Split
+PQ1f1 (pure codec, `gates/PQ1f1.toml`) then PQ1f2 (transport, netsim). Cross-family review of the spec and of PQ1f1's
+gate (2026-12-06): Gemini 3.1 Pro ACCEPT; DeepSeek ACCEPT WITH CHANGES. Rejected: DeepSeek's « major », an
+`EXPORTER-QUIC-Channel-Binding` label for QUIC: no such label exists in RFC 9266 nor in the IANA TLS Exporter Labels
+registry, and QUIC exports through TLS 1.3's interface (RFC 9001 §4); ADR 0049 says so. Applied: the streams held
+before the peer's proof are bounded by the existing per-peer, per-direction stream limit, and hold no more than the
+transport's initial windows, unread (spec §8.8.2); an `na` to `/inkwell/linkproof/1.0.0` closes the connection at once
+instead of waiting for `D_proof` (§8.8.4).
 
 ## 3. Decisions (recommendation first)
 

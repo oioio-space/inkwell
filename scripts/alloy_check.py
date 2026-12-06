@@ -90,6 +90,19 @@ MUTANTS = [
     ("KeyBinding.als", "OneKeyPerDevice",        # K-2 removed: a later Add binds another key to the device
      "      and (o in Add implies no boundIn[o.past, o.subject] - o.carried))))  -- K-2",
      "      and (o in Add implies some o))))  -- K-2"),
+    # PQ1f (ADR 0049, spec §8.8): the link proof.
+    ("LinkProof.als", "NoImpersonation",         # relay: the exporter is not checked, a proof of another connection is taken
+     "  p.pexp = c.exp                                -- EXP: this connection's exporter",
+     "  some c.exp                                    -- EXP: this connection's exporter"),
+    ("LinkProof.als", "NoImpersonation",         # replay: any connection between the same identities will do
+     "  p.pexp = c.exp                                -- EXP: this connection's exporter",
+     "  (some d: Conn | p.pexp = d.exp and d.claims = c.claims)  -- EXP: this connection's exporter"),
+    ("LinkProof.als", "NoImpersonation",         # reflection: the role is not checked, an end's own proof comes back
+     "  and p.role = other[r]                         -- ROLE: the peer's role",
+     "  and some p.role                               -- ROLE: the peer's role"),
+    ("LinkProof.als", "NoImpersonation",         # another key: the key is not compared with the one expected
+     '  and p.key in expected[c.claims[other[r]]]     -- KEY: the key expected for the identity the peer presents',
+     '  and some p.key                                -- KEY: the key expected for the identity the peer presents'),
 ]
 
 

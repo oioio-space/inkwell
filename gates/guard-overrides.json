@@ -3099,6 +3099,11 @@
       "id": "80093cb5067e55484ce3f8692841232706d6229dcea884ec466d5b445f35a2a0",
       "reason": "scripts/alloy_check.py: registers the KeyBinding model's five mutants (PQ1c round 3 with its review applied, spec §4.11.3, ADR 0048): K-1 removed caught by NoImpersonation; R-0 removed by NoClassical and NoImpersonation; K-2 removed by OneKeyPerDevice; binding over all stored admissions by RemovedAdminBindsNothing; only MUTANTS entries change (data, outside runner_sha), no mutant or check of another model removed or loosened",
       "decision": "docs/adr/0048-hybrid-signatures-and-key-binding.md"
+    },
+    {
+      "id": "d7bd8ae4a4f59ab207e71b9c240d230392e57cb793372d1c3c10c7423b483403",
+      "reason": "scripts/alloy_check.py: registers LinkProof.als's four mutants (relay, replay, reflection, another key), each caught by NoImpersonation; nothing removed or weakened (block PQ1f step 1)",
+      "decision": "docs/adr/0049-link-proof.md"
     }
   ]
 }

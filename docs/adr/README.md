@@ -44,3 +44,4 @@ connaître la raison — pas pour le reste. Modèle : [`template.md`](template.m
 | [0046](0046-idempotent-lobby-admission.md) | A lobby admission is idempotent for the admitted device, and the joiner retries a request lost in transport (block IV1) | acceptée |
 | [0047](0047-file-genesis-and-interim-file-admission.md) | A text file's document has a self-certifying genesis, admitted through the index G before ADR 0034 step 8 (block ED1) | acceptée |
 | [0048](0048-hybrid-signatures-and-key-binding.md) | Hybrid signatures (RFC 10073 composite ML-DSA-65 + Ed25519) with an algorithm byte, and a post-quantum key bound once to each device's Ed25519 identity (block PQ1c) | proposée |
+| [0049](0049-link-proof.md) | Hybrid link proof: a composite signature over the RFC 9266 `tls-exporter` channel binding, on every link (block PQ1f) |

@@ -134,6 +134,12 @@ const (
 	MaxHello = 1024
 	// HelloTimeout is the time allowed to complete the HELLO exchange (§16, HELLO row).
 	HelloTimeout = 10 * time.Second
+	// LinkProofBytes is the size of a link proof with sigalg 2: version, sigalg, role, the ML-DSA-65 key and the
+	// composite signature (§16, preuve de lien row; §8.8.1).
+	LinkProofBytes = 3 + BoundKeyBytes + CompositeSignatureBytes
+	// LinkProofTimeout is the time a connection has, once secured, to have the peer's link proof verified (§16,
+	// preuve de lien row; §8.8.2).
+	LinkProofTimeout = 10 * time.Second
 	// RepoInputBytes is the maximum size of one peer's REPO input queue, in bytes (§16, REPO input queue row).
 	RepoInputBytes = 4 << 20
 	// RepoInputFrames is the maximum number of frames in one peer's REPO input queue (§16, REPO input queue row).

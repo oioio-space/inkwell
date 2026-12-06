@@ -830,6 +830,10 @@ func generate(dir, casesPath string) {
 	ak, av := attestV2Vectors(A, B)
 	write(root, "attest_v2.json", vectorFile{Keys: ak, Vectors: av})
 
+	// ---- the link proof (spec §8.8, block PQ1f, ADR 0049) ----
+	lk, lv := linkProofVectors(A, B)
+	write(root, "linkproof.json", vectorFile{Keys: lk, Vectors: lv})
+
 	fmt.Println("ok")
 }
 

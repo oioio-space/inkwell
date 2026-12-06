@@ -138,6 +138,13 @@
     }
   },
   {
+    "row": "| preuve de lien (§8.8) | 5328 o par preuve, une par bout et par connexion ; 10 s depuis la connexion sécurisée | par connexion | connexion fermée, aucun repli | nouvelle connexion, nouvelle preuve |",
+    "constants": {
+      "LinkProofBytes": "5328",
+      "LinkProofTimeout": "10000000000"
+    }
+  },
+  {
     "row": "| file d'entrée REPO d'un pair | 4 Mio et 1024 trames (impl.) | par pair | lecture du flux suspendue | dès que la webview consomme |",
     "constants": {
       "RepoInputBytes": "4194304",

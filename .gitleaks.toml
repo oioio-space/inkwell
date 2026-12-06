@@ -27,6 +27,7 @@ regexes = ['''^\s*"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\.[a-z0-9]+": "[0-9a-f]{64}
 # implementation is checked against them. Allowed by exact path only; every other file is scanned as usual.
 # PQ1c (2026-12-06): protocol/vectors/hybrid.json carries test-only Ed25519 and ML-DSA-65 seeds, each derived from a
 # public name (SHA-256("inkwell/test/ml-dsa-65/" || name)), so any implementation can recompute its keys.
+# PQ1f (2026-12-06): protocol/vectors/linkproof.json, same test keys, plus public keys and test channel bindings.
 [[allowlists]]
 description = "published RFC 9180 and python-spake2 test vectors (public reference data)"
-paths = ['''^protocol/testdata/hpke-rfc9180-psk\.json$''', '''^protocol/testdata/spake2-python\.json$''', '''^third_party/gospake2/README\.md$''', '''^protocol/vectors/hybrid\.json$''']
+paths = ['''^protocol/testdata/hpke-rfc9180-psk\.json$''', '''^protocol/testdata/spake2-python\.json$''', '''^third_party/gospake2/README\.md$''', '''^protocol/vectors/hybrid\.json$''', '''^protocol/vectors/linkproof\.json$''']

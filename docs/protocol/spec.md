@@ -201,6 +201,7 @@ reste possible à la 1.0 sans changer le chemin d'import si le module est servi 
                   /inkwell/bulk/2.0.0 : blobs (WANT/SLICE/MISSING/BUSY, Bao, BLAKE3)
                   /inkwell/lobby/1.0.0 : une requête, une réponse (inconnus invités)
                   /inkwell/linkprobe/1.0.0 : sonde de perte d'une connexion QUIC (§8.5)
+                  /inkwell/linkproof/1.0.0 : preuve de lien hybride, avant tout autre flux (§8.8)
  L1  transport    libp2p : QUIC v1 ou TCP + yamux, TLS 1.3 et X25519MLKEM768 exigés (§1.4.3) ; relais circuit v2 ;
                   DCUtR ; mDNS « _inkwell._udp » ; contrôle de flux par flux et par connexion
  L0  identité     clé Ed25519 par appareil · PeerID · signatures à domaine séparé
@@ -2815,6 +2816,139 @@ S6 `CrossedIndependent`, S7 `OpeningNamed`, vivacité L3 `NeverStranded`, mutant
 (ouverture seulement sur un changement d'état du pair) et MC3 (connexion nommée seulement au retour de l'ouverture),
 trois témoins.
 
+### 8.8 `/inkwell/linkproof/1.0.0` : preuve de lien hybride (*proposé*, bloc PQ1f, [ADR 0049])
+
+TLS authentifie une connexion par la clé Ed25519 des deux bouts (§1.4.3, §17) : un adversaire quantique qui forge
+Ed25519 peut se tenir au milieu, présenter l'identité de l'un à l'autre et relayer. Chaque bout d'une connexion entre deux
+nœuds prouve donc, sous la signature composite du §3.5, qu'il détient sa clé ML-DSA-65 **et** qu'il est le bout TLS de
+**cette** connexion : il signe la liaison de canal `tls-exporter` de [RFC 9266], son rôle TLS et les deux identités.
+Un relais (deux connexions, deux exportateurs), un rejeu (une autre connexion), un reflet (la preuve de l'autre bout)
+ou une preuve sous une autre clé sont refusés. Modèle : [alloy/LinkProof.als](alloy/LinkProof.als) (§8.8.9).
+
+#### 8.8.1 Message
+
+```
+link_proof {
+  version  u8      = 1
+  sigalg   u8      §3.5 : 2, deuxième octet ; fixe la taille de key et de sig
+  role     u8      rôle TLS de l'émetteur : 1 client | 2 serveur
+  key      [1952]  la clé ML-DSA-65 de l'émetteur
+  sig      [3373]  signature composite (§3.5), domaine link-proof (ctx « inkwell/link-proof/v2 »)
+}                   5328 octets exactement avec sigalg 2
+M = role u8 || cb [32] || id_client [32] || id_serveur [32]
+```
+
+- `cb` est l'exportateur de la connexion selon [RFC 9266] : étiquette ASCII `EXPORTER-Channel-Binding`, contexte vide,
+  32 octets ([RFC 8446 §7.5]). `id_client` et `id_serveur` sont les clés Ed25519 que la poignée de main TLS de cette
+  connexion a authentifiées (les PeerID, §3.1), dans cet ordre quel que soit l'émetteur.
+- La clé composite de la vérification est `key || id_émetteur` (§3.5) : la moitié Ed25519 est l'identité TLS de
+  l'émetteur, la moitié ML-DSA la clé qu'il prouve détenir.
+- Le **rôle** est celui de la poignée de main TLS (client ou serveur, QUIC comme TCP et circuit), pas le sens de
+  l'appel libp2p : il est toujours distinct d'un bout à l'autre d'une même connexion, y compris après une montée en
+  direct (§8.6), où les deux bouts ont appelé.
+
+#### 8.8.2 Déroulement et machine à états
+
+- Une connexion entre deux **nœuds** (pas vers un relais circuit v2, qui ne parle aucun protocole `/inkwell/*`) est
+  prouvée avant tout autre protocole `/inkwell/*`. Le **client TLS** ouvre le flux `/inkwell/linkproof/1.0.0` dès la
+  connexion sécurisée (après le contrôle du groupe hybride, §1.4.3) ; chaque bout y écrit sa preuve aussitôt, sans
+  attendre celle de l'autre, lit celle de l'autre (5328 octets exactement), la vérifie (§8.8.3), puis ferme son côté.
+- Un nœud **NE DOIT** ouvrir aucun autre flux `/inkwell/*` sur une connexion avant d'avoir vérifié la preuve de son
+  pair. Un flux `/inkwell/*` reçu avant ce moment **n'est pas lu** : il attend la fin de la vérification (le pair a pu
+  finir la sienne plus tôt), puis est servi si elle réussit, ou disparaît avec la connexion sinon.
+- **Borne des flux tenus.** Leur nombre est celui que la limite de flux par pair et par sens permet déjà (§16.1, ligne
+  « flux par pair et par sens » : un par classe, salon 4), sans constante nouvelle ; un flux de plus est refusé comme
+  à l'ordinaire. Rien n'en est lu : ce qu'ils retiennent est ce que le contrôle de flux du transport laisse le pair
+  envoyer sans lecture, la **fenêtre initiale** de chaque flux, et sur QUIC au total la fenêtre initiale de la
+  connexion (§5.1, « Fenêtre de connexion » ; une fenêtre ne grandit qu'avec ce qui est lu), le tout pendant
+  `D_proof` au plus.
+- `D_proof` = 10 s depuis la connexion sécurisée : une preuve absente, incomplète ou non vérifiée à cette échéance
+  ferme la connexion.
+
+```
+client : sécurisée ──► ouvre le flux, écrit sa preuve ──► lit, vérifie ──► prouvée ──► autres flux /inkwell/*
+serveur : sécurisée ──► flux reçu, écrit sa preuve ─────► lit, vérifie ──► prouvée ──► sert les flux tenus en attente
+           tout échec (§8.8.3, §8.8.4), « na » ou D_proof ──► connexion fermée (aucun repli)
+```
+
+#### 8.8.3 Vérification (normatif)
+
+Le receveur, de rôle TLS `r`, accepte la preuve de son pair si et seulement si, dans cet ordre (§1.3, §5 de
+[README](README.md) : taille, forme, signature, droits) :
+
+1. elle fait 5328 octets, `version` = 1, `sigalg` = 2, `role` est l'autre rôle que `r` (`#lp-reflected`,
+   `#lp-role-zero`) ;
+2. la signature composite de `M`, recalculé avec **son propre** `cb` et les identités de **sa** connexion, vérifie sous
+   `key || id_pair` (§3.5, verdict exact) (`#lp-relay-other-exporter`, `#lp-replay-earlier-connection`,
+   `#lp-ids-swapped`, `#lp-other-peer`, `#lp-ed25519-of-other`) ;
+3. `key` est la clé attendue pour ce pair, quand il en a une :
+   - un pair qui est membre d'un projet hybride que le receveur détient : `liée(liste stockée, id_pair)` de ce projet
+     (§4.11.3), pour **chacun** de ces projets ; une seule différence suffit à refuser (`#lp-wrong-key`) ;
+   - l'hôte d'un salon que le receveur rejoint : la clé dont le ticket v2 épingle l'empreinte SHA-256 (§8.3, bloc
+     PQ1d2b) (`#lp-pin`, `#lp-pin-mismatch`) ;
+   - sinon (inconnu, appareil qui rejoint vu de l'hôte) : aucune ; la preuve établit seulement que le pair détient
+     `key`, et c'est cette clé, et nulle autre, que l'hôte inscrit dans l'Add qui l'admet (§4.11.2, PQ1d2b).
+
+La clé prouvée est attachée à la connexion ; les couches au-dessus (salon, liste des membres) la lisent là, jamais dans
+un message qu'elles reçoivent ensuite.
+
+#### 8.8.4 Erreurs et débit
+
+- Tout écart du §8.8.3 (taille, version, `sigalg` autre que 2, rôle, signature, clé) est une **violation** : la
+  connexion est fermée, l'échec compté et dit (« lien non prouvé »). Il n'y a **aucun repli** : pas de connexion
+  classique, pas de nouvel essai sur la même connexion ; le pair peut rappeler, et la nouvelle connexion se prouve à
+  nouveau (§8.6, IV-5 reprennent comme après toute fermeture).
+- Un second flux `/inkwell/linkproof/1.0.0` sur une même connexion est réinitialisé sans effet ; des octets au-delà
+  des 5328 de la preuve sont une violation.
+- Un pair qui ne connaît pas ce protocole (multistream-select répond `na` au client TLS) ferme la connexion **aussitôt**,
+  sans attendre `D_proof` : il n'y a rien à attendre, et aucun état ambigu ne reste.
+- Débit : une preuve par connexion et par bout ; les connexions non prouvées sont comptées comme des connexions non
+  vérifiées (§16.1) ; la vérification coûte environ 160 µs (ADR 0048).
+
+#### 8.8.5 Sécurité et confidentialité
+
+- **Menace** : les écrivains byzantins du §17, plus un adversaire quantique qui forge toute signature Ed25519 (donc
+  toute identité TLS) mais aucune ML-DSA-65 qu'il ne détient pas, et qui relaie, rejoue et renvoie les preuves.
+- **Relais** : l'adversaire au milieu termine deux connexions TLS, aux exportateurs différents ; la preuve d'un bout
+  honnête porte le sien, que l'autre bout ne retrouve pas. **Rejeu** : chaque connexion TLS 1.3 a son exportateur
+  (aucune reprise de session : §1.4.3). **Reflet** : le rôle de l'émetteur est signé. **Autre clé** : un adversaire
+  au bout d'une connexion signe correctement sous sa propre clé ML-DSA, que la règle 3 refuse dès qu'une clé est
+  attendue (propriété `NoImpersonation`, §8.8.9).
+- **Résiduels** : (1) tant que les listes restent classiques (jusqu'à PQ1d2c), aucune clé n'est attendue pour un
+  membre : la preuve établit la possession, pas l'appartenance, et un adversaire quantique peut encore se présenter
+  comme un membre à un pair qui ne l'attend sous aucune clé ; (2) un inconnu n'a pas de clé attendue : la preuve ne dit
+  pas qui il est, seulement que la clé qu'il présente est la sienne et celle de cette connexion ; (3) la sécurité
+  repose aussi sur l'échange de clés hybride (§1.4.3) : la preuve lie un canal qu'un adversaire quantique ne lit pas.
+- **Confidentialité** : la clé ML-DSA-65 est publique comme le PeerID et voyage dans les ops qui admettent l'appareil
+  (§4.11) ; la montrer à un pair qui se connecte ne relie rien de plus que le PeerID déjà.
+
+#### 8.8.6 Compatibilité
+
+Identifiant `/inkwell/linkproof/1.0.0`, négocié par multistream-select à l'intérieur du canal chiffré (§1.4.3) ; une
+version future aura un nouvel identifiant. La preuve est exigée, sans capacité optionnelle ni repli (une règle de
+sécurité ne se négocie pas, §5.4) : aucune version publiée ne se synchronise, et tous les appareils passent ensemble
+(PQ1b, PQ1e l'ont déjà fait). Un `sigalg` non attribué ne prouve rien : la connexion est fermée (`#lp-sigalg-unknown`).
+
+#### 8.8.7 Bornes
+
+5328 octets par preuve, `D_proof` = 10 s (§16.1, ligne « preuve de lien »).
+
+#### 8.8.8 Conformité
+
+`linkproof.json` (`proposed`), décodeur `link_proof+verify` : entrée la preuve ; `context` : `cb_hex` (l'exportateur
+du receveur), `client_hex` et `server_hex` (les identités TLS), `verifier_role` (`client` ou `server` : le rôle du
+receveur), et, quand une clé est attendue, `expected_key_hex` (la clé ML-DSA-65 liée) ou `expected_key_sha256` (une
+épingle de ticket) ; `verdict` accept ou reject. Exécuteur de référence indépendant du générateur :
+`protocol/cmd/vectors/linkproof_test.go` (`TestLinkProofVectors`). Le décodeur est fuzzé ; la porte du bloc passe ces
+vecteurs en `enforce`.
+
+#### 8.8.9 Modèle
+
+[alloy/LinkProof.als](alloy/LinkProof.als) (portée 4, `mise run alloy`) : `NoImpersonation` (une preuve qu'un bout
+honnête accepte vient du vrai bout de la connexion, l'appareil dont l'identité est présentée) ; explorations
+`HonestPair`, `RelayRefused`. Mutants (`scripts/alloy_check.py`, chacun pris) : exportateur non vérifié (relais) ;
+toute connexion entre les mêmes identités (rejeu) ; rôle non vérifié (reflet) ; clé non comparée à la clé attendue.
+
 ## 9. Couche dépôt : messages automerge-repo
 
 ### 9.1 Contenu
@@ -3297,6 +3431,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | trame vrac | 1 065 005 o | — | violation | Tenu |
 | salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; un Welcome par pair toutes les 2 s ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |
 | HELLO | 1024 o ; 10 s | — | GOAWAY | Tenu |
+| preuve de lien (§8.8) | 5328 o par preuve, une par bout et par connexion ; 10 s depuis la connexion sécurisée | par connexion | connexion fermée, aucun repli | nouvelle connexion, nouvelle preuve |
 | file d'entrée REPO d'un pair | 4 Mio et 1024 trames (impl.) | par pair | lecture du flux suspendue | dès que la webview consomme |
 | file d'entrée CONTROL d'un pair | 512 Kio (impl.) | par pair | lecture suspendue **seulement** le temps que l'acteur `Wiring` traite (CPU et disque locaux) ; jamais à cause du réseau ni de la webview — « toujours lu » au sens de §5.1 (a) | immédiate |
 | flux annulés en attente de RESET_STREAM | 1 par session ; 10 s | par session | GOAWAY PROTOCOL_VIOLATION, session fermée | reconnexion |
@@ -3500,7 +3635,7 @@ PROTOCOL_VIOLATION.
 ### 20.4 Domaines de signature
 
 `trust-op` (§4.1, §4.2) · `attest` (§4.3) · `policy-op` (§4.4) · `final-ack` (§4.5) ·
-`listing-op` (§4.6) · `change` (§4.7) · réservés : `actor`, `recovery`. Un domaine ne contient
+`listing-op` (§4.6) · `change` (§4.7) · `link-proof` (§8.8) · réservés : `actor`, `recovery`. Un domaine ne contient
 ni `/` ni octet nul. Avec `sigalg` 2 (§3.5), le domaine `d` donne le contexte `"inkwell/" || d || "/v2"` de la
 signature composite ; avec Ed25519 seul, le préfixe `"inkwell/" || d || "/v1" || 0x00` du §3.3. (Les dérivations BLAKE3 `inkwell/doc/v1` et `inkwell/actor/v2` ne sont
 pas des domaines de signature.)
@@ -3616,7 +3751,8 @@ ignorer l'objet (§1.4.2).
   `linkprobe_responder`, `linkprobe_host`, `linkprobe_pto`, `linkprobe_level` (`linkprobe.json`, portée `transport`),
   `file_genesis`, `index_genesis` (`filegenesis.json`, §4.10.1), `invite_v2_code`, `invite_v2_pake`, `invite_v2_transcript`,
   `invite_v2_version`, `invite_v2_key`, `invite_v2_sealed`, `invite_v2_end` (`invite.json`, §8.4.8,
-  portée `transport`), `composite_signature`, `trust_op_v3+verify`, `trust_list` (`hybrid.json`, §4.11.8).
+  portée `transport`), `composite_signature`, `trust_op_v3+verify`, `trust_list` (`hybrid.json`, §4.11.8),
+  `link_proof+verify` (`linkproof.json`, §8.8.8, portée `transport`).
 - **Matrice de compatibilité** (N14) : `compat.json` (session) et `repo.json#compat-*`
   (couche dépôt) disent ce qu'un décodeur 2.0 fait d'octets d'une mineure future ou d'une
   autre majeure (extension ignorée, « à comprendre » refusé, rétrogradation détectée, GREASE
@@ -3726,6 +3862,8 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [RFC 9368]: https://www.rfc-editor.org/rfc/rfc9368
 [RFC 10024]: https://www.rfc-editor.org/rfc/rfc10024.html
 [RFC 10073]: https://www.rfc-editor.org/rfc/rfc10073.html
+[RFC 8446 §7.5]: https://www.rfc-editor.org/rfc/rfc8446#section-7.5
+[RFC 9266]: https://www.rfc-editor.org/rfc/rfc9266
 [RFC 10073 §3.1, §9.3]: https://www.rfc-editor.org/rfc/rfc10073.html#section-9.3
 [RFC 10073 §3.2]: https://www.rfc-editor.org/rfc/rfc10073.html#section-3.2
 [RFC 10073 §4.1]: https://www.rfc-editor.org/rfc/rfc10073.html#section-4.1
@@ -3774,6 +3912,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [ADR 0031]: ../adr/0031-frontiere-admission-chaines-documents.md
 [ADR 0032]: ../adr/0032-canal-invitation-wormhole.md
 [ADR 0048]: ../adr/0048-hybrid-signatures-and-key-binding.md
+[ADR 0049]: ../adr/0049-link-proof.md
 [ADR 0034]: ../adr/0034-protocole-unifie.md
 [ADR 0036]: ../adr/0036-link-probe.md
 [ADR 0045]: ../adr/0045-direct-upgrade-retry.md

@@ -762,3 +762,15 @@ ses listes v1 jusqu'à PQ1d2c.
 | Attestation | attestation v2 (`sigalg` 2, domaine attest), vérifiée sous `liée(liste stockée, signer)` ; une attestation v1 sur une liste hybride est refusée sans sanction | §4.12 |
 | Vecteurs | les 36 cas de `hybrid.json` et les 17 de `attest_v2.json` exigés dès l'étape 3 (exécuteur de conformité Go) | §4.11.8, §4.12 |
 | Preuves | tests nommés, deux propriétés rapid (pli inchangé face à la v1 ; propriétés de `KeyBinding.als`), trois cibles de fuzz, mutants T1-T13 et R1-R3, gremlins ; porte `gates/PQ1d2a.toml` | §4.11.9 |
+
+# Bloc PQ1f : preuve de lien hybride (2026-12-06, proposé)
+
+Suite du plan PQ1 ([2026-12-05-pq1-post-quantum.md](../plans/2026-12-05-pq1-post-quantum.md), tranche PQ1f, avancée
+avant la moitié inkwell de PQ1d2b) ; [ADR 0049](../adr/0049-link-proof.md).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un lien n'est authentifié que par Ed25519 : un adversaire quantique relaie entre deux pairs | chaque bout prouve, sur `/inkwell/linkproof/1.0.0` avant tout autre flux `/inkwell/*`, sa clé ML-DSA-65 et la connexion : signature composite de role ‖ liaison `tls-exporter` (RFC 9266) ‖ id_client ‖ id_serveur, domaine `link-proof` | §8.8 |
+| La clé prouvée doit servir | comparée à la clé liée (listes hybrides, PQ1d2c) ou à l'épingle du ticket v2 (hôte du salon, PQ1d2b) ; sinon possession seulement | §8.8.3 |
+| Échec | connexion fermée, aucun repli ; 10 s ; 5328 o par preuve | §8.8.4, §16.1 |
+| Preuves | modèle `alloy/LinkProof.als` (mutants relais, rejeu, reflet, autre clé) ; vecteurs `linkproof.json` (17 cas, exécuteur indépendant) | §8.8.8, §8.8.9 |
