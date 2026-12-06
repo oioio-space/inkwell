@@ -8,7 +8,6 @@ package p2p_test
 import (
 	"errors"
 	"io"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -267,7 +266,7 @@ func TestSyncOrder(t *testing.T) {
 			s1 := mustAck(t, sc.raw, sc.bID)
 			defer func() { _ = s1.Reset() }()
 			time.Sleep(time.Second)
-			before := runtime.NumGoroutine()
+			before := bubbleGoroutines(t)
 			for i := range 50 {
 				s, err := openAcked(t, sc.raw, sc.bID)
 				for isBusy(err) { // the previous one has not left yet: retry, as an opener would
@@ -288,7 +287,7 @@ func TestSyncOrder(t *testing.T) {
 			}
 			within(t, time.Second, func() bool { return sc.places() == 1 }, pu1bKept+": the failed streams kept places")
 			time.Sleep(time.Second)
-			if after := runtime.NumGoroutine(); after > before+8 {
+			if after := bubbleGoroutines(t); after > before+8 {
 				t.Errorf("%s: %d goroutines after 50 failed streams, %d before", pu1bKept, after, before)
 			}
 		})
@@ -454,7 +453,7 @@ func TestSyncOrder(t *testing.T) {
 			}
 			expectUp(t, a, b)
 			ra, rb := record(t, a), record(t, b)
-			before := runtime.NumGoroutine()
+			before := bubbleGoroutines(t)
 			_ = a.Host().Network().ClosePeer(libp2pID(t, b))
 			within(t, 10*time.Second, func() bool {
 				return len(ra.of(transport.PeerDown, b.Local())) == 1 && len(rb.of(transport.PeerDown, a.Local())) == 1
@@ -494,7 +493,7 @@ func TestSyncOrder(t *testing.T) {
 				t.Errorf("%d PeerDown in all, want one per side", n)
 			}
 			time.Sleep(time.Second)
-			if after := runtime.NumGoroutine(); after > before+8 {
+			if after := bubbleGoroutines(t); after > before+8 {
 				t.Errorf("%s: %d goroutines after the generation change, %d before", pu1bKept, after, before)
 			}
 		})

@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -916,12 +915,12 @@ func TestInboundLifecycle(t *testing.T) {
 					head := sc.open(t)
 					defer func() { _ = head.Reset() }()
 					time.Sleep(time.Second)
-					before := runtime.NumGoroutine()
+					before := bubbleGoroutines(t)
 					s := sc.open(t)
 					defer func() { _ = s.Reset() }()
 					frames(t, s, []byte("w"))
 					time.Sleep(time.Second)
-					if after := runtime.NumGoroutine(); after > before+1 {
+					if after := bubbleGoroutines(t); after > before+1 {
 						t.Fatalf("%s: a waiting stream added %d goroutines", pu1cKept, after-before)
 					}
 				})
@@ -990,7 +989,7 @@ func TestInboundLifecycle(t *testing.T) {
 					head := sc.open(t)
 					defer func() { _ = head.Reset() }()
 					time.Sleep(time.Second)
-					before, base := runtime.NumGoroutine(), sc.b.BufferedBytes(ln.name)
+					before, base := bubbleGoroutines(t), sc.b.BufferedBytes(ln.name)
 					for i := range 50 {
 						s, err := openAckedOn(t, sc.raw, sc.bID, sc.proto)
 						for isBusy(err) {
@@ -1011,7 +1010,7 @@ func TestInboundLifecycle(t *testing.T) {
 					}
 					within(t, time.Second, func() bool { return sc.places() == 1 }, pu1cKept+": the flooded streams kept places")
 					time.Sleep(time.Second)
-					if after := runtime.NumGoroutine(); after > before+8 {
+					if after := bubbleGoroutines(t); after > before+8 {
 						t.Errorf("%s: %d goroutines after the floods, %d before", pu1cKept, after, before)
 					}
 					if got := sc.b.BufferedBytes(ln.name); got != base {
