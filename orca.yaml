@@ -1,0 +1,5 @@
+# Orca (https://orca.dev/docs/model/orca-yaml): a new Orca worktree is prepared like one made by scripts/worktree.sh
+# (block ORC1): mise trusted, the primary checkout's API keys linked, sidecars, tools, frontend packages, bindings.
+scripts:
+  setup: |
+    "$ORCA_WORKTREE_PATH/scripts/worktree-prepare.sh" "$ORCA_WORKTREE_PATH" "$ORCA_ROOT_PATH"

@@ -95,8 +95,10 @@ worktrees under `~/orca/workspaces/inkwell/`. Other families reach it through op
 - `~/.config/opencode/opencode.json` maps `provider.google.options.apiKey` to `{env:GEMINI_API_KEY}` and declares the
   current Gemini model ids opencode's catalogue lacks (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, …); the dead
   `gortex` MCP entry is disabled (gortex removed 2026-11-13).
-- An Orca worktree is not made by `scripts/worktree.sh`: before use, `mise trust mise.toml`, link the main tree's
-  `mise.local.toml` (checked ignored), trust it, then `mise run sidecar:fetch` and the frontend steps of that script.
+- A new Orca worktree is prepared by `orca.yaml` (`scripts.setup`) with `scripts/worktree-prepare.sh`, the same
+  steps as `scripts/worktree.sh` (mise trusted, keys linked, sidecars, tools, frontend). Orca may start an agent
+  before setup ends, so `~/.config/mise/config.toml` also lists `~/orca/workspaces/inkwell` in `trusted_config_paths`
+  (without it Claude's SessionStart hook failed on the untrusted `mise.toml`, 2026-12-06).
 - Measured on 2026-12-06 (`opencode run -m <model> … </dev/null`; without `</dev/null` `opencode run` waits on stdin):
   OpenRouter free and `google/gemini-3.5-flash-lite` answer in 2–3 s; `gemini-3.8-flash` hung on Google's 503
   « high demand »; Gemini Pro is 429 on the free key; Groq's free tier caps input at 7,000 tokens a minute, below
