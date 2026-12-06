@@ -33,6 +33,9 @@ Sources: the CLI's own guides (`orca skills get orchestration`, `orca skills get
   Codex reads the failed run and reports cause and proposed fix, without editing.
 - `deferred obligations` [ORC1]: weekly; precheck `scripts/orca/deferred-overdue.sh` (exit 0 only when
   `scripts/gate.py --deferred` fails); Codex lists the overdue obligations and the block each belongs to.
+- `resource precheck` [ORC1]: hourly; Codex reports and removes only leftover test folders from finished runs
+  (no live process uses them, checked with `pgrep`); never a worktree or ignored file without the check in
+  `CLAUDE.md` « Pièges connus ».
 
 ## Verdict (before R1)
 
