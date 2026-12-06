@@ -334,3 +334,8 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   complexe (encore 4 points bloquants après une refonte). Choix : toutes les listes signées en double (classique +
   post-quantique) dès la genèse, les listes et opérations seulement classiques refusées ; aucune version n'est publiée,
   les projets de test sont recréés (contenu réimportable). Mise en œuvre : PQ1c refait sur ce principe (ADR 0048).
+- **2026-12-06, 19:13 — Envoi des modifications aux auteurs des autres bibliothèques.** « Pour les auteurs des autres
+  bibliothèques, on peut leur envoyer des modifs. » Les propositions préparées sous UP1 (wormhole-william : serveur de
+  test qui plante sur un client parti ; go-libp2p : fenêtres de réception QUIC de PU1c ; blake3/bao : extraction de
+  plage partielle) partent en contributions (correctif, test, texte) ; chacune est relue avant envoi et la liste de ce
+  qui est parti est donnée à l'utilisatrice. Remplace « préparer, ne jamais envoyer » du 2026-12-04 pour ces envois.
