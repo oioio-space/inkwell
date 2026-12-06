@@ -110,6 +110,10 @@ chaque bloc selon la définition de « fini » → démontrer le critère de sor
   et entrelacée (règle 8) ; **outillage** sur gain démontré seulement (faux verdict mesuré, ou ≥ 2 h par semaine
   gagnées), ≤ 20 % des commits de la semaine (règle 12).
 
+**Orca (décision de l'utilisatrice, 2026-12-07) :** blocs, agents et vérifications passent par Orca (Run par bloc,
+workers, worktrees préparés par `orca.yaml`, automatisations à précondition), sans changer aucune règle de ce
+fichier : correspondance et bilan dans `docs/plans/2026-12-07-orc1-orca-method.md`.
+
 **Définition de « fini » d'un bloc (règle unique, quel que soit le modèle) :** bloc = lot, étape du protocole ou lot
 d'outillage ; dans cet ordre, que `mise run done -- <bloc>` (`scripts/block_done.py`) vérifie (étapes 1 à 8) :
 1. **Spécifier d'abord, en exécutable**, selon le niveau de rigueur : vecteurs (`protocol/vectors`), modèles TLA+

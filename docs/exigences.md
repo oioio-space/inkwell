@@ -119,6 +119,7 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | W95 | 2026-12-06 | Pouvoir, en option et sans obligation, garder les clés de l'appareil dans le coffre de clés du système (plutôt que dans un fichier du profil) | bloc KR1 (`PROGRESS.md`, après R1, avec PL1) ; mécanisme `internal/identity` ; choix dans les Préférences | 📋 à faire |
 | W96 | 2026-12-06 | Travailler dans Orca et y brancher Gemini, OpenRouter et les autres fournisseurs | bloc ORC1 (`PROGRESS.md`, outillage) ; `docs/executors.md` « Orca » | 🔨 branché et mesuré le 2026-12-06 (OpenRouter, Gemini par clé, via opencode) ; reste : bilan de l'essai |
 | W97 | 2026-12-07 | Paramétrer aussi Codex dans Orca | bloc ORC1 (`PROGRESS.md`) ; `docs/executors.md` « Codex » | ✅ fait le 2026-12-07 (connexion ChatGPT, lancement par `orca agent launch` vérifié) |
+| W98 | 2026-12-07 | Utiliser Orca à 100 % et continuer le projet avec toutes ses possibilités | bloc ORC1 (`PROGRESS.md`) ; `docs/plans/2026-12-07-orc1-orca-method.md` ; `CLAUDE.md` « Orca » | 🔨 méthode écrite, automatisations créées ; reste : appliquer aux blocs suivants, bilan avant R1 |
 | W13 | 2026-10-25 | Noter toutes les demandes pour les reprendre | ce registre | ✅ |
 
 ## Réseau, droits, sécurité
