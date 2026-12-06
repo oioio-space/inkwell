@@ -110,7 +110,8 @@ ignorables sont comptées.
   change l'octet de version, et le suffixe de domaine si la signature couvre autre chose.
 - **Toujours lisible** : une implémentation lit et vérifie toutes les versions d'objet définies
   jusqu'à la sienne, pour toujours (un projet en dépend : son identifiant est l'empreinte de sa
-  genèse). Le retrait d'une version n'arrête que son **émission**.
+  genèse). Exception, décidée par l'utilisatrice le 2026-12-06 : les versions 1 et 2 de l'op de membre et la
+  version 1 de l'attestation sont refusées, toute liste étant hybride dès sa genèse (§4.11.7). Le retrait d'une version n'arrête que son **émission**.
 - **Récent → ancien** : une version d'objet nouvelle n'est émise ou relayée qu'aux pairs dont
   l'ensemble effectif contient sa capacité. Si elle change un pli (liste, décisions, ensemble
   admis), elle n'est émise qu'une fois que la décision d'admin `format = <mineure>` (§20.5)
@@ -277,6 +278,57 @@ le verdict indépendant du choix cofacteur / sans cofacteur pour la clé.
 | blob | BLAKE3-256, arbre Bao à groupes de 16 Kio | contenu |
 
 Le `ProjectID` est le SHA-256 de l'encodage de l'op de genèse (§4.1). Il ne change jamais.
+
+### 3.5 Signatures hybrides et agilité (*proposé*, bloc PQ1c, [ADR 0048])
+
+- **Registre `sigalg`** (§20.10) : `0` réservé ; `1` Ed25519 seul (§3.3), l'algorithme implicite des objets v1 et v2,
+  jamais écrit dans un octet `sigalg` ; `2` composite ML-DSA-65 + Ed25519 de [RFC 10073]
+  (`COMPSIG-MLDSA65-Ed25519-SHA512`, OID 1.3.6.1.5.5.7.6.48) ; `3`–`127` à attribuer par une mineure, avec la décision
+  `format` (§1.4.4) ; `128`–`255` réservés à une majeure.
+- **Où il vit.** Un objet signé d'une version nouvelle (op v3 §4.11.1, attestation v2 §4.12) porte
+  `sigalg u8` en deuxième octet, juste après sa version, **dans les octets signés** : le retirer ou le changer invalide la signature, si bien qu'un tiers ne peut
+  pas faire lire un objet sous un algorithme plus faible ([RFC 7696] §2.4, identifiant d'algorithme protégé). La
+  longueur de `sig` est fixée par `sigalg` : 3373 octets pour `2`. Un tel objet avec `sigalg` 0 ou 1 est **mal formé**
+  (refus : un objet de version nouvelle n'a pas de chemin classique) ; avec un `sigalg` non attribué, il est **ignoré
+  sans sanction** comme une version inconnue (§1.4.2), compté et dit, jamais vérifié sous un autre algorithme
+  (`hybrid.json#opv3-sigalg-0`, `#opv3-sigalg-1`, `#opv3-sigalg-unknown`).
+- **Clé composite** ([RFC 10073 §4.1]) : `pk = mldsa_pk [1952] || ed25519_pk [32]`. La moitié Ed25519 est la clé
+  d'identité de l'appareil (§3.1, son PeerID) ; la moitié ML-DSA-65 ([FIPS 204], catégorie 3) est la clé **liée** à
+  cette identité, inscrite dans l'op qui admet l'appareil (§4.11.2). Tout octet-chaîne de 1952 octets se décode en clé ML-DSA-65 (FIPS 204, algorithme 23) ; la
+  moitié Ed25519 **DOIT** être valide (§3.2, `#composite-small-order-ed25519`) ; l'ordre des moitiés est celui-là
+  (`#composite-key-swapped`).
+- **Signer** `M` dans le domaine `d` (§20.4) avec `sigalg` 2 : `ctx = "inkwell/" || d || "/v2"` (ASCII, au plus 255
+  octets) ; `M' = Prefix || Label || len(ctx) u8 || ctx || SHA-512(M)`, où `Prefix` est l'ASCII
+  « CompositeAlgorithmSignatures2025 » et `Label` l'ASCII « COMPSIG-MLDSA65-Ed25519-SHA512 » ;
+  `sig = ML-DSA-65.Sign(mldsa_sk, M', contexte = Label) [3309] || Ed25519.Sign(ed_sk, M') [64]` ([RFC 10073 §3.2]).
+  `M` est le message du domaine, celui que la version 1 signe après son préfixe (pour `trust-op` : `ProjectID || op sans
+  sig`, §4.11.3). La moitié ML-DSA **PEUT** être déterministe ou « hedged » (FIPS 204 §3.4) : le vérificateur ne les
+  distingue pas. L'empreinte d'un objet couvre sa signature, donc deux signatures d'un même contenu font deux objets
+  (comme en version 1).
+- **Verdict exact** (`sigalg` 2 ; un désaccord sur une signature est un désaccord sur la liste). La signature `sig` de
+  `M` par `pk` dans le domaine `d` est acceptée si et seulement si : (a) `len(sig) = 3373` et `len(pk) = 1984`
+  (`#composite-short`, `#composite-long`) ; (b) la moitié Ed25519 de `pk` est valide (§3.2) ; (c)
+  `ML-DSA-65.Verify(mldsa_pk, M', sig[0:3309], contexte = Label)` réussit (FIPS 204, algorithme 3, contrôles de norme et
+  d'indices compris ; `#composite-mldsa-flipped`, `#composite-mldsa-without-label`) ; (d) `sig[3309:3373]` est une
+  signature de `M'` par la moitié Ed25519 selon le verdict exact du §3.3, appliqué à `M'` tel quel, sans le préfixe
+  `"inkwell/" || d || "/v1" || 0x00` des signatures v1 (`#composite-ed25519-flipped`,
+  `#composite-ed25519-noncanonical-s`). Les deux moitiés **DOIVENT** vérifier ; l'ordre des contrôles est libre (aucun
+  secret n'y est en jeu). Une signature d'un domaine ne vérifie jamais pour un autre (`#composite-other-domain`). Les
+  deux cas de l'annexe E de [RFC 10073] (`id-MLDSA65-Ed25519-SHA512`) sont `#composite-rfc10073-e` et
+  `#composite-rfc10073-e-ctx`.
+- **Réutilisation de la clé Ed25519** (écart assumé à [RFC 10073 §3.1, §9.3], qui interdit de réutiliser une clé
+  composante). La moitié Ed25519 est la clé d'identité, qui signe aussi les objets v1 et v2 (`"inkwell/" || d || "/v1"
+  || 0x00 || …`, §3.3) et le certificat TLS de libp2p (`"libp2p-tls-handshake:" || …`). Aucun de ces trois préfixes,
+  `"inkwell/"`, `"libp2p-tls-handshake:"` et `Prefix`, n'est préfixe d'un autre : une signature Ed25519 de l'une de ces
+  familles ne vérifie jamais pour une autre ([RFC 10073 §9.4]). Retirer la moitié ML-DSA (« stripping ») ne laisse
+  qu'une signature Ed25519 de `M'`, preuve de la composite d'origine (`#composite-ed25519-half-over-m-prime`) qu'aucun
+  vérificateur d'inkwell n'accepte comme signature v1 (`#composite-ed25519-half-not-v1`) ; et une liste n'accepte que
+  des ops composites (R-0, §4.11.3). Raison de l'écart : l'identité reste la clé Ed25519 (PeerID,
+  rang, liste ; [ADR 0048], option D5 du plan PQ1).
+- **Objets proposés.** `policy-op`, `final-ack`, `listing-op`, le tuple d'auteur et la preuve d'équivoque (§4.4 à §4.8)
+  ne sont pas encore émis : ils naîtront avec `sigalg u8 || sig` à la place de `sig [64]`, sans version classique ;
+  leur forme exacte (dont une signature composite par lot de tuples d'auteur, plan PQ1) est fixée avec leur
+  implémentation.
 
 ## 4. Objets signés
 
@@ -627,6 +679,203 @@ d'un fichier à venir).
   - porte `gates/ED1.toml`.
 - **À l'étape 8**, l'exception G12 de la genèse de fichier (ADR 0047 §4) s'ajoute à celles de G et de `past(L_d)`.
 
+### 4.11 Liste des membres hybride, version 3 (*proposé*, bloc PQ1c, [ADR 0048])
+
+Décision de l'utilisatrice (2026-12-06) : **aucun mélange**. Toute liste est hybride dès sa genèse ; une op ou une liste
+classique (versions 1 et 2, §4.1-§4.2) est refusée (rupture de format : aucune version publiée ne se synchronise, les
+projets d'essai se recréent). L'identité d'un appareil est sa clé Ed25519 (son PeerID, §3.1) **et** sa clé ML-DSA-65 ;
+les deux voyagent dans l'op qui l'admet — la genèse pour le créateur, un Add pour les autres — et cette op, signée par
+l'admin qui admet, les lie. Le pli du §4.9 est inchangé : il porte sur les ops v3 comme sur les v1. Modèle :
+[alloy/KeyBinding.als](alloy/KeyBinding.als) (§4.11.9).
+
+#### 4.11.1 Format
+
+```
+op_v3 {
+  version        u8      = 3
+  sigalg         u8      §3.5 : 2 (lu en deuxième : un sigalg inconnu fait ignorer l'op sans rien lire d'autre)
+  kind           u8      1 Genesis | 2 Add | 3 SetRole | 4 Remove | 5 Suspend | 6 Resume
+  role           u8      comme v1
+  lamport        u64     comme v1 (0 pour Genesis ; sinon exactement 1 + max(lamport des parents))
+  author         [32]    clé Ed25519 valide (§3.2)
+  subject        [32]    clé Ed25519 valide ; Genesis : = author
+  person         [32]    comme v1
+  name           str16   UTF-8, ≤ 128 octets
+  root_url       str16   UTF-8, ≤ 512 octets ; Genesis seulement, vide sinon
+  nprev          u8      ≤ 64 ; prev [32] × nprev, strictement croissants ; Genesis : 0 ; sinon ≥ 1
+  nseen          u8      ≤ 64 ; seen [32] × nseen, strictement croissants (sens du §4.2 ; peut être vide)
+  nseen_listing  u8      ≤ 64 ; seen_listing [32] × nseen_listing, strictement croissants (peut être vide)
+  nkey           u16     Genesis et Add : la taille de clé de sigalg (1952 pour 2) ; sinon 0
+  key            [nkey]  Genesis et Add : la clé ML-DSA-65 du sujet
+  sig            [3373]  longueur fixée par sigalg
+}                         taille totale ≤ 16 384 octets
+```
+
+- Contraintes par `kind` : celles du §4.1 ; **Genesis** : `author = subject`, `role = 3`, `person = 0`, `lamport = 0`,
+  `nprev = nseen = nseen_listing = 0`. Toute op autre que la genèse : `root_url` vide, `nprev ≥ 1`, `lamport ≥ 1`.
+  `nkey` vaut la taille de clé de `sigalg` pour Genesis et Add (`hybrid.json#opv3-genesis-without-key`,
+  `#opv3-add-without-key`, `#opv3-add-key-length`), 0 sinon (`#opv3-key-on-setrole`) ; `root_url` non vide hors
+  genèse : refus (`#opv3-root-url-on-add`) ; un `kind` hors de 1 à 6 : refus (`#opv3-kind-7`). L'ancien rôle de la
+  version 2 (`seen`, `seen_listing`, obligatoires pour une coupe, une suspension ou une sortie) passe à la version 3 :
+  ces listes y sont toujours présentes : le décodeur accepte des listes vides, mais l'émetteur d'une coupe, d'une
+  suspension ou d'une sortie **DOIT** y mettre ses frontières, non vides, comme en version 2.
+- Tailles : un Add fait au plus 11 714 octets (nom de 128 octets, trois listes pleines, clé portée), environ 5,5 Kio à
+  un parent ; une autre op au plus 9762 octets, environ 3,5 Kio à un parent ; une genèse 5442 octets plus son titre et
+  sa racine. La borne de 16 384 octets (§16) laisse la place d'une clé et d'une signature plus grandes d'un `sigalg`
+  futur.
+- Décodage (§1.3) : `version`, puis `sigalg` ; 0 ou 1 : refus ; non attribué : l'op est ignorée sans sanction après le
+  seul contrôle de la taille totale (`#opv3-sigalg-0`, `#opv3-sigalg-1`, `#opv3-sigalg-unknown`) ; puis les champs dans
+  l'ordre, chaque longueur annoncée bornée par les octets restants avant toute allocation (`#opv3-nkey-huge`), aucun
+  octet de trop (`#opv3-trailing`). Une op de version 1 ou 2 est refusée (`#op-v1-refused`).
+- Empreinte : SHA-256 de l'encodage complet (§3.4) ; le `ProjectID` est l'empreinte de la genèse v3.
+
+#### 4.11.2 Signature et clé liée
+
+- Domaine `trust-op` (§3.5), `ctx = "inkwell/trust-op/v2"`, `M = ProjectID || op sans sig` ; la genèse est signée avec
+  un `ProjectID` de 32 zéros, sous sa propre clé portée : `key || author` (`#opv3-genesis`).
+- La **clé liée** d'un appareil `K` est la clé ML-DSA-65 que portent ses admissions debout (la genèse si `K` est le
+  créateur, ses Add ; définition exacte au §4.11.3) ; toute autre op de `K` est signée sous `liée || K` (`#opv3-add`,
+  `#opv3-add-wrong-author-key`).
+  La moitié Ed25519 porte sur `M'`, jamais sur les octets v1 (`#opv3-ed25519-half-v1`).
+- Pas de preuve de possession dans l'Add : la clé du nouvel appareil vient de sa demande au salon (§8.2), qui passe par
+  un lien chiffré par l'échange hybride (§1.4.3) mais authentifié par Ed25519 ; PQ1e ne scelle que le ticket, de l'hôte
+  vers celui qui rejoint, pas cette demande. L'admin qui admet répond de la clé comme du rôle. Une preuve signée par
+  l'appareil n'ajouterait rien face à un faussaire d'Ed25519, qui la produirait sous sa propre clé ML-DSA ; la parade
+  est d'authentifier l'hôte en post-quantique : PQ1d2 épingle SHA-256 de la clé ML-DSA de l'hôte dans le ticket v2, et
+  PQ1f authentifie les liens (résiduel du §4.11.6 d'ici là).
+
+#### 4.11.3 Règles (normatif)
+
+Décidées sur l'op et ses ancêtres stockés, comme le stockage du §4.1 (même verdict partout) ; une op refusée n'est ni
+stockée ni relayée, sans sanction (§6.1) :
+
+- **R-0, hybride seulement.** Toute op d'une liste est une op v3 signée en composite (`sigalg` ≥ 2) ; une op v1 ou v2,
+  même bien signée par un admin, est mal formée (`#op-v1-refused`, `#list-classical-refused` ; traitement au §4.11.5).
+- **Clé liée** (définition normative). Pour un ensemble d'ops `S` et une clé d'identité `K`, `liée(S, K)` est la clé
+  ML-DSA que portent les admissions de `K` dans `S` (sa genèse s'il est le créateur, ses Add) qui sont **debout dans
+  `S`** (§4.9 règle 3 évaluée sur `S`) et qu'aucun Remove de `K` debout dans `S` ne suit ; si ces admissions portent
+  toutes la même clé, c'est elle ; s'il n'y en a aucune, ou plusieurs différentes, `liée(S, K)` n'existe pas. Pour une
+  op `o`, `S` est son passé causal ; pour la liste courante (attestations §4.12, vecteurs), `S` est la liste stockée.
+- **K-1, sous la clé liée.** Une op autre que la genèse est vérifiée sous `liée(passé(o), auteur)` ; si elle n'existe
+  pas, l'op est refusée (`#list-hybrid` : une op « de B » sous une autre clé ; `#list-conflicting-admissions` : une op de
+  C qui voit deux admissions de C aux clés différentes). L'Add d'un admin retiré, qui n'est pas debout dans le passé de
+  l'op, ne lie rien, et un admin retiré n'a plus de clé liée (`#list-removed-admin-binds-nothing`).
+- **K-2, une clé par appareil.** Un Add de `K` qui porte une autre clé que `liée(passé(add), K)`, quand elle existe, est
+  refusé ; avec la même clé, il est valable (`#list-one-key-per-device`). Un Remove de `K` debout efface la clé liée :
+  `K` peut être admis de nouveau, sous le même PeerID, avec une nouvelle clé ML-DSA (`#list-readmitted-new-key`).
+- Un SetRole de `K` exige `liée(passé(op), K)` : aucun membre sans clé (`#list-hybrid`).
+- Le reste du stockage est celui du §4.1 (parents connus, Lamport exact, auteur qui a reçu le rôle admin dans son passé
+  causal), et l'effet est le pli du §4.9, inchangé. Il n'y a ni liaison à part, ni gel, ni point de scellement.
+
+#### 4.11.4 Machines à états
+
+- **Projet** : une genèse v3, puis des ops v3. Aucun passage d'un état classique à un état hybride : il n'y en a pas.
+- **Appareil** : il tire sa clé ML-DSA-65 une fois (PQ1d1), la garde à côté de sa clé Ed25519 et s'en sert dans tous ses
+  projets. Il la donne dans sa demande au salon ; l'admin l'inscrit dans l'Add qui l'admet. Une invitation acceptée
+  deux fois, par deux admins, porte la même clé, celle de la demande. Retiré, l'appareil peut revenir sous le même
+  PeerID avec une nouvelle clé ML-DSA (K-2).
+- **Admin** : il signe chaque op sous sa clé liée ; aucune décision ni aucune op préalable n'est requise.
+
+#### 4.11.5 Erreurs et débit
+
+- Sur le fil (ensemble 1 du SET, Welcome) : une op v1 ou v2, comme une op v3 mal formée (§4.11.1, `sigalg` 0 ou 1),
+  est **mal formée** : violation (§6.1), la connexion est fermée (aucun pair à jour n'en émet ; PQ1b et PQ1e ont déjà
+  coupé les versions anciennes). `sigalg` non attribué : ignorée, comptée, dite (§1.4.2). Refusée au stockage (K-1,
+  K-2, signature, auteur sans rôle) : ignorée sans sanction (§6.1). Sur le disque : une liste v1/v2 trouvée au
+  chargement est refusée et dite à la personne (« liste classique : ce projet vient d'une version d'inkwell d'avant le
+  post-quantique, il faut le recréer »).
+- Une op dont les parents manquent n'est gardée en attente (§6.1 : au plus deux périodes, dans la part du pair qui l'a
+  livrée) qu'après vérification de sa signature sous `liée(liste courante, auteur)`, comme le §12 le veut et comme le
+  fait `protocol/trust` aujourd'hui ; sans clé liée connue, ou si la signature ne vérifie pas, elle est jetée, pas
+  gardée. Une fois ses parents là, elle est vérifiée de nouveau selon K-1, sur son passé.
+- Coût : vérifier une op v3 coûte environ 160 µs (ADR 0048) ; une liste scellée (1024 ops, §16) environ 165 ms ; une
+  implémentation **DEVRAIT** garder le verdict de chaque op sous son empreinte pour ne pas revérifier une liste rouverte.
+  Les bornes de la liste (1024 ops, scellement) et du SET (§6.1) ne changent pas.
+
+#### 4.11.6 Sécurité et confidentialité
+
+- **Menace** : les écrivains pleinement byzantins du §17 (les admins en place sont de confiance), plus un **adversaire
+  quantique** futur qui forge toute signature Ed25519 mais aucune ML-DSA-65.
+- Toute op d'un appareil admis avec sa propre clé est de cet appareil, même face à lui (propriété `NoImpersonation`) :
+  il forge la moitié Ed25519, jamais la moitié ML-DSA sous la clé liée ; aucune op classique n'est jamais stockée
+  (`NoClassical`) ; une clé liée ne change pas tant que l'appareil n'est pas retiré (`OneKeyPerDevice`) ; un admin
+  retiré ne lie rien (`RemovedAdminBindsNothing`).
+- **Résiduels** ([ADR 0048]) : (1) un admin qui inscrit une clé que l'appareil ne détient pas (invitation erronée, ou
+  demande au salon détournée par un adversaire qui casse le canal de l'invitation, résiduel du §8.4.6) laisse le
+  détenteur de cette clé signer au nom de l'appareil jusqu'à son retrait (exploration `MisboundKeySigns`) ; (2) deux
+  admissions concurrentes d'un appareil aux clés différentes rendent refusée toute op de lui qui les voit toutes deux
+  (`ConflictRefused`) : l'appareil est retiré, puis invité de nouveau (le retrait efface sa clé liée, K-2,
+  exploration `ReadmittedWithNewKey`) ; (3) l'authentification des liens, et donc de l'hôte du salon qui reçoit la clé
+  d'un nouvel appareil, reste Ed25519 jusqu'à PQ1d2 (clé ML-DSA de l'hôte épinglée dans le ticket v2) et PQ1f ; les
+  tuples d'auteur suivent leur propre tranche.
+- **Confidentialité** : la clé ML-DSA-65 liée est publique comme la clé Ed25519 et relie, comme le PeerID déjà, les
+  projets d'un même appareil. Rien ne sort du projet.
+
+#### 4.11.7 Compatibilité et Welcome
+
+- **Rupture** : une liste v1/v2 n'est plus lue. Un nœud qui en trouve une sur son disque, ou en reçoit une, la refuse et
+  le dit (§4.11.5) ; §1.4.4 « Toujours lisible » ne vaut plus pour les versions 1 et 2 de l'op de membre (décision de
+  l'utilisatrice, aucune version publiée ne se synchronise). La version 3 remplace les versions 1 et 2 **dans `core/2`**,
+  sans capacité optionnelle (une règle de sécurité ne se négocie pas, §5.4) ni majeure nouvelle : aucune version
+  publiée ne se synchronise, et PQ1b et PQ1e ont déjà coupé les nœuds anciens ; elle arrive avec PQ1d2, tous les
+  appareils passant ensemble, sans décision `format`.
+- **Welcome** (§8.2) : il garde sa sémantique vérifiable : la **liste entière**, genèse comprise, que l'appareil qui
+  rejoint vérifie op par op, comme aujourd'hui. La borne de 262 144 octets ne tient plus ; PQ1d2 **DOIT** livrer ce
+  Welcome sous `/inkwell/lobby/2.0.0`, op par op (chacune ≤ 16 Kio, vérifiée à la lecture, dans l'ordre causal), au
+  plus 16 Mio de données d'ops en tout, hors les longueurs de cadrage : pire cas 1024 ops de 11 714 octets (12 Mo) ;
+  cas courant (64 appareils, 200 ops) ≈ 1 Mo. Une op mal formée, de version ou de `sigalg` inconnus, ou refusée par
+  R-0, K-1 ou K-2, **arrête** l'arrivée (jamais ignorée en silence), et l'appareil qui rejoint **DOIT** vérifier que son
+  admission porte sa propre clé ML-DSA. PQ1d2 recalibre aussi le débit IV-8 (§8.2.4) pour des Welcome de cette taille,
+  et étend `Invitation.tla` à ce flux avant la première émission.
+
+#### 4.11.8 Conformité
+
+`hybrid.json` (`proposed` jusqu'aux codecs de PQ1d1 et PQ1d2) ; décodeurs `composite_signature` (`context` :
+`public_hex` la clé composite, `ctx_hex`, `message_hex` ; entrée : la signature), `signature` (§3.3),
+`trust_op_v3+verify` (`context` : `project_hex` et, sauf pour une genèse, `author_key_hex` : la clé liée de l'auteur, la
+seule clé ML-DSA-65 de 1952 octets, pas la clé composite ;
+`expect` : `hash_hex`, `project_id_hex`, `size`, `lamport`) et `trust_list` (`inputs_hex` : ops dans l'ordre causal ;
+`context.project_hex` ; `expect.ops` : pour chaque op `stored` selon §4.1 et §4.11.3 ; `expect.keys` : `key_sha256`, le
+SHA-256 de `liée(liste stockée, K)` de chaque appareil nommé, ou `none`). Dans ces scénarios, seul le créateur retire, et
+« debout » se réduit à la règle 3(b) du §4.9 pour les retraits (aucun Remove de l'auteur avant l'op ni concurrent). Les cas de l'annexe E de
+[RFC 10073] viennent de `protocol/testdata/composite-rfc10073.json` (SHA-256
+`9f7dac80f3a190ea5f09b39d3e980384d891bed1cc857cbf7f212e7e28ea684c`, extrait de rfc10073.txt, SHA-256
+`f3c1a1e2499eec60c54a6334281b3341307214c41938230a65dbb711dafb43c0`). Graines de test ML-DSA-65 :
+`SHA-256("inkwell/test/ml-dsa-65/" || nom)` ; clés Ed25519 : §21. Exécuteur de référence, écrit d'après ce texte et
+indépendant du générateur : `protocol/cmd/vectors/hybrid_test.go` (`TestCompositeMatchesRFC10073`, `TestHybridVectors`).
+Les décodeurs de l'op v3, de l'attestation v2 et de la signature composite (PQ1d1, PQ1d2) sont fuzzés, les entrées de
+ces vecteurs comprises dans leur corpus de départ, et leurs portes passent ces vecteurs en `enforce`.
+
+#### 4.11.9 Modèle
+
+[alloy/KeyBinding.als](alloy/KeyBinding.als) (portée 5, `mise run alloy`) : `NoImpersonation` (K-1, K-2, R-0 : toute op
+stockée au nom d'un appareil admis avec sa clé est de lui, même face à un faussaire d'Ed25519), `NoClassical` (R-0),
+`OneKeyPerDevice` (K-2), `RemovedAdminBindsNothing` (clé liée sur les seules admissions debout) ; explorations
+`MisboundKeySigns`, `ConflictRefused` (les résiduels du §4.11.6), `ReadmittedWithNewKey` (retrait puis nouvelle clé) et
+`HonestFlow`. Mutants (`scripts/alloy_check.py`, chacun pris) : K-1 retiré ; R-0 retiré (pris par `NoClassical` et par
+`NoImpersonation`) ; K-2 retiré (pris par `OneKeyPerDevice`) ; clé liée sur toutes les admissions stockées (pris par
+`RemovedAdminBindsNothing`).
+
+### 4.12 Attestation, version 2 (*proposé*, bloc PQ1c, [ADR 0048])
+
+```
+attestation_v2 {
+  version   u8      = 2
+  sigalg    u8      §3.5 : 2, deuxième octet
+  project   [32]    ProjectID
+  signer    [32]    clé valide
+  seq       u64     comme v1
+  doc       str16   comme v1
+  nheads    u16     ≤ 64 ;  heads [32] × nheads, strictement croissantes
+  sig       [3373]  domaine « attest » (ctx « inkwell/attest/v2 »), M = tout ce qui précède sig
+}                    taille totale ≤ 8192 octets (5755 au plus avec sigalg 2)
+```
+
+Valable aux conditions du §4.3, et en plus : la signature vérifie sous `liée(liste stockée, signer)` (§4.11.3). Comme la liste, les attestations sont hybrides seulement : une attestation v1 est refusée sans sanction ni
+relais. `sigalg` y est le deuxième octet, comme dans toute version nouvelle (§3.5) : la mise en page ci-dessus le place
+après `version` (`version u8 = 2 ; sigalg u8 ; project ; signer ; …`), la liste des champs restant celle-ci. Les décodeurs et les vecteurs (`attestation_v2+verify`) viennent
+avec PQ1d2, avant toute émission ; elle suit §4.11.8 pour son émission.
+
 ## 5. Session : `/inkwell/{control,repo,presence,large}/2.0.0`
 
 ### 5.1 Session, flux et préambule
@@ -821,7 +1070,7 @@ contenu** (SHA-256 de l'encodage) et **idempotent** :
 
 | set | Ensemble | Objet | Structure | Bornes (§16) |
 |---|---|---|---|---|
-| 1 | membres | `op_v1`, `op_v2` (§4.1–§4.2) | graphe (`prev`) | 1024 ops, scellé |
+| 1 | membres | `op_v3` (§4.11 ; `op_v1`, `op_v2` refusés) | graphe (`prev`) | 1024 ops, scellé |
 | 2 | décisions | `policy_op_v1` (§4.4) | graphe (`prev`) | 8192, 1024 par auteur |
 | 3 | accusés | `final_ack_v1` (§4.5) | plat | admins × entrées |
 | 4 | annonces | `listing_op_v1` (§4.6) | graphe (chaîne par auteur) | Q* + 2 par auteur |
@@ -3068,6 +3317,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | annonces | `Q* + 2` par auteur (ADR 0031) ; attente L2 : 4 par auteur | par auteur | refus ; plus ancienne de l'auteur évincée | — |
 | preuves | 1 par (key, epoch), 4 par key | par clé | ignorée | — |
 | op / attestation / décision / accusé / annonce | 4096 / 4096 / 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées | — | refus | — |
+| op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o ; signature composite (`sigalg` 2) 3373 o ; clé liée ML-DSA-65 1952 o, une par appareil ; Welcome v2 ≤ 16 Mio, ops ≤ 16 Kio | — | refus ; op classique : refusée et dite | nouvelle invitation sous une nouvelle clé |
 | attestations gardées | par (doc, signataire) : acceptée si elle apporte une tête nouvelle, éviction par plus petit `seq` au-delà de 256 têtes distinctes ; 65 536 clés et 64 Mio au total (impl. ≥) | ⌊C / signataires debout⌋ | reprise (§10.6) | réconciliation |
 | attestations en attente de leur signataire | 2 périodes | par pair livreur | oubli | réconciliation |
 | refus notés (règle H) | 1 drapeau par (pair, document admis) ; `history-request` ≤ 1 par (pair, document) et par 60 s | par pair | — | page d'historique |
@@ -3155,6 +3405,9 @@ ne lit pas.
   s'appliquent. L'auto-équivoque (R1) est un résiduel Critique accepté.
 - **Rétrogradation** : impossible par un tiers (HELLO authentifié) et sans effet par un pair
   (§5.4).
+- **Post-quantique** (§3.5, §4.11.6) : échanges de clés hybrides (§1.4.3) ; toute liste hybride dès sa genèse, chaque
+  op signée en composite ML-DSA-65 + Ed25519 sous la clé liée que l'op d'admission de son auteur a inscrite ; aucune op
+  classique. Résiduels : clé mal inscrite par un admin, admissions concurrentes aux clés différentes.
 - **Horloges** : l'expiration du ticket et le `seq` des attestations (millisecondes Unix)
   dépendent de l'horloge locale ; un appareil **DEVRAIT** prendre `max(dernier seq connu + 1,
   maintenant)`.
@@ -3238,7 +3491,8 @@ PROTOCOL_VIOLATION.
 
 `trust-op` (§4.1, §4.2) · `attest` (§4.3) · `policy-op` (§4.4) · `final-ack` (§4.5) ·
 `listing-op` (§4.6) · `change` (§4.7) · réservés : `actor`, `recovery`. Un domaine ne contient
-ni `/` ni octet nul. (Les dérivations BLAKE3 `inkwell/doc/v1` et `inkwell/actor/v2` ne sont
+ni `/` ni octet nul. Avec `sigalg` 2 (§3.5), le domaine `d` donne le contexte `"inkwell/" || d || "/v2"` de la
+signature composite ; avec Ed25519 seul, le préfixe `"inkwell/" || d || "/v1" || 0x00` du §3.3. (Les dérivations BLAKE3 `inkwell/doc/v1` et `inkwell/actor/v2` ne sont
 pas des domaines de signature.)
 
 ### 20.5 Espaces de noms des décisions (§4.4)
@@ -3278,6 +3532,14 @@ traitement, elle prend une majeure.
 raisons d'Abort : `1` Update · `2` Invalid. Suite HPKE : (`0x647A`, `0x0001`, `0x0002`), mode PSK `0x01`. Étiquettes :
 `"inkwell/invite/v2"` (info d'HPKE et `psk_id`), `"inkwell/invite/v2/transcript"` (transcription),
 `"inkwell/invite/v2/psk"` (dérivation de la PSK). Serveur par défaut : `wss://relay.magic-wormhole.io/v1`.
+
+### 20.10 Algorithmes de signature (`sigalg`, §3.5)
+
+`0` réservé · `1` Ed25519 seul (§3.3 ; implicite dans les objets v1 et v2, jamais écrit) · `2`
+`COMPSIG-MLDSA65-Ed25519-SHA512` ([RFC 10073], OID 1.3.6.1.5.5.7.6.48 : signature 3373 o, clé liée ML-DSA-65 1952 o,
+contexte `"inkwell/" || domaine || "/v2"`) · `3`–`127` : à attribuer par une mineure, avec la décision `format` ·
+`128`–`255` : réservés à une majeure. Un objet qui porte `sigalg` 0 ou 1 est mal formé ; un `sigalg` non attribué fait
+ignorer l'objet (§1.4.2).
 
 ## 21. Conformité, vecteurs et modèle
 
@@ -3328,7 +3590,7 @@ raisons d'Abort : `1` Update · `2` Invalid. Suite HPKE : (`0x647A`, `0x0001`, `
   `expect` : `level`, le niveau après un pas, §8.5.5 étape 6). Les vecteurs de la sonde sont
   `proposed` : inkwell ne les émet pas encore.
 - **Générateurs.** `protocol/cmd/vectors` (Go, vrais codecs : `trust`, `blob`, `invite`,
-  `bridge`, `sig`, `crypto/ed25519` ; `policy.json` conservé tant que le codec
+  `bridge`, `sig`, `crypto/ed25519`, `crypto/mldsa` ; `policy.json` conservé tant que le codec
   `policy` est absent de cette branche) et
   `protocol/cmd/repo-vectors/main.cjs` (Node : `cbor-x` 1.6.7, `@automerge/automerge` 3.5.0), et
   `protocol/cmd/repo-vectors/filegenesis.mjs` (Node : `filegenesis.json`, genèses de §4.10.1) ; les
@@ -3344,7 +3606,7 @@ raisons d'Abort : `1` Update · `2` Invalid. Suite HPKE : (`0x647A`, `0x0001`, `
   `linkprobe_responder`, `linkprobe_host`, `linkprobe_pto`, `linkprobe_level` (`linkprobe.json`, portée `transport`),
   `file_genesis`, `index_genesis` (`filegenesis.json`, §4.10.1), `invite_v2_code`, `invite_v2_pake`, `invite_v2_transcript`,
   `invite_v2_version`, `invite_v2_key`, `invite_v2_sealed`, `invite_v2_end` (`invite.json`, §8.4.8,
-  portée `transport`).
+  portée `transport`), `composite_signature`, `trust_op_v3+verify`, `trust_list` (`hybrid.json`, §4.11.8).
 - **Matrice de compatibilité** (N14) : `compat.json` (session) et `repo.json#compat-*`
   (couche dépôt) disent ce qu'un décodeur 2.0 fait d'octets d'une mineure future ou d'une
   autre majeure (extension ignorée, « à comprendre » refusé, rétrogradation détectée, GREASE
@@ -3386,6 +3648,7 @@ manque une pièce ; on n'écrit une couche à nous que si rien ne convient, avec
 | Trames et préambules | protobuf (libp2p), CBOR | **à nous**, minimal | 3 à 5 champs fixes ; un décodeur binaire strict de 30 lignes, fuzzé, sans dépendance |
 | Objets signés | COSE_Sign1 ([RFC 9052], EdDSA [RFC 9053] ; `veraison/go-cose` v1.3) | **garder le binaire fixe** (§4) | les objets existants sont figés (le `ProjectID` est l'empreinte de la genèse, les données stockées en dépendent) ; deux enveloppes coexisteraient, ce qui est moins simple ; chemin de migration prêt : un octet de version `0x84` (en-tête d'un tableau CBOR de 4) désignera sans ambiguïté un COSE_Sign1 non étiqueté |
 | Signatures | Ed25519 [RFC 8032] ; séparation de domaine par préfixe (pratique de libp2p) | **tel quel** + règles de validité (§3.2–§3.3) | les vecteurs de [Chalkias 2020] fixent le verdict |
+| Signatures post-quantiques (§3.5, §4.11) | composite ML-DSA + Ed25519 [RFC 10073] ; ML-DSA seul [FIPS 204] ; concaténation à nous ; FN-DSA (FIPS 206 pas final) ; identités post-quantiques de libp2p (specs #710, #711, ouvertes) | **tel quel** ([RFC 10073], `COMPSIG-MLDSA65-Ed25519-SHA512`, le domaine comme `ctx`), avec un écart : la clé Ed25519 d'identité est réutilisée | hybride exigé par l'utilisatrice (ANSSI, BSI) ; un standard avec vecteurs, `crypto/mldsa` de Go 1.27 ; [ADR 0048] |
 | Liste des membres, rôles | MLS [RFC 9420] ; Keyhive (Ink & Switch, alpha) ; p2panda-auth 0.7 | **garder la liste signée** ; reprendre des idées | MLS exige un ordre total des commits (service de distribution), incompatible avec l'édition hors ligne sans serveur, et traite des clés de groupe, pas des droits ; Keyhive (niveaux read/edit/relay/admin, graphe de délégations, E2EE) est la cible la plus proche mais en alpha et sans implémentation Go ; p2panda-auth (CRDT d'ops, « strong removal ») ressemble à notre pli mais son API n'est pas stable et il est en Rust. À réexaminer quand Keyhive sera stable (le niveau « relay » est une idée à reprendre) |
 | Anti-entropie des ensembles signés | réconciliation par intervalles (RBSR, negentropy NIP-77), échange de frontières (Hypercore, SSB) | **frontières** (existant, §6.1) | ensembles ≤ 8192, graphes : la frontière est plus simple ; RBSR si les ensembles plats grandissent |
 | Blobs et modifications indivisibles | BLAKE3 + Bao (`lukechampine.com/blake3` v1.4.1), groupes de 16 Kio comme `bao-tree` d'iroh ; bitswap (IPFS) | **tel quel** (format) ; requêtes à nous (`bulk/2.0.0`, existant, étendu aux modifications indivisibles par leur racine, accord D1) | bitswap : blocs et CID SHA-256, plus lourd ; iroh-blobs : hors libp2p |
@@ -3409,6 +3672,8 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 - [RFC 7301] : ALPN. [RFC 9113] : HTTP/2 (§5.2.1 contrôle de flux des seules trames DATA,
   §6.5 SETTINGS).
 - [RFC 8032] : EdDSA (§5.1.3 décodage d'un point, §5.1.7 vérification, §7.1 vecteurs).
+- [RFC 10073] : ML-DSA composite (§2.2 `M'`, §3.2-§3.3 signature et vérification, §4 sérialisation, §9 sécurité,
+  annexe E vecteurs). [FIPS 204] : ML-DSA. [RFC 7696] : agilité des algorithmes (§2.4 sélection protégée).
 - [RFC 8610] : CDDL. [RFC 8949] : CBOR (§4.2.1 encodage déterministe, §5.3.1 validité de base, §5.6
   clés en double).
 - [RFC 8701] : GREASE. [RFC 9000] : QUIC (§3.5 réinitialisation de flux, §4.1 crédit par flux,
@@ -3424,7 +3689,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 - [TLA+] : L. Lamport, *Specifying Systems* ; TLC (tla2tools 1.8.0).
 - [Automerge format] ; messages automerge-repo ; libp2p specs ; [Wormhole].
 - [ADR 0005], [ADR 0017], [ADR 0018], [ADR 0020], [ADR 0021], [ADR 0023], [ADR 0028],
-  [ADR 0030], [ADR 0031], [ADR 0032], [ADR 0034].
+  [ADR 0030], [ADR 0031], [ADR 0032], [ADR 0034], [ADR 0048].
 
 [RFC 2119]: https://www.rfc-editor.org/rfc/rfc2119
 [RFC 8174]: https://www.rfc-editor.org/rfc/rfc8174
@@ -3450,6 +3715,13 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [RFC 9413]: https://www.rfc-editor.org/rfc/rfc9413
 [RFC 9368]: https://www.rfc-editor.org/rfc/rfc9368
 [RFC 10024]: https://www.rfc-editor.org/rfc/rfc10024.html
+[RFC 10073]: https://www.rfc-editor.org/rfc/rfc10073.html
+[RFC 10073 §3.1, §9.3]: https://www.rfc-editor.org/rfc/rfc10073.html#section-9.3
+[RFC 10073 §3.2]: https://www.rfc-editor.org/rfc/rfc10073.html#section-3.2
+[RFC 10073 §4.1]: https://www.rfc-editor.org/rfc/rfc10073.html#section-4.1
+[RFC 10073 §9.4]: https://www.rfc-editor.org/rfc/rfc10073.html#section-9.4
+[RFC 7696]: https://www.rfc-editor.org/rfc/rfc7696.html
+[FIPS 204]: https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf
 [RFC 9052]: https://www.rfc-editor.org/rfc/rfc9052
 [RFC 9053]: https://www.rfc-editor.org/rfc/rfc9053
 [RFC 9420]: https://www.rfc-editor.org/rfc/rfc9420
@@ -3491,6 +3763,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [ADR 0030]: ../adr/0030-decisions-signees-garde-structurelle.md
 [ADR 0031]: ../adr/0031-frontiere-admission-chaines-documents.md
 [ADR 0032]: ../adr/0032-canal-invitation-wormhole.md
+[ADR 0048]: ../adr/0048-hybrid-signatures-and-key-binding.md
 [ADR 0034]: ../adr/0034-protocole-unifie.md
 [ADR 0036]: ../adr/0036-link-probe.md
 [ADR 0045]: ../adr/0045-direct-upgrade-retry.md

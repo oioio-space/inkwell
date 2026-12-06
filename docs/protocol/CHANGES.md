@@ -716,3 +716,22 @@ sécurité de l'étape 1 (2026-12-05) appliquée : bornes du serveur, minuteries
 | Bornes, erreurs | table §8.4.4, bornes §8.4.5 et §16.1 | §8.4.4, §8.4.5, §16.1 |
 | Résiduels | intermédiaire actif qui casse SPAKE2 en temps réel : invisible pendant l'échange, seul un Redeem refusé le montre ; dépense des codes sur le serveur public (une chance sur 16 777 216 par code avec les codes de trois mots, plan D8) ; écart d'interopérabilité de gospake2 | §8.4.6 |
 | Preuves | vecteurs `invite.json` (`invite_v2_*`, X-Wing contre draft-11, calendrier contre RFC 9180 `mode_psk`), tests nommés de `protocol/invite`, `internal/invite` et `internal/app`, porte `gates/PQ1e.toml` | §8.4.8 |
+
+# Bloc PQ1c : signatures hybrides, liste des membres hybride dès sa genèse (2026-12-06, proposé)
+
+Suite de PQ1a, PQ1b et PQ1e, même plan ([2026-12-05-pq1-post-quantum.md](../plans/2026-12-05-pq1-post-quantum.md),
+tranche PQ1c) ; [ADR 0048](../adr/0048-hybrid-signatures-and-key-binding.md). Troisième tour : après deux tours de revue
+croisée sur des listes mêlant ops classiques et hybrides (rétroactivité, gel, inondation, interblocages), l'utilisatrice
+a décidé (2026-12-06) : aucun mélange, toute liste hybride dès sa genèse, listes et ops classiques refusées (rupture de
+format ; aucune version publiée ne se synchronise). Spécification seule : les codecs viennent avec PQ1d1 et PQ1d2.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Toute signature est Ed25519 seul : un ordinateur quantique signerait au nom de tout appareil | registre `sigalg` (deuxième octet des objets nouveaux, dans les octets signés) ; `sigalg` 2 = composite ML-DSA-65 + Ed25519 de RFC 10073, contexte `inkwell/<domaine>/v2` | §3.5, §20.4, §20.10 |
+| L'identité d'un appareil est sa clé Ed25519 | elle le reste ; sa clé ML-DSA-65 voyage dans l'op qui l'admet (genèse, Add), qui la lie | §4.11.1, §4.11.2 |
+| Liste mêlée : règles de passage du classique à l'hybride attaquables | op v3 seulement (R-0) ; chaque op vérifiée sous la clé liée de son auteur (K-1) ; une clé par appareil (K-2) ; pli du §4.9 inchangé | §4.11.3 |
+| Compatibilité | ops de membre v1/v2 et attestation v1 refusées et dites (« liste classique : projet à recréer ») ; exception à « Toujours lisible » | §1.4.4, §4.11.7, §4.12 |
+| Welcome | la liste entière, op par op, ≤ 16 Mio (`/inkwell/lobby/2.0.0`, PQ1d2) | §4.11.7, §16.1 |
+| Tailles | op v3 ≤ 16 384 o (Add ≤ 11 714), attestation v2 ≤ 8192 o | §4.11.1, §4.12, §16.1 |
+| Revue du troisième tour | clé liée sur les seules admissions debout (un admin retiré ne lie rien) ; un retrait efface la clé liée (retour possible avec une nouvelle clé) ; signature vérifiée avant toute attente ; op v1/v2 mal formée sur le fil, v3 dans `core/2` ; pas de SetRole sans clé liée ; résiduel de l'hôte du salon authentifié par Ed25519 jusqu'à PQ1d2 et PQ1f | §4.11.2, §4.11.3, §4.11.5, §4.11.6 |
+| Preuves | modèle `alloy/KeyBinding.als` (4 propriétés, 4 explorations, 5 mutants pris) ; vecteurs `hybrid.json` (dont l'annexe E de RFC 10073), exécuteur de référence indépendant et ses mutants ; porte `gates/PQ1c.toml` | §4.11.8, §4.11.9 |

@@ -15,6 +15,8 @@ regexes = ['''^\s*"gates/[^"]+": "[0-9a-f]{64}",?$''']
 # vectors, and the interop session keys printed in gospake2's upstream README (vendored, PQ1e), carry fixed keys, PSKs
 # and secrets by design — they are public reference data, copied verbatim so our
 # implementation is checked against them. Allowed by exact path only; every other file is scanned as usual.
+# PQ1c (2026-12-06): protocol/vectors/hybrid.json carries test-only Ed25519 and ML-DSA-65 seeds, each derived from a
+# public name (SHA-256("inkwell/test/ml-dsa-65/" || name)), so any implementation can recompute its keys.
 [[allowlists]]
 description = "published RFC 9180 and python-spake2 test vectors (public reference data)"
-paths = ['''^protocol/testdata/hpke-rfc9180-psk\.json$''', '''^protocol/testdata/spake2-python\.json$''', '''^third_party/gospake2/README\.md$''']
+paths = ['''^protocol/testdata/hpke-rfc9180-psk\.json$''', '''^protocol/testdata/spake2-python\.json$''', '''^third_party/gospake2/README\.md$''', '''^protocol/vectors/hybrid\.json$''']

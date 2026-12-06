@@ -818,6 +818,14 @@ func generate(dir, casesPath string) {
 	// ---- the lobby's decisions and the joiner's retry (spec §8.2, block IV1); the invitation by code v2 (§8.4, PQ1e) ----
 	write(root, "invite.json", vectorFile{Vectors: append(inviteVectors(), inviteV2Vectors()...)})
 
+	// ---- hybrid signatures and the key binding of the member list (spec §3.5, §4.11, block PQ1c, ADR 0048) ----
+	var rfc map[string]string
+	rawRFC, err := casesRoot.ReadFile("composite-rfc10073.json")
+	must(err)
+	must(json.Unmarshal(rawRFC, &rfc))
+	hk, hv := hybridVectors(A, B, rfc)
+	write(root, "hybrid.json", vectorFile{Keys: hk, Vectors: hv})
+
 	fmt.Println("ok")
 }
 

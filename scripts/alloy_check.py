@@ -74,6 +74,22 @@ MUTANTS = [
     ("DirectUpgradeRoles.als", "SomeEligibleAccepted",   # no handshake delay: a full tie lets both pick their outbound
      "all c: Circuit | c.delay >= 1   --",
      "all c: Circuit | c.delay >= 0   --"),
+    # PQ1c (ADR 0048, spec §4.11.3, round 3): the all-hybrid member list.
+    ("KeyBinding.als", "NoImpersonation",        # K-1 removed: an op is not verified under its author's bound key
+     "and (o not in Genesis implies one boundIn[o.past, o.author] and o.signedPQ = boundIn[o.past, o.author])  -- K-1",
+     "and (o not in Genesis implies some o.signedPQ)  -- K-1"),
+    ("KeyBinding.als", "NoClassical",            # R-0 removed: a classical (Ed25519-only) op is stored
+     "    and (no o.signedPQ implies some none)                                  -- R-0: no classical path (v1/v2 refused)",
+     "    and (no o.signedPQ implies some o)                                     -- R-0: no classical path (v1/v2 refused)"),
+    ("KeyBinding.als", "NoImpersonation",        # R-0 removed: a forged classical op is stored in the device's name
+     "    and (no o.signedPQ implies some none)                                  -- R-0: no classical path (v1/v2 refused)",
+     "    and (no o.signedPQ implies some o)                                     -- R-0: no classical path (v1/v2 refused)"),
+    ("KeyBinding.als", "RemovedAdminBindsNothing",  # B1 removed: every stored admission binds, a removed admin's too
+     "  {a: Admission & s | a.subject = k and stands[a, s]",
+     "  {a: Admission & s | a.subject = k and some s"),
+    ("KeyBinding.als", "OneKeyPerDevice",        # K-2 removed: a later Add binds another key to the device
+     "      and (o in Add implies no boundIn[o.past, o.subject] - o.carried))))  -- K-2",
+     "      and (o in Add implies some o))))  -- K-2"),
 ]
 
 

@@ -392,6 +392,17 @@
     }
   },
   {
+    "row": "| op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o ; signature composite (`sigalg` 2) 3373 o ; clé liée ML-DSA-65 1952 o, une par appareil ; Welcome v2 ≤ 16 Mio, ops ≤ 16 Kio | — | refus ; op classique : refusée et dite | nouvelle invitation sous une nouvelle clé |",
+    "constants": {
+      "MaxOpV3Bytes": "16384",
+      "MaxAttestationV2Bytes": "8192",
+      "CompositeSignatureBytes": "3373",
+      "BoundKeyBytes": "1952",
+      "MaxWelcomeV2Bytes": "16777216",
+      "MaxWelcomeV2ObjectBytes": "16384"
+    }
+  },
+  {
     "row": "| attestations gardées | par (doc, signataire) : acceptée si elle apporte une tête nouvelle, éviction par plus petit `seq` au-delà de 256 têtes distinctes ; 65 536 clés et 64 Mio au total (impl. ≥) | ⌊C / signataires debout⌋ | reprise (§10.6) | réconciliation |",
     "constants": {
       "AttestationDistinctHeads": "256",

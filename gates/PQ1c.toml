@@ -1,0 +1,232 @@
+# Frozen acceptance for PQ1c (hybrid signatures and the post-quantum key binding of the member list), a spec-only
+# slice: ADR 0048, the normative text, the Alloy model with its mutants, the vectors with an independent reference
+# runner, written before any codec. Plan: docs/plans/2026-12-05-pq1-post-quantum.md, §2 slice PQ1c and decisions D4-D7;
+# spec: docs/protocol/spec.md §3.5, §4.11 (ten points of docs/protocol/README.md), §4.12, §16.1, §20.4, §20.10, §21,
+# §22, §23. Tier: complete (signed objects from Byzantine peers, the trust fold).
+# Research (2026-12-05/06), sources in ADR 0048:
+#   - RFC 10073 (Nov 2026) composite ML-DSA: M' = Prefix || Label || len(ctx) || ctx || SHA-512(M), ML-DSA-65 with
+#     ctx = Label, Ed25519 over M', signature 3309 + 64 bytes; Appendix E's id-MLDSA65-Ed25519-SHA512 case extracted
+#     from rfc10073.txt (SHA-256 f3c1a1e2…43c0) into protocol/testdata/composite-rfc10073.json and verified with Go
+#     1.27.4's crypto/mldsa and crypto/ed25519 (both signatures, key derivation from sk).
+#   - FIPS 204; NIST IR 8547 final (2026-10-27): Ed25519 deprecated after 2030, disallowed after 2035; ANSSI (2023)
+#     and BSI TR-02102-1: hybrid signatures, category 3; RFC 7696 §2.4: the algorithm selection protected.
+#   - RFC 10073 §3.1/§9.3 forbid reusing a component key: deviation recorded in §3.5 and ADR 0048 (the Ed25519 half is
+#     the identity; prefix-free message families; vector composite-ed25519-half-not-v1).
+# Round 3 (2026-12-06), with the round-3 review applied (binding over standing admissions, a standing Remove clears
+# it, signature checked before buffering, v1/v2 malformed on the wire, v3 inside core/2): two mixed designs (round 1: Bind op, D-1, F-1; round 2: SET 6 bindings, checkpoints, seniority
+# sealing) drew blocking findings in cross-family review (Gemini, DeepSeek), all from mixing classical and hybrid ops in
+# one list. The user decided: no mixing. Every list is hybrid from a v3 genesis; classical ops and lists are refused
+# (wire break, projects re-created); a device's ML-DSA-65 key is carried by the op that admits it (genesis, Add); rules
+# R-0 (hybrid only), K-1 (verified under the key bound in the op's past), K-2 (one key per device); the fold of §4.9 is
+# unchanged. The Welcome carries the full list, streamed (PQ1d2). ADR 0048 records the decision and both rejected rounds.
+# No production code in this slice: every criterion is green at step 1 (2026-12-06, run once each). The codecs and
+# their named tests, fuzzing and mutation come with PQ1d1 (protocol/sig) and PQ1d2 (protocol/trust), whose gates
+# enforce hybrid.json.
+# Rule G-2: the block changes docs/protocol/spec.md, so the protocol module's tests run (criterion protocol).
+# Caps (rule G-1). Measured on round 3 (2026-12-06): lint 7 s, pregate 9 s, docs 0.1 s, formal 36 s (every Alloy model,
+# no cache), vectors 0.6 s, runner-mutants 8 s, protocol 9 s. Caps: lint 60, pregate 90, docs 20, formal 600, vectors
+# 20 + 120, runner-mutants 600, protocol 150. Sum 1660 s of 1800 s.
+raw_results = ["gates/PQ1c/*", "docs/adr/0048-hybrid-signatures-and-key-binding.md"]
+max_minutes = 30
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The normative text holds what the model and the vectors check, the fold text of §4.9 is unchanged (the binding rules
+# add to it, spec §4.11), and the block is recorded: ADR 0048 with its sources, measures and consequences, the ADR
+# index, CHANGES.md, the Alloy README (each mutant's anchor) and the coherence map.
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import hashlib, pathlib, re, sys
+bad = []
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+def sec(start, end):
+    m = re.search(rf"^{start}.*?(?=^{end})", spec, re.S | re.M)
+    return m.group(0) if m else ""
+s35, s411, s412 = sec(r"### 3\.5 ", r"## 4\. "), sec(r"### 4\.11 ", r"### 4\.12 "), sec(r"### 4\.12 ", r"## 5\. ")
+for need in ("COMPSIG-MLDSA65-Ed25519-SHA512", "CompositeAlgorithmSignatures2025", 'ctx = "inkwell/" || d || "/v2"',
+             "dans les octets signés", "3373", "1952", "**mal formé**", "**ignoré\n  sans sanction**", "DOIVENT",
+             "RFC 10073 §3.1, §9.3", "libp2p-tls-handshake:", "#composite-ed25519-half-not-v1",
+             "#composite-rfc10073-e", "#composite-mldsa-without-label", "verdict exact du §3.3", "RFC 7696"):
+    if need not in s35:
+        bad.append(f"spec §3.5 lacks {need!r}")
+for i in range(1, 10):
+    if f"#### 4.11.{i} " not in s411:
+        bad.append(f"spec §4.11 lacks #### 4.11.{i}")
+for need in ("1 Genesis | 2 Add | 3 SetRole | 4 Remove | 5 Suspend | 6 Resume", "Genesis et Add : la clé ML-DSA-65 du sujet",
+             "16 384 octets", "11 714", "9762", "**R-0, hybride seulement.**", "**K-1, sous la clé liée.**",
+             "**K-2, une clé par appareil.**", "Il n'y a ni liaison à part, ni gel, ni point de scellement",
+             "**aucun mélange**", "Décision de l'utilisatrice (2026-12-06)", "Pas de preuve de possession",
+             "un sigalg inconnu fait ignorer l'op", "liste classique", "**adversaire\n  quantique**", "Résiduels",
+             "**liste entière**", "`/inkwell/lobby/2.0.0`", "16 Mio", "NoImpersonation", "NoClassical", "OneKeyPerDevice",
+             "MisboundKeySigns", "ConflictRefused", "ReadmittedWithNewKey", "RemovedAdminBindsNothing",
+             "**Clé liée** (définition normative)", "**debout dans", "dans `core/2`", "épingle SHA-256 de la clé ML-DSA de l'hôte",
+             "Un SetRole de `K` exige", "**arrête** l'arrivée", "alloy/KeyBinding.als", "hybrid.json", "trust_list", "trust_op_v3+verify",
+             "composite-rfc10073.json", "9f7dac80f3a190ea5f09b39d3e980384d891bed1cc857cbf7f212e7e28ea684c", "DOIT"):
+    if need not in s411:
+        bad.append(f"spec §4.11 lacks {need!r}")
+if "attestation_v2" not in s412 or "liée(liste stockée, signer)" not in s412 or "attestation v1 est refusée" not in s412:
+    bad.append("spec §4.12 does not define attestation v2 under the signer's bound key, v1 refused")
+for gone in ("gelée", "trust_bindings", "trust_pq", "bind_v1", "D-1", "F-1", "E-1", "S-1", "Checkpoint"):
+    if gone in s411:
+        bad.append(f"spec §4.11 still speaks of a rejected round's {gone!r}")
+if "Exception, décidée par l'utilisatrice le 2026-12-06" not in spec:
+    bad.append("spec §1.4.4 does not record the exception to « Toujours lisible »")
+if "sigalg    u8      §3.5 : 2, deuxième octet" not in s412:
+    bad.append("spec §4.12 does not put sigalg second")
+m = re.search(r"^### 4\.9 .*?(?=^### 4\.10 )", spec, re.S | re.M)
+if not m or hashlib.sha256(m.group(0).encode()).hexdigest() != "803d623eb48d5843c90bb6874033c1481466d19f88065296d40f52947cf7c02d":
+    bad.append("spec §4.9 (the fold) changed: the binding rules add to it in §4.11, they do not rewrite it")
+if not re.search(r"^### 20\.10 .*\n(?:.*\n){0,3}.*COMPSIG-MLDSA65-Ed25519-SHA512", spec, re.M):
+    bad.append("spec §20.10 does not register sigalg 2")
+if "| op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o" not in spec:
+    bad.append("spec §16.1 lacks the op v3 / attestation v2 row")
+if "| 1 | membres | `op_v3` (§4.11 ; `op_v1`, `op_v2` refusés)" not in spec or "bind_v1" in spec:
+    bad.append("spec §6.1 does not carry op v3 only, or still speaks of bind_v1")
+if "`composite_signature`, `trust_op_v3+verify`, `trust_list` (`hybrid.json`, §4.11.8)" not in spec:
+    bad.append("spec §21 does not list the hybrid.json decoders")
+adr = pathlib.Path("docs/adr/0048-hybrid-signatures-and-key-binding.md")
+a = adr.read_text() if adr.exists() else ""
+for need in ("status: proposed", "## Context and problem", "## Decision drivers", "## Considered options", "## Decision",
+             "### Consequences", "### Confirmation", "## More information", "RFC 10073", "FIPS 204", "NIST IR 8547",
+             "ANSSI", "BSI", "RFC 7696", "450 µs", "160 µs", "165 ms", "MaxOpV3Bytes", "limits.json", "Welcome",
+             "Deviation from RFC 10073", "Two rejected rounds", "**Round 1**", "**Round 2**", "**no mixing at all**",
+             "### Review items of round 2, and their fate", "MaxWelcomeV2Bytes", "wire break", "Re-examine when"):
+    if need not in a:
+        bad.append(f"ADR 0048 lacks {need!r}")
+if "[0048](0048-hybrid-signatures-and-key-binding.md)" not in pathlib.Path("docs/adr/README.md").read_text():
+    bad.append("docs/adr/README.md does not index ADR 0048")
+ch = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+if not re.search(r"^# Bloc PQ1c\b.*?aucun mélange.*?sigalg.*?K-1.*?K-2", ch, re.S | re.M):
+    bad.append("CHANGES.md: no « # Bloc PQ1c » section naming the decision, sigalg, K-1 and K-2")
+readme = pathlib.Path("docs/protocol/alloy/README.md").read_text()
+for anchor in ("and (o not in Genesis implies one boundIn[o.past, o.author] and o.signedPQ = boundIn[o.past, o.author])  -- K-1",
+               "    and (no o.signedPQ implies some none)                                  -- R-0: no classical path (v1/v2 refused)",
+               "      and (o in Add implies no boundIn[o.past, o.subject] - o.carried))))  -- K-2",
+               "  {a: Admission & s \\| a.subject = k and stands[a, s]"):
+    if anchor not in readme:
+        bad.append(f"alloy/README.md does not give the mutant anchor {anchor!r}")
+coh = pathlib.Path("docs/architecture/coherence.md").read_text()
+for row in ("| Clés d'appareil |", "| Signature |", "| Liaison de clé post-quantique |"):
+    if row not in coh:
+        bad.append(f"coherence.md §7 lacks the row {row}")
+sys.exit(f"PQ1c docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The Alloy model of §4.11.3 (spec §4.11.9) with every Alloy model, no verdict reused: the three checks hold, the three
+# explorations are satisfiable, and each of the five mutants of scripts/alloy_check.py is caught by its assertion (K-1
+# removed: NoImpersonation; R-0 removed: NoClassical and NoImpersonation; K-2 removed: OneKeyPerDevice; binding over all
+# stored admissions: RemovedAdminBindsNothing; K-2 cannot let an adversary sign once K-1 holds, so NoImpersonation does
+# not catch it), the anchors being those of the README.
+id = "formal"
+command = '''set -eu
+mkdir -p .task/pq1c
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 timeout -k 10 600 mise run alloy > .task/pq1c/alloy.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/pq1c/alloy.log").read_text()
+need = [f"KeyBinding.als check {c}: ok" for c in ("NoImpersonation", "NoClassical", "OneKeyPerDevice", "RemovedAdminBindsNothing")]
+need += [f"KeyBinding.als run {r}: ok" for r in ("MisboundKeySigns", "ConflictRefused", "ReadmittedWithNewKey", "HonestFlow")]
+bad = [n for n in need if n not in log]
+caught = {"NoImpersonation": 2, "NoClassical": 1, "OneKeyPerDevice": 1, "RemovedAdminBindsNothing": 1}
+for a, n in caught.items():
+    got = log.count(f"mutant KeyBinding.als -> {a}: caught")
+    if got != n:
+        bad.append(f"{a}: {got} mutants caught, want {n}")
+if "reused" in log:
+    bad.append("a verdict was reused from the cache")
+if bad or sys.argv[1] != "0":
+    sys.exit(f"PQ1c formal: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The vectors are the ones frozen with this gate (SHA-256 of the 36 cases, canonical JSON, without « enforce »), the
+# RFC 10073 data is pinned, and they pass: the reference runner (TestCompositeMatchesRFC10073, TestHybridVectors), the
+# generator regenerates the committed corpus, and TestCorpus carries the 36 cases (proposed: run, not yet required).
+id = "vectors"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import hashlib, json, sys
+d = json.load(open("protocol/vectors/hybrid.json"))
+vs = d["vectors"]
+canon = "\n".join(json.dumps({k: x for k, x in v.items() if k != "enforce"}, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")) for v in vs)
+got = hashlib.sha256(canon.encode()).hexdigest()
+bad = []
+if len(vs) != 36 or got != "ab5a6290f9b33efb84098307f9cd919b1f1e4d104f1d3c41c6b5b61a0e3250ad":
+    bad.append(f"the hybrid vectors changed: {len(vs)} cases, SHA-256 {got}")
+if hashlib.sha256(open("protocol/testdata/composite-rfc10073.json", "rb").read()).hexdigest() != "9f7dac80f3a190ea5f09b39d3e980384d891bed1cc857cbf7f212e7e28ea684c":
+    bad.append("protocol/testdata/composite-rfc10073.json changed")
+want = {"composite_signature": 12, "signature": 2, "trust_op_v3+verify": 16, "trust_list": 6}
+have = {}
+for v in vs:
+    have[v["decoder"]] = have.get(v["decoder"], 0) + 1
+if have != want:
+    bad.append(f"decoders {have}, want {want}")
+sys.exit(f"PQ1c vectors: {bad}" if bad else 0)
+PY
+cd protocol
+names='TestCompositeMatchesRFC10073 TestHybridVectors TestGenerateMatchesCommittedCorpus TestCorpus'
+out=$(timeout -k 10 120 ../scripts/heavy.sh go test -count=1 -v -run "^($(echo $names | tr ' ' '|'))\$" ./cmd/vectors/ ./conformance/ 2>&1) || { echo "$out" | tail -40; exit 1; }
+for t in $names; do
+  echo "$out" | grep -q -- "^--- PASS: $t " || { echo "$out" | tail -40; echo "$t did not pass"; exit 1; }
+done
+n=$(echo "$out" | grep -c -- "^    --- PASS: TestHybridVectors/")
+test "$n" -eq 36 || { echo "TestHybridVectors passed $n cases of 36"; exit 1; }
+n=$(echo "$out" | grep -c -- "^    --- PASS: TestCorpus/hybrid.json/")
+test "$n" -eq 36 || { echo "TestCorpus carried $n hybrid.json cases of 36"; exit 1; }'''
+
+[[criteria]]
+# The reference runner bites: each rule removed from it (in a copy of the tree) makes its vectors fail, by name, in its
+# own `go test -json` events (a build failure is no catch).
+#   R1 K-1 accepts any of several bound keys that verifies -> list-conflicting-admissions; R2 the signature not verified -> list-hybrid;
+#   R3 K-2 off -> list-one-key-per-device; R4 sigalg 1 no longer refused -> opv3-sigalg-1; R5 an Add without the
+#   subject's key -> opv3-add-without-key; R6 the Ed25519 half not checked -> composite-ed25519-flipped; R7 binding over
+#   non-standing admissions -> list-removed-admin-binds-nothing; R8 a Remove no longer clears -> list-readmitted-new-key.
+id = "runner-mutants"
+command = '''set -eu
+mkdir -p .task/pq1c
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile
+f = "protocol/cmd/vectors/hybrid_test.go"
+muts = [("R1", "if len(bound) != 1 {\n\t\t\treturn o, false\n\t\t}\n\t\tpq = bound[0]", "if len(bound) == 0 {\n\t\t\treturn o, false\n\t\t}\n\t\tpq = bound[0]\n\t\tfor _, k := range bound {\n\t\t\tif refVerifyV3(o, body, s, l.project, k) == nil {\n\t\t\t\tpq = k\n\t\t\t}\n\t\t}", "list-conflicting-admissions"),
+        ("R2", "if refVerifyV3(o, body, s, l.project, pq) != nil {", "if len(s) == 0 && refVerifyV3(o, body, s, l.project, pq) != nil {", "list-hybrid"),
+        ("R3", "if !bytes.Equal(k, o.key) {", "if false && !bytes.Equal(k, o.key) {", "list-one-key-per-device"),
+        ("R4", "case b[1] == 0 || b[1] == 1:", "case b[1] == 0:", "opv3-sigalg-1"),
+        ("R5", "if !ok || (carries && len(o.key) != 1952) || (!carries && len(o.key) != 0) {", "if !ok || (!carries && len(o.key) != 0) {", "opv3-add-without-key"),
+        ("R7", "if (q.kind != 1 && q.kind != 2) || !bytes.Equal(q.subject, k) || !l.stands(q, hs) {", "if (q.kind != 1 && q.kind != 2) || !bytes.Equal(q.subject, k) {", "list-removed-admin-binds-nothing"),
+        ("R8", "cleared = cleared || (", "cleared = false && (", "list-readmitted-new-key"),
+        ("R6", "if sig.Verify(pub[1952:], mp, s[3309:]) != nil {", "if len(s) == 0 && sig.Verify(pub[1952:], mp, s[3309:]) != nil {", "composite-ed25519-flipped")]
+text = pathlib.Path(f).read_text()
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+bad = []
+for mid, anchor, repl, case in muts:
+    if text.count(anchor) != 1:
+        bad.append(f"{mid}: anchor found {text.count(anchor)} times")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1c") as d:
+        root = pathlib.Path(d).resolve() / "protocol"
+        shutil.copytree("protocol", root, symlinks=True)
+        (root / "cmd/vectors/hybrid_test.go").write_text(text.replace(anchor, repl))
+        out = subprocess.run(["timeout", "-k", "5", "50", str(heavy), "go", "test", "-json", "-count=1", "-run", "^TestHybridVectors$", "./cmd/vectors/"],
+                             cwd=root, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == f"TestHybridVectors/{case}" and e.get("Action") == "fail" for e in ev):
+            print(f"{mid} killed by TestHybridVectors/{case}")
+        else:
+            bad.append(f"{mid} survived: TestHybridVectors/{case} did not fail")
+sys.exit(f"PQ1c runner-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Rule G-2: spec.md changes, so the protocol module's tests (TestLimitsMatchSpecification among them) run.
+id = "protocol"
+command = '''cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test -count=1 ./...'''

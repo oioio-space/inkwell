@@ -89,6 +89,13 @@ stay readable forever (§1.4.4). Limits (`protocol/testdata/limits.json`, §16):
 the frontier and the list follows by the trust sync (80 KiB messages). Fingerprint v2 (four words) over SHA-256(Ed ‖
 ML-DSA key). Change signatures: one composite per author batch, not per change. Model `docs/protocol/alloy/KeyBinding.als`
 (mutants: no ancestor rule, classical accepted after binding, first binding wins); `Invitation.tla` for the Welcome.
+Settled at step 1, round 3 (2026-12-06, ADR 0048): the user decided « no mixing » after two rejected mixed designs:
+every list is hybrid from a v3 genesis, classical ops and lists are refused (projects re-created); a device's ML-DSA key
+is carried by the op that admits it (genesis, Add); no Bind, checkpoint or freeze; the Welcome carries the full list
+streamed (≤ 16 MiB, lobby 2.0.0) and `Invitation.tla` is extended in PQ1d2; attestation v2 vectors come with PQ1d2.
+PQ1d2 also (round-3 review): pins SHA-256 of the host's ML-DSA public key in the v2 ticket, so that the joiner
+authenticates the lobby host post-quantum before sending its key; recalibrates IV-8 (§8.2.4) for Welcomes of up to
+16 MiB; carries the joiner's ML-DSA key in its lobby request.
 
 **PQ1d1 — `protocol/sig` and `internal/identity`** (complete, M): composite sign/verify against RFC 10073 App. E and
 our vectors; `Signer.Sign(domain, msg) (sigalg, sig)`; the ML-DSA seed stored as PKCS#8 (RFC 9881, Go `crypto/x509`)

@@ -279,6 +279,22 @@ const (
 	MaxHeads = 64
 	// MaxEntries is the maximum number of entries in one message (§16, trust row).
 	MaxEntries = 96
+	// MaxOpV3Bytes is the maximum encoded size of one trust operation of version 3, in bytes (§16, op v3 row; §4.11.1).
+	MaxOpV3Bytes = 16384
+	// MaxAttestationV2Bytes is the maximum encoded size of one attestation of version 2, in bytes (§16, op v3 row;
+	// §4.12).
+	MaxAttestationV2Bytes = 8192
+	// CompositeSignatureBytes is the size of a sigalg 2 signature, ML-DSA-65 (3309) then Ed25519 (64), RFC 10073
+	// (§16, op v3 row; §3.5).
+	CompositeSignatureBytes = 3373
+	// BoundKeyBytes is the size of the ML-DSA-65 public key bound to an Ed25519 identity by its admission (§16, op v3
+	// row; §4.11.2).
+	BoundKeyBytes = 1952
+	// MaxWelcomeV2Bytes bounds a whole lobby Welcome of version 2: the full hybrid list (§16, op v3 row; §4.11.7).
+	MaxWelcomeV2Bytes = 16 << 20
+	// MaxWelcomeV2ObjectBytes bounds one object of a version 2 Welcome, read and verified one by one (§16, op v3 row;
+	// §4.11.7).
+	MaxWelcomeV2ObjectBytes = 16384
 	// AttestationDistinctHeads is the maximum number of distinct heads kept per (document, signer) before eviction by lowest seq (§16, kept attestations row).
 	AttestationDistinctHeads = 256
 	// AttestationKeys is the minimum total number of (document, signer) keys of kept attestations (§16, kept attestations row).

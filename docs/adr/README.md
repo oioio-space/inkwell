@@ -43,3 +43,4 @@ connaître la raison — pas pour le reste. Modèle : [`template.md`](template.m
 | [0042](0042-sandbox-memory-scope-and-no-core-helper.md) | The sandboxed sidecar gets its memory limit from a transient systemd user scope, and never reaches a crash helper | acceptée |
 | [0046](0046-idempotent-lobby-admission.md) | A lobby admission is idempotent for the admitted device, and the joiner retries a request lost in transport (block IV1) | acceptée |
 | [0047](0047-file-genesis-and-interim-file-admission.md) | A text file's document has a self-certifying genesis, admitted through the index G before ADR 0034 step 8 (block ED1) | acceptée |
+| [0048](0048-hybrid-signatures-and-key-binding.md) | Hybrid signatures (RFC 10073 composite ML-DSA-65 + Ed25519) with an algorithm byte, and a post-quantum key bound once to each device's Ed25519 identity (block PQ1c) | proposée |

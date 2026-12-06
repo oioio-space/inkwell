@@ -3094,6 +3094,11 @@
       "id": "530ae52e063a1d14423e60e9ab16e304921bae7d6109f7c819d78db59ecf8cf1",
       "reason": "scripts/netsim/c5model_test.py: gate dependency changed by block NC1: three tests added (test_level_follows_figures_between_sampler_steps, test_replay_by_figure_number, test_verdict_replays_figure_steps); test_verdict_command now also gives its figure steps (one per model step), its refusals unchanged; no threshold or seed changed",
       "decision": "docs/plans/2026-11-09-c5-sound.md"
+    },
+    {
+      "id": "80093cb5067e55484ce3f8692841232706d6229dcea884ec466d5b445f35a2a0",
+      "reason": "scripts/alloy_check.py: registers the KeyBinding model's five mutants (PQ1c round 3 with its review applied, spec §4.11.3, ADR 0048): K-1 removed caught by NoImpersonation; R-0 removed by NoClassical and NoImpersonation; K-2 removed by OneKeyPerDevice; binding over all stored admissions by RemovedAdminBindsNothing; only MUTANTS entries change (data, outside runner_sha), no mutant or check of another model removed or loosened",
+      "decision": "docs/adr/0048-hybrid-signatures-and-key-binding.md"
     }
   ]
 }
