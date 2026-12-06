@@ -108,6 +108,10 @@ worktrees under `~/orca/workspaces/inkwell/`. Other families reach it through op
   « high demand »; Gemini Pro is 429 on the free key; Groq's free tier caps input at 7,000 tokens a minute, below
   opencode's ~17,000-token system prompt, so Groq stays with `scripts/llm.sh`; `agy` quota exhausted until about
   2026-12-13.
+- opencode's default model (so an Orca opencode tab with no `--model`) is `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`,
+  its small model `openrouter/baidu/ernie-5.5-flash-preview:free`; the free models that passed two tool tasks on
+  2026-12-07 are listed in `scripts/opencode-free.sh`. The account holds bought credit, so `:free` models get
+  1,000 requests a day (50 otherwise).
 - `orca agent launch --agent opencode --model <provider/id> --prompt … --json`, then `orca agent read <sessionId>`.
   The rules above still hold (no commit or stash by a delegated agent, Opus re-reads, heavy work through `heavy.sh`).
 
