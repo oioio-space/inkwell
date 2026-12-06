@@ -1,0 +1,303 @@
+# PQ1f1b supersedes gates/PQ1f1.toml (2026-12-06): identical criteria and caps, no proof removed. Freeze defect: the
+# go-mutants table mapped L1 (the codec's message without the exporter) and R1 (the runner's) to the subtest
+# lp-relay-other-exporter, a reject case signed over another exporter that both mutants still reject, so no mutant could
+# be killed there. Leaving the exporter out changes M for every honest proof, so both are killed by the accept case
+# lp-client-valid (also lp-server-bound, lp-pin), checked by hand mutation on 2026-12-06. What changed: the subtest of L1
+# and R1 in the table, raw_results, the SIMPLIFY path (gates/PQ1f1b/).
+# DRAFT acceptance for PQ1f1 (the link proof codec in the pure protocol module), written before any code; not frozen
+# until reviewed (method v2, rule 3) and committed.
+# Plan: docs/plans/2026-12-05-pq1-post-quantum.md, slice PQ1f (moved before PQ1d2b's inkwell half, 2026-12-06,
+# docs/autonomous-decisions.md); spec: docs/protocol/spec.md §8.8 (ten points of docs/protocol/README.md), §16.1 row
+# « preuve de lien », §20.4 domain link-proof, §21; ADR 0049; model docs/protocol/alloy/LinkProof.als. Tier: complete
+# (a security rule on every link, bytes from Byzantine peers).
+#
+# PQ1f is split in two slices, in this order (one gate could not hold the transport tests and netsim in 45 min):
+#   PQ1f1 (this gate) — protocol/linkproof, pure: encode a proof (sign over role || cb || id_client || id_server with
+#     protocol/sig's composite), decode and verify it (§8.8.3: size, version, sigalg, role, signature under
+#     key || id_peer, expected key or ticket pin), the Go conformance decoder link_proof+verify, linkproof.json
+#     enforced, fuzz, mutants, gremlins. No inkwell code changes (internal/, cmd/, frontend/src).
+#   PQ1f2 — internal/transport/p2p: the RFC 9266 exporter on QUIC, TCP and relayed circuits, the exchange on
+#     /inkwell/linkproof/1.0.0 opened by the TLS client, no other /inkwell/* stream before the peer's proof (incoming
+#     ones held, not read), D_proof, closure without fallback, the proven key attached to the connection, the device's
+#     ML-DSA signing through internal/identity; named tests on each path, transport mutants, regression of
+#     internal/transport/... and internal/app, netsim scenarios 1 2 5 (CLAUDE.md « Pièges connus »).
+#
+# Research (2026-12-06), sources in ADR 0049: RFC 9261 (Exported Authenticators: needs a composite TLS SignatureScheme
+# Go lacks), RFC 9266 §2 (tls-exporter: label EXPORTER-Channel-Binding, empty context, 32 bytes, unique per TLS 1.3
+# connection; rfc9266.txt SHA-256 dda84b29…e880), RFC 8446 §7.5, RFC 10073. Model: 4 mutants (relay, replay, reflection,
+# another key) caught by NoImpersonation, checked 2026-12-06.
+# Caps (rule G-1), measured on the red run (2026-12-06). Sum of caps <= 45 min.
+raw_results = ["gates/PQ1f1b/*", "gates/guard-overrides.json", "docs/adr/0049-link-proof.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The normative text and its records: §8.8 with its nine parts and the facts the codec implements; the registries
+# (protocol list, §20.4 domain, §16.1 row, §21 decoder); ADR 0049 with its sources and the rejected options; the ADR
+# index; CHANGES.md; the Alloy README row with each mutant's anchor; the plan's slice and the order decision.
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+m = re.search(r"^### 8\.8 .*?(?=^## 9\. )", spec, re.S | re.M)
+s88 = m.group(0) if m else ""
+for i in range(1, 10):
+    if f"#### 8.8.{i} " not in s88:
+        bad.append(f"spec §8.8 lacks #### 8.8.{i}")
+for need in ("`EXPORTER-Channel-Binding`", "contexte vide", "32 octets", "M = role u8 || cb [32] || id_client [32] || id_serveur [32]",
+             "5328 octets", "`key || id_pair`", "**NE DOIT**", "n'est pas lu", "`D_proof` = 10 s", "**aucun repli**",
+             "rôle TLS", "ctx « inkwell/link-proof/v2 »", "`liée(liste stockée, id_pair)`", "épingle", "`link_proof+verify`",
+             "linkproof.json", "NoImpersonation", "**Relais**", "**Rejeu**", "**Reflet**", "**Autre clé**", "**Résiduels**"):
+    if need not in s88:
+        bad.append(f"spec §8.8 lacks {need!r}")
+for need, why in (("/inkwell/linkproof/1.0.0 : preuve de lien hybride, avant tout autre flux (§8.8)", "protocol list"),
+                  ("`link-proof` (§8.8)", "§20.4 domain"),
+                  ("| preuve de lien (§8.8) | 5328 o par preuve", "§16.1 row"),
+                  ("`link_proof+verify` (`linkproof.json`, §8.8.8, portée `transport`)", "§21 decoder")):
+    if need not in spec:
+        bad.append(f"spec lacks the {why}")
+adr = pathlib.Path("docs/adr/0049-link-proof.md")
+a = adr.read_text() if adr.exists() else ""
+for need in ("RFC 9261", "RFC 9266", "RFC 8446 §7.5", "RFC 10073", "SignatureScheme", "EXPORTER-Channel-Binding",
+             "## Considered options", "### Consequences", "### Confirmation", "Re-examine when", "no fallback"):
+    if need not in a:
+        bad.append(f"ADR 0049 lacks {need!r}")
+if "[0049](0049-link-proof.md)" not in pathlib.Path("docs/adr/README.md").read_text():
+    bad.append("ADR index lacks 0049")
+if not re.search(r"^# Bloc PQ1f\b.*?tls-exporter.*?link-proof", pathlib.Path("docs/protocol/CHANGES.md").read_text(), re.S | re.M):
+    bad.append("CHANGES.md lacks « # Bloc PQ1f »")
+readme = pathlib.Path("docs/protocol/alloy/README.md").read_text()
+for anchor in ("  p.pexp = c.exp                                -- EXP: this connection's exporter",
+               "  and p.role = other[r]                         -- ROLE: the peer's role",
+               "  and p.key in expected[c.claims[other[r]]]     -- KEY: the key expected for the identity the peer presents"):
+    if anchor not in readme:
+        bad.append(f"alloy README lacks the anchor {anchor!r}")
+plan = pathlib.Path("docs/plans/2026-12-05-pq1-post-quantum.md").read_text()
+if "**PQ1f — hybrid link proof**" not in plan:
+    bad.append("the plan lacks PQ1f's slice")
+if "PQ1 order: (b) PQ1f" not in pathlib.Path("docs/autonomous-decisions.md").read_text():
+    bad.append("docs/autonomous-decisions.md lacks the order decision")
+sys.exit(f"PQ1f1 docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The model of §8.8.9 with every Alloy model, no verdict reused: NoImpersonation holds, HonestPair and RelayRefused are
+# satisfiable, and each of the four mutants (relay, replay, reflection, another key) is caught.
+id = "formal"
+command = '''set -eu
+mkdir -p .task/pq1f1
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 timeout -k 10 300 mise run alloy > .task/pq1f1/alloy.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/pq1f1/alloy.log").read_text()
+need = ["LinkProof.als check NoImpersonation: ok", "LinkProof.als run HonestPair: ok", "LinkProof.als run RelayRefused: ok"]
+bad = [n for n in need if n not in log]
+got = log.count("mutant LinkProof.als -> NoImpersonation: caught")
+if got != 4:
+    bad.append(f"{got} LinkProof mutants caught, want 4")
+if "reused" in log:
+    bad.append("a verdict was reused from the cache")
+if bad or sys.argv[1] != "0":
+    sys.exit(f"PQ1f1 formal: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The vectors frozen with this gate (SHA-256 of the 17 cases without « enforce »), all proposed, scope transport and
+# enforced at step 3; the independent runner and the generator agree; the Go conformance reference passes the 17 as
+# required cases (TestCorpus, no « future: »).
+id = "vectors"
+command = '''set -eu
+mkdir -p .task/pq1f1
+timeout -k 10 150 python3 -I - <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+bad = []
+vs = json.load(open("protocol/vectors/linkproof.json"))["vectors"]
+canon = "\n".join(json.dumps({k: x for k, x in v.items() if k != "enforce"}, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")) for v in vs)
+if len(vs) != 17 or hashlib.sha256(canon.encode()).hexdigest() != "43d4248fe83f9c295524696375d6f5c65cb024b38745a798f082d8bb17610698":
+    bad.append("the link proof vectors changed beyond « enforce »")
+for v in vs:
+    if v.get("decoder") != "link_proof+verify" or v.get("status") != "proposed" or v.get("scope") != "transport" or v.get("enforce") != "step-3":
+        bad.append(f"{v['id']}: {v.get('decoder')}/{v.get('status')}/{v.get('scope')}/{v.get('enforce')}")
+names = ["TestLinkProofVectors", "TestGenerateMatchesCommittedCorpus", "TestCorpus"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+r = subprocess.run([str(heavy), "go", "test", "-json", "-count=1", "-run", "^(" + "|".join(names) + ")$",
+                    "./cmd/vectors/", "./conformance/"], cwd="protocol", capture_output=True, text=True)
+pathlib.Path(".task/pq1f1/vectors.json").write_text(r.stdout)
+ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+passed = {e["Test"] for e in ev if e.get("Action") == "pass" and "Test" in e}
+bad += [f"{t} did not pass" for t in names if t not in passed]
+for v in vs:
+    bad += [f"{t} did not pass" for t in (f"TestLinkProofVectors/{v['id']}", f"TestCorpus/linkproof.json/{v['id']}") if t not in passed]
+future = sorted({e["Test"] for e in ev if e.get("Action") == "output" and "future:" in e.get("Output", "")
+                 and e.get("Test", "").startswith("TestCorpus/linkproof.json/")})
+if future:
+    bad.append(f"TestCorpus does not require {future}")
+if r.returncode != 0:
+    bad.append(f"go test exited {r.returncode}")
+sys.exit(f"PQ1f1 vectors: {bad[:20]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Boundaries: protocol/linkproof is pure (no I/O, nothing from inkwell), signs and verifies through protocol/sig only
+# (no private copy of §3.5), takes its sizes from protocol/limits.go (LinkProofBytes), never a literal; the exporter label
+# is not computed here (the transport's job, PQ1f2); the slice changes no inkwell code; CHANGES.md records it.
+id = "boundary"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+bad = []
+d = pathlib.Path("protocol/linkproof")
+src = {p: p.read_text() for p in d.glob("*.go") if not p.name.endswith("_test.go")} if d.is_dir() else {}
+if not src:
+    bad.append("protocol/linkproof is missing")
+text = "\n".join(src.values())
+for need in ("sig.SignComposite", "sig.VerifyComposite", "LinkProofBytes", "BoundKeyBytes"):
+    if need not in text:
+        bad.append(f"protocol/linkproof (non-test) does not use {need}")
+for p, t in src.items():
+    for m in re.finditer(r"\b(5328|1952|3373|3309)\b", t):
+        bad.append(f"{p}: size literal {m.group(1)}")
+    if "CompositeAlgorithmSignatures2025" in t or '"crypto/mldsa"' in t or "EXPORTER-Channel-Binding" in t:
+        bad.append(f"{p}: composite primitives or the exporter computed outside their place")
+if src:
+    imports = subprocess.run(["go", "list", "-f", '{{join .Imports "\\n"}}', "./linkproof"], cwd="protocol", capture_output=True, text=True)
+    for imp in imports.stdout.split():
+        if imp in ("os", "os/exec", "net", "net/http", "io/fs", "path/filepath", "crypto/tls") or \
+           (imp.startswith("github.com/oioio-space/inkwell/") and not imp.startswith("github.com/oioio-space/inkwell/protocol")):
+            bad.append(f"protocol/linkproof imports {imp}: the protocol module is pure")
+base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True).stdout.strip()
+changed = subprocess.run(["git", "diff", "--name-only", base, "--"], capture_output=True, text=True).stdout.split()
+changed += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split()
+bad += [f"{f}: PQ1f1 changes no inkwell code (PQ1f2 does)" for f in changed if f.startswith(("internal/", "cmd/", "frontend/src/"))]
+sys.exit(f"PQ1f1 boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Named tests of protocol/linkproof, each the rule it proves, three runs under the race detector:
+#   TestLinkProofVectors: one subtest per case of linkproof.json, named by its id (§8.8.1, §8.8.3);
+#   TestSignVerifyRoundTrip: a proof made by an end verifies at the other end of the same connection, in either role,
+#     and Verify returns the proven key (§8.8.3, last paragraph);
+#   TestVerifyRefusesOtherExporter: a proof made over another exporter (relay, replay) is refused (§8.8.3 rule 2);
+#   TestVerifyRefusesReflection: an end's own proof presented back to it is refused (§8.8.3 rule 1);
+#   TestVerifyRefusesOtherIdentities: a proof over the identities of another connection, or in the other order, is
+#     refused (§8.8.3 rule 2);
+#   TestVerifyRefusesUnexpectedKey: with an expected key or a pin, any other key is refused; with none, any key the
+#     peer proves is accepted (§8.8.3 rule 3);
+#   TestVerifyExactSize: every length other than LinkProofBytes, and a version, sigalg or role out of range, is refused
+#     before the signature is checked (§8.8.3 rule 1, §8.8.4).
+id = "named"
+command = '''set -u
+mkdir -p .task/pq1f1
+tt='TestLinkProofVectors TestSignVerifyRoundTrip TestVerifyRefusesOtherExporter TestVerifyRefusesReflection TestVerifyRefusesOtherIdentities TestVerifyRefusesUnexpectedKey TestVerifyExactSize'
+out=$(cd protocol && timeout -k 10 200 ../scripts/heavy.sh go test -count=3 -race -v -run "^($(echo $tt | tr ' ' '|'))\$" ./linkproof/ 2>&1); rc=$?
+printf '%s\n' "$out" > .task/pq1f1/named.log
+echo "$out" | grep -E -- '^--- (PASS|FAIL)|^(ok|FAIL)\s' | tail -30
+test "$rc" -eq 0 || exit 1
+for t in $tt; do
+  n=$(echo "$out" | grep -c -- "^--- PASS: $t ")
+  test "$n" -eq 3 || { echo "$t passed $n times of 3"; exit 1; }
+done
+for id in $(python3 -I -c 'import json; print(" ".join(v["id"] for v in json.load(open("protocol/vectors/linkproof.json"))["vectors"]))'); do
+  n=$(echo "$out" | grep -c -- "^    --- PASS: TestLinkProofVectors/$id ")
+  test "$n" -eq 3 || { echo "TestLinkProofVectors/$id passed $n times of 3"; exit 1; }
+done'''
+
+[[criteria]]
+# The decoder of peer bytes fuzzed for 60 s, seeded with the vectors' inputs (§8.8.8): no panic, and a proof it accepts
+# verifies again identically (no state). A run that fuzzed nothing fails.
+id = "fuzz"
+command = '''set -u
+cd protocol
+out=$(timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzVerifyLinkProof$' -fuzztime 60s ./linkproof/ 2>&1); rc=$?
+echo "$out" | tail -3
+test "$rc" -eq 0 && echo "$out" | grep -q 'fuzz: elapsed: [0-9]' && ! echo "$out" | grep -q 'no fuzz tests to fuzz' || { echo "FAIL: FuzzVerifyLinkProof"; exit 1; }'''
+
+[[criteria]]
+# Mutants from protocol/linkproof/pq1f1.mutants.toml (format of internal/project/ed1.mutants.toml), one per rule that
+# operator mutation cannot express, each killed by its test or vector failing in its own `go test -json` events:
+#   L1 the exporter left out of the signed message (relay, replay)      -> TestLinkProofVectors/lp-client-valid
+#   L2 the peer's role not checked (reflection)                         -> TestLinkProofVectors/lp-reflected
+#   L3 the identities signed in the order of the ends, not client then server -> TestLinkProofVectors/lp-ids-swapped
+#   L4 the expected key not compared                                    -> TestLinkProofVectors/lp-wrong-key
+#   L5 the ticket pin not compared                                      -> TestLinkProofVectors/lp-pin-mismatch
+#   L6 the composite key built with the verifier's identity, not the peer's -> TestLinkProofVectors/lp-client-valid
+#   R1 the runner's message without the exporter                        -> TestLinkProofVectors/lp-client-valid (runner)
+#   R2 the runner's role check off                                      -> TestLinkProofVectors/lp-reflected (runner)
+#   R3 the runner's expected key not compared                           -> TestLinkProofVectors/lp-wrong-key (runner)
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1f1
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+L = lambda case: ("protocol/linkproof/", False, "./linkproof", f"TestLinkProofVectors/{case}")
+R = lambda case: ("protocol/cmd/vectors/", True, "./cmd/vectors", f"TestLinkProofVectors/{case}")
+want = {"L1": L("lp-client-valid"), "L2": L("lp-reflected"), "L3": L("lp-ids-swapped"), "L4": L("lp-wrong-key"),
+        "L5": L("lp-pin-mismatch"), "L6": L("lp-client-valid"),
+        "R1": R("lp-client-valid"), "R2": R("lp-reflected"), "R3": R("lp-wrong-key")}
+path = pathlib.Path("protocol/linkproof/pq1f1.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("id") not in want:
+        continue
+    prefix, tests_ok, pkg, test = want[m["id"]]
+    f = m.get("file", "")
+    if not (f.startswith(prefix) and f.endswith(".go") and (tests_ok or not f.endswith("_test.go")) and "/" not in f[len(prefix):]):
+        bad.append(f"{m['id']}: file {f!r} is not a .go file of {prefix}")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1f1") as d:
+        root = pathlib.Path(d).resolve()
+        shutil.copytree("protocol", root / "protocol", symlinks=True)
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", "60", str(heavy), "go", "test", "-json", "-count=1", "-run", "^TestLinkProofVectors$", pkg],
+                             cwd=root / "protocol", capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1f1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Definition of done step 5: gremlins on protocol/linkproof, the new pure package, as scripts/block_done.py runs it: a
+# valid measurement and an efficacy >= 95 %, or survivors justified in a « mutation protocol/linkproof » section of
+# gates/PQ1f1b/SIMPLIFY.md. Red at step 1: the package is missing.
+id = "mutation"
+command = '''timeout -k 10 300 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+if not (bd.ROOT / "protocol" / "linkproof").is_dir():
+    sys.exit("PQ1f1 mutation: protocol/linkproof is missing")
+rc, out = bd.stream(f"../scripts/heavy.sh {bd.gremlins()} unleash --workers 4 --timeout-coefficient 10 ./linkproof", bd.ROOT / "protocol", bd.MUTATION_ENV)
+if rc != 0:
+    sys.exit(f"PQ1f1 mutation: gremlins exited {rc}")
+if why := bd.void_measurement(out):
+    sys.exit(f"PQ1f1 mutation: void measurement: {why}")
+eff = bd.parse_efficacy(out)
+rep = pathlib.Path("gates/PQ1f1b/SIMPLIFY.md")
+justified = rep.exists() and "mutation protocol/linkproof" in rep.read_text()
+print(f"PQ1f1 mutation protocol/linkproof: {eff:.1f}%{' (survivors justified)' if justified else ''}")
+sys.exit(0 if eff >= bd.MIN_EFFICACY or justified else f"PQ1f1 mutation: efficacy {eff:.1f}% < {bd.MIN_EFFICACY}% and no justification")
+PY'''
+
+[[criteria]]
+# Rule G-2 (spec.md changes) and no regression: the whole protocol module (TestLimitsMatchSpecification reads the new
+# §16.1 row; the conformance runner; the generator).
+id = "protocol"
+command = '''cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test -count=1 -timeout=140s ./...'''
