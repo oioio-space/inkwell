@@ -1,7 +1,13 @@
 {
   "enabledPlugins": {
     "context7@claude-plugins-official": true,
-    "typescript-lsp@claude-plugins-official": true
+    "typescript-lsp@claude-plugins-official": true,
+    "disciplines@awesome-gamedev-agent-skills": false,
+    "genres@awesome-gamedev-agent-skills": false,
+    "code-modernization@claude-plugins-official": false,
+    "microsoft-docs@claude-plugins-official": false,
+    "clangd-lsp@claude-plugins-official": false,
+    "playwright@claude-plugins-official": false
   },
   "hooks": {
     "PreToolUse": [
