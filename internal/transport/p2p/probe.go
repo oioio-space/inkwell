@@ -57,12 +57,19 @@ type probeSet struct {
 	// onFigure, if not nil, receives each new figure of a connection, with its peer, under that
 	// connection's lock, so it must not block nor call back into the probe (set before any attach).
 	onFigure func(LinkStep)
+	// awaitLink, if not nil, returns once the link proof of a connection ended, with its failure (a node's
+	// Node.awaitLink; nil on a relay, which proves nothing): no probe stream is opened or served before (spec §8.8.2).
+	awaitLink func(context.Context, network.Conn) error
 }
 
-// newProbeSet returns a probe set that stops with ctx or [probeSet.close].
-func newProbeSet(ctx context.Context, h host.Host, roles probeRoles) *probeSet {
-	ps := &probeSet{roles: roles, t0: time.Now(), ctx: ctx, conns: make(map[string]*probeConn)}
-	h.SetStreamHandler(ProtocolProbe, ps.handle)
+// newProbeSet returns a probe set that stops with ctx or [probeSet.close]; awaitLink is the probeSet field.
+func newProbeSet(ctx context.Context, h host.Host, roles probeRoles, awaitLink func(context.Context, network.Conn) error) *probeSet {
+	ps := &probeSet{roles: roles, t0: time.Now(), ctx: ctx, conns: make(map[string]*probeConn), awaitLink: awaitLink}
+	handle := network.StreamHandler(ps.handle)
+	if awaitLink != nil {
+		handle = heldBy(ctx, awaitLink, handle)
+	}
+	h.SetStreamHandler(ProtocolProbe, handle)
 	return ps
 }
 
@@ -329,6 +336,12 @@ func (pc *probeConn) do(acts []linkprobe.Action) {
 // it to the end before the first PROBE: a lazy negotiation would only show a
 // refusal at the first read (spec §8.5.3).
 func (pc *probeConn) openOut(att uint64) {
+	if pc.ps.awaitLink != nil {
+		if err := pc.ps.awaitLink(pc.ctx, pc.c); err != nil {
+			pc.negotiated(att, nil, err)
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(pc.ctx, wire.LinkProbeNegotiationTimeout)
 	defer cancel()
 	s, err := pc.c.NewStream(ctx)

@@ -216,11 +216,13 @@ func (nn *natNet) relayClientNoDial(t *testing.T, seed byte, end *natEnd) host.H
 		libp2p.ForceReachabilityPrivate(),
 		libp2p.DisableMetrics(),
 		nn.quic(end),
+		p2p.LinkMuxer(),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Close() })
+	p2p.ServeLinkProof(h, key(seed)) // as a node, before any /inkwell/* stream (spec §8.8)
 	return h
 }
 

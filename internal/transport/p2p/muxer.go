@@ -1,9 +1,11 @@
 package p2p
 
 import (
+	"net"
 	"time"
 
 	"github.com/libp2p/go-libp2p"
+	"github.com/libp2p/go-libp2p/core/network"
 	libp2pyamux "github.com/libp2p/go-libp2p/p2p/muxer/yamux"
 	"github.com/libp2p/go-yamux/v5"
 
@@ -44,7 +46,41 @@ func muxConfig() *yamux.Config {
 	return &cfg
 }
 
-// muxer is the libp2p option that installs [muxConfig].
+// muxer is the libp2p option that installs [muxConfig], behind boundMuxer.
 func muxer() libp2p.Option {
-	return libp2p.Muxer(libp2pyamux.ID, (*libp2pyamux.Transport)(muxConfig()))
+	return libp2p.Muxer(libp2pyamux.ID, boundMuxer{(*libp2pyamux.Transport)(muxConfig())})
+}
+
+// boundMuxer is yamux whose connections carry the link of the TLS connection under them (spec §8.8.1): once
+// multiplexed, a TCP link or a relay circuit no longer exposes its TLS state, and the muxer is the last layer that
+// sees it with this end's TLS role.
+type boundMuxer struct{ network.Multiplexer }
+
+// NewConn multiplexes nc and binds the result to nc's link.
+func (m boundMuxer) NewConn(nc net.Conn, isServer bool, scope network.PeerScope) (network.MuxedConn, error) {
+	link, err := streamLink(nc, isServer)
+	if err != nil {
+		return nil, err
+	}
+	mc, err := m.Multiplexer.NewConn(nc, isServer, scope)
+	if err != nil {
+		return nil, err
+	}
+	return &boundConn{MuxedConn: mc, link: link}, nil
+}
+
+// boundConn is a multiplexed connection with the link of its TLS connection.
+type boundConn struct {
+	network.MuxedConn
+	link tlsLink
+}
+
+// As gives the link to a *tlsLink target, as network.Conn.As does through the upgraded connection, and defers to
+// the multiplexer otherwise.
+func (c *boundConn) As(target any) bool {
+	if t, ok := target.(*tlsLink); ok {
+		*t = c.link
+		return true
+	}
+	return c.MuxedConn.As(target)
 }

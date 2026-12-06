@@ -56,11 +56,12 @@ func (nn *natNet) rawHostWith(t *testing.T, keySeed, endSeed byte, extra ...libp
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := libp2p.New(append(append(nn.simOptions(nn.newEnd(endSeed, true)), libp2p.Identity(priv), libp2p.DisableRelay()), extra...)...)
+	h, err := libp2p.New(append(append(nn.simOptions(nn.newEnd(endSeed, true)), libp2p.Identity(priv), libp2p.DisableRelay(), p2p.LinkMuxer()), extra...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Close() })
+	p2p.ServeLinkProof(h, key(keySeed)) // as a node, before any /inkwell/* stream (spec §8.8)
 	return h
 }
 

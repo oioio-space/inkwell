@@ -88,6 +88,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/transport/frame"
 	wire "github.com/oioio-space/inkwell/protocol"
 	"github.com/oioio-space/inkwell/protocol/directup"
+	"github.com/oioio-space/inkwell/protocol/linkproof"
 	"github.com/oioio-space/inkwell/protocol/syncack"
 )
 
@@ -102,9 +103,16 @@ const (
 	memberTag = "member"
 
 	// Resource limits (see newNodeAdmission); the connection limits are spec §16.1's (protocol/limits.go).
-	maxSyncStreams = 4
-	memoryLimit    = 256 << 20
-	fdLimit        = 1024
+	// syncStreamsPerDirection and bulkStreamsPerDirection bound the streams of one lane per peer and per direction
+	// (spec §16.1, row « flux par pair et par sens »): one per connection of a passage (protocol.MaxConnectionsPerPeer),
+	// whose session or move stream may each be in flight at once. Inbound, the order then admits only its places
+	// (P-8, P-14) and refuses the others for capacity; the budget only bounds what is held before that, a stream
+	// waiting for its connection's link proof included (§8.8.2). The two directions never share it: a stream the peer
+	// holds open toward the node never takes the place of the node's own (crash and restart, held move).
+	syncStreamsPerDirection = wire.MaxConnectionsPerPeer
+	bulkStreamsPerDirection = wire.MaxConnectionsPerPeer
+	memoryLimit             = 256 << 20
+	fdLimit                 = 1024
 	// maxPeerConns is libp2p's limit of connections per peer, which bounds the liveness proofs of P-15.
 	maxPeerConns = 8
 	// pingStreams are the /ipfs/ping/1.0.0 streams per peer and direction the rules need at once: a proof on
@@ -273,6 +281,19 @@ type Options struct {
 	// and categories) and the reason of each link refused after its handshake,
 	// never an address or a peer ID. Nil discards them.
 	Log *slog.Logger
+	// LinkProof signs the node's link proof on each connection to another
+	// node (spec §8.8): identity.Device.LinkProof. It is required.
+	LinkProof LinkProver
+	// ExpectKey, if not nil, returns the ML-DSA-65 key a peer must prove on a
+	// connection (spec §8.8.3 rule 3): the key a member list binds to it, the
+	// SHA-256 an invitation ticket pins, or neither. It is called once per
+	// connection, from the connection's proof goroutine, so it must be safe
+	// for concurrent use, must not block (it delays the proof, bounded by
+	// D_proof) and must not call back into the Node. Nil expects
+	// no key.
+	ExpectKey func(transport.PeerID) linkproof.Expect
+	// linkProofTimeout, if positive, replaces D_proof (protocol.LinkProofTimeout); tests use it.
+	linkProofTimeout time.Duration
 }
 
 // queued is an event with the byte budget to release once Recv returns it.
@@ -418,6 +439,14 @@ type Node struct {
 	hps   atomic.Pointer[punchService]
 	// proofs are the inputs of rule P-15, the superseded connections (supersede.go).
 	proofs *proofSet
+	// pub is the node's Ed25519 identity; prover signs its link proofs and refused tells of each link closed after
+	// its handshake. All three are read-only.
+	pub     ed25519.PublicKey
+	prover  LinkProver
+	refused func(peer.ID, error)
+	// lproofs are the link proofs of the node's connections (spec §8.8, linkproof.go), under lpMu, a leaf lock.
+	lpMu    sync.Mutex
+	lproofs map[network.Conn]*linkState
 	// lastActivity is the monotonic time since born plus one nanosecond. Zero
 	// means the app counts as active until the first input.
 	lastActivity atomic.Int64
@@ -461,6 +490,13 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 	priv, err := privateKey(key)
 	if err != nil {
 		return nil, err
+	}
+	prover := o.LinkProof
+	if prover == nil && testLinkProver != nil {
+		prover = testLinkProver(key)
+	}
+	if prover == nil {
+		return nil, errors.New("p2p: Options.LinkProof is required")
 	}
 	local, err := peer.IDFromPrivateKey(priv)
 	if err != nil {
@@ -506,6 +542,9 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		lobbying:   make(map[peer.ID]int),
 		allowed:    make(map[peer.ID]allowance),
 		proofs:     newProofSet(),
+		pub:        key.Public().(ed25519.PublicKey),
+		prover:     prover,
+		lproofs:    make(map[network.Conn]*linkState),
 		paced:      make(map[peer.ID]*pace),
 		found:      make(map[peer.ID]nearbyEntry),
 		heard:      make(map[peer.ID][]ma.Multiaddr),
@@ -533,6 +572,7 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 	}
 	n.ctx, n.cancel = context.WithCancel(ctx)
 	refused := logRefused(logger, o.onRefused)
+	n.refused = refused
 
 	opts := []libp2p.Option{
 		libp2p.Identity(priv),
@@ -617,7 +657,7 @@ func (n *Node) startTransport() error {
 		return fmt.Errorf("p2p: subscribe: %w", err)
 	}
 	n.addrSub = addrSub
-	n.probes = newProbeSet(n.ctx, h, n.probeRoles)
+	n.probes = newProbeSet(n.ctx, h, n.probeRoles, n.awaitLink)
 	n.probes.onFigure = n.opts.OnLinkStep
 	n.fillRegister()
 	n.notifee = &network.NotifyBundle{
@@ -626,6 +666,7 @@ func (n *Node) startTransport() error {
 				_ = c.Close() // before the swarm accepts a stream on it (H-19)
 				return
 			}
+			n.linkProof(c)         // its proof starts before any stream of c is accepted (spec §8.8.2)
 			n.supersedeRegister(c) // the older connections to its peer prove they live (P-15)
 			n.probes.attach(c)
 			n.fillAttach(c)
@@ -637,6 +678,7 @@ func (n *Node) startTransport() error {
 			}
 		},
 		DisconnectedF: func(_ network.Network, c network.Conn) {
+			n.forgetLink(c)
 			n.supersedeForget(c)
 			n.identifyForget(c)
 			n.connLost(c)
@@ -649,9 +691,10 @@ func (n *Node) startTransport() error {
 	}
 	h.Network().Notify(n.notifee)
 	n.attachExisting()
-	h.SetStreamHandler(ProtocolSync, n.handleStream)
-	h.SetStreamHandler(ProtocolBulk, n.handleBulkStream)
-	h.SetStreamHandler(ProtocolLobby, n.handleLobbyStream)
+	h.SetStreamHandler(ProtocolLinkProof, n.handleLinkProof)
+	h.SetStreamHandler(ProtocolSync, n.held(n.handleStream))
+	h.SetStreamHandler(ProtocolBulk, n.held(n.handleBulkStream))
+	h.SetStreamHandler(ProtocolLobby, n.held(n.handleLobbyStream))
 	n.wg.Go(n.watchPeerEvents)
 	n.wg.Go(n.watchAddressEvents)
 	if s := n.hps.Load(); s != nil {
@@ -724,7 +767,7 @@ func quicReuse(o Options) libp2p.Option {
 // newNodeAdmission returns the node's resource manager: the admission layer of spec §16.1 (block RF1,
 // admission.go) over libp2p's, whose system and per-direction connection limits are the sum of what the
 // layer admits (protocol.MaxNodeConnections: member connections, the relays' and the pending ones), so they
-// never bind first. The other limits: 4 sync streams per peer and 256 MiB of memory; libp2p's, scaled to that
+// never bind first. The other limits: the sync and bulk streams per peer and per direction, and 256 MiB of memory; libp2p's, scaled to that
 // memory, and the bundled services (identify, ping, relay) keep their own, except the ping streams per peer,
 // which the liveness proofs of rule P-15 need.
 func newNodeAdmission() (*admission, error) {
@@ -744,14 +787,14 @@ func newNodeAdmission() (*admission, error) {
 		Transient: conns,
 		ProtocolPeer: map[protocol.ID]rcmgr.ResourceLimits{
 			ProtocolSync: {
-				Streams:         maxSyncStreams,
-				StreamsInbound:  maxSyncStreams,
-				StreamsOutbound: maxSyncStreams,
+				Streams:         2 * syncStreamsPerDirection, // never binds first: the directions do not share it
+				StreamsInbound:  syncStreamsPerDirection,
+				StreamsOutbound: syncStreamsPerDirection,
 			},
 			ProtocolBulk: {
-				Streams:         maxBulkStreams,
-				StreamsInbound:  maxBulkStreams,
-				StreamsOutbound: maxBulkStreams,
+				Streams:         2 * bulkStreamsPerDirection,
+				StreamsInbound:  bulkStreamsPerDirection,
+				StreamsOutbound: bulkStreamsPerDirection,
 			},
 			ProtocolLobby: {
 				Streams:         maxLobbyStreams,
@@ -1365,6 +1408,7 @@ func newRelayAdmission() (*admission, error) {
 // notifee: the probe, in the server build the filler, and the record of rule P-15.
 func (n *Node) attachExisting() {
 	for _, c := range n.h.Network().Conns() {
+		n.linkProof(c)
 		n.probes.attach(c)
 		n.fillAttach(c)
 		n.supersedeRegister(c)

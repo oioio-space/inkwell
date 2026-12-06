@@ -201,10 +201,22 @@ func (n *Node) sessionConn(p peer.ID, preferCircuit bool, cause network.Conn) ne
 	if cause != nil && !cause.IsClosed() {
 		return cause
 	}
+	return n.bestConn(p, false)
+}
+
+// bestConn returns the open connection to p the swarm's NewStream would take, a direct one with direct; nil if none.
+// A connection whose link proof verified comes first (spec §8.8.2): a stream opened on one still proving would wait
+// for its proof, up to D_proof, while a proven one carries it at once.
+func (n *Node) bestConn(p peer.ID, direct bool) network.Conn {
 	var best network.Conn
+	bestProven := false
 	for _, c := range n.h.Network().ConnsToPeer(p) {
-		if !c.IsClosed() && (best == nil || betterConn(c, best)) {
-			best = c
+		if c.IsClosed() || (direct && isCircuit(c.RemoteMultiaddr())) {
+			continue
+		}
+		proven := n.linkProven(c)
+		if best == nil || (proven && !bestProven) || (proven == bestProven && betterConn(c, best)) {
+			best, bestProven = c, proven
 		}
 	}
 	return best
@@ -282,13 +294,7 @@ func (n *Node) openOnce(ctx context.Context, p peer.ID, proto protocol.ID, direc
 	if direct {
 		ctx = network.WithForceDirectDial(ctx, "upgrade to a direct connection")
 	}
-	var s network.Stream
-	var err error
-	if conn == nil {
-		s, err = n.h.NewStream(ctx, p, proto)
-	} else {
-		s, err = n.openOn(ctx, conn, proto)
-	}
+	s, err := n.openProven(ctx, p, proto, direct, conn)
 	if err != nil {
 		return nil, conn, err
 	}
@@ -661,6 +667,22 @@ func (n *Node) moveOut(ps *peerState, old network.Stream, c network.Conn) {
 		return
 	}
 	moved = n.swapOut(ps, old, s)
+}
+
+// openProven opens a stream of the /inkwell/* protocol proto to p once the link proof of its connection verified
+// (spec §8.8.2): on conn, or, with conn nil, on the connection the swarm's NewStream would take (a direct one with
+// direct), named before the wait so that a connection arriving meanwhile, not proven yet, is never used.
+func (n *Node) openProven(ctx context.Context, p peer.ID, proto protocol.ID, direct bool, conn network.Conn) (network.Stream, error) {
+	if conn == nil {
+		conn = n.bestConn(p, direct)
+		if conn == nil {
+			return nil, network.ErrNoConn
+		}
+	}
+	if err := n.awaitLink(ctx, conn); err != nil {
+		return nil, err
+	}
+	return n.openOn(ctx, conn, proto)
 }
 
 // openOn opens a stream of proto on the connection c as BasicHost.NewStream

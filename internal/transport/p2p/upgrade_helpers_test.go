@@ -175,6 +175,7 @@ func (nn *natNet) rawMember(t *testing.T, seed byte, relays []string, announce [
 		libp2p.ForceReachabilityPrivate(),
 		libp2p.DisableMetrics(),
 		nn.quic(end),
+		p2p.LinkMuxer(),
 		libp2p.AddrsFactory(func(addrs []ma.Multiaddr) []ma.Multiaddr {
 			if announce != nil {
 				return append(slices.DeleteFunc(slices.Clone(addrs), func(a ma.Multiaddr) bool { _, err := a.ValueForProtocol(ma.P_CIRCUIT); return err != nil }), announce...)
@@ -187,6 +188,7 @@ func (nn *natNet) rawMember(t *testing.T, seed byte, relays []string, announce [
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Close() })
+	p2p.ServeLinkProof(h, key(seed)) // as a node, before any /inkwell/* stream (spec §8.8)
 	// Acknowledge the node's sync stream before reading its frames (PU1, P-3).
 	h.SetStreamHandler(p2p.ProtocolSync, func(s network.Stream) {
 		defer func() { _ = s.Reset() }()

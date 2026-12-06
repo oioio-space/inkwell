@@ -74,6 +74,7 @@ func TestResyncDuringAMoveRetirementNeverResets(t *testing.T) {
 		n := &Node{ctx: ctx, proofs: newProofSet(), chg: make(chan struct{}), h: openRecordingHost{
 			net: &recordingNetwork{conns: []network.Conn{live}},
 		}}
+		markProven(n, live)
 		defer func() {
 			n.mu.Lock()
 			n.closed = true

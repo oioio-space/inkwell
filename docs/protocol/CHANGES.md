@@ -774,3 +774,16 @@ avant la moitié inkwell de PQ1d2b) ; [ADR 0049](../adr/0049-link-proof.md).
 | La clé prouvée doit servir | comparée à la clé liée (listes hybrides, PQ1d2c) ou à l'épingle du ticket v2 (hôte du salon, PQ1d2b) ; sinon possession seulement | §8.8.3 |
 | Échec | connexion fermée, aucun repli ; 10 s ; 5328 o par preuve | §8.8.4, §16.1 |
 | Preuves | modèle `alloy/LinkProof.als` (mutants relais, rejeu, reflet, autre clé) ; vecteurs `linkproof.json` (17 cas, exécuteur indépendant) | §8.8.8, §8.8.9 |
+
+# Bloc PQ1f2 : la preuve de lien sur chaque connexion, dans `internal/transport/p2p` (2026-12-06, proposé)
+
+Moitié transport de la tranche PQ1f ([ADR 0049](../adr/0049-link-proof.md)) ; le codec pur `protocol/linkproof` vient
+de PQ1f1. Rien ne change dans le format : la spécification §8.8 est appliquée.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Aucune connexion ne porte de preuve | chaque connexion entre deux nœuds (QUIC, TCP, circuit ; jamais vers un relais serveur) échange les preuves sur `/inkwell/linkproof/1.0.0`, ouvert par le client TLS ; signature par `internal/identity` (`Device.LinkProof`, `linkproof.Sign` : la clé ML-DSA ne quitte pas l'identité), vérification par `linkproof.Verify` ; la clé prouvée reste attachée à la connexion | §8.8.1 à §8.8.3 |
+| L'exportateur et le rôle TLS ne sont pas lisibles partout | exportateur RFC 9266 lu une seule fois (`channelBinding`) ; sur TCP et circuit, le multiplexeur garde le rôle et l'exportateur de la connexion TLS qu'il reçoit (`boundMuxer`) ; sur QUIC, le rôle serveur se lit au contexte que le serveur QUIC dérive de `ConnContext`, jamais au sens libp2p (après une montée en direct, les deux bouts ont appelé) | §8.8.1 |
+| Un flux `/inkwell/*` peut précéder la preuve | aucun flux `/inkwell/*` ouvert avant la vérification (la connexion est nommée avant l'attente) ; un flux reçu avant est tenu sans lecture, servi ou réinitialisé selon le verdict | §8.8.2 |
+| Échec | connexion fermée sans repli, raison dite (« link not proven ») ; « na » ferme aussitôt ; `D_proof` = `protocol.LinkProofTimeout` ; second flux réinitialisé ; octet en trop et flux ouvert par le serveur TLS : violations | §8.8.4 |
+| Preuves | tests nommés (QUIC, TCP, circuit, montée en direct, relais actif à deux exportateurs, flux tenus), fuzz `FuzzReadLinkProof`, mutants P1-P10 (`pq1f2.mutants.toml`) ; porte `gates/PQ1f2.toml` | §8.8.8 |

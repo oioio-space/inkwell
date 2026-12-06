@@ -107,7 +107,7 @@ func TestLinkProbeEndsWithItsConnection(t *testing.T) {
 			ps.detach(c)
 		}
 		return 0
-	})
+	}, nil)
 	t.Cleanup(ps.close)
 	ps.attach(c)
 	if pc := ps.of(c.ID()); pc != nil {

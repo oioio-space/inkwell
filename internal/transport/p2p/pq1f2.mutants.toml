@@ -1,0 +1,73 @@
+# PQ1f2 Go mutants (gates/PQ1f2.toml, criterion « go-mutants »): each breaks one rule of the link proof exchange,
+# docs/protocol/spec.md §8.8 (ADR 0049). The gate applies it in a copy of the repository (anchor found exactly once in
+# its file, replacement different) and requires its named test to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "P1"
+rule = "§8.8.2: an incoming /inkwell/* stream is served before the peer's proof verified"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "if err := await(ctx, s.Conn()); err != nil {"
+replacement = "if err := error(nil); err != nil {"
+
+[[mutant]]
+id = "P2"
+rule = "§8.8.4: a failed proof does not close the connection"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "_ = st.c.Close()\n\t\tif !lost {"
+replacement = "if !lost {"
+
+[[mutant]]
+id = "P3"
+rule = "§8.8.1: the exporter is read with a non-empty context, not RFC 9266's"
+file = "internal/transport/p2p/pqlink.go"
+anchor = "cs.ExportKeyingMaterial(exporterLabel, nil, linkproof.ExporterBytes)"
+replacement = "cs.ExportKeyingMaterial(exporterLabel, []byte{0}, linkproof.ExporterBytes)"
+
+[[mutant]]
+id = "P4"
+rule = "§8.8.1: the TLS server signs its proof as the client"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "own, err := n.prover(st.link.role, b)"
+replacement = "own, err := n.prover(linkproof.Client, b)"
+
+[[mutant]]
+id = "P5"
+rule = "§8.8.4: a peer that answers « na » keeps the connection until D_proof"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "return nil, fmt.Errorf(\"open the proof stream: %w\", err)"
+replacement = "<-ctx.Done()\n\t\t\treturn nil, fmt.Errorf(\"open the proof stream: %w\", err)"
+
+[[mutant]]
+id = "P6"
+rule = "§8.8.2: D_proof is not enforced"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "ctx, cancel := context.WithTimeout(ctx, n.linkProofTimeout())"
+replacement = "ctx, cancel := context.WithCancel(ctx)"
+
+[[mutant]]
+id = "P7"
+rule = "§8.8.2: a stream held for the proof is served although the proof failed"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "if err := await(ctx, s.Conn()); err != nil {"
+replacement = "if err := await(ctx, s.Conn()); err != nil && false {"
+
+[[mutant]]
+id = "P8"
+rule = "§8.8.2: a relayed circuit, a connection between two nodes, runs no proof"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "return !relay\n}"
+replacement = "return !relay && !isCircuit(c.RemoteMultiaddr())\n}"
+
+[[mutant]]
+id = "P9"
+rule = "§8.8.3 rule 3: the key expected for the peer is not passed to linkproof.Verify"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "e = n.opts.ExpectKey(name)"
+replacement = "_ = n.opts.ExpectKey(name)"
+
+[[mutant]]
+id = "P10"
+rule = "§8.8.3 rule 1: the verifier passes the peer's role as its own, so a reflected proof verifies"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "return linkproof.Verify(proof, role, b, e)"
+replacement = "return linkproof.Verify(proof, linkproof.Client+linkproof.Server-role, b, e)"

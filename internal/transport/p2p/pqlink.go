@@ -14,6 +14,8 @@ import (
 	"github.com/libp2p/go-libp2p/core/sec"
 	tptu "github.com/libp2p/go-libp2p/p2p/net/upgrader"
 	libp2ptls "github.com/libp2p/go-libp2p/p2p/security/tls"
+
+	"github.com/oioio-space/inkwell/protocol/linkproof"
 )
 
 // errClassicalKEX is the reason a link is refused when its TLS 1.3 handshake did not establish its keys with the
@@ -97,6 +99,40 @@ func tlsStateOf(c sec.SecureConn) tls.ConnectionState {
 		return tc.ConnectionState()
 	}
 	return tls.ConnectionState{}
+}
+
+// exporterLabel is the label of the RFC 9266 tls-exporter channel binding (RFC 9266 §2), read with an empty context
+// (RFC 8446 §7.5).
+const exporterLabel = "EXPORTER-Channel-Binding"
+
+// channelBinding returns the RFC 9266 tls-exporter channel binding of the TLS 1.3 connection whose state is cs: what
+// each end of a connection signs in its link proof (spec §8.8.1). The context is empty: in TLS 1.3, nil and empty
+// contexts give the same exporter.
+func channelBinding(cs tls.ConnectionState) ([]byte, error) {
+	cb, err := cs.ExportKeyingMaterial(exporterLabel, nil, linkproof.ExporterBytes)
+	if err != nil {
+		return nil, fmt.Errorf("p2p: channel binding: %w", err)
+	}
+	return cb, nil
+}
+
+// streamLink returns the link a TCP link or a relay circuit gives its proof: nc is the connection pqSecurity secured,
+// isServer whether this end ran its handshake as the TLS server (the upgrader passes the muxer the role it gave the
+// security, so a hole punch's dialer that upgraded as the server is one here too).
+func streamLink(nc net.Conn, isServer bool) (tlsLink, error) {
+	tc, ok := nc.(interface{ ConnectionState() tls.ConnectionState })
+	if !ok {
+		return tlsLink{}, errors.New("p2p: channel binding: the connection is not secured by TLS")
+	}
+	cb, err := channelBinding(tc.ConnectionState())
+	if err != nil {
+		return tlsLink{}, err
+	}
+	role := linkproof.Client
+	if isServer {
+		role = linkproof.Server
+	}
+	return tlsLink{role: role, exporter: cb}, nil
 }
 
 // security is the one stream security option of nodes and relays: pqSecurity, and nothing else. Noise is not

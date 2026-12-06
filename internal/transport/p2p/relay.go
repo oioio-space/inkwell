@@ -177,7 +177,7 @@ func RunRelay(ctx context.Context, key ed25519.PrivateKey, o RelayOptions) error
 	res.MaxReservationsPerIP = relayMaxReservationsPerIP
 	// The relay answers the link probe of its clients (spec §8.5.1): the peers its own connection
 	// manager tags as holding a reservation or an active circuit.
-	probes := newProbeSet(ctx, h, relayRoles(cm))
+	probes := newProbeSet(ctx, h, relayRoles(cm), nil)
 	notifee := &network.NotifyBundle{
 		ConnectedF:    func(_ network.Network, c network.Conn) { probes.attach(c) },
 		DisconnectedF: func(_ network.Network, c network.Conn) { probes.detach(c) },

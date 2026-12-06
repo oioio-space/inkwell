@@ -2,8 +2,6 @@ package app_test
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"fmt"
 	"net"
 	"os"
@@ -15,6 +13,7 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/oioio-space/inkwell/internal/app"
+	"github.com/oioio-space/inkwell/internal/identity"
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/transport/p2p"
 	"github.com/oioio-space/inkwell/internal/version"
@@ -49,11 +48,16 @@ func TestAppVersionIsTheLinkedVersion(t *testing.T) {
 
 func newSession(t *testing.T) (*app.Session, *p2p.Node) {
 	t.Helper()
-	_, key, err := ed25519.GenerateKey(rand.Reader)
+	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := p2p.New(t.Context(), key, p2p.Options{})
+	t.Cleanup(func() { _ = root.Close() })
+	dev, err := identity.LoadOrCreate(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := p2p.New(t.Context(), dev.Libp2pKey(), p2p.Options{LinkProof: dev.LinkProof})
 	if err != nil {
 		t.Fatal(err)
 	}

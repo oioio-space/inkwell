@@ -22,9 +22,6 @@ import (
 const ProtocolBulk = "/inkwell/bulk/2.0.0"
 
 const (
-	// maxBulkStreams bounds the bulk streams of one peer for the resource
-	// manager, above the lane's two places, which refuse the third (P-14).
-	maxBulkStreams = 4
 	// bulkBuffered bounds the received bytes waiting for Bulk.Recv, across
 	// peers: one largest frame.
 	bulkBuffered = transport.MaxFrame + msgOverhead

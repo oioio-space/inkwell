@@ -166,7 +166,7 @@ func (n *Node) AskLobby(ctx context.Context, to transport.PeerID, req []byte) ([
 	sctx := network.WithAllowLimitedConn(ctx, "inkwell lobby")
 	sctx = network.WithNoDial(sctx, "the peer is connected")
 	defer n.exchanging(id)() // the request is sent until the reply is read (IV-6)
-	s, err := n.h.NewStream(sctx, id, ProtocolLobby)
+	s, err := n.openProven(sctx, id, ProtocolLobby, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("p2p: lobby: open stream to %s: %w", to, err)
 	}

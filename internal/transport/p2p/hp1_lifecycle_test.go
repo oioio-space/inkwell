@@ -30,6 +30,7 @@ func TestReopenChoosesLiveConnectionAfterReset(t *testing.T) {
 		}}
 		nw := &lifecycleNetwork{conns: []network.Conn{lost, circuit}}
 		n := &Node{ctx: ctx, proofs: newProofSet(), chg: make(chan struct{}), h: lifecycleHost{nw: nw}}
+		markProven(n, lost, circuit, fresh)
 		defer func() {
 			n.mu.Lock()
 			n.closed = true
@@ -64,6 +65,7 @@ func TestRetiringSyncStreamReleasesAtOrderDeadline(t *testing.T) {
 		next := &lifecycleStream{pipe: b, conn: &lifecycleConn{}}
 		ps := &peerState{connected: true, out: old, wsem: make(chan struct{}, 1)}
 		n := &Node{ctx: t.Context(), proofs: newProofSet(), chg: make(chan struct{}), h: lifecycleHost{nw: &lifecycleNetwork{}}}
+		markProven(n, old.conn, next.conn)
 		n.wg.Go(func() { n.watchOut(ps, old) })
 		defer func() {
 			n.mu.Lock()
@@ -118,6 +120,7 @@ func TestUpgradeNewCircuitWhileLoopStops(t *testing.T) {
 			peers: map[peer.ID]*peerState{p: {out: &lifecycleStream{conn: oldCircuit}}},
 			pgate: newPunchGate(func(peer.ID) bool { return true }, time.Now()),
 		}
+		markProven(n, oldCircuit)
 		n.opts.localReady = func() bool { return true }
 		n.opts.onCall = func(_ peer.ID, a directup.Action) { calls = append(calls, a) }
 		n.opts.punch = func(ctx context.Context, _ peer.ID) error {
@@ -147,6 +150,7 @@ func TestUpgradeNewCircuitWhileLoopStops(t *testing.T) {
 		endA()
 		newCircuit := &upConn{lifecycleConn{addr: ma.StringCast("/p2p-circuit")}}
 		nw.conns = []network.Conn{newCircuit}
+		markProven(n, newCircuit)
 		n.peers[p].out = &lifecycleStream{conn: newCircuit}
 		ctxB, endB := context.WithCancel(ctx)
 		defer endB()
@@ -251,6 +255,7 @@ type lifecycleConn struct {
 
 func (c *lifecycleConn) RemoteMultiaddr() ma.Multiaddr { return c.addr }
 func (c *lifecycleConn) IsClosed() bool                { return c.closed }
+func (c *lifecycleConn) RemotePeer() peer.ID           { return "" }
 func (c *lifecycleConn) NewStream(ctx context.Context) (network.Stream, error) {
 	c.opens++
 	if c.open != nil {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/oioio-space/inkwell/internal/identity"
 	"github.com/oioio-space/inkwell/protocol"
+	"github.com/oioio-space/inkwell/protocol/linkproof"
 	"github.com/oioio-space/inkwell/protocol/sig"
 )
 
@@ -254,5 +255,28 @@ func TestDeviceSignCompositeVerifies(t *testing.T) {
 	}
 	if sig.VerifyComposite(d.CompositePublic(), "attest", msg, s) == nil {
 		t.Error("the signature verifies in another domain")
+	}
+}
+
+// Spec §8.8.1: the device's link proof for a role and a connection verifies at the other end of that connection, and
+// the key it proves is the ML-DSA-65 half of the device's composite public key.
+func TestDeviceLinkProof(t *testing.T) {
+	root, _ := newRoot(t)
+	d := mustLoad(t, root)
+	other := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	b := linkproof.Binding{Exporter: bytes.Repeat([]byte{7}, linkproof.ExporterBytes), Client: d.Public(), Server: other}
+	proof, err := d.LinkProof(linkproof.Client, b)
+	if err != nil {
+		t.Fatalf("LinkProof(client) = %v", err)
+	}
+	key, err := linkproof.Verify(proof, linkproof.Server, b, linkproof.Expect{})
+	if err != nil {
+		t.Fatalf("Verify at the server = %v", err)
+	}
+	if want := d.CompositePublic()[:len(key)]; !bytes.Equal(key, want) {
+		t.Error("the proven key is not the ML-DSA-65 half of the device's composite public key")
+	}
+	if _, err := linkproof.Verify(proof, linkproof.Client, b, linkproof.Expect{}); err == nil {
+		t.Error("the client's proof verifies at the client: a reflected proof would be accepted")
 	}
 }

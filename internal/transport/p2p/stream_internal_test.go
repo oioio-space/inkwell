@@ -29,6 +29,7 @@ func TestOutLostReleasesStreamBeforeReopen(t *testing.T) {
 		n := &Node{ctx: ctx, proofs: newProofSet(), chg: make(chan struct{}), h: openRecordingHost{
 			net: &recordingNetwork{conns: []network.Conn{live}},
 		}}
+		markProven(n, live)
 		defer func() {
 			n.mu.Lock()
 			n.closed = true
@@ -78,6 +79,7 @@ func TestOpenOutConnectionLossPreservesReplacement(t *testing.T) {
 		}}
 		net := &recordingNetwork{conns: []network.Conn{orig}}
 		n := &Node{ctx: ctx, proofs: newProofSet(), chg: make(chan struct{}), h: openRecordingHost{net: net}}
+		markProven(n, orig, repl)
 		defer func() {
 			n.mu.Lock()
 			n.closed = true
@@ -121,6 +123,7 @@ func TestOpenOutLostWithoutStreamSparesReplacement(t *testing.T) {
 		orig, repl := lostAndReplacement(firstOpen, loseFirst, replacementOpen)
 		net := &recordingNetwork{conns: []network.Conn{orig}}
 		n := &Node{ctx: ctx, proofs: newProofSet(), chg: make(chan struct{}), h: openRecordingHost{net: net}}
+		markProven(n, orig, repl)
 		defer stopNode(n, cancel)
 
 		ps := &peerState{connected: true, admitted: true}
@@ -159,6 +162,7 @@ func TestNewConnectionOpensWithoutConnectednessEvent(t *testing.T) {
 		orig, repl := lostAndReplacement(firstOpen, loseFirst, replacementOpen)
 		net := &recordingNetwork{conns: []network.Conn{orig}}
 		n := &Node{ctx: ctx, proofs: newProofSet(), chg: make(chan struct{}), peers: map[peer.ID]*peerState{}, h: openRecordingHost{net: net}}
+		markProven(n, orig, repl)
 		defer stopNode(n, cancel)
 
 		ps := &peerState{connected: true, admitted: true}

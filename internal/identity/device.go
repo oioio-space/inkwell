@@ -24,6 +24,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/oioio-space/inkwell/protocol/linkproof"
 	"github.com/oioio-space/inkwell/protocol/sig"
 )
 
@@ -258,6 +259,18 @@ func (d *Device) SignComposite(domain string, msg []byte) (sigalg byte, s []byte
 		return 0, nil, fmt.Errorf("identity: %w", err)
 	}
 	return sig.SigalgComposite, s, nil
+}
+
+// LinkProof returns the device's link proof as the end of TLS role role of the
+// connection b (protocol spec §8.8.1): its ML-DSA-65 key and the composite
+// signature binding that role, the connection's channel binding and both TLS
+// identities. b's identity for role must be the device's Ed25519 key.
+func (d *Device) LinkProof(role linkproof.Role, b linkproof.Binding) ([]byte, error) {
+	p, err := linkproof.Sign(d.ml, d.priv, role, b)
+	if err != nil {
+		return nil, fmt.Errorf("identity: %w", err)
+	}
+	return p, nil
 }
 
 // Libp2pKey returns a copy of the private key. Its only legitimate use is to

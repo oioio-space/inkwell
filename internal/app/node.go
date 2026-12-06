@@ -100,6 +100,7 @@ func netOptions(port int) p2p.Options {
 
 func startNode(ctx context.Context, dev *identity.Device, o p2p.Options) (*p2p.Node, error) {
 	withLinkStepLog(ctx, &o)
+	o.LinkProof = dev.LinkProof // the device signs each link's proof (spec §8.8); its ML-DSA key stays in identity
 	node, err := p2p.New(ctx, dev.Libp2pKey(), o)
 	if err != nil && o.Port != 0 {
 		o.Port = 0

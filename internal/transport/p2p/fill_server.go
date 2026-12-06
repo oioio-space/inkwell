@@ -31,10 +31,10 @@ const (
 
 // fillRegister makes the node read and discard the filler of its peers.
 func (n *Node) fillRegister() {
-	n.h.SetStreamHandler(ProtocolFill, func(s network.Stream) {
+	n.h.SetStreamHandler(ProtocolFill, n.held(func(s network.Stream) {
 		defer func() { _ = s.Reset() }()
 		_, _ = io.Copy(io.Discard, s)
-	})
+	}))
 }
 
 // fillAttach starts the filler on a raw QUIC connection to a member, the connection that carries the
@@ -63,6 +63,9 @@ func (n *Node) fill(ctx context.Context, c network.Conn) {
 		}
 		if n.probeRoles(c)&linkprobe.Member == 0 { // not a member (yet)
 			continue
+		}
+		if n.awaitLink(ctx, c) != nil {
+			return
 		}
 		st, err := c.NewStream(ctx)
 		if err != nil {

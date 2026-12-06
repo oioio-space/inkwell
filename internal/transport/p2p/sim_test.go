@@ -310,10 +310,14 @@ func (nn *natNet) roam(end *natEnd) {
 
 // quic returns the libp2p option that puts QUIC on the end: the listening
 // socket is a simulated one wired to nn.
+//
+// Like a node's, it gives each connection its QUIC server accepted the management scope of its context
+// (AccountInitialConnectionWindow), by which a raw host running the link proof (p2p.ServeLinkProof) knows
+// its TLS role.
 func (nn *natNet) quic(end *natEnd) libp2p.Option {
 	return libp2p.QUICReuse(
-		func(l fx.Lifecycle, reset quic.StatelessResetKey, token quic.TokenGeneratorKey, opts ...quicreuse.Option) (*quicreuse.ConnManager, error) {
-			cm, err := quicreuse.NewConnManager(reset, token, opts...)
+		func(l fx.Lifecycle, reset quic.StatelessResetKey, token quic.TokenGeneratorKey, rm network.ResourceManager, opts ...quicreuse.Option) (*quicreuse.ConnManager, error) {
+			cm, err := quicreuse.NewConnManager(reset, token, append([]quicreuse.Option{quicreuse.AccountInitialConnectionWindow(rm)}, opts...)...)
 			if err != nil {
 				return nil, err
 			}
