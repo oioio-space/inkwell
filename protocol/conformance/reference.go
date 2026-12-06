@@ -29,23 +29,24 @@ type decoderSpec struct {
 }
 
 var decoderTable = map[string]decoderSpec{
-	"bulk":               {hasInput: true, check: (*referenceCase).bulk},
-	"bridge_envelope":    {hasInput: true, check: (*referenceCase).bridge},
-	"trust_op":           {hasInput: true, check: (*referenceCase).op},
-	"trust_op+apply":     {hasInput: true, check: (*referenceCase).op},
-	"trust_sync":         {hasInput: true, check: (*referenceCase).sync},
-	"attestation":        {hasInput: true, check: (*referenceCase).attestation},
-	"attestation+verify": {hasInput: true, check: (*referenceCase).attestation},
-	"lobby_request":      {hasInput: true, check: (*referenceCase).request},
-	"lobby_reply":        {hasInput: true, check: (*referenceCase).reply},
-	"repo_message":       {hasInput: true, check: (*referenceCase).repo},
-	"ticket_text":        {required: []string{"text"}, check: (*referenceCase).ticket},
-	"public_key":         {check: (*referenceCase).key},
-	"signature":          {required: []string{"public_hex", "signed_bytes_hex"}, check: (*referenceCase).signature},
-	"signature+key":      {required: []string{"public_hex", "signature_hex"}, check: (*referenceCase).signature},
-	"":                   {required: []string{"public_hex", "signature_hex", "domain", "message_hex"}, check: (*referenceCase).signature},
-	"peer_id":            {required: []string{"peer_id"}, check: (*referenceCase).peer},
-	"trust_fold":         {required: []string{"members"}, check: (*referenceCase).fold},
+	"bulk":                {hasInput: true, check: (*referenceCase).bulk},
+	"bridge_envelope":     {hasInput: true, check: (*referenceCase).bridge},
+	"trust_op":            {hasInput: true, check: (*referenceCase).op},
+	"trust_op+apply":      {hasInput: true, check: (*referenceCase).op},
+	"trust_sync":          {hasInput: true, check: (*referenceCase).sync},
+	"attestation":         {hasInput: true, check: (*referenceCase).attestation},
+	"attestation+verify":  {hasInput: true, check: (*referenceCase).attestation},
+	"lobby_request":       {hasInput: true, check: (*referenceCase).request},
+	"lobby_reply":         {hasInput: true, check: (*referenceCase).reply},
+	"repo_message":        {hasInput: true, check: (*referenceCase).repo},
+	"ticket_text":         {required: []string{"text"}, check: (*referenceCase).ticket},
+	"public_key":          {check: (*referenceCase).key},
+	"composite_signature": {hasInput: true, check: (*referenceCase).composite},
+	"signature":           {required: []string{"public_hex", "signed_bytes_hex"}, check: (*referenceCase).signature},
+	"signature+key":       {required: []string{"public_hex", "signature_hex"}, check: (*referenceCase).signature},
+	"":                    {required: []string{"public_hex", "signature_hex", "domain", "message_hex"}, check: (*referenceCase).signature},
+	"peer_id":             {required: []string{"peer_id"}, check: (*referenceCase).peer},
+	"trust_fold":          {required: []string{"members"}, check: (*referenceCase).fold},
 }
 
 func fixture() (*trust.List, trust.ProjectID, error) {
@@ -456,6 +457,21 @@ func (c *referenceCase) signature() error {
 	if len(key) != 32 || sig.Verify(key, msg, signature) != nil {
 		c.err = errors.New("signature rejected")
 	}
+	return nil
+}
+
+// composite checks a sigalg 2 signature (spec §3.5) under the raw ctx of its context: public_hex, ctx_hex,
+// message_hex.
+func (c *referenceCase) composite() error {
+	var ctx struct {
+		Public  string `json:"public_hex"`
+		Context string `json:"ctx_hex"`
+		Message string `json:"message_hex"`
+	}
+	if err := c.vector.Decode("context", &ctx); err != nil {
+		return fmt.Errorf("composite context: %w", err)
+	}
+	c.err = sig.VerifyCompositeContext(c.unhex(ctx.Public), c.unhex(ctx.Context), c.unhex(ctx.Message), c.input)
 	return nil
 }
 

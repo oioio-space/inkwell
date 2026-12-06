@@ -21,3 +21,7 @@ github.com/oioio-space/inkwell/protocol/syncack.ParseRole
 github.com/oioio-space/inkwell/protocol/syncack.ProbeSchedule.Attempt
 github.com/oioio-space/inkwell/protocol/syncack.ProbeSchedule.Byte
 github.com/oioio-space/inkwell/protocol/syncack.QUICWindowOK
+# PQ1d1: public composite verifiers of spec §3.5. VerifyCompositeContext checks RFC 10073's own vectors
+# (protocol/conformance); VerifyComposite is reached when protocol/trust verifies op v3 (→ PQ1d2), which removes it here.
+github.com/oioio-space/inkwell/protocol/sig.VerifyComposite
+github.com/oioio-space/inkwell/protocol/sig.VerifyCompositeContext

@@ -36,6 +36,7 @@
     {
       "id": "composite-rfc10073-e",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "",
         "message_hex": "54686520717569636b2062726f776e20666f78206a756d7073206f76657220746865206c617a7920646f672e",
@@ -49,6 +50,7 @@
     {
       "id": "composite-rfc10073-e-ctx",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "546865206c65746861726769632c20636f6c6f726c65737320646f67207361742062656e656174682074686520656e657267657469632c2073746174696f6e61727920666f782e",
         "message_hex": "54686520717569636b2062726f776e20666f78206a756d7073206f76657220746865206c617a7920646f672e",
@@ -62,6 +64,7 @@
     {
       "id": "composite-trust-op",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -78,6 +81,7 @@
     {
       "id": "composite-other-domain",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f6174746573742f7632",
         "message_hex": "616263",
@@ -91,6 +95,7 @@
     {
       "id": "composite-mldsa-flipped",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -104,6 +109,7 @@
     {
       "id": "composite-ed25519-flipped",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -117,6 +123,7 @@
     {
       "id": "composite-short",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -130,6 +137,7 @@
     {
       "id": "composite-long",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -143,6 +151,7 @@
     {
       "id": "composite-ed25519-noncanonical-s",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -156,6 +165,7 @@
     {
       "id": "composite-mldsa-without-label",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -169,6 +179,7 @@
     {
       "id": "composite-small-order-ed25519",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -182,6 +193,7 @@
     {
       "id": "composite-key-swapped",
       "status": "proposed",
+      "enforce": "step-3",
       "context": {
         "ctx_hex": "696e6b77656c6c2f74727573742d6f702f7632",
         "message_hex": "616263",
@@ -195,6 +207,7 @@
     {
       "id": "composite-ed25519-half-over-m-prime",
       "status": "proposed",
+      "enforce": "step-3",
       "description": "La moitié Ed25519 seule vérifie sur M' (qui commence par « CompositeAlgorithmSignatures2025 ») : c'est la trace qu'exige RFC 10073 §9.2.3.",
       "decoder": "signature",
       "input_hex": "1e3bfb4db2a9a8423dafcca6880c778053aea940864ac9c76204839fd3425206ed3ef7b69af1177c0429f7d720076b7745d91016d7bcbdf532e71cf2a8233a09",
@@ -207,6 +220,7 @@
     {
       "id": "composite-ed25519-half-not-v1",
       "status": "proposed",
+      "enforce": "step-3",
       "description": "La même moitié présentée comme signature v1 (« inkwell/trust-op/v1\\x00 » || M) : refusée ; les octets signés v1 commencent par « inkwell/ », jamais par le préfixe composite (§3.5, réutilisation de la clé Ed25519).",
       "decoder": "signature",
       "input_hex": "1e3bfb4db2a9a8423dafcca6880c778053aea940864ac9c76204839fd3425206ed3ef7b69af1177c0429f7d720076b7745d91016d7bcbdf532e71cf2a8233a09",

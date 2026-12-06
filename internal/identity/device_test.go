@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,8 +49,8 @@ func TestLoadOrCreateStable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read dir: %v", err)
 	}
-	if len(entries) != 1 {
-		t.Errorf("directory has %d entries, want only device.key", len(entries))
+	if names := entryNames(entries); !slices.Equal(names, []string{"device-mldsa.key", "device.key"}) {
+		t.Errorf("directory entries = %v, want only device-mldsa.key and device.key", names)
 	}
 }
 
@@ -162,4 +163,13 @@ func TestSanitizeMachineName(t *testing.T) {
 			}
 		})
 	}
+}
+
+// entryNames lists a directory's entry names, sorted as os.ReadDir returns them.
+func entryNames(entries []os.DirEntry) []string {
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names
 }

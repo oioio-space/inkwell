@@ -735,3 +735,16 @@ format ; aucune version publiée ne se synchronise). Spécification seule : les 
 | Tailles | op v3 ≤ 16 384 o (Add ≤ 11 714), attestation v2 ≤ 8192 o | §4.11.1, §4.12, §16.1 |
 | Revue du troisième tour | clé liée sur les seules admissions debout (un admin retiré ne lie rien) ; un retrait efface la clé liée (retour possible avec une nouvelle clé) ; signature vérifiée avant toute attente ; op v1/v2 mal formée sur le fil, v3 dans `core/2` ; pas de SetRole sans clé liée ; résiduel de l'hôte du salon authentifié par Ed25519 jusqu'à PQ1d2 et PQ1f | §4.11.2, §4.11.3, §4.11.5, §4.11.6 |
 | Preuves | modèle `alloy/KeyBinding.als` (4 propriétés, 4 explorations, 5 mutants pris) ; vecteurs `hybrid.json` (dont l'annexe E de RFC 10073), exécuteur de référence indépendant et ses mutants ; porte `gates/PQ1c.toml` | §4.11.8, §4.11.9 |
+
+# Bloc PQ1d1 : signatures composites dans `protocol/sig`, clé ML-DSA-65 de l'appareil (2026-12-06, proposé)
+
+Première tranche de code après PQ1c ([plan PQ1](../plans/2026-12-05-pq1-post-quantum.md), tranche PQ1d1 ;
+[ADR 0048](../adr/0048-hybrid-signatures-and-key-binding.md)). Le texte du §3.5 ne change pas ; la liste v3 et ses
+règles (R-0, K-1, K-2) viennent avec PQ1d2.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Aucun code ne signe ni ne vérifie la signature composite du §3.5 | `protocol/sig` : `SignComposite`, `VerifyComposite` (domaine), `VerifyCompositeContext` (contexte brut, annexe E de RFC 10073), registre `SigalgEd25519` / `SigalgComposite` ; ML-DSA-65 de la bibliothèque standard Go (`crypto/mldsa`), moitié Ed25519 sous le verdict exact du §3.3 ; tailles prises de `protocol/limits.go` | §3.5 |
+| Un appareil n'a qu'une clé Ed25519 | `internal/identity` : clé ML-DSA-65 créée une fois par appareil à côté de `device.key` (`device-mldsa.key`, PKCS#8 sous forme de graine, RFC 9881, mode 0600, même installation sans écrasement) ; un appareil existant garde son identité et gagne la clé ; une clé refusée n'est jamais remplacée | §3.5, §4.11.2 |
+| Vecteurs proposés seulement | les 14 cas `composite_signature` et `signature` de `hybrid.json` exigés dès l'étape 3 ; exécuteurs Go (`conformance`) et TS (`@noble/post-quantum` 0.7.1, référence de conformité seulement) | §3.5, §21 |
+| Preuves | tests nommés de `protocol/sig` et `internal/identity`, fuzz `FuzzVerifyComposite`, mutants S1-S6 et I1-I5, gremlins sur `protocol/sig` ; porte `gates/PQ1d1.toml` | §3.5 |

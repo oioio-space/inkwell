@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -42,8 +43,8 @@ func TestLoadOrCreateConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read dir: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "device.key" {
-		t.Errorf("directory entries = %v, want only device.key", entries)
+	if names := entryNames(entries); !slices.Equal(names, []string{"device-mldsa.key", "device.key"}) {
+		t.Errorf("directory entries = %v, want only device-mldsa.key and device.key", names)
 	}
 }
 

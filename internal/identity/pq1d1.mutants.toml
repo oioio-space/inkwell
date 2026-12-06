@@ -1,0 +1,81 @@
+# PQ1d1 Go mutants (gates/PQ1d1.toml, criterion « go-mutants »): each breaks one rule of docs/protocol/spec.md §3.5
+# or §4.11.2 that operator mutation (gremlins) cannot express. The gate applies it in a copy of the repository (anchor
+# found exactly once in its file, replacement different) and requires its named test to fail in its own
+# `go test -json` events.
+
+[[mutant]]
+id = "S1"
+rule = "§3.5 (c): the ML-DSA half verified with an empty context instead of Label"
+file = "protocol/sig/composite.go"
+anchor = "if err := mldsa.Verify(mlPub, mp, s[:mldsaSigBytes], mldsaOptions); err != nil {"
+replacement = "if err := mldsa.Verify(mlPub, mp, s[:mldsaSigBytes], &mldsa.Options{}); err != nil {"
+
+[[mutant]]
+id = "S2"
+rule = "§3.5 (d): the Ed25519 half verified by crypto/ed25519.Verify instead of §3.3's exact verdict"
+file = "protocol/sig/composite.go"
+anchor = "if err := Verify(pub[protocol.BoundKeyBytes:], mp, s[mldsaSigBytes:]); err != nil {"
+replacement = "if !ed25519.Verify(pub[protocol.BoundKeyBytes:], mp, s[mldsaSigBytes:]) {"
+
+[[mutant]]
+id = "S3"
+rule = "§3.5: the Ed25519 half not verified (both halves MUST verify)"
+file = "protocol/sig/composite.go"
+anchor = "if err := Verify(pub[protocol.BoundKeyBytes:], mp, s[mldsaSigBytes:]); err != nil {"
+replacement = "if err := Verify(pub[protocol.BoundKeyBytes:], mp, s[mldsaSigBytes:]); err != nil && false {"
+
+[[mutant]]
+id = "S4"
+rule = "§3.5: M' built without len(ctx) || ctx (no domain separation)"
+file = "protocol/sig/composite.go"
+anchor = "[]byte{byte(len(ctx))}, ctx, h[:])"
+replacement = "h[:])"
+
+[[mutant]]
+id = "S5"
+rule = "§3.5, RFC 10073 §3.2: M' built over M instead of SHA-512(M)"
+file = "protocol/sig/composite.go"
+anchor = "ctx, h[:])"
+replacement = "ctx, msg, h[:0])"
+
+[[mutant]]
+id = "S6"
+rule = "§3.5 signer: the ML-DSA half made with an empty context instead of Label"
+file = "protocol/sig/composite.go"
+anchor = "s, err := ml.Sign(nil, mp, mldsaOptions)"
+replacement = "s, err := ml.Sign(nil, mp, &mldsa.Options{})"
+
+[[mutant]]
+id = "I1"
+rule = "§4.11.2: a key file that does not load is replaced by a fresh key (the bound key would change)"
+file = "internal/identity/device.go"
+anchor = "\tif errors.Is(err, fs.ErrNotExist) {\n\t\treturn create(dir, kind)\n\t}"
+replacement = "\tif err != nil {\n\t\t_ = dir.Remove(kind.name)\n\t\treturn create(dir, kind)\n\t}"
+
+[[mutant]]
+id = "I2"
+rule = "race-safe install: a creator that finds a key installed keeps its own"
+file = "internal/identity/device.go"
+anchor = "return load(dir, kind)"
+replacement = "return k, nil"
+
+[[mutant]]
+id = "I3"
+rule = "a group- or other-readable key file is accepted"
+file = "internal/identity/device.go"
+anchor = "runtime.GOOS != \"windows\" && perm&0o077 != 0 {"
+replacement = "runtime.GOOS != \"windows\" && perm&0o077 != 0 && false {"
+
+[[mutant]]
+id = "I4"
+rule = "§3.5: an ML-DSA key of another parameter set is accepted (ML-DSA-65 only)"
+file = "internal/identity/device.go"
+anchor = "if !ok || priv.PublicKey().Parameters() != mldsa.MLDSA65() {"
+replacement = "if !ok {"
+
+[[mutant]]
+id = "I5"
+rule = "§3.5, RFC 10073 §4.1: the device's composite public key built ed25519_pk || mldsa_pk"
+file = "internal/identity/device.go"
+anchor = "return sig.CompositePublicKey(d.ml.PublicKey(), d.Public())"
+replacement = "return append(d.Public(), d.ml.PublicKey().Bytes()...)"

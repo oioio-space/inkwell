@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { bytesToNumberLE, concatBytes } from "@noble/curves/utils.js";
 import { sha512 } from "@noble/hashes/sha2.js";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import type { Vector } from "./src/conformance";
 import { decodeEnvelope, decodeLinks, encodeEnvelope, Kind } from "./src/envelope";
 import { decodeRepoMessage, type RepoContext, type RepoMessage } from "./src/repo";
@@ -64,7 +65,7 @@ function keyValid(b: Buffer) {
 // cofactorless equation with an encoding comparison, so we apply that rule
 // with noble's audited point arithmetic instead.
 const L = ed25519.Point.CURVE().n;
-function signature(pub: Buffer, msg: Buffer, sig: Buffer) {
+export function signature(pub: Buffer, msg: Buffer, sig: Buffer) {
   keyValid(pub);
   assert(sig.length === 64);
   const s = bytesToNumberLE(sig.subarray(32));
@@ -73,6 +74,34 @@ function signature(pub: Buffer, msg: Buffer, sig: Buffer) {
   const k = bytesToNumberLE(sha512(concatBytes(sig.subarray(0, 32), pub, msg))) % L;
   const expected = ed25519.Point.BASE.multiplyUnsafe(s).subtract(a.multiplyUnsafe(k)).toBytes();
   assert(equal(expected, sig.subarray(0, 32)), "signature");
+}
+// Composite ML-DSA-65 + Ed25519 of spec §3.5 (sigalg 2, RFC 10073 COMPSIG-MLDSA65-Ed25519-SHA512).
+const compositeLabel = Buffer.from("COMPSIG-MLDSA65-Ed25519-SHA512");
+const mldsaPublicBytes = 1952;
+const mldsaSignatureBytes = 3309;
+/** M' = Prefix || Label || len(ctx) || ctx || SHA-512(M) (spec §3.5, RFC 10073 §3.2). */
+export function compositeMessage(ctx: Uint8Array, msg: Uint8Array): Buffer {
+  assert(ctx.length <= 255, "composite ctx length");
+  return Buffer.concat([
+    Buffer.from("CompositeAlgorithmSignatures2025"),
+    compositeLabel,
+    Buffer.from([ctx.length]),
+    ctx,
+    sha512(msg),
+  ]);
+}
+/** The exact verdict of spec §3.5 under the raw ctx: throws unless both halves verify. */
+export function verifyComposite(pub: Buffer, ctx: Uint8Array, msg: Uint8Array, sig: Buffer) {
+  assert(pub.length === mldsaPublicBytes + 32, "composite key length");
+  assert(sig.length === mldsaSignatureBytes + 64, "composite signature length");
+  const mp = compositeMessage(ctx, msg);
+  assert(
+    ml_dsa65.verify(sig.subarray(0, mldsaSignatureBytes), mp, pub.subarray(0, mldsaPublicBytes), {
+      context: compositeLabel,
+    }),
+    "ML-DSA half",
+  );
+  signature(pub.subarray(mldsaPublicBytes), mp, sig.subarray(mldsaSignatureBytes));
 }
 class Reader {
   i = 0;
@@ -488,6 +517,11 @@ export function reference(v: Vector, corpus: Vector[]) {
         keyValid(decoded.subarray(6));
         break;
       }
+      case "composite_signature": {
+        const c = (v.context ?? {}) as Record<string, string>;
+        verifyComposite(hex(c.public_hex), hex(c.ctx_hex), hex(c.message_hex), b);
+        break;
+      }
       case "signature":
       case "signature+key":
       case undefined: {
@@ -498,7 +532,7 @@ export function reference(v: Vector, corpus: Vector[]) {
           v.decoder === undefined
             ? domain(String(e.domain), hex(String(e.message_hex)))
             : hex(String(e.signed_bytes_hex ?? e.message_hex)),
-          hex(String(e.signature_hex)),
+          e.signature_hex === undefined ? b : hex(String(e.signature_hex)),
         );
         break;
       }

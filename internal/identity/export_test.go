@@ -1,6 +1,14 @@
 package identity
 
-import "crypto/ed25519"
+import (
+	"crypto/ed25519"
+	"crypto/mldsa"
+	"os"
+)
+
+// CreateMLDSAKey runs the creation step of the ML-DSA key alone, as a
+// creator that lost the race to another one would.
+func CreateMLDSAKey(dir *os.Root) (*mldsa.PrivateKey, error) { return create(dir, mldsaKind) }
 
 // SanitizeMachineName exposes sanitizeMachineName to the external tests.
 var SanitizeMachineName = sanitizeMachineName

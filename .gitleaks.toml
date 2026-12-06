@@ -11,6 +11,16 @@ description = "SHA-256 digests of gate evidence files in gates/<block>.json"
 regexTarget = "line"
 regexes = ['''^\s*"gates/[^"]+": "[0-9a-f]{64}",?$''']
 
+# Gate reports also digest their decision and dependency files (2026-12-06: PQ1c's
+# docs/adr/0048-hybrid-signatures-and-key-binding.md, whose name holds « key »). Same narrow form, a file path with a
+# directory and an extension mapped to 64 hex, and only inside a gate report gates/<block>.json (both must hold).
+[[allowlists]]
+description = "SHA-256 digests of the files a gate report gates/<block>.json depends on"
+condition = "AND"
+paths = ['''^gates/[^/]+\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\.[a-z0-9]+": "[0-9a-f]{64}",?$''']
+
 # Published cryptographic test vectors (PQ1e, 2026-12-05): RFC 9180's CFRG mode_psk vector and python-spake2 0.9's
 # vectors, and the interop session keys printed in gospake2's upstream README (vendored, PQ1e), carry fixed keys, PSKs
 # and secrets by design — they are public reference data, copied verbatim so our

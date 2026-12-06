@@ -15,8 +15,9 @@ import (
 )
 
 // Hybrid signatures and the all-hybrid member list (spec §3.5, §4.11; block PQ1c, ADR 0048, round 3).
-// Proposed: no codec exists yet, so the encoders below are written from the spec text; the runner of
-// hybrid_test.go decodes and judges them independently.
+// Proposed; the encoders below are written from the spec text and the runner of hybrid_test.go decodes and judges
+// them independently. The signature cases are enforced from step 3 since protocol/sig verifies them (block PQ1d1);
+// the op v3 and list cases wait for protocol/trust (PQ1d2).
 const (
 	sigalgEd25519   = 1    // §3.5 registry: Ed25519 alone (implicit in op v1/v2, never written in a v3 object)
 	sigalgComposite = 2    // §3.5 registry: COMPSIG-MLDSA65-Ed25519-SHA512 (RFC 10073)
@@ -25,6 +26,9 @@ const (
 	opV3Version     = 3
 	compositePrefix = "CompositeAlgorithmSignatures2025" // RFC 10073 §2.2
 	compositeLabel  = "COMPSIG-MLDSA65-Ed25519-SHA512"   // RFC 10073 §6
+	// hybridSignatureEnforce is the migration step from which runners enforce the composite_signature and signature
+	// cases: conformance.CurrentStep when protocol/sig gained the composite verifier (block PQ1d1).
+	hybridSignatureEnforce = "step-3"
 )
 
 // pqKey is a test device: its Ed25519 identity and its ML-DSA-65 key, both from fixed seeds.
@@ -98,7 +102,11 @@ func hybridVectors(sa, sb signer, rfc map[string]string) (map[string]any, []vect
 	kq := newPQKey(signer{ed25519.NewKeyFromSeed(seedBytes("inkwell-test-Q"))}, "Q") // the adversary's ML-DSA key
 	keys := hybridKeys(map[string]pqKey{"A": ka, "B": kb, "C": kc, "Q": kq})
 	var vs []vector
-	vs = append(vs, compositeVectors(ka, rfc)...)
+	sigs := compositeVectors(ka, rfc)
+	for i := range sigs {
+		sigs[i].Enforce = hybridSignatureEnforce
+	}
+	vs = append(vs, sigs...)
 	vs = append(vs, opV3Vectors(ka, kb, kc)...)
 	vs = append(vs, listVectors(ka, kb, kc, kq)...)
 	for i := range vs {
