@@ -431,6 +431,42 @@ func TestMailboxSendAfterEndReportsCause(t *testing.T) {
 	}
 }
 
+// TestCanceledRequestKeepsClosingHandshake: a request whose context has ended fails with the context's error and
+// leaves the connection alone, so close still ends it with the WebSocket's closing handshake: the server never sees
+// an abrupt drop (one right after an add crashed wormhole-william's test server, 2026-12-06). The context decides
+// whether a request is sent, never how the connection ends.
+func TestCanceledRequestKeepsClosingHandshake(t *testing.T) {
+	ended := make(chan websocket.StatusCode, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		for {
+			if _, _, err := c.Read(r.Context()); err != nil {
+				ended <- websocket.CloseStatus(err) // -1 for a connection dropped without the handshake
+				return
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	url := "ws" + strings.TrimPrefix(srv.URL, "http")
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for i := range 32 { // the WebSocket picks at random between a canceled context and its write lock
+		m := dialFake(t, url)
+		if err := invite.AddMessage(canceled, m, "x", "00"); !errors.Is(err, context.Canceled) {
+			t.Errorf("attempt %d: AddMessage(canceled) = %v, want context.Canceled", i, err)
+		}
+		invite.CloseMailbox(m)
+		if got := <-ended; got != websocket.StatusNormalClosure {
+			t.Fatalf("attempt %d: the server saw the connection end with %v, want the closing handshake (%v)",
+				i, got, websocket.StatusNormalClosure)
+		}
+	}
+}
+
 // TestDefaultRendezvousIsTLS: the default server is wss://relay.magic-wormhole.io/v1; ws:// is refused outside the
 // loopback.
 func TestDefaultRendezvousIsTLS(t *testing.T) {

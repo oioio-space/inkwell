@@ -31,7 +31,7 @@ const AppID = p.AppIDV2
 const (
 	// maxCodeLen bounds a code: a nameplate, then words.
 	maxCodeLen = p.MaxCodeLen
-	// closeGrace bounds the release and close sent to the server at the end of an exchange.
+	// closeGrace bounds each write to the server, and the release and close sent at the end of an exchange.
 	closeGrace = 2 * time.Second
 	nonceSize  = 24
 	phaseKey   = "wormhole:phase:"

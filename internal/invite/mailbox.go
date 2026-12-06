@@ -180,7 +180,15 @@ func (m *mailbox) failure() error {
 	return m.err
 }
 
+// send writes one request. ctx decides whether it is sent, never how the connection ends: a WebSocket write whose
+// context ends closes the connection at once, even after the write has completed, so a cancellation would drop it
+// without the closing handshake close promises. The write itself is bounded by closeGrace.
 func (m *mailbox) send(ctx context.Context, msg map[string]any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeGrace)
+	defer cancel()
 	id := make([]byte, 2)
 	_, _ = rand.Read(id)
 	msg["id"] = hex.EncodeToString(id)
