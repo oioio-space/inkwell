@@ -3079,6 +3079,11 @@
       "id": "8f623ef085d5f39bdbf4dd760db0d5968541ddf18446704f723f248ba7881a87",
       "reason": "scripts/sec-scan.sh: gosec skips third_party/, separate upstream modules vendored with a recorded minimal patch (third_party/gospake2/ORIGIN.md), as it skips vendor/ by default; every directory of our own module is still scanned and govulncheck is unchanged",
       "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
+    },
+    {
+      "id": "46048fb7c0aacff0b11a5154e3e98cbd7b8790910b11d71a52a9850055299468",
+      "reason": "scripts/cover.sh: only this module and its protocol module are measured; a vendored upstream module (third_party/gospake2, PQ1e) entered the profile through -coverpkg with its replace. Every package of ours keeps the 85% minimum, unchanged; protocol/conformance raised to 86% by a new test of the invite v2 runner's broken-fixture paths",
+      "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
     }
   ]
 }

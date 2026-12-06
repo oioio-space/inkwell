@@ -50,6 +50,9 @@ END {
     if (counts[block] > 0) covered[pkg]+=weights[block]
   }
   for (pkg in statements) {
+    # Only this module and its protocol module are measured: a vendored upstream module (third_party/, PQ1e) enters
+    # the profile through -coverpkg=./... with its replace, but its tests belong upstream, not to this module.
+    if (index(pkg, module "/") != 1 && pkg != module) continue
     # The vector generator is offline fixture tooling, not shipped runtime code.
     if (pkg == module "/protocol/cmd/vectors") continue
     if (pkg == module "/cmd/inkwell" || pkg == module "/internal/transport/transporttest") continue
