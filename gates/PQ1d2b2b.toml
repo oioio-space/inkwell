@@ -221,7 +221,8 @@ for m in cat:
         continue
     with tempfile.TemporaryDirectory(dir=".task/pq1d2b2b") as d:
         root = pathlib.Path(d).resolve() / "repo"
-        shutil.copytree(".", root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates"))
+        top = shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates")  # at the root only:
+        shutil.copytree(".", root, symlinks=True, ignore=lambda d, names: top(d, names) if pathlib.Path(d).resolve() == pathlib.Path(".").resolve() else shutil.ignore_patterns(".git", "node_modules")(d, names))  # internal/sidecar/bin is embedded (owner's go, 2026-12-07)
         (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
         out = subprocess.run(["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
                              cwd=root, capture_output=True, text=True).stdout
