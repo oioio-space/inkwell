@@ -131,6 +131,15 @@
     }
   },
   {
+    "row": "| salon, version 2 (§8.9) | requête 4096 o, clé ML-DSA-65 comprise ; Welcome : en-tête dans le délai de l'essai, 1 à 1024 objets de 1 à 16 384 o, 16 Mio au plus ; chaque objet en 30 s, le corps en 30 s + taille / 2048 o/s ; Welcomes d'un membre (IV-8) : seau de 16 Mio par appareil, plein au départ, 131 072 o/s, octets non écrits rendus | par appareil membre | flux réinitialisé sans réponse ; corps hors délai : échec de transport | reprise (IV-5) ; seau rempli |",
+    "constants": {
+      "LobbyWelcomeObjectTimeout": "30000000000",
+      "LobbyWelcomeFloorRate": "2048",
+      "LobbyWelcomeBudgetBytes": "16777216",
+      "LobbyWelcomeRefillRate": "131072"
+    }
+  },
+  {
     "row": "| HELLO | 1024 o ; 10 s | — | GOAWAY | Tenu |",
     "constants": {
       "MaxHello": "1024",

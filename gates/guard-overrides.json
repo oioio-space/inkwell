@@ -3104,6 +3104,11 @@
       "id": "d7bd8ae4a4f59ab207e71b9c240d230392e57cb793372d1c3c10c7423b483403",
       "reason": "scripts/alloy_check.py: registers LinkProof.als's four mutants (relay, replay, reflection, another key), each caught by NoImpersonation; nothing removed or weakened (block PQ1f step 1)",
       "decision": "docs/adr/0049-link-proof.md"
+    },
+    {
+      "id": "0e9d0edd13059b3ec39afcaeb386eef23e4a5c6420216b8dfce628759c961cc9",
+      "reason": "scripts/tla-check.sh: adds the PQ1d2b lobby runs of Invitation.tla (sound IV1PQRedeem, IV1PQAsk, IV1PQByz) and their 6 mutants (MP1-MP3, MW1-MW3) and 6 witnesses to the IV1 list, each with the property it must violate; every earlier IV1 and other run is unchanged, none removed or loosened (block PQ1d2b1 step 1)",
+      "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
     }
   ]
 }

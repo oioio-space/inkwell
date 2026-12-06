@@ -200,6 +200,7 @@ reste possible à la 1.0 sans changer le chemin d'import si le module est servi 
                   préambule), /inkwell/presence/2.0.0, /inkwell/large/2.0.0 (> 64 Kio)
                   /inkwell/bulk/2.0.0 : blobs (WANT/SLICE/MISSING/BUSY, Bao, BLAKE3)
                   /inkwell/lobby/1.0.0 : une requête, une réponse (inconnus invités)
+                  /inkwell/lobby/2.0.0 : salon hybride, clé ML-DSA dans la requête, Welcome en flux (§8.9)
                   /inkwell/linkprobe/1.0.0 : sonde de perte d'une connexion QUIC (§8.5)
                   /inkwell/linkproof/1.0.0 : preuve de lien hybride, avant tout autre flux (§8.8)
  L1  transport    libp2p : QUIC v1 ou TCP + yamux, TLS 1.3 et X25519MLKEM768 exigés (§1.4.3) ; relais circuit v2 ;
@@ -811,7 +812,8 @@ stockée ni relayée, sans sanction (§6.1) :
   (`ConflictRefused`) : l'appareil est retiré, puis invité de nouveau (le retrait efface sa clé liée, K-2,
   exploration `ReadmittedWithNewKey`) ; (3) l'authentification des liens, et donc de l'hôte du salon qui reçoit la clé
   d'un nouvel appareil, reste Ed25519 jusqu'à PQ1d2 (clé ML-DSA de l'hôte épinglée dans le ticket v2) et PQ1f ; les
-  tuples d'auteur suivent leur propre tranche.
+  tuples d'auteur suivent leur propre tranche. PQ1f (§8.8) et PQ1d2b (§8.3, §8.9 : épingle, clé prise du lien, empreinte
+  v2 dans le flux Ask) le referment ; ce qui en reste est au §8.9.6.
 - **Confidentialité** : la clé ML-DSA-65 liée est publique comme la clé Ed25519 et relie, comme le PeerID déjà, les
   projets d'un même appareil. Rien ne sort du projet.
 
@@ -830,7 +832,8 @@ stockée ni relayée, sans sanction (§6.1) :
   cas courant (64 appareils, 200 ops) ≈ 1 Mo. Une op mal formée, de version ou de `sigalg` inconnus, ou refusée par
   R-0, K-1 ou K-2, **arrête** l'arrivée (jamais ignorée en silence), et l'appareil qui rejoint **DOIT** vérifier que son
   admission porte sa propre clé ML-DSA. PQ1d2 recalibre aussi le débit IV-8 (§8.2.4) pour des Welcome de cette taille,
-  et étend `Invitation.tla` à ce flux avant la première émission.
+  et étend `Invitation.tla` à ce flux avant la première émission. Le format, la vérification, les délais et le budget
+  d'octets qui remplace IV-8 sont au §8.9 (bloc PQ1d2b).
 
 #### 4.11.8 Conformité
 
@@ -1599,6 +1602,8 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   appareil dont ce Welcome s'est perdu, même aussitôt, doit avoir sa réponse. Les reprises IV-5
   (2 s au moins) ne rencontrent pas la borne ; un membre byzantin ne tire ainsi pas plus de
   128 Kio/s de liste d'un hôte par le salon, plus un Welcome par admission qu'un admin a voulue.
+  Sous `/inkwell/lobby/2.0.0`, un Welcome peut faire 16 Mio : la même règle y donnerait 8 Mio/s ; IV-8 y devient un
+  budget d'octets par appareil membre, au même débit soutenu de 128 Kio/s (§8.9.5).
 
 #### 8.2.5 Machines à états
 
@@ -1651,6 +1656,28 @@ ticket { version u8 = 1 ; flags u8 (bit 0 : person présent, autres bits = 0) ; 
 Le texte fait au plus 1024 octets ; à la lecture, la casse, les espaces et les retours à la
 ligne sont ignorés. Durée de vie : 15 min. Vecteur : `lobby.json#ticket-text`. Le ticket est
 un secret : quiconque le détient peut rejoindre le projet une fois.
+
+**Ticket, version 2** (*proposé*, bloc PQ1d2b ; il va avec `/inkwell/lobby/2.0.0`, §8.9). Texte : `"inkwell2:"` suivi
+du base32 (même alphabet, sans `=`, mêmes tolérances, au plus 1024 octets) de :
+
+```
+ticket_v2 { version u8 = 2 ; flags u8 (bit 0 : person présent, autres bits = 0) ; role u8 1–3 ;
+            project [32] ; [person [32] si bit 0] ; secret [16] ; expires u64 (secondes Unix) ;
+            host str8 (PeerID, clé valide §3.2) ; host_key_sha256 [32] ;
+            naddr u8 ≤ 16 ; naddr × str8 (multiaddr sans « /p2p/<host> ») }
+```
+
+- `host_key_sha256` est le SHA-256 des 1952 octets de la clé ML-DSA-65 de l'hôte, celle qu'il prouve sur chaque lien
+  (§8.8) et que portent ses admissions (§4.11.2). 32 octets nuls : refus. Le reste des champs garde le sens et les
+  contrôles de la version 1 ; tout octet en trop, ou un `version` autre que 2 après `"inkwell2:"`, est un refus.
+- L'appareil qui rejoint **DOIT** donner cette épingle comme clé attendue de l'hôte (§8.8.3, règle 3 : `#lp-pin`) à
+  **chaque** connexion qu'il ouvre vers lui, aux adresses du ticket comme à celles vues sur le réseau local ; une preuve
+  sous une autre clé ferme la connexion avant tout flux de salon (§8.8.2), ce que IV-5 traite comme un échec de
+  transport (nouvelle connexion, même requête). Il n'envoie donc sa requête, son secret et sa clé qu'au détenteur de la
+  clé épinglée, au bout TLS de cette connexion.
+- Un texte `"inkwell1:"` est refusé par un appareil dont les listes sont hybrides (§4.11.7) : il le dit (« invitation
+  d'une version antérieure : en demander une nouvelle ») ; il n'y a pas de repli vers un salon sans épingle.
+- Vecteurs : `lobby2.json` (décodeur `ticket_v2`, §8.9.8).
 
 ### 8.4 Rendez-vous Wormhole, version 2 (*proposé*, bloc PQ1e, [ADR 0032])
 
@@ -2951,6 +2978,189 @@ honnête accepte vient du vrai bout de la connexion, l'appareil dont l'identité
 `HonestPair`, `RelayRefused`. Mutants (`scripts/alloy_check.py`, chacun pris) : exportateur non vérifié (relais) ;
 toute connexion entre les mêmes identités (rejeu) ; rôle non vérifié (reflet) ; clé non comparée à la clé attendue.
 
+### 8.9 `/inkwell/lobby/2.0.0` : salon hybride (*proposé*, bloc PQ1d2b, [ADR 0048], [ADR 0049])
+
+Le salon du §8.2 pour les listes hybrides (§4.11) : la requête porte la clé ML-DSA-65 de l'appareil qui rejoint, que
+l'hôte inscrit dans l'Add qui l'admet ; l'hôte est authentifié par l'épingle du ticket v2 (§8.3) et la preuve de lien
+(§8.8) ; le Welcome porte la liste entière **en flux**, objet par objet, vérifié à mesure. Les règles IV-1 à IV-7 et IV-9
+du §8.2 valent telles quelles ; IV-8 devient un budget d'octets (§8.9.5). Modèle : [tla/Invitation.tla](tla/Invitation.tla)
+(§8.9.9).
+
+#### 8.9.1 Messages
+
+```
+requête  { kind u8 : 1 Hello
+                   | 2 Ask    (name str8 ; sigalg u8 ; key [1952])
+                   | 3 Redeem (project [32] ; secret [16] ; name str8 ; sigalg u8 ; key [1952]) }
+réponse  { kind u8 : 1 Hello   (machine str8 ; title str8)
+                   | 2 Welcome (n u16 ; total u32)  puis  n × (len u16 ; op_v3 [len])
+                   | 3 Refused (reason u8, registre §20.7) }
+```
+
+- La requête tient en une trame d'au plus 4096 octets (au plus 2258 : Redeem, nom de 255 octets), lue en 10 s (§16.1,
+  ligne « salon »). `sigalg` vaut 2 (§3.5) et fixe la taille de `key` : la clé ML-DSA-65 de l'appareil qui rejoint ; 0
+  ou 1 : mal formée ; non attribué : mal formée aussi (une clé qu'on ne sait pas lier ne s'inscrit pas). Une requête mal
+  formée (kind inconnu, champ tronqué, nom non UTF-8, octet en trop) ferme le flux sans réponse.
+- Hello, Refused : ceux du §8.2. Welcome : un **en-tête** de 7 octets, `1 ≤ n ≤ 1024` (§16, liste scellée) et
+  `n ≤ total ≤ 16 777 216` (16 Mio de données d'ops, hors les longueurs : `MaxWelcomeV2Bytes`), puis les `n` ops v3 de
+  la liste dans l'ordre causal, genèse d'abord, chacune précédée de sa longueur, `1 ≤ len ≤ 16 384`
+  (`MaxWelcomeV2ObjectBytes`), avec `Σ len = total`. Après la `n`-ième, l'hôte ferme son côté du flux : tout octet de
+  plus est une faute. Il n'y a plus de `root_url` : la racine est celle de la genèse (§4.11.1), sa seule source.
+- L'en-tête est « la réponse » au sens de IV-5 et IV-7 : il arrive dans le délai de l'essai (30 s Redeem, 150 s Ask) ;
+  le corps suit les délais du §8.9.5.
+
+#### 8.9.2 Clé de la requête et clé du lien (normatif, hôte)
+
+À la lecture d'une requête Ask ou Redeem, avant les règles IV-1 à IV-4 (§8.2.1), l'hôte prend la clé prouvée sur la
+connexion qui porte le flux (§8.8.3, dernier paragraphe : jamais celle d'un message) et :
+
+1. si `key` n'est pas cette clé prouvée, ou
+2. si le demandeur est **membre** (§8.2.1) et que cette clé prouvée n'est pas `liée(liste stockée, demandeur)`
+   (§4.11.3) — un lien prouvé avant l'admission, ou par un relais (§8.9.6),
+
+il **réinitialise** le flux sans réponse (comme IV-8) ; rien ne change, ni liste, ni ticket, ni demande en attente.
+Sinon la clé de l'Add qu'il signe (IV-3, étape 4) est cette clé prouvée, et nulle autre (`lobby2.json#rq-key-mismatch`,
+`#rq-key-of-other`, `#rq-member-unbound-link`). Un appareil honnête ne rencontre la réinitialisation qu'à travers un relais ou un
+lien d'avant son admission : IV-5 le fait reprendre sur une connexion nouvelle, que la vérification du §8.8.3 (règle 3)
+juge alors sous sa clé liée. Un `Invalid` à cet endroit terminerait la demande d'un appareil que l'hôte vient
+d'admettre (défaut trouvé par le modèle, §8.9.9).
+
+#### 8.9.3 Welcome en flux (normatif, appareil qui rejoint)
+
+L'appareil qui rejoint vérifie le Welcome **à mesure**, dans cet ordre (§1.3 ; taille, forme, signature, droits), et
+**arrête** au premier échec :
+
+1. l'en-tête : `kind` = 2, bornes de `n` et `total` (§8.9.1) ;
+2. pour chaque objet : `len` dans ses bornes et `somme lue + len ≤ total` (refusé avant de lire l'op), puis l'op lue en
+   entier ; un flux fini (fin d'écriture de l'hôte) avant ces octets est un échec de cette étape ;
+3. l'op se décode en op v3 (§4.11.1) ; une op v1 ou v2, de version ou de `sigalg` inconnus, est un échec (jamais
+   ignorée en silence, §4.11.7) ;
+4. la première est une genèse ; pour un Redeem, son empreinte est le `project` du ticket ;
+5. l'op est **stockée** selon §4.1 et §4.11.3 sur les ops déjà reçues (parents tous déjà reçus, Lamport exact, auteur
+   admin, K-1, K-2, signature composite) ; une op refusée, ou déjà reçue (même empreinte), est un échec ;
+6. après la `n`-ième : `Σ len = total` et la fin du flux, sans octet de plus ;
+7. **sa propre clé** : `liée(liste reçue, sa clé Ed25519)` (§4.11.3) est sa clé ML-DSA-65, et son rôle au pli (§4.9)
+   n'est pas nul.
+
+Seule une liste qui passe les sept étapes est gardée, d'un bloc (§14) ; avant, rien n'est écrit ni montré. Un échec des
+étapes 1 à 7 finit la demande sans nouvel essai (IV-5 : « une réponse qui ne se vérifie pas »), flux réinitialisé, et la
+personne voit « invitation non valable » ; un délai dépassé (§8.9.5), un flux réinitialisé ou une connexion perdue sont
+des échecs de **transport** (reprise IV-5).
+Vecteurs : `lobby2.json`, décodeur `lobby_welcome_v2` (§8.9.8), dont l'objet où l'arrêt a lieu.
+
+#### 8.9.4 Machines à états
+
+```
+hôte, par requête :  lue ──► §8.9.2 clé ≠ lien ──► réinitialisé (rien ne change)
+                       └──► IV-1 à IV-4 (§8.2) ──► Refused | Welcome : en-tête, puis objets ──► fin du flux
+                                                                    └── délai §8.9.5 ──► réinitialisé
+rejoint :  connexion ──► preuve de l'hôte sous l'épingle (§8.3) ? non ──► fermée, échec de transport (IV-5)
+             └── oui ──► envoi ──► en-tête ──► objet 1 … objet n ──► fin ──► sa clé ? ──► liste gardée, fini
+                                      │            └── échec §8.9.3 ──► fini, « invitation non valable »
+                                      └── délai §8.9.5, flux perdu ──► reprise IV-5 (nouvelle connexion)
+```
+
+Le flux Ask n'a pas de ticket, donc pas d'épingle : l'hôte est un inconnu pour l'appareil qui rejoint (§8.8.3, règle 3,
+dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
+
+#### 8.9.5 Délais, budget et débit (IV-8, version 2)
+
+- **Délais du corps** (les deux bouts, même règle que WB-1 et WB-2 du bloc WB, `tla/WriteBudget.tla` : un plafond d'inactivité et un
+  plafond total proportionnel à la taille). Chaque objet est écrit et lu en entier en au plus `D_obj` = 30 s après le précédent (ou
+  après l'en-tête), et le corps entier en au plus `D_obj + ⌈1000 × total / F⌉` ms après l'en-tête, avec `F` = 2048
+  octets/s, le plancher de lien du contrat d'envoi (W38). Au-delà, celui qui l'observe réinitialise le flux : échec de
+  transport. Le pire cas, 16 Mio, est borné à 2 h 17 min ; une liste courante d'1 Mo, à 9 min ; l'honnête va au débit du
+  lien. Vecteurs : `lobby_welcome_timing`.
+- **IV-8, version 2 : budget d'octets.** L'hôte tient pour chaque appareil **membre** un seau ([RFC 2697], un seul
+  seau) de capacité `B` = 16 777 216 octets (un Welcome entier), plein au départ (et après un redémarrage de l'hôte),
+  rempli de `r` = 131 072 octets/s. Un Welcome de membre (IV-2) de `total` octets n'est servi que si le seau en
+  contient au moins `total` ; il en est alors **retiré à la décision**, et ce qui n'a pas été écrit quand le flux finit
+  (coupé, réinitialisé) y est **rendu**. Sinon la requête est réinitialisée sans réponse, rien ne change. Le Welcome
+  d'une admission (celui qui suit la signature de l'Add) n'est pas compté. Le compte est exact (par exemple en
+  millièmes d'octet : `r` × Δt en ms), plafonné à `B`. Vecteurs : `lobby_welcome_budget`.
+- **Justification.** Sur toute durée `t`, un membre byzantin ne tire d'un hôte par le salon que `B + r × t` octets de
+  liste : 16 Mio, puis 128 Kio/s, le débit soutenu que IV-8 version 1 donnait déjà (262 144 octets toutes les 2 s) ;
+  appliquée telle quelle à 16 Mio, la règle d'un Welcome par 2 s en donnerait 8 Mio/s. C'est au plus 6 % de ce que le
+  SET donne déjà à ce membre (§6.1 : deux curseurs de la liste entière par 15 s, ≤ 2,2 Mio/s), si bien que IV-2 n'ouvre
+  aucune amplification. Un appareil honnête dont le Welcome d'admission s'est perdu trouve son seau plein (la première
+  reprise, même aussitôt, a sa réponse, comme en version 1) ; une reprise coupée ne coûte que ce qui a été écrit ; deux
+  Welcome entiers de suite attendent au plus `total / r` (8 s pour 1 Mio, 128 s pour 16 Mio, à comparer aux reprises
+  IV-5 de 2, 4 puis 8 s). Mesure (2026-12-06, `BenchmarkIntegrateFullListV3`, liste scellée la plus coûteuse, 1024 ops,
+  3 mesures sur une machine chargée) : la vérification par l'appareil qui rejoint coûte 257 à 336 ms ; l'hôte, lui, ne
+  fait que lire et écrire des octets stockés : la borne est une borne de **débit montant**, pas de calcul.
+- **Mémoire.** L'hôte lit et écrit un objet à la fois (rien n'est matérialisé d'avance) ; l'appareil qui rejoint garde
+  la liste reçue jusqu'à la fin (≤ 16 Mio, une demande à la fois). Un seau est un compteur par appareil membre.
+
+#### 8.9.6 Sécurité et confidentialité
+
+- **Menace** : les écrivains byzantins du §17, un hôte byzantin pour l'appareil qui rejoint (§8.9.3 suffit seul,
+  `IV1PQByz`), et un adversaire quantique sur le chemin qui forge toute identité Ed25519 mais ne détient que sa propre
+  clé ML-DSA, termine les connexions qu'il intercepte (une de chaque côté) et relaie, retient ou change les messages.
+- **Redeem** : l'épingle (§8.3) fait que la requête, son secret et sa clé ne vont qu'au détenteur de la clé épinglée, au
+  bout de cette connexion (§8.8.3) ; un relais quantique ne peut ni lire la requête, ni y changer la clé
+  (`NoMisbinding`, mutant « épingle non vérifiée »).
+- **Ask** : sans ticket, l'hôte n'est pas épinglé. La personne qui accepte compare des **empreintes v2** : l'hôte montre
+  celle de la demande, l'appareil qui rejoint la sienne, toutes deux calculées sur `SHA-256("inkwell/fingerprint/v2" ||
+  id [32] || key [1952])`, l'identité Ed25519 et la clé ML-DSA-65 **prouvée sur le lien** (côté hôte) ou détenue (côté
+  appareil) ; la mise en mots est celle de l'application. Une empreinte sur la seule identité laisserait un relais
+  changer la clé sans que personne ne le voie (`NoMisbinding`, mutant « clé échangée par un relais »).
+- **Clé du lien** : l'Add porte la clé prouvée (§8.9.2) ; un demandeur qui nomme une clé qu'il ne détient pas (celle
+  d'un autre, publique) est réinitialisé (`BindsProvenKey`).
+- **Welcome** : une op que la liste refuse, une liste d'un autre projet ou une admission sous une autre clé arrêtent
+  l'arrivée (`JoinVerified`) ; rien n'est gardé avant la fin. Un hôte qui retient le flux est coupé par les délais du
+  §8.9.5 (`JoinEnds`).
+- **Inondation** : un Welcome ne part qu'après une admission (ticket ou accord) ou vers un membre (IV-2), et ceux des
+  membres sont bornés par leur seau ; un inconnu n'obtient rien d'autre que le §8.2.
+- **Résiduels** : (1) un relais quantique peut empêcher une arrivée (déni de service, comme toute coupure) mais ne la
+  détourne pas ; (2) le ticket est au porteur (§8.3) : un adversaire qui en tient le texte rejoint comme un appareil à
+  lui, sous l'identité qu'il montre, y compris celle d'un autre appareil qui n'est pas encore membre ; la protection
+  reste le canal du ticket (§8.4, PQ1e) ; (3) dans le flux Ask, la protection est la comparaison d'empreintes par une
+  personne : quatre mots, comme aujourd'hui pour l'identité seule.
+- **Confidentialité** : la clé ML-DSA-65 est publique (§4.11.6) ; la requête ne passe que par un lien chiffré (§1.4.3)
+  et, pour un Redeem, authentifié en post-quantique de bout en bout.
+
+#### 8.9.7 Compatibilité
+
+Identifiant `/inkwell/lobby/2.0.0`, négocié par multistream-select (§1.4.3). Il va avec les listes hybrides (§4.11.7) :
+un nœud dont les listes sont hybrides ne sert que `2.0.0` et n'émet que des tickets v2 ; `1.0.0` porte les listes v1 et
+disparaît avec elles (bloc PQ1d2c), sans capacité ni repli (aucune version publiée ne se synchronise, §4.11.7). Un hôte
+qui répond `na` à `2.0.0` est un hôte d'une version antérieure : l'appareil qui rejoint le dit (« l'hôte doit mettre
+inkwell à jour ») et ne réessaie pas.
+
+#### 8.9.8 Conformité
+
+`lobby2.json` (`proposed`, portée `transport`), exécuteur de référence indépendant du générateur :
+`protocol/cmd/vectors/lobby2_test.go` (`TestLobby2Vectors`). Décodeurs :
+
+- `ticket_v2` : `context.text`, le texte ; `expect` : `project_hex`, `host`, `host_key_sha256`, `role`, `naddr`,
+  `person` (booléen) ; `verdict` accept ou reject.
+- `lobby_request_v2+bind` : entrée la requête ; `context` : `proven_key_hex` (la clé prouvée sur le lien),
+  `bound_key_hex` (pour un membre : sa clé liée ; absent sinon) ; `expect` : `result` `serve` (et `kind`,
+  `key_sha256`, la clé que l'Add portera), `reset` (§8.9.2) ou `malformed` (§8.9.1).
+- `lobby_welcome_v2` : entrée le flux entier (en-tête et objets) ; `context` : `project_hex` (vide pour un Ask),
+  `own_public_hex` et `own_key_hex` (identité Ed25519 et clé ML-DSA-65 de celui qui rejoint) ; `expect` : `result`
+  `joined` (et `ops`, `project_id_hex`) ou `stop` (et `at` : `header`, ou l'indice à partir de 0 de l'objet où la
+  vérification s'arrête, ou `end` pour l'étape 6 ou 7 ; `step` : le numéro de l'étape du §8.9.3). Dans ces cas, la
+  liste est une seule chaîne d'admins : le pli du §4.9 s'y réduit à appliquer les ops dans l'ordre.
+- `lobby_welcome_timing` : `context` : `total`, `elapsed_ms` (depuis l'en-tête), `idle_ms` (depuis le dernier objet
+  entier) ; `expect.cut`.
+- `lobby_welcome_budget` : `events`, un script par appareil membre : `request` (`at_ms`, `total`, `admission` ;
+  attendu : `serve` ou `reset`) et `end` (`at_ms`, `written` : octets écrits quand le flux finit).
+
+Les décodeurs de la requête, du ticket v2 et du flux de Welcome sont fuzzés, les entrées de ces vecteurs comprises dans
+leur corpus de départ ; la porte du bloc passe ces vecteurs en `enforce`.
+
+#### 8.9.9 Modèle
+
+[tla/Invitation.tla](tla/Invitation.tla), configurations `InvitationPQRedeem.cfg`, `InvitationPQAsk.cfg`,
+`InvitationPQByz.cfg` (`mise run tla`) : `NoMisbinding` (l'Add de l'appareil qui rejoint porte sa clé, quoi que fasse un
+relais quantique), `BindsProvenKey` (tout Add porte la clé prouvée sur le lien de sa requête), `JoinVerified` (on ne
+rejoint que sur un Welcome entièrement vérifié dont l'Add porte sa clé), avec S1 à S9 et L1 à L3 du §8.2 ; `JoinEnds`
+face à un hôte byzantin. Mutants (`scripts/tla-check.sh`, chacun pris) : épingle non vérifiée ; empreinte sur la seule
+identité (la clé échangée par un relais) ; Add pris de la requête sans le lien ; lecture au-delà d'une op refusée ; clé
+propre non vérifiée ; pas de délai par objet. Le modèle a fait réécrire §8.9.2 (réinitialisation au lieu d'`Invalid`,
+lien d'un membre sous sa clé liée) : README de `tla/`, « Post-quantum lobby ».
+
 ## 9. Couche dépôt : messages automerge-repo
 
 ### 9.1 Contenu
@@ -3432,6 +3642,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | connexion supplantée (§8.7.4, P-15) | preuve de vie : un ping de 32 o (`/ipfs/ping/1.0.0`) sur chaque connexion plus ancienne, au plus une preuve en cours par connexion ; réponse attendue en 5 s (`T_vie`, deux fois l'aller-retour « mauvais » de §8.5.7) | par connexion | sans preuve : fermée à l'accusé d'un flux sync sur une connexion plus récente, jamais la plus récente ni la seule ; ses flux finissent comme perdus avec elle, sans `ClosePeer` ni événement | nouvelle connexion |
 | trame vrac | 1 065 005 o | — | violation | Tenu |
 | salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; un Welcome par pair toutes les 2 s ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |
+| salon, version 2 (§8.9) | requête 4096 o, clé ML-DSA-65 comprise ; Welcome : en-tête dans le délai de l'essai, 1 à 1024 objets de 1 à 16 384 o, 16 Mio au plus ; chaque objet en 30 s, le corps en 30 s + taille / 2048 o/s ; Welcomes d'un membre (IV-8) : seau de 16 Mio par appareil, plein au départ, 131 072 o/s, octets non écrits rendus | par appareil membre | flux réinitialisé sans réponse ; corps hors délai : échec de transport | reprise (IV-5) ; seau rempli |
 | HELLO | 1024 o ; 10 s | — | GOAWAY | Tenu |
 | preuve de lien (§8.8) | 5328 o par preuve, une par bout et par connexion ; 10 s depuis la connexion sécurisée | par connexion | connexion fermée, aucun repli | nouvelle connexion, nouvelle preuve |
 | file d'entrée REPO d'un pair | 4 Mio et 1024 trames (impl.) | par pair | lecture du flux suspendue | dès que la webview consomme |
@@ -3654,6 +3865,7 @@ triées, séparées par des virgules, ≤ 64) · `equiv/<hex32>/<seq décimal �
 
 `/inkwell/control/2.0.0` · `/inkwell/repo/2.0.0` · `/inkwell/presence/2.0.0` ·
 `/inkwell/large/2.0.0` · `/inkwell/bulk/2.0.0` (§8.1, accusé d'acceptation, remplace `1.0.0`) · `/inkwell/lobby/1.0.0` ·
+`/inkwell/lobby/2.0.0` (§8.9, listes hybrides ; remplace `1.0.0` avec elles) ·
 `/inkwell/linkprobe/1.0.0` (§8.5 ; hors session, sans capacité : son absence est permise,
 §8.5.9). `/libp2p/dcutr` (DCUtR de libp2p, inchangé ; rythme et bornes : §8.6). `/inkwell/sync/2.0.0` (§8.7, session existante avec accusé d'acceptation) remplace
 `/inkwell/sync/1.0.0`, qui n'est plus servi ; la session 2.0 (§5) retirera `sync` (bascule nette). Une nouvelle classe de session
@@ -3754,7 +3966,8 @@ ignorer l'objet (§1.4.2).
   `file_genesis`, `index_genesis` (`filegenesis.json`, §4.10.1), `invite_v2_code`, `invite_v2_pake`, `invite_v2_transcript`,
   `invite_v2_version`, `invite_v2_key`, `invite_v2_sealed`, `invite_v2_end` (`invite.json`, §8.4.8,
   portée `transport`), `composite_signature`, `trust_op_v3+verify`, `trust_list` (`hybrid.json`, §4.11.8),
-  `link_proof+verify` (`linkproof.json`, §8.8.8, portée `transport`).
+  `link_proof+verify` (`linkproof.json`, §8.8.8, portée `transport`), `ticket_v2`, `lobby_request_v2+bind`,
+  `lobby_welcome_v2`, `lobby_welcome_timing`, `lobby_welcome_budget` (`lobby2.json`, §8.9.8, portée `transport`).
 - **Matrice de compatibilité** (N14) : `compat.json` (session) et `repo.json#compat-*`
   (couche dépôt) disent ce qu'un décodeur 2.0 fait d'octets d'une mineure future ou d'une
   autre majeure (extension ignorée, « à comprendre » refusé, rétrogradation détectée, GREASE
@@ -3840,6 +4053,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
   [ADR 0030], [ADR 0031], [ADR 0032], [ADR 0034], [ADR 0048].
 
 [RFC 2119]: https://www.rfc-editor.org/rfc/rfc2119
+[RFC 2697]: https://www.rfc-editor.org/rfc/rfc2697
 [RFC 8174]: https://www.rfc-editor.org/rfc/rfc8174
 [RFC 3552]: https://www.rfc-editor.org/rfc/rfc3552
 [RFC 6973]: https://www.rfc-editor.org/rfc/rfc6973

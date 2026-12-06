@@ -1685,6 +1685,83 @@ device is IV-1's ordinary case; `x` holds the first ticket's text only; a served
 alike), a re-invited member's new join after it joined (its retry within the same join reaches the same decision), the
 Byzantine host (the joiner's verification of the chain, §8.2, and `protocol/trust`).
 
+### Post-quantum lobby (block PQ1d2b, spec §8.3, §8.8.3, §8.9, §4.11.7; 2026-12-06)
+
+The same module, with `PQ = TRUE` (constants `MaxMitm`, `WLen`, `HostByz`; `PQ = FALSE`, `MaxMitm = 0`, `WLen = 0`,
+`HostByz = FALSE` is the model above, state for state: `IV1Redeem`, `IV1Ask` and `IV1Reinvite` kept their counts).
+
+- **Keys.** Every device proves its ML-DSA-65 key on each link (§8.8): `j` holds `kj`, `x` holds `kx`. The host sees,
+  for each request, the key proven on its link (`pk`) and the request's key field (`rk`); `x` may name `j`'s public key.
+- **The quantum relay `q`.** It forges any Ed25519 identity but holds only `kq`. Up to `MaxMitm` times (never fair) it
+  intercepts `j`'s connection to the host (at the start or at a reconnection): it shows the host's identity to `j` and
+  `j`'s to the host, proves `kq` on both legs, forwards `j`'s request with the key field kept or swapped to `kq`, and
+  relays the reply. Once `j` is a member under `kj`, the host's own link check (§8.8.3 rule 3) refuses `q`'s leg. A
+  connection through `q` ends with its request (IV-5's retry reconnects), so an interception costs one attempt, as a
+  circuit loss does; holding `j`'s leg open to fail every retry is the denial of service of any on-path adversary,
+  outside the liveness properties.
+- **The rules.** The Redeem joiner accepts the host's link only under the pinned key (`PinCheck`; `JPinRefuse` closes a
+  link through `q`). The Ask flow has no ticket: a person accepts `j` only if the fingerprint over (identity, key
+  proven on the waiting Ask's link) matches `j`'s (`FPMatch`). The host serves a request only if its key field is the
+  link's proven key and, for a member, that key is its bound key; otherwise the stream is reset and nothing changes
+  (`KeyOK`); an Add carries the proven key (`BindKey`).
+- **The Welcome stream.** A Welcome to `j` is `WLen` objects read one by one (`JRecv` starts, `JReadObj`, `JFinish`). An
+  honest host streams its list; with `HostByz` the host chooses, per Welcome, the first refused object (or none), the
+  key of `j`'s Add in it, and where it stops. `j` stops at the first refused object (`AbortOnRefused`: the request ends,
+  no retry), keeps the list only if its Add carries `kj` (`OwnKeyChecked`), and cuts a stream that stops
+  (`ObjectDeadline`: `JStall`, a transport failure, so IV-5 retries). Weak fairness on these steps of `j`; none on `q`
+  or on the Byzantine host's choices.
+
+Abstracted, with the reason: the content of the objects (one refused index and one key stand for every §4.11.3 verdict,
+which `lobby2.json` and `protocol/trust` check byte for byte); time (the per-object deadline and the total bound are
+order: a stopped stream is cut, a flowing one is not; their values are `lobby2.json`'s `lobby_welcome_timing` cases);
+IV-8's byte budget (a time and byte rule, `lobby2.json`'s `lobby_welcome_budget` scripts); the fingerprint's words (a
+match is equality of the proven key); a Byzantine host together with `q` (`IV1PQByz` checks the joiner's own checks
+alone, with no relay and no `x`).
+
+| Property | Meaning |
+|---|---|
+| `NoMisbinding` (S10, §8.3, §8.9.2, §8.9.6) | `j`'s Add in the host's list carries `kj`, whatever `q` does: `j` is never admitted under the relay's key |
+| `BindsProvenKey` (S11, §8.8.3 rule 3, §8.9.2) | every Add carries the key proven on the link its request came on, never a key field alone |
+| `JoinVerified` (S12, §4.11.7, §8.9.3) | `j` joins only on a Welcome whose every object it verified and whose Add of `j` carries `kj`, whatever the host streams |
+
+| Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-12-06, `heavy.sh`) |
+|---|---|---|---|
+| `InvitationPQRedeem.cfg` | `IV1PQRedeem` | Redeem; `q` intercepts once; `x` holds the ticket and may name `kj`; 2 streams each; one circuit loss, one restart, one signature failure; `MaxTries` 4; Welcome of 2 objects; S1-S12, L1-L3 | **exhaustive, no error**: 345,655 states, 124,216 distinct, depth 26, liveness included, 40 s |
+| `InvitationPQAsk.cfg` | `IV1PQAsk` | Ask; the same, `x` asks too | **exhaustive, no error**: 406,228 states, 129,016 distinct, depth 29, liveness included, 50 s |
+| `InvitationPQByz.cfg` | `IV1PQByz` | Redeem; the host streams any Welcome (refused object anywhere, `j`'s Add under `kq`, a stop); no `q`, no `x`; `MaxTries` 2; S12, L2 | **exhaustive, no error**: 4,038 states, 1,313 distinct, depth 17, liveness included, 0 s |
+
+The first draft of the rules failed `IV1PQAsk` (two-stream configuration) on `NoGhost`: a link proven under `kq` before
+`j`'s admission carried `j`'s retry after it, and a key mismatch answered `Invalid` ended the request of a device the
+host had just signed in. Two rules of §8.9.2 came from it: a member is served only on a link proven under its bound key,
+and a key mismatch resets the stream (an IV-5 retry, on a new connection that the host's link check now judges against
+`kj`) instead of answering `Invalid`.
+
+| Mutant (mutants/InvitationMutants.tla) | Config | Anchor (config line) | Broken rule | Caught by (trace length) |
+|---|---|---|---|---|
+| `IV1PQPinUnchecked` (MP1) | PQRedeem | `PinCheck <- Off` | §8.3: the joiner accepts the host's link under any key | `NoMisbinding` (4: `q` forwards the Redeem with `kq`, coherent with its own proof; the host binds `kq`) |
+| `IV1PQFingerprintEdOnly` (MP2, the joiner's key swapped by a relay) | PQAsk | `FPMatch <- FPEdOnly` | §8.9.6: the fingerprint compared aloud covers the identity alone | `NoMisbinding` (5: `q` swaps `j`'s key in the Ask, the words match, a person accepts) |
+| `IV1PQBindRequestKey` (MP3) | PQRedeem | `KeyOK <- AnyKey`, `BindKey <- RequestKey` | §8.9.2: the Add takes the request's key field, unchecked against the link | `BindsProvenKey` (4: `x` names `kj` and is bound to it) |
+| `IV1PQAcceptAfterRefused` (MW1) | PQByz | `AbortOnRefused <- Off` | §8.9.3: the joiner reads on past a refused object | `JoinVerified` (8) |
+| `IV1PQOwnKeyUnchecked` (MW2) | PQByz | `OwnKeyChecked <- Off` | §8.9.3: the joiner keeps a list whose Add of it carries another key | `JoinVerified` (8) |
+| `IV1PQNoObjectDeadline` (MW3) | PQByz | `ObjectDeadline <- Off` | §8.9.5: no per-object deadline | `JoinEnds` (8: a stopped stream holds the joiner for ever) |
+| `IV1PQWitnessPinRefused` (witness) | PQRedeem | — | `NoPinRefusedJoin`: `j`'s connection was intercepted, the pin refused it, and `j` joined on a direct one | violated, 10 |
+| `IV1PQWitnessMitmDeclined` (witness) | PQAsk | — | `NoMitmDeclined`: `q`'s Ask under `j`'s identity is declined (fingerprints differ) | violated, 6 |
+| `IV1PQWitnessKeyReset` (witness) | PQRedeem | — | `NoKeyReset`: the host resets a request for its key | violated, 4 |
+| `IV1PQWitnessAbort` (witness) | PQByz | — | `NoAbort`: `j` stops a Welcome at a refused object | violated, 6 |
+| `IV1PQWitnessBadKey` (witness) | PQByz | — | `NoBadKey`: `j` refuses a Welcome whose Add of it carries another key | violated, 8 |
+| `IV1PQWitnessStallCut` (witness) | PQByz | — | `NoStallCut`: `j` cuts a Welcome that stopped | violated, 6 |
+
+Equivalent in the model, kept as a rule: the key-field check alone (`KeyOK` reduced to the member condition) with the
+Add still taking the proven key, since what is bound is the proven key either way; the check makes the joiner's
+statement and its link agree, so that a request carried by another connection than the one that proved the key (a
+transport defect) is refused instead of bound. Not covered by this model: the person's own fingerprint words and their
+collision bound (`internal/identity`), the joiner's ticket parsing (`lobby2.json`, `ticket_v2`), and a quantum adversary
+that holds the ticket's text (it is a bearer token, §8.3: it joins as a device of its own, under whatever identity it
+shows, residual of §8.9.6).
+
+Fifty-two runs of the `IV1` family without `IV1Code` (`INKWELL_TLA_ONLY='^IV1'`): 6 sound, 28 mutants, 18 witnesses;
+the three PQ sound runs add about 90 s here, so TLA shard 2/3's cold peak stays near 22 min of its 45.
+
 ## InvitationCode (block PQ1e, spec §8.4: the invitation by code, v2, delivers the ticket only to the key holder of this exchange)
 
 Model: [InvitationCode.tla](InvitationCode.tla); mutants and witnesses:

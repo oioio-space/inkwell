@@ -130,6 +130,18 @@ const (
 	LobbyRedeemDeadline = 30 * time.Second
 	// LobbyAskDeadline is an Ask's start budget and each attempt's deadline: T_ask + 30 s (§16, lobby row; IV-5, IV-7).
 	LobbyAskDeadline = LobbyAskTimeout + LobbyRedeemDeadline
+	// LobbyWelcomeObjectTimeout is D_obj: each object of a version 2 Welcome is written and read in full within this
+	// time of the previous one, or of the header (§16, lobby version 2 row; §8.9.5).
+	LobbyWelcomeObjectTimeout = 30 * time.Second
+	// LobbyWelcomeFloorRate is F, in bytes per second: the body of a version 2 Welcome of total bytes ends within
+	// LobbyWelcomeObjectTimeout + total / F of its header (§16, lobby version 2 row; §8.9.5).
+	LobbyWelcomeFloorRate = 2048
+	// LobbyWelcomeBudgetBytes is B, the capacity of a member's Welcome bucket (rule IV-8, version 2): one whole Welcome
+	// (§16, lobby version 2 row; §8.9.5).
+	LobbyWelcomeBudgetBytes = MaxWelcomeV2Bytes
+	// LobbyWelcomeRefillRate is r, in bytes per second, at which a member's Welcome bucket refills (rule IV-8, version 2;
+	// §16, lobby version 2 row; §8.9.5).
+	LobbyWelcomeRefillRate = 128 << 10
 	// MaxHello is the maximum size of a HELLO message, in bytes (§16, HELLO row).
 	MaxHello = 1024
 	// HelloTimeout is the time allowed to complete the HELLO exchange (§16, HELLO row).

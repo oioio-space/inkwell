@@ -1,0 +1,329 @@
+# DRAFT acceptance for PQ1d2b1 (the hybrid lobby in the pure protocol module), written before any code; not frozen until
+# reviewed (method v2, rule 3) and committed.
+# Plan: docs/plans/2026-12-05-pq1-post-quantum.md, slice PQ1d2b (split 2026-12-06 into PQ1d2b1, this gate, and
+# PQ1d2b2; order: docs/autonomous-decisions.md, 2026-12-06, PQ1f before PQ1d2b's inkwell half); spec: docs/protocol/spec.md
+# §8.3 (ticket v2), §8.9 (/inkwell/lobby/2.0.0, ten points of docs/protocol/README.md), §16.1 row « salon, version 2 »,
+# §20.6, §21; ADR 0048, ADR 0049; model docs/protocol/tla/Invitation.tla (configs InvitationPQ*.cfg). Tier: complete
+# (bytes from Byzantine peers, admission of a device, its key binding).
+#
+# PQ1d2b is split in two slices, in this order:
+#   PQ1d2b1 (this gate) — protocol/invite, pure: the ticket v2 (pin of the host's ML-DSA key), the lobby 2.0.0 request
+#     (sigalg, key) and the bind rule of §8.9.2 (the key proven on the link; a member's on its bound key; else reset), the
+#     Welcome stream codec (host: header n/total, then the list op by op; joiner: §8.9.3 steps 1-7, stopping at the first
+#     failure, through protocol/trust's hybrid list, never a private copy of §4.11.3), the delays of §8.9.5 and IV-8
+#     version 2's byte bucket, all pure (time passed in, an io.Reader/io.Writer at most); the Go conformance decoders of
+#     §8.9.8; lobby2.json enforced; fuzz, mutants, gremlins. No inkwell code changes (internal/, cmd/, frontend/src).
+#   PQ1d2b2 — inkwell: the lobby on 2.0.0 in internal/invite and internal/transport/p2p, the ticket pin given to
+#     Node.Options.ExpectKey on every connection to the host, the Add carrying the proven key, fingerprint v2 in the Ask
+#     UI (internal/identity), IV-8's bucket enforced, netsim invitation scenario (impaired).
+#
+# Research (2026-12-06), sources in the plan (PQ1d2b): TUF (length known in advance, endless-data attack), Bitcoin Core
+# anti-DoS headers sync (PR 25717: verify on arrival, nothing stored before proven), Ethereum snap/1 (byte soft limits,
+# proofs per response), RFC 2697 (token bucket, initially full), Bitcoin Core -maxuploadtarget, Syncthing device IDs
+# (SHA-256 pin checked after TLS). Measured: a joiner verifies the costliest sealed list in 257-336 ms.
+# Model: Invitation.tla PQ configs exhaustive (IV1PQRedeem 124,216 distinct, IV1PQAsk 129,016, IV1PQByz 1,313); 6
+# mutants (MP1-MP3, MW1-MW3) and 6 witnesses caught, checked 2026-12-06; the earlier IV1 runs unchanged state for state.
+# Caps (rule G-1), sum <= 45 min (36 min).
+raw_results = ["gates/PQ1d2b1/*", "gates/guard-overrides.json", "docs/plans/2026-12-05-pq1-post-quantum.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The normative text and its records: §8.9 with its nine parts and the facts the codecs implement; ticket v2 in §8.3;
+# the registries (§2 layer list, §20.6, §16.1 row, §21 decoders); CHANGES.md; the TLA README rows with each mutant's
+# anchor (the override line of its config); the plan's split and the decision.
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+m = re.search(r"^### 8\.9 .*?(?=^## 9\. )", spec, re.S | re.M)
+s89 = m.group(0) if m else ""
+for i in range(1, 10):
+    if f"#### 8.9.{i} " not in s89:
+        bad.append(f"spec §8.9 lacks #### 8.9.{i}")
+for need in ("2 Welcome (n u16 ; total u32)  puis  n × (len u16 ; op_v3 [len])", "sigalg u8 ; key [1952]",
+             "`1 ≤ n ≤ 1024`", "`n ≤ total ≤ 16 777 216`", "`1 ≤ len ≤ 16 384`", "**réinitialise**", "et nulle autre",
+             "`liée(liste stockée, demandeur)`", "**arrête**", "**sa propre clé**", "d'un bloc (§14)", "échecs de **transport**",
+             "`D_obj` = 30 s", "`D_obj + ⌈1000 × total / F⌉` ms", "`F` = 2048", "`B` = 16 777 216", "`r` = 131 072",
+             "**retiré à la décision**", "**rendu**", "n'est pas compté", "[RFC 2697]", "**empreintes v2**",
+             '`SHA-256("inkwell/fingerprint/v2" ||', "`NoMisbinding`", "`BindsProvenKey`", "`JoinVerified`", "`JoinEnds`",
+             "`ticket_v2`", "`lobby_request_v2+bind`", "`lobby_welcome_v2`", "`lobby_welcome_timing`", "`lobby_welcome_budget`",
+             "`TestLobby2Vectors`", "**Résiduels**"):
+    if need not in s89:
+        bad.append(f"spec §8.9 lacks {need!r}")
+m = re.search(r"^### 8\.3 .*?(?=^### 8\.4 )", spec, re.S | re.M)
+s83 = m.group(0) if m else ""
+for need in ("**Ticket, version 2**", '`"inkwell2:"`', "host_key_sha256 [32]", "32 octets nuls : refus", "`#lp-pin`", "**chaque** connexion"):
+    if need not in s83:
+        bad.append(f"spec §8.3 lacks {need!r}")
+for need, why in (("/inkwell/lobby/2.0.0 : salon hybride, clé ML-DSA dans la requête, Welcome en flux (§8.9)", "§2 layer list"),
+                  ("`/inkwell/lobby/2.0.0` (§8.9, listes hybrides ; remplace `1.0.0` avec elles)", "§20.6 identifier"),
+                  ("| salon, version 2 (§8.9) | requête 4096 o, clé ML-DSA-65 comprise", "§16.1 row"),
+                  ("`lobby_welcome_v2`, `lobby_welcome_timing`, `lobby_welcome_budget` (`lobby2.json`, §8.9.8, portée `transport`)", "§21 decoders"),
+                  ("[RFC 2697]: https://www.rfc-editor.org/rfc/rfc2697", "§23 reference")):
+    if need not in spec:
+        bad.append(f"spec lacks the {why}")
+if not re.search(r"^# Bloc PQ1d2b\b.*?inkwell2.*?lobby/2\.0\.0.*?lobby2\.json", pathlib.Path("docs/protocol/CHANGES.md").read_text(), re.S | re.M):
+    bad.append("CHANGES.md lacks « # Bloc PQ1d2b »")
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+for anchor in ("`PinCheck <- Off`", "`FPMatch <- FPEdOnly`", "`KeyOK <- AnyKey`, `BindKey <- RequestKey`", "`AbortOnRefused <- Off`",
+               "`OwnKeyChecked <- Off`", "`ObjectDeadline <- Off`", "### Post-quantum lobby (block PQ1d2b"):
+    if anchor not in readme:
+        bad.append(f"tla README lacks {anchor!r}")
+plan = pathlib.Path("docs/plans/2026-12-05-pq1-post-quantum.md").read_text()
+for need in ("**PQ1d2b1** (pure; gate `gates/PQ1d2b1.toml`)", "Research for PQ1d2b (2026-12-06)", "rfc2697", "25717", "device-ids"):
+    if need not in plan:
+        bad.append(f"the plan lacks {need!r}")
+if "PQ1d2b1: lobby `/inkwell/lobby/2.0.0` and ticket v2" not in pathlib.Path("docs/autonomous-decisions.md").read_text():
+    bad.append("docs/autonomous-decisions.md lacks the PQ1d2b1 decision")
+sys.exit(f"PQ1d2b1 docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The model of §8.9.9 and the whole IV1 lobby family (block IV1's runs, unchanged state for state), no verdict reused:
+# the 6 sound configurations hold (liveness included), each PQ mutant is caught by the property named, each PQ witness
+# is reached, each mutant config differs from its sound config by its anchor line only; IV1Code (PQ1e) is not rerun.
+id = "formal"
+command = '''set -eu
+mkdir -p .task/pq1d2b1
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^IV1([^C]|C[^o])' timeout -k 10 600 ./scripts/tla-check.sh > .task/pq1d2b1/tla.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/pq1d2b1/tla.log").read_text()
+sound = ["Redeem", "Ask", "Reinvite", "PQRedeem", "PQAsk", "PQByz"]
+caught = [("PQPinUnchecked", "NoMisbinding", "PQRedeem", ["PinCheck <- Off"]),
+          ("PQFingerprintEdOnly", "NoMisbinding", "PQAsk", ["FPMatch <- FPEdOnly"]),
+          ("PQBindRequestKey", "BindsProvenKey", "PQRedeem", ["KeyOK <- AnyKey", "BindKey <- RequestKey"]),
+          ("PQAcceptAfterRefused", "JoinVerified", "PQByz", ["AbortOnRefused <- Off"]),
+          ("PQOwnKeyUnchecked", "JoinVerified", "PQByz", ["OwnKeyChecked <- Off"]),
+          ("PQNoObjectDeadline", "JoinEnds", "PQByz", ["ObjectDeadline <- Off"]),
+          ("PQWitnessPinRefused", "NoPinRefusedJoin", "PQRedeem", []), ("PQWitnessMitmDeclined", "NoMitmDeclined", "PQAsk", []),
+          ("PQWitnessKeyReset", "NoKeyReset", "PQRedeem", []), ("PQWitnessAbort", "NoAbort", "PQByz", []),
+          ("PQWitnessBadKey", "NoBadKey", "PQByz", []), ("PQWitnessStallCut", "NoStallCut", "PQByz", [])]
+need = [f"✓ IV1{c}: no error (exhaustive, liveness checked)" for c in sound] + [f"✓ IV1{m}: violation detected ({p})" for m, p, _, _ in caught]
+bad = [n for n in need if n not in log]
+if "✗" in log or "reused" in log:
+    bad.append("a run failed, or a verdict was reused from the cache")
+if len(re.findall(r"^✓ IV1", log, re.M)) != 52:
+    bad.append(f"{len(re.findall(r'^✓ IV1', log, re.M))} IV1 runs passed, want 52 (6 sound, 28 mutants, 18 witnesses)")
+d = pathlib.Path("docs/protocol/tla")
+def consts(t):
+    return t[t.index("CONSTANTS\n"):t.index("INVARIANTS\n") if "INVARIANTS\n" in t else t.index("PROPERTIES\n")].splitlines()
+for m, p, base, anchors in caught:
+    mt, st = (d / f"mutants/Invitation{m}.cfg").read_text(), (d / f"Invitation{base}.cfg").read_text()
+    extra = [l.strip() for l in consts(mt) if l not in consts(st)]
+    if extra != anchors or [l for l in consts(st) if l not in consts(mt)]:
+        bad.append(f"Invitation{m}.cfg differs from Invitation{base}.cfg by {extra}, want {anchors}")
+    if f"  {p}\n" not in mt:
+        bad.append(f"Invitation{m}.cfg does not check {p}")
+if bad or sys.argv[1] != "0":
+    sys.exit(f"PQ1d2b1 formal: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The vectors frozen with this gate (SHA-256 of the 61 cases without « enforce »), all proposed, scope transport and
+# enforced at step 3; the independent runner and the generator agree; the Go conformance reference passes the 61 as
+# required cases (TestCorpus, no « future: »). Red at step 1: no « enforce » yet, no conformance decoder.
+id = "vectors"
+command = '''set -eu
+mkdir -p .task/pq1d2b1
+timeout -k 10 150 python3 -I - <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+bad = []
+vs = json.load(open("protocol/vectors/lobby2.json"))["vectors"]
+canon = "\n".join(json.dumps({k: x for k, x in v.items() if k != "enforce"}, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")) for v in vs)
+if len(vs) != 61 or hashlib.sha256(canon.encode()).hexdigest() != "960c339f7f48567465c87221b2e87a49b3592b1ce094786c0959434f7ec18eb4":
+    bad.append("the lobby v2 vectors changed beyond « enforce »")
+decoders = {"ticket_v2", "lobby_request_v2+bind", "lobby_welcome_v2", "lobby_welcome_timing", "lobby_welcome_budget"}
+for v in vs:
+    if v.get("decoder") not in decoders or v.get("status") != "proposed" or v.get("scope") != "transport" or v.get("enforce") != "step-3":
+        bad.append(f"{v['id']}: {v.get('decoder')}/{v.get('status')}/{v.get('scope')}/{v.get('enforce')}")
+names = ["TestLobby2Vectors", "TestGenerateMatchesCommittedCorpus", "TestCorpus"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+r = subprocess.run([str(heavy), "go", "test", "-json", "-count=1", "-run", "^(" + "|".join(names) + ")$",
+                    "./cmd/vectors/", "./conformance/"], cwd="protocol", capture_output=True, text=True)
+pathlib.Path(".task/pq1d2b1/vectors.json").write_text(r.stdout)
+ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+passed = {e["Test"] for e in ev if e.get("Action") == "pass" and "Test" in e}
+bad += [f"{t} did not pass" for t in names if t not in passed]
+for v in vs:
+    bad += [f"{t} did not pass" for t in (f"TestLobby2Vectors/{v['id']}", f"TestCorpus/lobby2.json/{v['id']}") if t not in passed]
+future = sorted({e["Test"] for e in ev if e.get("Action") == "output" and "future:" in e.get("Output", "")
+                 and e.get("Test", "").startswith("TestCorpus/lobby2.json/")})
+if future:
+    bad.append(f"TestCorpus does not require {future[:5]}")
+if r.returncode != 0:
+    bad.append(f"go test exited {r.returncode}")
+sys.exit(f"PQ1d2b1 vectors: {bad[:20]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Boundaries: protocol/invite stays pure (no I/O beyond io.Reader/io.Writer, nothing from inkwell); it verifies the
+# Welcome through protocol/trust's hybrid list (trust.NewV3), never a private copy of §4.11.3 or of the composite
+# signature; it takes its bounds from protocol/limits.go, never a literal; the slice changes no inkwell code.
+id = "boundary"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+bad = []
+src = {p: p.read_text() for p in pathlib.Path("protocol/invite").glob("*.go") if not p.name.endswith("_test.go")}
+text = "\n".join(src.values())
+for need in ("trust.NewV3", "BoundKey(", "MaxWelcomeV2Bytes", "MaxWelcomeV2ObjectBytes", "BoundKeyBytes", "LobbyWelcomeObjectTimeout",
+             "LobbyWelcomeFloorRate", "LobbyWelcomeBudgetBytes", "LobbyWelcomeRefillRate", '"inkwell2:"'):
+    if need not in text:
+        bad.append(f"protocol/invite (non-test) does not use {need}")
+for p, t in src.items():
+    for m in re.finditer(r"\b(1952|3373|16384|16777216|131072|30 \* time\.Second)\b", t):
+        bad.append(f"{p}: bound literal {m.group(1)}")
+    if '"crypto/mldsa"' in t or "CompositeAlgorithmSignatures2025" in t:
+        bad.append(f"{p}: composite signature computed outside protocol/sig")
+imports = subprocess.run(["go", "list", "-f", '{{join .Imports "\\n"}}', "./invite"], cwd="protocol", capture_output=True, text=True)
+for imp in imports.stdout.split():
+    if imp in ("os", "os/exec", "net", "net/http", "io/fs", "path/filepath", "crypto/tls") or \
+       (imp.startswith("github.com/oioio-space/inkwell/") and not imp.startswith("github.com/oioio-space/inkwell/protocol")):
+        bad.append(f"protocol/invite imports {imp}: the protocol module is pure")
+base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True).stdout.strip()
+changed = subprocess.run(["git", "diff", "--name-only", base, "--"], capture_output=True, text=True).stdout.split()
+changed += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split()
+bad += [f"{f}: PQ1d2b1 changes no inkwell code (PQ1d2b2 does)" for f in changed if f.startswith(("internal/", "cmd/", "frontend/src/"))]
+sys.exit(f"PQ1d2b1 boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Named tests of protocol/invite, each the rule it proves, three runs under the race detector:
+#   TestLobbyV2Vectors: one subtest per case of lobby2.json, named by its id, through the package's own codecs (§8.3, §8.9);
+#   TestTicketV2RoundTrip: Text then ParseText gives the same ticket with its pin; a "inkwell1:" text is refused (§8.3);
+#   TestRequestV2BindsProvenKey: the key an Add will carry is the key proven on the link, a mismatch or a member's link
+#     not proven under its bound key resets, whatever the kind (§8.9.2);
+#   TestWelcomeV2RoundTrip: the host's encoder streams a hybrid list (genesis first, causal order, n and total) that the
+#     joiner's reader accepts, returning the list and its ProjectID (§8.9.1, §8.9.3);
+#   TestWelcomeV2StopsAtFirstRefused: the reader consumes no byte past the object that fails (a counting io.Reader), and
+#     returns no list (§8.9.3);
+#   TestWelcomeV2BoundsBeforeRead: n, total and every len are refused before the object is read or allocated (§8.9.1,
+#     §8.9.3 steps 1-2);
+#   TestWelcomeV2OwnKey: a list whose binding of the joiner is absent, another key, or removed is refused at the end
+#     (§8.9.3 step 7);
+#   TestWelcomeV2Deadline: the cut rule of §8.9.5 at its boundaries (idle 30 s, total 30 s + ceil(1000 × total / 2048) ms);
+#   TestWelcomeV2Budget: IV-8 version 2: full at the start, reserved at the decision, unwritten bytes refunded, capped at
+#     16 MiB, an admission not charged, concurrent reservations on one device never exceed the bucket (§8.9.5).
+id = "named"
+command = '''set -u
+mkdir -p .task/pq1d2b1
+tt='TestLobbyV2Vectors TestTicketV2RoundTrip TestRequestV2BindsProvenKey TestWelcomeV2RoundTrip TestWelcomeV2StopsAtFirstRefused TestWelcomeV2BoundsBeforeRead TestWelcomeV2OwnKey TestWelcomeV2Deadline TestWelcomeV2Budget'
+out=$(cd protocol && timeout -k 10 200 ../scripts/heavy.sh go test -count=3 -race -v -run "^($(echo $tt | tr ' ' '|'))\$" ./invite/ 2>&1); rc=$?
+printf '%s\n' "$out" > .task/pq1d2b1/named.log
+echo "$out" | grep -E -- '^--- (PASS|FAIL)|^(ok|FAIL)\s' | tail -30
+test "$rc" -eq 0 || exit 1
+for t in $tt; do
+  n=$(echo "$out" | grep -c -- "^--- PASS: $t ")
+  test "$n" -eq 3 || { echo "$t passed $n times of 3"; exit 1; }
+done
+for id in $(python3 -I -c 'import json; print(" ".join(v["id"] for v in json.load(open("protocol/vectors/lobby2.json"))["vectors"]))'); do
+  n=$(echo "$out" | grep -c -- "^    --- PASS: TestLobbyV2Vectors/$id ")
+  test "$n" -eq 3 || { echo "TestLobbyV2Vectors/$id passed $n times of 3"; exit 1; }
+done'''
+
+[[criteria]]
+# The three decoders of peer bytes fuzzed for 40 s each, seeded with the vectors' inputs (§8.9.8): no panic; a ticket
+# or a request that decodes re-encodes to the same bytes; a Welcome reader never returns a list on a stream it stopped.
+# A run that fuzzed nothing fails.
+id = "fuzz"
+command = '''set -u
+cd protocol
+for f in FuzzParseTicketV2 FuzzDecodeRequestV2 FuzzReadWelcomeV2; do
+  out=$(timeout -k 10 60 ../scripts/heavy.sh go test -run '^$' -fuzz "^$f\$" -fuzztime 40s ./invite/ 2>&1); rc=$?
+  echo "$f: $(echo "$out" | tail -1)"
+  test "$rc" -eq 0 && echo "$out" | grep -q 'fuzz: elapsed: [0-9]' && ! echo "$out" | grep -q 'no fuzz tests to fuzz' || { echo "FAIL: $f"; echo "$out" | tail -5; exit 1; }
+done'''
+
+[[criteria]]
+# Mutants from protocol/invite/pq1d2b1.mutants.toml (format of internal/project/ed1.mutants.toml), one per rule that
+# operator mutation cannot express, each killed by its subtest failing in its own `go test -json` events:
+#   I1 the ticket's zero pin accepted                         -> TestLobbyV2Vectors/t2-zero-pin
+#   I2 the request's key not compared to the proven key        -> TestLobbyV2Vectors/rq-key-mismatch
+#   I3 a member's proven key not compared to its bound key     -> TestLobbyV2Vectors/rq-member-unbound-link
+#   I4 the reader goes on past a refused object                -> TestLobbyV2Vectors/wl-refused-op
+#   I5 the own-key check off                                   -> TestLobbyV2Vectors/wl-own-key-other
+#   I6 the genesis not compared to the ticket's project        -> TestLobbyV2Vectors/wl-other-project
+#   I7 the sum of lengths not compared to total                -> TestLobbyV2Vectors/wl-total-mismatch
+#   I8 the unwritten bytes not refunded                        -> TestLobbyV2Vectors/wb-refund
+#   I9 an admission's Welcome charged                          -> TestLobbyV2Vectors/wb-admission-free
+#   I10 the total delay without its size term (WB-2 off)       -> TestLobbyV2Vectors/wt-total-under
+#   R1 the runner's own-key check off                          -> TestLobby2Vectors/wl-own-key-other (runner)
+#   R2 the runner's refund off                                 -> TestLobby2Vectors/wb-refund (runner)
+#   R3 the runner's key comparison off                         -> TestLobby2Vectors/rq-key-mismatch (runner)
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2b1
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+I = lambda case: ("protocol/invite/", False, "./invite", "TestLobbyV2Vectors", f"TestLobbyV2Vectors/{case}")
+R = lambda case: ("protocol/cmd/vectors/", True, "./cmd/vectors", "TestLobby2Vectors", f"TestLobby2Vectors/{case}")
+want = {"I1": I("t2-zero-pin"), "I2": I("rq-key-mismatch"), "I3": I("rq-member-unbound-link"), "I4": I("wl-refused-op"),
+        "I5": I("wl-own-key-other"), "I6": I("wl-other-project"), "I7": I("wl-total-mismatch"), "I8": I("wb-refund"),
+        "I9": I("wb-admission-free"), "I10": I("wt-total-under"),
+        "R1": R("wl-own-key-other"), "R2": R("wb-refund"), "R3": R("rq-key-mismatch")}
+path = pathlib.Path("protocol/invite/pq1d2b1.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("id") not in want:
+        continue
+    prefix, tests_ok, pkg, top, test = want[m["id"]]
+    f = m.get("file", "")
+    if not (f.startswith(prefix) and f.endswith(".go") and (tests_ok or not f.endswith("_test.go")) and "/" not in f[len(prefix):]):
+        bad.append(f"{m['id']}: file {f!r} is not a .go file of {prefix}")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1d2b1") as d:
+        root = pathlib.Path(d).resolve()
+        shutil.copytree("protocol", root / "protocol", symlinks=True)
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", "60", str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{top}$", pkg],
+                             cwd=root / "protocol", capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d2b1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Definition of done step 5: gremlins on protocol/invite, as scripts/block_done.py runs it: a valid measurement and an
+# efficacy >= 95 %, or survivors justified in a « mutation protocol/invite » section of gates/PQ1d2b1/SIMPLIFY.md.
+id = "mutation"
+command = '''timeout -k 10 420 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+rc, out = bd.stream(f"../scripts/heavy.sh {bd.gremlins()} unleash --workers 4 --timeout-coefficient 10 ./invite", bd.ROOT / "protocol", bd.MUTATION_ENV)
+if rc != 0:
+    sys.exit(f"PQ1d2b1 mutation: gremlins exited {rc}")
+if why := bd.void_measurement(out):
+    sys.exit(f"PQ1d2b1 mutation: void measurement: {why}")
+eff = bd.parse_efficacy(out)
+rep = pathlib.Path("gates/PQ1d2b1/SIMPLIFY.md")
+justified = rep.exists() and "mutation protocol/invite" in rep.read_text()
+print(f"PQ1d2b1 mutation protocol/invite: {eff:.1f}%{' (survivors justified)' if justified else ''}")
+sys.exit(0 if eff >= bd.MIN_EFFICACY or justified else f"PQ1d2b1 mutation: efficacy {eff:.1f}% < {bd.MIN_EFFICACY}% and no justification")
+PY'''
+
+[[criteria]]
+# Rule G-2 (spec.md changes) and no regression: the whole protocol module (TestLimitsMatchSpecification reads the new
+# §16.1 row; the conformance runner; the generator; trust, sig and linkproof unchanged).
+id = "protocol"
+command = '''cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test -count=1 -timeout=140s ./...'''

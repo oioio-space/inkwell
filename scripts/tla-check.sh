@@ -546,7 +546,13 @@ run IV1Ask InvitationAsk.cfg Invitation sound
 # Re-invitations (2026-11-29, SHEET-MU): a member's Redeem answered with the Welcome spends the open ticket it
 # presents (S9).
 run IV1Reinvite InvitationReinvite.cfg Invitation sound
-# Invitation mutants (MI1-MI21) and witnesses (anti-vacuity): each must be caught by the property its README row names.
+# Post-quantum lobby (block PQ1d2b, spec §8.3, §8.8.3, §8.9, §4.11.7): the joiner pins the host's ML-DSA key (Redeem) or
+# a person compares fingerprints over the proven key (Ask), the host binds the key proven on the link, the Welcome is a
+# stream verified object by object; a quantum relay intercepts, x lies about its key, a Byzantine host streams badly.
+run IV1PQRedeem InvitationPQRedeem.cfg Invitation sound
+run IV1PQAsk InvitationPQAsk.cfg Invitation sound
+run IV1PQByz InvitationPQByz.cfg Invitation sound
+# Invitation mutants (MI1-MI21, MP1-MP3, MW1-MW3) and witnesses (anti-vacuity): each must be caught by the property its README row names.
 while read -r m prop; do
   run "IV1$m" "mutants/Invitation$m.cfg" mutants/InvitationMutants mutant "$prop"
 done <<'MUTANTS'
@@ -584,6 +590,18 @@ MemberKeeps ServedSpent
 MemberSpendsRefused RefusalChangesNothing
 WitnessMemberServed NoMemberServed
 WitnessInviteAfterSpend NoInviteAfterSpend
+PQPinUnchecked NoMisbinding
+PQFingerprintEdOnly NoMisbinding
+PQBindRequestKey BindsProvenKey
+PQAcceptAfterRefused JoinVerified
+PQOwnKeyUnchecked JoinVerified
+PQNoObjectDeadline JoinEnds
+PQWitnessPinRefused NoPinRefusedJoin
+PQWitnessMitmDeclined NoMitmDeclined
+PQWitnessKeyReset NoKeyReset
+PQWitnessAbort NoAbort
+PQWitnessBadKey NoBadKey
+PQWitnessStallCut NoStallCut
 MUTANTS
 # InvitationCode (README "InvitationCode", block PQ1e, spec §8.4): the invitation by code, v2. The ticket reaches only
 # the joiner whose X-Wing key the host sealed it to, bound to that exchange; nothing after an Abort; nothing to another

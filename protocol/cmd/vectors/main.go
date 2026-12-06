@@ -834,6 +834,10 @@ func generate(dir, casesPath string) {
 	lk, lv := linkProofVectors(A, B)
 	write(root, "linkproof.json", vectorFile{Keys: lk, Vectors: lv})
 
+	// ---- the hybrid lobby: ticket v2, the request's key, the Welcome stream (spec §8.3, §8.9, block PQ1d2b) ----
+	l2k, l2v := lobby2Vectors(A, B)
+	write(root, "lobby2.json", vectorFile{Keys: l2k, Vectors: l2v})
+
 	fmt.Println("ok")
 }
 

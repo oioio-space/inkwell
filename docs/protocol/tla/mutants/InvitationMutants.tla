@@ -60,4 +60,30 @@ NoMemberServed == \A i \in RIds : reinv[i] # "used"
 \* With the table full (MaxOpen = 1), a person invites again once a member's Welcome spent the open ticket: the place is
 \* given back (SHEET-MU's host could no longer invite anyone).
 NoInviteAfterSpend == ~\E i, k \in RIds : i < k /\ reinv[i] = "used" /\ reinv[k] # "none"
+
+\* PQ1d2b (spec §8.3, §8.8.3, §8.9, §4.11.7), on InvitationPQRedeem.cfg, InvitationPQAsk.cfg, InvitationPQByz.cfg:
+\* MP1 (§8.3 pin off): the Redeem joiner accepts the host's link under any key: PinCheck <- Off.
+\* MP2 (§8.9, the joiner's key swapped by the relay q in the Ask flow): the fingerprint compared aloud covers the
+\* Ed25519 identity only (the four words of today's internal/identity), so a person cannot see the swapped key:
+FPEdOnly(d) == TRUE
+\* MP3 (§8.8.3 rule 3, §8.9): the host binds the request's key field, unchecked against the link's proof:
+\* KeyOK <- AnyKey, BindKey <- RequestKey.
+AnyKey(d, s) == TRUE
+RequestKey(d, s) == rk[d][s]
+\* MW1 (§4.11.7 off): the joiner goes on past a refused object: AbortOnRefused <- Off.
+\* MW2 (§4.11.7 off): the joiner keeps a list whose Add of it carries another key: OwnKeyChecked <- Off.
+\* MW3 (§8.9's per-object deadline off): a stream that stops holds the joiner for ever: ObjectDeadline <- Off.
+
+\* PQ1d2b witnesses.
+\* j's connection was intercepted, the pin refused it, and j joined on a direct one (L1 under the relay).
+NoPinRefusedJoin == ~(mitm = 1 /\ jout = "joined")
+\* The relay's Ask under j's identity reaches a person, who declines it (fingerprints differ).
+NoMitmDeclined == ~(jout = "declined" /\ jpath = "mitm")
+\* The host resets a request for its key (x naming j's public key, or a member's link not proven under its bound key).
+NoKeyReset == ~keyReset
+\* j stops a Welcome at a refused object; j refuses a Welcome whose Add of it carries another key; j cuts a stream that
+\* stopped.
+NoAbort == jout # "badreply"
+NoBadKey == jout # "badkey"
+NoStallCut == ~cut
 =============================================================================

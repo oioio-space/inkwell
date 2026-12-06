@@ -1,0 +1,26 @@
+# PQ1d2b1 Go mutants (gates/PQ1d2b1.toml, criterion « go-mutants »): each breaks one rule of docs/protocol/spec.md §8.3 or
+# §8.9 that operator mutation (gremlins) cannot express. The gate applies it in a copy of protocol/ (anchor found exactly
+# once in its file, replacement different) and requires its vector to fail in its own `go test -json` events.
+# R1-R3 break the independent runner of lobby2.json (written at step 1); I1-I10 break protocol/invite and are added with
+# its code (step 2), on the subtests the gate names.
+
+[[mutant]]
+id = "R1"
+rule = "§8.9.3 step 7 (runner): the joiner's own key is not checked"
+file = "protocol/cmd/vectors/lobby2_test.go"
+anchor = "if len(keys) != 1 || !bytes.Equal(keys[0], ownKey) || role == 0 {"
+replacement = "if len(keys) > 1 || role == 0 {"
+
+[[mutant]]
+id = "R2"
+rule = "§8.9.5 IV-8 version 2 (runner): the unwritten bytes are not refunded"
+file = "protocol/cmd/vectors/lobby2_test.go"
+anchor = "level = min(capacity, level+reserved-min(written, reserved))"
+replacement = "level = min(capacity, level+reserved-max(written, reserved))"
+
+[[mutant]]
+id = "R3"
+rule = "§8.9.2 (runner): the request's key is not compared to the key proven on the link"
+file = "protocol/cmd/vectors/lobby2_test.go"
+anchor = "if !bytes.Equal(key, proven) || (bound != nil && !bytes.Equal(proven, bound)) {"
+replacement = "if bound != nil && !bytes.Equal(proven, bound) {"

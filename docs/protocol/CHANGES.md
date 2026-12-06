@@ -775,6 +775,22 @@ avant la moitié inkwell de PQ1d2b) ; [ADR 0049](../adr/0049-link-proof.md).
 | Échec | connexion fermée, aucun repli ; 10 s ; 5328 o par preuve | §8.8.4, §16.1 |
 | Preuves | modèle `alloy/LinkProof.als` (mutants relais, rejeu, reflet, autre clé) ; vecteurs `linkproof.json` (17 cas, exécuteur indépendant) | §8.8.8, §8.8.9 |
 
+# Bloc PQ1d2b : salon hybride, ticket v2, Welcome en flux (2026-12-06, proposé)
+
+Suite du plan PQ1 ([2026-12-05-pq1-post-quantum.md](../plans/2026-12-05-pq1-post-quantum.md), tranche PQ1d2b, première
+moitié PQ1d2b1 : spécification, modèle et vecteurs avant le code) ; [ADR 0048](../adr/0048-hybrid-signatures-and-key-binding.md),
+[ADR 0049](../adr/0049-link-proof.md).
+
+| Constat | Changement | Où |
+|---|---|---|
+| L'appareil qui rejoint ne sait pas authentifier l'hôte en post-quantique | ticket v2 (`"inkwell2:"`) : SHA-256 de la clé ML-DSA-65 de l'hôte, donné comme clé attendue à la preuve de lien de chaque connexion vers lui ; ticket v1 refusé, sans repli | §8.3 |
+| La clé ML-DSA du nouvel appareil doit entrer dans son Add | `/inkwell/lobby/2.0.0` : la requête porte `sigalg` et la clé ; l'hôte exige qu'elle soit la clé prouvée sur le lien (et, pour un membre, sa clé liée), sinon flux réinitialisé ; l'Add porte la clé prouvée | §8.9.1, §8.9.2 |
+| Un Welcome de liste hybride dépasse 262 144 octets | Welcome en flux : en-tête `n`, `total` ; objets de 16 Kio au plus, 16 Mio en tout ; vérifiés à mesure, arrêt au premier refus, propre clé vérifiée, rien gardé avant la fin | §8.9.3 |
+| Un flux peut être retenu | 30 s par objet, corps en 30 s + taille / 2 Kio/s, des deux côtés (forme WB-1/WB-2) | §8.9.5, §16.1 |
+| IV-8 compte des Welcome, pas des octets (8 Mio/s à 16 Mio) | IV-8 v2 : seau de 16 Mio par appareil membre, 128 Kio/s, retenu à la décision, non-écrit rendu | §8.9.5, §16.1 |
+| Le flux Ask n'a pas d'épingle | empreinte v2 sur (identité, clé ML-DSA prouvée sur le lien) comparée par la personne | §8.9.6 |
+| Preuves | `Invitation.tla` : `IV1PQRedeem`, `IV1PQAsk`, `IV1PQByz`, mutants MP1-MP3, MW1-MW3 et six témoins ; vecteurs `lobby2.json` (61 cas, exécuteur indépendant) | §8.9.8, §8.9.9 |
+
 # Bloc PQ1f2 : la preuve de lien sur chaque connexion, dans `internal/transport/p2p` (2026-12-06, proposé)
 
 Moitié transport de la tranche PQ1f ([ADR 0049](../adr/0049-link-proof.md)) ; le codec pur `protocol/linkproof` vient

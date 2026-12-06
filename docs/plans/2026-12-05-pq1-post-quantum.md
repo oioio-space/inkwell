@@ -130,6 +130,47 @@ key; IV-8 recalibrated for Welcomes of that size (§8.2.4); `Invitation.tla` ext
 emission (§4.11.7), with mutants; lobby vectors, fuzzed decoders, the netsim invitation scenario (impaired). Proves that
 a joiner never stores a list whose admission of it carries another key, and that the stream ends in bounded time.
 
+Split on 2026-12-06 in two slices, each with its own gate. **PQ1d2b1** (pure; gate `gates/PQ1d2b1.toml`): spec §8.3
+(ticket v2, `"inkwell2:"`, `host_key_sha256`) and §8.9 (`/inkwell/lobby/2.0.0`, ten points), `Invitation.tla` extended
+(`IV1PQRedeem`, `IV1PQAsk`, `IV1PQByz`; mutants MP1-MP3, MW1-MW3, six witnesses), `lobby2.json` (61 cases, independent
+runner `TestLobby2Vectors`), limits of the new §16.1 row, then the `protocol/invite` codecs and pure decisions that pass
+them. **PQ1d2b2** (inkwell): the lobby on 2.0.0 in `internal/invite` and `internal/transport/p2p`, the ticket's pin
+given to `ExpectKey` on every connection to the host, the Add carrying the key proven on the link, the fingerprint v2 of
+the Ask flow in `internal/identity` and its UI, IV-8's bucket enforced, and the netsim invitation scenario (impaired).
+
+Research for PQ1d2b (2026-12-06):
+- *Streamed, verified state transfer.* TUF bounds every download by a length known in advance and names the « endless
+  data » attack (<https://raw.githubusercontent.com/theupdateframework/specification/master/tuf-spec.md>,
+  <https://theupdateframework.io/security/>); Bitcoin Core verifies headers as they arrive, keeps bounded per-peer
+  state and stores nothing of a chain before it is proven sufficient (anti-DoS headers sync, PR 25717,
+  <https://mirror.b10c.me/bitcoin-bitcoin/25717/>, <https://bitcoincore.org/en/2024/09/18/disclose-headers-oom/>);
+  Ethereum snap/1 caps each response by a byte soft limit and checks every range against a known root, a peer
+  sending bad data being disconnected or deprioritised (<https://raw.githubusercontent.com/ethereum/devp2p/master/caps/snap.md>).
+  Taken: the total announced in the header (TUF's known length, refused before reading), each object verified on
+  arrival and the stream stopped at the first refused one (Bitcoin), nothing kept before the end. Beyond them: none of
+  these checks the receiver's own place in what it receives; §8.9.3 step 7 does (its Add carries its key), which is
+  what the pin and the link proof exist for. Delays: the project's own WB-1/WB-2 shape (idle bound plus a total
+  proportional to the size at the link floor), rather than TUF's minimum average rate, which a server can meet while
+  dripping.
+- *Per-peer byte budgets.* A single token bucket, full at the start, refilled at a committed rate ([RFC 2697],
+  <https://www.rfc-editor.org/rfc/rfc2697.html>); Bitcoin Core's `-maxuploadtarget` keeps a byte budget for serving
+  history and stops serving it when spent (<https://mirror.b10c.me/bitcoin-bitcoin/6622/>). IV-8 version 1 counted
+  Welcomes, blind to their size (16 MiB would give 8 MiB/s). Taken: a bucket per member device of one whole Welcome,
+  refilled at version 1's sustained 128 KiB/s; the total is reserved at the decision and the unwritten bytes come back
+  (the project's « jeton rendu »), so an honest retry cut midway costs only what it received. Rejected: a per-day
+  budget (Bitcoin's; a member's need is one Welcome after a loss, not a daily volume); charging only at the end (a
+  member could open four Welcomes at once on its four lobby streams before any is charged).
+- *Pinning the host.* Syncthing authenticates a device by the SHA-256 of its certificate, recomputed after the TLS
+  handshake, and drops the connection on a mismatch (<https://docs.syncthing.net/dev/device-ids>). The ticket v2 pins
+  the SHA-256 of the host's ML-DSA-65 key instead (libp2p has no post-quantum identity: specs #710/#711), checked by the
+  link proof of §8.8 on every connection to the host.
+- *Measured* (2026-12-06, `BenchmarkIntegrateFullListV3`, `-count 3`, machine loaded by a CI run): a joiner verifies the
+  costliest sealed list (1024 ops) in 257-336 ms; the host only reads and writes stored bytes, so IV-8 bounds upload
+  bandwidth, not CPU.
+- *The model changed the rules.* The first draft answered a key mismatch with `Invalid`; `IV1PQAsk` (two streams) found
+  a ghost member: a link proven under the relay's key before the joiner's admission carried its retry. §8.9.2 now resets
+  the stream and requires a member's link to be proven under its bound key.
+
 **PQ1d2c — the app switches to v3** (complete, M). Genesis v3 at creation, every Add carrying the joiner's key from the
 request, every op and attestation signed with `Device.SignComposite`; a v1/v2 list or attestation v1 on disk or from a
 peer refused and said (« liste classique : ce projet vient d'une version d'inkwell d'avant le post-quantique, il faut le
