@@ -2900,6 +2900,8 @@ un message qu'elles reçoivent ensuite.
   nouveau (§8.6, IV-5 reprennent comme après toute fermeture).
 - Un second flux `/inkwell/linkproof/1.0.0` sur une même connexion est réinitialisé sans effet ; des octets au-delà
   des 5328 de la preuve sont une violation.
+- Le flux est ouvert par le client TLS (§8.8.2) : un flux `/inkwell/linkproof/1.0.0` que le serveur TLS ouvre est une
+  violation, la connexion est fermée.
 - Un pair qui ne connaît pas ce protocole (multistream-select répond `na` au client TLS) ferme la connexion **aussitôt**,
   sans attendre `D_proof` : il n'y a rien à attendre, et aucun état ambigu ne reste.
 - Débit : une preuve par connexion et par bout ; les connexions non prouvées sont comptées comme des connexions non

@@ -1,0 +1,184 @@
+# DRAFT acceptance for PQ1f2 (the link proof on every link, in internal/transport/p2p), written before any code; not
+# frozen until reviewed (method v2, rule 3) and committed.
+# Plan: docs/plans/2026-12-05-pq1-post-quantum.md, slice PQ1f (PQ1f1 the pure codec, gates/PQ1f1b.toml; this the
+# transport); spec: docs/protocol/spec.md §8.8.2 (flow, held streams, D_proof), §8.8.3 (the expected key: none yet for
+# members, whose lists stay classical until PQ1d2c; the ticket pin comes with PQ1d2b), §8.8.4 (errors, `na`), §16.1 row
+# « preuve de lien »; ADR 0049. Tier: complete (every link, bytes from Byzantine peers, connection lifecycle).
+# What PQ1f2 builds: the RFC 9266 exporter (label EXPORTER-Channel-Binding, empty context, 32 bytes) read from the TLS
+# state on QUIC (gate.go), TCP and relayed circuits (pqlink.go); /inkwell/linkproof/1.0.0 opened by the TLS client on
+# every connection between two nodes (never to a relay server), each end writing its proof at once (signed by
+# internal/identity with linkproof.Sign: the ML-DSA key never leaves identity) and verifying the peer's; no other
+# /inkwell/* stream opened before, incoming ones held unread until the verification ends; LinkProofTimeout; an `na`
+# closes at once; any failure closes the connection, no fallback; the proven key attached to the connection for the
+# layers above (lobby PQ1d2b, member lists PQ1d2c).
+# Network scenarios (CLAUDE.md « Pièges connus »: a block touching device arrival and sync): netsim 1 2 5, as PQ1b.
+# Review (2026-12-06; Gemini 3.1 Pro and DeepSeek, ACCEPT WITH CHANGES): mutants P9, P10, the active relay with two
+# legs, trailing bytes and a server-opened proof stream added; regression capped from the red run's 82 s.
+# Caps (rule G-1), measured on the red run (2026-12-06: regression 82 s, netsim 400 s). Sum of caps <= 45 min.
+raw_results = ["gates/PQ1f2/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Boundaries: the exporter is computed in exactly one place of the transport (the label once, in one non-test file of
+# internal/transport/p2p, nowhere else in inkwell); the transport signs and verifies through protocol/linkproof and
+# internal/identity only (no crypto/mldsa, no sig.SignComposite in it); the protocol identifier is declared once; the
+# deadline comes from protocol.LinkProofTimeout, never a literal; CHANGES.md records the block.
+id = "boundary"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+p2p = {p: p.read_text() for p in pathlib.Path("internal/transport/p2p").glob("*.go") if not p.name.endswith("_test.go")}
+label = [p for p, t in p2p.items() if "EXPORTER-Channel-Binding" in t]
+if len(label) != 1:
+    bad.append(f"the exporter label is in {len(label)} non-test files of internal/transport/p2p, want 1")
+for d in ("internal", "cmd"):
+    for p in pathlib.Path(d).rglob("*.go"):
+        if p.name.endswith("_test.go") or p.parent == pathlib.Path("internal/transport/p2p"):
+            continue
+        if "EXPORTER-Channel-Binding" in p.read_text():
+            bad.append(f"{p}: the exporter computed outside the transport")
+text = "\n".join(p2p.values())
+for need in ("linkproof.Verify", "protocol.LinkProofTimeout", '"/inkwell/linkproof/1.0.0"'):
+    if need not in text:
+        bad.append(f"internal/transport/p2p (non-test) lacks {need}")
+if text.count('"/inkwell/linkproof/1.0.0"') != 1:
+    bad.append("the protocol identifier is not declared exactly once")
+for p, t in p2p.items():
+    if '"crypto/mldsa"' in t or "sig.SignComposite" in t or "CompositeAlgorithmSignatures2025" in t:
+        bad.append(f"{p}: ML-DSA or composite signing in the transport (identity signs, linkproof verifies)")
+ident = "\n".join(p.read_text() for p in pathlib.Path("internal/identity").glob("*.go") if not p.name.endswith("_test.go"))
+if "linkproof.Sign" not in ident:
+    bad.append("internal/identity does not sign the link proof (linkproof.Sign)")
+if not re.search(r"^# Bloc PQ1f2\b.*?linkproof", pathlib.Path("docs/protocol/CHANGES.md").read_text(), re.S | re.M):
+    bad.append("CHANGES.md lacks « # Bloc PQ1f2 »")
+sys.exit(f"PQ1f2 boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Named tests, each the rule it proves, three runs under the race detector:
+# internal/identity:
+#   TestDeviceLinkProof: the device's proof for a role and a binding verifies with linkproof.Verify at the other end, and
+#     the proven key is the ML-DSA half of the device's composite public key (§8.8.1).
+# internal/transport/p2p:
+#   TestChannelBindingIsRFC9266: on QUIC, TCP and a relayed circuit, the binding both ends sign equals the connection's
+#     ExportKeyingMaterial("EXPORTER-Channel-Binding", empty context, 32), and is the same at both ends (§8.8.1);
+#   TestLinkProofQUIC, TestLinkProofTCP, TestLinkProofRelayedCircuit: two nodes connected on that path each verify the
+#     other's proof; each sees the other's proven key on the connection (§8.8.2, §8.8.3);
+#   TestNoInkwellStreamBeforeProof: a node opens no /inkwell/* stream before it verifies its peer's proof, and a stream
+#     the peer opens earlier is held unread, then served once the proof verifies (§8.8.2);
+#   TestHeldStreamDroppedOnFailedProof: a held stream ends with its connection when the proof fails (§8.8.2);
+#   TestBadProofClosesConnection: a malformed proof, a proof over another exporter, a reflected proof, or a proof under
+#     an unexpected key (a bound key or a ticket pin the transport is given for the peer) closes the connection, with no
+#     fallback and no other stream served (§8.8.3, §8.8.4);
+#   TestMissingProofClosesAtDeadline: a peer that never sends its proof loses the connection at the deadline (a shortened
+#     LinkProofTimeout in the test) (§8.8.2);
+#   TestNaClosesAtOnce: a peer that answers `na` to /inkwell/linkproof/1.0.0 loses the connection at once, well before
+#     the deadline (§8.8.4);
+#   TestSecondLinkProofStreamReset: a second link-proof stream on a proven connection is reset without effect (§8.8.4);
+#   TestActiveRelayTwoExportersClosesBoth: an active relay that ends two TLS legs and forwards each end's proof to the
+#     other is caught: the two exporters differ, so both ends close their connection to the relay (§8.8.5);
+#   TestTrailingBytesAfterProofClose: bytes after the 5328 of the proof on its stream close the connection (§8.8.4);
+#   TestServerOpenedLinkProofRefused: a /inkwell/linkproof/1.0.0 stream opened by the TLS server closes the connection
+#     (§8.8.4: the client opens);
+#   TestRelayServerConnectionNotProven: a connection to a relay server runs no proof, and circuits through it still
+#     work (§8.8.2).
+id = "named"
+command = '''set -u
+mkdir -p .task/pq1f2
+it='TestDeviceLinkProof'
+pt='TestChannelBindingIsRFC9266 TestLinkProofQUIC TestLinkProofTCP TestLinkProofRelayedCircuit TestNoInkwellStreamBeforeProof TestHeldStreamDroppedOnFailedProof TestBadProofClosesConnection TestMissingProofClosesAtDeadline TestNaClosesAtOnce TestSecondLinkProofStreamReset TestRelayServerConnectionNotProven TestActiveRelayTwoExportersClosesBoth TestTrailingBytesAfterProofClose TestServerOpenedLinkProofRefused'
+pat() { echo "^($(echo $1 | tr ' ' '|'))\$"; }
+o1=$(timeout -k 10 120 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$it")" ./internal/identity/ 2>&1); r1=$?
+o2=$(timeout -k 10 360 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$pt")" ./internal/transport/p2p/ 2>&1); r2=$?
+out="$o1
+$o2"
+printf '%s\n' "$out" > .task/pq1f2/named.log
+echo "$out" | grep -E -- '^--- (PASS|FAIL)|^(ok|FAIL)\s' | tail -40
+test "$r1" -eq 0 && test "$r2" -eq 0 || exit 1
+for t in $it $pt; do
+  n=$(echo "$out" | grep -c -- "^--- PASS: $t ")
+  test "$n" -eq 3 || { echo "$t passed $n times of 3"; exit 1; }
+done'''
+
+[[criteria]]
+# The transport's reader of the peer's proof fuzzed for 60 s: arbitrary bytes on the stream (short, long, split, nothing)
+# never panic nor block past the deadline, and only exactly LinkProofBytes reach linkproof.Verify (§8.8.4).
+id = "fuzz"
+command = '''set -u
+out=$(timeout -k 10 85 ./scripts/heavy.sh go test -run '^$' -fuzz '^FuzzReadLinkProof$' -fuzztime 60s ./internal/transport/p2p/ 2>&1); rc=$?
+echo "$out" | tail -3
+test "$rc" -eq 0 && echo "$out" | grep -q 'fuzz: elapsed: [0-9]' && ! echo "$out" | grep -q 'no fuzz tests to fuzz' || { echo "FAIL: FuzzReadLinkProof"; exit 1; }'''
+
+[[criteria]]
+# Mutants from internal/transport/p2p/pq1f2.mutants.toml (format of internal/project/ed1.mutants.toml; file a non-test
+# .go file of internal/transport/p2p), each killed by its named test failing in its own `go test -json` events (a build
+# failure or a timeout is no catch):
+#   P1 an incoming /inkwell/* stream served before the peer's proof      -> TestNoInkwellStreamBeforeProof
+#   P2 a failed proof does not close the connection                      -> TestBadProofClosesConnection
+#   P3 the exporter read with another label or a non-empty context       -> TestChannelBindingIsRFC9266
+#   P4 the server signs as client                                        -> TestLinkProofQUIC
+#   P5 an `na` waits for the deadline                                    -> TestNaClosesAtOnce
+#   P6 the deadline is not enforced                                      -> TestMissingProofClosesAtDeadline
+#   P7 a held stream survives a failed proof                             -> TestHeldStreamDroppedOnFailedProof
+#   P8 relayed circuits skip the proof                                   -> TestLinkProofRelayedCircuit
+#   P9 no expected key passed to linkproof.Verify when one is known      -> TestBadProofClosesConnection (unexpected key)
+#   P10 the peer's role passed to Verify as the verifier's own           -> TestBadProofClosesConnection (reflected proof)
+# A mutant whose test times out is not killed (project rule: a timeout is no catch; review DeepSeek, rejected).
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1f2
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+want = {"P1": "TestNoInkwellStreamBeforeProof", "P2": "TestBadProofClosesConnection", "P3": "TestChannelBindingIsRFC9266",
+        "P4": "TestLinkProofQUIC", "P5": "TestNaClosesAtOnce", "P6": "TestMissingProofClosesAtDeadline",
+        "P7": "TestHeldStreamDroppedOnFailedProof", "P8": "TestLinkProofRelayedCircuit",
+        "P9": "TestBadProofClosesConnection", "P10": "TestBadProofClosesConnection"}
+path = pathlib.Path("internal/transport/p2p/pq1f2.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    test = want.get(m.get("id"))
+    f = m.get("file", "")
+    if test is None or not (f.startswith("internal/transport/p2p/") and f.endswith(".go") and not f.endswith("_test.go")):
+        bad.append(f"{m.get('id')}: file {f!r} is not a non-test .go file of internal/transport/p2p")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1f2") as d:
+        root = pathlib.Path(d).resolve() / "repo"
+        shutil.copytree(".", root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates"))
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", "55", str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", "./internal/transport/p2p/"],
+                             cwd=root, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1f2 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# No regression in what the proof now precedes: the transport with its architecture tests (internal/transport/...),
+# the app that wires the device and the node, the invitation (lobby streams are /inkwell/*), identity, the relay
+# binary; then the protocol module.
+id = "regression"
+command = '''timeout -k 10 300 ./scripts/heavy.sh go test -count=1 -timeout=280s ./internal/transport/... ./internal/app/... ./internal/invite/... ./internal/identity/ ./cmd/inkwell-relay/ && cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test -count=1 -timeout=110s ./...'''
+
+[[criteria]]
+# The network scenarios of the block, as PQ1b: arrival, sync and a relayed path under impairment, strict, one seed.
+id = "netsim"
+command = '''set -eu
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+NETSIM_SCENARIOS="1 2 5" NETSIM_SEEDS=20771 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 600 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh'''

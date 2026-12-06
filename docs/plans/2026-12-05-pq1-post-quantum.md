@@ -154,7 +154,13 @@ gate (2026-12-06): Gemini 3.1 Pro ACCEPT; DeepSeek ACCEPT WITH CHANGES. Rejected
 registry, and QUIC exports through TLS 1.3's interface (RFC 9001 §4); ADR 0049 says so. Applied: the streams held
 before the peer's proof are bounded by the existing per-peer, per-direction stream limit, and hold no more than the
 transport's initial windows, unread (spec §8.8.2); an `na` to `/inkwell/linkproof/1.0.0` closes the connection at once
-instead of waiting for `D_proof` (§8.8.4).
+instead of waiting for `D_proof` (§8.8.4). PQ1f1 then superseded by PQ1f1b (a mutant table
+naming the wrong vector; no proof removed). Review of PQ1f2's gate (2026-12-06): Gemini 3.1 Pro and DeepSeek, ACCEPT
+WITH CHANGES. Applied: mutants P9 (no expected key passed to the verifier) and P10 (the peer's role passed as the
+verifier's own); an active relay with two TLS legs closes both connections; trailing bytes after the proof close the
+connection; a proof stream opened by the TLS server is refused (spec §8.8.4). Rejected: DeepSeek's « count a timed-out
+mutant as killed » — a timeout is no catch (project rule): a hanging mutant counts as surviving, which only errs
+toward more work.
 
 ## 3. Decisions (recommendation first)
 
