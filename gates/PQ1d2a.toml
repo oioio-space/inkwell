@@ -1,0 +1,321 @@
+# DRAFT acceptance for PQ1d2a (op v3 and attestation v2 in protocol/trust: codecs, rules R-0, K-1, K-2, signature
+# before buffering), written before any code; not frozen until reviewed (method v2, rule 3) and committed.
+# Plan: docs/plans/2026-12-05-pq1-post-quantum.md, slice PQ1d2 (« split again if the plan passes 2 pages »); spec:
+# docs/protocol/spec.md §4.11.1-§4.11.5, §4.11.8, §4.12, §16.1; ADR 0048; model docs/protocol/alloy/KeyBinding.als
+# (PQ1c). Tier: complete (signed objects from Byzantine peers, the trust fold).
+#
+# PQ1d2 is split in three slices, in this order, each with its own gate (one block in implementation at a time):
+#   PQ1d2a (this gate) — the pure protocol module only, additive: protocol/trust decodes, verifies and folds op v3 lists
+#     (genesis v3, R-0, K-1, K-2 over standing admissions, a standing Remove clears the binding, signature checked before
+#     an op waits for its parents) and attestation v2; the 22 trust_op_v3+verify and trust_list cases of hybrid.json and
+#     the new attest_v2.json enforced; fuzz, mutants, gremlins. The app keeps its v1 lists until PQ1d2c: no file under
+#     internal/, cmd/ or frontend/src changes here, so main stays shippable between slices.
+#   PQ1d2b — the invitation: the joiner's ML-DSA key in the lobby request, SHA-256 of the host's ML-DSA key pinned in the
+#     ticket v2, the Welcome streamed under /inkwell/lobby/2.0.0 (op by op, <= 16 MiB, every op verified, the joiner
+#     checks its admission carries its key), IV-8 recalibrated (§8.2.4), Invitation.tla extended to that stream before
+#     the first emission (§4.11.7), lobby vectors, and the netsim invitation scenario (CLAUDE.md « Pièges connus »).
+#   PQ1d2c — the app switch: genesis v3 at creation, Adds carrying the joiner's key, every op and attestation signed
+#     with Device.SignComposite, v1/v2 lists and attestation v1 refused (« liste classique : ce projet vient d'une
+#     version d'inkwell d'avant le post-quantique, il faut le recréer »), the v1 path deleted from protocol/trust and its
+#     vectors retired, the verify-once cache keyed by op hash (§4.11.5, OP1's open budget), ux-walkthrough, netsim.
+#
+# Vectors (step 1, written with this gate, 2026-12-06): protocol/vectors/attest_v2.json, 17 cases written from §4.12 by
+# protocol/cmd/vectors (attestv2.go) and judged by an independent reference runner (attestv2_test.go,
+# TestAttestationV2Vectors), which stores the context's list with the reference list of hybrid_test.go. Pinned below
+# (SHA-256 of the 17 cases, canonical JSON, without « enforce »); proposed and not enforced until this block's code.
+# Decoder attestation_v2+verify: input_hex the attestation; context.project_hex; context.list_hex, the v3 ops of the
+# stored list in causal order (liée(liste stockée, signer) and the §4.3 role are judged on it); verdict accept, reject
+# or ignore. hybrid.json is not extended (gates PQ1c and PQ1d1 pin its 36 cases).
+#
+# Caps (rule G-1), measured on the red run (2026-12-06). Sum of caps <= 45 min.
+raw_results = ["gates/PQ1d2a/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Boundaries (CLAUDE.md invariants, slice order above): protocol/trust stays pure (no I/O, nothing from inkwell),
+# verifies composite signatures through protocol/sig only (no private copy of §3.5), and takes the v3 sizes from
+# protocol/limits.go (MaxOpV3Bytes, MaxAttestationV2Bytes, CompositeSignatureBytes, BoundKeyBytes), never a literal;
+# the slice is additive: no inkwell code changes (internal/, cmd/, frontend/src), the app keeps v1 until PQ1d2c;
+# CHANGES.md records the block.
+id = "boundary"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+bad = []
+trust = {p: p.read_text() for p in pathlib.Path("protocol/trust").glob("*.go") if not p.name.endswith("_test.go")}
+src = "\n".join(trust.values())
+for need in ("sig.VerifyComposite", "MaxOpV3Bytes", "MaxAttestationV2Bytes", "CompositeSignatureBytes", "BoundKeyBytes"):
+    if need not in src:
+        bad.append(f"protocol/trust (non-test) does not use {need}")
+for p, t in trust.items():
+    if "CompositeAlgorithmSignatures2025" in t or '"crypto/mldsa"' in t:
+        bad.append(f"{p}: composite verification outside protocol/sig")
+    for m in re.finditer(r"\b(16384|8192|3373|1952|1984|3309|11714|9762|5755)\b", t):
+        bad.append(f"{p}: size literal {m.group(1)} (take it from protocol/limits.go)")
+imports = subprocess.run(["go", "list", "-f", '{{join .Imports "\\n"}}', "./trust"], cwd="protocol", capture_output=True, text=True)
+if imports.returncode != 0:
+    bad.append(f"go list ./trust: {imports.stderr.strip()[:200]}")
+for imp in imports.stdout.split():
+    if imp in ("os", "os/exec", "net", "net/http", "io/fs", "path/filepath") or \
+       (imp.startswith("github.com/oioio-space/inkwell/") and not imp.startswith("github.com/oioio-space/inkwell/protocol")):
+        bad.append(f"protocol/trust imports {imp}: the protocol module is pure")
+base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True).stdout.strip()
+changed = subprocess.run(["git", "diff", "--name-only", base, "--"], capture_output=True, text=True).stdout.split()
+changed += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split()
+for f in changed:
+    if f.startswith(("internal/", "cmd/", "frontend/src/")):
+        bad.append(f"{f}: slice PQ1d2a changes no inkwell code (the app switches in PQ1d2c)")
+ch = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+if not re.search(r"^# Bloc PQ1d2a\b.*?op v3.*?attestation v2.*?attest_v2\.json", ch, re.S | re.M):
+    bad.append("CHANGES.md: no « # Bloc PQ1d2a » section naming op v3, attestation v2 and attest_v2.json")
+sys.exit(f"PQ1d2a boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The vectors: hybrid.json unchanged but for « enforce » (same SHA-256 of the 36 cases as gates/PQ1c.toml), now all 36
+# enforced at step 3 (conformance.CurrentStep); attest_v2.json (§4.12) carries exactly the cases below, all proposed and
+# enforced at step 3. The independent runners (TestHybridVectors, TestAttestationV2Vectors) and the generator agree, and
+# the Go conformance reference passes every case of both files as required (TestCorpus, no « future: »).
+#   attest_v2.json: attv2-valid-writer, attv2-valid-admin (accept); attv2-reader, attv2-suspended (§4.3 role);
+#   attv2-removed-signer (no bound key); attv2-wrong-key (signed under another ML-DSA key than liée(list, signer));
+#   attv2-v1-refused; attv2-sigalg-0, attv2-sigalg-1 (malformed); attv2-other-project; attv2-domain-trust-op (signed in
+#   domain trust-op); attv2-heads-unsorted; attv2-heads-65; attv2-trailing; attv2-truncated; attv2-oversize (> 8192
+#   bytes) (reject); attv2-sigalg-unknown (ignore).
+id = "vectors"
+command = '''set -eu
+mkdir -p .task/pq1d2a
+timeout -k 10 150 python3 -I - <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+bad = []
+vs = json.load(open("protocol/vectors/hybrid.json"))["vectors"]
+canon = "\n".join(json.dumps({k: x for k, x in v.items() if k != "enforce"}, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")) for v in vs)
+if len(vs) != 36 or hashlib.sha256(canon.encode()).hexdigest() != "ab5a6290f9b33efb84098307f9cd919b1f1e4d104f1d3c41c6b5b61a0e3250ad":
+    bad.append("the hybrid vectors changed beyond « enforce »")
+bad += [f"hybrid.json {v['id']}: enforce {v.get('enforce')!r}" for v in vs if v.get("enforce") != "step-3"]
+want = {"attv2-valid-writer": "accept", "attv2-valid-admin": "accept", "attv2-reader": "reject", "attv2-suspended": "reject",
+        "attv2-removed-signer": "reject", "attv2-wrong-key": "reject", "attv2-v1-refused": "reject", "attv2-sigalg-0": "reject",
+        "attv2-sigalg-1": "reject", "attv2-other-project": "reject", "attv2-domain-trust-op": "reject",
+        "attv2-heads-unsorted": "reject", "attv2-heads-65": "reject", "attv2-trailing": "reject", "attv2-truncated": "reject",
+        "attv2-oversize": "reject", "attv2-sigalg-unknown": "ignore"}
+path = pathlib.Path("protocol/vectors/attest_v2.json")
+av = json.loads(path.read_text())["vectors"] if path.exists() else []
+got = {v["id"]: v.get("verdict") for v in av}
+if got != want:
+    bad.append(f"attest_v2.json cases {sorted(got.items())} differ from {sorted(want.items())}")
+acanon = "\n".join(json.dumps({k: x for k, x in v.items() if k != "enforce"}, sort_keys=True, ensure_ascii=False,
+                              separators=(",", ":")) for v in av)
+if hashlib.sha256(acanon.encode()).hexdigest() != "2dfa3340e6bdc11abf3006fdc6bab4813a6fe6b5e57f88dd9069d491298f2721":
+    bad.append("the attest_v2.json vectors changed beyond « enforce »")
+for v in av:
+    if v.get("decoder") != "attestation_v2+verify" or v.get("status") != "proposed" or v.get("enforce") != "step-3":
+        bad.append(f"attest_v2.json {v.get('id')}: decoder/status/enforce {v.get('decoder')}/{v.get('status')}/{v.get('enforce')}")
+names = ["TestCompositeMatchesRFC10073", "TestHybridVectors", "TestAttestationV2Vectors", "TestGenerateMatchesCommittedCorpus", "TestCorpus"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+r = subprocess.run([str(heavy), "go", "test", "-json", "-count=1", "-run", "^(" + "|".join(names) + ")$",
+                    "./cmd/vectors/", "./conformance/"], cwd="protocol", capture_output=True, text=True)
+pathlib.Path(".task/pq1d2a/vectors.json").write_text(r.stdout)
+ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+passed = {e["Test"] for e in ev if e.get("Action") == "pass" and "Test" in e}
+bad += [f"{t} did not pass" for t in names if t not in passed]
+for v in vs:
+    bad += [f"{t} did not pass" for t in (f"TestHybridVectors/{v['id']}", f"TestCorpus/hybrid.json/{v['id']}") if t not in passed]
+for v in av:
+    bad += [f"{t} did not pass" for t in (f"TestAttestationV2Vectors/{v['id']}", f"TestCorpus/attest_v2.json/{v['id']}") if t not in passed]
+future = sorted({e["Test"] for e in ev if e.get("Action") == "output" and "future:" in e.get("Output", "")
+                 and e.get("Test", "").startswith(("TestCorpus/hybrid.json/", "TestCorpus/attest_v2.json/"))})
+if future:
+    bad.append(f"TestCorpus does not require {future}")
+if r.returncode != 0:
+    bad.append(f"go test exited {r.returncode}")
+sys.exit(f"PQ1d2a vectors: {bad[:20]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Named tests of protocol/trust, each the rule it proves, three runs under the race detector:
+#   TestOpV3Vectors: one subtest per trust_op_v3+verify case of hybrid.json, named by its id (format §4.11.1, signature
+#     and bound key §4.11.2, hash and ProjectID, size, Lamport);
+#   TestListV3Vectors: one subtest per trust_list case, named by its id: each op's stored verdict and each device's
+#     liée(stored list, K) (§4.11.3);
+#   TestAttestationV2Verify: one subtest per attest_v2.json case, named by its id (§4.12);
+#   TestOpV3RoundTrip: encode then decode is the identity on every kind; the hash is SHA-256 of the encoding and the
+#     ProjectID the genesis v3's hash (§4.11.1);
+#   TestOpV3DecodeBoundsBeforeAllocation: an announced length (nkey, nprev, nseen, nseen_listing, name, root_url) larger
+#     than the bytes left is refused before any allocation of that size (testing.AllocsPerRun) (§4.11.1, §1.3);
+#   TestOpV3UnknownSigalgIgnored: sigalg 3 to 255 makes the op ignored (not malformed) after the size check only; 0
+#     and 1 make it malformed (§3.5, §4.11.1, §4.11.5);
+#   TestGenesisV3: the genesis is signed with a ProjectID of 32 zeros under its own carried key || author, and refused
+#     under any other key or project (§4.11.2);
+#   TestListV3RefusesClassicalOps: a v1 or v2 op, even signed by an admin, is never stored in a v3 list (R-0);
+#   TestListV3BindsOnlyStandingAdmissions: a removed admin's Add binds nothing and a removed admin has no bound key (K-1,
+#     definition of « liée »);
+#   TestListV3ConflictingAdmissionsRefuse: an op whose past holds two standing admissions of its author with different
+#     keys is refused, whichever key signed it (K-1);
+#   TestListV3OneKeyPerDevice: an Add of K carrying another key than liée(past, K) is refused, the same key is valid (K-2);
+#   TestListV3RemoveClearsBinding: after a standing Remove of K, an Add of K with a new key is valid and K signs under it
+#     (K-2);
+#   TestListV3SetRoleNeedsBoundKey: a SetRole of a K without liée(past, K) is refused (§4.11.3);
+#   TestListV3PendingVerifiedBeforeBuffering: an op whose parents are missing waits only once its signature verifies
+#     under liée(current list, author); without a bound key, or with a bad signature, it is dropped and never counted
+#     pending; once its parents arrive it is verified again under K-1 on its past (§4.11.5);
+#   TestListV3FoldMatchesV1: on generated scenarios (rapid), the members, roles and suspensions folded from a v3 list
+#     equal those of the same scenario as a v1 list (§4.9 unchanged);
+#   TestListV3KeyBindingProperties: on generated op sequences (rapid, honest and Byzantine authors, an Ed25519 forger
+#     holding no ML-DSA key), the stored list satisfies the Alloy model's NoImpersonation, NoClassical, OneKeyPerDevice
+#     and RemovedAdminBindsNothing (§4.11.9);
+#   TestAttestationV2UnderBoundKey: an attestation v2 verifies under liée(stored list, signer) only; a removed signer's
+#     is refused (§4.12);
+#   TestAttestationV2RefusesV1: an attestation v1 is refused against a v3 list, without sanction (§4.12).
+id = "named"
+command = '''set -u
+mkdir -p .task/pq1d2a
+tt='TestOpV3Vectors TestListV3Vectors TestAttestationV2Verify TestOpV3RoundTrip TestOpV3DecodeBoundsBeforeAllocation TestOpV3UnknownSigalgIgnored TestGenesisV3 TestListV3RefusesClassicalOps TestListV3BindsOnlyStandingAdmissions TestListV3ConflictingAdmissionsRefuse TestListV3OneKeyPerDevice TestListV3RemoveClearsBinding TestListV3SetRoleNeedsBoundKey TestListV3PendingVerifiedBeforeBuffering TestListV3FoldMatchesV1 TestListV3KeyBindingProperties TestAttestationV2UnderBoundKey TestAttestationV2RefusesV1'
+pat() { echo "^($(echo $1 | tr ' ' '|'))\$"; }
+out=$(cd protocol && timeout -k 10 400 ../scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$tt")" ./trust/ 2>&1); rc=$?
+printf '%s\n' "$out" > .task/pq1d2a/named.log
+echo "$out" | grep -E -- '^--- (PASS|FAIL)|^(ok|FAIL)\s' | tail -40
+test "$rc" -eq 0 || exit 1
+for t in $tt; do
+  n=$(echo "$out" | grep -c -- "^--- PASS: $t ")
+  test "$n" -eq 3 || { echo "$t passed $n times of 3"; exit 1; }
+done
+ids() { python3 -I -c 'import json, sys; print(" ".join(v["id"] for v in json.load(open(sys.argv[1]))["vectors"] if v["decoder"] in sys.argv[2:]))' "$@"; }
+for pair in "TestOpV3Vectors:$(ids protocol/vectors/hybrid.json 'trust_op_v3+verify')" "TestListV3Vectors:$(ids protocol/vectors/hybrid.json trust_list)" "TestAttestationV2Verify:$(ids protocol/vectors/attest_v2.json 'attestation_v2+verify')"; do
+  t=${pair%%:*}; list=${pair#*:}
+  test -n "$list" || { echo "$t: no vector cases"; exit 1; }
+  for id in $list; do
+    n=$(echo "$out" | grep -c -- "^    --- PASS: $t/$id ")
+    test "$n" -eq 3 || { echo "$t/$id passed $n times of 3"; exit 1; }
+  done
+done'''
+
+[[criteria]]
+# Every new decoder of peer bytes fuzzed for 60 s, seeded with the vectors' inputs (§4.11.8): the op v3, the attestation
+# v2, and a v3 list fed arbitrary op sequences (no panic, no op stored that K-1 or K-2 refuse when re-judged from
+# scratch). A run that fuzzed nothing (« no fuzz tests to fuzz ») fails.
+id = "fuzz"
+command = '''set -u
+fz() { out=$("$@" 2>&1); rc=$?; echo "$out" | tail -3
+       test "$rc" -eq 0 && echo "$out" | grep -q 'fuzz: elapsed: [0-9]' && ! echo "$out" | grep -q 'no fuzz tests to fuzz' || { echo "FAIL: $*"; exit 1; }; }
+cd protocol
+fz timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzDecodeOpV3$' -fuzztime 60s ./trust/
+fz timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzDecodeAttestationV2$' -fuzztime 60s ./trust/
+fz timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzListV3Apply$' -fuzztime 60s ./trust/'''
+
+[[criteria]]
+# Mutants from protocol/trust/pq1d2a.mutants.toml (format of internal/project/ed1.mutants.toml: id, rule, file, anchor
+# found exactly once, a different replacement), one per rule that operator mutation (gremlins) cannot express, each
+# killed by its named test (T: protocol/trust, a non-test .go file) or vector (R: the independent runner, a file of
+# protocol/cmd/vectors/) failing in its own `go test -json` events (a build failure or a timeout is no catch):
+#   T1 R-0 off: a v1/v2 op stored in a v3 list;                T2 K-1 under any carried key of the author that verifies;
+#   T3 « liée » over all stored admissions, not standing ones; T4 K-2 off;
+#   T5 a standing Remove no longer clears the binding;          T6 a pending op buffered without its signature checked;
+#   T7 a pending op not verified again on its past;             T8 an unknown sigalg made malformed, or 1 made ignored;
+#   T9 an announced length allocated before its bound check;   T10 the genesis signed over its real ProjectID;
+#   T11 attestation v2 verified under any carried key of the signer; T12 attestation v1 accepted on a v3 list;
+#   T13 SetRole of a device without a bound key accepted;
+#   R1 the runner's bound-key check off (attv2-wrong-key);      R2 sigalg 1 accepted (attv2-sigalg-1);
+#   R3 heads order unchecked (attv2-heads-unsorted).
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2a
+timeout -k 10 480 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+T = lambda test: ("protocol/trust/", False, "./trust", test)
+R = lambda case: ("protocol/cmd/vectors/", True, "./cmd/vectors", f"TestAttestationV2Vectors/{case}")
+want = {"T1": T("TestListV3RefusesClassicalOps"), "T2": T("TestListV3ConflictingAdmissionsRefuse"),
+        "T3": T("TestListV3BindsOnlyStandingAdmissions"), "T4": T("TestListV3OneKeyPerDevice"),
+        "T5": T("TestListV3RemoveClearsBinding"), "T6": T("TestListV3PendingVerifiedBeforeBuffering"),
+        "T7": T("TestListV3PendingVerifiedBeforeBuffering"), "T8": T("TestOpV3UnknownSigalgIgnored"),
+        "T9": T("TestOpV3DecodeBoundsBeforeAllocation"), "T10": T("TestGenesisV3"),
+        "T11": T("TestAttestationV2UnderBoundKey"), "T12": T("TestAttestationV2RefusesV1"),
+        "T13": T("TestListV3SetRoleNeedsBoundKey"),
+        "R1": R("attv2-wrong-key"), "R2": R("attv2-sigalg-1"), "R3": R("attv2-heads-unsorted")}
+path = pathlib.Path("protocol/trust/pq1d2a.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("id") not in want:
+        continue
+    prefix, tests_ok, pkg, test = want[m["id"]]
+    f = m.get("file", "")
+    if not (f.startswith(prefix) and f.endswith(".go") and (tests_ok or not f.endswith("_test.go")) and "/" not in f[len(prefix):]):
+        bad.append(f"{m['id']}: file {f!r} is not a .go file of {prefix}")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1d2a") as d:
+        root = pathlib.Path(d).resolve()
+        shutil.copytree("protocol", root / "protocol", symlinks=True)
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        top = test.split("/")[0]
+        out = subprocess.run(["timeout", "-k", "5", "60", str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{top}$", pkg],
+                             cwd=root / "protocol", capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d2a go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Definition of done step 5, on the files this block adds or changes: gremlins on protocol/trust as
+# scripts/block_done.py runs it (pinned version, 4 workers, coefficient 10, -count=1, memcap per test binary), every
+# non-test file unchanged since the commit that froze this gate excluded (-E), so that each new or modified file is
+# mutated whole: a valid measurement (some mutant judged, <= 10 % timed out) and an efficacy >= 95 %, or survivors
+# justified in a « mutation protocol/trust » section of gates/PQ1d2a/SIMPLIFY.md. Measured 2026-12-06: the whole
+# package today is 285 mutants, 599 s, 92.4 % (21 lived, pre-existing), past this gate's deadline: `mise run done`
+# step 5 mutates it whole, outside the gate, and the block justifies or kills those survivors there. gremlins --diff
+# was tried and judges no mutant (0 on protocol/sig and internal/identity since ab85169), hence the file exclusion,
+# checked to mutate only the kept file. Red at step 1: no op v3 code, and the gate is not frozen yet.
+id = "mutation"
+command = '''timeout -k 10 600 python3 -I - <<'PY'
+import pathlib, re, shlex, subprocess, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+freeze = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "-1", "--", "gates/PQ1d2a.toml"],
+                        capture_output=True, text=True).stdout.strip()
+if not freeze:
+    sys.exit("PQ1d2a mutation: gates/PQ1d2a.toml is not committed (frozen) yet")
+files = sorted(p for p in (bd.ROOT / "protocol" / "trust").glob("*.go") if not p.name.endswith("_test.go"))
+if not any("MaxOpV3Bytes" in p.read_text() for p in files):
+    sys.exit("PQ1d2a mutation: protocol/trust has no op v3 code")
+same = []
+for p in files:
+    rel = p.relative_to(bd.ROOT).as_posix()
+    old = subprocess.run(["git", "show", f"{freeze}:{rel}"], cwd=bd.ROOT, capture_output=True)
+    if old.returncode == 0 and old.stdout == p.read_bytes():
+        same.append(p.name)
+kept = [p.name for p in files if p.name not in same]
+print(f"PQ1d2a mutation: mutating {kept}, excluding unchanged {same}")
+excl = " ".join("-E " + shlex.quote(r"(^|/)" + re.escape(n) + "$") for n in same)
+rc, out = bd.stream(f"../scripts/heavy.sh {bd.gremlins()} unleash {excl} --workers 4 --timeout-coefficient 10 ./trust", bd.ROOT / "protocol", bd.MUTATION_ENV)
+if rc != 0:
+    sys.exit(f"PQ1d2a mutation: gremlins exited {rc}")
+if why := bd.void_measurement(out):
+    sys.exit(f"PQ1d2a mutation: void measurement: {why}")
+eff = bd.parse_efficacy(out)
+rep = pathlib.Path("gates/PQ1d2a/SIMPLIFY.md")
+justified = rep.exists() and "mutation protocol/trust" in rep.read_text()
+print(f"PQ1d2a mutation protocol/trust (files of the block): {eff:.1f}%{' (survivors justified)' if justified else ''}")
+sys.exit(0 if eff >= bd.MIN_EFFICACY or justified else f"PQ1d2a mutation: efficacy {eff:.1f}% < {bd.MIN_EFFICACY}% and no justification")
+PY'''
+
+[[criteria]]
+# No regression in protocol/trust's consumers: internal/trust (the app's list, still v1 in this slice), internal/app
+# and internal/transport/... (with the architecture test probe_arch_test.go) and the invitation (internal/invite reads
+# trust ops in the Welcome), then the whole protocol module (rule G-2 when §4.12 gains the vector schema;
+# TestLimitsMatchSpecification, the conformance runner, the generator).
+id = "regression"
+command = '''timeout -k 10 480 ./scripts/heavy.sh go test -count=1 -timeout=450s ./internal/trust/... ./internal/invite/... ./internal/transport/... ./internal/app/... && cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test -count=1 -timeout=140s ./...'''

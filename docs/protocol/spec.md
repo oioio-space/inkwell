@@ -876,6 +876,13 @@ relais. `sigalg` y est le deuxième octet, comme dans toute version nouvelle (§
 après `version` (`version u8 = 2 ; sigalg u8 ; project ; signer ; …`), la liste des champs restant celle-ci. Les décodeurs et les vecteurs (`attestation_v2+verify`) viennent
 avec PQ1d2, avant toute émission ; elle suit §4.11.8 pour son émission.
 
+Vecteurs : `attest_v2.json` (`proposed`, 17 cas, bloc PQ1d2a), décodeur `attestation_v2+verify` : entrée l'attestation ;
+`context.project_hex`, le projet de la session ; `context.list_hex`, les ops v3 de la liste stockée dans l'ordre causal,
+sur lesquelles se jugent `liée(liste stockée, signer)` et le rôle du §4.3. Dans ces cas, la liste est une seule chaîne
+de son créateur : le pli du §4.9 s'y réduit à appliquer les ops dans l'ordre, et `doc` est supposé dans l'ensemble admis
+(§4.10). Exécuteur de référence indépendant du générateur : `protocol/cmd/vectors/attestv2_test.go`
+(`TestAttestationV2Vectors`). La taille totale (8192 octets) se contrôle avant tout autre champ, `sigalg` compris.
+
 ## 5. Session : `/inkwell/{control,repo,presence,large}/2.0.0`
 
 ### 5.1 Session, flux et préambule

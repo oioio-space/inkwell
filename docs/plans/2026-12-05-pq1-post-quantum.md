@@ -102,10 +102,41 @@ our vectors; `Signer.Sign(domain, msg) (sigalg, sig)`; the ML-DSA seed stored as
 beside the Ed25519 key, created by the same race-safe `install`; TS reference verify with `@noble/post-quantum`
 (self-audited only: conformance runner, never an app verdict; ADR 0008 entry). Mutation ≥ 95 % on `protocol/sig`.
 
-**PQ1d2 — trust list v3, binding, migration** (complete, L; split again if the plan passes 2 pages): decoders and fold
-of §PQ1c, automatic `Bind` at first start of an updated device, Welcome then sync, verify-once cache keyed by op hash so
-reopening a project does not re-verify 1024 ops (≈ 165 ms measured cost otherwise; OP1's open budget). Mutation on
-`protocol/trust`; `ux-walkthrough` for the read-only reason « mettez à jour cet appareil ».
+**PQ1d2 — trust list v3** (complete, L), split on 2026-12-06 into three slices, in this order, each with its own gate,
+because one gate cannot hold the protocol rules, the invitation and the app switch in 45 min (round 3 of PQ1c replaced
+the `Bind` op and the read-only state of round 1: every list is hybrid from its genesis).
+
+**PQ1d2a — `protocol/trust`: op v3, attestation v2, R-0/K-1/K-2** (complete, M; gate `gates/PQ1d2a.toml`). The pure
+module only, additive (no file of `internal/`, `cmd/` or `frontend/src` changes, the app keeps v1 lists until PQ1d2c,
+so `main` stays shippable): the op v3 codec (fuzzed), genesis v3, the storage rules of §4.11.3 (R-0, K-1 over standing
+admissions, K-2, a standing Remove clears the binding), the signature checked under `liée(liste courante, auteur)`
+before an op waits for its parents (§4.11.5), attestation v2 (§4.12, fuzzed); the 36 cases of `hybrid.json` and the 17
+of `attest_v2.json` (written at step 1 with an independent runner, `TestAttestationV2Vectors`) enforced. Proves the
+rules by named tests, two rapid properties mirroring `KeyBinding.als` (`TestListV3KeyBindingProperties`) and the
+equality of the v3 and v1 folds (`TestListV3FoldMatchesV1`), 16 mutants, gremlins on the block's files. Obligation
+(done step 5, whole package): the 21 survivors that gremlins leaves today in `protocol/trust` (2026-12-06, 285 mutants,
+92.4 %) are killed by a test or justified as equivalent, one by one, in `gates/PQ1d2a/SIMPLIFY.md` (« mutation
+protocol/trust »): `attest.go:109:11` NEGATION; `fold.go` 90:58, 375:52, 391:11, 489:28, 506:20 BOUNDARY, 506:13
+ARITHMETIC; `list.go` 175:5 INCREMENT, 391:58, 458:16, 500:39, 518:16 BOUNDARY, 399:109, 463:47, 516:12 NEGATION,
+465:12 and 469:13 ARITHMETIC and INVERT; `op.go` 320:11, 364:11 NEGATION. No TS reference for op v3: the webview does
+not decode member-list ops, Go does (ADR 0011), so the Go reference and the independent runner are the two
+implementations.
+
+**PQ1d2b — the invitation carries the key** (complete, M). The joiner's ML-DSA key in its lobby request; SHA-256 of the
+host's ML-DSA key pinned in the ticket v2, so that the joiner authenticates the host post-quantum before sending its key
+(§4.11.2); the Welcome under `/inkwell/lobby/2.0.0`, op by op (each ≤ 16 KiB, verified on reading, in causal order,
+≤ 16 MiB of ops), stopped by any malformed or refused op, and the joiner checking that its admission carries its own
+key; IV-8 recalibrated for Welcomes of that size (§8.2.4); `Invitation.tla` extended to the stream before the first
+emission (§4.11.7), with mutants; lobby vectors, fuzzed decoders, the netsim invitation scenario (impaired). Proves that
+a joiner never stores a list whose admission of it carries another key, and that the stream ends in bounded time.
+
+**PQ1d2c — the app switches to v3** (complete, M). Genesis v3 at creation, every Add carrying the joiner's key from the
+request, every op and attestation signed with `Device.SignComposite`; a v1/v2 list or attestation v1 on disk or from a
+peer refused and said (« liste classique : ce projet vient d'une version d'inkwell d'avant le post-quantique, il faut le
+recréer »); the v1 path deleted from `protocol/trust` and its vectors retired; the verify-once cache keyed by op hash so
+that reopening a project does not re-verify 1024 ops (≈ 165 ms otherwise; OP1's open budget); `ux-walkthrough` for the
+refusal message; netsim. A TS reference for op v3 only if the webview turns out to need to decode member-list ops
+(decision of 2026-12-06, `docs/autonomous-decisions.md`). Proves that no classical op is ever written or accepted again.
 
 **PQ1f — hybrid link authentication** (complete, M): libp2p still authenticates links with Ed25519 (TLS certificate
 extension). After the handshake each side sends a composite signature over the TLS exporter (`ExportKeyingMaterial`,

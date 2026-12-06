@@ -826,6 +826,10 @@ func generate(dir, casesPath string) {
 	hk, hv := hybridVectors(A, B, rfc)
 	write(root, "hybrid.json", vectorFile{Keys: hk, Vectors: hv})
 
+	// ---- the attestation, version 2 (spec §4.12, block PQ1d2a, ADR 0048) ----
+	ak, av := attestV2Vectors(A, B)
+	write(root, "attest_v2.json", vectorFile{Keys: ak, Vectors: av})
+
 	fmt.Println("ok")
 }
 
