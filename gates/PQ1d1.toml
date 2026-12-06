@@ -1,0 +1,324 @@
+# DRAFT acceptance for PQ1d1 (composite ML-DSA-65 + Ed25519 signatures in protocol/sig, the device's ML-DSA-65 key in
+# internal/identity), written before any code; not frozen until reviewed (method v2, rule 3) and committed.
+# Plan: docs/plans/2026-12-05-pq1-post-quantum.md, slice PQ1d1; spec: docs/protocol/spec.md §3.5 (registry sigalg,
+# composite key, signing, exact verdict), §4.11.2 (the ML-DSA key travels in the op that admits the device), §20.4
+# (domains); ADR 0048. Tier: complete (signatures verified on every byte from a Byzantine peer).
+# Out of this slice (PQ1d2): op v3 and attestation v2 codecs, R-0/K-1/K-2, the v3 genesis, Adds carrying the joiner's
+# key, the lobby request, the Welcome. The hybrid.json cases of decoders trust_op_v3+verify and trust_list stay proposed.
+# Research (2026-12-06):
+#   - RFC 10073 §3.2-§3.3, §4.1 (composite sign/verify, key mldsaPK || tradPK) and Appendix E, pinned in
+#     protocol/testdata/composite-rfc10073.json; FIPS 204 (ML-DSA-65, context string <= 255 bytes, hedged or
+#     deterministic signing indistinguishable to the verifier).
+#   - Go 1.27.4: crypto/mldsa (NewPrivateKey from a 32-byte seed, Options.Context, Verify) and crypto/x509
+#     MarshalPKCS8PrivateKey / ParsePKCS8PrivateKey accept *mldsa.PrivateKey (go doc, 2026-12-06): the seed is stored as
+#     PKCS#8 (RFC 9881), like the Ed25519 device key, with no third-party code.
+#   - @noble/post-quantum 0.7.1 (latest, 2026-08-27): ml_dsa65.verify(sig, msg, pk, {context}) verifies both Appendix E
+#     cases and refuses a flipped ML-DSA bit (checked 2026-12-06 in an isolated scratch install); used by the TS
+#     conformance reference only, never for an app verdict (plan PQ1d1, ADR 0008 entry).
+# Caps (rule G-1), measured on the red run (2026-12-06), see each criterion. Sum of caps <= 45 min.
+raw_results = ["gates/PQ1d1/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Boundaries and sources of truth (CLAUDE.md invariants): the composite codec lives once, in the pure protocol module
+# (no I/O, nothing from inkwell), and inkwell imports it without a private copy; sizes come from protocol/limits.go
+# (CompositeSignatureBytes, BoundKeyBytes) or crypto/mldsa, never a literal; the ML-DSA private key never leaves
+# internal/identity (no exported function returns it) and only internal/identity handles ML-DSA keys among inkwell's
+# packages; @noble/post-quantum is pinned and reaches the TS conformance reference only, never the app or the
+# exported @inkwell/protocol sources; ADR 0008 lists it; CHANGES.md records the block.
+id = "boundary"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+bad = []
+def gofiles(d, tests=False):
+    return [p for p in pathlib.Path(d).rglob("*.go") if tests or not p.name.endswith("_test.go")]
+sig = {p: p.read_text() for p in gofiles("protocol/sig")}
+src = "\n".join(sig.values())
+for need in ('"crypto/mldsa"', "CompositeAlgorithmSignatures2025", "COMPSIG-MLDSA65-Ed25519-SHA512",
+             "CompositeSignatureBytes", "BoundKeyBytes"):
+    if need not in src:
+        bad.append(f"protocol/sig (non-test) lacks {need}")
+for p, t in sig.items():
+    for m in re.finditer(r"\b(3373|1952|1984|3309)\b", t):
+        bad.append(f"{p}: size literal {m.group(1)} (take it from protocol/limits.go or crypto/mldsa)")
+imports = subprocess.run(["go", "list", "-f", '{{join .Imports "\\n"}}', "./sig"], cwd="protocol",
+                         capture_output=True, text=True)
+if imports.returncode != 0:
+    bad.append(f"go list ./sig: {imports.stderr.strip()[:200]}")
+for imp in imports.stdout.split():
+    if imp in ("os", "os/exec", "net", "net/http", "io/fs", "path/filepath") or \
+       (imp.startswith("github.com/oioio-space/inkwell/") and not imp.startswith("github.com/oioio-space/inkwell/protocol")):
+        bad.append(f"protocol/sig imports {imp}: the protocol module is pure and imports nothing from inkwell")
+for d in ("internal", "cmd"):
+    for p in gofiles(d, tests=True):
+        if "CompositeAlgorithmSignatures2025" in p.read_text():
+            bad.append(f"{p}: a private copy of the composite codec (inkwell imports protocol/sig)")
+    for p in gofiles(d):
+        if '"crypto/mldsa"' in p.read_text() and not str(p).startswith("internal/identity/"):
+            bad.append(f"{p}: imports crypto/mldsa; only internal/identity holds the device's ML-DSA key")
+for p in gofiles("internal/identity"):
+    for line in p.read_text().splitlines():
+        if re.match(r"^func (\([^)]*\) )?[A-Z]\w*\(.*mldsa\.PrivateKey", line):
+            bad.append(f"{p}: exported {line.strip()[:80]} exposes the ML-DSA private key")
+        # an exported struct field, variable or constant of that type exposes it as well (review, 2026-12-06)
+        if re.match(r"^(\s+|var\s+)[A-Z]\w*(\s*,\s*\w+)*\s+(\*|\[\]\*?)?mldsa\.PrivateKey\b", line):
+            bad.append(f"{p}: exported field or variable {line.strip()[:80]} exposes the ML-DSA private key")
+pkg = json.loads(pathlib.Path("frontend/packages/protocol/package.json").read_text())
+if {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}.get("@noble/post-quantum") != "0.7.1":
+    bad.append("frontend/packages/protocol/package.json does not pin @noble/post-quantum 0.7.1")
+if "@noble/post-quantum@0.7.1" not in pathlib.Path("frontend/pnpm-lock.yaml").read_text():
+    bad.append("frontend/pnpm-lock.yaml does not lock @noble/post-quantum@0.7.1")
+for root in ("frontend/src", "frontend/packages/protocol/src"):
+    for p in pathlib.Path(root).rglob("*"):
+        if p.suffix in (".ts", ".svelte", ".js") and "@noble/post-quantum" in p.read_text():
+            bad.append(f"{p} imports @noble/post-quantum: the TS conformance reference only, never an app verdict")
+if "@noble/post-quantum" not in pathlib.Path("docs/adr/0008-dependency-policy.md").read_text():
+    bad.append("ADR 0008 does not list @noble/post-quantum")
+ch = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+if not re.search(r"^# Bloc PQ1d1\b.*?composite.*?hybrid\.json", ch, re.S | re.M):
+    bad.append("CHANGES.md: no « # Bloc PQ1d1 » section naming the composite signatures and hybrid.json")
+sys.exit(f"PQ1d1 boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The vectors of PQ1c are unchanged (same SHA-256 of the 36 cases without « enforce » as gates/PQ1c.toml), the 14 cases
+# of decoders composite_signature and signature are now enforced at step 3 (conformance.CurrentStep), the 22 others
+# (trust_op_v3+verify, trust_list: PQ1d2) still not; the independent runner and the generator still agree; and the Go
+# conformance reference passes the 14 as required cases (TestCorpus fails a required case it does not pass, and logs
+# « future: » only for a case it does not require).
+id = "vectors"
+command = '''set -eu
+mkdir -p .task/pq1d1
+timeout -k 10 150 python3 -I - <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+d = json.load(open("protocol/vectors/hybrid.json"))
+vs = d["vectors"]
+canon = "\n".join(json.dumps({k: x for k, x in v.items() if k != "enforce"}, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")) for v in vs)
+bad = []
+if len(vs) != 36 or hashlib.sha256(canon.encode()).hexdigest() != "ab5a6290f9b33efb84098307f9cd919b1f1e4d104f1d3c41c6b5b61a0e3250ad":
+    bad.append("the hybrid vectors changed beyond « enforce »")
+sigs = {v["id"] for v in vs if v["decoder"] in ("composite_signature", "signature")}
+for v in vs:
+    want = "step-3" if v["id"] in sigs else None
+    if v.get("enforce") != want:
+        bad.append(f"{v['id']}: enforce {v.get('enforce')!r}, want {want!r}")
+if len(sigs) != 14:
+    bad.append(f"{len(sigs)} signature cases, want 14")
+names = ["TestCompositeMatchesRFC10073", "TestHybridVectors", "TestGenerateMatchesCommittedCorpus", "TestCorpus"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+r = subprocess.run([str(heavy), "go", "test", "-json", "-count=1", "-run", "^(" + "|".join(names) + ")$",
+                    "./cmd/vectors/", "./conformance/"], cwd="protocol", capture_output=True, text=True)
+ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+pathlib.Path(".task/pq1d1/vectors.json").write_text(r.stdout)
+passed = {e["Test"] for e in ev if e.get("Action") == "pass" and "Test" in e}
+for t in names:
+    if t not in passed:
+        bad.append(f"{t} did not pass")
+for v in vs:
+    for t in (f"TestHybridVectors/{v['id']}", f"TestCorpus/hybrid.json/{v['id']}"):
+        if t not in passed:
+            bad.append(f"{t} did not pass")
+future = {e["Test"].rsplit("/", 1)[-1] for e in ev if e.get("Action") == "output" and "future:" in e.get("Output", "")
+          and e.get("Test", "").startswith("TestCorpus/hybrid.json/")}
+if future & sigs:
+    bad.append(f"TestCorpus does not require {sorted(future & sigs)}")
+if r.returncode != 0:
+    bad.append(f"go test exited {r.returncode}")
+sys.exit(f"PQ1d1 vectors: {bad[:20]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Named tests, each the rule of the spec it proves, three runs under the race detector.
+# protocol/sig (§3.5):
+#   TestCompositeVectors: one subtest per composite_signature and signature case of hybrid.json, named by its id, each
+#     giving the case's verdict (sizes (a), Ed25519 half valid (b), ML-DSA under the Label context (c), exact §3.3 Ed25519
+#     verdict over M' (d), domain separation, the Ed25519 half never a v1 signature);
+#   TestCompositeMatchesRFC10073AppendixE: both Appendix E cases (empty ctx, ctx) verify under the raw ctx, and a ctx
+#     changed by one byte fails;
+#   TestSignCompositeRoundTrip: a signature made in domain d verifies in d, never in another domain, and its ML-DSA half
+#     verifies under crypto/mldsa with context Label;
+#   TestSignCompositeBuildsMPrime: the Ed25519 half of a fresh signature verifies under sig.Verify over
+#     Prefix || Label || len(ctx) || ctx || SHA-512(M) with ctx = "inkwell/" || d || "/v2";
+#   TestVerifyCompositeRefusesWrongLengths: signatures of 0, 3372, 3374 bytes, keys of 1983 and 1985 bytes refused;
+#   TestVerifyCompositeRefusesInvalidEd25519Half: a small-order or non-canonical Ed25519 half of the key refused (§3.2);
+#   TestVerifyCompositeNeedsBothHalves: either half flipped, or replaced by the other key's, refused;
+#   TestCompositeRefusesLongDomain: a domain making ctx longer than 255 bytes is refused when signing and verifying.
+# internal/identity (§3.5 composite key, §4.11.2 one bound key per device):
+#   TestLoadOrCreateMakesMLDSAKey: a new profile gets an ML-DSA-65 key beside its Ed25519 key; the composite public key
+#     is mldsa_pk || ed25519_pk (BoundKeyBytes + 32) and is the same after a reload;
+#   TestLoadOrCreateAddsMLDSAKeyToExistingDevice: a profile holding only the Ed25519 device.key of the earlier code keeps
+#     that key (same PeerID) and gains a persisted ML-DSA key;
+#   TestLoadOrCreateConcurrentAgreesOnMLDSAKey: concurrent LoadOrCreate calls, on an empty profile and on an
+#     Ed25519-only one, all return the same composite public key;
+#   TestCreateMLDSAKeyLosesToExisting: a creator that finds an ML-DSA key already installed returns that key, not its own;
+#   TestMLDSAKeyIsPKCS8Seed: the file is a PEM "PRIVATE KEY" whose PKCS#8 parses (crypto/x509) to an ML-DSA-65
+#     *mldsa.PrivateKey, mode 0600 off Windows;
+#   TestMLDSAKeyRefusedNotReplaced: a corrupt ML-DSA key file is an error and is left byte for byte as found (replacing
+#     it would change the device's bound key);
+#   TestMLDSAKeyRefusesLoosePermissions: a group- or other-readable ML-DSA key file is refused (off Windows);
+#   TestMLDSAKeyRefusesOtherKeys: an Ed25519 key, or an ML-DSA-44 or -87 key, in the ML-DSA key file is refused;
+#   TestDeviceSignCompositeVerifies: the device signs (domain, msg) with sigalg 2 and a signature that protocol/sig
+#     verifies under the device's composite public key in that domain only.
+id = "named"
+command = '''set -u
+mkdir -p .task/pq1d1
+st='TestCompositeVectors TestCompositeMatchesRFC10073AppendixE TestSignCompositeRoundTrip TestSignCompositeBuildsMPrime TestVerifyCompositeRefusesWrongLengths TestVerifyCompositeRefusesInvalidEd25519Half TestVerifyCompositeNeedsBothHalves TestCompositeRefusesLongDomain'
+it='TestLoadOrCreateMakesMLDSAKey TestLoadOrCreateAddsMLDSAKeyToExistingDevice TestLoadOrCreateConcurrentAgreesOnMLDSAKey TestCreateMLDSAKeyLosesToExisting TestMLDSAKeyIsPKCS8Seed TestMLDSAKeyRefusedNotReplaced TestMLDSAKeyRefusesLoosePermissions TestMLDSAKeyRefusesOtherKeys TestDeviceSignCompositeVerifies'
+pat() { echo "^($(echo $1 | tr ' ' '|'))\$"; }
+o1=$(cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$st")" ./sig/ 2>&1); r1=$?
+o2=$(timeout -k 10 180 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$it")" ./internal/identity/ 2>&1); r2=$?
+out="$o1
+$o2"
+printf '%s\n' "$out" > .task/pq1d1/named.log
+echo "$out" | grep -E -- '^--- (PASS|FAIL)|^(ok|FAIL)\s' | tail -40
+test "$r1" -eq 0 && test "$r2" -eq 0 || exit 1
+for t in $st $it; do
+  n=$(echo "$out" | grep -c -- "^--- PASS: $t ")
+  test "$n" -eq 3 || { echo "$t passed $n times of 3"; exit 1; }
+done
+for id in $(python3 -I -c 'import json; print(" ".join(v["id"] for v in json.load(open("protocol/vectors/hybrid.json"))["vectors"] if v["decoder"] in ("composite_signature", "signature")))'); do
+  n=$(echo "$out" | grep -c -- "^    --- PASS: TestCompositeVectors/$id ")
+  test "$n" -eq 3 || { echo "TestCompositeVectors/$id passed $n times of 3"; exit 1; }
+done'''
+
+[[criteria]]
+# The TS conformance reference (frontend/packages/protocol/composite.test.ts, @noble/post-quantum and @noble/curves)
+# gives the verdict of each of the 14 signature cases of hybrid.json, one test per case titled by its id, read from
+# protocol/vectors/hybrid.json (not a copy): a second, independent implementation of §3.5 (plan PQ1d1).
+id = "ts"
+command = '''set -eu
+mkdir -p .task/pq1d1
+rm -f .task/pq1d1/vitest.json
+grep -q 'protocol/vectors/' frontend/packages/protocol/composite.test.ts
+grep -q '@noble/post-quantum' frontend/packages/protocol/composite.test.ts
+(cd frontend && timeout -k 10 120 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner packages/protocol/composite.test.ts --reporter=json --outputFile=../.task/pq1d1/vitest.json) || true
+timeout -k 10 10 python3 -I - <<'PY'
+import json, re, sys
+ids = [v["id"] for v in json.load(open("protocol/vectors/hybrid.json"))["vectors"] if v["decoder"] in ("composite_signature", "signature")]
+try:
+    r = json.load(open(".task/pq1d1/vitest.json"))
+except (OSError, ValueError) as e:
+    sys.exit(f"PQ1d1 ts: no vitest report ({e})")
+res = [a for f in r.get("testResults", []) if f.get("name", "").endswith("packages/protocol/composite.test.ts")
+       for a in f.get("assertionResults", [])]
+bad = []
+for i in ids:
+    got = [a.get("status") for a in res if re.search(r"(^|\s)" + re.escape(i) + "$", a.get("title", ""))]
+    if got != ["passed"]:
+        bad.append(f"{i}: {got}")
+if r.get("numFailedTests", 1) != 0:
+    bad.append(f"{r.get('numFailedTests')} failed tests")
+sys.exit(f"PQ1d1 ts: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The new decoder of peer bytes fuzzed for 60 s (composite key and signature as a peer sends them, seeded with the
+# vectors' inputs): a crash or a hang fails, and a run that fuzzed nothing (« no fuzz tests to fuzz ») fails.
+id = "fuzz"
+command = '''set -u
+cd protocol
+out=$(timeout -k 10 85 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzVerifyComposite$' -fuzztime 60s ./sig/ 2>&1); rc=$?
+echo "$out" | tail -3
+test "$rc" -eq 0 && echo "$out" | grep -q 'fuzz: elapsed: [0-9]' && ! echo "$out" | grep -q 'no fuzz tests to fuzz' || { echo "FAIL: FuzzVerifyComposite"; exit 1; }'''
+
+[[criteria]]
+# Go mutants from internal/identity/pq1d1.mutants.toml (format of internal/project/ed1.mutants.toml: id, rule, file,
+# anchor found exactly once, a different replacement; file a non-test .go file of the package named below), one per
+# rule that operator mutation (gremlins) cannot express, each killed by its named test failing in its own
+# `go test -json` events (a build failure or a timeout is no catch):
+#   S1 the ML-DSA half verified with an empty context instead of Label (§3.5 (c));
+#   S2 the Ed25519 half verified by crypto/ed25519.Verify instead of sig.Verify, §3.3's exact verdict (§3.5 (d));
+#   S3 the Ed25519 half not verified (§3.5: both halves MUST verify);
+#   S4 M' built without len(ctx) || ctx (§3.5, domain separation);
+#   S5 M' built over M instead of SHA-512(M) (§3.5, RFC 10073 §3.2);
+#   S6 the signer's ML-DSA half made with an empty context (§3.5 signer);
+#   I1 a corrupt ML-DSA key file replaced by a fresh key (§4.11.2: the bound key never changes);
+#   I2 a creator that finds an ML-DSA key installed keeps its own (race-safe install);
+#   I3 a group-readable ML-DSA key file accepted;
+#   I4 an ML-DSA key of another parameter set or type accepted (§3.5: ML-DSA-65);
+#   I5 the device's composite public key built ed25519_pk || mldsa_pk (§3.5, RFC 10073 §4.1).
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d1
+timeout -k 10 540 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+S = ("protocol/sig/", "protocol", "protocol", "./sig")
+I = ("internal/identity/", ".", ".", "./internal/identity")
+want = {"S1": (*S, "TestCompositeVectors"), "S2": (*S, "TestCompositeVectors"), "S3": (*S, "TestCompositeVectors"),
+        "S4": (*S, "TestCompositeVectors"), "S5": (*S, "TestCompositeVectors"), "S6": (*S, "TestSignCompositeRoundTrip"),
+        "I1": (*I, "TestMLDSAKeyRefusedNotReplaced"), "I2": (*I, "TestCreateMLDSAKeyLosesToExisting"),
+        "I3": (*I, "TestMLDSAKeyRefusesLoosePermissions"), "I4": (*I, "TestMLDSAKeyRefusesOtherKeys"),
+        "I5": (*I, "TestDeviceSignCompositeVerifies")}
+path = pathlib.Path("internal/identity/pq1d1.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("id") not in want:
+        continue
+    prefix, copy, cwd, pkg, test = want[m["id"]]
+    f = m.get("file", "")
+    if not (f.startswith(prefix) and f.endswith(".go") and not f.endswith("_test.go") and "/" not in f[len(prefix):]):
+        bad.append(f"{m['id']}: file {f!r} is not a non-test .go file of {prefix}")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1d1") as d:
+        root = pathlib.Path(d).resolve() / "repo"
+        if copy == "protocol":
+            shutil.copytree("protocol", root / "protocol", symlinks=True)
+        else:
+            shutil.copytree(".", root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates"))
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", "45", str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
+                             cwd=root / cwd, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Definition of done step 5: gremlins on protocol/sig as scripts/block_done.py runs it (pinned version, 4 workers,
+# coefficient 10, -count=1, memcap per test binary): a valid measurement (some mutant judged, <= 10 % timed out) and an
+# efficacy >= 95 %, or survivors justified in a « mutation protocol/sig » section of gates/PQ1d1/SIMPLIFY.md. Red at
+# step 1: protocol/sig has no composite code yet.
+id = "mutation"
+command = '''timeout -k 10 480 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+if not any('"crypto/mldsa"' in p.read_text() for p in (bd.ROOT / "protocol" / "sig").glob("*.go") if not p.name.endswith("_test.go")):
+    sys.exit("PQ1d1 mutation: protocol/sig has no composite code")
+rc, out = bd.stream(f"../scripts/heavy.sh {bd.gremlins()} unleash --workers 4 --timeout-coefficient 10 ./sig", bd.ROOT / "protocol", bd.MUTATION_ENV)
+if rc != 0:
+    sys.exit(f"PQ1d1 mutation: gremlins exited {rc}")
+if why := bd.void_measurement(out):
+    sys.exit(f"PQ1d1 mutation: void measurement: {why}")
+eff = bd.parse_efficacy(out)
+rep = pathlib.Path("gates/PQ1d1/SIMPLIFY.md")
+justified = rep.exists() and "mutation protocol/sig" in rep.read_text()
+print(f"PQ1d1 mutation protocol/sig: {eff:.1f}%{' (survivors justified)' if justified else ''}")
+sys.exit(0 if eff >= bd.MIN_EFFICACY or justified else f"PQ1d1 mutation: efficacy {eff:.1f}% < {bd.MIN_EFFICACY}% and no justification")
+PY'''
+
+[[criteria]]
+# No regression in what PQ1d1 changes and in every package that reads it: internal/identity's consumers
+# (internal/trust signs ops, internal/invite, internal/transport/p2p builds the node from the device key, internal/app
+# wires the device), internal/transport with its architecture test (probe_arch_test.go), then the whole protocol module
+# (protocol/sig's consumers protocol/trust, the conformance runner, the vector generator; TestLimitsMatchSpecification).
+id = "regression"
+command = '''timeout -k 10 480 ./scripts/heavy.sh go test -count=1 -timeout=450s ./internal/identity/ ./internal/trust/... ./internal/invite/... ./internal/transport/... ./internal/app/... && cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test -count=1 -timeout=140s ./...'''
