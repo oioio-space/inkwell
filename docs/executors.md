@@ -27,8 +27,9 @@ configuration, outside the repository. gortex (code navigation) was removed on 2
 
 ## Codex
 
-No longer available (no credit left, owner, 2026-11-24): the second family is Gemini, then OpenRouter (method v2,
-« When Codex is absent »). Kept for the record:
+Unavailable from 2026-11-24 (no credit left) until 2026-12-07, when the owner asked to set it up again in Orca: the
+ChatGPT login answers (`codex login status`; `gpt-6-luna` default, `gpt-5.6-luna`). While its quota lasts it is the
+second family again; when it is out, method v2's « When Codex is absent » applies (Gemini, then OpenRouter).
 
 - From a Claude session: the `codex` plugin (`/codex:rescue`, `/codex:review`, `/codex:adversarial-review`, agent
   `codex:codex-rescue`), always with an explicit `--model` and `--effort` (`CLAUDE.md`, « Codex, même règle »).
@@ -37,6 +38,9 @@ No longer available (no credit left, owner, 2026-11-24): the second family is Ge
 - Reads `AGENTS.md` at the repository root. Login: ChatGPT subscription (default). Profiles for other providers are
   separate files in `~/.codex/` (`chatgpt.config.toml`, `openrouter.config.toml`, `openrouter-cheap.config.toml`),
   selected with `--profile` on the `codex` CLI only.
+- From Orca: `orca agent launch --agent codex --model gpt-6-luna --effort <level> --prompt … --json`, then
+  `orca agent read <sessionId>` (checked 2026-12-07: it ran `mise run lint:claude-md` in an Orca worktree). Orca uses
+  `~/.codex` and the system account (`orca account list`).
 - Trap: Codex is not subject to the Claude hooks. The brief repeats: tests only through `mise run …` or
   `scripts/heavy.sh` with a `timeout`.
 
