@@ -196,20 +196,21 @@ func TestClassicalClientDialingRelayIsRefused(t *testing.T) {
 
 // TestCircuitLinkIsTLSHybrid (T5): two nodes linked only through a relay circuit; the circuit's own end-to-end
 // handshake (the host's upgrader over the relayed stream) is TLS 1.3 with X25519MLKEM768, so the relay sees only
-// TLS records.
+// TLS records. Only a dials, and the security protocol is read on b's inbound circuit: go-libp2p's circuit client
+// wraps the circuits it dials in a connection whose ConnState reports no security protocol, while a circuit it
+// accepts is the upgrader's own connection, which does.
 func TestCircuitLinkIsTLSHybrid(t *testing.T) {
 	relays := startTestRelay(t, []string{"/ip4/127.0.0.1/udp/0/quic-v1"}, nil)
 	onA, securedA := securedHook()
 	a := loopbackNode(t, 1, Options{Relays: relays, RelayOnly: true, onSecured: onA})
 	b := loopbackNode(t, 2, Options{Relays: relays, RelayOnly: true})
 	a.Want(map[transport.PeerID][]string{b.Local(): nil})
-	b.Want(map[transport.PeerID][]string{a.Local(): nil})
 	cs := awaitSecured(t, securedA, b.h.ID())
 	if cs.CurveID != tls.X25519MLKEM768 || cs.Version != tls.VersionTLS13 {
-		t.Errorf("circuit a↔b: group %v, version %x; want X25519MLKEM768 over TLS 1.3", cs.CurveID, cs.Version)
+		t.Errorf("circuit a→b: group %v, version %x; want X25519MLKEM768 over TLS 1.3", cs.CurveID, cs.Version)
 	}
-	if got := connVia(t, a, b.h.ID(), isCircuit).Security; got != libp2ptls.ID {
-		t.Errorf("circuit security = %q, want %q", got, libp2ptls.ID)
+	if got := connVia(t, b, a.h.ID(), isCircuit).Security; got != libp2ptls.ID {
+		t.Errorf("circuit security on b's side = %q, want %q", got, libp2ptls.ID)
 	}
 }
 
