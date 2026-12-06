@@ -3,12 +3,15 @@ package identity
 import (
 	"container/list"
 	"crypto/ed25519"
+	"crypto/sha256"
 	_ "embed" // wordlists
 	"encoding/binary"
 	"strings"
 	"sync"
 
 	"golang.org/x/crypto/argon2"
+
+	"github.com/oioio-space/inkwell/protocol"
 )
 
 //go:embed wordlist/fr.txt
@@ -21,12 +24,16 @@ const (
 	fpWords      = 4
 	fpBitsPerIdx = 11
 	fpSalt       = "inkwell-fp-v1"
+	fpSaltV2     = "inkwell-fp-v2"
 	fpTime       = 1
 	fpMemoryKiB  = 64 * 1024
 	fpThreads    = 1
 	fpKeyLen     = 8
 	fpCacheMax   = 1024
 )
+
+// fpDomainV2 prefixes the digest of a fingerprint v2 (protocol spec §8.9.6).
+const fpDomainV2 = "inkwell/fingerprint/v2"
 
 var (
 	frWords = sync.OnceValue(func() []string { return splitWords(frRaw) })
@@ -105,8 +112,33 @@ type fpEntry struct {
 	idx [fpWords]uint16
 }
 
-// The production cache is initialized once and never replaced by tests.
-var defaultFingerprints = sync.OnceValue(func() *fingerprints { return newFingerprints(computeIndices) })
+// The production caches are initialized once and never replaced by tests. The v2 cache is keyed by the 32-byte digest
+// of the identity and its ML-DSA key, as the v1 cache is by the identity.
+var (
+	defaultFingerprints   = sync.OnceValue(func() *fingerprints { return newFingerprints(computeIndices) })
+	defaultFingerprintsV2 = sync.OnceValue(func() *fingerprints { return newFingerprints(computeIndicesV2) })
+)
+
+// FingerprintV2 returns the four-word fingerprint v2 of a device in lang (see [Fingerprint] for lang): the words of
+// the SHA-256 of the domain of protocol spec §8.9.6, id and key, id being its Ed25519 identity and key its
+// ML-DSA-65 public key, so that a key exchanged on the way changes the words. The digest is worded as [Fingerprint]
+// words a key, with its own salt: Argon2id (t=1, m=64 MiB), 44 bits, four BIP39 words; every candidate in a search
+// for a look-alike costs one Argon2id. An id or a key of the wrong size gives the four "????" placeholders.
+func FingerprintV2(id ed25519.PublicKey, key []byte, lang string) [4]string {
+	if len(id) != ed25519.PublicKeySize || len(key) != protocol.BoundKeyBytes {
+		return invalidFingerprint
+	}
+	return defaultFingerprintsV2().fingerprint(fingerprintDigestV2(id, key), lang)
+}
+
+// fingerprintDigestV2 is the digest that a fingerprint v2 words (§8.9.6).
+func fingerprintDigestV2(id ed25519.PublicKey, key []byte) []byte {
+	h := sha256.New()
+	h.Write([]byte(fpDomainV2))
+	h.Write(id)
+	h.Write(key)
+	return h.Sum(nil)
+}
 
 func newFingerprints(compute func(ed25519.PublicKey) [fpWords]uint16) *fingerprints {
 	return &fingerprints{
@@ -157,8 +189,13 @@ func (f *fingerprints) get(key [ed25519.PublicKeySize]byte) [fpWords]uint16 {
 	return c.idx
 }
 
-func computeIndices(pub ed25519.PublicKey) [fpWords]uint16 {
-	sum := argon2.IDKey(pub, []byte(fpSalt), fpTime, fpMemoryKiB, fpThreads, fpKeyLen)
+func computeIndices(pub ed25519.PublicKey) [fpWords]uint16 { return indices(pub, fpSalt) }
+
+func computeIndicesV2(digest ed25519.PublicKey) [fpWords]uint16 { return indices(digest, fpSaltV2) }
+
+// indices derives the word indices of in with Argon2id under salt.
+func indices(in []byte, salt string) [fpWords]uint16 {
+	sum := argon2.IDKey(in, []byte(salt), fpTime, fpMemoryKiB, fpThreads, fpKeyLen)
 	// Keep the top 44 bits of the first 8 bytes.
 	v := binary.BigEndian.Uint64(sum) >> (64 - fpWords*fpBitsPerIdx)
 	var idx [fpWords]uint16

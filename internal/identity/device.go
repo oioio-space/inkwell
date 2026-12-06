@@ -250,6 +250,12 @@ func (d *Device) CompositePublic() []byte {
 	return sig.CompositePublicKey(d.ml.PublicKey(), d.Public())
 }
 
+// MLDSAPublicKey returns the device's ML-DSA-65 public key (protocol spec §3.5): the key its admissions carry and
+// its link proof proves, the first half of [Device.CompositePublic].
+func (d *Device) MLDSAPublicKey() []byte {
+	return d.ml.PublicKey().Bytes()
+}
+
 // SignComposite signs msg in domain with the composite ML-DSA-65 + Ed25519
 // algorithm (sigalg 2, protocol spec §3.5), returning the sigalg byte to
 // write before the signature. domain must not contain '/' or NUL.

@@ -53,6 +53,17 @@ func (o Op) validateV3() error { return o.validateV3Keys(sig.ValidatePublicKey) 
 
 // validateV3Keys is validateV3 with the check of the Ed25519 keys given, as [Op.validate].
 func (o Op) validateV3Keys(keyOK func([]byte) error) error {
+	if err := o.validateV3Body(keyOK); err != nil {
+		return err
+	}
+	if len(o.CompositeSig) != transport.CompositeSignatureBytes {
+		return fmt.Errorf("%w: signature of %d bytes", ErrMalformed, len(o.CompositeSig))
+	}
+	return nil
+}
+
+// validateV3Body is validateV3Keys without the signature: what an issuer checks before it signs.
+func (o Op) validateV3Body(keyOK func([]byte) error) error {
 	if o.Version != opV3Version || o.Sigalg != sig.SigalgComposite {
 		return fmt.Errorf("%w: version %d, sigalg %d", ErrMalformed, o.Version, o.Sigalg)
 	}
@@ -73,9 +84,6 @@ func (o Op) validateV3Keys(keyOK func([]byte) error) error {
 	}
 	if len(o.Key) != want {
 		return fmt.Errorf("%w: carried key of %d bytes, want %d", ErrMalformed, len(o.Key), want)
-	}
-	if len(o.CompositeSig) != transport.CompositeSignatureBytes {
-		return fmt.Errorf("%w: signature of %d bytes", ErrMalformed, len(o.CompositeSig))
 	}
 	return nil
 }

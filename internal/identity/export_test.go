@@ -27,3 +27,8 @@ func NewTestFingerprints(f func(ed25519.PublicKey) [4]uint16) (func(ed25519.Publ
 	cache := newFingerprints(f)
 	return cache.fingerprint, cache.len
 }
+
+// FingerprintV2Words words a 32-byte digest as [FingerprintV2] does, so that a test computes the digest on its own.
+func FingerprintV2Words(digest []byte, lang string) [4]string {
+	return defaultFingerprintsV2().fingerprint(digest, lang)
+}

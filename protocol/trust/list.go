@@ -345,7 +345,9 @@ func (l *List) Issue(s Signer, k OpKind, subject ed25519.PublicKey, r Role, name
 // [ErrOutranked] if the subject is senior to s (a senior may only be removed,
 // demoted without a new name, suspended or resumed, and only once it is no
 // longer admin) and [ErrLastAdmin] if s would remove or demote itself while no
-// other admin exists. Prev is the whole frontier, or, when it exceeds
+// other admin exists. On a hybrid list ([NewV3]) s must be a [CompositeSigner] ([ErrClassical] otherwise) and the op
+// is of version 3 (§4.11.1): an Add carries tmpl.Key, the subject's ML-DSA-65 key, and any other kind no key; on a
+// classical list it is of version 1. Prev is the whole frontier, or, when it exceeds
 // [MaxPrev], the heads covering the issuer's latest grant and the subject's
 // ops, plus the newest other heads that stand.
 func (l *List) IssueWith(s Signer, tmpl Op) (Op, error) {
@@ -451,14 +453,16 @@ func (l *List) build(v *view, s Signer, tmpl Op, prev []Hash, lamport uint64, se
 	if tmpl.Kind == OpRemove {
 		op.Role, op.Person, op.Name = 0, Hash{}, ""
 	}
-	if err := op.valid(); err != nil {
+	if err := l.shape(&op, s); err != nil {
 		return Op{}, err
 	}
 	leaves := subj == me && (op.Kind == OpRemove || op.Role != RoleAdmin)
 	if leaves && (!v.otherAdminSeenBy(seen, me) || !v.otherActiveAdmin(me)) {
 		return Op{}, ErrLastAdmin
 	}
-	op.sign(s, l.id)
+	if err := l.signFor(&op, s); err != nil {
+		return Op{}, err
+	}
 	return op, nil
 }
 

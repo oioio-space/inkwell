@@ -49,3 +49,12 @@ github.com/oioio-space/inkwell/protocol/invite.WelcomeError.Error
 github.com/oioio-space/inkwell/protocol/invite.WelcomeError.Unwrap
 github.com/oioio-space/inkwell/protocol/invite.WelcomeV2.Send
 github.com/oioio-space/inkwell/protocol/invite.WelcomeV2.Total
+# PQ1d2b2a: a hybrid project's genesis (spec §4.11.1), created by tests only until the app switches to v3 (→ PQ1d2c),
+# which removes this line.
+github.com/oioio-space/inkwell/protocol/trust.GenesisV3
+# PQ1d2b2a: the Sealed message's opener for tickets v1 and v2 (spec §8.4.2); the app's Wormhole fetch switches to it
+# with the lobby 2.0.0 wiring (→ PQ1d2b2b), which removes this line.
+github.com/oioio-space/inkwell/protocol/invite.OpenSealed
+# PQ1d2b2a: the fingerprint v2 of spec §8.9.6, shown by the Ask flow of a hybrid host once the lobby 2.0.0 is wired
+# (→ PQ1d2b2b), which removes this line.
+github.com/oioio-space/inkwell/internal/identity.FingerprintV2

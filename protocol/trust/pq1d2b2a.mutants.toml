@@ -1,0 +1,74 @@
+# PQ1d2b2a Go mutants (gates/PQ1d2b2a.toml, criterion « go-mutants »): each breaks one rule of the issuance of version 3
+# ops (spec §4.11.1-§4.11.3), of the fingerprint v2 (§8.9.6) or of the sealed ticket v2 (§8.4.2) that operator mutation
+# (gremlins) cannot express. The gate applies it in a copy of the tree (anchor found exactly once in its file,
+# replacement different) and requires its named test to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "T1"
+rule = "a hybrid list's op signed as version 1"
+file = "protocol/trust/issuev3.go"
+anchor = "\tif !op.hybrid() {\n\t\top.sign(s, l.id)"
+replacement = "\tif true {\n\t\top.sign(s, l.id)"
+
+[[mutant]]
+id = "T2"
+rule = "the Add carries the issuer's key instead of the template's"
+file = "protocol/trust/issuev3.go"
+anchor = "\t\top.Key = bytes.Clone(op.Key)"
+replacement = "\t\top.Key = bytes.Clone(s.(CompositeSigner).MLDSAPublicKey())"
+
+[[mutant]]
+id = "T3"
+rule = "R-0: a classical signer falls back to version 1 on a hybrid list"
+file = "protocol/trust/issuev3.go"
+anchor = "\tif _, ok := s.(CompositeSigner); !ok {\n\t\treturn fmt.Errorf(\"%w: a hybrid list needs a composite signer, and this one signs Ed25519 only\", ErrClassical)\n\t}\n\top.Version"
+replacement = "\tif _, ok := s.(CompositeSigner); !ok {\n\t\top.Version, op.Key = 0, nil\n\t\treturn op.valid()\n\t}\n\top.Version"
+
+[[mutant]]
+id = "T4"
+rule = "R-0: a classical list issues version 3 to a composite signer"
+file = "protocol/trust/issuev3.go"
+anchor = "\tif !l.hybrid {\n\t\top.Version, op.Sigalg"
+replacement = "\tif _, ok := s.(CompositeSigner); !l.hybrid && !ok {\n\t\top.Version, op.Sigalg"
+
+[[mutant]]
+id = "T5"
+rule = "§4.11.2: the genesis signed over a non-zero ProjectID"
+file = "protocol/trust/issuev3.go"
+anchor = "\tif o.Kind == OpGenesis {\n\t\tproject = ProjectID{}\n\t}\n\talg, cs"
+replacement = "\tif o.Kind == OpGenesis {\n\t\tproject = ProjectID{1}\n\t}\n\talg, cs"
+
+[[mutant]]
+id = "T6"
+rule = "K-1: the issued op stored without the check of its signature under the author's bound key"
+file = "protocol/trust/listv3.go"
+anchor = "\tif err := verifyV3(op, l.id, bound); err != nil {"
+replacement = "\tif err := verifyV3(op, l.id, bound); err != nil && op.Kind == OpGenesis {"
+
+[[mutant]]
+id = "F1"
+rule = "§8.9.6: the fingerprint v2 digest leaves out the ML-DSA key"
+file = "internal/identity/fingerprint.go"
+anchor = "\th.Write(key)\n"
+replacement = "\t_ = key\n"
+
+[[mutant]]
+id = "F2"
+rule = "§8.9.6: the fingerprint v2 digest under the v1 domain"
+file = "internal/identity/fingerprint.go"
+anchor = "\th.Write([]byte(fpDomainV2))\n"
+replacement = "\th.Write([]byte(\"inkwell/fingerprint/v1\"))\n"
+
+[[mutant]]
+id = "S1"
+rule = "§8.4.2: the Sealed opener parses version 1 texts only"
+file = "protocol/invite/wormhole.go"
+anchor = "\tif _, v2 := cutPrefixFold(text, textPrefixV2); v2 {"
+replacement = "\tif _, v2 := cutPrefixFold(text, textPrefixV2); v2 && false {"
+
+[[mutant]]
+id = "S2"
+rule = "§8.4.2: the pin dropped on opening"
+file = "protocol/invite/wormhole.go"
+anchor = "Pin: &t.HostKeySHA256}"
+replacement = "Pin: new([32]byte)}"
