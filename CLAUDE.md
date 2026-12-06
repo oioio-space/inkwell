@@ -97,9 +97,10 @@ chaque bloc selon la définition de « fini » → démontrer le critère de sor
   indispensable.
 - **Revue d'une autre famille** (règle 3) sur la spécification et la porte **avant le gel**, puis sur le code après le
   smoke ; deux tours au plus, un constat majeur au troisième appelle une décision de conception, pas une rustine. Sans
-  Codex (2026-11-24) : Gemini (`agy`), puis OpenRouter payant (≤ 0,50 $ par point de revue, 1 $ de réserve, alerte
-  sous 2 $ de crédit), qu'un bloc complet attend toujours ; standard et léger : relecture Opus à l'aveugle avec liste
-  de contrôle, plus Gemini si son quota gratuit le permet.
+  Codex (2026-11-24) : Gemini (`agy`), puis OpenRouter payant (quelques centimes, ≤ 0,05 $ par appel, seulement si
+  les quotas d'abonnement sont épuisés et qu'un modèle gratuit ne convient pas ; méthode v2), qu'un bloc complet
+  attend toujours ; standard et léger : relecture Opus à l'aveugle avec liste de contrôle, plus Gemini si son quota
+  gratuit le permet.
 - **Boucle** (règle 5) : interne en minutes (tests des paquets touchés et de leurs consommateurs, tests nommés du
   défaut, `mutants.py --check`, le mutant Go concerné), smoke de 20 à 30 min, puis la porte figée **une seule fois**
   sur le candidat final.
@@ -290,7 +291,7 @@ niveau au-dessus, jamais un critère assoupli.
 | Tâche | Exécutant | Modèle / effort |
 |-------|-----------|-----------------|
 | Brouillons (message de commit, traduction i18n), tri de longs journaux | `scripts/llm.sh` (Groq → Cloudflare Workers AI → OpenRouter gratuit → OpenRouter payant ZDR ; traduction et rédaction : OpenRouter payant seul, ADR 0013 ; quotas : `mise run quotas`) ; texte mécanique seulement, jamais secret, sécurité, conception ni revue de code ; sortie 3 → Haiku | open-weight hébergé |
-| Revue adverse avant commit, de spécification ou de porte avant le gel, relecture d'une spec de sécurité ou d'une ADR, débat de conception, second avis | worker Orca Codex (quota d'abonnement) ; quota épuisé : Gemini `agy -p … --output-format text` ; quota épuisé : `scripts/review-or.py` (appel unique sur un dossier préparé, bloc complet ou décision qui le touche seulement) ; jamais Opus seul pour un bloc complet | Gemini gratuit (une revue par diff final) ; OpenRouter ≤ 0,50 $ par point, un seul appel ciblé |
+| Revue adverse avant commit, de spécification ou de porte avant le gel, relecture d'une spec de sécurité ou d'une ADR, débat de conception, second avis | worker Orca Codex (quota d'abonnement) ; quota épuisé : Gemini `agy -p … --output-format text` ; quota épuisé : `scripts/review-or.py` (appel unique sur un dossier préparé, bloc complet ou décision qui le touche seulement) ; jamais Opus seul pour un bloc complet | Gemini gratuit (une revue par diff final) ; OpenRouter ≤ 0,05 $ par appel, un seul appel ciblé, seulement si nécessaire |
 | Implémentation guidée par une porte, sans crédit | worker Orca opencode (défaut gratuit, liste mesurée dans `scripts/opencode-free.sh`) ou `mise x -- bash scripts/opencode-free.sh -m <modèle> < consigne.md` | gratuit ; jamais de sécurité ; ne commite jamais |
 | Implémentation difficile, diagnostic, catalogue de mutants | worker Orca Codex (`--model gpt-6-luna`, effort `medium`, `high` seulement pour un raisonnement de correction) | quota d'abonnement ; relu par Opus ; ne commite jamais |
 | Vérifications (lint, tests, ci, scans), format trivial | `quality-runner` | Haiku / low |

@@ -120,6 +120,7 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | W96 | 2026-12-06 | Travailler dans Orca et y brancher Gemini, OpenRouter et les autres fournisseurs | bloc ORC1 (`PROGRESS.md`, outillage) ; `docs/executors.md` « Orca » | 🔨 branché et mesuré le 2026-12-06 (OpenRouter, Gemini par clé, via opencode) ; reste : bilan de l'essai |
 | W97 | 2026-12-07 | Paramétrer aussi Codex dans Orca | bloc ORC1 (`PROGRESS.md`) ; `docs/executors.md` « Codex » | ✅ fait le 2026-12-07 (connexion ChatGPT, lancement par `orca agent launch` vérifié) |
 | W98 | 2026-12-07 | Utiliser Orca à 100 % et continuer le projet avec toutes ses possibilités | bloc ORC1 (`PROGRESS.md`) ; `docs/plans/2026-12-07-orc1-orca-method.md` ; `CLAUDE.md` « Orca » | 🔨 méthode écrite, automatisations créées ; reste : appliquer aux blocs suivants, bilan avant R1 |
+| W99 | 2026-12-07 | Crédit OpenRouter payant utilisable, mais quelques centimes seulement et quand c'est vraiment nécessaire ; sinon les modèles gratuits | `docs/plans/2026-11-12-method-v2.md` « Paid budget » ; `CLAUDE.md` « Routage des modèles » | ✅ règle écrite le 2026-12-07 (≤ 0,05 $ par appel) |
 | W13 | 2026-10-25 | Noter toutes les demandes pour les reprendre | ce registre | ✅ |
 
 ## Réseau, droits, sécurité
