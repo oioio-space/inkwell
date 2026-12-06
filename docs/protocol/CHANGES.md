@@ -803,3 +803,14 @@ de PQ1f1. Rien ne change dans le format : la spécification §8.8 est appliquée
 | Un flux `/inkwell/*` peut précéder la preuve | aucun flux `/inkwell/*` ouvert avant la vérification (la connexion est nommée avant l'attente) ; un flux reçu avant est tenu sans lecture, servi ou réinitialisé selon le verdict | §8.8.2 |
 | Échec | connexion fermée sans repli, raison dite (« link not proven ») ; « na » ferme aussitôt ; `D_proof` = `protocol.LinkProofTimeout` ; second flux réinitialisé ; octet en trop et flux ouvert par le serveur TLS : violations | §8.8.4 |
 | Preuves | tests nommés (QUIC, TCP, circuit, montée en direct, relais actif à deux exportateurs, flux tenus), fuzz `FuzzReadLinkProof`, mutants P1-P10 (`pq1f2.mutants.toml`) ; porte `gates/PQ1f2.toml` | §8.8.8 |
+
+# Bloc PQ1d2b2 : le salon hybride dans l'application, en sommeil jusqu'à PQ1d2c (2026-12-06, proposé)
+
+Seconde moitié de la tranche PQ1d2b ([plan](../plans/2026-12-05-pq1-post-quantum.md), tranches PQ1d2b2a puis
+PQ1d2b2b) : l'application parle `/inkwell/lobby/2.0.0` aux listes hybrides, qu'elle ne crée pas encore (PQ1d2c).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un ticket v2 ne passe pas par un code court | le clair scellé du Wormhole peut être un texte `"inkwell2:"`, l'épingle voyage avec lui | §8.4.2 |
+| L'hôte d'un salon peut être aussi un membre lié | la clé prouvée doit satisfaire la clé liée **et** l'épingle | §8.8.3 |
+| Rejoindre ne doit casser à aucun commit | transition : un nœud sert la seule version de sa liste ; le ticket choisit la version, sans repli ; sans ticket, `2.0.0` puis `1.0.0` proposés à multistream-select ; résiduel borné, retiré par PQ1d2c | §8.9.7 |

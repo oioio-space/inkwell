@@ -1763,8 +1763,9 @@ M  { tag u8 :
   `pk_X`, lu en petit-boutiste sur ses 256 bits, est ≥ p = 2^255 − 19 (forme non canonique, bit 255
   compris), ou dont l'échange X25519 donne un secret nul (points d'ordre petit).
 - **`enc ‖ ct`** : `enc = ct_M [1088] ‖ ct_X [32]` (X-Wing), `ct` = AES-256-GCM du **clair
-  bourré** : le texte du ticket exactement tel que §8.3 le produit (`"inkwell1:"` et base32, sans
-  espace, 10 à 1024 octets), suivi d'octets `0x00` jusqu'à **1024 octets**. Sealed fait donc
+  bourré** : le texte du ticket exactement tel que §8.3 le produit (`"inkwell1:"`, ou `"inkwell2:"` pour un ticket
+  v2 dont l'épingle voyage ainsi avec lui, et base32, sans espace, 10 à 1024 octets), suivi d'octets `0x00` jusqu'à
+  **1024 octets**. Sealed fait donc
   **toujours** 1 + 1120 + 1024 + 16 = 2161 octets (sa taille ne dit plus rien du ticket) ; Key fait
   exactement 1217 octets, Done 1, Abort 2. À l'ouverture, le texte est ce qui précède le premier
   `0x00` (ou les 1024 octets) ; il **DOIT** faire au moins 10 octets, et tout octet après lui
@@ -2916,6 +2917,9 @@ Le receveur, de rôle TLS `r`, accepte la preuve de son pair si et seulement si,
    - sinon (inconnu, appareil qui rejoint vu de l'hôte) : aucune ; la preuve établit seulement que le pair détient
      `key`, et c'est cette clé, et nulle autre, que l'hôte inscrit dans l'Add qui l'admet (§4.11.2, PQ1d2b).
 
+   Les deux premiers cas peuvent valoir ensemble (l'hôte d'un salon est aussi membre d'un projet hybride que le
+   receveur détient) : `key` doit alors satisfaire chacun, la clé liée **et** l'épingle (bloc PQ1d2b2).
+
 La clé prouvée est attachée à la connexion ; les couches au-dessus (salon, liste des membres) la lisent là, jamais dans
 un message qu'elles reçoivent ensuite.
 
@@ -3126,6 +3130,19 @@ un nœud dont les listes sont hybrides ne sert que `2.0.0` et n'émet que des ti
 disparaît avec elles (bloc PQ1d2c), sans capacité ni repli (aucune version publiée ne se synchronise, §4.11.7). Un hôte
 qui répond `na` à `2.0.0` est un hôte d'une version antérieure : l'appareil qui rejoint le dit (« l'hôte doit mettre
 inkwell à jour ») et ne réessaie pas.
+
+**Transition (bloc PQ1d2b2, jusqu'à PQ1d2c).** L'application sert le salon `2.0.0` avant de créer des listes hybrides,
+pour que rejoindre ne casse à aucun commit : jusqu'à PQ1d2c, ses projets naissent classiques et le chemin `2.0.0` ne
+sert qu'aux listes hybrides que des tests créent. Pendant ce temps :
+
+- un nœud sert **une seule** version, celle de la liste qu'il tient : `1.0.0` pour une liste v1, `2.0.0` pour une liste
+  hybride (le genre d'une liste est celui de sa genèse, §4.11.1) ; il répond `na` à l'autre ;
+- l'appareil qui rejoint choisit la version **par le ticket** : `"inkwell1:"` → `1.0.0` seul, `"inkwell2:"` → `2.0.0`
+  seul, sans repli (§8.3) ; sans ticket (Hello, Ask), il propose les deux à multistream-select, `2.0.0` d'abord, et
+  envoie sa demande Ask sur celle que l'hôte a retenue ;
+- résiduel : sur ce chemin sans ticket, un adversaire quantique qui se fait passer pour l'hôte peut répondre `na` à
+  `2.0.0` ; il n'obtient que le salon `1.0.0`, c'est-à-dire le flux Ask classique d'aujourd'hui, et seules des listes
+  classiques existent alors hors des tests. PQ1d2c retire `1.0.0` et ce résiduel avec lui.
 
 #### 8.9.8 Conformité
 

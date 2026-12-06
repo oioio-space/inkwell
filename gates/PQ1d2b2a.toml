@@ -1,0 +1,271 @@
+# DRAFT acceptance for PQ1d2b2a (what the app's hybrid lobby needs from the pure modules and the device), written before
+# any code; not frozen until reviewed (method v2, rule 3) and committed.
+# Plan: docs/plans/2026-12-05-pq1-post-quantum.md, slice PQ1d2b (PQ1d2b1 done; PQ1d2b2 split on 2026-12-06 into this
+# gate and gates/PQ1d2b2b.toml; decision in docs/autonomous-decisions.md). Spec: §4.11.1-§4.11.3 (op v3, genesis v3,
+# R-0, K-1, K-2: unchanged, this slice issues what PQ1d2a verifies), §8.4.2 (the Sealed message may carry a ticket v2),
+# §8.9.6 (fingerprint v2). Tier: complete (member-list ops signed for every device of a project; peer bytes).
+#
+# Why this slice exists: the host's Add on /inkwell/lobby/2.0.0 is a version 3 op carrying the proven key (§8.9.2), and
+# nothing issues one: protocol/trust verifies v3 ops (PQ1d2a) but List.build signs Ed25519 only, and the v3 ops of its
+# tests are crafted by hand (v3_test.go signV3). What PQ1d2b2a builds:
+#   protocol/trust — a composite signer (the Signer plus SignComposite, as identity.Device has it; protocol/trust holds no
+#     private key), GenesisV3 (version 3, sigalg 2, carrying the signer's ML-DSA-65 key, signed over 32 zero bytes),
+#     IssueWith / Issue / IssueBatch on a hybrid list signing version 3 ops (an Add carries the template's key, every
+#     other kind none), every existing check of IssueWith kept; a classical signer refused on a hybrid list and a
+#     classical list never issuing version 3 (R-0: lists never mix); an issuer whose composite key is not the one bound
+#     to it (K-1) stores nothing. The issued ops are judged by the list's own reader, which hybrid.json proves against an
+#     independent runner (PQ1d2a), on a replica that receives only the encoded bytes.
+#   internal/identity — the device's ML-DSA-65 public key (1952 bytes, the first half of CompositePublic), the device as
+#     that composite signer, FingerprintV2(id, key, lang): four words of the digest SHA-256("inkwell/fingerprint/v2" ||
+#     id [32] || key [1952]) (§8.9.6), worded as v1 (Argon2id t=1 m=64 MiB, 44 bits, BIP39) with the salt
+#     "inkwell-fp-v2" over the 32-byte digest (plan, « Fingerprint v2 words »).
+#   protocol/invite — the Sealed message's opener accepts the text of a ticket v2 and keeps its pin (§8.4.2).
+# Not here (PQ1d2b2b): any lobby, transport or app wiring; nothing of internal/ but internal/identity and internal/trust
+# (aliases) changes, so the app is unchanged and keeps creating classical lists.
+#
+# Caps (rule G-1): sum 2170 s = 36 min <= 45. Measured on comparable gates (PQ1d2a 2026-12-06: named 18 s, gremlins on
+# protocol/trust's block files 329 s, regression 87 s; PQ1d2b1: gremlins on protocol/invite whole 89 s).
+raw_results = ["gates/PQ1d2b2a/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The spec deltas of PQ1d2b2 (written with this gate, before any code) and their records: §8.4.2 (ticket v2 sealed),
+# §8.8.3 (pin and bound key together), §8.9.7 (the transition, its residual); CHANGES.md; the plan's split, its
+# research (multistream-select, fingerprint v2 words) and the decision.
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+def section(start, end):
+    m = re.search(rf"^{start}.*?(?=^{end})", spec, re.S | re.M)
+    return m.group(0) if m else ""
+s842 = section(r"#### 8\.4\.2 ", r"#### 8\.4\.3 ")
+s883 = section(r"#### 8\.8\.3 ", r"#### 8\.8\.4 ")
+s897 = section(r"#### 8\.9\.7 ", r"#### 8\.9\.8 ")
+for text, need, where in ((s842, '`"inkwell2:"` pour un ticket\n  v2 dont l\'épingle voyage ainsi avec lui', "§8.4.2"),
+                          (s842, "1024 octets", "§8.4.2"),
+                          (s883, "la clé liée **et** l'épingle (bloc PQ1d2b2)", "§8.8.3"),
+                          (s897, "**Transition (bloc PQ1d2b2, jusqu'à PQ1d2c).**", "§8.9.7"),
+                          (s897, "un nœud sert **une seule** version", "§8.9.7"),
+                          (s897, "par le ticket** : `\"inkwell1:\"` → `1.0.0` seul, `\"inkwell2:\"` → `2.0.0`", "§8.9.7"),
+                          (s897, "`2.0.0` d'abord", "§8.9.7"),
+                          (s897, "PQ1d2c retire `1.0.0` et ce résiduel avec lui", "§8.9.7")):
+    if need not in text:
+        bad.append(f"spec {where} lacks {need!r}")
+if not re.search(r"^# Bloc PQ1d2b2 .*?§8\.4\.2.*?§8\.8\.3.*?§8\.9\.7", pathlib.Path("docs/protocol/CHANGES.md").read_text(), re.S | re.M):
+    bad.append("CHANGES.md lacks « # Bloc PQ1d2b2 » with §8.4.2, §8.8.3 and §8.9.7")
+plan = pathlib.Path("docs/plans/2026-12-05-pq1-post-quantum.md").read_text()
+for need in ("**PQ1d2b2a** (complete, S; gate `gates/PQ1d2b2a.toml`", "**PQ1d2b2b** (complete, M; gate `gates/PQ1d2b2b.toml`)",
+             "Research for PQ1d2b2 (2026-12-06)", "multistream-select", "SelectOneOf", "inkwell-fp-v2", "RFC 9106",
+             "How the gates exercise a path that production does not take yet", "(→ PQ1d2c)"):
+    if need not in plan:
+        bad.append(f"the plan lacks {need!r}")
+if "PQ1d2b2 split into PQ1d2b2a" not in pathlib.Path("docs/autonomous-decisions.md").read_text():
+    bad.append("docs/autonomous-decisions.md lacks the PQ1d2b2 split decision")
+sys.exit(f"PQ1d2b2a docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Boundaries: protocol/trust holds no private key and computes no composite signature itself (it calls the signer);
+# GenesisV3 exists and production code never calls it yet (the app creates classical lists until PQ1d2c); the
+# fingerprint v2 domain and salt are declared once in internal/identity; the Sealed opener reads a ticket v2 through
+# ParseTextV2 (no private copy of the ticket codec); the slice changes no inkwell code but internal/identity and
+# internal/trust (PQ1d2b2b does the wiring).
+id = "boundary"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+bad = []
+def src(d):
+    return {p: p.read_text() for p in pathlib.Path(d).glob("*.go") if not p.name.endswith("_test.go")}
+trust = src("protocol/trust")
+for p, t in trust.items():
+    if '"crypto/mldsa"' in t or "sig.SignComposite(" in t or "ed25519.Sign(" in t:
+        bad.append(f"{p}: protocol/trust signs by itself (the composite signer signs)")
+tt = "\n".join(trust.values())
+for need in ("func GenesisV3(", "SignComposite("):
+    if need not in tt:
+        bad.append(f"protocol/trust (non-test) lacks {need}")
+for d in ("internal", "cmd"):
+    for p in pathlib.Path(d).rglob("*.go"):
+        if not p.name.endswith("_test.go") and re.search(r"\bGenesisV3\(", p.read_text()):
+            bad.append(f"{p}: production code creates a hybrid list before PQ1d2c")
+ident = "\n".join(src("internal/identity").values())
+for need in ('"inkwell/fingerprint/v2"', '"inkwell-fp-v2"', "func FingerprintV2("):
+    if ident.count(need) != 1:
+        bad.append(f"internal/identity (non-test) has {need} {ident.count(need)} times, want 1")
+inv = src("protocol/invite")
+if "ParseTextV2(" not in inv.get(pathlib.Path("protocol/invite/wormhole.go"), ""):
+    bad.append("protocol/invite/wormhole.go does not open a ticket v2 through ParseTextV2")
+base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True).stdout.strip()
+changed = subprocess.run(["git", "diff", "--name-only", base, "--"], capture_output=True, text=True).stdout.split()
+changed += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split()
+bad += [f"{f}: PQ1d2b2a changes no inkwell code but internal/identity and internal/trust" for f in changed
+        if f.startswith(("internal/", "cmd/", "frontend/src/")) and not f.startswith(("internal/identity/", "internal/trust/"))]
+sys.exit(f"PQ1d2b2a boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Named tests, each the rule it proves, three runs under the race detector:
+# protocol/trust (a replica is a NewV3 list that receives only trust.Encode's bytes, decoded and applied):
+#   TestIssueV3Genesis: GenesisV3 by a composite signer is a version 3 genesis with sigalg 2, carrying the signer's
+#     ML-DSA-65 key, signed over a ProjectID of 32 zeros; its hash is the ProjectID; a replica binds the signer's key
+#     (§4.11.1, §4.11.2);
+#   TestIssueV3AddCarriesKey: IssueWith of an Add on a hybrid list is a version 3 op carrying exactly the template's key,
+#     signed under the issuer's bound key; on a replica BoundKey(subject) is that key; an Add without a key, or with a
+#     key of another size or that sig.ValidatePublicKey refuses, is refused before anything is signed or stored
+#     (§4.11.2, §4.11.3);
+#   TestIssueV3EveryKind: SetRole, Remove, Suspend, Resume and an IssueBatch (a person's devices suspended together) on
+#     a hybrid list are version 3 ops carrying no key, each accepted by a replica, with IssueWith's refusals unchanged
+#     (ErrNotAdmin, ErrOutranked, ErrLastAdmin, ErrTooManyOps) (§4.11.1);
+#   TestIssueV3NeverMixes: a hybrid list given a classical signer refuses to issue (ErrClassical) and stores nothing; a
+#     classical list given a composite signer still issues version 1 (R-0, §4.11.3);
+#   TestIssueV3UnboundSignerStoresNothing: an issuer whose composite key is not the one bound to it (K-1), or a second
+#     key for a device already bound (K-2), gets an error and the list is unchanged (Len, frontier) (§4.11.3).
+# internal/identity:
+#   TestDeviceBoundKey: the device's ML-DSA-65 public key is 1952 bytes, the first half of CompositePublic, the same
+#     after a reload from disk, and the key its link proof proves (§3.5, §8.8.1);
+#   TestDeviceIssuesV3: a device is the composite signer of protocol/trust: GenesisV3 then an Add issued by it are
+#     accepted by a replica (§4.11.2);
+#   TestFingerprintV2: four words, the digest being SHA-256("inkwell/fingerprint/v2" || id || key) computed
+#     independently in the test; the same indices in French and English; one bit flipped in the id or in the key
+#     changes the words; an id or a key of the wrong size gives the four "????" placeholders (§8.9.6).
+# protocol/invite:
+#   TestSealedTicketV2: SealTicket then OpenSealedTicket of a ticket v2's text returns the ticket with its pin; a v1
+#     text still opens as before; the padding and size rules of §8.4.2 hold for both (§8.4.2).
+id = "named"
+command = '''set -u
+mkdir -p .task/pq1d2b2a
+tt='TestIssueV3Genesis TestIssueV3AddCarriesKey TestIssueV3EveryKind TestIssueV3NeverMixes TestIssueV3UnboundSignerStoresNothing'
+it='TestDeviceBoundKey TestDeviceIssuesV3 TestFingerprintV2'
+vt='TestSealedTicketV2'
+pat() { echo "^($(echo $1 | tr ' ' '|'))\$"; }
+o1=$(cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$tt")" ./trust/ 2>&1); r1=$?
+o2=$(timeout -k 10 120 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$it")" ./internal/identity/ 2>&1); r2=$?
+o3=$(cd protocol && timeout -k 10 60 ../scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$vt")" ./invite/ 2>&1); r3=$?
+out="$o1
+$o2
+$o3"
+printf '%s\n' "$out" > .task/pq1d2b2a/named.log
+echo "$out" | grep -E -- '^--- (PASS|FAIL)|^(ok|FAIL)\s' | tail -40
+test "$r1" -eq 0 && test "$r2" -eq 0 && test "$r3" -eq 0 || exit 1
+for t in $tt $it $vt; do
+  n=$(echo "$out" | grep -c -- "^--- PASS: $t ")
+  test "$n" -eq 3 || { echo "$t passed $n times of 3"; exit 1; }
+done'''
+
+[[criteria]]
+# Mutants from protocol/trust/pq1d2b2a.mutants.toml (format of internal/project/ed1.mutants.toml; each file a non-test
+# .go file of its package), one per rule that operator mutation cannot express, each killed by its named test failing in
+# its own `go test -json` events (a build failure or a timeout is no catch):
+#   T1 a hybrid list's op signed as version 1                       -> TestIssueV3AddCarriesKey
+#   T2 the Add carries the issuer's key instead of the template's   -> TestIssueV3AddCarriesKey
+#   T3 a classical signer falls back to version 1 on a hybrid list   -> TestIssueV3NeverMixes
+#   T4 a classical list issues version 3 to a composite signer      -> TestIssueV3NeverMixes
+#   T5 GenesisV3 signed over its future ProjectID, not 32 zeros      -> TestIssueV3Genesis
+#   T6 the issued op stored without the K-1 check of its signature  -> TestIssueV3UnboundSignerStoresNothing
+#   F1 the fingerprint v2 digest leaves out the ML-DSA key          -> TestFingerprintV2
+#   F2 the fingerprint v2 digest under the v1 domain                -> TestFingerprintV2
+#   S1 the Sealed opener parses version 1 texts only                -> TestSealedTicketV2
+#   S2 the pin dropped on opening                                    -> TestSealedTicketV2
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2b2a
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+T = lambda test: ("protocol/trust/", "protocol", "./trust", test)
+F = lambda test: ("internal/identity/", ".", "./internal/identity", test)
+S = lambda test: ("protocol/invite/", "protocol", "./invite", test)
+want = {"T1": T("TestIssueV3AddCarriesKey"), "T2": T("TestIssueV3AddCarriesKey"), "T3": T("TestIssueV3NeverMixes"),
+        "T4": T("TestIssueV3NeverMixes"), "T5": T("TestIssueV3Genesis"), "T6": T("TestIssueV3UnboundSignerStoresNothing"),
+        "F1": F("TestFingerprintV2"), "F2": F("TestFingerprintV2"), "S1": S("TestSealedTicketV2"), "S2": S("TestSealedTicketV2")}
+path = pathlib.Path("protocol/trust/pq1d2b2a.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("id") not in want:
+        continue
+    prefix, module, pkg, test = want[m["id"]]
+    f = m.get("file", "")
+    if not (f.startswith(prefix) and f.endswith(".go") and not f.endswith("_test.go") and "/" not in f[len(prefix):]):
+        bad.append(f"{m['id']}: file {f!r} is not a non-test .go file of {prefix}")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1d2b2a") as d:
+        root = pathlib.Path(d).resolve() / "repo"
+        shutil.copytree(".", root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates"))
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", "55", str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
+                             cwd=root / module, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d2b2a go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Definition of done step 5 for the touched protocol packages, as PQ1d2a measured them: gremlins on the non-test files
+# of protocol/trust that differ from the commit that froze this gate (an unchanged file excluded with -E, so each new or
+# modified file is mutated whole), then the same for protocol/invite: a valid measurement (some mutant judged, <= 10 %
+# timed out) and an efficacy >= 95 %, or survivors justified in a « mutation protocol/trust » (resp. « mutation
+# protocol/invite ») section of gates/PQ1d2b2a/SIMPLIFY.md. The 21 survivors PQ1d2a justified are in its files; one of
+# them in a file this slice modifies is judged again here. Red at step 1: the gate is not frozen yet.
+id = "mutation"
+command = '''timeout -k 10 800 python3 -I - <<'PY'
+import pathlib, re, shlex, subprocess, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+freeze = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "-1", "--", "gates/PQ1d2b2a.toml"],
+                        capture_output=True, text=True).stdout.strip()
+if not freeze:
+    sys.exit("PQ1d2b2a mutation: gates/PQ1d2b2a.toml is not committed (frozen) yet")
+rep = pathlib.Path("gates/PQ1d2b2a/SIMPLIFY.md")
+fails = []
+for pkg in ("trust", "invite"):
+    files = sorted(p for p in (bd.ROOT / "protocol" / pkg).glob("*.go") if not p.name.endswith("_test.go"))
+    same = []
+    for p in files:
+        old = subprocess.run(["git", "show", f"{freeze}:{p.relative_to(bd.ROOT).as_posix()}"], cwd=bd.ROOT, capture_output=True)
+        if old.returncode == 0 and old.stdout == p.read_bytes():
+            same.append(p.name)
+    kept = [p.name for p in files if p.name not in same]
+    if not kept:
+        fails.append(f"protocol/{pkg}: no file changed since the freeze, nothing built")
+        continue
+    print(f"PQ1d2b2a mutation protocol/{pkg}: mutating {kept}, excluding unchanged {same}", flush=True)
+    excl = " ".join("-E " + shlex.quote(r"(^|/)" + re.escape(n) + "$") for n in same)
+    rc, out = bd.stream(f"../scripts/heavy.sh {bd.gremlins()} unleash {excl} --workers 4 --timeout-coefficient 10 ./{pkg}", bd.ROOT / "protocol", bd.MUTATION_ENV)
+    if rc != 0:
+        fails.append(f"protocol/{pkg}: gremlins exited {rc}")
+        continue
+    if why := bd.void_measurement(out):
+        fails.append(f"protocol/{pkg}: void measurement: {why}")
+        continue
+    eff = bd.parse_efficacy(out)
+    justified = rep.exists() and f"mutation protocol/{pkg}" in rep.read_text()
+    print(f"PQ1d2b2a mutation protocol/{pkg}: {eff:.1f}%{' (survivors justified)' if justified else ''}", flush=True)
+    if eff < bd.MIN_EFFICACY and not justified:
+        fails.append(f"protocol/{pkg}: efficacy {eff:.1f}% < {bd.MIN_EFFICACY}% and no justification")
+sys.exit(f"PQ1d2b2a mutation: {fails}" if fails else 0)
+PY'''
+
+[[criteria]]
+# No regression in the consumers: the app's list and its users (internal/trust, internal/app, internal/invite,
+# internal/transport/... with its architecture tests), identity; then the whole protocol module (hybrid.json and
+# attest_v2.json through the conformance runner, the generator, lobby2.json, wormhole.json, linkproof.json).
+id = "regression"
+command = '''timeout -k 10 420 ./scripts/heavy.sh go test -count=1 -timeout=400s ./internal/trust/... ./internal/identity/... ./internal/invite/... ./internal/transport/... ./internal/app/... && cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test -count=1 -timeout=140s ./...'''

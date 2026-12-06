@@ -138,6 +138,46 @@ them. **PQ1d2b2** (inkwell): the lobby on 2.0.0 in `internal/invite` and `intern
 given to `ExpectKey` on every connection to the host, the Add carrying the key proven on the link, the fingerprint v2 of
 the Ask flow in `internal/identity` and its UI, IV-8's bucket enforced, and the netsim invitation scenario (impaired).
 
+PQ1d2b2 split on 2026-12-06 in two slices, each with its own gate, because one gate cannot hold them in 45 min (sum of
+caps 58 min) and because the host's Add must be a version 3 op, which nothing in the app can sign yet: `protocol/trust`
+verifies v3 ops (PQ1d2a) but issues only classical ones (`List.build` signs Ed25519, the v3 ops of its tests are crafted
+by hand). **PQ1d2b2a** (complete, S; gate `gates/PQ1d2b2a.toml`; pure and identity): `protocol/trust` issues on a
+hybrid list (`GenesisV3`, `IssueWith`/`IssueBatch` sign version 3 ops with a composite signer, an Add carrying the
+template's key; a classical signer refused on a hybrid list and a classical list never issuing v3, R-0), judged by the
+same list's reader that `hybrid.json` proves against an independent runner; `internal/identity`: the device's ML-DSA-65
+public key, the device as that composite signer, `FingerprintV2`; `protocol/invite`: the Wormhole Sealed message
+carries a ticket v2 with its pin (§8.4.2). **PQ1d2b2b** (complete, M; gate `gates/PQ1d2b2b.toml`): the inkwell
+wiring, dormant (decision of 2026-12-06): the list's kind follows its genesis when loaded (`buildList`), a node serves
+the one lobby version of its list (§8.9.7, « Transition »), the host's 2.0.0 handler (the proven key from the
+transport, `BindIn`, the Welcome streamed under `WelcomeDeadline` and the member's `Budget`), the joiner (version chosen
+by the ticket, the pin given to `ExpectKey` on every connection to the host, `ReadWelcomeV2` under the same deadlines,
+a `WelcomeError` final, a transport failure retried by IV-5), `ExpectKey` also answering the bound key of a peer of the
+open hybrid list (§8.8.3, both when both apply), `FingerprintV2` in the Ask flow, the netsim invitation scenarios.
+
+How the gates exercise a path that production does not take yet: `trust.GenesisV3` is called from tests only (a
+boundary criterion checks it); the app's tests write a v3 genesis signed by the runtime's own device into its store,
+then go through the app's real code: `Start` loads a hybrid list, `Session.Invite` issues an `"inkwell2:"` text (and a
+code), a second runtime's `Session.Join` connects over real libp2p nodes with the link proof under the pin, the host
+signs the v3 Add through `Wiring.IssueIf`, the Welcome streams, the joiner holds the project and restarts on a hybrid
+list whose binding of it is its own key. Netsim runs the real binary, whose projects are classical until PQ1d2c: in
+PQ1d2b2b it proves that the shared code on every invitation and connection (lobby dispatch, version choice,
+`ExpectKey`) did not break the live path; the 2.0.0 path's netsim run needs hybrid lists end to end (sync, attestation
+v2, reload) and is PQ1d2c's (→ PQ1d2c).
+
+Research for PQ1d2b2 (2026-12-06):
+- *Version choice without a ticket.* libp2p negotiates a stream's protocol with multistream-select, the dialer
+  proposing its protocols in order of preference and the listener answering `na` to those it does not serve
+  (<https://github.com/multiformats/multistream-select>; go-libp2p's `BasicHost.NewStream(ctx, p, pids...)` negotiates
+  with go-multistream's `SelectOneOf`, which « will perform handshakes with the protocols on the given slice until it
+  finds one which is supported », read in the pinned module sources). Taken for Hello and Ask
+  during the transition, 2.0.0 first; rejected for a ticket, whose version names the lobby (§8.3: no fallback from a
+  pinned lobby to an unpinned one). Its downgrade residual is bounded in §8.9.7 and removed by PQ1d2c (→ PQ1d2c).
+- *Fingerprint v2 words.* The spec fixes the digest (`SHA-256("inkwell/fingerprint/v2" || id || key)`) and leaves the
+  wording to the app. Taken: the v1 wording unchanged (Argon2id t=1, m=64 MiB over the input, 44 bits, four BIP39
+  words), the input being the 32-byte digest and the salt `inkwell-fp-v2`: every candidate key in a search for a
+  look-alike still costs one Argon2id (RFC 9106 §4, memory-hard), as in v1; the digest alone would cost a SHA-256.
+  Rejected: more words (the UI compares four, ux-principles A-16), a new wordlist.
+
 Research for PQ1d2b (2026-12-06):
 - *Streamed, verified state transfer.* TUF bounds every download by a length known in advance and names the « endless
   data » attack (<https://raw.githubusercontent.com/theupdateframework/specification/master/tuf-spec.md>,
@@ -178,6 +218,10 @@ recréer »); the v1 path deleted from `protocol/trust` and its vectors retired;
 that reopening a project does not re-verify 1024 ops (≈ 165 ms otherwise; OP1's open budget); `ux-walkthrough` for the
 refusal message; netsim. A TS reference for op v3 only if the webview turns out to need to decode member-list ops
 (decision of 2026-12-06, `docs/autonomous-decisions.md`). Proves that no classical op is ever written or accepted again.
+Gap found while writing PQ1d2b2's gates (2026-12-06): spec §8.9.6 has the joining device show its own four words
+(fingerprint v2 of its identity and ML-DSA key) for the person to compare with the host's, and the app has no such
+display yet (the host shows the request's words only); PQ1d2c adds it to the join screen, in the same `ux-walkthrough`
+(→ PQ1d2c).
 
 **PQ1f — hybrid link proof** (complete, M; ADR 0049, spec §8.8; comes before PQ1d2b's inkwell half, order decided
 2026-12-06). libp2p authenticates links with Ed25519 only, so a quantum adversary forging it can relay between two

@@ -1,0 +1,249 @@
+# DRAFT acceptance for PQ1d2b2b (the hybrid lobby wired into the app, dormant until PQ1d2c), written before any code;
+# not frozen until reviewed (method v2, rule 3) and committed. Starts once PQ1d2b2a is committed (it signs the v3 Add).
+# Plan: docs/plans/2026-12-05-pq1-post-quantum.md, slice PQ1d2b (PQ1d2b2 split into PQ1d2b2a and this gate on
+# 2026-12-06); order: docs/autonomous-decisions.md (2026-12-06: b2 lands dormant, PQ1d2c switches the genesis). Spec:
+# §8.3 (ticket v2, the pin on every connection to the host), §8.4.2 (a ticket v2 by code), §8.8.3 rule 3 (bound key,
+# pin, both), §8.9.1-§8.9.7 (the request and its binding, the streamed Welcome, its delays, IV-8 version 2, fingerprint
+# v2, the transition of §8.9.7), §16.1 row « salon, version 2 ». Tier: complete (admission of a device; bytes from
+# Byzantine peers; every connection's expected key).
+#
+# What PQ1d2b2b builds, every rule decided by protocol/invite (PQ1d2b1) and protocol/trust (PQ1d2b2a), never a copy:
+#   internal/app — a list's kind follows its genesis when loaded (buildList: NewV3 for a version 3 genesis); the node
+#     serves the one lobby version of the open list (§8.9.7); p2p.Options.ExpectKey answers, per peer, the key the open
+#     hybrid list binds to it and the pin of a join under way to that host, both when both apply (§8.8.3); Invite of a
+#     hybrid host gives an "inkwell2:" text and code; Join picks the lobby version by the ticket, never falling back.
+#   internal/invite — the host on 2.0.0: the key proven on the stream's connection (from the transport), BindIn (reset
+#     with nothing changed, §8.9.2), the Add carrying the proven key, the Welcome streamed by NewWelcomeV2.Send under
+#     WelcomeDeadline, a member's Welcome under its Budget (reserved at the decision, the unwritten rest refunded); Pending
+#     shows FingerprintV2(requester, proven key) (§8.9.6). The joiner on 2.0.0: the request with its ML-DSA key,
+#     ReadWelcomeV2 under WelcomeDeadline, a WelcomeError final (« invitation non valable », no retry), a cut or reset a
+#     transport failure retried by IV-5.
+#   internal/transport/p2p — /inkwell/lobby/2.0.0: the handler receives the proven key of the stream's connection, and
+#     a stream whose response is written and read in pieces under deadlines the caller renews; Hello and Ask offered
+#     2.0.0 then 1.0.0 to multistream-select, a ticket's request on its one version.
+#
+# How this gate exercises a path production does not take yet: no production code calls trust.GenesisV3 (boundary).
+# The app's tests write a v3 genesis, signed by the runtime's own device, into its store before Start, then use the
+# app's real code: Start loads a hybrid list, Session.Invite gives an "inkwell2:" text and a code (in-memory carrier and
+# Wormhole), a second runtime's Session.Join reaches it over real libp2p nodes with the link proof checked under the
+# pin, the host signs the v3 Add through Wiring.IssueIf, the Welcome streams, the joiner holds the project, restarts on
+# it and finds a hybrid list whose binding of it is its own key, each side then expecting the other's bound key.
+# Netsim runs the real binary, whose projects stay classical until PQ1d2c: here it proves that what every invitation
+# and every connection now goes through (version choice, lobby dispatch, ExpectKey) did not break the live path under
+# NAT, relay and impairment; the 2.0.0 path's netsim run needs hybrid lists end to end (sync, attestation v2, reload)
+# and belongs to PQ1d2c's gate (→ PQ1d2c).
+# Network scenarios (CLAUDE.md « Pièges connus »: a block touching the invitation): netsim 1 2 5 as PQ1f2 (cone NAT,
+# symmetric NAT relayed, NI-1 impaired with its join clauses CJ, CJd, C3w), strict, one seed: what
+# `mise run e2e:netsim:impaired` runs, with the machine to itself (heavy.sh --exclusive).
+#
+# Review (2026-12-06; DeepSeek ACCEPT, Gemini 3.1 Pro ACCEPT WITH CHANGES): TestLinkProofBoundKeyAndPin and mutants
+# X1, X2 added (both expected keys enforced at the transport); the ticketless Ask named in TestLobbyVersionNegotiation.
+# Caps (rule G-1): sum 2660 s = 44 min <= 45. Calibrated 2026-12-06: two app join tests, -race -count=3, 50 s; PQ1f2's
+# 14 transport tests, -race -count=3, 24 s; its 10 mutants 105 s; its regression 99 s; its netsim 1 2 5 396 s.
+raw_results = ["gates/PQ1d2b2b/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Boundaries: the lobby's rules come from protocol/invite (BindIn, NewWelcomeV2, ReadWelcomeV2, WelcomeDeadline, Budget)
+# and its bounds from protocol, never a literal; the fingerprint of an Ask is FingerprintV2; the 2.0.0 identifier is
+# declared once, in the transport, which decodes no lobby message (no protocol/invite import); the app wires ExpectKey
+# and loads hybrid lists; production code still never creates one (dormant until PQ1d2c); this slice changes nothing in
+# the protocol module (PQ1d2b2a did).
+id = "boundary"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+bad = []
+def src(d):
+    return {p: p.read_text() for p in pathlib.Path(d).glob("*.go") if not p.name.endswith("_test.go")}
+inv = src("internal/invite")
+it = "\n".join(inv.values())
+for need in ("BindIn(", "NewWelcomeV2(", "ReadWelcomeV2(", "WelcomeDeadline(", "p.Budget", "identity.FingerprintV2(", "ParseTextV2"):
+    if need not in it:
+        bad.append(f"internal/invite (non-test) lacks {need}")
+for p, t in inv.items():
+    for m in re.finditer(r"\b(1952|16384|16777216|131072|2048|30 \* time\.Second)\b", t):
+        bad.append(f"{p}: bound literal {m.group(1)} (take it from protocol)")
+p2p = src("internal/transport/p2p")
+pt = "\n".join(p2p.values())
+if pt.count('"/inkwell/lobby/2.0.0"') != 1:
+    bad.append(f"/inkwell/lobby/2.0.0 is declared {pt.count(chr(34) + '/inkwell/lobby/2.0.0' + chr(34))} times in internal/transport/p2p, want 1")
+if "protocol/invite" in pt:
+    bad.append("internal/transport/p2p imports protocol/invite: the transport carries lobby bytes, it does not decode them")
+for d in ("internal", "cmd"):
+    for p in pathlib.Path(d).rglob("*.go"):
+        if p.name.endswith("_test.go"):
+            continue
+        t = p.read_text()
+        if p.parent != pathlib.Path("internal/transport/p2p") and '"/inkwell/lobby/2.0.0"' in t:
+            bad.append(f"{p}: the 2.0.0 identifier outside the transport")
+        if re.search(r"\bGenesisV3\(", t):
+            bad.append(f"{p}: production code creates a hybrid list before PQ1d2c")
+app = "\n".join(src("internal/app").values())
+for need in ("ExpectKey:", "NewV3("):
+    if need not in app:
+        bad.append(f"internal/app (non-test) lacks {need}")
+base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True).stdout.strip()
+changed = subprocess.run(["git", "diff", "--name-only", base, "--"], capture_output=True, text=True).stdout.split()
+changed += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split()
+bad += [f"{f}: PQ1d2b2b changes nothing in the protocol module" for f in changed if f.startswith("protocol/")]
+sys.exit(f"PQ1d2b2b boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Named tests, each the rule it proves, three runs under the race detector; every delay on a controlled clock or a
+# shortened constant (as LinkProofTimeout), never a real 30 s wait (method v2, rule 16):
+# internal/invite (host and joiner on a hybrid list, over a lobby double that carries a proven key and a stream):
+#   TestHostV2BindsProvenKey: a Redeem or an Ask whose key is not the link's proven key, or a member whose link is not
+#     proven under its bound key, is reset without reply, and nothing changed (ticket outstanding, no request waiting,
+#     list length); otherwise the Add carries exactly the proven key (§8.9.2);
+#   TestHostV2StreamsWelcome: the Welcome is the header (n, total) then one op at a time, each write one object of at
+#     most 2 + 16 384 bytes, genesis first in causal order, the stream closed after the n-th; a joiner's ReadWelcomeV2
+#     accepts it (§8.9.1, §8.9.5 « Mémoire »);
+#   TestHostV2MemberBudget: IV-8 version 2 on the host: a member's first Welcome is served on a full bucket, a second at
+#     once is reset until r refills total, a Welcome cut midway gives back its unwritten bytes (the next one served),
+#     an admission's Welcome is not charged, and two lobby streams of one member never overdraw it (§8.9.5);
+#   TestHostV2CutsStalledReader: a joiner that stops reading is cut at WelcomeDeadline (D_obj idle, or the body's total),
+#     the stream reset and the unwritten bytes refunded (§8.9.5);
+#   TestJoinerV2StopsAtRefusedObject: a refused object (bad op, another project, an Add under another key) ends the
+#     request at once with « invitation non valable » (resultOf: an invalid reply, no IV-5 retry), the stream reset,
+#     nothing held (§8.9.3);
+#   TestJoinerV2CutsStalledHost: a host idle past D_obj, or past the body's total, is a transport failure (ErrNoAnswer)
+#     that IV-5 retries; the retry, on a fresh stream, joins (§8.9.5, JoinEnds);
+#   TestAskFingerprintV2: a hybrid host's Pending.Fingerprint is FingerprintV2(requester, proven key), and changes when
+#     only the proven ML-DSA key does (§8.9.6);
+#   TestHostVersionFollowsList: a hybrid host serves 2.0.0 requests only and its Invite gives "inkwell2:" tickets whose
+#     pin is SHA-256 of its own ML-DSA key; a classical host is unchanged (1.0.0, "inkwell1:") (§8.3, §8.9.7).
+# internal/transport/p2p:
+#   TestLobbyV2ProvenKeyToHandler: on QUIC, TCP and a relayed circuit, the 2.0.0 handler receives the ML-DSA key proven
+#     on that stream's connection, the peer device's, whatever the request says (§8.8.3 last paragraph, §8.9.2);
+#   TestLobbyV2StreamedResponse: a response of 4 MiB, past MaxLobbyResponse, crosses a 2.0.0 stream written and read in
+#     pieces; each side's deadline is the one its caller renews between pieces, and a side that stalls past it is cut
+#     (§8.9.5);
+#   TestLobbyVersionNegotiation: a node serving 1.0.0 answers `na` to 2.0.0 and the reverse; the ticketless Hello and
+#     Ask, each offered 2.0.0 then 1.0.0, land end to end on the version the host serves (an Ask to a hybrid host is
+#     decided on 2.0.0, to a classical one on 1.0.0) and say which; a ticket v2's request to a 1.0.0 host fails at once
+#     with the « host must update » error and is not retried, never sent on 1.0.0 (§8.9.7);
+#   TestLinkProofBoundKeyAndPin: when ExpectKey gives a peer both a bound key and a ticket pin, a peer proving a key that
+#     matches the pin but not the bound key, and one proving the bound key but not the pinned one, each lose the
+#     connection at the link proof with no lobby stream served; a peer proving the key that matches both is proven
+#     (§8.8.3 rule 3, « la clé liée et l'épingle »).
+# internal/app (runtimes on real nodes; the hybrid project is a test-written v3 genesis, see the header):
+#   TestJoinV2HybridProject: by text and by code, a classical runtime joins a hybrid one: "inkwell2:" text, the link
+#     proof under the pin, the host's v3 Add carrying the joiner's ML-DSA key, the streamed Welcome; after its restart the
+#     joiner's list is hybrid, its binding is its own key, the host's is the host's, the roles are the ticket's, and the
+#     ticket is spent (§8.3, §8.4.2, §8.9);
+#   TestJoinV2PinMismatchSendsNothing: a ticket v2 whose pin names another key: every connection to the host closes at
+#     the link proof, the host's handler sees no request (no secret, no key sent), the join ends as a transport failure
+#     after IV-5's attempts, never over 1.0.0 (§8.3, §8.8.3);
+#   TestExpectKeyFollowsOpenList: the node's ExpectKey gives, for a member of the open hybrid list, its bound key; for the
+#     host of a join under way, the ticket's pin; for a host that is both, both; for anyone else, and for every peer of
+#     a classical list, nothing (§8.8.3 rule 3);
+#   TestClassicalProjectUnchanged: a runtime started as production starts today (classical genesis) serves 1.0.0 only,
+#     gives "inkwell1:" texts and expects no key of any peer: the 2.0.0 path is dormant (§8.9.7).
+id = "named"
+command = '''set -u
+mkdir -p .task/pq1d2b2b
+it='TestHostV2BindsProvenKey TestHostV2StreamsWelcome TestHostV2MemberBudget TestHostV2CutsStalledReader TestJoinerV2StopsAtRefusedObject TestJoinerV2CutsStalledHost TestAskFingerprintV2 TestHostVersionFollowsList'
+pt='TestLobbyV2ProvenKeyToHandler TestLobbyV2StreamedResponse TestLobbyVersionNegotiation TestLinkProofBoundKeyAndPin'
+at='TestJoinV2HybridProject TestJoinV2PinMismatchSendsNothing TestExpectKeyFollowsOpenList TestClassicalProjectUnchanged'
+pat() { echo "^($(echo $1 | tr ' ' '|'))\$"; }
+o1=$(timeout -k 10 120 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$it")" ./internal/invite/ 2>&1); r1=$?
+o2=$(timeout -k 10 180 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$pt")" ./internal/transport/p2p/ 2>&1); r2=$?
+o3=$(timeout -k 10 300 ./scripts/heavy.sh go test -count=3 -race -v -run "$(pat "$at")" ./internal/app/ 2>&1); r3=$?
+out="$o1
+$o2
+$o3"
+printf '%s\n' "$out" > .task/pq1d2b2b/named.log
+echo "$out" | grep -E -- '^--- (PASS|FAIL)|^(ok|FAIL)\s' | tail -50
+test "$r1" -eq 0 && test "$r2" -eq 0 && test "$r3" -eq 0 || exit 1
+for t in $it $pt $at; do
+  n=$(echo "$out" | grep -c -- "^--- PASS: $t ")
+  test "$n" -eq 3 || { echo "$t passed $n times of 3"; exit 1; }
+done'''
+
+[[criteria]]
+# Mutants from internal/invite/pq1d2b2b.mutants.toml (format of internal/project/ed1.mutants.toml; each file a non-test
+# .go file of its package), each killed by its named test failing in its own `go test -json` events (a build failure or
+# a timeout is no catch):
+#   H1 the Add carries the request's key, not the proven one           -> TestHostV2BindsProvenKey
+#   H2 a member's link not compared to its bound key                   -> TestHostV2BindsProvenKey
+#   H3 a member's Welcome served without its reservation               -> TestHostV2MemberBudget
+#   H4 the unwritten bytes of a cut Welcome not refunded               -> TestHostV2MemberBudget
+#   H5 the host's write deadline not renewed by WelcomeDeadline        -> TestHostV2CutsStalledReader
+#   J1 a WelcomeError taken for a transport failure (retried)          -> TestJoinerV2StopsAtRefusedObject
+#   J2 the joiner reads the body without its deadline                  -> TestJoinerV2CutsStalledHost
+#   A1 a hybrid host's Ask fingerprint worded by Fingerprint (v1)      -> TestAskFingerprintV2
+#   V1 a hybrid host's Invite gives a ticket v1                        -> TestHostVersionFollowsList
+#   P1 the 2.0.0 handler given no proven key (or the local one)        -> TestLobbyV2ProvenKeyToHandler
+#   P2 a ticket v2's request falls back to 1.0.0 on `na`               -> TestLobbyVersionNegotiation
+#   X1 the transport drops the pin when a bound key is also expected   -> TestLinkProofBoundKeyAndPin
+#   X2 the transport drops the bound key when a pin is also expected   -> TestLinkProofBoundKeyAndPin
+#   E1 ExpectKey without the pin of a join under way                   -> TestJoinV2PinMismatchSendsNothing
+#   E2 ExpectKey without the open hybrid list's binding                -> TestExpectKeyFollowsOpenList
+#   L1 buildList always makes a classical list                         -> TestJoinV2HybridProject
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2b2b
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+I = lambda test: ("internal/invite/", "./internal/invite", test, 55)
+P = lambda test: ("internal/transport/p2p/", "./internal/transport/p2p", test, 70)
+A = lambda test: ("internal/app/", "./internal/app", test, 90)
+want = {"H1": I("TestHostV2BindsProvenKey"), "H2": I("TestHostV2BindsProvenKey"), "H3": I("TestHostV2MemberBudget"),
+        "H4": I("TestHostV2MemberBudget"), "H5": I("TestHostV2CutsStalledReader"), "J1": I("TestJoinerV2StopsAtRefusedObject"),
+        "J2": I("TestJoinerV2CutsStalledHost"), "A1": I("TestAskFingerprintV2"), "V1": I("TestHostVersionFollowsList"),
+        "P1": P("TestLobbyV2ProvenKeyToHandler"), "P2": P("TestLobbyVersionNegotiation"),
+        "X1": P("TestLinkProofBoundKeyAndPin"), "X2": P("TestLinkProofBoundKeyAndPin"),
+        "E1": A("TestJoinV2PinMismatchSendsNothing"), "E2": A("TestExpectKeyFollowsOpenList"), "L1": A("TestJoinV2HybridProject")}
+path = pathlib.Path("internal/invite/pq1d2b2b.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("id") not in want:
+        continue
+    prefix, pkg, test, cap = want[m["id"]]
+    f = m.get("file", "")
+    if not (f.startswith(prefix) and f.endswith(".go") and not f.endswith("_test.go") and "/" not in f[len(prefix):]):
+        bad.append(f"{m['id']}: file {f!r} is not a non-test .go file of {prefix}")
+        continue
+    text = pathlib.Path(f).read_text()
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1d2b2b") as d:
+        root = pathlib.Path(d).resolve() / "repo"
+        shutil.copytree(".", root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates"))
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
+                             cwd=root, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}", flush=True)
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d2b2b go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# No regression in what the wiring touches: the transport with its architecture tests, the app (every classical join
+# test: text, code, Wormhole, relay-only ticket, lost Welcome, crash during install), the invitation, identity, trust,
+# the relay binary; then the protocol module (rule G-2: the slice's spec deltas, §8.8.3 and §8.9.7, ship with it).
+id = "regression"
+command = '''timeout -k 10 360 ./scripts/heavy.sh go test -count=1 -timeout=340s ./internal/transport/... ./internal/app/... ./internal/invite/... ./internal/identity/... ./internal/trust/... ./cmd/inkwell-relay/ && cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test -count=1 -timeout=110s ./...'''
+
+[[criteria]]
+# The invitation's network scenarios on the live (classical) path, strict, one seed, the machine to itself: see the
+# header for why the 2.0.0 path's run is PQ1d2c's.
+id = "netsim"
+command = '''set -eu
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+NETSIM_SCENARIOS="1 2 5" NETSIM_SEEDS=20771 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 600 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh'''
