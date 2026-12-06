@@ -1,0 +1,127 @@
+# Frozen acceptance for NC1 (netsim's C5 judge sees every figure), written before the implementation. PROGRESS « NC1 ».
+# Tier: standard (a test oracle and the diagnostics log that feeds it; no protocol message, no state machine changes).
+# Root cause (proven by a deterministic replay, 2026-12-06): the judge of clause C5 (scripts/netsim/c5model.py judge_run,
+# rule R1 of docs/plans/2026-11-09-c5-sound.md) moves the level once per 1 s sampler step, while spec §8.5.5 step 6 (and
+# linkprobe's Prober.advance) moves it at every new figure, i.e. every accepted echo; a figure that lands between two
+# sampler reads and crosses a band is invisible to the judge, which then fails a correct app at random (CI, run 5-s20793:
+# « P2>P3 BA t=150.189: good shown, the figure 0.005 gives fair »).
+# After the block: linkprobe.Host returns an action per new figure (the figure and the level it set); p2p forwards each
+# to Options.OnLinkStep as a figure step; the server build logs it (`linkfigure` lines) on the sampler's clock;
+# netsim.spec.ts passes them to `c5model.py verdict` as `figures`; the judge replays the level on the figure steps and
+# checks each sampler step against the level after the last figure step before it (unknown when the step's figure is
+# unknown); a verdict without figure steps is refused. R1 is reworded in the plan. No tolerance, band or seed changes.
+# Tests (named; red at step 1):
+#   test_level_follows_figures_between_sampler_steps  (c5model_test.py, written at step 1, red: judge_run has no
+#       figure steps) the CI case replayed: refused without figure steps, accepted with them, refused again when one
+#       figure step is missing, refused for every other level shown at the faulty instant, unknown follows the
+#       sampler's unknown figure, a known level before any figure step is refused;
+#   test_verdict_replays_figure_steps  (c5model_test.py, written at step 1, red: verdict ignores `figures`) the JSON
+#       path accepts a model run with its figure steps and refuses one with none;
+#   TestHostReportsEachNewFigure  (protocol/linkprobe) one figure action per accepted echo that yields a figure, with
+#       that figure and the level it set; none for a late or discarded echo;
+#   TestLinkLevelLogsEveryFigure  (internal/transport/p2p, synctest) every figure the probe computes reaches OnLinkStep
+#       as a figure step, in order; each sampler step's level is the level of the last figure step before it;
+#   TestLinkFigureLogLine  (internal/app, -tags server) a figure step is logged as one `linkfigure` line with the
+#       sampler's clock (t in Unix ms), quality and lossPermille;
+#   existing TestLinkLevelLogsEverySample, TestLinkStepLogLine, TestLinkStepSinkNeverBlocks stay green.
+# Netsim (CLAUDE.md pitfall PC1b): scenario 5 (NI-1, C5) for seed 20793 (the CI failure) and seeds 1 and 2, strict, each
+# with its C5 verdict passing and figure steps logged in both directions; scenarios 1 and 2 (direct and relayed links)
+# because the node's sampler and its options change.
+# Not here, measured past this gate's 45 min (rule G-1, split rather than dropped): the whole c5model_test.py (662 s
+# measured on this worktree, 2026-12-06) and the level mutants M5d-M5h, M5k-M5n (kind e2e: a build and one 360 s
+# scenario-5 run each, about 9 x 7 min) and M5i, M5j (kind go) — proposed as a companion gate NC1m.
+# Measured on the unchanged worktree at main 13408a5 (2026-12-06): test:py 42 s, e2e:build 25 s (warm), scenario 5 one
+# seed 360 s (run 5-s20793 of 2026-12-06); red run of this gate: scenario 5 x 3 seeds 1050 s (330 s each), lint+pregate+docs
+# 41 s; p2p without race 126 s (C5S notes). Caps: lint 30, pregate 60, docs 20,
+# py 100 + 60, go 60 + 240 + 300 + 120, netsim build 120 + scenario 5 x 3 1300 + scenarios 1 2 250. Sum 2660 s of 2700 s.
+raw_results = ["gates/NC1/*", "gates/guard-overrides.json", "docs/plans/2026-11-09-c5-sound.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 30 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# pregate includes lint:mutants: every anchor of M5a-M5n still found once in the changed code.
+id = "pregate"
+command = '''timeout -k 10 60 mise run pregate'''
+
+[[criteria]]
+# R1 is reworded around figure steps; each link of the chain exists: the Host's figure action, the server log line,
+# the spec.ts parser, the verdict's `figures` input.
+id = "docs"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+plan = pathlib.Path("docs/plans/2026-11-09-c5-sound.md").read_text()
+r1 = next((l for l in plan.splitlines() if l.startswith("| R1 |")), "")
+if "figure step" not in r1:
+    bad.append("plan: the R1 row does not judge against figure steps")
+host = pathlib.Path("protocol/linkprobe/host.go").read_text()
+if not re.search(r"\bFigure\s+ActionKind\b|\bFigure\b[^\n]*=\s*iota|^\s*Figure\b", host, re.M):
+    bad.append("host.go: no Figure action kind")
+if "linkfigure" not in pathlib.Path("internal/app/linklog_server.go").read_text():
+    bad.append("linklog_server.go: no linkfigure line")
+spec = pathlib.Path("frontend/e2e/netsim.spec.ts").read_text()
+if "linkfigure" not in spec or "figures" not in spec:
+    bad.append("netsim.spec.ts: does not read linkfigure lines into figures")
+model = pathlib.Path("scripts/netsim/c5model.py").read_text()
+if not re.search(r"def judge_run\(rule: Rule, rows, figures", model):
+    bad.append("c5model.py: judge_run takes no figure steps")
+if 'data["figures"]' not in model and "data.get(\"figures\")" not in model:
+    bad.append("c5model.py: verdict does not read figures")
+sys.exit(f"NC1 docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The tooling tests, then the two named tests of the judge, each required to have run and passed.
+id = "py"
+command = '''set -o pipefail
+timeout -k 10 100 mise run test:py
+# Named by id: unittest errors on a missing name, so a renamed or deleted test fails here; the whole Rule class too.
+R=scripts.netsim.c5model_test.Rule
+timeout -k 10 60 ./scripts/heavy.sh python3 -m unittest $R.test_level_follows_figures_between_sampler_steps $R.test_verdict_replays_figure_steps $R'''
+
+[[criteria]]
+# The protocol module (linkprobe's Host changes), the named Go tests (race, ten times), the whole p2p package, the
+# server build's log tests.
+id = "go"
+command = '''set -eu
+(cd protocol && timeout -k 10 60 ../scripts/heavy.sh go test -count=1 ./...)
+out=$( (cd protocol && timeout -k 10 60 ../scripts/heavy.sh go test -count=10 -race -v -run '^TestHostReportsEachNewFigure$' ./linkprobe/) 2>&1; timeout -k 10 180 ./scripts/heavy.sh go test -count=10 -race -v -run '^(TestLinkLevelLogsEveryFigure|TestLinkLevelLogsEverySample)$' ./internal/transport/p2p/ 2>&1 ) || { echo "$out" | tail -40; exit 1; }
+for t in TestHostReportsEachNewFigure TestLinkLevelLogsEveryFigure TestLinkLevelLogsEverySample; do
+  n=$(echo "$out" | grep -c -- "^ *--- PASS: $t " || true)  # grep -c exits 1 on 0 matches: keep the message under set -e
+  test "$n" -eq 10 || { echo "$t passed $n times of 10"; exit 1; }
+done
+timeout -k 10 300 ./scripts/heavy.sh go test -count=1 ./internal/transport/p2p/...
+out=$(timeout -k 10 120 ./scripts/heavy.sh go test -count=1 -tags server -v -run '^TestLink' ./internal/app/ 2>&1) || { echo "$out" | tail -40; exit 1; }
+for t in TestLinkFigureLogLine TestLinkStepLogLine TestLinkStepSinkNeverBlocks; do
+  echo "$out" | grep -q -- "^--- PASS: $t " || { echo "$t did not pass"; exit 1; }
+done'''
+
+[[criteria]]
+# The real binaries behind NATs: scenario 5 on the CI's failing seed and two more, strict; each run's C5 passes and its
+# verdict input holds figure steps of both directions; then the direct and relayed links (scenarios 1, 2).
+id = "netsim"
+command = '''set -eu
+timeout -k 10 120 ./scripts/heavy.sh mise run e2e:build
+rm -f .task/netsim/results/5-s20793*.json .task/netsim/results/5-s1.json .task/netsim/results/5-s1-c5.json .task/netsim/results/5-s2.json .task/netsim/results/5-s2-c5.json
+NETSIM_SCENARIOS=5 NETSIM_SEEDS='20793 1 2' NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 1300 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh
+python3 -I - <<'PY'
+import json, sys
+bad = []
+for s in (20793, 1, 2):
+    base = f".task/netsim/results/5-s{s}"
+    try:
+        c = {x["id"]: x for x in json.load(open(base + ".json"))["clauses"]}
+        figs = json.load(open(base + "-c5.json")).get("figures", [])
+    except OSError as e:
+        bad.append(f"{base}: {e}"); continue
+    if c.get("C5", {}).get("status") != "pass":
+        bad.append(f"{base}: C5 {c.get('C5', {}).get('status')}")
+    dirs = {f.get("dir") for f in figs}
+    if not {"AB", "BA"} <= dirs:
+        bad.append(f"{base}: figure steps logged for {sorted(dirs)}, want AB and BA")
+sys.exit(f"NC1 netsim: {bad}" if bad else 0)
+PY
+NETSIM_SCENARIOS="1 2" NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 250 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh'''
