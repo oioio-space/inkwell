@@ -14,9 +14,9 @@ import (
 	"github.com/oioio-space/inkwell/protocol/trust"
 )
 
-// The hybrid lobby (spec §8.3 ticket v2, §8.9 /inkwell/lobby/2.0.0; block PQ1d2b). Proposed; the encoders below are
-// written from the spec text and the runner of lobby2_test.go judges every case independently. Enforced from step 3
-// when protocol/invite gains the codecs (block PQ1d2b1, step 2).
+// The hybrid lobby (spec §8.3 ticket v2, §8.9 /inkwell/lobby/2.0.0; block PQ1d2b). Proposed, enforced from step 3:
+// protocol/invite is the reference (block PQ1d2b1); the encoders below are written from the spec text and the runner of
+// lobby2_test.go judges every case independently.
 
 // l2Ticket is the ticket of §8.3, version 2: hostKey is the SHA-256 pin of the host's ML-DSA-65 key.
 type l2Ticket struct {
@@ -101,7 +101,7 @@ func lobby2Vectors(sa, sb signer) (map[string]any, []vector) {
 	vs = append(vs, l2TimingVectors()...)
 	vs = append(vs, l2BudgetVectors()...)
 	for i := range vs {
-		vs[i].Status, vs[i].Scope = "proposed", "transport" // the lobby is served by the libp2p layer (§21)
+		vs[i].Status, vs[i].Scope, vs[i].Enforce = "proposed", "transport", "step-3" // the lobby is served by the libp2p layer (§21)
 	}
 	return keys, vs
 }

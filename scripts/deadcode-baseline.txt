@@ -31,3 +31,21 @@ github.com/oioio-space/inkwell/protocol/trust.NewV3
 # PQ1d2a: public verification of one op v3 under a given bound key (spec §4.11.2), used by protocol/conformance's
 # trust_op_v3+verify vectors; the list verifies through its internal form.
 github.com/oioio-space/inkwell/protocol/trust.VerifyV3
+# PQ1d2b1: the pure lobby 2.0.0 of spec §8.3 (ticket v2) and §8.9 (request and bind rule, streamed Welcome, delays,
+# IV-8 byte budget), used by protocol/conformance's lobby2.json decoders; the app's lobby wires it in PQ1d2b2
+# (→ PQ1d2b), which removes these lines.
+github.com/oioio-space/inkwell/protocol/invite.Budget.Reserve
+github.com/oioio-space/inkwell/protocol/invite.DecodeRequestV2
+github.com/oioio-space/inkwell/protocol/invite.Grant.End
+github.com/oioio-space/inkwell/protocol/invite.NewWelcomeV2
+github.com/oioio-space/inkwell/protocol/invite.ParseTextV2
+github.com/oioio-space/inkwell/protocol/invite.ReadWelcomeV2
+github.com/oioio-space/inkwell/protocol/invite.RequestV2.Bind
+github.com/oioio-space/inkwell/protocol/invite.RequestV2.BindIn
+github.com/oioio-space/inkwell/protocol/invite.RequestV2.Encode
+github.com/oioio-space/inkwell/protocol/invite.TicketV2.Text
+github.com/oioio-space/inkwell/protocol/invite.WelcomeDeadline
+github.com/oioio-space/inkwell/protocol/invite.WelcomeError.Error
+github.com/oioio-space/inkwell/protocol/invite.WelcomeError.Unwrap
+github.com/oioio-space/inkwell/protocol/invite.WelcomeV2.Send
+github.com/oioio-space/inkwell/protocol/invite.WelcomeV2.Total

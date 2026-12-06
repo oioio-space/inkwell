@@ -75,6 +75,18 @@ func DecodeRequest(b []byte) (Request, error) {
 		return Request{}, fmt.Errorf("%w: request too long", ErrMalformed)
 	}
 	r := &reader{b: b}
+	req, err := readRequest(r)
+	if err != nil {
+		return Request{}, err
+	}
+	if err := r.done(); err != nil {
+		return Request{}, err
+	}
+	return req, nil
+}
+
+// readRequest reads the fields that versions 1 and 2 of a request share (§8.2, §8.9.1); r keeps any overrun.
+func readRequest(r *reader) (Request, error) {
 	req := Request{Kind: RequestKind(r.u8())}
 	switch req.Kind {
 	case KindHello:
@@ -86,9 +98,6 @@ func DecodeRequest(b []byte) (Request, error) {
 		req.Name = r.str()
 	default:
 		return Request{}, fmt.Errorf("%w: request kind %d", ErrMalformed, req.Kind)
-	}
-	if err := r.done(); err != nil {
-		return Request{}, err
 	}
 	return req, nil
 }

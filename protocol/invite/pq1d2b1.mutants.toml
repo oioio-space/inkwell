@@ -1,8 +1,8 @@
 # PQ1d2b1 Go mutants (gates/PQ1d2b1.toml, criterion « go-mutants »): each breaks one rule of docs/protocol/spec.md §8.3 or
 # §8.9 that operator mutation (gremlins) cannot express. The gate applies it in a copy of protocol/ (anchor found exactly
 # once in its file, replacement different) and requires its vector to fail in its own `go test -json` events.
-# R1-R3 break the independent runner of lobby2.json (written at step 1); I1-I10 break protocol/invite and are added with
-# its code (step 2), on the subtests the gate names.
+# R1-R3 break the independent runner of lobby2.json (written at step 1); I1-I10 break protocol/invite (added with its
+# code at step 2), each killed by the subtest of TestLobbyV2Vectors the gate names.
 
 [[mutant]]
 id = "R1"
@@ -24,3 +24,73 @@ rule = "§8.9.2 (runner): the request's key is not compared to the key proven on
 file = "protocol/cmd/vectors/lobby2_test.go"
 anchor = "if !bytes.Equal(key, proven) || (bound != nil && !bytes.Equal(proven, bound)) {"
 replacement = "if bound != nil && !bytes.Equal(proven, bound) {"
+
+[[mutant]]
+id = "I1"
+rule = "§8.3 ticket v2: a pin of 32 zero bytes is refused"
+file = "protocol/invite/ticket.go"
+anchor = 'if version == ticketVersionV2 && pin == [32]byte{} {'
+replacement = 'if version == ticketVersionV2 && false {'
+
+[[mutant]]
+id = "I2"
+rule = "§8.9.2, 1: the request's key is compared to the key proven on the link"
+file = "protocol/invite/lobby2.go"
+anchor = 'if !bytes.Equal(r.Key, proven) {'
+replacement = 'if false {'
+
+[[mutant]]
+id = "I3"
+rule = "§8.9.2, 2: a member's proven key is compared to its bound key"
+file = "protocol/invite/lobby2.go"
+anchor = 'if member && !bytes.Equal(proven, bound) {'
+replacement = 'if false {'
+
+[[mutant]]
+id = "I4"
+rule = "§8.9.3: the reader stops at the first refused object"
+file = "protocol/invite/welcome2.go"
+anchor = 'if err := store(l, op, h); err != nil {'
+replacement = 'if err := store(l, op, h); err != nil && false {'
+
+[[mutant]]
+id = "I5"
+rule = "§8.9.3 step 7: the joiner's own key is the one its admission carries"
+file = "protocol/invite/welcome2.go"
+anchor = 'if !bytes.Equal(l.BoundKey(j.Public), j.Key) || l.Role(j.Public) == 0 {'
+replacement = 'if !bytes.Equal(j.Key, j.Key) || l.Role(j.Public) == 0 {'
+
+[[mutant]]
+id = "I6"
+rule = "§8.9.3 step 4: for a Redeem, the genesis is the ticket's project"
+file = "protocol/invite/welcome2.go"
+anchor = 'if project != nil && trust.ProjectID(h) != *project {'
+replacement = 'if false {'
+
+[[mutant]]
+id = "I7"
+rule = "§8.9.3 step 6: the sum of the lengths is the announced total"
+file = "protocol/invite/welcome2.go"
+anchor = 'if sum != total {'
+replacement = 'if false {'
+
+[[mutant]]
+id = "I8"
+rule = "§8.9.5 IV-8 version 2: the unwritten bytes go back to the bucket"
+file = "protocol/invite/budget.go"
+anchor = 'refund := r.reserved - min(int64(written)*int64(time.Second), r.reserved)'
+replacement = 'refund := int64(0)'
+
+[[mutant]]
+id = "I9"
+rule = "§8.9.5 IV-8 version 2: an admission's Welcome is not charged"
+file = "protocol/invite/budget.go"
+anchor = 'if admission {'
+replacement = 'if false {'
+
+[[mutant]]
+id = "I10"
+rule = "§8.9.5 (WB-2): the body's total delay grows with its size"
+file = "protocol/invite/welcome2.go"
+anchor = 'body := header.Add(transport.LobbyWelcomeObjectTimeout + time.Duration((1000*int64(total)+f-1)/f)*time.Millisecond)'
+replacement = 'body := header.Add(transport.LobbyWelcomeObjectTimeout)'
