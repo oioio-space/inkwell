@@ -91,6 +91,13 @@ func (pl *peerLink) step(id peer.ID, now time.Time) LinkStep {
 	return st
 }
 
+// figureStep returns the figure step of a new figure on conn to id, at now: the level that
+// figure sets (spec §8.5.5 step 6) and the figure, numbered seq on conn. Display-only, like step.
+func figureStep(id peer.ID, now time.Time, level transport.Quality, loss uint16, conn string, seq uint64) LinkStep {
+	name, _ := peerName(id)
+	return LinkStep{Peer: name, At: now, Level: level, LossPermille: loss, Figure: true, Conn: conn, Figures: seq}
+}
+
 // linkSample is what one look at the connections to a peer shows. It is plain
 // values, taken without any lock, and applied to a peerLink under Node.lmu.
 type linkSample struct {

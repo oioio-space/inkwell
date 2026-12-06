@@ -318,12 +318,8 @@ func (pc *probeConn) do(acts []linkprobe.Action) {
 			}
 		case linkprobe.Figure:
 			if f := pc.ps.onFigure; f != nil {
-				name, _ := peerName(pc.c.RemotePeer())
 				// time.Now under pc.mu, as the sampler's view: a figure and a look are ordered.
-				f(LinkStep{
-					Peer: name, At: time.Now(), Level: transport.Quality(a.Level), LossPermille: a.Loss,
-					Figure: true, Conn: pc.c.ID(), Figures: a.Seq,
-				})
+				f(figureStep(pc.c.RemotePeer(), time.Now(), transport.Quality(a.Level), a.Loss, pc.c.ID(), a.Seq))
 			}
 		}
 	}

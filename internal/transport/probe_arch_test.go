@@ -18,14 +18,15 @@ type site struct{ pkg, file, fn string }
 
 // The link probe's figure and level are display-only (spec §8.5.5: a prober MUST NOT use them for a
 // protocol decision; Annex A.1). Each has one producer and, at most, one reader, named here exactly;
-// anything else in the module that touches them fails TestLinkProbeOnlyBridgeReads. Keys are
+// anything else in the module that touches them fails TestLinkProbeOnlyBridgeReads. A LinkStep has two
+// producers since NC1, both display-only: the sampler's step and the figure step (spec §8.5.5 step 6). Keys are
 // Type.member.
 var (
 	producers = map[string][]site{
 		"Link.ProbeLevel":       {{"p2p", "links.go", "Node.Links"}},
 		"Link.ProbeLoss":        {{"p2p", "links.go", "Node.Links"}},
-		"LinkStep.Level":        {{"p2p", "links.go", "peerLink.step"}},
-		"LinkStep.LossPermille": {{"p2p", "links.go", "peerLink.step"}},
+		"LinkStep.Level":        {{"p2p", "links.go", "peerLink.step"}, {"p2p", "links.go", "figureStep"}},
+		"LinkStep.LossPermille": {{"p2p", "links.go", "peerLink.step"}, {"p2p", "links.go", "figureStep"}},
 	}
 	readers = map[string][]site{
 		"Link.ProbeLevel":       {{"bridge", "links.go", "PeerLink.Quality"}},
