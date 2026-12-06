@@ -185,7 +185,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
 - worktree `inkwell-COH1a3` (slice a3, gate drafted, waits for OP1) → COH1a
-- run 47648449725 (`main`, `877c1e3`, `internal/invite` TestMailboxByteBudgetCapped once red: « use of closed network connection » from the test rendezvous server; root cause under investigation) and worktree `inkwell-PQ1c` (PQ1d1 gate draft) → PQ1
+- run 47648449725 (`main`, `877c1e3`, `internal/invite` TestMailboxByteBudgetCapped once red: « use of closed network connection » from the test rendezvous server; cause: the test server flooded before the client's bind, fixed with the close-path ordering; remove this line once `main`'s CI is green) and worktree `inkwell-PQ1c` (PQ1d1 gate draft) → PQ1
 - branches `candidate/ed1`, `candidate/ed1b` (`origin`, ED1's GitHub runs; delete once checked) → COH1a
 - run 45601671496 (`main`, `4147534`, `ci-e2e` WebKit red: the palette's warm open over budget on the runner) and worktree `inkwell-ci-fix2` (its diagnosis) → PAL1
 - `candidate/pc1b` (`origin`, `dc55270`): GitHub run of PC1b + WC1 R14 + CI3 /tmp before `main`; delete once `main` is pushed → PC1b

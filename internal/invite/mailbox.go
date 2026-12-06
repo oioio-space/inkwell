@@ -131,12 +131,14 @@ func dialMailbox(ctx context.Context, rawURL, appID, side string) (*mailbox, err
 func (m *mailbox) read() {
 	var budget frameBudget
 	var err error
+	// The reason is set before the connection closes, so a request whose write fails on it reports the reason (send);
+	// the connection closes before done, so a request after done never writes.
 	defer func() {
 		m.mu.Lock()
 		m.err = err
 		m.mu.Unlock()
-		close(m.done)
 		_ = m.conn.CloseNow()
+		close(m.done)
 	}()
 	for {
 		var b []byte
@@ -187,6 +189,12 @@ func (m *mailbox) send(ctx context.Context, msg map[string]any) error {
 		return err
 	}
 	if err := m.conn.Write(ctx, websocket.MessageText, b); err != nil {
+		m.mu.Lock()
+		ended := m.err // set by the read loop before it closes the connection: then it is the cause
+		m.mu.Unlock()
+		if ended != nil {
+			return ended
+		}
 		return fmt.Errorf("%w: %v", ErrRendezvous, err) //nolint:errorlint // the cause is not API.
 	}
 	return nil

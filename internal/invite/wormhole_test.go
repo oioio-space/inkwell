@@ -317,7 +317,8 @@ func TestWormholeV2RefusesReplayedPhase(t *testing.T) {
 	}
 }
 
-// fakeServer is a mailbox server that sends welcome, then what send writes.
+// fakeServer is a mailbox server that sends welcome and, once the client's bind has arrived, what send writes: as a
+// real server answers requests, so the bounds are met by the read loop of a mailbox dialMailbox returned.
 func fakeServer(t *testing.T, send func(ctx context.Context, c *websocket.Conn)) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -328,6 +329,10 @@ func fakeServer(t *testing.T, send func(ctx context.Context, c *websocket.Conn))
 		defer func() { _ = c.CloseNow() }()
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
+		_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"welcome","welcome":{}}`))
+		if _, _, err := c.Read(ctx); err != nil { // the bind
+			return
+		}
 		go func() { // read and drop the client's requests until it leaves
 			defer cancel()
 			for {
@@ -336,7 +341,6 @@ func fakeServer(t *testing.T, send func(ctx context.Context, c *websocket.Conn))
 				}
 			}
 		}()
-		_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"welcome","welcome":{}}`))
 		send(ctx, c)
 		<-ctx.Done()
 	}))
@@ -406,6 +410,24 @@ func TestMailboxByteBudgetCapped(t *testing.T) {
 	}
 	if err := invite.TakeFrames([]int{transport.MaxRendezvousBytes - 100, 101}); !errors.Is(err, invite.ErrRendezvous) {
 		t.Errorf("65 537 bytes: %v, want ErrRendezvous", err)
+	}
+}
+
+// TestMailboxSendAfterEndReportsCause: once the read loop has ended the exchange (here on the byte budget), a request
+// fails with the loop's reason, not with the write on the connection the loop closed. A server that breaks a bound
+// before the client's bind makes dialMailbox fail the same way.
+func TestMailboxSendAfterEndReportsCause(t *testing.T) {
+	m := dialFake(t, fakeServer(t, func(ctx context.Context, c *websocket.Conn) {
+		for range 9 {
+			_ = c.Write(ctx, websocket.MessageText, ack(8000))
+		}
+	}))
+	ended := invite.MailboxEnded(m, 5*time.Second)
+	if !errors.Is(ended, invite.ErrRendezvous) {
+		t.Fatalf("72 000 bytes: %v, want ErrRendezvous", ended)
+	}
+	if err := invite.AddMessage(t.Context(), m, "0", "00"); !errors.Is(err, ended) {
+		t.Errorf("AddMessage after the end = %v, want the read loop's %v", err, ended)
 	}
 }
 
