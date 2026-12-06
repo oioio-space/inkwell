@@ -18,6 +18,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	libp2ptls "github.com/libp2p/go-libp2p/p2p/security/tls"
+	libp2pquic "github.com/libp2p/go-libp2p/p2p/transport/quic"
 	"github.com/libp2p/go-libp2p/p2p/transport/tcp"
 	ma "github.com/multiformats/go-multiaddr"
 	"github.com/quic-go/quic-go"
@@ -60,11 +61,12 @@ func runKEXChild(mode string) int {
 	return 0
 }
 
-// runPlainChild is the « plain-dial » helper: a plain libp2p host (TLS over TCP, none of our checks), as a peer
-// running other software would be; it dials the « <peer id> <address> » of $INKWELL_CHILD_ARG. Through a relay that
-// checks nothing either, its circuit reaches our node, whose own check is then the only one left.
+// runPlainChild is the « plain-dial » helper: a plain libp2p host (QUIC, or TLS over TCP; none of our checks), as a
+// peer running other software would be; it dials the « <peer id> <address> » of $INKWELL_CHILD_ARG. It never closes
+// a classical link itself, so the check of the side it dials is the only one left: directly, or through a relay
+// that checks nothing either.
 func runPlainChild() int {
-	h, err := libp2p.New(libp2p.NoTransports, libp2p.Transport(tcp.NewTCPTransport),
+	h, err := libp2p.New(libp2p.NoTransports, libp2p.Transport(libp2pquic.NewTransport), libp2p.Transport(tcp.NewTCPTransport),
 		libp2p.Security(libp2ptls.ID, libp2ptls.New), libp2p.EnableRelay(), libp2p.NoListenAddrs, libp2p.DisableMetrics())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "libp2p.New:", err)
@@ -293,12 +295,13 @@ func TestClassicalOnlyPeerIsRefused(t *testing.T) {
 	notConnected(t, a, child.id)
 }
 
-// TestClassicalPeerDialingUsIsRefused (inbound): a classical-only peer dials our listener; our gater refuses the link
-// with errClassicalKEX.
+// TestClassicalPeerDialingUsIsRefused (inbound): a classical-only peer dials our QUIC listener; our gater refuses
+// the link with errClassicalKEX. The peer is a plain libp2p host, which keeps the link open, so our gater always
+// sees it (TestRelayLinkRequiresHybrid says why a peer that refuses first would not do).
 func TestClassicalPeerDialingUsIsRefused(t *testing.T) {
 	refuse, refused := refusals()
 	a := loopbackNode(t, 1, Options{onRefused: refuse})
-	child := startKEXChild(t, "dial", string(a.Local())+" "+loopbackQUIC(a))
+	child := startKEXChild(t, "plain-dial", string(a.Local())+" "+loopbackQUIC(a))
 	err := awaitRefusal(t, refused)
 	if !errors.Is(err, errClassicalKEX) {
 		t.Fatalf("refusal reason %v, want errClassicalKEX", err)
@@ -307,7 +310,9 @@ func TestClassicalPeerDialingUsIsRefused(t *testing.T) {
 }
 
 // TestTLSMLKEMOffIsRefused: a node run under GODEBUG=tlsmlkem=0 (crypto/tls then drops the hybrid group from its
-// defaults) refuses its own link rather than keep a silent classical one, and its peer refuses it too.
+// defaults) refuses its own link rather than keep a silent classical one, and its peer never holds the link. The
+// peer refuses it only if its QUIC server hands it over before the dialer's close arrives, so a refusal, when there
+// is one, must be errClassicalKEX; TestClassicalPeerDialingUsIsRefused proves that refusal on its own.
 func TestTLSMLKEMOffIsRefused(t *testing.T) {
 	refuse, refused := refusals()
 	a := loopbackNode(t, 1, Options{onRefused: refuse})
@@ -318,47 +323,30 @@ func TestTLSMLKEMOffIsRefused(t *testing.T) {
 	if got := child.want(t, "dialed "); got == "<nil>" {
 		t.Errorf("the node under tlsmlkem=0 dialed with no error, want its own refusal")
 	}
-	err := awaitRefusal(t, refused)
-	if !errors.Is(err, errClassicalKEX) {
-		t.Fatalf("our refusal reason %v, want errClassicalKEX", err)
+	notConnected(t, a, child.id)
+	select {
+	case err := <-refused:
+		if !errors.Is(err, errClassicalKEX) {
+			t.Errorf("our refusal reason %v, want errClassicalKEX", err)
+		}
+	default:
 	}
 }
 
 // TestRelayLinkRequiresHybrid: the relay's gater (RunRelay) refuses a classical QUIC link with errClassicalKEX and
-// keeps a hybrid one.
+// keeps a hybrid one. The classical client is a plain libp2p host, which never refuses the link itself: a client
+// that did would close it as soon as its own handshake completed, and quic-go's server drops a connection closed
+// before it hands it over, so the relay's gater would not always see it.
 func TestRelayLinkRequiresHybrid(t *testing.T) {
 	refuse, refused := refusals()
-	ready := make(chan []string, 1)
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	o := RelayOptions{
-		Listen:    []string{"/ip4/127.0.0.1/udp/0/quic-v1"},
-		OnReady:   func(addrs []string) { ready <- addrs },
-		onRefused: refuse,
-	}
-	go func() { done <- RunRelay(ctx, ed25519.NewKeyFromSeed(append(make([]byte, 31), 100)), o) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("RunRelay returned %v after cancel, want nil", err)
-		}
-	})
-	var addr string
-	select {
-	case addrs := <-ready:
-		addr = addrs[0]
-	case err := <-done:
-		t.Fatalf("RunRelay: %v", err)
-	case <-time.After(wait):
-		t.Fatal("RunRelay not ready")
-	}
+	addr := startTestRelay(t, []string{"/ip4/127.0.0.1/udp/0/quic-v1"}, refuse)[0]
 	info, err := peer.AddrInfoFromString(addr)
 	if err != nil {
 		t.Fatalf("relay address %q: %v", addr, err)
 	}
 	relayName, _ := peerName(info.ID)
 
-	startKEXChild(t, "dial", string(relayName)+" "+addr)
+	startKEXChild(t, "plain-dial", string(relayName)+" "+addr)
 	err = awaitRefusal(t, refused)
 	if !errors.Is(err, errClassicalKEX) {
 		t.Fatalf("relay refusal reason %v, want errClassicalKEX", err)
