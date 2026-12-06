@@ -97,10 +97,10 @@ chaque bloc selon la définition de « fini » → démontrer le critère de sor
   indispensable.
 - **Revue d'une autre famille** (règle 3) sur la spécification et la porte **avant le gel**, puis sur le code après le
   smoke ; deux tours au plus, un constat majeur au troisième appelle une décision de conception, pas une rustine. Sans
-  Codex (2026-11-24) : Gemini (`agy`), puis OpenRouter payant (≤ 0,50 $ par point de revue, d'ordinaire quelques centimes,
-  seulement si les quotas d'abonnement sont épuisés et qu'un modèle gratuit ne convient pas ; méthode v2), qu'un bloc complet
-  attend toujours ; standard et léger : relecture Opus à l'aveugle avec liste de contrôle, plus Gemini si son quota
-  gratuit le permet.
+  Codex (2026-11-24) : Gemini (`agy`), puis OpenRouter payant (≤ 0,50 $ par point de revue, d'ordinaire quelques
+  centimes, seulement si les quotas d'abonnement sont épuisés et qu'un modèle gratuit ne convient pas ; méthode v2),
+  qu'un bloc complet attend toujours ; standard et léger : relecture Opus à l'aveugle avec liste de contrôle, plus
+  Gemini si son quota gratuit le permet.
 - **Boucle** (règle 5) : interne en minutes (tests des paquets touchés et de leurs consommateurs, tests nommés du
   défaut, `mutants.py --check`, le mutant Go concerné), smoke de 20 à 30 min, puis la porte figée **une seule fois**
   sur le candidat final.
