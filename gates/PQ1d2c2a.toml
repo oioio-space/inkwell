@@ -1,0 +1,141 @@
+# Frozen acceptance for PQ1d2c2a (what the application WRITES switches to v3: a version 3 genesis at creation and at
+# take-over, every op composite-signed with the joiner's verified key in each Add, every attestation version 2),
+# written before implementation. Complete tier: signed material and keys.
+# Plan: docs/plans/2026-12-07-pq1d2c-switch.md, « PQ1d2c2a — specification » (state table of the writers, boundaries,
+# why no new model, mutants, netsim). Not here: refusing legacy data (PQ1d2c2b), deleting the v1 path (PQ1d2c3).
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class): the writer is a pure function of (list kind, signer
+# kind, request key), with no interleaving or adversary of its own; what an adversary can do with a key is the verdict
+# of alloy/KeyBinding.als (NoImpersonation, NoClassical, OneKeyPerDevice, with their mutants) and of the PQ1d2b2b lobby
+# model, which stay in `mise run formal` and are not repeated. Hence: named table tests per writer, one end-to-end run
+# over real nodes reading the stored bytes, ten Go mutants, and netsim on the binaries (a block that touches the
+# arrival of a device or the invitation carries its network scenarios, PC1b). No new vector: no new wire format (the
+# writer vectors hybrid.json and attest_v2.json exist from PQ1c and are replayed by the Go and TypeScript runners).
+#
+# Review (cross-family, method v2 rule 3): DeepSeek V4 Pro via OpenRouter, 2026-12-07, 0.071 USD for two calls (the first
+# cut at its token limit). Three findings. HIGH « a take-over writes a GenesisV3 and a classical history would be refused »:
+# established false as stated, the take-over archives the old list and replaces it with the new genesis alone (PC1a N-5,
+# N-7, N-8; finishTakeOver), so no old op is applied to the new list; pinned by TestTakeOverOfAClassicalHistoryStartsAHybridProject
+# (new project, one v3 genesis, classical ops kept in the archive) and by the take-over row of the plan's writer table.
+# LOW « a classical list's attestation branch is unguarded »: applied, TestClassicalWiringStillAttestsV1 and mutant W10.
+# REJECTED « W9's struct{ Signer }{s} does not compile »: an anonymous struct embedding the Signer interface implements
+# Signer and hides CompositeSigner; W9 compiled and was killed when run by hand on the unchanged tree.
+#
+# Red today, for the right reasons (gates/PQ1d2c2a/RED.md): lint, pregate, trust-writers and regression because
+# protocol/trust does not build before NewAttestationV2 exists; app-writers and end-to-end on assertions (creation and
+# take-over write version 0/1, attestation refused as v1 on a hybrid list); go-mutants (W1, W2, W8 anchors absent, W3,
+# W4, W9 package does not build). Holds today: the issue paths, W5-W7 killed, Ask admission, and netsim (classical path,
+# 392 s): they must keep holding after the switch.
+#
+# Caps (rule G-1): lint 60 + pregate 90 + trust-writers 120 + app-writers 200 + end-to-end 240 + go-mutants 600 +
+# regression (120 + 300) + netsim (200 + 440) = 2370 s = 39.5 min <= 40.
+raw_results = ["gates/PQ1d2c2a/*", "docs/plans/2026-12-07-pq1d2c-switch.md"]
+max_minutes = 40
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, catalogues, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The protocol module's writers, with the race detector, three times: NewAttestationV2 (version 2, sigalg 2, composite
+# signature in domain attest, heads sorted and deduplicated, validated before signing, verified by the hybrid list) and
+# the issue paths of PQ1d2a that the application now relies on exclusively (every kind v3, the Add's key, a classical
+# signer refused, the batch all v3).
+id = "trust-writers"
+command = '''cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test ./trust -run '^(TestNewAttestationV2|TestIssueV3)' -race -count=3 -timeout=110s'''
+
+[[criteria]]
+# The application's writers, one named test each (state table of the plan): W-1 creation, W-2 creation refuses a
+# classical signer, W-3 take-over genesis, W-4 every issue path v3, W-5 classical signer refused, W-6 attestation v2;
+# and the Ask admission's Add carries exactly the proven key (internal/invite).
+id = "app-writers"
+command = '''timeout -k 10 200 ./scripts/heavy.sh go test ./internal/app ./internal/invite -run '^(TestCreateWritesHybridGenesis|TestCreateRefusesClassicalSigner|TestTakeOverGenesisIsHybrid|TestHybridWiringIssuesOnlyV3|TestHybridWiringRefusesAClassicalSigner|TestHybridWiringAttestsV2|TestTakeOverOfAClassicalHistoryStartsAHybridProject|TestClassicalWiringStillAttestsV1|TestAskAdmissionAddCarriesTheProvenKey|TestJoinV2HybridProject)$' -race -count=3 -timeout=190s'''
+
+[[criteria]]
+# W-7: create -> invite -> join -> change roles (single ops and a batch) -> attest -> restart, over real nodes (the
+# runtime's own p2p nodes), then the bytes of both project folders read from disk: every stored op version 3 with a
+# composite signature, every attestation held version 2, the reloaded list hybrid and equal to the live one.
+id = "end-to-end"
+command = '''timeout -k 10 240 ./scripts/heavy.sh go test ./internal/app -run '^TestHybridProjectEndToEnd$' -race -count=1 -timeout=230s'''
+
+[[criteria]]
+# Mutants of internal/app/pq1d2c2a.mutants.toml, each killed by its named test failing in its own `go test -json`
+# events (a build failure or a timeout is no catch). The copy is the repository at its root without .git, node_modules,
+# frontend, .task, bin and gates AT THE ROOT ONLY: internal/sidecar/bin is embedded and must stay (owner's go,
+# 2026-12-07). The protocol module is nested in the tree, so its mutants run from the copy's protocol/.
+#   W1 classical genesis at creation            -> TestCreateWritesHybridGenesis
+#   W2 classical genesis at take-over           -> TestTakeOverGenesisIsHybrid
+#   W3 a hybrid op signed classically           -> TestIssueV3EveryKind
+#   W4 an Add without its key                   -> TestIssueV3AddCarriesKey
+#   W5 a Redeem's Add with another key          -> TestJoinV2HybridProject
+#   W6 an Ask's Add without its key             -> TestAskAdmissionAddCarriesTheProvenKey
+#   W7 one half of the composite omitted        -> TestHybridWiringIssuesOnlyV3
+#   W8 a version 1 attestation written          -> TestHybridWiringAttestsV2
+#   W9 a batch signed by a classical view       -> TestIssueV3EveryKind
+#   W10 a classical list gets a v2 attestation (flipped branch) -> TestClassicalWiringStillAttestsV1
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2c2a
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+P = lambda test: ("protocol", "./trust", test, 70)
+A = lambda test, pkg="./internal/app": (".", pkg, test, 90)
+want = {"W1": A("TestCreateWritesHybridGenesis"), "W2": A("TestTakeOverGenesisIsHybrid"), "W3": P("TestIssueV3EveryKind"),
+        "W4": P("TestIssueV3AddCarriesKey"), "W5": A("TestJoinV2HybridProject"),
+        "W6": A("TestAskAdmissionAddCarriesTheProvenKey", "./internal/invite"), "W7": A("TestHybridWiringIssuesOnlyV3"),
+        "W8": A("TestHybridWiringAttestsV2"), "W9": P("TestIssueV3EveryKind"),
+        "W10": A("TestClassicalWiringStillAttestsV1")}
+path = pathlib.Path("internal/app/pq1d2c2a.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("id") not in want:
+        continue
+    cwd, pkg, test, cap = want[m["id"]]
+    f = m.get("file", "")
+    src = pathlib.Path(f)
+    if not (f.endswith(".go") and not f.endswith("_test.go") and src.is_file()):
+        bad.append(f"{m['id']}: file {f!r} is not an existing non-test .go file")
+        continue
+    text = src.read_text()
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1d2c2a") as d:
+        root = pathlib.Path(d).resolve() / "repo"
+        top = shutil.ignore_patterns(".git", "node_modules", "frontend", ".task", "bin", "gates")  # at the root only
+        shutil.copytree(".", root, symlinks=True, ignore=lambda dd, names: top(dd, names) if pathlib.Path(dd).resolve() == pathlib.Path(".").resolve() else shutil.ignore_patterns(".git", "node_modules")(dd, names))
+        (root / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
+                             cwd=root / cwd, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}", flush=True)
+        elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+            bad.append(f"{m['id']}: {test} did not run (the package does not build)")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d2c2a go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# No regression in what the writers touch and its consumers, on the final tree: the whole protocol module (trust,
+# invite, conformance, vectors), then the application (every open, join, wiring and persist test; the fixtures that
+# created a classical project move to the hybrid creation with the block), the invitation, identity, trust wrappers and
+# transport.
+id = "regression"
+command = '''cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test -count=1 -timeout=110s ./... && cd .. && timeout -k 10 300 ./scripts/heavy.sh go test -count=1 -timeout=290s ./internal/trust/... ./internal/app/... ./internal/invite/... ./internal/identity/... ./internal/project/...'''
+
+[[criteria]]
+# The invitation's network scenarios on the binaries, which now create a hybrid project (2.0.0 path: invite, join, sync
+# of ops and of a v2 attestation, restart), strict, one seed, the machine to itself.
+id = "netsim"
+command = '''set -eu
+timeout -k 10 200 ./scripts/heavy.sh mise run e2e:build
+NETSIM_SCENARIOS="1 2 5" NETSIM_SEEDS=20771 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 440 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh'''
