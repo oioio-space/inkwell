@@ -191,9 +191,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
 - worktree `inkwell-COH1a3` (slice a3, gate drafted, waits for OP1) → COH1a
-- branches `candidate/ed1`, `candidate/ed1b` (`origin`, ED1's GitHub runs; delete once checked) → COH1a
 - run 45601671496 (`main`, `4147534`, `ci-e2e` WebKit red: the palette's warm open over budget on the runner) and worktree `inkwell-ci-fix2` (its diagnosis) → PAL1
-- `candidate/pc1b` (`origin`, `dc55270`): GitHub run of PC1b + WC1 R14 + CI3 /tmp before `main`; delete once `main` is pushed → PC1b
 - `agent-a8b133d4e69426085` (branch `worktree-agent-a8b133d4e69426085`, uncommitted since 2026-11-13: presence, roster colours) → PR1 (its code)
 - `fix-main-ci` (local), `fix-flaky`, `fix-sav03-join3` (former `origin` work) → E2E1 (take up or delete in E2E1)
 - `t11-b4b-files` (`origin`) and `worktree-agent-aa9d45d9e82d80d76` (same head `748bbcf`: project index, file manager, modular types, ADR 0027) → FM1
@@ -202,6 +200,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 - Dependabot PRs #10 (actions) and #11 (go-minor-patch), superseding #8/#9; branch `dep2` (worktree `inkwell-dep2`) applies #10, retains #11 → DEP2
 - Branch `dependabot/go_modules/go-minor-patch-352f8e4fdb` (quic-go 0.64.1 → 0.65.0, wails v3; no open PR, superseded by #13), checked and deleted with DEP2 → DEP2
 - PC1b worktrees `inkwell-pc1b`, `inkwell-pc1b2` and branches `pc1b`, `pc1b2`, `pc1b-held` removed 2026-11-24 (patches, gate evidence and `pc1b-branches.bundle` in `~/inkwell-archive/2026-11-23/`)
+- `candidate/ed1`, `candidate/ed1b` deleted 2026-12-07 (fully in `main`), refs in `~/inkwell-archive/2026-12-07/remote-branches-ed1.bundle`; `candidate/pc1b` already gone from `origin`
 - `candidate/e2e3a` deleted 2026-12-01 once `main` was green (run 46598930939 on `6373b34`), ref in `~/inkwell-archive/2026-11-30/remote-branch-2026-12-01-e2e3a.bundle`
 - Measurement branches of UX1-0b2 deleted 2026-12-01 once `main` was green (run 46587212012 on `4ca4bdc`): `candidate/ux10b2`, `-2`, `-3`, refs kept in `~/inkwell-archive/2026-11-30/remote-branches-2026-12-01-ux10b2.bundle`
 - Measurement branches deleted 2026-12-01 once `main` was green (`candidate/ux10b`, `candidate/ux10b-2`, `candidate/ci3f`, `candidate/ci3f-2`, `candidate/ci3g`, `probe/mise-1`): refs kept in `~/inkwell-archive/2026-11-30/remote-branches-2026-12-01.bundle`
