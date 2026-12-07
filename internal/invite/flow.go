@@ -1,12 +1,16 @@
 package invite
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -16,7 +20,9 @@ import (
 
 	"github.com/oioio-space/inkwell/internal/identity"
 	"github.com/oioio-space/inkwell/internal/transport"
+	framing "github.com/oioio-space/inkwell/internal/transport/frame"
 	"github.com/oioio-space/inkwell/internal/trust"
+	limits "github.com/oioio-space/inkwell/protocol"
 	p "github.com/oioio-space/inkwell/protocol/invite"
 )
 
@@ -129,6 +135,9 @@ type HostConfig struct {
 	// Lang is the language ("fr" or "en") of the fingerprints shown.
 	Lang    string
 	SelfKey ed25519.PublicKey
+	// SelfBoundKey is this device's ML-DSA-65 public key: the key a hybrid list binds to it, which the tickets of a
+	// hybrid list pin (spec §8.3). It is required for a hybrid list.
+	SelfBoundKey []byte
 }
 
 // Host is the side of a device that takes people in: it issues tickets, serves
@@ -161,6 +170,8 @@ type Host struct {
 	welcomed map[string]time.Time
 	// declined is, per device key, when its Ask was last declined (rule IV-4).
 	declined map[string]time.Time
+	// budgets is, per member device key, its Welcome budget on a hybrid list (IV-8 version 2).
+	budgets map[string]*p.Budget
 	// builds counts the encodings of a Welcome (a test observes it).
 	builds atomic.Int64
 	// cached is the Welcome of the list when it held cachedLen ops: the list only grows, so its length names it.
@@ -168,6 +179,10 @@ type Host struct {
 	cachedLen int
 	cacheMu   sync.Mutex
 	mu        sync.Mutex
+	// pin is the SHA-256 of cfg.SelfBoundKey, which the tickets of a hybrid list pin.
+	pin [32]byte
+	// hybrid: the list is hybrid, and the host serves /inkwell/lobby/2.0.0 only (spec §8.9.7).
+	hybrid bool
 }
 
 // NewHost returns the host of the project of cfg.List.
@@ -178,25 +193,30 @@ func NewHost(cfg HostConfig) *Host {
 	return &Host{
 		cfg: cfg, asks: make(map[int]*pendingAsk), deciding: make(chan struct{}, 1),
 		queued: make(map[string]uint64), welcomed: make(map[string]time.Time), declined: make(map[string]time.Time),
+		budgets: make(map[string]*p.Budget), hybrid: trust.Hybrid(cfg.List), pin: sha256.Sum256(cfg.SelfBoundKey),
 	}
 }
 
-// Invite issues a ticket for the role, valid for [TicketTTL]. A non-nil person
-// makes it a ticket for another device of that person. Only an admin can issue
-// a ticket ([trust.ErrNotAdmin] otherwise).
-func (h *Host) Invite(role trust.Role, person *trust.Hash) (Ticket, error) {
+// Hybrid reports whether the host's list is hybrid: it then serves /inkwell/lobby/2.0.0 only, and its tickets are of
+// version 2; otherwise /inkwell/lobby/1.0.0 only, with tickets of version 1 (spec §8.9.7).
+func (h *Host) Hybrid() bool { return h.hybrid }
+
+// Invite issues a ticket for the role, valid for [TicketTTL]: of version 2, pinning this device's ML-DSA-65 key, for
+// a hybrid list, of version 1 otherwise (spec §8.3). A non-nil person makes it a ticket for another device of that
+// person. Only an admin can issue a ticket ([trust.ErrNotAdmin] otherwise).
+func (h *Host) Invite(role trust.Role, person *trust.Hash) (AnyTicket, error) {
 	if h.cfg.List.Role(h.cfg.SelfKey) != trust.RoleAdmin {
-		return Ticket{}, fmt.Errorf("invite: %w", trust.ErrNotAdmin)
+		return AnyTicket{}, fmt.Errorf("invite: %w", trust.ErrNotAdmin)
 	}
 	if !role.Valid() {
-		return Ticket{}, fmt.Errorf("invite: role %d: %w", role, ErrMalformed)
+		return AnyTicket{}, fmt.Errorf("invite: role %d: %w", role, ErrMalformed)
 	}
 	if person != nil && !slices.ContainsFunc(h.cfg.List.Members(), func(m trust.Member) bool { return m.Person == *person }) {
-		return Ticket{}, ErrUnknownPerson
+		return AnyTicket{}, ErrUnknownPerson
 	}
 	addrs := slices.Clone(h.cfg.Addrs())
 	if len(addrs) == 0 {
-		return Ticket{}, ErrNoAddress
+		return AnyTicket{}, ErrNoAddress
 	}
 	t := Ticket{
 		Project: h.cfg.List.Project(),
@@ -206,7 +226,7 @@ func (h *Host) Invite(role trust.Role, person *trust.Hash) (Ticket, error) {
 		Person:  person,
 	}
 	if _, err := rand.Read(t.Secret[:]); err != nil {
-		return Ticket{}, fmt.Errorf("invite: random secret: %w", err)
+		return AnyTicket{}, fmt.Errorf("invite: random secret: %w", err)
 	}
 	now := h.cfg.Now()
 	t.Expires = now.Add(TicketTTL).Truncate(time.Second).UTC()
@@ -215,16 +235,20 @@ func (h *Host) Invite(role trust.Role, person *trust.Hash) (Ticket, error) {
 	h.purgeLocked(now)
 	if len(h.tickets) >= maxTickets {
 		h.mu.Unlock()
-		return Ticket{}, ErrTooMany
+		return AnyTicket{}, ErrTooMany
 	}
 	h.tickets = append(h.tickets, t)
 	h.mu.Unlock()
 	h.opened()
-	return t, nil
+	out := AnyTicket{Ticket: t}
+	if h.hybrid {
+		out.Pin = new(h.pin)
+	}
+	return out, nil
 }
 
 // Cancel withdraws the ticket t, if it is still outstanding.
-func (h *Host) Cancel(t Ticket) {
+func (h *Host) Cancel(t AnyTicket) {
 	h.mu.Lock()
 	h.tickets = slices.DeleteFunc(h.tickets, func(o Ticket) bool {
 		return subtle.ConstantTimeCompare(o.Secret[:], t.Secret[:]) == 1
@@ -236,7 +260,7 @@ func (h *Host) Cancel(t Ticket) {
 // Outstanding reports whether t can still be redeemed here: the host holds it and it has not
 // expired. A redeemed, cancelled or expired ticket is not outstanding. The secret is compared
 // with every ticket, in constant time.
-func (h *Host) Outstanding(t Ticket) bool {
+func (h *Host) Outstanding(t AnyTicket) bool {
 	now := h.cfg.Now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -346,30 +370,116 @@ func (h *Host) purgeLocked(now time.Time) {
 	h.tickets = slices.DeleteFunc(h.tickets, func(t Ticket) bool { return t.Expired(now) })
 }
 
-// Serve answers one lobby request from peer from, for p2p.Node.HandleLobby, by
-// the rules of spec §8.2 ([p.Decide]). It returns false to give no answer at
-// all (the stream is reset): for a request that does not decode, for Hello and
-// a stranger's Ask while the host is not visible, for a request superseded by
-// a newer one of the same device, for a second Welcome to one peer within
-// [p.WelcomeInterval], and when ctx (the stream) ends while a request waits.
+// Serve answers one lobby request of version 1.0.0 from peer from, for
+// p2p.Node.HandleLobby, by the rules of spec §8.2 ([p.Decide]). It returns
+// false to give no answer at all (the stream is reset): for a request that does
+// not decode, for Hello and a stranger's Ask while the host is not visible, for
+// a request superseded by a newer one of the same device, for a second Welcome
+// to one peer within [p.WelcomeInterval], when ctx (the stream) ends while a
+// request waits, and for every request to the host of a hybrid list, which
+// serves /inkwell/lobby/2.0.0 only (spec §8.9.7).
 func (h *Host) Serve(ctx context.Context, from transport.PeerID, req []byte) ([]byte, bool) {
+	if h.hybrid {
+		return nil, false
+	}
 	r, err := DecodeRequest(req)
 	if err != nil {
 		return nil, false
 	}
-	read := h.cfg.Now()
+	rq := request{from: from, name: r.Name, read: h.cfg.Now()}
 	switch r.Kind {
 	case KindHello:
-		if p.Decide(p.Situation{Stage: p.StageHello, Visible: h.Visible()}).Answer != p.AnswerHello {
+		return h.hello()
+	case KindAsk:
+		key, ok := h.requester(from)
+		if !ok {
 			return nil, false
 		}
-		return Reply{Kind: ReplyHello, Machine: h.cfg.Machine, Title: genesis(h.cfg.List.Since(nil)).Name}.Encode(), true
-	case KindAsk:
-		return h.ask(ctx, from, r.Name, read)
+		rq.key, rq.fp = key, identity.Fingerprint(key, h.cfg.Lang)
+		return h.replyV1(h.ask(ctx, rq))
 	case KindRedeem:
-		return h.redeem(ctx, from, r, read)
+		key, ok := h.requester(from)
+		if !ok {
+			return refuse(ReasonInvalid), true
+		}
+		rq.key = key
+		return h.replyV1(h.redeem(ctx, rq, r.Project, r.Secret))
 	}
 	return nil, false
+}
+
+// ServeV2 answers one lobby request of version 2.0.0 from peer from, for p2p.Node.HandleLobbyV2, by the rules of spec
+// §8.9: proven is the ML-DSA-65 key proven on the stream's connection, the only key an Add may carry (§8.9.2); the
+// answer is written to w, a Welcome streamed op by op under the delays of §8.9.5 and, for a member, its byte budget
+// (IV-8 version 2). It returns false to reset the stream: in the cases of [Host.Serve], for a request that names
+// another key than the proven one or a member whose link is not proven under its bound key, for a member whose budget
+// does not hold the Welcome, for a write past its deadline, and for every request to the host of a classical list.
+func (h *Host) ServeV2(ctx context.Context, from transport.PeerID, proven, req []byte, w transport.LobbyReply) bool {
+	if !h.hybrid {
+		return false
+	}
+	r, err := p.DecodeRequestV2(req)
+	if err != nil {
+		return false
+	}
+	if r.Kind == KindHello {
+		b, ok := h.hello()
+		return ok && h.writeSmall(w, b)
+	}
+	key, ok := h.requester(from)
+	if !ok {
+		return r.Kind == KindRedeem && h.writeSmall(w, refuse(ReasonInvalid))
+	}
+	bound, err := r.BindIn(h.cfg.List, key, proven) // §8.9.2, before IV-1 to IV-4
+	if err != nil || bound == nil {
+		return false
+	}
+	rq := request{from: from, name: r.Name, read: h.cfg.Now(), key: key, bound: bound}
+	var o outcome
+	switch r.Kind {
+	case KindAsk:
+		rq.fp = identity.FingerprintV2(key, bound, h.cfg.Lang)
+		o = h.ask(ctx, rq)
+	case KindRedeem:
+		o = h.redeem(ctx, rq, r.Project, r.Secret)
+	default:
+		return false
+	}
+	return h.sendV2(w, o)
+}
+
+// request is one lobby request being decided.
+type request struct {
+	read time.Time
+	from transport.PeerID
+	name string
+	// key is the requester's authenticated identity.
+	key ed25519.PublicKey
+	// bound is, on 2.0.0, the ML-DSA-65 key proven on the link, which its Add carries; nil on 1.0.0.
+	bound []byte
+	// fp is the fingerprint an Ask shows.
+	fp [4]string
+}
+
+// v2 reports whether r came on /inkwell/lobby/2.0.0.
+func (r request) v2() bool { return r.bound != nil }
+
+// outcome is how a request ends: d's answer, with, on 1.0.0, the encoded Welcome, and on 2.0.0 the Welcome to stream
+// and its reservation in the requester's budget.
+type outcome struct {
+	key     ed25519.PublicKey
+	welcome []byte
+	v2      *p.WelcomeV2
+	grant   *p.Grant
+	d       p.Decision
+}
+
+// hello is the answer to Hello: who this host is, while it is visible; no answer otherwise.
+func (h *Host) hello() ([]byte, bool) {
+	if p.Decide(p.Situation{Stage: p.StageHello, Visible: h.Visible()}).Answer != p.AnswerHello {
+		return nil, false
+	}
+	return Reply{Kind: ReplyHello, Machine: h.cfg.Machine, Title: genesis(h.cfg.List.Since(nil)).Name}.Encode(), true
 }
 
 func refuse(why Reason) []byte { return Reply{Kind: ReplyRefused, Reason: why}.Encode() }
@@ -380,16 +490,12 @@ func (h *Host) requester(from transport.PeerID) (ed25519.PublicKey, bool) {
 	return key, err == nil && identity.ValidatePublicKey(key) == nil
 }
 
-// redeem handles a Redeem request read at read.
-func (h *Host) redeem(ctx context.Context, from transport.PeerID, r Request, read time.Time) ([]byte, bool) {
-	key, ok := h.requester(from)
-	if !ok {
-		return refuse(ReasonInvalid), true
-	}
-	return h.decide(ctx, key, p.StageRedeem, read, func(s *p.Situation) (trust.Op, *Ticket) {
-		t, held := h.ticket(r.Project, r.Secret)
+// redeem decides a Redeem request of the ticket (project, secret).
+func (h *Host) redeem(ctx context.Context, rq request, project trust.ProjectID, secret [16]byte) outcome {
+	return h.decide(ctx, rq, p.StageRedeem, rq.read, func(s *p.Situation) (trust.Op, *Ticket) {
+		t, held := h.ticket(project, secret)
 		s.Ticket = held
-		return trust.Op{Kind: trust.OpAdd, Subject: key, Role: t.Role, Name: identity.CleanName(r.Name), Person: personOf(t.Person)}, &t
+		return trust.Op{Kind: trust.OpAdd, Subject: rq.key, Role: t.Role, Name: identity.CleanName(rq.name), Person: personOf(t.Person), Key: rq.bound}, &t
 	})
 }
 
@@ -428,29 +534,25 @@ func (h *Host) consume(secret [16]byte) {
 	h.mu.Unlock()
 }
 
-// ask handles an Ask request read at read: a member's is decided at once (IV-2), a stranger's waits for a person.
-func (h *Host) ask(ctx context.Context, from transport.PeerID, name string, read time.Time) ([]byte, bool) {
-	key, ok := h.requester(from)
-	if !ok {
-		return nil, false
+// ask decides an Ask request: a member's at once (IV-2), a stranger's once a person answered.
+func (h *Host) ask(ctx context.Context, rq request) outcome {
+	add := trust.Op{Kind: trust.OpAdd, Subject: rq.key, Name: identity.CleanName(rq.name), Key: rq.bound}
+	if h.cfg.List.Role(rq.key) > 0 {
+		return h.decide(ctx, rq, p.StageAsk, rq.read, func(*p.Situation) (trust.Op, *Ticket) { return add, nil })
 	}
-	add := trust.Op{Kind: trust.OpAdd, Subject: key, Name: identity.CleanName(name)}
-	if h.cfg.List.Role(key) > 0 {
-		return h.decide(ctx, key, p.StageAsk, read, func(*p.Situation) (trust.Op, *Ticket) { return add, nil })
-	}
-	a, d := h.addAsk(from, key, name)
+	a, d := h.addAsk(rq)
 	if a == nil {
-		return h.reply(key, d, nil)
+		return outcome{key: rq.key, d: d}
 	}
 	ans := h.await(ctx, a)
 	if ans.end != p.EndAccept {
 		d := p.Decide(p.Situation{Stage: p.StageAnswer, End: ans.end})
 		if ans.end == p.EndDecline || ans.end == p.EndTimeout { // a judgement on this device, not the window's end
-			h.rememberDecline(key)
+			h.rememberDecline(rq.key)
 		}
-		return h.reply(key, d, nil)
+		return outcome{key: rq.key, d: d}
 	}
-	return h.decide(ctx, key, p.StageAnswer, h.cfg.Now(), func(s *p.Situation) (trust.Op, *Ticket) {
+	return h.decide(ctx, rq, p.StageAnswer, h.cfg.Now(), func(s *p.Situation) (trust.Op, *Ticket) {
 		s.End = p.EndAccept
 		op := add
 		op.Role = ans.role
@@ -519,13 +621,12 @@ func (h *Host) rememberDecline(key ed25519.PublicKey) {
 
 // addAsk registers a stranger's waiting request when [p.Decide] says so, and
 // returns it; otherwise it returns nil and the decision.
-func (h *Host) addAsk(from transport.PeerID, key ed25519.PublicKey, name string) (*pendingAsk, p.Decision) {
-	fp := identity.Fingerprint(key, h.cfg.Lang)
+func (h *Host) addAsk(rq request) (*pendingAsk, p.Decision) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.cfg.Now()
 	s := p.Situation{Stage: p.StageAsk, Visible: now.Before(h.visible)}
-	if at, ok := h.declined[string(key)]; s.Visible && ok && now.Sub(at) < AskTimeout {
+	if at, ok := h.declined[string(rq.key)]; s.Visible && ok && now.Sub(at) < AskTimeout {
 		// Declined less than T_ask ago, and that answer was lost: the same answer, the people not asked again (IV-4).
 		return nil, p.Decide(p.Situation{Stage: p.StageAnswer, End: p.EndDecline})
 	}
@@ -534,7 +635,7 @@ func (h *Host) addAsk(from transport.PeerID, key ed25519.PublicKey, name string)
 		s.Waiting = p.WaitingFull
 	default:
 		for _, a := range h.asks {
-			if a.Peer == from {
+			if a.Peer == rq.from {
 				s.Waiting = p.WaitingSamePeer
 			}
 		}
@@ -545,19 +646,22 @@ func (h *Host) addAsk(from transport.PeerID, key ed25519.PublicKey, name string)
 	}
 	h.nextID++
 	a := &pendingAsk{
-		ID: h.nextID, Peer: from, Name: identity.CleanName(name), Fingerprint: strings.Join(fp[:], " · "),
+		ID: h.nextID, Peer: rq.from, Name: identity.CleanName(rq.name), Fingerprint: strings.Join(rq.fp[:], " · "),
 		answer: make(chan answer, 1),
 	}
 	h.asks[a.ID] = a
 	return a, d
 }
 
-// decide decides, under the admission lock, the request of key at stage, read (an Ask: accepted) at since (rule
-// IV-3). prepare completes the situation (the ticket) and returns the Add to sign and the ticket it consumes.
-func (h *Host) decide(ctx context.Context, key ed25519.PublicKey, stage p.Stage, since time.Time, prepare func(*p.Situation) (trust.Op, *Ticket)) ([]byte, bool) {
+// decide decides, under the admission lock, the request rq at stage, read (an Ask: accepted) at since (rule IV-3).
+// prepare completes the situation (the ticket) and returns the Add to sign and the ticket it consumes. On 2.0.0 the
+// Welcome is a stream whose bounds the sealed list keeps (§8.9.1), and a member's is reserved in its budget before
+// anything changes (IV-8 version 2, §8.9.5): a budget that does not hold it ends the request without an answer.
+func (h *Host) decide(ctx context.Context, rq request, stage p.Stage, since time.Time, prepare func(*p.Situation) (trust.Op, *Ticket)) outcome {
+	key := rq.key
 	release, ok := h.lock(ctx, key)
 	if !ok {
-		return nil, false // superseded, or the stream ended first
+		return outcome{key: key} // superseded, or the stream ended first
 	}
 	defer release()
 	now := h.cfg.Now()
@@ -565,14 +669,19 @@ func (h *Host) decide(ctx context.Context, key ed25519.PublicKey, stage p.Stage,
 		Stage: stage, Member: h.cfg.List.Role(key) > 0, Visible: h.Visible(), SignOK: true,
 		Elapsed: now.Sub(since), SinceWelcome: -1,
 	}
-	h.mu.Lock()
-	if last, ok := h.welcomed[string(key)]; ok {
-		s.SinceWelcome = now.Sub(last)
+	if !rq.v2() { // IV-8 version 1; version 2 is the budget below
+		h.mu.Lock()
+		if last, ok := h.welcomed[string(key)]; ok {
+			s.SinceWelcome = now.Sub(last)
+		}
+		h.mu.Unlock()
 	}
-	h.mu.Unlock()
 	tmpl, t := prepare(&s)
 	var welcome []byte
-	if p.SizeMatters(s) { // no list is encoded for a request refused before any size (review finding 1)
+	switch {
+	case rq.v2():
+		s.FitsNow, s.Fits = true, true
+	case p.SizeMatters(s): // no list is encoded for a request refused before any size (review finding 1)
 		welcome = h.welcome()
 		s.FitsNow, s.Fits = len(welcome) <= MaxReply, fitsAdd(welcome)
 	}
@@ -583,7 +692,7 @@ func (h *Host) decide(ctx context.Context, key ed25519.PublicKey, stage p.Stage,
 			switch {
 			case !h.cfg.Now().Before(deadline):
 				return ErrLate
-			case !fitsAdd(h.welcome()): // the list grew from elsewhere since the decision (review finding 2)
+			case !rq.v2() && !fitsAdd(h.welcome()): // the list grew from elsewhere since the decision (review finding 2)
 				return errNoRoom
 			}
 			return nil
@@ -595,9 +704,21 @@ func (h *Host) decide(ctx context.Context, key ed25519.PublicKey, stage p.Stage,
 		case err != nil:
 			s.SignOK = false
 			d = p.Decide(s)
-		default:
+		case !rq.v2():
 			welcome = h.welcome()
 		}
+	}
+	o := outcome{key: key, d: d, welcome: welcome}
+	if rq.v2() && d.Answer == p.AnswerWelcome {
+		w, err := p.NewWelcomeV2(h.cfg.List)
+		if err != nil {
+			return outcome{key: key}
+		}
+		g, ok := h.budgetOf(key).Reserve(h.cfg.Now(), w.Total(), d.Sign)
+		if !ok {
+			return outcome{key: key} // reset without an answer, nothing changed (§8.9.5)
+		}
+		o.v2, o.grant = &w, g
 	}
 	if d.Consume { // with the Add signed, or a member's Welcome (IV-2): the ticket has served
 		h.consume(t.Secret)
@@ -605,7 +726,21 @@ func (h *Host) decide(ctx context.Context, key ed25519.PublicKey, stage p.Stage,
 		// the requester is one now.
 		defer h.opened()
 	}
-	return h.reply(key, d, welcome)
+	return o
+}
+
+// budgetOf returns the Welcome budget of the member device key (IV-8 version 2), full when first asked for: a host
+// that restarts starts full (§8.9.5). There is one per device that was ever given a Welcome, at most one per member
+// the list ever had.
+func (h *Host) budgetOf(key ed25519.PublicKey) *p.Budget {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b, ok := h.budgets[string(key)]
+	if !ok {
+		b = new(p.Budget)
+		h.budgets[string(key)] = b
+	}
+	return b
 }
 
 // errNoRoom says that the Welcome would not fit with one more op.
@@ -655,25 +790,55 @@ func (h *Host) lock(ctx context.Context, key ed25519.PublicKey) (release func(),
 	return func() { <-h.deciding }, ok
 }
 
-// reply encodes the answer of d to key; welcome is the Welcome of the current list.
-func (h *Host) reply(key ed25519.PublicKey, d p.Decision, welcome []byte) ([]byte, bool) {
-	switch d.Answer {
+// replyV1 encodes the answer of o on 1.0.0; o.welcome is the Welcome of the current list.
+func (h *Host) replyV1(o outcome) ([]byte, bool) {
+	switch o.d.Answer {
 	case p.AnswerRefused:
-		return refuse(d.Reason), true
+		return refuse(o.d.Reason), true
 	case p.AnswerWelcome:
-		if len(welcome) > MaxReply { // the list grew while this request was decided: never send an oversize Welcome
+		if len(o.welcome) > MaxReply { // the list grew while this request was decided: never send an oversize Welcome
 			return refuse(ReasonTooLarge), true
 		}
-		if !d.Sign { // IV-8 bounds the Welcomes a member can ask again; an admission's is given once
+		if !o.d.Sign { // IV-8 bounds the Welcomes a member can ask again; an admission's is given once
 			now := h.cfg.Now()
 			h.mu.Lock()
 			maps.DeleteFunc(h.welcomed, func(_ string, at time.Time) bool { return now.Sub(at) >= WelcomeInterval })
-			h.welcomed[string(key)] = now
+			h.welcomed[string(o.key)] = now
 			h.mu.Unlock()
 		}
-		return welcome, true
+		return o.welcome, true
 	}
 	return nil, false
+}
+
+// sendV2 writes the answer of o on 2.0.0: a Refused, or the Welcome streamed op by op, each write under the
+// deadline of §8.9.5 ([p.WelcomeDeadline]: D_obj after the last whole object, and the body's total from the header);
+// the bytes it did not write go back to the budget. It returns false to reset the stream.
+func (h *Host) sendV2(w transport.LobbyReply, o outcome) bool {
+	switch o.d.Answer {
+	case p.AnswerRefused:
+		return h.writeSmall(w, refuse(o.d.Reason))
+	case p.AnswerWelcome:
+		_ = w.SetWriteDeadline(h.cfg.Now().Add(limits.LobbyWelcomeObjectTimeout)) // the header is one object
+		var header time.Time
+		written, err := o.v2.Send(w, func(total int) {
+			now := h.cfg.Now()
+			if header.IsZero() {
+				header = now
+			}
+			_ = w.SetWriteDeadline(p.WelcomeDeadline(header, now, total))
+		})
+		o.grant.End(h.cfg.Now(), written)
+		return err == nil
+	}
+	return false
+}
+
+// writeSmall writes a one-object answer (Hello, Refused) on 2.0.0, within D_obj.
+func (h *Host) writeSmall(w transport.LobbyReply, b []byte) bool {
+	_ = w.SetWriteDeadline(h.cfg.Now().Add(limits.LobbyWelcomeObjectTimeout))
+	_, err := w.Write(b)
+	return err == nil
 }
 
 // genesis returns the genesis op among ops, or the zero op if there is none.
@@ -686,23 +851,41 @@ func genesis(ops []trust.Op) trust.Op {
 
 func isGenesis(op trust.Op) bool { return op.Kind == trust.OpGenesis }
 
-// Lobby is how a would-be member talks to a host it is connected to; it is
-// implemented by p2p.Node.
+// Lobby is how a would-be member talks to a host it is connected to, on /inkwell/lobby/1.0.0; it is implemented by
+// p2p.Node.
 type Lobby interface {
 	AskLobby(ctx context.Context, to transport.PeerID, req []byte) ([]byte, error)
 }
 
+// LobbyCaller opens a lobby stream to a connected host, offering versions in order (spec §8.9.7), and runs exchange on
+// the version the host chose; a host that serves none of them gives [transport.ErrLobbyVersion]. It is implemented by
+// p2p.Node.
+type LobbyCaller interface {
+	CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error
+}
+
 // Joiner is the side of a device that wants to join a project.
 type Joiner struct {
-	// Lobby reaches the host.
+	// Lobby reaches the host on 1.0.0, for a ticket v1.
 	Lobby Lobby
+	// Caller reaches the host on the version it serves: 2.0.0 for a ticket v2, 2.0.0 or 1.0.0 without a ticket (Hello,
+	// Ask).
+	Caller LobbyCaller
 	// KeyOf returns the key of a peer identity.
 	KeyOf func(transport.PeerID) (ed25519.PublicKey, error)
+	// Now returns the current time, which the delays of a streamed Welcome count on; the default is [time.Now].
+	Now func() time.Time
 	// Name is how this device wants to be called.
 	Name string
 	// Self is this device's key.
 	Self ed25519.PublicKey
+	// Key is this device's ML-DSA-65 public key, which its request on 2.0.0 carries and its admission must bind.
+	Key []byte
 }
+
+// ErrHostNeedsUpdate is returned when the host serves another version of the lobby than the one the invitation
+// needs: it runs another version of inkwell (spec §8.9.7). It is not worth another attempt.
+var ErrHostNeedsUpdate = errors.New("invite: the host must update inkwell")
 
 // Joined is a project this device was admitted to, verified.
 type Joined struct {
@@ -720,46 +903,59 @@ type Hello struct {
 	Machine, Title string
 }
 
-// Hello asks the connected host who it is. A host that is not visible does
-// not answer, which is an error here.
+// both are the versions offered without a ticket, 2.0.0 first (spec §8.9.7).
+var both = []transport.LobbyVersion{transport.LobbyV2, transport.LobbyV1}
+
+// Hello asks the connected host who it is, on the lobby version it serves. A host that is not visible does not
+// answer, which is an error here.
 func (j Joiner) Hello(ctx context.Context, host transport.PeerID) (Hello, error) {
-	rep, err := j.exchange(ctx, host, Request{Kind: KindHello})
+	res, err := j.call(ctx, host, both, Request{Kind: KindHello}, nil)
 	if err != nil {
 		return Hello{}, err
 	}
-	if rep.Kind != ReplyHello {
+	if res.reply.Kind != ReplyHello {
 		return Hello{}, fmt.Errorf("%w: unexpected reply", ErrMalformed)
 	}
-	return Hello{Machine: identity.CleanName(rep.Machine), Title: identity.CleanName(rep.Title)}, nil
+	return Hello{Machine: identity.CleanName(res.reply.Machine), Title: identity.CleanName(res.reply.Title)}, nil
 }
 
 // Redeem presents ticket t to its host, which must be connected, and checks
 // what comes back: the member list must lead from the project's genesis (the
 // project of the ticket) to a membership of this device, with the host as
-// admin. now is when the request was first sent: a retry (rule IV-5) sends the
-// same request, which the host answers even past the ticket's expiry once this
-// device is a member (rule IV-2).
-func (j Joiner) Redeem(ctx context.Context, t Ticket, now time.Time) (*Joined, error) {
+// admin. A ticket v2 goes on /inkwell/lobby/2.0.0 only, never falling back to
+// 1.0.0 (spec §8.3), and its Welcome must admit this device under its own key
+// (§8.9.3). now is when the request was first sent: a retry (rule IV-5) sends
+// the same request, which the host answers even past the ticket's expiry once
+// this device is a member (rule IV-2).
+func (j Joiner) Redeem(ctx context.Context, t AnyTicket, now time.Time) (*Joined, error) {
 	if t.Expired(now) {
 		return nil, ErrExpired
 	}
-	rep, err := j.exchange(ctx, t.Host, Request{Kind: KindRedeem, Project: t.Project, Secret: t.Secret, Name: j.Name})
+	req := Request{Kind: KindRedeem, Project: t.Project, Secret: t.Secret, Name: j.Name}
+	if t.Pin != nil {
+		res, err := j.call(ctx, t.Host, []transport.LobbyVersion{transport.LobbyV2}, req, &t.Project)
+		if err != nil {
+			return nil, err
+		}
+		return j.joined(res, t.Host, &t.Project, t.Person)
+	}
+	rep, err := j.exchange(ctx, t.Host, req)
 	if err != nil {
 		return nil, err
 	}
 	return j.verify(rep, t.Host, &t.Project, t.Person)
 }
 
-// Ask asks the connected host to let this device join, and waits for a person
-// of the project to answer. The project is not known in advance, so it is
-// only checked to be coherent: the host's own genesis certifies it, and the
-// person who accepted compared fingerprints.
+// Ask asks the connected host to let this device join, on the lobby version it
+// serves, and waits for a person of the project to answer. The project is not
+// known in advance, so it is only checked to be coherent: the host's own genesis
+// certifies it, and the person who accepted compared fingerprints.
 func (j Joiner) Ask(ctx context.Context, host transport.PeerID) (*Joined, error) {
-	rep, err := j.exchange(ctx, host, Request{Kind: KindAsk, Name: j.Name})
+	res, err := j.call(ctx, host, both, Request{Kind: KindAsk, Name: j.Name}, nil)
 	if err != nil {
 		return nil, err
 	}
-	return j.verify(rep, host, nil, nil)
+	return j.joined(res, host, nil, nil)
 }
 
 func (j Joiner) exchange(ctx context.Context, host transport.PeerID, req Request) (Reply, error) {
@@ -767,6 +963,11 @@ func (j Joiner) exchange(ctx context.Context, host transport.PeerID, req Request
 	if err != nil {
 		return Reply{}, fmt.Errorf("invite: asking %s: %w: %w", host, ErrNoAnswer, err)
 	}
+	return decodeAnswer(b)
+}
+
+// decodeAnswer decodes a reply that is not a Welcome of 2.0.0; a Refused is a [*RefusedError].
+func decodeAnswer(b []byte) (Reply, error) {
 	rep, err := DecodeReply(b)
 	if err != nil {
 		return Reply{}, err
@@ -777,17 +978,122 @@ func (j Joiner) exchange(ctx context.Context, host transport.PeerID, req Request
 	return rep, nil
 }
 
-// verify checks a Welcome and builds the member list from it.
+// answerOf is what a lobby exchange gave: a reply, or on 2.0.0 the list of a Welcome, verified as it arrived.
+type answerOf struct {
+	list  *trust.List
+	reply Reply
+}
+
+// call sends req to host, offering versions, and reads its answer on the version the host chose: on 1.0.0 one reply
+// frame; on 2.0.0 the request carries this device's key and the answer is read from its first byte, a Welcome
+// verified as it arrives (§8.9.3) against project (nil for an Ask). ctx's deadline, the attempt's (IV-5, IV-7), bounds
+// the exchange until the answer's first byte, the header (§8.9.1); the body then runs under its own delays (§8.9.5),
+// and only a cancellation of ctx stops it. A failure of the transport or a delay is [ErrNoAnswer] (IV-5 tries again);
+// a Welcome that does not verify is final ([ErrBadProject], « invitation non valable »), and so is a host of another
+// version ([ErrHostNeedsUpdate]).
+func (j Joiner) call(ctx context.Context, host transport.PeerID, versions []transport.LobbyVersion, req Request, project *trust.ProjectID) (answerOf, error) {
+	var answered atomic.Bool
+	cctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() {
+		if !answered.Load() || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			cancel()
+		}
+	})
+	defer stop()
+	var res answerOf
+	var final error // a verdict on the answer, not a failure of the transport
+	err := j.Caller.CallLobby(cctx, host, versions, func(v transport.LobbyVersion, s transport.LobbyStream) error {
+		if v == transport.LobbyV1 {
+			if err := framing.Write(s, req.Encode()); err != nil {
+				return err
+			}
+			b, err := framing.Read(s, MaxReply)
+			if err != nil {
+				return err
+			}
+			answered.Store(true)
+			res.reply, final = decodeAnswer(b)
+			return final
+		}
+		if err := framing.Write(s, p.RequestV2{Request: req, Key: j.Key}.Encode()); err != nil {
+			return err
+		}
+		var kind [1]byte
+		if _, err := io.ReadFull(s, kind[:]); err != nil {
+			return err
+		}
+		answered.Store(true)
+		var terr error
+		res, final, terr = j.readV2(s, kind[0], project)
+		return cmp.Or(terr, final)
+	})
+	switch {
+	case final != nil:
+		return answerOf{}, final
+	case errors.Is(err, transport.ErrLobbyVersion):
+		return answerOf{}, fmt.Errorf("%w: %w", ErrHostNeedsUpdate, err)
+	case err != nil:
+		return answerOf{}, fmt.Errorf("invite: asking %s: %w: %w", host, ErrNoAnswer, err)
+	}
+	return res, nil
+}
+
+// readV2 reads the rest of a 2.0.0 answer whose first byte is kind: a Welcome verified as it arrives, each read under
+// the deadline of §8.9.5, or a one-object reply that ends with the stream. It returns the answer, or a verdict on it
+// (wrapped in [ErrBadProject], or a [*RefusedError]), or a failure of the stream (a delay, a reset, a lost link).
+func (j Joiner) readV2(s transport.LobbyStream, kind byte, project *trust.ProjectID) (res answerOf, verdict, failure error) {
+	now := cmpNow(j.Now)
+	if kind != byte(ReplyWelcome) {
+		_ = s.SetReadDeadline(now().Add(limits.LobbyWelcomeObjectTimeout))
+		rest, err := io.ReadAll(io.LimitReader(s, MaxReply+1))
+		if err != nil {
+			return answerOf{}, nil, err
+		}
+		if len(rest)+1 > MaxReply { // include the kind byte read before this body
+			return answerOf{}, fmt.Errorf("%w: reply exceeds %d bytes", ErrMalformed, MaxReply), nil
+		}
+		rep, err := decodeAnswer(append([]byte{kind}, rest...))
+		return answerOf{reply: rep}, err, nil
+	}
+	var header time.Time
+	l, err := p.ReadWelcomeV2(io.MultiReader(bytes.NewReader([]byte{kind}), s), p.Joiner{Project: project, Public: j.Self, Key: j.Key}, func(total int) {
+		t := now()
+		if header.IsZero() {
+			header = t
+		}
+		_ = s.SetReadDeadline(p.WelcomeDeadline(header, t, total))
+	})
+	if _, bad := errors.AsType[*p.WelcomeError](err); bad {
+		return answerOf{}, fmt.Errorf("%w: %w", ErrBadProject, err), nil
+	}
+	if err != nil {
+		return answerOf{}, nil, err
+	}
+	return answerOf{list: l}, nil, nil
+}
+
+// cmpNow is now, or [time.Now] when nil.
+func cmpNow(now func() time.Time) func() time.Time {
+	if now == nil {
+		return time.Now
+	}
+	return now
+}
+
+// joined checks the answer of an admission on either version: a Welcome of 1.0.0 is verified here; one of 2.0.0 was
+// verified as it arrived, and the host must be one of its admins, as on 1.0.0.
+func (j Joiner) joined(res answerOf, host transport.PeerID, project *trust.ProjectID, person *trust.Hash) (*Joined, error) {
+	if res.list == nil {
+		return j.verify(res.reply, host, project, person)
+	}
+	return j.check(res.list, host, person)
+}
+
+// verify checks a Welcome of 1.0.0 and builds the member list from it.
 func (j Joiner) verify(rep Reply, host transport.PeerID, project *trust.ProjectID, person *trust.Hash) (*Joined, error) {
 	if rep.Kind != ReplyWelcome {
 		return nil, fmt.Errorf("%w: unexpected reply", ErrMalformed)
-	}
-	hostKey, err := j.KeyOf(host)
-	if err != nil {
-		return nil, fmt.Errorf("invite: host key: %w", err)
-	}
-	if err := identity.ValidatePublicKey(hostKey); err != nil {
-		return nil, err
 	}
 	i := slices.IndexFunc(rep.Ops, isGenesis)
 	if i < 0 {
@@ -807,6 +1113,21 @@ func (j Joiner) verify(rep Reply, host transport.PeerID, project *trust.ProjectI
 		return nil, fmt.Errorf("%w: incomplete or repeated ops", ErrBadProject)
 	case rep.RootURL != genesis.RootURL:
 		return nil, fmt.Errorf("%w: root url", ErrBadProject)
+	}
+	return j.check(list, host, person)
+}
+
+// check ends the verification of a list this device was admitted to, on either version: the host is one of its
+// admins, this device a member, of the ticket's person when the ticket names one.
+func (j Joiner) check(list *trust.List, host transport.PeerID, person *trust.Hash) (*Joined, error) {
+	hostKey, err := j.KeyOf(host)
+	if err != nil {
+		return nil, fmt.Errorf("invite: host key: %w", err)
+	}
+	if err := identity.ValidatePublicKey(hostKey); err != nil {
+		return nil, err
+	}
+	switch {
 	case list.Role(hostKey) != trust.RoleAdmin:
 		return nil, fmt.Errorf("%w: the host is not an admin", ErrBadProject)
 	case list.Role(j.Self) == 0:
@@ -814,11 +1135,11 @@ func (j Joiner) verify(rep Reply, host transport.PeerID, project *trust.ProjectI
 	}
 	if person != nil {
 		ok := slices.ContainsFunc(list.Members(), func(m trust.Member) bool {
-			return m.Person == *person && string(m.Pub) == string(j.Self)
+			return m.Person == *person && bytes.Equal(m.Pub, j.Self)
 		})
 		if !ok {
 			return nil, fmt.Errorf("%w: wrong person", ErrBadProject)
 		}
 	}
-	return &Joined{List: list, Host: host, RootURL: genesis.RootURL}, nil
+	return &Joined{List: list, Host: host, RootURL: genesis(list.Since(nil)).RootURL}, nil
 }

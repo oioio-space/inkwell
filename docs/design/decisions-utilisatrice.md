@@ -339,3 +339,6 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   test qui plante sur un client parti ; go-libp2p : fenêtres de réception QUIC de PU1c ; blake3/bao : extraction de
   plage partielle) partent en contributions (correctif, test, texte) ; chacune est relue avant envoi et la liste de ce
   qui est parti est donnée à l'utilisatrice. Remplace « préparer, ne jamais envoyer » du 2026-12-04 pour ces envois.
+- **2026-12-07, 00:42 — Correction d'une porte figée (PQ1d2b2b).** Sa copie du dépôt pour les mutants perdait
+  `internal/sidecar/bin`, ce qui rendait trois mutants impossibles à tuer ; l'utilisatrice approuve la correction (le
+  dossier `bin` exclu à la racine seulement), sans rien assouplir.

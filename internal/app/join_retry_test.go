@@ -68,7 +68,9 @@ func TestJoinRetriesAfterLostWelcome(t *testing.T) {
 }
 
 // windowNode is a lobby node that records each window and each lobby attempt. Its first attempt fails at once as a
-// reset stream; the next ones get no answer.
+// reset stream; the next ones get no answer, and record when their attempt's deadline ended them: the joiner bounds
+// the wait for an answer's first byte by the attempt's deadline (spec §8.9.1), then lets a 2.0.0 body run under its
+// own delays, so the deadline shows as the instant the stream is given up, not as a deadline of its context.
 type windowNode struct {
 	mu       sync.Mutex
 	windows  []openWindow
@@ -87,11 +89,28 @@ func (f *windowNode) Addrs() []string         { return nil }
 func (f *windowNode) Connect(context.Context, transport.PeerID, []string) error {
 	return nil
 }
-func (f *windowNode) Peers() []transport.PeerID    { return nil }
-func (f *windowNode) HandleLobby(p2p.LobbyHandler) {}
-func (f *windowNode) Nearby() []p2p.Nearby         { return nil }
-func (f *windowNode) Drop(transport.PeerID)        {}
-func (f *windowNode) Hangup(transport.PeerID)      {}
+func (f *windowNode) Peers() []transport.PeerID        { return nil }
+func (f *windowNode) HandleLobby(p2p.LobbyHandler)     {}
+func (f *windowNode) HandleLobbyV2(p2p.LobbyV2Handler) {}
+
+func (f *windowNode) CallLobby(ctx context.Context, _ transport.PeerID, _ []transport.LobbyVersion, _ func(transport.LobbyVersion, transport.LobbyStream) error) error {
+	f.mu.Lock()
+	i := len(f.attempts)
+	f.attempts = append(f.attempts, attempt{sent: time.Now()})
+	f.mu.Unlock()
+	if i == 0 {
+		time.Sleep(time.Second)
+		return errors.New("stream reset")
+	}
+	<-ctx.Done()
+	f.mu.Lock()
+	f.attempts[i].deadline = time.Now()
+	f.mu.Unlock()
+	return ctx.Err()
+}
+func (f *windowNode) Nearby() []p2p.Nearby    { return nil }
+func (f *windowNode) Drop(transport.PeerID)   {}
+func (f *windowNode) Hangup(transport.PeerID) {}
 
 func (f *windowNode) SetOpen(until time.Time) {
 	f.mu.Lock()
@@ -168,9 +187,9 @@ func TestJoinWindowLastsTheRequest(t *testing.T) {
 		if len(node.attempts) != 2 {
 			t.Fatalf("IV-5: %d attempts, want 2 (the second starts at 3 s, a third would start past 150 s)", len(node.attempts))
 		}
-		for i, a := range node.attempts {
+		for i, a := range node.attempts[1:] { // the first fails at once, before its deadline
 			if got := a.deadline.Sub(a.sent); got != invite.Deadline(invite.KindAsk) {
-				t.Errorf("IV-7 join window: attempt %d waits %v from its send, want its own deadline %v", i+1, got, invite.Deadline(invite.KindAsk))
+				t.Errorf("IV-7 join window: attempt %d waits %v from its send, want its own deadline %v", i+2, got, invite.Deadline(invite.KindAsk))
 			}
 		}
 	})

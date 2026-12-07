@@ -37,7 +37,7 @@ func (l *loseFirstReply) AskLobby(ctx context.Context, to transport.PeerID, req 
 
 // admittedThenLost redeems a new ticket as dev, losing its Welcome after the host signed, and returns the ticket, the
 // joiner and the time of the first send.
-func admittedThenLost(t *testing.T, p *project, dev *identity.Device) (invite.Ticket, invite.Joiner, time.Time) {
+func admittedThenLost(t *testing.T, p *project, dev *identity.Device) (invite.AnyTicket, invite.Joiner, time.Time) {
 	t.Helper()
 	ticket, err := p.host.Invite(trust.RoleWriter, nil)
 	if err != nil {
@@ -103,7 +103,7 @@ func serve(t *testing.T, p *project, dev *identity.Device, req invite.Request) (
 	return rep, true
 }
 
-func redeemOf(t invite.Ticket) invite.Request {
+func redeemOf(t invite.AnyTicket) invite.Request {
 	return invite.Request{Kind: invite.KindRedeem, Project: t.Project, Secret: t.Secret, Name: "Bob"}
 }
 

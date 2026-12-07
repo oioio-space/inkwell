@@ -118,3 +118,9 @@ var NextAttempt = p.NextAttempt
 
 // Deadline forwards to the protocol.
 var Deadline = p.Deadline
+
+// RequestV2 is the protocol type of a request on /inkwell/lobby/2.0.0.
+type RequestV2 = p.RequestV2
+
+// ParseTextV2 forwards to the protocol.
+var ParseTextV2 = p.ParseTextV2

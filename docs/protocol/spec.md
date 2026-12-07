@@ -3005,7 +3005,7 @@ réponse  { kind u8 : 1 Hello   (machine str8 ; title str8)
   ligne « salon »). `sigalg` vaut 2 (§3.5) et fixe la taille de `key` : la clé ML-DSA-65 de l'appareil qui rejoint ; 0
   ou 1 : mal formée ; non attribué : mal formée aussi (une clé qu'on ne sait pas lier ne s'inscrit pas). Une requête mal
   formée (kind inconnu, champ tronqué, nom non UTF-8, octet en trop) ferme le flux sans réponse.
-- Hello, Refused : ceux du §8.2. Welcome : un **en-tête** de 7 octets, `1 ≤ n ≤ 1024` (§16, liste scellée) et
+- Hello, Refused : ceux du §8.2 ; en 2.0.0, ces deux réponses sont envoyées sans cadrage et terminent le flux. Welcome : un **en-tête** de 7 octets, `1 ≤ n ≤ 1024` (§16, liste scellée) et
   `n ≤ total ≤ 16 777 216` (16 Mio de données d'ops, hors les longueurs : `MaxWelcomeV2Bytes`), puis les `n` ops v3 de
   la liste dans l'ordre causal, genèse d'abord, chacune précédée de sa longueur, `1 ≤ len ≤ 16 384`
   (`MaxWelcomeV2ObjectBytes`), avec `Σ len = total`. Après la `n`-ième, l'hôte ferme son côté du flux : tout octet de

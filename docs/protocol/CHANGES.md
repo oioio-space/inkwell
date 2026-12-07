@@ -791,6 +791,12 @@ moitié PQ1d2b1 : spécification, modèle et vecteurs avant le code) ; [ADR 0048
 | Le flux Ask n'a pas d'épingle | empreinte v2 sur (identité, clé ML-DSA prouvée sur le lien) comparée par la personne | §8.9.6 |
 | Preuves | `Invitation.tla` : `IV1PQRedeem`, `IV1PQAsk`, `IV1PQByz`, mutants MP1-MP3, MW1-MW3 et six témoins ; vecteurs `lobby2.json` (61 cas, exécuteur indépendant) | §8.9.8, §8.9.9 |
 
+# Bloc PQ1d2b2b : salon 2.0.0 branché sur les listes hybrides, en sommeil jusqu'à PQ1d2c
+
+| Constat | Changement | Où |
+|---|---|---|
+| L'application ne sert pas encore le salon 2.0.0 aux listes hybrides | l'application sert `/inkwell/lobby/2.0.0` pour les listes hybrides ; aucune liste hybride n'est encore créée, le chemin reste dormant jusqu'à PQ1d2c | §8.9.7 |
+
 # Bloc PQ1f2 : la preuve de lien sur chaque connexion, dans `internal/transport/p2p` (2026-12-06, proposé)
 
 Moitié transport de la tranche PQ1f ([ADR 0049](../adr/0049-link-proof.md)) ; le codec pur `protocol/linkproof` vient

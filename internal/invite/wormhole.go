@@ -116,10 +116,10 @@ func (w Wormhole) after(d time.Duration) <-chan time.Time {
 	return time.After(d)
 }
 
-// Offer publishes t and returns the code to give to the other person. done receives one value, nil once the other
+// Offer publishes the text of t, a ticket of either version, and returns the code to give to the other person. done receives one value, nil once the other
 // side has read the ticket, and is then closed; canceling ctx withdraws the offer (done then receives ctx.Err()).
 // Offer returns as soon as the code is known.
-func (w Wormhole) Offer(ctx context.Context, t Ticket) (code string, done <-chan error, err error) {
+func (w Wormhole) Offer(ctx context.Context, t TicketText) (code string, done <-chan error, err error) {
 	ex, err := w.open(ctx, roleHost)
 	if err != nil {
 		return "", nil, err
@@ -150,28 +150,28 @@ func (w Wormhole) Offer(ctx context.Context, t Ticket) (code string, done <-chan
 	return code, out, nil
 }
 
-// Fetch receives the ticket offered with code. It does not check the expiry.
-func (w Wormhole) Fetch(ctx context.Context, code string) (Ticket, error) {
+// Fetch receives the ticket offered with code, of either version (spec §8.4.2). It does not check the expiry.
+func (w Wormhole) Fetch(ctx context.Context, code string) (AnyTicket, error) {
 	code = strings.TrimSpace(code)
 	nameplate, _, err := p.ParseCode(code)
 	if err != nil {
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	// The joiner's own timer (spec §8.4.3): it gives up 30 s after the code was typed, whatever ctx allows.
 	giveUp := w.after(transport.InviteFetchTimeout)
 	ex, err := w.open(ctx, roleJoiner)
 	if err != nil {
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	mbox, err := ex.mb.claim(ctx, nameplate)
 	if err != nil {
 		ex.mb.close()
-		return Ticket{}, fmt.Errorf("invite: wormhole fetch: %w", err)
+		return AnyTicket{}, fmt.Errorf("invite: wormhole fetch: %w", err)
 	}
 	ex.nameplate, ex.mailbox = nameplate, mbox
 	if err := ex.start(ctx, code); err != nil {
 		ex.finish(err)
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	t, err := ex.joiner(ctx, giveUp)
 	ex.finish(err)
@@ -417,7 +417,7 @@ func abortFor(err error) p.AbortReason {
 }
 
 // host runs the host's side after its pake (spec §8.4.3).
-func (ex *exchange) host(ctx context.Context, t Ticket) (err error) {
+func (ex *exchange) host(ctx context.Context, t TicketText) (err error) {
 	sealed := false
 	defer func() {
 		// Before Sealed, an Abort at phase "0"; after it, the host sends nothing more (spec §8.4.3).
@@ -475,7 +475,7 @@ func (ex *exchange) host(ctx context.Context, t Ticket) (err error) {
 }
 
 // joiner runs the joiner's side after its pake (spec §8.4.3).
-func (ex *exchange) joiner(ctx context.Context, giveUp <-chan time.Time) (t Ticket, err error) {
+func (ex *exchange) joiner(ctx context.Context, giveUp <-chan time.Time) (t AnyTicket, err error) {
 	// An Abort goes at phase "1", the joiner's next phase, so only once its version and Key are sent; never in
 	// answer to the host's Abort (spec §8.4.3: nothing after an Abort).
 	sentKey, aborted := false, false
@@ -485,7 +485,7 @@ func (ex *exchange) joiner(ctx context.Context, giveUp <-chan time.Time) (t Tick
 		}
 	}()
 	if err := ex.finishPake(ctx, giveUp); err != nil {
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	newKey := p.GenerateJoinerKey
 	if h := ex.w.hooks; h != nil && h.NewKey != nil {
@@ -493,25 +493,25 @@ func (ex *exchange) joiner(ctx context.Context, giveUp <-chan time.Time) (t Tick
 	}
 	key, err := newKey()
 	if err != nil {
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	ex.w.observe(Observed{Role: ex.role, Side: ex.side, What: "key", Key: key})
 	if err := ex.send(ctx, "version", p.VersionMessage()); err != nil {
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	if err := ex.send(ctx, "0", p.KeyMessage(key.PublicKey())); err != nil {
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	sentKey = true
 	if err := ex.checkVersion(ctx, giveUp); err != nil {
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	msg, err := ex.recvOpen(ctx, "0", giveUp)
 	if err != nil {
 		if errors.Is(err, errBox) {
-			return Ticket{}, fmt.Errorf("%w: phase 0 does not open", ErrMalformed)
+			return AnyTicket{}, fmt.Errorf("%w: phase 0 does not open", ErrMalformed)
 		}
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	if p.IsAbort(msg) {
 		aborted = true
@@ -521,15 +521,15 @@ func (ex *exchange) joiner(ctx context.Context, giveUp <-chan time.Time) (t Tick
 		} else if err == nil {
 			err = fmt.Errorf("%w: the other device refused the exchange", ErrMalformed)
 		}
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
 	tr := p.Transcript(ex.nameplate, ex.peer, ex.side, ex.peerPake, ex.own, key.PublicKey())
 	ex.w.observe(Observed{Role: ex.role, Side: ex.side, What: "transcript", Transcript: tr[:]})
-	t, err = p.OpenSealedTicket(msg, key, tr[:], ex.k)
+	sealed, err := p.OpenSealed(msg, key, tr[:], ex.k)
 	if err != nil {
-		return Ticket{}, err
+		return AnyTicket{}, err
 	}
-	return t, ex.send(ctx, "1", p.DoneMessage())
+	return anyOf(sealed), ex.send(ctx, "1", p.DoneMessage())
 }
 
 // finish closes the mailbox with the mood of err (spec §8.4.3).

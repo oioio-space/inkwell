@@ -18,35 +18,35 @@ import (
 	"github.com/oioio-space/inkwell/internal/trust"
 )
 
-// memCarrier carries tickets in memory, as a code server would.
+// memCarrier carries the texts of tickets in memory, as a code server would.
 type memCarrier struct {
-	tickets map[string]invite.Ticket
+	tickets map[string]string
 	mu      sync.Mutex
 	n       int
 }
 
-func (m *memCarrier) Offer(ctx context.Context, t invite.Ticket) (string, <-chan error, error) {
+func (m *memCarrier) Offer(ctx context.Context, t invite.TicketText) (string, <-chan error, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.n++
 	code := "7-" + strings.Repeat("a", m.n) + "-code"
 	if m.tickets == nil {
-		m.tickets = make(map[string]invite.Ticket)
+		m.tickets = make(map[string]string)
 	}
-	m.tickets[code] = t
+	m.tickets[code] = t.Text()
 	done := make(chan error, 1)
 	go func() { <-ctx.Done(); done <- ctx.Err(); close(done) }()
 	return code, done, nil
 }
 
-func (m *memCarrier) Fetch(_ context.Context, code string) (invite.Ticket, error) {
+func (m *memCarrier) Fetch(_ context.Context, code string) (invite.AnyTicket, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tickets[code]
 	if !ok {
-		return invite.Ticket{}, errors.New("no such code")
+		return invite.AnyTicket{}, errors.New("no such code")
 	}
-	return t, nil
+	return invite.ParseAnyText(t)
 }
 
 // testLANService is an mDNS service name of this test run alone: the tests do

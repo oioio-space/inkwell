@@ -395,6 +395,8 @@ type Node struct {
 	bulk *Bulk
 	// lobby is the handler of lobby requests.
 	lobby atomic.Pointer[LobbyHandler]
+	// lobbyV2 is the handler of lobby requests of version 2.0.0.
+	lobbyV2 atomic.Pointer[LobbyV2Handler]
 	// lan is the mDNS service, if started.
 	lan io.Closer
 	// book holds the addresses the members announced, see Options.Book;
@@ -694,7 +696,6 @@ func (n *Node) startTransport() error {
 	h.SetStreamHandler(ProtocolLinkProof, n.handleLinkProof)
 	h.SetStreamHandler(ProtocolSync, n.held(n.handleStream))
 	h.SetStreamHandler(ProtocolBulk, n.held(n.handleBulkStream))
-	h.SetStreamHandler(ProtocolLobby, n.held(n.handleLobbyStream))
 	n.wg.Go(n.watchPeerEvents)
 	n.wg.Go(n.watchAddressEvents)
 	if s := n.hps.Load(); s != nil {
@@ -797,6 +798,11 @@ func newNodeAdmission() (*admission, error) {
 				StreamsOutbound: bulkStreamsPerDirection,
 			},
 			ProtocolLobby: {
+				Streams:         maxLobbyStreams,
+				StreamsInbound:  maxLobbyStreams,
+				StreamsOutbound: maxLobbyStreams,
+			},
+			ProtocolLobbyV2: {
 				Streams:         maxLobbyStreams,
 				StreamsInbound:  maxLobbyStreams,
 				StreamsOutbound: maxLobbyStreams,

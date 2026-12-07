@@ -5090,7 +5090,7 @@ before = "s.FitsNow, s.Fits = len(welcome) <= MaxReply, fitsAdd(welcome)"
 after = "s.FitsNow, s.Fits = true, true"
 [[mutant.edit]]
 file = "internal/invite/flow.go"
-before = "case !fitsAdd(h.welcome()):"
+before = "case !rq.v2() && !fitsAdd(h.welcome()):"
 after = "case false:"
 
 [[mutant]]
@@ -5150,7 +5150,7 @@ before = "s.FitsNow, s.Fits = len(welcome) <= MaxReply,"
 after = "s.FitsNow, s.Fits = true,"
 [[mutant.edit]]
 file = "internal/invite/flow.go"
-before = "\t\tif len(welcome) > MaxReply { // the list grew while this request was decided: never send an oversize Welcome\n\t\t\treturn refuse(ReasonTooLarge), true\n\t\t}\n"
+before = "\t\tif len(o.welcome) > MaxReply { // the list grew while this request was decided: never send an oversize Welcome\n\t\t\treturn refuse(ReasonTooLarge), true\n\t\t}\n"
 after = ""
 
 # I18N1-a (docs/plans/2026-11-29-i18n1a-core.md §4): one mutant per rule I-1..I-10, I-7 three times (its RTL branch,

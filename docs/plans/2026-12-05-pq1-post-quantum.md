@@ -270,3 +270,5 @@ and the libp2p certificate) is safe only through distinct prefixes (RFC 10073 §
 Ed25519 half never verifies as a v1 signature. A key not bound before a quantum computer exists is lost (its binding
 can be forged): the reason for « as soon as possible ». Breaking: after PQ1b and PQ1e every device and every deployed
 `inkwell-relay` must run the new version together (no published release, so no 12-month window, as in the 1 → 2 change).
+
+2026-12-07 — PQ1d2b2b: the owner approved fixing the frozen gate's mutant copy, which dropped `internal/sidecar/bin` (b4985cc; root-only ignores, nothing relaxed); the same defect in eight other frozen gates is block MUT2.

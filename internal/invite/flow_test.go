@@ -315,7 +315,7 @@ func TestDeviceTicketKeepsPerson(t *testing.T) {
 		t.Fatalf("ParseText(Text()).Person = %v, %v; want %v", parsed.Person, err, mine)
 	}
 	second := testDevice(t)
-	joined, err := p.joiner(second, "portable").Redeem(t.Context(), parsed, p.clock.Now())
+	joined, err := p.joiner(second, "portable").Redeem(t.Context(), invite.AnyTicket{Ticket: parsed}, p.clock.Now())
 	if err != nil {
 		t.Fatalf("Redeem() = %v", err)
 	}

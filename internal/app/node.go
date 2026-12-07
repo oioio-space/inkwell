@@ -218,9 +218,10 @@ func Start(ctx context.Context, home *os.Root, o Options) (*Runtime, error) {
 	if rec, ok := o.Project.PendingJoin(); ok && rec.Project == list.Project().String() {
 		adm.hint(transport.PeerID(rec.Inviter), rec.Addrs)
 	}
+	exp := newExpectations(list)
 	no := netOptions(o.Port)
 	no.Admit, no.LAN, no.LANService, no.Book = adm.Allows, o.LAN, o.LANService, book
-	no.Scope, no.Log = adm.Scope, log
+	no.Scope, no.Log, no.ExpectKey = adm.Scope, log, exp.expect
 	node, err := startNode(ctx, dev, no)
 	if err != nil {
 		return nil, errors.Join(err, store.close(), closeBook())
@@ -241,6 +242,7 @@ func Start(ctx context.Context, home *os.Root, o Options) (*Runtime, error) {
 		c = invite.Wormhole{RendezvousURL: o.RendezvousURL}
 	}
 	inv := newInvites(ctx, node, w, dev, list, store, c, log)
+	inv.exp = exp
 	s := NewSession(node)
 	s.inv = inv
 	// A start that follows a return to this document followed no change of this folder: it has

@@ -133,24 +133,30 @@ func (p *project) config() invite.HostConfig {
 			p.issued.Add(1)
 			return list.IssueWith(dev, tmpl)
 		},
-		KeyOf:   keyOf,
-		Addrs:   func() []string { return []string{"/ip4/127.0.0.1/udp/1/quic-v1/p2p/" + string(peerOf(dev))} },
-		OnOpen:  func(until time.Time) { p.opened.mu.Lock(); p.opened.until = until; p.opened.mu.Unlock() },
-		Now:     p.clock.Now,
-		Self:    peerOf(dev),
-		SelfKey: dev.Public(),
-		Machine: "portable",
-		Lang:    "fr",
+		KeyOf:        keyOf,
+		Addrs:        func() []string { return []string{"/ip4/127.0.0.1/udp/1/quic-v1/p2p/" + string(peerOf(dev))} },
+		OnOpen:       func(until time.Time) { p.opened.mu.Lock(); p.opened.until = until; p.opened.mu.Unlock() },
+		Now:          p.clock.Now,
+		Self:         peerOf(dev),
+		SelfKey:      dev.Public(),
+		SelfBoundKey: dev.MLDSAPublicKey(),
+		Machine:      "portable",
+		Lang:         "fr",
 	}
 }
 
-// direct is a Lobby that calls a host's Serve in-process, as the network would.
+// direct is a Lobby that calls a host's Serve or ServeV2 in-process, as the network would: on 2.0.0 its streams run
+// over a pipe whose deadlines count on clock, and the key proven on the link is proven. serve, if set, answers the
+// 2.0.0 requests instead of the host.
 type direct struct {
-	host *invite.Host
-	from transport.PeerID
+	host   *invite.Host
+	clock  *clock
+	serve  func(ctx context.Context, from transport.PeerID, proven, req []byte, w transport.LobbyReply) bool
+	from   transport.PeerID
+	proven []byte
 }
 
-func (d direct) AskLobby(ctx context.Context, _ transport.PeerID, req []byte) ([]byte, error) {
+func (d *direct) AskLobby(ctx context.Context, _ transport.PeerID, req []byte) ([]byte, error) {
 	b, ok := d.host.Serve(ctx, d.from, req)
 	if !ok {
 		return nil, errors.New("stream reset")
@@ -158,7 +164,8 @@ func (d direct) AskLobby(ctx context.Context, _ transport.PeerID, req []byte) ([
 	return b, nil
 }
 
-// joiner returns the side of dev that talks to p's host.
+// joiner returns the side of dev that talks to p's host, proving dev's own ML-DSA key on the link.
 func (p *project) joiner(dev *identity.Device, name string) invite.Joiner {
-	return invite.Joiner{Lobby: direct{host: p.host, from: peerOf(dev)}, KeyOf: keyOf, Name: name, Self: dev.Public()}
+	d := &direct{host: p.host, from: peerOf(dev), proven: dev.MLDSAPublicKey(), clock: p.clock}
+	return invite.Joiner{Lobby: d, Caller: d, KeyOf: keyOf, Name: name, Self: dev.Public(), Key: dev.MLDSAPublicKey(), Now: p.clock.Now}
 }

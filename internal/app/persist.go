@@ -179,13 +179,20 @@ func (s *opStore) load(signer trust.Signer, title string) (*trust.List, error) {
 }
 
 // buildList applies ops, sorted by hash, to a list of the project whose
-// genesis op is among them.
+// genesis op is among them, of the genesis's kind: a hybrid genesis makes a
+// hybrid list (spec §4.11.3 R-0), which stores version 3 ops only.
 func buildList(ops []trust.Op) (*trust.List, error) {
 	i := slices.IndexFunc(ops, func(o trust.Op) bool { return o.Kind == trust.OpGenesis })
 	if i < 0 {
 		return nil, errors.New("stored trust ops have no genesis")
 	}
-	list := trust.New(trust.ProjectID(ops[i].Hash()))
+	id := trust.ProjectID(ops[i].Hash())
+	var list *trust.List
+	if trust.IsHybridGenesis(ops[i]) {
+		list = trust.NewV3(id)
+	} else {
+		list = trust.New(id)
+	}
 	// Parents first: the Lamport number of an op exceeds those of its parents.
 	slices.SortStableFunc(ops, func(a, b trust.Op) int { return cmp.Compare(a.Lamport, b.Lamport) })
 	if _, err := list.ApplyAll(ops); err != nil {
@@ -239,7 +246,7 @@ func (s *opStore) read(name string) (trust.Op, error) {
 	if err != nil {
 		return trust.Op{}, fmt.Errorf("reading trust op: %w", err)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, trust.MaxOpSize+1))
+	b, err := io.ReadAll(io.LimitReader(f, max(trust.MaxOpSize, trust.MaxOpV3Size)+1)) // an op of either kind (§4.11.1)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

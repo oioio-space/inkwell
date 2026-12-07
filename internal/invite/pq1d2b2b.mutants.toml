@@ -1,0 +1,113 @@
+# PQ1d2b2b Go mutants: each replacement is one realistic compiling defect for the named rule.
+
+[[mutant]]
+id = "H1"
+rule = "§8.9.2: reject a request unless its requester key and proven link key bind in the open list"
+file = "internal/invite/flow.go"
+anchor = "bound, err := r.BindIn(h.cfg.List, key, proven) // §8.9.2, before IV-1 to IV-4"
+replacement = "bound, err := r.BindIn(h.cfg.List, key, key) // §8.9.2, before IV-1 to IV-4"
+
+[[mutant]]
+id = "H2"
+rule = "§8.9.2: an existing member's proven link key equals its bound ML-DSA key"
+file = "internal/invite/flow.go"
+anchor = "bound, err := r.BindIn(h.cfg.List, key, proven) // §8.9.2, before IV-1 to IV-4"
+replacement = "if h.cfg.List.Role(key) > 0 { proven = h.cfg.List.BoundKey(key) }; bound, err := r.BindIn(h.cfg.List, key, proven) // §8.9.2, before IV-1 to IV-4"
+
+[[mutant]]
+id = "H3"
+rule = "§8.9.5: each member Welcome is reserved against its per-member byte budget"
+file = "internal/invite/flow.go"
+anchor = "g, ok := h.budgetOf(key).Reserve(h.cfg.Now(), w.Total(), d.Sign)"
+replacement = "g, ok := h.budgetOf(key).Reserve(h.cfg.Now(), w.Total()*2, d.Sign)"
+
+[[mutant]]
+id = "H4"
+rule = "§8.9.5: an interrupted Welcome refunds every unwritten byte"
+file = "internal/invite/flow.go"
+anchor = "o.grant.End(h.cfg.Now(), written)"
+replacement = "_ = written; o.grant.End(h.cfg.Now(), o.v2.Total())"
+
+[[mutant]]
+id = "H5"
+rule = "§8.9.5: a stalled reader is cut at the current object deadline"
+file = "internal/invite/flow.go"
+anchor = "_ = w.SetWriteDeadline(p.WelcomeDeadline(header, now, total))"
+replacement = "_ = w.SetWriteDeadline(time.Time{})"
+
+[[mutant]]
+id = "J1"
+rule = "§8.9.3: a WelcomeError is a final invalid-project verdict, not a retried transport failure"
+file = "internal/invite/flow.go"
+anchor = "if _, bad := errors.AsType[*p.WelcomeError](err); bad {"
+replacement = "if _, bad := errors.AsType[*p.WelcomeError](err); !bad {"
+
+[[mutant]]
+id = "J2"
+rule = "§8.9.5: a stalled host's Welcome read is bounded by the object deadline"
+file = "internal/invite/flow.go"
+anchor = "_ = s.SetReadDeadline(p.WelcomeDeadline(header, t, total))"
+replacement = "_ = s.SetReadDeadline(time.Time{})"
+
+[[mutant]]
+id = "A1"
+rule = "§8.9.6: the hybrid fingerprint includes the requester's proven ML-DSA key"
+file = "internal/invite/flow.go"
+anchor = "identity.FingerprintV2(key, bound, h.cfg.Lang)"
+replacement = "identity.FingerprintV2(key, nil, h.cfg.Lang)"
+
+[[mutant]]
+id = "V1"
+rule = "§8.9.7: lobby version and ticket format follow whether the host list is hybrid"
+file = "internal/invite/flow.go"
+anchor = "hybrid: trust.Hybrid(cfg.List)"
+replacement = "hybrid: false"
+
+[[mutant]]
+id = "P1"
+rule = "§8.9.2: the transport passes the connection's proven key to the v2 handler"
+file = "internal/transport/p2p/lobby2.go"
+anchor = "return (*h)(ctx, from, proven, req, s)"
+replacement = "return (*h)(ctx, from, nil, req, s)"
+
+[[mutant]]
+id = "P2"
+rule = "§8.9.7: multistream negotiation chooses the highest mutually supported lobby version"
+file = "internal/transport/p2p/lobby2.go"
+anchor = "ids = append(ids, ProtocolLobbyV2)"
+replacement = "ids = append(ids, protocol.ID(\"/inkwell/lobby/unsupported\"))"
+
+[[mutant]]
+id = "X1"
+rule = "§8.8.3 rule 3: link proof must match the key bound to this peer"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "e = n.opts.ExpectKey(name)"
+replacement = "e = linkproof.Expect{KeySHA256: n.opts.ExpectKey(name).KeySHA256}"
+
+[[mutant]]
+id = "X2"
+rule = "§8.8.3 rule 3: link proof must match the ticket's pinned key"
+file = "internal/transport/p2p/linkproof.go"
+anchor = "e = n.opts.ExpectKey(name)"
+replacement = "e = linkproof.Expect{Key: n.opts.ExpectKey(name).Key}"
+
+[[mutant]]
+id = "E1"
+rule = "§8.8.3 rule 3: ExpectKey includes the pin of a join under way"
+file = "internal/app/expect.go"
+anchor = "if pin, ok := e.pins[peer]; ok {"
+replacement = "if pin, ok := e.pins[peer]; ok && peer == \"\" {"
+
+[[mutant]]
+id = "E2"
+rule = "§8.8.3 rule 3: ExpectKey combines the open-list bound key and active ticket pin"
+file = "internal/app/expect.go"
+anchor = "out.Key = e.list.BoundKey(pub)"
+replacement = "out.Key, _ = nil, pub"
+
+[[mutant]]
+id = "L1"
+rule = "§8.9: buildList uses the kind of its genesis, including hybrid genesis"
+file = "internal/app/persist.go"
+anchor = "if trust.IsHybridGenesis(ops[i]) {"
+replacement = "if false {"

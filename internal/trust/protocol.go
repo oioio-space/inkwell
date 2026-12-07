@@ -40,6 +40,9 @@ var New = p.New
 // MaxOpSize is defined by the protocol.
 const MaxOpSize = p.MaxOpSize
 
+// MaxOpV3Size is defined by the protocol.
+const MaxOpV3Size = p.MaxOpV3Size
+
 // MaxPrev is defined by the protocol.
 const MaxPrev = p.MaxPrev
 
@@ -153,3 +156,25 @@ type Sync[P cmp.Ordered] = p.Sync[P]
 
 // NewSync constructs protocol synchronization state.
 func NewSync[P cmp.Ordered](l *List) *Sync[P] { return p.NewSync[P](l) }
+
+// NewV3 forwards to the protocol.
+var NewV3 = p.NewV3
+
+// CompositeSigner is the protocol type.
+type CompositeSigner = p.CompositeSigner
+
+// IsHybridGenesis reports whether g starts a hybrid list (spec §4.11.1): a hybrid list stores it (R-0), and stores no
+// classical op. It verifies g's signature under the key it carries.
+func IsHybridGenesis(g Op) bool {
+	return g.Kind == OpGenesis && p.NewV3(ProjectID(g.Hash())).Apply(g) == nil
+}
+
+// Hybrid reports whether l is a hybrid list (spec §4.11): one whose genesis is hybrid. A list without a genesis is not.
+func Hybrid(l *List) bool {
+	for _, op := range l.Since(nil) {
+		if op.Kind == OpGenesis {
+			return IsHybridGenesis(op)
+		}
+	}
+	return false
+}

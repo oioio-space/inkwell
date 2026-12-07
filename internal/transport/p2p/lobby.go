@@ -39,18 +39,39 @@ const (
 // the connection went (rule IV-4).
 type LobbyHandler func(ctx context.Context, from transport.PeerID, req []byte) (resp []byte, ok bool)
 
-// HandleLobby sets the handler of lobby requests; nil removes it, and the
-// lobby then resets every stream. It may be called at any time.
+// HandleLobby sets the handler of lobby requests of version 1.0.0; nil removes it. The node serves the protocol only
+// while a handler is set: without one, a peer that offers it is told it is not served (multistream-select's `na`), as a
+// host of hybrid lists that serves 2.0.0 only (spec §8.9.7). It may be called at any time.
 func (n *Node) HandleLobby(h LobbyHandler) {
 	if h == nil {
 		n.lobby.Store(nil)
+		n.h.RemoveStreamHandler(ProtocolLobby)
 		return
 	}
 	n.lobby.Store(&h)
+	n.h.SetStreamHandler(ProtocolLobby, n.held(n.handleLobbyStream))
 }
 
-// handleLobbyStream serves one lobby stream.
+// handleLobbyStream serves one lobby stream of version 1.0.0: one request frame, one answer frame.
 func (n *Node) handleLobbyStream(s network.Stream) {
+	n.serveLobby(s, func() bool { return n.lobby.Load() != nil }, func(ctx context.Context, from transport.PeerID, req []byte) bool {
+		h := n.lobby.Load()
+		if h == nil {
+			return false
+		}
+		resp, ok := (*h)(ctx, from, req)
+		if !ok || len(resp) > MaxLobbyResponse {
+			return false
+		}
+		_ = s.SetWriteDeadline(time.Now().Add(writeTimeout))
+		return frame.Write(s, resp) == nil
+	})
+}
+
+// serveLobby serves one lobby stream from a peer the node admits, if has says a handler is set: it reads the request
+// frame, then answer writes the answer; false resets the stream. Once the answer is written, the stream closes when the
+// peer has read it and closed its side, or after writeTimeout.
+func (n *Node) serveLobby(s network.Stream, has func() bool, answer func(ctx context.Context, from transport.PeerID, req []byte) bool) {
 	n.mu.Lock()
 	if n.closed {
 		n.mu.Unlock()
@@ -63,8 +84,7 @@ func (n *Node) handleLobbyStream(s network.Stream) {
 
 	p := s.Conn().RemotePeer()
 	name, ok := peerName(p)
-	h := n.lobby.Load()
-	if !ok || h == nil || !n.admitted(p) {
+	if !ok || !has() || !n.admitted(p) {
 		_ = s.Reset()
 		return
 	}
@@ -88,14 +108,7 @@ func (n *Node) handleLobbyStream(s network.Stream) {
 		_, _ = s.Read(b[:])
 		cancel() // the stream ended: so does the request
 	}()
-	resp, ok := (*h)(ctx, name, req)
-	if !ok || len(resp) > MaxLobbyResponse {
-		_ = s.Reset()
-		<-ended
-		return
-	}
-	_ = s.SetWriteDeadline(time.Now().Add(writeTimeout))
-	if err := frame.Write(s, resp); err != nil {
+	if !answer(ctx, name, req) {
 		_ = s.Reset()
 		<-ended
 		return

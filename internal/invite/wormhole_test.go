@@ -89,20 +89,23 @@ func TestWormholeV2RoundTrip(t *testing.T) {
 	w := invite.Wormhole{RendezvousURL: testServer(t)}
 	ctx, cancel := withTimeout(t)
 	defer cancel()
-	want := sampleTicket()
-	code, done, err := w.Offer(ctx, want)
-	if err != nil {
-		t.Fatalf("Offer() = %v", err)
-	}
-	got, err := w.Fetch(ctx, code)
-	if err != nil {
-		t.Fatalf("Fetch(%q) = %v", code, err)
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("Fetch() mismatch (-want +got):\n%s", diff)
-	}
-	if err := waitDone(t, done); err != nil {
-		t.Errorf("done = %v, want nil once received", err)
+	pin := [32]byte{1, 2, 3}
+	// A ticket v1, and a ticket v2 whose pin travels with it (spec §8.4.2).
+	for _, want := range []invite.AnyTicket{{Ticket: sampleTicket()}, {Ticket: sampleTicket(), Pin: &pin}} {
+		code, done, err := w.Offer(ctx, want)
+		if err != nil {
+			t.Fatalf("Offer() = %v", err)
+		}
+		got, err := w.Fetch(ctx, code)
+		if err != nil {
+			t.Fatalf("Fetch(%q) = %v", code, err)
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("Fetch() mismatch (-want +got):\n%s", diff)
+		}
+		if err := waitDone(t, done); err != nil {
+			t.Errorf("done = %v, want nil once received", err)
+		}
 	}
 }
 
