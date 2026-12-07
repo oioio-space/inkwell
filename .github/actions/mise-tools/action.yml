@@ -29,7 +29,7 @@ runs:
       with:
         path: ~/.local/share/mise
         key: mise-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.name }}-${{ hashFiles('mise.toml', 'mise.lock') }}
-    - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+    - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       with:
         cache: false
         install: false
@@ -41,7 +41,7 @@ runs:
       # The tool list is split into words on purpose.
       run: scripts/mise-install-ci.sh $MISE_INSTALL_ARGS
     - name: Export mise's environment
-      uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       with:
         cache: false
         install: false

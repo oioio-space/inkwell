@@ -122,6 +122,7 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | W98 | 2026-12-07 | Utiliser Orca à 100 % et continuer le projet avec toutes ses possibilités | bloc ORC1 (`PROGRESS.md`) ; `docs/plans/2026-12-07-orc1-orca-method.md` ; `CLAUDE.md` « Orca » | 🔨 méthode écrite, automatisations créées ; reste : appliquer aux blocs suivants, bilan avant R1 |
 | W99 | 2026-12-07 | Crédit OpenRouter payant utilisable, mais quelques centimes seulement et quand c'est vraiment nécessaire ; sinon les modèles gratuits | `docs/plans/2026-11-12-method-v2.md` « Paid budget » ; `CLAUDE.md` « Routage des modèles » | ✅ règle écrite le 2026-12-07 ; précisée le même jour : 0,50 $ par point de revue reste autorisé, d'ordinaire quelques centimes |
 | W100 | 2026-12-07 | Pas besoin des listes classiques : personne n'a encore utilisé l'application | bloc PQ1d2c2b (`PROGRESS.md`, fusion de PQ1d2c2b et PQ1d2c3) ; `docs/plans/2026-12-07-pq1d2c-switch.md` | ✅ fait le 2026-12-07 (PQ1d2c2b, porte verte) |
+| W101 | 2026-12-07 | Regarder et traiter dès que possible les deux PR Dependabot du dépôt (#12, #14) | bloc DEP4 (`PROGRESS.md`) ; `docs/plans/2026-11-22-dep1.md` § DEP4 ; Wails 3.1.0 laissé à WAILS1 | ✅ fait le 2026-12-07 (DEP4s et DEP4p, portes vertes) ; PR fermées après le push |
 | W13 | 2026-10-25 | Noter toutes les demandes pour les reprendre | ce registre | ✅ |
 
 ## Réseau, droits, sécurité
