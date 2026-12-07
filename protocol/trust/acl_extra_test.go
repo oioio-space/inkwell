@@ -45,11 +45,11 @@ func TestACL08DemotionRevokesAttestations(t *testing.T) {
 // on: the members it holds keep their roles and their attestations verify.
 func TestACL09FrozenListKeepsVerifying(t *testing.T) {
 	a, w := newSigner(1), newSigner(2)
-	l := project(t, a)
-	mustIssue(t, l, a, OpAdd, w, RoleWriter)
-	if err := chain(t, l, a, maxOps); !errors.Is(err, ErrTooManyOps) {
+	// The project of a with w added as a writer, filled to the bound by a (built once, see sealed).
+	if err := sealed().err; !errors.Is(err, ErrTooManyOps) {
 		t.Fatalf("filling the list: %v", err)
 	}
+	l := sealedCopy()
 	if !l.Sealed() {
 		t.Fatal("the list is not frozen")
 	}

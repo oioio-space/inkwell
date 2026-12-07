@@ -223,12 +223,10 @@ func TestSuspend(t *testing.T) {
 	})
 
 	t.Run("ACL-14 a batch that would seal the list is refused whole", func(t *testing.T) {
-		l := project(t, a)
-		mustIssue(t, l, a, OpAdd, b, RoleWriter)
+		// The project of a with b a writer and a chain by a (built once, see sealed), up to the last two places but
+		// one, then c added as a writer in the last but one.
+		l := sealedPrefix(maxOps - 3)
 		mustIssue(t, l, a, OpAdd, c, RoleWriter)
-		if err := chain(t, l, a, maxOps-2-l.Len()); err != nil {
-			t.Fatal(err)
-		}
 		if l.Len() != maxOps-2 {
 			t.Fatalf("Len() = %d, want %d", l.Len(), maxOps-2)
 		}

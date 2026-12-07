@@ -41,11 +41,7 @@ func TestSyncOutOfOrderIsNotAPeerError(t *testing.T) {
 }
 
 func TestSyncChunksLargeBatches(t *testing.T) {
-	a := newSigner(1)
-	l := project(t, a)
-	if err := chain(t, l, a, 600); err != nil {
-		t.Fatal(err)
-	}
+	l := sealedPrefix(601) // the genesis, a writer added, then a chain of 599 ops by the creator.
 	msgs := chunk("p", l.Since(nil))
 	if len(msgs) < 2 {
 		t.Fatalf("chunk produced %d messages, want several", len(msgs))
@@ -155,10 +151,9 @@ func TestSyncHaveBudgetPerTick(t *testing.T) {
 }
 
 func TestSyncSealedDoesNotAnnounce(t *testing.T) {
-	a := newSigner(1)
-	l := project(t, a)
-	if err := chain(t, l, a, maxOps-1); err != nil || !l.Sealed() {
-		t.Fatalf("chain = %v, Sealed() = %v", err, l.Sealed())
+	l := sealedCopy() // the list of one creator and one writer, filled to the bound by the creator.
+	if !l.Sealed() {
+		t.Fatal("Sealed() = false")
 	}
 	s := NewSync[transport.PeerID](l)
 	if out := s.OnPeerUp("p"); len(out) != 0 {

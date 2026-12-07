@@ -184,3 +184,34 @@ func deliver(l *List, ops []Op) {
 		}
 	}
 }
+
+// TestAdminAtMatchesTheFullScan: adminAt answers as the scan of every op of surv and self (the ≺-latest one that i sees
+// is a grant), whatever the order of surv, self being in ≺ order as decide builds it; the scan of self from its end that
+// stops at the first op seen is the same answer at a cost of one test per op instead of one per earlier op.
+func TestAdminAtMatchesTheFullScan(t *testing.T) {
+	keys := testKeys()
+	rapid.Check(t, func(rt *rapid.T) {
+		list, _ := genList(rt, keys)
+		v := list.current()
+		n := len(v.nodes)
+		draw := func(label string) []int {
+			return rapid.SliceOfNDistinct(rapid.IntRange(0, n-1), 0, n, func(i int) int { return i }).Draw(rt, label)
+		}
+		surv, self := draw("surv"), draw("self")
+		slices.Sort(self)
+		for i := range n {
+			last := -1
+			for _, group := range [][]int{surv, self} {
+				for _, j := range group {
+					if v.anc[i].has(j) {
+						last = max(last, j)
+					}
+				}
+			}
+			want := last >= 0 && v.nodes[last].grant()
+			if got := v.adminAt(i, surv, self); got != want {
+				rt.Fatalf("adminAt(%d, %v, %v) = %v, want %v", i, surv, self, got, want)
+			}
+		}
+	})
+}

@@ -73,10 +73,10 @@ func TestSyncAnnouncesFrontier(t *testing.T) {
 		t.Errorf("announcement = kind %d, %d hashes, %v; want a Have with the frontier", kind, len(have), err)
 	}
 
-	sealed := project(t, a)
-	if err := chain(t, sealed, a, maxOps+1); !errors.Is(err, ErrTooManyOps) {
+	if err := sealed().err; !errors.Is(err, ErrTooManyOps) {
 		t.Fatalf("sealing the list: %v", err)
 	}
+	sealed := sealedCopy()
 	s = NewSync[string](sealed)
 	if out := s.OnPeerUp("p"); len(out) != 0 {
 		t.Errorf("a sealed list announced itself: %d messages", len(out))

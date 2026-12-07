@@ -391,6 +391,11 @@ func TestAttestation(t *testing.T) {
 // bypasses Issue, which folds on every call.
 func chain(t testing.TB, l *List, s CompositeSigner, n int) error {
 	t.Helper()
+	return extend(l, s, n)
+}
+
+// extend is [chain] without a test: n SetRole ops by s, each following the previous one.
+func extend(l *List, s CompositeSigner, n int) error {
 	for range n {
 		f := l.Frontier()
 		op := Op{
@@ -406,15 +411,14 @@ func chain(t testing.TB, l *List, s CompositeSigner, n int) error {
 }
 
 func TestTooManyOps(t *testing.T) {
-	a := newSigner(1)
-	l := project(t, a)
-	if err := chain(t, l, a, maxOps+1); !errors.Is(err, ErrTooManyOps) {
-		t.Errorf("filling the list ended with %v, want ErrTooManyOps", err)
+	f := sealed()
+	if !errors.Is(f.err, ErrTooManyOps) {
+		t.Errorf("filling the list ended with %v, want ErrTooManyOps", f.err)
 	}
-	if l.Len() != maxOps {
-		t.Errorf("Len() = %d, want %d", l.Len(), maxOps)
+	if f.list.Len() != maxOps {
+		t.Errorf("Len() = %d, want %d", f.list.Len(), maxOps)
 	}
-	if !l.Sealed() {
+	if !f.list.Sealed() {
 		t.Error("Sealed() = false, want true")
 	}
 }

@@ -341,11 +341,18 @@ func (s *sweep) decide(h *rankHeap, y string, cand, surv []int) {
 // sees is a grant.
 func (v *view) adminAt(i int, surv, self []int) bool {
 	last := -1
-	for _, l := range [][]int{surv, self} {
-		for _, j := range l {
-			if v.anc[i].has(j) {
-				last = max(last, j)
-			}
+	for _, j := range surv {
+		if v.anc[i].has(j) {
+			last = max(last, j)
+		}
+	}
+	// self is in ≺ order (decide appends the ops of one key as it visits them in that order), so the ≺-latest of them
+	// that i sees is the first one found from the end: a chain of one key's ops costs one test per op, not one per
+	// op before it.
+	for _, j := range slices.Backward(self) {
+		if v.anc[i].has(j) {
+			last = max(last, j)
+			break
 		}
 	}
 	return last >= 0 && v.nodes[last].grant()
