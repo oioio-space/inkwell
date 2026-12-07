@@ -359,3 +359,6 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   l'interface de chacun, pour que les deux côtés voient toujours les mêmes mots. Et la comparaison va dans les deux
   sens : l'invité vérifie aussi les quatre mots de l'hôte (bloc PQ1d2c6), contre un faux hôte qui afficherait le même
   titre sur le réseau local.
+- **2026-12-07, 15:37 — Les quatre mots toujours en anglais.** Remplace « le français » de la décision de 15:30 :
+  « Je préfère l'anglais pour les 4 mots quoi qu'il arrive pour éviter les problèmes de clavier. » Une seule langue,
+  l'anglais (sans accents), des deux côtés, quelle que soit la langue de l'interface.
