@@ -199,7 +199,6 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 - `t11-test-review-ts` (StrykerJS tooling, unfinished) → QA1 (W16)
 - `si1b` (`60fa7a2`): SI1b is on `main` (`0752872`), to delete after checking nothing in it is missing from `main` → INV1
 - Dependabot PRs #10 (actions) and #11 (go-minor-patch), superseding #8/#9; branch `dep2` (worktree `inkwell-dep2`) applies #10, retains #11 → DEP2
-- Dependabot PRs #12 (`dependabot/github_actions/actions-79b22c72eb`, `jdx/mise-action` 5.2.9 → 5.4.0) and #14 (`dependabot/go_modules/go-minor-patch-1ce542258a`), plus the branches left by closed, superseded PRs: `dependabot/go_modules/go-minor-patch-73eca9942e` (#13), `dependabot/go_modules/go-minor-patch-033ee89897` and `dependabot/github_actions/actions-d2ddb3a63f` (deleted when DEP4 closes the PRs) → DEP4
 - Branch `dependabot/go_modules/go-minor-patch-352f8e4fdb` (quic-go 0.64.1 → 0.65.0, wails v3; no open PR, superseded by #13), checked and deleted with DEP2 → DEP2
 - PC1b worktrees `inkwell-pc1b`, `inkwell-pc1b2` and branches `pc1b`, `pc1b2`, `pc1b-held` removed 2026-11-24 (patches, gate evidence and `pc1b-branches.bundle` in `~/inkwell-archive/2026-11-23/`)
 - `candidate/e2e3a` deleted 2026-12-01 once `main` was green (run 46598930939 on `6373b34`), ref in `~/inkwell-archive/2026-11-30/remote-branch-2026-12-01-e2e3a.bundle`
