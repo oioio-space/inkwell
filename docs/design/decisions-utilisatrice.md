@@ -354,3 +354,8 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   (copiée d'une ancienne porte sans mesurer), a été coupée sur le quatrième paquet ; elle prend environ 25 min. Avec
   40 min, la porte dépassait le plafond de 45 min d'un bloc standard : l'utilisatrice choisit de redécouper, DEP4s (tout
   sauf la mesure) et DEP4p (la mesure seule, 40 min), sans retirer aucune preuve.
+- **2026-12-07, 15:30 — Quatre mots : une langue commune fixe, et une vérification dans les deux sens.** Les quatre mots
+  comparés à l'entrée d'une personne restent dans une seule langue, le français, quelle que soit la langue de
+  l'interface de chacun, pour que les deux côtés voient toujours les mêmes mots. Et la comparaison va dans les deux
+  sens : l'invité vérifie aussi les quatre mots de l'hôte (bloc PQ1d2c6), contre un faux hôte qui afficherait le même
+  titre sur le réseau local.
