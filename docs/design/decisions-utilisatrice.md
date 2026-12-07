@@ -365,3 +365,6 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
 - **2026-12-07, 19:50 — PQ1d2c4br remplace la porte PQ1d2c4b.** Mêmes critères sauf `ask-e2e` : son filtre `^ASK-1`
   ne sélectionnait aucun test (Playwright préfixe le titre), et WebKit ne tourne pas sur l'hôte Fedora ; le test à deux
   instances passe par `mise run e2e:webkit` (l'image de la CI) et exige exactement un test réussi.
+- **2026-12-07, 21:35 — CI3lr remplace la porte CI3l.** Mêmes critères sauf `reuse` : le contrôle de complétude
+  surveille seulement la suite mise en cache (dépendances préparées avant, non surveillées) et ignore les dossiers
+  d'outils de session `.claude` et `.remember` ; toute autre lecture non déclarée le fait échouer.

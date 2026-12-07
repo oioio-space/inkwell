@@ -1,0 +1,115 @@
+# CI3lr supersedes gates/CI3l.toml on the owner's word (2026-12-07, 21:35): identical criteria but `reuse`.
+# CI3l's `reuse` found a real defect: Vitest suites read protocol/vectors/*.json and docs files outside frontend/,
+# which the cache did not declare. It could not pass, though, for two reasons that are not defects of the cache:
+# - it watched fe:check's dependency tasks too, and fe:bindings parses every Go package of cmd/inkwell, whose output
+#   (frontend/bindings) is already hashed;
+# - it saw the reads of the integrator's own session tools (.claude/, .remember/).
+# The new `reuse` runs the dependencies first, then watches only the cached suite (`mise run --skip-deps fe:check`),
+# ignoring those two tool folders. Any other undeclared read still fails it.
+# Frozen acceptance for CI3l (light, tooling; owner's question of 2026-12-07, W102; plan
+# docs/plans/2026-12-07-ci3l-suite-cache.md): `mise run fe:check` reuses its verdict when the SHA-256 of every input it
+# reads is unchanged, and only then. `scripts/suite_cache.py` keys, stores (exit 0 only, 7-day life) and replays;
+# INKWELL_TEST_NO_CACHE=1 (set by gate.py) bypasses it.
+#
+# Red on main for the right reason: scripts/suite_cache.py and its tests do not exist, fe:check never reuses.
+# Defect classes (method v2 rule 16): a false reuse (an input class missing from the key: `classes`, and inputs not
+# declared at all: `complete`), a stored failure or a broken bypass (`unit`), no reuse at all (`reuse`).
+# The interface the criteria use: `suite_cache.py inputs fe-check` (one repository-relative path per line),
+# `suite_cache.py lookup fe-check` (exit 0 on a hit, 1 on a miss), INKWELL_SUITE_CACHE_DIR (the store; default under
+# ~/.cache/inkwell). gate.py sets INKWELL_TEST_NO_CACHE=1, so the criteria that need the cache unset it explicitly and
+# use their own empty store.
+# Caps: 60 + 900 + 120 + 60 + 60 = 1200 s <= 1200 s (rule G-1). No nested gate.
+raw_results = ["gates/CI3lr/*", "gates/CI3l/*", "docs/plans/2026-12-07-ci3l-suite-cache.md"]
+max_minutes = 20
+
+[[criteria]]
+# Named unit tests, each run and passed: a failed suite is never stored, the bypass skips lookup and store, an expired
+# verdict is a miss, the key changes with each of its parts.
+id = "unit"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import re, subprocess, sys
+want = ["test_failure_is_never_stored", "test_bypass_neither_reads_nor_stores", "test_expired_verdict_is_a_miss",
+        "test_key_changes_with_each_part"]
+p = subprocess.run(["./scripts/heavy.sh", "python3", "-m", "unittest", "-v", "scripts/suite_cache_test.py"],
+                   capture_output=True, text=True)
+out = p.stdout + p.stderr
+if p.returncode:
+    sys.exit(f"unittest exit {p.returncode}:\n{out[-3000:]}")
+missing = [t for t in want if not re.search(rf"^{t} \(.*\) \.\.\. ok$", out, re.M)]
+sys.exit(f"named tests absent or not ok: {missing}" if missing else 0)
+PY'''
+
+[[criteria]]
+# One real run on an empty store, its dependencies (fe:install, fe:bindings) prepared first and not watched; the suite
+# itself is watched with inotify: every repository file it opens (outside node_modules, .git, .task, gates and the
+# session tool folders .claude and .remember) is a declared input; the run stores its verdict; a second run on the
+# unchanged tree reuses it, says so, and takes under 30 s.
+id = "reuse"
+command = '''timeout -k 10 900 bash -c 'set -euo pipefail
+ev=.task/CI3l; rm -rf "$ev"; mkdir -p "$ev/store"
+export INKWELL_SUITE_CACHE_DIR="$PWD/$ev/store"; unset INKWELL_TEST_NO_CACHE
+mise run fe:install > "$ev/deps.log" 2>&1 && mise run fe:bindings >> "$ev/deps.log" 2>&1 || { tail -20 "$ev/deps.log"; exit 1; }
+inotifywait -m -r -q -e open --format "%w%f" --exclude "/(node_modules|\.git|\.task|gates|\.cache|\.claude|\.remember)(/|$)" . > "$ev/opened.txt" 2>/dev/null &
+w=$!; sleep 2
+mise run --skip-deps fe:check > "$ev/first.log" 2>&1 || { kill $w; tail -40 "$ev/first.log"; exit 1; }
+kill $w; wait $w 2>/dev/null || true
+python3 scripts/suite_cache.py inputs fe-check > "$ev/inputs.txt"
+python3 -I - "$ev" <<"PY"
+import pathlib, sys
+ev = pathlib.Path(sys.argv[1]); root = pathlib.Path.cwd()
+inputs = {l.strip() for l in (ev / "inputs.txt").read_text().splitlines() if l.strip()}
+opened = set()
+for l in (ev / "opened.txt").read_text().splitlines():
+    p = pathlib.Path(l).resolve()
+    if p.is_file() and root in p.parents:
+        opened.add(str(p.relative_to(root)))
+# Build artefacts the suite writes and reads back are outputs, not inputs.
+skip = ("frontend/dist/", "frontend/test-results/", "frontend/.bindings-tmp-", "frontend/node_modules/")
+outside = sorted(p for p in opened if p not in inputs and not p.startswith(skip))
+if outside:
+    sys.exit("opened but not declared inputs:\n" + "\n".join(outside[:60]))
+print(f"complete: {len(opened)} opened files, all declared")
+PY
+python3 scripts/suite_cache.py lookup fe-check || { echo "no verdict stored after a green run"; exit 1; }
+start=$(date +%s); mise run fe:check > "$ev/second.log" 2>&1; took=$(( $(date +%s) - start ))
+grep -q "fe:check: verdict reused" "$ev/second.log" || { echo "second run did not reuse"; tail -20 "$ev/second.log"; exit 1; }
+[ "$took" -lt 30 ] || { echo "reuse took ${took}s"; exit 1; }
+echo "reuse ok in ${took}s"' '''
+
+[[criteria]]
+# Every input class, mutated by one byte, is a miss; restored, a hit again. Classes: a Svelte source, a test, the
+# lockfile, a config, a generated binding, the elements script and a file it reads, the node and pnpm versions
+# (a PATH shim printing another version).
+id = "classes"
+command = '''timeout -k 10 120 bash -c 'set -euo pipefail
+ev=.task/CI3l; export INKWELL_SUITE_CACHE_DIR="$PWD/$ev/store"; unset INKWELL_TEST_NO_CACHE
+python3 scripts/suite_cache.py lookup fe-check || { echo "criterion reuse must run first (no stored verdict)"; exit 1; }
+binding="$(ls frontend/bindings/**/*.ts frontend/bindings/*/*.ts 2>/dev/null | head -1 || true)"
+[ -n "$binding" ] || binding="$(find frontend/bindings -name "*.ts" | head -1)"
+elements_input="$(python3 scripts/suite_cache.py inputs fe-check | grep -E "^docs/ux/" | head -1)"
+[ -n "$elements_input" ] || { echo "no docs/ux input declared for check:elements"; exit 1; }
+for f in frontend/src/App.svelte "$(ls frontend/src/ui/*.test.ts | head -1)" frontend/pnpm-lock.yaml frontend/biome.json "$binding" scripts/ux_elements.mjs "$elements_input"; do
+  cp -p "$f" "$ev/backup"; printf " " >> "$f"
+  if python3 scripts/suite_cache.py lookup fe-check; then cp -p "$ev/backup" "$f"; echo "false reuse after changing $f"; exit 1; fi
+  cp -p "$ev/backup" "$f"
+done
+python3 scripts/suite_cache.py lookup fe-check || { echo "restored tree is not a hit"; exit 1; }
+shim="$ev/shim"; mkdir -p "$shim"
+for tool in node pnpm; do
+  printf "#!/bin/sh\necho v0.0.0-ci3l\n" > "$shim/$tool"; chmod +x "$shim/$tool"
+  if PATH="$shim:$PATH" python3 scripts/suite_cache.py lookup fe-check; then echo "false reuse with another $tool"; exit 1; fi
+  rm "$shim/$tool"
+done
+echo "classes ok"' '''
+
+[[criteria]]
+# The gate bypass: with INKWELL_TEST_NO_CACHE=1 a stored verdict is not looked up.
+id = "bypass"
+command = '''timeout -k 10 60 bash -c 'set -euo pipefail
+ev=.task/CI3l; export INKWELL_SUITE_CACHE_DIR="$PWD/$ev/store"
+if INKWELL_TEST_NO_CACHE=1 python3 scripts/suite_cache.py lookup fe-check; then echo "lookup hit under INKWELL_TEST_NO_CACHE=1"; exit 1; fi
+echo "bypass ok"' '''
+
+[[criteria]]
+id = "pregate"
+command = "timeout -k 10 60 mise run pregate"
