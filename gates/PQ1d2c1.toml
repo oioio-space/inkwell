@@ -1,0 +1,206 @@
+# Frozen acceptance for PQ1d2c1 (bounded parallel signature verification on the open of a hybrid project), written
+# before implementation. Complete tier: stored signatures and peer bytes.
+# Plan: docs/plans/2026-12-07-pq1d2c-switch.md, PQ1d2c1 (choice (d): every stored op signature stays verified on every
+# open; the independent crypto checks run in a pool of at most GOMAXPROCS workers).
+#
+# Boundary fixed by the tests (protocol/trust/verify_parallel_test.go): a hybrid op is verified under the key bound to
+# its author in its causal past (K-1), which the integration of its parents decides, so a bare `VerifyAll(ctx, []Op)`
+# cannot exist. Two new functions: `VerifyAll(ctx, project, []Check{Op, Bound}) []error` (the pool: index-aligned,
+# each check once, <= GOMAXPROCS at a time, an unverified check carries ctx's error, a found error is never replaced)
+# and `(*List).LoadAll(ctx, ops) error` (structure, Lamport, K-1/K-2 integrated in order as ApplyAll does, signatures
+# deferred to the pool; the error of the lowest-index failing op, a *LoadError). Peer ingress keeps ApplyAll and
+# Sync.OnMessage unchanged. Seam of the tests: `var verifyOne = verifyV3`.
+#
+# Baselines (gates/PQ1d2c1/BASELINE.md, recorded 2026-12-07 at rest, i7-1370P, GOMAXPROCS 20, -count 10): the cold open
+# of a 1024-op project through openTrust (read + decode + order + integrate + verify): hybrid, sequential
+# (BenchmarkOpenHybrid1024/Sequential) median 301.7 ms, 78.81 MB, 148 687 allocs; classical v1 (/Classical, today's
+# path) median 191.9 ms, 73.71 MB, 51 788 allocs.
+# Measurement, from the budget that governs a project's load: not OP1. OP1's 200 ms is the open of a FILE in an already
+# open project (gates/OP1.toml header, EX0-E2 PERF-EXT-VIEWER-CSV) and does not cover the member list; the plan's
+# mention of it was a misattribution, fixed with this gate. What governs the load is PERF-START (ADR 0038, ADR 0027
+# « opening the main document must not get slower »): start, the last project included, must not get slower, judged by
+# paired, interleaved comparison. So, over 10 rounds each running the three sub-benchmarks one at a time in a rotated
+# order (round i starts at sub-benchmark i mod 3, against an order effect): (a) the parallel hybrid open (Open) is significantly faster than the sequential hybrid open (Sequential):
+# benchstat delta negative, p < 0.05, n = 10, with no significant allocation or byte increase above 2 %; and (b) Open is
+# not significantly slower (p < 0.05) than today's classical open (Classical), so that PQ1d2c2's switch does not slow
+# PERF-START. No absolute figure: the machine's level moves between sessions (ADR 0038); the sequential and classical
+# controls must still be within 15 % of their recorded baselines, else the run is void (machine loaded), not green.
+# A miss splits or revises the implementation, never the criterion (plan).
+# Review (cross-family): DeepSeek V4 Pro via OpenRouter, 2026-12-07, 0.069 USD for two calls (the first cut at its token
+# limit); no correctness finding. MEDIUM, partly right: with -count=10 the sub-benchmarks always ran in the same order,
+# so an order effect could bias the comparison; applied: ten rounds, one sub-benchmark per invocation, rotated start
+# (cap 150 -> 600 s). LOW: the parity property only mixed bad signatures; applied: TestLoadAllRapidParity also draws 0..3
+# validly signed structural faults (wrong Lamport, unknown parent, non-admin author) and still requires the verdict and the
+# lowest index of the sequential loop.
+#
+# Red today for the right reasons (as earlier gates, red for the right reason): pool-and-load, lint, pregate and
+# regression because protocol/trust does not compile before VerifyAll, LoadAll, LoadError, Check and verifyOne exist
+# (tests precede the code in the same package: lint and pregate cannot be green on the unchanged tree); cold-open-
+# benchmark because Open is not faster than Sequential (delta ~) and is 1.57x slower than Classical; go-mutants
+# (verifyall.go absent, anchors of the new lines found 0 times; M7-M9 cannot run on a package that does not build);
+# app-and-ingress holds on the unchanged tree (the two app tests are characterizations of today's refusal and of per-op
+# ingress, which must keep passing).
+# Caps (rule G-1): lint 60 + pregate 90 + pool-and-load 150 + app-and-ingress 240 + cold-open-benchmark 600 +
+# go-mutants 420 + regression (120 + 340) = 2020 s = 33.7 min <= 35.
+raw_results = ["gates/PQ1d2c1/*", "docs/plans/2026-12-07-pq1d2c-switch.md"]
+max_minutes = 35
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, mutants catalogues, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The specification of the pool and the loader, in the protocol module, with the race detector, three times:
+# P-1 rapid parity of LoadAll with the sequential loop over generated hybrid lists with 0..4 bad signatures; P-2 lowest
+# index whatever the finishing order; P-3 structure and signature by index; P-4 cancellation never succeeds; P-5 each
+# check once, index-aligned; P-6 at most GOMAXPROCS workers; P-7 rapid parity of VerifyAll with VerifyV3; P-8 cancellation
+# keeps found errors; P-9 peer ingress per op, a bad op not stored nor relayed; P-10 a bad op takes no waiting slot.
+id = "pool-and-load"
+command = '''cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test ./trust -run '^(TestVerifyAll|TestLoadAll|TestSyncIngress)' -race -count=3 -timeout=140s'''
+
+[[criteria]]
+# O-1 the open refuses a stored op with a bad signature exactly as today (leaf and middle, five times); O-2 a peer op is
+# verified before the list and the Save hook see it, through the real wiring.
+id = "app-and-ingress"
+command = '''timeout -k 10 240 ./scripts/heavy.sh go test ./internal/app -run '^(TestOpenHybridRejectsBadStoredSignature|TestWiringPeerOpVerifiedBeforeSave)$' -race -count=3 -timeout=230s'''
+
+[[criteria]]
+# The cold open of 1024 ops: Sequential, Open and Classical alternate in one invocation (ten samples each), judged by
+# benchstat against each other as the header says; the controls checked against the recorded baselines; benchstat
+# outputs kept in gates/PQ1d2c1/.
+id = "cold-open-benchmark"
+command = '''set -eu
+mkdir -p gates/PQ1d2c1
+# Ten rounds; each runs the three sub-benchmarks one at a time (-count=1), the round i starting at sub-benchmark i mod 3,
+# so that no sub-benchmark always follows the same one (a cache warmed by its predecessor).
+: > gates/PQ1d2c1/open.bench.txt
+timeout -k 10 600 bash <<'LOOP'
+set -eu
+subs="Sequential Open Classical"
+for i in 0 1 2 3 4 5 6 7 8 9; do
+  for k in 0 1 2; do
+    name=$(echo $subs | cut -d' ' -f$(( (i + k) % 3 + 1 )))
+    out=$(./scripts/heavy.sh go test ./internal/app -run '^$' -bench "^BenchmarkOpenHybrid1024\$/^$name\$" -count=1 -benchmem)
+    echo "$out" | grep '^Benchmark' >> gates/PQ1d2c1/open.bench.txt || { echo "round $i $name: no result"; echo "$out"; exit 1; }
+  done
+done
+LOOP
+python3 -I - <<'PY'
+import re, statistics, subprocess, sys
+line = re.compile(r"^BenchmarkOpenHybrid1024/(\w+)-\d+\s+\d+\s+([\d.]+) ns/op\s+([\d.]+) B/op\s+([\d.]+) allocs/op")
+def rows(text):
+    out = {}
+    for l in text.splitlines():
+        m = line.match(l)
+        if m:
+            out.setdefault(m[1], []).append(tuple(map(float, m.groups()[1:])))
+    return out
+base = rows(open("gates/PQ1d2c1/BASELINE.md").read())
+new = rows(open("gates/PQ1d2c1/open.bench.txt").read())
+bad = []
+for k in ("Sequential", "Open", "Classical"):
+    if len(new.get(k, [])) < 10 or (k != "Open" and len(base.get(k, [])) < 10):
+        sys.exit(f"PQ1d2c1 cold-open-benchmark: need 10 samples of {k} (run {len(new.get(k, []))}, baseline {len(base.get(k, []))})")
+med = lambda rs: statistics.median(r[0] for r in rs)
+print("medians ms: " + ", ".join(f"{k} {med(new[k])/1e6:.1f}" for k in ("Sequential", "Open", "Classical")), flush=True)
+for k in ("Sequential", "Classical"):
+    if abs(med(new[k]) - med(base[k])) > 0.15 * med(base[k]):
+        bad.append(f"VOID: the {k} control ({med(new[k])/1e6:.1f} ms) drifted more than 15 % from its baseline ({med(base[k])/1e6:.1f} ms): the machine is not at rest")
+def compare(name, ref):
+    fix = lambda rs: "".join(f"BenchmarkOpenHybrid1024 1 {r[0]} ns/op {r[1]} B/op {r[2]} allocs/op\n" for r in rs)
+    open(f"gates/PQ1d2c1/{name}.ref.txt", "w").write(fix(new[ref]))
+    open(f"gates/PQ1d2c1/{name}.open.txt", "w").write(fix(new["Open"]))
+    out = subprocess.run(["benchstat", f"gates/PQ1d2c1/{name}.ref.txt", f"gates/PQ1d2c1/{name}.open.txt"], capture_output=True, text=True)
+    open(f"gates/PQ1d2c1/benchstat-{name}.txt", "w").write(out.stdout + out.stderr)
+    print(f"--- Open vs {ref}\n{out.stdout}", flush=True)
+    if out.returncode != 0:
+        bad.append(f"benchstat failed: {out.stderr.strip()}")
+    return [(None if d == "~" else float(d[:-1]), float(p)) for d, p in re.findall(r"(~|[+-][\d.]+%)\s+\(p=([\d.]+) n=\d+\)", out.stdout)]
+a = compare("vs-sequential", "Sequential")
+if len(a) < 3:
+    bad.append("benchstat output of Open vs Sequential not understood")
+else:
+    (dt, pt), (db, pb), (da, pa) = a[:3]
+    if dt is None or dt >= 0 or pt >= 0.05:
+        bad.append("(a) Open is not significantly faster than Sequential (benchstat delta " + ("~" if dt is None else f"{dt}%") + f", p={pt})")
+    for what, d, p in (("B/op", db, pb), ("allocs/op", da, pa)):
+        if d is not None and d > 2 and p < 0.05:
+            bad.append(f"(a) {what} of Open significantly above Sequential's by {d}%")
+c = compare("vs-classical", "Classical")
+if len(c) < 3:
+    bad.append("benchstat output of Open vs Classical not understood")
+elif c[0][0] is not None and c[0][0] > 0 and c[0][1] < 0.05:
+    bad.append(f"(b) Open is significantly slower than the classical open (+{c[0][0]}%, p={c[0][1]}): PERF-START would slow down")
+sys.exit(f"PQ1d2c1 cold-open-benchmark: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Mutants of protocol/trust/pq1d2c1.mutants.toml (format of internal/invite/pq1d2b2b.mutants.toml), each killed by its
+# named test failing in its own `go test -json` events (a build failure or a timeout is no catch). The protocol module
+# is self-contained (its go.mod requires nothing of inkwell), so the copy is that module alone, which has no
+# internal/sidecar/bin to lose (the copy of the whole tree would have to keep it, fac9824).
+#   M1  one check of the pool skipped                                  -> TestVerifyAllVerifiesEachCheckOnceAndAligned
+#   M2  one goroutine per check (unbounded pool)                       -> TestVerifyAllBoundsItsWorkers
+#   M3  a check cut by the cancellation reported as verified           -> TestVerifyAllCancellationKeepsFoundErrors
+#   M4  the cancellation overwrites the errors already found           -> TestVerifyAllCancellationKeepsFoundErrors
+#   M5  the error of the highest index, not the lowest                 -> TestLoadAllFirstErrorIsLowestIndex
+#   M6  the pool's errors dropped when the context ended               -> TestLoadAllCancelledNeverSucceeds
+#   M7  peer ingress (ApplyAll) goes through the atomic loader         -> TestSyncIngressVerifiesPerOpBeforeStoring
+#   M8  an op stored before its K-1 verification                       -> TestSyncIngressVerifiesPerOpBeforeStoring
+#   M9  an op waits for its parents without verification               -> TestSyncIngressVerifiesBeforeWaiting
+#   M10 structure and signature errors ordered the wrong way           -> TestLoadAllStructureAndSignatureInIndexOrder
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2c1
+timeout -k 10 420 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+T = lambda test: ("protocol/trust/", test, 70)
+want = {"M1": T("TestVerifyAllVerifiesEachCheckOnceAndAligned"), "M2": T("TestVerifyAllBoundsItsWorkers"),
+        "M3": T("TestVerifyAllCancellationKeepsFoundErrors"), "M4": T("TestVerifyAllCancellationKeepsFoundErrors"),
+        "M5": T("TestLoadAllFirstErrorIsLowestIndex"), "M6": T("TestLoadAllCancelledNeverSucceeds"),
+        "M7": T("TestSyncIngressVerifiesPerOpBeforeStoring"), "M8": T("TestSyncIngressVerifiesPerOpBeforeStoring"),
+        "M9": T("TestSyncIngressVerifiesBeforeWaiting"), "M10": T("TestLoadAllStructureAndSignatureInIndexOrder")}
+path = pathlib.Path("protocol/trust/pq1d2c1.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("id") not in want:
+        continue
+    prefix, test, cap = want[m["id"]]
+    f = m.get("file", "")
+    if not (f.startswith(prefix) and f.endswith(".go") and not f.endswith("_test.go") and "/" not in f[len(prefix):]):
+        bad.append(f"{m['id']}: file {f!r} is not a non-test .go file of {prefix}")
+        continue
+    src = pathlib.Path(f)
+    text = src.read_text() if src.exists() else ""
+    if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/pq1d2c1") as d:
+        root = pathlib.Path(d).resolve() / "protocol"
+        shutil.copytree("protocol", root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules"))
+        (root.parent / f).write_text(text.replace(m["anchor"], m["replacement"]))
+        out = subprocess.run(["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", "./trust"],
+                             cwd=root, capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}", flush=True)
+        elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+            bad.append(f"{m['id']}: {test} did not run (the package does not build)")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d2c1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# No regression in what the change touches and its consumers: the whole protocol module (trust, invite, conformance,
+# vectors), then the application's trust wrapper, the app (every open, join, wiring and persist test), the invitation and
+# identity.
+id = "regression"
+command = '''cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test -count=1 -timeout=110s ./... && cd .. && timeout -k 10 340 ./scripts/heavy.sh go test -count=1 -timeout=330s ./internal/trust/... ./internal/app/... ./internal/invite/... ./internal/identity/...'''
