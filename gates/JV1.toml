@@ -1,0 +1,74 @@
+# Frozen acceptance for JV1 (light, tooling; found 2026-12-07, root cause proven in PROGRESS.md): the formal checks ran
+# the system Java (Fedora's java-25-openjdk). dnf updated it on 2026-12-06 at 23:11, and the verdict cache rightly keys
+# on `java -version`, so all 437 TLC verdicts were invalidated and the next push met a ~60 min full formal run.
+# Fix at the root: Java is a project tool pinned by mise like every other one (mise.toml and mise.lock), locally and in
+# the CI formal job, so a JVM change arrives with a commit and its one full formal run is planned (`done` step 4 runs
+# it on this block). Distribution: Eclipse Temurin, mise's core java backend (https://mise.jdx.dev/lang/java.html),
+# same release as the JVM that produced the current verdicts (25.0.5.1+2).
+#
+# Red on main for the right reason: `pin` and `resolved` fail (no java in mise.toml; `java` resolves to /usr/bin), `ci`
+# fails (the formal job installs no tool and uses the runner's Java).
+# Defect classes (method v2 rule 16): a missing or loose pin (pin), a task still reaching the system JVM (resolved), CI
+# on another JVM than local (ci), an unsafe or invalid workflow (actions).
+# Caps: 30 + 120 + 30 + 120 + 60 = 360 s <= 600 s (rule G-1). No nested gate.
+raw_results = ["gates/JV1/*"]
+max_minutes = 10
+
+[[criteria]]
+# The exact pin in mise.toml's [tools] and its resolved entry in mise.lock.
+id = "pin"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+want = "temurin-25.0.5.1+2.0.LTS"
+tools = tomllib.loads(pathlib.Path("mise.toml").read_text()).get("tools", {})
+if tools.get("java") != want:
+    sys.exit(f"mise.toml [tools] java = {tools.get('java')!r}, want {want!r}")
+lock = tomllib.loads(pathlib.Path("mise.lock").read_text())
+entries = lock.get("tools", {}).get("java", [])
+entries = entries if isinstance(entries, list) else [entries]
+if not any(e.get("version") == want.removeprefix("temurin-") or e.get("version") == want for e in entries):
+    sys.exit(f"mise.lock has no java entry for {want}: {entries!r}")
+print("pin ok")
+PY'''
+
+[[criteria]]
+# Every mise task (tla, alloy, formal, done) reaches the pinned JVM, not the system one: under mise, `java` resolves
+# into mise's installs and reports Temurin 25.0.5.1.
+id = "resolved"
+command = '''timeout -k 10 120 bash -c 'set -euo pipefail
+mise install java >/dev/null
+path="$(mise exec -- bash -c "command -v java")"
+case "$path" in */mise/installs/java/*) ;; *) echo "java resolves to $path, not mise installs"; exit 1;; esac
+ver="$(mise exec -- java -version 2>&1)"
+grep -q "Temurin" <<<"$ver" || { echo "not Temurin: $ver"; exit 1; }
+grep -q "25.0.5.1" <<<"$ver" || { echo "not 25.0.5.1: $ver"; exit 1; }
+echo "resolved ok: $path"' '''
+
+[[criteria]]
+# The CI formal job installs the pinned java through mise (and only what it needs), so CI and local run one JVM.
+id = "ci"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, sys
+import re
+src = pathlib.Path(".github/workflows/ci.yml").read_text()
+start = src.index("\n  formal-checks:")
+end = src.index("\n  formal:", start)
+job = src[start:end]
+m = re.search(r"uses: jdx/mise-action@\S+.*?\n((?:\s{8,}.*\n)+)", job)
+if not m:
+    sys.exit("formal-checks has no jdx/mise-action step")
+block = m.group(1)
+if not re.search(r"install_args:\s*['\"]?java\b", block):
+    sys.exit("formal-checks' mise-action does not install java:\n" + block)
+if re.search(r"install:\s*false", block):
+    sys.exit("formal-checks' mise-action still has install: false")
+print("ci ok")
+PY'''
+
+[[criteria]]
+id = "actions"
+command = "timeout -k 10 120 mise run lint:actions"
+
+[[criteria]]
+id = "pregate"
+command = "timeout -k 10 60 mise run pregate"
