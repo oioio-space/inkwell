@@ -1,0 +1,185 @@
+# Frozen acceptance for PQ1d2c2b « classical removed » (owner's decision 2026-12-07 06:02: nobody has used the application
+# yet, classical lists are not needed; PQ1d2c2b and PQ1d2c3 are one block). There is one member-list format, version 3
+# hybrid, one attestation (version 2), one invitation ticket (inkwell2:), one lobby (/inkwell/lobby/2.0.0) and one signer
+# (composite). Bytes of the classical formats, from a folder or a peer, are malformed or of an unknown version and refused
+# by the decoders with no state change and no fallback (the downgrade protection stays and is proven); no special message,
+# no migration. Written before implementation. Complete tier: peer state and bytes received from peers.
+# Plan: docs/plans/2026-12-07-pq1d2c-switch.md, « PQ1d2c2b — classical removed » (inventory, tests, mutants).
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class): the removal is checked by the surface check
+# scripts/classical_gone.py (every classical symbol, protocol id, vector decoder and spec section, listed), `mise run
+# deadcode` (no orphan), decoder tests on frozen legacy bytes (protocol/testdata/legacy), application tests on the ingress
+# paths (folder, peer sync, attestations, lobby, ticket), fuzzing of every decoder, nine Go mutants, one end-to-end run
+# where a peer injects legacy bytes, the frontend suite, and netsim. No new formal model: the accept predicate is a function
+# of the version byte with no interleaving; the adversary of keys stays in alloy/KeyBinding.als (mise run formal), whose
+# classical cases (NoClassical, R-0) are removed with the classical formats; the downgrade (`na`) is removed, not modelled.
+#
+# Review (cross-family, method v2 rule 3): DeepSeek V4 Pro via OpenRouter, 2026-12-07, 0.031 USD. Findings and outcome:
+# (1) HIGH « version 2 attestation with a classical sigalg is accepted » is false as stated (decodeAttestationV2 refuses
+# sigalg 0 and 1), but nothing pinned it: TestDecodeRefusesClassicalSigalgInAttestationV2 and mutant K11 added, and the
+# attestation fuzz target asserts every decoded attestation has version 2 and sigalg 2. (2) LOW classical_gone.py is a
+# surface check only; deadcode and the functional tests carry the proof; no change. (3) Whole-message refusal of a sync
+# message with one undecodable op kept (plan, « Review »). Round 1 of at most 2.
+#
+# Red today, for the right reasons (gates/PQ1d2c2b/RED.md).
+#
+# Caps (rule G-1): lint 60 + pregate 90 + classical-gone 10 + deadcode 60 + protocol-named 60 + go-named 240 + end-to-end 150
+# + fuzz 250 + go-mutants 600 + frontend 150 + regression (150 + 300) + netsim (160 + 420) = 2700 s = 45 min <= 45.
+raw_results = ["gates/PQ1d2c2b/*", "docs/plans/2026-12-07-pq1d2c-switch.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, catalogues, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The surface check: no classical symbol, protocol id, vector decoder, spec section or text is left (rules T1-S1 of
+# scripts/classical_gone.py, each naming what replaces or refuses the thing).
+id = "classical-gone"
+command = '''timeout -k 5 10 python3 -I scripts/classical_gone.py'''
+
+[[criteria]]
+# No orphan left by the removal (unreachable exported functions, x/tools deadcode).
+id = "deadcode"
+command = '''timeout -k 10 60 mise run deadcode'''
+
+[[criteria]]
+# The protocol module's pins, with the race detector, three times, on bytes written by the last version that knew the
+# classical formats: ops of version 1/2 and sigalg 0/1/unknown, an attestation of version 1, a sync message with a classical
+# op is malformed as a whole, an invitation text of version 1, and the hybrid list's R-0 and the 2.0.0 Welcome stop.
+id = "protocol-named"
+command = '''cd protocol && timeout -k 10 40 ../scripts/heavy.sh go test ./trust -run '^(TestDecodeRefusesClassicalOps|TestDecodeRefusesClassicalAttestation|TestDecodeRefusesClassicalSigalgInAttestationV2|TestSyncMessageWithClassicalOpChangesNothing)$' -race -count=3 -timeout=35s && timeout -k 10 20 ../scripts/heavy.sh go test ./invite -run '^(TestParseTextV2RefusesTicketV1Text|TestWelcomeV2StopsAtFirstRefused)$' -race -count=3 -timeout=15s'''
+
+[[criteria]]
+# The application's rows, one named test each: folder D1-D6, peer P1/A1/A2, lobby L1/L3/L4/L5.
+id = "go-named"
+command = '''timeout -k 10 240 ./scripts/heavy.sh go test ./internal/app ./internal/invite -run '^(TestOpenRefusesClassicalListOnDisk|TestOpenRefusesMixedListOnDisk|TestOpenRefusesClassicalOpsWithoutGenesisWritesNothing|TestOpenTamperedHybridIsNotMalformed|TestOpenAfterInterruptedSwapRefusesClassicalList|TestClassicalArchiveIsNeverLoaded|TestPeerLegacyOpMessageChangesNothing|TestPeerLegacyAttestationIsMalformed|TestLegacyAttestationIsNotHeld|TestAppServesLobbyV2Only|TestNaToLobbyV2IsFinalNotRetried|TestJoinTicketV1IsMalformed|TestJoinerOffersLobbyV2Only)$' -race -count=3 -timeout=230s'''
+
+[[criteria]]
+# End to end over real nodes: create, invite, join, restart, then the linked member injects a version 1 attestation and a
+# message with a classical history; the host drops the sender and its list, stored ops, attestations and next open are unchanged.
+id = "end-to-end"
+command = '''timeout -k 10 150 ./scripts/heavy.sh go test ./internal/app -run '^TestLegacyInjectionChangesNothingEndToEnd$' -race -count=1 -timeout=140s'''
+
+[[criteria]]
+# Fuzzing of every decoder a refused byte string goes through, bounded: the op and attestation decoders, the sync message,
+# the hybrid list's Apply, the 2.0.0 Welcome reader, the ticket parser, and buildList (never builds a list of another
+# version than 3). A new crasher or a failure fails the criterion.
+id = "fuzz"
+command = '''set -eu
+timeout -k 10 250 python3 -I - <<'PY'
+import subprocess, sys
+runs = [("protocol", "./trust", t, "12s") for t in ("FuzzDecodeOp", "FuzzDecodeOpV3", "FuzzDecodeAttestation", "FuzzDecodeAttestationV2", "FuzzDecodeMessage", "FuzzListV3Apply")]
+runs += [("protocol", "./invite", t, "10s") for t in ("FuzzReadWelcomeV2", "FuzzParseTicketV2")]
+runs += [(".", "./internal/app", "FuzzBuildListIsHybridOrRefused", "15s")]
+bad = []
+for cwd, pkg, target, ft in runs:
+    h = "./scripts/heavy.sh" if cwd == "." else "../scripts/heavy.sh"
+    r = subprocess.run([h, "go", "test", pkg, "-run", "^$", "-fuzz", f"^{target}$", "-fuzztime", ft], cwd=cwd, capture_output=True, text=True)
+    print(f"{target}: exit {r.returncode}", flush=True)
+    if r.returncode != 0:
+        bad.append(target)
+        print(r.stdout[-1500:], r.stderr[-500:])
+sys.exit(f"fuzz failed: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Mutants of internal/app/pq1d2c2b.mutants.toml, each killed by its named test failing in its own `go test -json` events
+# (a build failure or a timeout is no catch). One copy of the repository serves all the mutants (each file restored after
+# its run, so the build cache is shared): the root without .git, node_modules, .task, bin and gates, and of frontend only
+# src/i18n (embedded by the root package); internal/sidecar/bin is embedded and stays. The protocol module is nested in
+# the tree, so its mutants run from the copy's protocol/.
+#   K1 classical op decoder reachable           -> TestDecodeRefusesClassicalOps
+#   K2 version 1 attestation decoded            -> TestDecodeRefusesClassicalAttestation
+#   K3 fallback to lobby 1.0.0                  -> TestJoinerOffersLobbyV2Only
+#   K4 `na` retried                             -> TestJoinerOffersLobbyV2Only
+#   K5 ticket v1 text accepted                  -> TestParseTextV2RefusesTicketV1Text
+#   K6 refusal applies part of the message      -> TestSyncMessageWithClassicalOpChangesNothing
+#   K7 refusal mutates the store                -> TestOpenRefusesClassicalOpsWithoutGenesisWritesNothing
+#   K9 sender of a malformed message kept       -> TestPeerLegacyOpMessageChangesNothing
+#   K10 sender of a v1 attestation kept         -> TestPeerLegacyAttestationIsMalformed
+#   K11 v2 attestation with sigalg 0/1 accepted -> TestDecodeRefusesClassicalSigalgInAttestationV2
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2c2b
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+P = lambda test, pkg="./trust": ("protocol", pkg, test, 45)
+A = lambda test, pkg="./internal/app", cap=70: (".", pkg, test, cap)
+want = {"K1": P("TestDecodeRefusesClassicalOps"), "K2": P("TestDecodeRefusesClassicalAttestation"),
+        "K3": A("TestJoinerOffersLobbyV2Only", "./internal/invite", 45), "K4": A("TestJoinerOffersLobbyV2Only", "./internal/invite", 45),
+        "K5": P("TestParseTextV2RefusesTicketV1Text", "./invite"), "K6": P("TestSyncMessageWithClassicalOpChangesNothing"),
+        "K7": A("TestOpenRefusesClassicalOpsWithoutGenesisWritesNothing"), "K9": A("TestPeerLegacyOpMessageChangesNothing"),
+        "K10": A("TestPeerLegacyAttestationIsMalformed"),
+        "K11": P("TestDecodeRefusesClassicalSigalgInAttestationV2")}
+path = pathlib.Path("internal/app/pq1d2c2b.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+here = pathlib.Path(".").resolve()
+def ignore(d, names):
+    d = pathlib.Path(d).resolve()
+    if d == here:
+        return {n for n in names if n in (".git", "node_modules", ".task", "bin", "gates")}
+    if d == here / "frontend":
+        return {n for n in names if n != "src"}
+    if d == here / "frontend" / "src":
+        return {n for n in names if n != "i18n"}
+    return {n for n in names if n in (".git", "node_modules")}
+with tempfile.TemporaryDirectory(dir=".task/pq1d2c2b") as tmp:
+    root = pathlib.Path(tmp).resolve() / "repo"
+    shutil.copytree(".", root, symlinks=True, ignore=ignore)
+    for m in cat:
+        if m.get("id") not in want:
+            continue
+        cwd, pkg, test, cap = want[m["id"]]
+        f = m.get("file", "")
+        src = pathlib.Path(f)
+        if not (f.endswith(".go") and not f.endswith("_test.go") and src.is_file()):
+            bad.append(f"{m['id']}: file {f!r} is not an existing non-test .go file")
+            continue
+        text = src.read_text()
+        if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+            continue
+        target = root / f
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        try:
+            out = subprocess.run(["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
+                                 cwd=root / cwd, capture_output=True, text=True).stdout
+        finally:
+            target.write_text(text)
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}", flush=True)
+        elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+            bad.append(f"{m['id']}: {test} did not run (the package does not build)")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d2c2b go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The frontend tests that depend on the protocol (the whole suite takes 307 s alone, more than the gate's frame): the TypeScript reference runner (frontend/packages/protocol) replays the
+# vectors, so a removed classical decoder or vector that it still names fails here, as do the Svelte pages and their tests.
+id = "frontend"
+command = '''(cd frontend && timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner packages/protocol src/net)'''
+
+[[criteria]]
+# No regression in what the block touches and its consumers, on the final tree: the whole protocol module (vectors and
+# conformance included), then every package of the application that referred to a classical symbol.
+id = "regression"
+command = '''cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test -count=1 -timeout=140s ./... && cd .. && timeout -k 10 300 ./scripts/heavy.sh go test -count=1 -timeout=290s ./internal/trust/... ./internal/app/... ./internal/invite/... ./internal/identity/... ./internal/project/... ./internal/transport/... ./cmd/inkwell/...'''
+
+[[criteria]]
+# The invitation's network scenarios on the binaries (2.0.0 path: invite, join, sync of ops and of a v2 attestation,
+# restart), strict, one seed, the machine to itself.
+id = "netsim"
+command = '''set -eu
+timeout -k 10 160 ./scripts/heavy.sh mise run e2e:build
+NETSIM_SCENARIOS="1 2 5" NETSIM_SEEDS=20771 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 420 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh'''

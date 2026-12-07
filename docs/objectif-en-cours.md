@@ -33,7 +33,7 @@ le récit de chaque bloc dans l'archive.
 | DEP1 | mises à jour des dépendances et audit des versions (W22, W48) |
 | OBS1 | observabilité locale : point `metrics` du registre, mesures et état de débogage gardés sur l'appareil (W86) |
 | Sans porte encore | AW1, PA, AA (audits), ST1, DG1, DG2, CP0 à CP5, LF0c, LF1, IM1, G-0b, G-0c, S13, N35, Fondations-extensibles |
-| PQ1d2c1, PQ1d2c2a, PQ1d2c2b, PQ1d2c3, PQ1d2c4, PQ1d2c5 | bascule post-quantique de l'application (plan `docs/plans/2026-12-07-pq1d2c-switch.md`) : ouverture vérifiée en parallèle, écrivains v3, refus des listes classiques, chemin v1 retiré, quatre mots du joignant, connexion reprouvée |
+| PQ1d2c1, PQ1d2c2a, PQ1d2c2b, PQ1d2c4, PQ1d2c5 | bascule post-quantique de l'application (plan `docs/plans/2026-12-07-pq1d2c-switch.md`) : ouverture vérifiée en parallèle, écrivains v3, classique retiré entièrement (PQ1d2c3 fusionné dans PQ1d2c2b, W100), quatre mots du joignant, connexion reprouvée |
 
 ## Lots suivants
 
