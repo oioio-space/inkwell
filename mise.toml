@@ -37,6 +37,9 @@ syft          = "1.55.0" # pinned: the SBOM generator of the release
 grype         = "0.121.0"
 gotestsum     = "latest"
 actionlint    = "1.7.12"
+# pinned (JV1): the TLA+ and Alloy checks run this JVM; the formal verdict cache keys on its version, so a system
+# update must never swap it silently. Dev tool only, never shipped.
+java          = "temurin-25.0.5.1+2.0.LTS"
 zizmor       = "1.31.1" # static analysis of the workflows (lint:actions)
 yamlfmt       = "latest"
 watchexec     = "latest"

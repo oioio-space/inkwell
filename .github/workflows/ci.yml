@@ -462,11 +462,11 @@ jobs:
           path: ~/.cache/inkwell-formal-verdicts
           key: ${{ runner.os }}-formal-verdicts-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ runner.os }}-formal-verdicts-${{ matrix.shard }}-
-      # Only mise itself: the models need Java and Python, which the runner has; installing every tool would build
-      # wails3, which needs GTK4 and WebKitGTK (run 43978292467).
+      # Only the pinned Java (JV1: the same JVM as locally, so the verdicts' keys match); Python is the runner's.
+      # Installing every tool would build wails3, which needs GTK4 and WebKitGTK (run 43978292467).
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          install: false
+          install_args: java
       - id: tla
         if: matrix.shard != 'alloy'
         run: mise run tla
