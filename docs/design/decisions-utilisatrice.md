@@ -362,3 +362,6 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
 - **2026-12-07, 15:37 — Les quatre mots toujours en anglais.** Remplace « le français » de la décision de 15:30 :
   « Je préfère l'anglais pour les 4 mots quoi qu'il arrive pour éviter les problèmes de clavier. » Une seule langue,
   l'anglais (sans accents), des deux côtés, quelle que soit la langue de l'interface.
+- **2026-12-07, 19:50 — PQ1d2c4br remplace la porte PQ1d2c4b.** Mêmes critères sauf `ask-e2e` : son filtre `^ASK-1`
+  ne sélectionnait aucun test (Playwright préfixe le titre), et WebKit ne tourne pas sur l'hôte Fedora ; le test à deux
+  instances passe par `mise run e2e:webkit` (l'image de la CI) et exige exactement un test réussi.
