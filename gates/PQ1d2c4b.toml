@@ -1,0 +1,124 @@
+# Frozen acceptance for PQ1d2c4b (complete tier, UI). PQ1d2c4b adds the visible Ask flow to « Écrire à plusieurs »:
+# joiners see their own four words, hosts see the same request's words beside its decisions, and the question banner
+# only opens the dialog. Host pending snapshots reach the webview through invite:requests. Spec: docs/plans/drafts/pq1d2c4/spec.md §§3–6.
+# Complete tier: the admission decision is made from words shown on two devices. The UI walkthrough is also required
+# before merge, outside this gate; see ux-walkthrough in the notes.
+# No netsim scenario: Ask is LAN-only and no netsim topology shares a LAN (tests-and-mutants.md, citing
+# current-state.md §6); the two-instance Playwright ASK-1 is the direct real-channel proof. Redeem netsim remains an ancestor.
+# Draft is red now because these new UI, event, catalog, and ASK-1 tests/files are not implemented yet; each runner
+# requires process exit 0 and checks that every named test passed (never skipped or vacuous).
+# Timing: timeout caps total 1,770 s = 29.5 min <= max_minutes 30; see gate-notes.md for measured runs.
+# Gate review before the freeze (Opus 5.5, other family than the Codex author, 2026-12-07): mutants are now required by
+# name (each id in a passed test title), ASK-1 runs on WebKit (the app's webview, and CI's e2e browser), the e2e pass
+# count is matched exactly, and the evidence folder joins raw_results.
+raw_results = ["gates/PQ1d2c4b/*", "docs/plans/drafts/pq1d2c4/spec.md", "docs/plans/drafts/pq1d2c4/tests-and-mutants.md", "docs/plans/drafts/pq1d2c4/gate-timings.md", "gates/PQ1d2c4a/*"]
+max_minutes = 30
+
+[[criteria]]
+# Base quality checks, as in PQ1d2c4a.
+id = "lint"
+command = '''timeout -k 10 120 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Catalog values are checked exactly against §4, in both languages.
+id = "i18n-ask-strings"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, sys
+expected = {
+"share.nearby.title": ("Personnes à proximité", "People nearby"), "share.nearby.search": ("Chercher", "Look"),
+"share.nearby.searching": ("Recherche…", "Looking…"),
+"share.nearby.none": ("Personne n'est visible à proximité. Demandez à la personne qui partage le document de se rendre visible, puis cherchez de nouveau.", "No one nearby is visible. Ask the person who shares this document to make themselves visible, then look again."),
+"share.nearby.item": ("{$title} — {$machine}", "{$title} — {$machine}"), "share.nearby.ask": ("Demander à rejoindre", "Ask to join"),
+"join.ask.sent": ("Demande envoyée à {$machine}. Lisez-lui ces quatre mots :", "Request sent to {$machine}. Read them these four words:"),
+"join.ask.words": ("Vos quatre mots", "Your four words"), "join.ask.next": ("Cette personne vous acceptera si elle voit les mêmes mots sur son écran.", "They will let you in if they see the same words on their screen."),
+"join.ask.cancel": ("Annuler", "Cancel"), "join.ask.cancelled": ("Demande annulée. Rien n'a changé.", "Request cancelled. Nothing has changed."),
+"share.visible": ("Visible à proximité pendant 10 minutes", "Visible nearby for 10 minutes"), "share.visible.until": ("Visible jusqu'à {$time}", "Visible until {$time}"),
+"share.requests.title": ("Demandes pour rejoindre", "Requests to join"), "share.request.who": ("{$name} demande à rejoindre.", "{$name} asks to join."),
+"share.request.compare": ("Demandez à {$name} de lire les quatre mots de son écran. Acceptez seulement s'ils sont exactement ceux-ci :", "Ask {$name} to read the four words on their screen. Accept only if they are exactly these:"),
+"share.request.words": ("Les quatre mots de {$name}", "{$name}'s four words"), "share.request.refuse": ("Refuser", "Decline"), "share.request.reader": ("Lecture seule", "Read only"), "share.request.writer": ("Accepter (écriture)", "Accept (write)"),
+"share.request.accepted": ("{$name} a rejoint le document.", "{$name} has joined the document."), "share.request.declined": ("Demande de {$name} refusée.", "{$name}'s request declined."),
+"share.request.gone": ("Cette demande n'est plus en attente : rien n'a changé.", "This request is no longer waiting: nothing has changed."),
+"banner.joinRequest": ("{$name} demande à rejoindre ce document.", "{$name} asks to join this document."), "banner.joinRequest.open": ("Comparer les mots", "Compare the words"),
+"error.ask-declined": ("La personne n'a pas accepté votre demande. Vérifiez avec elle, puis demandez de nouveau dans quelques minutes.", "They did not accept your request. Check with them, then ask again in a few minutes."),
+"error.ask-busy": ("Trop de demandes attendent chez cette personne. Réessayez dans un moment.", "Too many requests are waiting for this person. Try again in a moment."),
+"error.ask-unreachable": ("Cette personne ne répond pas. Elle doit avoir Inkwell ouvert et être visible.", "This person is not answering. They need Inkwell open and visible."),
+"error.ask-failed": ("Cette personne n'a pas pu vous ajouter. Demandez de nouveau.", "This person could not add you. Ask again."),
+"error.host-update": ("Cette personne doit mettre Inkwell à jour.", "This person needs to update Inkwell."),
+"error.join-invalid": ("Par prudence, Inkwell n'a pas rejoint ce document. Rien n'a changé.", "To be safe, Inkwell did not join this document. Nothing has changed."),
+"error.request-gone": ("Cette demande n'est plus en attente.", "This request is no longer waiting."),
+}
+bad=[]
+for lang, index in (("fr",0),("en",1)):
+    catalog=json.loads(pathlib.Path(f"frontend/src/i18n/{lang}.json").read_text())
+    for key, values in expected.items():
+        if catalog.get(key) != values[index]: bad.append(f"{lang}.{key}: {catalog.get(key)!r}")
+sys.exit("catalog mismatch: " + "; ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# Component coverage: askJoin.test.ts, joinRequests.test.ts, joinRequestBanner.test.ts. Their named cases cover the
+# J/H machines and I5; withMutant cases M2 UI, M4 UI, M7, M11, M12, M13 must be killed in-test. JSON report rejects
+# missing suites, zero assertions, skips/failures; Vitest exit must also be zero.
+id = "vitest-components"
+command = '''set -eu
+mkdir -p .task/PQ1d2c4b
+cd frontend
+timeout -k 10 180 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/ui/askJoin.test.ts src/ui/joinRequests.test.ts src/ui/joinRequestBanner.test.ts --reporter=json --outputFile=../.task/PQ1d2c4b/vitest.json
+cd ..
+python3 -I - <<'PY'
+import json, pathlib, sys
+p=pathlib.Path(".task/PQ1d2c4b/vitest.json")
+if not p.is_file(): sys.exit("missing Vitest JSON report")
+r=json.loads(p.read_text()); suites=r.get("testResults",[])
+want={"askJoin.test.ts","joinRequests.test.ts","joinRequestBanner.test.ts"}
+seen={pathlib.Path(s.get("name","")).name for s in suites}
+assertions=[a for s in suites for a in s.get("assertionResults",[])]
+bad=[a.get("fullName",a.get("title","?")) for a in assertions if a.get("status") != "passed"]
+skips=[a.get("fullName",a.get("title","?")) for a in assertions if a.get("status") == "pending"]
+if want-seen or not assertions or bad or skips: sys.exit(f"Vitest absent={sorted(want-seen)}, zero={not assertions}, bad={bad}, skipped={skips}")
+import re
+titles=[a.get("fullName",a.get("title","")) for a in assertions]
+missing=[m for m in ("M2","M4","M7","M11","M12","M13") if not any(re.search(rf"\b{m}\b", t) for t in titles)]
+if missing: sys.exit(f"no passed test names the mutants {missing} (each withMutant case carries its id in its title)")
+print(f"Vitest: {len(assertions)} assertions passed across all three component tests")
+PY'''
+
+[[criteria]]
+# Go callback and event path: TestOnPendingPublishesFullSnapshot and TestInviteRequestsEventEmitted each pass, not skip.
+id = "go-pending-event"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import json, subprocess, sys
+runs=[("./internal/invite",["TestOnPendingPublishesFullSnapshot"]),("./cmd/inkwell",["TestInviteRequestsEventEmitted"])]
+for pkg, tests in runs:
+    p=subprocess.run(["./scripts/heavy.sh","go","test","-json","-race","-count=1","-timeout=150s","-run","^("+"|".join(tests)+")$",pkg],capture_output=True,text=True)
+    if p.returncode: sys.exit(f"{pkg}: go test exit {p.returncode}:\n"+p.stdout[-2500:]+p.stderr[-1500:])
+    events=[json.loads(line) for line in p.stdout.splitlines() if line.startswith("{")]
+    for t in tests:
+        acts=[e["Action"] for e in events if e.get("Test")==t and e.get("Action") in ("pass","fail","skip")]
+        if acts != ["pass"]: sys.exit(f"{pkg} {t}: expected one pass, got {acts or 'absent'}")
+print("both OnPending and invite:requests named tests passed")
+PY'''
+
+[[criteria]]
+# Two live instances on loopback LAN: ASK-1 proves Bob's OwnWords are the four words in Alice's waiting row before
+# acceptance; Alice's own words differ. Then accept using that row and prove sync.
+id = "ask-e2e"
+command = '''set -eu
+mkdir -p .task/PQ1d2c4b
+timeout -k 10 240 ./scripts/heavy.sh mise run e2e:build
+(cd frontend && INKWELL_E2E_BROWSER=webkit timeout -k 10 420 ../scripts/heavy.sh ./node_modules/.bin/playwright test ask.spec.ts --grep '^ASK-1' --retries=0 --reporter=line) > .task/PQ1d2c4b/ask-e2e.log 2>&1 || { tail -80 .task/PQ1d2c4b/ask-e2e.log; exit 1; }
+grep -Eq '(^|[^0-9])1 passed' .task/PQ1d2c4b/ask-e2e.log'''
+
+[[criteria]]
+# PQ1d2c4a regression: targeted invite/protocol ancestors; no nested gate.
+id = "regression"
+command = '''set -eu
+cd protocol
+timeout -k 10 150 ../scripts/heavy.sh go test -count=1 -timeout=140s ./invite/...
+cd ..
+timeout -k 10 360 ./scripts/heavy.sh go test -race -count=1 -timeout=350s ./internal/identity/... ./internal/invite/... ./internal/app/... ./cmd/inkwell/...'''
+
