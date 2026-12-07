@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/oioio-space/inkwell/internal/identity"
+	"github.com/oioio-space/inkwell/protocol"
+	"github.com/oioio-space/inkwell/protocol/fingerprint"
 )
 
 func TestLoadOrCreateConcurrent(t *testing.T) {
@@ -48,26 +50,34 @@ func TestLoadOrCreateConcurrent(t *testing.T) {
 	}
 }
 
+// testKey is a valid ML-DSA key size, filled with b.
+func testKey(b byte) []byte { return bytes.Repeat([]byte{b}, protocol.BoundKeyBytes) }
+
 func TestFingerprintRejectsWrongLength(t *testing.T) {
 	t.Parallel()
 	valid := make(ed25519.PublicKey, ed25519.PublicKeySize)
 	copy(valid, fixedKey()[:16]) // trailing zeros: a zero-padded short key would collide
 
 	var calls atomic.Int32
-	fingerprint, _ := identity.NewTestFingerprints(func(pub ed25519.PublicKey) [4]uint16 {
+	fingerprint, _ := identity.NewTestFingerprints(func([32]byte) [4]uint16 {
 		calls.Add(1)
 		return [4]uint16{1, 2, 3, 4}
 	})
 
 	for _, short := range []ed25519.PublicKey{nil, valid[:16], append(bytes.Clone(valid), 0)} {
-		if got := fingerprint(short, "en"); got != identity.InvalidFingerprint {
-			t.Errorf("Fingerprint(len %d) = %q, want %q", len(short), got, identity.InvalidFingerprint)
+		if got := fingerprint(short, testKey(1)); got != identity.InvalidFingerprint {
+			t.Errorf("Fingerprint(id of len %d) = %q, want %q", len(short), got, identity.InvalidFingerprint)
+		}
+	}
+	for _, key := range [][]byte{nil, testKey(1)[:1951], append(testKey(1), 0)} {
+		if got := fingerprint(valid, key); got != identity.InvalidFingerprint {
+			t.Errorf("Fingerprint(key of len %d) = %q, want %q", len(key), got, identity.InvalidFingerprint)
 		}
 	}
 	if got := calls.Load(); got != 0 {
 		t.Errorf("compute called %d times for invalid keys, want 0", got)
 	}
-	if got := fingerprint(valid, "en"); got == identity.InvalidFingerprint {
+	if got := fingerprint(valid, testKey(1)); got == identity.InvalidFingerprint {
 		t.Errorf("Fingerprint(valid key) = %q after invalid calls, want real words", got)
 	}
 	if got := calls.Load(); got != 1 {
@@ -77,34 +87,39 @@ func TestFingerprintRejectsWrongLength(t *testing.T) {
 
 func TestFingerprintDoesNotSerializeKeys(t *testing.T) {
 	t.Parallel()
-	keyA := fixedKey()
-	keyB := bytes.Clone(keyA)
-	keyB[0] ^= 0xff
+	idA := fixedKey()
+	idB := bytes.Clone(idA)
+	idB[0] ^= 0xff
+	key := testKey(2)
+	digestA, err := fingerprint.Digest(idA, key)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	started := make(chan struct{})
 	release := make(chan struct{})
-	fingerprint, _ := identity.NewTestFingerprints(func(pub ed25519.PublicKey) [4]uint16 {
-		if bytes.Equal(pub, keyA) {
+	words, _ := identity.NewTestFingerprints(func(d [32]byte) [4]uint16 {
+		if d == digestA {
 			close(started)
-			<-release // key A's computation hangs until B has finished
+			<-release // device A's computation hangs until B has finished
 		}
 		return [4]uint16{5, 6, 7, 8}
 	})
 
 	var wg sync.WaitGroup
-	wg.Go(func() { fingerprint(keyA, "en") })
+	wg.Go(func() { words(idA, key) })
 	<-started
-	fingerprint(keyB, "en") // deadlocks if A's compute holds a global lock
+	words(idB, key) // deadlocks if A's compute holds a global lock
 	close(release)
 	wg.Wait()
 }
 
 func TestFingerprintSingleflight(t *testing.T) {
 	t.Parallel()
-	key := fixedKey()
+	id := fixedKey()
 	var calls atomic.Int32
 	release := make(chan struct{})
-	fingerprint, _ := identity.NewTestFingerprints(func(ed25519.PublicKey) [4]uint16 {
+	words, _ := identity.NewTestFingerprints(func([32]byte) [4]uint16 {
 		calls.Add(1)
 		<-release
 		return [4]uint16{9, 9, 9, 9}
@@ -112,41 +127,41 @@ func TestFingerprintSingleflight(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Go(func() { fingerprint(key, "en") })
+		wg.Go(func() { words(id, testKey(3)) })
 	}
 	close(release)
 	wg.Wait()
 	if got := calls.Load(); got != 1 {
-		t.Errorf("compute called %d times for one key, want 1", got)
+		t.Errorf("compute called %d times for one digest, want 1", got)
 	}
 }
 
 func TestFingerprintCacheBounded(t *testing.T) {
 	t.Parallel()
 	var calls int
-	fingerprint, cacheLen := identity.NewTestFingerprints(func(ed25519.PublicKey) [4]uint16 {
+	words, cacheLen := identity.NewTestFingerprints(func([32]byte) [4]uint16 {
 		calls++
 		return [4]uint16{}
 	})
 
-	key := make(ed25519.PublicKey, ed25519.PublicKeySize)
+	id := make(ed25519.PublicKey, ed25519.PublicKeySize)
 	for i := range identity.FingerprintCacheMax + 10 {
-		key[0], key[1] = byte(i), byte(i>>8)
-		fingerprint(key, "en")
+		id[0], id[1] = byte(i), byte(i>>8)
+		words(id, testKey(4))
 	}
 	if got := cacheLen(); got > identity.FingerprintCacheMax {
 		t.Errorf("cache holds %d entries, want <= %d", got, identity.FingerprintCacheMax)
 	}
-	// The most recent key survived eviction; the oldest did not.
+	// The most recent device survived eviction; the oldest did not.
 	before := calls
-	fingerprint(key, "en")
+	words(id, testKey(4))
 	if calls != before {
-		t.Error("most recently used key was evicted")
+		t.Error("most recently used digest was evicted")
 	}
-	key[0], key[1] = 0, 0
-	fingerprint(key, "en")
+	id[0], id[1] = 0, 0
+	words(id, testKey(4))
 	if calls != before+1 {
-		t.Error("least recently used key was not evicted")
+		t.Error("least recently used digest was not evicted")
 	}
 }
 

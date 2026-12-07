@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/oioio-space/inkwell/internal/i18n"
+	"github.com/oioio-space/inkwell/internal/invite"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/trust"
@@ -227,23 +229,42 @@ func (s *Session) Requests() []JoinRequest {
 	pending := s.inv.currentHost().Pending()
 	out := make([]JoinRequest, len(pending))
 	for i, p := range pending {
-		out[i] = JoinRequest{ID: p.ID, Peer: string(p.Peer), Name: p.Name, Fingerprint: p.Fingerprint}
+		out[i] = JoinRequest{ID: p.ID, Peer: string(p.Peer), Name: p.Name, Words: p.Words}
 	}
 	return out
 }
 
-// Answer answers the request id: with a role ("reader", "writer" or "admin")
-// to let the person in with it, or with "refuse".
-func (s *Session) Answer(id int, decision string) error {
+// OwnWords returns the four English words the person asked to join compares: those this device's own request
+// carries (its identity and its ML-DSA key, spec §8.9.6), whatever the interface language. It is the same for every
+// request of this process.
+func (s *Session) OwnWords() ([4]string, error) {
+	if s.inv == nil {
+		return [4]string{}, errNoProject
+	}
+	return s.inv.joiner("").Words(), nil
+}
+
+// Answer answers the request id, whose four words were shown to the person: with a role ("reader", "writer" or
+// "admin") to let the person in with it, or with "refuse". It applies only if words are those of the request that
+// waits under id; otherwise nothing is signed and the error is the code request-gone.
+func (s *Session) Answer(id int, decision string, words [4]string) error {
 	if s.inv == nil {
 		return errNoProject
 	}
 	if decision == "refuse" {
-		return s.inv.currentHost().Answer(id, false, 0)
+		return answerCoded(s.inv.currentHost().Answer(id, words, false, 0))
 	}
 	r, err := parseRole(decision)
 	if err != nil {
 		return err
 	}
-	return s.inv.currentHost().Answer(id, true, r)
+	return answerCoded(s.inv.currentHost().Answer(id, words, true, r))
+}
+
+// answerCoded gives the webview a request that no longer waits, or whose words are not those shown, as a code.
+func answerCoded(err error) error {
+	if errors.Is(err, invite.ErrNoRequest) {
+		return i18n.Coded(i18n.CodeRequestGone, err)
+	}
+	return err
 }

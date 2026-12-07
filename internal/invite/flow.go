@@ -13,7 +13,6 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -87,8 +86,9 @@ func (e *RefusedError) Error() string {
 type Pending struct {
 	// Name is the name the stranger gave, cleaned for display.
 	Name string
-	// Fingerprint is the stranger's four-word fingerprint, to compare aloud.
-	Fingerprint string
+	// Words is the stranger's four English words (spec §8.9.6), over its identity and the key proven on the link: what a
+	// person compares aloud, and what [Host.Answer] must be given back for the answer to count.
+	Words [4]string
 	// Peer is the stranger's identity.
 	Peer transport.PeerID
 	// ID names the request in [Host.Answer].
@@ -107,7 +107,7 @@ type pendingAsk struct {
 }
 
 // HostConfig is what a [Host] needs from the application. Every field but
-// OnOpen, Now and Lang is required.
+// OnOpen and Now is required.
 type HostConfig struct {
 	// List is the member list of the project.
 	List *trust.List
@@ -128,13 +128,16 @@ type HostConfig struct {
 	Self transport.PeerID
 	// Machine is the name of this machine, as shown in Hello.
 	Machine string
-	// Lang is the language ("fr" or "en") of the fingerprints shown.
-	Lang    string
+	// SelfKey is this device's key.
 	SelfKey ed25519.PublicKey
 	// SelfBoundKey is this device's ML-DSA-65 public key: the key the list binds to it, which the tickets pin (spec
 	// §8.3). It is required.
 	SelfBoundKey []byte
 }
+
+// requestIDs numbers the waiting requests of the whole process, so that an ID names one request for ever: a [Host]
+// made later, or a retry, never reuses the ID of a request that ended.
+var requestIDs atomic.Int64
 
 // Host is the side of a device that takes people in: it issues tickets, serves
 // the lobby protocol and answers requests to join. It is safe for concurrent
@@ -154,7 +157,6 @@ type Host struct {
 	asks    map[int]*pendingAsk
 	tickets []p.Ticket
 	visible time.Time
-	nextID  int
 	// deciding is the admission lock (rule IV-3): it holds one token while a request is decided.
 	deciding chan struct{}
 	// queued is, per device key, the number of its newest request to decide; an older one is superseded.
@@ -299,8 +301,11 @@ func (h *Host) Pending() []Pending {
 	return out
 }
 
-// Answer accepts the request id with role, or refuses it.
-func (h *Host) Answer(id int, accept bool, role trust.Role) error {
+// Answer accepts the request id with role, or refuses it, as the answer to the four words shown. It applies only to
+// the request that waits under id (an ID is never reused in the process, so it names that request alone: not one of
+// an earlier Host, not the retry that replaced it) and only if shown are its [Pending.Words]; the words then bind the
+// answer to what the person saw. Anything else is [ErrNoRequest] and signs nothing.
+func (h *Host) Answer(id int, shown [4]string, accept bool, role trust.Role) error {
 	if accept && !role.Valid() {
 		return fmt.Errorf("invite: role %d: %w", role, ErrMalformed)
 	}
@@ -311,8 +316,8 @@ func (h *Host) Answer(id int, accept bool, role trust.Role) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	a, ok := h.asks[id]
-	if !ok {
-		return ErrNoRequest // ended (rule IV-4)
+	if !ok || a.Words != shown {
+		return ErrNoRequest // ended (rule IV-4), or not the request whose words were shown
 	}
 	select {
 	case a.answer <- answer{end: end, role: role}:
@@ -376,7 +381,7 @@ func (h *Host) ServeV2(ctx context.Context, from transport.PeerID, proven, req [
 	var o outcome
 	switch r.Kind {
 	case KindAsk:
-		rq.fp = identity.FingerprintV2(key, bound, h.cfg.Lang)
+		rq.words = identity.FingerprintV2(key, bound)
 		o = h.ask(ctx, rq)
 	case KindRedeem:
 		o = h.redeem(ctx, rq, r.Project, r.Secret)
@@ -395,8 +400,8 @@ type request struct {
 	key ed25519.PublicKey
 	// bound is the ML-DSA-65 key proven on the link, which its Add carries.
 	bound []byte
-	// fp is the fingerprint an Ask shows.
-	fp [4]string
+	// words is the four words an Ask shows.
+	words [4]string
 }
 
 // outcome is how a request ends: d's answer, with the Welcome to stream and its reservation in the requester's budget.
@@ -577,9 +582,8 @@ func (h *Host) addAsk(rq request) (*pendingAsk, p.Decision) {
 	if d.Answer != p.AnswerWait {
 		return nil, d
 	}
-	h.nextID++
 	a := &pendingAsk{
-		ID: h.nextID, Peer: rq.from, Name: identity.CleanName(rq.name), Fingerprint: strings.Join(rq.fp[:], " · "),
+		ID: int(requestIDs.Add(1)), Peer: rq.from, Name: identity.CleanName(rq.name), Words: rq.words,
 		answer: make(chan answer, 1),
 	}
 	h.asks[a.ID] = a
@@ -743,6 +747,11 @@ type Joiner struct {
 	// Key is this device's ML-DSA-65 public key, which its request carries and its admission must bind.
 	Key []byte
 }
+
+// Words returns the four English words the host shows for this device's request (spec §8.9.6): over [Joiner.Self], the
+// identity the link authenticates to the host, and [Joiner.Key], the key the request carries (see [Joiner.call]). The
+// words a person reads aloud are thus those of the request that is sent.
+func (j Joiner) Words() [4]string { return identity.FingerprintV2(j.Self, j.Key) }
 
 // ErrHostNeedsUpdate is returned when the host serves another version of the lobby than the one the invitation
 // needs: it runs another version of inkwell (spec §8.9.7). It is not worth another attempt.

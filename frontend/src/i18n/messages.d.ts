@@ -903,6 +903,13 @@ interface InkwellMessageArgs {
   "error.unknown-person": undefined;
   "error.self": undefined;
   "error.unknown-language": undefined;
+  "error.ask-declined": undefined;
+  "error.ask-busy": undefined;
+  "error.ask-unreachable": undefined;
+  "error.ask-failed": undefined;
+  "error.host-update": undefined;
+  "error.join-invalid": undefined;
+  "error.request-gone": undefined;
   "desktop.name": undefined;
   "desktop.genericName": undefined;
   "desktop.comment": undefined;

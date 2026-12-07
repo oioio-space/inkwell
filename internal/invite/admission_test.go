@@ -312,7 +312,7 @@ func TestAskEndsWithWindow(t *testing.T) {
 		if rep := <-done; rep.Kind != invite.ReplyRefused || rep.Reason != invite.ReasonDeclined {
 			t.Errorf("IV-4 window end: the Ask answered %+v, want Declined", rep)
 		}
-		if err := p.host.Answer(pend[0].ID, true, trust.RoleWriter); !errors.Is(err, invite.ErrNoRequest) {
+		if err := p.host.Answer(pend[0].ID, pend[0].Words, true, trust.RoleWriter); !errors.Is(err, invite.ErrNoRequest) {
 			t.Errorf("IV-4 window end: Answer(ended request) = %v, want ErrNoRequest", err)
 		}
 		if p.list.Len() != n || len(p.host.Pending()) != 0 {
@@ -340,7 +340,7 @@ func TestAskEndsWithStream(t *testing.T) {
 	if len(p.host.Pending()) != 0 {
 		t.Error("IV-4 stream end: the withdrawn Ask stays pending")
 	}
-	if err := p.host.Answer(pend[0].ID, true, trust.RoleWriter); !errors.Is(err, invite.ErrNoRequest) {
+	if err := p.host.Answer(pend[0].ID, pend[0].Words, true, trust.RoleWriter); !errors.Is(err, invite.ErrNoRequest) {
 		t.Errorf("IV-4 stream end: Answer(withdrawn request) = %v, want ErrNoRequest", err)
 	}
 	if p.list.Role(zoe.Public()) != 0 {
@@ -392,7 +392,7 @@ func TestDeclinedIsRemembered(t *testing.T) {
 	first := make(chan invite.Reply, 1)
 	go func() { rep, _ := serve(t, p, zoe, ask); first <- rep }()
 	pend := waitPending(t, p.host, 1)
-	if err := p.host.Answer(pend[0].ID, false, 0); err != nil {
+	if err := p.host.Answer(pend[0].ID, pend[0].Words, false, 0); err != nil {
 		t.Fatal(err)
 	}
 	if rep := <-first; rep.Reason != invite.ReasonDeclined {

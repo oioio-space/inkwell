@@ -1,5 +1,5 @@
-fr.txt and en.txt are the BIP39 French and English wordlists, copied verbatim from
-the Bitcoin Improvement Proposals repository (bip-0039/french.txt, bip-0039/english.txt).
+en.txt is the BIP39 English wordlist, copied verbatim from the Bitcoin Improvement Proposals
+repository (bip-0039/english.txt).
 BIP-0039 states: "This BIP falls under the MIT License."
 
 MIT License

@@ -1,13 +1,14 @@
 package identity_test
 
 import (
-	"bytes"
 	"crypto/ed25519"
+	"encoding/hex"
+	"encoding/json"
 	"testing"
-	"unicode"
 
 	"github.com/oioio-space/inkwell/internal/identity"
 	"github.com/oioio-space/inkwell/protocol"
+	"github.com/oioio-space/inkwell/protocol/vectors"
 )
 
 func fixedKey() ed25519.PublicKey {
@@ -18,59 +19,46 @@ func fixedKey() ed25519.PublicKey {
 	return ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 }
 
-func TestFingerprintV2Golden(t *testing.T) {
-	id, key := fixedKey(), bytes.Repeat([]byte{0x5a}, protocol.BoundKeyBytes)
-	tests := []struct {
-		lang string
-		want [4]string
-	}{
-		// The upstream French list is NFKD-normalised: é is "é".
-		{"fr", [4]string{"e\u0301le\u0300ve", "jambe", "musicien", "compact"}},
-		{"en", [4]string{"expect", "maid", "patient", "cushion"}},
+// TestFingerprintV2Vectors (spec §8.9.6, §8.9.8): every fingerprint_v2 case of fingerprint.json, through the application's
+// cached function, called twice (the second call is served from the cache): the same four English words.
+func TestFingerprintV2Vectors(t *testing.T) {
+	data, err := vectors.FS.ReadFile("fingerprint.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		t.Run(tc.lang, func(t *testing.T) {
-			got := identity.FingerprintV2(id, key, tc.lang)
-			if got != tc.want {
-				t.Errorf("FingerprintV2(fixed device, %q) = %q, want %q", tc.lang, got, tc.want)
+	var doc struct {
+		Vectors []struct {
+			ID       string `json:"id"`
+			Decoder  string `json:"decoder"`
+			InputHex string `json:"input_hex"`
+			Expect   struct {
+				WordsEN [4]string `json:"words_en"`
+			} `json:"expect"`
+		} `json:"vectors"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, v := range doc.Vectors {
+		if v.Decoder != "fingerprint_v2" {
+			continue
+		}
+		n++
+		t.Run(v.ID, func(t *testing.T) {
+			in, err := hex.DecodeString(v.InputHex)
+			if err != nil || len(in) != ed25519.PublicKeySize+protocol.BoundKeyBytes {
+				t.Fatalf("input_hex: %d bytes, %v", len(in), err)
 			}
-			if again := identity.FingerprintV2(id, key, tc.lang); again != got {
-				t.Errorf("FingerprintV2 cached call = %q, want %q", again, got)
+			id, key := ed25519.PublicKey(in[:ed25519.PublicKeySize]), in[ed25519.PublicKeySize:]
+			for _, pass := range []string{"first", "again"} {
+				if got := identity.FingerprintV2(id, key); got != v.Expect.WordsEN {
+					t.Errorf("FingerprintV2(%s, %s) = %q, want %q", v.ID, pass, got, v.Expect.WordsEN)
+				}
 			}
 		})
 	}
-}
-
-func TestWordlists2048Unique4Prefix(t *testing.T) {
-	for _, lang := range []string{"fr", "en"} {
-		t.Run(lang, func(t *testing.T) {
-			words := identity.Wordlist(lang)
-			if len(words) != 2048 {
-				t.Fatalf("Wordlist(%q) has %d words, want 2048", lang, len(words))
-			}
-			seen := map[string]bool{}
-			prefixes := map[string]string{}
-			for _, w := range words {
-				if w == "" {
-					t.Fatalf("Wordlist(%q) contains an empty word", lang)
-				}
-				if seen[w] {
-					t.Errorf("duplicate word %q", w)
-				}
-				seen[w] = true
-				// Upstream lists are NFKD: ignore combining accents.
-				var r []rune
-				for _, c := range w {
-					if !unicode.IsMark(c) {
-						r = append(r, c)
-					}
-				}
-				p := string(r[:min(4, len(r))])
-				if prev, dup := prefixes[p]; dup {
-					t.Errorf("words %q and %q share 4-letter prefix %q", prev, w, p)
-				}
-				prefixes[p] = w
-			}
-		})
+	if n != 4 {
+		t.Errorf("%d fingerprint_v2 cases in fingerprint.json, want 4", n)
 	}
 }

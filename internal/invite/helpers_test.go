@@ -145,7 +145,6 @@ func (p *project) config() invite.HostConfig {
 		SelfKey:      dev.Public(),
 		SelfBoundKey: dev.MLDSAPublicKey(),
 		Machine:      "portable",
-		Lang:         "fr",
 	}
 }
 

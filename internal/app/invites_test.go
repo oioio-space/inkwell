@@ -325,10 +325,10 @@ func TestLanAskAndAnswer(t *testing.T) {
 	}()
 	var reqs []JoinRequest
 	waitUntil(t, "the request", func() bool { reqs = a.Session.Requests(); return len(reqs) == 1 })
-	if reqs[0].Name != "Bob" || reqs[0].Peer != b.Session.LocalPeer() || reqs[0].Fingerprint == "" {
-		t.Errorf("Requests() = %+v, want Bob with a fingerprint", reqs)
+	if reqs[0].Name != "Bob" || reqs[0].Peer != b.Session.LocalPeer() || reqs[0].Words == [4]string{} {
+		t.Errorf("Requests() = %+v, want Bob with four words", reqs)
 	}
-	if err := a.Session.Answer(reqs[0].ID, "refuse"); err != nil {
+	if err := a.Session.Answer(reqs[0].ID, "refuse", reqs[0].Words); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-errc; err == nil {
@@ -360,7 +360,7 @@ func TestLanAskAndAnswer(t *testing.T) {
 	if reqs[0].Name != "Carol" || reqs[0].Peer != c.Session.LocalPeer() {
 		t.Errorf("Requests() = %+v, want Carol", reqs)
 	}
-	if err := a.Session.Answer(reqs[0].ID, "reader"); err != nil {
+	if err := a.Session.Answer(reqs[0].ID, "reader", reqs[0].Words); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-errc; err != nil {
@@ -379,10 +379,10 @@ func TestLanAskAndAnswer(t *testing.T) {
 		t.Errorf("J-1 the image the join restarted works on project %v, want the host's %v", got, want)
 	}
 	expectRepoUp(t, c, a.Node.Local())
-	if err := a.Session.Answer(99, "reader"); err == nil {
+	if err := a.Session.Answer(99, "reader", [4]string{}); err == nil {
 		t.Error("Answer(unknown request) = nil")
 	}
-	if err := a.Session.Answer(1, "owner"); err == nil {
+	if err := a.Session.Answer(1, "owner", [4]string{}); err == nil {
 		t.Error("Answer(unknown role) = nil")
 	}
 }

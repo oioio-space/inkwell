@@ -221,10 +221,10 @@ func TestLanAskAcceptReject(t *testing.T) {
 	// Accepted as a reader.
 	r1 := ask(p.joiner(marie, "Marie\u202e"))
 	pend := waitPending(t, p.host, 1)
-	if pend[0].Peer != peerOf(marie) || pend[0].Name != "Marie" || pend[0].Fingerprint == "" {
+	if pend[0].Peer != peerOf(marie) || pend[0].Name != "Marie" || pend[0].Words == [4]string{} {
 		t.Errorf("Pending() = %+v, want Marie with a fingerprint", pend)
 	}
-	if err := p.host.Answer(pend[0].ID, true, trust.RoleReader); err != nil {
+	if err := p.host.Answer(pend[0].ID, pend[0].Words, true, trust.RoleReader); err != nil {
 		t.Fatal(err)
 	}
 	if res := <-r1; res.err != nil || res.joined.List.Role(marie.Public()) != trust.RoleReader {
@@ -237,7 +237,7 @@ func TestLanAskAcceptReject(t *testing.T) {
 	// Refused.
 	r2 := ask(p.joiner(noe, "Noé"))
 	pend = waitPending(t, p.host, 1)
-	if err := p.host.Answer(pend[0].ID, false, 0); err != nil {
+	if err := p.host.Answer(pend[0].ID, pend[0].Words, false, 0); err != nil {
 		t.Fatal(err)
 	}
 	res := <-r2
@@ -245,7 +245,7 @@ func TestLanAskAcceptReject(t *testing.T) {
 	if p.list.Role(noe.Public()) != 0 {
 		t.Error("a refused request made Noé a member")
 	}
-	if err := p.host.Answer(pend[0].ID, true, trust.RoleWriter); !errors.Is(err, invite.ErrNoRequest) {
+	if err := p.host.Answer(pend[0].ID, pend[0].Words, true, trust.RoleWriter); !errors.Is(err, invite.ErrNoRequest) {
 		t.Errorf("Answer(finished request) = %v, want ErrNoRequest", err)
 	}
 

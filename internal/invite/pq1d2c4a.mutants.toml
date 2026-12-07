@@ -1,0 +1,66 @@
+# PQ1d2c4a Go mutants (gate gates/PQ1d2c4a.toml, criterion go-mutants): each replacement is one realistic compiling defect
+# of the four words (spec §8.9.6) or of their binding to a request and an answer; the named test must fail on it.
+# Paths are from the repository root; the two protocol/fingerprint mutants run from the copy's protocol/ module.
+
+[[mutant]]
+id = "M1"
+file = "protocol/fingerprint/fingerprint.go"
+anchor = "h.Write(key)"
+replacement = "_ = key"
+description = "the digest leaves the ML-DSA key out: two devices that share an identity and differ in their key show the same words (killed by TestCorpus: fp-golden, fp-key-last-byte)"
+
+[[mutant]]
+id = "M3h"
+file = "internal/invite/flow.go"
+anchor = "identity.FingerprintV2(key, bound)"
+replacement = "identity.FingerprintV2(key, h.cfg.SelfBoundKey)"
+description = "the host's words are over its own ML-DSA key instead of the key proven on the link (killed by TestAskFingerprintV2)"
+
+[[mutant]]
+id = "M3j"
+file = "internal/invite/flow.go"
+anchor = "func (j Joiner) Words() [4]string { return identity.FingerprintV2(j.Self, j.Key) }"
+replacement = "func (j Joiner) Words() [4]string { return identity.FingerprintV2(j.Self, append([]byte{^j.Key[0]}, j.Key[1:]...)) }"
+description = "the joiner's words are over another key than the one its request carries (killed by TestJoinerWordsAreThoseOfItsRequest)"
+
+[[mutant]]
+id = "M4"
+file = "internal/invite/flow.go"
+anchor = "a.Words != shown"
+replacement = "false"
+description = "Host.Answer ignores the words shown: an answer applies to whatever request holds the ID (killed by TestAnswerBoundToShownWords)"
+
+[[mutant]]
+id = "M5"
+file = "internal/identity/fingerprint.go"
+anchor = "return fingerprint.Words(f.get(digest))"
+replacement = "w := fingerprint.Words(f.get(digest)); w[3] = \"é\" + w[3]; return w"
+description = "a word shown is not an entry of the English list (a localized or altered word, W105) (killed by TestOwnWordsAreEnglish)"
+
+[[mutant]]
+id = "M6"
+file = "protocol/fingerprint/fingerprint.go"
+anchor = "binary.BigEndian.Uint64(tag[:]) >> (64 - words*bitsPerIndex)"
+replacement = "binary.BigEndian.Uint64(tag[:]) >> (64 - words*bitsPerIndex - 1)"
+description = "the 44-bit window of the tag is off by one (killed by TestCorpus: ix-lsb44, ix-msb, fp-golden)"
+
+[[mutant]]
+id = "M8"
+file = "internal/invite/flow.go"
+anchor = "a.Words != shown"
+replacement = "[3]string(a.Words[:3]) != [3]string(shown[:3])"
+description = "Host.Answer compares only the first three of the four words: an answer with the last word altered is accepted (killed by TestAskAnswerModel, whose answerNear action alters each word in turn)"
+
+[[mutant]]
+id = "M9"
+file = "internal/invite/flow.go"
+anchor = "o = h.redeem(ctx, rq, r.Project, r.Secret)"
+replacement = "rq.words = identity.FingerprintV2(key, bound); h.addAsk(rq); o = h.redeem(ctx, rq, r.Project, r.Secret)"
+description = "a Redeem registers a pending request, as if it asked for a comparison (killed by TestRedeemCreatesNoPending)"
+
+[[mutant]]
+id = "M10"
+file = "internal/invite/flow.go"
+anchor = "ans.end = p.EndStream"
+replacement = "ans.end = p.EndDecline"
+description = "a stream that ended is counted as a person's decision: the host answers a withdrawn Ask and remembers a decline nobody gave (killed by TestAskEndsWithStream; EndAccept would be equivalent, rule IV-3's lock refuses an ended stream)"

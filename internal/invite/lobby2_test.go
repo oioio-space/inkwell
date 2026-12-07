@@ -465,13 +465,13 @@ func bodyLimit(total int) time.Duration {
 	return limits.LobbyWelcomeObjectTimeout + time.Duration(ms)*time.Millisecond
 }
 
-// TestAskFingerprintV2 (§8.9.6): a hybrid host's Pending.Fingerprint is FingerprintV2(requester, proven key), and
-// changes when only the proven ML-DSA key does.
+// TestAskFingerprintV2 (§8.9.6): a hybrid host's Pending.Words is FingerprintV2(requester, proven key), and changes
+// when only the proven ML-DSA key does.
 func TestAskFingerprintV2(t *testing.T) {
 	p := newProject(t)
 	p.host.SetVisible(true)
 	bob, other := testDevice(t), testDevice(t)
-	pending := func(proven []byte) string {
+	pending := func(proven []byte) [4]string {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {
@@ -479,18 +479,14 @@ func TestAskFingerprintV2(t *testing.T) {
 			p.host.ServeV2(ctx, peerOf(bob), proven, requestV2(invite.KindAsk, invite.Ticket{}, proven), &answerLog{})
 		}()
 		defer func() { cancel(); <-done }()
-		return waitPending(t, p.host, 1)[0].Fingerprint
-	}
-	words := func(key []byte) string {
-		fp := identity.FingerprintV2(bob.Public(), key, "fr")
-		return strings.Join(fp[:], " · ")
+		return waitPending(t, p.host, 1)[0].Words
 	}
 	got := pending(bob.MLDSAPublicKey())
-	if got != words(bob.MLDSAPublicKey()) {
-		t.Errorf("Pending fingerprint %q, want FingerprintV2 of the identity and the proven key %q", got, words(bob.MLDSAPublicKey()))
+	if want := identity.FingerprintV2(bob.Public(), bob.MLDSAPublicKey()); got != want {
+		t.Errorf("Pending words %q, want FingerprintV2 of the identity and the proven key %q", got, want)
 	}
 	if again := pending(other.MLDSAPublicKey()); again == got {
-		t.Error("the fingerprint did not change with the proven ML-DSA key alone")
+		t.Error("the words did not change with the proven ML-DSA key alone")
 	}
 }
 

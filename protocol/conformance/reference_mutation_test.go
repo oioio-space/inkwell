@@ -267,3 +267,31 @@ func TestReferenceFoldExpectations(t *testing.T) {
 		t.Error("an undecodable op was accepted")
 	}
 }
+
+// Spec §8.9.6: the fingerprint checker compares every expected value of a vector and fails on a
+// wrong one; a checker that returns before matchExpect would pass any tampered expectation.
+func TestReferenceFingerprintRejectsWrongExpectations(t *testing.T) {
+	for _, decoder := range []string{"fingerprint_v2", "fingerprint_indices", "fingerprint_wordlist"} {
+		for _, v := range corpus(t, decoder, "accept") {
+			t.Run(v.ID, func(t *testing.T) {
+				if err := Reference(v); err != nil {
+					t.Fatalf("corpus vector: %v", err)
+				}
+				var expect map[string]json.RawMessage
+				if err := v.Decode("expect", &expect); err != nil {
+					t.Fatal(err)
+				}
+				for _, k := range slices.Sorted(maps.Keys(expect)) {
+					if k == "reason" {
+						continue
+					}
+					e := maps.Clone(expect)
+					e[k] = json.RawMessage(`"tampered"`)
+					if err := Reference(with(t, v, "accept", map[string]any{"expect": e})); err == nil {
+						t.Errorf("wrong %q expectation was accepted", k)
+					}
+				}
+			})
+		}
+	}
+}

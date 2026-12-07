@@ -53,8 +53,8 @@ replacement = "_ = s.SetReadDeadline(time.Time{})"
 id = "A1"
 rule = "§8.9.6: the hybrid fingerprint includes the requester's proven ML-DSA key"
 file = "internal/invite/flow.go"
-anchor = "identity.FingerprintV2(key, bound, h.cfg.Lang)"
-replacement = "identity.FingerprintV2(key, nil, h.cfg.Lang)"
+anchor = "identity.FingerprintV2(key, bound)"
+replacement = "identity.FingerprintV2(key, nil)"
 
 [[mutant]]
 id = "V1"

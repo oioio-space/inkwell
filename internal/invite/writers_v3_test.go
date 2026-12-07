@@ -28,7 +28,7 @@ func TestAskAdmissionAddCarriesTheProvenKey(t *testing.T) {
 		done <- result{joined, err}
 	}()
 	pend := waitPending(t, p.host, 1)
-	if err := p.host.Answer(pend[0].ID, true, trust.RoleWriter); err != nil {
+	if err := p.host.Answer(pend[0].ID, pend[0].Words, true, trust.RoleWriter); err != nil {
 		t.Fatal(err)
 	}
 	res := <-done

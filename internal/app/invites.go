@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/identity"
 	"github.com/oioio-space/inkwell/internal/invite"
 	"github.com/oioio-space/inkwell/internal/project"
@@ -28,8 +29,6 @@ const (
 	probeTimeout = 4 * time.Second
 	// maxProbes bounds how many nearby devices are greeted at once.
 	maxProbes = 8
-	// fingerprintLang is the language of the words shown to compare keys.
-	fingerprintLang = "fr"
 )
 
 // carrier carries a ticket as a short code; [invite.Wormhole] implements it.
@@ -93,8 +92,9 @@ type JoinRequest struct {
 	Peer string `json:"peer"`
 	// Name is the name the person gave.
 	Name string `json:"name"`
-	// Fingerprint is the four words to compare aloud with the person.
-	Fingerprint string `json:"fingerprint"`
+	// Words is the person's four English words (spec §8.9.6), whatever the interface language, to compare aloud with
+	// them. [Session.Answer] must be given them back: an answer applies only to the request whose words were shown.
+	Words [4]string `json:"words"`
 }
 
 // invites runs the invitations of a runtime: the tickets this device issues
@@ -158,7 +158,6 @@ func (inv *invites) newHost(list *trust.List) *invite.Host {
 		SelfKey:      inv.dev.Public(),
 		SelfBoundKey: inv.dev.MLDSAPublicKey(),
 		Machine:      inv.machine,
-		Lang:         fingerprintLang,
 	})
 }
 
@@ -365,14 +364,44 @@ func (inv *invites) ask(ctx context.Context, peer transport.PeerID, name string)
 	nearby := inv.node.Nearby()
 	i := slices.IndexFunc(nearby, func(n p2p.Nearby) bool { return n.ID == peer })
 	if i < 0 {
-		return JoinResult{}, errors.New("join: this device is not nearby anymore")
+		return JoinResult{}, askCoded(fmt.Errorf("join: %w: this device is not nearby anymore", invite.ErrNoAnswer))
 	}
 	addrs := nearby[i].Addrs
 	inv.joining.Lock()
 	defer inv.joining.Unlock()
-	return inv.enter(ctx, peer, addrs, invite.KindAsk, func(ctx context.Context, _ time.Time) (*invite.Joined, error) {
+	res, err := inv.enter(ctx, peer, addrs, invite.KindAsk, func(ctx context.Context, _ time.Time) (*invite.Joined, error) {
 		return inv.joiner(cmp.Or(identity.CleanName(name), identity.MachineName())).Ask(ctx, peer)
 	})
+	return res, askCoded(err)
+}
+
+// askCoded gives the webview the reason an Ask ended without admission as an error code, never a text (rule L-9): a
+// refusal of the host by its reason, a transport that ended the retries (the host does not answer), a host of another
+// version, a reply that does not verify. Any other error (a cancellation, a close) is returned as it is.
+func askCoded(err error) error {
+	if err == nil {
+		return nil
+	}
+	if r, ok := errors.AsType[*invite.RefusedError](err); ok {
+		switch r.Reason {
+		case invite.ReasonDeclined:
+			return i18n.Coded(i18n.CodeAskDeclined, err)
+		case invite.ReasonBusy:
+			return i18n.Coded(i18n.CodeAskBusy, err)
+		case invite.ReasonFailed:
+			return i18n.Coded(i18n.CodeAskFailed, err)
+		}
+		return i18n.Coded(i18n.CodeJoinInvalid, err) // not a reason an Ask can end with: the host's reply is not a valid one
+	}
+	switch {
+	case errors.Is(err, invite.ErrHostNeedsUpdate):
+		return i18n.Coded(i18n.CodeHostUpdate, err)
+	case errors.Is(err, invite.ErrNoAnswer): // the transport ended every retry, or there was no connection at all
+		return i18n.Coded(i18n.CodeAskUnreachable, err)
+	case errors.Is(err, invite.ErrBadProject), errors.Is(err, invite.ErrMalformed):
+		return i18n.Coded(i18n.CodeJoinInvalid, err)
+	}
+	return err
 }
 
 // enter connects to host, which this device lets in until it returns (rule
@@ -390,7 +419,7 @@ func (inv *invites) enter(ctx context.Context, host transport.PeerID, addrs []st
 	err := inv.node.Connect(cctx, host, addrs)
 	cancel()
 	if err != nil {
-		return JoinResult{}, fmt.Errorf("join: %w", err)
+		return JoinResult{}, fmt.Errorf("join: %w: %w", invite.ErrNoAnswer, err) // no connection is no answer: the host is not reachable
 	}
 	joined, err := inv.attempts(ctx, host, addrs, kind, admit)
 	if err != nil {

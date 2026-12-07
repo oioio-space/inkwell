@@ -9,6 +9,7 @@ import (
 
 	"github.com/oioio-space/inkwell/internal/identity"
 	"github.com/oioio-space/inkwell/protocol"
+	"github.com/oioio-space/inkwell/protocol/fingerprint"
 	"github.com/oioio-space/inkwell/protocol/linkproof"
 	"github.com/oioio-space/inkwell/protocol/trust"
 )
@@ -77,44 +78,35 @@ func TestDeviceIssuesV3(t *testing.T) {
 	}
 }
 
-// Spec §8.9.6: the fingerprint v2 is four words of SHA-256("inkwell/fingerprint/v2" || id || key), the same indices in
-// French and English; one bit of the id or of the key changes them; a wrong size gives the placeholders.
+// Spec §8.9.6: the fingerprint v2 is four English words of SHA-256("inkwell/fingerprint/v2" || id || key); one bit of the
+// id or of the key changes them; a wrong size gives the placeholders.
 func TestFingerprintV2(t *testing.T) {
 	id := fixedKey()
 	key := bytes.Repeat([]byte{0x5a}, protocol.BoundKeyBytes)
 	sum := sha256.Sum256(slices.Concat([]byte("inkwell/fingerprint/v2"), id, key))
-	for _, lang := range []string{"fr", "en"} {
-		got := identity.FingerprintV2(id, key, lang)
-		if want := identity.FingerprintV2Words(sum[:], lang); got != want {
-			t.Errorf("FingerprintV2(%s) = %q, want the words of the spec's digest %q", lang, got, want)
-		}
-		if got == identity.InvalidFingerprint {
-			t.Errorf("FingerprintV2(%s) is the placeholder", lang)
-		}
+	got := identity.FingerprintV2(id, key)
+	if want := fingerprint.Words(fingerprint.Indices(fingerprint.Tag(sum))); got != want {
+		t.Errorf("FingerprintV2 = %q, want the words of the spec's digest %q", got, want)
 	}
-	fr, en := identity.Wordlist("fr"), identity.Wordlist("en")
-	gotFR, gotEN := identity.FingerprintV2(id, key, "fr"), identity.FingerprintV2(id, key, "en")
-	for i := range gotFR {
-		if slices.Index(fr, gotFR[i]) != slices.Index(en, gotEN[i]) {
-			t.Errorf("word %d: fr %q and en %q have different indices", i, gotFR[i], gotEN[i])
-		}
+	if got == identity.InvalidFingerprint {
+		t.Error("FingerprintV2 is the placeholder")
 	}
-	base := identity.FingerprintV2(id, key, "en")
+	base := got
 	id2 := slices.Clone(id)
 	id2[31] ^= 1
 	key2 := slices.Clone(key)
 	key2[len(key2)-1] ^= 1
-	if identity.FingerprintV2(id2, key, "en") == base {
+	if identity.FingerprintV2(id2, key) == base {
 		t.Error("one bit of the id leaves the words unchanged")
 	}
-	if identity.FingerprintV2(id, key2, "en") == base {
+	if identity.FingerprintV2(id, key2) == base {
 		t.Error("one bit of the ML-DSA key leaves the words unchanged")
 	}
 	for name, c := range map[string]struct {
 		id  ed25519.PublicKey
 		key []byte
 	}{"short id": {id[:31], key}, "short key": {id, key[:1951]}, "long key": {id, append(slices.Clone(key), 0)}, "no key": {id, nil}} {
-		if got := identity.FingerprintV2(c.id, c.key, "en"); got != identity.InvalidFingerprint {
+		if got := identity.FingerprintV2(c.id, c.key); got != identity.InvalidFingerprint {
 			t.Errorf("FingerprintV2(%s) = %q, want the placeholders", name, got)
 		}
 	}

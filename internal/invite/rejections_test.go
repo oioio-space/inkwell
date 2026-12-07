@@ -14,7 +14,7 @@ func TestInviteInvalidRoleAndPerson(t *testing.T) {
 		if _, err := p.host.Invite(role, nil); !errors.Is(err, invite.ErrMalformed) {
 			t.Fatalf("role %d: %v", role, err)
 		}
-		if err := p.host.Answer(0, true, role); !errors.Is(err, invite.ErrMalformed) {
+		if err := p.host.Answer(0, [4]string{}, true, role); !errors.Is(err, invite.ErrMalformed) {
 			t.Fatalf("answer role %d: %v", role, err)
 		}
 	}

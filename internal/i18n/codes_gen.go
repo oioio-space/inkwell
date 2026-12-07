@@ -14,6 +14,13 @@ const (
 	CodeUnknownPerson   Code = "unknown-person"
 	CodeSelf            Code = "self"
 	CodeUnknownLanguage Code = "unknown-language"
+	CodeAskDeclined     Code = "ask-declined"
+	CodeAskBusy         Code = "ask-busy"
+	CodeAskUnreachable  Code = "ask-unreachable"
+	CodeAskFailed       Code = "ask-failed"
+	CodeHostUpdate      Code = "host-update"
+	CodeJoinInvalid     Code = "join-invalid"
+	CodeRequestGone     Code = "request-gone"
 )
 
 // Codes lists every code, in the source catalog's order.
@@ -27,4 +34,11 @@ var Codes = []Code{
 	CodeUnknownPerson,
 	CodeSelf,
 	CodeUnknownLanguage,
+	CodeAskDeclined,
+	CodeAskBusy,
+	CodeAskUnreachable,
+	CodeAskFailed,
+	CodeHostUpdate,
+	CodeJoinInvalid,
+	CodeRequestGone,
 }
