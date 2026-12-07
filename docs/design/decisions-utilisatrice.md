@@ -350,3 +350,7 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   `-race` sous la limite Go par défaut de 10 min ; sur `main`, sans mise à jour, `internal/transport/p2p` y prend déjà
   604 s. L'utilisatrice approuve DEP4r, identique sauf ce critère, aligné sur `test:ci` (module principal `-short` sans
   `-race`, module `protocol` avec `-race`, `-timeout=8m`), sans rien assouplir d'autre.
+- **2026-12-07, 14:10 — DEP4r redécoupée en DEP4s et DEP4p.** La mesure de performance de DEP4r, plafonnée à 20 min
+  (copiée d'une ancienne porte sans mesurer), a été coupée sur le quatrième paquet ; elle prend environ 25 min. Avec
+  40 min, la porte dépassait le plafond de 45 min d'un bloc standard : l'utilisatrice choisit de redécouper, DEP4s (tout
+  sauf la mesure) et DEP4p (la mesure seule, 40 min), sans retirer aucune preuve.

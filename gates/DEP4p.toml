@@ -1,0 +1,37 @@
+# DEP4s and DEP4p supersede gates/DEP4r.toml on the owner's word (2026-12-07, 14:10): DEP4r's `bench` was capped at
+# 1200 s, copied from OBS1 without measuring, and was cut on the fourth hot path (internal/app) after 1200 s; the three
+# packages measured before (internal/blob, internal/transport/frame, internal/transport/mux) passed with no regression.
+# The measurement takes about 25 min, so a cap of 2400 s would take the gate past the standard ceiling of 45 min; method
+# v2: a ceiling exceeded makes the block split, never a proof removed. DEP4s keeps every criterion but `bench`; DEP4p is
+# `bench` alone, unchanged but its cap and its evidence folder.
+#
+# DEP4p (standard, measurement only): benchstat on the HOT_PATHS packages, merge-base against the DEP4 tree, alone on
+# the machine. The whole block's other criteria are in gates/DEP4s.toml; the decisions and the scope in its header.
+# Measured duration of the session (DEP4r, 2026-12-07): blob 2.5 min, frame 7.7 min, mux 2.5 min, app > 7 min (cut),
+# about 25 min in all with the builds. Caps: 2400 s <= 2700 s (rule G-1). No nested gate.
+raw_results = ["gates/DEP4p/*"]
+max_minutes = 45
+
+[[criteria]]
+# benchstat on the HOT_PATHS packages, merge-base against this tree in one session (scripts/perf/regression.py: 20
+# interleaved processes per side, a significant worsening of sec/op or allocs/op > 5 % at p < 0.05 confirmed by a fresh
+# session fails); internal/blob must be measured and enforced (it depends on blake3). Evidence in gates/DEP4p/perf-ab.
+id = "bench"
+command = '''set -eu
+rm -rf gates/DEP4p/perf-ab
+mkdir -p gates/DEP4p
+timeout -k 10 2400 ./scripts/heavy.sh --exclusive python3 scripts/perf/regression.py --bench --output gates/DEP4p/perf-ab > gates/DEP4p/bench.log 2>&1 || { tail -40 gates/DEP4p/bench.log; exit 1; }
+python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+s = json.loads(pathlib.Path("gates/DEP4p/perf-ab/session.json").read_text())
+hot = re.search(r"^HOT_PATHS: (.+)$", pathlib.Path("CLAUDE.md").read_text(), re.M)[1].split()
+got = {p["package"]: p for p in s["packages"]}
+bad = [f"{p} not measured" for p in hot if p not in got]
+blob = got.get("internal/blob")
+bad += [] if blob and not blob["informational"] else ["internal/blob not enforced"]
+bad += [f"{p}: {r['comparison']}" for p, r in got.items() if not r["informational"] and r["comparison"] == "regression"]
+base = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+bad += [] if s.get("merge_base") == base else ["not measured against the merge-base"]
+sys.exit(f"DEP4 bench: {bad}" if bad else 0)
+PY'''
+exclusive = true

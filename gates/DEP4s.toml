@@ -1,0 +1,109 @@
+# DEP4s and DEP4p supersede gates/DEP4r.toml on the owner's word (2026-12-07, 14:10): DEP4r's `bench` was capped at
+# 1200 s, copied from OBS1 without measuring, and was cut on the fourth hot path (internal/app) after 1200 s; the three
+# packages measured before (internal/blob, internal/transport/frame, internal/transport/mux) passed with no regression.
+# The measurement takes about 25 min, so a cap of 2400 s would take the gate past the standard ceiling of 45 min; method
+# v2: a ceiling exceeded makes the block split, never a proof removed. DEP4s keeps every criterion but `bench`; DEP4p is
+# `bench` alone, unchanged but its cap and its evidence folder.
+# DEP4r supersedes gates/DEP4.toml on the owner's word (2026-12-07, 13:30): identical criteria but `tests`. DEP4's
+# `tests` ran the root module's dependent packages with -race under go test's default 10-minute timeout, which no project
+# run does (test:ci runs the root module with -short -timeout=8m and no race; only the protocol module runs with -race):
+# on main, with no bump, `go test -race ./internal/transport/p2p` takes 604 s, so DEP4 failed whatever the change. The
+# root module now runs as test:ci runs it, the protocol module as before (-race), each with test:ci's -timeout=8m.
+# Frozen acceptance for DEP4 (standard, dependencies; found 2026-12-07): Dependabot PRs #12 (jdx/mise-action 5.2.9 →
+# 5.4.0, actions group) and #14 (go-minor-patch group: xz 0.5.18, x/tools 0.53.0, blake3 1.5.3, Wails v3 3.1.0),
+# applied by hand with DEP1's procedure (docs/plans/2026-11-22-dep1.md), then both PRs closed with a pointer here.
+# Wails v3 3.1.0 is NOT part of DEP4: it belongs to its existing owner WAILS1 (W48), which qualifies the library, the
+# wails3 CLI pin and the webview runtime together with WC1's native close, Streams and GTK4 packaging; bumping the
+# library alone here would split one migration across two blocks (decision logged in docs/autonomous-decisions.md).
+# Our blake3 PR #29 (Bao seek) is not in 1.5.3: the workaround stays.
+#
+# Red on main for the right reason: `versions` fails (xz 0.5.17, x/tools pseudo-version, blake3 1.4.1, mise-action
+# 5.2.9). Method v2 rule 16: the defect classes are a wrong pin (versions), an analyzer drift (deadcode against its
+# baseline), a behaviour change in the bumped libraries (tests of every package that depends on them, both modules), a
+# hot-path slowdown (benchstat on HOT_PATHS, internal/blob enforced since it depends on blake3), a known vulnerability
+# (scan:code) and an unsafe workflow change (lint:actions).
+# Caps: 30 + 180 + 780 + 60 + 300 + 60 + 30 = 1440 s <= 1500 s (rule G-1). No nested gate.
+# Gate review (blind Opus, Gemini quota exhausted, 2026-12-07): `tests` lost the root exit code (no set -e inside bash -c)
+# and `versions` missed the composite action .github/actions; both fixed before the freeze, test-only imports added.
+raw_results = ["docs/plans/2026-11-22-dep1.md", "gates/DEP4/*", "gates/DEP4r/*", "gates/DEP4s/*"]
+max_minutes = 25
+
+[[criteria]]
+# The exact pins: xz v0.5.18, x/tools v0.53.0, blake3 v1.5.3 in go.mod and protocol/go.mod; Wails library and CLI stay
+# on v3.0.0 (WAILS1); every jdx/mise-action use is pinned to v5.4.0's commit (the tag's SHA, read 2026-12-07 from
+# api.github.com/repos/jdx/mise-action/git/ref/tags/v5.4.0) and none other remains, in workflows and composite actions;
+# scripts/deadcode.sh pins v0.53.0.
+id = "versions"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys
+def req(path, mod):
+    m = re.search(rf"(?m)^\s*{re.escape(mod)} (v\S+)", pathlib.Path(path).read_text())
+    return m[1] if m else None
+want = {
+    ("go.mod", "github.com/ulikunitz/xz"): "v0.5.18",
+    ("go.mod", "golang.org/x/tools"): "v0.53.0",
+    ("go.mod", "lukechampine.com/blake3"): "v1.5.3",
+    ("protocol/go.mod", "lukechampine.com/blake3"): "v1.5.3",
+    ("go.mod", "github.com/wailsapp/wails/v3"): "v3.0.0",
+}
+bad = [f"{p} {m} = {req(p, m)}, want {v}" for (p, m), v in want.items() if req(p, m) != v]
+if '"go:github.com/wailsapp/wails/v3/cmd/wails3" = "v3.0.0"' not in pathlib.Path("mise.toml").read_text():
+    bad.append("mise.toml wails3 CLI pin moved (WAILS1 owns it)")
+sha = "3277a0f272901982804abc53abd93520db809be4"
+files = sorted(pathlib.Path(".github").rglob("*.yml")) + sorted(pathlib.Path(".github").rglob("*.yaml"))
+uses = [l for f in files for l in f.read_text().splitlines() if "jdx/mise-action@" in l]
+if not uses or any(f"jdx/mise-action@{sha} # v5.4.0" not in l for l in uses):
+    bad.append(f"mise-action pins: {uses}")
+if '"$version" == v0.53.0 ]]' not in pathlib.Path("scripts/deadcode.sh").read_text():
+    bad.append("scripts/deadcode.sh does not pin x/tools v0.53.0")
+sys.exit(f"DEP4 versions: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The analyzer moved with x/tools: no new unreachable exported function against the baseline.
+id = "deadcode"
+command = '''timeout -k 10 180 mise run deadcode'''
+
+[[criteria]]
+# Every package, in both modules, whose dependencies or test imports include a bumped module (blake3, xz, x/tools),
+# tested as test:ci tests each module (root: -short, no race; protocol: -race -short), with test:ci's -timeout=8m; the
+# list is computed, never hand-picked, and must not be empty.
+id = "tests"
+command = '''set -eu
+timeout -k 10 780 bash -c '
+set -euo pipefail
+pkgs() { go list -f "{{.ImportPath}} {{join .Deps \" \"}} {{join .TestImports \" \"}} {{join .XTestImports \" \"}}" ./... | awk "/lukechampine.com\/blake3|github.com\/ulikunitz\/xz|golang.org\/x\/tools/ {print \$1}"; }
+root=$(pkgs); prot=$(cd protocol && pkgs)
+[ -n "$root" ] && [ -n "$prot" ] || { echo "DEP4 tests: no dependent package found"; exit 1; }
+./scripts/heavy.sh go test -count=1 -short -timeout=8m $root
+cd protocol && ../scripts/heavy.sh go test -count=1 -race -short -timeout=8m $prot
+' '''
+
+[[criteria]]
+id = "lint-actions"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# gosec and govulncheck on the bumped dependency graph.
+id = "scan-code"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run scan:code'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/DEP4/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("DEP4 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("DEP4 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"DEP4 /simplify review lacks {h}")
+PY'''
