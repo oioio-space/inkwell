@@ -25,7 +25,7 @@ type memCarrier struct {
 	n       int
 }
 
-func (m *memCarrier) Offer(ctx context.Context, t invite.TicketText) (string, <-chan error, error) {
+func (m *memCarrier) Offer(ctx context.Context, t invite.Ticket) (string, <-chan error, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.n++
@@ -39,14 +39,14 @@ func (m *memCarrier) Offer(ctx context.Context, t invite.TicketText) (string, <-
 	return code, done, nil
 }
 
-func (m *memCarrier) Fetch(_ context.Context, code string) (invite.AnyTicket, error) {
+func (m *memCarrier) Fetch(_ context.Context, code string) (invite.Ticket, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tickets[code]
 	if !ok {
-		return invite.AnyTicket{}, errors.New("no such code")
+		return invite.Ticket{}, errors.New("no such code")
 	}
-	return invite.ParseAnyText(t)
+	return invite.ParseTextV2(t)
 }
 
 // testLANService is an mDNS service name of this test run alone: the tests do
@@ -135,14 +135,14 @@ func TestSessionWithoutProject(t *testing.T) {
 }
 
 func TestJoinByTicketText(t *testing.T) {
-	a, _ := startClassicalRuntime(t, nil)
-	b, bDirs := startClassicalRuntime(t, nil)
+	a, _ := startHybridRuntime(t, nil)
+	b, bDirs := startHybridRuntime(t, nil)
 
 	inv, err := a.Session.Invite("writer")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inv.Code != "" || !strings.HasPrefix(inv.Text, "inkwell1:") || len(inv.Text) > invite.MaxTextLen {
+	if inv.Code != "" || !strings.HasPrefix(inv.Text, "inkwell2:") || len(inv.Text) > invite.MaxTextLen {
 		t.Fatalf("Invite() = %+v, want text only", inv)
 	}
 

@@ -7,8 +7,8 @@ import (
 	p "github.com/oioio-space/inkwell/protocol/trust"
 )
 
-// MaxAttestationSize is defined by the protocol.
-const MaxAttestationSize = p.MaxAttestationSize
+// MaxAttestationV2Size is defined by the protocol.
+const MaxAttestationV2Size = p.MaxAttestationV2Size
 
 // MaxDoc is defined by the protocol.
 const MaxDoc = p.MaxDoc
@@ -18,9 +18,6 @@ const MaxHeads = p.MaxHeads
 
 // Attestation is the protocol type.
 type Attestation = p.Attestation
-
-// NewAttestation forwards to the protocol.
-var NewAttestation = p.NewAttestation
 
 // EncodeAttestation forwards to the protocol.
 var EncodeAttestation = p.EncodeAttestation
@@ -33,12 +30,6 @@ type Member = p.Member
 
 // List is the protocol type.
 type List = p.List
-
-// New forwards to the protocol.
-var New = p.New
-
-// MaxOpSize is defined by the protocol.
-const MaxOpSize = p.MaxOpSize
 
 // MaxOpV3Size is defined by the protocol.
 const MaxOpV3Size = p.MaxOpV3Size
@@ -54,6 +45,9 @@ const MaxRootURL = p.MaxRootURL
 
 // ErrMalformed is defined by the protocol.
 var ErrMalformed = p.ErrMalformed
+
+// Sanctioned reports whether a decoding error is one for which a link drops its peer (the protocol decides).
+func Sanctioned(err error) bool { return p.Sanctioned(err) }
 
 // ErrBadSignature is defined by the protocol.
 var ErrBadSignature = p.ErrBadSignature
@@ -130,9 +124,6 @@ const OpSuspend = p.OpSuspend
 // OpResume is defined by the protocol.
 const OpResume = p.OpResume
 
-// Signer is the protocol type.
-type Signer = p.Signer
-
 // Op is the protocol type.
 type Op = p.Op
 
@@ -141,9 +132,6 @@ var Encode = p.Encode
 
 // Decode forwards to the protocol.
 var Decode = p.Decode
-
-// Genesis forwards to the protocol.
-var Genesis = p.Genesis
 
 // MaxMessage is defined by the protocol.
 const MaxMessage = p.MaxMessage
@@ -166,24 +154,5 @@ var GenesisV3 = p.GenesisV3
 // NewAttestationV2 forwards to the protocol.
 var NewAttestationV2 = p.NewAttestationV2
 
-// ErrClassical is defined by the protocol.
-var ErrClassical = p.ErrClassical
-
 // CompositeSigner is the protocol type.
 type CompositeSigner = p.CompositeSigner
-
-// IsHybridGenesis reports whether g starts a hybrid list (spec §4.11.1): a hybrid list stores it (R-0), and stores no
-// classical op. It verifies g's signature under the key it carries.
-func IsHybridGenesis(g Op) bool {
-	return g.Kind == OpGenesis && p.NewV3(ProjectID(g.Hash())).Apply(g) == nil
-}
-
-// Hybrid reports whether l is a hybrid list (spec §4.11): one whose genesis is hybrid. A list without a genesis is not.
-func Hybrid(l *List) bool {
-	for _, op := range l.Since(nil) {
-		if op.Kind == OpGenesis {
-			return IsHybridGenesis(op)
-		}
-	}
-	return false
-}

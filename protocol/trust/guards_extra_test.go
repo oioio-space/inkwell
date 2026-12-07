@@ -17,8 +17,8 @@ func TestSizeGuardsComeBeforeParsing(t *testing.T) {
 		limit  int
 		decode func([]byte) error
 	}{
-		{"op", MaxOpSize, func(b []byte) error { _, err := Decode(b); return err }},
-		{"attestation", MaxAttestationSize, func(b []byte) error { _, err := DecodeAttestation(b); return err }},
+		{"op", MaxOpV3Size, func(b []byte) error { _, err := Decode(b); return err }},
+		{"attestation", MaxAttestationV2Size, func(b []byte) error { _, err := DecodeAttestation(b); return err }},
 		{"sync message", MaxMessage, func(b []byte) error { _, _, _, err := decodeMessage(b); return err }},
 	} {
 		at, over := tc.decode(make([]byte, tc.limit)), tc.decode(make([]byte, tc.limit+1))
@@ -42,18 +42,18 @@ func TestSuspendedMemberRoleChanges(t *testing.T) {
 	l := project(t, a)
 	mustIssue(t, l, a, OpAdd, b, RoleWriter)
 	mustIssue(t, l, a, OpSuspend, b, 0)
-	if _, err := l.Issue(a, OpSetRole, b.Public(), RoleAdmin, ""); !errors.Is(err, ErrSuspended) {
+	if _, err := issueT(l, a, OpSetRole, b.Public(), RoleAdmin, ""); !errors.Is(err, ErrSuspended) {
 		t.Errorf("SetRole(suspended, admin) = %v, want ErrSuspended", err)
 	}
 	for _, role := range []Role{RoleReader, RoleWriter} {
-		if _, err := l.Issue(a, OpSetRole, b.Public(), role, ""); err != nil {
+		if _, err := issueT(l, a, OpSetRole, b.Public(), role, ""); err != nil {
 			t.Errorf("SetRole(suspended, %v) = %v, want nil", role, err)
 		}
 	}
 	if !l.Suspended(b.Public()) {
 		t.Error("a role change lifted the suspension")
 	}
-	if _, err := l.Issue(a, OpRemove, b.Public(), 0, ""); err != nil {
+	if _, err := issueT(l, a, OpRemove, b.Public(), 0, ""); err != nil {
 		t.Errorf("Remove(suspended) = %v, want nil", err)
 	}
 }

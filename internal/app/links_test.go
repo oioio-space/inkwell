@@ -31,7 +31,7 @@ func TestRouterLinksCarryTheTransportFigures(t *testing.T) {
 		net := memnet.New(1, memnet.Faults{})
 		devA, devB, stranger := newDevice(t), newDevice(t), newDevice(t)
 		listA := newProject(t, devA)
-		if _, err := listA.Issue(devA, trust.OpAdd, devB.Public(), trust.RoleWriter, "b"); err != nil {
+		if _, err := issueOp(listA, devA, trust.OpAdd, devB, trust.RoleWriter, "b"); err != nil {
 			t.Fatal(err)
 		}
 		idA, idB, idX := p2p.IDFromKey(devA.Public()), p2p.IDFromKey(devB.Public()), p2p.IDFromKey(stranger.Public())

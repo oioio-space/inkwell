@@ -25,10 +25,6 @@ type pqSigner struct {
 
 func (s *pqSigner) Public() ed25519.PublicKey { return s.d.pub() }
 
-func (s *pqSigner) Sign(domain string, msg []byte) []byte {
-	return ed25519.Sign(s.d.ed, signingMessage(domain, msg))
-}
-
 func (s *pqSigner) MLDSAPublicKey() []byte { return s.key().PublicKey().Bytes() }
 
 func (s *pqSigner) SignComposite(domain string, msg []byte) (byte, []byte, error) {
@@ -40,17 +36,6 @@ func (s *pqSigner) SignComposite(domain string, msg []byte) (byte, []byte, error
 func (s *pqSigner) key() *mldsa.PrivateKey { return cmp.Or(s.ml, s.d.ml) }
 
 var _ CompositeSigner = (*pqSigner)(nil)
-
-// countingSigner is a classical [Signer] that counts its signatures.
-type countingSigner struct {
-	*testSigner
-	signs int
-}
-
-func (s *countingSigner) Sign(domain string, msg []byte) []byte {
-	s.signs++
-	return s.testSigner.Sign(domain, msg)
-}
 
 // hybridProject starts a hybrid project by the composite signer s through GenesisV3.
 func hybridProject(t *testing.T, s CompositeSigner) *List {
@@ -242,39 +227,6 @@ func TestIssueV3EveryKind(t *testing.T) {
 	}
 	if _, err := l.IssueBatch(admin, many); !errors.Is(err, ErrTooManyOps) {
 		t.Errorf("IssueBatch(that would seal the list) = %v, want ErrTooManyOps", err)
-	}
-}
-
-// Spec §4.11.3 R-0: a hybrid list refuses to issue with a classical signer, which signs nothing, and stores nothing; a classical list
-// issues version 1 even to a composite signer. Lists never mix.
-func TestIssueV3NeverMixes(t *testing.T) {
-	admin := &pqSigner{d: newPQ(t, 1)}
-	l := hybridProject(t, admin)
-	classical := &countingSigner{testSigner: &testSigner{priv: admin.d.ed}}
-	dev := newPQ(t, 2)
-	before := l.Len()
-	if _, err := l.IssueWith(classical, Op{Kind: OpAdd, Subject: dev.pub(), Role: RoleWriter, Name: "x", Key: dev.mlPub()}); !errors.Is(err, ErrClassical) {
-		t.Errorf("hybrid IssueWith(classical signer) = %v, want ErrClassical", err)
-	}
-	if _, err := l.IssueBatch(classical, []Op{{Kind: OpAdd, Subject: dev.pub(), Role: RoleWriter, Name: "x", Key: dev.mlPub()}}); !errors.Is(err, ErrClassical) {
-		t.Errorf("hybrid IssueBatch(classical signer) = %v, want ErrClassical", err)
-	}
-	if l.Len() != before || classical.signs != 0 {
-		t.Errorf("the hybrid list stored %d ops from a classical signer, which signed %d times", l.Len()-before, classical.signs)
-	}
-
-	g, id := Genesis(admin, "book", "automerge:abc")
-	c := New(id)
-	if err := c.Apply(g); err != nil {
-		t.Fatal(err)
-	}
-	signs := admin.signs
-	op, err := c.IssueWith(admin, Op{Kind: OpAdd, Subject: dev.pub(), Role: RoleWriter, Name: "x", Key: dev.mlPub()})
-	if err != nil {
-		t.Fatalf("classical IssueWith(composite signer) = %v", err)
-	}
-	if op.hybrid() || op.Key != nil || op.CompositeSig != nil || admin.signs != signs {
-		t.Errorf("a classical list issued a version %d op (key %d bytes, %d composite signatures)", op.Version, len(op.Key), admin.signs-signs)
 	}
 }
 

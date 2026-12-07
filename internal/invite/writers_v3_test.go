@@ -10,12 +10,12 @@ import (
 )
 
 // TestAskAdmissionAddCarriesTheProvenKey (PQ1d2c2a, §8.9.2, §4.11.3 K-1/K-2): a stranger's Ask accepted by an admin of
-// a hybrid project is admitted by a version 3 Add carrying exactly the ML-DSA key proven on its link, never another
-// and never none: the joiner holds the hybrid list, bound to that key, with the role the admin gave. The Redeem path of
+// a project is admitted by a version 3 Add carrying exactly the ML-DSA key proven on its link, never another
+// and never none: the joiner holds the list, bound to that key, with the role the admin gave. The Redeem path of
 // the same rule is held by TestHostV2BindsProvenKey and the application's TestJoinV2HybridProject; this is the Ask
 // path, the one the writers had no test for.
 func TestAskAdmissionAddCarriesTheProvenKey(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	p.host.SetVisible(true)
 	bob := testDevice(t)
 	type result struct {
@@ -36,9 +36,9 @@ func TestAskAdmissionAddCarriesTheProvenKey(t *testing.T) {
 		t.Fatalf("Ask() = %+v, %v; want a joined project", res.joined, res.err)
 	}
 	for who, l := range map[string]*trust.List{"host": p.list, "joiner": res.joined.List} {
-		if !trust.Hybrid(l) || l.Role(bob.Public()) != trust.RoleWriter || !bytes.Equal(l.BoundKey(bob.Public()), bob.MLDSAPublicKey()) {
-			t.Errorf("%s's list: hybrid %v, role %v, bound to the proven key %v; want hybrid, writer, the proven key",
-				who, trust.Hybrid(l), l.Role(bob.Public()), bytes.Equal(l.BoundKey(bob.Public()), bob.MLDSAPublicKey()))
+		if l.Role(bob.Public()) != trust.RoleWriter || !bytes.Equal(l.BoundKey(bob.Public()), bob.MLDSAPublicKey()) {
+			t.Errorf("%s's list: role %v, bound to the proven key %v; want writer, the proven key",
+				who, l.Role(bob.Public()), bytes.Equal(l.BoundKey(bob.Public()), bob.MLDSAPublicKey()))
 		}
 	}
 }

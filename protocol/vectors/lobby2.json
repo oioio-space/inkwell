@@ -124,7 +124,7 @@
       "context": {
         "text": "inkwell1:AEAAE2VPGTG3ZT5R7SLEE3APPXMWO7HOPK7ACPFVPZNY3UKZGFGNDQURAEBAGBAFAYDQQCIKBMGA2DQPCAAAAAAAM4SB3BBUGEZEIM2LN5XVOUKLGF3W4ZLGN5GHEY2WJBRGE3TGGV2EY6TCN5YFKZBTJMZWERSBN5FHAQJXLFFGOTBVOBLAA"
       },
-      "description": "Un ticket v1 (\"inkwell1:\", sans épingle) : refusé par un appareil aux listes hybrides, sans repli.",
+      "description": "Un ticket v1 (préfixe de la version 1, sans épingle) : refusé par un appareil aux listes hybrides, sans repli.",
       "decoder": "ticket_v2",
       "verdict": "reject",
       "scope": "transport"

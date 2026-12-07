@@ -3,7 +3,6 @@ package app
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -162,18 +161,9 @@ func (w *Wiring) sign(doc string, heads []trust.Hash) error {
 	return w.offerAttest(a, "")
 }
 
-// newAttestation writes the attestation of heads in the version of the list: version 2, composite, on a hybrid list
-// (which needs a [trust.CompositeSigner]); version 1 on a classical one, until PQ1d2c2b refuses those.
+// newAttestation writes the attestation of heads: version 2, composite (spec §4.12).
 func (w *Wiring) newAttestation(doc string, heads []trust.Hash, seq uint64) (trust.Attestation, error) {
-	l := w.list()
-	if !trust.Hybrid(l) {
-		return trust.NewAttestation(w.signer, l.Project(), doc, heads, seq)
-	}
-	cs, ok := w.signer.(trust.CompositeSigner)
-	if !ok {
-		return trust.Attestation{}, fmt.Errorf("attestation: %w", trust.ErrClassical)
-	}
-	return trust.NewAttestationV2(cs, l.Project(), doc, heads, seq)
+	return trust.NewAttestationV2(w.signer, w.list().Project(), doc, heads, seq)
 }
 
 // flushPending signs the heads kept for the documents, once this device is
@@ -257,7 +247,9 @@ func (w *Wiring) onAttest(ev transport.Event) {
 	a, err := trust.DecodeAttestation(ev.Payload)
 	if err != nil {
 		w.log.Debug("attestation", "peer", ev.Peer, "err", err)
-		w.drop(ev.Peer)
+		if trust.Sanctioned(err) { // a higher version or an unassigned sigalg is ignored without sanction (§1.4.2)
+			w.drop(ev.Peer)
+		}
 		return
 	}
 	if err := w.offerAttest(a, ev.Peer); err != nil {

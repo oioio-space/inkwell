@@ -2,7 +2,7 @@
 
 package main
 
-// The lobby's decisions (spec §8.2.1-§8.2.4, block IV1, rules IV-1 to IV-8; model docs/protocol/tla/Invitation.tla).
+// The lobby's decisions (spec §8.2.1-§8.2.4, block IV1, rules IV-1 to IV-4; model docs/protocol/tla/Invitation.tla).
 // Written from the text of the spec, not from any implementation. Status proposed, scope transport (the lobby is
 // served by the libp2p layer, never by the webview). Enforced from step 3: the reference is protocol/invite (Decide,
 // NextAttempt), through the conformance decoders lobby_decide and lobby_retry; the cases are step 1's, unchanged.
@@ -10,22 +10,19 @@ package main
 // ldIn is the host's view of one lobby request at the moment it decides (decoder lobby_decide): the request's kind
 // (hello, ask, redeem; answer: a waiting Ask that ends), whether the requester is a member (role > 0, §4.9), whether
 // the host is visible, the ticket the secret names (outstanding, or none: unknown, used, cancelled, expired or of
-// another project, §8.2), whether the Welcome with one more op fits (262 144 bytes), whether the Welcome of the
-// current list fits (fits_now; fits implies fits_now; IV-2 for a member, review C1), the peer's waiting requests
-// (none, same_peer, full), how a waiting Ask ended, whether the signature succeeds, the time since the request was
-// read (or accepted), and the time since this peer's last Welcome (-1: none).
+// another project, §8.2), the peer's waiting requests (none, same_peer, full), how a waiting Ask ended,
+// whether the signature succeeds, and the time since the request was read (or accepted).
 type ldIn struct {
 	kind, ticket, waiting, end string
-	member, visible, fits      bool
-	fitsNow                    bool
+	member, visible            bool
 	signOK                     bool
-	elapsedMs, sinceWelcomeMs  int
+	elapsedMs                  int
 }
 
-// ld is a stranger's Redeem of an outstanding ticket, on a host not visible, that fits and signs: the case every
+// ld is a stranger's Redeem of an outstanding ticket, on a host not visible, that signs: the case every
 // other varies.
 func ld() ldIn {
-	return ldIn{kind: "redeem", ticket: "outstanding", waiting: "none", end: "none", fits: true, fitsNow: true, signOK: true, sinceWelcomeMs: -1}
+	return ldIn{kind: "redeem", ticket: "outstanding", waiting: "none", end: "none", signOK: true}
 }
 
 // ldCase is one decision: the reply (hello, welcome, refused, wait: registered for a person's answer, none: no answer,
@@ -34,9 +31,8 @@ func ldCase(id, desc string, in ldIn, reply string, reason int, sign, consume bo
 	return vector{
 		ID: id, Status: "proposed", Enforce: "step-3", Desc: desc, Decoder: "lobby_decide", Verdict: "accept", Scope: "transport",
 		Context: map[string]any{
-			"kind": in.kind, "member": in.member, "visible": in.visible, "ticket": in.ticket, "fits": in.fits, "fits_now": in.fitsNow,
+			"kind": in.kind, "member": in.member, "visible": in.visible, "ticket": in.ticket,
 			"waiting": in.waiting, "end": in.end, "sign_ok": in.signOK, "elapsed_ms": in.elapsedMs,
-			"since_welcome_ms": in.sinceWelcomeMs,
 		},
 		Expect: map[string]any{"reply": reply, "reason": reason, "sign": sign, "consume": consume},
 	}
@@ -77,33 +73,13 @@ func inviteVectors() []vector {
 			with(func(in *ldIn) { in.member = true }), "welcome", 0, false, true),
 		ldCase("lobby-ask-member-not-visible", "IV-2 : un membre redemande par Ask après la fin de la fenêtre : Welcome, rien de signé.",
 			with(func(in *ldIn) { in.kind, in.member, in.ticket = "ask", true, "none" }), "welcome", 0, false, false),
-		// IV-2 (review C1): a member's Welcome is bounded like any other; the rate (IV-8) comes first.
-		ldCase("lobby-redeem-member-too-large", "IV-2 : la liste a dépassé 262 144 octets depuis l'admission : le membre qui redemande reçoit TooLarge, rien ne change.",
-			with(func(in *ldIn) { in.member, in.ticket, in.fits, in.fitsNow = true, "none", false, false }), "refused", 5, false, false),
-		ldCase("lobby-ask-member-too-large", "IV-2 : de même pour l'Ask d'un membre hors fenêtre : TooLarge.",
-			with(func(in *ldIn) { in.kind, in.member, in.ticket, in.fits, in.fitsNow = "ask", true, "none", false, false }), "refused", 5, false, false),
-		ldCase("lobby-answer-accept-member-too-large", "IV-2 : accepté, devenu membre entre-temps, la liste ne tient plus : TooLarge, rien de signé.",
-			answer("accept", func(in *ldIn) { in.member, in.fits, in.fitsNow = true, false, false }), "refused", 5, false, false),
-		ldCase("lobby-redeem-member-too-soon-too-large", "IV-8 avant IV-2 : un Welcome il y a 1 s et une liste trop grande : pas de réponse, le flux est réinitialisé.",
-			with(func(in *ldIn) {
-				in.member, in.ticket, in.fits, in.fitsNow, in.sinceWelcomeMs = true, "none", false, false, 1000
-			}), "none", 0, false, false),
 		// IV-3: in order, a refusal changes nothing; the decision is bounded in time.
-		ldCase("lobby-redeem-too-large", "IV-3 : le Welcome avec un op de plus ne tiendrait pas : TooLarge, rien de signé, le ticket reste en cours.",
-			with(func(in *ldIn) { in.fits = false }), "refused", 5, false, false),
 		ldCase("lobby-redeem-sign-fails", "IV-3 : la signature (ou son écriture) échoue : Failed, le ticket reste en cours.",
 			with(func(in *ldIn) { in.signOK = false }), "refused", 4, false, false),
 		ldCase("lobby-redeem-slow-decision", "IV-3 : 10 s après la lecture, la décision n'a pas signé : elle ne signe plus, Failed, le ticket reste en cours.",
 			with(func(in *ldIn) { in.elapsedMs = 10000 }), "refused", 4, false, false),
 		ldCase("lobby-redeem-just-in-time", "IV-3 : 9,999 s après la lecture, la décision signe encore.",
 			with(func(in *ldIn) { in.elapsedMs = 9999 }), "welcome", 0, true, true),
-		ldCase("lobby-redeem-no-ticket-too-large", "IV-3 : l'ordre : le ticket est vérifié avant la taille : Invalid.",
-			with(func(in *ldIn) { in.ticket, in.fits = "none", false }), "refused", 1, false, false),
-		// IV-8: at most one Welcome per peer every 2 s.
-		ldCase("lobby-redeem-member-welcome-too-soon", "IV-8 : un Welcome à ce pair il y a 1,999 s : pas de réponse, le flux est réinitialisé.",
-			with(func(in *ldIn) { in.member, in.ticket, in.sinceWelcomeMs = true, "none", 1999 }), "none", 0, false, false),
-		ldCase("lobby-redeem-member-welcome-after-2s", "IV-8 : un Welcome à ce pair il y a 2 s : Welcome.",
-			with(func(in *ldIn) { in.member, in.ticket, in.sinceWelcomeMs = true, "none", 2000 }), "welcome", 0, false, false),
 		// Hello and Ask of a stranger: served only while visible (unchanged).
 		ldCase("lobby-hello-visible", "Hello pendant que l'hôte est visible : Hello.",
 			with(func(in *ldIn) { in.kind, in.ticket, in.visible = "hello", "none", true }), "hello", 0, false, false),
@@ -124,8 +100,6 @@ func inviteVectors() []vector {
 			answer("accept", func(*ldIn) {}), "welcome", 0, true, false),
 		ldCase("lobby-answer-accept-member", "IV-2 : accepté, mais l'appareil est devenu membre entre-temps : Welcome, rien de signé.",
 			answer("accept", func(in *ldIn) { in.member = true }), "welcome", 0, false, false),
-		ldCase("lobby-answer-accept-too-large", "IV-3 : accepté, mais le Welcome ne tiendrait pas : TooLarge, rien de signé.",
-			answer("accept", func(in *ldIn) { in.fits = false }), "refused", 5, false, false),
 		ldCase("lobby-answer-accept-sign-fails", "IV-3 : accepté, la signature échoue : Failed.",
 			answer("accept", func(in *ldIn) { in.signOK = false }), "refused", 4, false, false),
 		ldCase("lobby-answer-accept-slow", "IV-3 : accepté, 10 s sans signer : Failed, rien de signé.",

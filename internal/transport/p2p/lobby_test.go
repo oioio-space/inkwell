@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/oioio-space/inkwell/internal/transport"
+	"github.com/oioio-space/inkwell/internal/transport/frame"
 	"github.com/oioio-space/inkwell/internal/transport/p2p"
 )
 
@@ -29,6 +31,41 @@ func connect(t *testing.T, from, to *p2p.Node) error {
 	return from.Connect(t.Context(), to.Local(), loopbackAddrs(to, "/quic-v1"))
 }
 
+// lobbyAnswer adapts a whole-answer function to a 2.0.0 handler: the answer is written in one piece.
+func lobbyAnswer(h func(ctx context.Context, from transport.PeerID, req []byte) ([]byte, bool)) p2p.LobbyV2Handler {
+	return func(ctx context.Context, from transport.PeerID, _, req []byte, w transport.LobbyReply) bool {
+		ans, ok := h(ctx, from, req)
+		if !ok {
+			return false
+		}
+		_, err := w.Write(ans)
+		return err == nil
+	}
+}
+
+// askLobby runs one 2.0.0 exchange from b to a: req as the request frame, then the whole answer.
+func askLobby(ctx context.Context, b, a *p2p.Node, req []byte) ([]byte, error) {
+	var got []byte
+	err := b.CallLobby(ctx, a.Local(), []transport.LobbyVersion{transport.LobbyV2}, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+		if err := frame.Write(s, req); err != nil {
+			return err
+		}
+		var buf [32 << 10]byte
+		for {
+			_ = s.SetReadDeadline(time.Now().Add(wait))
+			n, err := s.Read(buf[:])
+			got = append(got, buf[:n]...)
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		}
+	})
+	return got, err
+}
+
 func connected(a, b *p2p.Node) bool {
 	id, ok := p2p.LibP2PID(b.Local())
 	return ok && a.Host().Network().Connectedness(id) == network.Connected
@@ -36,30 +73,30 @@ func connected(a, b *p2p.Node) bool {
 
 func TestLobbyRoundTrip(t *testing.T) {
 	a, b := lobbyPair(t, nil)
-	a.HandleLobby(func(_ context.Context, from transport.PeerID, req []byte) ([]byte, bool) {
+	a.HandleLobbyV2(lobbyAnswer(func(_ context.Context, from transport.PeerID, req []byte) ([]byte, bool) {
 		if from != b.Local() {
 			return nil, false
 		}
 		return append([]byte("re:"), req...), true
-	})
+	}))
 	if err := connect(t, b, a); err != nil {
 		t.Fatal(err)
 	}
-	got, err := b.AskLobby(t.Context(), a.Local(), []byte("hello"))
+	got, err := askLobby(t.Context(), b, a, []byte("hello"))
 	if err != nil || string(got) != "re:hello" {
-		t.Errorf("AskLobby() = %q, %v; want re:hello", got, err)
+		t.Errorf("askLobby() = %q, %v; want re:hello", got, err)
 	}
 	// Several requests in a row, each on its own stream.
 	for range 3 {
-		if _, err := b.AskLobby(t.Context(), a.Local(), []byte("again")); err != nil {
-			t.Fatalf("AskLobby() = %v", err)
+		if _, err := askLobby(t.Context(), b, a, []byte("again")); err != nil {
+			t.Fatalf("askLobby() = %v", err)
 		}
 	}
 	// A big answer, up to the limit.
-	big := bytes.Repeat([]byte{7}, p2p.MaxLobbyResponse)
-	a.HandleLobby(func(context.Context, transport.PeerID, []byte) ([]byte, bool) { return big, true })
-	if got, err := b.AskLobby(t.Context(), a.Local(), nil); err != nil || !bytes.Equal(got, big) {
-		t.Errorf("AskLobby(big answer) = %d bytes, %v; want %d", len(got), err, len(big))
+	big := bytes.Repeat([]byte{7}, 1<<20)
+	a.HandleLobbyV2(lobbyAnswer(func(context.Context, transport.PeerID, []byte) ([]byte, bool) { return big, true }))
+	if got, err := askLobby(t.Context(), b, a, nil); err != nil || !bytes.Equal(got, big) {
+		t.Errorf("askLobby(big answer) = %d bytes, %v; want %d", len(got), err, len(big))
 	}
 }
 
@@ -71,38 +108,32 @@ func TestLobbyGivesNoAnswer(t *testing.T) {
 	ask := func(req []byte) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		_, err := b.AskLobby(ctx, a.Local(), req)
+		_, err := askLobby(ctx, b, a, req)
 		return err
 	}
 	if err := ask([]byte("x")); err == nil {
-		t.Error("AskLobby() without a handler = nil, want an error")
+		t.Error("askLobby() without a handler = nil, want an error")
 	}
 	called := make(chan struct{}, 4)
-	a.HandleLobby(func(context.Context, transport.PeerID, []byte) ([]byte, bool) {
+	a.HandleLobbyV2(lobbyAnswer(func(context.Context, transport.PeerID, []byte) ([]byte, bool) {
 		called <- struct{}{}
 		return nil, false
-	})
+	}))
 	if err := ask([]byte("x")); err == nil {
-		t.Error("AskLobby() with a handler that does not answer = nil, want an error")
+		t.Error("askLobby() with a handler that does not answer = nil, want an error")
 	}
 	if len(called) != 1 {
 		t.Errorf("handler called %d times, want 1", len(called))
 	}
-	if _, err := b.AskLobby(t.Context(), a.Local(), make([]byte, p2p.MaxLobbyRequest+1)); !errors.Is(err, transport.ErrFrameTooLarge) {
-		t.Errorf("AskLobby(oversized request) = %v, want ErrFrameTooLarge", err)
+	if _, err := askLobby(t.Context(), b, a, make([]byte, p2p.MaxLobbyRequest+1)); err == nil {
+		t.Error("askLobby(oversized request) = nil, want the host to reset the stream")
 	}
-	a.HandleLobby(func(context.Context, transport.PeerID, []byte) ([]byte, bool) {
-		return make([]byte, p2p.MaxLobbyResponse+1), true
-	})
+	a.HandleLobbyV2(nil)
 	if err := ask(nil); err == nil {
-		t.Error("AskLobby() with an oversized answer = nil, want an error")
+		t.Error("askLobby() after HandleLobbyV2(nil) = nil, want an error")
 	}
-	a.HandleLobby(nil)
-	if err := ask(nil); err == nil {
-		t.Error("AskLobby() after HandleLobby(nil) = nil, want an error")
-	}
-	if _, err := b.AskLobby(t.Context(), "not-a-peer", nil); err == nil {
-		t.Error("AskLobby(bad peer) = nil, want an error")
+	if err := b.CallLobby(t.Context(), "not-a-peer", []transport.LobbyVersion{transport.LobbyV2}, nil); err == nil {
+		t.Error("CallLobby(bad peer) = nil, want an error")
 	}
 }
 
@@ -110,7 +141,7 @@ func TestLobbyGivesNoAnswer(t *testing.T) {
 // window is open; closing it closes the stranger's connection.
 func TestOpenWindow(t *testing.T) {
 	a, b := lobbyPair(t, func(transport.PeerID) bool { return false })
-	a.HandleLobby(func(context.Context, transport.PeerID, []byte) ([]byte, bool) { return []byte("ok"), true })
+	a.HandleLobbyV2(lobbyAnswer(func(context.Context, transport.PeerID, []byte) ([]byte, bool) { return []byte("ok"), true }))
 	ask := func() error {
 		// Every attempt dials afresh. A refused or swept stranger still holds its
 		// side of the connection until a's close reaches it; Connect would return
@@ -122,7 +153,7 @@ func TestOpenWindow(t *testing.T) {
 		if err := connect(t, b, a); err != nil {
 			return err
 		}
-		_, err := b.AskLobby(ctx, a.Local(), nil)
+		_, err := askLobby(ctx, b, a, nil)
 		return err
 	}
 

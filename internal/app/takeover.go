@@ -73,16 +73,12 @@ func (s *Session) TakeOver(ctx context.Context) (TakeOverResult, error) {
 // makes: signed by dev, titled like the project, with its recorded root document URL when valid,
 // so that its id differs from the one of a project dev created with the same title (rule N-8). It
 // is checked as a peer would check it.
-func takeOverGenesis(dev trust.Signer, m project.Meta) (trust.Op, error) {
+func takeOverGenesis(dev trust.CompositeSigner, m project.Meta) (trust.Op, error) {
 	root := m.RootURL
 	if !validRootURL(root) {
 		root = ""
 	}
-	cs, ok := dev.(trust.CompositeSigner)
-	if !ok {
-		return trust.Op{}, fmt.Errorf("take-over: %w", trust.ErrClassical)
-	}
-	g, id, err := trust.GenesisV3(cs, m.Title, root)
+	g, id, err := trust.GenesisV3(dev, m.Title, root)
 	if err != nil {
 		return trust.Op{}, fmt.Errorf("take-over: %w", err)
 	}

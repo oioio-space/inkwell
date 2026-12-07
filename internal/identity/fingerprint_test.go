@@ -1,12 +1,13 @@
 package identity_test
 
 import (
+	"bytes"
 	"crypto/ed25519"
-	"slices"
 	"testing"
 	"unicode"
 
 	"github.com/oioio-space/inkwell/internal/identity"
+	"github.com/oioio-space/inkwell/protocol"
 )
 
 func fixedKey() ed25519.PublicKey {
@@ -17,44 +18,26 @@ func fixedKey() ed25519.PublicKey {
 	return ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 }
 
-func TestFingerprintGolden(t *testing.T) {
-	pub := fixedKey()
+func TestFingerprintV2Golden(t *testing.T) {
+	id, key := fixedKey(), bytes.Repeat([]byte{0x5a}, protocol.BoundKeyBytes)
 	tests := []struct {
 		lang string
 		want [4]string
 	}{
-		// The upstream French list is NFKD-normalised: é is "é".
-		{"fr", [4]string{"sombre", "créditer", "breuvage", "gagner"}},
-		{"en", [4]string{"tennis", "denial", "cart", "humor"}},
+		// The upstream French list is NFKD-normalised: é is "é".
+		{"fr", [4]string{"e\u0301le\u0300ve", "jambe", "musicien", "compact"}},
+		{"en", [4]string{"expect", "maid", "patient", "cushion"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.lang, func(t *testing.T) {
-			got := identity.Fingerprint(pub, tc.lang)
+			got := identity.FingerprintV2(id, key, tc.lang)
 			if got != tc.want {
-				t.Errorf("Fingerprint(fixed key, %q) = %q, want %q", tc.lang, got, tc.want)
+				t.Errorf("FingerprintV2(fixed device, %q) = %q, want %q", tc.lang, got, tc.want)
 			}
-			if again := identity.Fingerprint(pub, tc.lang); again != got {
-				t.Errorf("Fingerprint cached call = %q, want %q", again, got)
+			if again := identity.FingerprintV2(id, key, tc.lang); again != got {
+				t.Errorf("FingerprintV2 cached call = %q, want %q", again, got)
 			}
 		})
-	}
-}
-
-func TestFingerprintSameIndicesAcrossLanguages(t *testing.T) {
-	pub := fixedKey()
-	fr, en := identity.Wordlist("fr"), identity.Wordlist("en")
-	gotFR, gotEN := identity.Fingerprint(pub, "fr"), identity.Fingerprint(pub, "en")
-	for i := range gotFR {
-		if slices.Index(fr, gotFR[i]) != slices.Index(en, gotEN[i]) {
-			t.Errorf("word %d: fr %q and en %q have different indices", i, gotFR[i], gotEN[i])
-		}
-	}
-}
-
-func TestFingerprintDiffersPerKey(t *testing.T) {
-	other := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
-	if identity.Fingerprint(fixedKey(), "en") == identity.Fingerprint(other, "en") {
-		t.Error("two different keys share a fingerprint")
 	}
 }
 

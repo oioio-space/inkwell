@@ -51,7 +51,7 @@ func pair(t *testing.T, net *memnet.Network, r trust.Role) (a, b *member, devB *
 	t.Helper()
 	devA, devB := newDevice(t), newDevice(t)
 	listA := newProject(t, devA)
-	if _, err := listA.Issue(devA, trust.OpAdd, devB.Public(), r, "b"); err != nil {
+	if _, err := issueOp(listA, devA, trust.OpAdd, devB, r, "b"); err != nil {
 		t.Fatal(err)
 	}
 	a, b = join(t, net, devA, listA), join(t, net, devB, fork(t, listA))
@@ -131,7 +131,7 @@ func TestReaderCannotAttest(t *testing.T) {
 
 		// Not even later, once the reader is made a writer: its forged heads
 		// were refused, not kept.
-		if _, err := a.w.Issue(trust.OpSetRole, b.dev.Public(), trust.RoleWriter, ""); err != nil {
+		if _, err := issueW(a.w, trust.OpSetRole, b.dev, trust.RoleWriter, ""); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -144,7 +144,7 @@ func TestReaderCannotAttest(t *testing.T) {
 func TestRemovedMemberCannotAttest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, b, devB := pair(t, memnet.New(1, memnet.Faults{}), trust.RoleWriter)
-		if _, err := a.w.Issue(trust.OpRemove, devB.Public(), 0, ""); err != nil {
+		if _, err := issueW(a.w, trust.OpRemove, devB, 0, ""); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -172,7 +172,7 @@ func TestGuestAttestsOnceAdmitted(t *testing.T) {
 			t.Fatalf("the guest signed %v before being a member", got)
 		}
 
-		if _, err := a.w.Issue(trust.OpAdd, devG.Public(), trust.RoleWriter, "g"); err != nil {
+		if _, err := issueW(a.w, trust.OpAdd, devG, trust.RoleWriter, "g"); err != nil {
 			t.Fatal(err)
 		}
 		net.Link(a.id, g.id)
@@ -195,7 +195,7 @@ func TestRevokedWriterAttestationsAreForgotten(t *testing.T) {
 			t.Fatalf("A got %v from %s, want Attested by B", e.Kind, e.Peer)
 		}
 
-		if _, err := a.w.Issue(trust.OpRemove, devB.Public(), 0, ""); err != nil {
+		if _, err := issueW(a.w, trust.OpRemove, devB, 0, ""); err != nil {
 			t.Fatal(err)
 		}
 		var kinds []bridge.Kind
@@ -255,11 +255,11 @@ func TestNoticesDescribeTheState(t *testing.T) {
 }
 
 // sealed returns a project whose list holds the maximum number of ops.
-func sealed(t *testing.T, admin trust.Signer) *trust.List {
+func sealed(t *testing.T, admin trust.CompositeSigner) *trust.List {
 	t.Helper()
 	l := newProject(t, admin)
 	for i := 0; !l.Sealed(); i++ {
-		if _, err := l.Issue(admin, trust.OpSetRole, admin.Public(), trust.RoleAdmin, fmt.Sprint(i)); err != nil {
+		if _, err := issueOp(l, admin, trust.OpSetRole, admin, trust.RoleAdmin, fmt.Sprint(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -318,7 +318,7 @@ func TestPendingHeadsHoldAWholeIndex(t *testing.T) {
 				t.Fatalf("AttestHeads %d: %v", i, err)
 			}
 		}
-		if _, err := a.w.Issue(trust.OpAdd, devB.Public(), trust.RoleWriter, "b"); err != nil {
+		if _, err := issueW(a.w, trust.OpAdd, devB, trust.RoleWriter, "b"); err != nil {
 			t.Fatal(err)
 		}
 		net.Link(a.id, b.id)
@@ -344,7 +344,7 @@ func TestGuestKeepsAttestationsReplayedBeforeItSwitchesProject(t *testing.T) {
 		if err := attester(t, a).Attest(t.Context(), "doc", [][bridge.HashSize]byte{head("a1")}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.w.Issue(trust.OpAdd, devG.Public(), trust.RoleWriter, "g"); err != nil {
+		if _, err := issueW(a.w, trust.OpAdd, devG, trust.RoleWriter, "g"); err != nil {
 			t.Fatal(err)
 		}
 		net.Link(a.id, g.id)

@@ -131,7 +131,7 @@ func TestSiblingCannotResumeItsOwnPerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The sibling is suspended on its own, so that this device is not.
-	if _, err := r.wiring.Issue(trust.OpSuspend, sibling.Public(), 0, ""); err != nil {
+	if _, err := issueW(r.wiring, trust.OpSuspend, sibling, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, who := range []string{self.ID, self.Devices[0].Peer, string(p2p.IDFromKey(sibling.Public()))} {

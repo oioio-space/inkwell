@@ -4,6 +4,8 @@ package trust
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"strconv"
@@ -12,19 +14,19 @@ import (
 
 // craft signs an op by s with explicit parents, bypassing Issue and its
 // guards, as a hostile or stale replica would.
-func craft(t testing.TB, l *List, s Signer, k OpKind, subj Signer, r Role, name string, prev []Hash) Op {
+func craft(t testing.TB, l *List, s CompositeSigner, k OpKind, subj CompositeSigner, r Role, name string, prev []Hash) Op {
 	t.Helper()
 	var lam uint64
 	for _, p := range prev {
 		lam = max(lam, l.ops[p].op.Lamport+1)
 	}
-	o := Op{Kind: k, Subject: subj.Public(), Author: s.Public(), Role: r, Name: name, Prev: prev, Lamport: lam}
+	o := Op{Kind: k, Subject: subj.Public(), Author: s.Public(), Role: r, Name: name, Key: keyFor(k, subj), Prev: sortedHashes(prev), Lamport: lam}
 	o.sign(s, l.Project())
 	return o
 }
 
 // forge crafts an op on top of the whole frontier of l and applies it.
-func forge(t testing.TB, l *List, s Signer, k OpKind, subj Signer, r Role) Op {
+func forge(t testing.TB, l *List, s CompositeSigner, k OpKind, subj CompositeSigner, r Role) Op {
 	t.Helper()
 	o := craft(t, l, s, k, subj, r, "", l.Frontier())
 	if err := l.Apply(o); err != nil {
@@ -46,7 +48,12 @@ func h(o Op) []Hash { return []Hash{o.Hash()} }
 func key(tag byte, i int) *testSigner {
 	var seed [32]byte
 	seed[0], seed[1], seed[2] = tag, byte(i), byte(i>>8)
-	return &testSigner{ed25519.NewKeyFromSeed(seed[:])}
+	h := sha256.Sum256(seed[:])
+	ml, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), h[:])
+	if err != nil {
+		panic(err)
+	}
+	return &testSigner{d: registered(&pqDevice{ed: ed25519.NewKeyFromSeed(seed[:]), ml: ml})}
 }
 
 func wantAdmins(t testing.TB, l *List, want int) {
@@ -119,13 +126,13 @@ func TestRevokedDevicesCannotRescueEachOther(t *testing.T) {
 	base := mustIssue(t, l, a, OpAdd, m2, RoleAdmin)
 	mustIssue(t, l, a, OpRemove, m1, 0)
 	mustIssue(t, l, a, OpRemove, m2, 0)
-	for _, s := range []Signer{m1, m2} {
+	for _, s := range []CompositeSigner{m1, m2} {
 		mustApply(t, l, craft(t, l, s, OpRemove, a, 0, "", h(base)))
 	}
 	wantRole(t, l, a, RoleAdmin)
 	wantRole(t, l, m1, 0)
 	wantRole(t, l, m2, 0)
-	if _, err := l.Issue(m1, OpAdd, x.Public(), RoleAdmin, ""); !errors.Is(err, ErrNotAdmin) {
+	if _, err := issueT(l, m1, OpAdd, x.Public(), RoleAdmin, ""); !errors.Is(err, ErrNotAdmin) {
 		t.Errorf("Issue by revoked device = %v, want ErrNotAdmin", err)
 	}
 }
@@ -169,7 +176,7 @@ func TestJuniorCannotCutSenior(t *testing.T) {
 	l := project(t, a)
 	mustIssue(t, l, a, OpAdd, b, RoleAdmin)
 	mustIssue(t, l, a, OpAdd, c, RoleAdmin)
-	if _, err := l.Issue(c, OpRemove, b.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
+	if _, err := issueT(l, c, OpRemove, b.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
 		t.Errorf("Issue(junior removes senior) = %v, want ErrOutranked", err)
 	}
 	forge(t, l, c, OpRemove, b, 0)
@@ -182,9 +189,9 @@ func TestJuniorCannotCutSenior(t *testing.T) {
 }
 
 func TestCreatorHandsOverToAnotherAdmin(t *testing.T) {
-	for name, leave := range map[string]func(*testing.T, *List, Signer){
-		"remove": func(t *testing.T, l *List, a Signer) { mustIssue(t, l, a, OpRemove, a, 0) },
-		"demote": func(t *testing.T, l *List, a Signer) { mustIssue(t, l, a, OpSetRole, a, RoleWriter) },
+	for name, leave := range map[string]func(*testing.T, *List, CompositeSigner){
+		"remove": func(t *testing.T, l *List, a CompositeSigner) { mustIssue(t, l, a, OpRemove, a, 0) },
+		"demote": func(t *testing.T, l *List, a CompositeSigner) { mustIssue(t, l, a, OpSetRole, a, RoleWriter) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, b, c, d := newSigner(1), newSigner(2), newSigner(3), newSigner(4)
@@ -200,16 +207,34 @@ func TestCreatorHandsOverToAnotherAdmin(t *testing.T) {
 			mustIssue(t, l, b, OpAdd, c, RoleWriter) // b carries on.
 
 			// The former creator can no longer act, nor be re-granted.
-			if _, err := l.Issue(a, OpAdd, d.Public(), RoleReader, ""); !errors.Is(err, ErrNotAdmin) {
+			if _, err := issueT(l, a, OpAdd, d.Public(), RoleReader, ""); !errors.Is(err, ErrNotAdmin) {
 				t.Errorf("Issue by former creator = %v, want ErrNotAdmin", err)
 			}
-			forge(t, l, a, OpAdd, d, RoleReader)
+			// A removed key has no bound key, so what it writes is refused (§4.11.3 K-1); a demoted one still has it,
+			// and what it writes is stored and dead.
+			forgeFormer := func(k OpKind, subj CompositeSigner, r Role) {
+				t.Helper()
+				if name != "remove" {
+					forge(t, l, a, k, subj, r)
+					return
+				}
+				if err := l.Apply(craft(t, l, a, k, subj, r, "", l.Frontier())); !errors.Is(err, ErrUnbound) {
+					t.Errorf("op of the removed creator = %v, want ErrUnbound", err)
+				}
+			}
+			forgeFormer(OpAdd, d, RoleReader)
 			wantRole(t, l, d, 0)
-			if _, err := l.Issue(b, OpSetRole, a.Public(), RoleAdmin, ""); !errors.Is(err, ErrOutranked) {
+			if _, err := issueT(l, b, OpSetRole, a.Public(), RoleAdmin, ""); !errors.Is(err, ErrOutranked) {
 				t.Errorf("Issue(re-grant creator) = %v, want ErrOutranked", err)
 			}
-			forge(t, l, b, OpSetRole, a, RoleAdmin)
-			forge(t, l, a, OpSetRole, a, RoleAdmin) // dead: a is no longer admin.
+			if name == "remove" { // a removed device has no bound key to promote (§4.11.3)
+				if err := l.Apply(craft(t, l, b, OpSetRole, a, RoleAdmin, "", l.Frontier())); !errors.Is(err, ErrUnbound) {
+					t.Errorf("SetRole of the removed creator = %v, want ErrUnbound", err)
+				}
+			} else {
+				forge(t, l, b, OpSetRole, a, RoleAdmin)
+			}
+			forgeFormer(OpSetRole, a, RoleAdmin) // dead or refused: a is no longer admin.
 			if got := l.Role(a.Public()); got == RoleAdmin {
 				t.Errorf("former creator is admin again")
 			}
@@ -228,13 +253,13 @@ func TestCreatorCannotLeaveAlone(t *testing.T) {
 		k OpKind
 		r Role
 	}{{OpRemove, 0}, {OpSetRole, RoleReader}, {OpSetRole, RoleWriter}, {OpAdd, RoleReader}} {
-		if _, err := l.Issue(a, tc.k, a.Public(), tc.r, ""); !errors.Is(err, ErrLastAdmin) {
+		if _, err := issueT(l, a, tc.k, a.Public(), tc.r, ""); !errors.Is(err, ErrLastAdmin) {
 			t.Errorf("Issue(kind %d role %v) = %v, want ErrLastAdmin", tc.k, tc.r, err)
 		}
 	}
 	// A non-admin is not another admin.
 	mustIssue(t, l, a, OpAdd, b, RoleWriter)
-	if _, err := l.Issue(a, OpRemove, a.Public(), 0, ""); !errors.Is(err, ErrLastAdmin) {
+	if _, err := issueT(l, a, OpRemove, a.Public(), 0, ""); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("Issue(remove self next to a writer) = %v, want ErrLastAdmin", err)
 	}
 	forge(t, l, a, OpRemove, a, 0)
@@ -261,7 +286,7 @@ func TestOthersCannotRemoveCreator(t *testing.T) {
 		k OpKind
 		r Role
 	}{{OpRemove, 0}, {OpSetRole, RoleReader}, {OpAdd, RoleWriter}, {OpSetRole, RoleAdmin}} {
-		if _, err := l.Issue(b, tc.k, a.Public(), tc.r, ""); !errors.Is(err, ErrOutranked) {
+		if _, err := issueT(l, b, tc.k, a.Public(), tc.r, ""); !errors.Is(err, ErrOutranked) {
 			t.Errorf("Issue(b, kind %d on creator) = %v, want ErrOutranked", tc.k, err)
 		}
 	}
@@ -278,10 +303,10 @@ func TestConcurrentDeparturesMayFreezeMembership(t *testing.T) {
 	check := func(t *testing.T, l *List) {
 		t.Helper()
 		wantAdmins(t, l, 0)
-		if _, err := l.Issue(a, OpAdd, x.Public(), RoleReader, ""); !errors.Is(err, ErrNotAdmin) {
+		if _, err := issueT(l, a, OpAdd, x.Public(), RoleReader, ""); !errors.Is(err, ErrNotAdmin) {
 			t.Errorf("Issue by creator = %v, want ErrNotAdmin", err)
 		}
-		if _, err := l.Issue(b, OpAdd, x.Public(), RoleReader, ""); !errors.Is(err, ErrNotAdmin) {
+		if _, err := issueT(l, b, OpAdd, x.Public(), RoleReader, ""); !errors.Is(err, ErrNotAdmin) {
 			t.Errorf("Issue by b = %v, want ErrNotAdmin", err)
 		}
 	}
@@ -314,7 +339,7 @@ func TestRepromotionOnlyBySenior(t *testing.T) {
 	mustIssue(t, l, a, OpSetRole, b, RoleReader)
 	wantRole(t, l, b, RoleReader)
 
-	if _, err := l.Issue(c, OpSetRole, b.Public(), RoleAdmin, ""); !errors.Is(err, ErrOutranked) {
+	if _, err := issueT(l, c, OpSetRole, b.Public(), RoleAdmin, ""); !errors.Is(err, ErrOutranked) {
 		t.Errorf("Issue(junior re-promotes) = %v, want ErrOutranked", err)
 	}
 	forge(t, l, c, OpSetRole, b, RoleAdmin)
@@ -395,7 +420,7 @@ func TestNonAdminOpsRefused(t *testing.T) {
 	mustIssue(t, l, a, OpAdd, r, RoleReader)
 	mustIssue(t, l, a, OpAdd, w, RoleWriter)
 	n, heads := l.Len(), l.Frontier()
-	for _, s := range []Signer{r, w} {
+	for _, s := range []CompositeSigner{r, w} {
 		for _, o := range []Op{
 			craft(t, l, s, OpSetRole, s, RoleAdmin, "", heads),
 			craft(t, l, s, OpAdd, x, RoleReader, "", heads),
@@ -413,7 +438,7 @@ func TestNonAdminOpsRefused(t *testing.T) {
 
 func TestIssueCapsPrev(t *testing.T) {
 	b, x := newSigner(2), newSigner(9)
-	for name, issuer := range map[string]Signer{"admin": b, "creator": newSigner(1)} {
+	for name, issuer := range map[string]CompositeSigner{"admin": b, "creator": newSigner(1)} {
 		t.Run(name, func(t *testing.T) {
 			a := newSigner(1)
 			l := project(t, a)
@@ -428,7 +453,7 @@ func TestIssueCapsPrev(t *testing.T) {
 			if n := len(l.Frontier()); n != 101 {
 				t.Fatalf("heads = %d, want 101", n)
 			}
-			op, err := l.Issue(issuer, OpAdd, x.Public(), RoleWriter, "")
+			op, err := issueT(l, issuer, OpAdd, x.Public(), RoleWriter, "")
 			if err != nil {
 				t.Fatalf("Issue() with 101 heads = %v", err)
 			}
@@ -444,7 +469,7 @@ func TestIssueCapsPrev(t *testing.T) {
 }
 
 // flood returns n chained backdated ops by s, the first following from.
-func flood(id ProjectID, s Signer, from Op, n int) []Op {
+func flood(id ProjectID, s CompositeSigner, from Op, n int) []Op {
 	ops := make([]Op, 0, n)
 	prev := from
 	for i := range n {
@@ -465,7 +490,7 @@ func TestSealIsOrderIndependent(t *testing.T) {
 	spam := flood(src.Project(), m, addM, maxOps-1)
 
 	sealed := func(order ...[]Op) *List {
-		l := New(src.Project())
+		l := NewV3(src.Project())
 		for _, ops := range order {
 			_, _ = l.ApplyAll(ops) // the overflow is refused.
 		}
@@ -476,7 +501,7 @@ func TestSealIsOrderIndependent(t *testing.T) {
 	_, _ = l1.ApplyAll(l2.Since(nil))
 	_, _ = l2.ApplyAll(l1.Since(nil))
 
-	att, err := NewAttestation(a, src.Project(), "doc", nil, 1)
+	att, err := NewAttestationV2(a, src.Project(), "doc", nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +518,7 @@ func TestSealIsOrderIndependent(t *testing.T) {
 			}
 			wantRole(t, l, a, RoleAdmin)
 			wantRole(t, l, m, tc.wantM)
-			if _, err := l.Issue(a, OpAdd, m.Public(), RoleReader, ""); !errors.Is(err, ErrTooManyOps) {
+			if _, err := issueT(l, a, OpAdd, m.Public(), RoleReader, ""); !errors.Is(err, ErrTooManyOps) {
 				t.Errorf("Issue = %v, want ErrTooManyOps", err)
 			}
 			if err := l.Verify(att); err != nil {
@@ -509,9 +534,14 @@ func TestSealIsOrderIndependent(t *testing.T) {
 func TestPendingFullRefusesAndExpires(t *testing.T) {
 	a := newSigner(1)
 	l := project(t, a)
+	orphans := map[int]Op{} // signed once: an ML-DSA signature is randomized, so a second one is another op
 	orphan := func(i int) Op {
+		if o, ok := orphans[i]; ok {
+			return o
+		}
 		o := Op{Kind: OpAdd, Role: RoleReader, Subject: key(40, i).Public(), Author: a.Public(), Prev: []Hash{{byte(i), byte(i >> 8), 1}}, Lamport: 1}
 		o.sign(a, l.Project())
+		orphans[i] = o
 		return o
 	}
 	for i := range maxPending {

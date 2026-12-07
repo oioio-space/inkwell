@@ -1132,7 +1132,7 @@ describe("PC1 a join restarts Inkwell (J-1, J-2)", () => {
    */
   async function invitationChecks(Component: Dialog, state: "open" | "used" | "expired") {
     await arm(workspace, "member", "admin");
-    workspace.invitation = "inkwell1:made";
+    workspace.invitation = "inkwell2:made";
     workspace.invitationState = "open";
     let answer: (s: string) => void = () => {};
     vi.mocked(Session.InvitationState).mockReturnValue(
@@ -1166,7 +1166,7 @@ describe("PC1 a join restarts Inkwell (J-1, J-2)", () => {
       ).toBeUndefined();
       expect(text(card())).toContain(fr[state === "used" ? "share.used" : "share.expired"]);
     }
-    expect(Session.InvitationState).toHaveBeenCalledWith("inkwell1:made");
+    expect(Session.InvitationState).toHaveBeenCalledWith("inkwell2:made");
     cleanup();
     workspace.invitation = "";
   }

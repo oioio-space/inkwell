@@ -1,0 +1,99 @@
+# PQ1d2c2b « classical removed » Go mutants (gates/PQ1d2c2b.toml, criterion "go-mutants"; format of
+# internal/app/pq1d2c2a.mutants.toml). One catalogue serves the three modules of the tree.
+#
+# Written BEFORE the code. K6, K7, K9 and K10 anchor on lines that exist today and must survive the removal; the others
+# anchor on lines the implementation must write exactly, listed here (docs/plans/2026-12-07-pq1d2c-switch.md, « PQ1d2c2b —
+# classical removed », inventory):
+#
+#   protocol/trust/op.go, Decode, the single gate of the version (decodeV3 does not check it again, so that the gate is
+#   not defence in depth that hides its removal):
+#       if len(b) == 0 || b[0] != opV3Version {
+#           return Op{}, fmt.Errorf("%w: op version", ErrMalformed)
+#       }
+#       return decodeV3(b)
+#   protocol/trust/attest.go, DecodeAttestation, the same shape:
+#       if len(b) == 0 || b[0] != attestV2Version {
+#           return Attestation{}, fmt.Errorf("%w: attestation version", ErrMalformed)
+#       }
+#       return decodeAttestationV2(b)
+#   internal/invite/flow.go: `var both = []transport.LobbyVersion{transport.LobbyV2}`; and in call(), unchanged:
+#       return answerOf{}, fmt.Errorf("%w: %w", ErrHostNeedsUpdate, err)
+#   internal/invite (or protocol/invite) ticket: ParseTextV2 is the only parser; a text that does not start with the
+#   prefix « inkwell2: » is `ErrMalformed`:
+#       if !strings.HasPrefix(strings.ToLower(s), textPrefixV2) { // the single gate of the ticket's version
+#
+# Not catalogued, as equivalent: the removal of a deleted symbol (nothing to mutate; the surface check
+# scripts/classical_gone.py proves absence).
+
+[[mutant]]
+id = "K1"
+rule = "PQ1d2c2b: a classical op decoder is reachable (the version gate of Decode removed)"
+file = "protocol/trust/op.go"
+anchor = "if len(b) == 0 || b[0] != opV3Version {"
+replacement = "if len(b) == 0 {"
+
+[[mutant]]
+id = "K2"
+rule = "PQ1d2c2b: a version 1 attestation is accepted by the decoder (the version gate of DecodeAttestation removed)"
+file = "protocol/trust/attest.go"
+anchor = "if len(b) == 0 || b[0] != attestV2Version {"
+replacement = "if len(b) == 0 {"
+
+[[mutant]]
+id = "K3"
+rule = "PQ1d2c2b: a request without ticket falls back to the classical lobby (1.0.0 offered after 2.0.0)"
+file = "internal/invite/flow.go"
+anchor = "var both = []transport.LobbyVersion{transport.LobbyV2}"
+replacement = "var both = []transport.LobbyVersion{transport.LobbyV2, 1}"
+
+[[mutant]]
+id = "K4"
+rule = "PQ1d2c2b: `na` to 2.0.0 is classified as a transport failure, which the joiner retries"
+file = "internal/invite/flow.go"
+anchor = "return answerOf{}, fmt.Errorf(\"%w: %w\", ErrHostNeedsUpdate, err)"
+replacement = "return answerOf{}, fmt.Errorf(\"%w: %w: %w\", ErrHostNeedsUpdate, ErrNoAnswer, err)"
+
+[[mutant]]
+id = "K5"
+rule = "PQ1d2c2b: an invitation text of version 1 is accepted by the ticket parser (the prefix gate removed, any prefix of the same length stripped)"
+file = "protocol/invite/ticket.go"
+anchor = '''	body, ok := cutPrefixFold(s, textPrefixV2)
+	if !ok { // the single gate of the ticket's version
+		return nil, fmt.Errorf("%w: not an invitation of version 2", ErrMalformed)
+	}'''
+replacement = '''	body := s[min(len(s), len(textPrefixV2)):]'''
+
+[[mutant]]
+id = "K6"
+rule = "PQ1d2c2b: a refusal applies part of the message (the ops decoded before a malformed one are kept and applied)"
+file = "protocol/trust/sync.go"
+anchor = "return 0, nil, nil, derr"
+replacement = "continue"
+
+[[mutant]]
+id = "K7"
+rule = "PQ1d2c2b: a refusal mutates state (a read failure of the store is ignored, a genesis is created over what could not be read)"
+file = "internal/app/persist.go"
+anchor = "ops, err := s.readAll()"
+replacement = "ops, _ := s.readAll(); var err error"
+
+[[mutant]]
+id = "K9"
+rule = "PQ1d2c2b: the sender of a malformed message stays linked"
+file = "internal/app/wiring.go"
+anchor = "if trust.Sanctioned(err) {"
+replacement = "if false {"
+
+[[mutant]]
+id = "K10"
+rule = "PQ1d2c2b: the sender of an attestation of an unknown version stays linked"
+file = "internal/app/attest.go"
+anchor = "w.drop(ev.Peer)"
+replacement = "_ = ev"
+
+[[mutant]]
+id = "K11"
+rule = "PQ1d2c2b (review 2026-12-07): a version 2 attestation with a classical sigalg (0, 1) is no longer refused"
+file = "protocol/trust/attestv2.go"
+anchor = "case b[1] == 0 || b[1] == sig.SigalgEd25519:"
+replacement = "case false:"

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oioio-space/inkwell/internal/identity"
 	"github.com/oioio-space/inkwell/internal/invite"
-	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/trust"
 )
 
@@ -76,12 +76,12 @@ func TestRedeemOnceExpiresWrongProject(t *testing.T) {
 	}
 	p.clock.Advance(invite.TicketTTL + time.Second)
 	req := invite.Request{Kind: invite.KindRedeem, Project: tk2.Project, Secret: tk2.Secret, Name: "Carol"}
-	b, ok := p.host.Serve(t.Context(), peerOf(carol), req.Encode())
+	b, ok := serveRaw(t.Context(), p, carol, req)
 	if !ok {
-		t.Fatal("Serve(Redeem) gave no answer")
+		t.Fatal("ServeV2(Redeem) gave no answer")
 	}
 	if rep, err := invite.DecodeReply(b); err != nil || rep.Kind != invite.ReplyRefused || rep.Reason != invite.ReasonInvalid {
-		t.Errorf("Serve(expired) = %+v, %v; want refused", rep, err)
+		t.Errorf("ServeV2(expired) = %+v, %v; want refused", rep, err)
 	}
 	if _, err := p.joiner(carol, "Carol").Redeem(t.Context(), tk2, p.clock.Now()); !errors.Is(err, invite.ErrExpired) {
 		t.Errorf("Redeem(expired) = %v, want ErrExpired", err)
@@ -116,9 +116,7 @@ func TestRedeemConcurrentlyAdmitsOne(t *testing.T) {
 func TestOnlyAdminInvites(t *testing.T) {
 	p := newProject(t)
 	bob := testDevice(t)
-	if _, err := p.list.Issue(p.admin, trust.OpAdd, bob.Public(), trust.RoleWriter, "Bob"); err != nil {
-		t.Fatal(err)
-	}
+	p.member(t, bob)
 	bobHost := projectOf(t, bob, p.list)
 	if _, err := bobHost.host.Invite(trust.RoleReader, nil); !errors.Is(err, trust.ErrNotAdmin) {
 		t.Errorf("Invite() by a writer = %v, want ErrNotAdmin", err)
@@ -133,10 +131,10 @@ func TestOnlyAdminInvites(t *testing.T) {
 func TestHelloOnlyWhileVisible(t *testing.T) {
 	p := newProject(t)
 	stranger := testDevice(t)
-	hello := invite.Request{Kind: invite.KindHello}.Encode()
-	ask := invite.Request{Kind: invite.KindAsk, Name: "Marie"}.Encode()
-	serve := func(req []byte) bool {
-		_, ok := p.host.Serve(t.Context(), peerOf(stranger), req)
+	hello := invite.Request{Kind: invite.KindHello}
+	ask := invite.Request{Kind: invite.KindAsk, Name: "Marie"}
+	serve := func(req invite.Request) bool {
+		_, ok := serveRaw(t.Context(), p, stranger, req)
 		return ok
 	}
 
@@ -269,15 +267,14 @@ func TestAskBounded(t *testing.T) {
 	p.host.SetVisible(true)
 	ctx, cancel := context.WithCancel(t.Context())
 	var wg sync.WaitGroup
-	devs := make([]transport.PeerID, 0, 12)
+	devs := make([]*identity.Device, 0, 12)
 	for range 12 {
-		devs = append(devs, peerOf(testDevice(t)))
+		devs = append(devs, testDevice(t))
 	}
 	var busy atomic.Int32
-	for _, id := range devs {
+	for _, dev := range devs {
 		wg.Go(func() {
-			req := invite.Request{Kind: invite.KindAsk, Name: "x"}.Encode()
-			b, ok := p.host.Serve(ctx, id, req)
+			b, ok := serveRaw(ctx, p, dev, invite.Request{Kind: invite.KindAsk, Name: "x"})
 			if !ok {
 				return
 			}
@@ -291,7 +288,7 @@ func TestAskBounded(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	// A second request from a peer that is already waiting is busy too.
-	if b, ok := p.host.Serve(ctx, devs[0], invite.Request{Kind: invite.KindAsk}.Encode()); ok {
+	if b, ok := serveRaw(ctx, p, devs[0], invite.Request{Kind: invite.KindAsk}); ok {
 		if rep, err := invite.DecodeReply(b); err != nil || rep.Reason != invite.ReasonBusy {
 			t.Errorf("second Ask from the same peer = %+v, %v; want busy", rep, err)
 		}
@@ -310,12 +307,12 @@ func TestDeviceTicketKeepsPerson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := invite.ParseText(tk.Text())
+	parsed, err := invite.ParseTextV2(tk.Text())
 	if err != nil || parsed.Person == nil || *parsed.Person != mine {
-		t.Fatalf("ParseText(Text()).Person = %v, %v; want %v", parsed.Person, err, mine)
+		t.Fatalf("ParseTextV2(Text()).Person = %v, %v; want %v", parsed.Person, err, mine)
 	}
 	second := testDevice(t)
-	joined, err := p.joiner(second, "portable").Redeem(t.Context(), invite.AnyTicket{Ticket: parsed}, p.clock.Now())
+	joined, err := p.joiner(second, "portable").Redeem(t.Context(), parsed, p.clock.Now())
 	if err != nil {
 		t.Fatalf("Redeem() = %v", err)
 	}
@@ -352,11 +349,8 @@ func TestDeviceTicketKeepsPerson(t *testing.T) {
 	}
 }
 
-// forged is a Lobby that answers with a fixed reply, as a dishonest host would.
-type forged []byte
-
-func (f forged) AskLobby(context.Context, transport.PeerID, []byte) ([]byte, error) { return f, nil }
-
+// TestJoinerVerifiesProject: a Welcome that is not the ticket's project, that does not admit the joiner, or whose ops
+// lack their parents, and an answer that is no Welcome, are refused, and nothing is held (§8.9.3).
 func TestJoinerVerifiesProject(t *testing.T) {
 	p := newProject(t)
 	bob := testDevice(t)
@@ -366,31 +360,25 @@ func TestJoinerVerifiesProject(t *testing.T) {
 	}
 	// A project that is not the ticket's, with Bob admitted and the host an admin.
 	evil := newProject(t)
-	if _, err := evil.list.Issue(evil.admin, trust.OpAdd, bob.Public(), trust.RoleWriter, "Bob"); err != nil {
-		t.Fatal(err)
-	}
-	other := invite.Reply{Kind: invite.ReplyWelcome, RootURL: "automerge:root", Ops: evil.list.Since(nil)}.Encode()
+	evil.member(t, bob)
+	other := welcomeBytes(t, evil.list)
 	// The right project, without Bob in it.
-	without := invite.Reply{Kind: invite.ReplyWelcome, RootURL: "automerge:root", Ops: p.list.Since(nil)}.Encode()
-	// The right ops with a root url the genesis does not state.
-	swapped := invite.Reply{Kind: invite.ReplyWelcome, RootURL: "automerge:evil", Ops: p.list.Since(nil)}.Encode()
-	// Ops missing their parents.
-	var headless []trust.Op
-	if _, err := p.list.Issue(p.admin, trust.OpAdd, bob.Public(), trust.RoleWriter, "Bob"); err != nil {
-		t.Fatal(err)
-	}
-	headless = p.list.Since(nil)[1:]
-	missing := invite.Reply{Kind: invite.ReplyWelcome, RootURL: "automerge:root", Ops: headless}.Encode()
+	without := welcomeBytes(t, p.list)
+	// Ops missing their parents: the Welcome of a list whose genesis is gone is no Welcome at all.
+	p.member(t, bob)
+	headless := welcomeBytes(t, p.list)
+	headless = headless[:len(headless)/2]
 
 	for name, reply := range map[string][]byte{
 		"another project":    other,
 		"without the joiner": without,
-		"root url":           swapped,
-		"no genesis":         missing,
+		"cut short":          headless,
 		"hello":              invite.Reply{Kind: invite.ReplyHello}.Encode(),
 		"garbage":            {0xff},
 	} {
-		j := invite.Joiner{Lobby: forged(reply), KeyOf: keyOf, Name: "Bob", Self: bob.Public()}
+		j := p.joiner(bob, "Bob")
+		d := j.Caller.(*direct)
+		d.serve = forgedHost(reply, true)
 		if _, err := j.Redeem(t.Context(), tk, p.clock.Now()); err == nil {
 			t.Errorf("Redeem(%s) = nil, want an error", name)
 		}

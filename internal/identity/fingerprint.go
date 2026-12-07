@@ -23,7 +23,6 @@ var enRaw string
 const (
 	fpWords      = 4
 	fpBitsPerIdx = 11
-	fpSalt       = "inkwell-fp-v1"
 	fpSaltV2     = "inkwell-fp-v2"
 	fpTime       = 1
 	fpMemoryKiB  = 64 * 1024
@@ -39,8 +38,7 @@ var (
 	frWords = sync.OnceValue(func() []string { return splitWords(frRaw) })
 	enWords = sync.OnceValue(func() []string { return splitWords(enRaw) })
 
-	// invalidFingerprint is what [Fingerprint] returns for a key that is not
-	// exactly ed25519.PublicKeySize bytes. "????" is in no wordlist, so it
+	// invalidFingerprint is what [FingerprintV2] returns for an id or a key of the wrong size. "????" is in no wordlist, so it
 	// never matches, and never collides with, a real fingerprint.
 	invalidFingerprint = [fpWords]string{"????", "????", "????", "????"}
 )
@@ -61,20 +59,6 @@ func wordlist(lang string) []string {
 		return frWords()
 	}
 	return enWords()
-}
-
-// Fingerprint returns the four-word fingerprint of pub in lang ("fr" or "en";
-// any other value selects English). The words come from the BIP39 lists and
-// encode 44 bits derived with Argon2id (t=1, m=64 MiB), so forging a key with
-// a look-alike fingerprint is expensive. The same key yields the same word
-// indices in both languages. Results are cached per exact key in a bounded
-// LRU, and concurrent calls for the same key share one computation.
-//
-// A pub that is not exactly ed25519.PublicKeySize bytes is malformed: the
-// result is four "????" placeholders, never derived from (or cached for) the
-// input, so it cannot be mistaken for or poison a valid key's fingerprint.
-func Fingerprint(pub ed25519.PublicKey, lang string) [4]string {
-	return defaultFingerprints().fingerprint(pub, lang)
 }
 
 func (f *fingerprints) fingerprint(pub ed25519.PublicKey, lang string) [4]string {
@@ -112,18 +96,17 @@ type fpEntry struct {
 	idx [fpWords]uint16
 }
 
-// The production caches are initialized once and never replaced by tests. The v2 cache is keyed by the 32-byte digest
-// of the identity and its ML-DSA key, as the v1 cache is by the identity.
-var (
-	defaultFingerprints   = sync.OnceValue(func() *fingerprints { return newFingerprints(computeIndices) })
-	defaultFingerprintsV2 = sync.OnceValue(func() *fingerprints { return newFingerprints(computeIndicesV2) })
-)
+// The production cache is initialized once and never replaced by tests. It is keyed by the 32-byte digest of the
+// identity and its ML-DSA key.
+var defaultFingerprintsV2 = sync.OnceValue(func() *fingerprints { return newFingerprints(computeIndicesV2) })
 
-// FingerprintV2 returns the four-word fingerprint v2 of a device in lang (see [Fingerprint] for lang): the words of
-// the SHA-256 of the domain of protocol spec §8.9.6, id and key, id being its Ed25519 identity and key its
-// ML-DSA-65 public key, so that a key exchanged on the way changes the words. The digest is worded as [Fingerprint]
-// words a key, with its own salt: Argon2id (t=1, m=64 MiB), 44 bits, four BIP39 words; every candidate in a search
-// for a look-alike costs one Argon2id. An id or a key of the wrong size gives the four "????" placeholders.
+// FingerprintV2 returns the four-word fingerprint of a device in lang ("fr" or "en"; any other value selects English):
+// the words of the SHA-256 of the domain of protocol spec §8.9.6, id and key, id being its Ed25519 identity and key its
+// ML-DSA-65 public key, so that a key exchanged on the way changes the words. The words come from the BIP39 lists and
+// encode 44 bits derived with Argon2id (t=1, m=64 MiB), so forging a key with a look-alike fingerprint is expensive:
+// every candidate costs one Argon2id. The same device yields the same word indices in both languages. Results are
+// cached per digest in a bounded LRU, and concurrent calls for the same digest share one computation. An id or a key
+// of the wrong size gives the four "????" placeholders, never derived from (or cached for) the input.
 func FingerprintV2(id ed25519.PublicKey, key []byte, lang string) [4]string {
 	if len(id) != ed25519.PublicKeySize || len(key) != protocol.BoundKeyBytes {
 		return invalidFingerprint
@@ -188,8 +171,6 @@ func (f *fingerprints) get(key [ed25519.PublicKeySize]byte) [fpWords]uint16 {
 	close(c.done)
 	return c.idx
 }
-
-func computeIndices(pub ed25519.PublicKey) [fpWords]uint16 { return indices(pub, fpSalt) }
 
 func computeIndicesV2(digest ed25519.PublicKey) [fpWords]uint16 { return indices(digest, fpSaltV2) }
 

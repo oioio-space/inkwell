@@ -34,16 +34,14 @@ const (
 
 // carrier carries a ticket as a short code; [invite.Wormhole] implements it.
 type carrier interface {
-	Offer(ctx context.Context, t invite.TicketText) (code string, done <-chan error, err error)
-	Fetch(ctx context.Context, code string) (invite.AnyTicket, error)
+	Offer(ctx context.Context, t invite.Ticket) (code string, done <-chan error, err error)
+	Fetch(ctx context.Context, code string) (invite.Ticket, error)
 }
 
 // lobbyNode is what the invitations need from the network node.
 type lobbyNode interface {
 	Network
-	HandleLobby(h p2p.LobbyHandler)
 	HandleLobbyV2(h p2p.LobbyV2Handler)
-	AskLobby(ctx context.Context, to transport.PeerID, req []byte) ([]byte, error)
 	invite.LobbyCaller
 	SetOpen(until time.Time)
 	Allow(who transport.PeerID, until time.Time)
@@ -104,9 +102,7 @@ type JoinRequest struct {
 // changes: a join into another one is held, then written while the runtime
 // closes (see [invites.hold]).
 type invites struct {
-	node lobbyNode
-	// lobby is how a join talks to its host: node, but a test may put a lossy one in its place before a join.
-	lobby   invite.Lobby
+	node    lobbyNode
 	wiring  *Wiring
 	dev     *identity.Device
 	carrier carrier
@@ -117,7 +113,7 @@ type invites struct {
 	store   *opStore
 	list    *trust.List
 	host    *invite.Host
-	// exp holds the pin of a join under way with a ticket v2 (see [expectations]); nil in tests without a node.
+	// exp holds the pin of a join under way (see [expectations]); nil in tests without a node.
 	exp     *expectations
 	machine string
 	// chg is the project change of the image and folder the folder of the open project: a join
@@ -141,17 +137,12 @@ type invites struct {
 func newInvites(ctx context.Context, node lobbyNode, w *Wiring, dev *identity.Device, list *trust.List, store *opStore, c carrier, log *slog.Logger) *invites {
 	ctx, cancel := context.WithCancel(ctx)
 	inv := &invites{
-		node: node, lobby: node, wiring: w, dev: dev, carrier: c, log: log,
+		node: node, wiring: w, dev: dev, carrier: c, log: log,
 		ctx: ctx, cancel: cancel, now: time.Now, store: store, list: list,
 		machine: identity.MachineName(),
 	}
 	inv.host = inv.newHost(list)
-	// One lobby version, the list's (spec §8.9.7): the node answers `na` to the other.
-	if inv.host.Hybrid() {
-		node.HandleLobbyV2(inv.serveV2)
-	} else {
-		node.HandleLobby(inv.serve)
-	}
+	node.HandleLobbyV2(inv.serveV2)
 	return inv
 }
 
@@ -183,12 +174,7 @@ func (inv *invites) currentList() *trust.List {
 	return inv.list
 }
 
-// serve is the lobby handler of the node, on 1.0.0.
-func (inv *invites) serve(ctx context.Context, from transport.PeerID, req []byte) ([]byte, bool) {
-	return inv.currentHost().Serve(ctx, from, req)
-}
-
-// serveV2 is the lobby handler of the node, on 2.0.0.
+// serveV2 is the lobby handler of the node (/inkwell/lobby/2.0.0).
 func (inv *invites) serveV2(ctx context.Context, from transport.PeerID, proven, req []byte, w transport.LobbyReply) bool {
 	return inv.currentHost().ServeV2(ctx, from, proven, req, w)
 }
@@ -289,7 +275,7 @@ const (
 
 // state says what became of the invitation text made by this device (rule J-8).
 func (inv *invites) state(text string) (string, error) {
-	t, err := invite.ParseAnyText(strings.TrimSpace(text))
+	t, err := invite.ParseTextV2(strings.TrimSpace(text))
 	if err != nil {
 		return "", fmt.Errorf("invitation state: %w", err)
 	}
@@ -304,7 +290,7 @@ func (inv *invites) state(text string) (string, error) {
 
 // offer publishes t as a code, which stays valid until t expires or is
 // received.
-func (inv *invites) offer(t invite.AnyTicket) (string, error) {
+func (inv *invites) offer(t invite.Ticket) (string, error) {
 	ctx, cancel := context.WithDeadline(inv.ctx, t.Expires)
 	type result struct {
 		err  error
@@ -331,14 +317,14 @@ func (inv *invites) offer(t invite.AnyTicket) (string, error) {
 	}
 }
 
-// ticket reads what a person gave to join: an invitation text or a code, of either version.
-func (inv *invites) ticket(ctx context.Context, codeOrText string) (invite.AnyTicket, error) {
+// ticket reads what a person gave to join: an invitation text or a code.
+func (inv *invites) ticket(ctx context.Context, codeOrText string) (invite.Ticket, error) {
 	s := strings.TrimSpace(codeOrText)
 	if !invite.LooksLikeCode(s) {
-		return invite.ParseAnyText(s)
+		return invite.ParseTextV2(s)
 	}
 	if inv.carrier == nil {
-		return invite.AnyTicket{}, errors.New("codes are turned off")
+		return invite.Ticket{}, errors.New("codes are turned off")
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
@@ -364,9 +350,9 @@ func (inv *invites) join(ctx context.Context, codeOrText string) (JoinResult, er
 	case t.Expired(inv.now()):
 		return JoinResult{}, invite.ErrExpired
 	}
-	if t.Pin != nil && inv.exp != nil {
+	if inv.exp != nil {
 		// Every connection to the host, from the first, proves the pinned key (spec §8.3), or closes.
-		defer inv.exp.pin(t.Host, *t.Pin)()
+		defer inv.exp.pin(t.Host, t.HostKeySHA256)()
 	}
 	return inv.enter(ctx, t.Host, t.Addrs, invite.KindRedeem, func(ctx context.Context, first time.Time) (*invite.Joined, error) {
 		return inv.joiner(identity.MachineName()).Redeem(ctx, t, first) // a retry resends the first request (IV-5)
@@ -481,7 +467,7 @@ func resultOf(err error) invite.Result {
 
 func (inv *invites) joiner(name string) invite.Joiner {
 	return invite.Joiner{
-		Lobby: inv.lobby, Caller: inv.node, KeyOf: p2p.KeyFromID, Name: name, Self: inv.dev.Public(), Key: inv.dev.MLDSAPublicKey(),
+		Caller: inv.node, KeyOf: p2p.KeyFromID, Name: name, Self: inv.dev.Public(), Key: inv.dev.MLDSAPublicKey(),
 	}
 }
 
@@ -564,7 +550,6 @@ func (inv *invites) close() error {
 
 // stop ends the lobby, the invitation host and the joins under way; the store stays open.
 func (inv *invites) stop() {
-	inv.node.HandleLobby(nil)
 	inv.node.HandleLobbyV2(nil)
 	inv.cancel()
 	inv.wg.Wait()

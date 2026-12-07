@@ -561,7 +561,6 @@ AskVisibleOnly CommittedJoins
 NoRetry CommittedJoins
 NoLock OneTicketOneDevice
 NoLockSame AddOnce
-SignBeforeSize RefusalChangesNothing
 TakeFirst RefusalChangesNothing
 WindowKeepsAsk NoLateAccept
 StreamKeepsAsk NoLateAccept
@@ -575,7 +574,6 @@ InvitationKeyed CommittedJoins
 NoSupersede NoGhost
 SlowDecision NoGhost
 AnySecret AddJustified
-MemberNoSize WelcomeFits
 WitnessLostWelcome NoLostWelcome
 WitnessRecovered NoRecovered
 WitnessRecoveredAsk NoRecovered
@@ -583,11 +581,8 @@ WitnessConcurrent NoConcurrent
 WitnessReplayRefused NoReplayRefused
 WitnessDeclined NoDeclined
 WitnessSpared NoSpared
-WitnessTooLarge NoTooLarge
 WitnessFailedKept NoFailedKept
-WitnessMemberTooLarge NoMemberTooLarge
 MemberKeeps ServedSpent
-MemberSpendsRefused RefusalChangesNothing
 WitnessMemberServed NoMemberServed
 WitnessInviteAfterSpend NoInviteAfterSpend
 PQPinUnchecked NoMisbinding

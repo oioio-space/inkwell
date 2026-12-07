@@ -18,10 +18,8 @@ import (
 )
 
 // Limits of the canonical encoding. Every byte that comes from a peer is
-// hostile, so each field is bounded and the whole op fits MaxOpSize.
+// hostile, so each field is bounded and the whole op fits MaxOpV3Size.
 const (
-	// MaxOpSize is the largest canonical encoding of an [Op], in bytes.
-	MaxOpSize = transport.MaxOpBytes
 	// MaxPrev is the largest number of parents an op may name.
 	MaxPrev = transport.MaxParents
 	// MaxName bounds Op.Name, in bytes.
@@ -29,8 +27,7 @@ const (
 	// MaxRootURL bounds Op.RootURL, in bytes.
 	MaxRootURL = 512
 
-	opVersion = 1
-	keyLen    = ed25519.PublicKeySize
+	keyLen = ed25519.PublicKeySize
 
 	domainOp     = "trust-op"
 	domainAttest = "attest"
@@ -153,16 +150,6 @@ const (
 // not role ops: they change neither roles nor ranks.
 func (o Op) suspension() bool { return o.Kind == OpSuspend || o.Kind == OpResume }
 
-// Signer signs on behalf of one Ed25519 key. Sign must sign
-// "inkwell/<domain>/v1\x00" followed by msg, which is what this package
-// verifies; callers provide their own signing-key implementation.
-type Signer interface {
-	// Public returns the signer's public key.
-	Public() ed25519.PublicKey
-	// Sign returns the domain-separated signature of msg.
-	Sign(domain string, msg []byte) []byte
-}
-
 // Op is one signed entry of the member list's hash-DAG.
 type Op struct {
 	// Name is the member's display name (Add, SetRole when non-empty) or the
@@ -182,8 +169,6 @@ type Op struct {
 	Person Hash
 	// Lamport is 0 for Genesis and 1 + the maximum parent Lamport otherwise.
 	Lamport uint64
-	// Sig is the Ed25519 signature of a classical op, see [Signer].
-	Sig [64]byte
 	// Seen and SeenListing are the frontiers a version 3 op carries (§4.11.1), each strictly ascending; empty for a
 	// genesis.
 	Seen, SeenListing []Hash
@@ -191,7 +176,7 @@ type Op struct {
 	Key []byte
 	// CompositeSig is the composite signature of a version 3 op (§3.5).
 	CompositeSig []byte
-	// Version is 3 for a hybrid op (§4.11); 0 or 1 for a classical one, which a hybrid list refuses.
+	// Version is 3, the only version of an op (§4.11).
 	Version uint8
 	// Sigalg is the signature algorithm of a version 3 op, written second in its encoding: 2 (§3.5).
 	Sigalg uint8
@@ -256,47 +241,15 @@ func (o Op) validate(keyOK func([]byte) error) error {
 	return nil
 }
 
-// signedBytes is what the author signs: the project, then the body. The
-// genesis is signed with the zero project, since its hash defines the project.
-func signedBytes(project ProjectID, o Op) []byte {
-	return append(bytes.Clone(project[:]), encodeBody(o)...)
-}
-
-func encodeBody(o Op) []byte {
-	name := o.Name[:min(len(o.Name), MaxName)]
-	url := o.RootURL[:min(len(o.RootURL), MaxRootURL)]
-	prev := o.Prev[:min(len(o.Prev), MaxPrev)]
-	b := make([]byte, 0, 256)
-	b = append(b, opVersion, byte(o.Kind), byte(o.Role))
-	b = binary.BigEndian.AppendUint64(b, o.Lamport)
-	b = appendKey(b, o.Author)
-	b = appendKey(b, o.Subject)
-	b = append(b, o.Person[:]...)
-	b = binary.BigEndian.AppendUint16(b, uint16(len(name))) // #nosec G115 -- bounded by MaxName.
-	b = append(b, name...)
-	b = binary.BigEndian.AppendUint16(b, uint16(len(url))) // #nosec G115 -- bounded by MaxRootURL.
-	b = append(b, url...)
-	b = append(b, byte(len(prev))) // #nosec G115 -- bounded by MaxPrev.
-	for _, p := range prev {
-		b = append(b, p[:]...)
-	}
-	return b
-}
-
 func appendKey(b, k []byte) []byte {
 	var fixed [keyLen]byte
 	copy(fixed[:], k)
 	return append(b, fixed[:]...)
 }
 
-// Encode returns the canonical binary encoding of o. It is at most MaxOpSize
+// Encode returns the canonical binary encoding of o. It is at most MaxOpV3Size
 // bytes for a valid op.
-func Encode(o Op) []byte {
-	if o.hybrid() {
-		return append(encodeBodyV3(o), o.CompositeSig...)
-	}
-	return append(encodeBody(o), o.Sig[:]...)
-}
+func Encode(o Op) []byte { return append(encodeBodyV3(o), o.CompositeSig...) }
 
 // reader is a bounds-checked cursor over hostile bytes; the first failure
 // sticks and later reads return zero values.
@@ -362,74 +315,31 @@ func (r *reader) hashes(n int) []Hash {
 	return hs
 }
 
-// Decode parses the canonical encoding of an op, classical (version 1) or
-// hybrid (version 3, §4.11.1). It is strict: any deviation from the canonical
-// form, including trailing bytes, is [ErrMalformed]; a version 3 op with an
-// unassigned sigalg is [ErrUnknownSigalg]. The signature is not checked;
-// [List.Apply] does.
+// Decode parses the canonical encoding of an op, version 3 (§4.11.1), the only one: any other version, classical
+// included, is [ErrMalformed] and nothing else is read. It is strict: any deviation from the canonical form, including
+// trailing bytes, is [ErrMalformed]; an op with an unassigned sigalg is [ErrUnknownSigalg]. The signature is not
+// checked; [List.Apply] does.
 func Decode(b []byte) (Op, error) {
-	if len(b) > 0 && b[0] == opV3Version {
-		return decodeV3(b)
-	}
-	if len(b) > MaxOpSize {
+	if len(b) > MaxOpV3Size {
 		return Op{}, fmt.Errorf("%w: too large", ErrMalformed)
 	}
-	r := &reader{b: b}
-	var o Op
-	if v := r.u8(); r.err == nil && v != opVersion {
-		return Op{}, fmt.Errorf("%w: version %d", ErrMalformed, v)
+	if len(b) == 0 || b[0] != opV3Version {
+		return Op{}, versionError("op", b, opV3Version)
 	}
-	o.Kind, o.Role = OpKind(r.u8()), Role(r.u8())
-	o.Lamport = r.u64()
-	o.Author = bytes.Clone(r.take(keyLen))
-	o.Subject = bytes.Clone(r.take(keyLen))
-	o.Person = r.hash()
-	o.Name = r.str(MaxName)
-	o.RootURL = r.str(MaxRootURL)
-	n := int(r.u8())
-	if r.err == nil && n > MaxPrev {
-		return Op{}, fmt.Errorf("%w: too many parents", ErrMalformed)
-	}
-	o.Prev = r.hashes(n)
-	copy(o.Sig[:], r.take(len(o.Sig)))
-	if r.err != nil {
-		return Op{}, r.err
-	}
-	if len(r.b) != 0 {
-		return Op{}, fmt.Errorf("%w: trailing bytes", ErrMalformed)
-	}
-	if err := o.valid(); err != nil {
-		return Op{}, err
-	}
-	return o, nil
+	return decodeV3(b)
 }
 
-// signingMessage prefixes msg the way [Signer] implementations do.
-func signingMessage(domain string, msg []byte) []byte {
-	return append([]byte("inkwell/"+domain+"/v1\x00"), msg...)
-}
-
-// verify checks the op's signature for project.
-func (o Op) verify(project ProjectID) error {
-	if o.Kind == OpGenesis {
-		project = ProjectID{}
+// versionError is the error for an object whose version byte is not the one read (current): [ErrMalformed], and for a version
+// above it also [ErrUnknownVersion] (§1.4.2).
+func versionError(what string, b []byte, current byte) error {
+	if len(b) > 0 && b[0] > current {
+		return fmt.Errorf("%w: %s version %d: %w", ErrMalformed, what, b[0], ErrUnknownVersion)
 	}
-	if err := sig.Verify(o.Author, signingMessage(domainOp, signedBytes(project, o)), o.Sig[:]); err != nil {
-		return ErrBadSignature
-	}
-	return nil
+	return fmt.Errorf("%w: %s version", ErrMalformed, what)
 }
 
-func (o *Op) sign(s Signer, project ProjectID) {
-	copy(o.Sig[:], s.Sign(domainOp, signedBytes(project, *o)))
-}
-
-// Genesis creates a project signed by s, which becomes its first admin. name
-// is the project title and rootURL the automerge document URL; both must obey
-// the limits of [Op] or [List.Apply] refuses the op.
-func Genesis(s Signer, name, rootURL string) (Op, ProjectID) {
-	pub := s.Public()
-	o := Op{Kind: OpGenesis, Author: pub, Subject: pub, Role: RoleAdmin, Name: name, RootURL: rootURL}
-	o.sign(s, ProjectID{})
-	return o, ProjectID(o.Hash())
+// Sanctioned reports whether a decoding error is one for which a link drops its peer: malformed, and not merely an
+// object of a higher version, which is ignored (§1.4.2).
+func Sanctioned(err error) bool {
+	return errors.Is(err, ErrMalformed) && !errors.Is(err, ErrUnknownVersion)
 }

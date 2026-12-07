@@ -150,11 +150,18 @@ interface Op {
   name: string;
   root: string;
   person: string;
+  key: Buffer;
 }
+const maxOpV3 = 16384;
+const maxParents = 64;
+const boundKeyBytes = 1952;
+const compositeBytes = 3373;
+/** A member op of version 3 (spec §4.11.1): hybrid only, its sigalg read second, a composite signature last. */
 function op(b: Buffer): Op {
-  assert(b.length <= 4096);
+  assert(b.length <= maxOpV3);
   const r = new Reader(b);
-  assert(r.u8() === 1);
+  assert(r.u8() === 3);
+  assert(r.u8() === 2, "sigalg");
   const kind = r.u8(),
     role = r.u8(),
     lamport = r.u64(),
@@ -164,19 +171,35 @@ function op(b: Buffer): Op {
   keyValid(author);
   keyValid(subject);
   const name = r.str(128),
-    root = r.str(512),
-    n = r.u8();
-  assert(n <= 64);
-  const prev = Array.from({ length: n }, () => r.take(32).toString("hex"));
-  ordered(prev);
+    root = r.str(512);
+  const hashes = () => {
+    const n = r.u8();
+    assert(n <= maxParents);
+    const hs = Array.from({ length: n }, () => r.take(32).toString("hex"));
+    ordered(hs);
+    return hs;
+  };
+  const prev = hashes(),
+    seen = hashes(),
+    listing = hashes();
+  const key = r.take(r.u16());
   const body = b.subarray(0, r.i),
-    sig = r.take(64);
+    sig = r.take(compositeBytes);
   r.done();
   assert(kind >= 1 && kind <= 6);
+  assert(key.length === (kind === 1 || kind === 2 ? boundKeyBytes : 0), "carried key");
   if (kind === 1)
-    assert(equal(author, subject) && role === 3 && lamport === 0n && !n && /^0+$/.test(person));
+    assert(
+      equal(author, subject) &&
+        role === 3 &&
+        lamport === 0n &&
+        !prev.length &&
+        !seen.length &&
+        !listing.length &&
+        /^0+$/.test(person),
+    );
   else {
-    assert(root === "" && n > 0 && lamport > 0n);
+    assert(root === "" && prev.length > 0 && lamport > 0n);
     if (kind === 2 || kind === 3) assert(role >= 1 && role <= 3);
     if (kind !== 2) assert(/^0+$/.test(person));
     if (kind >= 4) assert(role === 0 && name === "");
@@ -196,13 +219,18 @@ function op(b: Buffer): Op {
     name,
     root,
     person,
+    key: Buffer.from(key),
   };
 }
 const domain = (d: string, b: Buffer) => Buffer.concat([Buffer.from(`inkwell/${d}/v1\0`), b]);
-function verifyOp(o: Op, id: Buffer) {
-  signature(
-    hex(o.author),
-    domain("trust-op", Buffer.concat([o.kind === 1 ? Buffer.alloc(32) : id, o.body])),
+/** The composite signature of §4.11.2: ProjectID (zeros for a genesis) || body, domain trust-op, under bound || author. */
+function verifyOp(o: Op, id: Buffer, bound: Buffer | undefined) {
+  const key = o.kind === 1 ? o.key : bound;
+  assert(key?.length === boundKeyBytes, "no bound key");
+  verifyComposite(
+    Buffer.concat([key, hex(o.author)]),
+    Buffer.from("inkwell/trust-op/v2"),
+    Buffer.concat([o.kind === 1 ? Buffer.alloc(32) : id, o.body]),
     o.sig,
   );
 }
@@ -223,42 +251,13 @@ function bulk(b: Buffer) {
   else assert(kind === 3);
   r.done();
 }
-function lobby(b: Buffer, reply: boolean) {
-  const r = new Reader(b),
-    kind = r.u8();
-  const str8 = () => new TextDecoder("utf-8", { fatal: true }).decode(r.take(r.u8()));
-  if (!reply) {
-    assert(b.length <= 4096 && kind >= 1 && kind <= 3);
-    if (kind === 2) str8();
-    if (kind === 3) {
-      r.take(32);
-      r.take(16);
-      str8();
-    }
-  } else {
-    assert(b.length <= 262144);
-    if (kind === 1) {
-      str8();
-      str8();
-    } else if (kind === 2) {
-      r.str(512);
-      const n = r.u16();
-      assert(n <= 1024);
-      for (let i = 0; i < n; i++) op(r.take(r.u32()));
-    } else if (kind === 3) {
-      const reason = r.u8();
-      assert(reason >= 1 && reason <= 4);
-    } else assert(false);
-  }
-  r.done();
-}
+type Member = { public_hex: string; role: number; suspended: boolean };
 function fold(inputs: string[], id: Buffer) {
   const ops = inputs
     .map((x) => op(hex(x)))
     .sort((a, b) =>
       a.lamport < b.lamport ? -1 : a.lamport > b.lamport ? 1 : a.h.localeCompare(b.h),
     );
-  for (const o of ops) verifyOp(o, id);
   const byHash = new Map(ops.map((o) => [o.h, o]));
   const ancestors = (o: Op): Set<string> => {
     const s = new Set<string>();
@@ -271,64 +270,118 @@ function fold(inputs: string[], id: Buffer) {
     return s;
   };
   const past = new Map(ops.map((o) => [o.h, ancestors(o)]));
-  const ranks = new Map<string, number>();
-  for (const o of ops)
-    if ((o.kind === 1 || o.kind === 2) && !ranks.has(o.subject)) ranks.set(o.subject, ranks.size);
-  let live = new Set(ops.map((o) => o.h));
-  for (let iteration = 0; iteration < ops.length; iteration++) {
-    const members = new Map<string, { public_hex: string; role: number; suspended: boolean }>();
-    const cuts: Op[] = [];
-    for (const o of ops) {
-      if (!live.has(o.h)) continue;
-      const author = members.get(o.author);
-      if (o.kind !== 1 && author?.role !== 3) continue;
-      const target = members.get(o.subject);
-      if (
-        o.kind >= 3 &&
-        target?.role === 3 &&
-        (ranks.get(o.subject) ?? 0) < (ranks.get(o.author) ?? 0) &&
-        o.subject !== o.author
-      )
-        continue;
-      if (
-        (o.kind === 4 || (o.kind === 3 && o.role !== 3)) &&
-        o.author === o.subject &&
-        [...members.values()].filter((m) => m.role === 3).length === 1
-      )
-        continue;
-      if (o.kind === 1 || o.kind === 2)
-        members.set(o.subject, { public_hex: o.subject, role: o.role, suspended: false });
-      if (o.kind === 3 && target) target.role = o.role;
-      if (o.kind === 4) {
-        members.delete(o.subject);
-        cuts.push(o);
-      }
-      if (o.kind === 5 && target) {
-        target.suspended = true;
-        cuts.push(o);
-      }
-      if (o.kind === 6 && target) target.suspended = false;
-    }
-    const next = new Set(
-      ops
-        .filter(
-          (o) =>
-            !cuts.some(
-              (c) =>
-                c.author !== c.subject &&
-                c.subject === o.author &&
-                o.kind !== 1 &&
-                !past.get(c.h)?.has(o.h) &&
-                !past.get(o.h)?.has(c.h),
-            ),
+  const concurrent = (a: Op, b: Op) => !past.get(a.h)?.has(b.h) && !past.get(b.h)?.has(a.h);
+  // Rule 4: of the concurrent role ops on one key by other keys, a lower level beats a higher: Remove < reader < writer < admin.
+  const level = (o: Op) => (o.kind === 4 ? 0 : o.role);
+  const roleOp = (o: Op) => o.kind <= 4 && o.author !== o.subject;
+
+  /** The members and the standing ops of a set of ops closed under ancestors (the sweep of Go's fold.go). */
+  const evaluate = (set: Op[]) => {
+    const ranks = new Map<string, number>();
+    for (const o of set)
+      if ((o.kind === 1 || o.kind === 2) && !ranks.has(o.subject)) ranks.set(o.subject, ranks.size);
+    let live = new Set(set.map((o) => o.h));
+    // The ops that stood in the previous pass, less the cuts rule 2's exception lets a junior make on a senior: only
+    // they compete under rule 4 (the first pass has nothing better to go by than liveness).
+    let competing = new Set(live);
+    for (let iteration = 0; iteration < 2 * set.length + 2; iteration++) {
+      const members = new Map<string, Member>();
+      const cuts: Op[] = [];
+      const stood = new Set<string>();
+      const exceptions = new Set<string>();
+      for (const o of set) {
+        if (!live.has(o.h)) continue;
+        const author = members.get(o.author);
+        if (o.kind !== 1 && author?.role !== 3) continue;
+        if (
+          roleOp(o) &&
+          set.some(
+            (j) =>
+              j !== o &&
+              competing.has(j.h) &&
+              roleOp(j) &&
+              j.subject === o.subject &&
+              level(j) < level(o) &&
+              concurrent(o, j),
+          )
         )
-        .map((o) => o.h),
+          continue;
+        const target = members.get(o.subject);
+        const junior =
+          (ranks.get(o.subject) ?? 0) < (ranks.get(o.author) ?? 0) && o.subject !== o.author;
+        if (o.kind >= 3 && target?.role === 3 && junior) continue;
+        if (
+          (o.kind === 4 || (o.kind === 3 && o.role !== 3)) &&
+          o.author === o.subject &&
+          [...members.values()].filter((m) => m.role === 3).length === 1
+        )
+          continue;
+        stood.add(o.h);
+        if (o.kind >= 3 && junior) exceptions.add(o.h);
+        if (o.kind === 1 || o.kind === 2)
+          members.set(o.subject, { public_hex: o.subject, role: o.role, suspended: false });
+        if (o.kind === 3 && target) target.role = o.role;
+        if (o.kind === 4) {
+          members.delete(o.subject);
+          cuts.push(o);
+        }
+        if (o.kind === 5 && target) {
+          target.suspended = true;
+          cuts.push(o);
+        }
+        if (o.kind === 6 && target) target.suspended = false;
+      }
+      const next = new Set(
+        set
+          .filter(
+            (o) =>
+              !cuts.some(
+                (c) =>
+                  c.author !== c.subject &&
+                  c.subject === o.author &&
+                  o.kind !== 1 &&
+                  !past.get(c.h)?.has(o.h) &&
+                  !past.get(o.h)?.has(c.h),
+              ),
+          )
+          .map((o) => o.h),
+      );
+      const nextCompeting = new Set([...stood].filter((h) => !exceptions.has(h)));
+      const same = (a: Set<string>, b: Set<string>) =>
+        a.size === b.size && [...a].every((h) => b.has(h));
+      if (same(next, live) && same(nextCompeting, competing))
+        return { members: [...members.values()], stood };
+      live = next;
+      competing = nextCompeting;
+    }
+    throw new Error("fold did not stabilize");
+  };
+
+  // K-1 (§4.11.3): an op is verified under the key bound to its author in its own past: the single key carried by the
+  // author's admissions that stand there and that no standing Remove of the author follows.
+  for (const o of ops) {
+    if (o.kind === 1) {
+      verifyOp(o, id, o.key);
+      continue;
+    }
+    const inPast = ops.filter((x) => past.get(o.h)?.has(x.h));
+    const { stood } = evaluate(inPast);
+    const removes = inPast.filter((r) => r.kind === 4 && r.subject === o.author && stood.has(r.h));
+    const keys = new Set(
+      inPast
+        .filter(
+          (a) =>
+            (a.kind === 1 || a.kind === 2) &&
+            a.subject === o.author &&
+            stood.has(a.h) &&
+            !removes.some((r) => past.get(r.h)?.has(a.h)),
+        )
+        .map((a) => a.key.toString("hex")),
     );
-    if ([...next].every((h) => live.has(h)) && next.size === live.size)
-      return [...members.values()];
-    live = next;
+    assert(keys.size === 1, "no single key bound to the author");
+    verifyOp(o, id, hex([...keys][0]));
   }
-  throw new Error("fold did not stabilize");
+  return evaluate(ops).members;
 }
 function repoFields(m: RepoMessage): Record<string, unknown> {
   const got: Record<string, unknown> = {
@@ -379,16 +432,14 @@ function repoReference(v: Vector, b: Buffer) {
   assert(rejected, "expected rejection");
 }
 
-export function reference(v: Vector, corpus: Vector[]) {
+export function reference(v: Vector) {
   const b = hex(v.input_hex),
     e = v.expect ?? {};
   if (v.decoder === "repo_message") {
     repoReference(v, b);
     return;
   }
-  const genesis = corpus.find((v) => v.id === "op-genesis");
-  assert(genesis, "missing genesis fixture");
-  const id = hex(hash(hex(genesis.input_hex)));
+  const id = hex(String((v.context as { project_hex?: string } | undefined)?.project_hex ?? ""));
   let accepted = true;
   try {
     switch (v.decoder) {
@@ -408,13 +459,6 @@ export function reference(v: Vector, corpus: Vector[]) {
       case "bulk":
         bulk(b);
         break;
-      case "trust_op":
-      case "trust_op+apply": {
-        const o = op(b);
-        if (e.hash_hex) assert(o.h === e.hash_hex);
-        if (v.decoder.endsWith("apply")) verifyOp(o, id);
-        break;
-      }
       case "trust_sync": {
         const r = new Reader(b);
         const kind = r.u8(),
@@ -423,70 +467,9 @@ export function reference(v: Vector, corpus: Vector[]) {
           assert(n <= 256);
           r.take(n * 32);
         } else {
-          assert(kind === 2 && b.length <= 65536);
+          assert(kind === 2 && b.length <= 80 << 10);
           for (let i = 0; i < n; i++) op(r.take(r.u16()));
         }
-        r.done();
-        break;
-      }
-      case "attestation":
-      case "attestation+verify": {
-        assert(b.length <= 4096);
-        const r = new Reader(b);
-        assert(r.u8() === 1);
-        const project = r.take(32),
-          pub = r.take(32);
-        keyValid(pub);
-        r.u64();
-        assert(r.str(256) !== "");
-        const n = r.u16();
-        assert(n <= 64);
-        ordered(Array.from({ length: n }, () => r.take(32).toString("hex")));
-        const body = b.subarray(0, r.i),
-          sig = r.take(64);
-        r.done();
-        if (v.decoder.endsWith("verify")) {
-          assert(equal(project, id));
-          signature(pub, domain("attest", body), sig);
-        }
-        break;
-      }
-      case "lobby_request":
-        lobby(b, false);
-        break;
-      case "lobby_reply":
-        lobby(b, true);
-        break;
-      case "ticket_text": {
-        const text = String(e.text);
-        assert(text.startsWith("inkwell1:") && text.length <= 1024);
-        let bits = 0,
-          n = 0;
-        const raw: number[] = [];
-        for (const c of text.slice(9)) {
-          const x = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c);
-          assert(x >= 0);
-          n = (n << 5) | x;
-          bits += 5;
-          if (bits >= 8) {
-            bits -= 8;
-            raw.push((n >> bits) & 255);
-          }
-        }
-        const r = new Reader(Buffer.from(raw));
-        assert(r.u8() === 1);
-        const flags = r.u8();
-        assert(flags <= 1);
-        assert([1, 2, 3].includes(r.u8()));
-        r.take(32);
-        if (flags) r.take(32);
-        assert(r.take(16).some((x) => x));
-        r.u64();
-        const host = r.take(r.u8());
-        assert(host.length > 0 && host.length <= 64);
-        const count = r.u8();
-        assert(count <= 16);
-        for (let i = 0; i < count; i++) assert(r.take(r.u8())[0] === 47);
         r.done();
         break;
       }

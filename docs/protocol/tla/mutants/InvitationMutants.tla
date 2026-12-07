@@ -15,7 +15,7 @@ MemberAskVisibleOnly(d) == d \in members /\ visible
 \* MI3 (IV-5 off, today's app: enter drops the host on the first error): RetryOnLoss <- Off.
 \* MI4 (IV-3's lock off): the decision acts on what the handler read before another decision signed.
 ViewSnapshot(d, s) == snap[d][s]
-\* MI5 (IV-3 off, review finding 1, today's admit): SizeFirst <- Off, signed and consumed before the size check.
+\* MI5 (retired 2026-12-07, PQ1d2c2b: the size check of IV-3 is gone with the 1.0.0 Welcome; no refusal for size remains).
 \* MI6 (IV-3 off, today's redeem: take, then Issue): TakeAtSign <- Off, the ticket consumed when the signature fails.
 \* MI7 (IV-4 off, review finding 2, today's natural end of the window): WindowDeclines <- Off.
 \* MI8 (IV-4 off, review finding 2: the handler's context is the node's, not the stream's): StreamWithdraws <- Off.
@@ -38,11 +38,10 @@ IdemRecord(d, s) == View(d, s).member /\ holder = d /\ record
 \* MI18 (IV-1 off: the secret is accepted again once used or expired):
 ViewAnyTicket(d, s) == [member |-> d \in members, ticket |-> TRUE]
 
-\* MI19 (IV-2's size check off, review C1): a member gets the Welcome of a list that outgrew 262 144 bytes:
-\* MemberSized <- Off.
+\* MI19 (retired 2026-12-07, PQ1d2c2b: no size check remains, the member's Welcome is bounded by the list's own bound).
 \* MI20 (IV-2 before 2026-11-29, SHEET-MU: a member's Welcome « without touching tickets »): the ticket it presented stays
 \* open and holds a place of the host's table: MemberSpends <- Off.
-\* MI21 (IV-2's « a refusal leaves the ticket » off): a member's TooLarge spends the ticket too: MemberSpends <- On.
+\* MI21 (retired 2026-12-07, PQ1d2c2b: a member's request has no refusal left to spend a ticket).
 
 \* Witnesses.
 NoLostWelcome == ~lostWelcome
@@ -51,9 +50,7 @@ NoConcurrent == ~\E s, t \in Slots : hst["j"][s] = "check" /\ hst["x"][t] = "che
 NoReplayRefused == ~(\E s \in Slots : repf["x"][s] = "invalid" /\ "j" \in members)
 NoDeclined == jout # "declined"
 NoSpared == ~spared
-NoTooLarge == jout # "toolarge"
 NoFailedKept == ~(jout = "failed" /\ ticket = "out")
-NoMemberTooLarge == ~("j" \in members /\ jout = "toolarge")
 \* A member presents an open re-invitation and its Welcome spends it (a re-invitation is "used" only so): the case MI20
 \* breaks is reached.
 NoMemberServed == \A i \in RIds : reinv[i] # "used"

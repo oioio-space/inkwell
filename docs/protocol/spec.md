@@ -65,7 +65,8 @@ Correctif (`2.0.1`) : texte seulement.
 | type de trame `0x40`–`0x7F` (plage **ignorable**) | sautée grâce à sa longueur, comptée (au plus 256 trames et 256 Kio par minute et par pair, puis OVERLOADED ; une extension périodique plus bavarde passe par une capacité, §20.1) | — (`#frame-ignorable-unknown`, `#frame-grease`) |
 | type de trame `0x01`–`0x3F` (plage **critique**) non négocié | violation : une trame critique n'existe que par capacité | GOAWAY PROTOCOL_VIOLATION (`#frame-critical-unknown`) |
 | classe de flux, ensemble SET, `kind` d'un SET | critiques : n'existent que par capacité | PROTOCOL_VIOLATION (`#set-unknown`) |
-| version d'objet signé | l'objet est **ignoré sans sanction**, jamais lu comme une autre version (l'octet de version est dans les octets signés) | — (`#object-version-unknown`) |
+| version d'un objet de l'ère classique (op de membre v1 ou v2, attestation v1, ticket `inkwell1:`, lobby 1.0.0) | **malformé**, comme tout octet malformé : sur le fil, violation (§6.1 : la connexion est fermée si l'émetteur est un pair actif ; un étranger est laissé de côté) ; dans un fichier ou un texte, refus ; rien n'est lu au-delà, rien n'est changé, aucun repli ; aucun message particulier n'est dit à la personne que l'erreur générique d'un octet malformé. C'est la seule règle : les §4.1, §4.3, §4.11.5, §4.12, §8.3 et §16 y renvoient | (`hybrid.json#op-v1-refused`) |
+| version d'objet signé **supérieure** à celle que le récepteur lit (op de membre au-dessus de 3, attestation au-dessus de 2, tout autre objet signé de version inconnue) | l'objet est **ignoré sans sanction** (un pair plus récent est honnête), jamais lu comme une autre version (l'octet de version est dans les octets signés) ; le décodeur le refuse comme malformé (`ErrMalformed`, aussi `ErrUnknownVersion`) mais la couche de liaison ne sanctionne que l'erreur sans `ErrUnknownVersion` | — (`#object-version-unknown`) |
 | clé d'une map CBOR ouverte | ignorée et non conservée ; si son nom commence par `!`, « à comprendre » : message refusé | refus (`repo.json#compat-critical-key`) |
 | `type` d'un message de la couche dépôt | ignoré sans erreur, ni violation ni règle L (`remote-*` restent refusés) | — (`repo.json#compat-unknown-type`) |
 | clé ou valeur d'une map CBOR **fermée** (présence) | message jeté (classe à perte) | — |
@@ -110,8 +111,9 @@ ignorables sont comptées.
   change l'octet de version, et le suffixe de domaine si la signature couvre autre chose.
 - **Toujours lisible** : une implémentation lit et vérifie toutes les versions d'objet définies
   jusqu'à la sienne, pour toujours (un projet en dépend : son identifiant est l'empreinte de sa
-  genèse). Exception, décidée par l'utilisatrice le 2026-12-06 : les versions 1 et 2 de l'op de membre et la
-  version 1 de l'attestation sont refusées, toute liste étant hybride dès sa genèse (§4.11.7). Le retrait d'une version n'arrête que son **émission**.
+  genèse). Exception, décidée par l'utilisatrice les 2026-12-06 et 2026-12-07 : les versions 1 et 2 de l'op de membre, la
+  version 1 de l'attestation, le salon `1.0.0` et l'ancien texte de ticket n'existent plus, toute liste étant hybride dès sa
+  genèse (§4.11.7) ; leurs octets sont refusés comme malformés ou de version inconnue.
 - **Récent → ancien** : une version d'objet nouvelle n'est émise ou relayée qu'aux pairs dont
   l'ensemble effectif contient sa capacité. Si elle change un pli (liste, décisions, ensemble
   admis), elle n'est émise qu'une fois que la décision d'admin `format = <mineure>` (§20.5)
@@ -161,7 +163,7 @@ version de protocole visée. `@inkwell/protocol` suit les mêmes règles.
 | Partie | Statut | Sections |
 |---|---|---|
 | Identités, cryptographie, objets signés, pli de la liste, ensemble admis | public | §3, §4 |
-| Transport libp2p, `control`/`repo`/`presence`/`large` `2.0.0`, `bulk/2.0.0`, `lobby/1.0.0`, ticket | public | §2, §5–§8 |
+| Transport libp2p, `control`/`repo`/`presence`/`large` `2.0.0`, `bulk/2.0.0`, `lobby/2.0.0`, ticket | public | §2, §5–§8 |
 | Messages automerge-repo, profil CBOR, admission, garde structurelle | public | §9 |
 | Contrôle de flux, machines à états, erreurs, bornes | public (comportement observable) | §10–§16 |
 | Pont Go ↔ webview (Streams Wails `net`, `store`, `preview`, `present`) | **interne**, hors contrat | Annexe A |
@@ -199,7 +201,6 @@ reste possible à la 1.0 sans changer le chemin d'import si le module est servi 
                   capacités, GOAWAY, SET, ATTEST), /inkwell/repo/2.0.0 (génération dans le
                   préambule), /inkwell/presence/2.0.0, /inkwell/large/2.0.0 (> 64 Kio)
                   /inkwell/bulk/2.0.0 : blobs (WANT/SLICE/MISSING/BUSY, Bao, BLAKE3)
-                  /inkwell/lobby/1.0.0 : une requête, une réponse (inconnus invités)
                   /inkwell/lobby/2.0.0 : salon hybride, clé ML-DSA dans la requête, Welcome en flux (§8.9)
                   /inkwell/linkprobe/1.0.0 : sonde de perte d'une connexion QUIC (§8.5)
                   /inkwell/linkproof/1.0.0 : preuve de lien hybride, avant tout autre flux (§8.8)
@@ -303,10 +304,8 @@ Le `ProjectID` est le SHA-256 de l'encodage de l'op de genèse (§4.1). Il ne ch
   octets) ; `M' = Prefix || Label || len(ctx) u8 || ctx || SHA-512(M)`, où `Prefix` est l'ASCII
   « CompositeAlgorithmSignatures2025 » et `Label` l'ASCII « COMPSIG-MLDSA65-Ed25519-SHA512 » ;
   `sig = ML-DSA-65.Sign(mldsa_sk, M', contexte = Label) [3309] || Ed25519.Sign(ed_sk, M') [64]` ([RFC 10073 §3.2]).
-  `M` est le message du domaine, celui que la version 1 signe après son préfixe (pour `trust-op` : `ProjectID || op sans
-  sig`, §4.11.3). La moitié ML-DSA **PEUT** être déterministe ou « hedged » (FIPS 204 §3.4) : le vérificateur ne les
-  distingue pas. L'empreinte d'un objet couvre sa signature, donc deux signatures d'un même contenu font deux objets
-  (comme en version 1).
+  `M` est le message du domaine (pour `trust-op` : `ProjectID || op sans sig`, §4.11.2). La moitié ML-DSA **PEUT** être déterministe ou « hedged » (FIPS 204 §3.4) : le vérificateur ne les
+  distingue pas. L'empreinte d'un objet couvre sa signature, donc deux signatures d'un même contenu font deux objets.
 - **Verdict exact** (`sigalg` 2 ; un désaccord sur une signature est un désaccord sur la liste). La signature `sig` de
   `M` par `pk` dans le domaine `d` est acceptée si et seulement si : (a) `len(sig) = 3373` et `len(pk) = 1984`
   (`#composite-short`, `#composite-long`) ; (b) la moitié Ed25519 de `pk` est valide (§3.2) ; (c)
@@ -334,69 +333,28 @@ Le `ProjectID` est le SHA-256 de l'encodage de l'op de genèse (§4.1). Il ne ch
 
 ## 4. Objets signés
 
-### 4.1 Op de membre, version 1 (*existant*, figé)
+### 4.1 Op de membre : un seul format
 
-```
-op_v1 {
-  version   u8      = 1
-  kind      u8      1 Genesis | 2 Add | 3 SetRole | 4 Remove | 5 Suspend | 6 Resume
-  role      u8      0 aucun | 1 lecture | 2 écriture | 3 admin
-  lamport   u64     0 pour Genesis ; sinon exactement 1 + max(lamport des parents)
-  author    [32]    clé valide (§3.2)
-  subject   [32]    clé valide
-  person    [32]    personne dont subject est un autre appareil ; zéro sinon
-  name      str16   UTF-8, ≤ 128 octets
-  root_url  str16   UTF-8, ≤ 512 octets
-  nprev     u8      ≤ 64
-  prev      [32] × nprev, strictement croissants (ordre des octets)
-  sig       [64]
-}                    taille totale ≤ 4096 octets
-```
+Il n'existe qu'**un** format d'op de membre : la version 3, hybride, composite-signée (§4.11). Les versions 1 et 2 (classiques) sont
+**malformées** (§1.4.2, ligne de l'ère classique), une version supérieure à 3 est ignorée sans sanction (§1.4.2, ligne des
+versions supérieures) : rien n'est lu au-delà, rien n'est appliqué, et il n'y a aucun repli (décision de l'utilisatrice du 2026-12-07 : aucune version n'est publiée, aucun projet classique n'est à conserver).
+Les contraintes de chaque `kind`, le stockage et la liste scellée de 1024 ops sont ceux du §4.11 et du §6.1 ; le pli
+est celui du §4.9. Vecteur de refus : `hybrid.json#op-v1-refused`.
 
-- Domaine `trust-op`, message `ProjectID || op sans sig` ; la genèse est signée avec un
-  `ProjectID` de 32 zéros (`trust.json#op-genesis`, `#op-add-writer` donne les octets signés).
-- Contraintes par `kind` (refus sinon) : **Genesis** : `author = subject`, `role = 3`,
-  `person = 0`, `nprev = 0`, `lamport = 0`. **Add** : rôle 1–3. **SetRole** : rôle 1–3,
-  `person = 0`. **Remove** : `role = 0`, `person = 0`, `name` vide. **Suspend**, **Resume** :
-  `author ≠ subject`, `role = 0`, `person = 0`, `name` vide. Toute op autre que la genèse :
-  `root_url` vide, `nprev ≥ 1`, `lamport ≥ 1`.
-- **Stockage** (vérifié sur l'op et ses ancêtres seuls, donc même verdict partout) : parents
-  connus (sinon attente, §6.1), Lamport exact, signature, et l'auteur a reçu le rôle admin
-  dans le passé causal de l'op (créateur, ou sujet d'un Add/SetRole admin parmi ses
-  ancêtres, effectif ou non). Une liste de 1024 ops est **scellée** : elle ne stocke plus
-  rien (§6.1).
+### 4.2 Frontières vues d'une op
 
-### 4.2 Op de membre, version 2
+`seen` (la frontière du journal de décisions vue par l'auteur, [ADR 0030] D1) et `seen_listing` (les bouts de chaînes
+d'annonces vus, [ADR 0031] §2, `SeenListing`) sont des champs de l'op de version 3 (§4.11.1), chacun strictement
+croissant et d'au plus 64 hachages ; une genèse n'en porte pas. Une op qui coupe, suspend ou enregistre un départ les
+porte comme toute autre op.
 
-Identique à la version 1 avec `version = 2` et, après `prev` :
-`nseen u8 ≤ 64 || seen [32] × nseen || nseen_listing u8 ≤ 64 || seen_listing [32] × …`,
-chaque liste strictement croissante, au moins une non vide. `seen` porte la frontière du
-journal de décisions vue par l'auteur ([ADR 0030] D1) ; `seen_listing` les bouts de chaînes
-d'annonces vus ([ADR 0031] §2, `SeenListing`). Une op qui coupe, suspend ou enregistre un
-départ **DOIT** être émise en version 2 ; les autres **DEVRAIENT** rester en version 1.
+### 4.3 Attestation : un seul format
 
-### 4.3 Attestation, version 1 (*existant*, figé)
-
-```
-attestation_v1 {
-  version   u8      = 1
-  project   [32]    ProjectID
-  signer    [32]    clé valide
-  seq       u64     croissant par (doc, signer) ; le récepteur garde le plus grand
-  doc       str16   identifiant de document, UTF-8, 1 à 256 octets
-  nheads    u16     ≤ 64
-  heads     [32] × nheads, strictement croissantes
-  sig       [64]    domaine « attest », message = tout ce qui précède sig
-}                    taille totale ≤ 4096 octets
-```
-
-Le champ `doc` admet 1 à 256 octets (format figé), mais l'attestation n'est valable que pour un
-document de l'ensemble admis, dont les identifiants ont au plus 64 caractères (§9.2.3) : en
-pratique `doc` fait au plus 64 octets. **Valable** si `project` est celui de la session, la signature vérifie (§3.3), `signer` est
-dans la liste courante un appareil de rôle écriture ou admin non suspendu, et `doc` est dans
-l'ensemble admis (§4.10). Elle n'autorise que la couverture du §9.4. Plusieurs attestations
-d'un même (document, signataire) peuvent compter à la fois : celles que le magasin garde
-(§6.2) ; chacune couvre ses têtes et leurs ancêtres.
+Une attestation est de version 2 (§4.12) : composite-signée, sur une liste hybride. Une attestation de version 1
+(classique) est malformée (§1.4.2, ligne de l'ère classique) ; une version supérieure à 2 est ignorée sans sanction (§1.4.2). La validité (projet de la session, signature, `signer` appareil
+de rôle écriture ou admin non suspendu dans la liste courante, `doc` dans l'ensemble admis du §4.10), sa portée (la
+couverture du §9.4) et la conservation de plusieurs attestations d'un même (document, signataire) (§6.2) sont celles
+du §4.12 ; `doc` fait au plus 64 octets (§9.2.3).
 
 ### 4.4 Décision d'admin, version 1
 
@@ -697,12 +655,12 @@ op_v3 {
   version        u8      = 3
   sigalg         u8      §3.5 : 2 (lu en deuxième : un sigalg inconnu fait ignorer l'op sans rien lire d'autre)
   kind           u8      1 Genesis | 2 Add | 3 SetRole | 4 Remove | 5 Suspend | 6 Resume
-  role           u8      comme v1
-  lamport        u64     comme v1 (0 pour Genesis ; sinon exactement 1 + max(lamport des parents))
+  role           u8      0 aucun | 1 lecture | 2 écriture | 3 admin (contraintes par `kind` ci-dessous)
+  lamport        u64     0 pour Genesis ; sinon exactement 1 + max(lamport des parents)
   author         [32]    clé Ed25519 valide (§3.2)
   subject        [32]    clé Ed25519 valide ; Genesis : = author
-  person         [32]    comme v1
-  name           str16   UTF-8, ≤ 128 octets
+  person         [32]    la personne dont `subject` est un autre appareil (Add seulement) ; zéro sinon
+  name           str16   UTF-8, ≤ 128 octets ; le nom affiché de l'appareil (Genesis : le titre du projet)
   root_url       str16   UTF-8, ≤ 512 octets ; Genesis seulement, vide sinon
   nprev          u8      ≤ 64 ; prev [32] × nprev, strictement croissants ; Genesis : 0 ; sinon ≥ 1
   nseen          u8      ≤ 64 ; seen [32] × nseen, strictement croissants (sens du §4.2 ; peut être vide)
@@ -713,8 +671,12 @@ op_v3 {
 }                         taille totale ≤ 16 384 octets
 ```
 
-- Contraintes par `kind` : celles du §4.1 ; **Genesis** : `author = subject`, `role = 3`, `person = 0`, `lamport = 0`,
-  `nprev = nseen = nseen_listing = 0`. Toute op autre que la genèse : `root_url` vide, `nprev ≥ 1`, `lamport ≥ 1`.
+- Contraintes par `kind` (refus sinon, `ErrMalformed`) : **Genesis** : `author = subject`, `role = 3`, `person = 0`,
+  `lamport = 0`, `nprev = nseen = nseen_listing = 0`. **Add** : `role` de 1 à 3. **SetRole** : `role` de 1 à 3,
+  `person = 0`. **Remove** : `role = 0`, `person = 0`, `name` vide. **Suspend** et **Resume** : `author ≠ subject`,
+  `role = 0`, `person = 0`, `name` vide. Toute op autre que la genèse : `root_url` vide, `nprev ≥ 1`, `lamport ≥ 1`.
+  Sens : `role` est le rôle que l'op donne à `subject` (Add, SetRole) ; `person` regroupe les appareils d'une même
+  personne et vaut zéro pour un appareil seul ; `prev` sont les parents causaux de l'op.
   `nkey` vaut la taille de clé de `sigalg` pour Genesis et Add (`hybrid.json#opv3-genesis-without-key`,
   `#opv3-add-without-key`, `#opv3-add-key-length`), 0 sinon (`#opv3-key-on-setrole`) ; `root_url` non vide hors
   genèse : refus (`#opv3-root-url-on-add`) ; un `kind` hors de 1 à 6 : refus (`#opv3-kind-7`). L'ancien rôle de la
@@ -748,7 +710,7 @@ op_v3 {
 
 #### 4.11.3 Règles (normatif)
 
-Décidées sur l'op et ses ancêtres stockés, comme le stockage du §4.1 (même verdict partout) ; une op refusée n'est ni
+Décidées sur l'op et ses ancêtres stockés, comme le stockage ci-dessous (même verdict partout) ; une op refusée n'est ni
 stockée ni relayée, sans sanction (§6.1) :
 
 - **R-0, hybride seulement.** Toute op d'une liste est une op v3 signée en composite (`sigalg` ≥ 2) ; une op v1 ou v2,
@@ -769,8 +731,8 @@ stockée ni relayée, sans sanction (§6.1) :
   `K` est refusé jusqu'à un retrait debout de `K` : chacune de ces clés doit être celle que l'Add porte (modèle
   `alloy/KeyBinding.als`, `no boundIn[o.past, o.subject] - o.carried`).
 - Un SetRole de `K` exige `liée(passé(op), K)` : aucun membre sans clé (`#list-hybrid`).
-- Le reste du stockage est celui du §4.1 (parents connus, Lamport exact, auteur qui a reçu le rôle admin dans son passé
-  causal), et l'effet est le pli du §4.9, inchangé. Il n'y a ni liaison à part, ni gel, ni point de scellement.
+- Le reste du stockage (vérifié sur l'op et ses ancêtres seuls : parents connus, Lamport exact, auteur qui a reçu le rôle admin dans son passé
+  causal) ; l'effet est le pli du §4.9, inchangé. Il n'y a ni liaison à part, ni gel, ni point de scellement.
 
 #### 4.11.4 Machines à états
 
@@ -784,11 +746,11 @@ stockée ni relayée, sans sanction (§6.1) :
 #### 4.11.5 Erreurs et débit
 
 - Sur le fil (ensemble 1 du SET, Welcome) : une op v1 ou v2, comme une op v3 mal formée (§4.11.1, `sigalg` 0 ou 1),
-  est **mal formée** : violation (§6.1), la connexion est fermée (aucun pair à jour n'en émet ; PQ1b et PQ1e ont déjà
-  coupé les versions anciennes). `sigalg` non attribué : ignorée, comptée, dite (§1.4.2). Refusée au stockage (K-1,
+  est **mal formée** (§1.4.2, ligne de l'ère classique) : violation (§6.1), la connexion est fermée (aucun pair à jour
+  n'en émet). `sigalg` non attribué : ignorée, comptée, dite (§1.4.2). Refusée au stockage (K-1,
   K-2, signature, auteur sans rôle) : ignorée sans sanction (§6.1). Sur le disque : une liste v1/v2 trouvée au
-  chargement est refusée et dite à la personne (« liste classique : ce projet vient d'une version d'inkwell d'avant le
-  post-quantique, il faut le recréer »).
+  chargement est mal formée (§1.4.2, ligne de l'ère classique) : refusée, rien n'est changé, et la personne n'a que
+  l'erreur générique.
 - Une op dont les parents manquent n'est gardée en attente (§6.1 : au plus deux périodes, dans la part du pair qui l'a
   livrée) qu'après vérification de sa signature sous `liée(liste courante, auteur)`, comme le §12 le veut et comme le
   fait `protocol/trust` aujourd'hui ; sans clé liée connue, ou si la signature ne vérifie pas, elle est jetée, pas
@@ -825,15 +787,13 @@ stockée ni relayée, sans sanction (§6.1) :
   sans capacité optionnelle (une règle de sécurité ne se négocie pas, §5.4) ni majeure nouvelle : aucune version
   publiée ne se synchronise, et PQ1b et PQ1e ont déjà coupé les nœuds anciens ; elle arrive avec PQ1d2, tous les
   appareils passant ensemble, sans décision `format`.
-- **Welcome** (§8.2) : il garde sa sémantique vérifiable : la **liste entière**, genèse comprise, que l'appareil qui
-  rejoint vérifie op par op, comme aujourd'hui. La borne de 262 144 octets ne tient plus ; PQ1d2 **DOIT** livrer ce
-  Welcome sous `/inkwell/lobby/2.0.0`, op par op (chacune ≤ 16 Kio, vérifiée à la lecture, dans l'ordre causal), au
+- **Welcome** (§8.2) : sa sémantique est vérifiable : la **liste entière**, genèse comprise, que l'appareil qui
+  rejoint vérifie op par op. Il est livré sous `/inkwell/lobby/2.0.0`, op par op (chacune ≤ 16 Kio, vérifiée à la lecture, dans l'ordre causal), au
   plus 16 Mio de données d'ops en tout, hors les longueurs de cadrage : pire cas 1024 ops de 11 714 octets (12 Mo) ;
   cas courant (64 appareils, 200 ops) ≈ 1 Mo. Une op mal formée, de version ou de `sigalg` inconnus, ou refusée par
   R-0, K-1 ou K-2, **arrête** l'arrivée (jamais ignorée en silence), et l'appareil qui rejoint **DOIT** vérifier que son
-  admission porte sa propre clé ML-DSA. PQ1d2 recalibre aussi le débit IV-8 (§8.2.4) pour des Welcome de cette taille,
-  et étend `Invitation.tla` à ce flux avant la première émission. Le format, la vérification, les délais et le budget
-  d'octets qui remplace IV-8 sont au §8.9 (bloc PQ1d2b).
+  admission porte sa propre clé ML-DSA. Le format, la vérification, les délais et le budget d'octets qui tient lieu
+  de débit IV-8 sont au §8.9 ; `Invitation.tla` modélise ce flux.
 
 #### 4.11.8 Conformité
 
@@ -871,15 +831,15 @@ attestation_v2 {
   sigalg    u8      §3.5 : 2, deuxième octet
   project   [32]    ProjectID
   signer    [32]    clé valide
-  seq       u64     comme v1
-  doc       str16   comme v1
+  seq       u64     croissant par (doc, signer) (§6.2)
+  doc       str16   identifiant de document, UTF-8, 1 à 256 octets
   nheads    u16     ≤ 64 ;  heads [32] × nheads, strictement croissantes
   sig       [3373]  domaine « attest » (ctx « inkwell/attest/v2 »), M = tout ce qui précède sig
 }                    taille totale ≤ 8192 octets (5755 au plus avec sigalg 2)
 ```
 
-Valable aux conditions du §4.3, et en plus : la signature vérifie sous `liée(liste stockée, signer)` (§4.11.3). Comme la liste, les attestations sont hybrides seulement : une attestation v1 est refusée sans sanction ni
-relais. `sigalg` y est le deuxième octet, comme dans toute version nouvelle (§3.5) : la mise en page ci-dessus le place
+Valable aux conditions du §4.3, et en plus : la signature vérifie sous `liée(liste stockée, signer)` (§4.11.3). Comme la liste, les attestations sont hybrides seulement : une attestation v1 est malformée (§1.4.2,
+ligne de l'ère classique). `sigalg` y est le deuxième octet, comme dans toute version nouvelle (§3.5) : la mise en page ci-dessus le place
 après `version` (`version u8 = 2 ; sigalg u8 ; project ; signer ; …`), la liste des champs restant celle-ci. Les décodeurs et les vecteurs (`attestation_v2+verify`) viennent
 avec PQ1d2, avant toute émission ; elle suit §4.11.8 pour son émission.
 
@@ -962,7 +922,7 @@ de son créateur : le pli du §4.9 s'y réduit à appliquer les ops dans l'ordre
 - CONTROL, REPO et PRESENCE portent ensuite une suite de **trames** ; LARGE porte exactement
   `size` octets bruts puis la fin du flux.
 - Un pair qui n'est pas membre mais que la fenêtre d'invitation laisse se connecter ne peut
-  ouvrir que `/inkwell/lobby/1.0.0` ; tout autre flux de sa part est réinitialisé.
+  ouvrir que `/inkwell/lobby/2.0.0` ; tout autre flux de sa part est réinitialisé.
 
 *Pourquoi un flux par classe.* Le transport donne déjà un crédit **par flux** ([RFC 9000
 §4.1], fenêtre de yamux) : un receveur qui cesse de lire le flux REPO (sa webview est
@@ -988,7 +948,7 @@ classe est une violation : `#frame-wrong-stream`, `#retired-type`) et **ignorabl
 | 0x01 | HELLO | CONTROL (la première, et une seule) | liste TLV (§5.3) | ≤ 1024 |
 | 0x02 | GOAWAY | CONTROL | `code u8` (§20.3) | 1 |
 | 0x03 | SET | CONTROL | anti-entropie d'un ensemble signé (§6.1) | ≤ 98 303 |
-| 0x04 | ATTEST | CONTROL (commérage, réponses) ou REPO (avant ce qu'elle couvre) | `attestation_v1` (§4.3) | ≤ 4096 |
+| 0x04 | ATTEST | CONTROL (commérage, réponses) ou REPO (avant ce qu'elle couvre) | `attestation_v2` (§4.12) | ≤ 8192 |
 | 0x05 | REPO | REPO | message de la couche dépôt, CBOR (§9) | 1 à 65 536 |
 | 0x06 | PRESENCE | PRESENCE | message `ephemeral`, CBOR (§9.5) | 1 à 2048 |
 | 0x07 | LARGE | REPO | `id u32 ; size u32 ; flags u8 (bit 0 : indivisible ; autres bits 0) ; root [32] ; change [32] ; doc str8 (1–64)` : annonce un objet à cette place (§7.2) | 75 à 138 |
@@ -1478,16 +1438,17 @@ busy    { kind u8 = 4 ; hash [32] ; retry_ms u32 ≤ 60 000 }
   est un membre actif non suspendu ; sinon MISSING (indiscernable d'un blob absent). Chaque
   pair actif a une part réservée d'au moins une demande servie à la fois (§10.6), deux au plus.
 
-### 8.2 `/inkwell/lobby/1.0.0` (*existant*)
+### 8.2 Salon d'invitation : demandes et règles IV
 
-Un flux **bidirectionnel** ouvert par l'inconnu : une trame requête (≤ 4096 octets, lue en
-moins de 10 s), puis une trame réponse (≤ 262 144 octets) ; le traitement côté hôte dure au
-plus 3 min (il peut attendre une personne).
+Un inconnu invité parle à l'hôte sur `/inkwell/lobby/2.0.0` (§8.9) : un flux **bidirectionnel** qu'il ouvre, une trame
+requête (≤ 4096 octets, lue en moins de 10 s), puis la réponse, que décrit le §8.9.1 ; le traitement côté hôte dure au
+plus 3 min (il peut attendre une personne). Il n'y a aucun autre identifiant de salon : un appareil qui n'en offre pas
+d'autre que `2.0.0` est servi, tout autre identifiant reçoit `na` de multistream-select.
 
 ```
-requête  { kind u8 : 1 Hello | 2 Ask (name str8) | 3 Redeem (project [32] ; secret [16] ; name str8) }
+requête  { kind u8 : 1 Hello | 2 Ask (name str8 ; key) | 3 Redeem (project [32] ; secret [16] ; name str8 ; key) }
 réponse  { kind u8 : 1 Hello (machine str8 ; title str8)
-                   | 2 Welcome (root_url str16 ≤ 512 ; n u16 ≤ 1024 ; n × (len u32 ; op))
+                   | 2 Welcome (en-tête puis ops, §8.9.1)
                    | 3 Refused (reason u8, registre §20.7) }
 ```
 
@@ -1497,8 +1458,7 @@ réponse  { kind u8 : 1 Hello (machine str8 ; title str8)
   IV-1 à IV-4 ci-dessous).
 - Welcome porte la liste dans l'ordre d'application. Le nouvel appareil **DOIT** vérifier la
   chaîne depuis la genèse, chaque clé (§3.2), et que l'empreinte de la genèse est le
-  `project` de son ticket. `root_url` est celui de la genèse, rien d'autre (une racine que la
-  genèse n'a pas reste à l'annonce de l'inviteur, §8.2.6).
+  `project` de son ticket. La racine est celle de la genèse, rien d'autre (§4.11.1).
 - Un refus est volontairement grossier : ticket faux, utilisé, expiré ou d'un autre projet
   donnent toujours `1 Invalid`.
 
@@ -1523,25 +1483,20 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   sert une fois, et la table bornée des tickets de l'hôte ne garde pas ceux qui ont servi) ; un
   refus ou une absence de réponse ne le touche pas. La clé d'idempotence de l'admission est donc la clé authentifiée de l'appareil, dont
   l'appartenance est durable (§14) : la reprise survit à l'expiration du ticket et au redémarrage
-  de l'hôte. Ce Welcome est soumis à la même borne que tout autre : s'il dépasse 262 144 octets
-  (la liste a grandi depuis l'admission), la réponse est `5 TooLarge` et rien ne change (§8.2.6,
-  résiduel). Hello n'est pas concerné (servi seulement pendant la fenêtre « visible »).
+  de l'hôte. Ce Welcome tient toujours dans la borne du §8.9.1 (une liste de 1024 ops au plus, de
+  16 Kio chacune, §16) : la taille ne se refuse jamais, son débit est borné par IV-8. Hello n'est pas concerné (servi seulement pendant la fenêtre « visible »).
 - **IV-3 (une décision, dans l'ordre ; un refus ne change rien).** L'hôte décide les Redeem et
   les Ask acceptés **un à la fois** (un verrou d'admission pour toutes les demandes), en lisant
   l'état au moment où il décide, dans cet ordre, et s'arrête au premier échec :
-  1. le demandeur est-il membre ? → IV-2 : Welcome de la liste actuelle si elle tient dans 262 144
-     octets, sinon `5 TooLarge` ;
+  1. le demandeur est-il membre ? → IV-2 : Welcome de la liste actuelle ;
   2. Redeem : le ticket est-il en cours (IV-1) ? sinon `1 Invalid` ; Ask : une personne l'a-t-elle
      accepté ? sinon IV-4 ;
-  3. le Welcome, liste actuelle plus l'ajout (un op d'au plus 4096 octets, §16, plus sa longueur sur 4 octets), tient-il
-     dans 262 144 octets ? sinon `5 TooLarge` ;
-  4. signer et appliquer l'ajout (§4) ; un échec de signature, d'application ou d'écriture donne
+  3. signer et appliquer l'ajout (§4) ; un échec de signature, d'application ou d'écriture donne
      `4 Failed` ;
-  5. consommer le ticket (Redeem), **dans la même étape** que l'ajout.
+  4. consommer le ticket (Redeem), **dans la même étape** que l'ajout.
 
   Les étapes 3 et 4 se tiennent là où la liste change (ses changements y sont sérialisés) : juste
-  avant de signer, l'hôte vérifie encore le délai `D_dec` et la taille de l'étape 3 sur la liste
-  de cet instant, qu'un autre admin a pu faire grandir. Un refus, à toute étape, laisse la liste
+  avant de signer, l'hôte vérifie encore le délai `D_dec`. Un refus, à toute étape, laisse la liste
   et les tickets **exactement** comme avant. Une
   décision qui n'a pas signé dans `D_dec` = 10 s après la lecture de sa requête (Ask : après
   l'accord) ne signe plus et répond `4 Failed`. Une requête nouvelle d'un appareil **remplace**
@@ -1575,14 +1530,14 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   départ** : Redeem 30 s, Ask `T_ask` + 30 s = 150 s, comptés depuis le **premier envoi** (la
   connexion avant le premier envoi n'est pas comptée). Chaque essai parti attend sa réponse
   jusqu'à **son propre délai**, de même valeur (30 s ou 150 s depuis son envoi), sauf échec de
-  transport. Un `Refused`, ou une réponse mal formée ou qui ne se vérifie pas (§8.2), finit la
+  transport. Un `Refused`, ou une réponse mal formée ou qui ne se vérifie pas (§8.9.3), finit la
   demande sans nouvel essai. Quand plus aucun essai n'est possible, la personne voit « connexion
   perdue ».
 - **IV-7 (fenêtre de celui qui rejoint).** L'appareil qui rejoint laisse l'hôte, qui lui est
   inconnu, se connecter jusqu'à la **fin de sa demande** (Welcome vérifié, refus, délai, ou
   annulation par la personne), jamais pendant une durée fixe comptée avant elle. Le délai d'un
   essai couvre tout ce que l'hôte peut encore faire de sa requête : lecture en 10 s au plus
-  (§8.2), puis `T_ask` (Ask) et `D_dec` : 10 + 120 + 10 = 140 s < 150 s, et 10 + 10 = 20 s < 30 s
+  (§8.9.1), puis `T_ask` (Ask) et `D_dec` : 10 + 120 + 10 = 140 s < 150 s, et 10 + 10 = 20 s < 30 s
   pour un Redeem. Un `Declined` de l'hôte arrive donc toujours avant ce délai, et une décision
   commencée finit avant que l'appareil abandonne l'essai, tant que la réponse met moins de 10 s
   à arriver. Une réponse plus lente est, pour l'appareil, un échec de transport : il reprend
@@ -1595,15 +1550,12 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   côté de celui qui rejoint : requête envoyée, réponse pas encore lue). Il la ferme quand
   l'échange finit. L'échange reste borné : 3 min de traitement chez l'hôte, le délai IV-5 chez
   l'autre.
-- **IV-8 (débit).** Un hôte envoie au plus **un Welcome par pair toutes les 2 s** parmi les
-  Welcome qu'un membre redemande (IV-2) ; une requête qui en demanderait un plus tôt est
-  réinitialisée sans réponse. Le Welcome d'une admission (celui qui suit la signature de l'ajout)
-  n'est pas compté : il n'est donné qu'une fois par admission, et la première reprise d'un
-  appareil dont ce Welcome s'est perdu, même aussitôt, doit avoir sa réponse. Les reprises IV-5
-  (2 s au moins) ne rencontrent pas la borne ; un membre byzantin ne tire ainsi pas plus de
-  128 Kio/s de liste d'un hôte par le salon, plus un Welcome par admission qu'un admin a voulue.
-  Sous `/inkwell/lobby/2.0.0`, un Welcome peut faire 16 Mio : la même règle y donnerait 8 Mio/s ; IV-8 y devient un
-  budget d'octets par appareil membre, au même débit soutenu de 128 Kio/s (§8.9.5).
+- **IV-8 (débit).** Un hôte ne sert à un appareil membre, parmi les Welcome que celui-ci redemande (IV-2), que ce que
+  permet un **budget d'octets** par appareil : 16 Mio, puis 128 Kio/s de débit soutenu (§8.9.5) ; une requête que le
+  budget ne couvre pas est réinitialisée sans réponse. Le Welcome d'une admission (celui qui suit la signature de
+  l'ajout) n'est pas compté : il n'est donné qu'une fois par admission, et la première reprise d'un appareil dont ce
+  Welcome s'est perdu, même aussitôt, doit avoir sa réponse. Un membre byzantin ne tire ainsi pas plus de 128 Kio/s de
+  liste d'un hôte par le salon, plus un Welcome par admission qu'un admin a voulue.
 
 #### 8.2.5 Machines à états
 
@@ -1629,36 +1581,21 @@ rejoint :  envoi ──► attente ──► Welcome vérifié ──► fini
   retrouve plus l'hôte avant son délai) laisse un membre qui ne s'est jamais connecté, que l'hôte
   avait accepté de faire entrer (ticket ou accord d'une personne). Aucun protocole à accusé ne
   supprime ce cas (la dernière réponse peut toujours se perdre) ; IV-5 et IV-7 le réduisent à une
-  coupure qui dure plus que le délai. Un admin peut retirer ce membre (§4). De même, un appareil
-  admis dont le Welcome s'est perdu et dont la liste a, entre-temps, dépassé 262 144 octets reçoit
-  `5 TooLarge` à sa reprise (IV-2) : il est membre sans pouvoir rejoindre par invitation ; c'est la
-  borne de toujours d'une invitation, à lever par un Welcome paginé si elle gêne.
-- **Racine.** Le Welcome ne porte que la racine de la genèse (§8.2) : faire énoncer par l'hôte
+  coupure qui dure plus que le délai. Un admin peut retirer ce membre (§4).
+- **Racine.** Le Welcome ne porte que la racine de la genèse (§4.11.1) : faire énoncer par l'hôte
   une racine que la genèse n'a pas ajouterait une donnée non signée ; la racine signée relève du
   bloc TR1.
-- **IV-9 (compatibilité).** Le format ne change pas et `/inkwell/lobby/1.0.0` garde son
-  identifiant : IV-1 à IV-8 ne changent que des décisions. Un appareil qui rejoint sans IV-5
-  devant un hôte IV1 : comme avant, sans reprise. Un appareil IV1 devant un hôte sans IV-2 : sa
-  reprise après un Welcome perdu reçoit `1 Invalid`, comme avant IV1, et la personne voit
-  « invitation non valable » ; son Ask de reprise hors de la fenêtre n'a pas de réponse (reprises
-  IV-5, puis « connexion perdue »).
+- **IV-9 (compatibilité).** Le salon n'a qu'un identifiant, `/inkwell/lobby/2.0.0` (§8.9.7). Un appareil qui ne le
+  sert pas répond `na` : celui qui rejoint le dit (« l'hôte doit mettre inkwell à jour ») et ne réessaie pas. Un
+  appareil dont le Welcome s'est perdu reprend par IV-5 et IV-2 sur n'importe quel hôte qui sert IV-2 ; devant un hôte
+  qui ne le fait pas, il reçoit `1 Invalid` et la personne voit « invitation non valable ».
 
-### 8.3 Ticket d'invitation (*existant*)
+### 8.3 Ticket d'invitation
 
-Texte : `"inkwell1:"` suivi du base32 ([RFC 4648], alphabet standard, sans `=`) de :
-
-```
-ticket { version u8 = 1 ; flags u8 (bit 0 : person présent, autres bits = 0) ; role u8 1–3 ;
-         project [32] ; [person [32] si bit 0] ; secret [16] ; expires u64 (secondes Unix) ;
-         host str8 (PeerID, clé valide §3.2) ; naddr u8 ≤ 16 ; naddr × str8 (multiaddr sans « /p2p/<host> ») }
-```
-
-Le texte fait au plus 1024 octets ; à la lecture, la casse, les espaces et les retours à la
-ligne sont ignorés. Durée de vie : 15 min. Vecteur : `lobby.json#ticket-text`. Le ticket est
-un secret : quiconque le détient peut rejoindre le projet une fois.
-
-**Ticket, version 2** (*proposé*, bloc PQ1d2b ; il va avec `/inkwell/lobby/2.0.0`, §8.9). Texte : `"inkwell2:"` suivi
-du base32 (même alphabet, sans `=`, mêmes tolérances, au plus 1024 octets) de :
+Un ticket est un secret : quiconque le détient peut rejoindre le projet une fois. Son texte fait au plus 1024 octets ;
+à la lecture, la casse, les espaces et les retours à la ligne sont ignorés. Durée de vie : 15 min. Il n'existe qu'un
+format, la version 2, qui va avec `/inkwell/lobby/2.0.0` (§8.9). Texte : `"inkwell2:"` suivi du base32 ([RFC 4648],
+alphabet standard, sans `=`) de :
 
 ```
 ticket_v2 { version u8 = 2 ; flags u8 (bit 0 : person présent, autres bits = 0) ; role u8 1–3 ;
@@ -1668,15 +1605,14 @@ ticket_v2 { version u8 = 2 ; flags u8 (bit 0 : person présent, autres bits = 0)
 ```
 
 - `host_key_sha256` est le SHA-256 des 1952 octets de la clé ML-DSA-65 de l'hôte, celle qu'il prouve sur chaque lien
-  (§8.8) et que portent ses admissions (§4.11.2). 32 octets nuls : refus. Le reste des champs garde le sens et les
-  contrôles de la version 1 ; tout octet en trop, ou un `version` autre que 2 après `"inkwell2:"`, est un refus.
+  (§8.8) et que portent ses admissions (§4.11.2). 32 octets nuls : refus. Tout octet en trop, ou un `version` autre que 2 après `"inkwell2:"`, est un refus.
 - L'appareil qui rejoint **DOIT** donner cette épingle comme clé attendue de l'hôte (§8.8.3, règle 3 : `#lp-pin`) à
   **chaque** connexion qu'il ouvre vers lui, aux adresses du ticket comme à celles vues sur le réseau local ; une preuve
   sous une autre clé ferme la connexion avant tout flux de salon (§8.8.2), ce que IV-5 traite comme un échec de
   transport (nouvelle connexion, même requête). Il n'envoie donc sa requête, son secret et sa clé qu'au détenteur de la
   clé épinglée, au bout TLS de cette connexion.
-- Un texte `"inkwell1:"` est refusé par un appareil dont les listes sont hybrides (§4.11.7) : il le dit (« invitation
-  d'une version antérieure : en demander une nouvelle ») ; il n'y a pas de repli vers un salon sans épingle.
+- Un texte d'une autre version (préfixe `"inkwell1:"` compris) est mal formé (§1.4.2, ligne de l'ère classique) : refusé,
+  sans message particulier ; il n'y a pas de repli vers un salon sans épingle.
 - Vecteurs : `lobby2.json` (décodeur `ticket_v2`, §8.9.8).
 
 ### 8.4 Rendez-vous Wormhole, version 2 (*proposé*, bloc PQ1e, [ADR 0032])
@@ -1763,8 +1699,8 @@ M  { tag u8 :
   `pk_X`, lu en petit-boutiste sur ses 256 bits, est ≥ p = 2^255 − 19 (forme non canonique, bit 255
   compris), ou dont l'échange X25519 donne un secret nul (points d'ordre petit).
 - **`enc ‖ ct`** : `enc = ct_M [1088] ‖ ct_X [32]` (X-Wing), `ct` = AES-256-GCM du **clair
-  bourré** : le texte du ticket exactement tel que §8.3 le produit (`"inkwell1:"`, ou `"inkwell2:"` pour un ticket
-  v2 dont l'épingle voyage ainsi avec lui, et base32, sans espace, 10 à 1024 octets), suivi d'octets `0x00` jusqu'à
+  bourré** : le texte du ticket exactement tel que §8.3 le produit (`"inkwell2:"`, dont l'épingle voyage ainsi avec lui,
+  et base32, sans espace, 10 à 1024 octets), suivi d'octets `0x00` jusqu'à
   **1024 octets**. Sealed fait donc
   **toujours** 1 + 1120 + 1024 + 16 = 2161 octets (sa taille ne dit plus rien du ticket) ; Key fait
   exactement 1217 octets, Done 1, Abort 2. À l'ouverture, le texte est ce qui précède le premier
@@ -2984,7 +2920,7 @@ toute connexion entre les mêmes identités (rejeu) ; rôle non vérifié (refle
 
 ### 8.9 `/inkwell/lobby/2.0.0` : salon hybride (*proposé*, bloc PQ1d2b, [ADR 0048], [ADR 0049])
 
-Le salon du §8.2 pour les listes hybrides (§4.11) : la requête porte la clé ML-DSA-65 de l'appareil qui rejoint, que
+Le salon du §8.2 : la requête porte la clé ML-DSA-65 de l'appareil qui rejoint, que
 l'hôte inscrit dans l'Add qui l'admet ; l'hôte est authentifié par l'épingle du ticket v2 (§8.3) et la preuve de lien
 (§8.8) ; le Welcome porte la liste entière **en flux**, objet par objet, vérifié à mesure. Les règles IV-1 à IV-7 et IV-9
 du §8.2 valent telles quelles ; IV-8 devient un budget d'octets (§8.9.5). Modèle : [tla/Invitation.tla](tla/Invitation.tla)
@@ -3023,7 +2959,7 @@ connexion qui porte le flux (§8.8.3, dernier paragraphe : jamais celle d'un mes
    (§4.11.3) — un lien prouvé avant l'admission, ou par un relais (§8.9.6),
 
 il **réinitialise** le flux sans réponse (comme IV-8) ; rien ne change, ni liste, ni ticket, ni demande en attente.
-Sinon la clé de l'Add qu'il signe (IV-3, étape 4) est cette clé prouvée, et nulle autre (`lobby2.json#rq-key-mismatch`,
+Sinon la clé de l'Add qu'il signe (IV-3, étape 3) est cette clé prouvée, et nulle autre (`lobby2.json#rq-key-mismatch`,
 `#rq-key-of-other`, `#rq-member-unbound-link`). Un appareil honnête ne rencontre la réinitialisation qu'à travers un relais ou un
 lien d'avant son admission : IV-5 le fait reprendre sur une connexion nouvelle, que la vérification du §8.8.3 (règle 3)
 juge alors sous sa clé liée. Un `Invalid` à cet endroit terminerait la demande d'un appareil que l'hôte vient
@@ -3083,11 +3019,10 @@ dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
   d'une admission (celui qui suit la signature de l'Add) n'est pas compté. Le compte est exact (par exemple en
   millièmes d'octet : `r` × Δt en ms), plafonné à `B`. Vecteurs : `lobby_welcome_budget`.
 - **Justification.** Sur toute durée `t`, un membre byzantin ne tire d'un hôte par le salon que `B + r × t` octets de
-  liste : 16 Mio, puis 128 Kio/s, le débit soutenu que IV-8 version 1 donnait déjà (262 144 octets toutes les 2 s) ;
-  appliquée telle quelle à 16 Mio, la règle d'un Welcome par 2 s en donnerait 8 Mio/s. C'est au plus 6 % de ce que le
+  liste : 16 Mio, puis 128 Kio/s ; une règle d'un Welcome entier par 2 s en donnerait 8 Mio/s à 16 Mio. C'est au plus 6 % de ce que le
   SET donne déjà à ce membre (§6.1 : deux curseurs de la liste entière par 15 s, ≤ 2,2 Mio/s), si bien que IV-2 n'ouvre
   aucune amplification. Un appareil honnête dont le Welcome d'admission s'est perdu trouve son seau plein (la première
-  reprise, même aussitôt, a sa réponse, comme en version 1) ; une reprise coupée ne coûte que ce qui a été écrit ; deux
+  reprise, même aussitôt, a sa réponse) ; une reprise coupée ne coûte que ce qui a été écrit ; deux
   Welcome entiers de suite attendent au plus `total / r` (8 s pour 1 Mio, 128 s pour 16 Mio, à comparer aux reprises
   IV-5 de 2, 4 puis 8 s). Mesure (2026-12-06, `BenchmarkIntegrateFullListV3`, liste scellée la plus coûteuse, 1024 ops,
   3 mesures sur une machine chargée) : la vérification par l'appareil qui rejoint coûte 257 à 336 ms ; l'hôte, lui, ne
@@ -3125,24 +3060,12 @@ dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
 
 #### 8.9.7 Compatibilité
 
-Identifiant `/inkwell/lobby/2.0.0`, négocié par multistream-select (§1.4.3). Il va avec les listes hybrides (§4.11.7) :
-un nœud dont les listes sont hybrides ne sert que `2.0.0` et n'émet que des tickets v2 ; `1.0.0` porte les listes v1 et
-disparaît avec elles (bloc PQ1d2c), sans capacité ni repli (aucune version publiée ne se synchronise, §4.11.7). Un hôte
-qui répond `na` à `2.0.0` est un hôte d'une version antérieure : l'appareil qui rejoint le dit (« l'hôte doit mettre
-inkwell à jour ») et ne réessaie pas.
-
-**Transition (bloc PQ1d2b2, jusqu'à PQ1d2c).** L'application sert le salon `2.0.0` avant de créer des listes hybrides,
-pour que rejoindre ne casse à aucun commit : jusqu'à PQ1d2c, ses projets naissent classiques et le chemin `2.0.0` ne
-sert qu'aux listes hybrides que des tests créent. Pendant ce temps :
-
-- un nœud sert **une seule** version, celle de la liste qu'il tient : `1.0.0` pour une liste v1, `2.0.0` pour une liste
-  hybride (le genre d'une liste est celui de sa genèse, §4.11.1) ; il répond `na` à l'autre ;
-- l'appareil qui rejoint choisit la version **par le ticket** : `"inkwell1:"` → `1.0.0` seul, `"inkwell2:"` → `2.0.0`
-  seul, sans repli (§8.3) ; sans ticket (Hello, Ask), il propose les deux à multistream-select, `2.0.0` d'abord, et
-  envoie sa demande Ask sur celle que l'hôte a retenue ;
-- résiduel : sur ce chemin sans ticket, un adversaire quantique qui se fait passer pour l'hôte peut répondre `na` à
-  `2.0.0` ; il n'obtient que le salon `1.0.0`, c'est-à-dire le flux Ask classique d'aujourd'hui, et seules des listes
-  classiques existent alors hors des tests. PQ1d2c retire `1.0.0` et ce résiduel avec lui.
+Identifiant `/inkwell/lobby/2.0.0`, négocié par multistream-select (§1.4.3) ; c'est le seul identifiant de salon. Un nœud
+ne sert que lui et n'émet que des tickets v2 ; tout autre identifiant reçoit `na`, sans capacité ni repli (aucune version
+publiée ne se synchronise, §4.11.7). Un hôte qui répond `na` à `2.0.0` est un hôte d'une version antérieure :
+l'appareil qui rejoint le dit (« l'hôte doit mettre inkwell à jour ») et ne réessaie pas. Sans ticket (Hello, Ask), il
+n'offre que `2.0.0` à multistream-select : un adversaire qui se fait passer pour l'hôte et répond `na` n'obtient aucun
+autre salon à qui parler.
 
 #### 8.9.8 Conformité
 
@@ -3658,7 +3581,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | accusé de session sync (§8.7) | 1 octet `0x01` ; ouverture et accusé en 15 s ; écriture de l'accusé en 15 s | par flux | refus, violation ou délai : flux réinitialisé, sa connexion fermée, elle seule (P-16), aucun événement | autre connexion utilisable (P-17), ou nouvelle connexion |
 | connexion supplantée (§8.7.4, P-15) | preuve de vie : un ping de 32 o (`/ipfs/ping/1.0.0`) sur chaque connexion plus ancienne, au plus une preuve en cours par connexion ; réponse attendue en 5 s (`T_vie`, deux fois l'aller-retour « mauvais » de §8.5.7) | par connexion | sans preuve : fermée à l'accusé d'un flux sync sur une connexion plus récente, jamais la plus récente ni la seule ; ses flux finissent comme perdus avec elle, sans `ClosePeer` ni événement | nouvelle connexion |
 | trame vrac | 1 065 005 o | — | violation | Tenu |
-| salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; un Welcome par pair toutes les 2 s ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |
+| salon | requête 4096 o / 10 s ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; budget d'octets par membre (§8.9.5) ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |
 | salon, version 2 (§8.9) | requête 4096 o, clé ML-DSA-65 comprise ; Welcome : en-tête dans le délai de l'essai, 1 à 1024 objets de 1 à 16 384 o, 16 Mio au plus ; chaque objet en 30 s, le corps en 30 s + taille / 2048 o/s ; Welcomes d'un membre (IV-8) : seau de 16 Mio par appareil, plein au départ, 131 072 o/s, octets non écrits rendus | par appareil membre | flux réinitialisé sans réponse ; corps hors délai : échec de transport | reprise (IV-5) ; seau rempli |
 | HELLO | 1024 o ; 10 s | — | GOAWAY | Tenu |
 | preuve de lien (§8.8) | 5328 o par preuve, une par bout et par connexion ; 10 s depuis la connexion sécurisée | par connexion | connexion fermée, aucun repli | nouvelle connexion, nouvelle preuve |
@@ -3691,8 +3614,8 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | journal de décisions | 8192, 1024 par auteur | par auteur | refus | compaction (S2-R2) |
 | annonces | `Q* + 2` par auteur (ADR 0031) ; attente L2 : 4 par auteur | par auteur | refus ; plus ancienne de l'auteur évincée | — |
 | preuves | 1 par (key, epoch), 4 par key | par clé | ignorée | — |
-| op / attestation / décision / accusé / annonce | 4096 / 4096 / 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées | — | refus | — |
-| op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o ; signature composite (`sigalg` 2) 3373 o ; clé liée ML-DSA-65 1952 o, une par appareil ; Welcome v2 ≤ 16 Mio, ops ≤ 16 Kio | — | refus ; op classique : refusée et dite | nouvelle invitation sous une nouvelle clé |
+| décision / accusé / annonce | 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées | — | refus | — |
+| op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o ; signature composite (`sigalg` 2) 3373 o ; clé liée ML-DSA-65 1952 o, une par appareil ; Welcome v2 ≤ 16 Mio, ops ≤ 16 Kio | — | refus ; objet classique : malformé (§1.4.2) | nouvelle invitation sous une nouvelle clé |
 | attestations gardées | par (doc, signataire) : acceptée si elle apporte une tête nouvelle, éviction par plus petit `seq` au-delà de 256 têtes distinctes ; 65 536 clés et 64 Mio au total (impl. ≥) | ⌊C / signataires debout⌋ | reprise (§10.6) | réconciliation |
 | attestations en attente de leur signataire | 2 périodes | par pair livreur | oubli | réconciliation |
 | refus notés (règle H) | 1 drapeau par (pair, document admis) ; `history-request` ≤ 1 par (pair, document) et par 60 s | par pair | — | page d'historique |
@@ -3881,8 +3804,8 @@ triées, séparées par des virgules, ≤ 64) · `equiv/<hex32>/<seq décimal �
 ### 20.6 Identifiants de protocole
 
 `/inkwell/control/2.0.0` · `/inkwell/repo/2.0.0` · `/inkwell/presence/2.0.0` ·
-`/inkwell/large/2.0.0` · `/inkwell/bulk/2.0.0` (§8.1, accusé d'acceptation, remplace `1.0.0`) · `/inkwell/lobby/1.0.0` ·
-`/inkwell/lobby/2.0.0` (§8.9, listes hybrides ; remplace `1.0.0` avec elles) ·
+`/inkwell/large/2.0.0` · `/inkwell/bulk/2.0.0` (§8.1, accusé d'acceptation, remplace `1.0.0`) ·
+`/inkwell/lobby/2.0.0` (§8.9, le seul salon) ·
 `/inkwell/linkprobe/1.0.0` (§8.5 ; hors session, sans capacité : son absence est permise,
 §8.5.9). `/libp2p/dcutr` (DCUtR de libp2p, inchangé ; rythme et bornes : §8.6). `/inkwell/sync/2.0.0` (§8.7, session existante avec accusé d'acceptation) remplace
 `/inkwell/sync/1.0.0`, qui n'est plus servi ; la session 2.0 (§5) retirera `sync` (bascule nette). Une nouvelle classe de session
@@ -3890,7 +3813,7 @@ s'ajoute par une mineure, liée à une capacité.
 
 ### 20.7 Raisons de refus du salon
 
-`1` Invalid · `2` Declined · `3` Busy · `4` Failed · `5` TooLarge.
+`1` Invalid · `2` Declined · `3` Busy · `4` Failed ; `5` réservé (ex-TooLarge : plus produit, refusé au décodage).
 
 ### 20.8 Types de message de la sonde de lien (`/inkwell/linkprobe/1.x`)
 

@@ -69,7 +69,7 @@ func TestOBS1P3NothingLeaves(t *testing.T) {
 		net := memnet.New(1, memnet.Faults{})
 		devA, devB := newDevice(t), newDevice(t)
 		listA := newProject(t, devA)
-		if _, err := listA.Issue(devA, trust.OpAdd, devB.Public(), trust.RoleWriter, "b"); err != nil {
+		if _, err := issueOp(listA, devA, trust.OpAdd, devB, trust.RoleWriter, "b"); err != nil {
 			t.Fatal(err)
 		}
 		seeds := map[string][]byte{"document id": []byte(doc), "count": []byte(strconv.Itoa(count))}
@@ -79,7 +79,7 @@ func TestOBS1P3NothingLeaves(t *testing.T) {
 		homes := map[string]string{}
 		ctx, stop := context.WithCancel(t.Context())
 		var loops sync.WaitGroup
-		for name, dev := range map[string]trust.Signer{"a": devA, "b": devB} {
+		for name, dev := range map[string]trust.CompositeSigner{"a": devA, "b": devB} {
 			list := listA
 			if name == "b" {
 				list = fork(t, listA)

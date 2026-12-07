@@ -63,10 +63,10 @@ func (r *replica) tick(ctx context.Context) {
 	}
 }
 
-func (r *replica) issue(ctx context.Context, t *testing.T, by Signer, k OpKind, subject Signer, role Role) {
+func (r *replica) issue(ctx context.Context, t *testing.T, by CompositeSigner, k OpKind, subject CompositeSigner, role Role) {
 	t.Helper()
 	r.mu.Lock()
-	op, err := r.list.Issue(by, k, subject.Public(), role, "")
+	op, err := issue(r.list, by, k, subject, role)
 	var out []Outbound[transport.PeerID]
 	if err == nil {
 		out = r.sync.Broadcast(op)
@@ -85,7 +85,7 @@ func TestSyncConverges(t *testing.T) {
 		net := memnet.New(42, memnet.Faults{Drop: 0.3, Duplicate: 0.2, MaxDelay: 200 * time.Millisecond})
 
 		reps := map[transport.PeerID]*replica{}
-		for id, l := range map[transport.PeerID]*List{"a": root, "b": New(root.Project()), "c": New(root.Project())} {
+		for id, l := range map[transport.PeerID]*List{"a": root, "b": NewV3(root.Project()), "c": NewV3(root.Project())} {
 			reps[id] = &replica{node: net.Join(id), list: l, sync: NewSync[transport.PeerID](l)}
 		}
 		ra, rb := reps["a"], reps["b"]

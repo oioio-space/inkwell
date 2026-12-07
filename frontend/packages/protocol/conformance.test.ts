@@ -16,7 +16,7 @@ const vectors: Vector[] = readdirSync(dir)
   .filter((v: Vector) => v.scope !== "transport");
 const step = Number(process.env.INKWELL_PROTOCOL_STEP ?? 1);
 test(`shared protocol corpus, step ${step}`, async () => {
-  const results = await runConformance(vectors, (v) => reference(v, vectors), step);
+  const results = await runConformance(vectors, (v) => reference(v), step);
   const failures = results
     .filter((r) => r.required && !r.passed)
     .map((r) => `${r.vector.id}: ${r.error}`);

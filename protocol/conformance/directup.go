@@ -22,7 +22,9 @@ func init() {
 
 // matchJSON compares each expected value with the JSON encoding of the actual one.
 func (c *referenceCase) matchJSON(actual map[string]any) error {
-	c.verdictChecked = true
+	if err := c.verdictIs(true); err != nil { // a decision is always accepted
+		return err
+	}
 	for key, raw := range c.expect {
 		v, ok := actual[key]
 		if !ok {

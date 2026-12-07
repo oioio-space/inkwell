@@ -393,7 +393,7 @@ func TestNoInkwellStreamBeforeProof(t *testing.T) {
 	served, _ := heldProbe(n)
 	r := newRawPeer(t, 2)
 	arrived := make(chan string, 16)
-	for _, p := range []string{ProtocolSync, ProtocolBulk, ProtocolLobby, ProtocolProbe} {
+	for _, p := range []string{ProtocolSync, ProtocolBulk, ProtocolLobbyV2, ProtocolProbe} {
 		r.h.SetStreamHandler(libp2pprotocol.ID(p), func(s network.Stream) {
 			arrived <- p
 			if p == ProtocolSync {

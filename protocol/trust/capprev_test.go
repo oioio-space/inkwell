@@ -16,7 +16,7 @@ func TestIssueRefusesPromotingSuspended(t *testing.T) {
 	mustIssue(t, l, a, OpAdd, b, RoleWriter)
 	mustIssue(t, l, a, OpSuspend, b, 0)
 	for _, k := range []OpKind{OpAdd, OpSetRole} {
-		if _, err := l.Issue(a, k, b.Public(), RoleAdmin, ""); !errors.Is(err, ErrSuspended) {
+		if _, err := issueT(l, a, k, b.Public(), RoleAdmin, ""); !errors.Is(err, ErrSuspended) {
 			t.Errorf("Issue(kind %d, admin) of a suspended member = %v, want ErrSuspended", k, err)
 		}
 	}
@@ -40,18 +40,23 @@ func TestCappedPrevPrefersStandingThenNewest(t *testing.T) {
 	remB := craft(t, l, a, OpRemove, b, 0, "", h(addB))
 	mustApply(t, l, remB)
 	var standing []Hash
-	for i := range MaxPrev - 4 + 10 {
+	for i := range MaxPrev - 4 {
 		o := craft(t, l, a, OpAdd, key(40, i), RoleWriter, "", h(remB))
 		mustApply(t, l, o)
 		standing = append(standing, o.Hash())
 	}
-	// B, removed, writes on top of ten of A's ops: dead ops, newer than every standing head.
+	// B, removed, wrote ten chains of three ops concurrently with its removal (a removed key's later ops are refused,
+	// §4.11.3 K-1): ten dead heads, newer in ≺ than every standing head.
 	for i := range 10 {
-		o := craft(t, l, b, OpAdd, key(41, i), RoleWriter, "", standing[i:i+1])
-		mustApply(t, l, o)
+		p := h(addB)
+		for j := range 3 {
+			o := craft(t, l, b, OpAdd, key(41, 3*i+j), RoleWriter, "", p)
+			mustApply(t, l, o)
+			p = h(o)
+		}
 	}
-	live := standing[10:] // MaxPrev - 4 standing heads, and 10 dead ones
-	op, err := l.Issue(a, OpAdd, key(42, 0).Public(), RoleWriter, "")
+	live := standing // MaxPrev - 4 standing heads, and 10 dead ones
+	op, err := issueT(l, a, OpAdd, key(42, 0).Public(), RoleWriter, "")
 	if err != nil {
 		t.Fatalf("Issue() = %v", err)
 	}
@@ -69,7 +74,7 @@ func TestCappedPrevPrefersStandingThenNewest(t *testing.T) {
 		mustApply(t, l2, o)
 		all = append(all, o.Hash())
 	}
-	op2, err := l2.Issue(a, OpAdd, key(44, 0).Public(), RoleWriter, "")
+	op2, err := issueT(l2, a, OpAdd, key(44, 0).Public(), RoleWriter, "")
 	if err != nil {
 		t.Fatalf("Issue() = %v", err)
 	}
@@ -93,7 +98,7 @@ func TestCappedPrevCoversIssuerGrantFirst(t *testing.T) {
 	for i := range MaxPrev + 6 { // concurrent renamings of X: every head is about X
 		mustApply(t, l, craft(t, l, a, OpSetRole, x, RoleWriter, "x"+string(rune('a'+i%26))+string(rune('a'+i/26)), h(addX)))
 	}
-	op, err := l.Issue(b, OpSetRole, x.Public(), RoleReader, "")
+	op, err := issueT(l, b, OpSetRole, x.Public(), RoleReader, "")
 	if err != nil {
 		t.Fatalf("Issue() by B = %v", err)
 	}

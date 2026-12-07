@@ -138,7 +138,7 @@ type WiringOptions struct {
 // Create one with [Wire].
 type Wiring struct {
 	raw      transport.Transport
-	signer   trust.Signer
+	signer   trust.CompositeSigner
 	adm      *Membership // holds the member list, replaced by SwitchProject
 	sync     *trust.Sync[transport.PeerID]
 	att      attestStore
@@ -181,7 +181,7 @@ type Wiring struct {
 // Wire starts a Wiring over t, whose events it consumes: t must have no other
 // reader. adm then admits the members of list, and follows the project of
 // the wiring. Canceling ctx or calling [Wiring.Close] stops it and closes t.
-func Wire(ctx context.Context, t transport.Transport, s trust.Signer, list *trust.List, adm *Membership, o WiringOptions) *Wiring {
+func Wire(ctx context.Context, t transport.Transport, s trust.CompositeSigner, list *trust.List, adm *Membership, o WiringOptions) *Wiring {
 	ctx, cancel := context.WithCancel(ctx)
 	pollCtx, cancelPoll := context.WithCancel(context.Background())
 	cancelPoll()
@@ -456,7 +456,7 @@ func (w *Wiring) onTrust(ev transport.Event) {
 		w.sendTrust(out)
 		if err != nil {
 			w.log.Debug("trust message", "peer", ev.Peer, "err", err)
-			if errors.Is(err, trust.ErrMalformed) {
+			if trust.Sanctioned(err) {
 				w.drop(ev.Peer)
 			}
 		}

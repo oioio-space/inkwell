@@ -26,9 +26,6 @@ const KindRedeem = p.KindRedeem
 // Request is the protocol type.
 type Request = p.Request
 
-// DecodeRequest forwards to the protocol.
-var DecodeRequest = p.DecodeRequest
-
 // ReplyKind is the protocol type.
 type ReplyKind = p.ReplyKind
 
@@ -56,9 +53,6 @@ const ReasonBusy = p.ReasonBusy
 // ReasonFailed is defined by the protocol.
 const ReasonFailed = p.ReasonFailed
 
-// ReasonTooLarge is defined by the protocol.
-const ReasonTooLarge = p.ReasonTooLarge
-
 // Reply is the protocol type.
 type Reply = p.Reply
 
@@ -80,11 +74,8 @@ var ErrNeedsUpdate = p.ErrNeedsUpdate
 // ErrSealedTicket is defined by the protocol (spec §8.4.4).
 var ErrSealedTicket = p.ErrSealedTicket
 
-// Ticket is the protocol type.
-type Ticket = p.Ticket
-
-// ParseText forwards to the protocol.
-var ParseText = p.ParseText
+// Ticket is the protocol type: the only ticket, of version 2 (spec §8.3).
+type Ticket = p.TicketV2
 
 // ParseCode forwards to the protocol: a code's nameplate and the bytes of its three words (spec §8.4.1).
 var ParseCode = p.ParseCode

@@ -478,42 +478,15 @@ func SealTicket(pk, transcript, k []byte, text string) ([]byte, error) {
 	return slices.Concat([]byte{tagSealed}, ctM, ctX, aead.Seal(nil, nonce, pt, nil)), nil
 }
 
-// SealedTicket is the ticket a Sealed message carries (§8.4.2): of version 1, or of version 2 with its pin.
-type SealedTicket struct {
-	// Pin is the SHA-256 of the host's ML-DSA-65 key that a ticket v2 pins (§8.3); nil for a ticket v1.
-	Pin *[32]byte
-	Ticket
-}
-
-// OpenSealed opens the host's Sealed message under the joiner's key, T and K, and decodes its ticket, of version 1 or
-// 2 by its text's prefix (spec §8.4.2): [ErrSealedTicket] if it does not open, [ErrMalformed] for its shape, padding
-// or ticket.
-func OpenSealed(msg []byte, key *JoinerKey, transcript, k []byte) (SealedTicket, error) {
+// OpenSealed opens the host's Sealed message under the joiner's key, T and K, and decodes its ticket, of version 2, the
+// only one (spec §8.4.2): [ErrSealedTicket] if it does not open, [ErrMalformed] for its shape, padding or ticket, an
+// invitation of another version included.
+func OpenSealed(msg []byte, key *JoinerKey, transcript, k []byte) (TicketV2, error) {
 	text, err := openSealedText(msg, key, transcript, k)
 	if err != nil {
-		return SealedTicket{}, err
+		return TicketV2{}, err
 	}
-	if _, v2 := cutPrefixFold(text, textPrefixV2); v2 {
-		t, err := ParseTextV2(text)
-		if err != nil {
-			return SealedTicket{}, err
-		}
-		return SealedTicket{Ticket: t.Ticket, Pin: &t.HostKeySHA256}, nil
-	}
-	t, err := ParseText(text)
-	if err != nil {
-		return SealedTicket{}, err
-	}
-	return SealedTicket{Ticket: t}, nil
-}
-
-// OpenSealedTicket is [OpenSealed] for a ticket of version 1 only: the text of a ticket v2 is [ErrMalformed].
-func OpenSealedTicket(msg []byte, key *JoinerKey, transcript, k []byte) (Ticket, error) {
-	text, err := openSealedText(msg, key, transcript, k)
-	if err != nil {
-		return Ticket{}, err
-	}
-	return ParseText(text)
+	return ParseTextV2(text)
 }
 
 // openSealedText opens the Sealed message msg and returns the ticket's text it carries, its padding checked.

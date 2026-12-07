@@ -9,9 +9,9 @@ import (
 )
 
 // susp reports whether who is suspended in l.
-func susp(l *List, who Signer) bool { return l.Suspended(who.Public()) }
+func susp(l *List, who CompositeSigner) bool { return l.Suspended(who.Public()) }
 
-func wantSuspended(t testing.TB, l *List, who Signer, want bool) {
+func wantSuspended(t testing.TB, l *List, who CompositeSigner, want bool) {
 	t.Helper()
 	if got := susp(l, who); got != want {
 		t.Errorf("Suspended(%x) = %v, want %v", who.Public()[:4], got, want)
@@ -19,7 +19,7 @@ func wantSuspended(t testing.TB, l *List, who Signer, want bool) {
 }
 
 // personOf returns the Person of the member who.
-func personOf(t testing.TB, l *List, who Signer) Hash {
+func personOf(t testing.TB, l *List, who CompositeSigner) Hash {
 	t.Helper()
 	for _, m := range l.Members() {
 		if m.Pub.Equal(who.Public()) {
@@ -67,7 +67,7 @@ func TestSuspend(t *testing.T) {
 		if err := l.Apply(forged); !errors.Is(err, ErrUnknownAuthor) {
 			t.Errorf("Apply(suspension by a writer) = %v, want ErrUnknownAuthor", err)
 		}
-		if _, err := l.Issue(b, OpSuspend, c.Public(), 0, ""); !errors.Is(err, ErrNotAdmin) {
+		if _, err := issueT(l, b, OpSuspend, c.Public(), 0, ""); !errors.Is(err, ErrNotAdmin) {
 			t.Errorf("Issue(suspension by a writer) = %v, want ErrNotAdmin", err)
 		}
 		wantSuspended(t, l, c, false)
@@ -77,10 +77,10 @@ func TestSuspend(t *testing.T) {
 		l := project(t, a)
 		mustIssue(t, l, a, OpAdd, b, RoleAdmin)
 		mustIssue(t, l, a, OpAdd, c, RoleAdmin)
-		if _, err := l.Issue(c, OpSuspend, b.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
+		if _, err := issueT(l, c, OpSuspend, b.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
 			t.Errorf("Issue(suspend a senior admin) = %v, want ErrOutranked", err)
 		}
-		if _, err := l.Issue(b, OpSuspend, a.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
+		if _, err := issueT(l, b, OpSuspend, a.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
 			t.Errorf("Issue(suspend the creator) = %v, want ErrOutranked", err)
 		}
 		// A forged op is stored without effect, and what the suspender signs afterwards stands.
@@ -96,7 +96,7 @@ func TestSuspend(t *testing.T) {
 	t.Run("ACL-05 nobody suspends or resumes itself", func(t *testing.T) {
 		l := project(t, a)
 		for _, k := range []OpKind{OpSuspend, OpResume} {
-			if _, err := l.Issue(a, k, a.Public(), 0, ""); !errors.Is(err, ErrMalformed) {
+			if _, err := issueT(l, a, k, a.Public(), 0, ""); !errors.Is(err, ErrMalformed) {
 				t.Errorf("Issue(kind %d on itself) = %v, want ErrMalformed", k, err)
 			}
 			self := Op{Kind: k, Author: a.Public(), Subject: a.Public(), Prev: l.Frontier(), Lamport: 1}
@@ -115,7 +115,7 @@ func TestSuspend(t *testing.T) {
 		mustIssue(t, l, a, OpAdd, b, RoleAdmin)
 		mustIssue(t, l, a, OpAdd, c, RoleAdmin)
 		mustIssue(t, l, b, OpSetRole, b, RoleWriter) // B steps down; C is junior to B.
-		if _, err := l.Issue(c, OpSuspend, b.Public(), 0, ""); err != nil {
+		if _, err := issueT(l, c, OpSuspend, b.Public(), 0, ""); err != nil {
 			t.Fatalf("Issue(suspend a senior that is not admin) = %v", err)
 		}
 		wantSuspended(t, l, b, true)
@@ -129,7 +129,7 @@ func TestSuspend(t *testing.T) {
 		lb := fork(t, la)
 		mustIssue(t, la, a, OpSuspend, c, 0)
 		mustIssue(t, lb, b, OpResume, c, 0)
-		lc := New(la.Project())
+		lc := NewV3(la.Project())
 		merge(t, la, lb)
 		mustApplyAll(t, lc, lb.Since(nil)) // the other arrival order
 		mustApplyAll(t, lc, la.Since(nil))
@@ -184,7 +184,7 @@ func TestSuspend(t *testing.T) {
 		la := project(t, a)
 		mustIssue(t, la, a, OpAdd, b, RoleAdmin)
 		mustIssue(t, la, a, OpSuspend, b, 0)
-		if _, err := la.Issue(b, OpAdd, c.Public(), RoleWriter, ""); !errors.Is(err, ErrSuspended) {
+		if _, err := issueT(la, b, OpAdd, c.Public(), RoleWriter, ""); !errors.Is(err, ErrSuspended) {
 			t.Errorf("Issue(by a suspended admin) = %v, want ErrSuspended", err)
 		}
 		// Forged anyway, with the suspension in its past.
@@ -199,7 +199,7 @@ func TestSuspend(t *testing.T) {
 		l := project(t, a)
 		mustIssue(t, l, a, OpAdd, b, RoleWriter)
 		p := personOf(t, l, b)
-		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: c.Public(), Role: RoleWriter, Person: p}); err != nil {
+		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: c.Public(), Key: keyOf(c.Public()), Role: RoleWriter, Person: p}); err != nil {
 			t.Fatal(err)
 		}
 		ops, err := l.IssueBatch(a, []Op{{Kind: OpSuspend, Subject: b.Public()}, {Kind: OpSuspend, Subject: c.Public()}})
@@ -209,7 +209,7 @@ func TestSuspend(t *testing.T) {
 		wantSuspended(t, l, b, true)
 		wantSuspended(t, l, c, true)
 		third := newSigner(6)
-		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: third.Public(), Role: RoleWriter, Person: p}); !errors.Is(err, ErrSuspended) {
+		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: third.Public(), Key: keyOf(third.Public()), Role: RoleWriter, Person: p}); !errors.Is(err, ErrSuspended) {
 			t.Errorf("IssueWith(device of a suspended person) = %v, want ErrSuspended", err)
 		}
 		if _, err := l.IssueBatch(a, []Op{{Kind: OpResume, Subject: b.Public()}, {Kind: OpResume, Subject: c.Public()}}); err != nil {
@@ -217,7 +217,7 @@ func TestSuspend(t *testing.T) {
 		}
 		wantSuspended(t, l, b, false)
 		wantSuspended(t, l, c, false)
-		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: third.Public(), Role: RoleWriter, Person: p}); err != nil {
+		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: third.Public(), Key: keyOf(third.Public()), Role: RoleWriter, Person: p}); err != nil {
 			t.Errorf("IssueWith(device of a resumed person) = %v", err)
 		}
 	})
@@ -268,7 +268,7 @@ func TestSuspend(t *testing.T) {
 		l := project(t, a)
 		mustIssue(t, l, a, OpAdd, b, RoleAdmin)
 		p := personOf(t, l, b)
-		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: c.Public(), Role: RoleAdmin, Person: p}); err != nil {
+		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: c.Public(), Key: keyOf(c.Public()), Role: RoleAdmin, Person: p}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := l.IssueBatch(a, []Op{{Kind: OpSuspend, Subject: b.Public()}, {Kind: OpSuspend, Subject: c.Public()}}); err != nil {
@@ -285,7 +285,7 @@ func TestSuspend(t *testing.T) {
 		mustIssue(t, la, a, OpAdd, b, RoleWriter)
 		old := mustIssue(t, la, a, OpResume, b, 0)
 		mustIssue(t, la, a, OpSuspend, b, 0)
-		lb := New(la.Project())
+		lb := NewV3(la.Project())
 		mustApplyAll(t, lb, la.Since(nil))
 		mustApply(t, lb, old) // the replay is a known op
 		mustApply(t, la, old)
@@ -296,7 +296,7 @@ func TestSuspend(t *testing.T) {
 	t.Run("an attestation from before the suspension is refused", func(t *testing.T) {
 		l := project(t, a)
 		mustIssue(t, l, a, OpAdd, b, RoleWriter)
-		att, err := NewAttestation(b, l.Project(), "doc", []Hash{{1}}, 1)
+		att, err := NewAttestationV2(b, l.Project(), "doc", []Hash{{1}}, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -317,7 +317,7 @@ func TestSuspend(t *testing.T) {
 		l := project(t, a)
 		mustIssue(t, l, a, OpAdd, b, RoleReader)
 		mustIssue(t, l, a, OpSuspend, b, 0)
-		att, err := NewAttestation(b, l.Project(), "doc", nil, 1)
+		att, err := NewAttestationV2(b, l.Project(), "doc", nil, 1)
 		if err != nil {
 			t.Fatal(err)
 		}

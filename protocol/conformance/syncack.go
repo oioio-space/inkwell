@@ -162,7 +162,7 @@ func (c *referenceCase) syncOrder() error {
 			got = pick(o.Ready(e.Stream, at), "turn", "wait")
 		case "end":
 			got = "leave"
-			if woken := o.Leave(e.Stream); !slices.Equal(woken, e.Wake) && (len(woken) > 0 || len(e.Wake) > 0) {
+			if woken := o.Leave(e.Stream); !slices.Equal(woken, e.Wake) {
 				return fmt.Errorf("event %d: end of stream %d woke %v, want %v", i, e.Stream, woken, e.Wake)
 			}
 		default:

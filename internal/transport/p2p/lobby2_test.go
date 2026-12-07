@@ -97,7 +97,7 @@ func TestLobbyV2ProvenKeyToHandler(t *testing.T) {
 	}
 }
 
-// TestLobbyV2StreamedResponse (§8.9.5): an answer of 4 MiB, past MaxLobbyResponse, crosses a 2.0.0 stream written and
+// TestLobbyV2StreamedResponse (§8.9.5): an answer of 4 MiB, crosses a 2.0.0 stream written and
 // read in pieces under the deadlines each caller renews; a side that stalls past its deadline is cut.
 func TestLobbyV2StreamedResponse(t *testing.T) {
 	a, b := linkProofBetween(t, Options{}, isQUIC, func(a, b *Node) {
@@ -106,9 +106,6 @@ func TestLobbyV2StreamedResponse(t *testing.T) {
 		}
 	})
 	big := bytes.Repeat([]byte("0123456789abcdef"), (4<<20)/16)
-	if len(big) <= MaxLobbyResponse {
-		t.Fatal("the answer must exceed the 1.0.0 bound")
-	}
 	const piece = 16 << 10
 	writeErr := make(chan error, 1)
 	a.HandleLobbyV2(func(_ context.Context, _ transport.PeerID, _, _ []byte, w transport.LobbyReply) bool {
@@ -163,90 +160,43 @@ func TestLobbyV2StreamedResponse(t *testing.T) {
 	}
 }
 
-// TestLobbyVersionNegotiation (§8.9.7): a node serves the lobby versions it has a handler for and answers `na` to the
-// other; the ticketless Hello and Ask, offered 2.0.0 then 1.0.0, land on the version the host serves, each request
-// written for that version; a request offered 2.0.0 only to a 1.0.0 host fails at once and never reaches 1.0.0.
+// TestLobbyVersionNegotiation (§8.9.7): a node serves the lobby version it has a handler for and answers `na` to the
+// other; an unknown version is refused before any stream opens, a host with no 2.0.0 handler gives ErrLobbyVersion at
+// once, and the 2.0.0 Hello and Ask land on a 2.0.0 host.
 func TestLobbyVersionNegotiation(t *testing.T) {
 	a, b := linkProofBetween(t, Options{}, isQUIC, func(a, b *Node) {
 		if err := b.Connect(t.Context(), a.Local(), []string{loopbackQUIC(a)}); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
 	})
-	var v1Calls, v2Calls atomic.Int32
-	serveV1 := func(_ context.Context, _ transport.PeerID, req []byte) ([]byte, bool) {
-		v1Calls.Add(1)
-		return append([]byte("v1:"), req...), true
-	}
+	var v2Calls atomic.Int32
 	serveV2 := func(_ context.Context, _ transport.PeerID, _, req []byte, w transport.LobbyReply) bool {
 		v2Calls.Add(1)
 		_, err := w.Write(append([]byte("v2:"), req...))
 		return err == nil
 	}
-	both := []transport.LobbyVersion{transport.LobbyV2, transport.LobbyV1}
 	if err := b.CallLobby(t.Context(), a.Local(), []transport.LobbyVersion{transport.LobbyVersion(99)}, func(transport.LobbyVersion, transport.LobbyStream) error { return nil }); !errors.Is(err, ErrLobbyVersion) {
 		t.Fatalf("CallLobby(unknown version) = %v, want ErrLobbyVersion", err)
 	}
-	// call offers versions and writes, for the version chosen, the request kind+suffix (the Ask of 2.0.0 carries
-	// the key); it returns the version chosen and the answer.
-	call := func(versions []transport.LobbyVersion, kind string) (transport.LobbyVersion, string, error) {
-		var chosen transport.LobbyVersion
-		var ans []byte
-		err := b.CallLobby(t.Context(), a.Local(), versions, func(v transport.LobbyVersion, s transport.LobbyStream) error {
-			chosen = v
-			req := kind
-			if v == transport.LobbyV2 && kind == "ask" {
-				req += "+key"
-			}
-			if err := frame.Write(s, []byte(req)); err != nil {
-				return err
-			}
-			if v == transport.LobbyV1 {
-				r, err := frame.Read(s, MaxLobbyResponse)
-				ans = r
-				return err
-			}
-			r, err := readAll(s, wait)
-			ans = r
-			return err
-		})
-		return chosen, string(ans), err
-	}
 
-	// A classical host: 1.0.0 only.
-	a.HandleLobby(serveV1)
-	for _, kind := range []string{"hello", "ask"} {
-		if v, ans, err := call(both, kind); err != nil || v != transport.LobbyV1 || ans != "v1:"+kind {
-			t.Errorf("%s offered 2.0.0 then 1.0.0 to a 1.0.0 host = version %d, %q, %v; want 1.0.0", kind, v, ans, err)
-		}
-	}
+	// A host with no handler serves nothing.
 	start := time.Now()
-	if _, _, err := call([]transport.LobbyVersion{transport.LobbyV2}, "redeem"); !errors.Is(err, ErrLobbyVersion) {
-		t.Errorf("a 2.0.0-only request to a 1.0.0 host = %v, want ErrLobbyVersion", err)
+	if _, err := askV2(t.Context(), b, a, []byte("hello")); !errors.Is(err, ErrLobbyVersion) {
+		t.Errorf("a request to a host with no 2.0.0 handler = %v, want ErrLobbyVersion", err)
 	}
 	if time.Since(start) > wait/2 {
 		t.Errorf("the refusal took %v, want it at once", time.Since(start))
 	}
-	if n := v1Calls.Load(); n != 2 {
-		t.Errorf("the 1.0.0 handler served %d requests, want the 2 offered both versions (never the 2.0.0-only one)", n)
-	}
 
-	// A hybrid host: 2.0.0 only.
-	a.HandleLobby(nil)
+	// A hybrid host: 2.0.0.
 	a.HandleLobbyV2(serveV2)
-	for _, kind := range []string{"hello", "ask"} {
-		want := "v2:" + kind
-		if kind == "ask" {
-			want += "+key"
-		}
-		if v, ans, err := call(both, kind); err != nil || v != transport.LobbyV2 || ans != want {
-			t.Errorf("%s offered 2.0.0 then 1.0.0 to a 2.0.0 host = version %d, %q, %v; want 2.0.0, %q", kind, v, ans, err, want)
+	for _, kind := range []string{"hello", "ask+key"} {
+		if ans, err := askV2(t.Context(), b, a, []byte(kind)); err != nil || string(ans) != "v2:"+kind {
+			t.Errorf("%s to a 2.0.0 host = %q, %v; want the 2.0.0 answer", kind, ans, err)
 		}
 	}
-	if _, _, err := call([]transport.LobbyVersion{transport.LobbyV1}, "redeem"); !errors.Is(err, ErrLobbyVersion) {
-		t.Errorf("a 1.0.0-only request to a 2.0.0 host = %v, want ErrLobbyVersion", err)
-	}
-	if v1Calls.Load() != 2 || v2Calls.Load() != 2 {
-		t.Errorf("handlers served %d (1.0.0) and %d (2.0.0) requests, want 2 and 2", v1Calls.Load(), v2Calls.Load())
+	if v2Calls.Load() != 2 {
+		t.Errorf("the 2.0.0 handler served %d requests, want 2", v2Calls.Load())
 	}
 }
 

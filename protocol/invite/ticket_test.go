@@ -17,9 +17,9 @@ import (
 
 const testHost protocol.PeerID = "12D3KooWExampleHostPeerIdentityForTicketTests1234"
 
-func sampleTicket() invite.Ticket {
+func sampleTicket() invite.TicketV2 {
 	person := trust.Hash(sha256.Sum256([]byte("person")))
-	return invite.Ticket{
+	return invite.TicketV2{
 		Project: trust.ProjectID(sha256.Sum256([]byte("project"))),
 		Host:    testHost,
 		Addrs: []string{
@@ -29,17 +29,17 @@ func sampleTicket() invite.Ticket {
 		Secret:  [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
 		Role:    trust.RoleWriter,
 		Person:  &person,
-		Expires: time.Unix(1_800_000_000, 0).UTC(),
+		Expires: time.Unix(1_800_000_000, 0).UTC(), HostKeySHA256: sha256.Sum256([]byte("host key")),
 	}
 }
 
 func TestTicketTextRoundTrip(t *testing.T) {
 	want := sampleTicket()
 	text := want.Text()
-	if !strings.HasPrefix(text, "inkwell1:") {
-		t.Fatalf("Text() = %q, want the inkwell1: prefix", text)
+	if !strings.HasPrefix(text, "inkwell2:") {
+		t.Fatalf("Text() = %q, want the inkwell2: prefix", text)
 	}
-	got, err := invite.ParseText(text)
+	got, err := invite.ParseTextV2(text)
 	if err != nil {
 		t.Fatalf("ParseText(Text()) = %v", err)
 	}
@@ -49,12 +49,12 @@ func TestTicketTextRoundTrip(t *testing.T) {
 
 	// Forgiving of what a paste does to text: case, wrapping, surrounding spaces.
 	wrapped := "  " + strings.ToLower(text[:20]) + "\n" + text[20:] + " \n"
-	if got, err := invite.ParseText(wrapped); err != nil || !cmp.Equal(want, got) {
+	if got, err := invite.ParseTextV2(wrapped); err != nil || !cmp.Equal(want, got) {
 		t.Errorf("ParseText(pasted) = %v, %v; want the same ticket", got, err)
 	}
 
 	want.Person = nil
-	if got, err := invite.ParseText(want.Text()); err != nil || got.Person != nil {
+	if got, err := invite.ParseTextV2(want.Text()); err != nil || got.Person != nil {
 		t.Errorf("ticket without person parsed as %+v, %v", got, err)
 	}
 }
@@ -69,7 +69,7 @@ func TestTicketTextBounded(t *testing.T) {
 	if len(text) > invite.MaxTextLen {
 		t.Fatalf("Text() is %d bytes, want <= %d", len(text), invite.MaxTextLen)
 	}
-	got, err := invite.ParseText(text)
+	got, err := invite.ParseTextV2(text)
 	if err != nil {
 		t.Fatalf("ParseText(long ticket) = %v", err)
 	}
@@ -80,18 +80,18 @@ func TestTicketTextBounded(t *testing.T) {
 
 func TestParseTextRejects(t *testing.T) {
 	good := sampleTicket().Text()
-	body := good[len("inkwell1:"):]
+	body := good[len("inkwell2:"):]
 	for name, text := range map[string]string{
 		"empty":        "",
 		"no prefix":    body,
-		"wrong prefix": "inkwell2:" + body,
-		"bad base32":   "inkwell1:!!!!",
+		"wrong prefix": "inkwell1:" + body,
+		"bad base32":   "inkwell2:!!!!",
 		"truncated":    good[:len(good)-9],
 		"trailing":     good + "AAAA",
-		"too long":     "inkwell1:" + strings.Repeat("A", invite.MaxTextLen),
+		"too long":     "inkwell2:" + strings.Repeat("A", invite.MaxTextLen),
 		"multiaddr":    "/ip4/1.2.3.4/tcp/1/p2p/" + string(testHost),
 	} {
-		if _, err := invite.ParseText(text); err == nil {
+		if _, err := invite.ParseTextV2(text); err == nil {
 			t.Errorf("ParseText(%s) = nil, want an error", name)
 		}
 	}
@@ -106,18 +106,18 @@ func TestTicketExpired(t *testing.T) {
 
 func FuzzParseText(f *testing.F) {
 	f.Add(sampleTicket().Text())
-	f.Add("inkwell1:")
+	f.Add("inkwell2:")
 	f.Add("")
-	f.Add("inkwell1:AAAAAAAA")
+	f.Add("inkwell2:AAAAAAAA")
 	f.Fuzz(func(t *testing.T, s string) {
-		tk, err := invite.ParseText(s)
+		tk, err := invite.ParseTextV2(s)
 		if err != nil {
 			return
 		}
 		if text := tk.Text(); len(text) > invite.MaxTextLen {
 			t.Fatalf("Text() of a parsed ticket is %d bytes", len(text))
 		}
-		again, err := invite.ParseText(tk.Text())
+		again, err := invite.ParseTextV2(tk.Text())
 		if err != nil || !cmp.Equal(tk, again) {
 			t.Fatalf("ParseText(Text()) = %+v, %v; want %+v", again, err, tk)
 		}

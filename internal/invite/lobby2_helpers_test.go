@@ -17,7 +17,6 @@ import (
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/transport/frame"
 	"github.com/oioio-space/inkwell/internal/trust"
-	ptrust "github.com/oioio-space/inkwell/protocol/trust"
 )
 
 // errStreamReset is what the ends of a pipe see once it is reset.
@@ -139,43 +138,10 @@ func (j *joinerEnd) SetReadDeadline(t time.Time) error {
 
 func (*joinerEnd) SetWriteDeadline(time.Time) error { return nil }
 
-// v1End is a joiner's stream on 1.0.0: its request goes to the host's Serve when it first reads.
-type v1End struct {
-	ctx  context.Context
-	d    *direct
-	in   bytes.Buffer
-	out  *bytes.Reader
-	once sync.Once
-}
-
-func (s *v1End) Write(b []byte) (int, error) { return s.in.Write(b) }
-
-func (s *v1End) Read(b []byte) (int, error) {
-	s.once.Do(func() {
-		var resp bytes.Buffer
-		req, err := frame.Read(&s.in, invite.MaxRequest)
-		if body, ok := s.d.host.Serve(s.ctx, s.d.from, req); err == nil && ok {
-			_ = frame.Write(&resp, body)
-		}
-		s.out = bytes.NewReader(resp.Bytes())
-	})
-	return s.out.Read(b)
-}
-
-func (*v1End) SetReadDeadline(time.Time) error  { return nil }
-func (*v1End) SetWriteDeadline(time.Time) error { return nil }
-
-// CallLobby serves the version d's host serves, if offered, as p2p.Node.CallLobby does.
+// CallLobby serves the one version there is, if offered, as p2p.Node.CallLobby does.
 func (d *direct) CallLobby(ctx context.Context, _ transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
-	served := transport.LobbyV1
-	if d.host.Hybrid() || d.serve != nil {
-		served = transport.LobbyV2
-	}
-	if !slices.Contains(versions, served) {
+	if !slices.Contains(versions, transport.LobbyV2) {
 		return transport.ErrLobbyVersion
-	}
-	if served == transport.LobbyV1 {
-		return exchange(served, &v1End{ctx: ctx, d: d})
 	}
 	serve := d.serve
 	if serve == nil {
@@ -192,7 +158,7 @@ func (d *direct) CallLobby(ctx context.Context, _ transport.PeerID, versions []t
 		}()
 	}}
 	stop := context.AfterFunc(ctx, func() { p.end(true) })
-	err := exchange(served, j)
+	err := exchange(transport.LobbyV2, j)
 	stop()
 	cancel()
 	p.end(true) // the stream ends with the exchange: a host still writing sees it reset
@@ -222,21 +188,6 @@ func (*answerLog) SetWriteDeadline(time.Time) error { return nil }
 
 func (r *answerLog) bytes() []byte { return bytes.Join(r.writes, nil) }
 
-// hybridProject is a project whose member list is hybrid, made by a new device through GenesisV3, and its host.
-func hybridProject(t testing.TB) *project {
-	t.Helper()
-	dev := testDevice(t)
-	g, id, err := ptrust.GenesisV3(dev, "Mon livre", "automerge:root")
-	if err != nil {
-		t.Fatal(err)
-	}
-	list := trust.NewV3(id)
-	if err := list.Apply(g); err != nil {
-		t.Fatal(err)
-	}
-	return projectOf(t, dev, list)
-}
-
 // member admits dev to p's hybrid list as a writer, under its own ML-DSA key.
 func (p *project) member(t testing.TB, dev *identity.Device) {
 	t.Helper()
@@ -246,7 +197,7 @@ func (p *project) member(t testing.TB, dev *identity.Device) {
 }
 
 // requestV2 is the 2.0.0 request of kind for ticket tk (Redeem) or none (Ask), naming key.
-func requestV2(kind invite.RequestKind, tk invite.AnyTicket, key []byte) []byte {
+func requestV2(kind invite.RequestKind, tk invite.Ticket, key []byte) []byte {
 	r := invite.Request{Kind: kind, Name: "Bob"}
 	if kind == invite.KindRedeem {
 		r.Project, r.Secret = tk.Project, tk.Secret

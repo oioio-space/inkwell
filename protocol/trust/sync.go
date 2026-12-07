@@ -171,7 +171,7 @@ func chunk[P cmp.Ordered](to P, ops []Op) []Outbound[P] {
 		if len(cur)+len(enc)+2 > chunkBytes {
 			flush()
 		}
-		cur = binary.BigEndian.AppendUint16(cur, uint16(len(enc))) // #nosec G115 -- at most MaxOpSize.
+		cur = binary.BigEndian.AppendUint16(cur, uint16(len(enc))) // #nosec G115 -- at most MaxOpV3Size.
 		cur = append(cur, enc...)
 		count++
 	}

@@ -12,7 +12,7 @@ func sampleOps(t testing.TB) []Op {
 	t.Helper()
 	a, b := newSigner(1), newSigner(2)
 	l := project(t, a)
-	if _, err := l.Issue(a, OpAdd, b.Public(), RoleWriter, "Bob"); err != nil {
+	if _, err := issueT(l, a, OpAdd, b.Public(), RoleWriter, "Bob"); err != nil {
 		t.Fatal(err)
 	}
 	mustIssue(t, l, a, OpSetRole, b, RoleReader)
@@ -54,8 +54,8 @@ func TestDecodeRejectsMalformedSuspension(t *testing.T) {
 func TestEncodeDecodeRoundTrip(t *testing.T) {
 	for _, op := range sampleOps(t) {
 		enc := Encode(op)
-		if len(enc) > MaxOpSize {
-			t.Errorf("len(Encode(kind %d)) = %d, want <= %d", op.Kind, len(enc), MaxOpSize)
+		if len(enc) > MaxOpV3Size {
+			t.Errorf("len(Encode(kind %d)) = %d, want <= %d", op.Kind, len(enc), MaxOpV3Size)
 		}
 		got, err := Decode(enc)
 		if err != nil {
@@ -74,10 +74,10 @@ func TestDecodeRejects(t *testing.T) {
 		"empty":       nil,
 		"truncated":   good[:len(good)-1],
 		"trailing":    append(bytes.Clone(good), 0),
-		"oversized":   make([]byte, MaxOpSize+1),
+		"oversized":   make([]byte, MaxOpV3Size+1),
 		"bad version": append([]byte{9}, good[1:]...),
-		"bad kind":    append([]byte{good[0], 99}, good[2:]...),
-		"bad role":    append([]byte{good[0], good[1], 0}, good[3:]...),
+		"bad kind":    append([]byte{good[0], good[1], 99}, good[3:]...),
+		"bad role":    append([]byte{good[0], good[1], good[2], 0}, good[4:]...),
 	}
 	for name, b := range cases {
 		if _, err := Decode(b); !errors.Is(err, ErrMalformed) {
@@ -92,8 +92,8 @@ func TestMaxSizeOpFitsLimit(t *testing.T) {
 	for i := range MaxPrev {
 		op.Prev = append(op.Prev, Hash{byte(i + 1)})
 	}
-	if n := len(Encode(op)); n > MaxOpSize {
-		t.Errorf("len(Encode(max op)) = %d, want <= %d", n, MaxOpSize)
+	if n := len(Encode(op)); n > MaxOpV3Size {
+		t.Errorf("len(Encode(max op)) = %d, want <= %d", n, MaxOpV3Size)
 	}
 	if err := op.valid(); err != nil {
 		t.Errorf("validate(max op) = %v", err)
@@ -119,7 +119,7 @@ func FuzzDecodeOp(f *testing.F) {
 func FuzzDecodeAttestation(f *testing.F) {
 	w := newSigner(2)
 	for _, heads := range [][]Hash{nil, {{1}, {2}}} {
-		a, err := NewAttestation(w, ProjectID{7}, "doc", heads, 3)
+		a, err := NewAttestationV2(w, ProjectID{7}, "doc", heads, 3)
 		if err != nil {
 			f.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func FuzzDecodeAttestation(f *testing.F) {
 }
 
 func FuzzDecodeMessage(f *testing.F) {
-	s := NewSync[string](New(ProjectID{}))
+	s := NewSync[string](NewV3(ProjectID{}))
 	f.Add(s.have("p")[0].Data)
 	for _, m := range chunk("p", sampleOps(f)) {
 		f.Add(m.Data)

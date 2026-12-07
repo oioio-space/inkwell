@@ -154,7 +154,7 @@ func l2TicketVectors(ka pqKey) []vector {
 		tv("t2-copied", "Le même texte recopié : casse changée, espaces, tabulation et retour à la ligne ignorés.", noisy, "accept", &base),
 		tv("t2-zero-pin", "Épingle de 32 octets nuls : refusé.", l2Text("inkwell2:", zeroPin.raw()), "reject", nil),
 		tv("t2-version-1-in-v2", "\"inkwell2:\" mais l'octet de version vaut 1 : refusé.", l2Text("inkwell2:", v1.raw()), "reject", nil),
-		tv("t2-v1-text", "Un ticket v1 (\"inkwell1:\", sans épingle) : refusé par un appareil aux listes hybrides, sans repli.", l2Text("inkwell1:", v1raw), "reject", nil),
+		tv("t2-v1-text", "Un ticket v1 (préfixe de la version 1, sans épingle) : refusé par un appareil aux listes hybrides, sans repli.", l2Text(legacyTicketPrefix, v1raw), "reject", nil),
 		tv("t2-unknown-flag", "Bit de drapeau 1 levé : refusé.", l2Text("inkwell2:", flag.raw()), "reject", nil),
 		tv("t2-truncated", "Ticket privé de son dernier octet (la dernière adresse est tronquée) : refusé.", l2Text("inkwell2:", pinCut), "reject", nil),
 		tv("t2-trailing", "Un octet après la dernière adresse : refusé.", l2Text("inkwell2:", append(base.raw(), 0)), "reject", nil),
@@ -217,7 +217,7 @@ func l2WelcomeVectors(ka, kb, kj, kq pqKey) []vector {
 	g2 := nodeV3(otherGen)
 	unknown := v3(pid, ka, ka.ml, []node{g}, opV3{kind: 2, role: 2, subject: kj.pub(), name: "Jo", key: kj.mlPub()})
 	unknown.sigalg = 9
-	v1op := forgeV1(pid, signer{ka.ed}, []node{g}, trust.Op{Kind: trust.OpAdd, Subject: kj.pub(), Role: trust.RoleWriter, Name: "Jo"})
+	v1op := classicalOp(pid, signer{ka.ed}, []node{g}, 2, 2, kj.pub(), "Jo", "")
 	ctx := func(project []byte) map[string]any {
 		return map[string]any{"project_hex": hx(project), "own_public_hex": hx(kj.pub()), "own_key_hex": hx(kj.mlPub())}
 	}
@@ -247,7 +247,7 @@ func l2WelcomeVectors(ka, kb, kj, kq pqKey) []vector {
 		stop("wl-len-over-total", "Une longueur qui dépasse ce qui reste du total annoncé : arrêt sur l'objet 1 avant de le lire.",
 			l2WelcomeWith(2, len(g.enc)+10, g.enc, addJ.enc), 1, 2),
 		stop("wl-truncated", "Le flux finit au milieu de l'objet 1 : arrêt sur l'objet 1.", full[:len(full)-100], 1, 2),
-		stop("wl-v1-op", "Une op v1 dans le flux : arrêt sur elle (étape 3), jamais ignorée.", l2Welcome(g.enc, trust.Encode(v1op)), 1, 3),
+		stop("wl-v1-op", "Une op v1 dans le flux : arrêt sur elle (étape 3), jamais ignorée.", l2Welcome(g.enc, v1op), 1, 3),
 		stop("wl-sigalg-unknown", "Une op v3 de sigalg 9 : arrêt sur elle (étape 3) ; sur le SET elle serait ignorée, ici elle arrête l'arrivée.", l2Welcome(g.enc, unknown.encode()), 1, 3),
 		stop("wl-other-project", "La genèse d'un autre projet que celui du ticket : arrêt sur l'objet 0 (étape 4).", l2Welcome(g2.enc), 0, 4),
 		stop("wl-not-genesis-first", "Le premier objet n'est pas une genèse : arrêt sur l'objet 0 (étape 4).", l2Welcome(addJ.enc, g.enc), 0, 4),

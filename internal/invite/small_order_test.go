@@ -17,12 +17,13 @@ func TestSmallOrderRedeemPreservesTicket(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := transport.PeerID("01" + strings.Repeat("00", 31))
-	req := invite.Request{Kind: invite.KindRedeem, Project: ticket.Project, Secret: ticket.Secret, Name: "bad"}
-	data, ok := p.host.Serve(t.Context(), bad, req.Encode())
-	if !ok {
+	badKey := make([]byte, 1952) // the request's key is irrelevant: the identity is refused first
+	req := invite.RequestV2{Kind: invite.KindRedeem, Project: ticket.Project, Secret: ticket.Secret, Name: "bad", Key: badKey}.Encode()
+	w := &answerLog{}
+	if !p.host.ServeV2(t.Context(), bad, badKey, req, w) {
 		t.Fatal("no refusal")
 	}
-	rep, err := invite.DecodeReply(data)
+	rep, err := invite.DecodeReply(w.bytes())
 	if err != nil || rep.Kind == invite.ReplyWelcome {
 		t.Fatal("accepted small-order key", err)
 	}
@@ -34,7 +35,8 @@ func TestSmallOrderRedeemPreservesTicket(t *testing.T) {
 		t.Fatal("consumed ticket", err)
 	}
 	p.host.SetVisible(true)
-	if _, ok := p.host.Serve(t.Context(), bad, (invite.Request{Kind: invite.KindAsk, Name: "bad"}).Encode()); ok {
+	askReq := invite.RequestV2{Kind: invite.KindAsk, Name: "bad", Key: badKey}.Encode()
+	if p.host.ServeV2(t.Context(), bad, badKey, askReq, &answerLog{}) {
 		t.Fatal("accepted lobby ask")
 	}
 	if len(p.host.Pending()) != 0 {
@@ -45,15 +47,13 @@ func TestSmallOrderRedeemPreservesTicket(t *testing.T) {
 func TestSmallOrderWelcomeHost(t *testing.T) {
 	p := newProject(t)
 	bob := testDevice(t)
-	if _, err := p.list.Issue(p.admin, trust.OpAdd, bob.Public(), trust.RoleWriter, "Bob"); err != nil {
-		t.Fatal(err)
-	}
+	p.member(t, bob)
 	ticket, err := p.host.Invite(trust.RoleWriter, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := invite.Reply{Kind: invite.ReplyWelcome, RootURL: "automerge:root", Ops: p.list.Since(nil)}.Encode()
-	j := invite.Joiner{Lobby: forged(reply), Self: bob.Public(), KeyOf: func(transport.PeerID) (ed25519.PublicKey, error) {
+	reply := welcomeBytes(t, p.list)
+	j := invite.Joiner{Caller: &direct{serve: forgedHost(reply, true), clock: p.clock, from: peerOf(bob), proven: bob.MLDSAPublicKey()}, Self: bob.Public(), Key: bob.MLDSAPublicKey(), Now: p.clock.Now, KeyOf: func(transport.PeerID) (ed25519.PublicKey, error) {
 		key := make([]byte, 32)
 		key[0] = 1
 		return key, nil

@@ -45,7 +45,7 @@ type syncRig struct {
 	sync *Sync[string]
 	list *List
 	src  *List // a replica that issues the ops the rig then receives
-	a, b Signer
+	a, b CompositeSigner
 }
 
 func newSyncRig(t *testing.T) *syncRig {
@@ -264,7 +264,7 @@ func sizedOp(t *testing.T, size int) Op {
 	if got := len(Encode(o)); got != size {
 		t.Fatalf("sizedOp(%d) encodes to %d bytes", size, got)
 	}
-	if err := o.valid(); err != nil {
+	if err := o.validateV3(); err != nil {
 		t.Fatalf("sizedOp(%d) is invalid: %v", size, err)
 	}
 	return o
@@ -273,7 +273,12 @@ func sizedOp(t *testing.T, size int) Op {
 // TestChunkBoundaries: ops are packed into messages of chunkBytes of content
 // exactly; one byte more starts a new message. Order and content survive.
 func TestChunkBoundaries(t *testing.T) {
-	const opSize = 400
+	// An op of version 3 is several KiB: the size is the smallest from that of the base op at which what is left of a
+	// chunk can still be given to the last op (parents and a name, sizedOp).
+	opSize := len(Encode(baseOp()))
+	for chunkBytes%(opSize+2) > MaxPrev*len(Hash{})/2 {
+		opSize++
+	}
 	perChunk := chunkBytes / (opSize + 2)
 	fill := chunkBytes - perChunk*(opSize+2) // bytes left to give to the last op of the chunk
 

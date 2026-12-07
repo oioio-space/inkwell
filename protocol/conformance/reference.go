@@ -14,7 +14,6 @@ import (
 
 	"github.com/oioio-space/inkwell/protocol/blob"
 	"github.com/oioio-space/inkwell/protocol/bridge"
-	"github.com/oioio-space/inkwell/protocol/invite"
 	"github.com/oioio-space/inkwell/protocol/linkproof"
 	"github.com/oioio-space/inkwell/protocol/repo"
 	"github.com/oioio-space/inkwell/protocol/sig"
@@ -33,15 +32,8 @@ type decoderSpec struct {
 var decoderTable = map[string]decoderSpec{
 	"bulk":                  {hasInput: true, check: (*referenceCase).bulk},
 	"bridge_envelope":       {hasInput: true, check: (*referenceCase).bridge},
-	"trust_op":              {hasInput: true, check: (*referenceCase).op},
-	"trust_op+apply":        {hasInput: true, check: (*referenceCase).op},
 	"trust_sync":            {hasInput: true, check: (*referenceCase).sync},
-	"attestation":           {hasInput: true, check: (*referenceCase).attestation},
-	"attestation+verify":    {hasInput: true, check: (*referenceCase).attestation},
-	"lobby_request":         {hasInput: true, check: (*referenceCase).request},
-	"lobby_reply":           {hasInput: true, check: (*referenceCase).reply},
 	"repo_message":          {hasInput: true, check: (*referenceCase).repo},
-	"ticket_text":           {required: []string{"text"}, check: (*referenceCase).ticket},
 	"public_key":            {check: (*referenceCase).key},
 	"composite_signature":   {hasInput: true, check: (*referenceCase).composite},
 	"signature":             {required: []string{"public_hex", "signed_bytes_hex"}, check: (*referenceCase).signature},
@@ -53,51 +45,6 @@ var decoderTable = map[string]decoderSpec{
 	"trust_list":            {check: (*referenceCase).listV3},
 	"attestation_v2+verify": {hasInput: true, check: (*referenceCase).attestationV2},
 	"link_proof+verify":     {hasInput: true, check: (*referenceCase).linkProof},
-}
-
-func fixture() (*trust.List, trust.ProjectID, error) {
-	data, err := vectorsData("trust.json")
-	if err != nil {
-		return nil, trust.ProjectID{}, err
-	}
-	var f struct {
-		Vectors []struct {
-			ID    string `json:"id"`
-			Input string `json:"input_hex"`
-		} `json:"vectors"`
-	}
-	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, trust.ProjectID{}, err
-	}
-	var list *trust.List
-	var id trust.ProjectID
-	for _, v := range f.Vectors {
-		if v.ID != "op-genesis" && v.ID != "op-add-writer" {
-			continue
-		}
-		b, err := hex.DecodeString(v.Input)
-		if err != nil {
-			return nil, id, err
-		}
-		o, err := trust.Decode(b)
-		if err != nil {
-			return nil, id, err
-		}
-		if v.ID == "op-genesis" {
-			id = trust.ProjectID(o.Hash())
-			list = trust.New(id)
-		}
-		if list == nil {
-			return nil, id, errors.New("missing genesis fixture")
-		}
-		if err := list.Apply(o); err != nil {
-			return nil, id, err
-		}
-	}
-	if list == nil || len(list.Members()) < 2 {
-		return nil, id, errors.New("missing trust fixture members")
-	}
-	return list, id, nil
 }
 
 // Reference checks a vector against this release's codecs, signatures and fold.
@@ -113,11 +60,7 @@ func Reference(v Vector) error {
 }
 
 func newReferenceCase(v Vector) (*referenceCase, error) {
-	list, id, err := fixture()
-	if err != nil {
-		return nil, err
-	}
-	c := &referenceCase{vector: v, list: list, project: id}
+	c := &referenceCase{vector: v}
 	if _, ok := v.Fields["input_hex"]; ok {
 		c.input = c.unhex(c.inputHex())
 	}
@@ -150,13 +93,7 @@ func (c *referenceCase) run() error {
 			}
 		}
 	}
-	if v.Decoder == "public_key" {
-		if _, ok := c.expect["keys_hex"]; !ok {
-			if spec.hasInput && c.input == nil {
-				c.input = c.unhex(c.inputHex())
-			}
-		}
-	} else if spec.hasInput && c.input == nil {
+	if spec.hasInput && c.input == nil {
 		c.input = c.unhex(c.inputHex())
 	}
 	return spec.check(c)
@@ -191,8 +128,6 @@ type referenceCase struct {
 	vector         Vector
 	input, encoded []byte
 	roundTrip      bool // the decoder has an encoder: an accepted input must re-encode identically
-	list           *trust.List
-	project        trust.ProjectID
 	err            error
 	fieldErr       error
 	expect         map[string]json.RawMessage
@@ -361,66 +296,12 @@ func (c *referenceCase) matchExpect(actual map[string]any) error {
 	return nil
 }
 
-func (c *referenceCase) op() error {
-	c.roundTrip = true
-	var o trust.Op
-	o, c.err = trust.Decode(c.input)
-	if c.err == nil {
-		c.encoded = trust.Encode(o)
-		if h := c.exp("hash_hex"); h != "" && o.Hash().String() != h {
-			return fmt.Errorf("hash mismatch")
-		}
-		if c.vector.Decoder == "trust_op+apply" {
-			c.err = c.list.Apply(o)
-		}
-	}
-	return nil
-}
-
 func (c *referenceCase) sync() error {
-	_, c.err = trust.NewSync[string](c.list).OnMessage("conformance", c.input)
-	return nil
-}
-
-func (c *referenceCase) attestation() error {
-	c.roundTrip = true
-	var a trust.Attestation
-	a, c.err = trust.DecodeAttestation(c.input)
-	if c.err == nil {
-		c.encoded = trust.EncodeAttestation(a)
-		if c.vector.Decoder == "attestation+verify" {
-			c.err = c.list.Verify(a)
-		}
+	l, err := c.contextList()
+	if err != nil {
+		return err
 	}
-	return nil
-}
-
-func (c *referenceCase) request() error {
-	c.roundTrip = true
-	var r invite.Request
-	r, c.err = invite.DecodeRequest(c.input)
-	if c.err == nil {
-		c.encoded = r.Encode()
-	}
-	return nil
-}
-
-func (c *referenceCase) reply() error {
-	c.roundTrip = true
-	var r invite.Reply
-	r, c.err = invite.DecodeReply(c.input)
-	if c.err == nil {
-		c.encoded = r.Encode()
-	}
-	return nil
-}
-
-func (c *referenceCase) ticket() error {
-	var t invite.Ticket
-	t, c.err = invite.ParseText(c.exp("text"))
-	if c.err == nil && t.Text() != c.exp("text") {
-		return errors.New("ticket round trip")
-	}
+	_, c.err = trust.NewSync[string](l).OnMessage("conformance", c.input)
 	return nil
 }
 
@@ -507,6 +388,31 @@ func (c *referenceCase) hybridContext() (hybridContext, trust.ProjectID, error) 
 	return ctx, trust.ProjectID(c.unhex(ctx.Project)), nil
 }
 
+// contextList builds the hybrid list of the context (project_hex, list_hex).
+func (c *referenceCase) contextList() (*trust.List, error) {
+	ctx, project, err := c.hybridContext()
+	if err != nil {
+		return nil, err
+	}
+	return c.buildList(project, ctx.List)
+}
+
+// buildList applies the ops of a context to a new hybrid list of project; an op the list refuses is a fault of the
+// vector, not a verdict under test.
+func (c *referenceCase) buildList(project trust.ProjectID, ops []string) (*trust.List, error) {
+	l := trust.NewV3(project)
+	for i, in := range ops {
+		o, err := trust.Decode(c.unhex(in))
+		if err != nil {
+			return nil, fmt.Errorf("context list op %d: %w", i, err)
+		}
+		if err := l.Apply(o); err != nil {
+			return nil, fmt.Errorf("context list op %d: %w", i, err)
+		}
+	}
+	return l, nil
+}
+
 // opV3 checks an op of version 3 (spec §4.11.1-§4.11.2) under the author's bound key of its context.
 func (c *referenceCase) opV3() error {
 	ctx, project, err := c.hybridContext()
@@ -523,12 +429,9 @@ func (c *referenceCase) opV3() error {
 	if c.err = trust.VerifyV3(o, project, c.unhex(ctx.Author)); c.err != nil {
 		return nil
 	}
-	for k, want := range map[string]string{"hash_hex": o.Hash().String(), "project_id_hex": o.Hash().String()} {
-		if got := c.exp(k); got != "" && got != want {
-			return fmt.Errorf("%s mismatch", k)
-		}
-	}
-	return nil
+	return c.matchExpect(map[string]any{
+		"hash_hex": o.Hash().String(), "project_id_hex": o.Hash().String(), "lamport": o.Lamport, "size": len(c.input),
+	})
 }
 
 // listV3 applies the ops of a trust_list case to a hybrid list (spec §4.11.3) and checks which are stored and the
@@ -544,7 +447,8 @@ func (c *referenceCase) listV3() error {
 	}
 	var exp struct {
 		Ops []struct {
-			Stored bool `json:"stored"`
+			Hash   string `json:"hash_hex"`
+			Stored bool   `json:"stored"`
 		} `json:"ops"`
 		Keys []struct {
 			Public string `json:"public_hex"`
@@ -565,6 +469,9 @@ func (c *referenceCase) listV3() error {
 	for i, in := range inputs {
 		stored := false
 		if o, e := trust.Decode(c.unhex(in)); e == nil {
+			if h := o.Hash().String(); h != exp.Ops[i].Hash {
+				return fmt.Errorf("op %d: hash %s, want %s", i, h, exp.Ops[i].Hash)
+			}
 			_ = l.Apply(o) // a refusal is the verdict under test
 			stored = l.Has(o.Hash())
 		}
@@ -591,15 +498,9 @@ func (c *referenceCase) attestationV2() error {
 	if err != nil {
 		return err
 	}
-	l := trust.NewV3(project)
-	for i, in := range ctx.List {
-		o, e := trust.Decode(c.unhex(in))
-		if e != nil {
-			return fmt.Errorf("context list op %d: %w", i, e)
-		}
-		if e := l.Apply(o); e != nil {
-			return fmt.Errorf("context list op %d: %w", i, e)
-		}
+	l, err := c.buildList(project, ctx.List)
+	if err != nil {
+		return err
 	}
 	c.roundTrip = true
 	var a trust.Attestation
@@ -652,8 +553,16 @@ func (c *referenceCase) fold() error {
 	if len(wanted) == 0 {
 		return errors.New("empty expected members")
 	}
+	// Both orders are always run below, so the only order-independence a vector can state is that of the fold.
+	if raw, ok := c.expect["order_independent"]; ok && !bytes.Equal(raw, []byte("true")) {
+		return fmt.Errorf("order_independent %s: the fold is order independent", raw)
+	}
+	_, project, err := c.hybridContext()
+	if err != nil {
+		return err
+	}
 	for pass := range 2 {
-		fold := trust.New(c.project)
+		fold := trust.NewV3(project)
 		ops := make([]trust.Op, 0, len(inputs))
 		for _, s := range inputs {
 			o, e := trust.Decode(c.unhex(s))

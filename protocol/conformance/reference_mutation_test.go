@@ -155,19 +155,19 @@ func TestReferenceBrokenFixtureFieldsFail(t *testing.T) {
 		}
 	}
 
-	ticket := Vector{Decoder: "ticket_text", Verdict: "reject", Fields: map[string]json.RawMessage{
-		"expect": json.RawMessage(`{"text":42}`),
+	ticket := Vector{Decoder: "ticket_v2", Verdict: "reject", Fields: map[string]json.RawMessage{
+		"context": json.RawMessage(`{"text":42}`),
 	}}
 	if err := Reference(ticket); err == nil {
-		t.Error("ticket_text with a non-string text: Reference = nil, want an error")
+		t.Error("ticket_v2 with a non-string text: Reference = nil, want an error")
 	}
 }
 
-// Spec lobby.json "ticket_text": a text that does not parse is rejected, and the round-trip
-// rule applies only to a ticket that parsed.
+// Spec lobby2.json "ticket_v2" (§8.3): a text that does not parse is rejected, and the fields the vector announces
+// are compared only for a ticket that parsed.
 func TestReferenceTicketRejectsGarbage(t *testing.T) {
-	v := Vector{Decoder: "ticket_text", Verdict: "reject", Fields: map[string]json.RawMessage{
-		"expect": json.RawMessage(`{"text":"not a ticket"}`),
+	v := Vector{Decoder: "ticket_v2", Verdict: "reject", Fields: map[string]json.RawMessage{
+		"context": json.RawMessage(`{"text":"not a ticket"}`),
 	}}
 	if err := Reference(v); err != nil {
 		t.Fatalf("Reference(garbage ticket, reject) = %v, want nil", err)

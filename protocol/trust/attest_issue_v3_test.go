@@ -25,9 +25,9 @@ func TestNewAttestationV2VerifiesOnAHybridList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAttestationV2() = %v", err)
 	}
-	if a.Version != attestV2Version || a.Sigalg != sig.SigalgComposite || len(a.CompositeSig) == 0 || a.Sig != [64]byte{} {
-		t.Errorf("attestation: version %d, sigalg %d, %d composite bytes, Ed25519 signature %v; want version 2, sigalg 2, a composite signature and no Ed25519 one",
-			a.Version, a.Sigalg, len(a.CompositeSig), a.Sig != [64]byte{})
+	if a.Version != attestV2Version || a.Sigalg != sig.SigalgComposite || len(a.CompositeSig) == 0 {
+		t.Errorf("attestation: version %d, sigalg %d, %d composite bytes; want version 2, sigalg 2 and a composite signature",
+			a.Version, a.Sigalg, len(a.CompositeSig))
 	}
 	if !slices.IsSortedFunc(a.Heads, cmpHash) || len(a.Heads) != 2 || a.Doc != "main" || a.Seq != 7 || a.Project != l.Project() || !a.Signer.Equal(admin.Public()) {
 		t.Errorf("attestation fields: heads %d (sorted %v), doc %q, seq %d", len(a.Heads), slices.IsSortedFunc(a.Heads, cmpHash), a.Doc, a.Seq)

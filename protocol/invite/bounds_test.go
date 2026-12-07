@@ -9,18 +9,17 @@ import (
 	"time"
 
 	"github.com/oioio-space/inkwell/protocol/invite"
-	"github.com/oioio-space/inkwell/protocol/trust"
 )
 
 // The bounds of the ticket text (spec §8.3) and of the lobby messages (spec §8.2), each tested at its edge: the
 // largest value accepted is accepted, the next one refused.
 
 // maxRaw is the largest ticket encoding whose text fits in MaxTextLen (spec §8.3).
-const maxRaw = (invite.MaxTextLen - len("inkwell1:")) * 5 / 8
+const maxRaw = (invite.MaxTextLen - len("inkwell2:")) * 5 / 8
 
 func rawLen(t *testing.T, text string) int {
 	t.Helper()
-	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(text[len("inkwell1:"):]))
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(text[len("inkwell2:"):]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +39,7 @@ func TestTicketTextKeepsWhatFits(t *testing.T) {
 		if len(text) > invite.MaxTextLen {
 			t.Fatalf("last %d: Text() is %d bytes, want <= %d", last, len(text), invite.MaxTextLen)
 		}
-		got, err := invite.ParseText(text)
+		got, err := invite.ParseTextV2(text)
 		if err != nil {
 			t.Fatalf("last %d: ParseText(Text()) = %v", last, err)
 		}
@@ -61,7 +60,7 @@ func TestTicketTextKeepsWhatFits(t *testing.T) {
 func TestTicketTextLongestAddress(t *testing.T) {
 	tk := sampleTicket()
 	tk.Addrs = []string{addr("/" + strings.Repeat("a", 254))}
-	got, err := invite.ParseText(tk.Text())
+	got, err := invite.ParseTextV2(tk.Text())
 	if err != nil || len(got.Addrs) != 1 || got.Addrs[0] != tk.Addrs[0] {
 		t.Errorf("ParseText(Text()) with a 255-byte address = %v, %v; want it kept", got.Addrs, err)
 	}
@@ -74,7 +73,7 @@ func TestTicketTextSixteenAddresses(t *testing.T) {
 	for i := range 17 {
 		tk.Addrs = append(tk.Addrs, addr("/ip4/10.0.0."+strings.Repeat("1", i%3+1)))
 	}
-	got, err := invite.ParseText(tk.Text())
+	got, err := invite.ParseTextV2(tk.Text())
 	if err != nil || len(got.Addrs) != 16 {
 		t.Errorf("ParseText(Text()) of 17 addresses = %d addresses, %v; want 16", len(got.Addrs), err)
 	}
@@ -84,11 +83,11 @@ func TestTicketTextSixteenAddresses(t *testing.T) {
 func TestTicketTextAddressCharacters(t *testing.T) {
 	tk := sampleTicket()
 	tk.Addrs = []string{addr("/dns/a~b")}
-	if got, err := invite.ParseText(tk.Text()); err != nil || len(got.Addrs) != 1 {
+	if got, err := invite.ParseTextV2(tk.Text()); err != nil || len(got.Addrs) != 1 {
 		t.Errorf("ParseText(an address with ~) = %v, %v; want it kept", got.Addrs, err)
 	}
 	tk.Addrs = []string{addr("/dns/a b")}
-	if _, err := invite.ParseText(tk.Text()); err == nil {
+	if _, err := invite.ParseTextV2(tk.Text()); err == nil {
 		t.Error("ParseText(an address with a space) = nil, want an error")
 	}
 }
@@ -104,14 +103,14 @@ func TestParseTextLengths(t *testing.T) {
 	if len(text) != invite.MaxTextLen {
 		t.Fatal("no ticket text of exactly MaxTextLen")
 	}
-	if _, err := invite.ParseText(text); err != nil {
+	if _, err := invite.ParseTextV2(text); err != nil {
 		t.Errorf("ParseText(a text of MaxTextLen) = %v", err)
 	}
 	padded := text + strings.Repeat(" ", invite.MaxTextLen)
-	if _, err := invite.ParseText(padded); err != nil {
+	if _, err := invite.ParseTextV2(padded); err != nil {
 		t.Errorf("ParseText(a text padded to twice MaxTextLen) = %v", err)
 	}
-	if _, err := invite.ParseText(padded + " "); err == nil {
+	if _, err := invite.ParseTextV2(padded + " "); err == nil {
 		t.Error("ParseText(longer than twice MaxTextLen) = nil, want an error")
 	}
 }
@@ -120,61 +119,21 @@ func TestParseTextLengths(t *testing.T) {
 func TestTicketLatestExpiry(t *testing.T) {
 	tk := sampleTicket()
 	tk.Expires = time.Unix(1<<62, 0).UTC()
-	if got, err := invite.ParseText(tk.Text()); err != nil || !got.Expires.Equal(tk.Expires) {
+	if got, err := invite.ParseTextV2(tk.Text()); err != nil || !got.Expires.Equal(tk.Expires) {
 		t.Errorf("ParseText(expiry 2^62 s) = %v, %v; want accepted", got.Expires, err)
 	}
 	tk.Expires = time.Unix(1<<62+1, 0).UTC()
-	if _, err := invite.ParseText(tk.Text()); err == nil {
+	if _, err := invite.ParseTextV2(tk.Text()); err == nil {
 		t.Error("ParseText(expiry 2^62 + 1 s) = nil, want an error")
 	}
 }
 
-// TestReplyBounds: a Welcome of exactly MaxReply bytes, of 1024 ops and with a 512-byte root decodes; every
-// registered reason decodes, and only those.
+// TestReplyBounds: every registered reason decodes, and only those (5, once TooLarge, is reserved and refused). (The Welcome, which this test also bounded in
+// the lobby 1.0.0, is a stream of its own since 2.0.0: TestWelcomeV2BoundsBeforeRead bounds it.)
 func TestReplyBounds(t *testing.T) {
-	g, _ := trust.Genesis(testDevice(t), "book", "automerge:x")
-	// Large genesis ops (a long name and root), their count and the Welcome's root chosen to end on MaxReply.
-	var big trust.Op
-	n, rest := 0, -1
-	for name := 1; name <= trust.MaxName && (rest < 0 || rest > trust.MaxRootURL); name++ {
-		big, _ = trust.Genesis(testDevice(t), strings.Repeat("n", name), strings.Repeat("r", trust.MaxRootURL))
-		each := 4 + len(trust.Encode(big))
-		n = (invite.MaxReply - 5) / each
-		rest = invite.MaxReply - 5 - n*each
-	}
-	if rest > trust.MaxRootURL || n > 1024 {
-		t.Fatalf("cannot build a Welcome of exactly MaxReply: %d ops, root of %d bytes", n, rest)
-	}
-	url := strings.Repeat("u", rest)
-	ops := make([]trust.Op, n)
-	for i := range ops {
-		ops[i] = big
-	}
-	b := invite.Reply{Kind: invite.ReplyWelcome, RootURL: url, Ops: ops}.Encode()
-	if len(b) != invite.MaxReply {
-		t.Fatalf("built a Welcome of %d bytes, want %d", len(b), invite.MaxReply)
-	}
-	if _, err := invite.DecodeReply(b); err != nil {
-		t.Errorf("DecodeReply(a Welcome of MaxReply bytes) = %v", err)
-	}
-	long := invite.Reply{Kind: invite.ReplyWelcome, RootURL: strings.Repeat("u", trust.MaxRootURL), Ops: ops[:1]}.Encode()
-	if _, err := invite.DecodeReply(long); err != nil {
-		t.Errorf("DecodeReply(a root of 512 bytes) = %v", err)
-	}
-	most := make([]trust.Op, 1024)
-	for i := range most {
-		most[i] = g
-	}
-	if len(invite.Reply{Kind: invite.ReplyWelcome, Ops: most}.Encode()) <= invite.MaxReply {
-		if _, err := invite.DecodeReply(invite.Reply{Kind: invite.ReplyWelcome, Ops: most}.Encode()); err != nil {
-			t.Errorf("DecodeReply(1024 ops) = %v", err)
-		}
-	} else {
-		t.Fatal("1024 genesis ops do not fit in a reply: the edge is not tested")
-	}
-	for r := range invite.ReasonTooLarge + 2 {
+	for r := range invite.ReasonFailed + 3 {
 		_, err := invite.DecodeReply([]byte{byte(invite.ReplyRefused), byte(r)})
-		if valid := r >= invite.ReasonInvalid && r <= invite.ReasonTooLarge; (err == nil) != valid {
+		if valid := r >= invite.ReasonInvalid && r <= invite.ReasonFailed; (err == nil) != valid {
 			t.Errorf("DecodeReply(Refused %d) = %v, want valid %v", r, err, valid)
 		}
 	}

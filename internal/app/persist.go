@@ -79,7 +79,7 @@ var errOrphanedStage = errors.New("trust store lost: an interrupted replacement 
 // openTrust loads the member list of project p, or creates it, titled like p
 // and signed by s, on the first run. It returns the list, filled with the ops
 // found on disk, and the store that keeps it. The caller closes the store.
-func openTrust(p *project.Project, s trust.Signer) (*trust.List, *opStore, error) {
+func openTrust(p *project.Project, s trust.CompositeSigner) (*trust.List, *opStore, error) {
 	parent, err := p.OpenDir(".")
 	if err != nil {
 		return nil, nil, err
@@ -162,19 +162,15 @@ func exists(r *os.Root, name string) bool {
 
 // load builds the member list from the stored ops. It, and readAll, run in
 // [openTrust] before the store is shared, so they read root without s.mu. The project is the one
-// whose genesis op is stored; if there is none, load makes a hybrid one (version 3), signed by
-// signer, which must be a [trust.CompositeSigner] ([trust.ErrClassical] otherwise, nothing written) and titled title, and saves it.
-func (s *opStore) load(signer trust.Signer, title string) (*trust.List, error) {
+// whose genesis op is stored; if there is none, load makes one (version 3), signed by signer and titled title, and saves
+// it.
+func (s *opStore) load(signer trust.CompositeSigner, title string) (*trust.List, error) {
 	ops, err := s.readAll()
 	if err != nil {
 		return nil, err
 	}
 	if !slices.ContainsFunc(ops, func(o trust.Op) bool { return o.Kind == trust.OpGenesis }) {
-		cs, ok := signer.(trust.CompositeSigner)
-		if !ok {
-			return nil, fmt.Errorf("creating the member list: %w", trust.ErrClassical)
-		}
-		g, _, err := trust.GenesisV3(cs, title, "")
+		g, _, err := trust.GenesisV3(signer, title, "")
 		if err != nil {
 			return nil, err
 		}
@@ -187,20 +183,14 @@ func (s *opStore) load(signer trust.Signer, title string) (*trust.List, error) {
 }
 
 // buildList applies ops, sorted by hash, to a list of the project whose
-// genesis op is among them, of the genesis's kind: a hybrid genesis makes a
-// hybrid list (spec §4.11.3 R-0), which stores version 3 ops only.
+// genesis op is among them (spec §4.11.3 R-0).
 func buildList(ops []trust.Op) (*trust.List, error) {
 	i := slices.IndexFunc(ops, func(o trust.Op) bool { return o.Kind == trust.OpGenesis })
 	if i < 0 {
 		return nil, errors.New("stored trust ops have no genesis")
 	}
 	id := trust.ProjectID(ops[i].Hash())
-	var list *trust.List
-	if trust.IsHybridGenesis(ops[i]) {
-		list = trust.NewV3(id)
-	} else {
-		list = trust.New(id)
-	}
+	list := trust.NewV3(id)
 	// Parents first: the Lamport number of an op exceeds those of its parents.
 	slices.SortStableFunc(ops, func(a, b trust.Op) int { return cmp.Compare(a.Lamport, b.Lamport) })
 	if err := list.LoadAll(context.Background(), ops); err != nil { // the device's own store: signatures verified in a pool
@@ -254,7 +244,7 @@ func (s *opStore) read(name string) (trust.Op, error) {
 	if err != nil {
 		return trust.Op{}, fmt.Errorf("reading trust op: %w", err)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, max(trust.MaxOpSize, trust.MaxOpV3Size)+1)) // an op of either kind (§4.11.1)
+	b, err := io.ReadAll(io.LimitReader(f, trust.MaxOpV3Size+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

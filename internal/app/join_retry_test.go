@@ -19,33 +19,33 @@ import (
 
 // The joiner's side of block IV1 (spec §8.2.3, rules IV-5 and IV-7).
 
-// lossyLobby closes the connection to the host right after the first reply is read and before it is returned, as a
-// relayed circuit closing would (NS8).
+// lossyLobby closes the connection to the host right after the first exchange succeeds and before it returns, as a
+// relayed circuit closing would (NS8): the joiner reads the Welcome and learns nothing of it.
 type lossyLobby struct {
-	node *p2p.Node
+	lobbyNode
 	mu   sync.Mutex
 	lost bool
 }
 
-func (l *lossyLobby) AskLobby(ctx context.Context, to transport.PeerID, req []byte) ([]byte, error) {
-	b, err := l.node.AskLobby(ctx, to, req)
+func (l *lossyLobby) CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
+	err := l.lobbyNode.CallLobby(ctx, to, versions, exchange)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err != nil || l.lost {
-		return b, err
+		return err
 	}
 	l.lost = true
-	l.node.Hangup(to)
-	return nil, errors.New("connection closed before the Welcome was returned")
+	l.Hangup(to)
+	return errors.New("connection closed before the Welcome was returned")
 }
 
 // TestJoinRetriesAfterLostWelcome: the joiner whose Welcome was lost reconnects, sends its Redeem again and joins,
 // and the host signed one Add for it.
 func TestJoinRetriesAfterLostWelcome(t *testing.T) {
-	host, _ := startClassicalRuntime(t, nil)
-	guest, _ := startClassicalRuntime(t, nil)
-	lossy := &lossyLobby{node: guest.Node}
-	guest.inv.lobby = lossy // before the join: nothing else reads it
+	host, _ := startHybridRuntime(t, nil)
+	guest, _ := startHybridRuntime(t, nil)
+	lossy := &lossyLobby{lobbyNode: guest.inv.node}
+	guest.inv.node = lossy // before the join: nothing else reads it
 	res, err := guest.Session.Join(t.Context(), invitation(t, host))
 	if err != nil || !res.Restart {
 		t.Fatalf("IV-5 lost Welcome: the join after its Welcome was lost = %+v, %v; want joined", res, err)
@@ -90,7 +90,6 @@ func (f *windowNode) Connect(context.Context, transport.PeerID, []string) error 
 	return nil
 }
 func (f *windowNode) Peers() []transport.PeerID        { return nil }
-func (f *windowNode) HandleLobby(p2p.LobbyHandler)     {}
 func (f *windowNode) HandleLobbyV2(p2p.LobbyV2Handler) {}
 
 func (f *windowNode) CallLobby(ctx context.Context, _ transport.PeerID, _ []transport.LobbyVersion, _ func(transport.LobbyVersion, transport.LobbyStream) error) error {
@@ -124,20 +123,6 @@ func (f *windowNode) Allow(who transport.PeerID, until time.Time) {
 	f.windows = append(f.windows, openWindow{at: time.Now(), until: until, peer: who})
 }
 
-func (f *windowNode) AskLobby(ctx context.Context, _ transport.PeerID, _ []byte) ([]byte, error) {
-	deadline, _ := ctx.Deadline()
-	f.mu.Lock()
-	f.attempts = append(f.attempts, attempt{time.Now(), deadline})
-	first := len(f.attempts) == 1
-	f.mu.Unlock()
-	if first {
-		time.Sleep(time.Second)
-		return nil, errors.New("stream reset")
-	}
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
 // TestJoinWindowLastsTheRequest (D2): while an Ask is pending no window ends before it does, the window closes once
 // it returns, and each attempt waits for its own deadline from its send.
 func TestJoinWindowLastsTheRequest(t *testing.T) {
@@ -152,7 +137,7 @@ func TestJoinWindowLastsTheRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 		node := &windowNode{}
-		inv := &invites{node: node, lobby: node, dev: dev, log: slog.New(slog.DiscardHandler), now: time.Now, chg: &change{}}
+		inv := &invites{node: node, dev: dev, log: slog.New(slog.DiscardHandler), now: time.Now, chg: &change{}}
 		start := time.Now()
 		_, err = inv.enter(t.Context(), "host", nil, invite.KindAsk, func(ctx context.Context, _ time.Time) (*invite.Joined, error) {
 			return inv.joiner("Zoé").Ask(ctx, "host")

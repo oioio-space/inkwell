@@ -16,12 +16,10 @@ import (
 const maxValidKeys = 2 * maxOps
 
 // NewV3 returns an empty hybrid member list for the project id (§4.11): it stores version 3 ops only (R-0), each
-// verified under the key bound to its author in its causal past (K-1), one key per device (K-2), and folds them as
-// [New]'s list does (§4.9 unchanged). Its attestations are of version 2 (§4.12).
+// verified under the key bound to its author in its causal past (K-1), one key per device (K-2). It stays empty until
+// the genesis op, whose hash is id, is applied. Its attestations are of version 2 (§4.12).
 func NewV3(id ProjectID) *List {
-	l := New(id)
-	l.hybrid = true
-	return l
+	return &List{id: id, ops: make(map[Hash]*node), heads: make(map[Hash]struct{})}
 }
 
 // keyOK is [sig.ValidatePublicKey] memoized: the keys of a list are few, and checking one costs a scalar
@@ -142,7 +140,7 @@ func (b *binder) append(nd *node) {
 // extendSkeleton keeps the skeleton of a hybrid list up to date with the stored op nd: appended when nd is ≺-greater
 // than every op (a list arriving in ≺ order, as [List.Since] gives it), rebuilt on the next need otherwise.
 func (l *List) extendSkeleton(nd *node) {
-	if l.skel == nil || !l.hybrid {
+	if l.skel == nil {
 		return
 	}
 	if v := l.skel.v; len(v.nodes) > 0 && cmpNodes(v.nodes[len(v.nodes)-1], nd) > 0 {
@@ -154,11 +152,11 @@ func (l *List) extendSkeleton(nd *node) {
 
 // BoundKey returns liée(liste stockée, pub) of §4.11.3: the ML-DSA-65 key that the standing admissions of pub in the
 // stored list carry, unless a standing Remove of pub follows them; nil when there is none, or several different
-// ones, or when the list is not hybrid.
+// ones.
 func (l *List) BoundKey(pub ed25519.PublicKey) []byte {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.hybrid || len(l.ops) == 0 {
+	if len(l.ops) == 0 {
 		return nil
 	}
 	return bytes.Clone(single(l.boundNow(pub)))
@@ -170,15 +168,6 @@ func single(keys [][]byte) []byte {
 		return nil
 	}
 	return keys[0]
-}
-
-// checkMix refuses an op of the other kind than the list: a hybrid list stores version 3 ops only (R-0), a classical
-// one never stores them.
-func (l *List) checkMix(op Op) error {
-	if op.hybrid() != l.hybrid {
-		return fmt.Errorf("%w: %w: op version %d", ErrMalformed, ErrClassical, op.Version)
-	}
-	return nil
 }
 
 // verifyPending is the check of §4.11.5 before an op waits for its parents: its signature verifies under the key bound
@@ -207,7 +196,7 @@ func (l *List) integrateV3(op Op) error {
 		past.set(j)
 	}
 	in := past.positions()
-	if !slices.ContainsFunc(in, func(i int) bool { // §4.1: the author received the admin role in the op's past.
+	if !slices.ContainsFunc(in, func(i int) bool { // §4.11.3: the author received the admin role in the op's past.
 		o := b.v.nodes[i].op
 		return o.Role == RoleAdmin && b.v.subj[i] == string(op.Author)
 	}) {

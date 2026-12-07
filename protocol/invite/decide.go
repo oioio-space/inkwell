@@ -16,8 +16,6 @@ const (
 	DecisionTimeout = transport.LobbyDecisionTimeout
 	// AskTimeout is T_ask (rule IV-4).
 	AskTimeout = transport.LobbyAskTimeout
-	// WelcomeInterval is the least time between two Welcomes to one peer (rule IV-8).
-	WelcomeInterval = transport.LobbyWelcomeInterval
 	// RetryAttempts bounds the attempts of one request, the first included (rule IV-5).
 	RetryAttempts = transport.LobbyRetryAttempts
 	// RetryDelay is the wait before the first retry, doubled before each next one (rule IV-5).
@@ -75,8 +73,6 @@ const (
 type Situation struct {
 	// Elapsed is the time since the request was read (an Ask: since its acceptance).
 	Elapsed time.Duration
-	// SinceWelcome is the time since this peer's last Welcome; negative when there was none.
-	SinceWelcome time.Duration
 	// Stage says what is decided.
 	Stage Stage
 	// Waiting is what waits already (StageAsk).
@@ -89,11 +85,6 @@ type Situation struct {
 	Visible bool
 	// Ticket: the secret names an outstanding ticket of the host, for this project, before its expiry (StageRedeem).
 	Ticket bool
-	// Fits: the Welcome of the current list plus one Add (at most [trust.MaxOpSize] bytes and its 4-byte length)
-	// fits in [MaxReply].
-	Fits bool
-	// FitsNow: the Welcome of the current list fits in [MaxReply]. Fits implies FitsNow.
-	FitsNow bool
 	// SignOK: signing, applying and writing the Add succeeds. A host decides with true, and decides again with
 	// false when its signature failed.
 	SignOK bool
@@ -130,7 +121,7 @@ type Decision struct {
 
 func refused(r Reason) Decision { return Decision{Answer: AnswerRefused, Reason: r} }
 
-// Decide returns the host's decision on s (rules IV-1 to IV-4 and IV-8). A refusal and no answer change nothing: only
+// Decide returns the host's decision on s (rules IV-1 to IV-4). A refusal and no answer change nothing: only
 // a stranger's Redeem of an outstanding ticket or an accepted Ask signs, and only a Redeem answered by a Welcome
 // consumes its outstanding ticket (a member's too, IV-2: an invitation works once).
 func Decide(s Situation) Decision {
@@ -162,40 +153,17 @@ func Decide(s Situation) Decision {
 	default:
 		return Decision{}
 	}
-	// IV-3, in order; IV-8 bounds the Welcomes.
-	tooSoon := s.SinceWelcome >= 0 && s.SinceWelcome < WelcomeInterval
+	// IV-3, in order; the byte budget of IV-8 bounds the Welcomes, on the host, outside this decision.
 	if s.Member { // IV-2: the Welcome of the current list, nothing signed; the ticket presented has served
-		switch {
-		case tooSoon:
-			return Decision{}
-		case !s.FitsNow:
-			return refused(ReasonTooLarge)
-		}
 		return Decision{Answer: AnswerWelcome, Consume: s.Stage == StageRedeem && s.Ticket}
 	}
 	switch {
 	case s.Stage == StageRedeem && !s.Ticket:
 		return refused(ReasonInvalid)
-	case !s.Fits:
-		return refused(ReasonTooLarge)
 	case s.Elapsed >= DecisionTimeout || !s.SignOK:
 		return refused(ReasonFailed)
-	case tooSoon:
-		return Decision{}
 	}
 	return Decision{Answer: AnswerWelcome, Sign: true, Consume: s.Stage == StageRedeem}
-}
-
-// SizeMatters reports whether Decide's answer on s depends on the size of the Welcome (Fits, FitsNow): when it does
-// not, the host need not measure the list. A member's request refused by IV-8 and a stranger's Redeem without a
-// ticket are decided before any size.
-func SizeMatters(s Situation) bool {
-	s.Fits, s.FitsNow = true, true
-	all := Decide(s)
-	s.Fits = false
-	now := Decide(s)
-	s.FitsNow = false
-	return all != now || now != Decide(s)
 }
 
 // Result is what one attempt of the joiner gave.

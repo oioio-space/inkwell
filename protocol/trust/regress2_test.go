@@ -24,7 +24,7 @@ func TestExCreatorCannotBackdateAfterHandOver(t *testing.T) {
 	wantRole(t, l, b, RoleAdmin)
 	wantRole(t, l, w, RoleWriter)
 	wantRole(t, l, evil, 0)
-	if _, err := l.Issue(evil, OpAdd, newSigner(77).Public(), RoleWriter, ""); !errors.Is(err, ErrNotAdmin) {
+	if _, err := issueT(l, evil, OpAdd, newSigner(77).Public(), RoleWriter, ""); !errors.Is(err, ErrNotAdmin) {
 		t.Errorf("Issue by evil = %v, want ErrNotAdmin", err)
 	}
 }
@@ -62,7 +62,7 @@ func TestCapPrevDoesNotResurrect(t *testing.T) {
 	for i := range MaxPrev + 1 {
 		mustApply(t, l, craft(t, l, m, OpSetRole, m, RoleAdmin, fmt.Sprint(i), h(payload)))
 	}
-	op, err := l.Issue(a, OpSetRole, z.Public(), RoleWriter, "")
+	op, err := issueT(l, a, OpSetRole, z.Public(), RoleWriter, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,14 +99,32 @@ func TestCappedIssueKeepsSubjectOpsStanding(t *testing.T) {
 		if len(flooders) == 0 {
 			rt.Skip("nobody can flood")
 		}
-		f := rapid.SampledFrom(flooders).Draw(rt, "flooder")
-		anchor := l.Since(nil)[slices.IndexFunc(l.Since(nil), func(o Op) bool { return o.Role == RoleAdmin && slices.Equal(o.Subject, f.Public()) })]
-		for i := range MaxPrev + 5 { // concurrent heads, dead or alive, backdated to the grant.
-			o := Op{Kind: OpSetRole, Role: RoleAdmin, Subject: f.Public(), Author: f.Public(), Prev: h(anchor), Lamport: anchor.Lamport + 1, Name: fmt.Sprint(i)}
-			o.sign(f, l.Project())
-			if err := l.Apply(o); err != nil {
-				rt.Fatalf("Apply(flood) = %v", err)
+		// Only a flooder with a key bound in the past of its grant can flood (§4.11.3): the first flood op of a flooder
+		// without one is refused as ErrUnbound and changes nothing, so the next flooder is tried; none able is a case
+		// without a flood.
+		start := rapid.IntRange(0, len(flooders)-1).Draw(rt, "flooder")
+		flooded := false
+		for j := range flooders {
+			f := flooders[(start+j)%len(flooders)]
+			anchor := l.Since(nil)[slices.IndexFunc(l.Since(nil), func(o Op) bool { return o.Role == RoleAdmin && slices.Equal(o.Subject, f.Public()) })]
+			for i := range MaxPrev + 5 { // concurrent heads, dead or alive, backdated to the grant.
+				o := Op{Kind: OpSetRole, Role: RoleAdmin, Subject: f.Public(), Author: f.Public(), Prev: h(anchor), Lamport: anchor.Lamport + 1, Name: fmt.Sprint(i)}
+				o.sign(f, l.Project())
+				err := l.Apply(o)
+				if i == 0 && errors.Is(err, ErrUnbound) {
+					break
+				}
+				if err != nil {
+					rt.Fatalf("Apply(flood) = %v", err)
+				}
+				flooded = true
 			}
+			if flooded {
+				break
+			}
+		}
+		if !flooded {
+			return // a case without a flood has nothing to measure.
 		}
 		stood := map[Hash]bool{}
 		before := l.current()
@@ -117,7 +135,7 @@ func TestCappedIssueKeepsSubjectOpsStanding(t *testing.T) {
 		}
 		kind := rapid.SampledFrom([]OpKind{OpAdd, OpSetRole, OpRemove}).Draw(rt, "kind")
 		role := rapid.SampledFrom([]Role{RoleReader, RoleWriter, RoleAdmin}).Draw(rt, "role")
-		if _, err := l.Issue(issuer, kind, subject.Public(), role, ""); err != nil {
+		if _, err := issueT(l, issuer, kind, subject.Public(), role, ""); err != nil {
 			rt.Skip(err.Error())
 		}
 		after := l.current()
@@ -139,7 +157,7 @@ func TestLastAdminCannotLeaveAfterHandOver(t *testing.T) {
 		k OpKind
 		r Role
 	}{{OpRemove, 0}, {OpSetRole, RoleWriter}} {
-		if _, err := l.Issue(b, tc.k, b.Public(), tc.r, ""); !errors.Is(err, ErrLastAdmin) {
+		if _, err := issueT(l, b, tc.k, b.Public(), tc.r, ""); !errors.Is(err, ErrLastAdmin) {
 			t.Errorf("Issue(kind %d on itself) = %v, want ErrLastAdmin", tc.k, err)
 		}
 	}
@@ -156,7 +174,7 @@ func TestStepDownSeniorRemovableAfterHandOver(t *testing.T) {
 	l := project(t, a)
 	mustIssue(t, l, a, OpAdd, d, RoleAdmin)
 	mustIssue(t, l, a, OpAdd, b, RoleAdmin)
-	if _, err := l.Issue(b, OpRemove, d.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
+	if _, err := issueT(l, b, OpRemove, d.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
 		t.Errorf("Issue(remove a senior admin) = %v, want ErrOutranked", err)
 	}
 	mustIssue(t, l, d, OpSetRole, d, RoleWriter) // d steps down.
@@ -189,7 +207,7 @@ func TestCannotPromoteSenior(t *testing.T) {
 		r    Role
 		name string
 	}{{OpSetRole, RoleAdmin, ""}, {OpAdd, RoleAdmin, ""}, {OpSetRole, RoleReader, "renamed"}, {OpAdd, RoleReader, "renamed"}} {
-		if _, err := l.Issue(b, tc.k, a.Public(), tc.r, tc.name); !errors.Is(err, ErrOutranked) {
+		if _, err := issueT(l, b, tc.k, a.Public(), tc.r, tc.name); !errors.Is(err, ErrOutranked) {
 			t.Errorf("Issue(b, kind %d role %v name %q on senior) = %v, want ErrOutranked", tc.k, tc.r, tc.name, err)
 		}
 		forged := Op{Kind: tc.k, Role: tc.r, Name: tc.name, Subject: a.Public(), Author: b.Public(), Prev: l.Frontier()}
@@ -204,7 +222,7 @@ func TestCannotPromoteSenior(t *testing.T) {
 	// A senior that is still admin cannot be cut either.
 	c := newSigner(3)
 	mustIssue(t, l, b, OpAdd, c, RoleAdmin)
-	if _, err := l.Issue(c, OpRemove, b.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
+	if _, err := issueT(l, c, OpRemove, b.Public(), 0, ""); !errors.Is(err, ErrOutranked) {
 		t.Errorf("Issue(remove a senior admin) = %v, want ErrOutranked", err)
 	}
 }
@@ -219,17 +237,17 @@ func TestJuniorMayReaddSeniorAsNonAdmin(t *testing.T) {
 	wantRole(t, l, a, 0)
 	mustIssue(t, l, b, OpAdd, a, RoleWriter)
 	wantRole(t, l, a, RoleWriter)
-	if _, err := l.Issue(b, OpAdd, a.Public(), RoleAdmin, ""); !errors.Is(err, ErrOutranked) {
+	if _, err := issueT(l, b, OpAdd, a.Public(), RoleAdmin, ""); !errors.Is(err, ErrOutranked) {
 		t.Errorf("Issue(b, grant admin to a senior) = %v, want ErrOutranked", err)
 	}
-	if _, err := l.IssueWith(b, Op{Kind: OpAdd, Subject: a.Public(), Role: RoleReader, Person: Hash{1}}); !errors.Is(err, ErrOutranked) {
+	if _, err := l.IssueWith(b, Op{Kind: OpAdd, Subject: a.Public(), Key: keyOf(a.Public()), Role: RoleReader, Person: Hash{1}}); !errors.Is(err, ErrOutranked) {
 		t.Errorf("IssueWith(b, Add of a senior with a Person) = %v, want ErrOutranked", err)
 	}
 	// A senior that is still admin stays out of reach.
 	c := newSigner(3)
 	l2 := project(t, a)
 	mustIssue(t, l2, a, OpAdd, c, RoleAdmin)
-	if _, err := l2.Issue(c, OpAdd, a.Public(), RoleReader, ""); !errors.Is(err, ErrOutranked) {
+	if _, err := issueT(l2, c, OpAdd, a.Public(), RoleReader, ""); !errors.Is(err, ErrOutranked) {
 		t.Errorf("Issue(c, re-add of a senior admin) = %v, want ErrOutranked", err)
 	}
 }
@@ -284,7 +302,7 @@ func TestStrangerCannotFillPending(t *testing.T) {
 	src := project(t, a)
 	o1 := mustIssue(t, src, a, OpAdd, b, RoleAdmin)
 	o2 := mustIssue(t, src, a, OpAdd, newSigner(3), RoleWriter)
-	l := New(src.Project())
+	l := NewV3(src.Project())
 	mustApply(t, l, src.Since(nil)[0])
 	for i := range maxPending {
 		o := Op{Kind: OpAdd, Role: RoleReader, Subject: key(40, i).Public(), Author: stranger.Public(), Prev: []Hash{{byte(i), byte(i >> 8), 9}}, Lamport: 1}

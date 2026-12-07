@@ -89,9 +89,10 @@ func TestWormholeV2RoundTrip(t *testing.T) {
 	w := invite.Wormhole{RendezvousURL: testServer(t)}
 	ctx, cancel := withTimeout(t)
 	defer cancel()
-	pin := [32]byte{1, 2, 3}
-	// A ticket v1, and a ticket v2 whose pin travels with it (spec §8.4.2).
-	for _, want := range []invite.AnyTicket{{Ticket: sampleTicket()}, {Ticket: sampleTicket(), Pin: &pin}} {
+	// A ticket whose pin travels with it (spec §8.4.2), for two pins.
+	for _, pin := range [][32]byte{{1, 2, 3}, {4, 5, 6}} {
+		want := sampleTicket()
+		want.HostKeySHA256 = pin
 		code, done, err := w.Offer(ctx, want)
 		if err != nil {
 			t.Fatalf("Offer() = %v", err)
@@ -277,21 +278,21 @@ func TestInviteV2SealsTicketUnderBothKeys(t *testing.T) {
 	if !ok {
 		t.Fatal("the Sealed body does not open under K's phase key: it left without its outer box")
 	}
-	if _, err := p.OpenSealedTicket(sealed, other, tr, k); !errors.Is(err, p.ErrSealedTicket) {
+	if _, err := p.OpenSealed(sealed, other, tr, k); !errors.Is(err, p.ErrSealedTicket) {
 		t.Errorf("K alone (another X-Wing key): %v, want ErrSealedTicket", err)
 	}
 	wrongK := bytes.Repeat([]byte{1}, 32)
 	if _, ok := openBox(wire.Body, phaseKey(t, wrongK, wire.Side, "0")); ok {
 		t.Error("the outer box opened without K")
 	}
-	if _, err := p.OpenSealedTicket(sealed, key, tr, wrongK); !errors.Is(err, p.ErrSealedTicket) {
+	if _, err := p.OpenSealed(sealed, key, tr, wrongK); !errors.Is(err, p.ErrSealedTicket) {
 		t.Errorf("the X-Wing key alone (another K): %v, want ErrSealedTicket", err)
 	}
 	raw, _ := hex.DecodeString(wire.Body)
-	if _, err := p.OpenSealedTicket(raw, key, tr, k); err == nil {
+	if _, err := p.OpenSealed(raw, key, tr, k); err == nil {
 		t.Error("the wire body is itself a Sealed message")
 	}
-	got, err := p.OpenSealedTicket(sealed, key, tr, k)
+	got, err := p.OpenSealed(sealed, key, tr, k)
 	if err != nil || got.Text() != sampleTicket().Text() {
 		t.Errorf("both keys: %v, %v", got.Text(), err)
 	}

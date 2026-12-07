@@ -78,7 +78,6 @@ type List struct {
 	gen     uint64 // incremented by every prunePending.
 	id      ProjectID
 	mu      sync.Mutex
-	hybrid  bool // made by [NewV3]: version 3 ops and version 2 attestations only.
 	// valid memoizes the Ed25519 keys found valid (§3.2), at most maxValidKeys.
 	valid map[string]struct{}
 	// skel is the order and ancestry of the stored ops with the admissions and
@@ -86,12 +85,6 @@ type List struct {
 	skel *binder
 	// load is set while [List.LoadAll] runs: the signatures are collected there instead of verified.
 	load *loadState
-}
-
-// New returns an empty list for the project id. It stays empty until the
-// genesis op, whose hash is id, is applied.
-func New(id ProjectID) *List {
-	return &List{id: id, ops: make(map[Hash]*node), heads: make(map[Hash]struct{})}
 }
 
 // Project returns the project the list belongs to.
@@ -145,14 +138,7 @@ func (l *List) Sealed() bool {
 func (l *List) sealed() bool { return len(l.ops) >= maxOps }
 
 func (l *List) apply(op Op) ([]Op, error) {
-	if err := l.checkMix(op); err != nil {
-		return nil, err
-	}
-	validate := op.validate
-	if op.hybrid() {
-		validate = op.validateV3Keys
-	}
-	if err := validate(l.keyOK); err != nil {
+	if err := op.validateV3Keys(l.keyOK); err != nil {
 		return nil, err
 	}
 	h := op.Hash()
@@ -194,14 +180,10 @@ func (l *List) apply(op Op) ([]Op, error) {
 }
 
 // verifyOnArrival checks the signature that can be checked before the op's
-// parents are: a classical op's, and a hybrid genesis's under its own key. Any
-// other version 3 op is verified under the key bound in its past
-// (integrateV3), or before it waits (wait).
+// parents are: a genesis's under its own key. Any other op is verified under
+// the key bound in its past (integrateV3), or before it waits (wait).
 func (l *List) verifyOnArrival(op Op) error {
-	switch {
-	case !op.hybrid():
-		return op.verify(l.id)
-	case op.Kind == OpGenesis:
+	if op.Kind == OpGenesis {
 		return l.verifySig(op, nil) // validated above
 	}
 	return nil
@@ -214,10 +196,8 @@ func (l *List) wait(op Op, h Hash) error {
 	if !l.standingAdmin(op.Author) {
 		return ErrUnknownAuthor // not worth a slot; Since resends it in causal order.
 	}
-	if op.hybrid() {
-		if err := l.verifyPending(op); err != nil {
-			return err // §4.11.5: checked before it may wait, dropped otherwise.
-		}
+	if err := l.verifyPending(op); err != nil {
+		return err // §4.11.5: checked before it may wait, dropped otherwise.
 	}
 	if len(l.pending) >= maxPending {
 		return ErrTooManyOps // refuse rather than evict: the buffer cannot be flushed by a flood.
@@ -269,12 +249,8 @@ func (l *List) integrate(op Op, h Hash) error {
 		if top == math.MaxUint64 || op.Lamport != top+1 {
 			return ErrBadLamport
 		}
-		if op.hybrid() {
-			if err := l.integrateV3(op); err != nil { // everAdmin included, on the same past
-				return err
-			}
-		} else if !l.everAdmin(op.Author, op.Prev) {
-			return ErrUnknownAuthor
+		if err := l.integrateV3(op); err != nil {
+			return err
 		}
 	}
 	nd := &node{op: op, hash: h}
@@ -295,19 +271,6 @@ func (l *List) topLamport(hs []Hash) uint64 {
 		top = max(top, l.ops[h].op.Lamport)
 	}
 	return top
-}
-
-// everAdmin reports whether key is the subject of a grant (the genesis, or an
-// Add or SetRole with Role admin) in the causal past formed by from, whether
-// or not that grant took effect. It is a cheap, order-independent filter: only
-// keys once made admin can make the list store their ops.
-func (l *List) everAdmin(key ed25519.PublicKey, from []Hash) bool {
-	for n := range l.past(from) {
-		if n.op.Role == RoleAdmin && bytes.Equal(n.op.Subject, key) { // a Remove has no Role.
-			return true
-		}
-	}
-	return false
 }
 
 // past yields, once each, the stored ops of from and their ancestors, in no
@@ -337,7 +300,7 @@ func (l *List) past(from []Hash) iter.Seq[*node] {
 
 // Issue creates, signs and applies an op of the given kind on behalf of s,
 // which must currently be an admin. See [List.IssueWith] for the Person field.
-func (l *List) Issue(s Signer, k OpKind, subject ed25519.PublicKey, r Role, name string) (Op, error) {
+func (l *List) Issue(s CompositeSigner, k OpKind, subject ed25519.PublicKey, r Role, name string) (Op, error) {
 	return l.IssueWith(s, Op{Kind: k, Subject: subject, Role: r, Name: name})
 }
 
@@ -350,12 +313,11 @@ func (l *List) Issue(s Signer, k OpKind, subject ed25519.PublicKey, r Role, name
 // [ErrOutranked] if the subject is senior to s (a senior may only be removed,
 // demoted without a new name, suspended or resumed, and only once it is no
 // longer admin) and [ErrLastAdmin] if s would remove or demote itself while no
-// other admin exists. On a hybrid list ([NewV3]) s must be a [CompositeSigner] ([ErrClassical] otherwise) and the op
-// is of version 3 (§4.11.1): an Add carries tmpl.Key, the subject's ML-DSA-65 key, and any other kind no key; on a
-// classical list it is of version 1. Prev is the whole frontier, or, when it exceeds
+// other admin exists. The op is of version 3 (§4.11.1): an Add
+// carries tmpl.Key, the subject's ML-DSA-65 key, and any other kind no key. Prev is the whole frontier, or, when it exceeds
 // [MaxPrev], the heads covering the issuer's latest grant and the subject's
 // ops, plus the newest other heads that stand.
-func (l *List) IssueWith(s Signer, tmpl Op) (Op, error) {
+func (l *List) IssueWith(s CompositeSigner, tmpl Op) (Op, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.ops) == 0 {
@@ -386,7 +348,7 @@ func (l *List) IssueWith(s Signer, tmpl Op) (Op, error) {
 // would leave it half done, nothing is issued and the error is that of the
 // first refusal ([ErrTooManyOps] for the seal). It is how a person is
 // suspended on all of its devices.
-func (l *List) IssueBatch(s Signer, tmpls []Op) ([]Op, error) {
+func (l *List) IssueBatch(s CompositeSigner, tmpls []Op) ([]Op, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(tmpls) == 0 {
@@ -428,7 +390,7 @@ func (l *List) IssueBatch(s Signer, tmpls []Op) ([]Op, error) {
 // build checks tmpl against the view v and returns it as an op signed by s,
 // with the given parents and Lamport number. seen is the frontier of the ops
 // that v holds, which the departure of an admin is judged on.
-func (l *List) build(v *view, s Signer, tmpl Op, prev []Hash, lamport uint64, seen []Hash) (Op, error) {
+func (l *List) build(v *view, s CompositeSigner, tmpl Op, prev []Hash, lamport uint64, seen []Hash) (Op, error) {
 	if tmpl.Kind == OpGenesis {
 		return Op{}, ErrMalformed
 	}
@@ -458,14 +420,14 @@ func (l *List) build(v *view, s Signer, tmpl Op, prev []Hash, lamport uint64, se
 	if tmpl.Kind == OpRemove {
 		op.Role, op.Person, op.Name = 0, Hash{}, ""
 	}
-	if err := l.shape(&op, s); err != nil {
+	if err := l.shape(&op); err != nil {
 		return Op{}, err
 	}
 	leaves := subj == me && (op.Kind == OpRemove || op.Role != RoleAdmin)
 	if leaves && (!v.otherAdminSeenBy(seen, me) || !v.otherActiveAdmin(me)) {
 		return Op{}, ErrLastAdmin
 	}
-	if err := l.signFor(&op, s); err != nil {
+	if err := op.signV3(s, l.id); err != nil {
 		return Op{}, err
 	}
 	return op, nil

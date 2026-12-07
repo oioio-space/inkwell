@@ -1,12 +1,12 @@
 package p2p_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/oioio-space/inkwell/internal/invite"
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/transport/p2p"
 )
@@ -16,7 +16,7 @@ import (
 // reply not read). The reply arrives, then the connection closes.
 func TestSweepSparesLobbyExchange(t *testing.T) {
 	stranger := func(transport.PeerID) bool { return false }
-	declined := invite.Reply{Kind: invite.ReplyRefused, Reason: invite.ReasonDeclined}.Encode()
+	declined := []byte("declined")
 	for _, side := range []string{"host", "joiner"} {
 		t.Run(side, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -26,11 +26,11 @@ func TestSweepSparesLobbyExchange(t *testing.T) {
 				host.SetOpen(time.Now().Add(time.Hour))
 				joiner.SetOpen(time.Now().Add(time.Hour))
 				read, answer := make(chan struct{}), make(chan struct{})
-				host.HandleLobby(func(context.Context, transport.PeerID, []byte) ([]byte, bool) {
+				host.HandleLobbyV2(lobbyAnswer(func(context.Context, transport.PeerID, []byte) ([]byte, bool) {
 					close(read)
 					<-answer
 					return declined, true
-				})
+				}))
 				s.connect(t, joiner, host)
 				expectUp(t, host, joiner) // the sync session stands, as long before a window ends in a real join
 				type result struct {
@@ -39,7 +39,7 @@ func TestSweepSparesLobbyExchange(t *testing.T) {
 				}
 				got := make(chan result, 1)
 				go func() {
-					b, err := joiner.AskLobby(t.Context(), host.Local(), invite.Request{Kind: invite.KindAsk, Name: "Zoé"}.Encode())
+					b, err := askLobby(t.Context(), joiner, host, []byte("ask"))
 					got <- result{b, err}
 				}()
 				<-read
@@ -52,9 +52,8 @@ func TestSweepSparesLobbyExchange(t *testing.T) {
 				}
 				close(answer)
 				r := <-got
-				rep, err := invite.DecodeReply(r.b)
-				if r.err != nil || err != nil || rep.Kind != invite.ReplyRefused || rep.Reason != invite.ReasonDeclined {
-					t.Fatalf("IV-6 exchange cut: the reply after the %s's window end = %+v, %v, %v; want Declined", side, rep, r.err, err)
+				if r.err != nil || !bytes.Equal(r.b, declined) {
+					t.Fatalf("IV-6 exchange cut: the reply after the %s's window end = %q, %v; want the answer", side, r.b, r.err)
 				}
 				time.Sleep(time.Second)
 				synctest.Wait()
@@ -70,22 +69,22 @@ func TestSweepSparesLobbyExchange(t *testing.T) {
 func TestLobbyContextEndsWithStream(t *testing.T) {
 	a, b := lobbyPair(t, nil)
 	read, ended := make(chan struct{}), make(chan struct{})
-	a.HandleLobby(func(ctx context.Context, _ transport.PeerID, _ []byte) ([]byte, bool) {
+	a.HandleLobbyV2(lobbyAnswer(func(ctx context.Context, _ transport.PeerID, _ []byte) ([]byte, bool) {
 		close(read)
 		<-ctx.Done()
 		close(ended)
 		return nil, false
-	})
+	}))
 	if err := connect(t, b, a); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { _, err := b.AskLobby(ctx, a.Local(), []byte("ask")); done <- err }()
+	go func() { _, err := askLobby(ctx, b, a, []byte("ask")); done <- err }()
 	<-read
 	cancel() // the stranger resets its stream
 	if err := <-done; err == nil {
-		t.Error("AskLobby() after its context ended = nil, want an error")
+		t.Error("askLobby() after its context ended = nil, want an error")
 	}
 	select {
 	case <-ended:
@@ -101,7 +100,7 @@ func TestAllowLetsInThatPeerOnly(t *testing.T) {
 	joiner := loopbackNode(t, 1, p2p.Options{Admit: stranger})
 	host := loopbackNode(t, 2, p2p.Options{})
 	other := loopbackNode(t, 3, p2p.Options{})
-	joiner.HandleLobby(func(context.Context, transport.PeerID, []byte) ([]byte, bool) { return []byte("ok"), true })
+	joiner.HandleLobbyV2(lobbyAnswer(func(context.Context, transport.PeerID, []byte) ([]byte, bool) { return []byte("ok"), true }))
 	joiner.Allow(host.Local(), time.Now().Add(time.Hour))
 	ask := func(from *p2p.Node) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -109,7 +108,7 @@ func TestAllowLetsInThatPeerOnly(t *testing.T) {
 		if err := connect(t, from, joiner); err != nil {
 			return err
 		}
-		_, err := from.AskLobby(ctx, joiner.Local(), nil)
+		_, err := askLobby(ctx, from, joiner, nil)
 		return err
 	}
 	if err := ask(host); err != nil {

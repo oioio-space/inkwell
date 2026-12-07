@@ -9,7 +9,7 @@ import (
 )
 
 // Compile-time proof that the real device satisfies the signer contract.
-var _ trust.Signer = (*identity.Device)(nil)
+var _ trust.CompositeSigner = (*identity.Device)(nil)
 
 func TestDeviceIsTrustSigner(t *testing.T) {
 	root, err := os.OpenRoot(t.TempDir())
@@ -22,15 +22,18 @@ func TestDeviceIsTrustSigner(t *testing.T) {
 		t.Fatalf("LoadOrCreate() = %v", err)
 	}
 
-	genesis, id := trust.Genesis(dev, "book", "automerge:abc")
-	l := trust.New(id)
+	genesis, id, err := trust.GenesisV3(dev, "book", "automerge:abc")
+	if err != nil {
+		t.Fatalf("GenesisV3(device) = %v", err)
+	}
+	l := trust.NewV3(id)
 	if err := l.Apply(genesis); err != nil {
 		t.Fatalf("Apply(device-signed genesis) = %v", err)
 	}
 
-	att, err := trust.NewAttestation(dev, id, "doc", []trust.Hash{{1}}, 1)
+	att, err := trust.NewAttestationV2(dev, id, "doc", []trust.Hash{{1}}, 1)
 	if err != nil {
-		t.Fatalf("NewAttestation(device) = %v", err)
+		t.Fatalf("NewAttestationV2(device) = %v", err)
 	}
 	if err := l.Verify(att); err != nil {
 		t.Errorf("Verify(device-signed attestation) = %v, want nil", err)

@@ -249,10 +249,10 @@ func TestOpenTrustFailsClosedOnAnOrphanedStage(t *testing.T) {
 func TestOpenTrustDoesNotPromoteAStageWithMissingParents(t *testing.T) {
 	admin, a, b := newDevice(t), newDevice(t), newDevice(t)
 	other := newProject(t, admin)
-	if _, err := other.Issue(admin, trust.OpAdd, a.Public(), trust.RoleWriter, "a"); err != nil {
+	if _, err := issueOp(other, admin, trust.OpAdd, a, trust.RoleWriter, "a"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Issue(admin, trust.OpAdd, b.Public(), trust.RoleWriter, "b"); err != nil {
+	if _, err := issueOp(other, admin, trust.OpAdd, b, trust.RoleWriter, "b"); err != nil {
 		t.Fatal(err)
 	}
 	all := other.Since(nil)

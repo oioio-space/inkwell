@@ -14,7 +14,7 @@ import (
 // Every proper prefix of a valid signed object must be rejected, regardless
 // of whether truncation falls in a fixed field, variable field or signature.
 func TestCorpusTruncation(t *testing.T) {
-	for _, file := range []string{"trust.json", "attest.json"} {
+	for _, file := range []string{"hybrid.json", "attest_v2.json"} {
 		data, err := vectors.FS.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -31,7 +31,7 @@ func TestCorpusTruncation(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, v := range corpus.Vectors {
-			if v.Verdict != "accept" || (v.Decoder != "trust_op" && v.Decoder != "attestation") {
+			if v.Verdict != "accept" || (v.Decoder != "trust_op_v3+verify" && v.Decoder != "attestation_v2+verify") {
 				continue
 			}
 			t.Run(v.ID, func(t *testing.T) {
@@ -40,7 +40,7 @@ func TestCorpusTruncation(t *testing.T) {
 					t.Fatal(err)
 				}
 				for n := range b {
-					if v.Decoder == "trust_op" {
+					if v.Decoder == "trust_op_v3+verify" {
 						_, err = trust.Decode(b[:n])
 					} else {
 						_, err = trust.DecodeAttestation(b[:n])

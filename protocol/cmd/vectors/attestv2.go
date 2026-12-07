@@ -113,10 +113,8 @@ func attestV2Vectors(sa, sb signer) (map[string]any, []vector) {
 		av("attv2-wrong-key", "Une attestation « de B » signée sous une autre clé ML-DSA (un faussaire d'Ed25519) : refusée (la clé liée à B, §4.12).",
 			base.signed(kb, kq, "attest", sigalgComposite).encode(), "reject"),
 	}
-	v1, err := trust.NewAttestation(signer{kb.ed}, pid, base.doc, base.heads, base.seq)
-	must(err)
 	vs = append(vs, av("attv2-v1-refused", "La même attestation de B en version 1 (Ed25519 seul) : refusée, une liste hybride n'a que des attestations v2 (§4.12).",
-		trust.EncodeAttestation(v1), "reject"))
+		classicalAttestation(pid, signer{kb.ed}, base.doc, base.heads, base.seq), "reject"))
 	vs = append(vs, av("attv2-sigalg-0", "sigalg 0 (réservé) : refusée.", base.signed(kb, kb, "attest", 0).encode(), "reject"))
 	s1 := base
 	s1.signer, s1.sigalg = kb.pub(), sigalgEd25519

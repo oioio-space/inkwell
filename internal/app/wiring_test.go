@@ -86,20 +86,41 @@ func join(t *testing.T, net *memnet.Network, dev *identity.Device, list *trust.L
 }
 
 // newProject returns the list of a project created by admin.
-func newProject(t *testing.T, admin trust.Signer) *trust.List {
+func newProject(t *testing.T, admin trust.CompositeSigner) *trust.List {
 	t.Helper()
-	g, id := trust.Genesis(admin, "book", "")
-	l := trust.New(id)
+	g, id, err := trust.GenesisV3(admin, "book", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := trust.NewV3(id)
 	if err := l.Apply(g); err != nil {
 		t.Fatal(err)
 	}
 	return l
 }
 
+// issueOp issues, by by, an op of kind k on subject in l; an Add carries the subject's ML-DSA key (spec §4.11.2).
+func issueOp(l *trust.List, by trust.CompositeSigner, k trust.OpKind, subject trust.CompositeSigner, r trust.Role, name string) (trust.Op, error) {
+	return l.IssueWith(by, subjectOp(k, subject, r, name))
+}
+
+// issueW is [issueOp] through a wiring, which signs with its own device.
+func issueW(w *Wiring, k trust.OpKind, subject trust.CompositeSigner, r trust.Role, name string) (trust.Op, error) {
+	return w.IssueWith(subjectOp(k, subject, r, name))
+}
+
+func subjectOp(k trust.OpKind, subject trust.CompositeSigner, r trust.Role, name string) trust.Op {
+	op := trust.Op{Kind: k, Subject: subject.Public(), Role: r, Name: name}
+	if k == trust.OpAdd {
+		op.Key = subject.MLDSAPublicKey()
+	}
+	return op
+}
+
 // fork returns another replica of l.
 func fork(t *testing.T, l *trust.List) *trust.List {
 	t.Helper()
-	f := trust.New(l.Project())
+	f := trust.NewV3(l.Project())
 	if _, err := f.ApplyAll(l.Since(nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +172,7 @@ func TestNonMemberNeverReachesBridge(t *testing.T) {
 		}
 
 		// Once admitted, the same peer gets through.
-		if _, err := a.w.Issue(trust.OpAdd, stranger.Public(), trust.RoleWriter, "x"); err != nil {
+		if _, err := issueW(a.w, trust.OpAdd, stranger, trust.RoleWriter, "x"); err != nil {
 			t.Fatal(err)
 		}
 		if ev := next(t, a.w.Repo()); ev.Kind != transport.PeerUp || ev.Peer != x.Local() {
@@ -174,7 +195,7 @@ func TestRevokeDropsAndRefuses(t *testing.T) {
 		a := join(t, net, devA, listA)
 		b := join(t, net, devB, fork(t, listA))
 		net.Link(a.id, b.id)
-		if _, err := a.w.Issue(trust.OpAdd, devB.Public(), trust.RoleWriter, "b"); err != nil {
+		if _, err := issueW(a.w, trust.OpAdd, devB, trust.RoleWriter, "b"); err != nil {
 			t.Fatal(err)
 		}
 		if ev := next(t, a.w.Repo()); ev.Kind != transport.PeerUp || ev.Peer != b.id {
@@ -188,7 +209,7 @@ func TestRevokeDropsAndRefuses(t *testing.T) {
 			t.Fatalf("A got %v %q, want hello", ev.Kind, ev.Payload)
 		}
 
-		if _, err := a.w.Issue(trust.OpRemove, devB.Public(), 0, ""); err != nil {
+		if _, err := issueW(a.w, trust.OpRemove, devB, 0, ""); err != nil {
 			t.Fatal(err)
 		}
 		if ev := next(t, a.w.Repo()); ev.Kind != transport.PeerDown || ev.Peer != b.id {
@@ -218,7 +239,7 @@ func TestAttestationsBeforeRepoFrames(t *testing.T) {
 		net := memnet.New(1, memnet.Faults{})
 		devA, devB := newDevice(t), newDevice(t)
 		listA := newProject(t, devA)
-		if _, err := listA.Issue(devA, trust.OpAdd, devB.Public(), trust.RoleWriter, "b"); err != nil {
+		if _, err := issueOp(listA, devA, trust.OpAdd, devB, trust.RoleWriter, "b"); err != nil {
 			t.Fatal(err)
 		}
 
@@ -246,7 +267,7 @@ func TestAttestationsBeforeRepoFrames(t *testing.T) {
 		const frames = 50
 		for i := range frames {
 			head := sha256.Sum256([]byte{byte(i)})
-			att, err := trust.NewAttestation(devA, listA.Project(), "doc", []trust.Hash{head}, uint64(i)+1)
+			att, err := trust.NewAttestationV2(devA, listA.Project(), "doc", []trust.Hash{head}, uint64(i)+1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -271,13 +292,13 @@ func TestAttestationsGossip(t *testing.T) {
 		net := memnet.New(1, memnet.Faults{})
 		devA, devB := newDevice(t), newDevice(t)
 		listA := newProject(t, devA)
-		if _, err := listA.Issue(devA, trust.OpAdd, devB.Public(), trust.RoleReader, "b"); err != nil {
+		if _, err := issueOp(listA, devA, trust.OpAdd, devB, trust.RoleReader, "b"); err != nil {
 			t.Fatal(err)
 		}
 		a, b := join(t, net, devA, listA), join(t, net, devB, fork(t, listA))
 		head := []trust.Hash{sha256.Sum256([]byte("h"))}
 		mk := func(seq uint64) trust.Attestation {
-			att, err := trust.NewAttestation(devA, listA.Project(), "doc", head, seq)
+			att, err := trust.NewAttestationV2(devA, listA.Project(), "doc", head, seq)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -293,7 +314,7 @@ func TestAttestationsGossip(t *testing.T) {
 		}
 
 		// A reader's attestation is refused: only writers vouch for changes.
-		bad, err := trust.NewAttestation(devB, listA.Project(), "doc", head, 1)
+		bad, err := trust.NewAttestationV2(devB, listA.Project(), "doc", head, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,7 +334,7 @@ func TestAttestationsGossip(t *testing.T) {
 func TestAllows(t *testing.T) {
 	admin, member, stranger := newDevice(t), newDevice(t), newDevice(t)
 	list := newProject(t, admin)
-	if _, err := list.Issue(admin, trust.OpAdd, member.Public(), trust.RoleReader, "m"); err != nil {
+	if _, err := issueOp(list, admin, trust.OpAdd, member, trust.RoleReader, "m"); err != nil {
 		t.Fatal(err)
 	}
 	adm := NewMembership(list)
@@ -325,7 +346,7 @@ func TestAllows(t *testing.T) {
 	if adm.Allows(id(stranger)) || adm.Allows("not-a-key") {
 		t.Error("Allows(stranger) = true")
 	}
-	if _, err := list.Issue(admin, trust.OpRemove, member.Public(), 0, ""); err != nil {
+	if _, err := issueOp(list, admin, trust.OpRemove, member, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	if adm.Allows(id(member)) {
@@ -338,7 +359,7 @@ func TestSwitchProject(t *testing.T) {
 		net := memnet.New(1, memnet.Faults{})
 		me, old, other := newDevice(t), newDevice(t), newDevice(t)
 		oldList := newProject(t, old)
-		if _, err := oldList.Issue(old, trust.OpAdd, me.Public(), trust.RoleWriter, "me"); err != nil {
+		if _, err := issueOp(oldList, old, trust.OpAdd, me, trust.RoleWriter, "me"); err != nil {
 			t.Fatal(err)
 		}
 		a := join(t, net, me, fork(t, oldList))
@@ -351,7 +372,7 @@ func TestSwitchProject(t *testing.T) {
 		// The other project, which me joins, is administered by a device that is
 		// already connected but not yet a member for me.
 		newList := newProject(t, other)
-		if _, err := newList.Issue(other, trust.OpAdd, me.Public(), trust.RoleReader, "me"); err != nil {
+		if _, err := issueOp(newList, other, trust.OpAdd, me, trust.RoleReader, "me"); err != nil {
 			t.Fatal(err)
 		}
 		x := join(t, net, other, newList)
@@ -395,7 +416,7 @@ func TestAdoptProjectNeverWritesTheOldProjectInTheNewStore(t *testing.T) {
 		t.Cleanup(func() { _ = st.close() })
 		a := join(t, net, me, oldList, WiringOptions{Save: st.save})
 		newList := newProject(t, other)
-		if _, err := newList.Issue(other, trust.OpAdd, me.Public(), trust.RoleAdmin, "me"); err != nil {
+		if _, err := issueOp(newList, other, trust.OpAdd, me, trust.RoleAdmin, "me"); err != nil {
 			t.Fatal(err)
 		}
 
@@ -404,7 +425,7 @@ func TestAdoptProjectNeverWritesTheOldProjectInTheNewStore(t *testing.T) {
 		persist := func() error {
 			// Queued behind this command: it cannot run before the switch.
 			wg.Go(func() {
-				if _, err := a.w.Issue(trust.OpAdd, newDevice(t).Public(), trust.RoleReader, "x"); err != nil {
+				if _, err := issueW(a.w, trust.OpAdd, newDevice(t), trust.RoleReader, "x"); err != nil {
 					t.Error(err)
 				}
 			})
@@ -491,7 +512,7 @@ func TestMemberGateDrainsQueuedFrames(t *testing.T) {
 				net := memnet.New(1, memnet.Faults{})
 				admin, dev := newDevice(t), newDevice(t)
 				a := join(t, net, admin, newProject(t, admin))
-				if _, err := a.w.Issue(trust.OpAdd, dev.Public(), trust.RoleWriter, "member"); err != nil {
+				if _, err := issueW(a.w, trust.OpAdd, dev, trust.RoleWriter, "member"); err != nil {
 					t.Fatal(err)
 				}
 				x := net.Join(p2p.IDFromKey(dev.Public()))
@@ -501,7 +522,7 @@ func TestMemberGateDrainsQueuedFrames(t *testing.T) {
 					t.Fatal(err)
 				}
 				synctest.Wait() // the bridge has not consumed the queued frame
-				if _, err := a.w.Issue(kind, dev.Public(), 0, ""); err != nil {
+				if _, err := issueW(a.w, kind, dev, 0, ""); err != nil {
 					t.Fatal(err)
 				}
 				if ev := next(t, a.w.Repo()); ev.Kind != transport.PeerDown {
@@ -534,7 +555,7 @@ func TestMemberGateStrangerFlood(t *testing.T) {
 		dev := newDevice(t)
 		x := net.Join(p2p.IDFromKey(dev.Public()))
 		net.Link(a.id, x.Local())
-		if _, err := a.w.Issue(trust.OpAdd, dev.Public(), trust.RoleWriter, "member"); err != nil {
+		if _, err := issueW(a.w, trust.OpAdd, dev, trust.RoleWriter, "member"); err != nil {
 			t.Fatal(err)
 		}
 		if ev := next(t, a.w.Repo()); ev.Kind != transport.PeerUp || ev.Peer != x.Local() {
@@ -598,7 +619,7 @@ func TestTrustSaveRetriesInOrder(t *testing.T) {
 		}})
 		if err := a.w.do(func() {
 			for _, member := range members {
-				if _, issueErr = list.Issue(dev, trust.OpAdd, member.Public(), trust.RoleWriter, "member"); issueErr != nil {
+				if _, issueErr = issueOp(list, dev, trust.OpAdd, member, trust.RoleWriter, "member"); issueErr != nil {
 					return
 				}
 			}
@@ -638,7 +659,7 @@ func TestTrustSaveWarningsAreBounded(t *testing.T) {
 			return nil
 		}})
 		if err := a.w.do(func() {
-			if _, err := list.Issue(dev, trust.OpAdd, newDevice(t).Public(), trust.RoleWriter, "member"); err != nil {
+			if _, err := issueOp(list, dev, trust.OpAdd, newDevice(t), trust.RoleWriter, "member"); err != nil {
 				t.Error(err)
 			}
 			a.w.afterChange()

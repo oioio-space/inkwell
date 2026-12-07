@@ -115,12 +115,15 @@ func newJoinCase(t *testing.T, title, root string) *joinCase {
 	}
 	t.Cleanup(func() { _ = st.close() })
 	c.st, c.oldID = st, old.Project()
-	g, id := trust.Genesis(c.host, "Roman", root)
-	list := trust.New(id)
+	g, id, err := trust.GenesisV3(c.host, "Roman", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := trust.NewV3(id)
 	if err := list.Apply(g); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := list.Issue(c.host, trust.OpAdd, c.joiner.Public(), trust.RoleWriter, "Bob"); err != nil {
+	if _, err := issueOp(list, c.host, trust.OpAdd, c.joiner, trust.RoleWriter, "Bob"); err != nil {
 		t.Fatal(err)
 	}
 	c.newID = id

@@ -1571,9 +1571,9 @@ Ask that a person of the project answers while the host is visible.
   admits, but spares one whose exchange is under way (`PostSweep`; IV-6).
 - **Faults, never fair.** `j`'s circuit closes `MaxLoss` times, for any cause (`CircuitClose`). The host restarts
   `MaxRestart` times (`HostRestart`): tickets, records, window and handlers are lost, members are durable. The ticket
-  expires (`TicketExpire`). Other admins add ops to the list (`Grow`, `MaxGrow`, never fair; review C1): its size, the
-  ops signed here plus those, is measured against the Welcome's `room` (0 to 2 ops, chosen at the start), so an
-  admission may not fit (`FitsOne`), and a member's Welcome may outgrow the bound after the admission (`FitsNow`).
+  expires (`TicketExpire`). (Until PQ1d2c2b the model also let other admins grow the list against the 1.0.0
+  Welcome's 262 144 bytes, with a `TooLarge` refusal; the 2.0.0 Welcome has no size refusal, §8.2.1, so `Grow`, `room`
+  and `TooLarge` are gone.)
 - **Re-invitations (2026-11-29, SHEET-MU).** A person may invite the member `j` again (`HostReinvite`, never fair), up
   to `MaxReinvite` times, while fewer than `MaxOpen` tickets are open: the host's ticket table is bounded
   (`maxTickets`, 16 in the code). `j` holds every text it was given and presents any of them (`pres`, chosen at
@@ -1589,8 +1589,8 @@ the stream; a person's accept that lands inside the detection latency is a lost-
 Fairness: weak fairness on every action of `j` and on the host's handlers, timers and windows (time passes). A
 person's answer, `x`, the faults and the ticket's expiry have none.
 
-Rule operators (overridden by the mutants): `MemberSized` (a member's Welcome is bounded too), `View(d, s)` (the decision reads the state under the lock), `Idem(d, s)`,
-`MemberAskServed(d)`, `RetryOnLoss`, `Supersedes`, `DecisionBounded`, `SizeFirst`, `TakeAtSign`, `WindowDeclines`,
+Rule operators (overridden by the mutants): `View(d, s)` (the decision reads the state under the lock), `Idem(d, s)`,
+`MemberAskServed(d)`, `RetryOnLoss`, `Supersedes`, `DecisionBounded`, `TakeAtSign`, `WindowDeclines`,
 `StreamWithdraws`, `JWinMayEnd`, `JSpares`, `HostSpares`, `DeadlineBeforeAnswer(s)`, `GiveUpOK`, `AskTimerOn`,
 `MemberSpends` (a member's Redeem answered with the Welcome spends the open ticket it presents).
 
@@ -1602,10 +1602,10 @@ Rule operators (overridden by the mutants): `MemberSized` (a member's Welcome is
 | `RefusalChangesNothing` (S4, IV-3) | a refusal goes with no signature and no consumed ticket |
 | `NoLateAccept` (S5, IV-4) | a person's accept never applies to an Ask whose window or stream had ended |
 | `HeardNotClosed` (S6, IV-6, IV-7) | with no fault, a request the host received ends with its reply, never « connection closed » (defect 2) |
-| `NoGhost` (S7, IV-3, IV-5) | the joiner never ends without the project once the host signed it in (TooLarge excepted: the list outgrew the Welcome, the residual of §8.2.6) |
-| `WelcomeFits` (S8, IV-2, IV-3; review C1) | no Welcome over 262 144 bytes is ever sent, a member's included |
+| `NoGhost` (S7, IV-3, IV-5) | the joiner never ends without the project once the host signed it in |
+| S8 | retired 2026-12-07 (PQ1d2c2b): the 2.0.0 Welcome has no size refusal |
 | `ServedSpent` (S9, IV-2, §8.2.1; SHEET-MU) | a ticket a Redeem was answered with the Welcome for is spent, a member's included: an invitation serves once, and a ticket that served never holds a place of the host's bounded table |
-| `CommittedJoins` (L1, IV-2, IV-5) | once the host signed `j`'s admission, `j` ends with the project, whatever was lost (defect 1, NS8), or with TooLarge if the list outgrew the Welcome |
+| `CommittedJoins` (L1, IV-2, IV-5) | once the host signed `j`'s admission, `j` ends with the project, whatever was lost (defect 1, NS8) |
 | `JoinEnds` (L2, IV-5) | every join ends |
 | `AskEnds` (L3, IV-4) | every Ask ends |
 
@@ -1613,9 +1613,9 @@ Rule operators (overridden by the mutants): `MemberSized` (a member's Welcome is
 
 | Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-11-28, `heavy.sh`) |
 |---|---|---|---|
-| `InvitationRedeem.cfg` | `IV1Redeem` | Redeem; `j` and `x` hold the ticket; 2 streams each; one circuit loss, one restart, one signature failure, one outside growth of the list, room 0 to 2, the ticket may expire; `MaxTries` 3; S1-S8, L1-L3 | **exhaustive, no error**: 281,330 states, 86,848 distinct, depth 22, liveness included, 19 s |
+| `InvitationRedeem.cfg` | `IV1Redeem` | Redeem; `j` and `x` hold the ticket; 2 streams each; one circuit loss, one restart, one signature failure, the ticket may expire; `MaxTries` 3; S1-S7, S9, L1-L3 | **exhaustive, no error**: 281,330 states, 86,848 distinct, depth 22, liveness included, 19 s |
 | `InvitationAsk.cfg` | `IV1Ask` | Ask; `x` asks too; the same faults, the window ends at any moment | **exhaustive, no error**: 151,531 states, 37,134 distinct, depth 23, liveness included, 10 s |
-| `InvitationReinvite.cfg` | `IV1Reinvite` | Redeem with re-invitations (2026-11-29): `j` signed in by the first ticket, one circuit loss, two re-invitations of `j` with at most one open ticket, room 1 and one outside growth (a member's TooLarge), `x` with the first ticket's text; no restart nor signature failure (`IV1Redeem` has them); S1-S9, L1-L3 | **exhaustive, no error**: 166,281 states, 49,434 distinct, depth 23, liveness included, 11 s (2026-11-29) |
+| `InvitationReinvite.cfg` | `IV1Reinvite` | Redeem with re-invitations (2026-11-29): `j` signed in by the first ticket, one circuit loss, two re-invitations of `j` with at most one open ticket, `x` with the first ticket's text; no restart nor signature failure (`IV1Redeem` has them); S1-S9, L1-L3 | **exhaustive, no error**: 166,281 states, 49,434 distinct, depth 23, liveness included, 11 s (2026-11-29) |
 
 Checked once and not kept in the suite (2026-11-28, after review C1): the same two flows with two circuit losses, two
 requests of `x` and `MaxTries` 4. Redeem: 5,703,226 states, 1,369,543 distinct, depth 29, 6 min 5 s, no error. Ask:
@@ -1630,7 +1630,6 @@ would cost about 14 min of a GitHub shard (5.5 times the rest of the family) for
 | `IV1NoRetry` (MI3, IV-5 off, today's app: `enter` drops the host at the first error) | `RetryOnLoss <- Off` | `CommittedJoins` (Redeem, 12) |
 | `IV1NoLock` (MI4, IV-3's lock off: the decision acts on what its handler read earlier) | `View <- ViewSnapshot` | `OneTicketOneDevice` (Redeem, 7: `j` and `x` both admitted by one ticket) |
 | `IV1NoLockSame` (MI4 with MI16) | `View <- ViewSnapshot`, `Supersedes <- Off` | `AddOnce` (Redeem, 10: two handlers of `j` both sign) |
-| `IV1SignBeforeSize` (MI5, review finding 1, today's `admit`) | `SizeFirst <- Off` | `RefusalChangesNothing` (Redeem, 4) |
 | `IV1TakeFirst` (MI6, today's `redeem`: `take`, then `Issue`) | `TakeAtSign <- Off` | `RefusalChangesNothing` (Redeem, 4: Failed with the ticket consumed) |
 | `IV1WindowKeepsAsk` (MI7, review finding 2, today's natural end of the window) | `WindowDeclines <- Off` | `NoLateAccept` (Ask, 5) |
 | `IV1StreamKeepsAsk` (MI8, review finding 2: the handler's context is the node's, not the stream's) | `StreamWithdraws <- Off` | `NoLateAccept` (Ask, 5) |
@@ -1644,9 +1643,7 @@ would cost about 14 min of a GitHub shard (5.5 times the rest of the family) for
 | `IV1NoSupersede` (MI16) | `Supersedes <- Off` | `NoGhost` (Redeem, 11: the retry is refused Failed, then the older handler of the dead stream signs) |
 | `IV1SlowDecision` (MI17, `D_dec` off) | `DecisionBounded <- On` | `NoGhost` (Ask, 9: `j` gives up while the accepted Ask is still being decided) |
 | `IV1AnySecret` (MI18, IV-1 off: a used secret admits again) | `View <- ViewAnyTicket` | `AddJustified` (Redeem, 7) |
-| `IV1MemberNoSize` (MI19, review C1: a member's Welcome without the size check) | `MemberSized <- Off` | `WelcomeFits` (Redeem, 11: `j` signed in, its Welcome lost, the list grows, the retry would send an oversize Welcome) |
 | `IV1MemberKeeps` (MI20, IV-2 before 2026-11-29: a member's Welcome « without touching tickets »; SHEET-MU) | `MemberSpends <- Off` | `ServedSpent` (Reinvite, 11: `j` signed in, its Welcome lost, `j` re-invited, its retry presents the re-invitation and gets the Welcome, the ticket stays open and fills the table) |
-| `IV1MemberSpendsRefused` (MI21, IV-2's « a refusal leaves the ticket » off) | `MemberSpends <- On` | `RefusalChangesNothing` (Reinvite, 12: the list outgrew the Welcome, the member's TooLarge spends the ticket) |
 | `IV1WitnessLostWelcome` (witness) | — | `NoLostWelcome`: a Welcome to `j` is lost after the host signed (L1 is not vacuous) |
 | `IV1WitnessRecovered` (witness) | — | `NoRecovered`: `j` joins after a lost Welcome (Redeem) |
 | `IV1WitnessRecoveredAsk` (witness) | — | `NoRecovered`: the same for Ask |
@@ -1654,9 +1651,7 @@ would cost about 14 min of a GitHub shard (5.5 times the rest of the family) for
 | `IV1WitnessReplayRefused` (witness) | — | `NoReplayRefused`: `x` replays the consumed secret and is refused Invalid |
 | `IV1WitnessDeclined` (witness) | — | `NoDeclined`: nobody accepts and `j` reads Declined (S6 is not vacuous) |
 | `IV1WitnessSpared` (witness) | — | `NoSpared`: the host's window ends while `j`'s exchange is under way |
-| `IV1WitnessTooLarge` (witness) | — | `NoTooLarge`: the Welcome would not fit and `j` reads TooLarge |
 | `IV1WitnessFailedKept` (witness) | — | `NoFailedKept`: the signature fails, `j` reads Failed and the ticket stays outstanding |
-| `IV1WitnessMemberTooLarge` (witness) | — | `NoMemberTooLarge`: the list outgrew the Welcome after `j`'s admission and `j`'s retry reads TooLarge (C1's residual is reached) |
 | `IV1WitnessMemberServed` (witness) | — | `NoMemberServed`: a member presents an open re-invitation and its Welcome spends it (Reinvite, 11: the case MI20 breaks is reached) |
 | `IV1WitnessInviteAfterSpend` (witness) | — | `NoInviteAfterSpend`: with the table full, a member's Welcome spends the open ticket and a person invites again (Reinvite, 12: the place is given back) |
 
@@ -1675,8 +1670,7 @@ Welcome answers (spec §8.2.1); the model gained the re-invitations, `ServedSpen
 two witnesses. Thirty-seven runs: 3 sound, 22 mutants, 12 witnesses, 101 s here without the cache (2026-11-29,
 `heavy.sh`), about 3 min hosted at CI2's ratio of 1.8, so TLA shard 2/3's cold peak stays about 19.5 min of its 45.
 
-The review (C1) made a member's Welcome bounded. The first fix, a room of at most one op, let IV-3's size check refuse
-every second admission, and MI4 and MI18 then passed. The room now goes to 2, and both are caught again.
+(Review C1's size bound on the 1.0.0 Welcome, and the room it needed, left the model with PQ1d2c2b.)
 
 Not covered: Hello (no state), the person-ticket's check (the joiner's verification, `protocol/invite` tests), the
 rate rule IV-8 (a time bound, Go tests), a stranger presenting a re-invitation (a second ticket admitting a second

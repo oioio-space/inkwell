@@ -37,34 +37,6 @@ func benchDevice(tb testing.TB) *identity.Device {
 	return dev
 }
 
-// classicalOps is hybridOps for a classical (version 1) list: today's open, the reference PERF-START must not lose to.
-func classicalOps(tb testing.TB, n int) []trust.Op {
-	tb.Helper()
-	admin := benchDevice(tb)
-	g, id := trust.Genesis(admin, "Mon livre", "")
-	l := trust.New(id)
-	if err := l.Apply(g); err != nil {
-		tb.Fatal(err)
-	}
-	others := make([]*identity.Device, 8)
-	in := make([]bool, len(others))
-	for i := range others {
-		others[i] = benchDevice(tb)
-	}
-	for i := 0; l.Len() < n; i++ {
-		j := i % len(others)
-		kind, role := trust.OpAdd, trust.RoleWriter
-		if in[j] {
-			kind, role = trust.OpRemove, 0
-		}
-		in[j] = !in[j]
-		if _, err := l.Issue(admin, kind, others[j].Public(), role, "device"); err != nil {
-			tb.Fatalf("op %d: %v", l.Len(), err)
-		}
-	}
-	return l.Since(nil)
-}
-
 // hybridOps returns the ops, genesis first, of a hybrid list of n ops that a fresh device administers: it admits and
 // removes eight other devices in turn, each op on the whole frontier.
 func hybridOps(tb testing.TB, n int) []trust.Op {
@@ -161,8 +133,8 @@ func TestOpenHybridRejectsBadStoredSignature(t *testing.T) {
 		t.Fatalf("openTrust(intact hybrid store) = %v", err)
 	}
 	t.Cleanup(func() { _ = st.close() })
-	if !trust.Hybrid(list) || list.Len() != len(ops) {
-		t.Fatalf("intact store: hybrid %v with %d ops, want hybrid with %d", trust.Hybrid(list), list.Len(), len(ops))
+	if list.Len() != len(ops) {
+		t.Fatalf("intact store: %d ops, want %d", list.Len(), len(ops))
 	}
 }
 
@@ -174,7 +146,7 @@ func TestWiringPeerOpVerifiedBeforeSave(t *testing.T) {
 		net := memnet.New(1, memnet.Faults{})
 		admin, me := newDevice(t), newDevice(t)
 		list := newProject(t, admin)
-		if _, err := list.Issue(admin, trust.OpAdd, me.Public(), trust.RoleWriter, "me"); err != nil {
+		if _, err := issueOp(list, admin, trust.OpAdd, me, trust.RoleWriter, "me"); err != nil {
 			t.Fatal(err)
 		}
 		var saved []trust.Op
@@ -184,14 +156,15 @@ func TestWiringPeerOpVerifiedBeforeSave(t *testing.T) {
 		next(t, a.w.Repo()) // PeerUp of the admin: the link is established.
 
 		issue := func(name string) trust.Op {
-			o, err := fork(t, list).Issue(admin, trust.OpAdd, newDevice(t).Public(), trust.RoleReader, name)
+			o, err := issueOp(fork(t, list), admin, trust.OpAdd, newDevice(t), trust.RoleReader, name)
 			if err != nil {
 				t.Fatal(err)
 			}
 			return o
 		}
 		good, bad := issue("good"), issue("bad")
-		bad.Sig[0] ^= 1
+		bad.CompositeSig = slices.Clone(bad.CompositeSig)
+		bad.CompositeSig[0] ^= 1
 		s := trust.NewSync[transport.PeerID](fork(t, list))
 		s.OnPeerUp(a.id)
 		for _, m := range s.Broadcast(bad, good) {
@@ -215,8 +188,6 @@ func TestWiringPeerOpVerifiedBeforeSave(t *testing.T) {
 //   - Sequential is today's open written out (readAll, then ApplyAll on a fresh list): the baseline, runnable before
 //     and after PQ1d2c1, the control that moves with the machine's load.
 //   - Open is the application's open (openTrust): the one PQ1d2c1 speeds up.
-//   - Classical is the same open of a classical list of 1024 ops: what PERF-START has today and PQ1d2c2's switch
-//     must not make slower (ADR 0038, paired comparison).
 func BenchmarkOpenHybrid1024(b *testing.B) {
 	// Built on first use: the gate runs one sub-benchmark per invocation, in rotated order.
 	hybrid := sync.OnceValues(func() ([]trust.Op, *project.Project) {
@@ -269,5 +240,4 @@ func BenchmarkOpenHybrid1024(b *testing.B) {
 		ops, p := hybrid()
 		open(p, len(ops))(b)
 	})
-	b.Run("Classical", func(b *testing.B) { open(storedProject(b, classicalOps(b, 1024)), 1024)(b) })
 }

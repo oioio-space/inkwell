@@ -137,9 +137,6 @@ func TestWelcomeV2RoundTrip(t *testing.T) {
 	if _, err := invite.NewWelcomeV2(trust.NewV3(pid)); !errors.Is(err, invite.ErrMalformed) {
 		t.Errorf("NewWelcomeV2(empty list) = %v, want ErrMalformed", err)
 	}
-	if _, err := invite.NewWelcomeV2(newProject(t).list); !errors.Is(err, invite.ErrMalformed) {
-		t.Errorf("NewWelcomeV2(classical list) = %v, want ErrMalformed", err)
-	}
 }
 
 var errFull = errors.New("writer full")

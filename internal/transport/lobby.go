@@ -6,13 +6,12 @@ import (
 	"time"
 )
 
-// LobbyVersion is a version of the lobby protocol, by which a device that is not a member yet is let in: 1 is
-// /inkwell/lobby/1.0.0 (spec §8.2), 2 is /inkwell/lobby/2.0.0, the lobby of hybrid lists (spec §8.9).
+// LobbyVersion is a version of the lobby protocol, by which a device that is not a member yet is let in: 2 is
+// /inkwell/lobby/2.0.0 (spec §8.9), the only one.
 type LobbyVersion uint8
 
 // The lobby versions.
 const (
-	LobbyV1 LobbyVersion = 1
 	LobbyV2 LobbyVersion = 2
 )
 
@@ -26,7 +25,7 @@ type LobbyStream interface {
 	SetWriteDeadline(t time.Time) error
 }
 
-// LobbyReply is the host's side of a lobby stream of version 2, once its request is read: the answer is written in
+// LobbyReply is the host's side of a lobby stream, once its request is read: the answer is written in
 // pieces, each under the deadline the host sets (spec §8.9.5).
 type LobbyReply interface {
 	io.Writer

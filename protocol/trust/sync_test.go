@@ -29,7 +29,7 @@ func TestSyncOutOfOrderIsNotAPeerError(t *testing.T) {
 	ops := src.Since(nil) // genesis, then the Add of b.
 	mustIssue(t, src, b, OpAdd, newSigner(3), RoleWriter)
 	last := src.Since([]Hash{ops[1].Hash()})
-	s := NewSync[transport.PeerID](New(src.Project()))
+	s := NewSync[transport.PeerID](NewV3(src.Project()))
 	for _, m := range chunk("p", last) { // b's op before b's grant: unknown author.
 		if _, err := s.OnMessage("p", m.Data); err != nil {
 			t.Errorf("OnMessage(op of an unknown author) = %v, want nil", err)
@@ -50,7 +50,7 @@ func TestSyncChunksLargeBatches(t *testing.T) {
 	if len(msgs) < 2 {
 		t.Fatalf("chunk produced %d messages, want several", len(msgs))
 	}
-	peer := NewSync[transport.PeerID](New(l.Project()))
+	peer := NewSync[transport.PeerID](NewV3(l.Project()))
 	for _, m := range msgs {
 		if len(m.Data) > MaxMessage {
 			t.Fatalf("message of %d bytes exceeds MaxMessage", len(m.Data))
@@ -79,10 +79,10 @@ func TestSyncNoAnnounceStorm(t *testing.T) {
 	mustIssue(t, la, a, OpAdd, b, RoleAdmin)
 	lb := fork(t, la)
 	for i := range 3 {
-		if _, err := la.Issue(a, OpAdd, key(50, i).Public(), RoleReader, ""); err != nil {
+		if _, err := issueT(la, a, OpAdd, key(50, i).Public(), RoleReader, ""); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := lb.Issue(b, OpAdd, key(51, i).Public(), RoleWriter, ""); err != nil {
+		if _, err := issueT(lb, b, OpAdd, key(51, i).Public(), RoleWriter, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

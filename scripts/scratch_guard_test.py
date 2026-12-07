@@ -37,7 +37,9 @@ PY_JAVA = re.compile(r'["\']java["\']((?:\s*,\s*f?["\'][^"\']*["\'])*?)\s*,\s*["
 def tracked(*patterns):
     out = subprocess.run(["git", "ls-files", "-z", "--", *patterns], cwd=ROOT, check=True,
                          capture_output=True).stdout
-    return [ROOT / name for name in out.decode().split("\0") if name]
+    # The index still lists a file deleted in the working tree until the deletion is staged; such a file creates
+    # nothing, and reading it would fail.
+    return [ROOT / name for name in out.decode().split("\0") if name and (ROOT / name).exists()]
 
 
 def python_offences(source, name="<test>"):

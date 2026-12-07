@@ -48,11 +48,8 @@ func (a Attestation) validateV2() error {
 // (0 or 1: malformed; unassigned: [ErrUnknownSigalg]), then the fields, each announced length bounded by the bytes
 // left before any allocation, nothing extra.
 func decodeAttestationV2(b []byte) (Attestation, error) {
-	if len(b) > MaxAttestationV2Size {
-		return Attestation{}, fmt.Errorf("%w: too large", ErrMalformed)
-	}
-	if len(b) < 2 || b[0] != attestV2Version {
-		return Attestation{}, fmt.Errorf("%w: not an attestation of version 2", ErrMalformed)
+	if len(b) < 2 { // the version is gated by DecodeAttestation
+		return Attestation{}, fmt.Errorf("%w: truncated", ErrMalformed)
 	}
 	switch {
 	case b[1] == 0 || b[1] == sig.SigalgEd25519:
@@ -101,8 +98,8 @@ func (l *List) verifyV2(a Attestation) error {
 }
 
 // NewAttestationV2 signs the heads of doc as the writer s, in version 2 (§4.12): sigalg 2 and a composite signature in
-// domain attest over the body, as a hybrid list verifies it. The heads are sorted and deduplicated as in
-// [NewAttestation]; the fields are validated before anything is signed.
+// domain attest over the body, as a hybrid list verifies it. The heads are sorted and deduplicated as for
+// a list's other objects; the fields are validated before anything is signed.
 func NewAttestationV2(s CompositeSigner, project ProjectID, doc string, heads []Hash, seq uint64) (Attestation, error) {
 	hs := slices.Clone(heads)
 	slices.SortFunc(hs, cmpHash)

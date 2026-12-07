@@ -21,7 +21,7 @@ import (
 
 // TestJoinerV2RefusesOversizedReply (§8.9.1): a one-object reply over MaxReply is a malformed answer, not a truncated valid reply.
 func TestJoinerV2RefusesOversizedReply(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	bob := testDevice(t)
 	d := &direct{host: p.host, from: peerOf(bob), proven: bob.MLDSAPublicKey(), clock: p.clock}
 	d.serve = func(_ context.Context, _ transport.PeerID, _, _ []byte, w transport.LobbyReply) bool {
@@ -44,7 +44,7 @@ func (p *project) serveV2(ctx context.Context, dev *identity.Device, proven, req
 // TestHostV2BindsProvenKey (§8.9.2): a request whose key is not the link's proven key, or a member whose link is not
 // proven under its bound key, is reset without reply, and nothing changes; otherwise the Add carries the proven key.
 func TestHostV2BindsProvenKey(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	bob, eve := testDevice(t), testDevice(t)
 	bobKey, eveKey := bob.MLDSAPublicKey(), eve.MLDSAPublicKey()
 	tk, err := p.host.Invite(trust.RoleWriter, nil)
@@ -91,7 +91,7 @@ func TestHostV2BindsProvenKey(t *testing.T) {
 // TestHostV2StreamsWelcome (§8.9.1, §8.9.5 « Mémoire »): the Welcome is the header, then one op per write, each of at
 // most 2 + 16 384 bytes, genesis first in causal order; the joiner's reader accepts it.
 func TestHostV2StreamsWelcome(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	for range 3 {
 		p.member(t, testDevice(t))
 	}
@@ -132,12 +132,12 @@ func TestHostV2StreamsWelcome(t *testing.T) {
 // at the start, holds them (exactly B / total of them), then reset until r refills total; a Welcome cut midway gives
 // back its unwritten bytes; an admission's Welcome is not charged; concurrent requests never overdraw the bucket.
 func TestHostV2MemberBudget(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	bob := testDevice(t)
 	p.member(t, bob)
 	ask := func(dev *identity.Device, failAt int) bool {
 		w := &answerLog{failAt: failAt}
-		return p.host.ServeV2(t.Context(), peerOf(dev), dev.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.AnyTicket{}, dev.MLDSAPublicKey()), w)
+		return p.host.ServeV2(t.Context(), peerOf(dev), dev.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.Ticket{}, dev.MLDSAPublicKey()), w)
 	}
 	welcome := func() int {
 		w, err := pinvite.NewWelcomeV2(p.list)
@@ -175,7 +175,7 @@ func TestHostV2MemberBudget(t *testing.T) {
 		t.Error("a cut Welcome did not give back its unwritten bytes")
 	}
 	// On a fresh full bucket, cutting after the header and first op must leave exactly B-written bytes.
-	q := hybridProject(t)
+	q := newProject(t)
 	cutMember := testDevice(t)
 	q.member(t, cutMember)
 	qw, err := pinvite.NewWelcomeV2(q.list)
@@ -184,7 +184,7 @@ func TestHostV2MemberBudget(t *testing.T) {
 	}
 	total = qw.Total()
 	cut := &answerLog{failAt: 2}
-	if q.host.ServeV2(t.Context(), peerOf(cutMember), cutMember.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.AnyTicket{}, cutMember.MLDSAPublicKey()), cut) {
+	if q.host.ServeV2(t.Context(), peerOf(cutMember), cutMember.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.Ticket{}, cutMember.MLDSAPublicKey()), cut) {
 		t.Fatal("an interrupted Welcome reported an answer")
 	}
 	if len(cut.writes) != 2 {
@@ -195,7 +195,7 @@ func TestHostV2MemberBudget(t *testing.T) {
 	servedAfterCut := 0
 	for {
 		w := &answerLog{}
-		if !q.host.ServeV2(t.Context(), peerOf(cutMember), cutMember.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.AnyTicket{}, cutMember.MLDSAPublicKey()), w) {
+		if !q.host.ServeV2(t.Context(), peerOf(cutMember), cutMember.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.Ticket{}, cutMember.MLDSAPublicKey()), w) {
 			break
 		}
 		servedAfterCut++
@@ -207,7 +207,7 @@ func TestHostV2MemberBudget(t *testing.T) {
 	if remainder > 0 {
 		q.clock.Advance(refill(total - remainder))
 		w := &answerLog{}
-		if !q.host.ServeV2(t.Context(), peerOf(cutMember), cutMember.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.AnyTicket{}, cutMember.MLDSAPublicKey()), w) {
+		if !q.host.ServeV2(t.Context(), peerOf(cutMember), cutMember.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.Ticket{}, cutMember.MLDSAPublicKey()), w) {
 			t.Errorf("refilling %d bytes to the exact next-Welcome threshold did not serve it", total-remainder)
 		}
 	}
@@ -245,7 +245,7 @@ func TestHostV2MemberBudget(t *testing.T) {
 // TestHostV2CutsStalledReader (§8.9.5): a joiner that stops reading is cut at WelcomeDeadline: D_obj after the last
 // whole object, renewed by each object, and within the body's total; the stream is reset.
 func TestHostV2CutsStalledReader(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	for range 5 {
 		p.member(t, testDevice(t))
 	}
@@ -254,7 +254,7 @@ func TestHostV2CutsStalledReader(t *testing.T) {
 	pp := &pipe{clock: p.clock, capacity: 8 << 10}
 	res := make(chan bool, 1)
 	go func() {
-		res <- p.host.ServeV2(t.Context(), peerOf(bob), bob.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.AnyTicket{}, bob.MLDSAPublicKey()), hostEnd{pp})
+		res <- p.host.ServeV2(t.Context(), peerOf(bob), bob.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.Ticket{}, bob.MLDSAPublicKey()), hostEnd{pp})
 	}()
 	defer pp.end(true)
 	settle := func() { // the host has written what fits
@@ -321,7 +321,7 @@ func welcomeBytes(t *testing.T, l *trust.List) []byte {
 // ends the request at once with « invitation non valable » (ErrBadProject, not a transport failure: no IV-5 retry),
 // the stream reset, nothing held.
 func TestJoinerV2StopsAtRefusedObject(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	bob, eve := testDevice(t), testDevice(t)
 	tk, err := p.host.Invite(trust.RoleWriter, nil)
 	if err != nil {
@@ -334,9 +334,9 @@ func TestJoinerV2StopsAtRefusedObject(t *testing.T) {
 	bad = append(bad, g...)
 	bad = binary.BigEndian.AppendUint16(bad, 100)
 	bad = append(bad, make([]byte, 100)...)
-	other := hybridProject(t)
+	other := newProject(t)
 	other.member(t, bob)
-	wrongKey := hybridProject(t)
+	wrongKey := newProject(t)
 	if _, err := wrongKey.list.IssueWith(wrongKey.admin, trust.Op{Kind: trust.OpAdd, Subject: bob.Public(), Role: trust.RoleWriter, Name: "b", Key: eve.MLDSAPublicKey()}); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestJoinerV2StopsAtRefusedObject(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		body   []byte
-		ticket invite.AnyTicket
+		ticket invite.Ticket
 	}{
 		{"a-bad-op", bad, tk},
 		{"another-project", welcomeBytes(t, other.list), tk},
@@ -374,7 +374,7 @@ func TestJoinerV2StopsAtRefusedObject(t *testing.T) {
 // TestJoinerV2CutsStalledHost (§8.9.5, JoinEnds): a host idle past D_obj, or past the body's total, is a transport
 // failure (ErrNoAnswer), which IV-5 retries; the retry, on a fresh stream, joins.
 func TestJoinerV2CutsStalledHost(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	for range 5 {
 		p.member(t, testDevice(t))
 	}
@@ -468,7 +468,7 @@ func bodyLimit(total int) time.Duration {
 // TestAskFingerprintV2 (§8.9.6): a hybrid host's Pending.Fingerprint is FingerprintV2(requester, proven key), and
 // changes when only the proven ML-DSA key does.
 func TestAskFingerprintV2(t *testing.T) {
-	p := hybridProject(t)
+	p := newProject(t)
 	p.host.SetVisible(true)
 	bob, other := testDevice(t), testDevice(t)
 	pending := func(proven []byte) string {
@@ -476,7 +476,7 @@ func TestAskFingerprintV2(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			p.host.ServeV2(ctx, peerOf(bob), proven, requestV2(invite.KindAsk, invite.AnyTicket{}, proven), &answerLog{})
+			p.host.ServeV2(ctx, peerOf(bob), proven, requestV2(invite.KindAsk, invite.Ticket{}, proven), &answerLog{})
 		}()
 		defer func() { cancel(); <-done }()
 		return waitPending(t, p.host, 1)[0].Fingerprint
@@ -494,48 +494,58 @@ func TestAskFingerprintV2(t *testing.T) {
 	}
 }
 
-// TestHostVersionFollowsList (§8.3, §8.9.7): a hybrid host serves 2.0.0 requests only and its tickets are of version
-// 2, pinning its own ML-DSA key; a classical host is unchanged: 1.0.0 only, tickets of version 1.
-func TestHostVersionFollowsList(t *testing.T) {
-	hello := invite.Request{Kind: invite.KindHello}.Encode()
-	h := hybridProject(t)
+// TestHostServesLobbyV2 (§8.3, §8.9.7): a host answers 2.0.0 requests, and its tickets are of version 2, pinning its own
+// ML-DSA key; an Ask of 1.0.0 (without the joiner's key) is no request of 2.0.0 and gets no answer.
+func TestHostServesLobbyV2(t *testing.T) {
+	h := newProject(t)
 	h.host.SetVisible(true)
-	if !h.host.Hybrid() {
-		t.Fatal("the host of a hybrid list is not hybrid")
+	hello := invite.Request{Kind: invite.KindHello}
+	if ok, w := h.serveV2(t.Context(), testDevice(t), testDevice(t).MLDSAPublicKey(), invite.RequestV2{Request: hello, Key: testDevice(t).MLDSAPublicKey()}.Encode()); !ok || len(w.writes) == 0 {
+		t.Error("a host did not answer a Hello of 2.0.0")
 	}
-	if _, ok := h.host.Serve(t.Context(), peerOf(testDevice(t)), hello); ok {
-		t.Error("a hybrid host answered a request of 1.0.0")
-	}
-	if ok, w := h.serveV2(t.Context(), testDevice(t), testDevice(t).MLDSAPublicKey(), hello); !ok || len(w.writes) == 0 {
-		t.Error("a hybrid host did not answer a Hello of 2.0.0")
+	old := invite.Request{Kind: invite.KindAsk, Name: "Bob"}
+	if ok, w := h.serveV2(t.Context(), testDevice(t), testDevice(t).MLDSAPublicKey(), old.Encode()); ok || len(w.writes) != 0 {
+		t.Error("a host answered an Ask of 1.0.0 (without the joiner's key)")
 	}
 	tk, err := h.host.Invite(trust.RoleWriter, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tk.Pin == nil || *tk.Pin != pinOf(h.admin.MLDSAPublicKey()) || !strings.HasPrefix(tk.Text(), "inkwell2:") {
-		t.Errorf("a hybrid host's ticket: pin %v, text %.9q; want version 2 pinning its own key", tk.Pin, tk.Text())
+	if tk.HostKeySHA256 != pinOf(h.admin.MLDSAPublicKey()) || !strings.HasPrefix(tk.Text(), "inkwell2:") {
+		t.Errorf("a host's ticket: pin %x, text %.9q; want version 2 pinning its own key", tk.HostKeySHA256, tk.Text())
 	}
-	if back, err := invite.ParseTextV2(tk.Text()); err != nil || back.HostKeySHA256 != *tk.Pin {
+	if back, err := invite.ParseTextV2(tk.Text()); err != nil || back.HostKeySHA256 != tk.HostKeySHA256 {
 		t.Errorf("ParseTextV2(Text()) = %v; want the pin back", err)
 	}
+}
 
-	c := newProject(t)
-	c.host.SetVisible(true)
-	if c.host.Hybrid() {
-		t.Fatal("the host of a classical list is hybrid")
-	}
-	if ok, _ := c.serveV2(t.Context(), testDevice(t), testDevice(t).MLDSAPublicKey(), hello); ok {
-		t.Error("a classical host answered a request of 2.0.0")
-	}
-	if _, ok := c.host.Serve(t.Context(), peerOf(testDevice(t)), hello); !ok {
-		t.Error("a classical host did not answer a Hello of 1.0.0")
-	}
-	tk1, err := c.host.Invite(trust.RoleWriter, nil)
+// TestHostV2MemberRedeemRefusedByBudgetKeepsTicket (§8.9.5, MI21): a member's Redeem of a re-invite ticket that the
+// byte budget refuses is reset without an answer and does not spend the ticket; once the bucket refills, the same
+// ticket serves, and only then is it spent.
+func TestHostV2MemberRedeemRefusedByBudgetKeepsTicket(t *testing.T) {
+	p := newProject(t)
+	bob := testDevice(t)
+	p.member(t, bob)
+	p.host.SetVisible(true)
+	key := bob.MLDSAPublicKey()
+	tk, err := p.host.Invite(trust.RoleWriter, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tk1.Pin != nil || !strings.HasPrefix(tk1.Text(), "inkwell1:") {
-		t.Errorf("a classical host's ticket: pin %v, text %.9q; want version 1", tk1.Pin, tk1.Text())
+	// Empty bob's bucket with Asks.
+	for p.host.ServeV2(t.Context(), peerOf(bob), key, requestV2(invite.KindAsk, invite.Ticket{}, key), &answerLog{}) {
+	}
+	if ok, w := p.serveV2(t.Context(), bob, key, requestV2(invite.KindRedeem, tk, key)); ok || len(w.writes) != 0 {
+		t.Fatalf("a member's Redeem with an empty bucket answered %v with %d writes, want a reset", ok, len(w.writes))
+	}
+	if !p.host.Outstanding(tk) {
+		t.Fatal("a Redeem refused by the byte budget spent the ticket (MI21)")
+	}
+	p.clock.Advance(time.Hour)
+	if ok, _ := p.serveV2(t.Context(), bob, key, requestV2(invite.KindRedeem, tk, key)); !ok {
+		t.Fatal("the same ticket did not serve once the bucket had refilled")
+	}
+	if p.host.Outstanding(tk) {
+		t.Error("the served member Redeem did not spend the ticket")
 	}
 }

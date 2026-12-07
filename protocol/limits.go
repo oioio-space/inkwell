@@ -109,8 +109,6 @@ const (
 	MaxLobbyRequest = 4096
 	// LobbyRequestTimeout is the time allowed to receive a lobby request (§16, lobby row).
 	LobbyRequestTimeout = 10 * time.Second
-	// MaxLobbyReply is the maximum size of a lobby reply, in bytes (§16, lobby row).
-	MaxLobbyReply = 262144
 	// LobbyProcessingTimeout is the time allowed to process a lobby request (§16, lobby row).
 	LobbyProcessingTimeout = 3 * time.Minute
 	// LobbyDecisionTimeout is D_dec: a decision that has not signed this long after its request was read (an Ask:
@@ -118,8 +116,6 @@ const (
 	LobbyDecisionTimeout = 10 * time.Second
 	// LobbyAskTimeout is T_ask: how long a stranger's Ask waits for a person's answer (§16, lobby row; rule IV-4).
 	LobbyAskTimeout = 2 * time.Minute
-	// LobbyWelcomeInterval is the least time between two Welcomes to one peer (§16, lobby row; rule IV-8).
-	LobbyWelcomeInterval = 2 * time.Second
 	// LobbyRetryAttempts is how many times a joiner sends one request, the first included (§16, lobby row; IV-5).
 	LobbyRetryAttempts = 4
 	// LobbyRetryDelay is the wait before the joiner's first retry, doubled before each next one: 2, 4 then 8 s (§16,
@@ -281,10 +277,6 @@ const (
 	EvidencePerKeyEpoch = 1
 	// EvidencePerKey is the maximum number of pieces of evidence per key (§16, evidence row).
 	EvidencePerKey = 4
-	// MaxOpBytes is the maximum encoded size of one trust operation, in bytes (§16, trust row).
-	MaxOpBytes = 4096
-	// MaxAttestationBytes is the maximum encoded size of one attestation, in bytes (§16, trust row).
-	MaxAttestationBytes = 4096
 	// MaxDecisionBytes is the maximum encoded size of one decision, in bytes (§16, trust row).
 	MaxDecisionBytes = 8192
 	// MaxAcknowledgmentBytes is the maximum encoded size of one acknowledgment, in bytes (§16, trust row).

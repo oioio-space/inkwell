@@ -150,9 +150,10 @@ func TestLobbyV2Vectors(t *testing.T) {
 }
 
 // TestTicketV2RoundTrip: a ticket of version 2 carries its host's key pin through its text (§8.3); a text of version 1
-// is refused with ErrOldTicket, and the version 1 parser refuses a text of version 2.
+// is malformed, like any other prefix.
 func TestTicketV2RoundTrip(t *testing.T) {
-	want := invite.TicketV2{Ticket: sampleTicket(), HostKeySHA256: sha256.Sum256([]byte("host ML-DSA-65 key"))}
+	want := sampleTicket()
+	want.HostKeySHA256 = sha256.Sum256([]byte("host ML-DSA-65 key"))
 	text := want.Text()
 	if !strings.HasPrefix(text, "inkwell2:") || len(text) > invite.MaxTextLen {
 		t.Fatalf("Text() = %q, want the inkwell2: prefix within %d bytes", text, invite.MaxTextLen)
@@ -169,13 +170,10 @@ func TestTicketV2RoundTrip(t *testing.T) {
 		t.Errorf("ParseTextV2(pasted) = %+v, %v; want the same ticket", got, err)
 	}
 
-	for _, old := range []string{sampleTicket().Text(), "inkwell1:", "INKWELL1:AAAA"} {
-		if _, err := invite.ParseTextV2(old); !errors.Is(err, invite.ErrOldTicket) || !errors.Is(err, invite.ErrMalformed) {
-			t.Errorf("ParseTextV2(%.20q) = %v, want ErrOldTicket and ErrMalformed", old, err)
+	for _, old := range []string{"inkwell1:" + text[len("inkwell2:"):], "inkwell1:", "INKWELL1:AAAA"} {
+		if _, err := invite.ParseTextV2(old); !errors.Is(err, invite.ErrMalformed) {
+			t.Errorf("ParseTextV2(%.20q) = %v, want ErrMalformed", old, err)
 		}
-	}
-	if _, err := invite.ParseText(text); !errors.Is(err, invite.ErrMalformed) {
-		t.Errorf("ParseText(inkwell2: text) = %v, want ErrMalformed", err)
 	}
 	for name, s := range map[string]string{
 		"no prefix":  text[len("inkwell2:"):],
@@ -183,8 +181,8 @@ func TestTicketV2RoundTrip(t *testing.T) {
 		"bad base32": "inkwell2:!!!!",
 		"too long":   "inkwell2:" + strings.Repeat("A", invite.MaxTextLen),
 	} {
-		if _, err := invite.ParseTextV2(s); !errors.Is(err, invite.ErrMalformed) || errors.Is(err, invite.ErrOldTicket) {
-			t.Errorf("ParseTextV2(%s) = %v, want ErrMalformed only", name, err)
+		if _, err := invite.ParseTextV2(s); !errors.Is(err, invite.ErrMalformed) {
+			t.Errorf("ParseTextV2(%s) = %v, want ErrMalformed", name, err)
 		}
 	}
 
@@ -192,10 +190,6 @@ func TestTicketV2RoundTrip(t *testing.T) {
 	zero.HostKeySHA256 = [32]byte{}
 	if _, err := invite.ParseTextV2(zero.Text()); !errors.Is(err, invite.ErrMalformed) {
 		t.Errorf("ParseTextV2(zero pin) = %v, want ErrMalformed", err)
-	}
-	// The pin is part of version 2 only: the same fields under version 1 have no pin to read.
-	if got, err := invite.ParseText(want.Ticket.Text()); err != nil || !cmp.Equal(want.Ticket, got) {
-		t.Errorf("ParseText(v1 of the same ticket) = %+v, %v", got, err)
 	}
 }
 

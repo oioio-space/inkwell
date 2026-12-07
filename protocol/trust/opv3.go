@@ -30,10 +30,11 @@ var (
 	// without sanction (§3.5, §1.4.2), never read further nor verified under another algorithm. It does not wrap
 	// [ErrMalformed].
 	ErrUnknownSigalg = errors.New("trust: unknown signature algorithm, ignored")
-	// ErrClassical marks a classical object (op v1 or v2, attestation v1) presented to a hybrid list, or a hybrid one
-	// to a classical list: lists never mix (§4.11.3 R-0). For an op it wraps [ErrMalformed] (a violation on the
-	// wire, §4.11.5); an attestation v1 is refused without sanction.
-	ErrClassical = errors.New("trust: classical and hybrid objects never mix")
+	// ErrUnknownVersion marks an op or attestation of a version above the one this build reads (§1.4.2): nothing of it
+	// is read. It is joined to [ErrMalformed] for a decoder, which reads one version only, but a link layer ignores it
+	// without sanction, a newer peer being honest; a former version (op 1 or 2, attestation 1) is [ErrMalformed] alone,
+	// and the sender is dropped.
+	ErrUnknownVersion = errors.New("trust: object of a higher version, ignored")
 	// ErrUnbound marks a version 3 op or attestation whose author has no single bound key in the relevant past
 	// (K-1), or a SetRole of a device without one (§4.11.3).
 	ErrUnbound = errors.New("trust: no single key bound to the author")
@@ -41,13 +42,10 @@ var (
 	ErrKeyConflict = errors.New("trust: the device already has another bound key")
 )
 
-// hybrid reports whether o is a version 3 op.
-func (o Op) hybrid() bool { return o.Version == opV3Version }
-
 // carries reports whether the op admits its subject, and so carries its ML-DSA key: a genesis or an Add.
 func (o Op) carries() bool { return o.Kind == OpGenesis || o.Kind == OpAdd }
 
-// validateV3 checks a version 3 op against §4.11.1: the rules of version 1 for its kind, then its frontiers, the key
+// validateV3 checks a version 3 op against §4.11.1: the rules for its kind, then its frontiers, the key
 // it carries and the length of its signature.
 func (o Op) validateV3() error { return o.validateV3Keys(sig.ValidatePublicKey) }
 
@@ -130,11 +128,8 @@ func (r *reader) hashesV3(limit int) []Hash {
 // unassigned: [ErrUnknownSigalg], nothing else read), then the fields in order, each announced length bounded by the
 // bytes left before any allocation, nothing extra.
 func decodeV3(b []byte) (Op, error) {
-	if len(b) > MaxOpV3Size {
-		return Op{}, fmt.Errorf("%w: too large", ErrMalformed)
-	}
-	if len(b) < 2 || b[0] != opV3Version {
-		return Op{}, fmt.Errorf("%w: not an op of version 3", ErrMalformed)
+	if len(b) < 2 { // the version is gated by Decode
+		return Op{}, fmt.Errorf("%w: truncated", ErrMalformed)
 	}
 	switch {
 	case b[1] == 0 || b[1] == sig.SigalgEd25519:

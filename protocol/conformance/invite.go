@@ -105,8 +105,8 @@ func (c *referenceCase) inviteSealed() error {
 	if err != nil {
 		return err
 	}
-	t, err := invite.OpenSealedTicket(c.input, key, c.unhex(ctx["transcript_hex"]), c.unhex(ctx["k_hex"]))
-	return c.inviteVerdict(err, map[string]any{"ticket_text": t.Text()})
+	t, err := invite.OpenSealed(c.input, key, c.unhex(ctx["transcript_hex"]), c.unhex(ctx["k_hex"]))
+	return c.inviteVerdict(err, map[string]any{"ticket": t.Text()})
 }
 
 func (c *referenceCase) inviteEnd() error {
@@ -132,27 +132,24 @@ func pickName[T any](field, name string, names map[string]T) (T, error) {
 	return v, nil
 }
 
-// lobbyDecide checks the host's decision on one lobby request (spec §8.2.1-§8.2.4, rules IV-1 to IV-4 and IV-8).
+// lobbyDecide checks the host's decision on one lobby request (spec §8.2.1-§8.2.4, rules IV-1 to IV-4).
 func (c *referenceCase) lobbyDecide() error {
 	var in struct {
-		Kind           string `json:"kind"`
-		Ticket         string `json:"ticket"`
-		Waiting        string `json:"waiting"`
-		End            string `json:"end"`
-		Member         bool   `json:"member"`
-		Visible        bool   `json:"visible"`
-		Fits           bool   `json:"fits"`
-		FitsNow        bool   `json:"fits_now"`
-		SignOK         bool   `json:"sign_ok"`
-		ElapsedMs      int64  `json:"elapsed_ms"`
-		SinceWelcomeMs int64  `json:"since_welcome_ms"`
+		Kind      string `json:"kind"`
+		Ticket    string `json:"ticket"`
+		Waiting   string `json:"waiting"`
+		End       string `json:"end"`
+		Member    bool   `json:"member"`
+		Visible   bool   `json:"visible"`
+		SignOK    bool   `json:"sign_ok"`
+		ElapsedMs int64  `json:"elapsed_ms"`
 	}
 	if err := c.vector.Decode("context", &in); err != nil {
 		return fmt.Errorf("context: %w", err)
 	}
 	s := invite.Situation{
-		Member: in.Member, Visible: in.Visible, Fits: in.Fits, FitsNow: in.FitsNow, SignOK: in.SignOK,
-		Elapsed: ms(in.ElapsedMs), SinceWelcome: ms(in.SinceWelcomeMs),
+		Member: in.Member, Visible: in.Visible, SignOK: in.SignOK,
+		Elapsed: ms(in.ElapsedMs),
 	}
 	var err error
 	if s.Stage, err = pickName("kind", in.Kind, map[string]invite.Stage{

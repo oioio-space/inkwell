@@ -115,15 +115,13 @@
     }
   },
   {
-    "row": "| salon | requête 4096 o / 10 s ; réponse 262 144 o ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; un Welcome par pair toutes les 2 s ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |",
+    "row": "| salon | requête 4096 o / 10 s ; traitement 3 min ; décision signée en 10 s au plus ; Ask : réponse en 120 s ; budget d'octets par membre (§8.9.5) ; reprise : 4 essais, après 2, 4 puis 8 s, dans 30 s (Redeem) ou 150 s (Ask) depuis le premier envoi | par pair | flux fermé ; débit : réinitialisé sans réponse | nouvelle requête ; reprise (IV-5) |",
     "constants": {
       "MaxLobbyRequest": "4096",
       "LobbyRequestTimeout": "10000000000",
-      "MaxLobbyReply": "262144",
       "LobbyProcessingTimeout": "180000000000",
       "LobbyDecisionTimeout": "10000000000",
       "LobbyAskTimeout": "120000000000",
-      "LobbyWelcomeInterval": "2000000000",
       "LobbyRetryAttempts": "4",
       "LobbyRetryDelay": "2000000000",
       "LobbyRedeemDeadline": "30000000000",
@@ -395,10 +393,8 @@
     }
   },
   {
-    "row": "| op / attestation / décision / accusé / annonce | 4096 / 4096 / 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées | — | refus | — |",
+    "row": "| décision / accusé / annonce | 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées | — | refus | — |",
     "constants": {
-      "MaxOpBytes": "4096",
-      "MaxAttestationBytes": "4096",
       "MaxDecisionBytes": "8192",
       "MaxAcknowledgmentBytes": "8192",
       "MaxAnnouncementBytes": "4096",
@@ -408,7 +404,7 @@
     }
   },
   {
-    "row": "| op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o ; signature composite (`sigalg` 2) 3373 o ; clé liée ML-DSA-65 1952 o, une par appareil ; Welcome v2 ≤ 16 Mio, ops ≤ 16 Kio | — | refus ; op classique : refusée et dite | nouvelle invitation sous une nouvelle clé |",
+    "row": "| op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o ; signature composite (`sigalg` 2) 3373 o ; clé liée ML-DSA-65 1952 o, une par appareil ; Welcome v2 ≤ 16 Mio, ops ≤ 16 Kio | — | refus ; objet classique : malformé (§1.4.2) | nouvelle invitation sous une nouvelle clé |",
     "constants": {
       "MaxOpV3Bytes": "16384",
       "MaxAttestationV2Bytes": "8192",

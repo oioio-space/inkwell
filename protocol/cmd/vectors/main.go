@@ -17,7 +17,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"time"
 
 	protocolsig "github.com/oioio-space/inkwell/protocol/sig"
@@ -28,7 +28,6 @@ import (
 	transport "github.com/oioio-space/inkwell/protocol"
 	"github.com/oioio-space/inkwell/protocol/blob"
 	"github.com/oioio-space/inkwell/protocol/bridge"
-	"github.com/oioio-space/inkwell/protocol/invite"
 	"github.com/oioio-space/inkwell/protocol/trust"
 )
 
@@ -305,80 +304,37 @@ func generate(dir, casesPath string) {
 	}
 	write(root, "crypto.json", vectorFile{Keys: keys, Vectors: cv})
 
-	// ---- trust ops ----
-	var tv []vector
-	gen, pid := trust.Genesis(A, "Projet démo", "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ")
-	list := trust.New(pid)
-	must(list.Apply(gen))
-	genEnc := trust.Encode(gen)
-	tv = append(tv, vector{
-		ID: "op-genesis", Status: "normative", Desc: "Genèse signée par A ; ProjectID = SHA-256 de l'encodage complet (signature comprise) ; signée avec le projet nul.",
-		Decoder: "trust_op", Input: hx(genEnc), Verdict: "accept", Expect: map[string]any{"hash_hex": hh(gen.Hash()), "project_id_hex": hx(pid[:]), "kind": 1, "role": 3, "lamport": 0},
-	})
-	add, err := list.IssueWith(A, trust.Op{Kind: trust.OpAdd, Subject: B.Public(), Role: trust.RoleWriter, Name: "Béa"})
-	must(err)
-	addEnc := trust.Encode(add)
-	tv = append(tv, vector{
-		ID: "op-add-writer", Status: "normative", Desc: "A ajoute B comme personne qui écrit (Add, rôle 2), parent = genèse, Lamport 1 ; signé sur ProjectID || corps.",
-		Decoder: "trust_op", Input: hx(addEnc), Verdict: "accept", Expect: map[string]any{"hash_hex": hh(add.Hash()), "kind": 2, "role": 2, "lamport": 1, "signed_bytes_hex": hx(append(append([]byte("inkwell/trust-op/v1\x00"), pid[:]...), addEnc[:len(addEnc)-64]...))},
-	})
-	_, err = trust.Decode(append(append([]byte{}, addEnc...), 0))
-	tv = append(tv, vector{ID: "op-trailing-byte", Status: "normative", Desc: "op-add-writer suivi d'un octet nul : refusé (décodage strict).", Decoder: "trust_op", Input: hx(append(append([]byte{}, addEnc...), 0)), Verdict: verdict(err)})
-	v2 := append([]byte{}, addEnc...)
-	v2[0] = 2
-	_, err = trust.Decode(v2)
-	tv = append(tv, vector{ID: "op-version-2-not-negotiated", Status: "normative", Desc: "Version d'op 2 (Seen) sans la capacité member-op/2 négociée : refusée.", Decoder: "trust_op", Input: hx(v2), Verdict: verdict(err)})
-	bad := append([]byte{}, addEnc...)
-	bad[len(bad)-1] ^= 1
-	o, err := trust.Decode(bad)
-	if err == nil {
-		l2 := trust.New(pid)
-		must(l2.Apply(gen))
-		err = l2.Apply(o)
+	// ---- trust sync: the ops themselves are in hybrid.json (§4.11) ----
+	ka, kb := newPQKey(A, "A"), newPQKey(B, "B")
+	genOp, pid := genesisV3(ka)
+	g := nodeV3(genOp)
+	add := nodeV3(v3(pid, ka, ka.ml, []node{g}, opV3{kind: 2, role: 2, subject: kb.pub(), name: "Béa", key: kb.mlPub()}))
+	addEnc := add.enc
+	list := trust.NewV3(pid)
+	for _, e := range [][]byte{g.enc, addEnc} {
+		o, err := trust.Decode(e)
+		must(err)
+		must(list.Apply(o))
 	}
-	tv = append(tv, vector{ID: "op-bad-signature", Status: "normative", Desc: "op-add-writer avec le dernier bit de signature inversé : décodage accepté, application refusée (signature).", Decoder: "trust_op+apply", Input: hx(bad), Verdict: verdict(err), Expect: map[string]any{"error": fmt.Sprint(err)}})
-	// sync messages
+	syncCtx := map[string]any{"project_hex": hx(pid[:]), "list_hex": []string{hx(g.enc), hx(addEnc)}}
+	var tv []vector
 	s := trust.NewSync[string](list)
 	have := s.OnPeerUp("p")[0].Data
-	tv = append(tv, vector{ID: "sync-have", Status: "normative", Desc: "Message Have : type 1, compte u16, frontière (hash de op-add-writer).", Decoder: "trust_sync", Input: hx(have), Verdict: "accept"})
+	tv = append(tv, vector{ID: "sync-have", Status: "normative", Desc: "Message Have : type 1, compte u16, frontière (hash de l'Add de B).", Decoder: "trust_sync", Context: syncCtx, Input: hx(have), Verdict: "accept"})
 	empty := []byte{1, 0, 0}
 	out, err := s.OnMessage("q", empty)
 	must(err)
-	tv = append(tv, vector{ID: "sync-ops", Status: "normative", Desc: "Réponse Ops à un Have vide : type 2, compte u16, puis (u16 longueur || op) pour la genèse et op-add-writer.", Decoder: "trust_sync", Input: hx(out[0].Data), Verdict: "accept", Expect: map[string]any{"ops": 2}})
+	tv = append(tv, vector{ID: "sync-ops", Status: "normative", Desc: "Réponse Ops à un Have vide : type 2, compte u16, puis (u16 longueur || op) pour la genèse et l'Add de B.", Decoder: "trust_sync", Context: syncCtx, Input: hx(out[0].Data), Verdict: "accept", Expect: map[string]any{"ops": 2}})
 	big := []byte{1, 1, 1}
 	big = append(big, make([]byte, 257*32)...)
 	_, err = trust.NewSync[string](list).OnMessage("r", big)
-	tv = append(tv, vector{ID: "sync-have-too-many", Status: "normative", Desc: "Have annonçant 257 hachages (> 256), suivis de 257 hachages nuls : refusé.", Decoder: "trust_sync", Input: hx(big), Verdict: verdict(err)})
+	tv = append(tv, vector{ID: "sync-have-too-many", Status: "normative", Desc: "Have annonçant 257 hachages (> 256), suivis de 257 hachages nuls : refusé.", Decoder: "trust_sync", Context: syncCtx, Input: hx(big), Verdict: verdict(err)})
+	classical := classicalOp(pid, A, []node{g}, 2, 2, kb.pub(), "Béa", "")
+	cOps := binary.BigEndian.AppendUint16([]byte{2}, 1)
+	cOps = append(binary.BigEndian.AppendUint16(cOps, u16(len(classical))), classical...)
+	_, err = trust.NewSync[string](trust.NewV3(pid)).OnMessage("c", cOps)
+	tv = append(tv, vector{ID: "sync-ops-classical", Status: "normative", Desc: "Réponse Ops dont l'op est de version 1 : refusée, rien n'est appliqué (aucun chemin classique).", Decoder: "trust_sync", Context: syncCtx, Input: hx(cOps), Verdict: verdict(err)})
 	write(root, "trust.json", vectorFile{Keys: keys, Vectors: tv})
-
-	// ---- attestation ----
-	var av []vector
-	h1 := sha256.Sum256([]byte("change-1"))
-	h2 := sha256.Sum256([]byte("change-2"))
-	att, err := trust.NewAttestation(B, pid, "4NMNnkMhL8jXrdJ9jamS58PAVdXu", []trust.Hash{h2, h1}, 1730419200000)
-	must(err)
-	ae := trust.EncodeAttestation(att)
-	av = append(av, vector{
-		ID: "attest-valid", Status: "normative", Desc: "Attestation de B (écrit) sur deux têtes triées, Seq = 1730419200000 ; domaine \"attest\" ; corps = version || ProjectID || clé || Seq || doc || têtes.",
-		Decoder: "attestation+verify", Input: hx(ae), Verdict: verdict(list.Verify(att)),
-	})
-	other := pid
-	other[0] ^= 0xff
-	att2 := att
-	att2.Project = other
-	av = append(av, vector{
-		ID: "attest-wrong-project", Status: "normative", Desc: "attest-valid avec un autre ProjectID (signature recalculée inchangée) : refusé (mauvais projet).",
-		Decoder: "attestation+verify", Input: hx(trust.EncodeAttestation(att2)), Verdict: verdict(list.Verify(att2)),
-	})
-	unsorted := append([]byte{}, ae...)
-	// swap the two heads (offset: 1+32+32+8+2+len(doc)+2)
-	off := 1 + 32 + 32 + 8 + 2 + len(att.Doc) + 2
-	tmp := append([]byte{}, unsorted[off:off+32]...)
-	copy(unsorted[off:off+32], unsorted[off+32:off+64])
-	copy(unsorted[off+32:off+64], tmp)
-	_, err = trust.DecodeAttestation(unsorted)
-	av = append(av, vector{ID: "attest-heads-unsorted", Status: "normative", Desc: "Têtes non strictement croissantes : refusé au décodage.", Decoder: "attestation", Input: hx(unsorted), Verdict: verdict(err)})
-	write(root, "attest.json", vectorFile{Keys: keys, Vectors: av})
 
 	// policy.json is preserved: this branch has no policy codec.
 	// ---- blob ----
@@ -424,31 +380,6 @@ func generate(dir, casesPath string) {
 	_, err = blob.Decode(bad2)
 	bv = append(bv, vector{ID: "want-final-group-exact", Status: "normative", Desc: "WANT du dernier groupe demandé à sa longueur exacte (4464) : refusé, une demande est toujours en groupes entiers.", Decoder: "bulk", Input: hx(bad2), Verdict: verdict(err)})
 	write(root, "bulk.json", vectorFile{Vectors: bv})
-
-	// ---- invite ----
-	var iv []vector
-	var secret [16]byte
-	for i := range secret {
-		secret[i] = u8(i)
-	}
-	hostStr, _ := peerID(A.Public())
-	hostID := transport.PeerID(hostStr)
-	tk := invite.Ticket{Expires: time.Unix(1730420100, 0), Host: hostID, Addrs: []string{"/ip4/192.0.2.7/udp/7419/quic-v1/p2p/" + string(hostID)}, Project: pid, Secret: secret, Role: trust.RoleWriter}
-	text := tk.Text()
-	_, err = invite.ParseText(text)
-	iv = append(iv, vector{ID: "ticket-text", Status: "normative", Desc: "Texte d'invitation : \"inkwell1:\" + base32 sans remplissage de (version 1, drapeaux, rôle, ProjectID, secret, expiration u64, hôte, adresses).", Decoder: "ticket_text", Input: hx([]byte(text)), Verdict: verdict(err), Expect: map[string]any{"text": text}})
-	for _, r := range []invite.Request{{Kind: invite.KindHello}, {Kind: invite.KindAsk, Name: "Béa"}, {Kind: invite.KindRedeem, Project: pid, Secret: secret, Name: "Béa"}} {
-		e := r.Encode()
-		_, err := invite.DecodeRequest(e)
-		iv = append(iv, vector{ID: fmt.Sprintf("lobby-request-%d", r.Kind), Status: "normative", Desc: "Requête de salon (1 Hello, 2 Ask, 3 Redeem).", Decoder: "lobby_request", Input: hx(e), Verdict: verdict(err)})
-	}
-	rep := invite.Reply{Kind: invite.ReplyWelcome, RootURL: "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ", Ops: []trust.Op{gen, add}}
-	re := rep.Encode()
-	_, err = invite.DecodeReply(re)
-	iv = append(iv, vector{ID: "lobby-reply-welcome", Status: "normative", Desc: "Welcome : URL racine, puis ops (u32 longueur || op) dans l'ordre d'application.", Decoder: "lobby_reply", Input: hx(re), Verdict: verdict(err)})
-	rf := invite.Reply{Kind: invite.ReplyRefused, Reason: invite.ReasonInvalid}.Encode()
-	iv = append(iv, vector{ID: "lobby-reply-refused", Status: "normative", Desc: "Refused, raison 1 (ticket inutilisable).", Decoder: "lobby_reply", Input: hx(rf), Verdict: "accept"})
-	write(root, "lobby.json", vectorFile{Vectors: iv})
 
 	// ---- sync/2 streams (proposed: hand encoders, spec §5) ----
 	pidb := pid[:]
@@ -538,7 +469,7 @@ func generate(dir, casesPath string) {
 	addS("retired-type", "Type 0x08 (ancien REPO_RESET, retiré) : refusé ; un numéro retiré n'est jamais réattribué.", "sync2_stream", repoCtx, append(pre(2, 2), frame(0x08, []byte{0, 0, 0, 2, 2})...), "reject", nil)
 	// ---- control frames (proposed, §5.2, §6.1, §6.2, §7.2) ----
 	haveBody := append([]byte{1, 1}, binary.BigEndian.AppendUint16(nil, 1)...)
-	ah := add.Hash()
+	ah := add.hash
 	haveBody = append(haveBody, ah[:]...)
 	addS("set-have", "SET (0x03) ensemble 1 (membres), kind 1 have : frontière = op-add-writer.", "sync2_stream", nil, append(append(pre(1, 0), hello...), frame(0x03, haveBody)...), "accept", map[string]any{"set": 1, "kind": "have"})
 	objBody := append([]byte{1, 2}, binary.BigEndian.AppendUint16(nil, 1)...)
@@ -597,34 +528,29 @@ func generate(dir, casesPath string) {
 	addX("frame-critical-unknown", "Trame inconnue 0x30 (plage critique 0x01–0x3F, non négociée) : violation.", nil, append(append(pre(1, 0), hello...), frame(0x30, []byte{0})...), "reject", map[string]any{"goaway": 2})
 	setFuture := []byte{6, 2, 0, 1, 0, 1, 0}
 	addX("set-unknown", "SET d'identifiant 6 (ensemble futur, non négocié) : violation (le corps d'une trame critique ne s'étend que par capacité).", nil, append(append(pre(1, 0), hello...), frame(0x03, setFuture)...), "reject", map[string]any{"goaway": 2})
-	v3 := append([]byte{}, addEnc...)
-	v3[0] = 3
-	obj := binary.BigEndian.AppendUint16([]byte{1, 2, 0, 1}, u16(len(v3)))
-	addX("object-version-unknown", "SET « objects » portant une op de membre de version 3 (inconnue) : l'objet est ignoré sans sanction (jamais interprété comme une v1), la trame reste valide.", nil, append(append(pre(1, 0), hello...), frame(0x03, append(obj, v3...))...), "accept", map[string]any{"objects_ignored": 1})
+	vNext := append([]byte{}, addEnc...)
+	vNext[0] = 4
+	obj := binary.BigEndian.AppendUint16([]byte{1, 2, 0, 1}, u16(len(vNext)))
+	addX("object-version-unknown", "SET « objects » portant une op de membre de version 4 (inconnue) : l'objet est ignoré sans sanction (jamais interprété comme une op connue), la trame reste valide.", nil, append(append(pre(1, 0), hello...), frame(0x03, append(obj, vNext...))...), "accept", map[string]any{"objects_ignored": 1})
 	write(root, "compat.json", vectorFile{Vectors: xv})
 
-	// ---- member-list fold (normative §4.9): real trust package, ops forged per §4.1 ----
+	// ---- member-list fold (normative §4.9): real trust package, hybrid ops built per §4.11 ----
 	kseed := func(tag string) signer {
 		h := sha256.Sum256([]byte("inkwell-test-" + tag))
 		return signer{ed25519.NewKeyFromSeed(h[:])}
 	}
-	C, D := kseed("C"), kseed("D")
-	forge := func(s signer, parents []trust.Op, tmpl trust.Op) trust.Op {
-		var lam uint64
-		for _, p := range parents {
-			tmpl.Prev = append(tmpl.Prev, p.Hash())
-			lam = max(lam, p.Lamport)
+	kc, kd := newPQKey(kseed("C"), "C"), newPQKey(kseed("D"), "D")
+	forge := func(k pqKey, parents []node, tmpl opV3) node { return nodeV3(v3(pid, k, k.ml, parents, tmpl)) }
+	members := func(ops []node) []map[string]any {
+		l := trust.NewV3(pid)
+		var decoded []trust.Op
+		for _, n := range ops {
+			o, err := trust.Decode(n.enc)
+			must(err)
+			decoded = append(decoded, o)
 		}
-		sort.Slice(tmpl.Prev, func(i, j int) bool { return bytes.Compare(tmpl.Prev[i][:], tmpl.Prev[j][:]) < 0 })
-		tmpl.Lamport, tmpl.Author = lam+1, s.Public()
-		enc := trust.Encode(tmpl)
-		copy(tmpl.Sig[:], s.Sign("trust-op", append(append([]byte{}, pid[:]...), enc[:len(enc)-64]...)))
-		return tmpl
-	}
-	members := func(ops []trust.Op) []map[string]any {
-		l := trust.New(pid)
-		for range ops { // any order: retry until nothing new is stored
-			_, _ = l.ApplyAll(ops)
+		for range decoded { // any order: retry until nothing new is stored
+			_, _ = l.ApplyAll(decoded)
 		}
 		var out []map[string]any
 		for _, m := range l.Members() {
@@ -633,41 +559,53 @@ func generate(dir, casesPath string) {
 		return out
 	}
 	var fv []vector
-	scen := func(id, desc string, ops ...trust.Op) {
+	scen := func(id, desc string, ops ...node) {
 		var in []string
-		for _, o := range ops {
-			in = append(in, hx(trust.Encode(o)))
+		for _, n := range ops {
+			in = append(in, hx(n.enc))
 		}
-		rev := append([]trust.Op{}, ops...)
-		for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
-			rev[i], rev[j] = rev[j], rev[i]
-		}
+		rev := slices.Clone(ops)
+		slices.Reverse(rev)
 		want := members(ops)
 		if a, b := fmt.Sprint(want), fmt.Sprint(members(rev)); a != b {
 			panic("fold depends on order: " + id)
 		}
-		fv = append(fv, vector{ID: id, Status: "normative", Desc: desc, Decoder: "trust_fold", Inputs: in, Verdict: "accept", Expect: map[string]any{"members": want, "order_independent": true}})
+		fv = append(fv, vector{ID: id, Status: "normative", Desc: desc, Decoder: "trust_fold", Context: map[string]any{"project_hex": hx(pid[:])}, Inputs: in, Verdict: "accept", Expect: map[string]any{"members": want, "order_independent": true}})
 	}
-	addBadmin := forge(A, []trust.Op{gen}, trust.Op{Kind: trust.OpAdd, Subject: B.Public(), Role: trust.RoleAdmin, Name: "Béa"})
-	scen("fold-seniority", "B (admin, plus récent) retire A (créateur, admin) : sans effet (règle 2) ; A et B restent admins.", gen, addBadmin,
-		forge(B, []trust.Op{addBadmin}, trust.Op{Kind: trust.OpRemove, Subject: A.Public()}))
-	addCw := forge(A, []trust.Op{addBadmin}, trust.Op{Kind: trust.OpAdd, Subject: C.Public(), Role: trust.RoleWriter, Name: "Cé"})
-	scen("fold-concurrent-cut", "A retire B pendant que B ajoute D (concurrents) : l'ajout de B, qui n'a pas vu sa coupe, est mort (règle 3b) ; B et D ne sont pas membres, C écrit.", gen, addBadmin, addCw,
-		forge(A, []trust.Op{addCw}, trust.Op{Kind: trust.OpRemove, Subject: B.Public()}),
-		forge(B, []trust.Op{addCw}, trust.Op{Kind: trust.OpAdd, Subject: D.Public(), Role: trust.RoleWriter, Name: "Dé"}))
-	scen("fold-revocation-beats-grant", "A passe C en lecture pendant que B le passe admin (concurrents) : le niveau le plus bas l'emporte (règle 4), C lit.", gen, addBadmin, addCw,
-		forge(A, []trust.Op{addCw}, trust.Op{Kind: trust.OpSetRole, Subject: C.Public(), Role: trust.RoleReader}),
-		forge(B, []trust.Op{addCw}, trust.Op{Kind: trust.OpSetRole, Subject: C.Public(), Role: trust.RoleAdmin}))
-	scen("fold-last-admin", "A, seul admin, se retire : ignoré (règle 2, dernier admin) ; A reste admin.", gen,
-		forge(A, []trust.Op{gen}, trust.Op{Kind: trust.OpRemove, Subject: A.Public()}))
-	scen("fold-exit", "A se retire alors que B est admin : sortie (règle 3) ; A n'est plus membre, B reste admin.", gen, addBadmin,
-		forge(A, []trust.Op{addBadmin}, trust.Op{Kind: trust.OpRemove, Subject: A.Public()}))
-	addBw := forge(A, []trust.Op{gen}, trust.Op{Kind: trust.OpAdd, Subject: B.Public(), Role: trust.RoleWriter, Name: "Béa"})
-	scen("fold-suspension", "A suspend B (écrit) : B suspendu, rôle gardé (règle 6).", gen, addBw,
-		forge(A, []trust.Op{addBw}, trust.Op{Kind: trust.OpSuspend, Subject: B.Public()}))
-	scen("fold-suspended-admin-backdates", "A suspend B (admin) pendant que B ajoute C (concurrents) : l'ajout de B est mort (règle 6, S3b) ; C n'est pas membre.", gen, addBadmin,
-		forge(A, []trust.Op{addBadmin}, trust.Op{Kind: trust.OpSuspend, Subject: B.Public()}),
-		forge(B, []trust.Op{addBadmin}, trust.Op{Kind: trust.OpAdd, Subject: C.Public(), Role: trust.RoleWriter, Name: "Cé"}))
+	addBadmin := forge(ka, []node{g}, opV3{kind: 2, role: 3, subject: kb.pub(), name: "Béa", key: kb.mlPub()})
+	scen("fold-seniority", "B (admin, plus récent) retire A (créateur, admin) : sans effet (règle 2) ; A et B restent admins.", g, addBadmin,
+		forge(kb, []node{addBadmin}, opV3{kind: 4, subject: ka.pub()}))
+	addCw := forge(ka, []node{addBadmin}, opV3{kind: 2, role: 2, subject: kc.pub(), name: "Cé", key: kc.mlPub()})
+	scen("fold-concurrent-cut", "A retire B pendant que B ajoute D (concurrents) : l'ajout de B, qui n'a pas vu sa coupe, est mort (règle 3b) ; B et D ne sont pas membres, C écrit.", g, addBadmin, addCw,
+		forge(ka, []node{addCw}, opV3{kind: 4, subject: kb.pub()}),
+		forge(kb, []node{addCw}, opV3{kind: 2, role: 2, subject: kd.pub(), name: "Dé", key: kd.mlPub()}))
+	scen("fold-revocation-beats-grant", "A passe C en lecture pendant que B le passe admin (concurrents) : le niveau le plus bas l'emporte (règle 4), C lit.", g, addBadmin, addCw,
+		forge(ka, []node{addCw}, opV3{kind: 3, role: 1, subject: kc.pub()}),
+		forge(kb, []node{addCw}, opV3{kind: 3, role: 3, subject: kc.pub()}))
+	scen("fold-last-admin", "A, seul admin, se retire : ignoré (règle 2, dernier admin) ; A reste admin.", g,
+		forge(ka, []node{g}, opV3{kind: 4, subject: ka.pub()}))
+	scen("fold-exit", "A se retire alors que B est admin : sortie (règle 3) ; A n'est plus membre, B reste admin.", g, addBadmin,
+		forge(ka, []node{addBadmin}, opV3{kind: 4, subject: ka.pub()}))
+	addBw := forge(ka, []node{g}, opV3{kind: 2, role: 2, subject: kb.pub(), name: "Béa", key: kb.mlPub()})
+	scen("fold-suspension", "A suspend B (écrit) : B suspendu, rôle gardé (règle 6).", g, addBw,
+		forge(ka, []node{addBw}, opV3{kind: 5, subject: kb.pub()}))
+	scen("fold-suspended-admin-backdates", "A suspend B (admin) pendant que B ajoute C (concurrents) : l'ajout de B est mort (règle 6, S3b) ; C n'est pas membre.", g, addBadmin,
+		forge(ka, []node{addBadmin}, opV3{kind: 5, subject: kb.pub()}),
+		forge(kb, []node{addBadmin}, opV3{kind: 2, role: 2, subject: kc.pub(), name: "Cé", key: kc.mlPub()}))
+	// Rule 4 counts only a competing op that stands: B, demoted by A, removes C from a past that shows the demotion; that Remove is
+	// stored (B was admin in its past) but does not stand, so A's concurrent grant to C is not beaten by it.
+	setBreader := forge(ka, []node{addCw}, opV3{kind: 3, role: 1, subject: kb.pub()})
+	scen("fold-dead-cut-does-not-compete", "A passe B en lecture ; B, qui l'a vu, retire C (op stockée, qui ne tient pas : B n'est plus admin) pendant qu'A passe C admin (concurrents) : une op qui ne tient pas ne bat pas l'octroi (règle 4) ; C est admin.", g, addCw, addBadmin, setBreader,
+		forge(kb, []node{setBreader}, opV3{kind: 4, subject: kc.pub()}),
+		forge(ka, []node{setBreader}, opV3{kind: 3, role: 3, subject: kc.pub()}))
+	// The key that signs an op is the one bound in its past (K-1), not the last one an Add of its author carries: B is removed and
+	// admitted again under a new ML-DSA key; its first op stays valid under the first key.
+	kb2 := newPQKey(signer{kb.ed}, "B2") // the same Ed25519 key, another ML-DSA key
+	bAddsC := forge(kb, []node{addBadmin}, opV3{kind: 2, role: 2, subject: kc.pub(), name: "Cé", key: kc.mlPub()})
+	removeB := forge(ka, []node{bAddsC}, opV3{kind: 4, subject: kb.pub()})
+	readdB := forge(ka, []node{removeB}, opV3{kind: 2, role: 3, subject: kb.pub(), name: "Béa", key: kb2.mlPub()})
+	scen("fold-readmitted-key-binds-by-past", "B (admin, clé ML-DSA 1) ajoute C ; A retire B puis le réadmet admin sous une nouvelle clé ML-DSA ; B ajoute D sous la nouvelle. Chaque op de B se vérifie sous la clé liée dans son passé : la première sous la clé 1, la dernière sous la clé 2 ; A, B admins, C et D écrivent.", g, addBadmin, bAddsC, removeB, readdB,
+		forge(kb2, []node{readdB}, opV3{kind: 2, role: 2, subject: kd.pub(), name: "Dé", key: kd.mlPub()}))
 	write(root, "fold.json", vectorFile{Keys: keys, Vectors: fv})
 
 	// ---- objects of ADR 0031 (proposed layouts §4.5–§4.8; real Ed25519 and BLAKE3) ----
@@ -766,6 +704,9 @@ func generate(dir, casesPath string) {
 
 	// ---- bridge (internal contract) ----
 	var gv []vector
+	hostStr, _ := peerID(A.Public())
+	hostID := transport.PeerID(hostStr)
+	h1, h2 := sha256.Sum256([]byte("change-1")), sha256.Sum256([]byte("change-2"))
 	payload := []byte{0xa1, 0x64, 't', 'y', 'p', 'e', 0x64, 's', 'y', 'n', 'c'}
 	env, err := bridge.Encode(bridge.Envelope{Kind: bridge.Message, Peer: hostID, Payload: payload})
 	must(err)

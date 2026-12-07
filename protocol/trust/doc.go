@@ -11,7 +11,7 @@
 // is signed over the [ProjectID] and its canonical encoding (domain
 // "trust-op"). The ProjectID is the SHA-256 of the canonical Genesis op, so a
 // project certifies itself and an op signed for another project does not
-// verify. The canonical encoding is binary, at most [MaxOpSize] bytes, and [Decode]
+// verify. The canonical encoding is binary, at most [MaxOpV3Size] bytes, and [Decode]
 // is strict.
 //
 // # Admission

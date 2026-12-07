@@ -820,3 +820,20 @@ PQ1d2b2b) : l'application parle `/inkwell/lobby/2.0.0` aux listes hybrides, qu'e
 | Un ticket v2 ne passe pas par un code court | le clair scellé du Wormhole peut être un texte `"inkwell2:"`, l'épingle voyage avec lui | §8.4.2 |
 | L'hôte d'un salon peut être aussi un membre lié | la clé prouvée doit satisfaire la clé liée **et** l'épingle | §8.8.3 |
 | Rejoindre ne doit casser à aucun commit | transition : un nœud sert la seule version de sa liste ; le ticket choisit la version, sans repli ; sans ticket, `2.0.0` puis `1.0.0` proposés à multistream-select ; résiduel borné, retiré par PQ1d2c | §8.9.7 |
+
+# Bloc PQ1d2c2b : plus aucun format classique (2026-12-07, proposé)
+
+Dernière tranche de PQ1d2c ([plan](../plans/2026-12-07-pq1d2c-switch.md)) : le protocole n'a plus qu'un format d'op de
+membre, d'attestation, de salon et de ticket. Décision de l'utilisatrice (2026-12-07) : aucune version n'est publiée,
+aucun projet classique n'est à conserver, aucune migration, aucun message dédié.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Les formats classiques (op v1/v2, attestation v1, salon `1.0.0`, ticket `inkwell1:`) vivaient encore à côté du format hybride | retirés du code (`protocol/trust`, `protocol/invite`, `internal/*`, frontend), des vecteurs (`lobby.json` et `attest.json` supprimés ; les cas de refus vivent dans `hybrid.json#op-v1-refused` et `attest_v2.json`) et des deux exécuteurs de conformité ; la spec ne décrit plus qu'un format | §4.1 à §4.3, §8.2, §8.3, §8.9.7 |
+| Que faire des octets classiques d'un pair ou d'un dossier ? | une seule règle, au §1.4.2 (ligne de l'ère classique) : malformés comme tout octet malformé (sur le fil, violation d'un pair actif ; ailleurs, refus), rien n'est lu au-delà, rien n'est appliqué, aucun repli, aucun message particulier ; les §4.1, §4.3, §4.11.5, §4.12, §8.3 et §16 y renvoient | §1.4.2, §4.11.7 |
+| Le salon avait deux identifiants et deux bornes de réponse | `/inkwell/lobby/2.0.0` seul ; la réponse est le Welcome en flux (16 Mio), le débit IV-8 est un budget d'octets par membre ; un identifiant autre reçoit `na` | §8.2, §8.9.5, §8.9.7 |
+| La version inconnue d'un objet était dite de deux façons (§4.1/§4.3 : malformée ; §1.4.2 et `compat.json#object-version-unknown` : ignorée) | une règle : versions classiques (op 1 et 2, attestation 1) malformées, pair écarté ; version supérieure ignorée sans sanction. Le décodeur refuse l'une et l'autre en `ErrMalformed` ; `ErrUnknownVersion` (jointe à `ErrMalformed` pour une version supérieure) et `Sanctioned` disent à la liaison de ne pas écarter le pair ; l'attestation d'un sigalg non attribué n'écarte plus le pair non plus | §1.4.2, §4.1, §4.3 |
+| Les règles de chaque `kind` d'op renvoyaient de §4.11.1 à §4.1 et inversement | §4.11.1 les énonce (rôle, personne, nom, auteur ≠ sujet) ; `seq` et `doc` de l'attestation aussi | §4.11.1, §4.12 |
+| La décision de l'hôte gardait la taille du Welcome 1.0.0 (262 144 octets, `5 TooLarge`) et l'intervalle de 2 s par pair | supprimés : le Welcome 2.0.0 tient toujours dans sa borne, IV-8 n'est que le budget d'octets ; l'étape de taille d'IV-3 disparaît (étapes renumérotées), `5` est réservé (refusé au décodage), 9 cas `lobby_decide` retirés | §8.2.1, §8.2.6, §20.7, §16 |
+| Le modèle de l'invitation nommait le salon `1.0.0` et bornait le Welcome | `Invitation.tla` parle `/inkwell/lobby/2.0.0` ; `room`, `grown`, `oversize`, `Grow`, `TooLarge` et S8 retirés, trois mutants (MI5, MI19, MI21) et deux témoins retirés | `tla/Invitation.tla`, `tla/README.md` |
+| Le référentiel TypeScript décodait les ops classiques | `@inkwell/protocol` décode l'op v3 et vérifie chaque op sous la clé liée dans son passé (K-1, balayage des ops qui tiennent dans ce passé) ; son pli applique la règle 4 aux seules ops qui tiennent (hors coupes de l'exception de la règle 2), comme `fold.go` (vecteurs `fold-dead-cut-does-not-compete`, `fold-readmitted-key-binds-by-past`) ; il ne reprend pas toutes les règles de `fold.go` (référence de conformité, pas une seconde implémentation) | `frontend/packages/protocol/reference.ts` |

@@ -88,19 +88,6 @@ func TestAttestationDecodeBounds(t *testing.T) {
 			t.Errorf("v2, %s: %d bytes allocated per call, want less than %d", c.name, got, c.announced)
 		}
 	}
-	v1, err := NewAttestation(&testSigner{a.ed}, ProjectID{1}, "main", nil, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	x := EncodeAttestation(v1)
-	at := 1 + 32 + 32 + 8 + 2 + len("main")
-	binary.BigEndian.PutUint16(x[at:], 0xFFFF)
-	if _, err := DecodeAttestation(x); !errors.Is(err, ErrMalformed) {
-		t.Errorf("v1, 65535 heads: %v, want ErrMalformed", err)
-	}
-	if got := bytesAllocated(20, func() { _, _ = DecodeAttestation(x) }); got >= 0xFFFF*32 {
-		t.Errorf("v1, 65535 heads: %d bytes allocated per call before refusing", got)
-	}
 }
 
 // Spec §4.11.1: Seen and SeenListing hold up to 64 hashes each and are empty in a genesis.
@@ -127,7 +114,7 @@ func TestOpV3FrontierBounds(t *testing.T) {
 }
 
 // Spec §4.11.1, §1.3: a count of hashes is bounded by the bytes left, not only by 64, before anything is allocated;
-// and the classical decoder refuses a count beyond 64 before allocating it.
+// and a classical op is refused by the version gate before anything is allocated.
 func TestDecodeHashCountsBeforeAllocation(t *testing.T) {
 	a, b := newPQ(t, 1), newPQ(t, 2)
 	l := projectV3(t, a)
@@ -138,11 +125,8 @@ func TestDecodeHashCountsBeforeAllocation(t *testing.T) {
 	if got := bytesAllocated(20, func() { _, _ = Decode(x) }); got >= 64*32 {
 		t.Errorf("op v3, 64 parents announced, 100 bytes left: %d bytes allocated per call", got)
 	}
-	l1 := project(t, newSigner(1))
-	v1 := Encode(craft(t, l1, newSigner(1), OpAdd, newSigner(2), RoleWriter, "", l1.Frontier()))
-	at := 3 + 8 + 3*32 + 2 + 2 // offset of the parents' count in a version 1 op without name nor root
-	y := bytes.Clone(v1[:at+1])
-	y[at] = 0xFF
+	// A classical op announcing 255 parents is refused by the version gate, before anything is read or allocated.
+	y := append([]byte{1}, bytes.Repeat([]byte{0xFF}, 300)...)
 	if _, err := Decode(y); !errors.Is(err, ErrMalformed) {
 		t.Errorf("op v1, 255 parents: %v, want ErrMalformed", err)
 	}
@@ -151,41 +135,20 @@ func TestDecodeHashCountsBeforeAllocation(t *testing.T) {
 	}
 }
 
-// Spec §4.3, §4.12: the first byte of an attestation is its version (1, or 2), never a byte of its project, so a
-// classical attestation whose ProjectID starts with 0x02 is read as version 1; which version a list accepts is decided
-// by the list (R-0), not by that byte.
+// Spec §4.12: the first byte of an attestation is its version, never a byte of its project: a project whose id
+// starts with 0x02 does not confuse the reader.
 func TestAttestationVersionByteNotProject(t *testing.T) {
-	a := newSigner(1)
-	l := project(t, a)
-	id := l.Project()
-	if id[0] == attestV2Version {
-		t.Fatal("fixture: the project id must not start with the version byte by chance")
-	}
+	a := newPQ(t, 1)
 	var two ProjectID
 	two[0] = attestV2Version
-	v1, err := NewAttestation(a, two, "main", nil, 1)
+	att, err := NewAttestationV2(&pqSigner{d: a}, two, "main", nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc := EncodeAttestation(v1)
+	enc := EncodeAttestation(att)
 	got, err := DecodeAttestation(enc)
-	if err != nil || got.Version == attestV2Version || got.Project != two || enc[0] != attestVersion {
-		t.Fatalf("v1 attestation of project 02…: %v, version %d, first byte %d", err, got.Version, enc[0])
-	}
-	own, err := NewAttestation(a, id, "main", nil, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := l.Verify(own); err != nil {
-		t.Errorf("v1 attestation on its classical list: %v", err)
-	}
-	hl := projectV3(t, newPQ(t, 1))
-	onHybrid, err := NewAttestation(a, hl.Project(), "main", nil, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := hl.Verify(onHybrid); !errors.Is(err, ErrClassical) {
-		t.Errorf("v1 attestation on a hybrid list of the same project: %v, want ErrClassical", err)
+	if err != nil || got.Version != attestV2Version || got.Project != two || enc[0] != attestV2Version {
+		t.Fatalf("attestation of project 02…: %v, version %d, first byte %d", err, got.Version, enc[0])
 	}
 }
 

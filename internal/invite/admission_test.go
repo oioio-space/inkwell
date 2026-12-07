@@ -1,10 +1,10 @@
 package invite_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"errors"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,38 +13,39 @@ import (
 	"github.com/oioio-space/inkwell/internal/invite"
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/trust"
+	pinvite "github.com/oioio-space/inkwell/protocol/invite"
 )
 
 // The repeatable admission of block IV1 (spec §8.2.1-§8.2.4, rules IV-1 to IV-4 and IV-8; ADR 0046). Each test fails
 // with the text of the rule it proves.
 
-// loseFirstReply is a Lobby that loses the first reply after the host produced it, as a circuit closing would.
+// loseFirstReply is a LobbyCaller that loses the first answer after the host produced it, as a circuit closing would.
 type loseFirstReply struct {
-	invite.Lobby
+	invite.LobbyCaller
 	lost bool
 }
 
 var errReplyLost = errors.New("connection closed before the Welcome arrived")
 
-func (l *loseFirstReply) AskLobby(ctx context.Context, to transport.PeerID, req []byte) ([]byte, error) {
-	b, err := l.Lobby.AskLobby(ctx, to, req)
+func (l *loseFirstReply) CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
+	err := l.LobbyCaller.CallLobby(ctx, to, versions, exchange)
 	if err != nil || l.lost {
-		return b, err
+		return err
 	}
 	l.lost = true
-	return nil, errReplyLost
+	return errReplyLost
 }
 
 // admittedThenLost redeems a new ticket as dev, losing its Welcome after the host signed, and returns the ticket, the
 // joiner and the time of the first send.
-func admittedThenLost(t *testing.T, p *project, dev *identity.Device) (invite.AnyTicket, invite.Joiner, time.Time) {
+func admittedThenLost(t *testing.T, p *project, dev *identity.Device) (invite.Ticket, invite.Joiner, time.Time) {
 	t.Helper()
 	ticket, err := p.host.Invite(trust.RoleWriter, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	j := p.joiner(dev, "Bob")
-	j.Lobby = &loseFirstReply{Lobby: j.Lobby}
+	j.Caller = &loseFirstReply{LobbyCaller: j.Caller}
 	sent := p.clock.Now()
 	if _, err := j.Redeem(t.Context(), ticket, sent); !errors.Is(err, errReplyLost) {
 		t.Fatalf("the first Redeem must lose only its reply: %v", err)
@@ -66,44 +67,7 @@ func addsOf(list *trust.List, key ed25519.PublicKey) int {
 	return n
 }
 
-// welcomeSize is the size of the Welcome of list.
-func welcomeSize(list *trust.List) int {
-	return len(invite.Reply{Kind: invite.ReplyWelcome, RootURL: "automerge:root", Ops: list.Since(nil)}.Encode())
-}
-
-// grow adds members to p's list, outside the lobby, until its Welcome is at least size bytes.
-func grow(t *testing.T, p *project, size int) {
-	t.Helper()
-	name := strings.Repeat("n", trust.MaxName)
-	for welcomeSize(p.list) < size {
-		var batch []trust.Op
-		for range 32 {
-			pub, _, err := ed25519.GenerateKey(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			batch = append(batch, trust.Op{Kind: trust.OpAdd, Subject: pub, Role: trust.RoleReader, Name: name})
-		}
-		if _, err := p.list.IssueBatch(p.admin, batch); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func serve(t *testing.T, p *project, dev *identity.Device, req invite.Request) (invite.Reply, bool) {
-	t.Helper()
-	b, ok := p.host.Serve(t.Context(), peerOf(dev), req.Encode())
-	if !ok {
-		return invite.Reply{}, false
-	}
-	rep, err := invite.DecodeReply(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rep, true
-}
-
-func redeemOf(t invite.AnyTicket) invite.Request {
+func redeemOf(t invite.Ticket) invite.Request {
 	return invite.Request{Kind: invite.KindRedeem, Project: t.Project, Secret: t.Secret, Name: "Bob"}
 }
 
@@ -166,7 +130,6 @@ func TestMemberRedeemSpendsTicket(t *testing.T) {
 		if err != nil {
 			t.Fatalf("IV-2 re-join %d: Invite = %v, want a ticket (the earlier ones served)", i, err)
 		}
-		p.clock.Advance(invite.WelcomeInterval) // IV-8
 		if _, err := p.joiner(bob, "Bob").Redeem(t.Context(), ticket, p.clock.Now()); err != nil {
 			t.Fatalf("IV-2 re-join %d: the member's Redeem = %v, want the Welcome", i, err)
 		}
@@ -206,8 +169,9 @@ func TestReplayFromOtherDeviceRefused(t *testing.T) {
 	}
 }
 
-// TestRefusalChangesNothing: a Welcome that would not fit and a signature that fails are refused before anything
-// changes, and the ticket stays outstanding.
+// TestRefusalChangesNothing: a signature that fails is refused before anything changes, and the ticket stays
+// outstanding. (The Welcome that would not fit with the Add of lobby 1.0.0 has no counterpart: the Welcome of 2.0.0 is
+// bounded by the sealed list, §8.9.1.)
 func TestRefusalChangesNothing(t *testing.T) {
 	p := newProject(t)
 	bob := testDevice(t)
@@ -229,13 +193,6 @@ func TestRefusalChangesNothing(t *testing.T) {
 	}
 	p.beforeIssue = func(trust.Op) error { return errors.New("the disk is full") }
 	check("a failing signature", invite.ReasonFailed)
-	p.beforeIssue = func(trust.Op) error { // the list grows from elsewhere between the decision and the signature
-		p.beforeIssue = nil
-		grow(t, p, invite.MaxReply-4-trust.MaxOpSize+1)
-		return nil
-	}
-	check("a list grown past the bound while the Add waited for its signature", invite.ReasonTooLarge)
-	check("a Welcome that would not fit with the Add", invite.ReasonTooLarge)
 }
 
 // TestDecisionDeadline: a signature that would come 10 s after the read signs nothing and answers Failed.
@@ -282,7 +239,7 @@ func TestNewerRequestSupersedes(t *testing.T) {
 	}
 	carolDone := make(chan bool, 1)
 	go func() {
-		_, ok := p.host.Serve(t.Context(), peerOf(carol), redeemOf(forCarol).Encode())
+		_, ok := serveRaw(t.Context(), p, carol, redeemOf(forCarol))
 		carolDone <- ok
 	}()
 	<-holding
@@ -292,7 +249,7 @@ func TestNewerRequestSupersedes(t *testing.T) {
 	}
 	send := func() chan result {
 		c := make(chan result, 1)
-		go func() { b, ok := p.host.Serve(t.Context(), peerOf(bob), redeemOf(forBob).Encode()); c <- result{b, ok} }()
+		go func() { b, ok := serveRaw(t.Context(), p, bob, redeemOf(forBob)); c <- result{b, ok} }()
 		return c
 	}
 	waitFor := func(n int) {
@@ -316,9 +273,10 @@ func TestNewerRequestSupersedes(t *testing.T) {
 		t.Errorf("IV-3 supersede: the older request was answered (%d bytes), want no answer", len(r.b))
 	}
 	r := <-newer
-	rep, err := invite.DecodeReply(r.b)
-	if !r.ok || err != nil || rep.Kind != invite.ReplyWelcome {
-		t.Errorf("IV-3 supersede: the newer request = %+v, %v, %v; want the Welcome", rep, r.ok, err)
+	project := forBob.Project
+	welcome, err := pinvite.ReadWelcomeV2(bytes.NewReader(r.b), pinvite.Joiner{Project: &project, Public: bob.Public(), Key: bob.MLDSAPublicKey()}, nil)
+	if !r.ok || err != nil || welcome.Role(bob.Public()) != trust.RoleWriter {
+		t.Errorf("IV-3 supersede: the newer request = %d bytes, answered %v, read %v; want the Welcome that admits Bob", len(r.b), r.ok, err)
 	}
 	if bobSigned != 1 || addsOf(p.list, bob.Public()) != 1 {
 		t.Errorf("IV-3 supersede: Bob signed %d times, %d Adds; want once", bobSigned, addsOf(p.list, bob.Public()))
@@ -371,7 +329,7 @@ func TestAskEndsWithStream(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan bool, 1)
 	go func() {
-		_, ok := p.host.Serve(ctx, peerOf(zoe), invite.Request{Kind: invite.KindAsk, Name: "Zoé"}.Encode())
+		_, ok := serveRaw(ctx, p, zoe, invite.Request{Kind: invite.KindAsk, Name: "Zoé"})
 		done <- ok
 	}()
 	pend := waitPending(t, p.host, 1)
@@ -394,9 +352,7 @@ func TestAskEndsWithStream(t *testing.T) {
 func TestMemberAskOutsideWindow(t *testing.T) {
 	p := newProject(t)
 	bob := testDevice(t)
-	if _, err := p.list.Issue(p.admin, trust.OpAdd, bob.Public(), trust.RoleWriter, "Bob"); err != nil {
-		t.Fatal(err)
-	}
+	p.member(t, bob)
 	n := p.list.Len()
 	joined, err := p.joiner(bob, "Bob").Ask(t.Context(), peerOf(p.admin))
 	if err != nil {
@@ -404,49 +360,6 @@ func TestMemberAskOutsideWindow(t *testing.T) {
 	}
 	if p.issued.Load() != 0 || p.list.Len() != n || joined.List.Len() != n {
 		t.Fatal("IV-2 ask: a member's Ask signed")
-	}
-}
-
-// TestWelcomeRate: one Welcome per peer every 2 s; a request for one sooner gets no answer.
-func TestWelcomeRate(t *testing.T) {
-	p := newProject(t)
-	bob := testDevice(t)
-	if _, err := p.list.Issue(p.admin, trust.OpAdd, bob.Public(), trust.RoleWriter, "Bob"); err != nil {
-		t.Fatal(err)
-	}
-	ask := invite.Request{Kind: invite.KindAsk, Name: "Bob"}
-	if rep, ok := serve(t, p, bob, ask); !ok || rep.Kind != invite.ReplyWelcome {
-		t.Fatalf("IV-8 rate: the first Welcome = %+v, %v", rep, ok)
-	}
-	p.clock.Advance(invite.WelcomeInterval - time.Millisecond)
-	if rep, ok := serve(t, p, bob, ask); ok {
-		t.Errorf("IV-8 rate: a second Welcome within 2 s = %+v, want no answer", rep)
-	}
-	p.clock.Advance(time.Millisecond)
-	if rep, ok := serve(t, p, bob, ask); !ok || rep.Kind != invite.ReplyWelcome {
-		t.Errorf("IV-8 rate: a Welcome 2 s after the last = %+v, %v; want the Welcome", rep, ok)
-	}
-}
-
-// TestMemberWelcomeTooLarge (review C1): a member whose list outgrew 262 144 bytes since its admission gets TooLarge,
-// with nothing signed or consumed.
-func TestMemberWelcomeTooLarge(t *testing.T) {
-	p := newProject(t)
-	bob := testDevice(t)
-	_, _, _ = admittedThenLost(t, p, bob)
-	grow(t, p, invite.MaxReply+1)
-	other, err := p.host.Invite(trust.RoleWriter, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n, signed := p.list.Len(), p.issued.Load()
-	b, ok := p.host.Serve(t.Context(), peerOf(bob), redeemOf(other).Encode())
-	rep, err := invite.DecodeReply(b)
-	if !ok || err != nil || rep.Kind != invite.ReplyRefused || rep.Reason != invite.ReasonTooLarge {
-		t.Fatalf("IV-2 member too large: a member's retry over 262 144 bytes = %d bytes %+v, %v, %v; want TooLarge", len(b), rep.Kind, ok, err)
-	}
-	if p.list.Len() != n || p.issued.Load() != signed || !p.host.Outstanding(other) {
-		t.Fatal("IV-2 member too large: the refusal signed or consumed a ticket")
 	}
 }
 
@@ -462,40 +375,10 @@ func TestEndedStreamSignsNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if b, ok := p.host.Serve(ended, peerOf(bob), redeemOf(ticket).Encode()); ok || p.list.Role(bob.Public()) != 0 {
+		if b, ok := serveRaw(ended, p, bob, redeemOf(ticket)); ok || p.list.Role(bob.Public()) != 0 {
 			t.Fatalf("IV-3 ended stream: a Redeem whose stream had ended was answered (%d bytes) or signed", len(b))
 		}
 		p.host.Cancel(ticket)
-	}
-}
-
-// TestMemberWelcomeBuilds (review finding 1): a member's requests refused by IV-8 build no Welcome, and the Welcome of
-// an unchanged list is built once, so a member cannot make the host encode its list again and again.
-func TestMemberWelcomeBuilds(t *testing.T) {
-	p := newProject(t)
-	bob := testDevice(t)
-	if _, err := p.list.Issue(p.admin, trust.OpAdd, bob.Public(), trust.RoleWriter, "Bob"); err != nil {
-		t.Fatal(err)
-	}
-	ask := invite.Request{Kind: invite.KindAsk, Name: "Bob"}
-	if _, ok := serve(t, p, bob, ask); !ok {
-		t.Fatal("the first Welcome got no answer")
-	}
-	before := invite.WelcomeBuilds(p.host)
-	for range 10 {
-		if _, ok := serve(t, p, bob, ask); ok {
-			t.Fatal("IV-8 rate: a Welcome within 2 s")
-		}
-	}
-	if got := invite.WelcomeBuilds(p.host) - before; got != 0 {
-		t.Errorf("IV-8 rate: 10 requests refused for their rate built the Welcome %d times, want none", got)
-	}
-	p.clock.Advance(invite.WelcomeInterval)
-	if _, ok := serve(t, p, bob, ask); !ok {
-		t.Fatal("no Welcome 2 s later")
-	}
-	if got := invite.WelcomeBuilds(p.host) - before; got != 0 {
-		t.Errorf("the Welcome of an unchanged list was built %d more times, want it reused", got)
 	}
 }
 
@@ -517,7 +400,7 @@ func TestDeclinedIsRemembered(t *testing.T) {
 	}
 	p.clock.Advance(invite.AskTimeout - time.Millisecond)
 	again, stop := context.WithTimeout(t.Context(), 5*time.Second)
-	b, ok := p.host.Serve(again, peerOf(zoe), ask.Encode()) // its Declined was lost: the joiner asks again
+	b, ok := serveRaw(again, p, zoe, ask) // its Declined was lost: the joiner asks again
 	stop()
 	rep, err := invite.DecodeReply(b)
 	if !ok || err != nil || rep.Kind != invite.ReplyRefused || rep.Reason != invite.ReasonDeclined {
@@ -527,7 +410,7 @@ func TestDeclinedIsRemembered(t *testing.T) {
 	p.clock.Advance(time.Millisecond)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { defer close(done); _, _ = p.host.Serve(ctx, peerOf(zoe), ask.Encode()) }()
+	go func() { defer close(done); _, _ = serveRaw(ctx, p, zoe, ask) }()
 	waitPending(t, p.host, 1) // T_ask later, the people are asked again
 	cancel()
 	<-done

@@ -10,8 +10,8 @@ import (
 )
 
 // expectations are the ML-DSA-65 keys this device expects its peers to prove on each connection (spec §8.8.3, rule 3),
-// for p2p.Options.ExpectKey: the key the open list binds to a peer, when the list is hybrid (a classical list binds
-// none), and the pin of a ticket v2 whose host this device is joining (§8.3), both when both apply.
+// for p2p.Options.ExpectKey: the key the open list binds to a peer, and the pin of a ticket whose host this device is
+// joining (§8.3), both when both apply.
 type expectations struct {
 	// list is the open project's member list; the runtime's project never changes.
 	list *trust.List

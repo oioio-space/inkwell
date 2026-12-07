@@ -170,9 +170,9 @@ func TestReferenceWithBrokenVectors(t *testing.T) {
 			},
 		},
 		{
-			name: "ticket_text missing text",
+			name: "ticket_v2 missing text",
 			vector: Vector{
-				Decoder: "ticket_text",
+				Decoder: "ticket_v2",
 				Verdict: "accept",
 				Fields:  map[string]json.RawMessage{},
 			},

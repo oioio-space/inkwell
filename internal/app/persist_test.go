@@ -89,7 +89,7 @@ func TestOpenTrustRejectsForeignOps(t *testing.T) {
 	}
 	// An op of another project, dropped into the folder.
 	foreign := newProject(t, other)
-	op, err := foreign.Issue(other, trust.OpAdd, dev.Public(), trust.RoleReader, "")
+	op, err := issueOp(foreign, other, trust.OpAdd, dev, trust.RoleReader, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestReplaceSwitchesTheStoredProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := newProject(t, admin)
-	if _, err := other.Issue(admin, trust.OpAdd, dev.Public(), trust.RoleWriter, "me"); err != nil {
+	if _, err := issueOp(other, admin, trust.OpAdd, dev, trust.RoleWriter, "me"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.replace(other.Since(nil)); err != nil {
@@ -188,10 +188,6 @@ func TestOpenTrustQuarantinesInvalidKey(t *testing.T) {
 	bad.Subject = make([]byte, 32)
 	bad.Subject[0] = 1
 	bad.Name = "private-content-must-not-be-logged"
-	// Sign the legacy op: before key validation this was a valid Add.
-	projectID := list.Project()
-	encoded := trust.Encode(bad)
-	copy(bad.Sig[:], dev.Sign("trust-op", append(bytes.Clone(projectID[:]), encoded[:len(encoded)-len(bad.Sig)]...)))
 	for _, op := range []trust.Op{good, bad} {
 		if err := st.save(op); err != nil {
 			t.Fatal(err)

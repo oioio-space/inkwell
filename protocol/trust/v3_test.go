@@ -31,7 +31,7 @@ func newPQ(t testing.TB, seed byte) *pqDevice {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &pqDevice{ed: ed25519.NewKeyFromSeed(s), ml: ml}
+	return registered(&pqDevice{ed: ed25519.NewKeyFromSeed(s), ml: ml})
 }
 
 func (d *pqDevice) pub() ed25519.PublicKey { return d.ed.Public().(ed25519.PublicKey) }
@@ -265,26 +265,25 @@ func TestGenesisV3(t *testing.T) {
 	}
 }
 
-// Spec §4.11.3 R-0: a v1 op, even signed by an admin, is never stored in a hybrid list; nor a v3 op in a classical one.
-func TestListV3RefusesClassicalOps(t *testing.T) {
+// Spec §4.11.3 R-0: an op of another version than 3, even signed by an admin, is never stored; a classical genesis is not
+// a genesis (§4.11.5; bytes: TestDecodeRefusesClassicalOps).
+func TestListV3RefusesOtherVersions(t *testing.T) {
 	a := newPQ(t, 1)
 	l := projectV3(t, a)
-	v1 := &testSigner{a.ed}
-	o := Op{Kind: OpAdd, Subject: newSigner(5).Public(), Author: a.pub(), Role: RoleWriter, Prev: l.Frontier(), Lamport: 1}
-	o.sign(v1, l.Project())
-	if err := l.Apply(o); !errors.Is(err, ErrMalformed) || !errors.Is(err, ErrClassical) {
-		t.Errorf("v1 Add by the admin: %v, want ErrMalformed and ErrClassical", err)
-	}
-	if l.Has(o.Hash()) || l.Len() != 1 {
-		t.Error("a v1 op was stored in a hybrid list")
-	}
-	g1, id1 := Genesis(v1, "book", "automerge:abc")
-	if err := NewV3(id1).Apply(g1); !errors.Is(err, ErrClassical) {
-		t.Errorf("v1 genesis in a hybrid list: %v, want ErrClassical", err)
-	}
-	g3, id3 := genesisV3(t, a)
-	if err := New(id3).Apply(g3); !errors.Is(err, ErrClassical) {
-		t.Errorf("v3 genesis in a classical list: %v, want ErrClassical", err)
+	for _, v := range []uint8{0, 1, 2, 4} {
+		o := craftV3(t, l, a, nil, OpAdd, newSigner(5).Public(), RoleWriter, newPQ(t, 5).mlPub(), l.Frontier())
+		o.Version = v
+		if err := l.Apply(o); !errors.Is(err, ErrMalformed) {
+			t.Errorf("an Add of version %d: %v, want ErrMalformed", v, err)
+		}
+		if l.Has(o.Hash()) || l.Len() != 1 {
+			t.Errorf("an op of version %d was stored", v)
+		}
+		g, id := genesisV3(t, a)
+		g.Version = v
+		if err := NewV3(id).Apply(g); !errors.Is(err, ErrMalformed) {
+			t.Errorf("a genesis of version %d: %v, want ErrMalformed", v, err)
+		}
 	}
 }
 
@@ -475,16 +474,19 @@ func TestAttestationV2UnderBoundKey(t *testing.T) {
 	}
 }
 
-// Spec §4.12: an attestation v1 is refused against a hybrid list, without sanction.
-func TestAttestationV2RefusesV1(t *testing.T) {
+// Spec §4.12: an attestation of another version than 2 is malformed, whatever signed it (bytes:
+// TestDecodeRefusesClassicalAttestation).
+func TestAttestationRefusesOtherVersions(t *testing.T) {
 	a := newPQ(t, 1)
 	l := projectV3(t, a)
-	v1, err := NewAttestation(&testSigner{a.ed}, l.Project(), "main", []Hash{sha256.Sum256([]byte("head"))}, 1)
+	att, err := NewAttestationV2(&pqSigner{d: a}, l.Project(), "main", []Hash{sha256.Sum256([]byte("head"))}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = l.Verify(v1)
-	if !errors.Is(err, ErrClassical) || errors.Is(err, ErrMalformed) {
-		t.Errorf("attestation v1 on a hybrid list: %v, want ErrClassical without ErrMalformed", err)
+	for _, v := range []uint8{0, 1, 3} {
+		att.Version = v
+		if err := l.Verify(att); !errors.Is(err, ErrMalformed) {
+			t.Errorf("attestation of version %d: %v, want ErrMalformed", v, err)
+		}
 	}
 }

@@ -23,11 +23,12 @@ var ErrLobbyVersion = transport.ErrLobbyVersion
 // proven is the ML-DSA-65 key the peer proved on the stream's connection (spec §8.8.3): the only key the handler
 // may take for it, never one read from req. w is the answer, written in pieces, each under the deadline the handler
 // sets on it. The handler returns false to reset the stream, without an answer or in the middle of one; true ends the
-// answer, and the stream closes once the peer has read it. ctx ends as a [LobbyHandler]'s does.
+// answer, and the stream closes once the peer has read it. ctx ends with the node, after three minutes, or when the stream ends: the stranger reset or closed it, or the connection went (rule IV-4).
 type LobbyV2Handler func(ctx context.Context, from transport.PeerID, proven, req []byte, w transport.LobbyReply) bool
 
 // HandleLobbyV2 sets the handler of lobby requests of version 2.0.0; nil removes it. The node serves the protocol only
-// while a handler is set (see [Node.HandleLobby]). It may be called at any time.
+// while a handler is set: without one, a peer that offers it is told it is not served (multistream-select's `na`). It
+// may be called at any time.
 func (n *Node) HandleLobbyV2(h LobbyV2Handler) {
 	if h == nil {
 		n.lobbyV2.Store(nil)
@@ -54,8 +55,6 @@ func lobbyProtocols(versions []transport.LobbyVersion) ([]protocol.ID, error) {
 	ids := make([]protocol.ID, 0, len(versions))
 	for _, v := range versions {
 		switch v {
-		case transport.LobbyV1:
-			ids = append(ids, ProtocolLobby)
 		case transport.LobbyV2:
 			ids = append(ids, ProtocolLobbyV2)
 		default:
@@ -109,11 +108,7 @@ func (n *Node) CallLobby(ctx context.Context, to transport.PeerID, versions []tr
 		return fmt.Errorf("p2p: lobby: negotiate with %s: %w", to, ctxErr(ctx, err))
 	}
 	_ = s.SetProtocol(chosen)
-	v := transport.LobbyV1
-	if chosen == ProtocolLobbyV2 {
-		v = transport.LobbyV2
-	}
-	if err := exchange(v, s); err != nil {
+	if err := exchange(transport.LobbyV2, s); err != nil {
 		_ = s.Reset()
 		return ctxErr(ctx, err)
 	}

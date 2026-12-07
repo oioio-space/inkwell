@@ -17,10 +17,9 @@ import (
 const (
 	// MaxRequest bounds an encoded [Request]; every request is far smaller.
 	MaxRequest = transport.MaxLobbyRequest
-	// MaxReply bounds an encoded [Reply]. A Welcome carries the whole member
-	// list, so it is larger than a request; a list whose Welcome would not
-	// fit cannot be joined by invitation (the host answers [ReasonTooLarge]).
-	MaxReply = transport.MaxLobbyReply
+	// MaxReply bounds an encoded [Reply] of one object, a Hello or a Refused: a kind byte and two strings of at most
+	// maxFieldLen bytes. A Welcome has its own bound (§8.9.1, MaxWelcomeV2Bytes).
+	MaxReply = 1 + 2*(1+maxFieldLen)
 
 	// maxFieldLen bounds the strings of a message (a one-byte length).
 	maxFieldLen = 255
@@ -68,24 +67,7 @@ func (r Request) Encode() []byte {
 	return b
 }
 
-// DecodeRequest parses a request received from another machine. It is strict:
-// the whole input must be consumed.
-func DecodeRequest(b []byte) (Request, error) {
-	if len(b) > MaxRequest {
-		return Request{}, fmt.Errorf("%w: request too long", ErrMalformed)
-	}
-	r := &reader{b: b}
-	req, err := readRequest(r)
-	if err != nil {
-		return Request{}, err
-	}
-	if err := r.done(); err != nil {
-		return Request{}, err
-	}
-	return req, nil
-}
-
-// readRequest reads the fields that versions 1 and 2 of a request share (§8.2, §8.9.1); r keeps any overrun.
+// readRequest reads the fields of a request that precede its key (§8.2, §8.9.1); r keeps any overrun.
 func readRequest(r *reader) (Request, error) {
 	req := Request{Kind: RequestKind(r.u8())}
 	switch req.Kind {
@@ -129,8 +111,6 @@ const (
 	ReasonBusy
 	// ReasonFailed: the host could not admit the requester.
 	ReasonFailed
-	// ReasonTooLarge: the member list is too large to send.
-	ReasonTooLarge
 )
 
 // Reply is a message from a host to a would-be member.
@@ -139,9 +119,6 @@ type Reply struct {
 	// machine: show them through identity.CleanName.
 	Machine string
 	Title   string
-	// RootURL and Ops are the project; Welcome. Ops are in application order.
-	RootURL string
-	Ops     []trust.Op
 	// Kind says what the reply is.
 	Kind ReplyKind
 	// Reason is set for Refused.
@@ -155,24 +132,14 @@ func (r Reply) Encode() []byte {
 	case ReplyHello:
 		b = appendStr(b, r.Machine)
 		b = appendStr(b, r.Title)
-	case ReplyWelcome:
-		url := r.RootURL[:min(len(r.RootURL), trust.MaxRootURL)]
-		b = binary.BigEndian.AppendUint16(b, uint16(len(url))) // #nosec G115 -- bounded by MaxRootURL.
-		b = append(b, url...)
-		b = binary.BigEndian.AppendUint16(b, uint16(len(r.Ops))) // #nosec G115 -- a list holds at most maxWelcomeOps ops.
-		for _, op := range r.Ops {
-			enc := trust.Encode(op)
-			b = binary.BigEndian.AppendUint32(b, uint32(len(enc))) // #nosec G115 -- an op is at most MaxOpSize.
-			b = append(b, enc...)
-		}
 	case ReplyRefused:
 		b = append(b, byte(r.Reason))
 	}
 	return b
 }
 
-// DecodeReply parses a reply received from another machine. It is strict:
-// every op must decode canonically and the whole input must be consumed.
+// DecodeReply parses a Hello or a Refused received from another machine. It is strict: the kind, the reason and the
+// strings must be valid, and the whole input must be consumed. A Welcome is a stream of its own (ReadWelcomeV2).
 func DecodeReply(b []byte) (Reply, error) {
 	if len(b) > MaxReply {
 		return Reply{}, fmt.Errorf("%w: reply too long", ErrMalformed)
@@ -183,30 +150,9 @@ func DecodeReply(b []byte) (Reply, error) {
 	case ReplyHello:
 		rep.Machine = r.str()
 		rep.Title = r.str()
-	case ReplyWelcome:
-		url := r.take(r.u16())
-		if len(url) > trust.MaxRootURL || !utf8.Valid(url) {
-			return Reply{}, fmt.Errorf("%w: root url", ErrMalformed)
-		}
-		rep.RootURL = string(url)
-		n := r.u16()
-		if n > maxWelcomeOps {
-			return Reply{}, fmt.Errorf("%w: %d ops", ErrMalformed, n)
-		}
-		for range n {
-			enc := r.take(r.u32())
-			if r.err != nil {
-				break
-			}
-			op, err := trust.Decode(enc)
-			if err != nil {
-				return Reply{}, fmt.Errorf("%w: op: %w", ErrMalformed, err)
-			}
-			rep.Ops = append(rep.Ops, op)
-		}
 	case ReplyRefused:
 		rep.Reason = Reason(r.u8())
-		if rep.Reason < ReasonInvalid || rep.Reason > ReasonTooLarge {
+		if rep.Reason < ReasonInvalid || rep.Reason > ReasonFailed {
 			return Reply{}, fmt.Errorf("%w: reason %d", ErrMalformed, rep.Reason)
 		}
 	default:
@@ -252,17 +198,6 @@ func (r *reader) take(n int) []byte {
 func (r *reader) u8() byte { return r.take(1)[0] }
 
 func (r *reader) u16() int { return int(binary.BigEndian.Uint16(r.take(2))) }
-
-func (r *reader) u32() int {
-	v := binary.BigEndian.Uint32(r.take(4))
-	if v > MaxReply {
-		if r.err == nil {
-			r.err = fmt.Errorf("%w: length", ErrMalformed)
-		}
-		return 0
-	}
-	return int(v)
-}
 
 func (r *reader) u64() uint64 { return binary.BigEndian.Uint64(r.take(8)) }
 

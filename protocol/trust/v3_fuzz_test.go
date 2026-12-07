@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/oioio-space/inkwell/protocol/internal/testutil"
+	"github.com/oioio-space/inkwell/protocol/sig"
 )
 
 // Spec §4.11.1, §4.11.8: hostile op bytes never panic, and an accepted op re-encodes to the same bytes.
@@ -22,7 +23,7 @@ func FuzzDecodeOpV3(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		o, err := Decode(b)
-		if err == nil && o.hybrid() && !bytes.Equal(Encode(o), b) {
+		if err == nil && !bytes.Equal(Encode(o), b) {
 			t.Fatalf("an accepted op v3 re-encodes to other bytes")
 		}
 	})
@@ -36,7 +37,14 @@ func FuzzDecodeAttestationV2(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		a, err := DecodeAttestation(b)
-		if err == nil && a.Version == attestV2Version && !bytes.Equal(EncodeAttestation(a), b) {
+		if err != nil {
+			return
+		}
+		// One attestation format: whatever decodes is version 2 with the composite sigalg (review 2026-12-07).
+		if a.Version != attestV2Version || a.Sigalg != sig.SigalgComposite {
+			t.Fatalf("an accepted attestation has version %d, sigalg %d; want 2 and %d", a.Version, a.Sigalg, sig.SigalgComposite)
+		}
+		if !bytes.Equal(EncodeAttestation(a), b) {
 			t.Fatalf("an accepted attestation v2 re-encodes to other bytes")
 		}
 	})

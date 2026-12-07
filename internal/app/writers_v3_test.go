@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -25,15 +24,12 @@ import (
 // fail on an assertion until the writers are switched (creation, take-over, attestation, end to end), and tests that
 // hold today and must keep holding (the issue paths already shaped by the list kind in PQ1d2a).
 
-// edOnly is a signer that cannot sign composite: Public and Sign of dev, nothing else (the interface hides the rest).
-type edOnly struct{ trust.Signer }
-
 // requireV3 fails unless op is a version 3 op signed composite, as every op a hybrid list stores is (§4.11.1).
 func requireV3(t testing.TB, what string, op trust.Op) {
 	t.Helper()
-	if op.Version != 3 || op.Sigalg != 2 || len(op.CompositeSig) == 0 || op.Sig != [64]byte{} {
-		t.Errorf("%s: version %d, sigalg %d, %d composite bytes, Ed25519 signature set %v; want version 3, sigalg 2, a composite signature and no Ed25519 one",
-			what, op.Version, op.Sigalg, len(op.CompositeSig), op.Sig != [64]byte{})
+	if op.Version != 3 || op.Sigalg != 2 || len(op.CompositeSig) == 0 {
+		t.Errorf("%s: version %d, sigalg %d, %d composite bytes; want version 3, sigalg 2 and a composite signature",
+			what, op.Version, op.Sigalg, len(op.CompositeSig))
 	}
 }
 
@@ -60,7 +56,7 @@ func replayHybrid(t testing.TB, l *trust.List) {
 }
 
 // hybridMember puts dev on net, wired to l with signer as its signing key (dev itself, or a classical view of it).
-func hybridMember(t *testing.T, net *memnet.Network, dev *identity.Device, signer trust.Signer, l *trust.List) *member {
+func hybridMember(t *testing.T, net *memnet.Network, dev *identity.Device, signer trust.CompositeSigner, l *trust.List) *member {
 	t.Helper()
 	id := p2p.IDFromKey(dev.Public())
 	m := &member{dev: dev, id: id, list: l, adm: NewMembership(l)}
@@ -123,8 +119,8 @@ func TestCreateWritesHybridGenesis(t *testing.T) {
 	}
 	g := ops[0]
 	requireV3(t, "genesis", g)
-	if g.Kind != trust.OpGenesis || string(g.Key) != string(dev.MLDSAPublicKey()) || !trust.IsHybridGenesis(g) || !trust.Hybrid(list) {
-		t.Errorf("genesis kind %v, key of the device %v, hybrid genesis %v, hybrid list %v", g.Kind, string(g.Key) == string(dev.MLDSAPublicKey()), trust.IsHybridGenesis(g), trust.Hybrid(list))
+	if g.Kind != trust.OpGenesis || string(g.Key) != string(dev.MLDSAPublicKey()) {
+		t.Errorf("genesis kind %v, key of the device %v", g.Kind, string(g.Key) == string(dev.MLDSAPublicKey()))
 	}
 	if string(list.BoundKey(dev.Public())) != string(dev.MLDSAPublicKey()) {
 		t.Error("the creator is not bound to its own ML-DSA key")
@@ -143,21 +139,7 @@ func TestCreateWritesHybridGenesis(t *testing.T) {
 	_ = st2.close()
 }
 
-// W-2 (creation refuses a classical writer): a signer that cannot sign composite creates nothing, with ErrClassical;
-// the trust directory stays empty (no classical project is ever minted).
-func TestCreateRefusesClassicalSigner(t *testing.T) {
-	proj, folder := newProjectFolder(t)
-	list, st, err := openTrust(proj, edOnly{newDevice(t)})
-	if !errors.Is(err, ptrust.ErrClassical) || list != nil || st != nil {
-		t.Fatalf("openTrust(classical signer) = list %v, store %v, %v; want ErrClassical and nothing", list != nil, st != nil, err)
-	}
-	if n := len(storedOps(t, folder)); n != 0 {
-		t.Errorf("a refused creation left %d ops on disk", n)
-	}
-}
-
-// W-3 (the secondary creation writer): the genesis of a take-over is hybrid, checked as a peer checks it, and a
-// classical signer is refused.
+// W-3 (the secondary creation writer): the genesis of a take-over is version 3, carrying the device's key.
 func TestTakeOverGenesisIsHybrid(t *testing.T) {
 	dev := newDevice(t)
 	g, err := takeOverGenesis(dev, project.Meta{Title: "Mon livre"})
@@ -165,11 +147,8 @@ func TestTakeOverGenesisIsHybrid(t *testing.T) {
 		t.Fatalf("takeOverGenesis() = %v", err)
 	}
 	requireV3(t, "take-over genesis", g)
-	if !trust.IsHybridGenesis(g) || string(g.Key) != string(dev.MLDSAPublicKey()) {
-		t.Errorf("take-over genesis: hybrid %v, the device's key %v", trust.IsHybridGenesis(g), string(g.Key) == string(dev.MLDSAPublicKey()))
-	}
-	if _, err := takeOverGenesis(edOnly{dev}, project.Meta{Title: "Mon livre"}); !errors.Is(err, ptrust.ErrClassical) {
-		t.Errorf("takeOverGenesis(classical signer) = %v, want ErrClassical", err)
+	if string(g.Key) != string(dev.MLDSAPublicKey()) {
+		t.Error("take-over genesis does not carry the device's key")
 	}
 }
 
@@ -226,29 +205,8 @@ func TestHybridWiringIssuesOnlyV3(t *testing.T) {
 	})
 }
 
-// W-5 (never classical): a wiring whose signer cannot sign composite, on a hybrid list, issues nothing, single or
-// batch, with ErrClassical: the list is unchanged and nothing is sent to the members.
-func TestHybridWiringRefusesAClassicalSigner(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		net := memnet.New(1, memnet.Faults{})
-		admin, d2 := newDevice(t), newDevice(t)
-		l := hybridList(t, admin)
-		a := hybridMember(t, net, admin, edOnly{admin}, l)
-		before := l.Len()
-		if _, err := a.w.IssueWith(trust.Op{Kind: trust.OpAdd, Subject: d2.Public(), Role: trust.RoleWriter, Name: "d", Key: d2.MLDSAPublicKey()}); !errors.Is(err, ptrust.ErrClassical) {
-			t.Errorf("IssueWith(classical signer) = %v, want ErrClassical", err)
-		}
-		if _, err := a.w.IssueBatch([]trust.Op{{Kind: trust.OpAdd, Subject: d2.Public(), Role: trust.RoleWriter, Name: "d", Key: d2.MLDSAPublicKey()}}); !errors.Is(err, ptrust.ErrClassical) {
-			t.Errorf("IssueBatch(classical signer) = %v, want ErrClassical", err)
-		}
-		if l.Len() != before {
-			t.Errorf("a classical signer added %d ops to a hybrid list", l.Len()-before)
-		}
-	})
-}
-
 // W-6 (attestation): on a hybrid list the heads a writer vouches for are attested in version 2, composite-signed, the
-// list verifies it, and it is the attestation the wiring stores and gossips; a classical signer attests nothing.
+// list verifies it, and it is the attestation the wiring stores and gossips.
 func TestHybridWiringAttestsV2(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		net := memnet.New(1, memnet.Faults{})
@@ -264,19 +222,11 @@ func TestHybridWiringAttestsV2(t *testing.T) {
 			t.Fatalf("the wiring holds %d attestations, want 1", len(got))
 		}
 		at := got[0]
-		if at.Version != 2 || at.Sigalg != 2 || len(at.CompositeSig) == 0 || at.Sig != [64]byte{} {
+		if at.Version != 2 || at.Sigalg != 2 || len(at.CompositeSig) == 0 {
 			t.Errorf("attestation: version %d, sigalg %d, %d composite bytes; want version 2, sigalg 2, a composite signature", at.Version, at.Sigalg, len(at.CompositeSig))
 		}
 		if err := l.Verify(at); err != nil {
 			t.Errorf("the hybrid list refuses the attestation the app wrote: %v", err)
-		}
-
-		c := hybridMember(t, memnet.New(2, memnet.Faults{}), admin, edOnly{admin}, hybridList(t, admin))
-		if err := c.w.AttestHeads("main", heads); !errors.Is(err, ptrust.ErrClassical) {
-			t.Errorf("AttestHeads(classical signer on a hybrid list) = %v, want ErrClassical", err)
-		}
-		if n := len(c.w.Attestations()); n != 0 {
-			t.Errorf("a classical signer attested %d times", n)
 		}
 	})
 }
@@ -289,9 +239,6 @@ func TestHybridProjectEndToEnd(t *testing.T) {
 	codes := &memCarrier{}
 	host, hd := startRuntime(t, codes, false)
 	guest, gd := startRuntime(t, codes, false)
-	if !trust.Hybrid(host.inv.currentList()) || !trust.Hybrid(guest.inv.currentList()) {
-		t.Fatal("a project created by the application is not hybrid")
-	}
 	inv, err := host.Session.Invite("writer")
 	if err != nil {
 		t.Fatal(err)
@@ -343,22 +290,22 @@ func TestHybridProjectEndToEnd(t *testing.T) {
 		}
 	}
 	re := startIn(t, hd.home, openFolder(t, hostFolder), false)
-	if l := re.inv.currentList(); !trust.Hybrid(l) || l.Len() != live {
-		t.Errorf("after the restart the host's list is hybrid %v with %d ops, want hybrid with %d", trust.Hybrid(l), l.Len(), live)
+	if l := re.inv.currentList(); l.Len() != live {
+		t.Errorf("after the restart the host's list holds %d ops, want %d", l.Len(), live)
 	}
 }
 
-// W-8 (take-over of a classical history): a take-over archives the old list and replaces it with the new genesis alone
-// (PC1a rules N-5, N-7, N-8): the old ops are never applied to the new list, so a hybrid genesis meets no classical op.
-// On a folder whose stored history is classical, after the take-over and a reopen: the list is hybrid, holds that one
-// genesis (a new project, not the old one), and the archive holds the classical ops unchanged.
-func TestTakeOverOfAClassicalHistoryStartsAHybridProject(t *testing.T) {
-	old := classicalOps(t, 4)
+// W-8 (take-over of a history): a take-over archives the old list and replaces it with the new genesis alone (PC1a
+// rules N-5, N-7, N-8): the old ops are never applied to the new list. On a folder whose stored history is another
+// project's, after the take-over and a reopen: the list holds that one genesis (a new project, not the old one), and
+// the archive holds the old ops unchanged.
+func TestTakeOverOfAHistoryStartsANewProject(t *testing.T) {
+	old := hybridOps(t, 4)
 	proj := storedProject(t, old)
 	dev := newDevice(t)
-	list, st, err := openTrust(proj, dev) // the stored classical list is loaded as it is until PQ1d2c2b
+	list, st, err := openTrust(proj, dev)
 	if err != nil {
-		t.Fatalf("openTrust(classical history) = %v", err)
+		t.Fatalf("openTrust(a stored history) = %v", err)
 	}
 	oldID := list.Project()
 	g, err := takeOverGenesis(dev, proj.Meta())
@@ -376,9 +323,8 @@ func TestTakeOverOfAClassicalHistoryStartsAHybridProject(t *testing.T) {
 		t.Fatalf("reopen after the take-over: %v", err)
 	}
 	defer func() { _ = st2.close() }()
-	if !trust.Hybrid(next) || next.Len() != 1 || next.Project() == oldID || next.Project() != trust.ProjectID(g.Hash()) {
-		t.Errorf("after the take-over: hybrid %v, %d ops, new project %v; want a hybrid list of the one new genesis",
-			trust.Hybrid(next), next.Len(), next.Project() != oldID)
+	if next.Len() != 1 || next.Project() == oldID || next.Project() != trust.ProjectID(g.Hash()) {
+		t.Errorf("after the take-over: %d ops, new project %v; want a list of the one new genesis", next.Len(), next.Project() != oldID)
 	}
 	requireV3(t, "take-over genesis on disk", g)
 	archived, err := os.ReadDir(filepath.Join(proj.Path(), project.PrivateDir, archiveDir))
@@ -393,27 +339,6 @@ func TestTakeOverOfAClassicalHistoryStartsAHybridProject(t *testing.T) {
 		}
 	}
 	if err != nil || nOps != len(old) {
-		t.Errorf("the archive holds %d op files, %v; want the %d classical ops", nOps, err, len(old))
+		t.Errorf("the archive holds %d op files, %v; want the %d old ops", nOps, err, len(old))
 	}
-}
-
-// W-9 (interim): until PQ1d2c2b a classical list still gets version 1 attestations, which it verifies: the application
-// follows the list's kind, so a flipped branch of Wiring.newAttestation is caught from both sides (with W-6).
-func TestClassicalWiringStillAttestsV1(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		net := memnet.New(1, memnet.Faults{})
-		admin := newDevice(t)
-		l := newProject(t, admin)
-		a := hybridMember(t, net, admin, admin, l)
-		if err := a.w.AttestHeads("main", []trust.Hash{{1}}); err != nil {
-			t.Fatalf("AttestHeads(classical list) = %v", err)
-		}
-		got := a.w.Attestations()
-		if len(got) != 1 || got[0].Version == 2 || len(got[0].CompositeSig) != 0 || got[0].Sig == [64]byte{} {
-			t.Fatalf("classical list attestations = %+v; want one version 1 attestation with an Ed25519 signature", got)
-		}
-		if err := l.Verify(got[0]); err != nil {
-			t.Errorf("the classical list refuses its own attestation: %v", err)
-		}
-	})
 }

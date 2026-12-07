@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	transport "github.com/oioio-space/inkwell/protocol"
+	"github.com/oioio-space/inkwell/protocol/sig"
 )
 
 // hashes returns n distinct, strictly ascending hashes.
@@ -59,7 +62,11 @@ func TestBitsetAcrossWords(t *testing.T) {
 
 func baseOp() Op {
 	a, b := newSigner(1), newSigner(2)
-	return Op{Kind: OpAdd, Role: RoleWriter, Author: a.Public(), Subject: b.Public(), Lamport: 1, Prev: []Hash{{1}}}
+	return Op{
+		Kind: OpAdd, Role: RoleWriter, Author: a.Public(), Subject: b.Public(), Lamport: 1, Prev: []Hash{{1}},
+		Version: opV3Version, Sigalg: sig.SigalgComposite, Key: b.MLDSAPublicKey(),
+		CompositeSig: make([]byte, transport.CompositeSignatureBytes), // the decoder does not verify it
+	}
 }
 
 // TestOpTextAndParentLimits: every bound is exact, both from the constructor
@@ -68,15 +75,15 @@ func TestOpTextAndParentLimits(t *testing.T) {
 	ok := baseOp()
 	ok.Name = strings.Repeat("n", MaxName)
 	ok.Prev = hashes(MaxPrev)
-	if err := ok.valid(); err != nil {
+	if err := ok.validateV3(); err != nil {
 		t.Fatalf("validate(MaxName, MaxPrev) = %v, want nil", err)
 	}
 	back, err := Decode(Encode(ok))
 	if err != nil || back.Name != ok.Name || len(back.Prev) != MaxPrev {
 		t.Fatalf("Decode(max op) = %d-byte name, %d parents, %v; want a lossless round trip", len(back.Name), len(back.Prev), err)
 	}
-	if n := len(Encode(ok)); n > MaxOpSize {
-		t.Errorf("a maximal op encodes to %d bytes, over MaxOpSize %d", n, MaxOpSize)
+	if n := len(Encode(ok)); n > MaxOpV3Size {
+		t.Errorf("a maximal op encodes to %d bytes, over MaxOpV3Size %d", n, MaxOpV3Size)
 	}
 
 	for name, mutate := range map[string]func(*Op){
@@ -90,7 +97,7 @@ func TestOpTextAndParentLimits(t *testing.T) {
 	} {
 		o := baseOp()
 		mutate(&o)
-		if err := o.valid(); !errors.Is(err, ErrMalformed) {
+		if err := o.validateV3(); !errors.Is(err, ErrMalformed) {
 			t.Errorf("validate(%s) = %v, want ErrMalformed", name, err)
 		}
 	}
@@ -106,10 +113,12 @@ func TestOpTextAndParentLimits(t *testing.T) {
 		{"book", strings.Repeat("u", MaxRootURL+1), true},
 		{"book", "\xff", true},
 	} {
-		g, id := Genesis(a, tc.name, tc.url)
-		err := New(id).Apply(g)
+		g, id, err := GenesisV3(a, tc.name, tc.url)
+		if err == nil {
+			err = NewV3(id).Apply(g)
+		}
 		if tc.wantErr != errors.Is(err, ErrMalformed) || (!tc.wantErr && err != nil) {
-			t.Errorf("Apply(Genesis(%d-byte name, %d-byte url)) = %v, wantErr %t", len(tc.name), len(tc.url), err, tc.wantErr)
+			t.Errorf("GenesisV3 and Apply(%d-byte name, %d-byte url) = %v, wantErr %t", len(tc.name), len(tc.url), err, tc.wantErr)
 		}
 	}
 }
@@ -118,7 +127,7 @@ func TestOpTextAndParentLimits(t *testing.T) {
 // hostile peer would: one past the limit is refused, the limit itself is not.
 func TestDecodeHostileLengths(t *testing.T) {
 	const (
-		nameLenAt = 3 + 8 + 3*keyLen // version, kind, role, lamport, author, subject, person
+		nameLenAt = 4 + 8 + 3*keyLen // version, sigalg, kind, role, lamport, author, subject, person
 		nameAt    = nameLenAt + 2
 	)
 	o := baseOp()
@@ -136,14 +145,14 @@ func TestDecodeHostileLengths(t *testing.T) {
 		t.Errorf("Decode(name of %d bytes) = %v, want ErrMalformed", MaxName+1, err)
 	}
 
-	body := len(valid) - len(o.Sig)
-	prevCountAt := body - MaxPrev*len(Hash{}) - 1
+	prevCountAt := nameAt + MaxName + 2 // after the name and the empty root URL
+	prevEnd := prevCountAt + 1 + MaxPrev*len(Hash{})
 	if valid[prevCountAt] != MaxPrev {
 		t.Fatalf("test layout is off: parent count byte = %d", valid[prevCountAt])
 	}
 	manyParents := bytes.Clone(valid)
 	manyParents[prevCountAt] = MaxPrev + 1
-	manyParents = slices.Insert(manyParents, body, bytes.Repeat([]byte{0xff}, len(Hash{}))...)
+	manyParents = slices.Insert(manyParents, prevEnd, bytes.Repeat([]byte{0xff}, len(Hash{}))...)
 	if _, err := Decode(manyParents); !errors.Is(err, ErrMalformed) {
 		t.Errorf("Decode(%d parents) = %v, want ErrMalformed", MaxPrev+1, err)
 	}
@@ -159,13 +168,13 @@ func TestDecodeHostileLengths(t *testing.T) {
 func TestAttestationLimits(t *testing.T) {
 	w := newSigner(2)
 	l := project(t, newSigner(1))
-	good, err := NewAttestation(w, l.Project(), strings.Repeat("d", MaxDoc), hashes(MaxHeads), 1)
+	good, err := NewAttestationV2(w, l.Project(), strings.Repeat("d", MaxDoc), hashes(MaxHeads), 1)
 	if err != nil {
-		t.Fatalf("NewAttestation(MaxDoc, MaxHeads) = %v, want nil", err)
+		t.Fatalf("NewAttestationV2(MaxDoc, MaxHeads) = %v, want nil", err)
 	}
 	enc := EncodeAttestation(good)
-	if len(enc) > MaxAttestationSize {
-		t.Errorf("a maximal attestation encodes to %d bytes, over %d", len(enc), MaxAttestationSize)
+	if len(enc) > MaxAttestationV2Size {
+		t.Errorf("a maximal attestation encodes to %d bytes, over %d", len(enc), MaxAttestationV2Size)
 	}
 	back, err := DecodeAttestation(enc)
 	if err != nil || back.Doc != good.Doc || !slices.Equal(back.Heads, good.Heads) {
@@ -181,13 +190,13 @@ func TestAttestationLimits(t *testing.T) {
 		"empty doc":     {"", nil},
 		"too many head": {"doc", hashes(MaxHeads + 1)},
 	} {
-		if _, err := NewAttestation(w, l.Project(), tc.doc, tc.heads, 1); !errors.Is(err, ErrMalformed) {
-			t.Errorf("NewAttestation(%s) = %v, want ErrMalformed", name, err)
+		if _, err := NewAttestationV2(w, l.Project(), tc.doc, tc.heads, 1); !errors.Is(err, ErrMalformed) {
+			t.Errorf("NewAttestationV2(%s) = %v, want ErrMalformed", name, err)
 		}
 	}
 
 	// Hostile lengths on the wire.
-	const docLenAt = 1 + len(ProjectID{}) + keyLen + 8
+	const docLenAt = 2 + len(ProjectID{}) + keyLen + 8 // version, sigalg
 	docAt := docLenAt + 2
 	longDoc := bytes.Clone(enc)
 	longDoc[docLenAt], longDoc[docLenAt+1] = byte((MaxDoc+1)>>8), byte((MaxDoc+1)&0xff)
@@ -220,9 +229,9 @@ func TestVerifyRoles(t *testing.T) {
 	mustIssue(t, l, a, OpAdd, adm, RoleAdmin)
 	mustIssue(t, l, a, OpAdd, w, RoleWriter)
 	mustIssue(t, l, a, OpAdd, r, RoleReader)
-	attest := func(s Signer, p ProjectID) Attestation {
+	attest := func(s CompositeSigner, p ProjectID) Attestation {
 		t.Helper()
-		att, err := NewAttestation(s, p, "doc", []Hash{{1}}, 1)
+		att, err := NewAttestationV2(s, p, "doc", []Hash{{1}}, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +246,7 @@ func TestVerifyRoles(t *testing.T) {
 		{"added admin", attest(adm, l.Project()), nil},
 		{"writer", attest(w, l.Project()), nil},
 		{"reader", attest(r, l.Project()), ErrNotWriter},
-		{"stranger", attest(stranger, l.Project()), ErrNotWriter},
+		{"stranger", attest(stranger, l.Project()), ErrUnbound}, // no key is bound to a stranger (§4.12)
 		{"other project", attest(w, ProjectID{1}), ErrWrongProject},
 		{"invalid fields", Attestation{Project: l.Project(), Signer: w.Public()}, ErrMalformed},
 	} {
@@ -273,9 +282,10 @@ func TestApplyAllReports(t *testing.T) {
 	x := mustIssue(t, src, a, OpAdd, b, RoleWriter)
 	y := mustIssue(t, src, a, OpAdd, c, RoleWriter) // follows x
 
-	l := New(src.Project())
+	l := NewV3(src.Project())
 	bad := x
-	bad.Sig[0] ^= 0xff
+	bad.CompositeSig = bytes.Clone(bad.CompositeSig)
+	bad.CompositeSig[0] ^= 0xff
 	// y arrives before its parent x, then a forged x, then the genuine one.
 	added, err := l.ApplyAll(append(slices.Clone(genesis), y, bad, x))
 	if !errors.Is(err, ErrBadSignature) {
@@ -355,7 +365,7 @@ func TestPendingExpiresAfterTwoTicks(t *testing.T) {
 	}
 
 	// And one tick is not enough to lose it.
-	l3 := New(l.Project())
+	l3 := NewV3(l.Project())
 	mustApplyAll(t, l3, l.Since(nil)[:1])
 	for range 7 {
 		l3.prunePending()

@@ -3134,6 +3134,56 @@
       "id": "770fe494fbf95b49edf8c3d6002fb6027627e474d986596b56562e979608fd96",
       "reason": "scripts/orca_resources_test.py: the 1 GiB swap-used test is replaced by swap >= 90 % full, memory pressure (PSI) and a no-alarm case for idle swapped pages; every other check is unchanged (ORC1, docs/plans/2026-12-07-orc1-orca-method.md)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "be911b01c23b527de368b00145d62e675a1e60a9f0cd8a5ef3dd230f67afacda",
+      "reason": "internal/invite/lobby2_helpers_test.go: the deadline stubs of v1End, the test double of the 1.0.0 lobby stream, are deleted with the classical lobby (PQ1d2c2b); the 2.0.0 doubles (joinerEnd, hostEnd, answerLog) keep theirs",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "7121a66b4ba55176bc74d813bc7509abfe83e1054d2413e1c37c886266079d08",
+      "reason": "internal/invite/lobby2_helpers_test.go: the deadline stubs of v1End, the test double of the 1.0.0 lobby stream, are deleted with the classical lobby (PQ1d2c2b); the 2.0.0 doubles (joinerEnd, hostEnd, answerLog) keep theirs",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "5de5da6aa9a99d8e9f9d55d11c912ed01242c625c28464bee48a0f145c0495ec",
+      "reason": "internal/transport/p2p/lobby.go: the write deadline of the 1.0.0 reply writer is deleted with handleLobby (PQ1d2c2b); the 2.0.0 handler writes through the reply the handler holds, under the deadline the handler sets (§8.9.5)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "5821c3feb1be3d52d24e74bccf4795a1ad3aa01bb83b6f79078aa1bb0a4007ac",
+      "reason": "internal/transport/p2p/lobby_exchange_test.go deleted with exchangeLobby, the 1.0.0 caller; its property (a reply stays readable after the host stopped receiving) has no 2.0.0 counterpart because the 2.0.0 caller never half-closes (gates/PQ1d2c2b/SIMPLIFY.md)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "f5cbdc86714305869aee9690b65430c793804e46620c764c86bd4b4ef6bcd035",
+      "reason": "internal/trust/hybrid_test.go deleted: a list is hybrid iff its genesis is, and there is no other list (gates/PQ1d2c2b/SIMPLIFY.md)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "566bf8680dc7517956ca772995caf92e95f334c1bd0d813516447b23fb222ab7",
+      "reason": "protocol/invite/decide_test.go: the DecisionTimeout term of the invariant is kept; only the Fits and tooSoon terms go with the 1.0.0 size and 2 s interval deleted from Decide (gates/PQ1d2c2b/SIMPLIFY.md, review round 1)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "54db7d69e2cf2bbee02bb318d9c652faefc093c781a55820e6d6e05fd9abd4b0",
+      "reason": "protocol/invite/decide_test.go: the DecisionTimeout term of the invariant is kept; only the Fits and tooSoon terms go with the 1.0.0 size and 2 s interval deleted from Decide (gates/PQ1d2c2b/SIMPLIFY.md, review round 1)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "6bed26de2f312f6419a133fd59eb297090781ee97eddaff39e0630132a0bdf92",
+      "reason": "protocol/invite/decide_test.go: the DecisionTimeout term of the invariant is kept; only the Fits and tooSoon terms go with the 1.0.0 size and 2 s interval deleted from Decide (gates/PQ1d2c2b/SIMPLIFY.md, review round 1)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "4b2de472a23345a369991e858ea51877ce94d10e7c437ca935666b6f14129410",
+      "reason": "scripts/tla-check.sh: five mutant and witness lines of Invitation (SignBeforeSize, MemberNoSize, WitnessTooLarge, WitnessMemberTooLarge, MemberSpendsRefused) removed with the TooLarge model they exercised; the other runs are unchanged and green (gates/PQ1d2c2b/SIMPLIFY.md)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "027782cbbef890e363314f0bf36065a42a2acd5e326c76f7a8056b58dcee5814",
+      "reason": "scripts/scratch_guard_test.py: tracked() skips index entries deleted in the working tree (a deleted, unstaged Go test made the test crash on read); every check on existing files is unchanged (gates/PQ1d2c2b/SIMPLIFY.md)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
     }
   ]
 }

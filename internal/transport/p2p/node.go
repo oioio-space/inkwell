@@ -393,9 +393,7 @@ type Node struct {
 	openTimer *time.Timer
 	// bulk is the bulk lane, once Bulk was called; under mu.
 	bulk *Bulk
-	// lobby is the handler of lobby requests.
-	lobby atomic.Pointer[LobbyHandler]
-	// lobbyV2 is the handler of lobby requests of version 2.0.0.
+	// lobbyV2 is the handler of lobby requests.
 	lobbyV2 atomic.Pointer[LobbyV2Handler]
 	// lan is the mDNS service, if started.
 	lan io.Closer
@@ -796,11 +794,6 @@ func newNodeAdmission() (*admission, error) {
 				Streams:         2 * bulkStreamsPerDirection,
 				StreamsInbound:  bulkStreamsPerDirection,
 				StreamsOutbound: bulkStreamsPerDirection,
-			},
-			ProtocolLobby: {
-				Streams:         maxLobbyStreams,
-				StreamsInbound:  maxLobbyStreams,
-				StreamsOutbound: maxLobbyStreams,
 			},
 			ProtocolLobbyV2: {
 				Streams:         maxLobbyStreams,

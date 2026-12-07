@@ -4,6 +4,7 @@ package trust
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"fmt"
 
 	"github.com/oioio-space/inkwell/protocol/sig"
@@ -12,7 +13,8 @@ import (
 // CompositeSigner signs on behalf of one device with the composite algorithm of §3.5 (ML-DSA-65 with Ed25519), as a
 // hybrid list's ops are signed (§4.11.2). This package holds no private key: the device signs.
 type CompositeSigner interface {
-	Signer
+	// Public returns the signer's Ed25519 public key.
+	Public() ed25519.PublicKey
 	// MLDSAPublicKey returns the signer's ML-DSA-65 public key, [transport.BoundKeyBytes] long: the key its genesis
 	// carries, and the one bound to it in the lists it belongs to.
 	MLDSAPublicKey() []byte
@@ -39,17 +41,9 @@ func GenesisV3(s CompositeSigner, name, rootURL string) (Op, ProjectID, error) {
 	return o, ProjectID(o.Hash()), nil
 }
 
-// shape gives op, built from a template, the version of l: on a hybrid list, version 3 with sigalg 2 and the
-// template's key on an admission only, which s must be able to sign ([CompositeSigner]); on a classical one, version
-// 1 with nothing of version 3. It then validates the op, before anything is signed.
-func (l *List) shape(op *Op, s Signer) error {
-	if !l.hybrid {
-		op.Version, op.Sigalg, op.Key, op.Seen, op.SeenListing, op.CompositeSig = 0, 0, nil, nil, nil, nil
-		return op.valid()
-	}
-	if _, ok := s.(CompositeSigner); !ok {
-		return fmt.Errorf("%w: a hybrid list needs a composite signer, and this one signs Ed25519 only", ErrClassical)
-	}
+// shape gives op, built from a template, version 3 with sigalg 2 and the template's key on an admission only, then
+// validates it, before anything is signed.
+func (l *List) shape(op *Op) error {
 	op.Version, op.Sigalg, op.CompositeSig = opV3Version, sig.SigalgComposite, nil
 	if op.carries() {
 		op.Key = bytes.Clone(op.Key)
@@ -57,20 +51,6 @@ func (l *List) shape(op *Op, s Signer) error {
 		op.Key = nil
 	}
 	return op.validateV3Body(sig.ValidatePublicKey)
-}
-
-// signFor signs op, shaped by [List.shape], for l: a version 3 op under s's composite key, a classical one under its
-// Ed25519 key.
-func (l *List) signFor(op *Op, s Signer) error {
-	if !op.hybrid() {
-		op.sign(s, l.id)
-		return nil
-	}
-	cs, ok := s.(CompositeSigner)
-	if !ok {
-		return fmt.Errorf("%w: a hybrid list needs a composite signer, and this one signs Ed25519 only", ErrClassical)
-	}
-	return op.signV3(cs, l.id)
 }
 
 // signV3 signs the version 3 op o with s (§4.11.2): ProjectID || the op without its signature, in domain trust-op; a

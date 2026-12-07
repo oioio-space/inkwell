@@ -58,7 +58,7 @@ func trio(t *testing.T, net *memnet.Network) (a, b, c *member, devB, devC *ident
 	devA, devB, devC := newDevice(t), newDevice(t), newDevice(t)
 	listA := newProject(t, devA)
 	for _, d := range []*identity.Device{devB, devC} {
-		if _, err := listA.Issue(devA, trust.OpAdd, d.Public(), trust.RoleWriter, "w"); err != nil {
+		if _, err := issueOp(listA, devA, trust.OpAdd, d, trust.RoleWriter, "w"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,7 +77,7 @@ func TestSuspend(t *testing.T) {
 			net := memnet.New(1, memnet.Faults{})
 			devA, devB, devD := newDevice(t), newDevice(t), newDevice(t)
 			listA := newProject(t, devA)
-			if _, err := listA.Issue(devA, trust.OpAdd, devB.Public(), trust.RoleAdmin, "b"); err != nil {
+			if _, err := issueOp(listA, devA, trust.OpAdd, devB, trust.RoleAdmin, "b"); err != nil {
 				t.Fatal(err)
 			}
 			listB := fork(t, listA)
@@ -86,11 +86,11 @@ func TestSuspend(t *testing.T) {
 
 			// A suspends B while B, which does not know it yet, signs an op of
 			// its own: the op that a suspended admin backdates (ACL-12).
-			dOp, err := listB.Issue(devB, trust.OpAdd, devD.Public(), trust.RoleWriter, "d")
+			dOp, err := issueOp(listB, devB, trust.OpAdd, devD, trust.RoleWriter, "d")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := listA.Issue(devA, trust.OpSuspend, devB.Public(), 0, ""); err != nil {
+			if _, err := issueOp(listA, devA, trust.OpSuspend, devB, 0, ""); err != nil {
 				t.Fatal(err)
 			}
 			net.Link(a.id, b.id)
@@ -127,7 +127,7 @@ func TestSuspend(t *testing.T) {
 			}
 
 			// Neither the repo channel nor the attestation channel passes, from B or to B.
-			att, err := trust.NewAttestation(devB, listA.Project(), "doc", []trust.Hash{{1}}, 1)
+			att, err := trust.NewAttestationV2(devB, listA.Project(), "doc", []trust.Hash{{1}}, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -157,7 +157,7 @@ func TestSuspend(t *testing.T) {
 			}
 
 			// A resume brings it all back, and the backdated op stays dead.
-			if _, err := a.w.Issue(trust.OpResume, devB.Public(), 0, ""); err != nil {
+			if _, err := issueW(a.w, trust.OpResume, devB, 0, ""); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(2 * time.Second)
@@ -186,7 +186,7 @@ func TestSuspend(t *testing.T) {
 			if len(a.w.Attestations()) != 1 {
 				t.Fatalf("A holds %v, want the attestation of B", a.w.Attestations())
 			}
-			if _, err := a.w.Issue(trust.OpSuspend, b.dev.Public(), 0, ""); err != nil {
+			if _, err := issueW(a.w, trust.OpSuspend, b.dev, 0, ""); err != nil {
 				t.Fatal(err)
 			}
 			es := queued(a)
@@ -205,7 +205,7 @@ func TestSuspend(t *testing.T) {
 	t.Run("ACL-02 the heads of a suspended device wait for the resume", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a, b, _ := pair(t, memnet.New(1, memnet.Faults{}), trust.RoleWriter)
-			if _, err := a.w.Issue(trust.OpSuspend, b.dev.Public(), 0, ""); err != nil {
+			if _, err := issueW(a.w, trust.OpSuspend, b.dev, 0, ""); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -221,12 +221,12 @@ func TestSuspend(t *testing.T) {
 				t.Fatalf("A holds %v, want nothing from the suspended B", got)
 			}
 			// Another change of the list, while B is still suspended, must not use the heads up.
-			if _, err := a.w.Issue(trust.OpAdd, newDevice(t).Public(), trust.RoleReader, "r"); err != nil {
+			if _, err := issueW(a.w, trust.OpAdd, newDevice(t), trust.RoleReader, "r"); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
 
-			if _, err := a.w.Issue(trust.OpResume, b.dev.Public(), 0, ""); err != nil {
+			if _, err := issueW(a.w, trust.OpResume, b.dev, 0, ""); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -251,7 +251,7 @@ func TestSuspend(t *testing.T) {
 			net := memnet.New(1, memnet.Faults{})
 			devA, devB1, devB2 := newDevice(t), newDevice(t), newDevice(t)
 			listA := newProject(t, devA)
-			if _, err := listA.Issue(devA, trust.OpAdd, devB1.Public(), trust.RoleWriter, "bob"); err != nil {
+			if _, err := issueOp(listA, devA, trust.OpAdd, devB1, trust.RoleWriter, "bob"); err != nil {
 				t.Fatal(err)
 			}
 			var person trust.Hash
@@ -260,7 +260,7 @@ func TestSuspend(t *testing.T) {
 					person = m.Person
 				}
 			}
-			if _, err := listA.IssueWith(devA, trust.Op{Kind: trust.OpAdd, Subject: devB2.Public(), Role: trust.RoleWriter, Person: person}); err != nil {
+			if _, err := listA.IssueWith(devA, trust.Op{Kind: trust.OpAdd, Subject: devB2.Public(), Role: trust.RoleWriter, Person: person, Key: devB2.MLDSAPublicKey()}); err != nil {
 				t.Fatal(err)
 			}
 			a := join(t, net, devA, listA)
@@ -299,13 +299,13 @@ func TestSuspend(t *testing.T) {
 			devA, devB, devC := newDevice(t), newDevice(t), newDevice(t)
 			listA := newProject(t, devA)
 			for _, d := range []*identity.Device{devB, devC} {
-				if _, err := listA.Issue(devA, trust.OpAdd, d.Public(), trust.RoleWriter, "w"); err != nil {
+				if _, err := issueOp(listA, devA, trust.OpAdd, d, trust.RoleWriter, "w"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			const sealAt = 1024 // ops of a sealed list.
 			for listA.Len() < sealAt-2 {
-				if _, err := listA.Issue(devA, trust.OpSetRole, devA.Public(), trust.RoleAdmin, "a name that takes some room"); err != nil {
+				if _, err := issueOp(listA, devA, trust.OpSetRole, devA, trust.RoleAdmin, "a name that takes some room"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -330,10 +330,10 @@ func TestSuspend(t *testing.T) {
 			queued(a)
 			queued(b)
 			devC := newDevice(t)
-			if _, err := a.w.Issue(trust.OpAdd, devC.Public(), trust.RoleReader, "c"); err != nil {
+			if _, err := issueW(a.w, trust.OpAdd, devC, trust.RoleReader, "c"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := a.w.Issue(trust.OpSuspend, b.dev.Public(), 0, ""); err != nil {
+			if _, err := issueW(a.w, trust.OpSuspend, b.dev, 0, ""); err != nil {
 				t.Fatal(err)
 			}
 			var last []bridge.MemberRole
@@ -393,7 +393,7 @@ func TestSuspend(t *testing.T) {
 			if len(old) != 1 {
 				t.Fatalf("A holds %v, want the attestation of B", old)
 			}
-			if _, err := a.w.Issue(trust.OpSuspend, devB.Public(), 0, ""); err != nil {
+			if _, err := issueW(a.w, trust.OpSuspend, devB, 0, ""); err != nil {
 				t.Fatal(err)
 			}
 			queued(a)
@@ -415,10 +415,10 @@ func TestSuspend(t *testing.T) {
 			net := memnet.New(1, memnet.Faults{})
 			devA, devB := newDevice(t), newDevice(t)
 			listA := newProject(t, devA)
-			if _, err := listA.Issue(devA, trust.OpAdd, devB.Public(), trust.RoleWriter, "b"); err != nil {
+			if _, err := issueOp(listA, devA, trust.OpAdd, devB, trust.RoleWriter, "b"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := listA.Issue(devA, trust.OpSuspend, devB.Public(), 0, ""); err != nil {
+			if _, err := issueOp(listA, devA, trust.OpSuspend, devB, 0, ""); err != nil {
 				t.Fatal(err)
 			}
 			a := join(t, net, devA, listA)

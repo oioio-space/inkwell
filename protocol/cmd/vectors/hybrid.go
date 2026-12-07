@@ -333,9 +333,9 @@ func opV3Vectors(ka, kb, kc pqKey) []vector {
 	edv1 := ed25519.Sign(ka.ed, append([]byte("inkwell/trust-op/v1\x00"), append(slices.Clone(pid[:]), mixed.body()...)...))
 	mixed.sig = append(slices.Clone(add.sig[:3309]), edv1...)
 	vs = append(vs, ov("opv3-ed25519-half-v1", "Op v3 dont la moitié Ed25519 est une signature v1 des mêmes octets au lieu de M' : refusée.", mixed.encode(), pid, ka.mlPub(), "reject", nil))
-	v1g, _ := trust.Genesis(signer{ka.ed}, "Projet démo", "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ")
+	v1g := classicalOp(trust.ProjectID{}, signer{ka.ed}, nil, 1, 3, ka.pub(), "Projet démo", "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ")
 	vs = append(vs, ov("op-v1-refused", "Une op de version 1 (ici une genèse v1, liste classique) : refusée avec l'erreur « liste classique : projet à recréer » (§4.11.7).",
-		trust.Encode(v1g), trust.ProjectID{}, nil, "reject", nil))
+		v1g, trust.ProjectID{}, nil, "reject", nil))
 	return vs
 }
 
@@ -450,18 +450,9 @@ func listVectors(ka, kb, kc, kq pqKey) []vector {
 		},
 		map[string][]byte{"A": ka.mlPub(), "C": kq.mlPub()}, names))
 
-	v1op := forgeV1(pid, signer{ka.ed}, []node{g}, trust.Op{Kind: trust.OpAdd, Subject: kc.pub(), Role: trust.RoleWriter, Name: "Cé"})
-	v1n := node{enc: trust.Encode(v1op), lamport: v1op.Lamport, hash: v1op.Hash()}
+	v1enc := classicalOp(pid, signer{ka.ed}, []node{g}, 2, 2, kc.pub(), "Cé", "")
+	v1n := node{enc: v1enc, lamport: 1, hash: sha256.Sum256(v1enc)}
 	vs = append(vs, listScenario("list-classical-refused", "R-0 : une op de version 1, même bien signée par un admin, est refusée dans une liste hybride.",
 		pid, []listStep{{g, true, "genèse v3"}, {v1n, false, "op v1 de A"}}, map[string][]byte{"A": ka.mlPub()}, names))
 	return vs
-}
-
-// forgeV1 signs a v1 op by s on parents ps, as §4.1 says (to show it refused).
-func forgeV1(pid trust.ProjectID, s signer, ps []node, tmpl trust.Op) trust.Op {
-	tmpl.Prev, tmpl.Lamport = parentsOf(ps)
-	tmpl.Author = s.Public()
-	enc := trust.Encode(tmpl)
-	copy(tmpl.Sig[:], s.Sign("trust-op", append(slices.Clone(pid[:]), enc[:len(enc)-64]...)))
-	return tmpl
 }

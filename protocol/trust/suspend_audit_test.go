@@ -10,7 +10,7 @@ import (
 
 // widen makes the frontier of l wider than MaxPrev: f signs a chain head after
 // g and then MaxPrev+5 concurrent children of it.
-func widen(t *testing.T, l *List, f Signer, g Op) {
+func widen(t *testing.T, l *List, f CompositeSigner, g Op) {
 	t.Helper()
 	x := craft(t, l, f, OpSetRole, f, RoleAdmin, "x", h(g))
 	mustApply(t, l, x)
@@ -49,7 +49,7 @@ func TestSuspendAudit(t *testing.T) {
 		mustIssue(t, l, b, OpSetRole, b, RoleWriter)
 		mustIssue(t, l, c, OpSuspend, b, 0)
 		wantSuspended(t, l, b, true)
-		if _, err := l.Issue(a, OpSetRole, b.Public(), RoleAdmin, ""); !errors.Is(err, ErrSuspended) {
+		if _, err := issueT(l, a, OpSetRole, b.Public(), RoleAdmin, ""); !errors.Is(err, ErrSuspended) {
 			t.Errorf("Issue(admin grant to a suspended member) = %v, want ErrSuspended", err)
 		}
 		forge(t, l, a, OpSetRole, b, RoleAdmin) // a grant made before the news of the suspension
@@ -74,10 +74,10 @@ func TestSuspendAudit(t *testing.T) {
 		mustIssue(t, l, a, OpAdd, c, RoleAdmin)
 		mustIssue(t, l, a, OpSetRole, a, RoleWriter)
 		mustIssue(t, l, b, OpSuspend, c, 0)
-		if _, err := l.Issue(b, OpSetRole, b.Public(), RoleWriter, ""); !errors.Is(err, ErrLastAdmin) {
+		if _, err := issueT(l, b, OpSetRole, b.Public(), RoleWriter, ""); !errors.Is(err, ErrLastAdmin) {
 			t.Errorf("Issue(leave with only a suspended admin left) = %v, want ErrLastAdmin", err)
 		}
-		if _, err := l.Issue(b, OpRemove, b.Public(), 0, ""); !errors.Is(err, ErrLastAdmin) {
+		if _, err := issueT(l, b, OpRemove, b.Public(), 0, ""); !errors.Is(err, ErrLastAdmin) {
 			t.Errorf("Issue(remove oneself with only a suspended admin left) = %v, want ErrLastAdmin", err)
 		}
 		mustIssue(t, l, b, OpResume, c, 0)
@@ -88,7 +88,7 @@ func TestSuspendAudit(t *testing.T) {
 		l := project(t, a)
 		mustIssue(t, l, a, OpAdd, b, RoleAdmin)
 		mustIssue(t, l, a, OpSuspend, b, 0)
-		if _, err := l.Issue(a, OpSetRole, a.Public(), RoleWriter, ""); !errors.Is(err, ErrLastAdmin) {
+		if _, err := issueT(l, a, OpSetRole, a.Public(), RoleWriter, ""); !errors.Is(err, ErrLastAdmin) {
 			t.Errorf("Issue(creator leaves, the other admin suspended) = %v, want ErrLastAdmin", err)
 		}
 	})
@@ -121,7 +121,7 @@ func TestSuspendAudit(t *testing.T) {
 		mustIssue(t, l, a, OpResume, b, 0)
 		widen(t, l, f, s)
 		wantSuspended(t, l, b, false)
-		op, err := l.Issue(b, OpAdd, w.Public(), RoleWriter, "")
+		op, err := issueT(l, b, OpAdd, w.Public(), RoleWriter, "")
 		if err != nil {
 			t.Fatalf("Issue() = %v", err)
 		}
@@ -135,13 +135,13 @@ func TestSuspendAudit(t *testing.T) {
 		mustIssue(t, l, a, OpAdd, b, RoleWriter)
 		g := mustIssue(t, l, a, OpAdd, f, RoleAdmin)
 		widen(t, l, f, g)
-		s, err := l.Issue(a, OpSuspend, b.Public(), 0, "")
+		s, err := issueT(l, a, OpSuspend, b.Public(), 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		wantStands(t, l, s)
 		wantSuspended(t, l, b, true)
-		r, err := l.Issue(a, OpResume, b.Public(), 0, "")
+		r, err := issueT(l, a, OpResume, b.Public(), 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +153,7 @@ func TestSuspendAudit(t *testing.T) {
 		f := newSigner(6)
 		l := project(t, a)
 		mustIssue(t, l, a, OpAdd, b, RoleAdmin)
-		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: c.Public(), Role: RoleAdmin, Person: personOf(t, l, b)}); err != nil {
+		if _, err := l.IssueWith(a, Op{Kind: OpAdd, Subject: c.Public(), Key: keyOf(c.Public()), Role: RoleAdmin, Person: personOf(t, l, b)}); err != nil {
 			t.Fatal(err)
 		}
 		g := mustIssue(t, l, a, OpAdd, f, RoleAdmin)
@@ -178,7 +178,7 @@ func TestSuspendAudit(t *testing.T) {
 		mustIssue(t, l, a, OpSetRole, b, RoleWriter)
 		mustIssue(t, l, c, OpRemove, b, 0) // a junior removes a senior that is not admin.
 		mustIssue(t, l, a, OpAdd, b, RoleAdmin)
-		op, err := l.Issue(b, OpAdd, d.Public(), RoleWriter, "")
+		op, err := issueT(l, b, OpAdd, d.Public(), RoleWriter, "")
 		if l.Suspended(b.Public()) {
 			if err == nil {
 				t.Error("B is shown suspended and Issue accepted its op")
@@ -199,7 +199,7 @@ func TestSuspendAudit(t *testing.T) {
 			lc := fork(t, la)
 			// The two ops are concurrent; ≺ orders them by Lamport number, then
 			// author key, so swapping the authors tries both orders.
-			remover, suspender := Signer(a), Signer(c)
+			remover, suspender := CompositeSigner(a), CompositeSigner(c)
 			if !aRemoves {
 				remover, suspender = c, a
 			}

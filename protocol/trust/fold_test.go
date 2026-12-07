@@ -16,8 +16,9 @@ import (
 // downward-closed view (so concurrency, merges and antedating all occur), is
 // written by a key that was granted admin in that view, whether or not the
 // grant took effect or was later revoked (so revoked admins backdate), and
-// targets any key, the creator included.
-func genDAG(rt *rapid.T, id ProjectID, genesis Op, keys []*testSigner) []Op {
+// targets any key, the creator included. An op that the list refuses in its own past, as an unbound author or subject
+// (K-1, §4.11.3), is dropped: sim, which holds the ops kept so far, is the judge.
+func genDAG(rt *rapid.T, sim *List, genesis Op, keys []*testSigner) []Op {
 	all := []Op{genesis}
 	hashes := []Hash{genesis.Hash()}
 	byHash := map[Hash]Op{hashes[0]: genesis}
@@ -83,7 +84,10 @@ func genDAG(rt *rapid.T, id ProjectID, genesis Op, keys []*testSigner) []Op {
 			// Nobody suspends itself: aim at the next key instead.
 			op.Subject = keys[(slices.IndexFunc(keys, func(k *testSigner) bool { return bytes.Equal(k.Public(), op.Author) })+1)%len(keys)].Public()
 		}
-		op.sign(author, id)
+		op.sign(author, sim.Project())
+		if sim.Apply(op) != nil {
+			continue
+		}
 		h := op.Hash()
 		all, hashes, byHash[h] = append(all, op), append(hashes, h), op
 	}
@@ -96,9 +100,13 @@ func testKeys() []*testSigner {
 
 // genList draws a DAG and applies it to a fresh list.
 func genList(rt *rapid.T, keys []*testSigner) (*List, []Op) {
-	genesis, id := Genesis(keys[0], "p", "u")
-	ops := genDAG(rt, id, genesis, keys)
-	l := New(id)
+	genesis, id := mustGenesis(keys[0], "p", "u")
+	sim := NewV3(id)
+	if err := sim.Apply(genesis); err != nil {
+		rt.Fatalf("Apply(genesis) = %v", err)
+	}
+	ops := genDAG(rt, sim, genesis, keys)
+	l := NewV3(id)
 	slices.SortFunc(ops, func(a, b Op) int { return int(a.Lamport) - int(b.Lamport) })
 	for _, o := range ops {
 		if err := l.Apply(o); err != nil {
@@ -116,7 +124,7 @@ func TestFoldOrderIndependent(t *testing.T) {
 			rng := rand.New(rand.NewPCG(rapid.Uint64().Draw(rt, "seed"), 1)) // #nosec G404 -- shuffling a test input.
 			perm := slices.Clone(ops)
 			rng.Shuffle(len(perm), func(i, j int) { perm[i], perm[j] = perm[j], perm[i] })
-			l := New(ref.Project())
+			l := NewV3(ref.Project())
 			deliver(l, perm)
 			if d := cmp.Diff(ref.Members(), l.Members()); d != "" {
 				rt.Fatalf("members differ (-ref +perm):\n%s", d)
@@ -139,11 +147,15 @@ func TestIssuedOpsStand(t *testing.T) {
 		l, _ := genList(rt, keys)
 		kinds := []OpKind{OpAdd, OpSetRole, OpRemove, OpSuspend, OpResume}
 		draw := func(label string) Op {
-			return Op{
+			o := Op{
 				Kind:    rapid.SampledFrom(kinds).Draw(rt, label+"kind"),
 				Subject: rapid.SampledFrom(keys).Draw(rt, label+"subject").Public(),
 				Role:    rapid.SampledFrom([]Role{RoleAdmin, RoleWriter, RoleReader}).Draw(rt, label+"role"),
 			}
+			if o.Kind == OpAdd {
+				o.Key = keyOf(o.Subject)
+			}
+			return o
 		}
 		issuer := rapid.SampledFrom(keys).Draw(rt, "issuer")
 		if rapid.Bool().Draw(rt, "batch") {

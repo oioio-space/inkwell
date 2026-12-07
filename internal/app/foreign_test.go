@@ -117,11 +117,11 @@ func TestStandingFromList(t *testing.T) {
 	admin, writer, removed, stranger := newDevice(t), newDevice(t), newDevice(t), newDevice(t)
 	list := newProject(t, admin)
 	for _, d := range []*identity.Device{writer, removed} {
-		if _, err := list.Issue(admin, trust.OpAdd, d.Public(), trust.RoleWriter, "x"); err != nil {
+		if _, err := issueOp(list, admin, trust.OpAdd, d, trust.RoleWriter, "x"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := list.Issue(admin, trust.OpRemove, removed.Public(), 0, ""); err != nil {
+	if _, err := issueOp(list, admin, trust.OpRemove, removed, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -288,12 +288,15 @@ func TestNotMemberInviteRefusedByKey(t *testing.T) {
 func TestInviteDemotedBetweenChecksRefusedByKey(t *testing.T) {
 	rt, d := startRuntime(t, nil, false)
 	other := newDevice(t)
-	g, id := trust.Genesis(other, "demoted", "")
-	list := trust.New(id)
+	g, id, err := trust.GenesisV3(other, "demoted", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := trust.NewV3(id)
 	if err := list.Apply(g); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := list.Issue(other, trust.OpAdd, rt.inv.dev.Public(), trust.RoleWriter, "me"); err != nil {
+	if _, err := issueOp(list, other, trust.OpAdd, rt.inv.dev, trust.RoleWriter, "me"); err != nil {
 		t.Fatal(err)
 	}
 	// The session still sees an admin; the host already sees the demotion.
@@ -314,8 +317,11 @@ func TestReplaceFailureAtEachStep(t *testing.T) {
 	newList := func(t *testing.T) (*identity.Device, *trust.List) {
 		t.Helper()
 		d := newDevice(t)
-		g, id := trust.Genesis(d, "replacement", "")
-		l := trust.New(id)
+		g, id, err := trust.GenesisV3(d, "replacement", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := trust.NewV3(id)
 		if err := l.Apply(g); err != nil {
 			t.Fatal(err)
 		}

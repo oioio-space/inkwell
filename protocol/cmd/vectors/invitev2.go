@@ -352,7 +352,7 @@ func inviteV2Vectors() []vector {
 		keyBad("x25519-p", "pk_X = p (≥ p, non canonique) : refusé.", withX(uP)),
 		keyBad("x25519-p-plus-9", "pk_X = p + 9 (≥ p : le point 9 non canonique) : refusé, même si RFC 7748 le réduirait.", withX(uPPlus9)),
 		keyBad("x25519-high-bit", "pk_X = 9 avec le bit 255 mis (≥ p) : refusé, même si RFC 7748 l'effacerait.", withX(uHighBit9)),
-		keyBad("v1-offer", "une offre texte de magic-wormhole (JSON) : mal formé.", []byte(`{"offer":{"message":"inkwell1:AAAA"}}`)))
+		keyBad("v1-offer", "une offre texte de magic-wormhole (JSON) : mal formé.", []byte(`{"offer":{"message":"`+legacyTicketPrefix+`AAAA"}}`)))
 
 	// ---- Sealed (phase "0" of the host, read by the joiner) ----
 	var secret [16]byte
@@ -362,13 +362,14 @@ func inviteV2Vectors() []vector {
 	hostStr, _ := peerID(seed("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb").Public()) // RFC 8032 §7.1 TEST 2
 	var project trust.ProjectID
 	copy(project[:], fixed("project"))
-	tk := invite.Ticket{
+	tk := invite.TicketV2{
 		Expires: time.Unix(1764943200, 0), Host: transport.PeerID(hostStr),
 		Addrs:   []string{"/ip4/192.0.2.7/udp/7419/quic-v1/p2p/" + hostStr},
 		Project: project, Secret: secret, Role: trust.RoleWriter,
+		HostKeySHA256: [32]byte(fixed("host-key-pin")),
 	}
 	text := tk.Text()
-	if _, err := invite.ParseText(text); err != nil {
+	if _, err := invite.ParseTextV2(text); err != nil {
 		panic(err)
 	}
 	k := fixed("spake2-key") // K, the SPAKE2 key of this exchange
@@ -387,7 +388,7 @@ func inviteV2Vectors() []vector {
 	badPad[len(badPad)-1] = 'A'
 	out = append(out,
 		v("sealed", "invite_v2_sealed", "Sealed : 0x02 ‖ enc (1120) ‖ ct (1024 + 16), 2161 octets ; s'ouvre sous la graine, T et la PSK de K ; le texte du ticket précède le bourrage de zéros.",
-			good, sealed, "accept", map[string]any{"ticket_text": text}),
+			good, sealed, "accept", map[string]any{"ticket": text}),
 		sealedBad("mlkem-ct", "un octet de ct_M changé : ne s'ouvre pas.", good, flip(1+7), "sealed"),
 		sealedBad("x25519-ct", "un octet de ct_X changé : ne s'ouvre pas.", good, flip(1+mlkem.CiphertextSize768+3), "sealed"),
 		sealedBad("aead-ct", "un octet du chiffré AES-GCM changé : ne s'ouvre pas.", good, flip(len(sealed)-20), "sealed"),
@@ -401,7 +402,7 @@ func inviteV2Vectors() []vector {
 		sealedBad("long", "2162 octets au lieu de 2161 : refusé avant l'ouverture.", good, append(bytes.Clone(sealed), 0), "malformed"),
 		sealedBad("tag-key", "tag 0x01 à la phase \"0\" de l'hôte.", good, slices.Concat([]byte{tagKey}, sealed[1:]), "malformed"),
 		sealedBad("not-a-ticket", "s'ouvre, mais le texte n'est pas un ticket (§8.3).", good,
-			v2Seal(joinerSeed, pk, tr, k, pad("inkwell1:NOTATICKET"), "not-ticket"), "malformed"),
+			v2Seal(joinerSeed, pk, tr, k, pad(legacyTicketPrefix+"NOTATICKET"), "not-ticket"), "malformed"),
 		sealedBad("bad-padding", "s'ouvre, mais un octet non nul suit le premier zéro du bourrage.", good,
 			v2Seal(joinerSeed, pk, tr, k, badPad, "bad-padding"), "malformed"),
 		sealedBad("empty-text", "s'ouvre, mais le clair n'est que du bourrage (texte vide).", good,

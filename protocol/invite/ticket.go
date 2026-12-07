@@ -24,9 +24,7 @@ const (
 	// MaxTextLen bounds the invitation text, in bytes.
 	MaxTextLen = transport.MaxTicketCharacters
 
-	textPrefix      = "inkwell1:"
 	textPrefixV2    = "inkwell2:"
-	ticketVersion   = 1
 	ticketVersionV2 = 2
 	flagPerson      = 1 << 0
 	maxAddrs        = 16
@@ -34,14 +32,9 @@ const (
 	peerSegment     = "/p2p/"
 )
 
-var (
-	// ErrMalformed marks a ticket, invitation text or lobby message that is not
-	// valid.
-	ErrMalformed = errors.New("invite: malformed")
-	// ErrOldTicket marks an invitation text of version 1 read where version 2 is required (§8.3): the person is told
-	// to ask for a new invitation, there is no fallback to a lobby without a pin. It comes wrapped in [ErrMalformed].
-	ErrOldTicket = errors.New("invite: invitation of an earlier version")
-)
+// ErrMalformed marks a ticket, invitation text or lobby message that is not
+// valid.
+var ErrMalformed = errors.New("invite: malformed")
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 
@@ -67,13 +60,9 @@ type Ticket struct {
 // Expired reports whether the ticket is no longer valid at now.
 func (t Ticket) Expired(now time.Time) bool { return !now.Before(t.Expires) }
 
-// Text returns the invitation text of the ticket: "inkwell1:" and the base32
-// of its encoding, at most [MaxTextLen] bytes. The addresses that do not fit
-// (the last ones) or do not end with /p2p/<Host> are left out. Host must be a
-// valid [transport.PeerID].
-func (t Ticket) Text() string { return t.text(textPrefix, nil) }
-
-// text is [Ticket.Text] under prefix: of version 1 when pin is nil, else of version 2 with the host's key pin.
+// text returns the invitation text of the ticket under prefix: the prefix and the base32 of its encoding, at most
+// [MaxTextLen] bytes. The addresses that do not fit (the last ones) or do not end with /p2p/<Host> are left out. Host
+// must be a valid [transport.PeerID].
 func (t Ticket) text(prefix string, pin *[32]byte) string {
 	raw := t.encode(nil, pin)
 	suffix := peerSegment + string(t.Host)
@@ -95,18 +84,13 @@ func (t Ticket) text(prefix string, pin *[32]byte) string {
 	return prefix + b32.EncodeToString(raw)
 }
 
-// encode appends the encoding of every field but the addresses: of version 1 when pin is nil, else of version 2,
-// whose pin follows the host.
+// encode appends the encoding of every field but the addresses, the host's key pin after the host.
 func (t Ticket) encode(b []byte, pin *[32]byte) []byte {
 	var flags byte
 	if t.Person != nil {
 		flags |= flagPerson
 	}
-	version := byte(ticketVersion)
-	if pin != nil {
-		version = ticketVersionV2
-	}
-	b = append(b, version, flags, byte(t.Role))
+	b = append(b, ticketVersionV2, flags, byte(t.Role))
 	b = append(b, t.Project[:]...)
 	if t.Person != nil {
 		b = append(b, t.Person[:]...)
@@ -115,22 +99,8 @@ func (t Ticket) encode(b []byte, pin *[32]byte) []byte {
 	b = binary.BigEndian.AppendUint64(b, uint64(max(t.Expires.Unix(), 0))) // #nosec G115 -- clamped at 0.
 	b = append(b, byte(len(t.Host)))                                       // #nosec G115 -- a valid PeerID (Text's contract) is about 52 bytes.
 	b = append(b, t.Host...)
-	if pin != nil {
-		b = append(b, pin[:]...)
-	}
+	b = append(b, pin[:]...)
 	return b
-}
-
-// ParseText decodes an invitation text made by [Ticket.Text]. It tolerates
-// what copying does to the text (case, spaces, line breaks) and refuses
-// anything else: it does not check the expiry, see [Ticket.Expired].
-func ParseText(s string) (Ticket, error) {
-	raw, err := unwrapText(s, textPrefix)
-	if err != nil {
-		return Ticket{}, err
-	}
-	t, _, err := decodeTicket(raw, ticketVersion)
-	return t, err
 }
 
 // TicketV2 is a ticket of version 2 (§8.3), which goes with /inkwell/lobby/2.0.0 (§8.9): a [Ticket] and the pin of its
@@ -144,17 +114,19 @@ type TicketV2 struct {
 }
 
 // Text returns the invitation text of the ticket: "inkwell2:" and the base32 of its encoding, at most [MaxTextLen]
-// bytes, with the addresses kept as [Ticket.Text] keeps them.
+// bytes; the addresses that do not fit or do not end with /p2p/<Host> are left out.
 func (t TicketV2) Text() string { return t.text(textPrefixV2, &t.HostKeySHA256) }
 
-// ParseTextV2 decodes an invitation text made by [TicketV2.Text], with the tolerances of [ParseText]. A text of
-// version 1 is refused with [ErrOldTicket]; it does not check the expiry, see [Ticket.Expired].
+// ParseTextV2 decodes an invitation text made by [TicketV2.Text], the only one. It tolerates what copying does to the
+// text (case, spaces, line breaks) and refuses anything else, an invitation of another version (the prefix
+// of version 1) included, as malformed: the person is told to ask for a new invitation, there is no fallback. It does not check the
+// expiry, see [Ticket.Expired].
 func ParseTextV2(s string) (TicketV2, error) {
-	raw, err := unwrapText(s, textPrefixV2)
+	raw, err := unwrapText(s)
 	if err != nil {
 		return TicketV2{}, err
 	}
-	t, pin, err := decodeTicket(raw, ticketVersionV2)
+	t, pin, err := decodeTicket(raw)
 	if err != nil {
 		return TicketV2{}, err
 	}
@@ -163,7 +135,7 @@ func ParseTextV2(s string) (TicketV2, error) {
 
 // unwrapText removes what copying does to an invitation text (spaces, line breaks), checks its length and its prefix
 // (in any case) and returns its base32-decoded bytes.
-func unwrapText(s, prefix string) ([]byte, error) {
+func unwrapText(s string) ([]byte, error) {
 	if len(s) > 2*MaxTextLen {
 		return nil, fmt.Errorf("%w: text too long", ErrMalformed)
 	}
@@ -176,12 +148,9 @@ func unwrapText(s, prefix string) ([]byte, error) {
 	if len(s) > MaxTextLen {
 		return nil, fmt.Errorf("%w: text too long", ErrMalformed)
 	}
-	body, ok := cutPrefixFold(s, prefix)
-	if !ok {
-		if _, old := cutPrefixFold(s, textPrefix); old {
-			return nil, fmt.Errorf("%w: %w", ErrMalformed, ErrOldTicket)
-		}
-		return nil, fmt.Errorf("%w: not an invitation", ErrMalformed)
+	body, ok := cutPrefixFold(s, textPrefixV2)
+	if !ok { // the single gate of the ticket's version
+		return nil, fmt.Errorf("%w: not an invitation of version 2", ErrMalformed)
 	}
 	raw, err := b32.DecodeString(strings.ToUpper(body))
 	if err != nil {
@@ -198,13 +167,12 @@ func cutPrefixFold(s, prefix string) (string, bool) {
 	return s[len(prefix):], true
 }
 
-// decodeTicket is the inverse of the encoding of [Ticket.Text] (version 1) and [TicketV2.Text] (version 2, whose pin
-// it returns).
-func decodeTicket(raw []byte, version byte) (Ticket, [32]byte, error) {
+// decodeTicket is the inverse of the encoding of [TicketV2.Text]; it returns the pin.
+func decodeTicket(raw []byte) (Ticket, [32]byte, error) {
 	r := &reader{b: raw}
 	var t Ticket
 	var pin [32]byte
-	if v := r.u8(); v != version {
+	if v := r.u8(); v != ticketVersionV2 {
 		return Ticket{}, pin, fmt.Errorf("%w: version %d", ErrMalformed, v)
 	}
 	flags := r.u8()
@@ -221,9 +189,7 @@ func decodeTicket(raw []byte, version byte) (Ticket, [32]byte, error) {
 	copy(t.Secret[:], r.take(len(t.Secret)))
 	exp := r.u64()
 	t.Host = transport.PeerID(r.take(int(r.u8())))
-	if version == ticketVersionV2 {
-		copy(pin[:], r.take(len(pin)))
-	}
+	copy(pin[:], r.take(len(pin)))
 	n := int(r.u8())
 	if r.err != nil {
 		return Ticket{}, pin, r.err
@@ -238,7 +204,7 @@ func decodeTicket(raw []byte, version byte) (Ticket, [32]byte, error) {
 	if t.Secret == [16]byte{} {
 		return Ticket{}, pin, fmt.Errorf("%w: empty secret", ErrMalformed)
 	}
-	if version == ticketVersionV2 && pin == [32]byte{} {
+	if pin == [32]byte{} {
 		return Ticket{}, pin, fmt.Errorf("%w: empty host key pin", ErrMalformed)
 	}
 	if !transport.ValidPeerID(t.Host) || strings.Contains(string(t.Host), "/") {

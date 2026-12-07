@@ -213,12 +213,12 @@ func TestInviteV2CryptoVectors(t *testing.T) {
 					n = len(opened)
 				}
 				text = string(opened[:n])
-				_, perr := invite.ParseText(text)
+				_, perr := invite.ParseTextV2(text)
 				isTicket = n >= 10 && !bytes.ContainsFunc(opened[n:], func(r rune) bool { return r != 0 }) && perr == nil
 			}
 			switch {
 			case v.Verdict == "accept":
-				if !isTicket || text != v.Expect["ticket_text"] {
+				if !isTicket || text != v.Expect["ticket"] {
 					t.Errorf("%s: accepted case does not open to its ticket (err %v)", v.ID, err)
 				}
 			case v.Expect["error"] == "sealed":

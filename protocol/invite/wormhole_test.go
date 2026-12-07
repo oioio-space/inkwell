@@ -4,6 +4,7 @@ package invite_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -49,15 +50,15 @@ func TestInviteV2Vectors(t *testing.T) {
 }
 
 // v2Ticket is a valid ticket whose text the tests seal.
-func v2Ticket(t testing.TB) invite.Ticket {
+func v2Ticket(t testing.TB) invite.TicketV2 {
 	t.Helper()
 	var p trust.ProjectID
 	p[0] = 7
 	host := transport.PeerID("12D3KooWD3eckifWpRn9wQpMG9R9hX3sD158z7EqHWmweQAJU5SA")
-	return invite.Ticket{
+	return invite.TicketV2{
 		Expires: time.Unix(1764943200, 0).UTC(), Host: host, Project: p,
 		Secret: [16]byte{1, 2, 3}, Role: trust.RoleWriter,
-		Addrs: []string{"/ip4/192.0.2.7/udp/7419/quic-v1/p2p/" + string(host)},
+		Addrs: []string{"/ip4/192.0.2.7/udp/7419/quic-v1/p2p/" + string(host)}, HostKeySHA256: sha256.Sum256([]byte("the host's ML-DSA key")),
 	}
 }
 
@@ -65,7 +66,7 @@ type sealCase struct {
 	key    *invite.JoinerKey
 	t, k   []byte
 	sealed []byte
-	ticket invite.Ticket
+	ticket invite.TicketV2
 }
 
 func newSealCase(t *testing.T) sealCase {
@@ -91,7 +92,7 @@ func TestSealTicketRoundTrip(t *testing.T) {
 	if len(c.sealed) != invite.SealedMessageSize {
 		t.Fatalf("Sealed is %d bytes, want %d", len(c.sealed), invite.SealedMessageSize)
 	}
-	got, err := invite.OpenSealedTicket(c.sealed, c.key, c.t, c.k)
+	got, err := invite.OpenSealed(c.sealed, c.key, c.t, c.k)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestOpenSealedRefusesTamperedKEMCiphertext(t *testing.T) {
 	for _, i := range []int{1 + 10, 1 + 1088 + 5} {
 		b := bytes.Clone(c.sealed)
 		b[i] ^= 0x80
-		if _, err := invite.OpenSealedTicket(b, c.key, c.t, c.k); !errors.Is(err, invite.ErrSealedTicket) {
+		if _, err := invite.OpenSealed(b, c.key, c.t, c.k); !errors.Is(err, invite.ErrSealedTicket) {
 			t.Errorf("enc byte %d changed: err = %v, want ErrSealedTicket", i, err)
 		}
 	}
@@ -117,7 +118,7 @@ func TestOpenSealedRefusesOtherTranscript(t *testing.T) {
 	c := newSealCase(t)
 	other := bytes.Clone(c.t)
 	other[0] ^= 1
-	if _, err := invite.OpenSealedTicket(c.sealed, c.key, other, c.k); !errors.Is(err, invite.ErrSealedTicket) {
+	if _, err := invite.OpenSealed(c.sealed, c.key, other, c.k); !errors.Is(err, invite.ErrSealedTicket) {
 		t.Errorf("other transcript: err = %v, want ErrSealedTicket", err)
 	}
 }
@@ -125,7 +126,7 @@ func TestOpenSealedRefusesOtherTranscript(t *testing.T) {
 // TestOpenSealedNeedsK: the X-Wing key alone, without K (another PSK), does not open the Sealed (mode_psk).
 func TestOpenSealedNeedsK(t *testing.T) {
 	c := newSealCase(t)
-	if _, err := invite.OpenSealedTicket(c.sealed, c.key, c.t, bytes.Repeat([]byte{6}, 32)); !errors.Is(err, invite.ErrSealedTicket) {
+	if _, err := invite.OpenSealed(c.sealed, c.key, c.t, bytes.Repeat([]byte{6}, 32)); !errors.Is(err, invite.ErrSealedTicket) {
 		t.Errorf("other K: err = %v, want ErrSealedTicket", err)
 	}
 }
@@ -222,7 +223,7 @@ func FuzzOpenSealedTicket(f *testing.F) {
 	}
 	tr := make([]byte, 32)
 	f.Fuzz(func(t *testing.T, b []byte) {
-		if _, err := invite.OpenSealedTicket(b, key, tr, tr); err == nil {
+		if _, err := invite.OpenSealed(b, key, tr, tr); err == nil {
 			t.Fatal("a fuzzed Sealed opened") // forging one needs the key schedule
 		} else if !errors.Is(err, invite.ErrMalformed) && !errors.Is(err, invite.ErrSealedTicket) {
 			t.Fatalf("unclassified error %v", err)

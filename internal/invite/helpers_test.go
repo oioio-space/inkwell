@@ -15,6 +15,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/invite"
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/trust"
+	ptrust "github.com/oioio-space/inkwell/protocol/trust"
 )
 
 func testDevice(tb testing.TB) *identity.Device {
@@ -104,8 +105,11 @@ func newProject(t testing.TB) *project {
 func projectOf(t testing.TB, dev *identity.Device, list *trust.List) *project {
 	t.Helper()
 	if list == nil {
-		g, id := trust.Genesis(dev, "Mon livre", "automerge:root")
-		list = trust.New(id)
+		g, id, err := ptrust.GenesisV3(dev, "Mon livre", "automerge:root")
+		if err != nil {
+			t.Fatal(err)
+		}
+		list = trust.NewV3(id)
 		if err := list.Apply(g); err != nil {
 			t.Fatal(err)
 		}
@@ -145,9 +149,9 @@ func (p *project) config() invite.HostConfig {
 	}
 }
 
-// direct is a Lobby that calls a host's Serve or ServeV2 in-process, as the network would: on 2.0.0 its streams run
-// over a pipe whose deadlines count on clock, and the key proven on the link is proven. serve, if set, answers the
-// 2.0.0 requests instead of the host.
+// direct is a LobbyCaller that calls a host's ServeV2 in-process, as the network would: its streams run over a pipe
+// whose deadlines count on clock, and the key proven on the link is proven. serve, if set, answers the requests
+// instead of the host.
 type direct struct {
 	host   *invite.Host
 	clock  *clock
@@ -156,16 +160,33 @@ type direct struct {
 	proven []byte
 }
 
-func (d *direct) AskLobby(ctx context.Context, _ transport.PeerID, req []byte) ([]byte, error) {
-	b, ok := d.host.Serve(ctx, d.from, req)
-	if !ok {
-		return nil, errors.New("stream reset")
-	}
-	return b, nil
-}
-
 // joiner returns the side of dev that talks to p's host, proving dev's own ML-DSA key on the link.
 func (p *project) joiner(dev *identity.Device, name string) invite.Joiner {
 	d := &direct{host: p.host, from: peerOf(dev), proven: dev.MLDSAPublicKey(), clock: p.clock}
-	return invite.Joiner{Lobby: d, Caller: d, KeyOf: keyOf, Name: name, Self: dev.Public(), Key: dev.MLDSAPublicKey(), Now: p.clock.Now}
+	return invite.Joiner{Caller: d, KeyOf: keyOf, Name: name, Self: dev.Public(), Key: dev.MLDSAPublicKey(), Now: p.clock.Now}
+}
+
+// serveRaw answers one request of dev to p's host on 2.0.0, as dev's link proves its own key, and returns the bytes
+// written and whether the stream was answered (not reset).
+func serveRaw(ctx context.Context, p *project, dev *identity.Device, req invite.Request) ([]byte, bool) {
+	key := dev.MLDSAPublicKey()
+	ok, w := p.serveV2(ctx, dev, key, invite.RequestV2{Request: req, Key: key}.Encode())
+	return w.bytes(), ok
+}
+
+// serve is [serveRaw] for the one-object answers (Hello, Refused) and the kind of a Welcome.
+func serve(t *testing.T, p *project, dev *identity.Device, req invite.Request) (invite.Reply, bool) {
+	t.Helper()
+	b, ok := serveRaw(t.Context(), p, dev, req)
+	if !ok {
+		return invite.Reply{}, false
+	}
+	if len(b) > 0 && b[0] == byte(invite.ReplyWelcome) {
+		return invite.Reply{Kind: invite.ReplyWelcome}, true
+	}
+	rep, err := invite.DecodeReply(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep, true
 }

@@ -14,7 +14,7 @@ func TestACL08DemotionRevokesAttestations(t *testing.T) {
 	a, w := newSigner(1), newSigner(2)
 	l := project(t, a)
 	mustIssue(t, l, a, OpAdd, w, RoleWriter)
-	att, err := NewAttestation(w, l.Project(), "doc", []Hash{{1}}, 1)
+	att, err := NewAttestationV2(w, l.Project(), "doc", []Hash{{1}}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestACL08DemotionRevokesAttestations(t *testing.T) {
 	if err := l.Verify(att); !errors.Is(err, ErrNotWriter) {
 		t.Errorf("Verify(demoted writer, old attestation) = %v, want ErrNotWriter", err)
 	}
-	fresh, err := NewAttestation(w, l.Project(), "doc", []Hash{{2}}, 2)
+	fresh, err := NewAttestationV2(w, l.Project(), "doc", []Hash{{2}}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,13 +53,13 @@ func TestACL09FrozenListKeepsVerifying(t *testing.T) {
 	if !l.Sealed() {
 		t.Fatal("the list is not frozen")
 	}
-	if _, err := l.Issue(a, OpAdd, newSigner(3).Public(), RoleReader, ""); !errors.Is(err, ErrTooManyOps) {
+	if _, err := issueT(l, a, OpAdd, newSigner(3).Public(), RoleReader, ""); !errors.Is(err, ErrTooManyOps) {
 		t.Errorf("Issue(arrival) on a frozen list = %v, want ErrTooManyOps", err)
 	}
-	if _, err := l.Issue(a, OpRemove, w.Public(), 0, ""); !errors.Is(err, ErrTooManyOps) {
+	if _, err := issueT(l, a, OpRemove, w.Public(), 0, ""); !errors.Is(err, ErrTooManyOps) {
 		t.Errorf("Issue(departure) on a frozen list = %v, want ErrTooManyOps", err)
 	}
-	att, err := NewAttestation(w, l.Project(), "doc", []Hash{{1}}, 1)
+	att, err := NewAttestationV2(w, l.Project(), "doc", []Hash{{1}}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

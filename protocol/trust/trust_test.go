@@ -4,43 +4,78 @@ package trust
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
+	"crypto/sha256"
 	"errors"
+	"sync"
 	"testing"
+
+	"github.com/oioio-space/inkwell/protocol/sig"
 )
 
-// testSigner is a [Signer] backed by crypto/ed25519 with the domain
-// separation prefix the real device uses.
-type testSigner struct{ priv ed25519.PrivateKey }
-
-func newSigner(seed byte) *testSigner {
+// newSigner returns the composite signer of the test device made from seed (every list is hybrid).
+func newSigner(seed byte) *pqSigner {
 	s := make([]byte, ed25519.SeedSize)
-	s[0] = seed
-	return &testSigner{ed25519.NewKeyFromSeed(s)}
+	s[0], s[1] = seed, 0x33
+	h := sha256.Sum256([]byte{'v', '3', seed})
+	ml, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), h[:])
+	if err != nil {
+		panic(err)
+	}
+	return &pqSigner{d: registered(&pqDevice{ed: ed25519.NewKeyFromSeed(s), ml: ml})}
 }
 
-func (s *testSigner) Public() ed25519.PublicKey { return s.priv.Public().(ed25519.PublicKey) }
+// mlKeys remembers the ML-DSA public key of every test device by its Ed25519 key, so that a test that builds an Add by
+// hand gets the key it must carry (§4.11.2) without naming it.
+var mlKeys sync.Map
 
-func (s *testSigner) Sign(domain string, msg []byte) []byte {
-	return ed25519.Sign(s.priv, signingMessage(domain, msg))
+func registered(d *pqDevice) *pqDevice {
+	mlKeys.Store(string(d.pub()), d.mlPub())
+	return d
 }
 
-var _ Signer = (*testSigner)(nil)
+// keyOf is the ML-DSA key of the test device whose Ed25519 key is pub, nil if none.
+func keyOf(pub []byte) []byte {
+	k, _ := mlKeys.Load(string(pub))
+	b, _ := k.([]byte)
+	return b
+}
+
+// issueT is [List.Issue] for a test: an Add carries the subject's ML-DSA key.
+func issueT(l *List, s CompositeSigner, k OpKind, subject ed25519.PublicKey, r Role, name string) (Op, error) {
+	var key []byte
+	if k == OpAdd {
+		key = keyOf(subject)
+	}
+	return l.IssueWith(s, Op{Kind: k, Subject: subject, Role: r, Name: name, Key: key})
+}
 
 // project starts a project created by creator and returns its first replica.
-func project(t testing.TB, creator Signer) *List {
+func project(t testing.TB, creator CompositeSigner) *List {
 	t.Helper()
-	g, id := Genesis(creator, "book", "automerge:abc")
-	l := New(id)
+	g, id, err := GenesisV3(creator, "book", "automerge:abc")
+	if err != nil {
+		t.Fatalf("GenesisV3() = %v", err)
+	}
+	l := NewV3(id)
 	if err := l.Apply(g); err != nil {
 		t.Fatalf("Apply(genesis) = %v", err)
 	}
 	return l
 }
 
+// keyFor is the ML-DSA key an Add of subject carries (§4.11.2); the other kinds carry none.
+func keyFor(k OpKind, subject CompositeSigner) []byte {
+	if k == OpAdd {
+		return subject.MLDSAPublicKey()
+	}
+	return nil
+}
+
 // fork returns an independent replica holding the same ops as l.
 func fork(t testing.TB, l *List) *List {
 	t.Helper()
-	f := New(l.Project())
+	f := NewV3(l.Project())
 	mustApplyAll(t, f, l.Since(nil))
 	return f
 }
@@ -59,16 +94,16 @@ func merge(t testing.TB, a, b *List) {
 	mustApplyAll(t, b, a.Since(nil))
 }
 
-func mustIssue(t testing.TB, l *List, by Signer, k OpKind, subject Signer, r Role) Op {
+func mustIssue(t testing.TB, l *List, by CompositeSigner, k OpKind, subject CompositeSigner, r Role) Op {
 	t.Helper()
-	op, err := l.Issue(by, k, subject.Public(), r, "")
+	op, err := l.IssueWith(by, Op{Kind: k, Subject: subject.Public(), Role: r, Key: keyFor(k, subject)})
 	if err != nil {
 		t.Fatalf("Issue(kind %d) = %v", k, err)
 	}
 	return op
 }
 
-func wantRole(t testing.TB, l *List, who Signer, want Role) {
+func wantRole(t testing.TB, l *List, who CompositeSigner, want Role) {
 	t.Helper()
 	if got := l.Role(who.Public()); got != want {
 		t.Errorf("Role(%x) = %v, want %v", who.Public()[:4], got, want)
@@ -137,7 +172,7 @@ func TestAntedating(t *testing.T) {
 	if err := stale.Apply(removal); err != nil {
 		t.Fatalf("Apply(removal) = %v", err)
 	}
-	if _, err := stale.Issue(b, OpAdd, m.Public(), RoleWriter, ""); !errors.Is(err, ErrNotAdmin) {
+	if _, err := issueT(stale, b, OpAdd, m.Public(), RoleWriter, ""); !errors.Is(err, ErrNotAdmin) {
 		t.Errorf("Issue after removal = %v, want ErrNotAdmin", err)
 	}
 }
@@ -172,10 +207,10 @@ func TestLastAdminCannotLeave(t *testing.T) {
 	a, b := newSigner(1), newSigner(2)
 	l := project(t, a)
 
-	if _, err := l.Issue(a, OpRemove, a.Public(), 0, ""); !errors.Is(err, ErrLastAdmin) {
+	if _, err := issueT(l, a, OpRemove, a.Public(), 0, ""); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("Issue(remove self) = %v, want ErrLastAdmin", err)
 	}
-	if _, err := l.Issue(a, OpSetRole, a.Public(), RoleReader, ""); !errors.Is(err, ErrLastAdmin) {
+	if _, err := issueT(l, a, OpSetRole, a.Public(), RoleReader, ""); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("Issue(demote self) = %v, want ErrLastAdmin", err)
 	}
 
@@ -216,11 +251,11 @@ func TestWrongProjectRejected(t *testing.T) {
 	}
 
 	op := mustIssue(t, l2, b, OpAdd, a, RoleWriter)
-	if err := l1.Apply(op); !errors.Is(err, ErrBadSignature) {
-		t.Errorf("Apply(foreign op) = %v, want ErrBadSignature", err)
+	if err := l1.Apply(op); !errors.Is(err, ErrUnknownAuthor) { // b is no admin of l1: nothing to verify the op against
+		t.Errorf("Apply(foreign op) = %v, want ErrUnknownAuthor", err)
 	}
 
-	att, err := NewAttestation(b, l2.Project(), "doc", nil, 1)
+	att, err := NewAttestationV2(b, l2.Project(), "doc", nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +274,7 @@ func TestApplyOutOfOrderIsPendingThenIntegrated(t *testing.T) {
 	mustIssue(t, src, a, OpAdd, c, RoleReader)
 	ops := src.Since(nil) // genesis, add b, add c
 
-	l := New(src.Project())
+	l := NewV3(src.Project())
 	if err := l.Apply(ops[1]); !errors.Is(err, ErrUnknownAuthor) {
 		t.Errorf("Apply(op before the genesis) = %v, want ErrUnknownAuthor", err)
 	}
@@ -278,15 +313,15 @@ func TestStrangerOpsRefused(t *testing.T) {
 
 func TestIssueGuards(t *testing.T) {
 	a, b := newSigner(1), newSigner(2)
-	empty := New(ProjectID{1})
-	if _, err := empty.Issue(a, OpAdd, b.Public(), RoleReader, ""); !errors.Is(err, ErrNoGenesis) {
+	empty := NewV3(ProjectID{1})
+	if _, err := issueT(empty, a, OpAdd, b.Public(), RoleReader, ""); !errors.Is(err, ErrNoGenesis) {
 		t.Errorf("Issue on empty list = %v, want ErrNoGenesis", err)
 	}
 	l := project(t, a)
-	if _, err := l.Issue(b, OpAdd, b.Public(), RoleReader, ""); !errors.Is(err, ErrNotAdmin) {
+	if _, err := issueT(l, b, OpAdd, b.Public(), RoleReader, ""); !errors.Is(err, ErrNotAdmin) {
 		t.Errorf("Issue by stranger = %v, want ErrNotAdmin", err)
 	}
-	if _, err := l.Issue(a, OpGenesis, a.Public(), RoleAdmin, ""); err == nil {
+	if _, err := issueT(l, a, OpGenesis, a.Public(), RoleAdmin, ""); err == nil {
 		t.Error("Issue(genesis) = nil, want error")
 	}
 }
@@ -294,10 +329,10 @@ func TestIssueGuards(t *testing.T) {
 func TestMembersOrderAndNames(t *testing.T) {
 	a, b := newSigner(1), newSigner(2)
 	l := project(t, a)
-	if _, err := l.Issue(a, OpAdd, b.Public(), RoleWriter, "Bob"); err != nil {
+	if _, err := issueT(l, a, OpAdd, b.Public(), RoleWriter, "Bob"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.Issue(a, OpSetRole, a.Public(), RoleAdmin, "Alice"); err != nil {
+	if _, err := issueT(l, a, OpSetRole, a.Public(), RoleAdmin, "Alice"); err != nil {
 		t.Fatal(err)
 	}
 	ms := l.Members()
@@ -316,7 +351,7 @@ func TestAttestation(t *testing.T) {
 	mustIssue(t, l, a, OpAdd, r, RoleReader)
 	heads := []Hash{{9}, {3}, {9}}
 
-	att, err := NewAttestation(w, l.Project(), "doc1", heads, 4)
+	att, err := NewAttestationV2(w, l.Project(), "doc1", heads, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +371,7 @@ func TestAttestation(t *testing.T) {
 	if err := l.Verify(tampered); !errors.Is(err, ErrBadSignature) {
 		t.Errorf("Verify(tampered) = %v, want ErrBadSignature", err)
 	}
-	ratt, err := NewAttestation(r, l.Project(), "doc1", heads, 1)
+	ratt, err := NewAttestationV2(r, l.Project(), "doc1", heads, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,17 +379,17 @@ func TestAttestation(t *testing.T) {
 		t.Errorf("Verify(reader) = %v, want ErrNotWriter", err)
 	}
 	mustIssue(t, l, a, OpRemove, w, 0)
-	if err := l.Verify(att); !errors.Is(err, ErrNotWriter) {
-		t.Errorf("Verify(removed writer) = %v, want ErrNotWriter", err)
+	if err := l.Verify(att); !errors.Is(err, ErrUnbound) { // a removed key has no bound key (§4.11.3)
+		t.Errorf("Verify(removed writer) = %v, want ErrUnbound", err)
 	}
-	if _, err := NewAttestation(w, l.Project(), "", nil, 1); err == nil {
-		t.Error("NewAttestation(empty doc) = nil error")
+	if _, err := NewAttestationV2(w, l.Project(), "", nil, 1); err == nil {
+		t.Error("NewAttestationV2(empty doc) = nil error")
 	}
 }
 
 // chain applies n SetRole ops by s, each following the previous one. It
 // bypasses Issue, which folds on every call.
-func chain(t testing.TB, l *List, s Signer, n int) error {
+func chain(t testing.TB, l *List, s CompositeSigner, n int) error {
 	t.Helper()
 	for range n {
 		f := l.Frontier()
@@ -382,4 +417,28 @@ func TestTooManyOps(t *testing.T) {
 	if !l.Sealed() {
 		t.Error("Sealed() = false, want true")
 	}
+}
+
+// testSigner is the name the older tests give a test device's signer.
+type testSigner = pqSigner
+
+// sign makes o a version 3 op signed by s (§4.11.2) over project, as the tests that build ops by hand need it; the
+// author, the carried key and the frontiers are the caller's.
+func (o *Op) sign(s CompositeSigner, project ProjectID) {
+	o.Version, o.Sigalg = opV3Version, sig.SigalgComposite
+	if o.carries() && len(o.Key) == 0 {
+		o.Key = keyOf(o.Subject)
+	}
+	if err := o.signV3(s, project); err != nil {
+		panic(err)
+	}
+}
+
+// mustGenesis is [GenesisV3] for the tests that build a list by hand.
+func mustGenesis(s CompositeSigner, name, rootURL string) (Op, ProjectID) {
+	g, id, err := GenesisV3(s, name, rootURL)
+	if err != nil {
+		panic(err)
+	}
+	return g, id
 }
