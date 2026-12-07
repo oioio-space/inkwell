@@ -342,3 +342,7 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
 - **2026-12-07, 00:42 — Correction d'une porte figée (PQ1d2b2b).** Sa copie du dépôt pour les mutants perdait
   `internal/sidecar/bin`, ce qui rendait trois mutants impossibles à tuer ; l'utilisatrice approuve la correction (le
   dossier `bin` exclu à la racine seulement), sans rien assouplir.
+- **2026-12-07, 06:02 — Pas de listes classiques à conserver.** « On n'a pas besoin des listes classiques, personne n'a
+  encore utilisé l'application. » Le classique est retiré entièrement (PQ1d2c2b et PQ1d2c3 fusionnés) : ni message
+  « liste classique », ni migration, ni période de transition ; des octets classiques reçus restent refusés comme mal
+  formés, sans retour au classique (protection contre la rétrogradation).
