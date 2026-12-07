@@ -8,7 +8,8 @@ import { fileURLToPath, URL } from "node:url";
  * mutant (it must fail): proof that the check sees the rule it names.
  *
  * @param source a path relative to `src/`, such as `ui/Foo.svelte`.
- * @param tag names the copy (`Foo.<tag>.svelte`); one per mutant, since Vite caches a module by its path.
+ * @param tag names the copy (`Foo.mutant-<tag>.svelte`); one per mutant, since Vite caches a module by its path.
+ *   Every copy carries `.mutant-`, the one pattern the source-scanning tests exclude while a mutant exists.
  */
 export async function withMutant<M, R>(
   source: string,
@@ -21,7 +22,7 @@ export async function withMutant<M, R>(
   const text = readFileSync(path, "utf8");
   const parts = text.split(anchor).length - 1;
   if (parts !== 1) throw new Error(`mutant ${tag}: anchor found ${parts} times in ${path}`);
-  const copy = path.replace(/(\.svelte\.ts|\.svelte|\.ts)$/, `.${tag}$1`);
+  const copy = path.replace(/(\.svelte\.ts|\.svelte|\.ts)$/, `.mutant-${tag}$1`);
   if (copy === path) throw new Error(`mutant ${tag}: unsupported file ${path}`);
   writeFileSync(
     copy,

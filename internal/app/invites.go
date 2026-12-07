@@ -31,6 +31,13 @@ const (
 	maxProbes = 8
 )
 
+// JoinRequestsEvent publishes the host's full waiting-request snapshot to the webview.
+const JoinRequestsEvent = "invite:requests"
+
+// JoinRequestExpiredEvent tells the host's webview that a request nobody answered within T_ask has ended; its payload
+// is that [JoinRequest].
+const JoinRequestExpiredEvent = "invite:expired"
+
 // carrier carries a ticket as a short code; [invite.Wormhole] implements it.
 type carrier interface {
 	Offer(ctx context.Context, t invite.Ticket) (code string, done <-chan error, err error)
@@ -118,9 +125,11 @@ type invites struct {
 	machine string
 	// chg is the project change of the image and folder the folder of the open project: a join
 	// into another project is held in the first and installed beside the second.
-	chg    *change
-	folder string
-	wg     sync.WaitGroup
+	chg            *change
+	folder         string
+	onJoinRequests func([]JoinRequest)
+	onExpired      func(JoinRequest)
+	wg             sync.WaitGroup
 
 	// joining serializes the joins.
 	joining sync.Mutex
@@ -134,12 +143,12 @@ type invites struct {
 
 // newInvites starts the invitations of the project of list, stored in store.
 // store is closed by [invites.close].
-func newInvites(ctx context.Context, node lobbyNode, w *Wiring, dev *identity.Device, list *trust.List, store *opStore, c carrier, log *slog.Logger) *invites {
+func newInvites(ctx context.Context, node lobbyNode, w *Wiring, dev *identity.Device, list *trust.List, store *opStore, c carrier, log *slog.Logger, onJoinRequests func([]JoinRequest), onExpired func(JoinRequest)) *invites {
 	ctx, cancel := context.WithCancel(ctx)
 	inv := &invites{
 		node: node, wiring: w, dev: dev, carrier: c, log: log,
 		ctx: ctx, cancel: cancel, now: time.Now, store: store, list: list,
-		machine: identity.MachineName(),
+		machine: identity.MachineName(), onJoinRequests: onJoinRequests, onExpired: onExpired,
 	}
 	inv.host = inv.newHost(list)
 	node.HandleLobbyV2(inv.serveV2)
@@ -147,6 +156,10 @@ func newInvites(ctx context.Context, node lobbyNode, w *Wiring, dev *identity.De
 }
 
 func (inv *invites) newHost(list *trust.List) *invite.Host {
+	var onPending func([]invite.Pending) // nil without a hook: the Host then takes no snapshot at all
+	if inv.onJoinRequests != nil {
+		onPending = func(pending []invite.Pending) { inv.onJoinRequests(joinRequests(pending)) }
+	}
 	return invite.NewHost(invite.HostConfig{
 		List:         list,
 		Issue:        inv.wiring.IssueIf,
@@ -158,7 +171,27 @@ func (inv *invites) newHost(list *trust.List) *invite.Host {
 		SelfKey:      inv.dev.Public(),
 		SelfBoundKey: inv.dev.MLDSAPublicKey(),
 		Machine:      inv.machine,
+		OnPending:    onPending,
+		OnExpired:    expiredHook(inv.onExpired),
 	})
+}
+
+// joinRequests is the webview's view of the host's waiting requests, in the same order; never nil, so an empty
+// snapshot reaches the webview as an empty list.
+func joinRequests(pending []invite.Pending) []JoinRequest {
+	requests := make([]JoinRequest, len(pending))
+	for i, p := range pending {
+		requests[i] = JoinRequest{ID: p.ID, Peer: string(p.Peer), Name: p.Name, Words: p.Words}
+	}
+	return requests
+}
+
+// expiredHook is the host's [invite.HostConfig.OnExpired] for a webview callback; nil without one.
+func expiredHook(f func(JoinRequest)) func(invite.Pending) {
+	if f == nil {
+		return nil
+	}
+	return func(p invite.Pending) { f(joinRequests([]invite.Pending{p})[0]) }
 }
 
 func (inv *invites) currentHost() *invite.Host {

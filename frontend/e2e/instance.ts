@@ -21,8 +21,9 @@ export interface Launch {
   env?: Record<string, string>;
 }
 
-const env = (port: number, docs: string, home: string) => ({
+const env = (port: number, docs: string, home: string, extra?: Record<string, string>) => ({
   ...process.env,
+  ...extra,
   INKWELL_SERVER_PORT: String(port),
   INKWELL_RENDEZVOUS: "off",
   INKWELL_HOME: home,
@@ -37,7 +38,7 @@ export async function startInstance(
 ): Promise<ChildProcess> {
   const home = launch.home ?? mkdtempSync(join(tmpdir(), "inkwell-e2e-home-"));
   const child = spawnOwned(server, launch.args ?? [], {
-    env: env(port, docs, home),
+    env: env(port, docs, home, launch.env),
     cwd: launch.cwd,
     stdio: "ignore",
   });
@@ -69,7 +70,7 @@ export async function launchAgain(
     ? ["/bin/sh", ["-c", launch.shell, server]]
     : [server, launch.args ?? []];
   const child = spawnOwned(file, args, {
-    env: { ...env(port, docs, launch.home), ...launch.env },
+    env: env(port, docs, launch.home, launch.env),
     cwd: launch.cwd,
     stdio: ["ignore", "ignore", "pipe"],
   });

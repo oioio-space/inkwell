@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -12,9 +13,11 @@ import (
 
 	"github.com/psanford/wormhole-william/rendezvous/rendezvousservertest"
 
+	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/invite"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/transport"
+	"github.com/oioio-space/inkwell/internal/transport/p2p"
 	"github.com/oioio-space/inkwell/internal/trust"
 )
 
@@ -23,6 +26,18 @@ type memCarrier struct {
 	tickets map[string]string
 	mu      sync.Mutex
 	n       int
+}
+
+func TestJoinRequestsMapsPendingSnapshot(t *testing.T) {
+	pending := []invite.Pending{{ID: 7, Peer: "peer-7", Name: "Mina", Words: [4]string{"one", "two", "three", "four"}}}
+	got := joinRequests(pending)
+	want := []JoinRequest{{ID: 7, Peer: "peer-7", Name: "Mina", Words: [4]string{"one", "two", "three", "four"}}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("joinRequests(%+v) = %+v, want %+v", pending, got, want)
+	}
+	if got := joinRequests(nil); got == nil || len(got) != 0 {
+		t.Fatalf("joinRequests(nil) = %#v, want an empty full snapshot", got)
+	}
 }
 
 func (m *memCarrier) Offer(ctx context.Context, t invite.Ticket) (string, <-chan error, error) {
@@ -64,13 +79,19 @@ type dirs struct {
 // Codes go through c.
 func startRuntime(t *testing.T, c carrier, lan bool) (*Runtime, dirs) {
 	t.Helper()
+	return startRuntimeWith(t, c, lan, nil)
+}
+
+// startRuntimeWith is [startRuntime] with the application's OnJoinRequests hook.
+func startRuntimeWith(t *testing.T, c carrier, lan bool, onJoinRequests func([]JoinRequest)) (*Runtime, dirs) {
+	t.Helper()
 	home, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = home.Close() })
 	proj, _ := newProjectFolder(t)
-	rt, err := Start(t.Context(), home, Options{Project: proj, RendezvousURL: NoCodes, LAN: lan, LANService: testLANService, CanRestart: true})
+	rt, err := Start(t.Context(), home, Options{Project: proj, RendezvousURL: NoCodes, LAN: lan, LANService: testLANService, CanRestart: true, OnJoinRequests: onJoinRequests})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,6 +406,100 @@ func TestLanAskAndAnswer(t *testing.T) {
 	if err := a.Session.Answer(1, "owner", [4]string{}); err == nil {
 		t.Error("Answer(unknown role) = nil")
 	}
+}
+
+// joinSnapshots records the snapshots Options.OnJoinRequests receives.
+type joinSnapshots struct {
+	mu    sync.Mutex
+	snaps [][]JoinRequest
+}
+
+func (j *joinSnapshots) record(r []JoinRequest) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.snaps = append(j.snaps, r)
+}
+
+func (j *joinSnapshots) last() []JoinRequest {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if len(j.snaps) == 0 {
+		return nil
+	}
+	return j.snaps[len(j.snaps)-1]
+}
+
+// askAndCheckSnapshots has b ask host a (peer) and proves the hook saw the snapshot with the waiting request, then
+// the empty one once it is answered.
+func askAndCheckSnapshots(t *testing.T, a, b *Runtime, peer string, got *joinSnapshots) {
+	t.Helper()
+	errc := make(chan error, 1)
+	go func() {
+		_, err := b.Session.Ask(context.Background(), peer, "Bob")
+		errc <- err
+	}()
+	var reqs []JoinRequest
+	waitUntil(t, "the request", func() bool { reqs = a.Session.Requests(); return len(reqs) == 1 })
+	waitUntil(t, "the snapshot with the request", func() bool { return len(got.last()) == 1 })
+	if r := got.last()[0]; r.Name != "Bob" || r.Peer != b.Session.LocalPeer() || r.Words != reqs[0].Words {
+		t.Errorf("snapshot = %+v, want Bob's request %+v", r, reqs[0])
+	}
+	if err := a.Session.Answer(reqs[0].ID, "refuse", reqs[0].Words); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errc; codeOfErr(err) != i18n.CodeAskDeclined {
+		t.Errorf("Ask after the refusal = %v, want %s", err, i18n.CodeAskDeclined)
+	}
+	waitUntil(t, "the empty snapshot after the answer", func() bool {
+		got.mu.Lock()
+		defer got.mu.Unlock()
+		return len(got.snaps) > 0 && len(got.snaps[len(got.snaps)-1]) == 0
+	})
+}
+
+// fixedNearby reports one device as nearby, as mDNS would on a network that carries multicast.
+type fixedNearby struct {
+	lobbyNode
+	found []p2p.Nearby
+}
+
+func (f fixedNearby) Nearby() []p2p.Nearby { return f.found }
+
+// TestOnJoinRequestsReceivesSnapshots proves Options.OnJoinRequests reaches the host, without multicast: the joiner
+// is told where the host listens (loopback) instead of discovering it.
+func TestOnJoinRequestsReceivesSnapshots(t *testing.T) {
+	var got joinSnapshots
+	a, _ := startRuntimeWith(t, nil, false, got.record)
+	b, _ := startRuntime(t, nil, false)
+	var loopback []string
+	for _, addr := range a.Node.Addrs() {
+		if strings.HasPrefix(addr, "/ip4/127.0.0.1/") {
+			loopback = append(loopback, addr)
+		}
+	}
+	if len(loopback) == 0 {
+		t.Fatalf("the host does not listen on loopback with LAN off: Addrs() = %v", a.Node.Addrs())
+	}
+	b.inv.node = fixedNearby{lobbyNode: b.inv.node, found: []p2p.Nearby{{ID: transport.PeerID(a.Session.LocalPeer()), Addrs: loopback}}}
+	if err := a.Session.SetVisible(true); err != nil {
+		t.Fatal(err)
+	}
+	askAndCheckSnapshots(t, a, b, a.Session.LocalPeer(), &got)
+}
+
+// TestOnJoinRequestsReceivesSnapshotsOverMDNS is the same through real discovery, where multicast works.
+func TestOnJoinRequestsReceivesSnapshotsOverMDNS(t *testing.T) {
+	var got joinSnapshots
+	a, _ := startRuntimeWith(t, nil, true, got.record)
+	b, _ := startRuntime(t, nil, true)
+	if err := errors.Join(a.Node.LANError(), b.Node.LANError()); err != nil {
+		t.Skipf("mDNS is not available here: %v", err)
+	}
+	if err := a.Session.SetVisible(true); err != nil {
+		t.Fatal(err)
+	}
+	near := nearbyHost(t, b)
+	askAndCheckSnapshots(t, a, b, near[0].Peer, &got)
 }
 
 // nearbyHost waits until r sees a nearby host, and returns what it sees; it skips the test where

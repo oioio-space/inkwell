@@ -37,6 +37,14 @@ vi.mock("../../bindings/github.com/oioio-space/inkwell/internal/app/index", () =
     Standing: vi.fn(),
     CanTakeOver: vi.fn(async () => true),
     Members: vi.fn(async () => []),
+    Nearby: vi.fn(async () => []),
+    OwnWords: vi.fn(async () => []),
+    Ask: vi.fn(),
+    Requests: vi.fn(async () => []),
+    Answer: vi.fn(),
+    Visible: vi.fn(async () => false),
+    VisibleUntil: vi.fn(async () => ""),
+    SetVisible: vi.fn(),
   },
 }));
 

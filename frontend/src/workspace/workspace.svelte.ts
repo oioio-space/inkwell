@@ -13,6 +13,7 @@ import {
   Projects,
   Session,
 } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
+import type { JoinResult } from "../../bindings/github.com/oioio-space/inkwell/internal/app/models";
 import { flushAllTyped } from "../editor/amSync";
 import type { Span } from "../editor/external";
 import { type FileType, type Opening, registry } from "../extensions";
@@ -1524,18 +1525,7 @@ class Workspace {
     this.joining = true;
     try {
       const joined = await Session.Join(invitation.trim());
-      if (joined.restart) {
-        this.joinOffer = {
-          title: joined.title ?? "",
-          folder: joined.folder ?? "",
-          current: textOf(this.handle?.doc())?.trim() ? (joined.current ?? "") : "",
-        };
-        return;
-      }
-      const peer = joined.peer as PeerId;
-      await this.refreshStanding(); // a join turns "notNamed" into "member" (N-1)
-      this.listPending = this.standing !== "member";
-      await this.open(await this.#announced(peer, 10_000));
+      await this.followJoin(joined);
     } catch {
       this.listPending = false;
       this.error = t("error.join");
@@ -1543,6 +1533,27 @@ class Workspace {
       this.joining = false;
     }
   }
+
+  /** Follows an accepted invitation or Ask with the same project-change and document-open path. */
+  followJoin = async (joined: JoinResult): Promise<void> => {
+    if (joined.restart) {
+      this.joinOffer = {
+        title: joined.title ?? "",
+        folder: joined.folder ?? "",
+        current: textOf(this.handle?.doc())?.trim() ? (joined.current ?? "") : "",
+      };
+      return;
+    }
+    try {
+      const peer = joined.peer as PeerId;
+      await this.refreshStanding();
+      this.listPending = this.standing !== "member";
+      await this.open(await this.#announced(peer, 10_000));
+    } catch (e) {
+      this.listPending = false;
+      throw e;
+    }
+  };
 
   /**
    * « Redémarrer et ouvrir »: the page leaves as for any project change ({@link leave}) and the

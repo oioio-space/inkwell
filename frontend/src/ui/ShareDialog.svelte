@@ -1,9 +1,14 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import { t } from "../i18n";
+import { Session } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
+import { t, uiLocale } from "../i18n";
+import { errorText } from "../i18n/errors";
 import { workspace } from "../workspace/workspace.svelte";
+import AskJoin from "./AskJoin.svelte";
 import Icon from "./icons/Icon.svelte";
+import { inviteRequests } from "./inviteRequests.svelte";
 import JoinConfirmDialog from "./JoinConfirmDialog.svelte";
+import JoinRequests from "./JoinRequests.svelte";
 
 let { open = $bindable(false) }: { open: boolean } = $props();
 let dialog: HTMLDialogElement | undefined = $state();
@@ -11,6 +16,11 @@ let address = $state("");
 let copied = $state(false);
 /** Whether Go has answered, for this opening, what became of the invitation shown (J-8). */
 let checked = $state(false);
+let asking = $state(false);
+let nearbyVisible = $state(false);
+let visibleUntil = $state("");
+let nearbyError = $state("");
+let visibilityLoaded = $state(false);
 
 const hostHelp = $derived(
   {
@@ -29,12 +39,63 @@ $effect(() => {
 
 // The invitation shown is the one Go still holds, never a used or expired one (PC1b, rule J-8):
 // at each opening it shows only once Go has answered, so a spent one never flashes by.
+// The outcomes of the requests answered here stay while this dialog is open (a toast would sit under it).
+$effect(() => {
+  inviteRequests.dialogOpen = open;
+  if (!open) inviteRequests.clearOutcomes();
+});
+
 $effect(() => {
   if (!open) return;
   checked = false;
   // Once per opening: a new invitation made here is open, and is not asked about again.
   untrack(() => void workspace.refreshInvitation().finally(() => (checked = true)));
 });
+
+$effect(() => {
+  if (!nearbyVisible || !visibleUntil) return;
+  const until = Date.parse(visibleUntil);
+  if (!Number.isFinite(until)) return;
+  const timer = setTimeout(
+    () => {
+      nearbyVisible = false;
+      visibleUntil = "";
+    },
+    Math.max(0, until - Date.now()),
+  );
+  return () => clearTimeout(timer);
+});
+
+$effect(() => {
+  if (!open) return;
+  visibilityLoaded = false;
+  void Promise.all([Session.Visible(), Session.VisibleUntil()])
+    .then(([visible, until]) => {
+      visibleUntil = deadline(until);
+      nearbyVisible = visible;
+    })
+    .catch(() => undefined)
+    .finally(() => (visibilityLoaded = true));
+});
+
+/** The end of the window as Go sends it, or "" when the window is closed (Go's zero time, year 1). */
+function deadline(until: string): string {
+  return Date.parse(until) > 0 ? until : "";
+}
+
+async function toggleNearby() {
+  const next = !nearbyVisible;
+  nearbyError = "";
+  try {
+    await Session.SetVisible(next);
+    // The deadline first: the timer below reads both, and a stale one (Go's zero time while the window was closed)
+    // would end the window the moment it opens.
+    visibleUntil = next ? deadline(await Session.VisibleUntil()) : "";
+    nearbyVisible = next;
+  } catch (e) {
+    nearbyError = errorText(e);
+  }
+}
 
 // A dropped invitation is used (PC1b, rule J-2): its text leaves the field.
 $effect(() => {
@@ -55,18 +116,11 @@ async function join(e: SubmitEvent) {
 }
 </script>
 
-<dialog bind:this={dialog} onclose={() => (open = false)} aria-labelledby="share-title">
-  <header>
-    <h2 id="share-title">{t("share.title")}</h2>
-    <button type="button" class="close" aria-label={t("share.close")} onclick={() => (open = false)}>
-      <span class="disc"><Icon name="close" size={12} /></span>
-    </button>
-  </header>
-
+{#snippet hostCards()}
   <label class="boxed card name">
     <span class="row">
       <span>{t("share.name")}</span>
-      <input
+      <input data-el="share.name"
         value={workspace.myName}
         maxlength="40"
         autocomplete="nickname"
@@ -75,38 +129,63 @@ async function join(e: SubmitEvent) {
     </span>
   </label>
 
-  <section class="boxed card">
+  <section data-el="share.host-card" class="boxed card">
     <div class="row">
       <span>{hostHelp}</span>
-      <button type="button" class="btn" disabled={!workspace.mayInvite} onclick={() => workspace.host()}>{t("share.host")}</button>
+      <button data-el="share.host" type="button" class="btn" disabled={!workspace.mayInvite} onclick={() => workspace.host()}>{t("share.host")}</button>
     </div>
     {#if !checked}
       <!-- Go is asked what became of the invitation: nothing is offered meanwhile. -->
     {:else if workspace.invitation && workspace.invitationState !== "open"}
-      <div class="row" role="status">
+      <div data-el="share.invitation-state" class="row" role="status">
         <span>{t(workspace.invitationState === "expired" ? "share.expired" : "share.used")}</span>
-        <button type="button" class="btn" disabled={!workspace.mayInvite} onclick={() => workspace.host()}>{t("share.renew")}</button>
+        <button data-el="share.renew" type="button" class="btn" disabled={!workspace.mayInvite} onclick={() => workspace.host()}>{t("share.renew")}</button>
       </div>
     {:else if workspace.invitation}
       <div class="row">
-        <input
+        <input data-el="share.invitation"
           class="invitation"
           readonly
           aria-label={t("share.invitation")}
           value={workspace.invitation}
           onfocus={(e) => e.currentTarget.select()}
         />
-        <button type="button" class="btn flat" onclick={copy}>
+        <button data-el="share.copy" type="button" class="btn flat" onclick={copy}>
           {copied ? t("share.copied") : t("share.copy")}
         </button>
       </div>
     {/if}
   </section>
 
-  <form class="boxed card" onsubmit={join}>
+  <section data-el="share.nearby-host" class="boxed card nearby-host" data-testid="nearby-host">
+    <label class="row">
+      <span>{workspace.mayInvite ? t("share.visible") : t("share.host.adminOnly")}</span>
+      <input data-el="share.nearby-visible" type="checkbox" class="check" checked={nearbyVisible} disabled={!workspace.mayInvite || !visibilityLoaded} data-testid="nearby-visible" onchange={toggleNearby} />
+    </label>
+    {#if nearbyVisible && visibleUntil}<p class="note in-card">{t("share.visible.until", { time: new Date(visibleUntil).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}</p>{/if}
+    {#if nearbyError}<p data-el="share.nearby-error" class="error in-card" role="alert">{nearbyError}</p>{/if}
+  </section>
+{/snippet}
+
+<dialog data-el="share.dialog" bind:this={dialog} onclose={() => (open = false)} aria-labelledby="share-title">
+  <header data-el="share.header">
+    <h2 id="share-title">{t("share.title")}</h2>
+    <button data-el="share.close" type="button" class="close" aria-label={t("share.close")} onclick={() => (open = false)}>
+      <span class="disc"><Icon name="close" size={12} /></span>
+    </button>
+  </header>
+
+  <!-- What waits for the person comes first, in the markup as on screen, so its buttons are in view without scrolling
+       and the keyboard reaches them first: the requests to answer, then the request this person made. -->
+  {#if inviteRequests.visible}<JoinRequests />{/if}
+  {#if !asking}{@render hostCards()}{/if}
+  <AskJoin bind:asking dialogOpen={open} name={workspace.myName} onClose={() => (open = false)} onJoined={workspace.followJoin} />
+  {#if asking}{@render hostCards()}{/if}
+
+  <form data-el="share.join-card" class="boxed card" onsubmit={join}>
     <label class="row">
       <span>{foreign ? t("share.join.foreignHelp") : t("share.join.help")}</span>
-      <input
+      <input data-el="share.join-address"
         bind:value={address}
         placeholder={t("share.join.placeholder")}
         spellcheck="false"
@@ -114,7 +193,7 @@ async function join(e: SubmitEvent) {
       />
     </label>
     <div class="row end">
-      <button type="submit" class="sug" disabled={workspace.joining} aria-busy={workspace.joining}>
+      <button data-el="share.join" type="submit" class="sug" disabled={workspace.joining} aria-busy={workspace.joining}>
         {t("share.join")}
       </button>
     </div>
@@ -123,16 +202,16 @@ async function join(e: SubmitEvent) {
          one it does not); after « Annuler », that the invitation is used; after a failed attempt,
          only the error below. -->
     {#if workspace.joining}
-      <p class="note in-card" role="status">{t("join.connecting")}</p>
+      <p data-el="share.joining" class="note in-card" role="status">{t("join.connecting")}</p>
     {:else if workspace.joinCancelled}
-      <p class="note in-card" role="status">{t("join.cancelled")}</p>
+      <p data-el="share.join-cancelled" class="note in-card" role="status">{t("join.cancelled")}</p>
     {:else if !foreign && !workspace.error}
       <p class="note in-card">{t("join.restart.note")} {t("join.restart.kept")}</p>
     {/if}
   </form>
 
   {#if workspace.error}
-    <p class="error" role="alert">{workspace.error}</p>
+    <p data-el="share.error" class="error" role="alert">{workspace.error}</p>
   {/if}
   <p class="note">{t("share.trust")}</p>
 </dialog>
@@ -159,6 +238,12 @@ async function join(e: SubmitEvent) {
       0 0 0 1px var(--border),
       0 12px 32px rgb(0 0 0 / 25%);
   }
+  /* A column, so the card that waits for the person can come first (order) and the cards keep one gap. */
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
   dialog::backdrop {
     background: rgb(0 0 0 / 30%);
   }
@@ -167,7 +252,6 @@ async function join(e: SubmitEvent) {
     display: grid;
     place-items: center;
     min-height: 34px;
-    margin-bottom: var(--space-3);
   }
   h2 {
     margin: 0;
@@ -196,8 +280,9 @@ async function join(e: SubmitEvent) {
   }
   .boxed {
     display: block;
-    margin: var(--space-3) 0;
+    margin: 0;
   }
+  .nearby-host { display: block; }
   .row {
     display: flex;
     align-items: center;
@@ -222,6 +307,15 @@ async function join(e: SubmitEvent) {
     background: var(--btn-bg);
     color: inherit;
     font: 14px var(--font-ui);
+  }
+  /* A checkbox is a small control at the end of its row: the row (a label) is the 44 px target. */
+  .check {
+    flex: none;
+    width: 22px;
+    min-height: 0;
+    height: 22px;
+    padding: 0;
+    accent-color: var(--accent);
   }
   .invitation {
     flex: 1 1 auto;

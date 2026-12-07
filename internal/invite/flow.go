@@ -124,6 +124,13 @@ type HostConfig struct {
 	OnOpen func(until time.Time)
 	// Now returns the current time; the default is [time.Now].
 	Now func() time.Time
+	// OnPending receives a full, oldest-first snapshot whenever a stranger's Ask is added or removed.
+	// It is always called without Host.mu held.
+	OnPending func([]Pending)
+	// OnExpired receives a request nobody answered within [AskTimeout], once, after it left the waiting list. The wire
+	// tells the joiner only Declined (rule IV-4), so this is how the host's own person learns that it expired.
+	// It is called without Host.mu held.
+	OnExpired func(Pending)
 	// Self is the identity of this device and SelfKey its key.
 	Self transport.PeerID
 	// Machine is the name of this machine, as shown in Hello.
@@ -169,6 +176,8 @@ type Host struct {
 	// budgets is, per member device key, its Welcome budget (rule IV-8).
 	budgets map[string]*p.Budget
 	mu      sync.Mutex
+	// publish serializes callbacks, while snapshots are taken under mu and callbacks run without it.
+	publish sync.Mutex
 	// pin is the SHA-256 of cfg.SelfBoundKey, which its tickets pin.
 	pin [32]byte
 }
@@ -293,12 +302,30 @@ func (h *Host) VisibleUntil() time.Time {
 func (h *Host) Pending() []Pending {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.pendingLocked()
+}
+
+func (h *Host) pendingLocked() []Pending {
 	out := make([]Pending, 0, len(h.asks))
 	for _, a := range h.asks {
 		out = append(out, a.Pending)
 	}
 	slices.SortFunc(out, func(a, b Pending) int { return a.ID - b.ID })
 	return out
+}
+
+// publishPending sends a current full snapshot without holding mu. Re-read after acquiring publish so concurrent
+// changes cannot publish an older snapshot after a newer one.
+func (h *Host) publishPending() {
+	if h.cfg.OnPending == nil {
+		return
+	}
+	h.publish.Lock()
+	defer h.publish.Unlock()
+	h.mu.Lock()
+	rows := h.pendingLocked()
+	h.mu.Unlock()
+	h.cfg.OnPending(rows)
 }
 
 // Answer accepts the request id with role, or refuses it, as the answer to the four words shown. It applies only to
@@ -483,6 +510,9 @@ func (h *Host) ask(ctx context.Context, rq request) outcome {
 		return outcome{key: rq.key, d: d}
 	}
 	ans := h.await(ctx, a)
+	if ans.end == p.EndTimeout && h.cfg.OnExpired != nil {
+		h.cfg.OnExpired(a.Pending)
+	}
 	if ans.end != p.EndAccept {
 		d := p.Decide(p.Situation{Stage: p.StageAnswer, End: ans.end})
 		if ans.end == p.EndDecline || ans.end == p.EndTimeout { // a judgement on this device, not the window's end
@@ -534,6 +564,7 @@ func (h *Host) await(ctx context.Context, a *pendingAsk) answer {
 		default:
 		}
 		h.mu.Unlock()
+		h.publishPending()
 		return ans
 	}
 }
@@ -561,11 +592,11 @@ func (h *Host) rememberDecline(key ed25519.PublicKey) {
 // returns it; otherwise it returns nil and the decision.
 func (h *Host) addAsk(rq request) (*pendingAsk, p.Decision) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	now := h.cfg.Now()
 	s := p.Situation{Stage: p.StageAsk, Visible: now.Before(h.visible)}
 	if at, ok := h.declined[string(rq.key)]; s.Visible && ok && now.Sub(at) < AskTimeout {
 		// Declined less than T_ask ago, and that answer was lost: the same answer, the people not asked again (IV-4).
+		h.mu.Unlock()
 		return nil, p.Decide(p.Situation{Stage: p.StageAnswer, End: p.EndDecline})
 	}
 	switch {
@@ -580,6 +611,7 @@ func (h *Host) addAsk(rq request) (*pendingAsk, p.Decision) {
 	}
 	d := p.Decide(s)
 	if d.Answer != p.AnswerWait {
+		h.mu.Unlock()
 		return nil, d
 	}
 	a := &pendingAsk{
@@ -587,6 +619,8 @@ func (h *Host) addAsk(rq request) (*pendingAsk, p.Decision) {
 		answer: make(chan answer, 1),
 	}
 	h.asks[a.ID] = a
+	h.mu.Unlock()
+	h.publishPending()
 	return a, d
 }
 

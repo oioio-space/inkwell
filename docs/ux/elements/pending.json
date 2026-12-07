@@ -129,29 +129,6 @@
       "p|status|class=\"who\" role=\"status\"#1"
     ]
   },
-  "frontend/src/ui/ShareDialog.svelte": {
-    "count": 16,
-    "block": "UX1",
-    "step": "UX1-6",
-    "sites": [
-      "button||aria-busy={workspace.joining} class=\"sug\" disabled={workspace.joining} type=\"submit\"#1",
-      "button||aria-label={t(\"share.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
-      "button||class=\"btn flat\" onclick={copy} type=\"button\"#1",
-      "button||class=\"btn\" disabled={!workspace.mayInvite} onclick={() => workspace.host()} type=\"button\"#1",
-      "button||class=\"btn\" disabled={!workspace.mayInvite} onclick={() => workspace.host()} type=\"button\"#2",
-      "dialog||aria-labelledby=\"share-title\" bind:this={dialog} onclose={() => (open = false)}#1",
-      "div|status|class=\"row\" role=\"status\"#1",
-      "form||class=\"boxed card\" onsubmit={join}#1",
-      "header||#1",
-      "input||aria-label={t(\"share.invitation\")} class=\"invitation\" onfocus={(e) => e.currentTarget.select()} readonly value={workspace.invitation}#1",
-      "input||autocomplete=\"nickname\" maxlength=\"40\" onchange={(e) => workspace.setName(e.currentTarget.value)} value={workspace.myName}#1",
-      "input||bind:value={address} placeholder={t(\"share.join.placeholder\")} required spellcheck=\"false\"#1",
-      "p|alert|class=\"error\" role=\"alert\"#1",
-      "p|status|class=\"note in-card\" role=\"status\"#1",
-      "p|status|class=\"note in-card\" role=\"status\"#2",
-      "section||class=\"boxed card\"#1"
-    ]
-  },
   "frontend/src/ui/Toast.svelte": {
     "count": 1,
     "block": "UX1",

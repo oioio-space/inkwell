@@ -68,6 +68,14 @@ vi.mock("../../bindings/github.com/oioio-space/inkwell/internal/app/index", () =
     Standing: vi.fn(),
     CanTakeOver: vi.fn(),
     Members: vi.fn(async () => []),
+    Nearby: vi.fn(async () => []),
+    OwnWords: vi.fn(async () => []),
+    Ask: vi.fn(),
+    Requests: vi.fn(async () => []),
+    Answer: vi.fn(),
+    Visible: vi.fn(async () => false),
+    VisibleUntil: vi.fn(async () => ""),
+    SetVisible: vi.fn(),
     TakeOver: vi.fn(),
     StartupNotice: vi.fn(),
   },
@@ -1021,8 +1029,8 @@ describe("PC1 a join restarts Inkwell (J-1, J-2)", () => {
     await withMutant<{ workspace: Workspace }, void>(
       "workspace/workspace.svelte.ts",
       "pc1mutant-j2confirm",
-      "        this.joinOffer = {",
-      '        void this.leave("restart.html", "join");\n        this.joinOffer = {',
+      "      this.joinOffer = {",
+      '      void this.leave("restart.html", "join");\n      this.joinOffer = {',
       async (m) => {
         await expect(heldChecks(m.workspace)).rejects.toThrow(
           /J-2 nothing restarts before the confirmation/,

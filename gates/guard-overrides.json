@@ -3214,6 +3214,11 @@
       "id": "89b5edac1545001319ed340eb7aab9b2094aa9506e8ea590be2c1a2cceb074d4",
       "reason": "scripts/suite_cache_test.py: new (CI3l), its unit tests",
       "decision": "docs/plans/2026-12-07-ci3l-suite-cache.md"
+    },
+    {
+      "id": "8afed8dc36cdf1b236c0d6d7be8bbcb5d740aff6ed9b3780fb4bda6c0cc99a39",
+      "reason": "internal/app/invites_test.go: TestOnJoinRequestsReceivesSnapshotsOverMDNS skips without multicast, as TestLanAskAndAnswer already does; the same hookup is proven everywhere by the deterministic TestOnJoinRequestsReceivesSnapshots (LAN off, fixed nearby list)",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
     }
   ]
 }

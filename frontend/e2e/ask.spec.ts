@@ -1,0 +1,203 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test as base, expect } from "./fixtures";
+import { clear, open, rename } from "./helpers";
+import { startInstance, stopInstance } from "./instance";
+import { CAROL_PORT, SPARE_PORT } from "./ports";
+
+// Each test runs its own two instances (fresh profiles): a host remembers for T_ask the key it declined (rule IV-4),
+// and a joiner admitted by ASK-1 is a linked member, whom Nearby no longer offers; instances shared between the
+// tests would carry both into the next one.
+const ALICE_URL = `http://127.0.0.1:${SPARE_PORT}/`;
+const BOB_URL = `http://127.0.0.1:${CAROL_PORT}/`;
+
+const test = base.extend<{ instances: undefined }>({
+  instances: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's dependencies from this pattern
+    async ({}, use) => {
+      const dirs = [0, 1].map(() => mkdtempSync(join(tmpdir(), "inkwell-e2e-ask-")));
+      const alice = await startInstance(SPARE_PORT, dirs[0], { env: { INKWELL_LAN: "1" } });
+      const bob = await startInstance(CAROL_PORT, dirs[1], { env: { INKWELL_LAN: "1" } });
+      try {
+        await use();
+      } finally {
+        await Promise.all([stopInstance(alice), stopInstance(bob)]);
+        for (const d of dirs) rmSync(d, { recursive: true, force: true });
+      }
+    },
+    { auto: true },
+  ],
+});
+
+async function visibleHost(page: Awaited<ReturnType<typeof open>>, name = "Alice") {
+  await clear(page);
+  await page.getByRole("button", { name: "Partager" }).click();
+  await rename(page, name);
+  await page.getByTestId("nearby-visible").check();
+  await expect(page.getByTestId("nearby-visible")).toBeChecked();
+}
+
+async function askFromBob(browser: Parameters<typeof open>[0], name = "Bob") {
+  const bob = await open(browser, BOB_URL, true);
+  await clear(bob);
+  await bob.getByRole("button", { name: "Partager" }).click();
+  await rename(bob, name);
+  const ask = bob.getByRole("button", { name: "Demander à rejoindre" });
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await bob.getByTestId("ask-search").click();
+    try {
+      await expect(ask).toBeVisible({ timeout: 3_000 });
+      break;
+    } catch {
+      if (attempt === 5) throw new Error("No nearby host appeared after six searches");
+    }
+  }
+  await ask.click();
+  return bob;
+}
+
+async function noBobMember(page: Awaited<ReturnType<typeof open>>) {
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Voir les personnes" }).click();
+  const people = page.getByRole("dialog", { name: "Personnes" });
+  await expect(people).toBeVisible();
+  await expect(people.getByRole("listitem").filter({ hasText: "Bob" })).toHaveCount(0);
+}
+
+test("ASK-1 two devices show the joiner's four English words on both screens before admission", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice);
+  const bob = await askFromBob(browser);
+
+  const ownWords = bob.getByTestId("own-words").locator("li");
+  await expect(ownWords).toHaveCount(4);
+  const requestWords = alice.locator('[data-testid^="request-words-"]').first().locator("li");
+  await expect(requestWords).toHaveCount(4, { timeout: 20_000 });
+  const bobWords = await ownWords.allTextContents();
+  const shownWords = await requestWords.allTextContents();
+  expect(bobWords).toEqual(shownWords);
+  const aliceWords = await alice.evaluate(async () => {
+    const words = (
+      globalThis as typeof globalThis & { __inkwellOwnWords?: () => Promise<string[]> }
+    ).__inkwellOwnWords;
+    if (!words) throw new Error("OwnWords e2e hook is absent");
+    return words();
+  });
+  expect(aliceWords).toHaveLength(4);
+  expect(aliceWords).not.toEqual(bobWords);
+  await test
+    .info()
+    .attach("ASK-1-Bob-own-words", { body: await bob.screenshot(), contentType: "image/png" });
+  await test.info().attach("ASK-1-Alice-request-words", {
+    body: await alice.screenshot(),
+    contentType: "image/png",
+  });
+
+  await alice.getByRole("button", { name: "Accepter (écriture)" }).click();
+  const confirm = bob.getByTestId("join-confirm");
+  await expect(confirm).toBeVisible({ timeout: 60_000 });
+  await confirm.getByRole("button", { name: "Redémarrer et ouvrir" }).click();
+  await expect(bob.getByRole("status").first()).toHaveText(/Synchronisé/, { timeout: 60_000 });
+});
+
+test("ASK-2 refusal reports the decline and admits nobody", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice);
+  const bob = await askFromBob(browser);
+  await expect(alice.locator('[data-testid^="request-words-"]').first().locator("li")).toHaveCount(
+    4,
+    { timeout: 20_000 },
+  );
+  await alice.getByRole("button", { name: "Refuser" }).click();
+  await expect(bob.getByTestId("ask-join").getByRole("alert")).toContainText("n'a pas accepté", {
+    timeout: 20_000,
+  });
+  await noBobMember(alice);
+});
+
+test("ASK-3 cancellation removes the waiting row and admits nobody", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice);
+  const bob = await askFromBob(browser);
+  const row = alice.locator("[data-request-id]");
+  await expect(row).toHaveCount(1, { timeout: 20_000 });
+  await bob.getByRole("button", { name: "Annuler" }).click();
+  await expect(bob.getByTestId("ask-join").getByRole("status")).toContainText("Demande annulée");
+  await expect(row).toHaveCount(0, { timeout: 20_000 });
+  await noBobMember(alice);
+});
+
+test("ASK-UX1 the joiner's four own words are stacked, one per line, without overlap", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice);
+  const bob = await askFromBob(browser);
+  const words = bob.getByTestId("own-words").locator("li");
+  await expect(words).toHaveCount(4);
+  const boxes = [];
+  for (let i = 0; i < 4; i++) {
+    const box = await words.nth(i).boundingBox();
+    if (!box) throw new Error(`word ${i} has no box`);
+    boxes.push(box);
+  }
+  for (let i = 1; i < boxes.length; i++) {
+    expect(boxes[i].y, `word ${i + 1} starts below word ${i}`).toBeGreaterThanOrEqual(
+      boxes[i - 1].y + boxes[i - 1].height - 1,
+    );
+  }
+});
+
+test("ASK-UX2 the host's answer is told inside the dialog, in view", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice);
+  await askFromBob(browser);
+  await expect(alice.locator('[data-testid^="request-words-"]').first().locator("li")).toHaveCount(
+    4,
+    { timeout: 20_000 },
+  );
+  await alice.getByRole("button", { name: "Refuser" }).click();
+  const status = alice.getByRole("dialog").locator('[aria-live="polite"]');
+  await expect(status).toHaveText("Demande de Bob refusée.");
+  await expect(status).toBeInViewport();
+  await expect(alice.locator("[data-request-id]")).toHaveCount(0);
+});
+
+test("ASK-UX3 the answer and cancel buttons are in view in a 1100 x 700 window", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice);
+  const bob = await askFromBob(browser);
+  await expect(alice.locator('[data-testid^="request-words-"]').first().locator("li")).toHaveCount(
+    4,
+    { timeout: 20_000 },
+  );
+  for (const page of [alice, bob]) await page.setViewportSize({ width: 1100, height: 700 });
+  // Keyboard order is screen order: the request to answer comes before the name field in the markup.
+  const first = await alice.evaluate(() => {
+    const accept = [...document.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Accepter (écriture)"),
+    );
+    const name = document.querySelector("dialog input[maxlength='40']");
+    return (
+      !!accept &&
+      !!name &&
+      !!(name.compareDocumentPosition(accept) & Node.DOCUMENT_POSITION_PRECEDING)
+    );
+  });
+  expect(first).toBe(true);
+  const accept = await alice.getByRole("button", { name: "Accepter (écriture)" }).boundingBox();
+  const cancel = await bob.getByRole("button", { name: "Annuler" }).boundingBox();
+  expect(accept?.y !== undefined && accept.y + accept.height).toBeLessThanOrEqual(700);
+  expect(cancel?.y !== undefined && cancel.y + cancel.height).toBeLessThanOrEqual(700);
+});

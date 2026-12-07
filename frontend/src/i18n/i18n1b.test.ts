@@ -56,7 +56,7 @@ describe("I18N1-b", () => {
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory()
           ? sources(`${dir}/${e.name}`)
-          : /\.(ts|svelte)$/.test(e.name) && !/\.test\.|test-setup|testkit/.test(e.name)
+          : /\.(ts|svelte)$/.test(e.name) && !/\.test\.|test-setup|testkit|\.mutant-/.test(e.name)
             ? [`${dir}/${e.name}`]
             : [],
       );

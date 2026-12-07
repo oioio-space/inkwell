@@ -31,8 +31,8 @@ const (
 	// appID is the reverse-DNS identifier of the application on Linux: the name of the
 	// .desktop file, the AppStream component and the icons (ADR 0025).
 	appID = "io.github.oioio_space.Inkwell"
-	// lanEnv set to "1" turns on the local network discovery, until the
-	// settings screen has the setting "Découverte sur le réseau local".
+	// lanEnv turns local network discovery on ("1"; off otherwise) in the desktop and the server builds: the
+	// two-instance local e2e tests that need it set it for their launch.
 	lanEnv = "INKWELL_LAN"
 	// rendezvousEnv is the URL of the Wormhole rendezvous server that carries
 	// the short codes: unset for the public server, "off" for no codes.
@@ -78,15 +78,17 @@ func liveDeps(configure func(*application.App, *application.WebviewWindow)) deps
 				choose, chooseStats = app.DirChooser(dir), app.DirChooser(dir)
 			}
 			return app.Start(ctx, home, app.Options{
-				Log:           log,
-				Project:       proj,
-				Port:          app.DefaultPort,
-				LAN:           os.Getenv(lanEnv) == "1",
-				RendezvousURL: os.Getenv(rendezvousEnv),
-				ExportChoose:  choose,
-				StatsChoose:   chooseStats,
-				AfterChange:   afterChange,
-				CanRestart:    canRestart,
+				Log:                  log,
+				Project:              proj,
+				Port:                 app.DefaultPort,
+				LAN:                  lanEnabled(),
+				RendezvousURL:        os.Getenv(rendezvousEnv),
+				ExportChoose:         choose,
+				StatsChoose:          chooseStats,
+				AfterChange:          afterChange,
+				CanRestart:           canRestart,
+				OnJoinRequests:       joinRequestsHook(emitterOf(&wails)),
+				OnJoinRequestExpired: joinRequestExpiredHook(emitterOf(&wails)),
 			})
 		},
 		window: func(ctx context.Context, s *session) int {
@@ -96,6 +98,63 @@ func liveDeps(configure func(*application.App, *application.WebviewWindow)) deps
 		restartFolder: (*app.Runtime).RestartFolder,
 		restart:       restartImage,
 	}
+}
+
+// lanEnabled reports whether local network discovery is on: opt-in with INKWELL_LAN=1, in the desktop and the server
+// builds alike (an end-to-end instance would otherwise announce itself under the production discovery name).
+func lanEnabled() bool {
+	return os.Getenv(lanEnv) == "1"
+}
+
+// emitterOf gives the event emitter of the application once it is created, nil before.
+func emitterOf(holder *atomic.Pointer[application.App]) func() func(string, ...any) bool {
+	return func() func(string, ...any) bool {
+		if w := holder.Load(); w != nil {
+			return w.Event.Emit
+		}
+		return nil
+	}
+}
+
+// joinRequestsHook is the [app.Options.OnJoinRequests] of the application: it publishes each snapshot of the waiting
+// requests to the webview through the emitter that emitter returns at that time (nil while the application is not
+// created yet).
+func joinRequestsHook(emitter func() func(string, ...any) bool) func([]app.JoinRequest) {
+	return func(requests []app.JoinRequest) {
+		if emit := emitter(); emit != nil {
+			emit(app.JoinRequestsEvent, requests)
+		}
+	}
+}
+
+// joinRequestExpiredHook is the [app.Options.OnJoinRequestExpired] of the application: the webview is told which
+// request expired, through the emitter at that time (nil while the application is not created yet).
+func joinRequestExpiredHook(emitter func() func(string, ...any) bool) func(app.JoinRequest) {
+	return func(request app.JoinRequest) {
+		if emit := emitter(); emit != nil {
+			emit(app.JoinRequestExpiredEvent, request)
+		}
+	}
+}
+
+// boundServices is the list of services bound to the webview; each is wrapped by [codedService].
+func boundServices(session *app.Session, projects *app.Projects, preview *app.PreviewService, present *app.PresentService, stats *app.StatsService, language *app.LanguageService) []application.Service {
+	return []application.Service{
+		codedService(session),
+		codedService(projects),
+		codedService(preview),
+		codedService(present),
+		codedService(stats),
+		codedService(language),
+	}
+}
+
+// codedService binds service so that an error its methods return reaches the webview as a code (rule L-9). Wails v3
+// marshals a service's errors with the service's own MarshalError, then with its default (the exported fields of the
+// error, "{}" for ours), never with the application's Options.MarshalError: pkg/application/bindings.go, Bindings.Add,
+// wraps the service's marshaler with defaultMarshalError. Without this, every code reached the webview as "internal".
+func codedService[T any](service *T) application.Service {
+	return application.NewServiceWithOptions(service, application.ServiceOptions{MarshalError: i18n.MarshalError})
 }
 
 // runWindow serves the webview of the open project until the window closes.
@@ -149,14 +208,8 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 	wails := application.New(application.Options{
 		Name:        "Inkwell",
 		Description: "Éditeur collaboratif Typst, sans serveur",
-		Services: []application.Service{
-			application.NewService(rt.Session),
-			application.NewService(app.NewProjects(proj, rt.Files)),
-			application.NewService(app.NewPreviewService(rt.Preview)),
-			application.NewService(app.NewPresentService(winService)),
-			application.NewService(rt.Stats),
-			application.NewService(uiService),
-		},
+		Services: boundServices(rt.Session, app.NewProjects(proj, rt.Files), app.NewPreviewService(rt.Preview),
+			app.NewPresentService(winService), rt.Stats, uiService),
 		// An error a binding returns reaches the webview as a code, never as Go's text (rule L-9).
 		MarshalError: i18n.MarshalError,
 		Assets: application.AssetOptions{

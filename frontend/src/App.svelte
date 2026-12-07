@@ -1,9 +1,10 @@
 <script lang="ts">
 import { next as A } from "@automerge/automerge";
 import { Presence } from "@automerge/automerge-repo";
-import { Flags, Stream, WailsSocket } from "@wailsio/runtime";
+import { Events, Flags, Stream, WailsSocket } from "@wailsio/runtime";
 import { onMount, tick, untrack } from "svelte";
 import { Session } from "../bindings/github.com/oioio-space/inkwell/internal/app/index";
+import type { JoinRequest } from "../bindings/github.com/oioio-space/inkwell/internal/app/models";
 import { flushAllTyped, whenWritten } from "./editor/amSync";
 import { markExternal } from "./editor/external";
 import {
@@ -64,6 +65,8 @@ import FileBanners from "./ui/FileBanners.svelte";
 import HistoryBars, { keepCaret } from "./ui/history/HistoryBars.svelte";
 import HistoryDialogs from "./ui/history/HistoryDialogs.svelte";
 import { history } from "./ui/history/history.svelte";
+import { inviteRequests } from "./ui/inviteRequests.svelte";
+import JoinRequestBanner from "./ui/JoinRequestBanner.svelte";
 import JoinWaiting from "./ui/JoinWaiting.svelte";
 import LargeFileBanner from "./ui/LargeFileBanner.svelte";
 import NoticeToast from "./ui/NoticeToast.svelte";
@@ -147,6 +150,15 @@ function focusShown() {
     else if (performance.now() < until) requestAnimationFrame(step);
   };
   void tick().then(() => requestAnimationFrame(step));
+}
+
+async function openJoinRequests() {
+  sharing = true;
+  await tick();
+  await tick();
+  const section = document.querySelector<HTMLElement>('[data-testid="join-requests"]');
+  section?.scrollIntoView?.({ block: "nearest" });
+  section?.querySelector<HTMLElement>("button")?.focus();
 }
 
 /** A text file that reads as a table is offered as one (never the main document, so not at start). */
@@ -460,6 +472,19 @@ $effect(() => {
 });
 
 onMount(() => {
+  let requestEvents = 0;
+  const stopJoinRequests = Events.On("invite:requests", (event: { data: JoinRequest[] }) => {
+    requestEvents++;
+    inviteRequests.replace(event.data);
+  });
+  const stopJoinExpired = Events.On("invite:expired", (event: { data: JoinRequest }) =>
+    inviteRequests.expired(event.data),
+  );
+  void Session.Requests()
+    .then((rows) => {
+      if (requestEvents === 0) inviteRequests.replace(rows);
+    })
+    .catch(() => undefined);
   observeDocText(() => session.state?.doc.toString());
   observeHeads(() => workspace.handle?.heads());
   observeLinks(
@@ -470,6 +495,9 @@ onMount(() => {
     (
       globalThis as typeof globalThis & { __inkwellLanguageVersion?: () => number }
     ).__inkwellLanguageVersion = () => language.version(workspace.current);
+    (
+      globalThis as typeof globalThis & { __inkwellOwnWords?: typeof Session.OwnWords }
+    ).__inkwellOwnWords = () => Session.OwnWords();
     (
       globalThis as typeof globalThis & { __inkwellLanguageReady?: () => boolean }
     ).__inkwellLanguageReady = () => language.ready;
@@ -669,6 +697,8 @@ onMount(() => {
   }, 4000);
   return () => {
     mounted = false;
+    stopJoinRequests();
+    stopJoinExpired();
     removeKeys();
     workspace.authorizeProjectLeave = undefined;
     openRequests.stop();
@@ -711,6 +741,7 @@ onMount(() => {
     {/if}
     <SealedBanner />
     <AccessBanner onAsk={() => (sharing = true)} />
+    <JoinRequestBanner onOpen={openJoinRequests} />
     <ViewBar
       offer={offerTable}
       onoffer={openAsTable}

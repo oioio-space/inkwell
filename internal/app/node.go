@@ -143,6 +143,10 @@ type Options struct {
 	// CanRestart is set where the process can restart itself on the same folder: a take-over is
 	// offered and accepted only there (residual R-8 of the PC1 plan).
 	CanRestart bool
+	// OnJoinRequests receives full snapshots of the requests waiting for this device to answer.
+	OnJoinRequests func([]JoinRequest)
+	// OnJoinRequestExpired receives a request nobody answered in time, once, as it leaves the waiting list.
+	OnJoinRequestExpired func(JoinRequest)
 }
 
 // NoCodes as [Options.RendezvousURL] turns the short codes off: invitations
@@ -241,7 +245,7 @@ func Start(ctx context.Context, home *os.Root, o Options) (*Runtime, error) {
 	if o.RendezvousURL != NoCodes {
 		c = invite.Wormhole{RendezvousURL: o.RendezvousURL}
 	}
-	inv := newInvites(ctx, node, w, dev, list, store, c, log)
+	inv := newInvites(ctx, node, w, dev, list, store, c, log, o.OnJoinRequests, o.OnJoinRequestExpired)
 	inv.exp = exp
 	s := NewSession(node)
 	s.inv = inv

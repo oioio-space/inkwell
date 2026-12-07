@@ -226,12 +226,7 @@ func (s *Session) Requests() []JoinRequest {
 	if s.inv == nil {
 		return nil
 	}
-	pending := s.inv.currentHost().Pending()
-	out := make([]JoinRequest, len(pending))
-	for i, p := range pending {
-		out[i] = JoinRequest{ID: p.ID, Peer: string(p.Peer), Name: p.Name, Words: p.Words}
-	}
-	return out
+	return joinRequests(s.inv.currentHost().Pending())
 }
 
 // OwnWords returns the four English words the person asked to join compares: those this device's own request
