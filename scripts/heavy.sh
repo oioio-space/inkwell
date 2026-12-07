@@ -42,7 +42,7 @@ if [[ -z "${CI:-}" ]]; then
   # The previous scratch location (it held ~1.6 GB). An older checkout's heavy.sh may still
   # use it, so it is purged only while no heavy job holds a slot.
   old="${XDG_CACHE_HOME:-$HOME/.cache}/inkwell/gotmp"
-  if [[ -d "$old" ]]; then
+  if [[ -d "$old" && "$old" != "$GOTMPDIR" ]]; then # never the Go temp dir in use (Codex sets GOTMPDIR there)
     idle=1
     for lock in "$dir"/slot-*.lock; do
       [[ -e "$lock" ]] || continue

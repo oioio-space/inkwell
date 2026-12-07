@@ -107,6 +107,28 @@ SOCKET_TAIL = f"/oi1313348379/inkwell-{os.getuid()}/inkwell-" + "0" * 32 + ".soc
 MAX_SUN_PATH = 103
 
 
+class OldGoTmpPurge(unittest.TestCase):
+    """The purge of the former Go temp dir (~/.cache/inkwell/gotmp) never removes the one in use: Codex's sandbox sets
+    GOTMPDIR there (its only writable root), and an idle machine made heavy.sh delete it before go ran (2026-12-07)."""
+
+    setUp, job = JobTmpdir.setUp, JobTmpdir.job
+
+    def test_the_go_temp_dir_in_use_is_never_purged(self):
+        cache = self.base / "cache"
+        old = cache / "inkwell" / "gotmp"
+        old.mkdir(parents=True)
+        (old / "keep").write_text("x")
+        self.job('test -e "$GOTMPDIR/keep" && echo kept', XDG_CACHE_HOME=str(cache), GOTMPDIR=str(old))
+        self.assertTrue((old / "keep").exists(), "the Go temp dir in use was purged")
+
+    def test_a_former_go_temp_dir_not_in_use_is_purged_when_idle(self):
+        cache = self.base / "cache"
+        old = cache / "inkwell" / "gotmp"
+        old.mkdir(parents=True)
+        self.job(XDG_CACHE_HOME=str(cache))
+        self.assertFalse(old.exists(), "the former Go temp dir was kept")
+
+
 class DiskParent(unittest.TestCase):
     """TMP1: a job's TMPDIR lives on disk, in the scratch root of scripts/scratch.sh, short enough for the sockets that
     tests bind there. Under ~/.cache/inkwell/scratch/heavy the instance tests' socket took 116 bytes: four failed."""
