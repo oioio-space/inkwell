@@ -55,7 +55,7 @@ jobs:
         run: docker buildx build --load --provenance=false --sbom=false --build-context scripts=scripts --build-arg CI_INPUTS="$INPUTS" --tag inkwell-ci:candidate .github/ci-image
       - name: Smoke the image as pwuser
         run: scripts/ci-image-smoke.sh inkwell-ci:candidate
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           cache: false
           install: false

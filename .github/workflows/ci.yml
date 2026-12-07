@@ -464,7 +464,7 @@ jobs:
           restore-keys: ${{ runner.os }}-formal-verdicts-${{ matrix.shard }}-
       # Only mise itself: the models need Java and Python, which the runner has; installing every tool would build
       # wails3, which needs GTK4 and WebKitGTK (run 43978292467).
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install: false
       - id: tla
