@@ -42,8 +42,8 @@ func (l *lossyLobby) AskLobby(ctx context.Context, to transport.PeerID, req []by
 // TestJoinRetriesAfterLostWelcome: the joiner whose Welcome was lost reconnects, sends its Redeem again and joins,
 // and the host signed one Add for it.
 func TestJoinRetriesAfterLostWelcome(t *testing.T) {
-	host, _ := startRuntime(t, nil, false)
-	guest, _ := startRuntime(t, nil, false)
+	host, _ := startClassicalRuntime(t, nil)
+	guest, _ := startClassicalRuntime(t, nil)
 	lossy := &lossyLobby{node: guest.Node}
 	guest.inv.lobby = lossy // before the join: nothing else reads it
 	res, err := guest.Session.Join(t.Context(), invitation(t, host))

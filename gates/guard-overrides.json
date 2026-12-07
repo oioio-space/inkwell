@@ -3124,6 +3124,11 @@
       "id": "1ffcc9612032a3cb516fe5b919ef36e6b8f4b17274265cfeb24c5f8180b92234",
       "reason": "internal/invite/flow.go: the declined-Ask lookup reads the request's key (rq.key, the decoded 2.0.0 or 1.0.0 request of PQ1d2b2b) instead of the former local key variable; the timeout expression now.Sub(at) < AskTimeout and its condition are unchanged (IV-4)",
       "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
+    },
+    {
+      "id": "46c0c615f4be4b1ba36b34e61aac711a8ebe00241cb38d1643d618aa5e477ffd",
+      "reason": "frontend/e2e/helpers.ts, freshInvitation: the invitation text expected is a ticket v2 (inkwell2:), since PQ1d2c2a makes every project the app creates hybrid and a hybrid host gives a ticket v2 (spec §8.3; PQ1d2b2b's mutant V1). Only the prefix changes; the 1 000 ms poll and the 60 s retry around it are unchanged",
+      "decision": "docs/plans/2026-12-05-pq1-post-quantum.md"
     }
   ]
 }

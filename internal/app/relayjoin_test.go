@@ -51,8 +51,8 @@ func startLoopbackRelay(t *testing.T) string {
 func TestRelayOnlyTicketJoin(t *testing.T) {
 	t.Setenv(relaysEnv, startLoopbackRelay(t))
 	t.Setenv(netEnv, relayOnly)
-	alice, _ := startRuntime(t, nil, false)
-	bob, _ := startRuntime(t, nil, false)
+	alice, _ := startClassicalRuntime(t, nil)
+	bob, _ := startClassicalRuntime(t, nil)
 
 	var text string
 	waitUntil(t, "an invitation with an address", func() bool {

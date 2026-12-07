@@ -78,8 +78,15 @@ func takeOverGenesis(dev trust.Signer, m project.Meta) (trust.Op, error) {
 	if !validRootURL(root) {
 		root = ""
 	}
-	g, id := trust.Genesis(dev, m.Title, root)
-	if err := trust.New(id).Apply(g); err != nil {
+	cs, ok := dev.(trust.CompositeSigner)
+	if !ok {
+		return trust.Op{}, fmt.Errorf("take-over: %w", trust.ErrClassical)
+	}
+	g, id, err := trust.GenesisV3(cs, m.Title, root)
+	if err != nil {
+		return trust.Op{}, fmt.Errorf("take-over: %w", err)
+	}
+	if err := trust.NewV3(id).Apply(g); err != nil {
 		return trust.Op{}, fmt.Errorf("take-over: %w", err)
 	}
 	return g, nil

@@ -28,7 +28,7 @@ func twoProjects(t *testing.T) (st *opStore, old, repl *trust.List, folder strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := old.Issue(dev, trust.OpAdd, member.Public(), trust.RoleWriter, "member")
+	op, err := old.IssueWith(dev, addOp(member, trust.RoleWriter, "member"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func twoProjects(t *testing.T) (st *opStore, old, repl *trust.List, folder strin
 		t.Fatal(err)
 	}
 	repl = newProject(t, admin)
-	if _, err := repl.Issue(admin, trust.OpAdd, dev.Public(), trust.RoleWriter, "me"); err != nil {
+	if _, err := repl.IssueWith(admin, addOp(dev, trust.RoleWriter, "me")); err != nil {
 		t.Fatal(err)
 	}
 	return st, old, repl, folder

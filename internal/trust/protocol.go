@@ -160,6 +160,15 @@ func NewSync[P cmp.Ordered](l *List) *Sync[P] { return p.NewSync[P](l) }
 // NewV3 forwards to the protocol.
 var NewV3 = p.NewV3
 
+// GenesisV3 forwards to the protocol.
+var GenesisV3 = p.GenesisV3
+
+// NewAttestationV2 forwards to the protocol.
+var NewAttestationV2 = p.NewAttestationV2
+
+// ErrClassical is defined by the protocol.
+var ErrClassical = p.ErrClassical
+
 // CompositeSigner is the protocol type.
 type CompositeSigner = p.CompositeSigner
 

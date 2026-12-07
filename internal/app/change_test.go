@@ -143,7 +143,7 @@ func TestTrustStoreUsableAfterWiringClose(t *testing.T) {
 	op := foreignOp(t)
 	var wiringClosed bool
 	write := func(st *opStore) error {
-		_, err := rt.wiring.Issue(trust.OpAdd, newDevice(t).Public(), trust.RoleWriter, "late")
+		_, err := rt.wiring.IssueWith(addOp(newDevice(t), trust.RoleWriter, "late"))
 		wiringClosed = err != nil
 		if err := st.save(op); err != nil {
 			return err
@@ -180,6 +180,17 @@ type countingSigner struct {
 func (c *countingSigner) Sign(domain string, msg []byte) []byte {
 	c.n.Add(1)
 	return c.Signer.Sign(domain, msg)
+}
+
+// MLDSAPublicKey and SignComposite make the counter a [trust.CompositeSigner] as the device it wraps is: the signatures
+// of a hybrid project's ops and attestations (PQ1d2c2a) are counted too.
+func (c *countingSigner) MLDSAPublicKey() []byte {
+	return c.Signer.(trust.CompositeSigner).MLDSAPublicKey()
+}
+
+func (c *countingSigner) SignComposite(domain string, msg []byte) (byte, []byte, error) {
+	c.n.Add(1)
+	return c.Signer.(trust.CompositeSigner).SignComposite(domain, msg)
 }
 
 // TestNoTrustWriteNorSignatureOnceTheWriteStarts: when the change write starts, every other

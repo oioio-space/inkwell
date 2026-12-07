@@ -24,6 +24,33 @@ import (
 // else is the application's real code.
 func startHybridRuntime(t *testing.T, c carrier) (*Runtime, dirs) {
 	t.Helper()
+	rt, d := startWithGenesis(t, c, func(t *testing.T, dev *identity.Device, title string) trust.Op {
+		g, _, err := ptrust.GenesisV3(dev, title, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	})
+	if !trust.Hybrid(rt.inv.currentList()) {
+		t.Fatal("the runtime did not load a hybrid list")
+	}
+	return rt, d
+}
+
+// startClassicalRuntime is [startHybridRuntime] for a project of an older version: its store holds, before Start, a
+// classical (version 1) genesis, which the application still loads until PQ1d2c2b. The application itself creates no
+// classical project any more (PQ1d2c2a).
+func startClassicalRuntime(t *testing.T, c carrier) (*Runtime, dirs) {
+	t.Helper()
+	return startWithGenesis(t, c, func(_ *testing.T, dev *identity.Device, title string) trust.Op {
+		g, _ := trust.Genesis(dev, title, "")
+		return g
+	})
+}
+
+// startWithGenesis starts a runtime whose store holds the genesis that genesis makes for its own device.
+func startWithGenesis(t *testing.T, c carrier, genesis func(*testing.T, *identity.Device, string) trust.Op) (*Runtime, dirs) {
+	t.Helper()
 	home, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -34,10 +61,7 @@ func startHybridRuntime(t *testing.T, c carrier) (*Runtime, dirs) {
 		t.Fatal(err)
 	}
 	proj, _ := newProjectFolder(t)
-	g, _, err := ptrust.GenesisV3(dev, proj.Meta().Title, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	g := genesis(t, dev, proj.Meta().Title)
 	parent, err := proj.OpenDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -56,9 +80,6 @@ func startHybridRuntime(t *testing.T, c carrier) (*Runtime, dirs) {
 	}
 	rt.inv.carrier = c
 	t.Cleanup(func() { _ = rt.Close() })
-	if !trust.Hybrid(rt.inv.currentList()) {
-		t.Fatal("the runtime did not load a hybrid list")
-	}
 	return rt, dirs{home, proj}
 }
 
@@ -209,7 +230,7 @@ func TestExpectKeyFollowsOpenList(t *testing.T) {
 		t.Error("a pin outlived its join")
 	}
 
-	c, _ := startRuntime(t, nil, false)
+	c, _ := startClassicalRuntime(t, nil)
 	if _, err := c.wiring.IssueWith(trust.Op{Kind: trust.OpAdd, Subject: member.Public(), Role: trust.RoleWriter, Name: "m"}); err != nil {
 		t.Fatal(err)
 	}
@@ -223,9 +244,9 @@ func TestExpectKeyFollowsOpenList(t *testing.T) {
 // TestClassicalProjectUnchanged (§8.9.7): a runtime started as production starts today, on a classical genesis, serves
 // 1.0.0 only, gives "inkwell1:" texts and expects no key of any peer: the 2.0.0 path is dormant.
 func TestClassicalProjectUnchanged(t *testing.T) {
-	c, _ := startRuntime(t, nil, false)
+	c, _ := startClassicalRuntime(t, nil)
 	if trust.Hybrid(c.inv.currentList()) || c.inv.currentHost().Hybrid() {
-		t.Fatal("a new project's list is hybrid before PQ1d2c")
+		t.Fatal("the list of a project of an older version is hybrid")
 	}
 	inv, err := c.Session.Invite("writer")
 	if err != nil || !strings.HasPrefix(inv.Text, "inkwell1:") {

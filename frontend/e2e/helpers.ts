@@ -102,7 +102,7 @@ export async function freshInvitation(host: Page, name?: string): Promise<string
   const stale = (await field.count()) > 0 ? await field.inputValue() : "";
   await expect(async () => {
     await host.getByRole("button", { name: "Inviter" }).click();
-    await expect(field).toHaveValue(/^inkwell1:/, { timeout: 1_000 });
+    await expect(field).toHaveValue(/^inkwell2:/, { timeout: 1_000 }); // a project the app creates is hybrid: a ticket v2 (spec §8.3)
     expect(await field.inputValue()).not.toBe(stale);
   }).toPass({ timeout: 60_000 });
   const text = await field.inputValue();

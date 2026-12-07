@@ -135,8 +135,8 @@ func TestSessionWithoutProject(t *testing.T) {
 }
 
 func TestJoinByTicketText(t *testing.T) {
-	a, _ := startRuntime(t, nil, false)
-	b, bDirs := startRuntime(t, nil, false)
+	a, _ := startClassicalRuntime(t, nil)
+	b, bDirs := startClassicalRuntime(t, nil)
 
 	inv, err := a.Session.Invite("writer")
 	if err != nil {

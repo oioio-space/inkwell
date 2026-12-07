@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -154,11 +155,25 @@ func (w *Wiring) sign(doc string, heads []trust.Hash) error {
 	// Time keeps Seq growing across restarts, since attestations are not
 	// persisted and the members keep the highest Seq they saw.
 	seq := max(w.att.seq(doc, self)+1, uint64(time.Now().UnixMilli())) // #nosec G115 -- the clock is after 1970.
-	a, err := trust.NewAttestation(w.signer, w.list().Project(), doc, heads, seq)
+	a, err := w.newAttestation(doc, heads, seq)
 	if err != nil {
 		return err
 	}
 	return w.offerAttest(a, "")
+}
+
+// newAttestation writes the attestation of heads in the version of the list: version 2, composite, on a hybrid list
+// (which needs a [trust.CompositeSigner]); version 1 on a classical one, until PQ1d2c2b refuses those.
+func (w *Wiring) newAttestation(doc string, heads []trust.Hash, seq uint64) (trust.Attestation, error) {
+	l := w.list()
+	if !trust.Hybrid(l) {
+		return trust.NewAttestation(w.signer, l.Project(), doc, heads, seq)
+	}
+	cs, ok := w.signer.(trust.CompositeSigner)
+	if !ok {
+		return trust.Attestation{}, fmt.Errorf("attestation: %w", trust.ErrClassical)
+	}
+	return trust.NewAttestationV2(cs, l.Project(), doc, heads, seq)
 }
 
 // flushPending signs the heads kept for the documents, once this device is

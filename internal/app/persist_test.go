@@ -38,7 +38,7 @@ func TestOpenTrustCreatesOnceAndReloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := list.Issue(dev, trust.OpAdd, guest.Public(), trust.RoleWriter, "guest")
+	op, err := list.IssueWith(dev, addOp(guest, trust.RoleWriter, "guest"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestArrivalIsNotedOnceAndRenewedByJoining(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.close() })
-	op, err := list.Issue(dev, trust.OpAdd, guest.Public(), trust.RoleWriter, "guest")
+	op, err := list.IssueWith(dev, addOp(guest, trust.RoleWriter, "guest"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestOpenTrustQuarantinesInvalidKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good, err := list.Issue(dev, trust.OpAdd, guest.Public(), trust.RoleWriter, "guest")
+	good, err := list.IssueWith(dev, addOp(guest, trust.RoleWriter, "guest"))
 	if err != nil {
 		t.Fatal(err)
 	}

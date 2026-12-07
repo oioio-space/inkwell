@@ -411,7 +411,7 @@ func TestReplaceFailureAtEachStep(t *testing.T) {
 				signer = newDev
 			}
 			third := newDevice(t)
-			op, err := list.Issue(signer, trust.OpAdd, third.Public(), trust.RoleWriter, "third")
+			op, err := list.IssueWith(signer, addOp(third, trust.RoleWriter, "third"))
 			if err != nil {
 				t.Fatal(err)
 			}

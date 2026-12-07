@@ -162,15 +162,22 @@ func exists(r *os.Root, name string) bool {
 
 // load builds the member list from the stored ops. It, and readAll, run in
 // [openTrust] before the store is shared, so they read root without s.mu. The project is the one
-// whose genesis op is stored; if there is none, load makes one, signed by
-// signer and titled title, and saves it.
+// whose genesis op is stored; if there is none, load makes a hybrid one (version 3), signed by
+// signer, which must be a [trust.CompositeSigner] ([trust.ErrClassical] otherwise, nothing written) and titled title, and saves it.
 func (s *opStore) load(signer trust.Signer, title string) (*trust.List, error) {
 	ops, err := s.readAll()
 	if err != nil {
 		return nil, err
 	}
 	if !slices.ContainsFunc(ops, func(o trust.Op) bool { return o.Kind == trust.OpGenesis }) {
-		g, _ := trust.Genesis(signer, title, "")
+		cs, ok := signer.(trust.CompositeSigner)
+		if !ok {
+			return nil, fmt.Errorf("creating the member list: %w", trust.ErrClassical)
+		}
+		g, _, err := trust.GenesisV3(cs, title, "")
+		if err != nil {
+			return nil, err
+		}
 		if err := s.save(g); err != nil {
 			return nil, err
 		}

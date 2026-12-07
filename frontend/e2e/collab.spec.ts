@@ -25,7 +25,7 @@ test("two people type in the same file, see each other, and undo only their own 
   await alice.getByRole("button", { name: "Partager" }).click();
   await rename(alice, "Alice");
   await alice.getByRole("button", { name: "Inviter" }).click();
-  await expect(alice.getByLabel("Invitation", { exact: true })).toHaveValue(/^inkwell1:/);
+  await expect(alice.getByLabel("Invitation", { exact: true })).toHaveValue(/^inkwell2:/); // hybrid project: ticket v2 (spec §8.3)
   const invitation = await alice.getByLabel("Invitation", { exact: true }).inputValue();
   await alice.getByRole("button", { name: "Fermer" }).click();
 

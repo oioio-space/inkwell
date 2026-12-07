@@ -1,0 +1,107 @@
+# PQ1d2c2a Go mutants: each replacement is one realistic compiling defect of a writer of the application
+# (gates/PQ1d2c2a.toml, criterion "go-mutants"; format of internal/invite/pq1d2b2b.mutants.toml). The protocol module is
+# part of the repository copy (it is nested but in the tree), so one catalogue serves the three places.
+#
+# Written BEFORE the code. W3-W7 and W9 anchor on lines that exist today and were mutated by hand on the unchanged tree
+# (each killed by its named test, W6 only after the Ask test below was added: the first draft named
+# TestJoinV2HybridProject, whose code path goes through Redeem, and the mutant survived). W1, W2 and W8 anchor on the
+# lines the specification fixes in the new code (docs/plans/2026-12-07-pq1d2c-switch.md, « PQ1d2c2a — specification »);
+# they are red today because those lines are absent ("anchor found 0 times"). The implementation must write exactly:
+#
+#   internal/app/persist.go, in (*opStore).load, replacing `g, _ := trust.Genesis(signer, title, "")`:
+#       cs, ok := signer.(trust.CompositeSigner)
+#       if !ok {
+#           return nil, fmt.Errorf("creating the member list: %w", trust.ErrClassical)
+#       }
+#       g, _, err := trust.GenesisV3(cs, title, "")
+#       if err != nil { return nil, err }
+#   internal/app/takeover.go, in takeOverGenesis, replacing `g, id := trust.Genesis(dev, m.Title, root)`:
+#       cs, ok := dev.(trust.CompositeSigner)
+#       if !ok { return trust.Op{}, fmt.Errorf("take-over: %w", trust.ErrClassical) }
+#       g, id, err := trust.GenesisV3(cs, m.Title, root)
+#       if err != nil { return trust.Op{}, fmt.Errorf("take-over: %w", err) }
+#       if err := trust.NewV3(id).Apply(g); err != nil { ... }
+#   internal/app/attest.go: `Wiring.sign` calls `a, err := w.newAttestation(doc, heads, seq)` and
+#       func (w *Wiring) newAttestation(doc string, heads []trust.Hash, seq uint64) (trust.Attestation, error) {
+#           l := w.list()
+#           if !trust.Hybrid(l) {
+#               return trust.NewAttestation(w.signer, l.Project(), doc, heads, seq) // classical lists, until PQ1d2c2b/3
+#           }
+#           cs, ok := w.signer.(trust.CompositeSigner)
+#           if !ok { return trust.Attestation{}, fmt.Errorf("attestation: %w", trust.ErrClassical) }
+#           return trust.NewAttestationV2(cs, l.Project(), doc, heads, seq)
+#       }
+#   internal/trust/protocol.go: forwards `GenesisV3`, `NewAttestationV2`, `ErrClassical` to the protocol module.
+#
+# Equivalent, not catalogued: removing only the CompositeSigner check of (*List).shape (signFor refuses the same signer
+# with the same error before anything is stored).
+
+[[mutant]]
+id = "W1"
+rule = "PQ1d2c2a W-1: the creation of a project writes a version 3 genesis, never a classical one"
+file = "internal/app/persist.go"
+anchor = "g, _, err := trust.GenesisV3(cs, title, \"\")"
+replacement = "_ = cs; g, _ := trust.Genesis(signer, title, \"\"); var err error"
+
+[[mutant]]
+id = "W2"
+rule = "PQ1d2c2a W-3: the genesis of a take-over is version 3, the secondary creation writer included"
+file = "internal/app/takeover.go"
+anchor = "g, id, err := trust.GenesisV3(cs, m.Title, root)"
+replacement = "_ = cs; g, id := trust.Genesis(dev, m.Title, root); var err error"
+
+[[mutant]]
+id = "W3"
+rule = "PQ1d2c2a W-4/§4.11.1: an op of a hybrid list is signed composite, never with the Ed25519 signature"
+file = "protocol/trust/issuev3.go"
+anchor = "if !op.hybrid() {"
+replacement = "if true {"
+
+[[mutant]]
+id = "W4"
+rule = "PQ1d2c2a §4.11.1: an Add carries the key of the request, never none"
+file = "protocol/trust/issuev3.go"
+anchor = "op.Key = bytes.Clone(op.Key)"
+replacement = "op.Key = nil"
+
+[[mutant]]
+id = "W5"
+rule = "PQ1d2c2a §8.9.2: the Add of a Redeem carries the key proven on the link, not another (here the host's)"
+file = "internal/invite/flow.go"
+anchor = "Person: personOf(t.Person), Key: rq.bound}"
+replacement = "Person: personOf(t.Person), Key: h.cfg.SelfBoundKey}"
+
+[[mutant]]
+id = "W6"
+rule = "PQ1d2c2a §8.9.2: the Add of an Ask carries the key proven on the link, never none"
+file = "internal/invite/flow.go"
+anchor = "Name: identity.CleanName(rq.name), Key: rq.bound}"
+replacement = "Name: identity.CleanName(rq.name)}"
+
+[[mutant]]
+id = "W7"
+rule = "PQ1d2c2a §3.5: one half of the composite signature omitted (the device signs with Ed25519 only)"
+file = "internal/identity/device.go"
+anchor = "s, err = sig.SignComposite(d.ml, d.priv, domain, msg)"
+replacement = "s, err = ed25519.Sign(d.priv, msg), nil"
+
+[[mutant]]
+id = "W8"
+rule = "PQ1d2c2a W-6/§4.12: the attestation the application writes on a hybrid list is version 2"
+file = "internal/app/attest.go"
+anchor = "if !trust.Hybrid(l) {"
+replacement = "if true {"
+
+[[mutant]]
+id = "W9"
+rule = "PQ1d2c2a W-4: the batch issue path signs as the composite signer it is given (here a classical view of it)"
+file = "protocol/trust/list.go"
+anchor = "op, err := l.build(v, s, tmpl, prev, lamport, frontier)"
+replacement = "op, err := l.build(v, struct{ Signer }{s}, tmpl, prev, lamport, frontier)"
+
+[[mutant]]
+id = "W10"
+rule = "PQ1d2c2a W-9: until PQ1d2c2b a classical list still gets version 1 attestations (the branch follows the list's kind)"
+file = "internal/app/attest.go"
+anchor = "if !trust.Hybrid(l) {"
+replacement = "if trust.Hybrid(l) {"

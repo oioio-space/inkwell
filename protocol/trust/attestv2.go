@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"slices"
 
 	transport "github.com/oioio-space/inkwell/protocol"
 
@@ -97,4 +98,29 @@ func (l *List) verifyV2(a Attestation) error {
 		return ErrBadSignature
 	}
 	return nil
+}
+
+// NewAttestationV2 signs the heads of doc as the writer s, in version 2 (§4.12): sigalg 2 and a composite signature in
+// domain attest over the body, as a hybrid list verifies it. The heads are sorted and deduplicated as in
+// [NewAttestation]; the fields are validated before anything is signed.
+func NewAttestationV2(s CompositeSigner, project ProjectID, doc string, heads []Hash, seq uint64) (Attestation, error) {
+	hs := slices.Clone(heads)
+	slices.SortFunc(hs, cmpHash)
+	hs = slices.Compact(hs)
+	a := Attestation{
+		Project: project, Doc: doc, Heads: hs, Signer: bytes.Clone(s.Public()), Seq: seq,
+		Version: attestV2Version, Sigalg: sig.SigalgComposite,
+	}
+	if err := a.validate(); err != nil {
+		return Attestation{}, err
+	}
+	alg, cs, err := s.SignComposite(domainAttest, a.bodyV2())
+	if err != nil {
+		return Attestation{}, fmt.Errorf("trust: sign a version 2 attestation: %w", err)
+	}
+	if alg != sig.SigalgComposite {
+		return Attestation{}, fmt.Errorf("%w: the signer used sigalg %d", ErrMalformed, alg)
+	}
+	a.CompositeSig = cs
+	return a, nil
 }

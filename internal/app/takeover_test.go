@@ -33,7 +33,8 @@ func foreignWithOps(t *testing.T) (proj *project.Project, folder string, creator
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := list.Issue(creator, trust.OpAdd, newDevice(t).Public(), trust.RoleWriter, "Ana")
+	ana := newDevice(t)
+	op, err := list.IssueWith(creator, trust.Op{Kind: trust.OpAdd, Subject: ana.Public(), Role: trust.RoleWriter, Name: "Ana", Key: ana.MLDSAPublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +292,7 @@ func (c *takeOverCase) opens(t *testing.T, what, dir string) (*trust.List, *iden
 func (c *takeOverCase) saveNext(t *testing.T, what string, list *trust.List, signer *identity.Device) {
 	t.Helper()
 	third := newDevice(t)
-	op, err := list.Issue(signer, trust.OpAdd, third.Public(), trust.RoleWriter, "third")
+	op, err := list.IssueWith(signer, addOp(third, trust.RoleWriter, "third"))
 	if err != nil {
 		t.Fatal(err)
 	}

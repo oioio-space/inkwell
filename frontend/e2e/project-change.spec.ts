@@ -157,7 +157,7 @@ test("PC1-E2E the take-over restarts Inkwell on the same document, writable", as
     await expect.poll(() => readDisk(mainTypIn(first.docs)), { timeout: 20_000 }).toContain(text);
     await expect
       .poll(async () => (await invite())?.text ?? "", { timeout: 60_000 })
-      .toMatch(/^inkwell1:/);
+      .toMatch(/^inkwell2:/); // hybrid project: ticket v2 (spec §8.3)
 
     // The old member list was archived by copy, once.
     const archive = join(dirname(mainTypIn(first.docs)), ".inkwell", "trust-archive");

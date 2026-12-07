@@ -35,7 +35,7 @@ func person(t *testing.T, r *Runtime, name string) Person {
 func TestPeople(t *testing.T) {
 	r, _ := startRuntime(t, nil, false)
 	devB1, devB2, devC := newDevice(t), newDevice(t), newDevice(t)
-	if _, err := r.wiring.Issue(trust.OpAdd, devB1.Public(), trust.RoleWriter, "Bob"); err != nil {
+	if _, err := r.wiring.IssueWith(addOp(devB1, trust.RoleWriter, "Bob")); err != nil {
 		t.Fatal(err)
 	}
 	bob := person(t, r, "Bob")
@@ -45,10 +45,10 @@ func TestPeople(t *testing.T) {
 			bobPerson = m.Person
 		}
 	}
-	if _, err := r.wiring.IssueWith(trust.Op{Kind: trust.OpAdd, Subject: devB2.Public(), Role: trust.RoleWriter, Person: bobPerson}); err != nil {
+	if _, err := r.wiring.IssueWith(trust.Op{Kind: trust.OpAdd, Subject: devB2.Public(), Key: devB2.MLDSAPublicKey(), Role: trust.RoleWriter, Person: bobPerson}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.wiring.Issue(trust.OpAdd, devC.Public(), trust.RoleReader, "Cy"); err != nil {
+	if _, err := r.wiring.IssueWith(addOp(devC, trust.RoleReader, "Cy")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,7 +127,7 @@ func TestSiblingCannotResumeItsOwnPerson(t *testing.T) {
 			person = m.Person
 		}
 	}
-	if _, err := r.wiring.IssueWith(trust.Op{Kind: trust.OpAdd, Subject: sibling.Public(), Role: trust.RoleAdmin, Person: person}); err != nil {
+	if _, err := r.wiring.IssueWith(trust.Op{Kind: trust.OpAdd, Subject: sibling.Public(), Key: sibling.MLDSAPublicKey(), Role: trust.RoleAdmin, Person: person}); err != nil {
 		t.Fatal(err)
 	}
 	// The sibling is suspended on its own, so that this device is not.
@@ -147,7 +147,7 @@ func TestSiblingCannotResumeItsOwnPerson(t *testing.T) {
 func TestSuspendedAtIsNoted(t *testing.T) {
 	r, d := startRuntime(t, nil, false)
 	b := newDevice(t)
-	if _, err := r.wiring.Issue(trust.OpAdd, b.Public(), trust.RoleWriter, "Bob"); err != nil {
+	if _, err := r.wiring.IssueWith(addOp(b, trust.RoleWriter, "Bob")); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Session.Suspend(string(p2p.IDFromKey(b.Public()))); err != nil {
