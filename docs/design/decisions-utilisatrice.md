@@ -346,3 +346,7 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   encore utilisé l'application. » Le classique est retiré entièrement (PQ1d2c2b et PQ1d2c3 fusionnés) : ni message
   « liste classique », ni migration, ni période de transition ; des octets classiques reçus restent refusés comme mal
   formés, sans retour au classique (protection contre la rétrogradation).
+- **2026-12-07, 13:30 — Porte DEP4 remplacée par DEP4r.** Le critère « tests » de DEP4 lançait le module principal avec
+  `-race` sous la limite Go par défaut de 10 min ; sur `main`, sans mise à jour, `internal/transport/p2p` y prend déjà
+  604 s. L'utilisatrice approuve DEP4r, identique sauf ce critère, aligné sur `test:ci` (module principal `-short` sans
+  `-race`, module `protocol` avec `-race`, `-timeout=8m`), sans rien assouplir d'autre.
