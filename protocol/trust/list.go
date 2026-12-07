@@ -5,8 +5,10 @@ package trust
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"iter"
 	"maps"
 	"math"
@@ -54,6 +56,7 @@ type pendingOp struct {
 	op   Op
 	hash Hash
 	gen  uint64 // value of List.gen when the op was buffered.
+	at   int    // index of the op in the [List.LoadAll] that buffered it.
 }
 
 func cmpNodes(a, b *node) int {
@@ -81,6 +84,8 @@ type List struct {
 	// skel is the order and ancestry of the stored ops with the admissions and
 	// removals of each key, for the bindings of hybrid ops; nil when stale.
 	skel *binder
+	// load is set while [List.LoadAll] runs: the signatures are collected there instead of verified.
+	load *loadState
 }
 
 // New returns an empty list for the project id. It stays empty until the
@@ -180,7 +185,7 @@ func (l *List) apply(op Op) ([]Op, error) {
 			l.pending = slices.Delete(l.pending, i, i+1)
 			i--
 			progress = true
-			if l.integrate(p.op, p.hash) == nil {
+			if l.integratePending(p) == nil {
 				added = append(added, p.op)
 			}
 		}
@@ -197,7 +202,7 @@ func (l *List) verifyOnArrival(op Op) error {
 	case !op.hybrid():
 		return op.verify(l.id)
 	case op.Kind == OpGenesis:
-		return verifyV3(op, l.id, nil) // validated above
+		return l.verifySig(op, nil) // validated above
 	}
 	return nil
 }
@@ -217,7 +222,7 @@ func (l *List) wait(op Op, h Hash) error {
 	if len(l.pending) >= maxPending {
 		return ErrTooManyOps // refuse rather than evict: the buffer cannot be flushed by a flood.
 	}
-	l.pending = append(l.pending, pendingOp{op: op, hash: h, gen: l.gen})
+	l.pending = append(l.pending, pendingOp{op: op, hash: h, gen: l.gen, at: l.loadAt()})
 	return nil
 }
 
@@ -680,4 +685,97 @@ func (l *List) current() *view {
 		l.view = fold(l.ops)
 	}
 	return l.view
+}
+
+// loadState is what [List.LoadAll] collects while it integrates: the signatures to verify afterwards, each with the
+// index of the op of ops it answers for.
+type loadState struct {
+	at     int // index of the op being applied.
+	checks []Check
+	idx    []int
+}
+
+// LoadError is the error of [List.LoadAll]: the op at Index of its input, the first that failed, and why.
+type LoadError struct {
+	Index int
+	Err   error
+}
+
+func (e *LoadError) Error() string { return fmt.Sprintf("trust: op %d: %v", e.Index, e.Err) }
+
+func (e *LoadError) Unwrap() error { return e.Err }
+
+// verifySig verifies the signature of op under bound, or, during [List.LoadAll], keeps it for the pool.
+func (l *List) verifySig(op Op, bound []byte) error {
+	if st := l.load; st != nil {
+		st.checks = append(st.checks, Check{Op: op, Bound: bound})
+		st.idx = append(st.idx, st.at)
+		return nil
+	}
+	return verifyV3(op, l.id, bound)
+}
+
+// loadAt is the index to which a buffered op is attributed: that of the op being applied.
+func (l *List) loadAt() int {
+	if l.load == nil {
+		return 0
+	}
+	return l.load.at
+}
+
+// integratePending integrates the buffered op p, whose signature checks answer for the op that buffered it.
+func (l *List) integratePending(p pendingOp) error {
+	if st := l.load; st != nil {
+		defer func(at int) { st.at = at }(st.at)
+		st.at = p.at
+	}
+	return l.integrate(p.op, p.hash)
+}
+
+// LoadAll is the load of a device's own store: ops, parents first, go into the empty list l as [List.ApplyAll] puts
+// them, structure, Lamport and the bindings (K-1, K-2) judged in order, but the signatures are verified afterwards, in
+// the pool of [VerifyAll], under the keys that integration found. It returns nil when ApplyAll would have returned no
+// error, and otherwise the *[LoadError] of the op of lowest index that failed, structurally or by its signature: the
+// first error of the sequential loop. After an error the list is empty again. Peer ingress never goes through it: a
+// peer's op is verified before it is stored or buffered ([List.Apply]).
+func (l *List) LoadAll(ctx context.Context, ops []Op) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.ops) != 0 || len(l.pending) != 0 {
+		return &LoadError{Err: errors.New("LoadAll needs an empty list")}
+	}
+	st := &loadState{}
+	l.load = st
+	defer func() { l.load = nil }()
+	structIdx, structErr := -1, error(nil)
+	for i, op := range ops {
+		st.at = i
+		if _, err := l.apply(op); err != nil {
+			structIdx, structErr = i, err
+			break
+		}
+	}
+	checks := st.checks
+	errs := VerifyAll(ctx, l.id, checks)
+	sigIdx, sigErr := -1, error(nil)
+	for k, err := range errs {
+		if err != nil && (sigErr == nil || st.idx[k] < sigIdx) {
+			sigIdx, sigErr = st.idx[k], err
+		}
+	}
+	switch {
+	case structErr != nil && (sigErr == nil || structIdx < sigIdx):
+		l.reset()
+		return &LoadError{Index: structIdx, Err: structErr}
+	case sigErr != nil:
+		l.reset()
+		return &LoadError{Index: sigIdx, Err: sigErr}
+	}
+	return nil
+}
+
+// reset empties l, as it was made.
+func (l *List) reset() {
+	l.ops, l.heads = make(map[Hash]*node), make(map[Hash]struct{})
+	l.view, l.pending, l.skel, l.gen = nil, nil, nil, 0
 }

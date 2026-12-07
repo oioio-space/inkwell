@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -195,7 +196,7 @@ func buildList(ops []trust.Op) (*trust.List, error) {
 	}
 	// Parents first: the Lamport number of an op exceeds those of its parents.
 	slices.SortStableFunc(ops, func(a, b trust.Op) int { return cmp.Compare(a.Lamport, b.Lamport) })
-	if _, err := list.ApplyAll(ops); err != nil {
+	if err := list.LoadAll(context.Background(), ops); err != nil { // the device's own store: signatures verified in a pool
 		return nil, fmt.Errorf("applying stored trust ops: %w", err)
 	}
 	return list, nil

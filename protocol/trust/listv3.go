@@ -188,7 +188,7 @@ func (l *List) verifyPending(op Op) error {
 	if bound == nil {
 		return ErrUnbound
 	}
-	return verifyV3(op, l.id, bound)
+	return l.verifySig(op, bound)
 }
 
 // integrateV3 applies the rules of §4.11.3 to op, whose parents are all stored: K-1 (verified under the single key
@@ -218,7 +218,7 @@ func (l *List) integrateV3(op Op) error {
 	if bound == nil {
 		return ErrUnbound
 	}
-	if err := verifyV3(op, l.id, bound); err != nil {
+	if err := l.verifySig(op, bound); err != nil {
 		return err
 	}
 	subject := b.boundIn(stands, past, string(op.Subject))

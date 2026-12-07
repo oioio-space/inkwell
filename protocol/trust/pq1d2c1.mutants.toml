@@ -1,0 +1,104 @@
+# PQ1d2c1 Go mutants: each replacement is one realistic compiling defect of the bounded parallel signature check
+# (gates/PQ1d2c1.toml, criterion "go-mutants"; format of internal/invite/pq1d2b2b.mutants.toml).
+#
+# Written BEFORE the code, so M1-M7 and M10 anchor on the lines the specification fixes in the new code, and are red
+# today because those lines are absent (the criterion says "anchor found 0 times"); M8 and M9 anchor on lines that
+# exist today. The implementation must produce exactly these lines (a line the implementer can show to be
+# equivalent is fixed here, in this catalogue, not in the gate; each id keeps its killing test):
+#
+#   protocol/trust/verifyall.go (new, imports context, runtime, sync, sync/atomic):
+#       var verifyOne = verifyV3                      // the seam of the tests
+#       type Check struct { Op Op; Bound []byte }
+#       func VerifyAll(ctx context.Context, project ProjectID, checks []Check) []error {
+#           errs := make([]error, len(checks))
+#           var next atomic.Int64
+#           var wg sync.WaitGroup
+#           for range min(runtime.GOMAXPROCS(0), len(checks)) {
+#               wg.Go(func() {
+#                   for {
+#                       i := int(next.Add(1)) - 1
+#                       if i >= len(checks) { return }
+#                       if err := ctx.Err(); err != nil { errs[i] = err; continue }   (gofmt spreads it on lines)
+#                       errs[i] = verifyOne(checks[i].Op, project, checks[i].Bound)
+#                   }
+#               })
+#           }
+#           wg.Wait()
+#           return errs
+#       }
+#   protocol/trust/list.go: `type LoadError struct { Index int; Err error }` and `func (l *List) LoadAll(ctx
+#       context.Context, ops []Op) error`, which runs l.apply over ops in order with the signature of an op that
+#       would wait or integrate deferred as a Check (bound key included), then
+#           errs := VerifyAll(ctx, l.id, checks)
+#       and returns the error of the lowest index among the structural error and the signature errors:
+#           case structErr != nil && (sigErr == nil || structIdx < sigIdx):
+
+[[mutant]]
+id = "M1"
+rule = "PQ1d2c1 P-5: every check of the pool is verified, none skipped"
+file = "protocol/trust/verifyall.go"
+anchor = "errs[i] = verifyOne(checks[i].Op, project, checks[i].Bound)"
+replacement = "if i != len(checks)/2 { errs[i] = verifyOne(checks[i].Op, project, checks[i].Bound) }"
+
+[[mutant]]
+id = "M2"
+rule = "PQ1d2c1 P-6: at most GOMAXPROCS verifications at a time"
+file = "protocol/trust/verifyall.go"
+anchor = "for range min(runtime.GOMAXPROCS(0), len(checks)) {"
+replacement = "for range max(len(checks), 0*runtime.GOMAXPROCS(0)) {"
+
+[[mutant]]
+id = "M3"
+rule = "PQ1d2c1 P-8: a check not verified because the context ended is an error, never a success"
+file = "protocol/trust/verifyall.go"
+anchor = "errs[i] = err"
+replacement = "errs[i] = nil"
+
+[[mutant]]
+id = "M4"
+rule = "PQ1d2c1 P-8: a context ended after a failure was found does not replace that failure"
+file = "protocol/trust/verifyall.go"
+anchor = "wg.Wait()"
+replacement = "wg.Wait(); if ctx.Err() != nil { for i := range errs { errs[i] = ctx.Err() } }"
+
+[[mutant]]
+id = "M5"
+rule = "PQ1d2c1 P-2: the error returned is that of the lowest index, not of another"
+file = "protocol/trust/list.go"
+anchor = "errs := VerifyAll(ctx, l.id, checks)"
+replacement = "errs := VerifyAll(ctx, l.id, checks); slices.Reverse(errs); slices.Reverse(checks)"
+
+[[mutant]]
+id = "M6"
+rule = "PQ1d2c1 P-4: a context ended while the pool runs makes the load fail, never succeed"
+file = "protocol/trust/list.go"
+anchor = "errs := VerifyAll(ctx, l.id, checks)"
+replacement = "errs := VerifyAll(ctx, l.id, checks); if ctx.Err() != nil { errs = make([]error, len(checks)) }"
+
+[[mutant]]
+id = "M7"
+rule = "PQ1d2c1 P-9: peer ingress stays per op (ApplyAll), never the atomic loader"
+file = "protocol/trust/list.go"
+anchor = "func (l *List) ApplyAll(ops []Op) ([]Op, error) {"
+replacement = "func (l *List) ApplyAll(ops []Op) ([]Op, error) {\n\tif err := l.LoadAll(context.Background(), ops); err != nil {\n\t\treturn nil, err\n\t}\n\treturn ops, nil\n}\n\nfunc (l *List) applyAllUnused(ops []Op) ([]Op, error) {"
+
+[[mutant]]
+id = "M8"
+rule = "PQ1d2c1 P-9: an op is verified (K-1) before it is stored"
+file = "protocol/trust/list.go"
+anchor = "if err := l.integrateV3(op); err != nil { // everAdmin included, on the same past"
+replacement = "l.ops[h] = &node{op: op, hash: h}; if err := l.integrateV3(op); err != nil { // everAdmin included, on the same past"
+
+[[mutant]]
+id = "M9"
+rule = "PQ1d2c1 P-10: an op is verified before it may wait for its parents (§4.11.5)"
+file = "protocol/trust/list.go"
+anchor = "if err := l.verifyPending(op); err != nil {"
+replacement = "if err := l.verifyPending(op); false && err != nil {"
+
+[[mutant]]
+id = "M10"
+rule = "PQ1d2c1 P-3: the structural error and the signature errors are ordered by index, structure first only when lower"
+file = "protocol/trust/list.go"
+anchor = "case structErr != nil && (sigErr == nil || structIdx < sigIdx):"
+replacement = "case structErr != nil && (sigErr == nil || structIdx > sigIdx):"
