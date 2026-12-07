@@ -24,6 +24,8 @@ class ResourcesHigh(unittest.TestCase):
         (self.bin / "df").chmod(0o755)
         self.meminfo = self.tmp / "meminfo"
         self.set_mem(8 * 1024 * 1024, 0)
+        self.psi = self.tmp / "psi-memory"
+        self.set_psi(0.0)
         self.tmp_disk = self.tmp / "tmp-space"
         self.tmp_disk.mkdir()
         self.home = self.tmp / "home"
@@ -37,6 +39,7 @@ class ResourcesHigh(unittest.TestCase):
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "HOME": str(self.home),
             "INKWELL_ORCA_MEMINFO": str(self.meminfo),
+            "INKWELL_ORCA_PSI_MEMORY": str(self.psi),
             "INKWELL_ORCA_TMP_DIR": str(self.tmp_disk),
             "INKWELL_ORCA_HOME_DISK": str(self.home),
             "INKWELL_ORCA_LEFTOVER_ROOTS": str(self.leftovers),
@@ -48,9 +51,16 @@ class ResourcesHigh(unittest.TestCase):
             "GIT_CONFIG_NOSYSTEM": "1",
         }
 
-    def set_mem(self, available, swap_used):
+    def set_mem(self, available, swap_used, swap_total=None):
+        total = swap_used + 100 if swap_total is None else swap_total
         self.meminfo.write_text(
-            f"MemAvailable: {available} kB\nSwapTotal: {swap_used + 100} kB\nSwapFree: 100 kB\n"
+            f"MemAvailable: {available} kB\nSwapTotal: {total} kB\nSwapFree: {total - swap_used} kB\n"
+        )
+
+    def set_psi(self, full_avg60):
+        self.psi.write_text(
+            "some avg10=0.00 avg60=0.00 avg300=0.00 total=1\n"
+            f"full avg10=0.00 avg60={full_avg60:.2f} avg300=0.00 total=1\n"
         )
 
     def git(self, *args):
@@ -81,9 +91,19 @@ class ResourcesHigh(unittest.TestCase):
         self.set_mem(3 * 1024 * 1024, 0)
         self.assert_finding("ram: 3.00 GiB available")
 
-    def test_high_swap(self):
-        self.set_mem(8 * 1024 * 1024, 1_048_577)
-        self.assert_finding("swap: 1.00 GiB used")
+    def test_swap_nearly_full(self):
+        self.set_mem(8 * 1024 * 1024, 950, swap_total=1000)
+        self.assert_finding("swap: 95% used")
+
+    def test_memory_pressure(self):
+        self.set_psi(5.0)
+        self.assert_finding("memory pressure: full avg60 5.00%")
+
+    def test_swapped_out_pages_without_pressure_are_healthy(self):
+        # 2026-12-07: 2.4 GiB of swap held by idle pages, 24 GiB available, PSI at 0 raised the alarm every hour.
+        self.set_mem(24 * 1024 * 1024, 2_500_000, swap_total=8 * 1024 * 1024)
+        result = self.run_report()
+        self.assertEqual(result.stdout.strip(), "", result.stderr)
 
     def test_disk_threshold(self):
         self.assert_finding("disk: 90% used", FAKE_DISK_PCT="90")

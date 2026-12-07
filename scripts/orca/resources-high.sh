@@ -21,19 +21,25 @@ mem_available=$(awk '$1 == "MemAvailable:" { print $2; exit }' "$meminfo" 2>/dev
 swap_total=$(awk '$1 == "SwapTotal:" { print $2; exit }' "$meminfo" 2>/dev/null || true)
 swap_free=$(awk '$1 == "SwapFree:" { print $2; exit }' "$meminfo" 2>/dev/null || true)
 mem_limit=${INKWELL_ORCA_MIN_MEM_GIB:-4}
-swap_limit=${INKWELL_ORCA_MAX_SWAP_GIB:-1}
 if [[ $mem_available =~ ^[0-9]+$ ]]; then
   mem_gib=$(awk -v k="$mem_available" 'BEGIN { printf "%.2f", k / 1048576 }')
   if awk -v k="$mem_available" -v lim="$mem_limit" 'BEGIN { exit !(k < lim * 1048576) }'; then
     add "ram: ${mem_gib} GiB available (threshold < ${mem_limit} GiB)"
   fi
 fi
-if [[ $swap_total =~ ^[0-9]+$ && $swap_free =~ ^[0-9]+$ ]]; then
-  swap_used=$((swap_total - swap_free))
-  swap_gib=$(awk -v k="$swap_used" 'BEGIN { printf "%.2f", k / 1048576 }')
-  if awk -v k="$swap_used" -v lim="$swap_limit" 'BEGIN { exit !(k > lim * 1048576) }'; then
-    add "swap: ${swap_gib} GiB used (threshold > ${swap_limit} GiB)"
-  fi
+# Swap in use is not pressure: the kernel keeps idle pages there while RAM is free. What hurts is swap about to run
+# out, or tasks stalled waiting for memory, which the kernel's pressure stall information measures (PSI, "full" =
+# every non-idle task stalled; docs.kernel.org/accounting/psi.html).
+swap_pct_limit=${INKWELL_ORCA_SWAP_USED_PCT:-90}
+if [[ $swap_total =~ ^[0-9]+$ && $swap_free =~ ^[0-9]+$ ]] && ((swap_total > 0)); then
+  swap_pct=$(((swap_total - swap_free) * 100 / swap_total))
+  if ((swap_pct >= swap_pct_limit)); then add "swap: ${swap_pct}% used (threshold >= ${swap_pct_limit}%)"; fi
+fi
+psi=${INKWELL_ORCA_PSI_MEMORY:-/proc/pressure/memory}
+psi_limit=${INKWELL_ORCA_PSI_FULL_PCT:-1}
+psi_full=$(awk '$1 == "full" { for (i = 2; i <= NF; i++) if ($i ~ /^avg60=/) { sub("avg60=", "", $i); print $i; exit } }' "$psi" 2>/dev/null || true)
+if [[ $psi_full =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v v="$psi_full" -v lim="$psi_limit" 'BEGIN { exit !(v >= lim) }'; then
+  add "memory pressure: full avg60 $(awk -v v="$psi_full" 'BEGIN { printf "%.2f", v }')% (threshold >= ${psi_limit}%)"
 fi
 
 home_path=${INKWELL_ORCA_HOME_DISK:-${HOME:-/}}

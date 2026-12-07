@@ -35,7 +35,11 @@ Sources: the CLI's own guides (`orca skills get orchestration`, `orca skills get
   `scripts/gate.py --deferred` fails); Codex lists the overdue obligations and the block each belongs to.
 - `resource precheck` [ORC1]: hourly; Codex reports and removes only leftover test folders from finished runs
   (no live process uses them, checked with `pgrep`); never a worktree or ignored file without the check in
-  `CLAUDE.md` « Pièges connus ».
+  `CLAUDE.md` « Pièges connus ». Its memory rules are low available RAM, swap ≥ 90 % full and memory pressure (PSI
+  `full avg60` ≥ 1 %), never swap in use alone: on 2026-12-07 a 1 GiB swap threshold raised the alarm every hour
+  (2.4 GiB of idle pages, 24 GiB available, PSI at 0) and started four Codex runs that found nothing to fix.
+- Every run leaves its Codex terminal open (Orca has no close-on-finish option): the coordinator reads each run's
+  result (`orca automations runs --id <id>`), acts on it, then closes the terminal (`orca terminal close --tab`).
 
 ## Verdict (before R1)
 
