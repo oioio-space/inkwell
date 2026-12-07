@@ -3041,8 +3041,19 @@ dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
 - **Ask** : sans ticket, l'hôte n'est pas épinglé. La personne qui accepte compare des **empreintes v2** : l'hôte montre
   celle de la demande, l'appareil qui rejoint la sienne, toutes deux calculées sur `SHA-256("inkwell/fingerprint/v2" ||
   id [32] || key [1952])`, l'identité Ed25519 et la clé ML-DSA-65 **prouvée sur le lien** (côté hôte) ou détenue (côté
-  appareil) ; la mise en mots est celle de l'application. Une empreinte sur la seule identité laisserait un relais
+  appareil) ; la mise en mots, ci-dessous, est normative. Une empreinte sur la seule identité laisserait un relais
   changer la clé sans que personne ne le voie (`NoMisbinding`, mutant « clé échangée par un relais »).
+- **Mise en mots (normatif, bloc PQ1d2c4a).** `d = SHA-256("inkwell/fingerprint/v2" || id [32] || key [1952])` ;
+  `t = Argon2id(mot de passe d, sel "inkwell-fp-v2" (13 octets ASCII), t = 1, m = 65 536 Kio, p = 1, version 0x13,
+  8 octets)` ([RFC 9106]) ; `v` = les 44 bits de poids fort de `t` lu en gros-boutiste ;
+  `i_k = (v >> 11 × (3 − k)) & 0x7FF` pour `k` = 0 … 3 ; le mot `k` est l'entrée `i_k` (à partir de 0) de la liste
+  **anglaise** de BIP-39 (`bip-0039/english.txt`, 2048 mots en minuscules ASCII, SHA-256 du fichier
+  `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`). Les deux appareils montrent les mêmes quatre
+  mots anglais, quelle que soit la langue de l'interface : sans accent, ils se lisent et se tapent sur tout clavier
+  (décision de l'utilisatrice, 2026-12-07, W105). Aucune autre liste ne sert à la comparaison. Argon2id rend chaque
+  essai de clé coûteux (64 Mio, quelques dizaines de ms) : trouver une autre clé aux mêmes quatre mots demande 2^44
+  essais en moyenne ; les profils de mots de passe du [RFC 9106] (§4) ne s'appliquent pas, l'entrée étant un condensé
+  de 256 bits, et le sel est une étiquette de domaine. Vecteurs : `fingerprint.json` (§8.9.8).
 - **Clé du lien** : l'Add porte la clé prouvée (§8.9.2) ; un demandeur qui nomme une clé qu'il ne détient pas (celle
   d'un autre, publique) est réinitialisé (`BindsProvenKey`).
 - **Welcome** : une op que la liste refuse, une liste d'un autre projet ou une admission sous une autre clé arrêtent
@@ -3086,6 +3097,16 @@ autre salon à qui parler.
   entier) ; `expect.cut`.
 - `lobby_welcome_budget` : `events`, un script par appareil membre : `request` (`at_ms`, `total`, `admission` ;
   attendu : `serve` ou `reset`) et `end` (`at_ms`, `written` : octets écrits quand le flux finit).
+
+`fingerprint.json` (`proposed`, sans `scope` : `@inkwell/protocol` l'exécute aussi), engendré par
+`protocol/cmd/fingerprint-vectors/main.mjs` (`node:crypto`, c'est-à-dire OpenSSL, indépendant du code Go).
+Décodeurs de la mise en mots du §8.9.6 :
+
+- `fingerprint_v2` : entrée `id [32] || key [1952]` ; `expect` : `digest_hex` (`d`), `tag_hex` (`t`), `indices`,
+  `words_en` (les quatre mots) ; `verdict` accept.
+- `fingerprint_indices` : entrée les 8 octets de `t` ; `expect.indices` : la fenêtre de 44 bits et l'ordre des mots.
+- `fingerprint_wordlist` : `context.lang` (`en`) ; `expect` : `sha256_hex` du fichier, `count`, `samples` (indice →
+  mot).
 
 Les décodeurs de la requête, du ticket v2 et du flux de Welcome sont fuzzés, les entrées de ces vecteurs comprises dans
 leur corpus de départ ; la porte du bloc passe ces vecteurs en `enforce`.
@@ -3892,7 +3913,8 @@ ignorer l'objet (§1.4.2).
   `bridge`, `sig`, `crypto/ed25519`, `crypto/mldsa` ; `policy.json` conservé tant que le codec
   `policy` est absent de cette branche) et
   `protocol/cmd/repo-vectors/main.cjs` (Node : `cbor-x` 1.6.7, `@automerge/automerge` 3.5.0), et
-  `protocol/cmd/repo-vectors/filegenesis.mjs` (Node : `filegenesis.json`, genèses de §4.10.1) ; les
+  `protocol/cmd/repo-vectors/filegenesis.mjs` (Node : `filegenesis.json`, genèses de §4.10.1), et
+  `protocol/cmd/fingerprint-vectors/main.mjs` (Node, `node:crypto` seul : `fingerprint.json`, §8.9.6) ; les
   vecteurs `proposed` d'un format qui n'a pas encore de codec sont produits par des encodeurs
   écrits d'après cette spec, dans ces mêmes fichiers. Les cas `speccheck-*` viennent de
   `novifinancial/ed25519-speccheck` (`cases.json`, SHA-256 `08e47a36…3540450`).
@@ -4018,6 +4040,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [RFC 9368]: https://www.rfc-editor.org/rfc/rfc9368
 [RFC 10024]: https://www.rfc-editor.org/rfc/rfc10024.html
 [RFC 10073]: https://www.rfc-editor.org/rfc/rfc10073.html
+[RFC 9106]: https://www.rfc-editor.org/rfc/rfc9106.html
 [RFC 8446 §7.5]: https://www.rfc-editor.org/rfc/rfc8446#section-7.5
 [RFC 9266]: https://www.rfc-editor.org/rfc/rfc9266
 [RFC 10073 §3.1, §9.3]: https://www.rfc-editor.org/rfc/rfc10073.html#section-9.3

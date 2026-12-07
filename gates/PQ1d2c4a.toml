@@ -1,0 +1,225 @@
+# DRAFT (not frozen; the integrator reviews and freezes). Frozen acceptance for PQ1d2c4a « the four words, normative »:
+# the digest-to-words step of fingerprint v2 is normative (spec §8.9.6, English BIP-39 list only, whatever the interface
+# language: owner's decision W105, 2026-12-07 15:37), pinned by vectors generated independently of the Go code
+# (protocol/cmd/fingerprint-vectors/main.mjs, node:crypto = OpenSSL); the derivation moves to the protocol module
+# (protocol/fingerprint); the joiner's own words come from the very fields its request carries (Session.OwnWords,
+# Joiner.Words); the host's answer is bound to the words it showed (Host.Answer(id, words, …)), so a person's decision
+# applies only to the request whose words were on screen. No visible change (bindings only; screens are PQ1d2c4b).
+# Written before implementation. Complete tier: trust and admission.
+# Plan: docs/plans/2026-12-07-pq1d2c-switch.md « PQ1d2c4 »; spec and tests: docs/plans/drafts/pq1d2c4/ (spec.md,
+# vectors.md, tests-and-mutants.md, gate-timings.md). Closes W105 for its Go part.
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class):
+# - derivation (pure function): vectors, three implementations (OpenSSL generator, @noble TypeScript runner, Go
+#   protocol/conformance reference over protocol/fingerprint), plus the app's cached function on the same file;
+# - binding of words to requests and answers: Go unit tests on the in-memory lobby (`direct`), one rapid model of the
+#   host's pending/answer life cycle, one app test over two real runtimes (mDNS; a skip is a failure here);
+# - language: one named test pins English on both sides through the real app path;
+# - no new formal model: Invitation.tla's FPMatch and its mutant IV1PQFingerprintEdOnly already hold, re-run here;
+# - no netsim: Ask is LAN-only and no netsim topology shares a LAN (drafts/pq1d2c4/current-state.md §6).
+# Every named Go test must report `pass` in `go test -json` (an absent test is a failure, never a vacuous green).
+#
+# Red today, for the right reasons: drafts/pq1d2c4/gate-timings.md « Red run ».
+#
+# Gate review (cross-family, Codex gpt-6-luna, 2026-12-07): no spec defect; every go test runner now also requires exit
+# code 0 (a failure outside the targeted tests could pass); the mutant kill rule was kept (a build failure or timeout
+# already counts as surviving); the French default in internal/app/invites.go is the code to change, pinned by
+# words-english.
+#
+# Caps (rule G-1): lint 120 + pregate 90 + vectors-ts 150 + vectors-go (30 + 20 + 120) + go-named 300 + words-english 150
+# + answer-model 180 + tla 240 + go-mutants 600 + regression (150 + 360) = 2510 s = 41.8 min <= 42.
+raw_results = ["gates/PQ1d2c4a/*", "docs/plans/2026-12-07-pq1d2c-switch.md", "docs/plans/drafts/pq1d2c4/*"]
+max_minutes = 42
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 120 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, catalogues, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Independent TypeScript runner (spec §8.9.6, §8.9.8): every case of protocol/vectors/fingerprint.json recomputed with
+# @noble/hashes (sha2, argon2id) from the spec text, the English list's SHA-256 checked against the BIP-39 hash written
+# in the test. The grep pins that the runner is the noble one reading that file, not a wrapper of Go output.
+id = "vectors-ts"
+command = '''set -eu
+f=frontend/packages/protocol/fingerprint.test.ts
+test -f "$f" || { echo "missing $f"; exit 1; }
+grep -q 'fingerprint.json' "$f" && grep -q '@noble/hashes/argon2' "$f" && grep -q '2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda' "$f" || { echo "$f is not the independent noble runner of fingerprint.json"; exit 1; }
+(cd frontend && timeout -k 10 150 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner packages/protocol)'''
+
+[[criteria]]
+# The vectors are the generator's output (deterministic, BIP-39 English list checked by hash), and the Go reference of
+# the protocol module (protocol/conformance over protocol/fingerprint) passes every fingerprint case at the current step.
+id = "vectors-go"
+command = '''set -eu
+timeout -k 5 30 mise x -- node protocol/cmd/fingerprint-vectors/main.mjs internal/identity/wordlist/en.txt | cmp - protocol/vectors/fingerprint.json
+cd protocol
+timeout -k 5 20 go list ./fingerprint >/dev/null
+timeout -k 10 120 python3 -I - <<'PY'
+import json, subprocess, sys
+ids = ["fp-golden", "fp-key-last-byte", "fp-id-other", "fp-real-keys", "ix-zero", "ix-ones", "ix-msb", "ix-second",
+       "ix-lsb44", "ix-below", "wl-en"]
+out = subprocess.run(["../scripts/heavy.sh", "go", "test", "-json", "-count=1", "-timeout=100s", "-run", "^TestCorpus$/^fingerprint.json/",
+                      "./conformance"], capture_output=True, text=True)
+if out.returncode != 0:
+    sys.exit(f"go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+out = out.stdout
+ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+passed = {e["Test"].rsplit("/", 1)[-1] for e in ev if e.get("Action") == "pass" and e.get("Test", "").startswith("TestCorpus/fingerprint.json/")}
+future = [e["Output"] for e in ev if "future:" in e.get("Output", "") and "fingerprint.json" in e.get("Test", "")]
+miss = [i for i in ids if i not in passed]
+if miss or future:
+    sys.exit(f"vectors-go: not passed {miss}; not required at this step {future[:3]}")
+print("fingerprint.json: 11 cases pass in protocol/conformance")
+PY'''
+
+[[criteria]]
+# The binding rows (drafts/pq1d2c4/tests-and-mutants.md), race detector: the app's cached function on the vectors; the
+# joiner's words are those of the request it sends (decoded from the captured bytes); both sides agree through a real
+# Joiner.Ask and Host; the host's words are over the proven key; an answer with other words signs nothing; a Redeem
+# never makes a pending; the Ask stop reasons reach the webview as codes.
+id = "go-named"
+command = '''timeout -k 10 300 python3 -I - <<'PY'
+import json, subprocess, sys
+runs = [("./internal/identity", ["TestFingerprintV2Vectors"]),
+        ("./internal/invite", ["TestJoinerWordsAreThoseOfItsRequest", "TestAskWordsMatchAcrossSides", "TestAskFingerprintV2",
+                               "TestAnswerBoundToShownWords", "TestRedeemCreatesNoPending"]),
+        ("./internal/app", ["TestAskOutcomeCodes"])]
+bad = []
+for pkg, tests in runs:
+    out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-race", "-count=2", "-timeout=120s",
+                          "-run", "^(" + "|".join(tests) + ")$", pkg], capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"{pkg}: go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+    out = out.stdout
+    ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+    for t in tests:
+        acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+        if acts.count("pass") != 2:
+            bad.append(f"{pkg} {t}: {acts or 'absent'}")
+print("\n".join(bad) or "all named tests pass twice", flush=True)
+sys.exit(1 if bad else 0)
+PY'''
+
+[[criteria]]
+# W105 pinned through the real application (two runtimes over mDNS, race detector): both sides show English words
+# (each in the BIP-39 English list), the joiner's Session.OwnWords equals the host's JoinRequest.Words, an Answer with
+# other words is `request-gone` and admits nobody, an Answer with the shown words admits. A skip (no mDNS) fails.
+id = "words-english"
+command = '''timeout -k 10 150 python3 -I - <<'PY'
+import json, subprocess, sys
+tests = ["TestOwnWordsAreEnglish", "TestLanAskWordsMatchAndBindAnswer"]
+out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-race", "-count=1", "-timeout=140s",
+                      "-run", "^(" + "|".join(tests) + ")$", "./internal/app"], capture_output=True, text=True)
+if out.returncode != 0:
+    sys.exit(f"go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+out = out.stdout
+ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+bad = [t for t in tests if not any(e.get("Test") == t and e.get("Action") == "pass" for e in ev)]
+sys.exit(f"words-english: not passed (absent, failed or skipped): {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Model-based (pgregory.net/rapid): random sequences of asks by up to three devices (one may be a relay proving another
+# key), retries after a cut stream, answers carrying the words of any displayed row, timeouts, the window closing and a
+# new Host reusing IDs, against a reference model: an Add is signed iff an answer carried the words of that same
+# pending request and accepted; its key is the proven key.
+id = "answer-model"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import json, subprocess, sys
+out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-count=1", "-timeout=170s", "-run", "^TestAskAnswerModel$",
+                      "./internal/invite", "-args", "-rapid.checks=200"], capture_output=True, text=True)
+if out.returncode != 0:
+    sys.exit(f"go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+out = out.stdout
+ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+ok = any(e.get("Test") == "TestAskAnswerModel" and e.get("Action") == "pass" for e in ev)
+sys.exit(0 if ok else "answer-model: TestAskAnswerModel did not pass (absent, failed or skipped)")
+PY'''
+
+[[criteria]]
+# Regression of the invitation model that assumes this comparison (FPMatch): the Ask configuration and its
+# identity-only-fingerprint mutant, without the verdict cache.
+id = "tla"
+command = '''INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^IV1PQ(Ask|FingerprintEdOnly)$' timeout -k 10 240 ./scripts/tla-check.sh'''
+
+[[criteria]]
+# Mutants of internal/invite/pq1d2c4a.mutants.toml (anchors written by the implementer on the final code, reviewed by
+# Opus before this gate runs), each killed by its named test failing in its own `go test -json` events (a build failure
+# or a timeout is no catch). One copy of the repository (root-level ignores only, so internal/sidecar/bin stays: MUT2).
+#   M1 digest without the ML-DSA key (protocol/fingerprint)        -> TestCorpus (protocol/conformance)
+#   M3h host words over its own key instead of the proven one     -> TestAskFingerprintV2
+#   M3j joiner words over another key than the request's          -> TestJoinerWordsAreThoseOfItsRequest
+#   M4 Host.Answer ignores the shown words                         -> TestAnswerBoundToShownWords
+#   M5 comparison language other than English                      -> TestOwnWordsAreEnglish
+#   M6 44-bit window off by one (protocol/fingerprint)             -> TestCorpus (protocol/conformance)
+#   M8 a new Host's request answered by a stale row (ID only)      -> TestAskAnswerModel
+#   M9 a Redeem registers a pending                                -> TestRedeemCreatesNoPending
+#   M10 a cancelled Ask (stream end) counts as accepted            -> TestAskEndsWithStream
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2c4a
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+P = lambda test, pkg="./conformance": ("protocol", pkg, test, 90)
+A = lambda test, pkg="./internal/invite", cap=60: (".", pkg, test, cap)
+want = {"M1": P("TestCorpus"), "M6": P("TestCorpus"),
+        "M3h": A("TestAskFingerprintV2"), "M3j": A("TestJoinerWordsAreThoseOfItsRequest"),
+        "M4": A("TestAnswerBoundToShownWords"), "M5": A("TestOwnWordsAreEnglish", "./internal/app", 90),
+        "M8": A("TestAskAnswerModel", cap=180), "M9": A("TestRedeemCreatesNoPending"), "M10": A("TestAskEndsWithStream")}
+path = pathlib.Path("internal/invite/pq1d2c4a.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+here = pathlib.Path(".").resolve()
+def ignore(d, names):
+    d = pathlib.Path(d).resolve()
+    if d == here:
+        return {n for n in names if n in (".git", "node_modules", ".task", "bin", "gates")}
+    if d == here / "frontend":
+        return {n for n in names if n != "src"}
+    if d == here / "frontend" / "src":
+        return {n for n in names if n != "i18n"}
+    return {n for n in names if n in (".git", "node_modules")}
+with tempfile.TemporaryDirectory(dir=".task/pq1d2c4a") as tmp:
+    root = pathlib.Path(tmp).resolve() / "repo"
+    shutil.copytree(".", root, symlinks=True, ignore=ignore)
+    for m in cat:
+        if m.get("id") not in want:
+            continue
+        cwd, pkg, test, cap = want[m["id"]]
+        f = m.get("file", "")
+        src = pathlib.Path(f)
+        if not (f.endswith(".go") and not f.endswith("_test.go") and src.is_file()):
+            bad.append(f"{m['id']}: file {f!r} is not an existing non-test .go file")
+            continue
+        text = src.read_text()
+        if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+            continue
+        target = root / f
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        try:
+            out = subprocess.run(["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1", "-run", f"^{test}$", pkg],
+                                 cwd=root / cwd, capture_output=True, text=True).stdout
+        finally:
+            target.write_text(text)
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            print(f"{m['id']} killed by {test}", flush=True)
+        elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+            bad.append(f"{m['id']}: {test} did not run (the package does not build)")
+        else:
+            bad.append(f"{m['id']} survived: {test} did not fail")
+sys.exit(f"PQ1d2c4a go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# No regression in what the block touches and its consumers, on the final tree: the whole protocol module (vectors,
+# conformance, rule G-2), then the application packages that compute, carry or answer the words.
+id = "regression"
+command = '''cd protocol && timeout -k 10 150 ../scripts/heavy.sh go test -count=1 -timeout=140s ./... && cd .. && timeout -k 10 360 ./scripts/heavy.sh go test -count=1 -timeout=350s ./internal/identity/... ./internal/invite/... ./internal/app/... ./cmd/inkwell/...'''

@@ -837,3 +837,14 @@ aucun projet classique n'est à conserver, aucune migration, aucun message dédi
 | La décision de l'hôte gardait la taille du Welcome 1.0.0 (262 144 octets, `5 TooLarge`) et l'intervalle de 2 s par pair | supprimés : le Welcome 2.0.0 tient toujours dans sa borne, IV-8 n'est que le budget d'octets ; l'étape de taille d'IV-3 disparaît (étapes renumérotées), `5` est réservé (refusé au décodage), 9 cas `lobby_decide` retirés | §8.2.1, §8.2.6, §20.7, §16 |
 | Le modèle de l'invitation nommait le salon `1.0.0` et bornait le Welcome | `Invitation.tla` parle `/inkwell/lobby/2.0.0` ; `room`, `grown`, `oversize`, `Grow`, `TooLarge` et S8 retirés, trois mutants (MI5, MI19, MI21) et deux témoins retirés | `tla/Invitation.tla`, `tla/README.md` |
 | Le référentiel TypeScript décodait les ops classiques | `@inkwell/protocol` décode l'op v3 et vérifie chaque op sous la clé liée dans son passé (K-1, balayage des ops qui tiennent dans ce passé) ; son pli applique la règle 4 aux seules ops qui tiennent (hors coupes de l'exception de la règle 2), comme `fold.go` (vecteurs `fold-dead-cut-does-not-compete`, `fold-readmitted-key-binds-by-past`) ; il ne reprend pas toutes les règles de `fold.go` (référence de conformité, pas une seconde implémentation) | `frontend/packages/protocol/reference.ts` |
+
+# Bloc PQ1d2c4a : mise en mots de l'empreinte v2 (2026-12-07, proposé)
+
+Première tranche de PQ1d2c4 ([plan](../plans/2026-12-07-pq1d2c-switch.md)) : les quatre mots que comparent les
+personnes dans le flux Ask deviennent normatifs, pour que deux implémentations montrent les mêmes.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Le condensé de l'empreinte v2 était normatif, sa mise en mots « celle de l'application » : deux implémentations, ou deux langues d'interface, pouvaient montrer des mots différents pour la même clé | Argon2id (t = 1, 64 Mio, p = 1, sel `inkwell-fp-v2`, 8 octets), 44 bits de poids fort, 4 × 11 bits, liste anglaise de BIP-39 épinglée par son SHA-256, en anglais des deux côtés quelle que soit l'interface (W105 : sans accent, lisibles sur tout clavier) ; la liste française ne sert plus à la comparaison | §8.9.6 |
+| Aucun vecteur ne fixait les mots | `fingerprint.json` (`fingerprint_v2`, `fingerprint_indices`, `fingerprint_wordlist`), engendré par OpenSSL (`node:crypto`), indépendant du code Go | §8.9.8 |
+

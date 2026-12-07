@@ -21,7 +21,7 @@ l'interrupteur « Détails techniques ».
 | non synchronisé | not synced | règle d'exclusion (`.inkwellignore`) | ignoré, gitignore, exclu |
 | synchronisé | in sync | `Heads` identiques | heads, vecteur d'état |
 | hors ligne | offline | — | partition |
-| empreinte | fingerprint | 4 mots dérivés de la clé Ed25519 | clé publique, hash |
+| les quatre mots | the four words | empreinte v2 : 4 mots anglais (BIP-39) dérivés de l'identité Ed25519 et de la clé ML-DSA-65 (protocole §8.9.6), en anglais quelle que soit la langue de l'interface (W103) | empreinte, clé publique, hash |
 | relais | relay | relais libp2p circuit v2 | hole punching, NAT |
 | écriture / lecture / admin | write / read / admin | `RoleWriter`, `RoleReader`, `RoleAdmin` | ACL, capacité |
 | admission d'une connexion | connection admission | `protocol/admit` + `p2p/admission.go` : qui peut ouvrir un lien avec ce pair | accès, autorisation réseau |
