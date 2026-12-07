@@ -11,7 +11,7 @@ SCRIPT = pathlib.Path(__file__).resolve().parent / "orca" / "resources-high.sh"
 
 class ResourcesHigh(unittest.TestCase):
     def setUp(self):
-        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="orca-resources-test-", dir="/var/tmp"))
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="orca-resources-test-"))
         self.addCleanup(shutil.rmtree, self.tmp)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()

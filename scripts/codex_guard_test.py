@@ -59,23 +59,29 @@ class CodexGuard(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
         self.assertEqual(json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def temp_repo(self):
+        """A throwaway git repository in the system temp dir (scripts/scratch_guard_test.py's rule)."""
+        tmp = tempfile.TemporaryDirectory(prefix="codex-guard-")
+        self.addCleanup(tmp.cleanup)
+        repo = pathlib.Path(tmp.name)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        return repo
+
     def test_badly_formatted_go_reported_after_patch(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".go", dir=ROOT / "internal", delete=False) as f:
-            f.write("package internal\nfunc  F( ) {}\n")
-        path = pathlib.Path(f.name)
-        self.addCleanup(path.unlink)
-        p = run("post", patch(f"*** Add File: {path.relative_to(ROOT)}"))
+        repo = self.temp_repo()
+        (repo / "x.go").write_text("package x\nfunc  F( ) {}\n")
+        call = patch("*** Add File: x.go")
+        call["cwd"] = str(repo)
+        p = run("post", call)
         self.assertEqual(p.returncode, 2)
         self.assertIn("not gofmt-clean", p.stderr)
 
     def test_gate_rewritten_by_any_path_reported_after_the_call(self):
         """The outcome is checked, not the command: a committed gate changed by python3 -c is reported."""
-        repo = pathlib.Path(tempfile.mkdtemp(prefix="gate-intact-"))
-        self.addCleanup(subprocess.run, ["rm", "-rf", str(repo)])
+        repo = self.temp_repo()
         (repo / "gates").mkdir()
         (repo / "gates/X1.toml").write_text("a\n")
         g = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
-        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
         subprocess.run([*g, "add", "-A"], cwd=repo, check=True)
         subprocess.run([*g, "commit", "-qm", "gate"], cwd=repo, check=True)
         call = {"tool_name": "Bash", "cwd": str(repo), "tool_input": {"command": "python3 -c 'rewrite the gate'"}}
