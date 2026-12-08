@@ -9,7 +9,8 @@ renvoie). Garde-fous automatiques :
   `$GIT_DIR/claude-simplify-ok`, lié au diff indexé exact ; « fini », étape 3) ; `--no-verify` en urgence seulement ;
 - hooks Claude (`.claude/settings.json`) : `pre-commit-simplify.sh` (bloque le commit sans revue attestée),
   `heavy-guard.sh` (« Mémoire »), `route-guard.sh` (un sous-agent sans modèle explicite ou un worker Orca sans
-  `--model` et `--effort` est refusé, « Routage des modèles »), `long-task-monitor.sh` (« Tâches longues »),
+  `--model` et `--effort` est refusé ; opencode, dont Orca ne règle pas l'effort, `--model` seul ; « Routage des
+  modèles »), `long-task-monitor.sh` (« Tâches longues »),
   `gate-freeze.sh` (refuse de modifier une porte `gates/<bloc>.toml` commitée), `gate-intact.sh` (après chaque
   commande ou édition, une porte commitée doit rester égale à `HEAD`, quel que soit le moyen d'écriture),
   `post-edit-check.sh` (après chaque édition : gofmt et go vet pour un `.go`, Biome pour le frontend,

@@ -3219,6 +3219,11 @@
       "id": "8afed8dc36cdf1b236c0d6d7be8bbcb5d740aff6ed9b3780fb4bda6c0cc99a39",
       "reason": "internal/app/invites_test.go: TestOnJoinRequestsReceivesSnapshotsOverMDNS skips without multicast, as TestLanAskAndAnswer already does; the same hookup is proven everywhere by the deterministic TestOnJoinRequestsReceivesSnapshots (LAN off, fixed nearby list)",
       "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "e14b3ca0cb5695e544b4f5854c3f327a5fa0d7af614310d14a1ea6915141fca5",
+      "reason": "scripts/route_guard_test.py: one test added (an opencode worker passes with --model only, since Orca refuses every --effort level for opencode models); no test removed or loosened",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

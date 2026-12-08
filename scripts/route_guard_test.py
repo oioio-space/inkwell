@@ -29,6 +29,16 @@ class RouteGuard(unittest.TestCase):
     def test_agent_with_explicit_model_allowed(self):
         self.assertEqual(run("Agent", {"subagent_type": "general-purpose", "model": "haiku"}).returncode, 0)
 
+    def test_orca_opencode_worker_needs_model_only(self):
+        # Orca refuses every --effort level for opencode models; the model alone sets the cost.
+        ok = "orca orchestration worker-start --agent opencode --model openrouter/deepseek/deepseek-v4-pro --spec x"
+        self.assertEqual(run("Bash", {"command": ok}).returncode, 0)
+        for command in ("orca orchestration worker-start --agent opencode",
+                        "orca orchestration worker-start --agent opencodex --model m",
+                        "orca orchestration worker-start --agent codex --model gpt-6-luna"):
+            with self.subTest(command=command):
+                self.assertEqual(run("Bash", {"command": command}).returncode, 2)
+
     def test_orca_worker_start_requires_both_flags(self):
         for command in ("orca orchestration worker-start --agent codex",
                         "orca orchestration worker-start --agent codex --model sonnet",

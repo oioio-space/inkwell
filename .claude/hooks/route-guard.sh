@@ -44,4 +44,7 @@ fi
 launch_cmd="${bare#*"$matched"}"
 launch_cmd="${launch_cmd%%[;&|]*}"
 [[ $launch_cmd =~ --model([=[:space:]]|$) && $launch_cmd =~ --effort([=[:space:]]|$) ]] && exit 0
-deny 'Orca agent launches require both --model and --effort.'
+# opencode has no effort setting in Orca (it refuses every --effort level for its models, measured 2026-12-08):
+# the model alone sets its cost there.
+[[ $launch_cmd =~ --model([=[:space:]]|$) && $launch_cmd =~ --agent([=[:space:]]+)opencode([[:space:]]|$) ]] && exit 0
+deny 'Orca agent launches require both --model and --effort (opencode: --model only).'
