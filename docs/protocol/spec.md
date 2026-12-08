@@ -1012,7 +1012,11 @@ divergence durable.
 **Règle H (ce que le receveur ne garde pas, il le redemande).** Un message que le receveur a
 bien reçu mais ne remet pas au `Repo` — refusé (admission, garde), non couvert ou sans tuple
 d'auteur à l'expiration de son attente, document pas encore prêt et file d'attente pleine —
-est un **refus** noté par (pair, document), **jamais** un changement de génération. Quand la
+est un **refus** noté par (pair, document), **jamais** un changement de génération. Un refus pour couverture expirée (§9.4, étape 3) est
+noté et déclenche aussitôt `history-request` au pair qui avait livré le message : la cause, une
+attestation perdue, ne disparaît pas d'elle-même, personne ne la renvoie. Le refus reste noté
+jusqu'à la réponse de ce pair (une page, terminale ou non) ; sans réponse, la demande est refaite
+toutes les 60 s. Dans les autres cas, quand la
 cause peut avoir disparu (nouvelle attestation ou nouveau tuple reçu, document prêt, file
 vidée), et au plus une fois par (pair, document) et par 60 s, le receveur envoie
 `history-request` (§9.6) avec ses têtes, d'abord au pair qui avait livré le message, puis, s'il
@@ -1111,8 +1115,9 @@ set_msg  { set u8 ; kind u8 ; corps }
   attestée pour un document, le receveur envoie `ATTEST_WANT(doc)` au pair qui a livré le
   message, puis toutes les 15 s tant que l'attente dure (au plus 30 s, puis règle H) ; au
   plus 64 documents demandés par pair et par 15 s. Le pair répond sur CONTROL par toutes les
-  attestations qu'il garde pour `doc` ; il sert au plus 64 demandes par
-  pair et par 15 s, au-delà il les ignore. Ainsi une attestation perdue revient en au plus
+  attestations qu'il garde pour `doc` ; il sert au plus 128 demandes par
+  pair et par 15 s, deux fois ce qu'un pair honnête émet : les périodes de deux nœuds ne sont
+  pas alignées, et une période du serveur en chevauche deux du demandeur ; au-delà il les ignore. Ainsi une attestation perdue revient en au plus
   15 s + un aller-retour, sans attendre une reconnexion, et sans trafic périodique quand rien
   ne manque.
 - Une révocation ou une suspension rend caduques les attestations du signataire : le
@@ -2546,6 +2551,15 @@ l'ouvreur. Le retour de l'ouverture du flux ne le prouve pas : quand le pair a d
 protocole (identify), libp2p ouvre le flux sans attendre la réponse de multistream-select
 (négociation optimiste), donc sans aucun octet du pair.
 
+
+**Demande d'attestations (§6.2, bloc NI2a).** Jusqu'à la session 2.0, ATTEST_WANT(doc) voyage sur le flux sync existant,
+canal 0x04 du multiplexeur des trames sync (à côté de REPO 0x01, confiance 0x02, attestations 0x03), corps = doc (1–64 octets,
+§5.2) brut, sans trame de session 2.0 : l'opcode 0x0A de la classe CONTROL reste réservé à la session 2.0. Un pair
+sans ce canal l'ignore (§1.4.2 ; le multiplexeur jette un canal inconnu) et l'attente du demandeur finit à son
+expiration. Une modification non couverte attend dans la file d'AH-3 (mêmes bornes, ordre AH-4), rejugée à chaque
+attestation reçue ; à 30 s, refus noté (règle H). Vecteurs : `attestwant.json` ; modèle :
+[tla/CoverageHold.tla](tla/CoverageHold.tla).
+
 **8.7.2 Forme (règle P-4).** `ACK = 0x01`, un octet, sans longueur ni champ. Le répondeur l'écrit
 une fois, en premier, puis n'écrit plus rien. L'ouvreur lit **exactement un** octet : `0x01` est
 l'accusé ; toute autre valeur (`0x00`, `0x02`–`0xFF`) est une violation ; la fin du flux ou sa
@@ -3277,7 +3291,8 @@ Un message de document n'atteint le `Repo` qu'après **toutes** ces étapes, dan
    modification apportée est une tête attestée (§4.3) par un appareil qui écrit, actuel et non
    suspendu, ou un ancêtre d'une telle tête. Une modification non encore couverte **attend**
    (au plus 4 messages par document et par pair, 8 Mio par pair, 30 s) pendant la
-   réconciliation (§6.2) ; à l'expiration, c'est un refus, et la règle H la redemandera ;
+   réconciliation (§6.2) ; à l'expiration, c'est un refus noté (règle H) : `history-request` part aussitôt
+   vers le pair qui avait livré le message, puis toutes les 60 s tant qu'il n'a pas répondu ;
 4. **garde structurelle** (§9.7), y compris **G12** : chaque modification a un tuple d'auteur
    vérifié (§4.7) dont l'acteur dérivé est le sien ; un tuple manquant fait attendre (4 par
    auteur, 30 s, puis refus et règle H) ;
@@ -3680,7 +3695,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | PRESENCE par pair | 16 entrées, dernière par `sessionId` | par pair | la plus ancienne remplacée | — |
 | file de sortie CONTROL d'un pair | 1 Mio (impl.) | par pair | curseurs SET différés ; réponses ATTEST_WANT ignorées ; commérage ATTEST jeté | tour suivant (15 s) |
 | curseurs SET | 1 par (pair, set) ; 2 nouveaux par 15 s | par pair | demande ignorée | tour suivant |
-| ATTEST_WANT | 64 demandes émises et 64 servies par pair et par 15 s ; attente 30 s | par pair | demande non émise / ignorée | 15 s ; règle H à 30 s |
+| ATTEST_WANT | 64 demandes émises et 128 servies par pair et par 15 s (servies = 2 × émises) ; attente 30 s | par pair | demande non émise / ignorée | 15 s ; à 30 s, refus noté et `history-request` (règle H) |
 | sortie dépôt d'un pair (pont) | voie en ligne 4 Mio ; voie LARGE 1 objet | par pair | la webview attend | crédit rendu |
 | objets LARGE annoncés (émetteur) | 1 par pair, en attente de `LARGE_REPLY`, ≤ 10 min (dans la voie LARGE de la webview) | par pair | oublié au refus ou après 10 min ; état de synchronisation de ce document réinitialisé | règle H chez le receveur |
 | objets LARGE réservés (receveur) | 1 par pair ; ≤ part fixe `r` = 4 Mio ; plus grand : refus (`LARGE_REPLY` 0), ou vrac si indivisible | 4 Mio (fixe) | refus | pages d'historique ≤ `r` (§9.6) |
@@ -3703,7 +3718,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o ; signature composite (`sigalg` 2) 3373 o ; clé liée ML-DSA-65 1952 o, une par appareil ; Welcome v2 ≤ 16 Mio, ops ≤ 16 Kio | — | refus ; objet classique : malformé (§1.4.2) | nouvelle invitation sous une nouvelle clé |
 | attestations gardées | par (doc, signataire) : acceptée si elle apporte une tête nouvelle, éviction par plus petit `seq` au-delà de 256 têtes distinctes ; 65 536 clés et 64 Mio au total (impl. ≥) | ⌊C / signataires debout⌋ | reprise (§10.6) | réconciliation |
 | attestations en attente de leur signataire | 2 périodes | par pair livreur | oubli | réconciliation |
-| refus notés (règle H) | 1 drapeau par (pair, document admis) ; `history-request` ≤ 1 par (pair, document) et par 60 s | par pair | — | page d'historique |
+| refus notés (règle H) | 1 drapeau par (pair, document admis), gardé jusqu'à la réponse ; `history-request` ≤ 1 par (pair, document) et par 60 s, refaite toutes les 60 s sans réponse | par pair | — | page d'historique |
 | ticket | 1024 caractères ; 15 min ; usage unique | — | refus | nouveau ticket |
 | rendez-vous d'invitation v2 (§8.4) | code en 8 s ; offre ≤ 15 min ; rejoindre ≤ 30 s ; pair silencieux 30 s (`T_pair`) ; trame du serveur ≤ 8192 o, 64 trames et 65 536 o par échange ; corps `pake` ≤ 256, `version` ≤ 2128, `"0"` 2514 (rejoint) et 4402 (hôte), `"1"` ≤ 84 caractères hexadécimaux ; 8 messages lus par échange ; un essai par code | par échange | fermeture (ErrRendezvous) ou Abort Invalid, échange fini | nouveau code |
 
@@ -4195,7 +4210,7 @@ enveloppe { version u8 = 1 ; kind u8 ; peer str8 (PeerID, 1–64) ; payload [res
 | 15 | Sign | webview → Go | lot de (`seq`, `hash`) à signer pour un `epoch` (§4.7) |
 | 16 | Authored | Go → webview | tuples d'auteur vérifiés (§4.7) |
 | 17 | Listed | Go → webview | ensemble admis (§4.10), avec projet et époque |
-| 18 | WantAttest | webview → Go | `doc str16` : demander ATTEST_WANT au pair `peer` (§6.2) |
+| 18 | WantAttest | webview → Go | `doc str16 (1–64)` (`attestwant.json#aw-bridge-want*`) : demander ATTEST_WANT au pair `peer`, celui qui a livré le message en attente (§6.2) ; `peer` est le pair interrogé (1–64 octets), le payload ne contient rien d'autre ; un `doc` vide ou de plus de 64 octets, un payload vide ou tronqué, un octet en trop ou un `peer` vide est refusé, l'enveloppe ignorée |
 | 19 | Advice | webview → Go | `session u32 ; generation u32 ; size u32 ; doc str16 (1–64)` (`bridge-internal.json#bridge-advice`) : annoncer un avis (§7.2) sans en envoyer les octets |
 | 20 | Links | Go → webview | `n u16 ≤ 1024 ; n × Link` (`bridge-internal.json#bridge-links`) : état des liens vers chaque pair, `peer` = pair local (W33, contrat v1) |
 

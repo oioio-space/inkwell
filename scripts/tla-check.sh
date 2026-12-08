@@ -104,7 +104,7 @@ run() {
     local assigned
     # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
     case "$name" in
-      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*) assigned=1/3 ;;
+      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*|NI2a*) assigned=1/3 ;;
       SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|FileDocs*) assigned=2/3 ;;
       SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;
@@ -705,6 +705,42 @@ WitnessOverflow NoOverflow
 WitnessCooldownDrop NoCooldownDrop
 WitnessFailHeld NoFailHeld
 WitnessForgedHeld NoForgedHeld
+MUTANTS
+
+# CoverageHold (README "CoverageHold", block NI2a, spec §9.4 step 3, §6.2 ATTEST_WANT, rule H): an uncovered change waits
+# in the hold, is pulled by ATTEST_WANT and is refused at 30 s. A sibling of AdmissionHold, whose runs and state counts
+# stay; named NI2a*, outside every frozen gate's '^…' pattern; shard 1/3. Lossy checks rule H's history-request (five
+# losses); All checks every event at once on one document, invariants only.
+for c in Honest Lossy Phantom Revoke Cap; do
+  run "NI2a$c" "CoverageHold$c.cfg" CoverageHold sound
+done
+run NI2aAll CoverageHoldAll.cfg CoverageHold safety
+# CoverageHold mutants and witnesses: each caught by the property named.
+while read -r m prop; do
+  run "NI2a$m" "mutants/CoverageHold$m.cfg" mutants/CoverageHoldMutants mutant "$prop"
+done <<'MUTANTS'
+DropUncovered Converges
+NoWant RepairedInTime
+ReleaseEarly NoUncovered
+NoExpiry NoWantLoop
+NoExpiryLive HoldEnds
+ServeUncapped ServeCapped
+WantUncapped WantCapped
+OutOfOrder PairOrder
+HoldUnbounded HoldBounded
+RevokeLeavesHold RevokedNotHeld
+NoRejudge JudgedAtOnce
+NoHistoryRequest Converges
+HistoryUncapped HistoryCapped
+EqualCaps HonestServed
+WitnessHold NoHeld
+WitnessWant NoWantSent
+WitnessRepair NoRepair
+WitnessExpiry NoExpired
+WitnessRevoke NoRevokeRefused
+WitnessCapDefer NoCapDefer
+WitnessOverflow NoOverflow
+WitnessHistory NoHistoryRequest
 MUTANTS
 
 # BridgeOutbox (README "BridgeOutbox", block E2E3e, rules OB-1 to OB-6): the bridge never resets a peer for a queue

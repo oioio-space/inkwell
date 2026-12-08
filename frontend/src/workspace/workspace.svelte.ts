@@ -64,7 +64,12 @@ import { type CurrentFile, currentFile, type Shown, sameOrNext } from "./current
 import { type FileBanner, type FileDisk, FileDocs } from "./files.svelte";
 import { BootstrapLoader } from "./loader";
 import { NoticeBoard } from "./notices.svelte";
-import { observeSaveNow, observeSession, observeVariantHeads } from "./observe";
+import {
+  observeCoverageStats,
+  observeSaveNow,
+  observeSession,
+  observeVariantHeads,
+} from "./observe";
 import { locks, readOnlyReason } from "./readOnly";
 import { SizeWatch } from "./size.svelte";
 import { watchSuperseded } from "./superseded";
@@ -838,6 +843,7 @@ class Workspace {
       () => this.handle,
       () => this.#repo,
     );
+    observeCoverageStats(() => adapter.coverageStats);
     observeSession(
       () => Session.StartupID(),
       () => ({ signers: adapter.attestedSigners, peers: [...this.peers] }),

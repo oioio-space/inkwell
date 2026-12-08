@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
@@ -170,6 +170,20 @@ interface ClauseResult {
   xpass?: boolean;
 }
 const clauses: ClauseResult[] = [];
+
+/**
+ * The reasons for which a page's webview dropped a frame: its `bridge: dropped frame: <reason>` console warnings
+ * (workspace.svelte.ts), in order. Block NI2a reads Bob's.
+ */
+function watchDrops(p: Page): string[] {
+  const seen: string[] = [];
+  p.on("console", (m) => {
+    const text = m.text();
+    const i = text.indexOf("dropped frame: ");
+    if (i >= 0) seen.push(text.slice(i + "dropped frame: ".length));
+  });
+  return seen;
+}
 
 /** The link metrics (plan section 7, `window.__inkwellLinks`) are not exposed by this build. */
 class MetricsMissing extends Error {}
@@ -1109,6 +1123,13 @@ test("scenario 6: NI-2 25 s blackout during a large paste (characterization)", a
 }) => {
   test.setTimeout(420_000);
   const { alice, bob } = await twoPeople(browser);
+  const bobDrops = watchDrops(bob);
+  // Block NI2a: NETSIM_FAULT=drop-first-attest arms the file of bob's instance (run.sh gives it the path, a server
+  // built with -tags netsimfault reads it): the next attestation bob receives, the one that covers the paste, is lost.
+  const faultFile =
+    process.env.NETSIM_FAULT === "drop-first-attest"
+      ? join(out, "..", run, "fault-bob")
+      : undefined;
   const paste = cjk(100_000, rng(6));
   const b = typist(bob, "b", 1000, 61);
   const pasted: Owned[] = [];
@@ -1119,6 +1140,7 @@ test("scenario 6: NI-2 25 s blackout during a large paste (characterization)", a
   topo("profile", "blackout");
   const t0 = Date.now();
   await sleep(1000);
+  if (faultFile) writeFileSync(faultFile, "");
   await pasteAtEnd(alice, paste);
   pasted.push({ text: paste, at: Date.now() });
   await sleep(Math.max(0, 25_000 - (Date.now() - t0)));
@@ -1182,6 +1204,43 @@ test("scenario 6: NI-2 25 s blackout during a large paste (characterization)", a
         .join("; "),
     }),
   );
+  // Block NI2a (§9.4 step 3): Bob's webview strips nothing as uncovered (Coverage.stats.removed, which no console line
+  // reports, read through window.__inkwellCoverageStats of the instrumented build), drops no sync message and lets no
+  // hold expire.
+  await clause(
+    "C5",
+    "Bob's webview strips no uncovered change, drops no sync message and expires no hold",
+    "0 removed, 0 `sync message dropped`, 0 `coverage expired`",
+    async () => {
+      const stripped = bobDrops.filter((r) => r === "sync message dropped").length;
+      const expired = bobDrops.filter((r) => r === "coverage expired").length;
+      const stats = await bob.evaluate(() =>
+        (
+          globalThis as { __inkwellCoverageStats?: () => { removed: number } }
+        ).__inkwellCoverageStats?.(),
+      );
+      if (stats === undefined)
+        throw new Error(
+          "window.__inkwellCoverageStats is not exposed (build with VITE_E2E_OBSERVE=1)",
+        );
+      return {
+        ok: stats.removed === 0 && stripped === 0 && expired === 0,
+        measured: `${stats.removed} removed, ${stripped} sync message dropped, ${expired} coverage expired`,
+      };
+    },
+  );
+  if (faultFile) {
+    // Anti-vacuity of the hook: bob's instance consumed the file, so it did discard an attestation.
+    await clause(
+      "C6",
+      "the fault hook fired: bob discarded an attestation",
+      "fault file consumed",
+      async () => ({
+        ok: !existsSync(faultFile),
+        measured: existsSync(faultFile) ? "armed, never consumed" : "consumed",
+      }),
+    );
+  }
   finish();
 });
 

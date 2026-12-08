@@ -27,6 +27,8 @@
 # known failures are reported, not blocking; strict: they block), NETSIM_BIN_DIR (binaries to run;
 # the mutant runner points it at a mutated build), NETSIM_VARIANTS (scenario 8: editor reader; scenario 9:
 # none by default, the graceful restart, or crash: SIGKILL and a new UDP port, block HP1n4).
+# NETSIM_FAULT (block NI2a, scenario 6): drop-first-attest creates the fault file of bob's instance just before the
+# paste, so that bob's next attestation is discarded; needs NETSIM_BIN_DIR to hold a server built with -tags netsimfault.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -170,7 +172,11 @@ start_stack() {
   }
 
   for who in $people; do
-    ip netns exec "$who" env \
+    # NETSIM_FAULT (block NI2a): bob gets the path of the file the scenario creates to have its next attestation
+    # discarded; the hook exists only in a binary built with -tags netsimfault (NETSIM_BIN_DIR).
+    fault=()
+    if [[ -n ${NETSIM_FAULT:-} && $who == bob ]]; then fault=(INKWELL_NETSIM_FAULT_FILE="$dir/fault-bob"); fi
+    ip netns exec "$who" env "${fault[@]}" \
       INKWELL_SERVER_PORT="${PORT[$who]}" \
       INKWELL_HOME="$dir/$who" \
       INKWELL_DOCS="$dir/$who-docs" \

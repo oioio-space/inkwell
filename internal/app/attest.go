@@ -231,7 +231,7 @@ func (w *Wiring) Attestations() []trust.Attestation {
 
 // onAttest handles a frame of the attest channel: a gossiped attestation.
 func (w *Wiring) onAttest(ev transport.Event) {
-	if ev.Kind != transport.Message {
+	if ev.Kind != transport.Message || netsimDropAttest() {
 		return
 	}
 	if !w.isActive(ev.Peer) {

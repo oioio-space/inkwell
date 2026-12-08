@@ -141,3 +141,18 @@ export function observeClaims(handle: DocHandle<HDoc>): () => void {
   handle.on("change", onChange);
   return () => handle.off("change", onChange);
 }
+
+/**
+ * What write enforcement did on this page (`Coverage.stats`): changes removed as uncovered, messages dropped. Block NI2a:
+ * the netsim clause C5 counts the silent strips, which no console warning reports.
+ */
+export function observeCoverageStats(
+  stats: () => { removed: number; dropped: number; fragments: number; repeated: number },
+): void {
+  if (!observing()) return;
+  (
+    globalThis as typeof globalThis & {
+      __inkwellCoverageStats?: () => { removed: number; dropped: number };
+    }
+  ).__inkwellCoverageStats = () => ({ ...stats() });
+}

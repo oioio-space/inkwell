@@ -3249,6 +3249,16 @@
       "id": "124b8f039068eae6cc607bfb8cb368172f3fb12eb7bf39eb2e4482d3567d8fc7",
       "reason": "scripts/tla-check.sh: block PQ1d2c5 only registers seven new TLC runs (CloseScopePark and its mutants NeverRearmed, LostRearm and witnesses; LinkEligibility mutant M18 FarRefusalCloses and its witness), all named IV1PQMember*, outside the frozen '^IV1PQ(Link[A-Za-z]+|Ask|Redeem)$' (still exactly 22 verdicts) and outside '^PU1d' (still 10); no existing run, property or config changed, run() untouched so the verdict cache keys stay valid",
       "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "c7c0105aae139708012a31036b7f26d7cdb3c6ae9dba2f2a1c9c756284357540",
+      "reason": "scripts/netsim/run.sh: block NI2a adds only the optional fault hook of scenario 6 (NETSIM_FAULT, which hands bob the path INKWELL_NETSIM_FAULT_FILE; unset, the env line of every instance is unchanged); no scenario, clause, seed or timing logic changed; the hook binary exists only with -tags netsimfault",
+      "decision": "docs/plans/2026-12-08-ni2a-attest-repair.md"
+    },
+    {
+      "id": "f6fbd5ef6fcc3271651ef29b062648cb78f59c2bbfca9f4619e22f3b18f31f0c",
+      "reason": "scripts/tla-check.sh: block NI2a registers 28 new TLC runs (CoverageHold: six sound runs, fourteen mutants, eight witnesses), all named NI2a*, outside every frozen gate's '^…' selector, and assigns the prefix NI2a* to shard 1/3; no existing run, property or config changed, run() untouched so the verdict cache keys stay valid",
+      "decision": "docs/plans/2026-12-08-ni2a-attest-repair.md"
     }
   ]
 }

@@ -1,0 +1,416 @@
+# DRAFT (not frozen; the integrator reviews and freezes). Frozen acceptance for NI2a « a lost attestation is repaired »:
+# an uncovered change waits in the hold of AH-3 instead of being stripped (§9.4 step 3), the receiver pulls the missing
+# attestation with ATTEST_WANT at the hold then every 15 s (§6.2 « Réconciliation », at most 64 sent and 128 served per
+# peer per 15 s, §16.1), a change still uncovered at 30 s is refused, the refusal is noted and a history-request goes to the
+# peer that delivered the message, again every 60 s until it answers (rule H, §5.5); a revocation refuses the held
+# changes of the revoked signer at once. Until session 2.0 the want rides channel 0x04 of the mux on the current sync
+# stream (raw document id, 1 to 64 bytes; a peer without the channel ignores it). Written before implementation. Complete
+# tier (bytes and attestations from Byzantine peers, writes on several devices: closed list of docs/engineering-principles.md
+# § 0). Closes open item N-14 of docs/protocol/inventaire.md and the netsim NI-2 failure of main run 47957365779.
+# Plan: docs/plans/2026-12-08-ni2a-attest-repair.md (rule, code, review); spec, vectors, tests and mutants, timings:
+# docs/plans/drafts/ni2a/ (vectors.md, tests-and-mutants.md, gate-timings.md); model: docs/protocol/tla/CoverageHold.tla
+# (README « CoverageHold »).
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class):
+# - event orders (hold, want, repair, expiry, revocation, caps, phantom heads, history-request): TLA+ CoverageHold, 6 sound
+#   runs, 14 mutants, 8 witnesses (28 verdicts), each mutant caught by its named property; the mutant DropUncovered is
+#   the NI-2 counterexample;
+# - the wire (rule 3): vectors attestwant.json (22: the WantAttest envelope of Annex A.1 (layout published), the carrier of channel 0x04 with its bounds 1 and 64 and refusals for
+#   0 and 65 bytes, a peer without the channel, the limits 64 sent / 128 served / 15 s, the schedule 0-15-30 s, the
+#   history-request every 60 s), a reference automaton written from the spec text (TestAttestWantVectors), the conformance
+#   runner (TestCorpus, no « future: ») and the limits of §16.1 (TestLimitsMatchSpecification);
+# - the webview's hold, want and expiry on fake timers (Vitest, the seven names), each test named for the rule it
+#   proves; the Go side on the bridge and the wiring (the want's carrier, the served cap, the old peer);
+# - real network (PC1b: the block touches sync and device arrival): netsim scenario 6, C2 strict, environment hypotheses only
+#   (seed 20795 five times and seeds 1-3 converge, Bob's webview strips nothing and expires nothing) plus ONE run with the
+#   fault hook that discards Bob's first attestation: red today for the right reason (C2 fails, the hook fired), green once
+#   the repair exists (the lost attestation is pulled back).
+# Every named Go test must report `pass` in `go test -json` (an absent or skipped test is a failure, never a vacuous
+# green); every named Vitest title must be `passed` exactly once in the JSON report (absent, skipped or duplicated fails);
+# every go test runner also requires exit code 0.
+#
+# Added at the gate draft (to review with it), beyond the plan's list: TestAttestWantSentCap (the sending cap had no Go
+# test), the Go and TS mutant catalogues with their killers, the hook of scenario 6 (NETSIM_FAULT, build tag netsimfault,
+# clauses C5 and C6), the vectors of the limits and of the schedule, TestLimitsMatchSpecification as a criterion (the §16.1
+# row changed: 128 served).
+#
+# Red today, for the right reasons: drafts/ni2a/gate-timings.md « Red run ».
+#
+# Caps (rule G-1), measured on the tree of the draft 2026-12-08 (drafts/ni2a/gate-timings.md): lint 60 + pregate 60 + tla
+# (150 + 10) + vectors 60 + go-named 120 + ts-named 90 + go-mutants 240 + ts-mutants (20 + 20 + 200) + regression
+# (200 + 90 + 45 + 90) + netsim (60 + 60 + 120 + 360 + 240 + 10) = gate.py's own sum, below the 45 min of max_minutes. Caps are
+# ceilings; the measured or estimated total is in gate-timings.md.
+raw_results = ["gates/NI2a/*", "docs/plans/2026-12-08-ni2a-attest-repair.md", "docs/plans/drafts/ni2a/*",
+               "docs/autonomous-decisions.md", "gates/guard-overrides.json"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env: NETSIM_FAULT and INKWELL_NETSIM_FAULT_FILE declared, CLAUDE.md, catalogues, inventory,
+# arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 60 mise run pregate'''
+
+[[criteria]]
+# The model of the block, without the verdict cache: the 6 sound runs hold (Honest, Lossy, Phantom, Revoke, Cap with
+# liveness; All, invariants only), the 14 mutants and 8 witnesses are each caught by the property named (tla-check.sh checks
+# the name in TLC's « Invariant|Temporal property X is violated »). The verdict lines must be exactly the 28 listed (each
+# present, none twice, no other ✓ or ✗ line), so that a selector matching nothing, or a run added or lost, is never a green.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/NI2a
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^NI2a' timeout -k 10 150 ./scripts/tla-check.sh 2>&1 | tee gates/NI2a/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import sys
+log = open("gates/NI2a/tla.log").read()
+want = [f"✓ NI2a{n}: no error (exhaustive, liveness checked)" for n in ("Honest", "Lossy", "Phantom", "Revoke", "Cap")]
+want.append("✓ NI2aAll: no error (exhaustive, invariants)")
+for m, p in (("DropUncovered", "Converges"), ("NoWant", "RepairedInTime"), ("ReleaseEarly", "NoUncovered"),
+             ("NoExpiry", "NoWantLoop"), ("NoExpiryLive", "HoldEnds"), ("ServeUncapped", "ServeCapped"),
+             ("WantUncapped", "WantCapped"), ("OutOfOrder", "PairOrder"), ("HoldUnbounded", "HoldBounded"),
+             ("RevokeLeavesHold", "RevokedNotHeld"), ("NoRejudge", "JudgedAtOnce"), ("NoHistoryRequest", "Converges"),
+             ("HistoryUncapped", "HistoryCapped"), ("EqualCaps", "HonestServed"),
+             ("WitnessHold", "NoHeld"), ("WitnessWant", "NoWantSent"), ("WitnessRepair", "NoRepair"),
+             ("WitnessExpiry", "NoExpired"), ("WitnessRevoke", "NoRevokeRefused"), ("WitnessCapDefer", "NoCapDefer"),
+             ("WitnessOverflow", "NoOverflow"), ("WitnessHistory", "NoHistoryRequest")):
+    want.append(f"✓ NI2a{m}: violation detected ({p})")
+got = [l for l in log.splitlines() if l.startswith(("✓ ", "✗ "))]
+bad = [] if len(want) == 28 else [f"{len(want)} verdicts listed, want 28"]
+bad += [f"missing {w!r}" for w in want if w not in got]
+bad += [f"{got.count(w)} times {w!r}" for w in want if got.count(w) > 1]
+bad += [f"unexpected {l!r}" for l in got if l not in want]
+bad += [] if len(got) == 28 else [f"{len(got)} verdict lines, want 28"]
+sys.exit(f"NI2a tla: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The vectors of protocol/vectors/attestwant.json (drafts/ni2a/vectors.md: 9 WantAttest envelope vectors (Annex A.1 kind 18,
+# webview to Go), 7 carrier vectors on channel 0x04, 6 scripts of the limits and of the schedule), proposed, scope transport, enforced at step 3; the generator reproduces the committed
+# corpus (the file is generated by protocol/cmd/vectors/attestwant.go); the independent reference automaton
+# (TestAttestWantVectors, written from the spec text) and the conformance runner (TestCorpus, no « future: ») pass every
+# vector; the limits of §16.1 are the constants of the protocol module (TestLimitsMatchSpecification: 64 sent, 128 served,
+# 30 s, history-request 60 s) and the vectors' context says the same; spec §8.7 carries the carrier paragraph of the plan.
+id = "vectors"
+command = '''set -eu
+mkdir -p gates/NI2a
+timeout -k 10 60 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys
+bad = []
+ids = ["aw-bridge-want", "aw-bridge-want-doc-1", "aw-bridge-want-doc-64", "aw-bridge-want-doc-empty", "aw-bridge-want-doc-65",
+       "aw-bridge-want-no-payload", "aw-bridge-want-truncated", "aw-bridge-want-trailing", "aw-bridge-want-no-peer",
+       "aw-carrier-doc", "aw-carrier-doc-1", "aw-carrier-doc-64", "aw-carrier-doc-empty", "aw-carrier-doc-65",
+       "aw-carrier-no-channel", "aw-carrier-old-peer", "aw-sent-cap-64", "aw-served-cap-128", "aw-served-twice-sent",
+       "aw-want-schedule", "aw-history-request-repeats", "aw-history-request-once-per-60s"]
+vs = json.load(open("protocol/vectors/attestwant.json"))["vectors"]
+if [v["id"] for v in vs] != ids:
+    bad.append(f"vector ids {[v['id'] for v in vs]}, want {ids}")
+for v in vs:
+    scope = "" if v.get("decoder") == "bridge_want_attest" else "transport"
+    if (v.get("status"), v.get("scope", ""), v.get("enforce")) != ("proposed", scope, "step-3"):
+        bad.append(f"{v['id']}: {v.get('status')}/{v.get('scope')}/{v.get('enforce')}")
+    if v.get("decoder") == "attest_want_limits":
+        c = v.get("context", {})
+        if (c.get("sent_cap"), c.get("served_cap"), c.get("period_ms"), c.get("hold_ms"), c.get("history_ms")) != (64, 128, 15000, 30000, 60000):
+            bad.append(f"{v['id']}: limits {c}")
+    elif v.get("decoder") not in ("attest_want_carrier", "bridge_want_attest"):
+        bad.append(f"{v['id']}: decoder {v.get('decoder')}")
+carrier = {v["id"]: v for v in vs if v.get("decoder") == "attest_want_carrier"}
+sizes = {"aw-carrier-doc": 28, "aw-carrier-doc-1": 1, "aw-carrier-doc-64": 64, "aw-carrier-doc-empty": 0, "aw-carrier-doc-65": 65}
+for i, n in sizes.items():
+    h = carrier.get(i, {}).get("input_hex", "")
+    if not h.startswith("04") or len(h) != 2 + 2 * n:
+        bad.append(f"{i}: input is not channel 0x04 plus {n} bytes")
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+if "| 18 | WantAttest | webview → Go | `doc str16 (1–64)` (`attestwant.json#aw-bridge-want*`)" not in spec:
+    bad.append("spec Annex A.1 does not publish the layout of envelope 18 (WantAttest)")
+if "ATTEST_WANT(doc) voyage sur le flux sync existant" not in spec or "canal 0x04" not in spec.split("ATTEST_WANT(doc) voyage sur le flux sync existant", 1)[-1][:400]:
+    bad.append("spec §8.7 does not say that, until session 2.0, ATTEST_WANT(doc) rides channel 0x04 of the sync stream")
+heavy = str(pathlib.Path("scripts/heavy.sh").resolve())
+names = ["TestAttestWantVectors", "TestGenerateMatchesCommittedCorpus", "TestCorpus", "TestLimitsMatchSpecification"]
+r = subprocess.run([heavy, "go", "test", "-json", "-count=1", "-timeout=100s", "-run", "^(" + "|".join(names) + ")$",
+                    ".", "./cmd/vectors/", "./conformance/"], cwd="protocol", capture_output=True, text=True)
+pathlib.Path("gates/NI2a/vectors.json").write_text(r.stdout)
+ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+passed = {(e["Package"].rsplit("/", 1)[-1], e["Test"]) for e in ev if e.get("Action") == "pass" and "Test" in e}
+for pkg, t in (("protocol", "TestLimitsMatchSpecification"), ("vectors", "TestAttestWantVectors"),
+               ("vectors", "TestGenerateMatchesCommittedCorpus"), ("conformance", "TestCorpus")):
+    if (pkg, t) not in passed:
+        bad.append(f"{pkg} {t} did not pass")
+for i in ids:
+    for pkg, t in (("vectors", f"TestAttestWantVectors/{i}"), ("conformance", f"TestCorpus/attestwant.json/{i}")):
+        if (pkg, t) not in passed:
+            bad.append(f"{pkg} {t} did not pass")
+future = sorted({e["Test"] for e in ev if e.get("Action") == "output" and "future:" in e.get("Output", "")
+                 and e.get("Test", "").startswith("TestCorpus/attestwant.json/")})
+if future:
+    bad.append(f"TestCorpus does not require {future}")
+if r.returncode != 0:
+    bad.append(f"go test exited {r.returncode}: " + r.stderr[-1500:])
+sys.exit(f"NI2a vectors: {bad[:25]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named Go tests (drafts/ni2a/tests-and-mutants.md §1, rule of each in brackets), race detector, twice, internal/app (the
+# wiring, the bridge and the loopback transport it drives; a fake webview stands for the webview's repo):
+#   TestAttestWantAnswersHeldAttestations (§6.2: a want for doc is answered, on the attest channel, with every attestation
+#     the node keeps for that document and no other; the held attestations of a peer not yet active are the ones answered)
+#   TestAttestWantServedCap (§16.1: 128 wants served per peer per 15 s, the 129th ignored, served again a period later;
+#     served = 2 x sent, a Byzantine flood is bounded)
+#   TestAttestWantSentCap (added: 64 wants sent per peer per 15 s, the 65th deferred to the next period, never lost)
+#   TestAttestWantIgnoredByOldPeer (§1.4.2, §8.7 carrier: a want sent to a peer without channel 0x04 is dropped by the mux,
+#     the peer is not sanctioned, the session stays up, nothing is answered)
+#   TestHistoryRequestCarriedToDeliveringPeer (§5.5 rule H, ADR 0011: the cadence belongs to the webview; Go only carries:
+#     a history-request the webview sends for a peer reaches that peer, the one that delivered the message, as the opaque
+#     bytes it was, and no other peer, in order with the repo frames of that peer)
+id = "go-named"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import json, subprocess, sys
+tests = ["TestAttestWantAnswersHeldAttestations", "TestAttestWantServedCap", "TestAttestWantSentCap",
+         "TestAttestWantIgnoredByOldPeer", "TestHistoryRequestCarriedToDeliveringPeer"]
+bad = []
+out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-race", "-count=2", "-timeout=100s",
+                      "-run", "^(" + "|".join(tests) + ")$", "./internal/app"], capture_output=True, text=True)
+ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+for t in tests:
+    acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+    if acts.count("pass") != 2:
+        bad.append(f"./internal/app {t}: {acts or 'absent'}")
+if out.returncode != 0:
+    bad.append(f"go test exited {out.returncode}: " + out.stderr[-1500:])
+print("\n".join(bad) or "all named tests pass twice", flush=True)
+sys.exit(1 if bad else 0)
+PY'''
+
+[[criteria]]
+# The seven Vitest tests (the plan's six, and the history-request cadence), on fake timers (frontend/src/net/attest-hold.test.ts; the title is the key, as in
+# UX1-0b's frontend criterion), from one JSON report of the whole frontend/src/net directory: each title `passed` exactly once
+# (absent, skipped, pending, todo or duplicated fails), and no test of the directory failed:
+#   uncovered change waits and lands on its attestation (§9.4.3)        hold, re-judged at each attestation received
+#   want at hold then every 15 s, ≤64/15 s (§6.2)                       the want's schedule and its cap
+#   expiry refuses at 30 s, counted, history-request sent               rule H, §9.4 step 3, §16.1
+#   hold bounds 4/doc 8 MiB (AH-3)                                      the hold's bounds
+#   phantom head refused, no loop                                       a Byzantine head: one refusal, no endless want
+#   revocation refuses held changes at once                             review point 1, same step
+#   expired uncovered change sends history-request, repeated every 60 s until answered
+#                                                                       rule H, ADR 0011: the cadence lives in the webview
+id = "ts-named"
+command = '''set -eu
+mkdir -p .task/ni2a
+rm -f .task/ni2a/vitest.json
+cd frontend
+rc=0
+timeout -k 10 90 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/net --reporter=json --outputFile=../.task/ni2a/vitest.json || rc=$?
+cd ..
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["uncovered change waits and lands on its attestation (§9.4.3)",
+        "want at hold then every 15 s, ≤64/15 s (§6.2)",
+        "expiry refuses at 30 s, counted, history-request sent",
+        "hold bounds 4/doc 8 MiB (AH-3)",
+        "phantom head refused, no loop",
+        "revocation refuses held changes at once",
+        "expired uncovered change sends history-request, repeated every 60 s until answered"]
+report = pathlib.Path(".task/ni2a/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+rows = [(a["title"], a["status"]) for f in r["testResults"] for a in f["assertionResults"]]
+bad = {}
+for n in need:
+    st = [s for t, s in rows if t == n]
+    if st != ["passed"]:
+        bad[n] = st or "absent"
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"NI2a ts-named: exit {sys.argv[1]}, titles {bad}, failed {failed[:20]}")
+PY'''
+
+[[criteria]]
+# Go mutants of internal/app/ni2a.mutants.toml (format of internal/transport/p2p/pq1d2c5.mutants.toml; anchors written by the
+# implementer on the final code, reviewed by Opus before this gate runs), each killed by EVERY test named for it failing in
+# its own `go test -json` events (a build failure or a timeout is no catch). One copy of the repository (root-level ignores
+# only, so internal/sidecar/bin stays: MUT2).
+#   G1 the served cap equals the sent cap (64 instead of 128)               -> TestAttestWantServedCap
+#   G2 no served cap: every want is answered                                 -> TestAttestWantServedCap
+#   G3 no sending cap: every due want is sent                                -> TestAttestWantSentCap
+#   G4 the want is not sent (AttestWant returns at once)                     -> TestAttestWantSentCap,
+#                                                                               TestAttestWantAnswersHeldAttestations
+#   G5 the answer carries the attestations of every document, not doc's      -> TestAttestWantAnswersHeldAttestations
+#   G6 a frame of an unknown channel sanctions the peer (the old peer)       -> TestAttestWantIgnoredByOldPeer
+#   G7 a history-request is carried to the first active peer, not the one    -> TestHistoryRequestCarriedToDeliveringPeer
+#      the webview names
+#   G8 a history-request frame is not carried (dropped in the bridge)        -> TestHistoryRequestCarriedToDeliveringPeer
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/ni2a
+timeout -k 10 240 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+A = lambda test: (".", "./internal/app", test, 90, False)
+want = {"G1": [A("TestAttestWantServedCap")], "G2": [A("TestAttestWantServedCap")], "G3": [A("TestAttestWantSentCap")],
+        "G4": [A("TestAttestWantSentCap"), A("TestAttestWantAnswersHeldAttestations")],
+        "G5": [A("TestAttestWantAnswersHeldAttestations")], "G6": [A("TestAttestWantIgnoredByOldPeer")],
+        "G7": [A("TestHistoryRequestCarriedToDeliveringPeer")], "G8": [A("TestHistoryRequestCarriedToDeliveringPeer")]}
+path = pathlib.Path("internal/app/ni2a.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+ids = [m.get("id", "") for m in cat]
+bad = [] if sorted(ids) == sorted(want) and len(ids) == len(set(ids)) else [f"catalogue ids {ids}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+here = pathlib.Path(".").resolve()
+def ignore(d, names):
+    d = pathlib.Path(d).resolve()
+    if d == here:
+        return {n for n in names if n in (".git", "node_modules", ".task", "bin", "gates")}
+    if d == here / "frontend":
+        return {n for n in names if n != "src"}
+    if d == here / "frontend" / "src":
+        return {n for n in names if n != "i18n"}
+    return {n for n in names if n in (".git", "node_modules")}
+with tempfile.TemporaryDirectory(dir=".task/ni2a") as tmp:
+    root = pathlib.Path(tmp).resolve() / "repo"
+    shutil.copytree(".", root, symlinks=True, ignore=ignore)
+    for m in cat:
+        if m.get("id") not in want:
+            continue
+        f = m.get("file", "")
+        src = pathlib.Path(f)
+        if not (f.endswith(".go") and not f.endswith("_test.go") and src.is_file() and f.startswith("internal/app/")):
+            bad.append(f"{m['id']}: file {f!r} is not an existing non-test .go file of internal/app")
+            continue
+        text = src.read_text()
+        if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+            continue
+        target = root / f
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        try:
+            for cwd, pkg, test, cap, race in want[m["id"]]:
+                args = ["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1"] + (["-race"] if race else [])
+                out = subprocess.run(args + ["-run", f"^{test}$", pkg], cwd=root / cwd, capture_output=True, text=True).stdout
+                ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+                if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+                    print(f"{m['id']} killed by {test}", flush=True)
+                elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+                    bad.append(f"{m['id']}: {test} did not run (the package does not build, or the test is absent)")
+                else:
+                    bad.append(f"{m['id']} survived {test}")
+        finally:
+            target.write_text(text)
+sys.exit(f"NI2a go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# TypeScript mutants (scripts/netsim/mutants.toml, block NI2a, kind vitest, written with the code): each names the exact title
+# of the test that must fail (`name`), so another test failing in the file is no catch (scripts/netsim/mutants.py, block EX0):
+#   NA1 hold reverted to drop: an uncovered change is stripped at once        -> uncovered change waits and lands on its
+#                                                                                attestation (§9.4.3)
+#   NA2 no re-judgement when an attestation arrives (waits for the expiry)    -> uncovered change waits and lands on its
+#                                                                                attestation (§9.4.3)
+#   NA3 want skipped at the hold                                              -> want at hold then every 15 s, ≤64/15 s (§6.2)
+#   NA4 want caps removed (every due want sent)                               -> want at hold then every 15 s, ≤64/15 s (§6.2)
+#   NA5 hold bounds removed (4 per document, 8 MiB)                           -> hold bounds 4/doc 8 MiB (AH-3)
+#   NA6 no history-request at the expiry                                      -> expiry refuses at 30 s, counted,
+#                                                                                history-request sent
+#   NA7 no 30 s expiry (the hold waits for ever)                              -> expiry refuses at 30 s, counted,
+#                                                                                history-request sent
+#   NA8 a refused phantom head is held again and wanted for ever              -> phantom head refused, no loop
+#   NA9 a revocation leaves the held changes until the expiry                 -> revocation refuses held changes at once
+#   NA10 the history-request is sent once, never repeated                      -> expired uncovered change sends
+#                                                                                history-request, repeated every 60 s
+#                                                                                until answered
+#   NA11 the history-request has no 60 s bound (sent at every expiry)          -> the same title
+id = "ts-mutants"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "NI2a"}
+T = {"NA1": "uncovered change waits and lands on its attestation (§9.4.3)", "NA2": "uncovered change waits and lands on its attestation (§9.4.3)",
+     "NA3": "want at hold then every 15 s, ≤64/15 s (§6.2)", "NA4": "want at hold then every 15 s, ≤64/15 s (§6.2)",
+     "NA5": "hold bounds 4/doc 8 MiB (AH-3)",
+     "NA6": "expiry refuses at 30 s, counted, history-request sent", "NA7": "expiry refuses at 30 s, counted, history-request sent",
+     "NA8": "phantom head refused, no loop", "NA9": "revocation refuses held changes at once",
+     "NA10": "expired uncovered change sends history-request, repeated every 60 s until answered",
+     "NA11": "expired uncovered change sends history-request, repeated every 60 s until answered"}
+bad = [] if sorted(ms) == sorted(T) else [f"catalogue ids {sorted(ms)}, want {sorted(T)}"]
+for mid, name in T.items():
+    m = ms.get(mid, {})
+    if m.get("kind") != "vitest" or m.get("retired") or not m.get("test", "").startswith("frontend/src/net/") or m.get("name") != name:
+        bad.append(mid)
+sys.exit(f"NI2a ts-mutants: entries missing or wrong: {bad}" if bad else 0)
+PY
+timeout -k 10 20 python3 -I scripts/netsim/mutants.py --check
+timeout -k 10 200 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py NI2a NA1 NA2 NA3 NA4 NA5 NA6 NA7 NA8 NA9 NA10 NA11'''
+
+[[criteria]]
+# No regression in what the block touches and its consumers: the application and its wiring (internal/app), the bridge
+# (internal/bridge), the mux whose unknown channel the old peer relies on (internal/transport/mux), then the whole protocol
+# module (vectors, conformance, limits; rule G-2, the spec gains the carrier and the 128), Biome on the frontend files the
+# block touches, and the other frontend consumers of the net layer (src/workspace, packages/protocol, whose conformance runs
+# the corpus without the scope transport).
+id = "regression"
+command = '''set -eu
+timeout -k 10 200 ./scripts/heavy.sh go test -count=1 -timeout=190s ./internal/app/... ./internal/bridge/... ./internal/transport/mux/...
+(cd protocol && timeout -k 10 90 ../scripts/heavy.sh go test -count=1 -timeout=80s ./...)
+files=$( (git diff --name-only --diff-filter=d "$(git merge-base HEAD main)" -- frontend; git ls-files --others --exclude-standard -- frontend) | sort -u | grep -E '\.(ts|js|svelte|css|json)$' | sed 's|^frontend/||' || true)
+cd frontend
+if [ -n "$files" ]; then timeout -k 10 45 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check $files; fi
+timeout -k 10 90 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace packages/protocol'''
+
+[[criteria]]
+# The network, scenario 6 (NI-2, 25 s blackout during a 100 000-character paste), C2 strict (Bob has the whole paste within
+# 35 s of the restore), PC1b. Three invocations of run.sh, each exclusive, each followed by a copy of its results (run.sh
+# empties .task/netsim at every start):
+#   hook   NETSIM_FAULT=drop-first-attest, NETSIM_BIN_DIR = a server built with -tags netsimfault: scenario 6 arms the file
+#          of Bob's instance just before the paste; the next attestation Bob receives (the one that covers the paste) is
+#          discarded. FIRST, so that today's code fails here and stops the gate early (red for the right reason: C2 fails
+#          and C6 says the hook fired). Once the repair exists the same loss is pulled back: C2 passes.
+#   seed 20795 five times (NETSIM_REPEAT=5: runs 6-s20795-r1..r5, each repeat drawing netem's chains from seed + 100 (k - 1))
+#   seeds 1, 2, 3
+# Required of every one of the 9 runs: every clause pass (C1 not torn down, C2 strict, C3 tokens, SI1, C4 anti-vacuity, C5
+# Bob's webview: zero uncovered changes removed (Coverage.stats.removed, read from window.__inkwellCoverageStats of the
+# instrumented build), zero « sync message dropped » and zero « coverage expired » in its console, and for the hook run C6 the hook
+# fired), none known-failure, expect strict. The hook is declared in .env.reference (NETSIM_FAULT, INKWELL_NETSIM_FAULT_FILE).
+id = "netsim"
+command = '''set -eu
+grep -q 'NETSIM_FAULT' scripts/netsim/run.sh || { echo "netsim: scripts/netsim/run.sh has no NETSIM_FAULT hook"; exit 1; }
+test -f internal/app/netsimfault_on.go || { echo "netsim: internal/app/netsimfault_on.go (the hook) is absent"; exit 1; }
+rm -rf .task/ni2a/netsim
+mkdir -p .task/ni2a/netsim .task/ni2a/bin-fault
+timeout -k 10 60 ./scripts/heavy.sh mise run e2e:build
+timeout -k 10 60 ./scripts/heavy.sh go build -tags server,netsimfault -o .task/ni2a/bin-fault/inkwell-server ./cmd/inkwell
+cp bin/inkwell-relay .task/ni2a/bin-fault/inkwell-relay
+save() { rm -rf ".task/ni2a/netsim/$1"; cp -r .task/netsim/results ".task/ni2a/netsim/$1"; }
+report() { timeout -k 5 10 python3 -I - "$@" <<'PY'
+import json, pathlib, sys
+root, check = pathlib.Path(".task/ni2a/netsim"), "--check" in sys.argv
+runs = [("hook", "6-s20795")] + [("repeat", f"6-s20795-r{k}") for k in range(1, 6)] + [("seeds", f"6-s{s}") for s in (1, 2, 3)]
+need = ["C1", "C2", "C3", "SI1", "C4", "C5"]
+bad = []
+for d, run in runs:
+    f = root / d / f"{run}.json"
+    if not f.is_file():
+        if check:
+            bad.append(f"{d}/{run}: no result file")
+        continue
+    r = json.loads(f.read_text())
+    cl = {c["id"]: c for c in r.get("clauses", [])}
+    print(f"{d}/{run}: " + "; ".join(f"{i} {c['status']} ({c['measured'][:70]})" for i, c in cl.items()), flush=True)
+    want = need + (["C6"] if d == "hook" else [])
+    if sorted(cl) != sorted(want):
+        bad.append(f"{run}: clauses {sorted(cl)}, want {sorted(want)}")
+    bad += [f"{run}: {i} is {c['status']}" for i, c in cl.items() if c["status"] != "pass"]
+    if r.get("expect") != "strict":
+        bad.append(f"{run}: expect {r.get('expect')}, want strict")
+sys.exit(f"NI2a netsim: {bad}" if check and bad else 0)
+PY
+}
+rc=0
+NETSIM_FAULT=drop-first-attest NETSIM_BIN_DIR="$PWD/.task/ni2a/bin-fault" NETSIM_SCENARIOS=6 NETSIM_SEEDS=20795 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 120 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh || rc=$?
+save hook
+test "$rc" = 0 || { echo "netsim: the hook run failed (exit $rc)"; report || true; exit 1; }
+NETSIM_SCENARIOS=6 NETSIM_SEEDS=20795 NETSIM_REPEAT=5 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 360 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh
+save repeat
+NETSIM_SCENARIOS=6 NETSIM_SEEDS="1 2 3" NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 240 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh
+save seeds
+report --check'''
+

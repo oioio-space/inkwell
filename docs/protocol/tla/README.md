@@ -287,6 +287,145 @@ java -cp tla2tools.jar tlc2.TLC -workers 2 -config AdmissionHold.cfg AdmissionHo
 java -cp tla2tools.jar tlc2.TLC -workers 2 -config mutants/AdmissionHoldDirectDeliver.cfg mutants/AdmissionHoldMutants
 ```
 
+## CoverageHold (block NI2a, an uncovered change waits and its attestation is pulled)
+
+Defect (netsim NI-2, `main` run 47957365779; plan `docs/plans/2026-12-08-ni2a-attest-repair.md`; open item N-14 of
+`docs/protocol/inventaire.md`): after a 25 s blackout during a large paste, the receiver's webview stripped the
+sender's resent paste as uncovered (`coverage.ts`, `Coverage.filter`; 66 « sync message dropped »). Attestations are
+pushed once with no delivery feedback and the Go side can lose one silently (`deliver` while the session restarts,
+`w.held` cleared on `PeerDown`, `onAttest` while the peer is not up, `Verify` before the list holds the signer);
+Automerge never resends a change it has sent (`sync.rs`: changes are filtered by `sent_hashes`, cleared only by a reset
+or a peer that reports empty heads; « assumes a reliable in-order stream »,
+[automerge `sync.rs`](https://github.com/automerge/automerge/blob/main/rust/automerge/src/sync.rs)). The texts never
+converge.
+
+Rule (spec §9.4 step 3, §6.2 « Réconciliation », rule H of §5.5; the plan's text for §8.7, its review point 1, and the
+two changes the model forced, below): an uncovered change waits in the hold of AH-3 (4 per (peer, document), 8 MiB,
+order AH-4), re-judged at each attestation received; `ATTEST_WANT(doc)` goes to the peer that delivered it at the hold
+and every 15 s; at most 64 wants per peer per 15 s sent and 128 served; at 30 s the wait ends in a refusal (covered
+changes delivered, the rest stripped), the refusal is noted, and a `history-request` goes to the peer that delivered
+the message, again every 60 s until it answers; a revocation refuses at once, in the same step, the held changes only
+the revoked signer could cover.
+
+`CoverageHold.tla` is a sibling of `AdmissionHold.tla`, not an extension, so that AdmissionHold's runs, state counts and
+cached verdicts stay unchanged (the scope loading, the readiness and the indicator are its subject). It models `A`, an
+honest writer that sends the receiver `B` its own changes and relays one change of a second writer `W` with `W`'s
+attestation (§6.2 « Avant les données »: the attestations of the heads it sends and relays, not yet pushed to `B`,
+precede the sync message on the stream); `Z`, a Byzantine member that sends phantom heads (changes no writer ever
+attests) and floods `B` with `ATTEST_WANT`; and `B`. `A`'s sync state is `sent_hashes`: a sync message carries every
+change not yet sent and none again, except after an AH-3 overflow (the peer is reset, the Go side pushes no
+attestation again) or a `history-request`. `A` answers a `history-request` at once with every change outside `B`'s
+heads, preceded by the attestations that cover it, as one page that is also the terminal page (§9.6: a page always
+answers, even empty); its sync state starts again from `B`'s heads. `Lose` drops, on the Go side, a pushed or answered
+attestation, a want or a `history-request`, bounded (a history page rides REPO, whose loss is rule L's, RepoGen).
+Coverage (§9.4.3): a change is covered when a non-revoked signer attested it or a descendant; each signer's changes form
+a chain and the chains of `A` and `W` are concurrent (worst case: an attestation of `A` never covers `W`'s change).
+Time follows Lamport's discrete timers
+([Real Time is Really Simple](https://lamport.azurewebsites.net/pubs/charme2005.pdf);
+[modelling time, TLA+ wiki](https://docs.tlapl.us/learning:faq:modeling_time)): `TickB` ends one 15 s period of `B`
+(each held message ages one step, a want is due again for every pair still waiting, `B`'s caps refill, the 60 s
+history-request bound counts down by one; age 2 is the 30 s expiry), `TickA` one period of `A` (its serving cap
+refills); equal periods with an arbitrary offset, so the two ticks alternate. Upper bound on an honest round trip:
+`TickB` waits until both honest streams are empty and every sendable want and history-request has gone (frames are
+lost by `Lose`, never late). A message's period count is a lower bound on its real age, so the model gives a held
+message at most as many wants as the code (two) and never more time: conservative for convergence.
+
+Fairness: weak on sending, receiving, wanting, the history-request and both ticks; edits, relays, losses, `Z`'s frames
+and revocations are bounded and unfair, so the losses eventually stop. Weak fairness is the honest assumption and is
+enough: each of these steps, once enabled, stays enabled until taken, and only a loss can disable a delivery, which
+finitely many losses do finitely often. Strong fairness would be needed only for a fair-lossy link with unbounded
+losses (a delivery enabled infinitely often, disabled by a loss infinitely often).
+
+Abstracted, with the reason: the byte bound of the hold (8 MiB, its floor and the per-peer count are AdmissionHold's,
+same queue); the attestation store's eviction beyond 256 heads (§6.2 « Garde »: a covering head is always kept); the
+pending attestations of a signer not yet in the list (a loss until the list catches up, which `Lose` covers); `Z`'s
+own attestations (a forged one fails `Verify`; a replayed valid one only covers real heads); the answer `B` sends `Z`
+(`Z`'s side is outside the model); the cooldown of an AH-3 reset (AdmissionHold); cross-signer ancestry (concurrent
+chains, the worst case for coverage); the paging of a long history (one page, §9.6 covers the rest); rule H's
+fallback to another member (one honest holder, `A`).
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `NoUncovered` | §9.4 step 3 | no change reaches `B`'s `Repo` before an attestation covers it |
+| `HoldBounded` | §9.4 step 3, AH-3 | at most `HoldPerDoc` held messages per (peer, document) (bytes: AdmissionHold) |
+| `WantCapped` | §6.2 « Réconciliation » | `B` sends at most `WantCap` wants per peer per period |
+| `ServeCapped` | §6.2 « Réconciliation » | a node serves at most `ServeCap` wants per peer per period, whatever a Byzantine peer sends |
+| `HonestServed` | §6.2, §16.1 (served = 2 × sent) | a want of an honest requester within its own cap is never ignored by the server |
+| `RepairedInTime` | §6.2 (« une attestation perdue revient en au plus 15 s + un aller-retour ») | a message of `A` reaches the expiry only after three losses (the attestation and the answers to both wants), while `A`'s documents held at once stay within two periods of wants |
+| `NoWantLoop` | §6.2, §9.4 step 3, rule H | a held message is wanted at the hold and once 15 s later, never more: a phantom head never loops |
+| `HistoryCapped` | rule H, §16.1 (« refus notés ») | at most one `history-request` per (peer, document) per 60 s: a phantom head costs a bounded rate of requests |
+| `RevokedNotHeld` | §6.2 (revocation), plan review point 1 | no held change waits on a revoked signer: the revocation refuses it in the same step |
+| `PairOrder` | AH-4 | no newer message of a (peer, document) pair is delivered while an older one is held |
+| `JudgedAtOnce` | §6.2 « Réconciliation » (re-judged at each attestation) | the oldest held message of a pair is never one that could already be released |
+| `Converges` (fairness above) | §9.4 step 3, §6.2, rule H, N-14 | with `A` honest and answering, not revoked, and finitely many losses, `B` ends up holding every change `A` holds |
+| `HoldEnds` (fairness above) | §9.4 step 3, rule H | every wait ends; a phantom head's ends in a refusal at 30 s |
+
+Constants common to the configurations: `MaxEdits 2` (`Phantom`, `Revoke`, `Cap`: 1), `QMax 3`, `WantCap 1`,
+`ServeCap 2` (served = 2 × sent, §16.1).
+
+| Configuration (run) | Result (TLC 2 workers) |
+|---|---|
+| `CoverageHoldHonest.cfg` (`NI2aHonest`): honest `A`, a relay, `MaxLoss 2`, `HoldPerDoc 2` | **exhaustive, no error**: 11 251 states, 5 108 distinct, depth 22, 2 s, liveness included |
+| `CoverageHoldLossy.cfg` (`NI2aLossy`): Honest with `MaxLoss 5`: the change expires, the history-request (lost too) is repeated until answered | **exhaustive, no error**: 122 552 states, 53 046 distinct, depth 50, 10 s, liveness included |
+| `CoverageHoldPhantom.cfg` (`NI2aPhantom`): `MaxPhantom 2`, `MaxByzWant 3`, `MaxLoss 1`, `HoldPerDoc 1` | **exhaustive, no error**: 126 177 states, 37 500 distinct, depth 33, 10 s, liveness included |
+| `CoverageHoldRevoke.cfg` (`NI2aRevoke`): `MaxRevoke 1` (of `A`, `W` or `Z`), a relay, a phantom, `MaxLoss 1` | **exhaustive, no error**: 52 486 states, 18 265 distinct, depth 28, 5 s, liveness included |
+| `CoverageHoldCap.cfg` (`NI2aCap`): two documents, `MaxLoss 2`, `HoldPerDoc 1`: the want cap binds | **exhaustive, no error**: 1 042 states, 501 distinct, depth 18, 1 s, liveness included |
+| `CoverageHoldAll.cfg` (`NI2aAll`): every event at once on one document (`MaxEdits 2`, a relay, `MaxLoss 2`, a phantom, a want of `Z`, a revocation), invariants only | **exhaustive, no error**: 5 148 780 states, 1 391 976 distinct, depth 38, 34 s (with liveness, checked once by hand: 1 391 976 distinct, no error, 6 min 49 s) |
+
+Mutants (`mutants/CoverageHoldMutants.tla`, each config overrides one definition of the sound model, anchor = the
+override line in the config; the sound module is never edited; each uses the constants of the configuration named,
+with the changes listed). Witnesses use the sound definitions and name an invariant the sound model must violate
+(anti-vacuity).
+
+| Mutant (run `NI2a…`) | Config | Anchor (config line) | Broken rule | Caught by (TLC) |
+|---|---|---|---|---|
+| `DropUncovered` | Honest, `MaxLoss 1`, `MaxRelay 0` | `Holds <- DropsInstead` | today's code: an uncovered change stripped at once (no wait, so no expiry and no history-request); one lost attestation, no resend (`sent_hashes`): the NI-2 counterexample | `Converges`, 10-state lasso (edit, send, the attestation lost, the change stripped, then nothing), 58 distinct, 1 s |
+| `NoWant` | Honest, `MaxLoss 1` | `WantOn <- NoWantOn` | a hold without a want: one lost attestation waits until the expiry (rule H still converges, a minute later) | `RepairedInTime`, 8-state trace, 1 s |
+| `ReleaseEarly` | Honest | `Releasable <- ReleaseAny` | a held message released before it is covered | `NoUncovered`, 8-state trace, 1 s |
+| `NoExpiry` | Phantom | `Expired <- NeverExpired` | no 30 s expiry: a phantom head is wanted every 15 s for ever | `NoWantLoop`, 9-state trace, 1 s |
+| `NoExpiryLive` | Phantom, `NoWantLoop` left out | `Expired <- NeverExpired` | the same: the phantom head waits for ever | `HoldEnds`, 14-state lasso, 8 604 distinct, 3 s |
+| `ServeUncapped` | Phantom | `ServeOK <- ServeAlways` | every want served: `Z`'s flood | `ServeCapped`, 7-state trace, 1 s |
+| `WantUncapped` | Cap | `WantOK <- WantAlways` | every due want sent | `WantCapped`, 11-state trace, 1 s |
+| `OutOfOrder` | Honest | `QueueBehind <- NeverBehind` | AH-4 broken: `W`'s covered change delivered past `A`'s older held one | `PairOrder`, 9-state trace, 1 s |
+| `HoldUnbounded` | Phantom | `Fits <- AlwaysFits` | no bound | `HoldBounded`, 5-state trace, 1 s |
+| `RevokeLeavesHold` | Revoke | `RevokeRefuses <- KeepsHold` | revocation leaves the hold until the expiry (review point 1) | `RevokedNotHeld`, 4-state trace (a phantom held, `Z` revoked, still held), 1 s |
+| `NoRejudge` | Honest | `RejudgeOnAttest <- NoRejudgeOnAttest` | an attestation kept, the hold judged only at the next period | `JudgedAtOnce`, 8-state trace, 1 s |
+| `NoHistoryRequest` | Lossy | `HistoryOnExpiry <- NoHistoryOnExpiry` | an expiry sends no history-request: past three losses in one wait the change is never sent again | `Converges`, 19-state lasso, 11 451 distinct, 3 s |
+| `HistoryUncapped` | Phantom | `HreqOK <- HreqAlways` | a history-request at every expiry, whatever the last one's age | `HistoryCapped`, 8-state trace, 1 s |
+| `EqualCaps` | Honest | `ServeOK <- ServeAtWantCap` | served = sent (64 and 64): the server's period overlaps two of the requester's, an honest want is ignored | `HonestServed`, 11-state trace (the second want falls in the server's same period), 1 s |
+| `WitnessHold` | Honest | `NoHeld` | witness: an honest change waits in the hold | violated, 5-state trace |
+| `WitnessWant` | Honest | `NoWantSent` | witness: an `ATTEST_WANT` is sent | violated, 6-state trace |
+| `WitnessRepair` | Honest | `NoRepair` | witness: a held message released once its want is answered | violated, 8-state trace |
+| `WitnessExpiry` | Phantom | `NoExpired` | witness: a phantom head refused at 30 s | violated, 6-state trace |
+| `WitnessRevoke` | Revoke | `NoRevokeRefused` | witness: a revocation refuses a held change at once | violated, 4-state trace |
+| `WitnessCapDefer` | Cap | `NoCapDefer` | witness: a due want waits for the cap | violated, 10-state trace |
+| `WitnessOverflow` | Phantom | `NoOverflow` | witness: the hold bound reached, the overflow path taken | violated, 5-state trace |
+| `WitnessHistory` | Lossy | `NoHistoryRequest` | witness: an expiry sends a history-request | violated, 13-state trace |
+
+Two rule changes came from the model (decided for NI2a, 2026-12-08):
+
+- **Rule H's trigger for « uncovered »** (first draft: residual `ResidualThreeLosses`, `Converges` violated). Three
+  losses within one wait (the pushed attestation and the answers to both wants) let the hold expire, and nothing
+  brought the change back: `A`'s `sent_hashes` holds it, and rule H sent `history-request` only « quand la cause peut
+  avoir disparu (nouvelle attestation … reçue) », which never happens when the missing thing is the lost attestation.
+  The same holds for more uncovered documents per peer than two periods of wants (2 × 64) can reach before they
+  expire. Now an expiry notes the refusal and sends a `history-request` to the peer that delivered the message. One
+  request was not enough: the model found the request itself lost and nothing left to repeat it (five losses,
+  `Converges` violated); the request is repeated every 60 s while the refusal stays noted, until that peer answers
+  (a page, terminal or not). Toward a peer that never answers (`Z`), that is one request per minute per document,
+  the cost rule H already states.
+- **Served = 2 × sent** (first draft: residual `ResidualEqualCaps`). With fixed periods of equal length on each node and
+  an arbitrary offset, the server's 15 s period overlaps two of the requester's, so an honest requester can send it
+  twice its cap in one of its periods; with « 64 sent, 64 served » the excess is ignored, and two losses (the
+  attestation, one answer) already reached the expiry. With rule H's history-request this no longer breaks
+  convergence, only timeliness (`RepairedInTime` with `HonestServed` left out is violated too); `AttestWantServedPerPeriod`
+  = 2 × `AttestWantSentPerPeriod` (128 against 64) closes it.
+
+```
+java -cp tla2tools.jar tlc2.TLC -workers 2 -config CoverageHoldLossy.cfg CoverageHold
+java -cp tla2tools.jar tlc2.TLC -workers 2 -config mutants/CoverageHoldNoHistoryRequest.cfg mutants/CoverageHoldMutants
+```
+
 ## WriteBudget (block WB, sync/1 write budget)
 
 **Superseded by SendPath** (design W38, RC6): this model has no transport window and no reverse path, so the
