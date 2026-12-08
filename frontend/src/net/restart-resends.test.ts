@@ -11,10 +11,13 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { until } from "./testkit";
 
-// NI2b: does a restart of a peer's sync session (peer-disconnected then peer-candidate, as
+// NI2br: does a restart of a peer's sync session (peer-disconnected then peer-candidate, as
 // WailsNetworkAdapter does on PeerDown/PeerUp) make the SENDER resend changes the receiver never got?
 // Pinned automerge-repo 2.5.6: DocSynchronizer.beginSync round-trips the sync state through
 // encodeSyncState/decodeSyncState (DocSynchronizer.js:192), which keeps only sharedHeads.
+// These two tests run BARE automerge-repo, with no WailsNetworkAdapter: a sender restart resends, a receiver-only
+// restart does not. The protocol's handshake is what restarts the sender when the receiver restarts (rule P-18,
+// spec §9.3): receiver-restart.test.ts proves it on the real adapters.
 
 interface Doc {
   n: number[];
@@ -99,8 +102,8 @@ const carrying = (m: Message[]) =>
       A.decodeSyncMessage(x.data as Uint8Array).changes.length > 0,
   );
 
-describe("NI2b: restart of a sync session resends dropped changes", () => {
-  it("SENDER restarts the receiver's session: dropped changes are resent, B does nothing", async () => {
+describe("NI2br: bare automerge-repo (no handshake) and the restart of a sync session", () => {
+  it("bare automerge-repo: a sender restart resends the dropped changes", async () => {
     const { a, b, ha, hb } = await pair();
     a.dropOut = true;
     ha.change((d) => d.n.push(1));
@@ -121,7 +124,7 @@ describe("NI2b: restart of a sync session resends dropped changes", () => {
     void b;
   });
 
-  it("RECEIVER restarts its own session: A does NOT resend (B stays behind)", async () => {
+  it("bare automerge-repo: a receiver-only restart resends nothing (the protocol's arrive is what restarts the sender)", async () => {
     const { a, b, ha, hb } = await pair();
     a.dropOut = true;
     ha.change((d) => d.n.push(1));

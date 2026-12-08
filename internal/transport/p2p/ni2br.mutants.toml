@@ -1,0 +1,110 @@
+# NI2br Go mutants: each replacement is one realistic compiling defect for the named rule of P-18 (docs/protocol/tla/NoSilentLoss.tla;
+# gates/NI2br.toml, criterion go-mutants, lists the tests that must kill each).
+
+[[mutant]]
+id = "R1"
+rule = "P-18: an accepted stream lost with its connection is taken for a clean end"
+file = "internal/transport/p2p/inbound.go"
+anchor = '''case syncack.ReadEOF, syncack.ReadOK, syncack.ReadNodeClosed:
+		return false'''
+replacement = '''case syncack.ReadEOF, syncack.ReadOK, syncack.ReadNodeClosed, syncack.ReadConnLost:
+		return false'''
+
+[[mutant]]
+id = "R2"
+rule = "P-18: an accepted stream reset, by either end, is taken for a clean end"
+file = "internal/transport/p2p/inbound.go"
+anchor = '''case syncack.ReadEOF, syncack.ReadOK, syncack.ReadNodeClosed:
+		return false'''
+replacement = '''case syncack.ReadEOF, syncack.ReadOK, syncack.ReadNodeClosed, syncack.ReadReset:
+		return false'''
+
+[[mutant]]
+id = "R3"
+rule = "P-18: a stream that ends while waiting its turn restarts nothing (only the delivering one does)"
+file = "internal/transport/p2p/inbound.go"
+anchor = '''if end == syncack.ReadOK {
+		end = n.deliver(ctx, l, s, ps, prefix)
+	}'''
+replacement = '''if end != syncack.ReadOK {
+		return
+	}
+	end = n.deliver(ctx, l, s, ps, prefix)'''
+
+[[mutant]]
+id = "R4"
+rule = "P-18: R-E3's drop of the peer's queued frames restarts nothing"
+file = "internal/transport/p2p/scope.go"
+anchor = '''lost = append(lost, c.RemotePeer())'''
+replacement = '''_ = c'''
+
+[[mutant]]
+id = "R5"
+rule = "P-18: an own restart resets its replaced stream instead of closing it with a FIN"
+file = "internal/transport/p2p/stream.go"
+anchor = '''_ = s.Close() // flushes what was written, as the retiring path does'''
+replacement = '''_ = s.Reset()'''
+
+[[mutant]]
+id = "R6"
+rule = "P-18: a FIN at a frame boundary is taken for a loss (a ping-pong of restarts)"
+file = "internal/transport/p2p/inbound.go"
+anchor = '''case syncack.ReadEOF, syncack.ReadOK, syncack.ReadNodeClosed:
+		return false'''
+replacement = '''case syncack.ReadOK, syncack.ReadNodeClosed:
+		return false'''
+
+[[mutant]]
+id = "R7"
+rule = "P-18: the restart's window never closes: no PeerUp after the new stream's ACK"
+file = "internal/transport/p2p/stream.go"
+anchor = '''announced := !ps.up'''
+replacement = '''announced := !ps.up && ps.downs == 0'''
+
+[[mutant]]
+id = "R8"
+rule = "P-18 (design 1): the readers stop during the restart's window, until the new ACK"
+file = "internal/transport/p2p/inbound.go"
+anchor = '''
+		cost = 0
+		payload, err := frame.ReadReserve(src, transport.MaxFrame, reserve)'''
+replacement = '''
+		cost = 0
+		for {
+			n.mu.Lock()
+			up := ps.up
+			n.mu.Unlock()
+			if up || ctx.Err() != nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		payload, err := frame.ReadReserve(src, transport.MaxFrame, reserve)'''
+
+[[mutant]]
+id = "R9"
+rule = "P-18: receiver-driven restarts bypass OB-6's pace"
+file = "internal/transport/p2p/inbound.go"
+anchor = '''n.resyncPeer(p)'''
+replacement = '''
+	n.mu.Lock()
+	ps := n.peers[p]
+	var out network.Stream
+	if ps != nil {
+		out = ps.out
+	}
+	n.mu.Unlock()
+	if out != nil {
+		n.retireOut(ps, out)
+	}'''
+
+[[mutant]]
+id = "R10"
+rule = "Annex A: the wiring drops a PeerDown that its PeerUp follows"
+file = "internal/app/wiring.go"
+anchor = '''		if (e.Kind == bridge.PeerUp || e.Kind == bridge.Message) && !(*Wiring)(p).isActive(e.Peer) {'''
+replacement = '''
+		if e.Kind == bridge.PeerDown && len(p.out) > 0 {
+			continue
+		}
+		if (e.Kind == bridge.PeerUp || e.Kind == bridge.Message) && !(*Wiring)(p).isActive(e.Peer) {'''

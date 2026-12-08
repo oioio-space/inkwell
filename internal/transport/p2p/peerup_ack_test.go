@@ -52,11 +52,18 @@ func (nn *natNet) rawHost(t *testing.T, keySeed, endSeed byte) host.Host {
 // rawHostWith is rawHost with extra libp2p options.
 func (nn *natNet) rawHostWith(t *testing.T, keySeed, endSeed byte, extra ...libp2p.Option) host.Host {
 	t.Helper()
+	return nn.rawHostOn(t, keySeed, nn.newEnd(endSeed, true), extra...)
+}
+
+// rawHostOn is a raw host with the identity of keySeed on the simulated end, with extra libp2p options: it does not
+// dial or serve anything but the link proof.
+func (nn *natNet) rawHostOn(t *testing.T, keySeed byte, end *natEnd, extra ...libp2p.Option) host.Host {
+	t.Helper()
 	priv, err := p2pcrypto.UnmarshalEd25519PrivateKey(key(keySeed))
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := libp2p.New(append(append(nn.simOptions(nn.newEnd(endSeed, true)), libp2p.Identity(priv), libp2p.DisableRelay(), p2p.LinkMuxer()), extra...)...)
+	h, err := libp2p.New(append(append(nn.simOptions(end), libp2p.Identity(priv), libp2p.DisableRelay(), p2p.LinkMuxer()), extra...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

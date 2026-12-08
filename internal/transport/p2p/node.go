@@ -1152,7 +1152,12 @@ func (n *Node) forgetAddrs(id peer.ID) {
 // moment (it is being replaced), the next opening announces the peer down, then up.
 func (n *Node) Resync(who transport.PeerID) bool {
 	id, ok := parseID(who)
-	if !ok || id == n.h.ID() {
+	return ok && n.resyncPeer(id)
+}
+
+// resyncPeer is Resync for a peer known by its ID.
+func (n *Node) resyncPeer(id peer.ID) bool {
+	if id == n.h.ID() {
 		return false
 	}
 	n.mu.Lock()

@@ -260,8 +260,11 @@ func (n *Node) Expect(who transport.PeerID, e linkproof.Expect) {
 	}
 	closed, kept := n.judgeLocked(p, old, e)
 	n.lpMu.Unlock()
-	n.dropQueuedLocked(closed)
+	lost := n.dropQueuedLocked(closed)
 	n.mu.Unlock()
+	for _, p := range lost { // rule P-18: the receiver restarts its own session with a peer whose frames it dropped
+		n.restartPeer(p)
+	}
 	if len(closed) > 0 {
 		n.log.Info("p2p: link not proven: the expectation for the peer changed", "closed", len(closed))
 	}
@@ -323,10 +326,17 @@ func (n *Node) connsLocked(p peer.ID) []network.Conn {
 }
 
 // dropQueuedLocked drops the frames that the closed connections queued for the application and not yet delivered: a
-// connection the rule closed is not heard from again. The caller holds mu.
-func (n *Node) dropQueuedLocked(closed []network.Conn) {
+// connection the rule closed is not heard from again. It returns the peers whose sync frames it dropped, whom the
+// caller asks to restart (rule P-18) once it holds no lock; the bulk lane is outside that rule, its requester repairs
+// (spec §8.1). The caller holds mu.
+func (n *Node) dropQueuedLocked(closed []network.Conn) (lost []peer.ID) {
 	if len(closed) == 0 {
-		return
+		return nil
+	}
+	for _, c := range closed {
+		if slices.ContainsFunc(n.queue, func(it queued) bool { return it.conn == c }) {
+			lost = append(lost, c.RemotePeer())
+		}
 	}
 	drop := func(q []queued, budget *frame.Budget) []queued {
 		return slices.DeleteFunc(q, func(it queued) bool {
@@ -341,6 +351,8 @@ func (n *Node) dropQueuedLocked(closed []network.Conn) {
 	if n.bulk != nil {
 		n.bulk.queue = drop(n.bulk.queue, n.bulk.budget)
 	}
+	slices.Sort(lost)
+	return slices.Compact(lost)
 }
 
 // offerOpenings offers the connections kept by a change what the peer's status now allows (rule R-E4): the opening

@@ -2647,7 +2647,7 @@ qui manque au pair. Une trame peut se perdre ; elle NE DOIT PAS se perdre en sil
 pair (`Resync`, règle L, cadencé et regroupé comme OB-6, §16.3) : `PeerDown`, son flux sortant fermé en écriture (FIN,
 jamais réinitialisé) et remplacé, puis `PeerUp` après l'accusé du nouveau flux (§8.7.4). Sa webview envoie alors
 `arrive`, et l'autre côté, qui avait le pair annoncé, termine son époque avant de répondre `welcome` (§9.3) : la
-poignée de main fait redémarrer l'autre côté, sans aucun octet de plus sur le fil. Pertes et côté qui les voit :
+poignée de main fait redémarrer l'autre côté, sans aucun octet de plus sur le fil. Un redémarrage demandé alors que le flux à remplacer est déjà perdu (la perte de sa connexion l'a vidé ou remplacé entre-temps, ou aucun flux n'est ouvert) reste dû : la prochaine ouverture annonce `PeerDown` puis `PeerUp`, jamais rien. Pertes et côté qui les voit :
 - *Receveur Y.* Y DOIT redémarrer quand un flux de session de X qu'il a accepté se termine autrement que par une FIN à
   une limite de trame, qu'il attende son tour ou livre ses trames : réinitialisé par X ou par Y lui-même, perdu avec sa
   connexion (même si une autre vit, dont la fermeture d'une connexion supplantée, P-15, et la fin non lue d'un flux que
@@ -2795,6 +2795,10 @@ s'entend donc après ce remplacement.
 | mis en file | trames jetées par R-E3 (§8.8.10) | Y redémarre sa session avec X s'il reste connecté |
 | en livraison | trame lue alors que X n'est pas annoncé chez Y | trame jetée ; la période se termine par le `PeerUp` de Y, dont l'`arrive` termine l'époque de X |
 | en attente de son tour | 60 s (ordre abandonné) | rien : aucune trame jetée |
+
+Un successeur accusé qu'X écarte avant de l'installer (la session d'X a changé pendant son ouverture) se termine par une
+FIN, jamais par une réinitialisation : rien n'y a été écrit, et Y lirait une réinitialisation comme une perte (deuxième
+ligne) et redémarrerait sa session pour rien.
 
 Deux ouvertures croisées sont indépendantes : chaque côté accuse le flux de l'autre sans attendre
 (8.7.3). Redémarrage d'une connexion : tout recommence sur la nouvelle, aucune mémoire d'accusé.

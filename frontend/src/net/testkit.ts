@@ -1,5 +1,6 @@
 import { type Message, type PeerId, Repo } from "@automerge/automerge-repo";
 import { type CBORValue, encodeCBOR } from "@inkwell/protocol";
+import { vi } from "vitest";
 import type { Handshake } from "./admission";
 import type { SimNet } from "./simnet";
 import { WailsNetworkAdapter } from "./WailsNetworkAdapter";
@@ -105,6 +106,23 @@ export function inventedIds(count: number, message: Record<string, unknown>) {
 }
 
 /** Polls `cond` every few milliseconds; throws `what` if it is still false after `ms`. */
+/**
+ * Waits for `cond` on the fake clock: each poll moves it on by `stepMs`, so a wait of the adapter (the 20 s arrive
+ * budget, the 30 s cooldown of AH-3) elapses without being waited out. `ms` bounds the virtual time, as `until`
+ * bounds the real one. Needs `vi.useFakeTimers`.
+ */
+export async function untilFake(
+  cond: () => boolean,
+  ms: number,
+  what: string,
+  stepMs = 20,
+): Promise<void> {
+  for (let spent = 0; !cond(); spent += stepMs) {
+    if (spent >= ms) throw new Error(what);
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+}
+
 export async function until(cond: () => boolean, ms = 5000, what = "timed out"): Promise<void> {
   const deadline = Date.now() + ms;
   while (!cond()) {

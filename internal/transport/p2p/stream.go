@@ -423,6 +423,12 @@ func (n *Node) lostOut(ps *peerState, s network.Stream, refused, resync, preferC
 	n.mu.Lock()
 	if ps.out != s {
 		_, retiring := ps.retiring[s]
+		// s is stale: the connection's loss replaced or emptied the peer's current stream after the restart was
+		// claimed. The restart is still owed, as for a peer with no stream (Resync, rule OB-5): the next opening
+		// announces it, never nothing.
+		if resync && !n.closed && (ps.connected || ps.opening) {
+			ps.resyncOwed = true
+		}
 		n.mu.Unlock()
 		if !retiring {
 			_ = s.Reset()
@@ -825,7 +831,7 @@ func negotiate(ctx context.Context, s network.Stream, pid protocol.ID) error {
 }
 
 // swapOut replaces old with its acknowledged successor s. If old was lost
-// while s opened, discard s so it cannot replace a stream that arrived later.
+// while s opened, discard s (closed, never reset: it carries nothing) so it cannot replace a stream that arrived later.
 func (n *Node) swapOut(ps *peerState, old, s network.Stream) bool {
 	select {
 	case ps.wsem <- struct{}{}:
@@ -838,7 +844,9 @@ func (n *Node) swapOut(ps *peerState, old, s network.Stream) bool {
 	n.mu.Lock()
 	if n.closed || !ps.connected || ps.out != old {
 		n.mu.Unlock()
-		_ = s.Reset()
+		// Nothing was written on s: it ends with a FIN, which the receiver reads as a stream that lost nothing. A
+		// reset would be read as a loss and make it restart its session (P-18, spec §8.7.5).
+		_ = s.Close()
 		return false
 	}
 	ps.out = s

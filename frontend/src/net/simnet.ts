@@ -135,6 +135,16 @@ export class SimNet {
   }
 
   /**
+   * Go restarts `peer`'s own session with `other` (Node.Resync, rule P-18): the webview of `peer` alone sees
+   * PeerDown, then PeerUp; the link and the webview of `other` are untouched.
+   */
+  restartSession(peer: string, other: string): void {
+    const socket = this.#sockets.get(peer);
+    socket?.deliver(Kind.PeerDown, other);
+    socket?.deliver(Kind.PeerUp, other);
+  }
+
+  /**
    * An admin, `by`, removes `peer` from the project. Everyone `by` is connected to
    * learns it at once, the others when they meet someone who knows. The removed
    * device is cut off from those who know, and believes it is a writer until it

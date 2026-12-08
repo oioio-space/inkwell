@@ -2,7 +2,7 @@
 import { next as A } from "@automerge/automerge";
 import type { DocHandle, DocumentId, Message, PeerId } from "@automerge/automerge-repo";
 import { encodeCBOR } from "@inkwell/protocol";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOLD_PER_DOC } from "./admission";
 import {
   decodeEnvelope,
@@ -13,7 +13,7 @@ import {
   Kind,
 } from "./envelope";
 import { rng, SimNet } from "./simnet";
-import { Kit, peerMessage, type TestPeer, until } from "./testkit";
+import { Kit, peerMessage, type TestPeer, until, untilFake } from "./testkit";
 import { type SocketLike, WailsNetworkAdapter } from "./WailsNetworkAdapter";
 
 type Doc = { text: string };
@@ -70,6 +70,11 @@ function refusedUncovered(...peers: TestPeer[]): boolean {
 }
 
 describe("un lecteur forge une modification", () => {
+  // The clock is fake but keeps running with the real one, so the network and `until` work as
+  // before; only the long waits below jump (method rule 16: a wait of 30 s is not waited out).
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 });
+  });
   for (const seed of SEEDS) {
     it(`est retirée, et les honnêtes convergent — seed ${seed}`, async () => {
       const net = new SimNet(seed);
@@ -119,19 +124,21 @@ describe("un lecteur forge une modification", () => {
       await until(() => refusedUncovered(a, b), 5_000, "the forged change was not refused");
       // The reader does get the honest work, and its own edits stay its own.
       // Reconnect bursts now wait for the persistent 20-second arrival budget.
-      await until(
+      await untilFake(
         () => text(hr).replaceAll("X", "") === text(ha),
         60_000,
         "reader did not catch up",
+        250,
       );
       // Ephemeral messages of a reader are not changes: they pass.
-      await until(
+      await untilFake(
         () => {
           hr.broadcast({ __presence: { type: "update", channel: "anchor", value: String(seed) } }); // sent again until the peers are back
           return cursors.length > 0;
         },
         60_000,
         "ephemeral message from the reader lost",
+        250,
       );
     });
   }

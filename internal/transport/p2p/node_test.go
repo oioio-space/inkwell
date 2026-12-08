@@ -398,8 +398,10 @@ func TestIdleTimeoutPeerDown(t *testing.T) {
 }
 
 // TestSendCanceledMidFrame abandons a large frame half way: the stream is then
-// in an unknown state, so it is replaced without any PeerDown or PeerUp, and
-// the receiver never sees the truncated frame.
+// in an unknown state, so it is replaced without any PeerDown or PeerUp at the
+// sender, and the receiver never sees the truncated frame. The receiver saw an
+// acknowledged stream reset, a loss: it restarts its own session once (rule
+// P-18, spec §8.7.5), then delivers what the replacement stream carries.
 func TestSendCanceledMidFrame(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSimNet(t)
@@ -413,6 +415,8 @@ func TestSendCanceledMidFrame(t *testing.T) {
 		if err := a.Send(ctx, b.Local(), make([]byte, 32<<20)); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Send(32 MiB, 100 ms) = %v, want DeadlineExceeded", err)
 		}
+		expectEvent(t, b, transport.PeerDown, a.Local())
+		expectEvent(t, b, transport.PeerUp, a.Local())
 		if err := a.Send(t.Context(), b.Local(), []byte("after")); err != nil {
 			t.Fatalf("Send after cancel: %v", err)
 		}

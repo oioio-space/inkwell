@@ -406,13 +406,32 @@ func TestSyncOrder(t *testing.T) {
 			within(t, 10*time.Second, func() bool { return sc.b.BusyRefusals() >= 1 },
 				pu1bOver+": the reopen on the circuit was never refused for capacity (or was given a third place)")
 			close(release)
+			// A side that saw the loss of the direct connection's streams restarted its own session (P-18): its PeerDown
+			// came, and its PeerUp comes with the ACK b's handler held until now. A Send between the two is refused as
+			// an unknown peer (the peer is not announced), and the layer above never sends before the PeerUp: wait until
+			// a holds b announced.
+			within(t, 10*time.Second, func() bool { return slices.Contains(sc.a.Peers(), sc.b.Local()) },
+				pu1bLost+": a's session with b was not announced again after the release")
 			for range 10 {
 				sc.send(t)
 				time.Sleep(50 * time.Millisecond)
 			}
 			time.Sleep(5 * time.Second)
-			if evs := append(sc.ra.others(), sc.rb.others()...); len(evs) > 0 {
-				t.Fatalf("%s: events %v", pu1bLost, evs)
+			// Whoever saw the loss restarted its own session once (P-18, spec §8.7.5): a PeerDown, then a PeerUp. The
+			// other side, which read only clean ends (b's retired stream ends with a FIN), stays up: the webview's
+			// handshake, not run here, restarts it. At least one side saw the loss.
+			restarted := 0
+			for name, r := range map[string]*recorder{"a": sc.ra, "b": sc.rb} {
+				switch evs := r.others(); {
+				case len(evs) == 0:
+				case len(evs) == 2 && evs[0].Kind == transport.PeerDown && evs[1].Kind == transport.PeerUp:
+					restarted++
+				default:
+					t.Fatalf("%s: %s saw %v, want nothing or one restart: a PeerDown, then a PeerUp", pu1bLost, name, evs)
+				}
+			}
+			if restarted == 0 {
+				t.Fatalf("%s: neither side restarted its session after the direct connection's streams were lost", pu1bLost)
 			}
 			got := sc.rb.of(transport.Message, sc.a.Local())
 			for i := 1; i < len(got); i++ {

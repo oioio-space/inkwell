@@ -637,3 +637,13 @@ func (n *Node) probeRuns(c network.Conn, inbound bool) bool {
 	}
 	return r.Probes()
 }
+
+// DiscardSuccessor hands swapOut the acknowledged stream s as the successor of a stream that is no longer the peer's
+// current one: the branch that discards s (the session moved on while s opened). It reports swapOut's answer.
+func (n *Node) DiscardSuccessor(who transport.PeerID, s network.Stream) bool {
+	id, _ := parseID(who)
+	n.mu.Lock()
+	ps := n.peers[id]
+	n.mu.Unlock()
+	return n.swapOut(ps, nil, s)
+}

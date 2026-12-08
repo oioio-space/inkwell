@@ -235,6 +235,29 @@ func (sc *laneScene) noSessionChange(t *testing.T, what string) {
 	}
 }
 
+// headResets is the number of restarts the reset of the head stream owes on lane: one on the sync lane (P-18), none on
+// the bulk lane, whose requester repairs.
+func headResets(lane string) int {
+	if lane == "sync" {
+		return 1
+	}
+	return 0
+}
+
+// sessionRestarts fails unless b restarted its session with the raw opener exactly n times, and kept a connection: on
+// the sync lane, a stream reset after its ACK (a head reset by its peer) is a loss that restarts the receiver's own
+// session once (P-18, spec §8.7.5), and the stream's truncated tail adds no second; the bulk lane owes none.
+func (sc *laneScene) sessionRestarts(t *testing.T, n int, what string) {
+	t.Helper()
+	if n > 0 {
+		within(t, time.Second, func() bool { _, downs := events(sc.ev, sc.peer()); return downs >= n }, what+": the session was not restarted")
+	}
+	ups, downs := events(sc.ev, sc.peer())
+	if evs := sc.ev.others(); ups != n || downs != n || len(evs) != 2*n || len(sc.raw.Network().ConnsToPeer(sc.bID)) == 0 {
+		t.Errorf("%s: %d PeerUp and %d PeerDown (events %v), want %d restart(s), and a connection", what, ups, downs, evs, n)
+	}
+}
+
 // holdAck returns an option holding, in its ACK write, the first inbound stream of lane, and the channels on which
 // the held stream is handed and released.
 func holdAck(lane string) (func(*p2p.Options), <-chan network.Stream, chan struct{}) {
@@ -370,7 +393,7 @@ func TestInboundLifecycle(t *testing.T) {
 						within(t, time.Second, func() bool { return len(sc.msgs()) == 1 && sc.places() == 0 },
 							pu1cLost+": the kept stream's whole frame was not delivered at its turn, or it kept its place")
 						inOrder(t, sc.msgs(), [][]byte{{'k'}}, "kept/at_turn")
-						sc.noSessionChange(t, "a kept stream's truncated tail")
+						sc.sessionRestarts(t, headResets(sc.lane), "a kept stream's truncated tail")
 					case "conn_lost":
 						sc.end(kind, s)
 						within(t, upWait+time.Second, func() bool { return sc.places() == 0 }, pu1cKept+": the kept stream outlived its connection")
@@ -747,7 +770,7 @@ func TestInboundLifecycle(t *testing.T) {
 					within(t, time.Second, func() bool { return len(sc.msgs()) == 2 && sc.places() == 0 },
 						pu1cLost+": the whole frames before a truncated tail were not delivered, or the stream kept its place")
 					inOrder(t, sc.msgs(), [][]byte{{'a'}, {'b'}}, "valid_prefix_then_truncated")
-					sc.noSessionChange(t, "a truncated tail")
+					sc.sessionRestarts(t, headResets(sc.lane), "a truncated tail")
 				})
 			})
 		}

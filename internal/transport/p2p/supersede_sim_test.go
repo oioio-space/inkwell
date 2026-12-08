@@ -286,8 +286,10 @@ func crashRestartScene(t *testing.T, nn *natNet, crossed bool) {
 		t.Errorf("P-15 frames held: a->b delivered at %v, b->a at %v after the new circuit (zero: not by T_vie + 2 s); a: %s",
 			sinceOrZero(f.ab, t0), sinceOrZero(f.ba, t0), a.UpgradeDebug(b2.Local()))
 	}
-	if da, db := ea.count(transport.PeerDown, b2.Local(), crashed), eb.count(transport.PeerDown, a.Local(), crashed); da+db > 0 {
-		t.Errorf("P-15 frames held: PeerDown after the crash, a for b %d (at %v), b for a %d (at %v), want none",
+	// a's stream of the dead circuit is lost while the new circuit lives: a restarts its own session once (P-18, spec
+	// §8.7.5), the only PeerDown allowed; the new process has no session to lose.
+	if da, db := ea.count(transport.PeerDown, b2.Local(), crashed), eb.count(transport.PeerDown, a.Local(), crashed); da > 1 || db > 0 {
+		t.Errorf("P-15 frames held: PeerDown after the crash, a for b %d (at %v), b for a %d (at %v), want at most a's one restart and none for b",
 			da, sinceOrZero(ea.firstAfter(transport.PeerDown, b2.Local(), crashed), t0), db, sinceOrZero(eb.firstAfter(transport.PeerDown, a.Local(), crashed), t0))
 	}
 	if k := rounds.onAny(old, crashed); k > 0 {
@@ -409,11 +411,17 @@ func fallbackScene(t *testing.T, nn *natNet) {
 		t.Errorf("P-15 fallback closed: the dead circuit was closed before any newer connection's ACK (held %v); a: %s",
 			ack.Sub(t0), a.UpgradeDebug(b2.Local()))
 	}
+	if down := ea.count(transport.PeerDown, b2.Local(), crashed); down > 0 {
+		t.Errorf("P-15 fallback closed: a announced %d PeerDown for b while the newer connection awaited its ACK", down)
+	}
 	close(release)
 	if !closedBy(ghost, time.Now().Add(time.Second)) {
 		t.Errorf("P-15 dead connection kept: the dead circuit is open 1 s after the newer connections' ACKs; a: %s", a.UpgradeDebug(b2.Local()))
 	}
-	if down := ea.count(transport.PeerDown, b2.Local(), crashed); down > 0 {
-		t.Errorf("P-15 fallback closed: a announced %d PeerDown for b while the newer connection awaited its ACK", down)
+	// The stream lost with the closed circuit, while the newer connections live, is a loss: a restarts its own
+	// session once (P-18, spec §8.7.5), the only PeerDown allowed.
+	time.Sleep(time.Second)
+	if down := ea.count(transport.PeerDown, b2.Local(), crashed); down > 1 {
+		t.Errorf("P-18: a announced %d PeerDown for b after the dead circuit closed, want at most its one restart", down)
 	}
 }

@@ -3344,6 +3344,11 @@
       "id": "7fb67444748cd7cce511abc2780ab0aaa30270acc5df4063646764d39438e46e",
       "reason": "mise.toml: timeout expression removed or rewritten: run = [\"cd scripts/perf && ../heavy.sh; TM1 adds the metrics task and lists scripts/metrics_test.py and scripts/metrics_hooks_test.py in test:py; no timeout is changed (the finding is the test:py run list rewritten around two added paths)",
       "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "2e5022f9c8c0d8740b3e15510c458f5d886e707e7055dd4e483d8d0e4e57fa69",
+      "reason": "scripts/netsim/mutants.toml MC10: the mutant's before-text follows Node.await, which now returns the read's end instead of a bool (return nil, nil, syncack.ReadReset) so the receiver can restart on a loss (P-18); the SetReadDeadline timeout expression itself is unchanged.",
+      "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
     }
   ]
 }

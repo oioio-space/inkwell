@@ -118,7 +118,9 @@ export class WailsNetworkAdapter extends NetworkAdapter {
     this.#opts.onDrop?.(reason);
   }
   #coverage = new Coverage();
-  #admission = new Admission(() => Date.now(), Math.random().toString(36).slice(2, 15));
+  // The arrive budget and the cooldowns count on the monotonic clock (§9.3): a wall clock stepped back would
+  // leave their tokens negative, and every `arrive` of the peer waiting.
+  #admission = new Admission(() => performance.now(), Math.random().toString(36).slice(2, 15));
   /** Per (peer, document) that waits for its coverage: when the next ATTEST_WANT is due (spec §6.2). */
   #wants = new Map<string, Want>();
   /** Rule H's noted refusals, until the peer answers: the history-request is repeated every 60 s. */
@@ -642,6 +644,11 @@ export class WailsNetworkAdapter extends NetworkAdapter {
     );
   }
 
+  /**
+   * Retries the `arrive` the budget refused, once its token is back (§9.3). The retry is re-armed
+   * while the `arrive` is kept: a timer that fires a hair before its token is back (the clock is
+   * coarsened) must not forget it.
+   */
   #schedulePending(from: PeerId): void {
     if (this.#pendingTimers.has(from)) return;
     this.#pendingTimers.set(
@@ -650,21 +657,26 @@ export class WailsNetworkAdapter extends NetworkAdapter {
         this.#pendingTimers.delete(from);
         const hs = this.#admission.pending(from) as Handshake | undefined;
         if (hs) this.#acceptHandshake(from, hs);
+        else if (this.#admission.kept(from)) this.#schedulePending(from);
       }, 20000),
     );
   }
 
+  /**
+   * A handshake accepted from `from` ends the epoch of the peer if it was announced: the repo forgets
+   * its sync state (rule P-18, §9.3). That holds for a `welcome` as for an `arrive`, which is the only
+   * one answered (never a `welcome` by a `welcome`, no ping-pong): a `welcome` that comes late, after
+   * the peer's data, reaches a side that holds the peer announced, and the other side's `arrive` dropped
+   * what it held.
+   */
   #acceptHandshake(from: PeerId, hs: Handshake): void {
-    if (hs.type === "welcome" && this.#announced.has(from)) return;
     this.#admission.reset(from);
-    if (hs.type === "arrive") {
-      if (this.#announced.delete(from)) {
-        this.#gone(from);
-        this.#coverage.forgetPeer(from);
-        this.#reattest();
-      }
-      this.#sendHandshake(from, "welcome");
+    if (this.#announced.delete(from)) {
+      this.#gone(from);
+      this.#coverage.forgetPeer(from);
+      this.#reattest();
     }
+    if (hs.type === "arrive") this.#sendHandshake(from, "welcome");
     this.#announce(from, hs);
   }
 

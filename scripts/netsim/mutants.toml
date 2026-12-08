@@ -2133,7 +2133,7 @@ why = "the probe's read deadline left armed into Delivering: it cuts the stream'
 
 [[mutant.edit]]
 file = "internal/transport/p2p/inbound.go"
-before = "\t\t\tif err := s.SetReadDeadline(time.Time{}); err != nil {\n\t\t\t\treturn nil, nil, false\n\t\t\t}\n"
+before = "\t\t\tif err := s.SetReadDeadline(time.Time{}); err != nil {\n\t\t\t\treturn nil, nil, syncack.ReadReset\n\t\t\t}\n"
 after = ""
 
 [[mutant]]
@@ -6328,3 +6328,82 @@ why = "a new refusal asks again at once: the 60 s spacing is lost"
 file = "frontend/src/net/WailsNetworkAdapter.ts"
 before = '''next: Math.max(now, noted?.next ?? now) }'''
 after = '''next: now }'''
+
+[[mutant]]
+id = "NR1"
+block = "NI2br"
+kind = "vitest"
+test = "frontend/src/net/receiver-restart.test.ts"
+name = "a receiver-only restart makes the sender resend through the real adapters (P-18)"
+clause = "§9.3: an arrive accepted from an announced peer ends the epoch (#gone), so the repo sends again"
+why = "an arrive from an announced peer is answered without #gone: the sender's repo keeps its sync state"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''if (this.#announced.delete(from)) {'''
+after = '''if (hs.type === "welcome" && this.#announced.delete(from)) {'''
+
+[[mutant]]
+id = "NR2"
+block = "NI2br"
+kind = "vitest"
+test = "frontend/src/net/receiver-restart.test.ts"
+name = "a late welcome from an announced peer restarts the session: the held change a retried arrive dropped is resent (§9.3)"
+clause = "§9.3: a welcome accepted from an announced peer ends the epoch too"
+why = "a welcome from an announced peer is ignored again (the early return of the code before NI2br)"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''#acceptHandshake(from: PeerId, hs: Handshake): void {'''
+after = '''#acceptHandshake(from: PeerId, hs: Handshake): void {
+    if (hs.type === "welcome" && this.#announced.has(from)) return;'''
+
+[[mutant]]
+id = "NR3"
+block = "NI2br"
+kind = "vitest"
+test = "frontend/src/net/receiver-restart.test.ts"
+name = "a welcome is never answered and an arrive never answered by an arrive (no ping-pong, §9.3)"
+clause = "§9.3: a welcome is never answered (no ping-pong)"
+why = "a welcome is answered by a welcome"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''if (hs.type === "arrive") this.#sendHandshake(from, "welcome");'''
+after = '''this.#sendHandshake(from, "welcome");'''
+
+[[mutant]]
+id = "NR4"
+block = "NI2br"
+kind = "vitest"
+test = "frontend/src/net/receiver-restart.test.ts"
+name = "a kept arrive is retried until accepted, even when no token is back when the timer fires (§9.3)"
+clause = "§9.3: the retry of a kept arrive is re-armed while it is kept"
+why = "the retry is not re-armed: a retry that finds no token forgets the arrive for good (the code before NI2br)"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''else if (this.#admission.kept(from)) this.#schedulePending(from);'''
+after = '''else void 0;'''
+
+[[mutant]]
+id = "NR5"
+block = "NI2br"
+kind = "vitest"
+test = "frontend/src/net/receiver-restart.test.ts"
+name = "the arrive budget runs on a monotonic clock: a wall clock stepped back an hour does not delay the retry (§9.3)"
+clause = "§9.3: the arrive budget and the cooldowns count on the monotonic clock"
+why = "the budget and the cooldowns on the wall clock again (the code before NI2br)"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''new Admission(() => performance.now(),'''
+after = '''new Admission(() => Date.now(),'''
+
+[[mutant]]
+id = "NR6"
+block = "NI2br"
+kind = "vitest"
+test = "frontend/src/net/receiver-restart.test.ts"
+name = "a kept arrive is retried until accepted, even when no token is back when the timer fires (§9.3)"
+clause = "§9.3: an arrive the budget refused is kept for the retry"
+why = "a refused arrive is not kept: there is nothing to retry"
+[[mutant.edit]]
+file = "frontend/src/net/admission.ts"
+before = '''p.pending = hs;'''
+after = '''void hs;'''

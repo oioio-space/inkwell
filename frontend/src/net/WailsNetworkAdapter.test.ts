@@ -84,8 +84,11 @@ describe("WailsNetworkAdapter", () => {
     await b.adapter.whenReady();
     expect(seen).toEqual([]);
     net.link("a", "b");
-    await until(() => seen.length === 1);
-    expect(seen).toEqual(["b"]);
+    await until(() => seen.length >= 1);
+    // The two arrives cross: each side also gets the other's welcome from a peer it announced, which ends
+    // the epoch and announces the peer again (rule P-18, §9.3); the peer is "b" every time.
+    await net.settle();
+    expect(new Set(seen)).toEqual(new Set(["b"]));
   });
 
   it("emits peer-disconnected on PeerDown and re-handshakes on reconnect", async () => {
@@ -96,11 +99,20 @@ describe("WailsNetworkAdapter", () => {
     a.adapter.on("peer-candidate", ({ peerId }) => events.push(`up:${peerId}`));
     a.adapter.on("peer-disconnected", ({ peerId }) => events.push(`down:${peerId}`));
     net.link("a", "b");
-    await until(() => events.length === 1);
+    await until(() => events.length >= 1);
+    await net.settle(); // the crossed arrives' extra epoch (§9.3) is over
+    const first = events.length;
     net.partition("a", "b");
     net.link("a", "b");
-    await until(() => events.length === 3);
-    expect(events).toEqual(["up:b", "down:b", "up:b"]);
+    await until(() => events.length > first + 1);
+    await net.settle();
+    const again = events.slice(first);
+    expect(again[0]).toBe("down:b");
+    expect(again.at(-1)).toBe("up:b");
+    // Every up follows a down: the peer is never announced twice in a row.
+    expect(again.filter((e, i) => e === (i % 2 === 0 ? "down:b" : "up:b")).length).toBe(
+      again.length,
+    );
   });
 
   it("drops malformed frames and spoofed senders without closing", async () => {
@@ -224,9 +236,9 @@ describe("WailsNetworkAdapter", () => {
       }),
     );
     deliver(arrive);
-    deliver(welcome); // the answer to our own arrive: not a restart
+    deliver(welcome); // from an announced peer: it ends the epoch too, unanswered (rule P-18, §9.3)
     deliver(arrive);
-    expect(events).toEqual(["up:alice", "down:alice", "up:alice"]);
+    expect(events).toEqual(["up:alice", "down:alice", "up:alice", "down:alice", "up:alice"]);
   });
 
   it("signs the held heads again when a peer starts over on a link Go never saw go down", async () => {

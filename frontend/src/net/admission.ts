@@ -275,7 +275,7 @@ export class Admission {
 
   #count = 0;
   constructor(
-    private now: () => number = Date.now,
+    private now: () => number = () => performance.now(),
     private sessionId = "admission",
   ) {}
   #peer(id: string): Peer | undefined {
@@ -362,6 +362,10 @@ export class Admission {
     }
     p.pending = undefined;
     return true;
+  }
+  /** Whether an `arrive` the budget refused is still kept for a retry. */
+  kept(id: string): boolean {
+    return this.#peers.get(id)?.pending !== undefined;
   }
   pending(id: string): unknown {
     const p = this.#peers.get(id);
