@@ -3294,6 +3294,56 @@
       "id": "03ff83086edbadf0942352a99405f9b6f2d2d886f6c0f2205d5bd8adb9a55106",
       "reason": "scripts/tla-check.sh: gate dependency changed: NoSilentLoss runs follow the NI2br model (RESTART-era mutants removed, NoSilentLossRearm and the new mutants added, 18 runs pinned by gates/NI2br.toml); still exactly 16 ^InboundLifecycle runs (PU1c) and every new run on shard 1/3 (tla_shards_test passes)",
       "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
+    },
+    {
+      "id": "1b758da2de9f50ab874fd664c43518f493645f93c47a6c7ef226f824a3c45bce",
+      "reason": "scripts/block_done.py: gate dependency changed; TM1 wraps each step of done in a start and end event; steps and outcomes unchanged (scripts/metrics_hooks_test.py)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "8dfd7bb8c7c5e41fe57c4acda2dfb88de58ae42b33432c80fdfb478730e4703b",
+      "reason": "scripts/heavy.sh: gate dependency changed; TM1 writes one heavy event (wait, run, exit code, outcome, cwd) per job from the EXIT trap through scripts/metrics-lib.sh; the command, its exit code and output are unchanged (scripts/metrics_hooks_test.py, gate TM1 heavy-unwritable-store)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "1858c8a2e25db6f892bc0eceef23137eaaa2fb08f565032a9e50302d5f40976d",
+      "reason": "scripts/heavy.sh: gate machinery changed; TM1 writes one heavy event (wait, run, exit code, outcome, cwd) per job from the EXIT trap through scripts/metrics-lib.sh; the command, its exit code and output are unchanged (scripts/metrics_hooks_test.py, gate TM1 heavy-unwritable-store)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "b3db1e3877f32bea47d0c30f386be9c743881fae0648191fa1f52613799b54c2",
+      "reason": "scripts/metrics-lib.sh: gate dependency changed; new file of block TM1 (event hook library)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "38c257b494251330eeb6e5e146d6055f861b1d205ff4e9ab2138b4592fc5b88a",
+      "reason": "scripts/metrics.py: gate dependency changed; new file of block TM1 (collector, store, resolver, report)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "618c6435395c469929407ec6db69b007a7b58bc72ce6fea007c1df59edaeba5f",
+      "reason": "scripts/metrics_hooks_test.py: gate dependency changed; new tests of block TM1 (event hooks)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "7db9ddac2e2ae9c79db5981beb4ad03ccd62f7783a28882668dbb77ef2b9f3e3",
+      "reason": "scripts/metrics_test.py: gate dependency changed; new tests of block TM1 (collectors, store, attribution, report)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "3011459fecbea1fdd355ab38d5c110efdae69b183a6b257d9b84b8fb7c794e0a",
+      "reason": "scripts/qpush.sh: gate dependency changed; TM1 appends a start and an end event and starts the metrics collection detached after each attempt; exit code and output unchanged (scripts/metrics_hooks_test.py)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "ab90f9529044a1ad7f52cdc78db804bb4f1b5474d25702192d3a0b4394f0050f",
+      "reason": "mise.toml: gate dependency changed: mise task test:py; TM1 adds the metrics task and lists scripts/metrics_test.py and scripts/metrics_hooks_test.py in test:py; no timeout is changed (the finding is the test:py run list rewritten around two added paths)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
+    },
+    {
+      "id": "7fb67444748cd7cce511abc2780ab0aaa30270acc5df4063646764d39438e46e",
+      "reason": "mise.toml: timeout expression removed or rewritten: run = [\"cd scripts/perf && ../heavy.sh; TM1 adds the metrics task and lists scripts/metrics_test.py and scripts/metrics_hooks_test.py in test:py; no timeout is changed (the finding is the test:py run list rewritten around two added paths)",
+      "decision": "docs/plans/2026-12-08-tm1-time-metrics.md"
     }
   ]
 }

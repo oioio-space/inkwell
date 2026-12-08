@@ -15,12 +15,16 @@ Order (each step runs on the code the previous steps produced; the slowest comes
 Only the Claude session commits afterwards (CLAUDE.md). Stops at the first failure.
 """
 import argparse
+import contextlib
 import os
 import pathlib
 import re
 import subprocess
 import sys
 import tomllib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import metrics  # noqa: E402  (block TM1: one event per step, never changes the outcome)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MIN_EFFICACY = 95.0
@@ -42,6 +46,18 @@ def stream(cmd, cwd, env):
             print(line, end="", flush=True)
             lines.append(line)
     return proc.returncode, "".join(lines)
+
+
+@contextlib.contextmanager
+def timed(block, step):
+    """Appends a start and an end event (outcome ok or fail) around a step of « done »."""
+    metrics.emit("done", block=block, step=step, phase="start")
+    outcome = "fail"
+    try:
+        yield
+        outcome = "ok"
+    finally:
+        metrics.emit("done", block=block, step=step, phase="end", outcome=outcome)
 
 
 def must(cmd, step, **kw):
@@ -182,17 +198,26 @@ def main():
     ap.add_argument("--skip-gate", action="store_true", help="steps 1-6 and 8 only (fast loop)")
     a = ap.parse_args()
     files = changed_files(a.base)
-    step1_gate_first(a.block, a.base)
-    step2_simplify(a.block, files)
-    preflight(a.block)
-    must("mise run lint && mise run fe:check && mise run lint:env && mise run lint:claude-md", 3)
-    must("mise run formal", 4)
-    must("mise run test && mise run test:py", 5)
-    step6_mutation(a.block, files)
+    with timed(a.block, 1):
+        step1_gate_first(a.block, a.base)
+    with timed(a.block, 2):
+        step2_simplify(a.block, files)
+    with timed(a.block, "preflight"):
+        preflight(a.block)
+    with timed(a.block, 3):
+        must("mise run lint && mise run fe:check && mise run lint:env && mise run lint:claude-md", 3)
+    with timed(a.block, 4):
+        must("mise run formal", 4)
+    with timed(a.block, 5):
+        must("mise run test && mise run test:py", 5)
+    with timed(a.block, 6):
+        step6_mutation(a.block, files)
     if not a.skip_gate:
-        must(f"INKWELL_NATIVE_PERF_RUN=1 mise run gate -- {a.block}", 7)
-    if a.block not in (ROOT / "docs/objectif-en-cours.md").read_text():
-        sys.exit(f"done: step 8: docs/objectif-en-cours.md does not mention {a.block}")
+        with timed(a.block, 7):
+            must(f"INKWELL_NATIVE_PERF_RUN=1 mise run gate -- {a.block}", 7)
+    with timed(a.block, 8):
+        if a.block not in (ROOT / "docs/objectif-en-cours.md").read_text():
+            sys.exit(f"done: step 8: docs/objectif-en-cours.md does not mention {a.block}")
     print(f"done: block {a.block} is done; commit it (Claude only), then push (CI reruns)")
 
 

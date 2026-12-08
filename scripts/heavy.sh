@@ -22,6 +22,16 @@
 #   An exclusive job cannot start inside a shared slot: that would wait for itself.
 set -euo pipefail
 
+here=${BASH_SOURCE[0]%/*}
+[[ $here != "${BASH_SOURCE[0]}" ]] || here=.
+# Block TM1: one event per job (wait for a slot, run time, exit code, outcome), written by the EXIT trap below,
+# nothing on the critical path.
+# shellcheck source=scripts/metrics-lib.sh
+. "$here/metrics-lib.sh"
+t_start=${EPOCHREALTIME:-0}
+t_run=""
+outcome=ran
+
 exclusive=0
 if [[ ${1:-} == --exclusive ]]; then
   exclusive=1
@@ -78,12 +88,12 @@ fi
 # /tmp before TMP1 are reclaimed by the same lock rule.
 if [[ -z "${CI:-}" ]]; then
   # shellcheck source=scripts/scratch-lib.sh
-  . "$(dirname -- "${BASH_SOURCE[0]}")/scratch-lib.sh"
+  . "$here/scratch-lib.sh"
   tmp_parent="$(scratch_root)"
   reclaim_unheld "$tmp_parent" -maxdepth 1 -mindepth 1 -type d -name 'inkwell-job.*' -user "$UID" -mmin +1
   [[ $tmp_parent -ef /tmp ]] ||
     reclaim_unheld /tmp -maxdepth 1 -mindepth 1 -type d \( -name 'inkwell-job.*' -o -name 'inkwell-slot.*' \) -user "$UID" -mmin +1
-  "$(dirname -- "${BASH_SOURCE[0]}")/tmp-usage.sh" || true
+  "$here/tmp-usage.sh" || true
 fi
 
 # lock_slot_tmpdir takes $job_tmp, the held slot's folder, for this job: ours, not a symlink, not locked by a process
@@ -123,8 +133,18 @@ stop_scope() {
   scope=""
 }
 cleanup() {
+  local rc=$? wait_s run_s
   stop_scope
   [[ -z ${job_tmp:-} ]] || rm -rf -- "$job_tmp"
+  # The job's event, whatever way it ended; a job that never ran (the load wait timed out) has run_s 0.
+  metrics_secs "$t_start" "${t_run:-${EPOCHREALTIME:-0}}"
+  wait_s=$REPLY
+  run_s=0
+  if [[ -n $t_run ]]; then
+    metrics_secs "$t_run" "${EPOCHREALTIME:-0}"
+    run_s=$REPLY
+  fi
+  metrics_event heavy "wait_s=$wait_s" "run_s=$run_s" "exit=$rc" "exclusive=$exclusive" "outcome=$outcome"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -162,11 +182,13 @@ if ((exclusive)); then
   until awk -v m="$max_load" '{ exit !($1 <= m) }' /proc/loadavg; do
     if ((SECONDS - begin >= load_wait)); then
       echo "heavy.sh: load average $(cut -d' ' -f1 /proc/loadavg) still above $max_load after ${load_wait}s; refusing to measure" >&2
+      outcome=load_timeout
       exit 75
     fi
     sleep 5
   done
   waited=$((SECONDS - begin))
+  t_run=${EPOCHREALTIME:-0}
   before=$(cut -d' ' -f1-3 /proc/loadavg)
   set +e
   capped "$@"
@@ -191,8 +213,10 @@ while :; do
       export INKWELL_HEAVY_HELD=1 INKWELL_HEAVY_SLOT="$i"
       job_tmpdir
       ((waited)) && echo "heavy.sh: slot $i free, starting" >&2
-      capped "$@"
-      exit
+      t_run=${EPOCHREALTIME:-0}
+      status=0
+      capped "$@" || status=$?
+      exit "$status"
     fi
     exec {fd}>&-
   done
