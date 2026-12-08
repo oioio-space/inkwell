@@ -185,8 +185,9 @@ const (
 	ReconcilePeriod = 15 * time.Second
 	// AttestWantSentPerPeriod is the maximum number of ATTEST_WANT requests sent per peer and period (§16, ATTEST_WANT row).
 	AttestWantSentPerPeriod = 64
-	// AttestWantServedPerPeriod is the maximum number of ATTEST_WANT requests served per peer and period (§16, ATTEST_WANT row).
-	AttestWantServedPerPeriod = 64
+	// AttestWantServedPerPeriod is the maximum number of ATTEST_WANT requests served per peer and period (§16, ATTEST_WANT
+	// row): twice AttestWantSentPerPeriod, because the periods of two nodes are not aligned (§6.2).
+	AttestWantServedPerPeriod = 128
 	// AttestWantTimeout is the time to wait for an ATTEST_WANT answer (§16, ATTEST_WANT row).
 	AttestWantTimeout = 30 * time.Second
 	// BridgeInlineBytes is the maximum size of one peer's repository output on the inline bridge path, in bytes (§16, repository output row).

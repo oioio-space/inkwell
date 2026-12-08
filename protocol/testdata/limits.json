@@ -219,10 +219,10 @@
     }
   },
   {
-    "row": "| ATTEST_WANT | 64 demandes émises et 64 servies par pair et par 15 s ; attente 30 s | par pair | demande non émise / ignorée | 15 s ; règle H à 30 s |",
+    "row": "| ATTEST_WANT | 64 demandes émises et 128 servies par pair et par 15 s (servies = 2 × émises) ; attente 30 s | par pair | demande non émise / ignorée | 15 s ; à 30 s, refus noté et `history-request` (règle H) |",
     "constants": {
       "AttestWantSentPerPeriod": "64",
-      "AttestWantServedPerPeriod": "64",
+      "AttestWantServedPerPeriod": "128",
       "AttestWantTimeout": "30000000000"
     }
   },
@@ -430,7 +430,7 @@
     }
   },
   {
-    "row": "| refus notés (règle H) | 1 drapeau par (pair, document admis) ; `history-request` ≤ 1 par (pair, document) et par 60 s | par pair | — | page d'historique |",
+    "row": "| refus notés (règle H) | 1 drapeau par (pair, document admis), gardé jusqu'à la réponse ; `history-request` ≤ 1 par (pair, document) et par 60 s, refaite toutes les 60 s sans réponse | par pair | — | page d'historique |",
     "constants": {
       "HistoryRequestInterval": "60000000000"
     }
