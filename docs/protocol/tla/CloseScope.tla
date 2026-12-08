@@ -11,8 +11,7 @@
 (* (StartOpen), on a connection it picks (StartOpen's \E c). This module   *)
 (* extends it without editing it, as Supersede does: every action runs     *)
 (* unchanged (Keep), except the two session-stream failure branches,       *)
-(* restated with CloseNamed, and StartOpen, guarded by OpenGuard. Block   *)
-(* NI2b: PeerUpAck's Restart (P-18 (R), the peer stays up) runs unchanged. *)
+(* restated with CloseNamed, and StartOpen, guarded by OpenGuard.          *)
 (*                                                                         *)
 (* Rule operators, overridden by the mutants (mutants/CloseScopeMutants):  *)
 (*   FailClose(n, c)  P-16: a refusal or the deadline of n's session       *)
@@ -216,7 +215,7 @@ NextS ==
   \/ \E n \in Nodes, c \in Conns :
        RegisterS(n, c) \/ Keep(LearnClose(n, c)) \/ (n \in CrashBy /\ Keep(Close(n, c)))
   \/ \E n \in Nodes :
-       \/ DropS(n) \/ ReadmitS(n) \/ StartOpenS(n) \/ Keep(Restart(n)) \/ (Moves /\ Keep(Move(n)))
+       \/ DropS(n) \/ ReadmitS(n) \/ StartOpenS(n) \/ (Moves /\ Keep(Move(n)))
        \/ Keep(RecvProto(n)) \/ Keep(RecvAck(n)) \/ RecvResetS(n) \/ Keep(Tick(n)) \/ TimeoutS(n)
        \/ Keep(StreamLost(n)) \/ Keep(Down(n))
        \/ Keep(Accept(n)) \/ Keep(Swallow(n)) \/ DecideS(n)

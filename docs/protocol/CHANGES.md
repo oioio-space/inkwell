@@ -849,21 +849,20 @@ personnes dans le flux Ask deviennent normatifs, pour que deux implémentations 
 | Aucun vecteur ne fixait les mots | `fingerprint.json` (`fingerprint_v2`, `fingerprint_indices`, `fingerprint_wordlist`), engendré par OpenSSL (`node:crypto`), indépendant du code Go | §8.9.8 |
 
 
-# Bloc NI2b : aucune perte silencieuse entre deux pairs, quel que soit le côté qui la voit (2026-12-08, proposé)
+# Bloc NI2br : aucune perte silencieuse entre deux pairs ; qui voit une perte redémarre sa propre session (2026-12-08, proposé)
 
-Échec netsim NI-2 du `main` (bloc NI2a) et deux tours de conception que le modèle a cassés (pause du receveur :
-crédit de connexion épuisé ; lecture gardée : trou à la fin d'un flux déplacé). Cause racine : le receveur jetait une
-trame arrivée hors session (`inbound.go`, `!ps.up`) et l'émetteur ne redémarrait pas pour un flux perdu avec sa
-connexion ou réinitialisé par le pair ; or seul un redémarrage de l'**émetteur** renvoie ce que le pair n'a pas reçu
-(`frontend/src/net/restart-resends.test.ts`). NI2c y est fondu. Plan :
-[2026-12-08-ni2b-inbound-pause.md](../plans/2026-12-08-ni2b-inbound-pause.md).
+Remplace la proposition du bloc NI2b (même jour, jamais codée), retirée sur décision de l'utilisatrice (18:25) : le
+code de réinitialisation `RESTART` (`0x494B0002`), son envoi sur chaque flux ouvert de l'émetteur et le passage à
+`/inkwell/sync/3.0.0` ne sont pas adoptés ; l'identifiant reste `/inkwell/sync/2.0.0`, aucun octet ne change. Raison :
+la poignée de main de la webview fait déjà redémarrer l'autre côté (un `arrive` d'un pair annoncé termine son époque),
+ce que la simulation de réseau et un test sur les vrais adaptateurs montrent. Échec netsim NI-2 du `main` (bloc NI2a).
+Plan : [2026-12-08-ni2b-inbound-pause.md](../plans/2026-12-08-ni2b-inbound-pause.md).
 
 | Constat | Changement | Où |
 |---|---|---|
-| Une perte vue par le receveur seul restait silencieuse ; un redémarrage du receveur seul ne fait rien renvoyer | règle L : la réparation est celle de l'émetteur ; toute perte, vue d'un côté ou de l'autre, termine l'époque de l'émetteur | §5.5 |
-| Un flux perdu avec sa connexion, ou réinitialisé par le pair après l'accusé, laissait la session ouverte sans redémarrage | P-18 (S) : l'émetteur redémarre ; son veilleur garde un flux retiré par un déplacement tant que l'époque dure | §8.7.3, §8.7.5 |
-| Un `PeerDown` suivi plus tard d'un `PeerUp` ouvrait une fenêtre où les trames étaient jetées | P-18 (R) : redémarrage sans trou, `PeerDown` puis `PeerUp` dans le même pas, l'ancien flux détaché | §8.7.3, §8.7.4, Annexe A |
-| Le receveur ne pouvait pas dire à l'émetteur qu'une trame s'était perdue | code de réinitialisation `RESTART` (`0x494B0002`), envoyé sur **chaque** flux de X accepté encore ouvert (un seul « dernier » flux est indécidable) ; il ne ferme rien (P-16) ; ses propres réinitialisations le portent ; redémarrages forcés au rythme d'OB-6 | §8.7.3, §8.7.4, §8.7.6, §16.3 |
-| Changement incompatible du flux existant | `/inkwell/sync/3.0.0` remplace `2.0.0` (bascule nette ; un nœud 2.0.0 reçoit `na`, n'a pas de session, donc rien à perdre) | §8.7.8, §20.6 |
-| L'accusé du nouveau flux sous des têtes bloquées | tient sous équité forte de l'accusé (tourniquet de quic-go) ; la marge « + 1 » de §16.1 est une sécurité, rien n'en dépend | §8.7.3 |
-| Preuves | modèle `NoSilentLoss` (11 mutants, 3 témoins), `InboundLifecycleAck` ; vecteurs de décision de fin de flux et du code (avec le code) ; porte `gates/NI2b.toml`, réseau `gates/NI2bn.toml` | §8.7.9 |
+| Une perte vue par le seul receveur (fin non lue d'un flux déplacé, connexion perdue alors qu'une autre vit, trames jetées par R-E3) restait silencieuse | règle P-18 : qui voit une perte redémarre sa propre session ; la poignée de main fait redémarrer l'autre côté | §5.5, §8.7.3, §8.7.5 |
+| « Un redémarrage du seul receveur ne fait rien renvoyer » : vrai pour automerge-repo nu, faux pour ce protocole | règle L précisée : l'`arrive` du receveur termine l'époque de l'émetteur | §5.5 |
+| Un `arrive` gardé, accepté tard par la relance, jetait des données du pair arrivées après lui, et son `welcome` était ignoré (modèle) | un `welcome` d'un pair annoncé termine aussi l'époque, sans réponse | §9.3 |
+| La relance d'un `arrive` gardé pouvait l'oublier (horloge murale, borne exacte du seau) | relance réarmée tant qu'un `arrive` est gardé ; budget et pauses sur une horloge monotone | §9.3 |
+| Redémarrages provoqués par un pair | cadencés comme OB-6 | §8.7.6, §16.3 |
+| Preuves | modèle `NoSilentLoss` (11 mutants, 3 témoins), `InboundLifecycleAck` ; tests Go et Vitest nommés ; aucun vecteur ; porte `gates/NI2br.toml`, réseau `gates/NI2bn.toml` (contrôle d'environnement) | §8.7.9 |

@@ -1,0 +1,81 @@
+# Companion network gate of NI2b « no loss between two peers is silent, whichever side sees it » (rule P-18, rule L
+# §5.5): netsim does not fit in NI2b's 45 min (rule G-1; drafts/ni2b/gate-timings.md), so it lives here and runs
+# right after NI2b merges (method v2, rule 4: re-split, never drop a proof). PC1b: the block touches sync.
+# Plan: docs/plans/2026-12-08-ni2b-inbound-pause.md « Netsim »; timings: docs/plans/drafts/ni2b/gate-timings.md.
+#
+# Method v2 rule 16: the Go tests on real quic-go and yamux carry every loss path (gate NI2b, go-named); netsim keeps
+# what only the environment shows: the whole chain from the webview through Wails, the bridge, real NAT and netem, to
+# the other webview, for one loss produced on demand, and the same scenario without the hook on several seeds.
+#
+# The hook (build tag netsimfault, never in a release): kind `resync-on-frame`, internal/transport/p2p/netsimfault_on.go,
+# called in `deliver` (inbound.go) right after a sync frame is read. The scenario writes the kind into bob's fault file
+# (frontend/e2e/netsim.spec.ts); each hook acts only when the file holds its own kind, so NI2a's drop-first-attest and
+# this one never consume each other's file. Bob's node then restarts its session to the frame's sender, as Resync does
+# (OB-5), and the file is removed, once.
+#
+# Red run (2026-12-08, recorded before the freeze; drafts/ni2b/gate-timings.md « NI2bn red run »): on today's code the
+# hook fired (C6 pass) and C2 still passed, 4.8 s after the restore, in two hook runs; the repeat and seed runs pass too.
+# The receiver-side restart this hook produces is repaired on today's code (unproved hypothesis: bob's restart makes
+# alice's side resend). So, as the plan foresaw (« Netsim »), this gate is an environment check, not the proof of P-18:
+# the restart signal of NI2b must keep the real chain converging, without a restart storm, with a restart forced in the
+# middle of a large paste. The failing paths are proved by gate NI2b (go-named, real transports), red on today's code.
+#
+# Caps (rule G-1): e2e:build 60 + fault build 60 + hook 120 + repeat 240 + seeds 240 + report 10 = 730 s, which is
+# below the 15 min of max_minutes. Scenario 6 measured on main in NI2a: 43-44 s for a run that passes, 98 s for one
+# where C2 never passes (drafts/ni2a/gate-timings.md).
+raw_results = ["gates/NI2bn/*", "docs/plans/2026-12-08-ni2b-inbound-pause.md", "docs/plans/drafts/ni2b/*"]
+max_minutes = 15
+
+[[criteria]]
+# Scenario 6 (NI-2, a 25 s blackout during a 100 000-character paste), C2 strict (bob has the whole paste within 35 s of
+# the restore). Three invocations of run.sh, each exclusive, each followed by a copy of its results (run.sh empties
+# .task/netsim at every start):
+#   hook    NETSIM_FAULT=resync-on-frame, NETSIM_BIN_DIR = a server built with -tags netsimfault. It runs FIRST, so
+#           that today's code fails here and stops the gate early.
+#   repeat  seed 20795 twice (NETSIM_REPEAT=2).
+#   seeds   seeds 1 and 2.
+# Every one of the 5 runs must have every clause pass (C1 to C5, and C6 for the hook run), none known-failure, expect
+# strict.
+id = "netsim"
+command = '''set -eu
+grep -q 'resync-on-frame' frontend/e2e/netsim.spec.ts || { echo "netsim: the scenario does not arm resync-on-frame"; exit 1; }
+test -f internal/transport/p2p/netsimfault_on.go || { echo "netsim: internal/transport/p2p/netsimfault_on.go (the hook) is absent"; exit 1; }
+rm -rf .task/ni2bn/netsim
+mkdir -p .task/ni2bn/netsim .task/ni2bn/bin-fault
+timeout -k 10 60 ./scripts/heavy.sh mise run e2e:build
+timeout -k 10 60 ./scripts/heavy.sh go build -tags server,netsimfault -o .task/ni2bn/bin-fault/inkwell-server ./cmd/inkwell
+cp bin/inkwell-relay .task/ni2bn/bin-fault/inkwell-relay
+save() { rm -rf ".task/ni2bn/netsim/$1"; cp -r .task/netsim/results ".task/ni2bn/netsim/$1"; }
+report() { timeout -k 5 10 python3 -I - "$@" <<'PY'
+import json, pathlib, sys
+root, check = pathlib.Path(".task/ni2bn/netsim"), "--check" in sys.argv
+runs = [("hook", "6-s20795")] + [("repeat", f"6-s20795-r{k}") for k in (1, 2)] + [("seeds", f"6-s{s}") for s in (1, 2)]
+need = ["C1", "C2", "C3", "SI1", "C4", "C5"]
+bad = []
+for d, run in runs:
+    f = root / d / f"{run}.json"
+    if not f.is_file():
+        if check:
+            bad.append(f"{d}/{run}: no result file")
+        continue
+    r = json.loads(f.read_text())
+    cl = {c["id"]: c for c in r.get("clauses", [])}
+    print(f"{d}/{run}: " + "; ".join(f"{i} {c['status']} ({c['measured'][:70]})" for i, c in cl.items()), flush=True)
+    want = need + (["C6"] if d == "hook" else [])
+    if sorted(cl) != sorted(want):
+        bad.append(f"{run}: clauses {sorted(cl)}, want {sorted(want)}")
+    bad += [f"{run}: {i} is {c['status']}" for i, c in cl.items() if c["status"] != "pass"]
+    if r.get("expect") != "strict":
+        bad.append(f"{run}: expect {r.get('expect')}, want strict")
+sys.exit(f"NI2bn netsim: {bad}" if check and bad else 0)
+PY
+}
+rc=0
+NETSIM_FAULT=resync-on-frame NETSIM_BIN_DIR="$PWD/.task/ni2bn/bin-fault" NETSIM_SCENARIOS=6 NETSIM_SEEDS=20795 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 120 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh || rc=$?
+save hook
+test "$rc" = 0 || { echo "netsim: the hook run failed (exit $rc)"; report || true; exit 1; }
+NETSIM_SCENARIOS=6 NETSIM_SEEDS=20795 NETSIM_REPEAT=2 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 240 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh
+save repeat
+NETSIM_SCENARIOS=6 NETSIM_SEEDS="1 2" NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 240 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh
+save seeds
+report --check'''

@@ -27,8 +27,9 @@
 # known failures are reported, not blocking; strict: they block), NETSIM_BIN_DIR (binaries to run;
 # the mutant runner points it at a mutated build), NETSIM_VARIANTS (scenario 8: editor reader; scenario 9:
 # none by default, the graceful restart, or crash: SIGKILL and a new UDP port, block HP1n4).
-# NETSIM_FAULT (block NI2a, scenario 6): drop-first-attest creates the fault file of bob's instance just before the
-# paste, so that bob's next attestation is discarded; needs NETSIM_BIN_DIR to hold a server built with -tags netsimfault.
+# NETSIM_FAULT (blocks NI2a and NI2b, scenario 6): the kind of the fault, which the scenario writes into the fault file
+# of bob's instance just before the paste: drop-first-attest discards bob's next attestation, resync-on-frame makes bob
+# restart his session on the next sync frame he reads; needs NETSIM_BIN_DIR to hold a server built with -tags netsimfault.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

@@ -205,6 +205,9 @@ func (n *Node) deliver(ctx context.Context, l *lane, s network.Stream, ps *peerS
 		if hook := n.opts.afterRead; hook != nil {
 			hook(s.Conn())
 		}
+		if netsimResyncOnFrame() { // test hook (tag netsimfault); false in a release
+			n.Resync(transport.PeerID(p.String()))
+		}
 		n.mu.Lock()
 		// What is read is delivered only on a connection the expectation of this moment still admits (R-E3): the
 		// check and the delivery are one step, under the lock Node.Expect takes to change the expectation.

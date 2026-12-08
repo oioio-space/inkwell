@@ -1,450 +1,432 @@
 ----------------------------- MODULE NoSilentLoss -----------------------------
 (***************************************************************************)
-(* Block NI2b (plan docs/plans/2026-12-08-ni2b-inbound-pause.md, rule P-18 *)
-(* « Aucune perte silencieuse », rule L §5.5, spec §8.7.3-§8.7.5): no loss *)
-(* between two peers is silent, whichever side sees it. One direction of   *)
-(* the sync lane, both ends: the sender X writes frames on its session     *)
-(* stream; the receiver Y reads each X stream in order (P-6) and hands the *)
-(* frames to its application.                                              *)
+(* Block NI2br (rule P-18 « Aucune perte silencieuse », rule L §5.5; it    *)
+(* supersedes NI2b's RESTART design): no loss between two peers is silent, *)
+(* whichever side sees it. Rule: whoever sees a loss restarts ITS OWN      *)
+(* session with (R) (PeerDown and PeerUp in one step, the connection kept; *)
+(* paced and coalesced: Node.Resync); the in-band handshake of the webview *)
+(* adapter (frontend/src/net/WailsNetworkAdapter.ts) then restarts the     *)
+(* other side: on PeerUp the restarted side sends `arrive`; the other side,*)
+(* when the peer is announced, runs #gone (peer-disconnected: its repo     *)
+(* drops its sync state, sentHashes included), answers `welcome` and       *)
+(* announces it again (peer-candidate: beginSync); a `welcome` from an     *)
+(* announced peer is ignored. No signal on any stream, no stream code.     *)
 (*                                                                         *)
-(* The epoch of X (ex) is the life of X's sync state for Y: leaving it     *)
-(* clears Automerge's sentHashes (automerge-repo 2.5.6 beginSync), so what *)
-(* X sent in an older epoch is sent again if Y lacks it. The end-to-end    *)
-(* property is therefore: every frame written in epoch e reaches Y's       *)
-(* application in order, or X's epoch passes e (NoSilentLoss).             *)
+(* Two peers X and Y, two lanes (lane[p]: what p sent the other, in order, *)
+(* not yet read). X's changes go to Y (the reverse direction is symmetric);*)
+(* both lanes carry the handshake. The epoch of a peer (ep) is the life of *)
+(* its sync state for the other: #gone ends it and clears X's sentHashes   *)
+(* (sent), so X sends again, once announced, every change Y lacks (here:   *)
+(* every change, a superset). The end-to-end property: at every quiescent  *)
+(* state Y holds every change of X and both sides have each other          *)
+(* announced (NoSilentLoss); every lost frame of X's epoch e is followed   *)
+(* by X's epoch passing e (LossRestartsSender).                            *)
 (*                                                                         *)
-(* (R) A restart is without a gap: PeerDown and PeerUp in one step, the    *)
-(* peer stays announced, so Y's own restart never drops what it reads.     *)
-(* X's restart (Reopen) ends its epoch, detaches its current stream by a   *)
-(* graceful close (FIN; a reset after a failed write) and resets its       *)
-(* opening one; every reset X makes itself carries RESTART (OwnCode).      *)
-(* (S) X restarts when a session stream of its own (current or opening)    *)
-(* is lost with its connection while another lives, is reset by Y after    *)
-(* the ACK (any code), or gets RESTART before the ACK; with no connection  *)
-(* left the peer departs (PeerDown), which also ends the epoch. Y, when an *)
-(* X stream that has a successor ends by a reset other than RESTART or by  *)
-(* the loss of its connection, or when it cannot deliver a frame (R-E3,    *)
-(* park, UpWait: YDrop), sends RESTART (STOP_SENDING, it stops reading) on *)
-(* every accepted X stream still open at Y (model finding: « the latest »  *)
-(* is not knowable, openings of different streams are reordered and ids of *)
-(* different connections are not ordered); with none, nothing. A           *)
-(* RESTART on a stream X has closed or detached is invisible to X (the FIN *)
-(* hole: RFC 9000 §3.5, quic-go v0.64.1 Close cancels the Context first).  *)
+(* Loss paths (faults, MaxLoss over the run), each with the side(s) that   *)
+(* see it, which then owe a restart (owed, coalesced as Node.Resync does): *)
+(*   LoseCur  the current stream's unread frames: its connection lost while*)
+(*            another lives, P-15 supersede, a reset by the peer after the *)
+(*            ACK (stream.go:385 outLost): the receiver sees the stream end*)
+(*            without its FIN (ReceiverSeesAbrupt); the sender does not    *)
+(*            restart (decision 3 of the plan; its restart is redundant:   *)
+(*            README « NoSilentLoss », equivalent mutants);                *)
+(*   WriteFail the same frames lost by a failed write: the sender keeps    *)
+(*            its rule-L restart (SenderSeesLost), the receiver sees the   *)
+(*            reset (ReceiverSeesAbrupt);                                  *)
+(*   LoseTail the unread tail of a stream the sender FINed after a move    *)
+(*            (P-6), its connection lost: only the receiver sees it (the   *)
+(*            sender detached the stream);                                 *)
+(*   RDrop    a frame the receiver read and dropped (R-E3's                *)
+(*            dropQueuedLocked, scope.go:327) while the peer stays         *)
+(*            connected: only the receiver; when the closed connection was *)
+(*            the last one, both sides see the departure: that case is     *)
+(*            Depart (what is in flight lost, both PeerDowns);             *)
+(*   Depart   every connection lost: PeerDown on both sides, the in-flight *)
+(*            frames lost, frames read while down dropped (park, the       *)
+(*            receiver's window inbound.go deliver !ps.up) until each      *)
+(*            side's own PeerUp (Reconnect);                               *)
+(*   HoldOverflow Y's hold queue overflows (AH-3): Y drops what it held,   *)
+(*            runs #gone, waits a cooldown dropping all of X, then sends   *)
+(*            `arrive` (scheduleReset).                                    *)
+(* Webview drops that no transport sees, and which the handshake must      *)
+(* cover: X's data read while Y has X unannounced (admission.ts:172);      *)
+(* anything read during a cooldown; what a peer held when it accepts a     *)
+(* handshake (admission reset). The `arrive` budget (admission.ts:355-371):*)
+(* Budget tokens, refilled with time (Refill); a refused `arrive` is kept  *)
+(* (pending) and retried once by a timer that fires after a refill         *)
+(* (#schedulePending, 20 s); the timer slot is shared with scheduleReset's.*)
 (*                                                                         *)
-(* Channels: each stream has its own (ch: frames written, not yet read by  *)
-(* Y; fin; X's reset xrst; Y's RESTART in sig; the ACK in ackFl), so       *)
-(* resets and data of different streams are reordered at will; a reset    *)
-(* wins over the unread data of its stream; a stream's opening may reach Y *)
-(* after a newer one. Faults, each bounded by MaxLoss (one each): a        *)
-(* connection lost (Die), a move whose old stream's tail is stuck until    *)
-(* its connection is lost (Stuck, then StuckDie, fair: P-15 or QUIC's idle *)
-(* timeout), with ReorderWait able to expire behind it (Expire); a write   *)
-(* failure (WriteFail); a frame Y cannot deliver (YDrop: R-E3, park,       *)
-(* UpWait). Besides: X restarts asked by itself (XSelf, OB-5, MaxSelf), Y's*)
-(* own restarts (YRestart, MaxYRestarts), X's moves (XMove, P-6).          *)
+(* Rule operators (overridden by mutants/NoSilentLossMutants.tla):         *)
+(*   GoneOnArrive       TRUE: an arrive from an announced peer runs #gone; *)
+(*   SenderSeesLost     TRUE: the sender restarts on a failed write;       *)
+(*   ReceiverSeesAbrupt TRUE: the receiver restarts on a stream that ended *)
+(*                      without its FIN (LoseCur, LoseTail);               *)
+(*   DropRestarts       TRUE: the receiver restarts on what it dropped;    *)
+(*   StorePending       TRUE: a refused arrive is kept for the retry;      *)
+(*   RetryEarly         FALSE: the retry fires only once a token is back   *)
+(*                      (a monotonic clock);                               *)
+(*   RetryRearm         "kept" (adopted): a retry that accepts nothing is  *)
+(*                      re-armed while an arrive is kept; "never" (today's *)
+(*                      code, mutant RetryEarly with a clock that is not   *)
+(*                      monotonic); "always" (mutant): an interval, never  *)
+(*                      cleared;                                           *)
+(*   Answer             "welcome": what an accepted arrive is answered by; *)
+(*   GapOnRestart       FALSE: an own restart has no window (R);           *)
+(*   RestartVisible     FALSE: an own restart ends no stream abruptly (the *)
+(*                      replaced stream is FINed: retireOut), so the other *)
+(*                      side sees no loss in it;                           *)
+(*   WelcomeRestarts    TRUE (model finding; today's code ignores a        *)
+(*                      welcome from an announced peer, :658): such a      *)
+(*                      welcome runs #gone too. A retried arrive is        *)
+(*                      accepted out of its order with the peer's data: Y  *)
+(*                      had welcomed an earlier arrive, X resumed sending, *)
+(*                      Y held a frame; the late arrive makes Y drop it    *)
+(*                      (admission reset) and its welcome, ignored by X,   *)
+(*                      restarts nothing.                                  *)
 (*                                                                         *)
-(* Rule operators, overridden by the mutants (mutants/NoSilentLossMutants):*)
-(*   ResyncOnLoss        TRUE: a session stream lost with its connection   *)
-(*                       restarts X (today resync=false, stream.go:385);   *)
-(*   ResyncOnRemoteReset TRUE: a reset by Y after the ACK restarts X       *)
-(*                       (today resync=false, stream.go:385);              *)
-(*   SigTarget(s, l)     Y signals on every accepted open stream of X;     *)
-(*   SignalCond(s, code) a successor and a code other than RESTART;        *)
-(*   GapOnRestart        FALSE: Y's restart has no gap (R);                *)
-(*   DropSignals         TRUE: a frame Y cannot deliver is signalled;      *)
-(*   OwnCode             "restart": X's own resets carry RESTART;          *)
-(*   ExpireSignals       FALSE: giving up the order drops nothing, signals *)
-(*                       nothing;                                          *)
-(*   WatchRetired        TRUE (model finding, not in the plan's first      *)
-(*                       text): Y's RESTART is also a reset of Y's own     *)
-(*                       direction of the stream (RESET_STREAM; yamux RST),*)
-(*                       which X's watcher (watchOut) still reads on a     *)
-(*                       stream it retired after a move (its FIN closes    *)
-(*                       only X's direction), so X restarts on it while    *)
-(*                       the stream belongs to its current epoch; and the  *)
-(*                       watcher sees that stream's connection lost before *)
-(*                       Y closed it (Y read its FIN: XDone), which also   *)
-(*                       restarts X (a move completed before X learned the *)
-(*                       old connection dead: its tail lost, Y with no     *)
-(*                       successor yet to signal on). FALSE,               *)
-(*                       the plan as first written, loses frames: Y        *)
-(*                       signals on its latest accepted stream while X's   *)
-(*                       move stream is still opening, X then swaps and    *)
-(*                       FINs the target before the RESTART arrives;       *)
-(*   ConsumeIgnored      TRUE: a RESTART X ignores is consumed.            *)
-(*                                                                         *)
-(* Not modelled: time (pacing of forced restarts, OB-6: Go test            *)
-(* TestNSLForcedRestartsPaced); a Byzantine X (its lies only touch its own *)
-(* frames; the bound on what it forces is time-based); the reverse         *)
-(* direction (symmetric); the bulk lane (repaired by its requester, §8.1). *)
+(* Not modelled: time beyond the token refill and the 20 s timer (the      *)
+(* pacing of Node.Resync, 2 s doubling to 60 s: Go tests); the Automerge   *)
+(* exchange inside one epoch (assumed to converge on a loss-free epoch:    *)
+(* automerge-repo's own tests); stream-level order (InboundLifecycle,      *)
+(* the former NoSilentLoss): the lanes are FIFO, a loss removes a prefix   *)
+(* or a suffix of what is in flight; a Byzantine peer (its arrives are     *)
+(* rate-limited by the budget, what it forces is bounded in time).         *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
-  Conns,         \* connections between X and Y, e.g. {1, 2}
-  MaxStreams,    \* streams X opens over the run (ids 1..MaxStreams, in opening order)
-  MaxFrames,     \* frames X writes over the run (numbered 1..MaxFrames, in writing order)
-  MaxLoss,       \* faults over the run (Die, Stuck, WriteFail, YDrop)
-  MaxSelf,       \* restarts X asks for itself (OB-5)
-  MaxMoves,      \* X's moves (relay to direct, P-6)
-  MaxYRestarts,  \* Y's own restarts (R)
-  Stall          \* TRUE: ReorderWait may expire behind a stuck stream
+  MaxChanges,  \* X's changes (1..MaxChanges), all made before the run
+  MaxLoss,     \* faults over the run (LoseCur, LoseTail, RDrop, Depart, HoldOverflow)
+  MaxSelf,     \* restarts asked without a loss (OB-5, an epoch change)
+  Budget,      \* tokens of the arrive budget (scaled down from 3)
+  Hold         \* TRUE: Y may hold X's data (AH), and its hold may overflow
 
-S == 1..MaxStreams
-Frames == 1..MaxFrames
-\* Restarts beyond the bound are explored by one step, so that RestartsBounded can be violated, never more.
-RCap == 2 * MaxLoss + MaxSelf + 1
+P == {"X", "Y"}
+Q(p) == IF p = "X" THEN "Y" ELSE "X"
+Changes == 1..MaxChanges
+\* Own restarts and #gone runs beyond the bounds are explored by one step, so that RestartsBounded can be violated.
+OCap == 2 * MaxLoss + MaxSelf + 1
+GCap == 3 * (2 * MaxLoss + MaxSelf) + 1
+Data == [t : {"data"}, c : Changes, e : 0..GCap]
+Hs == [t : {"arrive", "welcome"}]
+Msg == Data \cup Hs
 
 VARIABLES
-  xs,       \* X's view of each stream: idle, pending (opened, no ACK), current, retired (FIN after a move), gone
-  conn,     \* the connection each stream runs on (0: not opened)
-  ep,       \* the epoch of X each stream belongs to (its frames are written in it)
-  ch,       \* frames written on the stream and not yet read by Y (in flight or buffered)
-  fin,      \* X closed the stream for writing
-  xrst,     \* X's reset of the stream: "none", "restart", "plain"
-  ys,       \* Y's view: none, accepted (placed in order), ended
-  ylist,    \* Y's order of X's accepted streams not ended (P-6)
-  expd,     \* streams allowed to read out of turn (ReorderWait expired)
-  ackFl,    \* streams whose ACK is in flight to X
-  sig,      \* streams on which Y's RESTART is in flight to X
-  dead,     \* connections lost
-  xSeen,    \* connections X knows lost
-  ySeen,    \* connections Y knows lost
-  stuck,    \* connections whose bytes no longer move (until lost)
-  ex,       \* X's epoch
-  nf,       \* the next frame X writes
-  fs,       \* fs[f]: the stream frame f was written on (0: not written)
-  dlv,      \* frames handed to Y's application, in order
-  yRead,    \* frames Y took from a stream
-  dropped,  \* frames Y could not deliver and signalled (YDrop)
-  losses, restarts, selfR, moves, yR,
-  yGap,     \* the mutants' gap during Y's restart
-  yLoss,    \* ghost: streams whose frames were lost at Y (unread at an abrupt end, or dropped)
-  sigFor,   \* ghost: streams whose loss Y signalled
-  xSaw,     \* ghost: streams whose abrupt end X saw (lost, reset by Y, failed write, departure)
-  badSig,   \* ghost: Y signalled on a stream already ended at Y
-  noOpen,   \* ghost: streams that ended at Y with a loss while Y had no open stream of X left
-  wTail     \* ghost: a moved stream's stuck tail was lost and signalled
+  ann,     \* ann[p]: p's adapter has the other announced (its repo syncs with it)
+  ep,      \* ep[p]: p's epoch (#gone runs)
+  sent,    \* X's sentHashes in its current epoch
+  have,    \* the changes Y holds
+  held,    \* X's data Y holds back (AH), handed over later
+  lane,    \* lane[p]: what p sent the other, not yet read (FIFO)
+  pend,    \* pend[p]: p keeps a refused arrive of the other
+  tmr,     \* tmr[p]: p's timer slot for the other: none, pending (#schedulePending), reset (#scheduleReset)
+  tok,     \* tok[p]: p's arrive tokens for the other
+  blk,     \* blk[p]: p's cooldown for the other (AH-3)
+  down,    \* down[p]: p's transport has the other down (Depart, or an own restart's window)
+  owed,    \* owed[p]: p saw a loss and owes an own restart (Node.Resync, coalesced)
+  losses, selfR,
+  own,     \* ghost: restarts a side starts itself (an owed Node.Resync, a departure's PeerDown; a hold overflow, which the
+           \* adapter runs itself, without Node.Resync, hence without owed); each ends in at most one arrive
+  gones,   \* ghost: #gone runs
+  arr,     \* ghost: arrives sent
+  lostEp,  \* ghost: X's epochs in which one of X's frames was lost
+  tailData,\* ghost: a moved stream's tail carrying data was lost
+  retried, \* ghost: a refused arrive was accepted by the retry
+  window   \* ghost: an arrive passed while the reset timer held the slot (the shared slot)
 
-vars == <<xs, conn, ep, ch, fin, xrst, ys, ylist, expd, ackFl, sig, dead, xSeen, ySeen, stuck, ex, nf, fs, dlv, yRead,
-          dropped, losses, restarts, selfR, moves, yR, yGap, yLoss, sigFor, xSaw, badSig, noOpen, wTail>>
-gh == <<yLoss, sigFor, xSaw, badSig, noOpen, wTail>>
+vars == <<ann, ep, sent, have, held, lane, pend, tmr, tok, blk, down, owed, losses, selfR, own, gones, arr, lostEp,
+          tailData, retried, window>>
+gh == <<tailData, retried, window>>
 
 \* ---- Rule operators (the mutants override them) ----
-ResyncOnLoss == TRUE
-ResyncOnRemoteReset == TRUE
-SigTarget(s, l) == {l[i] : i \in 1..Len(l)}
-HasSucc(s) == \E i, j \in 1..Len(ylist) : i < j /\ ylist[i] = s
-SignalCond(s, code) == code # "restart" /\ HasSucc(s)
+GoneOnArrive == TRUE
+SenderSeesLost == TRUE
+ReceiverSeesAbrupt == TRUE
+DropRestarts == TRUE
+StorePending == TRUE
+RetryEarly == FALSE
+Answer == "welcome"
 GapOnRestart == FALSE
-DropSignals == TRUE
-OwnCode == "restart"
-ExpireSignals == FALSE
-WatchRetired == TRUE
-ConsumeIgnored == TRUE
-
-Remove(l, s) == SelectSeq(l, LAMBDA t : t # s)
-Live(c) == c \notin dead /\ c \notin stuck
-Range(q) == {q[i] : i \in 1..Len(q)}
-XLive == Conns \ xSeen
-Session == {"current", "pending"}
+RestartVisible == FALSE
+WelcomeRestarts == TRUE
+RetryRearm == "kept"
 
 TypeOK ==
-  /\ xs \in [S -> {"idle", "pending", "current", "retired", "gone"}]
-  /\ conn \in [S -> Conns \cup {0}] /\ ep \in [S -> Nat]
-  /\ xrst \in [S -> {"none", "restart", "plain"}]
-  /\ ys \in [S -> {"none", "accepted", "ended"}]
-  /\ fs \in [Frames -> S \cup {0}]
-  /\ restarts <= RCap
+  /\ ann \in [P -> BOOLEAN] /\ ep \in [P -> 0..GCap] /\ sent \subseteq Changes /\ have \subseteq Changes
+  /\ held \subseteq Data /\ \A p \in P : \A i \in 1..Len(lane[p]) : lane[p][i] \in Msg
+  /\ pend \in [P -> BOOLEAN] /\ tmr \in [P -> {"none", "pending", "reset"}] /\ tok \in [P -> 0..Budget]
+  /\ blk \in [P -> BOOLEAN] /\ down \in [P -> BOOLEAN] /\ owed \in [P -> BOOLEAN]
 
+\* The run starts synced: both announced, X's changes not sent yet.
 Init ==
-  /\ xs = [s \in S |-> "idle"] /\ conn = [s \in S |-> 0] /\ ep = [s \in S |-> 0]
-  /\ ch = [s \in S |-> <<>>] /\ fin = [s \in S |-> FALSE] /\ xrst = [s \in S |-> "none"]
-  /\ ys = [s \in S |-> "none"] /\ ylist = <<>> /\ expd = {} /\ ackFl = {} /\ sig = {}
-  /\ dead = {} /\ xSeen = {} /\ ySeen = {} /\ stuck = {}
-  /\ ex = 1 /\ nf = 1 /\ fs = [f \in Frames |-> 0] /\ dlv = <<>> /\ yRead = {} /\ dropped = {}
-  /\ losses = 0 /\ restarts = 0 /\ selfR = 0 /\ moves = 0 /\ yR = 0 /\ yGap = FALSE
-  /\ yLoss = {} /\ sigFor = {} /\ xSaw = {} /\ badSig = FALSE /\ noOpen = {} /\ wTail = FALSE
+  /\ ann = [p \in P |-> TRUE] /\ ep = [p \in P |-> 0] /\ sent = {} /\ have = {} /\ held = {}
+  /\ lane = [p \in P |-> <<>>] /\ pend = [p \in P |-> FALSE] /\ tmr = [p \in P |-> "none"]
+  /\ tok = [p \in P |-> Budget] /\ blk = [p \in P |-> FALSE] /\ down = [p \in P |-> FALSE] /\ owed = [p \in P |-> FALSE]
+  /\ losses = 0 /\ selfR = 0 /\ own = [p \in P |-> 0] /\ gones = [p \in P |-> 0] /\ arr = [p \in P |-> 0]
+  /\ lostEp = {} /\ tailData = FALSE /\ retried = FALSE /\ window = FALSE
 
-Ychan == <<ys, ylist, expd, ackFl, ySeen, dlv, yRead, dropped, yGap, yR>>
+Range(s) == {s[i] : i \in 1..Len(s)}
+EpsOf(S) == {m.e : m \in {x \in S : x.t = "data"}}
+CanGone == gones["X"] + gones["Y"] < GCap
+CanOwn == own["X"] + own["Y"] < OCap
+Arrive == [t |-> "arrive"]
+
+\* #gone at p: the epoch ends; X's sentHashes are cleared.
+GoneAt(p) ==
+  /\ CanGone
+  /\ ep' = [ep EXCEPT ![p] = @ + 1] /\ gones' = [gones EXCEPT ![p] = @ + 1]
+  /\ sent' = IF p = "X" THEN {} ELSE sent
+
+\* What p's adapter forgets of the other's held data (admission reset), as lost frames.
+HeldOut(p) == IF p = "Y" THEN held ELSE {}
 
 -----------------------------------------------------------------------------
-\* Sender X.
+\* X's repo sends each change once per epoch, while it has Y announced.
+XWrite(c) ==
+  /\ ann["X"] /\ ~down["X"] /\ c \notin sent
+  /\ lane' = [lane EXCEPT !["X"] = Append(@, [t |-> "data", c |-> c, e |-> ep["X"]])]
+  /\ sent' = sent \cup {c}
+  /\ UNCHANGED <<ann, ep, have, held, pend, tmr, tok, blk, down, owed, losses, selfR, own, gones, arr, lostEp>>
+  /\ UNCHANGED gh
 
-\* X leaves its session streams (current and opening): Q, the ones already ended (lost, or stopped by Y: nothing to
-\* send on them); R, the ones X resets itself (a failed write); an opening one not in Q is reset; a current one not
-\* in R or Q is closed gracefully (FIN). bump: the epoch ends (a restart, R); without it, a silent reopen (the mutants'
-\* resync=false).
-Reopen(R, Q, bump) ==
-  /\ bump => restarts < RCap
-  /\ xs' = [t \in S |-> IF xs[t] \in Session THEN "gone" ELSE xs[t]]
-  /\ xrst' = [t \in S |-> IF t \in R \/ (xs[t] = "pending" /\ t \notin Q) THEN OwnCode ELSE xrst[t]]
-  /\ fin' = [t \in S |-> IF xs[t] = "current" /\ t \notin R \cup Q THEN TRUE ELSE fin[t]]
-  /\ IF bump THEN ex' = ex + 1 /\ restarts' = restarts + 1 ELSE UNCHANGED <<ex, restarts>>
-  /\ xSaw' = xSaw \cup R \cup Q
+\* q accepts a handshake of kind k (#acceptHandshake); L: the lanes after the read. A welcome from an announced peer is
+\* ignored today (WelcomeRestarts FALSE); otherwise q's held data of the other is dropped (admission reset); an arrive
+\* from an announced peer runs #gone (GoneOnArrive), and so does a welcome from an announced peer (WelcomeRestarts: it
+\* answers a late or duplicated arrive, on which the other side dropped what it held of q); an arrive is answered
+\* (Answer), a welcome never; the peer is announced.
+AcceptHs(q, k, L) ==
+  IF k = "welcome" /\ ann[q] /\ ~WelcomeRestarts
+  THEN /\ lane' = L /\ UNCHANGED <<ann, ep, sent, held, gones, arr, lostEp>>
+  ELSE /\ held' = IF q = "Y" THEN {} ELSE held
+       /\ lostEp' = lostEp \cup EpsOf(HeldOut(q))
+       /\ IF ann[q] /\ (k = "welcome" \/ GoneOnArrive) THEN GoneAt(q) ELSE UNCHANGED <<ep, sent, gones>>
+       /\ IF k = "arrive"
+          THEN /\ lane' = [L EXCEPT ![q] = Append(@, [t |-> Answer])]
+               /\ arr' = IF Answer = "arrive" THEN [arr EXCEPT ![q] = @ + 1] ELSE arr
+          ELSE /\ lane' = L /\ UNCHANGED arr
+       /\ ann' = [ann EXCEPT ![q] = TRUE]
 
-XOpen ==
-  /\ ~\E t \in S : xs[t] \in Session
-  /\ \E c \in XLive, s \in S :
-       /\ xs[s] = "idle" /\ \A t \in S : t < s => xs[t] # "idle"
-       /\ xs' = [xs EXCEPT ![s] = "pending"] /\ conn' = [conn EXCEPT ![s] = c] /\ ep' = [ep EXCEPT ![s] = ex]
-  /\ UNCHANGED <<ch, fin, xrst, sig, dead, xSeen, stuck, ex, nf, fs, losses, restarts, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED gh
+\* q reads the head of lane[p].
+Recv(p) ==
+  LET q == Q(p)
+      m == Head(lane[p])
+      L == [lane EXCEPT ![p] = Tail(@)]
+  IN
+  /\ lane[p] # <<>>
+  /\ \/ \* Dropped: q's transport has p down (park, the window), q's cooldown, or data from an unannounced peer.
+        /\ down[q] \/ blk[q] \/ (m.t = "data" /\ ~ann[q])
+        /\ lane' = L /\ lostEp' = lostEp \cup EpsOf({m})
+        /\ UNCHANGED <<ann, ep, sent, have, held, pend, tmr, tok, blk, down, owed, losses, selfR, own, gones, arr>>
+        /\ UNCHANGED gh
+     \/ \* Data handed to Y's repo, or held (AH) while nothing else is.
+        /\ ~down[q] /\ ~blk[q] /\ m.t = "data" /\ ann[q]
+        /\ \/ have' = have \cup {m.c} /\ UNCHANGED held
+           \/ Hold /\ held = {} /\ held' = {m} /\ UNCHANGED have
+        /\ lane' = L
+        /\ UNCHANGED <<ann, ep, sent, pend, tmr, tok, blk, down, owed, losses, selfR, own, gones, arr, lostEp>>
+        /\ UNCHANGED gh
+     \/ \* An arrive past the budget: kept for the retry (#schedulePending, unless the slot is taken).
+        /\ ~down[q] /\ ~blk[q] /\ m.t = "arrive" /\ tok[q] = 0
+        /\ pend' = [pend EXCEPT ![q] = StorePending]
+        /\ tmr' = IF tmr[q] = "none" THEN [tmr EXCEPT ![q] = "pending"] ELSE tmr
+        /\ lane' = L
+        /\ UNCHANGED <<ann, ep, sent, have, held, tok, blk, down, owed, losses, selfR, own, gones, arr, lostEp>>
+        /\ UNCHANGED gh
+     \/ \* An arrive within the budget, or a welcome.
+        /\ ~down[q] /\ ~blk[q] /\ m.t \in {"arrive", "welcome"} /\ (m.t = "arrive" => tok[q] >= 1)
+        /\ IF m.t = "arrive"
+           THEN tok' = [tok EXCEPT ![q] = @ - 1] /\ pend' = [pend EXCEPT ![q] = FALSE]
+           ELSE UNCHANGED <<tok, pend>>
+        /\ AcceptHs(q, m.t, L)
+        /\ window' = (window \/ (m.t = "arrive" /\ tmr[q] = "reset"))
+        /\ UNCHANGED <<have, tmr, blk, down, owed, losses, selfR, own, tailData, retried>>
 
-\* P-6: while current, a new stream on another connection, in the same epoch; the swap comes with its ACK.
-XMove ==
-  /\ moves < MaxMoves /\ ~\E t \in S : xs[t] = "pending"
-  /\ \E cur \in S, c \in XLive, s \in S :
-       /\ xs[cur] = "current" /\ c # conn[cur]
-       /\ xs[s] = "idle" /\ \A t \in S : t < s => xs[t] # "idle"
-       /\ xs' = [xs EXCEPT ![s] = "pending"] /\ conn' = [conn EXCEPT ![s] = c] /\ ep' = [ep EXCEPT ![s] = ex]
-  /\ moves' = moves + 1
-  /\ UNCHANGED <<ch, fin, xrst, sig, dead, xSeen, stuck, ex, nf, fs, losses, restarts, selfR>>
-  /\ UNCHANGED Ychan /\ UNCHANGED gh
+\* The retry of a refused arrive (#schedulePending's timer): it fires once a token is back (20 s on a monotonic
+\* clock; RetryEarly: maybe before), and accepts the kept arrive unless a cooldown runs or no token is back; otherwise
+\* it is re-armed while the arrive is kept (RetryRearm "kept"), or the kept arrive is no longer retried ("never").
+RetryFire(p) ==
+  /\ tmr[p] = "pending" /\ (RetryEarly \/ ~pend[p] \/ tok[p] >= 1)
+  /\ IF pend[p] /\ ~blk[p] /\ ~down[p] /\ tok[p] >= 1
+     THEN /\ tmr' = IF RetryRearm = "always" THEN tmr ELSE [tmr EXCEPT ![p] = "none"]
+          /\ tok' = [tok EXCEPT ![p] = @ - 1] /\ pend' = [pend EXCEPT ![p] = FALSE]
+          /\ AcceptHs(p, "arrive", lane) /\ retried' = TRUE
+     ELSE /\ tmr' = IF RetryRearm = "always" \/ (RetryRearm = "kept" /\ pend[p] /\ ~down[p])
+                    THEN tmr ELSE [tmr EXCEPT ![p] = "none"]
+          /\ UNCHANGED <<tok, pend, lane, ann, ep, sent, held, gones, arr, lostEp, retried>>
+  /\ UNCHANGED <<have, blk, down, owed, losses, selfR, own, tailData, window>>
 
-\* The ACK: the opening stream becomes the session's; after a move, the old one is closed (FIN) and retired.
-XAck(s) ==
-  /\ s \in ackFl /\ conn[s] \notin dead
-  /\ IF xs[s] = "pending"
-     THEN /\ xs' = [t \in S |-> IF t = s THEN "current" ELSE IF xs[t] = "current" THEN "retired" ELSE xs[t]]
-          /\ fin' = [t \in S |-> IF xs[t] = "current" THEN TRUE ELSE fin[t]]
-     ELSE UNCHANGED <<xs, fin>>
-  /\ ackFl' = ackFl \ {s}
-  /\ UNCHANGED <<conn, ep, ch, xrst, sig, dead, xSeen, stuck, ex, nf, fs, losses, restarts, selfR, moves>>
-  /\ UNCHANGED <<ys, ylist, expd, ySeen, dlv, yRead, dropped, yGap, yR>> /\ UNCHANGED gh
+Refill(p) ==
+  /\ tok[p] < Budget /\ tok' = [tok EXCEPT ![p] = @ + 1]
+  /\ UNCHANGED <<ann, ep, sent, have, held, lane, pend, tmr, blk, down, owed, losses, selfR, own, gones, arr, lostEp>>
+  /\ UNCHANGED gh
 
-\* A Send waits for the ACK of the stream: X writes on its current stream only.
-XWrite ==
-  /\ nf <= MaxFrames
-  /\ \E s \in S :
-       /\ xs[s] = "current" /\ conn[s] \notin xSeen /\ xrst[s] = "none"
-       /\ ch' = [ch EXCEPT ![s] = Append(@, nf)] /\ fs' = [fs EXCEPT ![nf] = s]
-  /\ nf' = nf + 1
-  /\ UNCHANGED <<xs, conn, ep, fin, xrst, sig, dead, xSeen, stuck, ex, losses, restarts, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED gh
+\* Y's repo takes what it held (the attestation came, the document is ready).
+Release ==
+  /\ \E m \in held : have' = have \cup {m.c} /\ held' = held \ {m}
+  /\ UNCHANGED <<ann, ep, sent, lane, pend, tmr, tok, blk, down, owed, losses, selfR, own, gones, arr, lostEp>>
+  /\ UNCHANGED gh
 
-\* X learns that a connection is lost: a session stream of its own on it (current, opening, or retired after a move in
-\* the current epoch and not yet closed by Y: WatchRetired) restarts X (S), or, with no connection left, the peer
-\* departs (PeerDown: the epoch ends too). An older retired stream on it is simply gone.
-XSeeDead(c) ==
-  /\ c \in dead /\ c \notin xSeen
-  /\ xSeen' = xSeen \cup {c}
-  /\ LET Q == {t \in S : conn[t] = c /\ (xs[t] \in Session \/ (WatchRetired /\ xs[t] = "retired" /\ ep[t] = ex))} IN
-     IF XLive' = {}
-     THEN /\ restarts < RCap
-          /\ xs' = [t \in S |-> IF xs[t] \in Session \/ (xs[t] = "retired" /\ conn[t] = c) THEN "gone" ELSE xs[t]]
-          /\ ex' = ex + 1 /\ restarts' = restarts + 1
-          /\ xSaw' = xSaw \cup {t \in S : xs[t] \in Session}
-          /\ UNCHANGED <<xrst, fin>>
-     ELSE IF Q = {}
-     THEN /\ xs' = [t \in S |-> IF xs[t] = "retired" /\ conn[t] = c THEN "gone" ELSE xs[t]]
-          /\ UNCHANGED <<xrst, fin, ex, restarts, xSaw>>
-     ELSE /\ Reopen({}, Q, ResyncOnLoss)
-  /\ UNCHANGED <<conn, ep, ch, sig, dead, stuck, nf, fs, losses, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED <<yLoss, sigFor, badSig, noOpen, wTail>>
+-----------------------------------------------------------------------------
+\* Restarts.
 
-\* Y's RESTART reaches X: on its current stream (after the ACK) or its opening one (before), X restarts (S); on a
-\* stream it retired after a move in its current epoch, its watcher still reads Y's reset (WatchRetired); on a stream
-\* X detached in an older epoch, it changes nothing.
-XSig(t) ==
-  /\ t \in sig /\ conn[t] \notin dead
-  /\ IF xs[t] = "current" THEN Reopen({}, {t}, ResyncOnRemoteReset) /\ sig' = sig \ {t}
-     ELSE IF xs[t] = "pending" \/ (WatchRetired /\ xs[t] = "retired" /\ ep[t] = ex)
-          THEN Reopen({}, {t}, TRUE) /\ sig' = sig \ {t}
-     ELSE /\ sig' = IF ConsumeIgnored THEN sig \ {t} ELSE sig
-          /\ UNCHANGED <<xs, xrst, fin, ex, restarts, xSaw>>
-  /\ UNCHANGED <<conn, ep, ch, dead, xSeen, stuck, nf, fs, losses, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED <<yLoss, sigFor, badSig, noOpen, wTail>>
+\* An own restart (R): PeerDown (#disconnectPeer: #gone if announced, the kept arrive and the timer forgotten, the
+\* held data dropped) and PeerUp (arrive) in one step. GapOnRestart (mutant): PeerUp comes later (Reconnect), frames
+\* read in between are dropped. RestartVisible (mutant): the other side sees an abrupt end in it.
+OwnRestart(p) ==
+  /\ owed[p] /\ ~down[p] /\ CanOwn
+  /\ owed' = [owed EXCEPT ![p] = FALSE, ![Q(p)] = @ \/ RestartVisible]
+  /\ ann' = [ann EXCEPT ![p] = FALSE]
+  /\ IF ann[p] THEN GoneAt(p) ELSE UNCHANGED <<ep, sent, gones>>
+  /\ pend' = [pend EXCEPT ![p] = FALSE]
+  /\ held' = IF p = "Y" THEN {} ELSE held
+  /\ lostEp' = lostEp \cup EpsOf(HeldOut(p))
+  /\ own' = [own EXCEPT ![p] = @ + 1]
+  /\ IF GapOnRestart
+     THEN /\ down' = [down EXCEPT ![p] = TRUE] /\ tmr' = [tmr EXCEPT ![p] = "none"] /\ UNCHANGED <<lane, arr>>
+     ELSE /\ UNCHANGED down
+          /\ IF blk[p]
+             THEN tmr' = [tmr EXCEPT ![p] = "reset"] /\ UNCHANGED <<lane, arr>>
+             ELSE /\ tmr' = [tmr EXCEPT ![p] = "none"]
+                  /\ lane' = [lane EXCEPT ![p] = Append(@, Arrive)] /\ arr' = [arr EXCEPT ![p] = @ + 1]
+  /\ UNCHANGED <<have, tok, blk, losses, selfR>> /\ UNCHANGED gh
 
-\* X's watcher of a retired stream reads Y's close of it: Y read it to its FIN, nothing of it can be lost any more.
-XDone(t) ==
-  /\ xs[t] = "retired" /\ ys[t] = "ended" /\ t \notin sig /\ conn[t] \notin dead
-  /\ xs' = [xs EXCEPT ![t] = "gone"]
-  /\ UNCHANGED <<conn, ep, ch, fin, xrst, sig, dead, xSeen, stuck, ex, nf, fs, losses, restarts, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED gh
+\* p's PeerUp after a departure or a windowed restart (its PeerDown counted the own restart).
+Reconnect(p) ==
+  /\ down[p]
+  /\ down' = [down EXCEPT ![p] = FALSE]
+  /\ IF blk[p]
+     THEN tmr' = [tmr EXCEPT ![p] = "reset"] /\ UNCHANGED <<lane, arr>>
+     ELSE /\ lane' = [lane EXCEPT ![p] = Append(@, Arrive)] /\ arr' = [arr EXCEPT ![p] = @ + 1]
+          /\ UNCHANGED tmr
+  /\ UNCHANGED <<ann, ep, sent, have, held, pend, tok, blk, owed, losses, selfR, own, gones, lostEp>> /\ UNCHANGED gh
 
-\* A failed write (rule L): X resets the stream itself and restarts.
-WriteFail ==
-  /\ losses < MaxLoss
-  /\ \E s \in S : xs[s] = "current" /\ Reopen({s}, {}, TRUE)
+\* A restart asked without a loss (OB-5, an epoch change of the scope).
+SelfRestart(p) ==
+  /\ selfR < MaxSelf /\ ~down[p]
+  /\ selfR' = selfR + 1 /\ owed' = [owed EXCEPT ![p] = TRUE]
+  /\ UNCHANGED <<ann, ep, sent, have, held, lane, pend, tmr, tok, blk, down, losses, own, gones, arr, lostEp>>
+  /\ UNCHANGED gh
+
+Unblock(p) ==
+  /\ blk[p] /\ blk' = [blk EXCEPT ![p] = FALSE]
+  /\ UNCHANGED <<ann, ep, sent, have, held, lane, pend, tmr, tok, down, owed, losses, selfR, own, gones, arr, lostEp>>
+  /\ UNCHANGED gh
+
+\* #scheduleReset's timer: after the cooldown, arrive.
+ResetFire(p) ==
+  /\ tmr[p] = "reset" /\ ~blk[p] /\ ~down[p]
+  /\ tmr' = [tmr EXCEPT ![p] = "none"]
+  /\ lane' = [lane EXCEPT ![p] = Append(@, Arrive)] /\ arr' = [arr EXCEPT ![p] = @ + 1]
+  /\ UNCHANGED <<ann, ep, sent, have, held, pend, tok, blk, down, owed, losses, selfR, own, gones, lostEp>>
+  /\ UNCHANGED gh
+
+-----------------------------------------------------------------------------
+\* Faults.
+
+\* The current stream's unread frames from position i on are lost; sender: whether the sender restarts.
+CutCur(p, i, sender) ==
+  /\ losses < MaxLoss /\ ~down[p] /\ ~down[Q(p)] /\ i \in 1..Len(lane[p])
   /\ losses' = losses + 1
-  /\ UNCHANGED <<conn, ep, ch, sig, dead, xSeen, stuck, nf, fs, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED <<yLoss, sigFor, badSig, noOpen, wTail>>
+  /\ lane' = [lane EXCEPT ![p] = SubSeq(@, 1, i - 1)]
+  /\ lostEp' = lostEp \cup EpsOf(Range(SubSeq(lane[p], i, Len(lane[p]))))
+  /\ owed' = [owed EXCEPT ![p] = @ \/ sender, ![Q(p)] = @ \/ ReceiverSeesAbrupt]
+  /\ UNCHANGED <<ann, ep, sent, have, held, pend, tmr, tok, blk, down, selfR, own, gones, arr>> /\ UNCHANGED gh
+\* outLost: a connection lost while another lives, P-15 supersede, a reset by the peer after the ACK.
+LoseCur(p, i) == CutCur(p, i, FALSE)
+\* A failed write (rule L): the sender resets the stream and restarts.
+WriteFail(p, i) == CutCur(p, i, SenderSeesLost)
 
-\* A restart X asks for itself (OB-5, an owed resync).
-XSelf ==
-  /\ selfR < MaxSelf
-  /\ \E s \in S : xs[s] = "current"
-  /\ Reopen({}, {}, TRUE)
-  /\ selfR' = selfR + 1
-  /\ UNCHANGED <<conn, ep, ch, sig, dead, xSeen, stuck, nf, fs, losses, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED <<yLoss, sigFor, badSig, noOpen, wTail>>
-
------------------------------------------------------------------------------
-\* Receiver Y.
-
-\* The position from which Y reads s: the head of its order, or a stream whose wait expired.
-CanRead(s) == Live(conn[s]) /\ \E i \in 1..Len(ylist) : ylist[i] = s /\ (i = 1 \/ s \in expd)
-
-\* Y stops reading the streams T and sends RESTART on each (STOP_SENDING, and a reset of its own direction): their
-\* unread frames are lost to Y; the streams end (the one whose end caused it among them) leave Y's order.
-Signal(T, end, base) ==
-  /\ ys' = [u \in S |-> IF u \in T \cup end THEN "ended" ELSE ys[u]]
-  /\ ylist' = SelectSeq(ylist, LAMBDA u : u \notin T \cup end)
-  /\ ch' = [u \in S |-> IF u \in T \cup end THEN <<>> ELSE base[u]]
-  /\ sig' = sig \cup T
-  /\ badSig' = (badSig \/ \E u \in T : ys[u] = "ended" \/ u \in end)
-
-YAccept(s) ==
-  /\ xs[s] # "idle" /\ ys[s] = "none" /\ Live(conn[s])
-  /\ ys' = [ys EXCEPT ![s] = "accepted"] /\ ylist' = Append(ylist, s) /\ ackFl' = ackFl \cup {s}
-  /\ UNCHANGED <<xs, conn, ep, ch, fin, xrst, expd, sig, dead, xSeen, ySeen, stuck, ex, nf, fs, dlv, yRead, dropped>>
-  /\ UNCHANGED <<losses, restarts, selfR, moves, yR, yGap>> /\ UNCHANGED gh
-
-\* Y reads the next frame of s and hands it to its application; (R) there is no window in which it cannot.
-YRead(s) ==
-  /\ ys[s] = "accepted" /\ CanRead(s) /\ ch[s] # <<>>
-  /\ ch' = [ch EXCEPT ![s] = Tail(@)] /\ yRead' = yRead \cup {Head(ch[s])}
-  /\ dlv' = IF yGap THEN dlv ELSE Append(dlv, Head(ch[s]))
-  /\ UNCHANGED <<xs, conn, ep, fin, xrst, ys, ylist, expd, ackFl, sig, dead, xSeen, ySeen, stuck, ex, nf, fs, dropped>>
-  /\ UNCHANGED <<losses, restarts, selfR, moves, yR, yGap>> /\ UNCHANGED gh
-
-\* A graceful end: everything read, then the FIN.
-YFin(s) ==
-  /\ ys[s] = "accepted" /\ CanRead(s) /\ ch[s] = <<>> /\ fin[s] /\ xrst[s] = "none"
-  /\ ys' = [ys EXCEPT ![s] = "ended"] /\ ylist' = Remove(ylist, s)
-  /\ UNCHANGED <<xs, conn, ep, ch, fin, xrst, expd, ackFl, sig, dead, xSeen, ySeen, stuck, ex, nf, fs, dlv, yRead>>
-  /\ UNCHANGED <<dropped, losses, restarts, selfR, moves, yR, yGap>> /\ UNCHANGED gh
-
-\* An abrupt end, wherever s stands in the order: X's reset (it wins over unread frames) or the loss of its
-\* connection. If s has a successor and the code is not RESTART, Y signals on every accepted open stream of X (S).
-YEndAbrupt(s) ==
-  /\ ys[s] = "accepted" /\ (xrst[s] # "none" \/ conn[s] \in ySeen)
-  /\ LET code == IF conn[s] \in ySeen THEN "loss" ELSE xrst[s]
-         rest == Remove(ylist, s)
-         T == IF SignalCond(s, code) THEN SigTarget(s, rest) ELSE {}
-         lost == {u \in {s} \cup T : ch[u] # <<>>}
-     IN /\ IF T # {}
-           THEN /\ Signal(T, {s}, ch)
-                /\ sigFor' = sigFor \cup {s} \cup T
-                /\ wTail' = (wTail \/ (xs[s] = "retired" /\ conn[s] \in stuck /\ ch[s] # <<>>))
-           ELSE /\ ys' = [ys EXCEPT ![s] = "ended"] /\ ylist' = rest /\ ch' = [ch EXCEPT ![s] = <<>>]
-                /\ UNCHANGED <<sig, sigFor, badSig, wTail>>
-        /\ yLoss' = yLoss \cup lost
-        /\ noOpen' = IF rest = <<>> /\ ch[s] # <<>> THEN noOpen \cup {s} ELSE noOpen
-  /\ UNCHANGED <<xs, conn, ep, fin, xrst, expd, ackFl, dead, xSeen, ySeen, stuck, ex, nf, fs, dlv, yRead, dropped>>
-  /\ UNCHANGED <<losses, restarts, selfR, moves, yR, yGap, xSaw>>
-
-YSeeDead(c) ==
-  /\ c \in dead /\ c \notin ySeen
-  /\ ySeen' = ySeen \cup {c}
-  /\ UNCHANGED <<xs, conn, ep, ch, fin, xrst, ys, ylist, expd, ackFl, sig, dead, xSeen, stuck, ex, nf, fs, dlv, yRead>>
-  /\ UNCHANGED <<dropped, losses, restarts, selfR, moves, yR, yGap>> /\ UNCHANGED gh
-
-\* ReorderWait: behind a stuck stream, the next one may read out of turn (it drops nothing).
-Expire(s) ==
-  /\ Stall /\ Len(ylist) >= 2 /\ ylist[2] = s /\ conn[ylist[1]] \in stuck /\ s \notin expd
-  /\ expd' = expd \cup {s}
-  /\ IF ExpireSignals
-     THEN /\ Signal(Range(ylist), {}, ch) /\ sigFor' = sigFor \cup Range(ylist)
-          /\ yLoss' = yLoss \cup {u \in Range(ylist) : ch[u] # <<>>}
-     ELSE UNCHANGED <<ys, ylist, ch, sig, badSig, sigFor, yLoss>>
-  /\ UNCHANGED <<xs, conn, ep, fin, xrst, ackFl, dead, xSeen, ySeen, stuck, ex, nf, fs, dlv, yRead, dropped>>
-  /\ UNCHANGED <<losses, restarts, selfR, moves, yR, yGap, xSaw, noOpen, wTail>>
-
-\* A frame Y read and cannot deliver (R-E3's dropQueuedLocked, a park, a waiting stream given up at UpWait): Y
-\* sends RESTART on every accepted open stream of X (the drop at inbound.go:215 becomes a reset with RESTART).
-YDrop(s) ==
-  /\ losses < MaxLoss /\ ys[s] = "accepted" /\ CanRead(s) /\ ch[s] # <<>>
+\* The unread tail (frames 1..j) of a stream the sender FINed after a move is lost with its connection; what follows
+\* travels on the new stream. The sender detached it: only the receiver sees the end without the FIN.
+LoseTail(p, j) ==
+  /\ losses < MaxLoss /\ ~down[p] /\ ~down[Q(p)] /\ j \in 1..Len(lane[p])
   /\ losses' = losses + 1
-  /\ yRead' = yRead \cup {Head(ch[s])} /\ dropped' = dropped \cup {Head(ch[s])}
-  /\ IF DropSignals
-     THEN /\ Signal(SigTarget(s, ylist), {}, [ch EXCEPT ![s] = Tail(@)]) /\ sigFor' = sigFor \cup SigTarget(s, ylist)
-     ELSE /\ ch' = [ch EXCEPT ![s] = Tail(@)] /\ UNCHANGED <<ys, ylist, sig, badSig, sigFor>>
-  /\ yLoss' = yLoss \cup {s}
-  /\ UNCHANGED <<xs, conn, ep, fin, xrst, expd, ackFl, dead, xSeen, ySeen, stuck, ex, nf, fs, dlv>>
-  /\ UNCHANGED <<restarts, selfR, moves, yR, yGap, xSaw, noOpen, wTail>>
+  /\ lane' = [lane EXCEPT ![p] = SubSeq(@, j + 1, Len(@))]
+  /\ lostEp' = lostEp \cup EpsOf(Range(SubSeq(lane[p], 1, j)))
+  /\ tailData' = (tailData \/ EpsOf(Range(SubSeq(lane[p], 1, j))) # {})
+  /\ owed' = [owed EXCEPT ![Q(p)] = @ \/ ReceiverSeesAbrupt]
+  /\ UNCHANGED <<ann, ep, sent, have, held, pend, tmr, tok, blk, down, selfR, own, gones, arr, retried, window>>
 
-\* Y restarts its own session toward X (R): PeerDown and PeerUp in one step, nothing of X's streams changes. The
-\* mutants' gap: a window in which Y reads X's frames and cannot deliver them (inbound.go:215).
-YRestart ==
-  /\ yR < MaxYRestarts
-  /\ yR' = yR + 1 /\ yGap' = GapOnRestart
-  /\ UNCHANGED <<xs, conn, ep, ch, fin, xrst, ys, ylist, expd, ackFl, sig, dead, xSeen, ySeen, stuck, ex, nf, fs, dlv>>
-  /\ UNCHANGED <<yRead, dropped, losses, restarts, selfR, moves>> /\ UNCHANGED gh
-YRestartEnd ==
-  /\ yGap /\ yGap' = FALSE
-  /\ UNCHANGED <<xs, conn, ep, ch, fin, xrst, ys, ylist, expd, ackFl, sig, dead, xSeen, ySeen, stuck, ex, nf, fs, dlv>>
-  /\ UNCHANGED <<yRead, dropped, losses, restarts, selfR, moves, yR>> /\ UNCHANGED gh
+\* The receiver reads a frame and drops it (R-E3's dropQueuedLocked).
+RDrop(p) ==
+  /\ losses < MaxLoss /\ ~down[Q(p)] /\ lane[p] # <<>>
+  /\ losses' = losses + 1
+  /\ lane' = [lane EXCEPT ![p] = Tail(@)] /\ lostEp' = lostEp \cup EpsOf({Head(lane[p])})
+  /\ owed' = [owed EXCEPT ![Q(p)] = @ \/ DropRestarts]
+  /\ UNCHANGED <<ann, ep, sent, have, held, pend, tmr, tok, blk, down, selfR, own, gones, arr>> /\ UNCHANGED gh
 
------------------------------------------------------------------------------
-\* Connections.
+\* Every connection lost: PeerDown on both sides (#disconnectPeer), what is in flight lost; each side's PeerUp later.
+Depart ==
+  /\ losses < MaxLoss /\ ~down["X"] /\ ~down["Y"] /\ own["X"] + own["Y"] + 2 <= OCap
+  /\ losses' = losses + 1 /\ own' = [p \in P |-> own[p] + 1]
+  /\ lane' = [p \in P |-> <<>>]
+  /\ lostEp' = lostEp \cup EpsOf(Range(lane["X"]) \cup held)
+  /\ down' = [p \in P |-> TRUE] /\ owed' = [p \in P |-> FALSE]
+  /\ ann' = [p \in P |-> FALSE] /\ pend' = [p \in P |-> FALSE] /\ tmr' = [p \in P |-> "none"] /\ held' = {}
+  /\ LET g == {p \in P : ann[p]} IN
+       /\ (g # {} => gones["X"] + gones["Y"] + Cardinality(g) <= GCap)
+       /\ ep' = [p \in P |-> IF p \in g THEN ep[p] + 1 ELSE ep[p]]
+       /\ gones' = [p \in P |-> IF p \in g THEN gones[p] + 1 ELSE gones[p]]
+       /\ sent' = IF "X" \in g THEN {} ELSE sent
+  /\ UNCHANGED <<have, tok, blk, selfR, arr>> /\ UNCHANGED gh
 
-Die(c) ==
-  /\ losses < MaxLoss /\ c \notin dead
-  /\ dead' = dead \cup {c} /\ losses' = losses + 1
-  /\ UNCHANGED <<xs, conn, ep, ch, fin, xrst, sig, xSeen, stuck, ex, nf, fs, restarts, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED gh
-
-\* A move whose old stream's tail is stuck (its bytes no longer move) until its connection is lost.
-Stuck(c) ==
-  /\ losses < MaxLoss /\ Live(c)
-  /\ \E s \in S : xs[s] = "retired" /\ conn[s] = c /\ ys[s] = "accepted" /\ ch[s] # <<>>
-  /\ stuck' = stuck \cup {c} /\ losses' = losses + 1
-  /\ UNCHANGED <<xs, conn, ep, ch, fin, xrst, sig, dead, xSeen, ex, nf, fs, restarts, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED gh
-\* P-15 or QUIC's idle timeout ends a stuck connection.
-StuckDie(c) ==
-  /\ c \in stuck /\ c \notin dead
-  /\ dead' = dead \cup {c}
-  /\ UNCHANGED <<xs, conn, ep, ch, fin, xrst, sig, xSeen, stuck, ex, nf, fs, losses, restarts, selfR, moves>>
-  /\ UNCHANGED Ychan /\ UNCHANGED gh
+\* Y's hold queue overflows (AH-3, #hold): what it held is dropped, #gone, a cooldown, then arrive (#scheduleReset).
+HoldOverflow ==
+  /\ Hold /\ losses < MaxLoss /\ held # {} /\ ~down["Y"] /\ CanOwn
+  /\ losses' = losses + 1
+  /\ lostEp' = lostEp \cup EpsOf(held) /\ held' = {}
+  /\ tmr' = [tmr EXCEPT !["Y"] = "reset"] /\ blk' = [blk EXCEPT !["Y"] = TRUE]
+  /\ ann' = [ann EXCEPT !["Y"] = FALSE]
+  /\ IF ann["Y"] THEN GoneAt("Y") ELSE UNCHANGED <<ep, sent, gones>>
+  /\ own' = [own EXCEPT !["Y"] = @ + 1]
+  /\ UNCHANGED <<have, lane, pend, tok, down, owed, selfR, arr>> /\ UNCHANGED gh
 
 -----------------------------------------------------------------------------
 
 Next ==
-  \/ XOpen \/ XMove \/ XWrite \/ WriteFail \/ XSelf \/ YRestart \/ YRestartEnd
-  \/ \E s \in S : XAck(s) \/ XSig(s) \/ XDone(s) \/ YAccept(s) \/ YRead(s) \/ YFin(s) \/ YEndAbrupt(s) \/ YDrop(s) \/ Expire(s)
-  \/ \E c \in Conns : XSeeDead(c) \/ YSeeDead(c) \/ Die(c) \/ Stuck(c) \/ StuckDie(c)
+  \/ \E c \in Changes : XWrite(c)
+  \/ \E p \in P : Recv(p) \/ RetryFire(p) \/ Refill(p) \/ OwnRestart(p) \/ Reconnect(p) \/ SelfRestart(p)
+                  \/ Unblock(p) \/ ResetFire(p) \/ RDrop(p)
+                  \/ \E i \in 1..Len(lane[p]) : LoseCur(p, i) \/ WriteFail(p, i) \/ LoseTail(p, i)
+  \/ Release \/ Depart \/ HoldOverflow
+
+\* The protocol's own steps (as opposed to the faults and the self restarts), weakly fair.
+FairStep ==
+  \/ \E c \in Changes : XWrite(c)
+  \/ \E p \in P : Recv(p) \/ RetryFire(p) \/ Refill(p) \/ OwnRestart(p) \/ Reconnect(p) \/ Unblock(p) \/ ResetFire(p)
+  \/ Release
 
 Fairness ==
-  /\ WF_vars(XOpen) /\ WF_vars(XWrite) /\ WF_vars(YRestartEnd)
-  /\ \A s \in S : WF_vars(XAck(s)) /\ WF_vars(XSig(s)) /\ WF_vars(XDone(s)) /\ WF_vars(YAccept(s)) /\ WF_vars(YRead(s)) /\ WF_vars(YFin(s))
-                  /\ WF_vars(YEndAbrupt(s)) /\ WF_vars(Expire(s))
-  /\ \A c \in Conns : WF_vars(XSeeDead(c)) /\ WF_vars(YSeeDead(c)) /\ WF_vars(StuckDie(c))
+  /\ \A c \in Changes : WF_vars(XWrite(c))
+  /\ \A p \in P : /\ WF_vars(Recv(p)) /\ WF_vars(RetryFire(p)) /\ WF_vars(Refill(p)) /\ WF_vars(OwnRestart(p))
+                  /\ WF_vars(Reconnect(p)) /\ WF_vars(Unblock(p)) /\ WF_vars(ResetFire(p))
+  /\ WF_vars(Release)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
 -----------------------------------------------------------------------------
 \* Properties.
 
-\* Every frame written is delivered, or X's epoch passed the epoch it was written in; and the frames of the current
-\* epoch reach Y's application in the order written.
-Repaired == \A f \in Frames : fs[f] # 0 => (f \in Range(dlv) \/ ex > ep[fs[f]])
-CurOrder == LET d == SelectSeq(dlv, LAMBDA f : ep[fs[f]] = ex) IN \A i, j \in 1..Len(d) : i < j => d[i] < d[j]
-\* The fair steps (the protocol's own, as opposed to the faults); quiescent: none is enabled.
-FairStep ==
-  \/ XOpen \/ XWrite \/ YRestartEnd
-  \/ \E s \in S : XAck(s) \/ XSig(s) \/ XDone(s) \/ YAccept(s) \/ YRead(s) \/ YFin(s) \/ YEndAbrupt(s) \/ Expire(s)
-  \/ \E c \in Conns : XSeeDead(c) \/ YSeeDead(c) \/ StuckDie(c)
 Quiescent == ~ENABLED FairStep
-\* P-18, rule L (end to end): no loss is silent; an invariant at quiescent states, with Quiesces.
-NoSilentLoss == Quiescent => Repaired /\ CurOrder
+\* P-18, rule L (end to end): at every quiescent state Y holds every change of X and each side has the other announced.
+NoSilentLoss == Quiescent => (have = Changes /\ ann["X"] /\ ann["Y"])
+\* P-18 (termination): the faults being bounded, the protocol's steps come to rest.
 Quiesces == <>Quiescent
-\* P-18 (S), termination: at most two restarts per loss (X sees it, Y signals it), plus the ones X asked for.
-RestartsBounded == restarts <= 2 * losses + selfR
-\* P-18 (R): no frame is read by Y without being handed to its application, except a signalled drop.
-NoGapRestart == yRead \subseteq Range(dlv) \cup dropped
-\* P-18 (S): Y sends RESTART only on a stream still open at Y (never on the one that ended: it may be FINed).
-SignalOnOpen == ~badSig
-\* P-18 (S): a loss at Y is signalled, or X sees the stream's end, or X's epoch already passed the stream's.
-SignalOrSenderSees == \A s \in S : (s \in yLoss) ~> (s \in sigFor \/ s \in xSaw \/ ex > ep[s])
+\* P-18: a frame of X lost in its epoch e is followed by X's epoch passing e (its sentHashes cleared).
+LossRestartsSender == \A e \in 0..GCap : (e \in lostEp) ~> (ep["X"] > e)
+\* P-18 (bounded restarts): each loss gives at most two own restarts (one per side that sees it), a departure two
+\* PeerUps; each own restart at most three #gone runs (its own, the other side's on its arrive, its own again on a
+\* welcome that finds it announced).
+RestartsBounded == /\ own["X"] + own["Y"] <= 2 * losses + selfR
+                   /\ gones["X"] + gones["Y"] <= 3 * (own["X"] + own["Y"])
+\* P-18 (no ping-pong): every arrive comes from a PeerUp or the end of a cooldown, never from a handshake.
+NoPingPong == arr["X"] + arr["Y"] <= own["X"] + own["Y"]
 
 \* Witnesses (invariants the sound model must violate).
-\* A moved stream's stuck tail is lost and signalled on the successor.
-NoTailRepaired == ~wTail
-\* One loss gives two restarts (X sees it and Y signals it), under cross-stream reordering.
-NoRedundantRestart == restarts - selfR <= losses
-\* Y lost frames with no open stream of X left, and X saw the end itself.
-NoOpenLeftSeen == \A s \in S : ~(s \in noOpen /\ s \in xSaw)
+\* A moved stream's tail carrying data is lost, and the run comes to rest repaired.
+NoTailRepaired == ~(Quiescent /\ tailData)
+\* A refused arrive is accepted by the retry.
+NoRetryAccepted == ~retried
+\* An arrive passes the gate while #scheduleReset's timer holds the slot (#schedulePending would be a no-op).
+NoSharedSlot == ~window
 =============================================================================

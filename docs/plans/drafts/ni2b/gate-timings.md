@@ -1,4 +1,35 @@
-# Gate timing evidence (NI2b, NI2bn)
+# Gate timing evidence (NI2br, NI2bn; NI2b kept for the record)
+
+## NI2br (2026-12-08, supersedes NI2b)
+
+Measured 2026-12-08 on the worktree `inkwell-NI2b` (255ac27 plus the uncommitted step-1 files: model, spec, plan,
+gate), each criterion's own command run with `bash -c` from the repository root by a small runner in place of
+`gate.py` (no `gates/NI2br.json` written; the raw `gates/NI2br/tla.log` and `.task/ni2br/` removed after reading).
+The machine was not idle (load average 3 to 4), so each measure is an upper bound.
+
+Caps of `gates/NI2br.toml` (rule G-1): `gate.py`'s own `criterion_caps` sum is **2035 s = 33.9 min**, against
+`max_minutes` 45, and `deadline_problem` = None.
+
+| Criterion | Measured (wall) | Cap | Red run: exit, and why (right reason) |
+|---|---|---|---|
+| lint | 9.3 s | 60 | 0: the production tree is unchanged |
+| pregate | 9.1 s (inventory), 35.5 s (to the base guard) | 60 | 1. First run: inventory, four residuals of the plan without a block tag (fixed: `[NI2b]`). Second run: `gate.py --base-guard`, the model rewrite (`NoSilentLoss.tla` lost « timeout » lines) and the changed gate dependencies `scripts/tla-check.sh` and `scripts/netsim/run.sh` need justified entries in `gates/guard-overrides.json`, written by the integrator before the freeze |
+| spec | 0.1 s | 20 | 0: the step-1 spec text (P-18, §9.3, no RESTART, ids at 2.0.0) is written; it stays green as long as nobody brings the RESTART design back |
+| tla | 157 s for 17 verdicts (`^(NoSilentLoss\|NI2b)`, uncached, 4 workers); the 18th run (`NoSilentLossRearm`, 287 734 states, README) adds about 40 s | 300 + 10 | 1: the 17 registered verdicts are all ✓, and three checks fail for the right reason: `NoSilentLossRearm` is not registered in `scripts/tla-check.sh`; `PeerUpAck.tla` and `CloseScope.tla` still carry NI2b's `Restart` action. Both are step-1 model work (formal-modeler) before the freeze |
+| go-named | 14.2 s (the `-race` builds of p2p and app, every test absent); green estimate ≤ 150 s (NI2b's measure of the same harness) | 360 (inner 240 + 100) | 1: the 8 p2p tests, their 5 subtests and the app test: `absent` |
+| ts-named | 35.6 s (`vitest run src/net`, JSON report; vitest exit 0) | 90 | 1: the six `receiver-restart.test.ts` titles and the two retitled `restart-resends.test.ts` titles absent; the two misleading titles still present |
+| go-mutants | 0.2 s; green estimate: 10 mutants, 11 test runs of 2-10 s plus one app run of about 10 s, ≤ 200 s | 480 | 1: `catalogue ids [], want [R1..R10]` (`internal/transport/p2p/ni2br.mutants.toml` absent) |
+| ts-mutants | 0.1 s; green estimate: six vitest mutants on one file, about 10 s each | 20 + 20 + 150 | 1: `catalogue ids [], want [NR1..NR6]` |
+| regression | 212.8 s (transport, bridge, app; protocol module; Biome on the touched frontend files; `src/workspace`, `packages/protocol`) | 240 + 90 + 45 + 90 | 0: the unchanged tree; it turns red as soon as tests precede the code in a package, and must be green at the end |
+
+Model evidence for the plan's alternative to repair 1 (not adopted; scratch, not in CI): `ResetDropsHeld` false with
+today's welcome, `NoSilentLoss.cfg` constants, no error, 187 067 distinct states, depth 28, liveness included (116 s,
+2 workers); with `MaxLoss = 2`, safety only, no error, 22 184 544 distinct states, depth 40 (209 s, 4 workers).
+
+NI2bn: unchanged (below, « NI2bn red run »): green on today's code, an environment check.
+
+---
+
 
 Measured 2026-12-08 on the worktree `inkwell-NI2b`: `main` 02336dc plus the uncommitted step-1 files (spec, model,
 plan, Vitest test). Every heavy command ran through `scripts/heavy.sh` under `timeout`. The machine was **not** idle
@@ -68,3 +99,34 @@ and C6 passing, with a control run without the hook passing C2, as in NI2a.
 
 - tla: the model was fixed (ConnMargin = 0 in InboundLifecycleAck.cfg; PU1c's line `ConnRoom == SumQ(S) < ConnWindow` restored) and the two InboundLifecycle-module runs of NI2b renamed NI2bInboundAck and NI2bPauseStopsReading, outside PU1c's `^InboundLifecycle` selector (its frozen check counts exactly sixteen). Reruns: PU1c's tla criterion exit 0; NI2b's tla criterion exit 0 uncached in 425 s (33 verdicts, structure checks pass).
 - Cross-family review of the gate (Nemotron Ultra, free; OpenRouter credit exhausted): no criterion passes vacuously, every P-18 clause has a proof, caps measured and within the ceiling; its only blocker was the tla point above, already fixed; the other points are the artefacts the code commit writes (tests, vectors, catalogues), red for the right reason.
+
+## NI2bn red run (2026-12-08, today's code, no P-18 implementation): NOT red
+
+The hook is written: `internal/transport/p2p/netsimfault_on.go` and `netsimfault_off.go` (`netsimResyncOnFrame`, called
+in `deliver` right after a frame is read, calling `Node.Resync` on the sender). NI2a's hook in `internal/app` now also
+checks its kind (`drop-first-attest`). `netsim.spec.ts` now arms the file for either kind and writes `NETSIM_FAULT`
+into it (before: an empty file for `drop-first-attest` only); `.env.reference` and the header of `run.sh` say so.
+`go vet` (with and without `-tags netsimfault`) and `gofmt` are clean; `go test -count=1 ./internal/transport/p2p/
+./internal/app/` passes (96 s and 117 s); the netsim-tagged build passes the Attest and Resync tests.
+
+Command: the single criterion `netsim` of `gates/NI2bn.toml`, extracted with `tomllib` and run with `bash` from the
+repository root, in place of `gate.py`, so that no `gates/NI2bn.json` is written (none exists).
+
+| Step | Result |
+|---|---|
+| whole criterion | exit 0 after 234 s (cap 730 s) |
+| hook run (`NETSIM_FAULT=resync-on-frame`, seed 20795) | C1 to C5 pass, **C6 pass (« consumed »)**, C2 strict passes 4.8 s after the restore |
+| repeat, seed 20795 x2 | all clauses pass, C2 at 7.2 and 7.1 s |
+| seeds 1 and 2 | all clauses pass, C2 at 7.1 s each |
+| `report --check` | passes: 5 runs, every clause pass, expect strict |
+
+Verdict: **the gate is green on today's code, so it does not prove P-18.** The hook fired (the file was consumed, which
+only the hook removes), and Bob still has the whole paste in 4.8 s. A second hook-only run (44 s, same command, logs
+kept) gave the same, and neither server log carries a resync line, so what happened after `Resync` is not visible there.
+The likely reason, to confirm in the plan before the freeze: here the restarting side is the **receiver**. A restart by
+Bob makes his webview start a fresh Automerge exchange (PeerUp), which asks Alice for what he lacks, so the frames
+dropped in the gap are asked again by Bob himself. The silent loss the plan fears needs the other direction, or a loss
+that only the **sender** can see; this hook cannot produce it. Per the plan, the run stays an environment check, and the
+criterion was not changed. Options for the integrator: freeze NI2bn as the environment check (C6 proves the hook ran),
+or find a fault that drops inbound frames on Bob's side without Bob restarting (for example dropping the frames read in
+the window, not restarting) before relying on netsim for P-18.

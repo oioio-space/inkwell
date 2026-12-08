@@ -204,8 +204,8 @@ MoveReturn(n, st) ==
 
 NewSt(c, s) == [st |-> "neg", c |-> c, s |-> s, age |-> 0, tot |-> 0]
 
-OpenSession(n) ==
-  /\ nxt[n].st = "none" /\ admit[n] /\ opens[n] < MaxOpens
+StartOpen(n) ==
+  /\ out[n].st = "none" /\ nxt[n].st = "none" /\ admit[n] /\ opens[n] < MaxOpens
   /\ \E c \in Conns :
        /\ Usable(n, c)
        /\ LET s == opens[n] + 1 IN
@@ -216,13 +216,6 @@ OpenSession(n) ==
                  ELSE /\ out' = [out EXCEPT ![n] = NewSt(c, s)]
                       /\ UNCHANGED <<up, upOn>>
   /\ UNCHANGED <<live, closedBy, seen, reg, admit, cached, nxt, pending, acc, closes, flips, moves, lateFire>>
-
-StartOpen(n) == out[n].st = "none" /\ OpenSession(n)
-
-\* Block NI2b, rule P-18 (R): a restart of the session on a live connection (a write loss, OB-5, an owed resync, a
-\* RESTART) is not a departure: the peer stays up (no PeerDown), the old stream is left and a new one opens on any
-\* usable connection, with the same deadline and ACK as any opening (P-1 to P-5); it is bounded by MaxOpens.
-Restart(n) == up[n] /\ out[n].st = "open" /\ OpenSession(n)
 
 \* The move (the relay-to-direct upgrade): while up, the session's stream is replaced by one on another connection.
 Move(n) ==
@@ -381,7 +374,7 @@ Next ==
   \/ \E c \in Conns : Dial(c)
   \/ \E n \in Nodes, c \in Conns : Register(n, c) \/ LearnClose(n, c) \/ Close(n, c)
   \/ \E n \in Nodes :
-       \/ Drop(n) \/ Readmit(n) \/ StartOpen(n) \/ Restart(n) \/ Move(n)
+       \/ Drop(n) \/ Readmit(n) \/ StartOpen(n) \/ Move(n)
        \/ RecvProto(n) \/ RecvAck(n) \/ RecvReset(n) \/ Tick(n) \/ Timeout(n) \/ StreamLost(n) \/ Down(n)
        \/ Accept(n) \/ Swallow(n) \/ Decide(n)
   \/ DropStale

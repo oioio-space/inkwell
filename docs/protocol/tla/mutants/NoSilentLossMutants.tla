@@ -1,38 +1,34 @@
 ------------------------ MODULE NoSilentLossMutants ------------------------
-(* Block NI2b, README "NoSilentLoss": definition overrides of NoSilentLoss's rule operators, one per known silent *)
-(* path or over-signal (plan docs/plans/2026-12-08-ni2b-inbound-pause.md, « Model »).                           *)
+(* Block NI2br, README "NoSilentLoss": definition overrides of NoSilentLoss's rule operators, one per silent path, *)
+(* forgotten retry or restart loop of the rule « whoever sees a loss restarts its own session ».                *)
 EXTENDS NoSilentLoss
 
-\* LostNoResync (stream.go:385, P-15 supersede): a session stream lost with its connection while another lives is
-\* reopened without ending the epoch (resync=false).
-NoResyncOnLoss == FALSE
-\* RemoteResetNoResync (stream.go:385): a reset by the peer after the ACK only reopens (resync=false).
-NoResyncOnRemoteReset == FALSE
-\* Equivalent mutants (no run; replay with the override in a copy of NoSilentLoss.cfg): with X's watcher of its
-\* retired streams (WatchRetired), X sees every loss on its own streams of the current epoch, so Y's tail signal only
-\* adds a redundant restart within RestartsBounded; NoTailSignal, SignalOnlyWithoutSuccessor and OrderGiveUpSignals
-\* explore the whole state space without a violation, SignalOnEndedStream without one of NoSilentLoss (it is run
-\* against SignalOnOpen, which it breaks) (2026-12-08).
-\* SignalOnEndedStream (the FIN hole of design 2): Y signals on the stream that ended, which X may have closed.
-SignalOnEnded(s, l) == {s}
-\* NoTailSignal: Y never signals the loss of a stream that has a successor (a moved stream's lost tail).
-NoTail(s, code) == FALSE
-\* SignalOnlyWithoutSuccessor: Y signals only when the stream that ended has no successor.
-OnlyWithoutSucc(s, code) == code # "restart" /\ ~HasSucc(s)
-\* GapRestart (inbound.go:215, design 1, design 2's give-up): Y's restart opens a window in which it reads and drops.
+\* NoGoneOnArrive: an arrive from an announced peer is answered without #gone (the other side keeps its sentHashes).
+NoGone == FALSE
+\* TailNoRestart: the receiver does not restart on a stream that ended without its FIN (a moved stream's lost tail).
+NoAbrupt == FALSE
+\* DropNoRestart: the receiver does not restart on a frame it dropped (R-E3's dropQueuedLocked, scope.go:327).
+NoDropRestart == FALSE
+\* RetryForgotten: an arrive past the budget is dropped, not kept for the retry.
+NoStore == FALSE
+\* RetryEarly (today's code): the retry's timer may fire before a token is back (admission.ts keys its bucket on
+\* Date.now, a wall clock that may step back while setTimeout's 20 s run), pending() fails and, the timer not re-armed
+\* (Never), the kept arrive is never retried. Early alone is the sound run NoSilentLossRearm.
+Early == TRUE
+Never == "never"
+\* RetrySpins: the retry runs as an interval never cleared (setInterval for setTimeout), with nothing kept.
+Spin == "always"
+\* ArriveAnswersArrive: an accepted arrive is answered by an arrive (ping-pong).
+AnswerArrive == "arrive"
+\* RestartVisible: an own restart ends its replaced stream abruptly (a reset), which the other side sees as a loss.
+Visible == TRUE
+\* WelcomeIgnored (today's code, WailsNetworkAdapter.ts:658): a welcome from an announced peer is ignored.
+Ignored == FALSE
+\* Equivalent mutants (no run; replay with the override in a copy of NoSilentLoss.cfg), whole state space without a
+\* violation (2026-12-08): SenderNoResync (SenderSeesLost <- NoSender: the receiver sees the reset of a failed write
+\* too; the same held for every LoseCur path before the sender's restart there was dropped) and
+\* GapRestart (GapOnRestart <- Gap: what the window drops is the other side's older epoch, which the restart's arrive
+\* ends, or a handshake the arrive replaces).
+NoSender == FALSE
 Gap == TRUE
-\* ParkDrops: a frame Y cannot deliver (park, R-E3, UpWait) is dropped without a signal.
-NoDropSignal == FALSE
-\* OwnResetUnmarked: the resets X makes in its own restarts carry a plain code: Y reads them as losses (ping-pong).
-Plain == "plain"
-\* OrderGiveUpSignals: giving up the order after ReorderWait signals (over-signalling).
-ExpireSig == TRUE
-\* SignalLatestOnly (the plan's first text, found by the model): Y signals only on its latest accepted open stream;
-\* a stale opening that reached Y after a newer one takes the signal, which X ignores.
-LatestOnly(s, l) == IF l = <<>> THEN {} ELSE {l[Len(l)]}
-\* RetiredUnwatched (the plan's first text, found by the model): a RESTART on a stream X retired after a move is not
-\* read: Y signalled its latest accepted stream while X's move stream was opening; X swapped and FINed it first.
-Unwatched == FALSE
-\* SigSpins: X's watcher keeps a RESTART it ignores (on a stream of an older epoch) and handles it again for ever.
-Spins == FALSE
 =============================================================================

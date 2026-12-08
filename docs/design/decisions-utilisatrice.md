@@ -368,3 +368,12 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
 - **2026-12-07, 21:35 — CI3lr remplace la porte CI3l.** Mêmes critères sauf `reuse` : le contrôle de complétude
   surveille seulement la suite mise en cache (dépendances préparées avant, non surveillées) et ignore les dossiers
   d'outils de session `.claude` et `.remember` ; toute autre lecture non déclarée le fait échouer.
+- **2026-12-08, 17:53 — Pas de recharge du crédit OpenRouter.** « Je ne souhaite pas recharger openrouter » (reste
+  0,39 $ sur 10 $). Les revues d'une autre famille passent par les modèles gratuits (OpenRouter `:free`, Gemini par
+  clé, Groq) jusqu'au retour de Codex (2027-01-06) ; un modèle gratuit qui échoue rend la revue à Opus, à l'aveugle
+  avec liste de contrôle, jamais un critère assoupli.
+- **2026-12-08, 18:25 — NI2br remplace la porte NI2b.** La conception gelée (code de réinitialisation RESTART envoyé
+  à l'expéditeur sur chaque flux ouvert, protocole `/inkwell/sync/3.0.0`) est plus lourde que nécessaire : la simulation
+  de réseau et un test sur les vrais adaptateurs montrent qu'un redémarrage du seul receveur fait déjà redémarrer
+  l'expéditeur par l'échange `arrive`/`welcome` existant. Règle retenue : qui voit une perte redémarre sa propre
+  session ; nouveau modèle, nouvelle porte `gates/NI2br.toml`, revue avant le gel.

@@ -517,27 +517,27 @@ WitnessExhausted NoCreditExhaustedFirst
 MUTANTS
 
 
-# NoSilentLoss (README "NoSilentLoss", block NI2b, rule P-18, rule L §5.5, spec §8.7.3-§8.7.5): both ends of the sync
-# lane; a loss seen by either side ends the sender's epoch. Shard 1/3 (about 190 s of TLC: shard 2/3 is the
-# longest, and NI2b's Restart adds about 200 s to PeerUpAck and PU1d on shard 3/3).
+# NoSilentLoss (README "NoSilentLoss", block NI2br, rule P-18, rule L §5.5): whoever sees a loss restarts its own
+# session; the arrive/welcome handshake, itself lossy and rate-limited, restarts the other side. Shard 1/3.
 run NoSilentLoss NoSilentLoss.cfg NoSilentLoss sound
+run NoSilentLossRearm mutants/NoSilentLossRearm.cfg mutants/NoSilentLossMutants sound
 while read -r m prop; do
   run "NoSilentLoss$m" "mutants/NoSilentLoss$m.cfg" mutants/NoSilentLossMutants mutant "$prop"
 done <<'MUTANTS'
-LostNoResync NoSilentLoss
-RemoteResetNoResync NoSilentLoss
-GapRestart NoSilentLoss
-ParkDrops NoSilentLoss
-OwnResetUnmarked RestartsBounded
-RetiredUnwatched NoSilentLoss
-SignalLatestOnly NoSilentLoss
-SignalOnEndedStream SignalOnOpen
-GapRestartRead NoGapRestart
-ParkDropsUnseen SignalOrSenderSees
-SigSpins Quiesces
+NoGoneOnArrive NoSilentLoss
+NoGoneOnArriveSender LossRestartsSender
+TailNoRestart NoSilentLoss
+DropNoRestart NoSilentLoss
+RetryForgotten NoSilentLoss
+RetryEarly NoSilentLoss
+RetrySpins Quiesces
+ArriveAnswersArrive NoPingPong
+ArriveAnswersArriveBound RestartsBounded
+RestartVisible RestartsBounded
+WelcomeIgnored NoSilentLoss
 WitnessTail NoTailRepaired
-WitnessRedundant NoRedundantRestart
-WitnessNoOpen NoOpenLeftSeen
+WitnessRetry NoRetryAccepted
+WitnessSharedSlot NoSharedSlot
 MUTANTS
 
 # RelayFanout (README "RelayFanout", block RF1, spec §16.1, rules RF-1 to RF-6): members leave the per-origin counts at

@@ -3274,6 +3274,26 @@
       "id": "0f48122198ee01ffb1881ade50d6a4951dbfa9f67e3b0384b5233a668823273c",
       "reason": "scripts/tla-check.sh: gate dependency changed: the shard table gains NI2b* on shard 1/3, next to NoSilentLoss*; 19a1931 renamed InboundLifecycleAck and InboundLifecyclePauseStopsReading to NI2bInboundAck and NI2bPauseStopsReading without a shard, so every TLA_SHARD listing failed. No run, model or count changes; PU1c's 16 ^InboundLifecycle lines are untouched.",
       "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
+    },
+    {
+      "id": "bd1a710ffee01546ba2addfdfe9b8dbe3fc10defa2640a751b796cdcabd73d98",
+      "reason": "docs/protocol/tla/NoSilentLoss.tla: the model is rewritten for NI2br (whoever sees a loss restarts its own session; arrive/welcome restarts the other side); the RESTART-era comment on ReorderWait's expiry goes with the design it described, no timeout of a gate or a test changes (owner's decision 2026-12-08, 18:25)",
+      "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
+    },
+    {
+      "id": "5e7fe6c9aee0c400e3952fc0977bb0fa033d04d5d56a2028d14fd2ed3b18742e",
+      "reason": "docs/protocol/tla/NoSilentLoss.tla: the RESTART-era comment on P-16 and QUIC's idle timeout ending a stuck connection is removed with that design; NI2br's model has no such path, and no timeout of a gate or a test changes",
+      "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
+    },
+    {
+      "id": "4bd3a28a4bd38c32020f441b013d41c6f898ba9626ee67de5580d2e3e5eac8a2",
+      "reason": "scripts/netsim/run.sh: gate dependency changed: the header documents NETSIM_FAULT's two kinds (drop-first-attest of NI2a, resync-on-frame of NI2bn), which the scenario now writes into the fault file; no run, seed or cap changes",
+      "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
+    },
+    {
+      "id": "03ff83086edbadf0942352a99405f9b6f2d2d886f6c0f2205d5bd8adb9a55106",
+      "reason": "scripts/tla-check.sh: gate dependency changed: NoSilentLoss runs follow the NI2br model (RESTART-era mutants removed, NoSilentLossRearm and the new mutants added, 18 runs pinned by gates/NI2br.toml); still exactly 16 ^InboundLifecycle runs (PU1c) and every new run on shard 1/3 (tla_shards_test passes)",
+      "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
     }
   ]
 }

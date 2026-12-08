@@ -1276,9 +1276,6 @@ when the peer's protocol is cached (`cached`: NewStream returns at once, no byte
 (libp2p echoes, the handler never answers); a responder stuck in its handler (`StuckNodes`: it accepts and never
 decides, and fairness never forces it); Drop (admission off, every connection closed) and re-admission. Messages are
 a set; a stream's echo precedes its ACK or reset (`EchoGone`); bytes of an abandoned stream are stale.
-Block NI2b (P-18 (R)): `Restart(n)` opens a new session stream on any usable connection while up, `up` unchanged
-(no PeerDown), the old stream left, with the same deadline and ACK as any opening, bounded by `MaxOpens`; every run
-of this model and of `CloseScope` (which reuses it unchanged) keeps S1 to S7 and L3 with it.
 
 Time (P-5): each opening stream has a clock (`age`, `tot`: ticks since the open, NewStream and the ACK together); the
 deadline fires at `age = D` **whatever is in flight**. `HonestTiming = TRUE` is the environment assumption « the
@@ -1643,78 +1640,92 @@ came from the PeerDown window of the paused design.
 Not modelled: real times — the temporal properties prove « eventually »; every bound (T = 250 ms, at once, 60 s, 30 s) is proved by Go arms on controlled time (`probe_period`, `wake_within_bound`, `immediate_when_first_and_up`, `interrupt_during_transition`, `matrix/*`) and by the vectors —, byte sizes (units), the auto-tuning of
 windows (the stated limit of P-13), the opener's retries (SyncOrder). Results: gates/PU1c/WITNESSES.md.
 
-## NoSilentLoss (block NI2b, rule P-18 « Aucune perte silencieuse », rule L §5.5, spec §8.7.3-§8.7.5: no loss between two peers is silent)
+## NoSilentLoss (block NI2br, rule P-18 « Aucune perte silencieuse », rule L §5.5: no loss between two peers is silent)
 
-Model: [NoSilentLoss.tla](NoSilentLoss.tla); plan
-[2026-12-08-ni2b-inbound-pause.md](../../plans/2026-12-08-ni2b-inbound-pause.md), « Model ». One direction of the
-sync lane, **both ends**: the sender X writes frames on its session stream, the receiver Y reads each X stream in
-order (P-6) and hands the frames to its application. X's epoch (`ex`) is the life of its sync state for Y (Automerge's
-`sentHashes`, cleared by a restart), so the end-to-end property is: every frame written in epoch e reaches Y's
-application in order, **or X's epoch passes e** (the Vitest evidence of the plan: only a sender restart resends).
-Each stream has its own channels (frames, FIN, X's reset, Y's RESTART, the ACK), so resets and data of different
-streams are reordered at will, a reset wins over its stream's unread data, and a stream's opening may reach Y after a
-newer one. (R): a restart is without a gap (Y's `YRestart`/`YRestartEnd`). (S): X restarts (`Reopen`: the epoch
-ends, the current stream is FINed, a pending one reset, every own reset carrying RESTART `0x494B0002`) when its
-session stream is lost with its connection while another lives, reset by Y after the ACK, or given RESTART before
-it; with no connection left the peer departs. Y sends RESTART (STOP_SENDING) on **every** accepted X stream still
-open at Y when an X stream with a successor ends by a reset other than RESTART or by its connection's loss, or when
-Y cannot deliver a frame (R-E3, park, UpWait: `YDrop`). Faults, one of each kind explored: a connection lost (`Die`),
-a moved stream's tail stuck until its connection is lost (`Stuck`, `StuckDie`) with `ReorderWait` expiring behind it
-(`Expire`), a failed write, a frame Y cannot deliver; besides, X's own restarts (`XSelf`, OB-5), a restart of Y and a
-move. Rule operators (overridden by the mutants): `ResyncOnLoss`, `ResyncOnRemoteReset`, `WatchRetired`,
-`ConsumeIgnored`, `DropSignals` (TRUE), `GapOnRestart`, `ExpireSignals` (FALSE), `OwnCode == "restart"`,
-`SigTarget(s, l)` (every accepted open stream), `SignalCond(s, code)` (a successor, a code other than RESTART).
+Model: [NoSilentLoss.tla](NoSilentLoss.tla). It supersedes block NI2b's design (the side that sees a loss forces the
+sender to restart with a stream code RESTART): the webview adapter already restarts the other side in band. **Rule:
+whoever sees a loss restarts its own session** with (R) (PeerDown and PeerUp in one step, the connection kept; paced
+and coalesced by `Node.Resync`); on PeerUp it sends `arrive` (`WailsNetworkAdapter.ts`); the other side, when the peer
+is announced, runs `#gone` (its repo drops its sync state, Automerge's `sentHashes` included), answers `welcome` and
+announces it again (`beginSync`). Two peers X and Y, two FIFO lanes (both carry the handshake, X→Y carries X's
+changes; the reverse direction is symmetric). X's epoch (`ep`) is the life of its sync state: `#gone` clears `sent`,
+and X, once announced, sends every change again. Loss paths (one fault over the run) and who restarts: `LoseCur`
+(the current stream's unread frames: a connection lost while another lives, P-15 supersede, a reset after the ACK;
+`stream.go` `outLost`): the receiver only (a stream ended without its FIN; the sender's restart there is dropped,
+decision 3 of the plan); `WriteFail` (the same frames, a failed write): the sender (rule L) and the receiver (the
+reset); `LoseTail` (a moved stream's unread tail, FINed by the sender): the receiver only; `RDrop` (R-E3's
+`dropQueuedLocked`) while the peer stays connected: the receiver only (when the closed connection was the last one,
+it is `Depart`); `Depart` (every connection lost; frames read while down dropped: park, the window of `inbound.go`
+deliver): both, by their PeerUp; `HoldOverflow` (AH-3): Y's `#gone`, a cooldown, then `arrive`. The webview drops that
+no transport sees are modelled as such: data from an unannounced peer (`admission.ts:172`), everything during a
+cooldown, what a peer held when it accepts a handshake (admission reset). The `arrive` budget (`admission.ts`:
+`Budget` tokens, refilled with time) keeps a refused `arrive` and retries it by a timer that fires after a refill
+(`#schedulePending`, 20 s; re-armed while the `arrive` is kept, the adopted repair), in a timer slot shared with
+`#scheduleReset`. Rule operators (overridden by the mutants):
+`GoneOnArrive`, `SenderSeesLost`, `ReceiverSeesAbrupt`, `DropRestarts`, `StorePending` (TRUE), `RetryEarly`,
+`GapOnRestart`, `RestartVisible` (FALSE), `RetryRearm == "kept"`, `Answer == "welcome"`, `WelcomeRestarts` (TRUE).
+`own` counts the restarts a side starts itself (an owed `Node.Resync`, a departure's PeerDown, a hold overflow, which
+the adapter runs without `Node.Resync`, hence without `owed`); each ends in at most one `arrive`.
 
-**Model findings (counterexamples against the plan's first text).**
-1. « Y signals on its latest accepted open stream » loses frames twice. (a) A stale opening that reached Y after a
-   newer one takes the signal, which X ignores (mutant `SignalLatestOnly`): Y signals on every accepted open stream.
-   (b) Y signals while X's move stream is still opening; X then swaps and FINs the stream the RESTART was sent on, and
-   its arrival is invisible (mutant `RetiredUnwatched`). Repair (`WatchRetired`): Y's RESTART is also a reset of Y's
-   own direction of the stream (QUIC RESET_STREAM, yamux RST), which X's watcher (`watchOut`) still reads on a stream
-   it retired after a move (its FIN closes only its own direction); X restarts on it while the stream belongs to its
-   current epoch. The same watcher sees a retired stream's connection lost before Y closed it (`XDone`: Y read its
-   FIN), which also restarts X: a move completed before X learned the old connection dead loses the tail while Y has
-   no successor yet to signal on.
-2. With `WatchRetired`, Y's tail signal is redundant: X sees every loss on its own streams of the current epoch, so
-   `NoTailSignal`, `SignalOnlyWithoutSuccessor` and `OrderGiveUpSignals` are equivalent mutants (whole state space,
-   no violation; the last one stays within `RestartsBounded`); the rule stays for defence in depth (a reset X's
-   watcher misses), its cost bounded by `RestartsBounded`.
+**Model findings (2026-12-08).**
+1. A retried `arrive` is accepted out of its order with the peer's data, and today it loses a frame
+   (`WelcomeIgnored`, 18 states): after a departure Y welcomes X's first `arrive`; X restarts once more while still
+   unannounced, its second `arrive` finds Y's budget empty and is kept; X receives the first `welcome`, announces Y
+   and sends its two changes; Y delivers one and holds the other (AH); 20 s later the retry accepts the kept `arrive`:
+   Y's admission reset drops the held frame, Y runs `#gone` and answers `welcome`, which X ignores (it has Y
+   announced, `WailsNetworkAdapter.ts:658`), so X never sends the change again. Repair modelled (`WelcomeRestarts`): a
+   `welcome` from an announced peer runs `#gone` too (never answered: no ping-pong; at most three `#gone` per own
+   restart). Without the hold the same order loses nothing (whole state space).
+2. Neither the sender's restart on `LoseCur` (`stream.go:385` with resync) nor the absence of a window (R) carries
+   any load: the receiver sees every such loss, and what a window drops is the other side's older epoch, which the
+   restart's own `arrive` ends (equivalent mutants below). Both were dropped from the design; the model's `LoseCur`
+   restarts the receiver only, and even the sender's restart on a failed write is redundant (`SenderNoResync`).
+3. `admission.ts` keys its bucket on `Date.now`, a wall clock: if it steps back while `setTimeout`'s 20 s run, the
+   retry finds no token, `pending()` fails and the kept `arrive` is never retried; Y waits for a `welcome` for good
+   (`RetryEarly`). Repairs (both adopted): a monotonic clock (`performance.now`), and the timer re-armed while an
+   `arrive` is kept (the base model's `RetryRearm == "kept"`; run `NoSilentLossRearm`: every property holds with
+   `RetryEarly` too).
 
 | Property | Rule | Meaning |
 |---|---|---|
-| `NoSilentLoss` | P-18, rule L | at every quiescent state (no protocol step enabled) every frame written is delivered or X's epoch passed its epoch, and the current epoch's frames are delivered in order |
-| `Quiesces` | P-18 (termination) | the run reaches a quiescent state (faults bounded; protocol steps weakly fair) |
-| `RestartsBounded` | P-18 (S) | restarts ≤ 2 × losses + the restarts X asked for itself, under cross-stream reordering of resets and data |
-| `NoGapRestart` | P-18 (R) | every frame Y read is handed to its application, except a signalled drop |
-| `SignalOnOpen` | P-18 (S), RFC 9000 §3.5 | Y never sends RESTART on the stream that ended (X may have FINed it: the FIN hole) |
-| `SignalOrSenderSees` | P-18 (S) | a loss at Y leads to a signal, or X sees the stream's end, or X's epoch already passed the stream's |
+| `NoSilentLoss` | P-18, rule L | at every quiescent state (no protocol step enabled) Y holds every change of X and each side has the other announced |
+| `Quiesces` | P-18 (termination) | the run comes to rest (faults bounded; protocol steps weakly fair) |
+| `LossRestartsSender` | P-18 | a frame of X lost in its epoch e leads to X's epoch passing e (its `sentHashes` cleared) |
+| `RestartsBounded` | P-18 (bounded restarts) | own restarts ≤ 2 × losses + restarts asked without a loss; `#gone` runs ≤ 3 × own restarts |
+| `NoPingPong` | P-18 (termination) | every `arrive` comes from a PeerUp or the end of a cooldown, never from a handshake |
 
 | Configuration | Run | What it covers |
 |---|---|---|
-| `NoSilentLoss.cfg` | `NoSilentLoss` | two connections, 4 streams of X, 2 frames, one fault of each kind, one move, one restart of X asked by itself, one restart of Y, `Stall`; all invariants, `Quiesces`, `SignalOrSenderSees` |
+| `NoSilentLoss.cfg` | `NoSilentLoss` | two changes of X, one fault of any kind, one restart asked without a loss, one `arrive` token, Y's hold; all invariants, `Quiesces`, `LossRestartsSender` |
+| `mutants/NoSilentLossRearm.cfg` | `NoSilentLossRearm` (sound) | the same on a clock that may fire the retry before a token is back (`RetryEarly <- Early`): the adopted re-arm holds whatever the budget's clock; every property |
 
 | Mutant (mutants/NoSilentLossMutants.tla) | Override | Caught by |
 |---|---|---|
-| `NoSilentLossLostNoResync` (today's `stream.go:385`: a stream lost with its connection reopens with resync=false) | `ResyncOnLoss <- NoResyncOnLoss` | `NoSilentLoss` |
-| `NoSilentLossRemoteResetNoResync` (today's `stream.go:385`: a reset by Y after the ACK reopens with resync=false) | `ResyncOnRemoteReset <- NoResyncOnRemoteReset` | `NoSilentLoss` |
-| `NoSilentLossGapRestart` (today's `inbound.go:215`, design 1 and design 2's give-up: Y's restart reads and drops) | `GapOnRestart <- Gap` | `NoSilentLoss` |
-| `NoSilentLossGapRestartRead` (the same) | `GapOnRestart <- Gap` | `NoGapRestart` |
-| `NoSilentLossParkDrops` (a frame Y cannot deliver is dropped without a signal) | `DropSignals <- NoDropSignal` | `NoSilentLoss` |
-| `NoSilentLossParkDropsUnseen` (the same) | `DropSignals <- NoDropSignal` | `SignalOrSenderSees` |
-| `NoSilentLossOwnResetUnmarked` (X's own resets carry a plain code: ping-pong) | `OwnCode <- Plain` | `RestartsBounded` |
-| `NoSilentLossSignalOnEndedStream` (the FIN hole: RESTART on the stream that ended) | `SigTarget <- SignalOnEnded` | `SignalOnOpen` |
-| `NoSilentLossSignalLatestOnly` (finding 1a) | `SigTarget <- LatestOnly` | `NoSilentLoss` |
-| `NoSilentLossRetiredUnwatched` (finding 1b) | `WatchRetired <- Unwatched` | `NoSilentLoss` |
-| `NoSilentLossSigSpins` (an ignored RESTART is handled again for ever) | `ConsumeIgnored <- Spins` | `Quiesces` |
-| `NoSilentLossWitnessTail` (witness) | — | `NoTailRepaired`: a moved stream's stuck tail is lost, then repaired |
-| `NoSilentLossWitnessRedundant` (witness) | — | `NoRedundantRestart`: one loss gives two restarts under cross-stream reordering |
-| `NoSilentLossWitnessNoOpen` (witness) | — | `NoOpenLeftSeen`: Y lost frames with no open X stream left, and X saw the end itself |
+| `NoSilentLossNoGoneOnArrive` (an `arrive` from an announced peer answered without `#gone`) | `GoneOnArrive <- NoGone` | `NoSilentLoss` |
+| `NoSilentLossNoGoneOnArriveSender` (the same) | `GoneOnArrive <- NoGone` | `LossRestartsSender` |
+| `NoSilentLossTailNoRestart` (a loss path not restarting: the receiver ignores a stream ended without its FIN) | `ReceiverSeesAbrupt <- NoAbrupt` | `NoSilentLoss` |
+| `NoSilentLossDropNoRestart` (a loss path not restarting: R-E3's drop, `scope.go:327`) | `DropRestarts <- NoDropRestart` | `NoSilentLoss` |
+| `NoSilentLossRetryForgotten` (a refused `arrive` not kept) | `StorePending <- NoStore` | `NoSilentLoss` |
+| `NoSilentLossRetryEarly` (finding 3, today's code: the retry fires before a token is back and is not re-armed) | `RetryEarly <- Early`, `RetryRearm <- Never` | `NoSilentLoss` |
+| `NoSilentLossRetrySpins` (the retry as an interval never cleared) | `RetryRearm <- Spin` | `Quiesces` |
+| `NoSilentLossArriveAnswersArrive` (an `arrive` answered by an `arrive`) | `Answer <- AnswerArrive` | `NoPingPong` |
+| `NoSilentLossArriveAnswersArriveBound` (the same) | `Answer <- AnswerArrive` | `RestartsBounded` |
+| `NoSilentLossRestartVisible` (an own restart resets its replaced stream, seen as a loss) | `RestartVisible <- Visible` | `RestartsBounded` |
+| `NoSilentLossWelcomeIgnored` (finding 1, today's code) | `WelcomeRestarts <- Ignored` | `NoSilentLoss` |
+| `NoSilentLossWitnessTail` (witness) | — | `NoTailRepaired`: a moved stream's tail carrying data is lost, and the run comes to rest repaired |
+| `NoSilentLossWitnessRetry` (witness) | — | `NoRetryAccepted`: a refused `arrive` is accepted by the retry |
+| `NoSilentLossWitnessSharedSlot` (witness) | — | `NoSharedSlot`: an `arrive` passes while `#scheduleReset`'s timer holds the slot (`#schedulePending` is then a no-op; the reset's own `arrive` repairs) |
 
-Equivalent mutants (not run; replay with the override in a copy of `NoSilentLoss.cfg`): `NoTailSignal`
-(`SignalCond <- NoTail`), `SignalOnlyWithoutSuccessor` (`SignalCond <- OnlyWithoutSucc`), `OrderGiveUpSignals`
-(`ExpireSignals <- ExpireSig`): finding 2. Not modelled: time (the pacing of forced restarts, 2 s doubling to 60 s:
-Go test `TestNSLForcedRestartsPaced`); a Byzantine X sending RESTART (its lies touch only its own frames, what it
-forces is bounded in time); the reverse direction (symmetric); the bulk lane (repaired by its requester, §8.1).
+Equivalent mutants (not run; replay with the override in a copy of `NoSilentLoss.cfg`), whole state space without a
+violation (2026-12-08): `SenderNoResync` (`SenderSeesLost <- NoSender`: no sender restart on any loss of the
+current stream, failed write included; 218 706 states, as before the split of `LoseCur`), `GapRestart`
+(`GapOnRestart <- Gap`, 325 082), and finding 1 without the hold (`Hold = FALSE`, `WelcomeRestarts <- Ignored`, 122 174). One deeper run, safety only, two
+faults (`MaxLoss = 2`): no error, 51 488 907 distinct states, depth 41, 490 s on 4 workers (not in CI). Not modelled:
+time beyond the token refill and the 20 s timer (`Node.Resync`'s pacing, 2 s doubling to 60 s: Go tests); the
+Automerge exchange inside one epoch (assumed to converge on a loss-free epoch); stream-level order (the lanes are
+FIFO, a loss removes a prefix or a suffix of what is in flight; cross-stream reordering is `InboundLifecycle`'s); that
+each loss path is seen by the side named above (Go tests of the paths); a Byzantine peer (its `arrive`s are
+rate-limited, what it forces is bounded in time).
 
 ## RelayFanout (block RF1, spec §16.1: members are never refused because others share their relay or their address; rules RF-1 to RF-6)
 

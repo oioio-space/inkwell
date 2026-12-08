@@ -1127,7 +1127,8 @@ test("scenario 6: NI-2 25 s blackout during a large paste (characterization)", a
   // Block NI2a: NETSIM_FAULT=drop-first-attest arms the file of bob's instance (run.sh gives it the path, a server
   // built with -tags netsimfault reads it): the next attestation bob receives, the one that covers the paste, is lost.
   const faultFile =
-    process.env.NETSIM_FAULT === "drop-first-attest"
+    process.env.NETSIM_FAULT === "drop-first-attest" ||
+    process.env.NETSIM_FAULT === "resync-on-frame"
       ? join(out, "..", run, "fault-bob")
       : undefined;
   const paste = cjk(100_000, rng(6));
@@ -1140,7 +1141,7 @@ test("scenario 6: NI-2 25 s blackout during a large paste (characterization)", a
   topo("profile", "blackout");
   const t0 = Date.now();
   await sleep(1000);
-  if (faultFile) writeFileSync(faultFile, "");
+  if (faultFile) writeFileSync(faultFile, process.env.NETSIM_FAULT ?? "");
   await pasteAtEnd(alice, paste);
   pasted.push({ text: paste, at: Date.now() });
   await sleep(Math.max(0, 25_000 - (Date.now() - t0)));
@@ -1233,7 +1234,7 @@ test("scenario 6: NI-2 25 s blackout during a large paste (characterization)", a
     // Anti-vacuity of the hook: bob's instance consumed the file, so it did discard an attestation.
     await clause(
       "C6",
-      "the fault hook fired: bob discarded an attestation",
+      "the fault hook fired: bob discarded an attestation (drop-first-attest) or restarted the session (resync-on-frame)",
       "fault file consumed",
       async () => ({
         ok: !existsSync(faultFile),
