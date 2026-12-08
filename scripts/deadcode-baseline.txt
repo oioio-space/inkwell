@@ -37,3 +37,18 @@ github.com/oioio-space/inkwell/protocol/invite.OpenSealedTicket
 # which removes this line.
 github.com/oioio-space/inkwell/protocol/trust.GenesisV3
 github.com/oioio-space/inkwell/protocol/invite.OpenSealed
+# PQ1d2c5: the reference automaton of the scope of a proven connection (spec §8.8.10; ADR 0034: the protocol module is a
+# reusable library). Used by protocol/conformance's link_scope runner and by the node's model test, not by inkwell's
+# binaries, which apply the same rules in internal/transport/p2p.
+github.com/oioio-space/inkwell/protocol/linkproof.NewScope
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Attempt
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Change
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Closed
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Connect
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Expectation
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Lose
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Open
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Probe
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.ProofEnd
+github.com/oioio-space/inkwell/protocol/linkproof.Scope.Serve
+github.com/oioio-space/inkwell/protocol/linkproof.ScopeVerdict.String

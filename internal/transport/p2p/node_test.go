@@ -74,6 +74,23 @@ func expectUp(t *testing.T, a, b transport.Transport) {
 	expectEvent(t, b, transport.PeerUp, a.Local())
 }
 
+// expectConnected waits until a and b are connected both ways: two strangers (nodes that take no one for a member)
+// open no session, so no PeerUp says so.
+func expectConnected(t *testing.T, a, b *p2p.Node) {
+	t.Helper()
+	waitFor(t, "a and b connected", func() bool { return connected(a, b) && connected(b, a) })
+}
+
+// admitNone is the Options.Admit of a node that takes no one for a member: a stranger. A pair of strangers opens no
+// project session; the window of one (Node.SetOpen) lets the others connect.
+func admitNone(transport.PeerID) bool { return false }
+
+// strangerOpts returns o for a node that takes no one for a member.
+func strangerOpts(o p2p.Options) p2p.Options {
+	o.Admit = admitNone
+	return o
+}
+
 func TestKeyIDRoundTrip(t *testing.T) {
 	for seed := range byte(5) {
 		k := key(seed)

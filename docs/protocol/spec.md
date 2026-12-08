@@ -2555,15 +2555,18 @@ rien ne suit l'accusé, une extension prend une majeure (P-7).
 
 **8.7.3 Répondeur (règles P-2, P-3).** À l'arrivée d'un flux `/inkwell/sync/2.0.0`, le répondeur
 DOIT, dans cet ordre : (1) le réinitialiser sans rien écrire si le nœud est fermé ; (2) le
-réinitialiser sans rien écrire si le pair n'est pas admis (`Admit` le refuse, ou il est tenu après
-une réinitialisation, §16.1) ; (3) le réinitialiser sans rien écrire si la connexion du flux est
+réinitialiser **avec le code `0x494B0001`**, sans rien écrire, si le pair n'est pas membre, qu'`Admit` le refuse ou non ;
+ce jugement précède toute place de l'ordre ci-dessous, si bien que le troisième flux d'un non-membre reçoit ce code et
+non `0x1002`, et la clé de la connexion est déjà jugée (§8.8.10) : le code n'est jamais porté par le refus d'une clé, qui est
+une réinitialisation ordinaire suivie de la fermeture de la connexion. Ensuite, le réinitialiser sans rien écrire si le pair
+est tenu après une réinitialisation (§16.1) ; (3) le réinitialiser sans rien écrire si la connexion du flux est
 fermée ou en cours de fermeture ; (4) écrire `0x01`, en au plus 15 s, sinon réinitialiser.
 Une connexion que le répondeur ferme dès son enregistrement (connexion tardive qu'il ne garde pas,
 `Admit` qui la refuse) n'accepte aucun flux : aucun accusé n'y est donc jamais écrit. Le répondeur NE DOIT PAS attendre d'avoir lui-même annoncé
 l'ouvreur avant d'écrire l'accusé (sinon deux ouvertures croisées s'attendent l'une l'autre) ;
 il lit les trames seulement **après** cette annonce (comportement existant, 30 s au plus).
 
-*Ordre des flux entrants (règles P-8, P-9, bloc PU1b).* Avant l'étape (1), le flux prend une
+*Ordre des flux entrants (règles P-8, P-9, bloc PU1b).* Une fois l'adhésion jugée (étape (2)) et avant l'accusé, le flux prend une
 **place** dans l'ordre des flux entrants de ce pair : une liste, dans l'ordre d'arrivée. Un pair
 tient **au plus deux** places, toutes connexions et toutes générations de son état confondues
 (`PeerDown` puis `PeerUp` ne les rend pas) ; un flux qui n'en trouve pas est **refusé pour
@@ -2639,7 +2642,8 @@ le flux sur cette connexion même (un flux de la connexion, non un flux du pair 
 bien qu'un échec survenu avant que l'ouverture rende un flux (délai, négociation refusée) nomme toujours la connexion
 à fermer (propriété S7 `OpeningNamed`) ; un nœud qui ne la connaîtrait pas ne pourrait que les fermer toutes. Un refus,
 une violation ou la fin du délai de cette ouverture, ou du flux de la session une fois accusé (octet après l'accusé,
-fin ou réinitialisation par le pair sur une connexion vivante), ferment cette connexion et elle seule ; le nœud NE
+fin ou réinitialisation par le pair sur une connexion vivante), ferment cette connexion et elle seule, sauf le refus pour adhésion, qui ne ferme rien
+(§8.7.4, « Trois sortes de refus ») ; le nœud NE
 DOIT PAS fermer pour cela ses autres connexions au pair (`ClosePeer`). Une autre connexion utilisable ouvre alors son
 propre flux (P-17), sans événement ; sans autre connexion, la fermeture mène à `PeerDown` si le pair était annoncé.
 Seuls le retrait de l'admission (le pair n'est plus admis : `Drop`) et la fermeture du nœud ferment toutes les connexions au pair.
@@ -2682,11 +2686,19 @@ seule une connexion plus récente la fait prouver de nouveau. Une défaillance l
 La fermeture se décide sur les connexions telles qu'elles sont quand elle a lieu : si la connexion plus récente
 accusée s'est fermée entre-temps, l'ancienne reste ouverte.
 
-Deux sortes de refus (règle P-8, bloc PU1b), pour toute ouverture (flux de la session, flux rouvert,
+Trois sortes de refus (règles P-8, P-16, blocs PU1b et PQ1d2c5), pour toute ouverture (flux de la session, flux rouvert,
 passage au direct) : une réinitialisation avant l'accusé portant le code `0x1002` est un **refus pour
 capacité** : le nœud réinitialise son flux, garde sa session et ses connexions et rouvre après une
 attente (50 ms, doublée, 1 s au plus), dans le même délai de 15 s compté depuis la première ouverture ;
-toute autre réinitialisation avant l'accusé, ou la fin du flux, est un **refus**. Portée des
+une réinitialisation portant `0x494B0001` est un **refus pour adhésion** : le
+nœud ne ferme rien, n'attend rien et ne réessaie pas de lui-même ; l'ouverture reste **en attente** (suspendue) jusqu'à
+(a) un changement d'attente chez lui (R-E4, §8.8.10), (b) un flux de projet de ce pair accepté et accusé, (c) une nouvelle
+connexion à ce pair (P-17) ; `PeerDown` s'il était annoncé et n'a plus de session accusée ; une ouverture en attente
+prend fin avec la dernière connexion du pair, et ne retient rien d'autre ; un réveil (a) ou (b) reçu pendant que l'ouverture attend encore sa réponse annule la suspension que son refus causerait, et l'ouverture est refaite aussitôt, une fois ; pour un passage au direct, l'envoi d'un flux vrac, le refus pour
+adhésion abandonne le passage ou fait échouer l'envoi, sans rien fermer. Le code est envoyé après le jugement de la clé,
+dans le TLS de bout en bout : un relais ne peut le forger ; perdu (la remise est au mieux), l'ouvreur retombe sur le refus
+ci-dessous, qui est sûr. Toute autre réinitialisation avant l'accusé, ou la fin du flux, est un **refus**
+(P-16 ne couvre que ces refus-là). Portée des
 fermetures : un refus, une violation ou la fin du délai (refus pour capacité compris) ferment la
 connexion de l'ouverture, et elle seule (P-16), **pour l'ouverture du flux de la session ou d'un flux rouvert** ;
 **pour un passage au direct**, les mêmes causes n'abandonnent que le passage (flux réinitialisé,
@@ -2708,6 +2720,7 @@ s'entend donc après ce remplacement.
 | Ouverture, Attente | connexion de l'ouverture perdue | Fermé : flux terminé, sans `ClosePeer` ni événement ; ouverture sur une autre connexion utilisable s'il y en a une |
 | Fermé, pair connecté | nouvelle connexion, signalée ou non par un changement d'état du pair ; ou toute autre connexion encore ouverte après la fermeture de celle de l'ouverture | Ouverture sur cette connexion (P-17) |
 | Attente | réinitialisation `0x1002` (capacité) | Ouverture d'un nouveau flux après l'attente, dans les 15 s ; session inchangée |
+| Attente | réinitialisation `0x494B0001` (adhésion) | En attente : flux réinitialisé, rien de fermé, aucun minuteur ; `PeerDown` si le pair était annoncé ; reprise à un changement d'attente (R-E4), un flux de projet de ce pair accepté, une nouvelle connexion (P-17) |
 | Attente | `0x01` | Ouvert : `PeerUp` si le pair n'était pas annoncé |
 | Ouvert | octet reçu ; fin ou réinitialisation par le pair, connexion vivante | violation ou refus : flux réinitialisé, sa connexion fermée, elle seule (P-16) ; ouverture sur une autre connexion utilisable (P-17), le pair reste annoncé |
 | Ouvert | flux perdu, connexion vivante | Ouverture d'un nouveau flux (le pair reste annoncé) |
@@ -2718,6 +2731,7 @@ s'entend donc après ce remplacement.
 |---|---|---|
 | Ouverture, Attente | échec, refus, violation, 15 s | abandon : flux réinitialisé, session inchangée, aucun événement |
 | Attente | réinitialisation `0x1002` (capacité) | nouvel essai après l'attente, dans les 15 s, sinon abandon |
+| Attente | réinitialisation `0x494B0001` (adhésion) | abandon, sans rien fermer |
 | Attente | `0x01` | remplacement du flux de la session (sans événement, ordre des trames gardé) |
 
 Deux ouvertures croisées sont indépendantes : chaque côté accuse le flux de l'autre sans attendre
@@ -2775,7 +2789,7 @@ sans attendre l'accusé de la nouvelle connexion, fermeture de la seule connexio
 Admission des connexions (bloc RF1, §16.1, RF-1 à RF-6) : vecteurs `admit.json` (décodeur `admit_ledger`, portée
 `transport`), registre de référence `protocol/admit`, fuzzé (`FuzzLedger`) ; modèle `tla/RelayFanout.tla`.
 Portée d'un échec et ouvertures sans événement (bloc PU1d, P-16, P-17) : vecteurs `syncack.json` et `syncorder.json`
-(issue `close_conn`, action `close_conn`) ; modèle `tla/CloseScope.tla`, qui étend `PeerUpAck` sans le modifier :
+(issue `close_conn`, action `close_conn`) ; refus pour adhésion (bloc PQ1d2c5) : vecteurs `sync_refusal` de `syncorder.json` (action `park`) ; modèle `tla/CloseScope.tla`, qui étend `PeerUpAck` sans le modifier :
 S6 `CrossedIndependent`, S7 `OpeningNamed`, vivacité L3 `NeverStranded`, mutants MC1 (`ClosePeer` sur un échec), MC2
 (ouverture seulement sur un changement d'état du pair) et MC3 (connexion nommée seulement au retour de l'ouverture),
 trois témoins.
@@ -2857,7 +2871,8 @@ Le receveur, de rôle TLS `r`, accepte la preuve de son pair si et seulement si,
    receveur détient) : `key` doit alors satisfaire chacun, la clé liée **et** l'épingle (bloc PQ1d2b2).
 
 La clé prouvée est attachée à la connexion ; les couches au-dessus (salon, liste des membres) la lisent là, jamais dans
-un message qu'elles reçoivent ensuite.
+un message qu'elles reçoivent ensuite. La règle 3 vaut à la preuve **et** à chaque flux, sous l'attente du moment
+(§8.8.10).
 
 #### 8.8.4 Erreurs et débit
 
@@ -2883,9 +2898,7 @@ un message qu'elles reçoivent ensuite.
   (aucune reprise de session : §1.4.3). **Reflet** : le rôle de l'émetteur est signé. **Autre clé** : un adversaire
   au bout d'une connexion signe correctement sous sa propre clé ML-DSA, que la règle 3 refuse dès qu'une clé est
   attendue (propriété `NoImpersonation`, §8.8.9).
-- **Résiduels** : (1) tant que les listes restent classiques (jusqu'à PQ1d2c), aucune clé n'est attendue pour un
-  membre : la preuve établit la possession, pas l'appartenance, et un adversaire quantique peut encore se présenter
-  comme un membre à un pair qui ne l'attend sous aucune clé ; (2) un inconnu n'a pas de clé attendue : la preuve ne dit
+- **Résiduels** : (1) une connexion prouvée avant que l'attente n'existe ne porte rien que l'attente courante refuse (§8.8.10) ; (2) un inconnu n'a pas de clé attendue : la preuve ne dit
   pas qui il est, seulement que la clé qu'il présente est la sienne et celle de cette connexion ; (3) la sécurité
   repose aussi sur l'échange de clés hybride (§1.4.3) : la preuve lie un canal qu'un adversaire quantique ne lit pas.
 - **Confidentialité** : la clé ML-DSA-65 est publique comme le PeerID et voyage dans les ops qui admettent l'appareil
@@ -2909,7 +2922,10 @@ du receveur), `client_hex` et `server_hex` (les identités TLS), `verifier_role`
 receveur), et, quand une clé est attendue, `expected_key_hex` (la clé ML-DSA-65 liée) ou `expected_key_sha256` (une
 épingle de ticket) ; `verdict` accept ou reject. Exécuteur de référence indépendant du générateur :
 `protocol/cmd/vectors/linkproof_test.go` (`TestLinkProofVectors`). Le décodeur est fuzzé ; la porte du bloc passe ces
-vecteurs en `enforce`.
+vecteurs en `enforce`. `linkproof.json` porte aussi le décodeur `link_scope` (`proposed`, portée `transport`) :
+`events`, un script par identité (`connect`, `proof_end`, `change`, `open`, `attempt`, `lose`), chaque pas avec son
+verdict attendu ; exécuteur de référence `protocol/conformance` (`linkscope.go`) et nœuds réels
+(`TestLinkScopeVectorsOnNodes`).
 
 #### 8.8.9 Modèle
 
@@ -2917,6 +2933,54 @@ vecteurs en `enforce`.
 honnête accepte vient du vrai bout de la connexion, l'appareil dont l'identité est présentée) ; explorations
 `HonestPair`, `RelayRefused`. Mutants (`scripts/alloy_check.py`, chacun pris) : exportateur non vérifié (relais) ;
 toute connexion entre les mêmes identités (rejeu) ; rôle non vérifié (reflet) ; clé non comparée à la clé attendue.
+
+#### 8.8.10 Portée d'une connexion prouvée (normatif, bloc PQ1d2c5)
+
+Un flux `/inkwell/*` autre que `/inkwell/linkproof/1.0.0` est dit *de portée*. Il y en a deux sortes : le *salon*
+(`/inkwell/lobby/2.0.0`), ouvert à un inconnu tant qu'aucune clé n'est attendue, et le *projet* (`/inkwell/sync/2.0.0`,
+`/inkwell/bulk/2.0.0`, le flux de remplissage des simulations), réservé à un membre. La sonde de lien
+(`/inkwell/linkprobe/1.0.0`) n'est pas un flux de projet : elle passe la comparaison de clé de R-E1 et non la condition
+de membre. L'**attente** `E(P)` de l'identité P est, à l'instant considéré, la clé que la liste ouverte lie à P s'il en
+est membre (§4.11.3) et celle qu'épingle une arrivée en cours (§8.3), les deux s'il y a lieu (§8.8.3 règle 3) ; elle
+admet une clé quand celle-ci égale chaque clé attendue, et une attente vide admet toute clé prouvée. Une seule fonction
+en décide, à la preuve et à chaque porte. La **clé prouvée** `clé(c)` est la clé ML-DSA-65 que le pair a prouvée sur la
+connexion c ; elle est gardée avec c et disparaît avec elle.
+
+- **R-E1 (porte).** Un flux de portée n'est ouvert ou accepté sur la connexion c que si la preuve de c a été vérifiée et
+  que `E(P)` admet **à présent** `clé(c)` ; un flux de projet exige en outre que P soit membre à présent. La clé
+  comparée est celle de c, jamais une clé prouvée sur une autre connexion de P (lien direct, circuit, connexion
+  antérieure), jamais le seul PeerID. Un refus pour la clé ferme c (le pair n'est pas, ou plus, celui qu'on attend de P).
+  Un refus pour adhésion n'est envoyé que sur une connexion dont la clé a passé : le flux est réinitialisé avec le code
+  `0x494B0001` et rien n'est fermé ; l'ouvreur qui lit ce code suspend l'ouverture, selon §8.7.3 étape (2) et §8.7.4
+  (« Trois sortes de refus »).
+- **R-E2 (flux entrant, tenu).** Un flux entrant, ou tenu pendant la preuve (§8.8.2), passe la même porte quand il est
+  servi, sous `E(P)` à ce moment et jamais sous celle avec laquelle la preuve a commencé : une preuve peut finir après un
+  changement de `E(P)`.
+- **R-E3 (nouveau jugement).** Quand `E(P)` change, chaque connexion prouvée de P dont la clé n'est plus admise est
+  fermée avec ses flux, dans le même pas : un seul verrou couvre `E(P)`, les clés prouvées des connexions de P et les
+  portes, si bien qu'aucun flux n'est ouvert ou servi, et qu'aucun octet lu après le changement n'est livré, sur une
+  connexion que la nouvelle attente refuse. Une connexion dont la clé est admise est **gardée**, sans nouvelle preuve ;
+  un retrait ferme toutes les connexions de P. Cette fermeture n'est pas une violation (§6.1) : un pair honnête peut la
+  rencontrer ; elle est comptée à part des refus pour la clé (`rejudge_closed`) et journalisée « lien non prouvé ».
+- **R-E4 (ouvertures dues).** Chaque connexion gardée se voit offrir de nouveau ce que le nouveau statut de P permet : un
+  pair admis alors qu'il est connecté reçoit sa session aussitôt, sans attendre un changement de connectivité déjà
+  consommé. C'est aussi le réveil (a) d'une ouverture suspendue (§8.7.4).
+- **R-E5 (une preuve par connexion).** Chaque connexion se prouve : reprise, second chemin, circuit, connexion directe
+  percée. Aucun état tenu par PeerID (carnet de pairs, carnet d'adresses, verdict antérieur) ne tient lieu de preuve ; une
+  clé prouvée part avec sa connexion.
+- **R-E6 (serveurs de relais).** Une connexion qui n'exige aucune preuve (vers un serveur de relais configuré, §8.8.2) ne
+  porte aucun flux de portée, quel que soit le statut de son PeerID : « sans preuve » ne se lit jamais « prouvée », et une
+  clé prouvée absente n'est admise par aucune attente, la vide comprise. Seule exception, la sonde de lien : sur une telle
+  connexion, le nœud peut ouvrir la sonde dans le rôle Relais seulement, sortante, pour mesurer le chemin relayé ; il ne
+  répond jamais à une sonde et ignore le rôle Membre. La sonde ne porte aucune donnée de projet.
+
+Une connexion nouvelle se prouve sous `E(P)` à son début et passe les portes sous `E(P)` à chaque flux. Le candidat qui
+rejoint pose l'épingle **avant** de se connecter : une connexion antérieure à l'épingle vers le vrai hôte est gardée (sa clé
+l'égale), une connexion vers un imposteur est fermée dans le pas de l'épingle. Un circuit est en TLS de bout en bout avec
+son extrémité (§1.4.3) et se prouve ; une connexion directe et un circuit vers le même PeerID ont chacun leur clé prouvée.
+
+Modèle : [tla/LinkEligibility.tla](tla/LinkEligibility.tla) (`StreamBound`, `HolderExpected`, `HonestServed`,
+`JoinerServed`) ; vecteurs : `linkproof.json`, décodeur `link_scope` (§8.8.8).
 
 ### 8.9 `/inkwell/lobby/2.0.0` : salon hybride (*proposé*, bloc PQ1d2b, [ADR 0048], [ADR 0049])
 
@@ -3597,7 +3661,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | circuits par relais (relais inkwell) | 128 circuits par pair (64 × 2) ; réservations 256, 64 par IP ; connexions 64 par IP ; flux du service par pair et par sens 130, 8 192 en tout ; avec une liste Allow, un pair absent de la liste est refusé à sa poignée de main (il ne peut ni réserver ni relier) | par pair | `RESOURCE_LIMIT_EXCEEDED` | à la fermeture d'un circuit |
 | flux par pair et par sens (gestionnaire de ressources libp2p, portées *protocol* × *peer*) | control 1, repo 1 (+1 en fermeture), presence 1, large 1 non lu ; vrac 1 ; salon 4 | — | violation (salon : réinitialisé) | Tenu |
 | trame sync | 98 304 o | — | violation | Tenu |
-| flux sync entrants par pair (§8.7.3) | 2 places dans l'ordre ; refus pour capacité : code `0x1002` ; nouvel essai après 50 ms, doublé jusqu'à 1 s, dans les 15 s de l'ouverture ; attente de son tour 60 s | par pair (toutes connexions, toutes générations) | flux réinitialisé avec le code, sans `ClosePeer` ; l'ouvreur réessaie, session inchangée | une place rendue (flux lu jusqu'à sa fin, ou parti sans trame) |
+| flux sync entrants par pair (§8.7.3) | 2 places dans l'ordre ; refus pour capacité : code `0x1002` ; nouvel essai après 50 ms, doublé jusqu'à 1 s, dans les 15 s de l'ouverture ; attente de son tour 60 s ; refus pour adhésion : code `0x494B0001` | par pair (toutes connexions, toutes générations) | flux réinitialisé avec le code, sans `ClosePeer` ; capacité : l'ouvreur réessaie, session inchangée ; adhésion : l'ouvreur suspend l'ouverture, rien n'est fermé | une place rendue (flux lu jusqu'à sa fin, ou parti sans trame) |
 | cycle de vie d'un flux entrant, sync et vrac (§8.7.3, §8.1) | un seul lecteur ; deux voies ordonnées (sync, vrac), 2 places par pair et par voie ; vrac : accusé `0x01` et refus pour capacité `0x1002` comme sync ; en attente, sonde d'un octet au plus, essai suivant 250 ms au plus après le précédent, 256 o gardés au plus ; tour et annonce vus en 250 ms au plus ; budget de réception pris seulement à partir du tour | par pair et par voie | réinitialisation vue en 250 ms au plus, fin sans octet non lu aussitôt, fin derrière des octets non lus à son tour ; bloqué sur le budget : libéré par de la place rendue, la perte de sa connexion ou la fermeture du nœud | place rendue (flux lu jusqu'à sa fin, ou parti sans trame) |
 | accusé de session sync (§8.7) | 1 octet `0x01` ; ouverture et accusé en 15 s ; écriture de l'accusé en 15 s | par flux | refus, violation ou délai : flux réinitialisé, sa connexion fermée, elle seule (P-16), aucun événement | autre connexion utilisable (P-17), ou nouvelle connexion |
 | connexion supplantée (§8.7.4, P-15) | preuve de vie : un ping de 32 o (`/ipfs/ping/1.0.0`) sur chaque connexion plus ancienne, au plus une preuve en cours par connexion ; réponse attendue en 5 s (`T_vie`, deux fois l'aller-retour « mauvais » de §8.5.7) | par connexion | sans preuve : fermée à l'accusé d'un flux sync sur une connexion plus récente, jamais la plus récente ni la seule ; ses flux finissent comme perdus avec elle, sans `ClosePeer` ni événement | nouvelle connexion |
@@ -4141,11 +4205,16 @@ enveloppe { version u8 = 1 ; kind u8 ; peer str8 (PeerID, 1–64) ; payload [res
   (0xFFFF : inconnu) ; lossScope u8 (0 aucun, 1 path, 2 firstHop) ;
   upMs u32 (0 : déconnecté) ; downs10m u16 ; downsTotal u32 ; lastDownMs u32 ; resyncs10m u16 ;
   resyncs u32 ; pendingMsgs u32 ; pendingBytes u32 ; oldestPendingMs u32 ; sendFailures u32 ;
-  resets u32`, grand-boutiste. Les instants sont envoyés en **âges** (ms écoulées) : aucune
+  resets u32 ; keyRefused u32 ; rejudgeClosed u32 ; scopedConns u32 ; scopedUnbound u32 ;
+  connectedBeforePin u8 (0 ou 1) ; dialsAfterPin u32`, grand-boutiste. Les six derniers chiffres sont ceux de
+  la règle de portée du lien (§8.8.10) : flux de portée refusés pour leur clé, connexions fermées par un changement
+  de l'attente (comptées à part), connexions vivantes qui ont porté un flux de portée et, parmi elles, celles dont la
+  clé prouvée n'est pas celle que l'attente exige à présent (zéro par la règle), une connexion était-elle ouverte à
+  la pose de l'épingle, connexions composées vers le pair pendant que l'épingle tenait. Les instants sont envoyés en **âges** (ms écoulées) : aucune
   horloge partagée. Toute valeur hors bornes est **saturée** au maximum de son type, jamais
   tronquée ; `lossPermille` sature à 0xFFFE (0xFFFF veut dire inconnu) ; un RTT mesuré sous
   1 ms s'écrit 1 (0 veut dire « pas de mesure »). Pairs triés par `peer`, sans doublon ; un
-  `path`, `quality` ou `lossScope` hors domaine, un doublon, un ordre non trié ou un `n` > 1024
+  `path`, `quality`, `lossScope` ou `connectedBeforePin` hors domaine, un doublon, un ordre non trié ou un `n` > 1024
   est refusé (`#bridge-links-bad-*`, un vecteur par défaut). **Aucune adresse réseau** (IP,
   multiadresse) n'y figure, seulement le type de chemin (§18).
 - **Sens de `quality`, `lossPermille` et `lossScope`** (depuis la révision 11, [ADR 0036]) :

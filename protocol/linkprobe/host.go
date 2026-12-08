@@ -30,8 +30,12 @@ const (
 	RelayClient                   // a peer with a reservation or an active circuit on this relay: answered, not probed
 )
 
-func (r Roles) probes() bool  { return r&(Member|Relay) != 0 }
-func (r Roles) answers() bool { return r&(Member|RelayClient) != 0 }
+// Probes reports whether an endpoint with the roles r opens the probe stream: for a member or a relay it uses.
+func (r Roles) Probes() bool { return r&(Member|Relay) != 0 }
+
+// Answers reports whether an endpoint with the roles r serves the probe stream the peer opens: for a member or a
+// client of this relay.
+func (r Roles) Answers() bool { return r&(Member|RelayClient) != 0 }
 
 // ActionKind is what a Host asks its I/O layer to do.
 type ActionKind uint8
@@ -137,8 +141,8 @@ func NewHost(t Transport, r Roles, now time.Duration) *Host {
 	return &Host{quic: t == QUIC, roles: r, prober: NewProber(), responder: NewResponder(now)}
 }
 
-func (h *Host) mayProbe() bool  { return h.quic && h.roles.probes() }
-func (h *Host) mayAnswer() bool { return h.quic && h.roles.answers() }
+func (h *Host) mayProbe() bool  { return h.quic && h.roles.Probes() }
+func (h *Host) mayAnswer() bool { return h.quic && h.roles.Answers() }
 
 // SetRoles records that the peer's roles changed (§8.5.1): a stream the new roles exclude is reset.
 func (h *Host) SetRoles(now time.Duration, r Roles) []Action {

@@ -224,13 +224,14 @@ func Start(ctx context.Context, home *os.Root, o Options) (*Runtime, error) {
 	}
 	exp := newExpectations(list)
 	no := netOptions(o.Port)
-	no.Admit, no.LAN, no.LANService, no.Book = adm.Allows, o.LAN, o.LANService, book
-	no.Scope, no.Log, no.ExpectKey = adm.Scope, log, exp.expect
+	no.Admit, no.ExpectMembers, no.LAN, no.LANService, no.Book = adm.Allows, true, o.LAN, o.LANService, book
+	no.Scope, no.Log = adm.Scope, log
 	node, err := startNode(ctx, dev, no)
 	if err != nil {
 		return nil, errors.Join(err, store.close(), closeBook())
 	}
-	w := Wire(ctx, node, dev, list, adm, WiringOptions{Log: log, Save: store.save})
+	exp.attach(node) // the keys the list binds, from the first connection on (spec §8.8.10)
+	w := Wire(ctx, node, dev, list, adm, WiringOptions{Log: log, Save: store.save, OnListChange: exp.refresh})
 	// The blobs' lane, its bytes counted per link for the statistics like the channels'.
 	bulk := mux.Counted(node.Bulk())
 	files, err := NewFiles(o.Project, bulk, FilesOptions{

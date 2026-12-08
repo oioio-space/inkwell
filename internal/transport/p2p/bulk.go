@@ -60,8 +60,8 @@ func (n *Node) Bulk() *Bulk {
 		b := &Bulk{n: n, budget: frame.NewBudget(bulkBuffered), wake: make(chan struct{}, 1)}
 		b.lane = &lane{
 			name: "bulk", orders: make(map[peer.ID]*inbound), budget: b.budget, maxCost: bulkBuffered,
-			pushLocked: func(ps *peerState, payload []byte, cost int) {
-				b.pushLocked(transport.Event{Kind: transport.Message, Peer: ps.name, Payload: payload}, cost)
+			pushLocked: func(ps *peerState, c network.Conn, payload []byte, cost int) {
+				b.pushLocked(transport.Event{Kind: transport.Message, Peer: ps.name, Payload: payload}, cost, c)
 			},
 		}
 		if n.closed {
@@ -70,7 +70,7 @@ func (n *Node) Bulk() *Bulk {
 		n.bulk = b
 		for _, ps := range n.peers {
 			if ps.up {
-				b.pushLocked(transport.Event{Kind: transport.PeerUp, Peer: ps.name}, 0)
+				b.pushLocked(transport.Event{Kind: transport.PeerUp, Peer: ps.name}, 0, nil)
 			}
 		}
 	}
@@ -78,11 +78,11 @@ func (n *Node) Bulk() *Bulk {
 }
 
 // pushLocked queues an event for Recv, with the byte budget it holds.
-func (b *Bulk) pushLocked(ev transport.Event, cost int) {
+func (b *Bulk) pushLocked(ev transport.Event, cost int, c network.Conn) {
 	if b.n.closed {
 		return
 	}
-	b.queue = append(b.queue, queued{ev: ev, cost: cost})
+	b.queue = append(b.queue, queued{ev: ev, cost: cost, conn: c})
 	select {
 	case b.wake <- struct{}{}:
 	default:

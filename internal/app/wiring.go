@@ -115,6 +115,10 @@ type WiringOptions struct {
 	// TickEvery is how often the member list is announced again; zero means 15 s.
 	TickEvery time.Duration
 
+	// OnListChange, if not nil, is called by the goroutine of the wiring after the member list changed: the keys it
+	// binds are the keys expected of the peers (spec §8.8.10).
+	OnListChange func()
+
 	// onEmit, if not nil, is called by the goroutine of the wiring just before
 	// an event is queued for the bridge; tests use it to observe the order of
 	// the handling.
@@ -145,6 +149,7 @@ type Wiring struct {
 	log      *slog.Logger
 	save     func(trust.Op) error
 	onEmit   func(transport.Event)
+	onList   func()
 	ctx      context.Context
 	pollCtx  context.Context // already canceled: Recv drains queued events without waiting
 	cancel   context.CancelFunc
@@ -195,6 +200,7 @@ func Wire(ctx context.Context, t transport.Transport, s trust.CompositeSigner, l
 		log:      o.Log,
 		save:     o.Save,
 		onEmit:   o.onEmit,
+		onList:   o.OnListChange,
 		ctx:      ctx,
 		pollCtx:  pollCtx,
 		cancel:   cancel,
@@ -497,6 +503,9 @@ func (w *Wiring) afterChange() {
 		}
 		if wt, ok := w.raw.(Wanter); ok {
 			wt.Want(w.adm.dialTargets(w.raw.Local()))
+		}
+		if w.onList != nil {
+			w.onList() // the keys the list binds are the keys expected: the node re-judges its links (spec §8.8.10)
 		}
 		w.announceRoles()
 	}

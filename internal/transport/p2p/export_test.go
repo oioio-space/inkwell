@@ -16,12 +16,14 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+
 	"github.com/libp2p/go-libp2p/p2p/transport/quicreuse"
 	"github.com/libp2p/go-yamux/v5"
 	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/protocol/directup"
+	"github.com/oioio-space/inkwell/protocol/linkproof"
 )
 
 // SetExtra makes New apply opts after its own (and after those set before), so tests can swap the network
@@ -599,4 +601,39 @@ func (n *Node) LoseOut(who transport.PeerID) {
 	if s != nil {
 		n.outLost(ps, s, false, false, false)
 	}
+}
+
+// storeExpectation stores the expectation for p without re-judging its connections (Node.Expect would close one it
+// refuses), for a test that exercises the gates alone.
+func (n *Node) storeExpectation(p peer.ID, e linkproof.Expect) {
+	n.lpMu.Lock()
+	defer n.lpMu.Unlock()
+	n.expects[p] = e
+}
+
+// Openings is how many session openings the node started.
+func (n *Node) Openings() uint64 { return n.openings.Load() }
+
+// ProvenKey is the key the peer proved on one of its connections to the node, nil if none verified.
+func (n *Node) ProvenKey(who transport.PeerID) []byte {
+	id, ok := parseID(who)
+	if !ok {
+		return nil
+	}
+	for _, c := range n.h.Network().ConnsToPeer(id) {
+		if k := n.linkKey(c); k != nil {
+			return k
+		}
+	}
+	return nil
+}
+
+// probeRuns reports whether a probe stream on c, opened by the node (inbound false) or by the far end, runs: the node
+// opens it for the roles that are probed, and serves it for the roles that are answered.
+func (n *Node) probeRuns(c network.Conn, inbound bool) bool {
+	r := n.probeRoles(c)
+	if inbound {
+		return r.Answers()
+	}
+	return r.Probes()
 }

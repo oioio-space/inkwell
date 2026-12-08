@@ -58,8 +58,12 @@ stored is per connection (`key(c)`) and per identity (`E(P)`); pooled connection
 - **R-E1 (gate) [`Gate`, `KeyOn`, `KeyOK`].** A scoped stream is opened, or accepted, on connection c only if c's own
   proof verified and `E(P)` **now** admits `key(c)`; a project stream also needs P to be a member now. The key compared
   is c's own, never one proven on another connection of P (a direct link, a circuit, an earlier connection), never a
-  PeerID alone. A refusal for the key closes c (the peer is not, or no longer, who P is expected to be); a refusal for
-  membership only resets the stream.
+  PeerID alone. A refusal for the key closes c (the peer is not, or no longer, who P is expected to be). A refusal for
+  membership is sent only on a connection whose key passed: the stream is reset with code `NotMember` (`0x494B0001`) and
+  nothing is closed. The opener that reads that code parks the opening: it closes nothing, starts no timer, and
+  announces `PeerDown` if no acknowledged session remains. It opens again only when (a) `E(P)` changes (R-E4), (b) it
+  accepts a project stream from P, or (c) a new connection to P arrives (P-17). A parked opening ends when the peer's last
+  connection closes or when it is re-armed; it holds nothing else. A wake-up (a) or (b) received while the opening is still waiting for its answer cancels the parking that its refusal would cause: the opening is made again at once, once (`docs/plans/drafts/pq1d2c5/not-member.md`).
 - **R-E2 (inbound, held) [`InGate`, `HeldGate`; the hold is explicit in the model: `Arrive`, then `Serve`].** An inbound stream, and one held behind the proof (§8.8.2), passes the same gate
   when it is served, under `E(P)` at that moment, never the snapshot the proof started with: a proof may end after
   `E(P)` changed.
@@ -84,6 +88,10 @@ stored is per connection (`key(c)`) and per identity (`E(P)`); pooled connection
   scoped stream, whatever the status of its PeerID: « needs no proof » never reads as « proven ». Two guards hold it,
   each tested: such a connection is not proven (`TestRelayServerConnCarriesNoScopedStream`, M15), and it has no proven
   key, which no expectation admits, the empty one included (`TestNilProvenKeyNeverBound`, `TestExpectAdmits`, M16).
+  The one exception is the link probe (§8.8.x): on such a connection, the node may open the probe in the Relay role
+  only, outbound, to measure the relayed path. It never answers a probe there, and it ignores the Member role there.
+  The probe carries no project data, so the rule above still holds for every scoped stream (Scope unit tests,
+  `TestRelayServerConnCarriesNoScopedStream`).
 
 Reconnect: IV-5 and §8.6 redial as after any loss; the new connection proves itself under `E(P)` at its start and
 passes the gates under `E(P)` at each stream. The joiner sets the pin **before** it connects (today's

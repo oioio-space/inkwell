@@ -103,6 +103,9 @@ const (
 	// SyncBusyCode is the stream error code of a refusal for capacity (§16, inbound sync streams row; §8.7.4):
 	// go-libp2p's StreamResourceLimitExceeded.
 	SyncBusyCode = 0x1002
+	// SyncNotMemberCode is the stream error code of a refusal for membership (§8.7.3 step 2, §8.7.4 « Trois sortes de
+	// refus »): the peer's key passed, and it is not a member. It lies above the range libp2p reserves (0 to 0xFFFF).
+	SyncNotMemberCode = 0x494B0001
 	// MaxBulkFrame is the maximum size of a bulk frame, in bytes (§16, bulk frame row).
 	MaxBulkFrame = 1065005
 	// MaxLobbyRequest is the maximum size of a lobby request, in bytes (§16, lobby row).

@@ -65,7 +65,7 @@ func (n *Node) onConnected(p peer.ID) {
 		n.peers[p] = ps
 	}
 	ps.connected, ps.admitted = true, admitted
-	n.startOpenLocked(ps, false, nil)
+	n.rearmLocked(ps, nil)
 	n.changedLocked()
 }
 
@@ -76,9 +76,27 @@ func (n *Node) onDisconnected(p peer.ID) {
 	delete(n.heard, p)
 	if ps := n.peers[p]; ps != nil {
 		ps.connected = false
+		ps.parked = false // a parked opening ends with its connection
 		n.settleLocked(ps)
 	}
 	n.changedLocked()
+}
+
+// rearmLocked lifts the park of ps, if any, and starts the opening it was waiting for on cause or the best connection:
+// the peer's expectation changed (offerOpenings), one of its project streams was accepted (serveInbound), or a
+// connection to it arrived (onConnected, onConn; rule P-17).
+func (n *Node) rearmLocked(ps *peerState, cause network.Conn) {
+	ps.parked = false
+	n.startOpenLocked(ps, false, cause)
+}
+
+// wakeLocked is rearmLocked for the events that can change the peer's answer (its expectation changed, or one of its
+// project streams was accepted): an opening in flight learns of it through ps.rearmGen, so that the refusal which ends
+// it, and may predate the event, parks nothing (a lost wake-up). A new connection cannot change the answer, and does not
+// count.
+func (n *Node) wakeLocked(ps *peerState, cause network.Conn) {
+	ps.rearmGen++
+	n.rearmLocked(ps, cause)
 }
 
 // startOpenLocked starts opening the outbound stream of ps if it needs one. The
@@ -88,15 +106,17 @@ func (n *Node) onDisconnected(p peer.ID) {
 // peer's loss follows. preferCircuit applies to recovery from the loss of a
 // direct connection.
 func (n *Node) startOpenLocked(ps *peerState, preferCircuit bool, cause network.Conn) {
-	if n.closed || ps.out != nil || ps.opening || !ps.connected || !ps.admitted {
+	if n.closed || ps.out != nil || ps.opening || ps.parked || !ps.connected || !ps.admitted {
 		return
 	}
 	named := n.sessionConn(ps.id, preferCircuit, cause)
 	if named == nil {
 		return
 	}
+	n.openings.Add(1)
 	ps.opening = true
-	n.wg.Go(func() { n.openOut(ps, preferCircuit, named) })
+	gen := ps.rearmGen
+	n.wg.Go(func() { n.openOut(ps, preferCircuit, named, gen) })
 }
 
 // openOut opens the outbound stream of ps on named, the connection the opening
@@ -105,7 +125,7 @@ func (n *Node) startOpenLocked(ps *peerState, preferCircuit bool, cause network.
 // the deadline closes named, and only it, even when no stream was obtained. A
 // lost opening closes nothing. Either way another connection still open opens
 // the stream again (P-17), with the same route preference.
-func (n *Node) openOut(ps *peerState, preferCircuit bool, named network.Conn) {
+func (n *Node) openOut(ps *peerState, preferCircuit bool, named network.Conn, gen uint64) {
 	ctx, cancel := context.WithTimeout(n.ctx, openTimeout)
 	defer cancel()
 	route := func() network.Conn { return named }
@@ -120,6 +140,27 @@ func (n *Node) openOut(ps *peerState, preferCircuit bool, named network.Conn) {
 	if err == nil && (n.closed || !ps.connected) {
 		_ = s.Reset()
 		err = transport.ErrClosed
+	}
+	if local, remote := errors.Is(err, errScopeMember), isNotMember(err); local || remote {
+		// A refusal for membership: this node's own gate (local: the peer is not a member yet) or the peer's reset with
+		// SyncNotMemberCode (remote, spec §8.7.4). The connection is healthy and nobody is at fault. For a session the
+		// rule is to park (syncack.OnRefusal): the opening has no timer and no retry of its own until the peer's
+		// expectation changes (rule R-E4), one of its project streams is accepted, or a connection to it arrives. A
+		// remote refusal also announces the peer down if it was announced and has no acknowledged session; a local one
+		// parks nothing, the peer being no member, nothing is owed. A wake-up that came while this opening waited for
+		// its answer is not lost: the answer may predate it, so the opening is made again, once for the wake-ups seen.
+		ps.opening = false
+		switch {
+		case ps.rearmGen != gen:
+			n.reopenLocked(ps, preferCircuit)
+		case remote:
+			ps.parked = true
+			n.announceDownLocked(ps, true)
+		}
+		n.settleLocked(ps)
+		n.changedLocked()
+		n.mu.Unlock()
+		return
 	}
 	if err != nil {
 		if on != nil && ps.connected && !n.closed && !openingLost(err, on, before) {
@@ -146,7 +187,7 @@ func (n *Node) openOut(ps *peerState, preferCircuit bool, named network.Conn) {
 		ps.up = true
 		n.linkUp(ps.id, sample)
 		n.h.ConnManager().Protect(ps.id, memberTag)
-		n.pushLocked(transport.Event{Kind: transport.PeerUp, Peer: ps.name}, 0)
+		n.pushLocked(transport.Event{Kind: transport.PeerUp, Peer: ps.name}, 0, nil)
 	}
 	n.changedLocked()
 	n.wg.Go(func() { n.watchOut(ps, s) })
@@ -214,7 +255,7 @@ func (n *Node) bestConn(p peer.ID, direct bool) network.Conn {
 		if c.IsClosed() || (direct && isCircuit(c.RemoteMultiaddr())) {
 			continue
 		}
-		proven := n.linkProven(c)
+		proven := n.linkProofVerified(c)
 		if best == nil || (proven && !bestProven) || (proven == bestProven && betterConn(c, best)) {
 			best, bestProven = c, proven
 		}
@@ -264,7 +305,7 @@ func (n *Node) openAcked(ctx context.Context, p peer.ID, proto protocol.ID, role
 			return s, on, err
 		}
 		n.busyRetries.Add(1)
-		action, wait := syncack.OnRefusal(role, true, time.Since(start), attempt)
+		action, wait := syncack.OnRefusal(role, syncack.RefusedCapacity, time.Since(start), attempt)
 		if action != syncack.Retry { // no retry fits: the opening ends with its budget
 			<-ctx.Done()
 			return nil, on, err
@@ -281,8 +322,21 @@ func (n *Node) openAcked(ctx context.Context, p peer.ID, proto protocol.ID, role
 
 // isBusy reports whether err is the remote's refusal for capacity (spec §8.7.4).
 func isBusy(err error) bool {
-	var se *network.StreamError
-	return errors.As(err, &se) && se.Remote && uint32(se.ErrorCode) == syncack.BusyCode
+	return remoteRefusal(err) == syncack.RefusedCapacity
+}
+
+// isNotMember reports whether err is the remote's refusal for membership: its reset carries syncack.NotMemberCode
+// (spec §8.7.3 step 2, §8.7.4).
+func isNotMember(err error) bool {
+	return remoteRefusal(err) == syncack.RefusedNotMember
+}
+
+// remoteRefusal reads the code of a reset the remote sent, RefusedOther for any other error.
+func remoteRefusal(err error) syncack.Refusal {
+	if se, ok := errors.AsType[*network.StreamError](err); ok && se.Remote {
+		return syncack.RefusalOf(uint32(se.ErrorCode))
+	}
+	return syncack.RefusedOther
 }
 
 // openOnce is one attempt of openAcked.
@@ -443,7 +497,7 @@ func (n *Node) announceDownLocked(ps *peerState, resync bool) {
 		ps.bulkOut = nil
 	}
 	n.h.ConnManager().Unprotect(ps.id, memberTag)
-	n.pushLocked(transport.Event{Kind: transport.PeerDown, Peer: ps.name}, 0)
+	n.pushLocked(transport.Event{Kind: transport.PeerDown, Peer: ps.name}, 0, nil)
 }
 
 // handleBulkStream serves a bulk stream opened by a remote, or resets it if
@@ -600,7 +654,7 @@ func (n *Node) onConn(c network.Conn) {
 	n.mu.Lock()
 	ps := n.peers[p]
 	if ps != nil {
-		n.startOpenLocked(ps, false, c)
+		n.rearmLocked(ps, c)
 	}
 	n.mu.Unlock()
 	if ps != nil && !isCircuit(c.RemoteMultiaddr()) {
@@ -679,7 +733,7 @@ func (n *Node) openProven(ctx context.Context, p peer.ID, proto protocol.ID, dir
 			return nil, network.ErrNoConn
 		}
 	}
-	if err := n.awaitLink(ctx, conn); err != nil {
+	if err := n.awaitScoped(ctx, conn, scopeKindOf(proto)); err != nil {
 		return nil, err
 	}
 	return n.openOn(ctx, conn, proto)

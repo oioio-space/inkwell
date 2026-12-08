@@ -1262,13 +1262,38 @@ inkwell's `onConnected`). `Moves = FALSE` (a move's failure closes nothing eithe
 Supersede. Violations (a wrong byte, a byte after the ACK) are not modelled: same rule, carried by the vectors.
 
 Rule operators (overridden by the mutants): `FailClose(n, c) == CloseC(n, c)` (P-16), `Names(st) == st.c` (P-16: the
-opening names the connection it runs on from its start, `network.Conn.NewStream`), `OpenGuard(n) == TRUE` (P-17).
+opening names the connection it runs on from its start, `network.Conn.NewStream`), `OpenGuard(n) == TRUE` (P-17),
+`Rearm == TRUE` and `RearmInFlight == TRUE` (block PQ1d2c5, below).
+
+**Refusal for membership (block PQ1d2c5, R-E1 last sentence, §8.7.3 step 2, §8.7.4).** PeerUpAck's responder resets
+only when it does not admit the peer (`Decide`), so every reset here is a refusal for membership (a key refusal closes
+the connection at the responder: LinkEligibility). `RecvResetMember` reads it with the code `0x494B0001`: the opening
+is **parked** on its connection (`park[n]`), nothing is closed, no timer runs, and `StartOpenS` opens nothing while
+`Parked(n)` (parked on a connection n does not know closed). The code's delivery is best effort, so
+`RecvResetSession` (P-16's close) stays enabled for the same reset. Re-arm events (`Rearming`): (a) n's own
+expectation changes (`DropS`, `ReadmitS`), (b) n acknowledges a stream of its peer (`DecideS`), (c) n registers a new
+connection (`RegisterS`). **Finding (2026-12-08, TLC):** with the rule as first drafted, a re-arm event that comes
+while n's own opening is still in flight finds nothing parked and is lost; the refusal read after it parks n for good
+on the connection both keep (b's refused opening in flight, a re-admits b and opens, b ACKs it, then reads the reset:
+mutant MP2). The sound model remembers such an event (`woke[n]`, set by a re-arm while `out[n]` is opening, cleared by
+`StartOpenS`): the refusal that ends that opening does not park it. `Settle` resets `woke` and a park on a connection
+known closed wherever they can no longer matter (no opening in flight, or no refusal can reach n any more: `MayRefuse`),
+so the runs without refusals keep their PU1d state counts exactly. The PeerDown of a parked opening whose peer has no
+acknowledged session left is not modelled (Go test `TestParkedPeerAnnouncedDown`).
 
 | Property | Meaning |
 |---|---|
 | `CrossedIndependent` (S6, P-16) | a failed session opening never closes another connection that carries the peer's acknowledged session (§8.7.5: two crossed openings are independent) |
 | `OpeningNamed` (S7, P-16) | an opening in flight, NewStream not returned included, always names the connection it runs on (review finding 1) |
 | `NeverStranded` (L3, P-17) | a node that admits its peer, holds a usable connection and has no session stream and none opening does not stay so |
+| `ParkEnds` (L4, PQ1d2c5, R-E1 « a parked opening ends when its connection closes or when it is re-armed ») | once the peer admits n for good (`<>[]admit[Other(n)]`), an opening parked on c ends with a session stream the peer acknowledged, or with c known closed |
+
+`ParkEnds` runs under `SpecS`'s fairness, which already covers the re-arm actions that are n's own (`RegisterS`,
+`DecideS`), with none on `Close`: it holds without leaning on a crash. The peer's expectation change is the
+environment, hence the antecedent rather than a fairness: a peer that never admits n again keeps n parked for as long as
+the connection lives, by design (no timer, no retry), and L3 `NeverStranded` then fails, which the witness
+`IV1PQMemberWitnessRefuserStrands` checks instead of narrowing `Stranded`. L3 keeps its meaning for a peer that
+admits (`CloseScopeLive`).
 
 PeerUpAck's `TypeOK`, `UpAfterAccept`, `SessionOnAccepted`, `NoUpOnRefused` and `Budget`, and `TypeS`, are checked in
 both runs.
@@ -1278,6 +1303,11 @@ both runs.
 | `CloseScopeAny.cfg` | `PU1dCloseScopeAny` (safety) | two connections both sides keep, lazy path, a Drop/re-admission, no move, any timing (a deadline on an honest exchange: a stalled relay, a dead link); S1-S4, S6, S7 | **exhaustive, no error**: 7,407,601 states, 1,345,391 distinct, depth 34, 33-41 s |
 | `CloseScopeNegotiated.cfg` | `PU1dCloseScopeNegotiated` (safety) | two connections, the negotiated path (protocol not cached: NewStream returns after the echo, a deadline may fire before), two openings per node, no Drop, no move, any timing; S1-S4, S6, S7 | **exhaustive, no error**: 17,257,071 states, 2,484,923 distinct, depth 37, 1 min 23 s (with Any's Drop: 116,425,537 states, 14,766,859 distinct, depth 38, 9 min, no error, run once) |
 | `CloseScopeLive.cfg` | `PU1dCloseScopeLive` | b's side of one connection may close without a knowing (a crash), honest timing, time passes; S1-S4, S6, S7, L3, L2 `OpenResolves` | **exhaustive, no error**: 63,469 states, 19,957 distinct, depth 28, liveness included, 11 s |
+| `CloseScopePark.cfg` (PQ1d2c5) | `IV1PQMemberPark` | the refusal for membership: either side may start without admitting the other (a cross-project join), two expectation changes, one connection, no close at will, honest timing, time passes, two openings per node; S1-S4, S6, S7, L4 `ParkEnds`, L2 | **exhaustive, no error**: 14,260 states, 4,301 distinct, depth 21, liveness included, 2 s (2026-12-08) |
+
+After PQ1d2c5 (2026-12-08, `heavy.sh`): Any 9,584,453 states, 1,679,037 distinct (the refusals after its Drop now park
+too), depth 34, 54 s; Negotiated and Live unchanged (no refusal: `Settle` keeps `park` and `woke` constant), 1 min and
+9 s.
 
 | Mutant (mutants/CloseScopeMutants.tla) | Override | Caught by |
 |---|---|---|
@@ -1288,11 +1318,18 @@ both runs.
 | `PU1dCloseScopeWitnessBeside` (witness) | — | `NoFailBeside`: a session opening fails while the peer's acknowledged session runs on another connection (Any; S6 is not vacuous) |
 | `PU1dCloseScopeWitnessQuiet` (witness) | — | `NoQuietOpen`: an opening starts with no connectedness event pending (Live; the state MC2 strands) |
 | `PU1dCloseScopeWitnessNeg` (witness) | — | `NoUnreturnedFail`: a session opening fails before NewStream returns (Negotiated; S7 is not vacuous) |
+| `IV1PQMemberNeverRearmed` (MP1, PQ1d2c5 review round 1: « parked, never re-armed ») | `Rearm <- NoRearm` | `ParkEnds` (Park: a is refused and parks, b re-admits a and opens, a ACKs it, a stays parked on the connection both keep; 15 states, 4,323 distinct) |
+| `IV1PQMemberLostRearm` (MP2, PQ1d2c5: the rule as first drafted, a re-arm during the opening is lost) | `RearmInFlight <- NoRearmInFlight` | `ParkEnds` (Park: a's refused opening is in flight, b re-admits a and opens, a ACKs it, then reads the reset and parks for good; 15 states, 3,963 distinct) |
+| `IV1PQMemberWitnessPark` (witness, PQ1d2c5) | — | `NoPark`: a refusal for membership parks an opening (Park; L4 is not vacuous; 8 states) |
+| `IV1PQMemberWitnessRefuserStrands` (witness, PQ1d2c5) | — | `NeverStranded` (Park: b admits a, a never admits b again, b is refused and parks for good on the connection both keep, no retry: L3 holds only for a peer that admits; 10 states) |
 
 Not modelled: the responder's reset on a connection it is closing (§8.7.3 step 3; PeerUpAck sends nothing then), whose
 race with the close made a closing connection's reset read as a refusal: under P-16 the two readings close the same
 connection (review finding 2; Go test `TestResetBeforeConnCloseKeepsOther`, step 2); the reopening's real timings (Go
-tests of the plan). Ten runs (`INKWELL_TLA_ONLY='^PU1d'`): 139 s with `heavy.sh` (2026-11-24).
+tests of the plan). Ten runs (`INKWELL_TLA_ONLY='^PU1d'`): 139 s with `heavy.sh` (2026-11-24). PQ1d2c5's five CloseScope
+runs are named `IV1PQMember*`, outside `^PU1d` (the frozen count of `gates/PU1d.toml`, 10) and outside the frozen
+`tla` criterion of `gates/PQ1d2c5.toml`; with M18 and its witness, `INKWELL_TLA_ONLY='^(PU1d|IV1PQMember)'` runs
+seventeen in 180 s with `heavy.sh` (2026-12-08).
 
 ## WindowClose (WC1)
 
@@ -1795,6 +1832,15 @@ and `Fresh` (the key decides once proven; the plan's literal « reprove » is mu
 expectation): M15 removes the first; removing it alone would be masked by the second, which Go test
 `TestNilProvenKeyNeverBound` and Go mutant M16 keep.
 
+**Refusal for membership (block PQ1d2c5, R-E1 last sentence, §8.7.3 step 2, §8.7.4).** `FarOpen(s)`: H opens a project
+stream on a proven `s` whose key passed (`FarOpenable`) while P is not a member here (`bound = None`: the guest of a
+cross-project join holds the host's ticket, not its member record, N-11); the local node resets it with the code
+`0x494B0001` and keeps `s`. H's reaction is the rule operator `FarRefusalCloses`, `FALSE` (H parks its opening and
+closes nothing: the action is a stutter, so the distinct state counts below are unchanged and only « states » grew).
+Mutant M18 (`TRUE`, published P-16 before PQ1d2c5: any refusal closes the connection) closes `s` by a `Down(s)` that
+`MaxLoss` does not count, and breaks `JoinerServed`: the bound on H's losses had hidden that unbounded
+refuse-close-redial loop. The opener's side of the park (what re-arms it) is CloseScope's (L4 `ParkEnds`).
+
 Fairness: weak, on H's redial, on the ends of H's proofs, and on the local node's openings on H's connections; none on
 A, on losses (H's bounded by `MaxLoss`), on expectation changes (bounded by `MaxChanges`), nor on the far end's
 openings: the local rule must not lean on them.
@@ -1809,10 +1855,10 @@ openings: the local rule must not lean on them.
 
 | Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-12-08, `heavy.sh`) |
 |---|---|---|---|
-| `LinkEligibilityHost.cfg` | `IV1PQLinkHost` | host side: P admitted, removed, re-admitted under KA (3 changes); `hd`, `ar`, `rs`; H's link lost once; S1-S3, L1 | **exhaustive, no error**: 1,195,313 states, 153,256 distinct, depth 23, liveness included, 6 s |
-| `LinkEligibilityJoiner.cfg` | `IV1PQLinkJoiner` | joiner side, the PQ1d2b residual: the pin set and dropped (2 changes) while connections may predate it; `hd`, `ar`, `rs`; S1-S3, L2 | **exhaustive, no error**: 241,761 states, 33,762 distinct, depth 21, liveness included, 1 s |
-| `LinkEligibilityWide.cfg` | `IV1PQLinkWide` (safety) | both expectations at once (a member that is also the pinned host), `hd`, `hr`, `ar`, 2 changes; S1-S3 (with liveness: 1,370,793 distinct, 143 s, no error, run once, 2026-12-07) | **exhaustive, no error**: 13,723,515 states, 1,370,793 distinct, depth 25, 25-29 s |
-| `LinkEligibilityRebind.cfg` | `IV1PQLinkRebind` (safety) | two connections of H by one key (`hd`, `hr`: a circuit and its direct upgrade, vector A8), bounds None/KH/KA, 3 changes: both kept at a matching change, both closed at a re-admission under KA or a removal; S1-S3 | **exhaustive, no error**: 362,329 states, 54,036 distinct, depth 21, 1 s |
+| `LinkEligibilityHost.cfg` | `IV1PQLinkHost` | host side: P admitted, removed, re-admitted under KA (3 changes); `hd`, `ar`, `rs`; H's link lost once; S1-S3, L1 | **exhaustive, no error**: 1,232,945 states, 153,256 distinct, depth 23, liveness included, 7 s (with `FarOpen`'s stutter; 1,195,313 states before it) |
+| `LinkEligibilityJoiner.cfg` | `IV1PQLinkJoiner` | joiner side, the PQ1d2b residual: the pin set and dropped (2 changes) while connections may predate it; `hd`, `ar`, `rs`; S1-S3, L2 | **exhaustive, no error**: 266,913 states, 33,762 distinct, depth 21, liveness included, 2 s (241,761 states before `FarOpen`) |
+| `LinkEligibilityWide.cfg` | `IV1PQLinkWide` (safety) | both expectations at once (a member that is also the pinned host), `hd`, `hr`, `ar`, 2 changes; S1-S3 (with liveness: 1,370,793 distinct, 143 s, no error, run once, 2026-12-07) | **exhaustive, no error**: 14,426,203 states, 1,370,793 distinct, depth 25, 31 s (13,723,515 states before `FarOpen`) |
+| `LinkEligibilityRebind.cfg` | `IV1PQLinkRebind` (safety) | two connections of H by one key (`hd`, `hr`: a circuit and its direct upgrade, vector A8), bounds None/KH/KA, 3 changes: both kept at a matching change, both closed at a re-admission under KA or a removal; S1-S3 | **exhaustive, no error**: 379,801 states, 54,036 distinct, depth 21, 1 s (362,329 states before `FarOpen`) |
 
 | Mutant (mutants/LinkEligibilityMutants.tla) | Config | Override | Broken rule | Caught by (trace length) |
 |---|---|---|---|---|
@@ -1832,6 +1878,8 @@ openings: the local rule must not lean on them.
 | `IV1PQLinkWitnessShut` (witness) | Host | — | `NoShut`: an expectation change closes a proven connection whose key no longer matches | violated, 4 |
 | `IV1PQLinkWitnessRefusable` (witness, review B1) | Host | — | `NoRefusable`: a stream is open on a proven connection that an enabled change would refuse (S3's pre-state: `DeliveredBound` holds because the change closes it in the same step) | violated, 4 |
 | `IV1PQLinkWitnessTwoLinks` (witness, review B2) | Wide | — | `NoTwoLinks`: H's direct connection and its circuit both proven under KH, both carrying a project stream (vector A8 in Wide) | violated, 8 |
+| `IV1PQMemberFarRefusalCloses` (M18, block PQ1d2c5; published P-16 before it) | Joiner | `FarRefusalCloses <- FarCloses` | R-E1 (last sentence), §8.7.4: a refusal for membership closes the connection like any refusal | `JoinerServed` (13, then a cycle back to state 9: H proves, the joiner opens its lobby stream, H opens sync, is refused, closes, redials; 41,572 distinct, 2 s) |
+| `IV1PQMemberWitnessFarRefusal` (witness, block PQ1d2c5) | Joiner | — | `NoFarRefusal`: H may open a project stream on a proven connection whose key passed while P is not a member (`FarOpen` enabled: the sound stutter is not vacuous) | violated, 3 |
 
 Abstracted, with the reason: the proof's cryptography (LinkProof.als: a proof is its real end's); time (D_proof and
 IV-5's delays are order here: a proof ends or the connection is lost); the stream contents and the lobby's rules
@@ -1839,7 +1887,10 @@ IV-5's delays are order here: a proof ends or the connection is lost); the strea
 expected); several identities (each peer identity has its own expectation and connections, independent of the
 others); the link probe (a Go test and vector A9: it passes the key comparison, not the member condition). Twenty runs
 (`INKWELL_TLA_ONLY='^IV1PQLink'`): 51 s with `heavy.sh` (2026-12-08, Wide 25 s of it); they come on top of the
-fifty-two `IV1` runs above, in TLA shard 2/3.
+fifty-two `IV1` runs above, in TLA shard 2/3. M18 and its witness are named `IV1PQMember*`, outside the frozen
+`tla` criterion of `gates/PQ1d2c5.toml` (`^IV1PQ(Link[A-Za-z]+|Ask|Redeem)$`, exactly 22 verdict lines), in shard 2/3
+by their `IV1` prefix (a new prefix would edit `run()`, whose source keys the verdict cache: every verdict rerun);
+`mise run formal` runs them.
 
 ## InvitationCode (block PQ1e, spec §8.4: the invitation by code, v2, delivers the ticket only to the key holder of this exchange)
 

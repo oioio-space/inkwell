@@ -3234,6 +3234,21 @@
       "id": "8c3294c3cc3af86fc0b5da85c752a0d10cc487f68da2d8355929b5fa2257a6ac",
       "reason": "scripts/codex_guard_test.py: the commit-without-attestation test runs in a throwaway repository with a staged change instead of this checkout, where the integrator's own valid attestation let the commit through (push of 2026-12-08 failed on it); same assertion, no test removed or loosened",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "323d6d87648ce2a8c766a35116391a2a2d2f0e7c651a1c179d4df212b82e4920",
+      "reason": "internal/app/lobby2_test.go: the 10-second contexts are those of the two new tests of block PQ1d2c5 (TestPrePinLinkToImpostorClosedAtPin, TestPrePinLinkToHostKeptWithoutRedial) and their helper, written with the existing tests' own Redeem and Connect budgets; no existing timeout raised, no test removed or loosened",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "c75d1ba4610ad77ebd9748eb658d861f1e4894cff229b46d89a97080a6791a09",
+      "reason": "internal/transport/p2p/scope_model_test.go: the rapid state machine of block PQ1d2c5 discards a draw (rt.Skip with its reason) when an action's precondition has no candidate, the model's eight-connection bound is reached, or a rare action is not drawn, as rapid state machines do (same idiom as protocol/trust/regress2_test.go); the 200 checks, the step thresholds and the summary line are asserted, so a model that skips everything fails; new file, no test removed or loosened",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
+    },
+    {
+      "id": "124b8f039068eae6cc607bfb8cb368172f3fb12eb7bf39eb2e4482d3567d8fc7",
+      "reason": "scripts/tla-check.sh: block PQ1d2c5 only registers seven new TLC runs (CloseScopePark and its mutants NeverRearmed, LostRearm and witnesses; LinkEligibility mutant M18 FarRefusalCloses and its witness), all named IV1PQMember*, outside the frozen '^IV1PQ(Link[A-Za-z]+|Ask|Redeem)$' (still exactly 22 verdicts) and outside '^PU1d' (still 10); no existing run, property or config changed, run() untouched so the verdict cache keys stay valid",
+      "decision": "docs/plans/2026-12-07-pq1d2c-switch.md"
     }
   ]
 }

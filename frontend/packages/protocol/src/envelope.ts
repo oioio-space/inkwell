@@ -311,6 +311,13 @@ export interface PeerLink {
   oldestPendingMs: number;
   sendFailures: number;
   resets: number;
+  /** The figures of the rule of spec §8.8.10 (the link scope), which a netsim run reads. */
+  keyRefused: number;
+  rejudgeClosed: number;
+  scopedConns: number;
+  scopedUnbound: number;
+  connectedBeforePin: boolean;
+  dialsAfterPin: number;
 }
 
 const PATHS: readonly LinkPath[] = ["unknown", "lan", "direct", "relayed"];
@@ -340,6 +347,12 @@ const FIGURES = [
   ["oldestPendingMs", 4],
   ["sendFailures", 4],
   ["resets", 4],
+  ["keyRefused", 4],
+  ["rejudgeClosed", 4],
+  ["scopedConns", 4],
+  ["scopedUnbound", 4],
+  ["connectedBeforePin", 1],
+  ["dialsAfterPin", 4],
 ] as const;
 type Figure = (typeof FIGURES)[number][0];
 
@@ -355,10 +368,14 @@ export function decodeLinks(b: Uint8Array): PeerLink[] {
     const f = {} as Record<Figure, number>;
     for (const [name, width] of FIGURES)
       f[name] = width === 1 ? c.u8() : width === 2 ? c.u16() : c.u32();
-    const { path, quality, lossScope, ...rest } = f;
+    const { path, quality, lossScope, connectedBeforePin, ...rest } = f;
+    if (connectedBeforePin > 1) {
+      throw new MalformedEnvelope("invalid link entry");
+    }
     const link = {
       ...rest,
       peer,
+      connectedBeforePin: connectedBeforePin === 1,
       path: PATHS[path],
       quality: QUALITIES[quality],
       lossScope: SCOPES[lossScope],

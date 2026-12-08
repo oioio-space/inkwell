@@ -36,7 +36,7 @@ func (n *Node) HandleLobbyV2(h LobbyV2Handler) {
 		return
 	}
 	n.lobbyV2.Store(&h)
-	n.h.SetStreamHandler(ProtocolLobbyV2, n.held(n.handleLobbyV2Stream))
+	n.h.SetStreamHandler(ProtocolLobbyV2, n.held(scopeLobby, n.handleLobbyV2Stream))
 }
 
 // handleLobbyV2Stream serves one lobby stream of version 2.0.0: one request frame, then the answer the handler writes.
@@ -90,7 +90,7 @@ func (n *Node) CallLobby(ctx context.Context, to transport.PeerID, versions []tr
 	if conn == nil {
 		return fmt.Errorf("p2p: lobby: %s: %w", to, network.ErrNoConn)
 	}
-	if err := n.awaitLink(sctx, conn); err != nil {
+	if err := n.awaitScoped(sctx, conn, scopeLobby); err != nil {
 		return fmt.Errorf("p2p: lobby: %s: %w", to, err)
 	}
 	s, err := conn.NewStream(sctx)

@@ -15,14 +15,13 @@ import (
 // exchange in progress, on the host's side (request read, reply not written) and on the joiner's (request sent,
 // reply not read). The reply arrives, then the connection closes.
 func TestSweepSparesLobbyExchange(t *testing.T) {
-	stranger := func(transport.PeerID) bool { return false }
 	declined := []byte("declined")
 	for _, side := range []string{"host", "joiner"} {
 		t.Run(side, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s := newSimNet(t)
-				host := s.node(t, 1, "1.0.0.1", p2p.Options{Admit: stranger})
-				joiner := s.node(t, 2, "1.0.0.2", p2p.Options{Admit: stranger})
+				host := s.node(t, 1, "1.0.0.1", p2p.Options{Admit: admitNone})
+				joiner := s.node(t, 2, "1.0.0.2", p2p.Options{Admit: admitNone})
 				host.SetOpen(time.Now().Add(time.Hour))
 				joiner.SetOpen(time.Now().Add(time.Hour))
 				read, answer := make(chan struct{}), make(chan struct{})
@@ -32,7 +31,7 @@ func TestSweepSparesLobbyExchange(t *testing.T) {
 					return declined, true
 				}))
 				s.connect(t, joiner, host)
-				expectUp(t, host, joiner) // the sync session stands, as long before a window ends in a real join
+				expectConnected(t, host, joiner) // no session: strangers are no members
 				type result struct {
 					b   []byte
 					err error
@@ -96,10 +95,11 @@ func TestLobbyContextEndsWithStream(t *testing.T) {
 // TestAllowLetsInThatPeerOnly (rule IV-7, review finding 4): a joiner's window lets in the host it contacts and no
 // other stranger, and its end closes that host's connection.
 func TestAllowLetsInThatPeerOnly(t *testing.T) {
-	stranger := func(transport.PeerID) bool { return false }
-	joiner := loopbackNode(t, 1, p2p.Options{Admit: stranger})
-	host := loopbackNode(t, 2, p2p.Options{})
-	other := loopbackNode(t, 3, p2p.Options{})
+	joiner := loopbackNode(t, 1, p2p.Options{Admit: admitNone})
+	host := loopbackNode(t, 2, p2p.Options{Admit: admitNone})
+	other := loopbackNode(t, 3, p2p.Options{Admit: admitNone})
+	host.SetOpen(time.Now().Add(time.Hour)) // strangers to the joiner, they take no one for a member and let it connect
+	other.SetOpen(time.Now().Add(time.Hour))
 	joiner.HandleLobbyV2(lobbyAnswer(func(context.Context, transport.PeerID, []byte) ([]byte, bool) { return []byte("ok"), true }))
 	joiner.Allow(host.Local(), time.Now().Add(time.Hour))
 	ask := func(from *p2p.Node) error {

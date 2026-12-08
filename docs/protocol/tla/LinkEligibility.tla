@@ -39,6 +39,11 @@
 (*             the same identity proved;                                   *)
 (*   NoProof   a connection that needs no proof (rs) is never proven, so   *)
 (*             it carries no scoped stream (R-E6).                         *)
+(*   Member    a project stream the far end opens while P is not a member  *)
+(*             here is refused for membership on a connection whose key    *)
+(*             passed (R-E1, last sentence; §8.7.3 step 2, §8.7.4): the    *)
+(*             far end parks its opening and closes nothing (FarOpen; the  *)
+(*             far end's reaction is FarRefusalCloses, FALSE).             *)
 (*                                                                         *)
 (* Requirement the safety properties rest on (R-E3): an expectation       *)
 (* change and the re-judgement of P's connections are ONE step (one lock:  *)
@@ -48,7 +53,7 @@
 (*                                                                         *)
 (* Rule operators, overridden by the mutants (mutants/LinkEligibility-     *)
 (* Mutants): Gate, InGate, HeldGate, KeyOn, KeyOK, Keeps, ShutConn,        *)
-(* Retrigger, SkipProof, AfterProof, Fresh, SplitRejudge.                  *)
+(* Retrigger, SkipProof, AfterProof, Fresh, SplitRejudge, FarRefusalCloses.*)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -127,6 +132,9 @@ Retrigger == TRUE
 SkipProof(s) == FALSE
 \* What a finished proof keeps of its expectation: nothing, the key decides from then on.
 AfterProof(s) == {}
+\* R-E1 (last sentence), §8.7.4 « refus pour adhésion »: the far end that reads a membership refusal closes nothing
+\* (FALSE: it parks, a stutter here); TRUE is published P-16 before PQ1d2c5 (any refusal closes the connection, M18).
+FarRefusalCloses == FALSE
 
 (* ---- Actions ---- *)
 Down(s) ==
@@ -225,6 +233,22 @@ Deliver(s, kd) ==
   /\ gh' = [gh EXCEPT !.bad = TRUE]
   /\ UNCHANGED <<cs, sp, ck, st, held, due, bound, pin, rj, seen, chg, lost>>
 
+\* The far end may open a project stream on s and be refused for membership: s is proven, its key passed (a key
+\* refusal closes s, R-E1), and P is not a member here (the cross-project join: the guest holds the host's ticket, not
+\* yet its member record, N-11).
+FarOpenable(s) == cs[s] = "proven" /\ bound = None /\ KeyOK(KeyOn(s), Req)
+
+\* H opens a project stream on s (sync, bulk) while P is not a member here: the local node resets it with the
+\* membership code (§8.7.3 step 2) and keeps s. H's reaction: it parks the opening and closes nothing (sound: a
+\* stutter, every variable unchanged); FarRefusalCloses (M18) closes s, a loss that MaxLoss does not count, since H
+\* itself chose it.
+FarOpen(s) ==
+  /\ FarOpenable(s)
+  /\ IF FarRefusalCloses
+       THEN /\ Down(s)
+            /\ UNCHANGED <<bound, pin, rj, seen, chg, lost, gh>>
+       ELSE UNCHANGED vars
+
 \* R-E3, R-E4: P's proven connections re-judged under R, the expectation now in force; a removal (drop) closes every
 \* connection to P (Node.Drop).
 Rejudge(R, drop) ==
@@ -286,13 +310,15 @@ Init ==
 
 Next ==
   \/ \E s \in Slots : Connect(s) \/ ProofEnd(s) \/ Lose(s) \/ Attempt(s) \/ OpenLobby(s)
+  \/ \E s \in HSlots : FarOpen(s)
   \/ \E s \in Slots, kd \in Kinds : Inbound(s, kd) \/ Arrive(s, kd) \/ Serve(s, kd) \/ Deliver(s, kd)
   \/ \E b \in Bounds, p \in Pins : Change(b, p)
   \/ RunRejudge
 
 \* Fairness on H's side and on the local node's steps for H's connections only: H redials a lost link (§8.6, IV-5),
 \* proofs end (D_proof), the node runs what it owes and the joiner sends its request. None on A, on losses, on
-\* changes, nor on the far end's openings (the local rule must not lean on them). M9's late re-judgement is fair.
+\* changes, nor on the far end's openings, FarOpen included (the local rule must not lean on them). M9's late
+\* re-judgement is fair.
 Fair ==
   /\ \A s \in HSlots :
        /\ WF_vars(Connect(s))

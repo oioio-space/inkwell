@@ -1,0 +1,158 @@
+# PQ1d2c5 Go mutants: each replacement is one realistic compiling defect for the named rule (docs/protocol/tla/LinkEligibility.tla).
+
+[[mutant]]
+id = "M1"
+rule = "R-E3: the setter re-judges nothing: a connection proven before an admission is retained"
+file = "internal/transport/p2p/scope.go"
+anchor = 'case removal || (st.proven() && !e.Admits(st.key)):'
+replacement = 'case removal && !removal:'
+
+[[mutant]]
+id = "M2"
+rule = "R-E1: the gate reads the key of the peer's best connection, not the stream's own"
+file = "internal/transport/p2p/scope.go"
+anchor = '''
+st := n.lproofs[c] // the stream's own connection'''
+replacement = '''
+st := n.lproofs[c]
+	for o, o2 := range n.lproofs {
+		if o.RemotePeer() == c.RemotePeer() && o2.proven() && n.expects[c.RemotePeer()].Admits(o2.key) {
+			st = o2
+		}
+	}'''
+
+[[mutant]]
+id = "M3"
+rule = "R-E2: an inbound stream is served on the admitted PeerID, its connection's key not compared"
+file = "internal/transport/p2p/linkproof.go"
+anchor = 'waited, gateErr := n.awaitGate(n.ctx, c, k)'
+replacement = '''
+waited := !n.linkSettled(c)
+		var gateErr error
+		if err := n.awaitLink(n.ctx, c); err != nil {
+			_ = s.Reset()
+			return
+		}'''
+
+[[mutant]]
+id = "M4"
+rule = "R-E5: a new connection takes the proof of another connection of the PeerID"
+file = "internal/transport/p2p/linkproof.go"
+anchor = 'func (n *Node) proveLink(st *linkState) {'
+replacement = '''
+func (n *Node) proveLink(st *linkState) {
+	n.lpMu.Lock()
+	for o, o2 := range n.lproofs {
+		if o != st.c && o.RemotePeer() == st.c.RemotePeer() && o2.proven() {
+			n.lpMu.Unlock()
+			st.settle(o2.key, nil)
+			return
+		}
+	}
+	n.lpMu.Unlock()'''
+
+[[mutant]]
+id = "M5"
+rule = "R-E1: Expect.Admits admits any key"
+file = "protocol/linkproof/linkproof.go"
+anchor = 'func (e Expect) Admits(key []byte) bool {'
+replacement = '''
+func (e Expect) Admits(key []byte) bool {
+	if true {
+		return true
+	}'''
+
+[[mutant]]
+id = "M6"
+rule = "R-E4: the setter does not offer the connections it kept their openings"
+file = "internal/transport/p2p/scope.go"
+anchor = 'n.offerOpenings(p, kept)'
+replacement = '_ = kept'
+
+[[mutant]]
+id = "M7"
+rule = "R-E3: the re-judgement refuses the streams of a connection the expectation admits, and leaves it open"
+file = "internal/transport/p2p/scope.go"
+anchor = 'kept = append(kept, c)'
+replacement = 'st.key = nil'
+
+[[mutant]]
+id = "M8"
+rule = "R-E2: a stream held behind the proof is served on the end of its proof, its key not compared"
+file = "internal/transport/p2p/scope.go"
+anchor = 'return true, n.scopeGate(c, k)'
+replacement = 'return true, nil'
+
+[[mutant]]
+id = "M9"
+rule = "R-E3: Node.Expect stores the expectation, releases the lock the gates take, and judges the connections after"
+file = "internal/transport/p2p/scope.go"
+anchor = 'hook() // a test hook, in the middle of the step'
+replacement = '''
+n.lpMu.Unlock()
+		hook()
+		n.lpMu.Lock()'''
+
+[[mutant]]
+id = "M10"
+rule = "decision 2026-12-07: a re-judgement close is counted as a refusal for the key"
+file = "internal/transport/p2p/scope.go"
+anchor = '''
+n.rejudgeLocked(st, &n.statLocked(p).rejudgeClosed)
+			closed = append(closed, c)'''
+replacement = '''
+n.rejudgeLocked(st, &n.statLocked(p).keyRefused)
+			closed = append(closed, c)'''
+
+[[mutant]]
+id = "M11"
+rule = "decision 2026-12-07: the link probe also requires membership"
+file = "internal/transport/p2p/scope.go"
+anchor = 'return n.awaitScoped(ctx, c, scopeProbe)'
+replacement = '''
+if !n.admitted(c.RemotePeer()) {
+		return errScopeKey
+	}
+	return n.awaitScoped(ctx, c, scopeProbe)'''
+
+[[mutant]]
+id = "M12"
+rule = "decision 2026-12-07: the link probe skips the key comparison"
+file = "internal/transport/p2p/scope.go"
+anchor = 'return n.awaitScoped(ctx, c, scopeProbe)'
+replacement = 'return n.awaitLink(ctx, c)'
+
+[[mutant]]
+id = "M13"
+rule = "R-E3: a change of the bound key re-judges nothing, only a removal closes"
+file = "internal/transport/p2p/scope.go"
+anchor = 'case removal || (st.proven() && !e.Admits(st.key)):'
+replacement = 'case removal:'
+
+[[mutant]]
+id = "M14"
+rule = "§8.8.3 rule 3: with a bound key and a pin, only the pin is compared"
+file = "protocol/linkproof/linkproof.go"
+anchor = 'if e.Key != nil && !bytes.Equal(key, e.Key) {'
+replacement = 'if e.Key != nil && e.KeySHA256 == nil && !bytes.Equal(key, e.Key) {'
+
+[[mutant]]
+id = "M15"
+rule = "R-E6: the branch of a connection that needs no proof lets every scoped stream through"
+file = "internal/transport/p2p/scope.go"
+anchor = 'return errScopeNoProof'
+replacement = 'return nil'
+
+[[mutant]]
+id = "M16"
+rule = "B4: a missing proven key is admitted by an empty expectation"
+file = "protocol/linkproof/linkproof.go"
+anchor = 'if len(key) == 0 {'
+replacement = 'if false {'
+
+[[mutant]]
+id = "M17"
+rule = "R-E3: the setter re-judges only the first connection of the peer"
+file = "internal/transport/p2p/scope.go"
+anchor = 'for _, c := range n.connsLocked(p) {'
+replacement = 'for _, c := range n.connsLocked(p)[:min(1, len(n.connsLocked(p)))] {'

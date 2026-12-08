@@ -8,6 +8,7 @@ import (
 	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
+	"github.com/libp2p/go-libp2p/core/peer"
 
 	"github.com/oioio-space/inkwell/protocol"
 	"github.com/oioio-space/inkwell/protocol/linkproof"
@@ -95,9 +96,14 @@ func markProven(n *Node, conns ...network.Conn) {
 	}
 	for _, c := range conns {
 		st := &linkState{c: c, done: make(chan struct{})}
-		st.settle(nil, nil)
+		st.settle([]byte("a proven key"), nil) // a connection proven with no key carries no scoped stream (R-E1)
 		n.lproofs[c] = st
+		if n.expects == nil {
+			n.expects = make(map[peer.ID]linkproof.Expect)
+		}
+		n.expects[c.RemotePeer()] = linkproof.Expect{Member: true} // the peer of a hand-built node is a member
 	}
+	n.opts.ExpectMembers = true
 }
 
 // LinkMuxer is the node's muxer option, for a raw host that runs ServeLinkProof over TCP links or relay circuits:

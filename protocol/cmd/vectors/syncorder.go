@@ -51,7 +51,7 @@ func soRefusal(id, desc, role string, code any, elapsed, attempt int, action str
 }
 
 func syncOrderVectors() []vector {
-	const busy = 0x1002
+	const busy, notMember = 0x1002, 0x494B0001
 	return []vector{
 		soScript("sync-order-at-bound", "Deux places tenues : le troisième flux est refusé pour capacité (P-8).",
 			soEv("arrive", 0, 1, "place"), soEv("arrive", 10, 2, "place"), soEv("arrive", 20, 3, "busy")),
@@ -90,6 +90,10 @@ func syncOrderVectors() []vector {
 		soRefusal("sync-refusal-other-code", "Réinitialisation d'un autre code : refus, fermeture de la connexion de l'ouverture (P-4, P-16).", "session", 0, 100, 0, "close_conn", 0),
 		soRefusal("sync-refusal-negotiation-code", "Code 0x1001 (négociation échouée) : refus, fermeture de la connexion de l'ouverture (P-16).", "session", 0x1001, 100, 0, "close_conn", 0),
 		soRefusal("sync-refusal-eof", "Fin du flux avant l'accusé : refus, fermeture de la connexion de l'ouverture (P-16).", "session", nil, 100, 0, "close_conn", 0),
+		soRefusal("sync-refusal-not-member", "Réinitialisation 0x494B0001 avant l'accusé : refus pour adhésion, l'ouverture est suspendue, rien n'est fermé (P-16, §8.7.4).", "session", notMember, 100, 0, "park", 0),
+		soRefusal("sync-refusal-not-member-late", "Un refus pour adhésion ne dépend ni du temps écoulé ni des essais : suspension, jamais de fermeture.", "session", notMember, 14990, 7, "park", 0),
+		soRefusal("sync-refusal-not-member-move", "Passage au direct refusé pour adhésion : abandon, session inchangée, rien n'est fermé.", "move", notMember, 100, 0, "abandon", 0),
+		soRefusal("sync-refusal-near-not-member-code", "Un code voisin de 0x494B0001 n'est pas un refus pour adhésion : fermeture de la connexion de l'ouverture (P-16).", "session", notMember+1, 100, 0, "close_conn", 0),
 		soRefusal("sync-refusal-other-move", "Passage au direct refusé (autre code) : abandon.", "move", 0, 100, 0, "abandon", 0),
 	}
 }

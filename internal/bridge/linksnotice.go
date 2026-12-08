@@ -42,6 +42,8 @@ func linkEntry(l PeerLink, now time.Time) LinkEntry {
 		Upgrades: l.Upgrades, Fallbacks: l.Fallbacks, Downs10m: l.Downs10m, DownsTotal: l.DownsTotal,
 		Resyncs10m: l.Resyncs10m, Resyncs: l.Resyncs, PendingMsgs: l.PendingMsgs, PendingBytes: l.PendingBytes,
 		SendFailures: l.SendFailures, Resets: l.Resets,
+		KeyRefused: l.KeyRefused, RejudgeClosed: l.RejudgeClosed, ScopedConns: l.ScopedConns, ScopedUnbound: l.ScopedUnbound,
+		DialsAfterPin: l.DialsAfterPin, ConnectedBeforePin: l.ConnectedBeforePin,
 	}, now)
 }
 

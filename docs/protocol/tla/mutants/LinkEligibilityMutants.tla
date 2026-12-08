@@ -1,8 +1,8 @@
 ----------------------- MODULE LinkEligibilityMutants -----------------------
 (* Block PQ1d2c5, README "LinkEligibility": definition overrides of LinkEligibility's rule operators (the five     *)
 (* mutants of the plan, M1-M5, two liveness mutants, M6-M7, the held stream M8, the split re-judgement M9, the      *)
-(* relay server M15, one link of two re-judged M17), and the witnesses (invariants the sound model must            *)
-(* violate: the states the properties speak of are reached).                                                       *)
+(* relay server M15, one link of two re-judged M17, a membership refusal that closes M18), and the witnesses       *)
+(* (invariants the sound model must violate: the states the properties speak of are reached).                       *)
 EXTENDS LinkEligibility
 
 \* M1 (plan: « retain a pre-admission link »): a connection's verdict is the one of its proof, kept whatever the
@@ -66,6 +66,12 @@ GateNoProofAdmits(s, kd) ==
 BestConn == CHOOSE d \in Slots : cs[d] = "proven" /\ (~Relayed(d) \/ \A e \in Slots : cs[e] = "proven" => Relayed(e))
 KeepsBestOnly(s, R) == s # BestConn \/ KeyOK(KeyOn(s), R)
 
+\* M18 (block PQ1d2c5, review of the member refusal 2026-12-08; published P-16 before it): the far end that reads a
+\* refusal for membership closes the connection, as for any refusal. A host that admitted the guest opens sync at once;
+\* the guest, holding only the ticket, refuses; the host closes the connection, redials, and opens again: the joiner's
+\* lobby stream never stays (MaxLoss bounds H's losses only, which hid this unbounded refuse-and-close loop).
+FarCloses == TRUE
+
 \* Witnesses.
 NoStale == ~gh.stale
 NoKept == ~gh.kept
@@ -77,4 +83,7 @@ NoRefusable == ~\E s \in Slots : st[s] # {} /\ cs[s] = "proven" /\ rj = "none" /
                   \E b \in Bounds, p \in Pins : <<b, p>> # <<bound, pin>> /\ ~MatchIn(ck[s], ReqOf(b, p))
 \* B2: two connections of H to P (a circuit and a direct one) both proven, both carrying a project stream.
 NoTwoLinks == ~\E s, t \in HSlots : s # t /\ \A u \in {s, t} : cs[u] = "proven" /\ "project" \in st[u]
+\* M18's pre-state: H may open a project stream on a proven connection whose key passed while P is not a member here
+\* (FarOpen is enabled: the sound stutter is not vacuous).
+NoFarRefusal == ~\E s \in HSlots : FarOpenable(s)
 =============================================================================

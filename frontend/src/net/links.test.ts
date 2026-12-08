@@ -36,7 +36,13 @@ describe("decodeLinks", () => {
     new DataView(e.buffer).setUint32(at + 8, 180); // rttMs
     new DataView(e.buffer).setUint16(at + 20, 43); // lossPermille
     new DataView(e.buffer).setUint32(at + 23, 120000); // upMs
-    new DataView(e.buffer).setUint32(e.length - 4, 9); // resets
+    new DataView(e.buffer).setUint32(e.length - 25, 9); // resets
+    new DataView(e.buffer).setUint32(e.length - 21, 3); // keyRefused
+    new DataView(e.buffer).setUint32(e.length - 17, 5); // rejudgeClosed
+    new DataView(e.buffer).setUint32(e.length - 13, 7); // scopedConns
+    new DataView(e.buffer).setUint32(e.length - 9, 11); // scopedUnbound
+    e[e.length - 5] = 1; // connectedBeforePin
+    new DataView(e.buffer).setUint32(e.length - 4, 13); // dialsAfterPin
     const [l] = decodeLinks(list(e)) as [PeerLink];
     expect(l).toMatchObject({
       peer: "peer-a",
@@ -49,6 +55,12 @@ describe("decodeLinks", () => {
       lossScope: "path",
       upMs: 120000,
       resets: 9,
+      keyRefused: 3,
+      rejudgeClosed: 5,
+      scopedConns: 7,
+      scopedUnbound: 11,
+      connectedBeforePin: true,
+      dialsAfterPin: 13,
     });
   });
 
@@ -63,6 +75,14 @@ describe("decodeLinks", () => {
     ["path 4", () => list(entry("a", 4))],
     ["quality 4", () => list(entry("a", 2, 4))],
     ["scope 3", () => list(entry("a", 2, 2, 3))],
+    [
+      "connectedBeforePin 2",
+      () => {
+        const e = entry("a");
+        e[e.length - 5] = 2;
+        return list(e);
+      },
+    ],
     ["n 1025", () => unhex("0401")],
     ["truncated", () => list(entry("a")).subarray(0, 20)],
     ["trailing byte", () => Uint8Array.from([...list(entry("a")), 0])],

@@ -17,6 +17,9 @@ const (
 	// BusyCode is the stream error code of a refusal for capacity: go-libp2p's StreamResourceLimitExceeded, which
 	// its resource manager uses for its own per-peer stream limits.
 	BusyCode uint32 = transport.SyncBusyCode
+	// NotMemberCode is the stream error code of a refusal for membership: the refuser holds the opener's key as proven
+	// and does not hold the opener as a member (spec §8.7.3 step 2, §8.7.4).
+	NotMemberCode uint32 = transport.SyncNotMemberCode
 	// RetryMin is the opener's first wait after a refusal for capacity, doubled at each one, up to RetryMax.
 	RetryMin = transport.SyncBusyRetryMin
 	// RetryMax caps that wait.
@@ -115,9 +118,13 @@ const (
 	CloseConnAction
 	// AbandonAction is to reset the stream; the session stays where it is (a move).
 	AbandonAction
+	// ParkAction is to reset the stream and close nothing, start no timer and retry nothing: the opening of a session
+	// waits until the peer's expectation changes, one of its project streams is accepted, or a connection arrives
+	// (a refusal for membership, rule P-16).
+	ParkAction
 )
 
-var actionNames = [...]string{"retry", "close_conn", "abandon"}
+var actionNames = [...]string{"retry", "close_conn", "abandon", "park"}
 
 // String returns the action's name in the vectors.
 func (a Action) String() string {
@@ -127,13 +134,43 @@ func (a Action) String() string {
 	return fmt.Sprintf("action(%d)", a)
 }
 
-// OnRefusal is the opener's decision on a refusal before the ACK of an opening of role (spec §8.7.4, rule P-8):
-// capacity tells whether the reset carried BusyCode, elapsed is the time since the opening's first open, attempt the
-// refusals for capacity before this one. A refusal for capacity is retried after RetryMin doubled per attempt, at
-// most RetryMax, if the retry still falls within Budget; otherwise, and on any other refusal, a session opening
-// closes its connection (P-16) and a move is abandoned.
-func OnRefusal(role Role, capacity bool, elapsed time.Duration, attempt int) (Action, time.Duration) {
-	if capacity {
+// Refusal is how a reset before the ACK is read (spec §8.7.4, « Trois sortes de refus »).
+type Refusal uint8
+
+const (
+	// RefusedOther is any reset without a code the opener knows, or an end of the stream: a refusal due to the peer.
+	RefusedOther Refusal = iota
+	// RefusedCapacity is a reset with BusyCode: the peer holds every place (rule P-8).
+	RefusedCapacity
+	// RefusedNotMember is a reset with NotMemberCode: the peer does not hold the opener as a member.
+	RefusedNotMember
+)
+
+// RefusalOf reads the code of a reset before the ACK; a stream that ended without a code is RefusedOther too.
+func RefusalOf(code uint32) Refusal {
+	switch code {
+	case BusyCode:
+		return RefusedCapacity
+	case NotMemberCode:
+		return RefusedNotMember
+	}
+	return RefusedOther
+}
+
+// OnRefusal is the opener's decision on a refusal before the ACK of an opening of role (spec §8.7.4, rules P-8,
+// P-16): kind tells how the reset was read, elapsed is the time since the opening's first open, attempt the refusals
+// for capacity before this one. A refusal for capacity is retried after RetryMin doubled per attempt, at most
+// RetryMax, if the retry still falls within Budget. A refusal for membership parks a session opening and abandons a
+// move; it never closes a connection and does not depend on elapsed or attempt. Any other refusal, and a retry that
+// no longer fits, closes the connection of a session opening (P-16) and abandons a move.
+func OnRefusal(role Role, kind Refusal, elapsed time.Duration, attempt int) (Action, time.Duration) {
+	switch kind {
+	case RefusedNotMember:
+		if role == RoleMove {
+			return AbandonAction, 0
+		}
+		return ParkAction, 0
+	case RefusedCapacity:
 		wait := RetryMin
 		for range attempt {
 			wait = min(2*wait, RetryMax)

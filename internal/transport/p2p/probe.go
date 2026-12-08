@@ -530,13 +530,16 @@ func (w *msgWriter) run() {
 // the project (Options.Admit; nil admits everyone, for tests) is probed and
 // answered, a relay the node uses is probed, and anybody else, a guest of the
 // lobby included, neither. The stranger window of [Node.SetOpen] makes no role.
+// On a connection that needs no proof (a relay server's) the Member role plays no
+// part: only the probe the node opens runs there, in the Relay role, and it is
+// never answered (spec §8.8.10).
 func (n *Node) probeRoles(c network.Conn) linkprobe.Roles {
 	var r linkprobe.Roles
 	id := c.RemotePeer()
 	if _, ok := n.relays[id]; ok {
 		r |= linkprobe.Relay
 	}
-	if name, ok := peerName(id); ok && (n.opts.Admit == nil || n.opts.Admit(name)) {
+	if name, ok := peerName(id); ok && n.proofNeeded(c) && (n.opts.Admit == nil || n.opts.Admit(name)) {
 		r |= linkprobe.Member
 	}
 	return r

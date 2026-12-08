@@ -97,27 +97,30 @@ func TestOrder(t *testing.T) {
 func TestRefusal(t *testing.T) {
 	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
 	for _, c := range []struct {
-		name     string
-		role     syncack.Role
-		capacity bool
-		elapsed  time.Duration
-		attempt  int
-		want     syncack.Action
-		wait     time.Duration
+		name    string
+		role    syncack.Role
+		refusal syncack.Refusal
+		elapsed time.Duration
+		attempt int
+		want    syncack.Action
+		wait    time.Duration
 	}{
-		{"first", syncack.RoleSession, true, 0, 0, syncack.Retry, ms(50)},
-		{"doubled", syncack.RoleSession, true, ms(2000), 3, syncack.Retry, ms(400)},
-		{"capped", syncack.RoleSession, true, ms(4000), 5, syncack.Retry, time.Second},
-		{"capped far", syncack.RoleSession, true, ms(4000), 60, syncack.Retry, time.Second},
-		{"in budget", syncack.RoleSession, true, ms(14949), 0, syncack.Retry, ms(50)},
-		{"out of budget", syncack.RoleSession, true, ms(14950), 0, syncack.CloseConnAction, 0},
-		{"move", syncack.RoleMove, true, ms(100), 1, syncack.Retry, ms(100)},
-		{"move out of budget", syncack.RoleMove, true, ms(14990), 0, syncack.AbandonAction, 0},
-		{"refusal", syncack.RoleSession, false, 0, 0, syncack.CloseConnAction, 0},
-		{"refusal move", syncack.RoleMove, false, 0, 0, syncack.AbandonAction, 0},
+		{"first", syncack.RoleSession, syncack.RefusedCapacity, 0, 0, syncack.Retry, ms(50)},
+		{"doubled", syncack.RoleSession, syncack.RefusedCapacity, ms(2000), 3, syncack.Retry, ms(400)},
+		{"capped", syncack.RoleSession, syncack.RefusedCapacity, ms(4000), 5, syncack.Retry, time.Second},
+		{"capped far", syncack.RoleSession, syncack.RefusedCapacity, ms(4000), 60, syncack.Retry, time.Second},
+		{"in budget", syncack.RoleSession, syncack.RefusedCapacity, ms(14949), 0, syncack.Retry, ms(50)},
+		{"out of budget", syncack.RoleSession, syncack.RefusedCapacity, ms(14950), 0, syncack.CloseConnAction, 0},
+		{"move", syncack.RoleMove, syncack.RefusedCapacity, ms(100), 1, syncack.Retry, ms(100)},
+		{"move out of budget", syncack.RoleMove, syncack.RefusedCapacity, ms(14990), 0, syncack.AbandonAction, 0},
+		{"refusal", syncack.RoleSession, syncack.RefusedOther, 0, 0, syncack.CloseConnAction, 0},
+		{"refusal move", syncack.RoleMove, syncack.RefusedOther, 0, 0, syncack.AbandonAction, 0},
+		{"not a member", syncack.RoleSession, syncack.RefusedNotMember, 0, 0, syncack.ParkAction, 0},
+		{"not a member, late", syncack.RoleSession, syncack.RefusedNotMember, ms(14990), 7, syncack.ParkAction, 0},
+		{"not a member, move", syncack.RoleMove, syncack.RefusedNotMember, 100, 0, syncack.AbandonAction, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, wait := syncack.OnRefusal(c.role, c.capacity, c.elapsed, c.attempt)
+			got, wait := syncack.OnRefusal(c.role, c.refusal, c.elapsed, c.attempt)
 			if got != c.want || wait != c.wait {
 				t.Errorf("OnRefusal = %v, %v; want %v, %v", got, wait, c.want, c.wait)
 			}
@@ -126,7 +129,15 @@ func TestRefusal(t *testing.T) {
 	if syncack.BusyCode != 0x1002 {
 		t.Errorf("BusyCode = %#x, want 0x1002", syncack.BusyCode)
 	}
-	for a, want := range map[syncack.Action]string{syncack.Retry: "retry", syncack.CloseConnAction: "close_conn", syncack.AbandonAction: "abandon", syncack.Action(3): "action(3)", syncack.Action(9): "action(9)"} {
+	if syncack.NotMemberCode != 0x494B0001 {
+		t.Errorf("NotMemberCode = %#x, want 0x494B0001", syncack.NotMemberCode)
+	}
+	for code, want := range map[uint32]syncack.Refusal{syncack.BusyCode: syncack.RefusedCapacity, syncack.NotMemberCode: syncack.RefusedNotMember, 0: syncack.RefusedOther, 0x1001: syncack.RefusedOther, syncack.NotMemberCode + 1: syncack.RefusedOther} {
+		if got := syncack.RefusalOf(code); got != want {
+			t.Errorf("RefusalOf(%#x) = %v, want %v", code, got, want)
+		}
+	}
+	for a, want := range map[syncack.Action]string{syncack.Retry: "retry", syncack.CloseConnAction: "close_conn", syncack.AbandonAction: "abandon", syncack.ParkAction: "park", syncack.Action(4): "action(4)", syncack.Action(9): "action(9)"} {
 		if a.String() != want {
 			t.Errorf("Action(%d).String() = %q, want %q", a, a.String(), want)
 		}

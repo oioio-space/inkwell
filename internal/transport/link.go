@@ -92,6 +92,15 @@ type Link struct {
 	// healthy connection because a write failed (spec rule L): the peer leaves
 	// and returns, but the connection never went down, so it is no outage.
 	Resyncs10m, Resyncs int
+
+	// The figures of the rule of spec §8.8.10 for this peer, which a netsim run reads (the Links notification
+	// carries them): KeyRefused counts the scoped streams refused for their key, RejudgeClosed the connections a
+	// change of the expectation closed (counted apart: an honest peer can meet it), ScopedConns the live connections
+	// that carried a scoped stream and ScopedUnbound those whose proven key the expectation now in force does not
+	// admit (zero by the rule); ConnectedBeforePin says a connection was up when the peer's pin was set, and
+	// DialsAfterPin counts the connections dialed to it while the pin was set.
+	KeyRefused, RejudgeClosed, ScopedConns, ScopedUnbound, DialsAfterPin int
+	ConnectedBeforePin                                                   bool
 }
 
 // Windows of the link figures.

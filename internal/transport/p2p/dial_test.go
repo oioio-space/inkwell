@@ -111,7 +111,7 @@ type evKey struct {
 
 // TestOB6ResyncIsPacedNeverRefused (rule OB-6, spec §7.3): the resyncs of a peer on one connection
 // run once per 2 s, doubling (2, 4, 8, 16 s between five), never earlier; while one waits the peer
-// stays admitted, and a stranger of the invitation window connects and is announced.
+// stays admitted, and a stranger of the invitation window stays let in (admitted, with no project session of its own).
 func TestOB6ResyncIsPacedNeverRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		nn := newNatNet(1)
@@ -119,8 +119,9 @@ func TestOB6ResyncIsPacedNeverRefused(t *testing.T) {
 		friend := idOf(key(2))
 		a := nn.node(t, 1, p2p.Options{Relays: relays, Admit: func(id transport.PeerID) bool { return id == friend }})
 		b := nn.node(t, 2, p2p.Options{Relays: relays})
-		c := nn.node(t, 3, p2p.Options{Relays: relays})
+		c := nn.node(t, 3, strangerOpts(p2p.Options{Relays: relays}))
 		a.SetOpen(time.Now().Add(time.Hour)) // an invitation is open
+		c.SetOpen(time.Now().Add(time.Hour)) // the stranger, who takes no one for a member, lets a connect
 		a.Want(map[transport.PeerID][]string{b.Local(): nil})
 		expectUp(t, a, b)
 
@@ -134,9 +135,6 @@ func TestOB6ResyncIsPacedNeverRefused(t *testing.T) {
 			pending := map[evKey]bool{
 				{transport.PeerDown, b.Local()}: true,
 				{transport.PeerUp, b.Local()}:   true,
-			}
-			if i == 1 {
-				pending[evKey{transport.PeerUp, c.Local()}] = true
 			}
 			for len(pending) > 0 {
 				ev := recvWithin(t, a, 20*time.Second)

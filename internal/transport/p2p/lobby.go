@@ -50,6 +50,13 @@ func (n *Node) serveLobby(s network.Stream, has func() bool, answer func(ctx con
 		return
 	}
 	_ = s.SetReadDeadline(time.Time{})
+	if hook := n.opts.afterRead; hook != nil {
+		hook(s.Conn())
+	}
+	if n.scopeGate(s.Conn(), scopeLobby) != nil { // the request is read: it is delivered only under the expectation of this moment (R-E3)
+		_ = s.Reset()
+		return
+	}
 	defer n.exchanging(p)() // the request is read: the exchange is in progress until the reply is delivered (IV-6)
 	ctx, cancel := context.WithTimeout(n.ctx, lobbyHandleTimeout)
 	defer cancel()

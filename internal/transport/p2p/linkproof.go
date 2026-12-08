@@ -15,6 +15,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/protocol"
 	"github.com/oioio-space/inkwell/protocol/linkproof"
+	"github.com/oioio-space/inkwell/protocol/syncack"
 )
 
 // ProtocolLinkProof is the stream of the hybrid link proof (spec §8.8): the TLS client of every connection between
@@ -154,6 +155,11 @@ type linkState struct {
 	done chan struct{}
 	key  []byte
 	err  error
+	// seq orders the connection's states by age (Node.trackLocked); rejudged is set once the connection was closed
+	// by the node's own rule (a change of the expectation, a stream refused for its key), under Node.lpMu: it is
+	// counted once.
+	seq      uint64
+	rejudged bool
 }
 
 func newLinkState(c network.Conn) *linkState {
@@ -180,9 +186,52 @@ func heldBy(ctx context.Context, await func(context.Context, network.Conn) error
 	}
 }
 
-// held is heldBy for the node's /inkwell/* handlers.
-func (n *Node) held(h network.StreamHandler) network.StreamHandler {
-	return heldBy(n.ctx, n.awaitLink, h)
+// held returns h, a handler of scoped streams of kind k, behind the link proof and the scope of the connection (spec
+// §8.8.2, §8.8.10): a stream that arrives before the proof of its connection ends waits for it unread, a stream of a
+// proven connection runs at once, and either is judged when it is served, under the expectation of that moment: it is
+// served if its connection's own proven key satisfies it, reset otherwise (the connection is closed when the key is
+// the reason).
+func (n *Node) held(k scopeKind, h network.StreamHandler) network.StreamHandler {
+	return func(s network.Stream) {
+		c := s.Conn()
+		waited, gateErr := n.awaitGate(n.ctx, c, k)
+		if gateErr != nil {
+			n.log.Debug("p2p: scoped stream refused", "held", waited, "reason", gateErr)
+			if errors.Is(gateErr, errScopeMember) {
+				// The key passed: the peer is no member, which its opener learns from the code and answers without
+				// closing anything (spec §8.7.4, « Trois sortes de refus »). A key refusal stays a plain reset.
+				_ = s.ResetWithError(network.StreamErrorCode(syncack.NotMemberCode))
+				return
+			}
+			_ = s.Reset()
+			return
+		}
+		h(s)
+	}
+}
+
+// readLink reads the proof of c in one step under lpMu: whether it ended, whether it verified, and the key it proved.
+// The three helpers below are views of it.
+func (n *Node) readLink(c network.Conn) (settled, proven bool, key []byte) {
+	n.lpMu.Lock()
+	defer n.lpMu.Unlock()
+	st := n.lproofs[c]
+	if st == nil || !st.settled() {
+		return false, false, nil
+	}
+	if st.err != nil {
+		return true, false, nil
+	}
+	return true, true, st.key
+}
+
+// linkSettled reports whether the proof of c ended: for a connection that needs none, it always has.
+func (n *Node) linkSettled(c network.Conn) bool {
+	if !n.proofNeeded(c) {
+		return true
+	}
+	settled, _, _ := n.readLink(c)
+	return settled
 }
 
 // proofNeeded reports whether c needs a link proof: every connection but one to a relay server, which speaks no
@@ -205,12 +254,12 @@ func (n *Node) linkProof(c network.Conn) *linkState {
 		return st
 	}
 	st = newLinkState(c)
-	n.lproofs[c] = st
+	n.trackLocked(st)
 	n.lpMu.Unlock()
 	n.mu.Lock()
 	if n.closed {
 		n.mu.Unlock()
-		st.settle(nil, transport.ErrClosed)
+		n.settleProof(st, nil, transport.ErrClosed)
 		return st
 	}
 	n.wg.Go(func() { n.proveLink(st) })
@@ -222,6 +271,12 @@ func (n *Node) linkProof(c network.Conn) *linkState {
 func (n *Node) forgetLink(c network.Conn) {
 	n.lpMu.Lock()
 	delete(n.lproofs, c)
+	if ss := n.scoped[c.RemotePeer()]; ss != nil {
+		delete(ss.conns, c)
+		if len(ss.conns) == 0 && !ss.connectedBeforePin && ss.keyRefused+ss.rejudgeClosed+ss.dialsAfterPin == 0 {
+			delete(n.scoped, c.RemotePeer())
+		}
+	}
 	n.lpMu.Unlock()
 }
 
@@ -243,39 +298,10 @@ func (n *Node) awaitLink(ctx context.Context, c network.Conn) error {
 	}
 }
 
-// linkProven reports whether c may carry an /inkwell/* stream at once: it needs no proof, or its proof verified.
-func (n *Node) linkProven(c network.Conn) bool {
-	if !n.proofNeeded(c) {
-		return true
-	}
-	n.lpMu.Lock()
-	st := n.lproofs[c]
-	n.lpMu.Unlock()
-	if st == nil {
-		return false
-	}
-	select {
-	case <-st.done:
-		return st.err == nil
-	default:
-		return false
-	}
-}
-
 // linkKey returns the ML-DSA-65 key the peer of c proved, or nil if c's proof did not verify (yet).
 func (n *Node) linkKey(c network.Conn) []byte {
-	n.lpMu.Lock()
-	st := n.lproofs[c]
-	n.lpMu.Unlock()
-	if st == nil {
-		return nil
-	}
-	select {
-	case <-st.done:
-		return st.key
-	default:
-		return nil
-	}
+	_, _, key := n.readLink(c)
+	return key
 }
 
 // proveLink runs the link proof of st's connection within D_proof (spec §8.8.2), and closes the connection if it fails:
@@ -286,6 +312,16 @@ func (n *Node) proveLink(st *linkState) {
 	ctx, cancel := context.WithTimeout(ctx, n.linkProofTimeout())
 	defer cancel()
 	key, err := n.runProof(ctx, st)
+	if hook := n.opts.beforeSettle; err == nil && hook != nil {
+		hook(st.c)
+	}
+	n.endProof(st, key, err)
+}
+
+// endProof ends the proof of st's connection with the outcome of the exchange: a failure closes the connection (there
+// is no fallback, spec §8.8.4) and is reported as a violation unless the connection or the node was lost; the proof is
+// then settled, under the lock the gates and Node.Expect take, so that what they decide and what they use is one state.
+func (n *Node) endProof(st *linkState, key []byte, err error) {
 	if err != nil {
 		err = fmt.Errorf("%w: %w", errLinkUnproven, err)
 		lost := st.c.IsClosed() || n.ctx.Err() != nil // lost with its connection or the node: no violation
@@ -294,10 +330,24 @@ func (n *Node) proveLink(st *linkState) {
 			n.refused(st.c.RemotePeer(), err)
 		}
 	}
-	st.settle(key, err)
+	n.settleProof(st, key, err)
 	if st.c.IsClosed() { // closed before linkProof registered it, its notifee may have run already
 		n.forgetLink(st.c)
 	}
+}
+
+// settleProof records the end of the proof of st under lpMu.
+func (n *Node) settleProof(st *linkState, key []byte, err error) {
+	n.lpMu.Lock()
+	defer n.lpMu.Unlock()
+	st.settle(key, err)
+}
+
+// trackLocked registers the proof state of a connection, numbering it by age. The caller holds lpMu.
+func (n *Node) trackLocked(st *linkState) {
+	n.lpSeq++
+	st.seq = n.lpSeq
+	n.lproofs[st.c] = st
 }
 
 // runProof is one end's side of the link proof of st's connection: the TLS client opens the stream, the server takes
@@ -335,13 +385,8 @@ func (n *Node) runProof(ctx context.Context, st *linkState) ([]byte, error) {
 	}
 	stop := context.AfterFunc(ctx, func() { _ = s.Reset() }) // the connection's loss ends the exchange
 	defer stop()
-	var e linkproof.Expect
-	if n.opts.ExpectKey != nil {
-		if name, ok := peerName(st.c.RemotePeer()); ok {
-			e = n.opts.ExpectKey(name)
-		}
-	}
-	key, err := exchangeProof(s, s.CloseWrite, own, st.link.role, b, e)
+	// The expectation of the moment the exchange starts: the gates judge the key again, at each stream (§8.8.10).
+	key, err := exchangeProof(s, s.CloseWrite, own, st.link.role, b, n.expectOf(st.c.RemotePeer()))
 	if err != nil {
 		_ = s.Reset()
 		return nil, err
@@ -376,4 +421,14 @@ func (n *Node) linkProofTimeout() time.Duration {
 		return n.opts.linkProofTimeout
 	}
 	return protocol.LinkProofTimeout
+}
+
+// linkProofVerified reports whether the proof of c ended and verified: false for a connection that needs none, which
+// proves nothing (spec §8.8.10, rule R-E6).
+func (n *Node) linkProofVerified(c network.Conn) bool {
+	if !n.proofNeeded(c) {
+		return false
+	}
+	_, proven, _ := n.readLink(c)
+	return proven
 }

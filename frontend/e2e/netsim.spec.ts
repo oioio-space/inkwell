@@ -60,6 +60,7 @@ test("scenario 1: cone NAT, direct link after hole punching", async ({ browser }
   const secs = Math.round((Date.now() - t0) / 1000);
   await typeAtEnd(bob, " bob");
   await converge(alice, bob, ["bob"], 30_000);
+  await linkScope({ alice, bob });
   note(`direct ${secs} s after both synced, ${directPackets()} packets across the NATs`);
 });
 
@@ -74,6 +75,7 @@ test("scenario 2: symmetric NAT, the link stays relayed", async ({ browser }) =>
   await typeAtEnd(bob, "bob aussi");
   await converge(alice, bob, ["via le relais", "bob aussi"], 30_000);
   expect(directPackets(), "packets crossed between the NATs").toBe(0);
+  await linkScope({ alice, bob });
   note("relayed only, 0 packets across the NATs, text converged");
 });
 
@@ -257,6 +259,55 @@ async function links(p: Page): Promise<Link[]> {
   const inner = (v as { links?: unknown } | null)?.links ?? v;
   if (Array.isArray(inner)) return inner as Link[];
   return Object.values((inner ?? {}) as Record<string, Link>);
+}
+
+/** The link-scope figures of one link entry (spec §8.8.10, block PQ1d2c5), as the Links notification carries them. */
+const SCOPE_COUNTERS = [
+  "keyRefused",
+  "rejudgeClosed",
+  "scopedConns",
+  "scopedUnbound",
+  "dialsAfterPin",
+] as const;
+
+/**
+ * Writes results/<run>-linkscope.json, the link-scope readout of a run (block PQ1d2c5): for each page the raw link
+ * entries it read with their link-scope figures, and the figures summed over them (connectedBeforePin: any). The
+ * gate recomputes the sums from the raw entries, so the summary cannot be written apart from the counters. A page
+ * is read once a link of it carried a scoped stream, or after 20 s: what it then holds is what the run measured.
+ */
+async function linkScope(pages: Record<string, Page>) {
+  const report: Record<string, unknown>[] = [];
+  for (const [name, page] of Object.entries(pages)) {
+    let entries: Link[] = [];
+    try {
+      await expect
+        .poll(
+          async () => {
+            entries = await links(page);
+            return entries.some((l) => Number(l.scopedConns) >= 1);
+          },
+          { timeout: 20_000, intervals: [500] },
+        )
+        .toBe(true);
+    } catch {
+      // The readout is written as read: a run that carried no scoped stream shows it.
+    }
+    const raw = entries.map((l) => ({
+      peer: l.peer,
+      ...Object.fromEntries(SCOPE_COUNTERS.map((k) => [k, l[k]])),
+      connectedBeforePin: l.connectedBeforePin,
+    }));
+    const sum = (k: (typeof SCOPE_COUNTERS)[number]) =>
+      raw.reduce((n, l) => n + Number(l[k] ?? 0), 0);
+    report.push({
+      name,
+      ...Object.fromEntries(SCOPE_COUNTERS.map((k) => [k, sum(k)])),
+      connectedBeforePin: raw.some((l) => l.connectedBeforePin === true),
+      links: raw,
+    });
+  }
+  writeFileSync(join(out, `${run}-linkscope.json`), JSON.stringify({ pages: report }, null, 2));
 }
 
 /**
@@ -1049,6 +1100,7 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
   );
   await si.stop();
   await clause("SI1", `the header is ${SI_CLAUSE}`, "0 lies", async () => si.verdict());
+  await linkScope({ alice, bob });
   finish({ tokens: all.length });
 });
 

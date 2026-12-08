@@ -22,7 +22,10 @@ import (
 func lobbyPair(t *testing.T, admit func(transport.PeerID) bool) (a, b *p2p.Node) {
 	t.Helper()
 	a = loopbackNode(t, 1, p2p.Options{Admit: admit})
-	b = loopbackNode(t, 2, p2p.Options{})
+	// b takes a for a member as a takes b: a pair of strangers opens no project session, a pair of members does. A
+	// stranger's own window lets a connect.
+	b = loopbackNode(t, 2, p2p.Options{Admit: func(transport.PeerID) bool { return admit == nil || admit(idOf(key(2))) }})
+	b.SetOpen(time.Now().Add(time.Hour))
 	return a, b
 }
 
@@ -140,7 +143,7 @@ func TestLobbyGivesNoAnswer(t *testing.T) {
 // TestOpenWindow: a stranger gets in, and can use the lobby, only while the
 // window is open; closing it closes the stranger's connection.
 func TestOpenWindow(t *testing.T) {
-	a, b := lobbyPair(t, func(transport.PeerID) bool { return false })
+	a, b := lobbyPair(t, admitNone)
 	a.HandleLobbyV2(lobbyAnswer(func(context.Context, transport.PeerID, []byte) ([]byte, bool) { return []byte("ok"), true }))
 	ask := func() error {
 		// Every attempt dials afresh. A refused or swept stranger still holds its

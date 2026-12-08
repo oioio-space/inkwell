@@ -673,6 +673,82 @@
       "scope": "transport"
     },
     {
+      "id": "sync-refusal-not-member",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "attempt": 0,
+        "budget_ms": 15000,
+        "elapsed_ms": 100,
+        "reset_code": 1229651969,
+        "role": "session"
+      },
+      "description": "Réinitialisation 0x494B0001 avant l'accusé : refus pour adhésion, l'ouverture est suspendue, rien n'est fermé (P-16, §8.7.4).",
+      "decoder": "sync_refusal",
+      "verdict": "accept",
+      "expect": {
+        "action": "park"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "sync-refusal-not-member-late",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "attempt": 7,
+        "budget_ms": 15000,
+        "elapsed_ms": 14990,
+        "reset_code": 1229651969,
+        "role": "session"
+      },
+      "description": "Un refus pour adhésion ne dépend ni du temps écoulé ni des essais : suspension, jamais de fermeture.",
+      "decoder": "sync_refusal",
+      "verdict": "accept",
+      "expect": {
+        "action": "park"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "sync-refusal-not-member-move",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "attempt": 0,
+        "budget_ms": 15000,
+        "elapsed_ms": 100,
+        "reset_code": 1229651969,
+        "role": "move"
+      },
+      "description": "Passage au direct refusé pour adhésion : abandon, session inchangée, rien n'est fermé.",
+      "decoder": "sync_refusal",
+      "verdict": "accept",
+      "expect": {
+        "action": "abandon"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "sync-refusal-near-not-member-code",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "attempt": 0,
+        "budget_ms": 15000,
+        "elapsed_ms": 100,
+        "reset_code": 1229651970,
+        "role": "session"
+      },
+      "description": "Un code voisin de 0x494B0001 n'est pas un refus pour adhésion : fermeture de la connexion de l'ouverture (P-16).",
+      "decoder": "sync_refusal",
+      "verdict": "accept",
+      "expect": {
+        "action": "close_conn"
+      },
+      "scope": "transport"
+    },
+    {
       "id": "sync-refusal-other-move",
       "status": "proposed",
       "enforce": "step-3",

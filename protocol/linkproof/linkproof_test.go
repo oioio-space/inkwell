@@ -50,6 +50,7 @@ type lpCase struct {
 	ID      string            `json:"id"`
 	Input   string            `json:"input_hex"`
 	Verdict string            `json:"verdict"`
+	Decoder string            `json:"decoder"`
 	Context map[string]string `json:"context"`
 }
 
@@ -65,7 +66,13 @@ func linkProofCases(t testing.TB) []lpCase {
 	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
-	return f.Vectors
+	var out []lpCase
+	for _, v := range f.Vectors {
+		if v.Decoder == "link_proof+verify" { // the scope scripts (link_scope) have their own runner
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // caseInputs turns a linkproof.json context into Verify's arguments.
@@ -245,4 +252,73 @@ func FuzzVerifyLinkProof(f *testing.F) {
 			t.Fatalf("an accepted proof does not verify again identically: %v", err)
 		}
 	})
+}
+
+// Spec §8.8.3 rule 3, §8.8.10 (R-E1): the one comparison of a proven key with the expectation, made at the proof and
+// at every stream: a bound key, a pin, both, or neither; a missing key is admitted by none of them, the empty
+// expectation included (B4).
+func TestExpectAdmits(t *testing.T) {
+	k, other := newEnd(t, 1).key(), newEnd(t, 2).key()
+	pin, otherPin := sha256.Sum256(k), sha256.Sum256(other)
+	for _, tc := range []struct {
+		name string
+		e    Expect
+		key  []byte
+		want bool
+	}{
+		{"none, any key", Expect{}, k, true},
+		{"none, no key", Expect{}, nil, false},
+		{"none, empty key", Expect{}, []byte{}, false},
+		{"bound, its key", Expect{Key: k}, k, true},
+		{"bound, another key", Expect{Key: k}, other, false},
+		{"bound, no key", Expect{Key: k}, nil, false},
+		{"pin, its key", Expect{KeySHA256: pin[:]}, k, true},
+		{"pin, another key", Expect{KeySHA256: pin[:]}, other, false},
+		{"pin, no key", Expect{KeySHA256: pin[:]}, nil, false},
+		{"both, matching", Expect{Key: k, KeySHA256: pin[:]}, k, true},
+		{"both, pin differs", Expect{Key: k, KeySHA256: otherPin[:]}, k, false},
+		{"both, bound differs", Expect{Key: other, KeySHA256: pin[:]}, k, false},
+		{"an empty bound key is a bound key that nothing matches", Expect{Key: []byte{}}, k, false},
+		{"short pin", Expect{KeySHA256: pin[:31]}, k, false},
+	} {
+		if got := tc.e.Admits(tc.key); got != tc.want {
+			t.Errorf("%s: Admits = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestExpectRecord(t *testing.T) {
+	key, pin := []byte("key"), []byte("pin")
+	for _, c := range []struct {
+		name         string
+		a, b         Expect
+		zero, equal  bool
+		removesToB   bool
+		bIsZeroAlone bool
+	}{
+		{"both zero", Expect{}, Expect{}, true, true, false, true},
+		{"member only", Expect{Member: true}, Expect{Member: true}, false, true, false, false},
+		{"empty key is not a missing key", Expect{Key: []byte{}}, Expect{}, false, false, true, true},
+		{"same key", Expect{Key: key}, Expect{Key: bytes.Clone(key)}, false, true, false, false},
+		{"other pin", Expect{KeySHA256: pin}, Expect{KeySHA256: []byte("other")}, false, false, false, false},
+		{"key goes", Expect{Key: key, Member: true}, Expect{Member: true}, false, false, true, false},
+		{"membership ends", Expect{Member: true}, Expect{Key: key}, false, false, true, false},
+		{"pin goes alone", Expect{KeySHA256: pin}, Expect{}, false, false, false, true},
+		{"key replaced", Expect{Key: key}, Expect{Key: []byte("k2")}, false, false, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.a.IsZero(); got != c.zero {
+				t.Errorf("IsZero() = %v, want %v", got, c.zero)
+			}
+			if got := c.a.Equal(c.b); got != c.equal {
+				t.Errorf("Equal() = %v, want %v", got, c.equal)
+			}
+			if got := c.a.Removes(c.b); got != c.removesToB {
+				t.Errorf("Removes() = %v, want %v", got, c.removesToB)
+			}
+			if got := c.b.IsZero(); got != c.bIsZeroAlone {
+				t.Errorf("IsZero() of the second = %v, want %v", got, c.bIsZeroAlone)
+			}
+		})
+	}
 }

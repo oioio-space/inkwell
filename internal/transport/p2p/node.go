@@ -175,6 +175,11 @@ type Options struct {
 	// fast, safe for concurrent use and must not call back into the Node.
 	// Nil admits everyone, which is for tests only.
 	Admit func(transport.PeerID) bool
+	// ExpectMembers says the application tells the node who is a member, in the record of each expectation
+	// ([Node.Expect], linkproof.Expect.Member), and keeps it as it changes: a project stream then runs only to a
+	// peer whose record says so, read in the same step as its key (spec §8.8.10). Without it, Admit says who is a
+	// member, which is for a node that is told no keys (tests).
+	ExpectMembers bool
 	// OnLinkStep, if not nil, receives what the link sampler saw of each link at
 	// every step (once a second), from the sampler's goroutine, and every new
 	// figure of a connection's probe (a figure step), from that probe's
@@ -284,14 +289,15 @@ type Options struct {
 	// LinkProof signs the node's link proof on each connection to another
 	// node (spec §8.8): identity.Device.LinkProof. It is required.
 	LinkProof LinkProver
-	// ExpectKey, if not nil, returns the ML-DSA-65 key a peer must prove on a
-	// connection (spec §8.8.3 rule 3): the key a member list binds to it, the
-	// SHA-256 an invitation ticket pins, or neither. It is called once per
-	// connection, from the connection's proof goroutine, so it must be safe
-	// for concurrent use, must not block (it delays the proof, bounded by
-	// D_proof) and must not call back into the Node. Nil expects
-	// no key.
-	ExpectKey func(transport.PeerID) linkproof.Expect
+	// afterExpectStore, if not nil, runs in Node.Expect once the expectation is stored and before the connections it
+	// refuses are closed, under the lock the gates take: a test holds the step there (rule R-E3).
+	afterExpectStore func()
+	// afterRead, if not nil, runs once a lobby request or a frame of a lane is read, before it is delivered: a test
+	// holds the read there while the expectation changes (rule R-E3).
+	afterRead func(network.Conn)
+	// beforeSettle, if not nil, runs once a proof verified, before its connection is settled as proven: a test holds
+	// the end of a proof there while the expectation changes (rule R-E2).
+	beforeSettle func(network.Conn)
 	// linkProofTimeout, if positive, replaces D_proof (protocol.LinkProofTimeout); tests use it.
 	linkProofTimeout time.Duration
 }
@@ -300,6 +306,9 @@ type Options struct {
 type queued struct {
 	ev   transport.Event
 	cost int
+	// conn is the connection a message was read on, nil for the other events: the frames of a connection the node
+	// closes by its rule are dropped (Node.dropQueued).
+	conn network.Conn
 }
 
 // peerState is what a node knows about one libp2p peer. All fields are
@@ -320,6 +329,11 @@ type peerState struct {
 	opening bool
 	// up: PeerUp was announced and PeerDown has not been yet.
 	up bool
+	// parked is set when the peer refused the opening for membership (spec §8.7.4): no opening starts until
+	// rearmLocked, and the park ends with the peer's last connection.
+	parked bool
+	// rearmGen counts the wake-ups of the peer (wakeLocked); an opening that began before the last one does not park.
+	rearmGen uint64
 	// upgrading: a goroutine is moving the outbound stream to a direct
 	// connection (or off a duplicate circuit, rule H-15).
 	upgrading bool
@@ -373,6 +387,8 @@ type Node struct {
 	// busyRefusals counts the inbound sync streams refused for capacity,
 	// busyRetries the refusals for capacity read as an opener (P-8).
 	busyRefusals, busyRetries atomic.Uint64
+	// openings counts the session openings started (startOpenLocked), for the tests of the refusal for membership.
+	openings atomic.Uint64
 	// lmu guards stats, the link metrics. Order: mu, then lmu. lmu is a leaf:
 	// nothing under it takes mu or calls into libp2p or QUIC.
 	lmu   sync.Mutex
@@ -444,9 +460,15 @@ type Node struct {
 	pub     ed25519.PublicKey
 	prover  LinkProver
 	refused func(peer.ID, error)
+	log     *slog.Logger // never nil once New returns
 	// lproofs are the link proofs of the node's connections (spec §8.8, linkproof.go), under lpMu, a leaf lock.
+	// expects are the keys the node expects its peers to prove (Node.Expect, spec §8.8.10), and scoped the per-peer
+	// figures of the rule, under the same lock (scope.go).
 	lpMu    sync.Mutex
 	lproofs map[network.Conn]*linkState
+	lpSeq   uint64 // under lpMu: the age of the newest link state
+	expects map[peer.ID]linkproof.Expect
+	scoped  map[peer.ID]*scopeStat
 	// lastActivity is the monotonic time since born plus one nanosecond. Zero
 	// means the app counts as active until the first input.
 	lastActivity atomic.Int64
@@ -545,6 +567,8 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		pub:        key.Public().(ed25519.PublicKey),
 		prover:     prover,
 		lproofs:    make(map[network.Conn]*linkState),
+		expects:    make(map[peer.ID]linkproof.Expect),
+		scoped:     make(map[peer.ID]*scopeStat),
 		paced:      make(map[peer.ID]*pace),
 		found:      make(map[peer.ID]nearbyEntry),
 		heard:      make(map[peer.ID][]ma.Multiaddr),
@@ -555,8 +579,8 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 	}
 	n.syncLane = &lane{
 		name: "sync", orders: make(map[peer.ID]*inbound), budget: n.budget, maxCost: maxBuffered,
-		pushLocked: func(ps *peerState, payload []byte, cost int) {
-			n.pushLocked(transport.Event{Kind: transport.Message, Peer: ps.name, Payload: payload}, cost)
+		pushLocked: func(ps *peerState, c network.Conn, payload []byte, cost int) {
+			n.pushLocked(transport.Event{Kind: transport.Message, Peer: ps.name, Payload: payload}, cost, c)
 		},
 	}
 	n.circuit = circuitPrefixes(relays)
@@ -572,7 +596,7 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 	}
 	n.ctx, n.cancel = context.WithCancel(ctx)
 	refused := logRefused(logger, o.onRefused)
-	n.refused = refused
+	n.refused, n.log = refused, logger
 
 	opts := []libp2p.Option{
 		libp2p.Identity(priv),
@@ -657,7 +681,7 @@ func (n *Node) startTransport() error {
 		return fmt.Errorf("p2p: subscribe: %w", err)
 	}
 	n.addrSub = addrSub
-	n.probes = newProbeSet(n.ctx, h, n.probeRoles, n.awaitLink)
+	n.probes = newProbeSet(n.ctx, h, n.probeRoles, n.awaitProbe)
 	n.probes.onFigure = n.opts.OnLinkStep
 	n.fillRegister()
 	n.notifee = &network.NotifyBundle{
@@ -666,6 +690,7 @@ func (n *Node) startTransport() error {
 				_ = c.Close() // before the swarm accepts a stream on it (H-19)
 				return
 			}
+			n.noteDial(c)
 			n.linkProof(c)         // its proof starts before any stream of c is accepted (spec §8.8.2)
 			n.supersedeRegister(c) // the older connections to its peer prove they live (P-15)
 			n.probes.attach(c)
@@ -692,8 +717,8 @@ func (n *Node) startTransport() error {
 	h.Network().Notify(n.notifee)
 	n.attachExisting()
 	h.SetStreamHandler(ProtocolLinkProof, n.handleLinkProof)
-	h.SetStreamHandler(ProtocolSync, n.held(n.handleStream))
-	h.SetStreamHandler(ProtocolBulk, n.held(n.handleBulkStream))
+	h.SetStreamHandler(ProtocolSync, n.held(scopeProject, n.handleStream))
+	h.SetStreamHandler(ProtocolBulk, n.held(scopeProject, n.handleBulkStream))
 	n.wg.Go(n.watchPeerEvents)
 	n.wg.Go(n.watchAddressEvents)
 	if s := n.hps.Load(); s != nil {
@@ -1312,14 +1337,14 @@ func (n *Node) isClosed() bool {
 
 // pushLocked queues an event for Recv, with the byte budget it holds. The
 // announcements of peers are also queued for the bulk lane.
-func (n *Node) pushLocked(ev transport.Event, cost int) {
+func (n *Node) pushLocked(ev transport.Event, cost int, c network.Conn) {
 	if n.closed {
 		return
 	}
 	if n.bulk != nil && (ev.Kind == transport.PeerUp || ev.Kind == transport.PeerDown) {
-		n.bulk.pushLocked(ev, 0)
+		n.bulk.pushLocked(ev, 0, nil)
 	}
-	n.queue = append(n.queue, queued{ev: ev, cost: cost})
+	n.queue = append(n.queue, queued{ev: ev, cost: cost, conn: c})
 	select {
 	case n.wake <- struct{}{}:
 	default:

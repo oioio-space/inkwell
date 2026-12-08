@@ -10,7 +10,6 @@ import (
 	"io"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,7 +89,7 @@ func closedWithin(c network.Conn, d time.Duration) bool {
 // proof of its connection had verified when it was served; each stream handled, served or not, then sends on done.
 func heldProbe(n *Node) (served <-chan bool, done <-chan struct{}) {
 	sv, dn := make(chan bool, 4), make(chan struct{}, 4)
-	h := n.held(func(s network.Stream) {
+	h := n.held(scopeLobby, func(s network.Stream) {
 		sv <- n.linkKey(s.Conn()) != nil
 		_ = s.Close()
 	})
@@ -533,14 +532,7 @@ func TestBadProofClosesConnection(t *testing.T) {
 				_ = s.Reset()
 			})
 			refuse, refused := refusals()
-			var armed atomic.Bool // the expectation applies to the second connection only
-			o := Options{onRefused: refuse, ExpectKey: func(p transport.PeerID) linkproof.Expect {
-				if p == r.name() && armed.Load() {
-					return tt.expect
-				}
-				return linkproof.Expect{}
-			}}
-			n, _ := provingNode(t, 1, o)
+			n, _ := provingNode(t, 1, Options{onRefused: refuse})
 			served, _ := heldProbe(n)
 			first := r.dial(t, n, loopbackQUIC(n))
 			r.proveHonestly(t, first)
@@ -549,8 +541,8 @@ func TestBadProofClosesConnection(t *testing.T) {
 			case <-time.After(wait / 2): // short: a mutant that breaks every proof fails here, in each subtest
 				t.Fatal("the node opened no session on the honest connection")
 			}
-			armed.Store(true)
-			r2 := newRawPeer(t, 2) // the same peer, from another host: a second connection
+			n.storeExpectation(r.h.ID(), tt.expect) // for the second connection only: the first is not re-judged here
+			r2 := newRawPeer(t, 2)                  // the same peer, from another host: a second connection
 			c := r2.dial(t, n, loopbackTCP(n))
 			if _, err := newStreamOn(t.Context(), c, heldProtocol); err != nil {
 				t.Fatalf("open the early stream: %v", err)

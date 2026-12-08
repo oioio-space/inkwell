@@ -455,6 +455,18 @@ UnnamedCollateral CrossedIndependent
 WitnessQuiet NoQuietOpen
 WitnessNeg NoUnreturnedFail
 MUTANTS
+# CloseScope, block PQ1d2c5 (the refusal for membership parks the opening, R-E1, §8.7.4): named IV1PQMember*, outside
+# '^PU1d' (PU1d's frozen count, 10) and outside gates/PQ1d2c5.toml's '^IV1PQ(Link[A-Za-z]+|Ask|Redeem)$' (exactly 22);
+# shard 2/3 by the IV1* prefix. Park checks L4 ParkEnds (once the peer admits for good, a park ends).
+run IV1PQMemberPark CloseScopePark.cfg CloseScope sound
+while read -r m prop; do
+  run "IV1PQMember$m" "mutants/CloseScope$m.cfg" mutants/CloseScopeMutants mutant "$prop"
+done <<'MUTANTS'
+NeverRearmed ParkEnds
+LostRearm ParkEnds
+WitnessPark NoPark
+WitnessRefuserStrands NeverStranded
+MUTANTS
 
 # SyncOrder (README "SyncOrder", block PU1b, spec §8.7.3-§8.7.4): the responder's order of a peer's inbound sync
 # streams, two places, removal with wake, capacity refusal without ClosePeer. Names outside PU1's '^PeerUpAck' set.
@@ -626,6 +638,14 @@ WitnessKept NoKept
 WitnessShut NoShut
 WitnessRefusable NoRefusable
 WitnessTwoLinks NoTwoLinks
+MUTANTS
+# LinkEligibility, the refusal for membership (M18, FarOpen): named IV1PQMember*, outside the frozen
+# '^IV1PQ(Link[A-Za-z]+|Ask|Redeem)$' of gates/PQ1d2c5.toml, which requires exactly 22 verdict lines.
+while read -r m prop; do
+  run "IV1PQMember$m" "mutants/LinkEligibility$m.cfg" mutants/LinkEligibilityMutants mutant "$prop"
+done <<'MUTANTS'
+FarRefusalCloses JoinerServed
+WitnessFarRefusal NoFarRefusal
 MUTANTS
 # InvitationCode (README "InvitationCode", block PQ1e, spec §8.4): the invitation by code, v2. The ticket reaches only
 # the joiner whose X-Wing key the host sealed it to, bound to that exchange; nothing after an Abort; nothing to another

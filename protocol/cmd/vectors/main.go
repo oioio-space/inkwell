@@ -773,7 +773,7 @@ func generate(dir, casesPath string) {
 
 	// ---- the link proof (spec §8.8, block PQ1f, ADR 0049) ----
 	lk, lv := linkProofVectors(A, B)
-	write(root, "linkproof.json", vectorFile{Keys: lk, Vectors: lv})
+	write(root, "linkproof.json", vectorFile{Keys: lk, Vectors: append(lv, linkScopeVectors()...)})
 
 	// ---- the hybrid lobby: ticket v2, the request's key, the Welcome stream (spec §8.3, §8.9, block PQ1d2b) ----
 	l2k, l2v := lobby2Vectors(A, B)
@@ -792,6 +792,7 @@ func linkVectors(local transport.PeerID) []vector {
 		LossScope: bridge.LossScopePath, UpMs: 120000, Downs10m: 1, DownsTotal: 4, LastDownMs: 8000,
 		Resyncs10m: 1, Resyncs: 3, PendingMsgs: 2, PendingBytes: 4096, OldestPendingMs: 150,
 		SendFailures: 5, Resets: 1,
+		KeyRefused: 3, RejudgeClosed: 1, ScopedConns: 2, ScopedUnbound: 0, ConnectedBeforePin: 1, DialsAfterPin: 4,
 	}
 	relayed := bridge.Link{
 		Peer: "peer-b", Path: bridge.PathRelayed, Quality: bridge.QualityUnknown, PathAgeMs: 2000,
@@ -816,6 +817,12 @@ func linkVectors(local transport.PeerID) []vector {
 		e[1+len(l.Peer)], e[2+len(l.Peer)] = path, quality
 		return e
 	}
+	// withPinFlag patches the connectedBeforePin byte, which precedes the 4 bytes of dialsAfterPin that end an entry.
+	withPinFlag := func(l bridge.Link, v byte) []byte {
+		e := entry(l)
+		e[len(e)-5] = v
+		return e
+	}
 	const desc = "Links (kind 20, Go → webview) : n u16 || n × Link ; "
 	bad := func(id, why string, payload []byte) vector {
 		return vector{ID: id, Status: "proposed", Enforce: "step-3", Desc: desc + why + " : refusé.", Decoder: "bridge_envelope", Input: frameOf(20, payload), Verdict: "reject"}
@@ -826,6 +833,7 @@ func linkVectors(local transport.PeerID) []vector {
 		bad("bridge-links-bad-duplicate", "pair en double", count(2, entry(direct), entry(direct))),
 		bad("bridge-links-bad-path", "chemin 4 hors domaine", count(1, withPQ(direct, 4, 2))),
 		bad("bridge-links-bad-quality", "qualité 4 hors domaine", count(1, withPQ(direct, 2, 4))),
+		bad("bridge-links-bad-pin-flag", "connectedBeforePin 2 hors domaine (0 ou 1)", count(1, withPinFlag(direct, 2))),
 		bad("bridge-links-bad-count", "n = 1025 > 1024", count(1025)),
 	}
 }

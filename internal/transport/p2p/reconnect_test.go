@@ -283,13 +283,14 @@ func TestBookRecordsAdmittedOnly(t *testing.T) {
 		a := nn.nodeAt(t, 1, true, p2p.Options{Admit: func(id transport.PeerID) bool { return id == bID }})
 		a.SetOpen(time.Now().Add(time.Hour))
 		b := nn.nodeAt(t, 2, true, p2p.Options{})
-		stranger := nn.nodeAt(t, 3, true, p2p.Options{})
+		stranger := nn.nodeAt(t, 3, true, strangerOpts(p2p.Options{}))
+		stranger.SetOpen(time.Now().Add(time.Hour)) // the stranger takes no one for a member and lets a connect
 		for _, n := range []*simNode{b, stranger} {
 			if err := n.Connect(t.Context(), a.Local(), a.Addrs()); err != nil {
 				t.Fatalf("Connect: %v", err)
 			}
 		}
-		for len(a.Peers()) < 2 {
+		for len(a.Peers()) < 1 || !connected(a.Node, stranger.Node) { // the stranger is let in, and no project session is its own
 			time.Sleep(100 * time.Millisecond)
 		}
 		a.Want(map[transport.PeerID][]string{stranger.Local(): nil})

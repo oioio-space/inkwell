@@ -51,7 +51,7 @@ type lane struct {
 	// maxCost caps the budget a frame is charged.
 	maxCost int
 	// pushLocked hands a frame of ps to the lane's consumer, with its charge.
-	pushLocked func(ps *peerState, payload []byte, cost int)
+	pushLocked func(ps *peerState, c network.Conn, payload []byte, cost int)
 }
 
 // inbound is the order of one peer's inbound streams on a lane (spec §8.7.3,
@@ -90,6 +90,7 @@ func (n *Node) serveInbound(l *lane, s network.Stream) {
 	if lc.Ack(n.acceptInbound(l, s), n.since()) {
 		return
 	}
+	n.rearmAfterAck(s.Conn())
 	if l == n.syncLane {
 		n.supersedeAcked(s.Conn()) // a silent older connection may now be closed (P-15)
 	}
@@ -106,6 +107,16 @@ func (n *Node) serveInbound(l *lane, s network.Stream) {
 		return
 	}
 	n.deliver(ctx, l, s, ps, prefix)
+}
+
+// rearmAfterAck lifts the park of the peer of c, if any, once a project stream of that peer was accepted and
+// acknowledged: it holds us as a member, so the opening it refused for membership is worth trying again.
+func (n *Node) rearmAfterAck(c network.Conn) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if ps := n.peers[c.RemotePeer()]; ps != nil {
+		n.wakeLocked(ps, c)
+	}
 }
 
 // await is the waiting of an accepted stream (rules P-10, P-11): it returns the
@@ -191,13 +202,27 @@ func (n *Node) deliver(ctx context.Context, l *lane, s network.Stream, ps *peerS
 			l.budget.Release(cost)
 			return
 		}
+		if hook := n.opts.afterRead; hook != nil {
+			hook(s.Conn())
+		}
 		n.mu.Lock()
-		if n.peers[p] == ps && ps.up {
-			l.pushLocked(ps, payload, cost)
-		} else {
+		// What is read is delivered only on a connection the expectation of this moment still admits (R-E3): the
+		// check and the delivery are one step, under the lock Node.Expect takes to change the expectation.
+		live := n.whileLive(s.Conn(), func() {
+			if n.peers[p] == ps && ps.up {
+				l.pushLocked(ps, s.Conn(), payload, cost)
+			} else {
+				l.budget.Release(cost)
+			}
+		})
+		if !live {
 			l.budget.Release(cost)
 		}
 		n.mu.Unlock()
+		if !live {
+			_ = s.Conn().Close() // refused by the rule of the moment (R-E3)
+			return
+		}
 	}
 }
 

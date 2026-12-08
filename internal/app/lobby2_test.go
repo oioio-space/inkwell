@@ -162,6 +162,92 @@ func TestJoinV2PinMismatchSendsNothing(t *testing.T) {
 	}
 }
 
+// prePinLink starts a hybrid host and a guest that connects to it, and exchanges a lobby request with it, before the
+// guest pins the host's key from a ticket (spec §8.8.10): the connection of a join under way that exists before its pin.
+// It returns the host, the guest, the ticket, the number of requests the host's lobby had seen by then, and a counter of
+// the ones it sees from now on.
+func prePinLink(t *testing.T) (host, guest *Runtime, tk invite.Ticket, seen *atomic.Int32) {
+	t.Helper()
+	host, _ = startHybridRuntime(t, nil)
+	seen = new(atomic.Int32)
+	host.Node.HandleLobbyV2(func(ctx context.Context, from transport.PeerID, proven, req []byte, w transport.LobbyReply) bool {
+		seen.Add(1)
+		return host.inv.serveV2(ctx, from, proven, req, w)
+	})
+	inv, err := host.Session.Invite("writer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err = invite.ParseTextV2(inv.Text)
+	if err != nil || tk.HostKeySHA256 == [32]byte{} {
+		t.Fatalf("ParseTextV2(host's text) = %v, pin %x", err, tk.HostKeySHA256)
+	}
+	guest, _ = startRuntime(t, nil, false)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	guest.Node.Allow(tk.Host, time.Now().Add(time.Minute)) // a device that joins lets in the host it contacts (IV-7)
+	if err := guest.Node.Connect(ctx, tk.Host, tk.Addrs); err != nil {
+		t.Fatalf("Connect(host) before the pin: %v", err)
+	}
+	// A request over the link, which carries it once its proof ended: the link is then proven and has carried a stream.
+	_ = guest.Node.CallLobby(ctx, tk.Host, []transport.LobbyVersion{transport.LobbyV2}, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+		_, err := s.Write([]byte("before the pin"))
+		return err
+	})
+	waitUntil(t, "the link to the host to carry a stream", func() bool { return guest.Node.LinkScope(tk.Host).ScopedConns == 1 })
+	return host, guest, tk, seen
+}
+
+// TestPrePinLinkToImpostorClosedAtPin (R-E3, R-E1): a link to the host's PeerID that exists before the ticket's pin,
+// proven under a key the pin does not name (the adversary that forged the host's identity), is closed by the pin itself,
+// in the same step; the secret the joiner sends next never reaches it, nor any other link to that identity.
+func TestPrePinLinkToImpostorClosedAtPin(t *testing.T) {
+	_, guest, tk, seen := prePinLink(t)
+	before := seen.Load()
+	wrong := sha256.Sum256([]byte("another ML-DSA key"))
+	unpin := guest.inv.exp.pin(tk.Host, wrong)
+	defer unpin()
+	f := guest.Node.LinkScope(tk.Host)
+	if f.RejudgeClosed != 1 || !f.ConnectedBeforePin {
+		t.Errorf("after the pin: %d links closed, connected before the pin %v; want the pre-pin link closed, in the pin's step", f.RejudgeClosed, f.ConnectedBeforePin)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := guest.inv.joiner("Bob").Redeem(ctx, tk, time.Now())
+	if !errors.Is(err, invite.ErrNoAnswer) {
+		t.Errorf("Redeem(the pin names another key) = %v, want a transport failure (ErrNoAnswer)", err)
+	}
+	if n := seen.Load(); n != before {
+		t.Errorf("the host's lobby received %d requests after the pin, over links the pin refuses", n-before)
+	}
+}
+
+// TestPrePinLinkToHostKeptWithoutRedial (R-E3 keep): a link to the host that exists before the ticket's pin, proven under
+// the key the pin names, is kept by the pin: the second request (the Redeem) goes over it, no connection is dialed
+// while the pin stands, and none is closed.
+func TestPrePinLinkToHostKeptWithoutRedial(t *testing.T) {
+	_, guest, tk, seen := prePinLink(t)
+	before := seen.Load()
+	unpin := guest.inv.exp.pin(tk.Host, tk.HostKeySHA256)
+	defer unpin()
+	f := guest.Node.LinkScope(tk.Host)
+	if f.RejudgeClosed != 0 || !f.ConnectedBeforePin {
+		t.Errorf("after the pin: %d links closed, connected before the pin %v; want the host's link kept", f.RejudgeClosed, f.ConnectedBeforePin)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := guest.inv.joiner("Bob").Redeem(ctx, tk, time.Now()); err != nil {
+		t.Errorf("Redeem(over the kept link) = %v", err)
+	}
+	if seen.Load() == before {
+		t.Error("the host's lobby saw no request from the Redeem")
+	}
+	f = guest.Node.LinkScope(tk.Host)
+	if f.DialsAfterPin != 0 || f.RejudgeClosed != 0 || f.ScopedConns != 1 {
+		t.Errorf("after the Redeem: %d dials after the pin, %d links closed, %d links carrying streams; want 0, 0, 1: the request went over the link that existed", f.DialsAfterPin, f.RejudgeClosed, f.ScopedConns)
+	}
+}
+
 // TestExpectKeyFollowsOpenList (§8.8.3 rule 3): the node's ExpectKey gives a member of the open hybrid list its bound
 // key, the host of a join under way its ticket's pin, a host that is both its both, anyone else nothing; and nothing
 // for any peer of a classical list.

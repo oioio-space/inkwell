@@ -68,6 +68,47 @@ type Expect struct {
 	Key []byte
 	// KeySHA256 is the SHA-256 of the key a ticket pins; nil when none is pinned.
 	KeySHA256 []byte
+	// Member says the peer is a member of the open list: a project stream runs only to a member (§8.8.10). It is not a
+	// key: [Expect.Admits] ignores it. The node keeps it in the same record as the keys, so that the member condition
+	// and the key comparison of a stream read one state.
+	Member bool
+}
+
+// Admits reports whether key satisfies every expectation of e (§8.8.3 rule 3): it equals the bound key if one is
+// expected, and its SHA-256 equals the pin if one is. With neither, any key the peer proved is admitted. A missing key
+// (nil or empty) is admitted by none, the empty expectation included: a connection that proved no key is bound to
+// nothing (§8.8.10). It is the one comparison, made at the proof and at every stream (§8.8.10).
+func (e Expect) Admits(key []byte) bool {
+	if len(key) == 0 {
+		return false
+	}
+	if e.Key != nil && !bytes.Equal(key, e.Key) {
+		return false
+	}
+	if e.KeySHA256 != nil {
+		h := sha256.Sum256(key)
+		if subtle.ConstantTimeCompare(h[:], e.KeySHA256) != 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// IsZero reports whether e expects nothing: no bound key, no pin, not a member.
+func (e Expect) IsZero() bool { return e.Key == nil && e.KeySHA256 == nil && !e.Member }
+
+// Equal reports whether e and o are the same record: the same keys, the same pin (a missing one is not an empty one),
+// the same membership.
+func (e Expect) Equal(o Expect) bool {
+	return (e.Key == nil) == (o.Key == nil) && bytes.Equal(e.Key, o.Key) &&
+		(e.KeySHA256 == nil) == (o.KeySHA256 == nil) && bytes.Equal(e.KeySHA256, o.KeySHA256) &&
+		e.Member == o.Member
+}
+
+// Removes reports whether replacing e by next withdraws something: a bound key that goes or a membership that ends.
+// Such a change closes every connection of the peer, not only those whose key next refuses (§8.8.10, R-E3).
+func (e Expect) Removes(next Expect) bool {
+	return (e.Key != nil && next.Key == nil) || (e.Member && !next.Member)
 }
 
 // message is M of §8.8.1: role || cb || id_client || id_server.
@@ -134,14 +175,8 @@ func Verify(proof []byte, own Role, b Binding, e Expect) ([]byte, error) {
 	if err := sig.VerifyComposite(pub, domain, m, proof[3+protocol.BoundKeyBytes:]); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if e.Key != nil && !bytes.Equal(key, e.Key) {
+	if !e.Admits(key) {
 		return nil, ErrUnexpectedKey
-	}
-	if e.KeySHA256 != nil {
-		h := sha256.Sum256(key)
-		if subtle.ConstantTimeCompare(h[:], e.KeySHA256) != 1 {
-			return nil, ErrUnexpectedKey
-		}
 	}
 	return bytes.Clone(key), nil
 }

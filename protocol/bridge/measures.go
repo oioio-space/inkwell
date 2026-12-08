@@ -25,6 +25,9 @@ type Measures struct {
 	Upgrades, Fallbacks, Downs10m, DownsTotal      int
 	Resyncs10m, Resyncs, PendingMsgs, PendingBytes int
 	SendFailures, Resets                           uint64
+	// The figures of the rule of spec §8.8.10 (see [Link]).
+	KeyRefused, RejudgeClosed, ScopedConns, ScopedUnbound, DialsAfterPin int
+	ConnectedBeforePin                                                   bool
 }
 
 // sat32 converts v to a u32, saturating at the maximum of the type (spec
@@ -85,6 +88,11 @@ func LinkOf(m Measures, now time.Time) Link {
 		Resyncs10m: sat16(m.Resyncs10m), Resyncs: sat32(m.Resyncs),
 		PendingMsgs: sat32(m.PendingMsgs), PendingBytes: sat32(m.PendingBytes), OldestPendingMs: ms(m.OldestPending),
 		SendFailures: sat32(m.SendFailures), Resets: sat32(m.Resets),
+		KeyRefused: sat32(m.KeyRefused), RejudgeClosed: sat32(m.RejudgeClosed),
+		ScopedConns: sat32(m.ScopedConns), ScopedUnbound: sat32(m.ScopedUnbound), DialsAfterPin: sat32(m.DialsAfterPin),
+	}
+	if m.ConnectedBeforePin {
+		l.ConnectedBeforePin = 1
 	}
 	if m.LossPct != nil && !math.IsNaN(*m.LossPct) {
 		l.LossPermille = min(sat16(int(math.Round(max(*m.LossPct, 0)*10))), LossUnknown-1)

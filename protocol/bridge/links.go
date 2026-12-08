@@ -48,6 +48,13 @@ type Link struct {
 	PendingMsgs, PendingBytes, OldestPendingMs uint32
 	SendFailures, Resets                       uint32
 	Path, Quality, LossScope                   uint8
+	// The figures of the rule of spec §8.8.10: the scoped streams refused for their key, the connections a change of the
+	// expectation closed, the live connections that carried a scoped stream and those among them whose proven key the
+	// expectation now in force does not admit, whether a connection was up when the peer's pin was set (0 or 1), and the
+	// connections dialed to the peer while the pin stood.
+	KeyRefused, RejudgeClosed, ScopedConns, ScopedUnbound uint32
+	ConnectedBeforePin                                    uint8
+	DialsAfterPin                                         uint32
 }
 
 // Stable returns l with its ages reduced to whether they are set: the form in
@@ -71,7 +78,7 @@ type figure struct {
 
 // figures lists the fields of l after its peer, in wire order. It is the one
 // description of the layout: encoding, decoding and [linkFixed] follow it.
-func (l *Link) figures() [21]figure {
+func (l *Link) figures() [27]figure {
 	return [...]figure{
 		{u8: &l.Path},
 		{u8: &l.Quality},
@@ -94,6 +101,12 @@ func (l *Link) figures() [21]figure {
 		{u32: &l.OldestPendingMs},
 		{u32: &l.SendFailures},
 		{u32: &l.Resets},
+		{u32: &l.KeyRefused},
+		{u32: &l.RejudgeClosed},
+		{u32: &l.ScopedConns},
+		{u32: &l.ScopedUnbound},
+		{u8: &l.ConnectedBeforePin},
+		{u32: &l.DialsAfterPin},
 	}
 }
 
@@ -118,7 +131,7 @@ var LinkFixed = func() (n int) {
 // sorted after prev's, and values in their domain.
 func checkEntry(prev *Link, l *Link) error {
 	if !transport.ValidPeerID(l.Peer) || l.Path > PathRelayed || l.Quality > QualityPoor ||
-		l.LossScope > LossScopeFirstHop || (prev != nil && prev.Peer >= l.Peer) {
+		l.LossScope > LossScopeFirstHop || l.ConnectedBeforePin > 1 || (prev != nil && prev.Peer >= l.Peer) {
 		return fmt.Errorf("%w: link entry", ErrMalformed)
 	}
 	return nil

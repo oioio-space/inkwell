@@ -162,6 +162,10 @@ func (n *Node) Links() []transport.Link {
 	ups := n.upLinks()
 	now := time.Now()
 	links := make([]transport.Link, 0, len(ups))
+	figures := make(map[peer.ID]scopeFigures, len(ups))
+	for _, u := range ups {
+		figures[u.id] = n.figuresOf(u.id) // before lmu: it takes lpMu
+	}
 	n.lmu.Lock()
 	defer n.lmu.Unlock()
 	for _, u := range ups {
@@ -180,6 +184,7 @@ func (n *Node) Links() []transport.Link {
 			DownsTotal: pl.stab.total, LastDown: pl.stab.last,
 			Resyncs10m: pl.stab.resyncsWithin(now), Resyncs: pl.stab.resyncTotal,
 		}
+		figures[id].addTo(&l)
 		l.ProbeLevel = pl.probe.level
 		if pl.probe.hasLoss {
 			l.ProbeLoss, l.LossScope = new(pl.probe.loss), pl.scope
@@ -188,6 +193,23 @@ func (n *Node) Links() []transport.Link {
 	}
 	slices.SortFunc(links, func(a, b transport.Link) int { return cmp.Compare(a.Peer, b.Peer) })
 	return links
+}
+
+// addTo sets the link-scope figures of l.
+func (f scopeFigures) addTo(l *transport.Link) {
+	l.KeyRefused, l.RejudgeClosed, l.ScopedConns, l.ScopedUnbound = f.keyRefused, f.rejudgeClosed, f.scopedConns, f.scopedUnbound
+	l.ConnectedBeforePin, l.DialsAfterPin = f.connectedBeforePin, f.dialsAfterPin
+}
+
+// LinkScope returns the link-scope figures of who (spec §8.8.10) as a Link with only Peer and those figures set, for a
+// peer the node has a connection to or an expectation for, whether or not a session is up on it: a joiner has no
+// session with the host whose connection its ticket's pin judges, which [Node.Links] lists only for peers up.
+func (n *Node) LinkScope(who transport.PeerID) transport.Link {
+	l := transport.Link{Peer: who}
+	if p, ok := parseID(who); ok {
+		n.figuresOf(p).addTo(&l)
+	}
+	return l
 }
 
 // upLink is a peer announced with a PeerUp, and the stream its session runs on at

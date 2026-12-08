@@ -200,7 +200,7 @@ func TestLobbyVersionNegotiation(t *testing.T) {
 	}
 }
 
-// TestLinkProofBoundKeyAndPin (§8.8.3 rule 3): when ExpectKey gives a peer both a bound key and a ticket pin, a peer
+// TestLinkProofBoundKeyAndPin (§8.8.3 rule 3): when Node.Expect gives a peer both a bound key and a ticket pin, a peer
 // proving a key that matches only one of them loses the connection at the link proof, no lobby stream served; a peer
 // proving the key that matches both is proven.
 func TestLinkProofBoundKeyAndPin(t *testing.T) {
@@ -222,12 +222,8 @@ func TestLinkProofBoundKeyAndPin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			b, kb := provingNode(t, 2, Options{})
 			refuse, refused := refusals()
-			a, _ := provingNode(t, 1, Options{onRefused: refuse, ExpectKey: func(p transport.PeerID) linkproof.Expect {
-				if p == b.Local() {
-					return tt.expect(kb.public())
-				}
-				return linkproof.Expect{}
-			}})
+			a, _ := provingNode(t, 1, Options{onRefused: refuse})
+			a.Expect(b.Local(), tt.expect(kb.public()))
 			var served atomic.Int32
 			a.HandleLobbyV2(func(_ context.Context, _ transport.PeerID, _, _ []byte, w transport.LobbyReply) bool {
 				served.Add(1)

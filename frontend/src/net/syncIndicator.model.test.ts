@@ -72,7 +72,9 @@ class StepNet extends SimNet {
 }
 
 /** The widths of a Links entry after its peer (packages/protocol/src/envelope.ts, FIGURES). */
-const LINK_WIDTHS = [1, 1, 4, 2, 2, 4, 4, 4, 2, 1, 4, 2, 4, 4, 2, 4, 4, 4, 4, 4, 4];
+const LINK_WIDTHS = [
+  1, 1, 4, 2, 2, 4, 4, 4, 2, 1, 4, 2, 4, 4, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 4,
+];
 const PENDING_AT = LINK_WIDTHS.slice(0, 16).reduce((a, b) => a + b, 0);
 
 function linksFrame(peer: string, pendingMsgs: number): Uint8Array {

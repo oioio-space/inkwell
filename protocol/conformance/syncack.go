@@ -191,8 +191,11 @@ func (c *referenceCase) syncRefusal() error {
 	if !ok || time.Duration(in.BudgetMs)*time.Millisecond != syncack.Budget {
 		return fmt.Errorf("context: role %q, budget %d ms", in.Role, in.BudgetMs)
 	}
-	capacity := in.ResetCode != nil && *in.ResetCode == syncack.BusyCode
-	action, wait := syncack.OnRefusal(role, capacity, ms(in.ElapsedMs), in.Attempt)
+	kind := syncack.RefusedOther
+	if in.ResetCode != nil {
+		kind = syncack.RefusalOf(*in.ResetCode)
+	}
+	action, wait := syncack.OnRefusal(role, kind, ms(in.ElapsedMs), in.Attempt)
 	if err := c.verdictIs(true); err != nil {
 		return err
 	}

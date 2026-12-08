@@ -34,6 +34,39 @@ func TestLinksNotificationMapsPeerLink(t *testing.T) {
 	}
 }
 
+// TestLinksNotificationCarriesLinkScope (the readout of block PQ1d2c5): each link-scope counter of a PeerLink, given a
+// distinct value, reaches the same-named field of the wire entry, one for one, through the encoding and back; the flag
+// is a bit, and a value out of its domain is refused.
+func TestLinksNotificationCarriesLinkScope(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	pl := bridge.PeerLink{
+		Peer: "peer-a", Kind: transport.LinkDirect, PathSince: now,
+		KeyRefused: 3, RejudgeClosed: 5, ScopedConns: 7, ScopedUnbound: 11, DialsAfterPin: 13, ConnectedBeforePin: true,
+	}
+	got := bridge.LinkEntryOf(pl, now)
+	if got.KeyRefused != 3 || got.RejudgeClosed != 5 || got.ScopedConns != 7 || got.ScopedUnbound != 11 ||
+		got.DialsAfterPin != 13 || got.ConnectedBeforePin != 1 {
+		t.Errorf("entry = keyRefused %d, rejudgeClosed %d, scopedConns %d, scopedUnbound %d, dialsAfterPin %d, connectedBeforePin %d; want 3, 5, 7, 11, 13, 1",
+			got.KeyRefused, got.RejudgeClosed, got.ScopedConns, got.ScopedUnbound, got.DialsAfterPin, got.ConnectedBeforePin)
+	}
+	b, err := bridge.EncodeLinks([]bridge.LinkEntry{got})
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := bridge.DecodeLinks(b)
+	if err != nil || len(back) != 1 || back[0] != got {
+		t.Errorf("DecodeLinks(EncodeLinks(entry)) = %+v, %v; want the entry back", back, err)
+	}
+	pl.ConnectedBeforePin = false
+	if e := bridge.LinkEntryOf(pl, now); e.ConnectedBeforePin != 0 {
+		t.Errorf("connectedBeforePin = %d for a link with no connection before the pin, want 0", e.ConnectedBeforePin)
+	}
+	got.ConnectedBeforePin = 2
+	if _, err := bridge.EncodeLinks([]bridge.LinkEntry{got}); err == nil {
+		t.Error("EncodeLinks(connectedBeforePin 2) = nil, want a refusal")
+	}
+}
+
 // Spec Annex A.1, Links: no network address (IP, multiaddress) is part of the
 // payload, only the kind of path (§18).
 func TestLinksNotificationHasNoAddress(t *testing.T) {
