@@ -31,7 +31,7 @@ describe("Coverage keeps bounded state (V2.4.1)", () => {
   function flood(cov: Coverage, n: number, peer = "reader") {
     const { root, forged } = setup();
     const msg = message(A.getHeads(forged), newChanges(forged, root));
-    for (let i = 0; i < n; i++) cov.filter(`invented-${peer}-${i}`, peer, msg);
+    for (let i = 0; i < n; i++) cov.filter(`invented-${peer}-${i}`, peer, msg, true); // the wait is over
   }
 
   it("creates no per-document state for documents nobody attested", () => {
@@ -60,8 +60,8 @@ describe("Coverage keeps bounded state (V2.4.1)", () => {
     const cov = new Coverage();
     const { root, forged } = setup();
     const msg = message(A.getHeads(forged), newChanges(forged, root));
-    expect(cov.filter("d", "p", msg)).toBeDefined();
-    expect(cov.filter("d", "p", msg)).toBeUndefined();
+    expect(cov.filter("d", "p", msg, true)).toBeDefined(); // the wait is over: cut
+    expect(cov.filter("d", "p", msg)).toBeUndefined(); // refused once: not waited for, not sent twice
     expect(cov.stats.repeated).toBe(1);
   });
 

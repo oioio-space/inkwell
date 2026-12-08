@@ -20,6 +20,9 @@ export class Kit {
     const adapter = new WailsNetworkAdapter(() => net.socket(id), {
       reconnectDelayMs: 5,
       admitted: () => true,
+      // The wait for an attestation (30 s in production, tested on that clock in attest-hold.test.ts)
+      // is short here: these simulations judge what happens when it ends.
+      coverageWaitMs: 300,
     });
     const repo = new Repo({
       peerId: id as PeerId,

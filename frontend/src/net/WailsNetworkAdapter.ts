@@ -9,12 +9,14 @@ import {
 import { type CBORValue, encodeCBOR } from "@inkwell/protocol";
 import {
   Admission,
+  COVERAGE_WAIT_MS,
   type Context,
   type FileAnchor,
   type Handshake,
   parsePeerMessage,
   rivalGenesis,
   type Verdict,
+  WANT_PERIOD_MS,
 } from "./admission";
 import { Coverage } from "./coverage";
 import {
@@ -24,6 +26,8 @@ import {
   decodeRoles,
   encodeEnvelope,
   encodeHeads,
+  encodeWant,
+  hexToBytes,
   Kind,
   MalformedEnvelope,
   type MemberRole,
@@ -60,7 +64,24 @@ export interface AdapterOptions {
   onDrop?: (reason: string) => void;
   /** The anchor of a file document (ED-5); undefined for any other document. */
   fileAnchor?: (documentId: string) => FileAnchor | undefined;
+  /**
+   * How long a message that no attestation covers waits before it is refused (spec §9.4 step 3);
+   * 30 s. Simulated networks shorten it, the rule is the refusal, not the delay.
+   */
+  coverageWaitMs?: number;
 }
+
+/** A history-request goes to the delivering peer at the refusal, then every 60 s until it answers (rule H). */
+const HISTORY_EVERY_MS = 60_000;
+/** The page size a history-request names: fixed in this version (spec §9.6). */
+const HISTORY_MAX = 4194304;
+/** A want blocked by the sending cap, or a deadline that cannot be met, is tried again after this. */
+const RETRY_MS = 250;
+/** What a refusal noted by rule H remembers: the pair, and when its next history-request is due. */
+type Refusal = { peer: PeerId; doc: string; next: number };
+/** A pair that waits for its coverage: when its next ATTEST_WANT is due. */
+type Want = { peer: PeerId; doc: string; due: number };
+const pairKey = (peer: string, doc: string) => `${peer}\u0000${doc}`;
 
 /**
  * An automerge-repo NetworkAdapter over the Wails bridge (ADR 0009). Go routes
@@ -97,7 +118,14 @@ export class WailsNetworkAdapter extends NetworkAdapter {
     this.#opts.onDrop?.(reason);
   }
   #coverage = new Coverage();
-  #admission = new Admission(Date.now, Math.random().toString(36).slice(2, 15));
+  #admission = new Admission(() => Date.now(), Math.random().toString(36).slice(2, 15));
+  /** Per (peer, document) that waits for its coverage: when the next ATTEST_WANT is due (spec §6.2). */
+  #wants = new Map<string, Want>();
+  /** Rule H's noted refusals, until the peer answers: the history-request is repeated every 60 s. */
+  #refusals = new Map<string, Refusal>();
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  /** When `#timer` fires, so that `#pump` re-arms it only when the next due time changes. */
+  #timerAt = Number.NaN;
   #pendingTimers = new Map<PeerId, ReturnType<typeof setTimeout>>();
 
   /**
@@ -107,6 +135,7 @@ export class WailsNetworkAdapter extends NetworkAdapter {
    */
   scopeChanged(): void {
     this.#admission.clearQueues();
+    this.#settle();
     this.#heard.clear();
     for (const peer of [...this.#announced]) this.#restart(peer);
     this.#notifySync();
@@ -123,14 +152,32 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   }
   /**
    * Delivers or refuses, in order, the peer's held messages that are decidable — only those of
-   * `doc` when given — and keeps the others (AH-2, AH-4).
+   * `doc` when given — and keeps the others (AH-2, AH-4). A message that no attestation covers yet
+   * is kept, for 30 s from its first judgement (§9.4 step 3); its deadline passed, or the peer
+   * revoked (`force`), the uncovered changes are refused and the others go through.
    */
-  #judge(peer: PeerId, doc?: string): void {
-    const { deliver, refused } = this.#admission.drain(peer, (d) =>
-      doc === undefined || d === doc ? this.#verdict(d) : "keep",
-    );
+  #judge(peer: PeerId, doc?: string, force?: "revoked"): void {
+    const now = Date.now();
+    const checked = new Map<Message, Message | undefined>();
+    const { deliver, refused } = this.#admission.drain(peer, (d, m) => {
+      if (doc !== undefined && d !== doc) return "keep";
+      const verdict = this.#verdict(d);
+      if (verdict !== "deliver" || !coverable(m)) return verdict;
+      const deadline = this.#admission.waitOf(peer, m);
+      const final =
+        deadline === undefined ? undefined : (force ?? (deadline <= now ? "expired" : undefined));
+      const out = this.#enforce(m, final);
+      if (out === "uncovered") {
+        this.#admission.wait(peer, m, now + this.#coverageWait());
+        this.#waiting(peer, d);
+        return "keep";
+      }
+      checked.set(m, out);
+      return "deliver";
+    });
     for (const _ of refused) this.#drop("not admitted");
-    for (const msg of deliver) this.#deliver(msg);
+    for (const msg of deliver) this.#deliver(msg, checked);
+    this.#settle();
   }
   #verdict(doc: string): Verdict {
     if (!this.#admits(doc)) return this.#known() ? "refuse" : "keep";
@@ -311,6 +358,8 @@ export class WailsNetworkAdapter extends NetworkAdapter {
 
   disconnect(): void {
     this.#closed = true;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
     this.#socket?.close();
     this.#socket = undefined;
     this.#disconnectAll();
@@ -325,6 +374,8 @@ export class WailsNetworkAdapter extends NetworkAdapter {
     for (const timer of this.#pendingTimers.values()) clearTimeout(timer);
     this.#pendingTimers.clear();
     this.#announced.clear();
+    this.#refusals.clear();
+    this.#settle();
   }
 
   #dial(): void {
@@ -376,6 +427,8 @@ export class WailsNetworkAdapter extends NetworkAdapter {
         return;
       case Kind.Revoked:
         this.#coverage.revoked(peer);
+        // Review point 1 of NI2a: what the revoked device delivered and still waits is refused at once.
+        if (this.#admission.hasWaits(peer)) this.#judge(peer, undefined, "revoked");
         this.#reattest();
         return;
       case Kind.Roles:
@@ -427,6 +480,8 @@ export class WailsNetworkAdapter extends NetworkAdapter {
 
   #disconnectPeer(peer: PeerId): void {
     this.#admission.forget(peer);
+    for (const [key, r] of this.#refusals) if (r.peer === peer) this.#refusals.delete(key);
+    this.#settle();
     clearTimeout(this.#pendingTimers.get(peer));
     this.#pendingTimers.delete(peer);
     this.#coverage.forgetPeer(peer);
@@ -449,6 +504,8 @@ export class WailsNetworkAdapter extends NetworkAdapter {
     try {
       const { doc, heads } = decodeHeads(payload);
       this.#coverage.attested(signer, doc, heads);
+      // §6.2 « Réconciliation »: each attestation received judges again what waits for the document.
+      for (const peer of this.#admission.waitingFor(doc)) this.#judge(peer as PeerId, doc);
     } catch {
       this.#drop("undecodable attestation");
     }
@@ -529,6 +586,11 @@ export class WailsNetworkAdapter extends NetworkAdapter {
       return;
     }
     const message = msg as Message;
+    if (message.type === "history-page") {
+      // Rule H: a page, terminal or not, ends the noted refusal. Applying a page is §9.6's.
+      if (message.documentId) this.#answered(from, message.documentId);
+      return;
+    }
     if (message.type === "ephemeral") {
       const rewritten = this.#admission.ephemeral(from, message);
       if (!rewritten) {
@@ -555,16 +617,18 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   }
 
   /** Holds a message; past the hold's bounds the peer is reset with a cooldown (AH-3). */
-  #hold(from: PeerId, message: Message, admitted: boolean): void {
-    if (!this.#admission.hold(from, message)) {
+  #hold(from: PeerId, message: Message, admitted: boolean, deadline?: number): void {
+    if (!this.#admission.hold(from, message, deadline)) {
       this.#drop("hold queue overflow");
       clearTimeout(this.#pendingTimers.get(from));
       this.#pendingTimers.delete(from);
       this.#scheduleReset(from);
       if (this.#announced.delete(from)) this.#gone(from);
+      this.#settle();
       return;
     }
     if (admitted && message.documentId) this.#opts.load?.(message.documentId);
+    if (deadline !== undefined && message.documentId) this.#waiting(from, message.documentId);
   }
 
   #scheduleReset(from: PeerId): void {
@@ -604,12 +668,20 @@ export class WailsNetworkAdapter extends NetworkAdapter {
     this.#announce(from, hs);
   }
 
-  /** Hands a message to the repo: only then is it counted as received (AH-2). */
-  #deliver(msg: Message): void {
+  /**
+   * Hands a message to the repo: only then is it counted as received (AH-2). A message that no
+   * attestation covers yet is held instead, with its 30 s deadline (§9.4 step 3). `checked` holds
+   * what the judgement of the hold already made of a message.
+   */
+  #deliver(msg: Message, checked?: Map<Message, Message | undefined>): void {
+    const out = checked?.has(msg) ? checked.get(msg) : this.#enforce(msg);
+    if (out === "uncovered") {
+      this.#hold(msg.senderId, msg, false, Date.now() + this.#coverageWait());
+      return;
+    }
     if (isSyncData(msg.type)) bump(this.#syncRecv, msg.senderId);
     this.#hear(msg);
-    const checked = this.#enforce(msg as Message);
-    if (checked) this.emit("message", checked);
+    if (out) this.emit("message", out);
   }
 
   /** Records the heads of a sync message, before enforcement strips anything from it. */
@@ -633,9 +705,12 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   /**
    * Keeps from a sync message only the changes that current writers' attestations
    * cover. Other messages (cursors, presence, ...) are not changes: readers may
-   * send them.
+   * send them. A change no attestation covers yet is not refused: the message is
+   * "uncovered" and waits (§9.4 step 3). `final` ends the wait: the uncovered changes are
+   * refused for good, counted under that reason, and a history-request goes to the peer
+   * that delivered the message when the wait expired (rule H).
    */
-  #enforce(msg: Message): Message | undefined {
+  #enforce(msg: Message, final?: "expired" | "revoked"): Message | undefined | "uncovered" {
     if (msg.type !== "sync" && msg.type !== "request") return msg;
     // ED-5: a rival genesis of a file document is refused whole, before coverage.
     const anchor = msg.documentId && this.#opts.fileAnchor?.(msg.documentId);
@@ -644,12 +719,119 @@ export class WailsNetworkAdapter extends NetworkAdapter {
       return undefined;
     }
     const data =
-      msg.documentId && msg.data && this.#coverage.filter(msg.documentId, msg.senderId, msg.data);
+      msg.documentId && msg.data
+        ? this.#coverage.filter(msg.documentId, msg.senderId, msg.data, final !== undefined)
+        : undefined;
+    if (data === "uncovered") return "uncovered";
+    if (final === "expired" && msg.documentId) this.#refuse(msg.senderId, msg.documentId);
     if (!data) {
-      this.#drop("sync message dropped");
+      this.#drop(final ? `coverage ${final}` : "sync message dropped");
       return undefined;
     }
+    if (final && data !== msg.data) this.#drop(`coverage ${final}`);
     return data === msg.data ? msg : { ...msg, data };
+  }
+
+  // — The wait for a coverage: wants, refusals, history-requests (spec §6.2, §9.4 step 3, rule H) —
+
+  #coverageWait(): number {
+    return this.#opts.coverageWaitMs ?? COVERAGE_WAIT_MS;
+  }
+
+  /** A message of the pair waits for its coverage: the first one of the pair makes a want due at once. */
+  #waiting(peer: PeerId, doc: string): void {
+    const key = pairKey(peer, doc);
+    if (!this.#wants.has(key)) this.#wants.set(key, { peer, doc, due: Date.now() });
+    this.#pump();
+  }
+
+  /** Forgets the pairs that wait no more, then does what is due. */
+  #settle(): void {
+    for (const [key, w] of this.#wants) {
+      if (!this.#admission.waits(w.peer, w.doc)) this.#wants.delete(key);
+    }
+    this.#pump();
+  }
+
+  /** The earliest deadline reached, or a want or a history-request due: the judge of the expired. */
+  #onTimer(): void {
+    this.#timer = undefined;
+    for (const peer of this.#admission.expired(Date.now())) this.#judge(peer as PeerId);
+    this.#pump();
+  }
+
+  /**
+   * Sends the wants that are due, at most 64 per peer per 15 s, and the history-requests of the noted
+   * refusals, then sets the timer for the next thing due.
+   */
+  #pump(): void {
+    const now = Date.now();
+    const capped = new Set<PeerId>(); // a peer that failed once has no token left in this pump
+    for (const w of this.#wants.values()) {
+      if (w.due > now || capped.has(w.peer)) continue;
+      if (!this.#admission.takeWant(w.peer)) {
+        capped.add(w.peer); // the cap: due still, tried again soon
+        continue;
+      }
+      this.#sendWant(w.peer, w.doc);
+      w.due = now + WANT_PERIOD_MS;
+    }
+    for (const r of this.#refusals.values()) {
+      if (r.next > now) continue;
+      r.next = now + HISTORY_EVERY_MS;
+      this.#sendHistoryRequest(r.peer, r.doc);
+    }
+    // What is due and was not done (the cap, a deadline kept by another cause) waits a little.
+    const later = (at: number) => (at <= now ? now + RETRY_MS : at);
+    let at = Number.POSITIVE_INFINITY;
+    for (const w of this.#wants.values()) at = Math.min(at, later(w.due));
+    for (const r of this.#refusals.values()) at = Math.min(at, later(r.next));
+    at = Math.min(at, later(this.#admission.firstDeadline()));
+    if (this.#timer !== undefined && at === this.#timerAt) return;
+    clearTimeout(this.#timer);
+    this.#timerAt = at;
+    this.#timer = Number.isFinite(at) ? setTimeout(() => this.#onTimer(), at - now) : undefined;
+  }
+
+  /** ATTEST_WANT(doc) to the peer that delivered the message that waits (Go caps and carries it). */
+  #sendWant(peer: PeerId, doc: string): void {
+    const socket = this.#socket;
+    if (!socket) return;
+    try {
+      socket.send(encodeEnvelope({ kind: Kind.WantAttest, peer, payload: encodeWant(doc) }));
+    } catch {
+      this.#drop("want out of limits"); // a document of more than 64 bytes has no want
+    }
+  }
+
+  /**
+   * A message of the pair expired uncovered: the refusal is noted, and a history-request goes to the
+   * peer at once, or as soon as 60 s have passed since the last one for the pair (rule H, §16.1).
+   */
+  #refuse(peer: PeerId, doc: string): void {
+    const key = pairKey(peer, doc);
+    const noted = this.#refusals.get(key);
+    const now = Date.now();
+    this.#refusals.set(key, { peer, doc, next: Math.max(now, noted?.next ?? now) });
+  }
+
+  /** The peer answered with a page: the refusal is no longer noted. */
+  #answered(peer: PeerId, doc: string): void {
+    if (this.#refusals.delete(pairKey(peer, doc))) this.#pump();
+  }
+
+  /** history-request {documentId, have, max}: `have` is the heads we sent last for the document (spec §9.6). */
+  #sendHistoryRequest(peer: PeerId, doc: string): void {
+    if (!this.peerId) return;
+    const have = (this.#lastHeads.get(doc) ?? []).map(hexToBytes);
+    this.#sendTo(peer, {
+      type: "history-request",
+      senderId: this.peerId,
+      targetId: peer,
+      documentId: doc,
+      have,
+      max: HISTORY_MAX,
+    } as unknown as Message);
   }
 
   #sendHandshake(to: PeerId, type: Handshake["type"]): void {
@@ -707,3 +889,7 @@ const bump = (counts: Map<string, number>, peer: string) =>
 function sameHeads(a: string[] | undefined, b: string[]): boolean {
   return a !== undefined && a.length === b.length && a.every((h, i) => h === b[i]);
 }
+
+/** Whether a message brings changes that coverage judges. */
+const coverable = (m: Message) =>
+  (m.type === "sync" || m.type === "request") && !!m.documentId && !!m.data;

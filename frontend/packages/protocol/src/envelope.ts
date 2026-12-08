@@ -39,6 +39,8 @@ export const Kind = {
   Suspended: 9,
   /** Webview to Go: an ephemeral message, lossy class (OB-2, OB-3). */
   Presence: 13,
+  /** Webview to Go: ATTEST_WANT, ask a peer for the attestations it keeps for a document (spec §6.2). */
+  WantAttest: 18,
   Links: 20,
 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
@@ -82,6 +84,7 @@ function carriesPayload(kind: Kind): boolean {
     kind === Kind.Attested ||
     kind === Kind.Roles ||
     kind === Kind.Suspended ||
+    kind === Kind.WantAttest ||
     kind === Kind.Links
   );
 }
@@ -100,6 +103,7 @@ function check(kind: number, peer: string, payload: Uint8Array): asserts kind is
   if (kind === Kind.Roles) decodeRoles(payload);
   if (kind === Kind.Suspended) decodeSuspended(payload);
   if (kind === Kind.Links) decodeLinks(payload);
+  if (kind === Kind.WantAttest) decodeWant(payload);
 }
 
 export function encodeEnvelope(e: Envelope): Uint8Array {
@@ -135,7 +139,8 @@ export interface DocHeads {
 const utf8 = new TextEncoder();
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
 
-function hexToBytes(hex: string): Uint8Array {
+/** A change hash from its hex spelling; anything else is malformed. */
+export function hexToBytes(hex: string): Uint8Array {
   if (hex.length !== HASH_BYTES * 2 || !/^[0-9a-f]+$/.test(hex)) {
     throw new MalformedEnvelope("head is not a change hash");
   }
@@ -148,6 +153,28 @@ function bytesToHex(b: Uint8Array): string {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/** Writes `bytes` at the start of `out` as a str16: its length on two bytes, big-endian, then it. */
+function putStr16(out: Uint8Array, bytes: Uint8Array): void {
+  out[0] = bytes.length >> 8;
+  out[1] = bytes.length & 0xff;
+  out.set(bytes, 2);
+}
+
+/**
+ * Reads the document str16 (1 to `max` bytes, strict UTF-8) at the start of `b`; `end` is where it
+ * stops. `what` names the payload in the error of a truncated one.
+ */
+function readStr16(b: Uint8Array, max: number, what: string): { doc: string; end: number } {
+  if (b.length < 2) throw new MalformedEnvelope(`truncated ${what}`);
+  const n = ((b[0] as number) << 8) | (b[1] as number);
+  if (n === 0 || n > max || 2 + n > b.length) throw new MalformedEnvelope("bad document");
+  try {
+    return { doc: strictUtf8.decode(b.subarray(2, 2 + n)), end: 2 + n };
+  } catch {
+    throw new MalformedEnvelope("document is not UTF-8");
+  }
+}
+
 /** Serializes the payload of Attest and Attested. */
 export function encodeHeads(h: DocHeads): Uint8Array {
   const doc = utf8.encode(h.doc);
@@ -155,9 +182,7 @@ export function encodeHeads(h: DocHeads): Uint8Array {
     throw new MalformedEnvelope("heads out of limits");
   }
   const out = new Uint8Array(2 + doc.length + HASH_BYTES * h.heads.length);
-  out[0] = doc.length >> 8;
-  out[1] = doc.length & 0xff;
-  out.set(doc, 2);
+  putStr16(out, doc);
   h.heads.forEach((x, i) => {
     out.set(hexToBytes(x), 2 + doc.length + HASH_BYTES * i);
   });
@@ -166,16 +191,8 @@ export function encodeHeads(h: DocHeads): Uint8Array {
 
 /** Parses the payload of Attest and Attested, strictly (same rules as Go). */
 export function decodeHeads(b: Uint8Array): DocHeads {
-  if (b.length < 2) throw new MalformedEnvelope("truncated heads");
-  const n = ((b[0] as number) << 8) | (b[1] as number);
-  if (n === 0 || n > MAX_DOC || 2 + n > b.length) throw new MalformedEnvelope("bad document");
-  let doc: string;
-  try {
-    doc = strictUtf8.decode(b.subarray(2, 2 + n));
-  } catch {
-    throw new MalformedEnvelope("document is not UTF-8");
-  }
-  const rest = b.subarray(2 + n);
+  const { doc, end } = readStr16(b, MAX_DOC, "heads");
+  const rest = b.subarray(end);
   if (rest.length % HASH_BYTES !== 0 || rest.length / HASH_BYTES > MAX_HEADS) {
     throw new MalformedEnvelope("bad heads");
   }
@@ -184,6 +201,27 @@ export function decodeHeads(b: Uint8Array): DocHeads {
     heads.push(bytesToHex(rest.subarray(i, i + HASH_BYTES)));
   }
   return { doc, heads };
+}
+
+/** Longest document of a WantAttest, in bytes (bridge.MaxWantDoc, spec §5.2). */
+export const MAX_WANT_DOC = 64;
+
+/** Serializes the payload of WantAttest: `doc str16 (1–64)` and nothing else. */
+export function encodeWant(doc: string): Uint8Array {
+  const bytes = utf8.encode(doc);
+  if (bytes.length === 0 || bytes.length > MAX_WANT_DOC) {
+    throw new MalformedEnvelope("want of a document out of limits");
+  }
+  const out = new Uint8Array(2 + bytes.length);
+  putStr16(out, bytes);
+  return out;
+}
+
+/** Parses the payload of WantAttest, strictly (same rules as Go): no byte may be left over. */
+export function decodeWant(b: Uint8Array): string {
+  const { doc, end } = readStr16(b, MAX_WANT_DOC, "want");
+  if (end !== b.length) throw new MalformedEnvelope("bad want");
+  return doc;
 }
 
 /** The role of a device as Go numbers it (trust.Role). */

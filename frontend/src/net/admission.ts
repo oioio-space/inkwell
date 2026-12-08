@@ -164,7 +164,10 @@ export function parsePeerMessage(payload: Uint8Array, c: Context): Parsed | unde
       };
       return { message, undecided: false };
     }
-    if (!["sync", "request", "ephemeral", "doc-unavailable"].includes(type as string)) return;
+    if (
+      !["sync", "request", "ephemeral", "doc-unavailable", "history-page"].includes(type as string)
+    )
+      return;
     const documentId = own(v, "documentId");
     if (!c.announced || !id(documentId)) return;
     const admitted = c.admittedFn ? c.admittedFn(documentId) : c.admitted.has(documentId);
@@ -173,6 +176,13 @@ export function parsePeerMessage(payload: Uint8Array, c: Context): Parsed | unde
     const undecided = !admitted;
     const base = { type, senderId, targetId, documentId };
     if (type === "doc-unavailable") return { message: base as Message, undecided };
+    if (type === "history-page") {
+      // Only its arrival matters here (it ends rule H's noted refusal); applying a page is §9.6's.
+      const changes = own(v, "changes");
+      if (!Array.isArray(changes) || changes.length > 256 || typeof own(v, "last") !== "boolean")
+        return;
+      return { message: base as Message, undecided };
+    }
     const data = own(v, "data");
     if (!(data instanceof Uint8Array)) return;
     if (type !== "ephemeral") return { message: { ...base, data } as Message, undecided };
@@ -198,6 +208,12 @@ type Bucket = { tokens: number; at: number };
 type Peer = {
   ephemeral: Bucket;
   arrive: Bucket;
+  /** The ATTEST_WANT requests sent to this peer (spec §6.2, §16.1). */
+  want: Bucket;
+  /** The deadline of each held message that waits for its coverage (spec §9.4 step 3). */
+  waits: Map<Message, number>;
+  /** How many of those messages wait, per document: `waits(id, doc)` in O(1). */
+  waitDocs: Map<string, number>;
   session?: string;
   count: number;
   pending?: unknown;
@@ -208,6 +224,14 @@ type Peer = {
 };
 /** The hold's bounds (spec §9.4, AH-3): per (peer, document), per peer in count, in bytes. */
 export const HOLD_PER_DOC = 4;
+/**
+ * How long a message that no attestation covers yet waits for one (spec §9.4 step 3, rule H): 30 s,
+ * then it is refused.
+ */
+export const COVERAGE_WAIT_MS = 30_000;
+/** ATTEST_WANT requests sent to one peer per period, and the period (spec §6.2, §16.1). */
+export const WANTS_PER_PERIOD = 64;
+export const WANT_PERIOD_MS = 15_000;
 /** The root, G and the variants together: 257 documents at most (2 + 255 variants since ED1). */
 export const MAX_BASE = 257;
 /** Text nodes of G admitted at most (ED-13, spec §4.10.1): the first ones in node-id order. */
@@ -261,6 +285,9 @@ export class Admission {
       p = {
         ephemeral: { tokens: 128, at: this.now() },
         arrive: { tokens: 3, at: this.now() },
+        want: { tokens: WANTS_PER_PERIOD, at: this.now() },
+        waits: new Map(),
+        waitDocs: new Map(),
         count: 0,
         queue: [],
         bytes: 0,
@@ -294,6 +321,23 @@ export class Admission {
     p.queue = [];
     p.bytes = 0;
     p.perDoc.clear();
+    p.waits.clear();
+    p.waitDocs.clear();
+  }
+  /** Makes a held message wait until `deadline`, unless it already does (the first deadline stands). */
+  #startWait(p: Peer, msg: Message, deadline: number): void {
+    if (p.waits.has(msg)) return;
+    p.waits.set(msg, deadline);
+    const doc = msg.documentId ?? "";
+    p.waitDocs.set(doc, (p.waitDocs.get(doc) ?? 0) + 1);
+  }
+  /** A held message waits no more (it left the queue). */
+  #endWait(p: Peer, msg: Message): void {
+    if (!p.waits.delete(msg)) return;
+    const doc = msg.documentId ?? "";
+    const left = (p.waitDocs.get(doc) ?? 1) - 1;
+    if (left > 0) p.waitDocs.set(doc, left);
+    else p.waitDocs.delete(doc);
   }
   clearQueues(): void {
     for (const p of this.#peers.values()) this.#empty(p);
@@ -337,8 +381,9 @@ export class Admission {
    * Holds a message for a document (AH-3): at most HOLD_PER_DOC per document, HOLD_COUNT and
    * HOLD_BYTES per peer, each message charged at least HOLD_FLOOR. Past a bound the queue is
    * emptied and the peer enters the doubling cooldown (30 s to 600 s); the answer is then false.
+   * With `deadline`, the message waits for its coverage until then (see {@link wait}).
    */
-  hold(id: string, msg: Message): boolean {
+  hold(id: string, msg: Message, deadline?: number): boolean {
     if (this.blocked(id)) return false;
     const p = this.#peer(id);
     if (!p) return false;
@@ -361,7 +406,61 @@ export class Admission {
     p.queue.push(msg);
     p.bytes += cost;
     p.perDoc.set(doc, perDoc + 1);
+    if (deadline !== undefined) this.#startWait(p, msg, deadline);
     return true;
+  }
+  /**
+   * Makes a held message wait for its coverage until `deadline`, unless it already does: the first
+   * deadline stands, so a message re-judged at each attestation never lives longer than 30 s.
+   */
+  wait(id: string, msg: Message, deadline: number): void {
+    const p = this.#peers.get(id);
+    if (p) this.#startWait(p, msg, deadline);
+  }
+  /** The deadline of a held message that waits for its coverage. */
+  waitOf(id: string, msg: Message): number | undefined {
+    return this.#peers.get(id)?.waits.get(msg);
+  }
+  /** Whether a message of the peer for the document waits for its coverage. */
+  waits(id: string, doc: string): boolean {
+    return (this.#peers.get(id)?.waitDocs.get(doc) ?? 0) > 0;
+  }
+  /** Whether any message of the peer waits for its coverage. */
+  hasWaits(id: string): boolean {
+    return (this.#peers.get(id)?.waitDocs.size ?? 0) > 0;
+  }
+  /** The peers that have a message waiting for its coverage past `now`. */
+  expired(now: number): string[] {
+    const out: string[] = [];
+    for (const [id, p] of this.#peers) {
+      for (const d of p.waits.values()) {
+        if (d <= now) {
+          out.push(id);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+  /** The earliest deadline of a message waiting for its coverage, or Infinity. */
+  firstDeadline(): number {
+    let first = Number.POSITIVE_INFINITY;
+    for (const p of this.#peers.values())
+      for (const d of p.waits.values()) first = Math.min(first, d);
+    return first;
+  }
+  /** The peers that have a message waiting for its coverage for the document. */
+  waitingFor(doc: string): string[] {
+    const out: string[] = [];
+    for (const [id, p] of this.#peers) if (p.waitDocs.has(doc)) out.push(id);
+    return out;
+  }
+  /** Pays one of the peer's ATTEST_WANT tokens: at most 64 per 15 s (spec §16.1). */
+  takeWant(id: string): boolean {
+    const p = this.#peer(id);
+    return (
+      p !== undefined && this.#take(p.want, WANTS_PER_PERIOD, WANTS_PER_PERIOD / WANT_PERIOD_MS)
+    );
   }
   held(id: string): number {
     return this.#peers.get(id)?.queue.length ?? 0;
@@ -371,24 +470,27 @@ export class Admission {
     return (this.#peers.get(id)?.perDoc.get(doc) ?? 0) > 0;
   }
   /**
-   * Judges the peer's held messages (AH-2): `judge` gives each document's verdict, asked once per
+   * Judges the peer's held messages in queue order (AH-2, AH-4): `judge` gives each message its
+   * verdict, and the first message of a document that is kept keeps every later one of that
    * document, so the order of each document's messages is kept. What leaves the queue releases its
    * bytes; the messages to deliver and the refused ones come back in queue order.
    */
-  /** `judge` is asked at most once per document per call; its verdict holds for all that document's messages. */
-  drain(id: string, judge: (doc: string) => Verdict): { deliver: Message[]; refused: Message[] } {
+  drain(
+    id: string,
+    judge: (doc: string, msg: Message) => Verdict,
+  ): { deliver: Message[]; refused: Message[] } {
     const out = { deliver: [] as Message[], refused: [] as Message[] };
     const p = this.#peers.get(id);
     if (!p) return out;
-    const verdicts = new Map<string, Verdict>();
+    const kept = new Set<string>();
     p.queue = p.queue.filter((m) => {
       const doc = m.documentId ?? "";
-      let verdict = verdicts.get(doc);
-      if (verdict === undefined) {
-        verdict = judge(doc);
-        verdicts.set(doc, verdict);
+      const verdict = kept.has(doc) ? "keep" : judge(doc, m);
+      if (verdict === "keep") {
+        kept.add(doc);
+        return true;
       }
-      if (verdict === "keep") return true;
+      this.#endWait(p, m);
       (verdict === "deliver" ? out.deliver : out.refused).push(m);
       p.bytes -= holdCost(m);
       const left = (p.perDoc.get(doc) ?? 1) - 1;

@@ -185,8 +185,8 @@ const (
 	ReconcilePeriod = 15 * time.Second
 	// AttestWantSentPerPeriod is the maximum number of ATTEST_WANT requests sent per peer and period (§16, ATTEST_WANT row).
 	AttestWantSentPerPeriod = 64
-	// AttestWantServedPerPeriod is the maximum number of ATTEST_WANT requests served per peer and period (§16, ATTEST_WANT
-	// row): twice AttestWantSentPerPeriod, because the periods of two nodes are not aligned (§6.2).
+	// AttestWantServedPerPeriod is the maximum number of ATTEST_WANT requests served per peer and period, twice the
+	// number a peer sends: the periods of two nodes are not aligned (§16, ATTEST_WANT row).
 	AttestWantServedPerPeriod = 128
 	// AttestWantTimeout is the time to wait for an ATTEST_WANT answer (§16, ATTEST_WANT row).
 	AttestWantTimeout = 30 * time.Second

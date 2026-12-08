@@ -3,6 +3,7 @@ import { next as A } from "@automerge/automerge";
 import type { DocHandle, DocumentId, Message, PeerId } from "@automerge/automerge-repo";
 import { encodeCBOR } from "@inkwell/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HOLD_PER_DOC } from "./admission";
 import {
   decodeEnvelope,
   decodeHeads,
@@ -18,7 +19,10 @@ import { type SocketLike, WailsNetworkAdapter } from "./WailsNetworkAdapter";
 type Doc = { text: string };
 
 const kit = new Kit();
-afterEach(() => kit.shutdown());
+afterEach(() => {
+  vi.useRealTimers(); // a failed fake-timer test must not leak its clock into the next
+  return kit.shutdown();
+});
 
 vi.setConfig({ testTimeout: 90_000 });
 const SEEDS = Array.from({ length: 10 }, (_, i) => i + 1);
@@ -49,6 +53,20 @@ function mesh(net: SimNet, ids: string[]): void {
 
 async function ready(peers: TestPeer[]): Promise<void> {
   await Promise.all(peers.map((p) => p.adapter.whenReady()));
+}
+
+/**
+ * Whether one of `peers` refused uncovered changes: either the coverage wait ended and cut them
+ * (`removed`), or the hold bound of AH-3 (HOLD_PER_DOC) acted first and the whole message was
+ * dropped (`hold queue overflow`). Which of the two comes first depends on how many frames the
+ * forger sent within the wait, so a seeded run under load may see either.
+ */
+function refusedUncovered(...peers: TestPeer[]): boolean {
+  return peers.some(
+    ({ adapter }) =>
+      adapter.coverageStats.removed > 0 ||
+      (adapter.admissionDrops.get("hold queue overflow") ?? 0) > 0,
+  );
 }
 
 describe("un lecteur forge une modification", () => {
@@ -97,7 +115,8 @@ describe("un lecteur forge une modification", () => {
       expect(text(hb)).toBe(text(ha));
       expect(net.refused.length).toBeGreaterThan(0); // Go signs nothing for a reader
       expect(new Set(net.refused)).toEqual(new Set(["r"]));
-      expect(a.adapter.coverageStats.removed + b.adapter.coverageStats.removed).toBeGreaterThan(0);
+      // The forged change waited for an attestation (a short wait here) and was then refused.
+      await until(() => refusedUncovered(a, b), 5_000, "the forged change was not refused");
       // The reader does get the honest work, and its own edits stay its own.
       // Reconnect bursts now wait for the persistent 20-second arrival budget.
       await until(
@@ -213,7 +232,7 @@ describe("écrivain révoqué hors ligne", () => {
       expect(text(ha)).not.toContain("Z");
       expect(text(ha)).toContain("x"); // what was accepted before stays
       expect(text(hb)).toBe(text(ha));
-      expect(a.adapter.coverageStats.removed + b.adapter.coverageStats.removed).toBeGreaterThan(0);
+      await until(() => refusedUncovered(a, b), 5_000, "the offline changes were not refused");
       // x learned it is a reader: its later attestations are refused.
       type(hx, "Z");
       await net.settle(FORGER_BUDGET);
@@ -427,15 +446,51 @@ describe("l'adaptateur filtre ce qu'il reçoit", () => {
   }
 
   it("retire la modification non couverte avant le Repo", () => {
+    vi.useFakeTimers();
     const { w, honest, forged, incoming, attested } = setup();
     w.deliver(attested(A.getHeads(honest)));
     w.deliver(
       incoming([...A.getAllChanges(honest), ...A.getChanges(honest, forged)], A.getHeads(forged)),
     );
+    expect(w.messages).toHaveLength(0); // the message waits for an attestation of the forged change
+    vi.advanceTimersByTime(30_000); // none comes: the wait ends and the change is cut
+    vi.useRealTimers();
     expect(w.messages).toHaveLength(1);
     const data = (w.messages[0] as Message & { data: Uint8Array }).data;
     expect(A.decodeSyncMessage(data).changes).toHaveLength(A.getAllChanges(honest).length);
     expect(w.adapter.coverageStats.removed).toBe(1);
+  });
+
+  it("un lecteur : une modification non couverte attend, puis est retirée, les honnêtes passent", () => {
+    vi.useFakeTimers();
+    const { w, honest, forged, incoming, attested } = setup();
+    w.deliver(attested(A.getHeads(honest))); // the honest history is vouched for, the forgery never
+    w.deliver(incoming(A.getChanges(honest, forged), A.getHeads(forged)));
+    expect(w.messages).toHaveLength(0); // held
+    vi.advanceTimersByTime(29_999);
+    expect(w.adapter.coverageStats.removed).toBe(0);
+    vi.advanceTimersByTime(1);
+    vi.useRealTimers();
+    expect(w.adapter.coverageStats.removed).toBeGreaterThan(0);
+    for (const m of w.messages) {
+      const changes = A.decodeSyncMessage((m as Message & { data: Uint8Array }).data).changes;
+      expect(changes).toHaveLength(0); // nothing forged is delivered
+    }
+  });
+
+  it("un lecteur : cinq trames non couvertes d'un document dépassent la borne, le pair est réinitialisé", () => {
+    vi.useFakeTimers();
+    const { w, honest, forged, incoming, attested } = setup();
+    w.deliver(attested(A.getHeads(honest)));
+    const frame = incoming(A.getChanges(honest, forged), A.getHeads(forged));
+    for (let i = 0; i < HOLD_PER_DOC; i++) w.deliver(frame);
+    expect(w.adapter.admissionDrops.get("hold queue overflow")).toBeUndefined();
+    w.deliver(frame); // the fifth
+    expect(w.adapter.admissionDrops.get("hold queue overflow")).toBe(1);
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+    expect(w.adapter.coverageStats.removed).toBe(0); // the queue was emptied with the reset
+    expect(w.messages).toHaveLength(0); // the forged changes are never delivered
   });
 
   it("sans attestation, rien ne passe", () => {
@@ -479,6 +534,6 @@ describe("liste de membres saturée", () => {
     await net.settle();
     expect(net.refused).toContain("a");
     expect(text(hb)).not.toContain("s");
-    expect(b.adapter.coverageStats.removed).toBeGreaterThan(0);
+    await until(() => refusedUncovered(b), 5_000, "the change was not refused");
   });
 });

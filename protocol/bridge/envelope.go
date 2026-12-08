@@ -27,7 +27,7 @@ var ErrMalformed = errors.New("bridge: malformed envelope")
 
 // Envelope is one bridge frame.
 //
-// Towards Go only [Message], [Presence] and [Attest] are accepted; Peer is the destination
+// Towards Go only [Message], [Presence], [Attest] and [WantAttest] are accepted; Peer is the destination
 // of a Message. Towards the webview all kinds are sent and Peer is the peer
 // the event is about (the sender of a Message, the signer of an Attested).
 type Envelope struct {
@@ -65,6 +65,10 @@ func (e Envelope) validate() error {
 		if _, err := DecodeLinks(e.Payload); err != nil {
 			return err
 		}
+	case e.Kind == WantAttest:
+		if _, err := DecodeWant(e.Payload); err != nil {
+			return err
+		}
 	case e.Kind == Suspended && (len(e.Payload) != 1 || e.Payload[0] > 1):
 		return fmt.Errorf("%w: suspended payload", ErrMalformed)
 	}
@@ -72,13 +76,13 @@ func (e Envelope) validate() error {
 }
 
 // kindInfo says whether k is a kind of this package and whether its envelopes
-// carry a payload. The kinds 10 to 19, except 13, belong to the protocol but are not
+// carry a payload. The kinds 10 to 19, except 13 and 18, belong to the protocol but are not
 // carried by it.
 func kindInfo(k Kind) (known, payload bool) {
 	switch k {
 	case PeerUp, PeerDown, Revoked, Sealed:
 		return true, false
-	case Message, Presence, Attest, Attested, Roles, Suspended, Links:
+	case Message, Presence, Attest, Attested, Roles, Suspended, Links, WantAttest:
 		return true, true
 	}
 	return false, false

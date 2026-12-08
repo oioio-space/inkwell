@@ -54,8 +54,13 @@ const (
 	// Peer is the destination; Payload is unchanged.
 	Presence Kind = 13
 
+	// WantAttest (webview to Go) asks Peer, the one that delivered a held uncovered
+	// message, for the attestations it keeps for a document: ATTEST_WANT (spec §6.2).
+	// Payload is a [Want] encoding.
+	WantAttest Kind = 18
+
 	// Links (Go to webview) reports the state of the link to each peer, see
-	// [EncodeLinks]. Peer is the local device. Kinds 10 to 19, except 13, belong to the
+	// [EncodeLinks]. Peer is the local device. Kinds 10 to 19, except 13 and 18, belong to the
 	// protocol but are not carried by this package.
 	Links Kind = 20
 )
@@ -83,6 +88,8 @@ func (k Kind) String() string {
 		return "Suspended"
 	case Presence:
 		return "Presence"
+	case WantAttest:
+		return "WantAttest"
 	case Links:
 		return "Links"
 	}
@@ -123,12 +130,17 @@ func EncodeHeads(h Heads) ([]byte, error) {
 		return nil, err
 	}
 	b := make([]byte, 0, 2+len(h.Doc)+HashSize*len(h.Heads))
-	b = binary.BigEndian.AppendUint16(b, uint16(len(h.Doc))) // #nosec G115 -- validate bounds it by MaxDoc.
-	b = append(b, h.Doc...)
+	b = appendStr16(b, h.Doc) // validate bounds it by MaxDoc.
 	for _, x := range h.Heads {
 		b = append(b, x[:]...)
 	}
 	return b, nil
+}
+
+// appendStr16 appends s as len u16 big endian | s. The caller bounds s well under 65536 bytes.
+func appendStr16(b []byte, s string) []byte {
+	b = binary.BigEndian.AppendUint16(b, uint16(len(s))) // #nosec G115 -- bounded by the caller.
+	return append(b, s...)
 }
 
 // DecodeHeads parses an encoding of [EncodeHeads], strictly. It returns an
@@ -225,4 +237,37 @@ func DecodeRoles(b []byte) ([]MemberRole, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// Want is the payload of a WantAttest envelope: the document whose attestations are asked for.
+// Wire format: len(doc) u16 big endian | doc, and nothing else (spec Annex A.1, kind 18).
+type Want struct {
+	// Doc is the document ID, 1 to [MaxWantDoc] bytes (spec §5.2).
+	Doc string
+}
+
+// MaxWantDoc bounds Want.Doc, in bytes: a document ID (spec §5.2), as for package attestwant's MaxDoc.
+const MaxWantDoc = transport.MaxDocumentIDBytes
+
+// EncodeWant serializes w. It returns an error wrapping [ErrMalformed] if the document is empty or longer
+// than [MaxWantDoc].
+func EncodeWant(w Want) ([]byte, error) {
+	if len(w.Doc) < 1 || len(w.Doc) > MaxWantDoc {
+		return nil, fmt.Errorf("%w: want of a document of %d bytes", ErrMalformed, len(w.Doc))
+	}
+	return appendStr16(make([]byte, 0, 2+len(w.Doc)), w.Doc), nil
+}
+
+// DecodeWant parses an encoding of [EncodeWant], strictly: no byte may be left over. It returns an error wrapping
+// [ErrMalformed] for a truncated or oversized encoding.
+func DecodeWant(b []byte) (Want, error) {
+	r := reader{b: b}
+	doc := string(r.take(int(r.u16())))
+	if err := r.done(); err != nil {
+		return Want{}, err
+	}
+	if len(doc) < 1 || len(doc) > MaxWantDoc {
+		return Want{}, fmt.Errorf("%w: want of a document of %d bytes", ErrMalformed, len(doc))
+	}
+	return Want{Doc: doc}, nil
 }

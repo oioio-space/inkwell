@@ -13,6 +13,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/transport"
 	"github.com/oioio-space/inkwell/internal/transport/p2p"
 	"github.com/oioio-space/inkwell/internal/trust"
+	"github.com/oioio-space/inkwell/protocol/attestwant"
 )
 
 // ErrSealed is returned when this device is asked to sign while the member
@@ -20,6 +21,10 @@ import (
 // vouches for nothing more. The user must create a new project (the webview is
 // told with a [bridge.Sealed] envelope).
 var ErrSealed = errors.New("app: member list sealed")
+
+// ErrWantDeferred is returned by [Wiring.AttestWant] for a want past the per-peer sending cap: it is not sent, and the
+// webview, which holds the message, asks again at its next period (spec §6.2, §16.1).
+var ErrWantDeferred = errors.New("app: attestation want deferred")
 
 // maxPending bounds the documents whose heads wait for this device to be
 // admitted: one per text file of a project, so as many as its tree has nodes
@@ -58,6 +63,20 @@ func (s *attestStore) all() []trust.Attestation {
 	slices.SortFunc(out, func(x, y trust.Attestation) int {
 		return cmp.Or(cmp.Compare(x.Doc, y.Doc), cmp.Compare(string(x.Signer), string(y.Signer)))
 	})
+	return out
+}
+
+// forDoc returns the stored attestations of doc, ordered by signer.
+func (s *attestStore) forDoc(doc string) []trust.Attestation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []trust.Attestation
+	for k, a := range s.latest {
+		if k.doc == doc {
+			out = append(out, a)
+		}
+	}
+	slices.SortFunc(out, func(x, y trust.Attestation) int { return cmp.Compare(string(x.Signer), string(y.Signer)) })
 	return out
 }
 
@@ -321,5 +340,74 @@ func (w *Wiring) releaseHeld(p transport.PeerID) {
 		if err := w.offerAttest(a, p); err != nil {
 			w.log.Debug("held attestation", "peer", p, "err", err)
 		}
+	}
+}
+
+// AttestWant asks peer, the member that delivered a message the webview holds as uncovered, for the attestations it
+// keeps for doc (ATTEST_WANT, spec §6.2 « Réconciliation »). The cadence belongs to the webview, which owns the
+// coverage: it asks at the hold, then every 15 s. At most [protocol.AttestWantSentPerPeriod] go to one peer per 15 s;
+// a want past the cap is not sent and returns [ErrWantDeferred]. A peer that does not know the channel ignores the
+// want (spec §1.4.2).
+func (w *Wiring) AttestWant(peer transport.PeerID, doc string) error {
+	var err error
+	if derr := w.do(func() { err = w.attestWant(peer, doc) }); derr != nil {
+		return derr
+	}
+	return err
+}
+
+func (w *Wiring) attestWant(p transport.PeerID, doc string) error {
+	if !w.isActive(p) {
+		return transport.ErrUnknownPeer
+	}
+	if w.wantCh == nil {
+		return errors.ErrUnsupported // an old peer (tests)
+	}
+	body, err := attestwant.EncodeBody(doc)
+	if err != nil {
+		return err
+	}
+	if !w.wantMeters(p).sent.Allow(time.Now()) {
+		return ErrWantDeferred
+	}
+	if err := w.wantCh.Send(w.ctx, p, body); err != nil {
+		return err
+	}
+	w.log.Debug("attestation wanted", "peer", p)
+	return nil
+}
+
+// wantMeters holds the two caps of one peer's wants: the ones sent to it and the ones it asks us to serve.
+type wantMeters struct{ sent, served *attestwant.Meter }
+
+// wantMeters returns the meters kept for p, made when there are none. Only the peers that are active members have
+// some, so the map is bounded by the member list.
+func (w *Wiring) wantMeters(p transport.PeerID) *wantMeters {
+	m := w.wants[p]
+	if m == nil {
+		m = &wantMeters{sent: attestwant.NewSentMeter(), served: attestwant.NewServedMeter()}
+		w.wants[p] = m
+	}
+	return m
+}
+
+// onAttestWant handles a frame of the want channel: a member asks for the attestations kept for a document. It
+// answers on the attest channel with every attestation kept for that document and no other, unless the peer is past
+// its serving cap ([protocol.AttestWantServedPerPeriod] per 15 s, twice what an honest peer sends), in which case the
+// want is ignored. Every frame of an active peer pays for a token, a malformed one included.
+func (w *Wiring) onAttestWant(ev transport.Event) {
+	if ev.Kind != transport.Message || !w.isActive(ev.Peer) {
+		return
+	}
+	if !w.wantMeters(ev.Peer).served.Allow(time.Now()) {
+		return
+	}
+	doc, err := attestwant.DecodeBody(ev.Payload)
+	if err != nil {
+		w.log.Debug("attestation want", "peer", ev.Peer, "err", err)
+		return
+	}
+	for _, a := range w.att.forDoc(doc) {
+		w.sendAttest(ev.Peer, trust.EncodeAttestation(a))
 	}
 }

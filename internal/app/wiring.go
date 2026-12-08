@@ -16,6 +16,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/transport/mux"
 	"github.com/oioio-space/inkwell/internal/transport/p2p"
 	"github.com/oioio-space/inkwell/internal/trust"
+	"github.com/oioio-space/inkwell/protocol/attestwant"
 )
 
 // The channels of the network transport (see package mux).
@@ -23,6 +24,8 @@ const (
 	chanRepo   = 0x01 // opaque frames between the webview's repos, for the bridge
 	chanTrust  = 0x02 // member list synchronization (trust.Sync)
 	chanAttest = 0x03 // attestation gossip
+	// chanAttestWant carries ATTEST_WANT until session 2.0 (spec §8.7); a peer without it ignores the frame.
+	chanAttestWant = attestwant.Channel
 )
 
 const (
@@ -123,6 +126,10 @@ type WiringOptions struct {
 	// an event is queued for the bridge; tests use it to observe the order of
 	// the handling.
 	onEmit func(transport.Event)
+
+	// oldPeer makes the wiring a peer from before NI2a: it asks the mux for no want channel, so a want sent to it is
+	// dropped as an unknown channel (spec §1.4.2). Tests use it to play the peer a new node may meet.
+	oldPeer bool
 }
 
 // Wiring connects a network transport to the signed member list. It splits the
@@ -156,6 +163,7 @@ type Wiring struct {
 	repoCh   transport.Transport
 	trustCh  transport.Transport
 	attestCh transport.Transport
+	wantCh   transport.Transport
 	out      chan bridge.Envelope // events for the bridge
 	cmds     chan func()          // run by the goroutine
 	stopped  chan struct{}        // closed when the goroutine has ended
@@ -165,6 +173,7 @@ type Wiring struct {
 	saved    map[trust.Hash]struct{}
 	pending  map[string][]trust.Hash                              // heads to sign once this device is known to be a writer
 	held     map[transport.PeerID]map[attestKey]trust.Attestation // replayed by connected peers not linked yet, verified when they are
+	wants    map[transport.PeerID]*wantMeters                     // the caps of the wants of each active peer, per period
 	closeErr error
 
 	saveWarnedAt time.Time // zero while persistence is healthy
@@ -190,7 +199,11 @@ func Wire(ctx context.Context, t transport.Transport, s trust.CompositeSigner, l
 	ctx, cancel := context.WithCancel(ctx)
 	pollCtx, cancelPoll := context.WithCancel(context.Background())
 	cancelPoll()
-	subs := mux.Split(t, chanRepo, chanTrust, chanAttest)
+	channels := []byte{chanRepo, chanTrust, chanAttest}
+	if !o.oldPeer {
+		channels = append(channels, chanAttestWant)
+	}
+	subs := mux.Split(t, channels...)
 	w := &Wiring{
 		raw:      t,
 		signer:   s,
@@ -207,6 +220,7 @@ func Wire(ctx context.Context, t transport.Transport, s trust.CompositeSigner, l
 		repoCh:   subs[chanRepo],
 		trustCh:  subs[chanTrust],
 		attestCh: subs[chanAttest],
+		wantCh:   subs[chanAttestWant],
 		out:      make(chan bridge.Envelope, repoBuffer),
 		cmds:     make(chan func()),
 		stopped:  make(chan struct{}),
@@ -216,6 +230,7 @@ func Wire(ctx context.Context, t transport.Transport, s trust.CompositeSigner, l
 		saved:    savedOps(list),
 		pending:  make(map[string][]trust.Hash),
 		held:     make(map[transport.PeerID]map[attestKey]trust.Attestation),
+		wants:    make(map[transport.PeerID]*wantMeters),
 		tick:     o.TickEvery,
 	}
 	adm.reset(list)
@@ -358,6 +373,7 @@ func (w *Wiring) AdoptProject(list *trust.List, persist func() error, save func(
 		w.save = save
 		w.sync = trust.NewSync[transport.PeerID](list)
 		w.att.reset()
+		clear(w.wants)
 		w.saved = savedOps(list)
 		w.saveWarnedAt = time.Time{}
 		clear(w.pending)
@@ -432,7 +448,7 @@ func (w *Wiring) step() bool {
 	return true
 }
 
-// control handles one queued event of the trust or attest channel.
+// control handles one queued event of the trust, attest or want channel.
 func (w *Wiring) control() bool {
 	if ev, ok := w.poll(w.trustCh); ok {
 		w.onTrust(ev)
@@ -440,6 +456,13 @@ func (w *Wiring) control() bool {
 	}
 	if ev, ok := w.poll(w.attestCh); ok {
 		w.onAttest(ev)
+		return true
+	}
+	if w.wantCh == nil {
+		return false // an old peer (tests): no want channel
+	}
+	if ev, ok := w.poll(w.wantCh); ok {
+		w.onAttestWant(ev)
 		return true
 	}
 	return false
@@ -688,6 +711,7 @@ var (
 	_ transport.Transport  = (*repoPort)(nil)
 	_ bridge.Source        = (*repoPort)(nil)
 	_ bridge.Attester      = (*repoPort)(nil)
+	_ bridge.AttestWanter  = (*repoPort)(nil)
 	_ bridge.Resyncer      = (*repoPort)(nil)
 	_ transport.LinkSource = (*repoPort)(nil)
 )
@@ -786,6 +810,12 @@ func (p *repoPort) Attest(_ context.Context, doc string, heads [][bridge.HashSiz
 		hs[i] = h
 	}
 	return (*Wiring)(p).AttestHeads(doc, hs)
+}
+
+// AttestWant asks peer for the attestations it keeps for doc (see [Wiring.AttestWant]); it makes the repo transport
+// a [bridge.AttestWanter].
+func (p *repoPort) AttestWant(_ context.Context, peer transport.PeerID, doc string) error {
+	return (*Wiring)(p).AttestWant(peer, doc)
 }
 
 // Notices returns the member roles, the suspension of this device if it is

@@ -19,7 +19,8 @@ function newChanges(doc: A.Doc<Doc>, base: A.Doc<Doc>): Uint8Array[] {
   return A.getChanges(base, doc);
 }
 
-function hashes(data: Uint8Array | undefined): string[] {
+function hashes(data: Uint8Array | "uncovered" | undefined): string[] {
+  if (data === "uncovered") throw new Error("the message waits: it is not judged yet");
   if (!data) return [];
   return A.decodeSyncMessage(data).changes.map((c) => A.decodeChange(c).hash);
 }
@@ -41,13 +42,24 @@ describe("Coverage.filter", () => {
     expect(cov.stats.removed).toBe(0);
   });
 
-  it("removes a change that no writer covers, and its head", () => {
+  it("waits for a change that no writer covers yet, remembering and refusing nothing", () => {
+    const { root, honest, forged } = setup();
+    const cov = new Coverage();
+    cov.attested("w", "doc", A.getHeads(honest));
+    const msg = message(A.getHeads(forged), newChanges(forged, root));
+    expect(cov.filter("doc", "p", msg)).toBe("uncovered");
+    expect(cov.filter("doc", "p", msg)).toBe("uncovered"); // judged again, still waiting
+    expect(cov.stats.removed).toBe(0);
+    expect(cov.stats.dropped).toBe(0);
+  });
+
+  it("refuses, at the end of the wait, a change that no writer covers, and its head", () => {
     const { root, honest, forged } = setup();
     const cov = new Coverage();
     cov.attested("w", "doc", A.getHeads(honest));
     const fChanges = newChanges(forged, root);
     const msg = message(A.getHeads(forged), fChanges);
-    const out = cov.filter("doc", "p", msg);
+    const out = cov.filter("doc", "p", msg, true);
     expect(out).toBeDefined();
     expect(hashes(out)).toEqual([]);
     // The heads no longer name the change we refused: it would make us ask for it.
@@ -61,7 +73,7 @@ describe("Coverage.filter", () => {
     cov.attested("w", "doc", A.getHeads(honest));
     const good = newChanges(honest, root);
     const bad = newChanges(forged, root);
-    const out = cov.filter("doc", "p", message(A.getHeads(honest), [...good, ...bad]));
+    const out = cov.filter("doc", "p", message(A.getHeads(honest), [...good, ...bad]), true);
     expect(hashes(out).sort()).toEqual(good.map((c) => A.decodeChange(c).hash).sort());
   });
 
@@ -90,7 +102,7 @@ describe("Coverage.filter", () => {
     const { root, forged } = setup();
     const cov = new Coverage();
     const f = newChanges(forged, root);
-    expect(hashes(cov.filter("doc", "p", message(A.getHeads(forged), f)))).toEqual([]);
+    expect(cov.filter("doc", "p", message(A.getHeads(forged), f))).toBe("uncovered");
     cov.attested("w", "doc", A.getHeads(forged)); // the writer took it in, and vouches
     const msg = message(A.getHeads(forged), f);
     expect(cov.filter("doc", "p", msg)).toBe(msg);
@@ -101,7 +113,7 @@ describe("Coverage.filter", () => {
     const cov = new Coverage();
     cov.attested("w", "doc1", A.getHeads(honest));
     const out = cov.filter("doc2", "p", message(A.getHeads(honest), newChanges(honest, root)));
-    expect(hashes(out)).toEqual([]);
+    expect(out).toBe("uncovered");
   });
 
   it("accepts a full-document fragment that is covered", () => {
@@ -120,12 +132,10 @@ describe("Coverage.filter", () => {
     cov.attested("w", "doc", A.getHeads(honest));
     // A document made of honest history plus the stranger's change.
     const merged = A.merge(A.clone(honest), forged);
-    const out = cov.filter(
-      "doc",
-      "p",
-      message(A.getHeads(merged), [A.save(merged), ...newChanges(honest, A.init())]),
-    );
-    expect(out).toBeUndefined();
+    const msg = message(A.getHeads(merged), [A.save(merged), ...newChanges(honest, A.init())]);
+    expect(cov.filter("doc", "p", msg)).toBe("uncovered"); // it waits first
+    expect(cov.stats.dropped).toBe(0);
+    expect(cov.filter("doc", "p", msg, true)).toBeUndefined(); // refused at the end of the wait
     expect(cov.stats.dropped).toBe(1);
   });
 
@@ -141,7 +151,8 @@ describe("Coverage.filter", () => {
     const { root, forged } = setup();
     const cov = new Coverage();
     const msg = message(A.getHeads(forged), newChanges(forged, root));
-    expect(cov.filter("doc", "p", msg)).toBeDefined();
+    expect(cov.filter("doc", "p", msg, true)).toBeDefined(); // the wait ended: refused, cut
+    // Refused once, it is not waited for again: the same message is cut at once, and not twice in a row.
     expect(cov.filter("doc", "p", msg)).toBeUndefined();
     expect(cov.stats.repeated).toBe(1);
     expect(cov.filter("doc", "q", msg)).toBeDefined(); // another peer
@@ -164,7 +175,7 @@ describe("Coverage.revoked", () => {
     const changes = newChanges(honest, root);
     cov.attested("x", "doc", heads);
     cov.revoked("x");
-    expect(hashes(cov.filter("doc", "p", message(heads, changes)))).toEqual([]);
+    expect(cov.filter("doc", "p", message(heads, changes))).toBe("uncovered");
     cov.attested("y", "doc", heads); // the history accepted by y
     const msg = message(heads, changes);
     expect(cov.filter("doc", "p", msg)).toBe(msg);
@@ -188,7 +199,11 @@ describe("Coverage.revoked", () => {
 
 describe("Coverage.filter growth cap (ADR 0028)", () => {
   /** A covered peer message carrying the changes `doc` has over `base`. */
-  function from(cov: Coverage, doc: A.Doc<Doc>, base: A.Doc<Doc>): Uint8Array | undefined {
+  function from(
+    cov: Coverage,
+    doc: A.Doc<Doc>,
+    base: A.Doc<Doc>,
+  ): Uint8Array | "uncovered" | undefined {
     cov.attested("w", "doc", A.getHeads(doc));
     return cov.filter("doc", "p", message(A.getHeads(doc), newChanges(doc, base)));
   }
@@ -204,8 +219,8 @@ describe("Coverage.filter growth cap (ADR 0028)", () => {
     const cov = new Coverage(100);
     const root = A.from<Doc>({ text: "" });
     const one = typed(root, "x".repeat(60));
-    const two = typed(one, "y".repeat(60));
     expect(from(cov, one, A.init())).toBeDefined();
+    const two = typed(one, "y".repeat(60)); // after the first message: `one` is outdated once changed
     expect(from(cov, two, one)).toBeUndefined();
   });
 

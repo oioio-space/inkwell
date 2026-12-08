@@ -1,0 +1,64 @@
+# NI2a Go mutants (gates/NI2a.toml, criterion « go-mutants »): each replacement is one realistic compiling defect of
+# the attestation want (spec §6.2 « Réconciliation », §16.1, §8.7, rule H; model docs/protocol/tla/CoverageHold.tla),
+# applied in a copy of the tree (anchor found exactly once in its file) and killed by the test the gate names.
+
+[[mutant]]
+id = "G1"
+rule = "§16.1: the served cap equals the sent cap (64 instead of 128): an honest peer's two periods fall in one of the server's and its want is ignored (TLA EqualCaps)"
+file = "internal/app/attest.go"
+anchor = 'served: attestwant.NewServedMeter()'
+replacement = 'served: attestwant.NewSentMeter()'
+
+[[mutant]]
+id = "G2"
+rule = "§16.1: no served cap: every want is answered, a Byzantine member's flood included (TLA ServeUncapped)"
+file = "internal/app/attest.go"
+anchor = '''
+	if !w.wantMeters(ev.Peer).served.Allow(time.Now()) {
+		return
+	}'''
+replacement = ''
+
+[[mutant]]
+id = "G3"
+rule = "§16.1: no sending cap: every due want is sent (TLA WantUncapped)"
+file = "internal/app/attest.go"
+anchor = 'if !w.wantMeters(p).sent.Allow(time.Now()) {'
+replacement = 'if false {'
+
+[[mutant]]
+id = "G4"
+rule = "§6.2: the want is not sent: AttestWant returns without sending (TLA NoWant)"
+file = "internal/app/attest.go"
+anchor = 'if err := w.wantCh.Send(w.ctx, p, body); err != nil {'
+replacement = '''_ = body
+	if err := error(nil); err != nil {'''
+
+[[mutant]]
+id = "G5"
+rule = "§6.2: the answer carries the attestations of every document, not only the one asked for"
+file = "internal/app/attest.go"
+anchor = 'for _, a := range w.att.forDoc(doc) {'
+replacement = '''_ = doc
+	for _, a := range w.att.all() {'''
+
+[[mutant]]
+id = "G6"
+rule = "§1.4.2: a want sent to a peer that does not know the channel sanctions it (the peer is dropped, its session goes down)"
+file = "internal/app/attest.go"
+anchor = 'w.log.Debug("attestation wanted", "peer", p)'
+replacement = 'w.drop(p)'
+
+[[mutant]]
+id = "G7"
+rule = "§5.5 rule H: a history-request (a repo frame of the webview) is carried to the first active peer, not the one the webview names"
+file = "internal/app/wiring.go"
+anchor = 'return p.repoCh.Send(ctx, to, payload)'
+replacement = 'return p.repoCh.Send(ctx, (*Wiring)(p).activePeers()[0], payload)'
+
+[[mutant]]
+id = "G8"
+rule = "§5.5 rule H: a history-request (a repo frame of the webview) is not carried: dropped on the way to the peer"
+file = "internal/app/wiring.go"
+anchor = 'return p.repoCh.Send(ctx, to, payload)'
+replacement = 'return nil'

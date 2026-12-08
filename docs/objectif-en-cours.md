@@ -14,7 +14,7 @@ le récit de chaque bloc dans l'archive.
 | L0, L1, L2, L3 | lots MVP : références et portes de performance, bac à sable, éditeur multi-fichiers (G-0a), tinymist (L3) |
 | P2, P3 | protocole, étapes 2 et 3 d'ADR 0034 (signature N-1 ; profil CBOR et schémas) |
 | RL1 | règle L de la spec sur sync/1, perte silencieuse corrigée |
-| NI0 | réseau perturbé (netsim) et mesures de lien v1 |
+| NI0, NI2a | réseau perturbé (netsim) et mesures de lien v1 ; réparation des attestations perdues (attente bornée, ATTEST_WANT, règle H) |
 | WB, SP1, SP1b | budget d'écriture puis chemin d'envoi de sync/1 ; WB remplacé par SP1, SP1 par SP1b |
 | CI1, CI1b | CI plus rapide (netsim dégradé seulement si touché) ; CI1 remplacé par CI1b |
 | C5S | mesure de perte par la sonde de lien (ADR 0036) et clause C5 sûre |

@@ -6181,3 +6181,150 @@ after = '''  h1 {
     overflow: hidden;
     white-space: nowrap;
     margin: 0;'''
+
+[[mutant]]
+id = "NA1"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "uncovered change waits and lands on its attestation (§9.4.3)"
+clause = "§9.4 step 3: an uncovered change waits, it is not stripped for good"
+why = "hold reverted to today's strip: the uncovered change is cut at once, nothing waits"
+[[mutant.edit]]
+file = "frontend/src/net/coverage.ts"
+before = '''return "uncovered";'''
+after = '''void 0;'''
+
+[[mutant]]
+id = "NA2"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "uncovered change waits and lands on its attestation (§9.4.3)"
+clause = "§6.2 reconciliation: each attestation judges the held changes again"
+why = "no judging again at an attestation: the held change lands only when the wait ends"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''for (const peer of this.#admission.waitingFor(doc)) this.#judge(peer as PeerId, doc);'''
+after = '''for (const peer of this.#admission.waitingFor(doc)) void peer;'''
+
+[[mutant]]
+id = "NA3"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "want at hold then every 15 s, ≤64/15 s (§6.2)"
+clause = "§6.2 ATTEST_WANT: a want is sent at once, when the change starts to wait"
+why = "the first want is made due one period late instead of at the hold"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''if (!this.#wants.has(key)) this.#wants.set(key, { peer, doc, due: Date.now() });'''
+after = '''if (!this.#wants.has(key)) this.#wants.set(key, { peer, doc, due: Date.now() + WANT_PERIOD_MS });'''
+
+[[mutant]]
+id = "NA4"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "want at hold then every 15 s, ≤64/15 s (§6.2)"
+clause = "§6.2 ATTEST_WANT: at most 64 wants per peer per 15 s"
+why = "the want bucket always grants: no cap on the wants sent"
+[[mutant.edit]]
+file = "frontend/src/net/admission.ts"
+before = '''p !== undefined && this.#take(p.want, WANTS_PER_PERIOD, WANTS_PER_PERIOD / WANT_PERIOD_MS)'''
+after = '''p !== undefined'''
+
+[[mutant]]
+id = "NA5"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "hold bounds 4/doc 8 MiB (AH-3)"
+clause = "AH-3: at most 4 held messages per document and 8 MiB per peer"
+why = "the per-document and the byte bound of the hold removed"
+[[mutant.edit]]
+file = "frontend/src/net/admission.ts"
+before = '''perDoc >= HOLD_PER_DOC ||'''
+after = '''false ||'''
+[[mutant.edit]]
+file = "frontend/src/net/admission.ts"
+before = '''(p.queue.length > 0 && p.bytes + cost > HOLD_BYTES) ||'''
+after = '''false ||'''
+
+[[mutant]]
+id = "NA6"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "expiry refuses at 30 s, counted, history-request sent"
+clause = "rule H: a refusal at the end of the wait asks the delivering peer for the history"
+why = "no history-request noted when the wait ends"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''if (final === "expired" && msg.documentId) this.#refuse(msg.senderId, msg.documentId);'''
+after = '''if (final === "expired" && msg.documentId) void 0;'''
+
+[[mutant]]
+id = "NA7"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "expiry refuses at 30 s, counted, history-request sent"
+clause = "§9.4 step 3: the wait ends at 30 s and the change is refused, counted"
+why = "the wait never ends: the deadline is renewed when it is reached"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''deadline === undefined ? undefined : (force ?? (deadline <= now ? "expired" : undefined));'''
+after = '''deadline === undefined ? undefined : (force ?? undefined);'''
+
+[[mutant]]
+id = "NA8"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "phantom head refused, no loop"
+clause = "a change refused once is not waited for again (no loop on a phantom head)"
+why = "the exemption of refused changes removed: a phantom head waits again at every message"
+[[mutant.edit]]
+file = "frontend/src/net/coverage.ts"
+before = '''!docs.refused(x.hash)'''
+after = '''true'''
+
+[[mutant]]
+id = "NA9"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "revocation refuses held changes at once"
+clause = "revocation refuses at once what the revoked signer delivered and still waits"
+why = "a revocation leaves the held changes to wait for their deadline"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''this.#judge(peer, undefined, "revoked");'''
+after = '''void 0;'''
+
+[[mutant]]
+id = "NA10"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "expired uncovered change sends history-request, repeated every 60 s until answered"
+clause = "rule H: the history-request is repeated every 60 s until a page answers"
+why = "the history-request is sent once, never repeated"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''r.next = now + HISTORY_EVERY_MS;'''
+after = '''r.next = Number.POSITIVE_INFINITY;'''
+
+[[mutant]]
+id = "NA11"
+block = "NI2a"
+kind = "vitest"
+test = "frontend/src/net/attest-hold.test.ts"
+name = "expired uncovered change sends history-request, repeated every 60 s until answered"
+clause = "rule H, §16.1: at most one history-request per peer and document per 60 s"
+why = "a new refusal asks again at once: the 60 s spacing is lost"
+[[mutant.edit]]
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+before = '''next: Math.max(now, noted?.next ?? now) }'''
+after = '''next: now }'''

@@ -131,5 +131,12 @@
     "peer": "k7f3",
     "payloadHex": "a16163182a",
     "wireHex": "010d046b376633a16163182a"
+  },
+  {
+    "name": "want of an attestation",
+    "kind": "WantAttest",
+    "peer": "k7f3",
+    "payloadHex": "0004646f6331",
+    "wireHex": "0112046b3766330004646f6331"
   }
 ]

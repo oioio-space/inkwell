@@ -11,6 +11,8 @@ interface ChangeInfo {
 const MAX_KEPT_HEADS = 256;
 /** Changes remembered as refused, per document, to keep them out of the heads we relay. */
 const MAX_REJECTED = 1024;
+/** Documents nobody attested whose refusals are remembered (a few, each bounded). */
+const MAX_STRAYS = 16;
 /** Offset of the chunk type in an Automerge chunk header: magic (4) + checksum (4). */
 const CHUNK_TYPE = 8;
 /** Chunk type of a whole document; 1 and 2 are a change and a compressed change. */
@@ -65,6 +67,11 @@ class DocCoverage {
     }
     if (kept.length > MAX_KEPT_HEADS) kept.splice(0, kept.length - MAX_KEPT_HEADS);
     this.#heads.set(signer, kept);
+  }
+
+  /** Whether the change was refused already (it is remembered, bounded). */
+  refused(hash: string): boolean {
+    return this.#rejected.has(hash);
   }
 
   /** Whether a writer still has attested heads for this document. */
@@ -169,6 +176,7 @@ export class Coverage {
     repeated: 0,
   };
   #docs = new Map<string, DocCoverage>();
+  #strays = new Map<string, DocCoverage>();
   /** Characters the peers' covered changes added to each document's text since this start. */
   #grown = new Map<string, number>();
   /** The changes already counted in `#grown`, by document. */
@@ -219,10 +227,31 @@ export class Coverage {
     this.#bySigner.set(signer, mine);
     let d = this.#docs.get(doc);
     if (!d) {
-      d = new DocCoverage();
+      d = this.#strays.get(doc) ?? new DocCoverage();
+      this.#strays.delete(doc);
       this.#docs.set(doc, d);
     }
     d.attest(signer, heads);
+  }
+
+  /**
+   * What is remembered of the refusals for a document nobody attested: a few documents, each
+   * bounded, so that a change refused once is not waited for again (a phantom head costs one wait)
+   * without a stranger making us keep much per document id.
+   */
+  #stray(doc: string): DocCoverage {
+    let d = this.#strays.get(doc);
+    if (d) {
+      this.#strays.delete(doc); // moved to the end: the oldest is forgotten first
+    } else {
+      d = new DocCoverage();
+    }
+    this.#strays.set(doc, d);
+    for (const old of this.#strays.keys()) {
+      if (this.#strays.size <= MAX_STRAYS) break;
+      this.#strays.delete(old);
+    }
+    return d;
   }
 
   /** `signer` is not a writer anymore: their attestations are void. */
@@ -270,18 +299,31 @@ export class Coverage {
   }
 
   /**
-   * Returns the sync message `data`, which `from` sent about document `doc`, without
-   * the changes that are not covered, or `undefined` when the message must not be
-   * delivered: it does not decode, it holds a full-document fragment with an
-   * uncovered change (a fragment cannot be split), or it is a message we already had
-   * to cut, sent again. A message without uncovered changes is returned as is.
+   * Judges the sync message `data`, which `from` sent about document `doc`.
+   *
+   * - `"uncovered"`: a change of it that no attestation covers yet, and that was not refused before,
+   *   waits (spec §9.4 step 3): nothing is refused or remembered, and the caller holds the message
+   *   and judges it again at each attestation it receives. Unless `expired`.
+   * - `undefined`: the message must not be delivered: it does not decode, it holds a full-document
+   *   fragment with an uncovered change (a fragment cannot be split), or it is a message we already
+   *   had to cut, sent again.
+   * - otherwise the message without the changes that are not covered, as is when none is missing.
+   *
+   * `expired` is the end of the wait (or a revocation): the uncovered changes are refused for good
+   * and the covered ones go through. A change refused earlier is never waited for again, so a
+   * phantom head costs one wait.
    *
    * The last rule ends a loop a forger could start: its heads name a change we
    * refuse, so each reply of ours would be answered by the same message, for ever.
    * Automerge never sends the same message twice in a row, so honest peers are not
    * affected.
    */
-  filter(doc: string, from: string, data: Uint8Array): Uint8Array | undefined {
+  filter(
+    doc: string,
+    from: string,
+    data: Uint8Array,
+    expired = false,
+  ): Uint8Array | "uncovered" | undefined {
     let msg: ReturnType<typeof A.decodeSyncMessage>;
     try {
       msg = A.decodeSyncMessage(data);
@@ -292,7 +334,7 @@ export class Coverage {
     // A document nobody attested has no state of ours: its changes are all uncovered, and what a
     // stranger sends must not make us keep anything per document id.
     const tracked = this.#docs.get(doc);
-    const docs = tracked ?? new DocCoverage();
+    const docs = tracked ?? this.#stray(doc);
     let chunks: Chunk[];
     try {
       chunks = msg.changes.flatMap(splitChunks).map(describeChunk);
@@ -300,15 +342,14 @@ export class Coverage {
       this.stats.dropped++;
       return undefined;
     }
-    this.stats.fragments += chunks.filter((c) => c.isDocument).length;
 
-    const accepted = docs.admit(chunks.flatMap((c) => c.changes));
+    const changes = chunks.flatMap((c) => c.changes);
+    const accepted = docs.admit(changes);
     const covered = chunks.map((c) => c.changes.every((x) => accepted.has(x.hash)));
-    this.stats.removed += docs.reject(
-      chunks
-        .filter((_, i) => !covered[i])
-        .flatMap((c) => c.changes.filter((x) => !accepted.has(x.hash))),
-    );
+    const missing = changes.filter((x) => !accepted.has(x.hash));
+    if (!expired && missing.some((x) => !docs.refused(x.hash))) return "uncovered";
+    this.stats.fragments += chunks.filter((c) => c.isDocument).length;
+    this.stats.removed += docs.reject(missing);
     if (chunks.some((c, i) => c.isDocument && !covered[i])) {
       this.stats.dropped++;
       return undefined;

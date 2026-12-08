@@ -741,6 +741,9 @@ func generate(dir, casesPath string) {
 	// ---- sync acceptance ACK (spec §8.7, block PU1) ----
 	write(root, "syncack.json", vectorFile{Vectors: syncAckVectors()})
 
+	// ---- ATTEST_WANT carrier and limits (spec §6.2, §8.7, §9.4 step 3, §16.1, rule H, block NI2a) ----
+	write(root, "attestwant.json", vectorFile{Vectors: attestWantVectors()})
+
 	// ---- inbound order of a peer's sync streams (spec §8.7.3, §8.7.4, block PU1b) ----
 	write(root, "syncorder.json", vectorFile{Vectors: syncOrderVectors()})
 

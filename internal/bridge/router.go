@@ -28,12 +28,13 @@ type Conn interface {
 // Router connects the single attached [Conn] to a [transport.Transport].
 // Create one with [NewRouter].
 type Router struct {
-	t   transport.Transport
-	src Source   // t, if it reports envelopes beyond transport events
-	att Attester // t, if it controls who may write
-	log *slog.Logger
-	cur *session // attached connection, nil if none
-	lim limiter
+	t    transport.Transport
+	src  Source       // t, if it reports envelopes beyond transport events
+	att  Attester     // t, if it controls who may write
+	want AttestWanter // t, if it can ask a peer for attestations
+	log  *slog.Logger
+	cur  *session // attached connection, nil if none
+	lim  limiter
 	// counts are the per-peer failure counters, which outlive a session.
 	counts map[transport.PeerID]*peerCounts
 	// epoch is the origin of the stamps.
@@ -140,6 +141,7 @@ func NewRouter(t transport.Transport, log *slog.Logger) *Router {
 	r := &Router{t: t, log: log, counts: make(map[transport.PeerID]*peerCounts), linksPeriod: LinksPushPeriod, epoch: time.Now()}
 	r.src, _ = t.(Source)
 	r.att, _ = t.(Attester)
+	r.want, _ = t.(AttestWanter)
 	return r
 }
 
@@ -323,6 +325,8 @@ func (r *Router) serveFrames(s *session) {
 			r.enqueue(s, e.Peer, e.Payload, classPresence)
 		case Attest:
 			r.attest(c.Context(), e.Payload)
+		case WantAttest:
+			r.wantAttest(c.Context(), e)
 		default:
 			r.warn("bridge: dropped frame from webview", "kind", e.Kind)
 		}
@@ -591,5 +595,22 @@ func (r *Router) attest(ctx context.Context, payload []byte) {
 	}
 	if err := r.att.Attest(ctx, h.Doc, h.Heads); err != nil {
 		r.warn("bridge: attest refused", "err", err)
+	}
+}
+
+// wantAttest has the transport ask e.Peer for the attestations of the document of e.Payload, a valid [Want]
+// encoding (Decode checked it).
+func (r *Router) wantAttest(ctx context.Context, e Envelope) {
+	w, err := DecodeWant(e.Payload)
+	if err != nil {
+		r.warn("bridge: dropped want", "err", err)
+		return
+	}
+	if r.want == nil {
+		r.warn("bridge: want without enforcement")
+		return
+	}
+	if err := r.want.AttestWant(ctx, e.Peer, w.Doc); err != nil {
+		r.warn("bridge: want refused", "err", err)
 	}
 }

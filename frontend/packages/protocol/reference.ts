@@ -7,7 +7,7 @@ import { bytesToNumberLE, concatBytes } from "@noble/curves/utils.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import type { Vector } from "./src/conformance";
-import { decodeEnvelope, decodeLinks, encodeEnvelope, Kind } from "./src/envelope";
+import { decodeEnvelope, decodeLinks, decodeWant, encodeEnvelope, Kind } from "./src/envelope";
 import { decodeRepoMessage, type RepoContext, type RepoMessage } from "./src/repo";
 
 const hex = (s = "") => Buffer.from(s, "hex");
@@ -454,6 +454,15 @@ export function reference(v: Vector) {
               assert(JSON.stringify(ls.map((l) => l.peer)) === JSON.stringify(e.peers));
             }
           }
+        }
+        break;
+      case "bridge_want_attest":
+        {
+          // Annex A.1, kind 18 (webview to Go): the peer to ask and the document.
+          const env = decodeEnvelope(b);
+          assert(env.kind === Kind.WantAttest && equal(encodeEnvelope(env), b));
+          if (e.peer !== undefined) assert(env.peer === e.peer);
+          if (e.doc !== undefined) assert(decodeWant(env.payload) === e.doc);
         }
         break;
       case "bulk":

@@ -41,6 +41,21 @@ const Attest = p.Attest
 // Attested is defined by the protocol.
 const Attested = p.Attested
 
+// WantAttest is defined by the protocol.
+const WantAttest = p.WantAttest
+
+// MaxWantDoc is defined by the protocol.
+const MaxWantDoc = p.MaxWantDoc
+
+// Want is the protocol type.
+type Want = p.Want
+
+// EncodeWant forwards to the protocol.
+var EncodeWant = p.EncodeWant
+
+// DecodeWant forwards to the protocol.
+var DecodeWant = p.DecodeWant
+
 // Revoked is defined by the protocol.
 const Revoked = p.Revoked
 

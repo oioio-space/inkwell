@@ -1,6 +1,10 @@
 package bridge
 
-import "context"
+import (
+	"context"
+
+	"github.com/oioio-space/inkwell/internal/transport"
+)
 
 // Attester is implemented by a repo transport that controls who may write
 // (package app's wiring). A [Router] over such a transport turns the Attest
@@ -15,6 +19,16 @@ type Attester interface {
 	// describing the current state, for a webview that just attached. It never blocks on
 	// the network.
 	Notices() []Envelope
+}
+
+// AttestWanter is implemented by a repo transport that can ask a peer for the attestations it keeps (package app's
+// wiring; spec §6.2 « Réconciliation »). A [Router] over such a transport turns the WantAttest envelopes of the
+// webview into calls to AttestWant; otherwise those are refused.
+type AttestWanter interface {
+	// AttestWant asks peer, the one that delivered a message the webview holds as uncovered, for the attestations it
+	// keeps for doc. The want is capped per peer: past the cap it is not sent and an error says so, the webview
+	// asking again at its next period.
+	AttestWant(ctx context.Context, peer transport.PeerID, doc string) error
 }
 
 // Source is implemented by a repo transport that reports more than

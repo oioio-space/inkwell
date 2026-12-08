@@ -32,7 +32,7 @@ type vector struct {
 var kinds = map[string]bridge.Kind{
 	"PeerUp": bridge.PeerUp, "PeerDown": bridge.PeerDown, "Message": bridge.Message,
 	"Attest": bridge.Attest, "Attested": bridge.Attested, "Revoked": bridge.Revoked, "Sealed": bridge.Sealed,
-	"Roles": bridge.Roles, "Suspended": bridge.Suspended, "Links": bridge.Links, "Presence": bridge.Presence,
+	"Roles": bridge.Roles, "Suspended": bridge.Suspended, "Links": bridge.Links, "Presence": bridge.Presence, "WantAttest": bridge.WantAttest,
 }
 
 func TestEnvelopeVectors(t *testing.T) {

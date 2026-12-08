@@ -1,0 +1,574 @@
+{
+  "spec": "inkwell protocol",
+  "spec_version": "2.0.0-draft.11",
+  "generator": "docs/protocol/vectors/generate.go.txt (real codecs; proposed vectors use encoders written from spec.md)",
+  "vectors": [
+    {
+      "id": "aw-bridge-want",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "WantAttest (kind 18, webview → Go) : peer = le pair à interroger, payload = doc str16 (1–64), rien d'autre (Annexe A.1).",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011234313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c357056001c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "doc": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "peer": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV"
+      }
+    },
+    {
+      "id": "aw-bridge-want-doc-1",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Document d'un octet : la borne basse.",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011234313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c357056000164",
+      "verdict": "accept",
+      "expect": {
+        "doc": "d",
+        "peer": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV"
+      }
+    },
+    {
+      "id": "aw-bridge-want-doc-64",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Document de 64 octets : la borne haute.",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011234313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c357056004064646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464",
+      "verdict": "accept",
+      "expect": {
+        "doc": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "peer": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV"
+      }
+    },
+    {
+      "id": "aw-bridge-want-doc-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Document de 0 octet : refusé.",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011234313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570560000",
+      "verdict": "reject"
+    },
+    {
+      "id": "aw-bridge-want-doc-65",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Document de 65 octets : refusé.",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011234313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c35705600416464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464",
+      "verdict": "reject"
+    },
+    {
+      "id": "aw-bridge-want-no-payload",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Payload vide : refusé.",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011234313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c357056",
+      "verdict": "reject"
+    },
+    {
+      "id": "aw-bridge-want-truncated",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Longueur du document supérieure aux octets présents : refusé.",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011234313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c357056001c344e4d4e6e6b",
+      "verdict": "reject"
+    },
+    {
+      "id": "aw-bridge-want-trailing",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Un octet après le document : refusé.",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011234313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c357056001c344e4d4e6e6b4d684c386a5872644a396a616d53353850415664587500",
+      "verdict": "reject"
+    },
+    {
+      "id": "aw-bridge-want-no-peer",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Enveloppe sans pair (str8 de 0 octet) : refusée, le pair est celui qu'on interroge.",
+      "decoder": "bridge_want_attest",
+      "input_hex": "011200001c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject"
+    },
+    {
+      "id": "aw-carrier-doc",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "channels": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "description": "ATTEST_WANT sur le canal 0x04 : le corps est l'identifiant brut du document (28 octets), sans préfixe de longueur.",
+      "decoder": "attest_want_carrier",
+      "input_hex": "04344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "channel": 4,
+        "doc": "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "aw-carrier-doc-1",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "channels": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "description": "Document d'un octet : la borne basse.",
+      "decoder": "attest_want_carrier",
+      "input_hex": "0464",
+      "verdict": "accept",
+      "expect": {
+        "channel": 4,
+        "doc": "d"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "aw-carrier-doc-64",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "channels": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "description": "Document de 64 octets : la borne haute.",
+      "decoder": "attest_want_carrier",
+      "input_hex": "0464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464",
+      "verdict": "accept",
+      "expect": {
+        "channel": 4,
+        "doc": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "aw-carrier-doc-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "channels": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "description": "Corps vide (0 octet) : refusé, un document a 1 à 64 octets (§5.2).",
+      "decoder": "attest_want_carrier",
+      "input_hex": "04",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "aw-carrier-doc-65",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "channels": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "description": "Document de 65 octets : refusé.",
+      "decoder": "attest_want_carrier",
+      "input_hex": "046464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "aw-carrier-no-channel",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "channels": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "description": "Trame sans octet de canal : le mux la jette (§1.4.2).",
+      "decoder": "attest_want_carrier",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "aw-carrier-old-peer",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "channels": [
+          1,
+          2,
+          3
+        ]
+      },
+      "description": "Un pair sans le canal 0x04 : la trame est ignorée, ni refusée ni sanctionnée ; l'attente du demandeur finit à son expiration (§1.4.2).",
+      "decoder": "attest_want_carrier",
+      "input_hex": "04344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "ignore",
+      "expect": {
+        "dropped": "unknown channel"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "aw-sent-cap-64",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "history_ms": 60000,
+        "hold_ms": 30000,
+        "period_ms": 15000,
+        "sent_cap": 64,
+        "served_cap": 128
+      },
+      "description": "64 demandes émises par 15 s : la 65e attend, et repart une période après.",
+      "decoder": "attest_want_limits",
+      "verdict": "accept",
+      "scope": "transport",
+      "events": [
+        {
+          "at_ms": 0,
+          "expect": {
+            "deferred": 0,
+            "sent": 64
+          },
+          "n": 64,
+          "op": "want_out"
+        },
+        {
+          "at_ms": 50,
+          "expect": {
+            "deferred": 1,
+            "sent": 0
+          },
+          "n": 1,
+          "op": "want_out"
+        },
+        {
+          "at_ms": 15100,
+          "expect": {
+            "deferred": 0,
+            "sent": 1
+          },
+          "n": 1,
+          "op": "want_out"
+        }
+      ]
+    },
+    {
+      "id": "aw-served-cap-128",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "history_ms": 60000,
+        "hold_ms": 30000,
+        "period_ms": 15000,
+        "sent_cap": 64,
+        "served_cap": 128
+      },
+      "description": "128 demandes servies par 15 s : la 129e est ignorée, et la suivante une période après est servie.",
+      "decoder": "attest_want_limits",
+      "verdict": "accept",
+      "scope": "transport",
+      "events": [
+        {
+          "at_ms": 0,
+          "expect": {
+            "ignored": 0,
+            "served": 128
+          },
+          "n": 128,
+          "op": "want_in"
+        },
+        {
+          "at_ms": 20,
+          "expect": {
+            "ignored": 1,
+            "served": 0
+          },
+          "n": 1,
+          "op": "want_in"
+        },
+        {
+          "at_ms": 15100,
+          "expect": {
+            "ignored": 0,
+            "served": 1
+          },
+          "n": 1,
+          "op": "want_in"
+        }
+      ]
+    },
+    {
+      "id": "aw-served-twice-sent",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "history_ms": 60000,
+        "hold_ms": 30000,
+        "period_ms": 15000,
+        "sent_cap": 64,
+        "served_cap": 128
+      },
+      "description": "Un pair honnête dans sa borne n'est jamais ignoré : deux de ses périodes (2 × 64) tombent dans une période du serveur, servies = 2 × émises (§16.1) ; la 129e est ignorée.",
+      "decoder": "attest_want_limits",
+      "verdict": "accept",
+      "scope": "transport",
+      "events": [
+        {
+          "at_ms": 0,
+          "expect": {
+            "ignored": 0,
+            "served": 64
+          },
+          "n": 64,
+          "op": "want_in"
+        },
+        {
+          "at_ms": 10,
+          "expect": {
+            "ignored": 0,
+            "served": 64
+          },
+          "n": 64,
+          "op": "want_in"
+        },
+        {
+          "at_ms": 20,
+          "expect": {
+            "ignored": 1,
+            "served": 0
+          },
+          "n": 1,
+          "op": "want_in"
+        }
+      ]
+    },
+    {
+      "id": "aw-want-schedule",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "history_ms": 60000,
+        "hold_ms": 30000,
+        "period_ms": 15000,
+        "sent_cap": 64,
+        "served_cap": 128
+      },
+      "description": "Une modification non couverte : demande au dépôt en attente, puis toutes les 15 s, rien au-delà ; à 30 s, refus noté (règle H).",
+      "decoder": "attest_want_limits",
+      "verdict": "accept",
+      "scope": "transport",
+      "events": [
+        {
+          "at_ms": 0,
+          "doc": "d1",
+          "expect": [
+            "want"
+          ],
+          "op": "hold"
+        },
+        {
+          "at_ms": 14999,
+          "expect": [],
+          "op": "tick"
+        },
+        {
+          "at_ms": 15000,
+          "expect": [
+            "want"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 29999,
+          "expect": [],
+          "op": "tick"
+        },
+        {
+          "at_ms": 30000,
+          "expect": [
+            "expire",
+            "history_request"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 44999,
+          "expect": [],
+          "op": "tick"
+        },
+        {
+          "at_ms": 45000,
+          "expect": [],
+          "op": "tick"
+        }
+      ]
+    },
+    {
+      "id": "aw-history-request-repeats",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "history_ms": 60000,
+        "hold_ms": 30000,
+        "period_ms": 15000,
+        "sent_cap": 64,
+        "served_cap": 128
+      },
+      "description": "Refus noté : history-request aussitôt au pair qui avait livré, refaite toutes les 60 s sans réponse, arrêtée par la réponse (§5.5 règle H).",
+      "decoder": "attest_want_limits",
+      "verdict": "accept",
+      "scope": "transport",
+      "events": [
+        {
+          "at_ms": 0,
+          "doc": "d1",
+          "expect": [
+            "want"
+          ],
+          "op": "hold"
+        },
+        {
+          "at_ms": 15000,
+          "expect": [
+            "want"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 30000,
+          "expect": [
+            "expire",
+            "history_request"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 89999,
+          "expect": [],
+          "op": "tick"
+        },
+        {
+          "at_ms": 90000,
+          "expect": [
+            "history_request"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 95000,
+          "doc": "d1",
+          "expect": [],
+          "op": "history_answer"
+        },
+        {
+          "at_ms": 150000,
+          "expect": [],
+          "op": "tick"
+        }
+      ]
+    },
+    {
+      "id": "aw-history-request-once-per-60s",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "history_ms": 60000,
+        "hold_ms": 30000,
+        "period_ms": 15000,
+        "sent_cap": 64,
+        "served_cap": 128
+      },
+      "description": "Au plus une history-request par (pair, document) et par 60 s : un second refus du même couple moins de 60 s après la première demande attend, le refus noté restant jusqu'à la réponse.",
+      "decoder": "attest_want_limits",
+      "verdict": "accept",
+      "scope": "transport",
+      "events": [
+        {
+          "at_ms": 0,
+          "doc": "d1",
+          "expect": [
+            "want"
+          ],
+          "op": "hold"
+        },
+        {
+          "at_ms": 15000,
+          "expect": [
+            "want"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 30000,
+          "expect": [
+            "expire",
+            "history_request"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 30001,
+          "doc": "d1",
+          "expect": [
+            "want"
+          ],
+          "op": "hold"
+        },
+        {
+          "at_ms": 45001,
+          "expect": [
+            "want"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 60001,
+          "expect": [
+            "expire"
+          ],
+          "op": "tick"
+        },
+        {
+          "at_ms": 89999,
+          "expect": [],
+          "op": "tick"
+        },
+        {
+          "at_ms": 90000,
+          "expect": [
+            "history_request"
+          ],
+          "op": "tick"
+        }
+      ]
+    }
+  ]
+}
