@@ -2,6 +2,7 @@ import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import type { JoinRequest } from "../../bindings/github.com/oioio-space/inkwell/internal/app/models";
+import { workspace } from "../workspace/workspace.svelte";
 import { inviteRequests } from "./inviteRequests.svelte";
 import { notice } from "./notice.svelte";
 import ShareDialogTestHarness from "./ShareDialogTestHarness.svelte";
@@ -65,5 +66,18 @@ describe("share dialog feedback", () => {
     expect(root.textContent).not.toContain("refusée");
     expect(root.textContent).not.toContain("a expiré");
     expect(Session.Answer).toHaveBeenCalledOnce();
+  });
+  it("UX-S7-4b a person who cannot invite reads why once, not once per row", () => {
+    vi.spyOn(workspace, "inviteState", "get").mockReturnValue("nonAdmin");
+    const root = render(ShareDialogTestHarness, {});
+    flushSync();
+    const said = root.textContent?.split("Seul un admin peut inviter quelqu'un.").length ?? 0;
+    expect(said - 1).toBe(1);
+    expect(root.querySelector('[data-testid="nearby-visible"]')?.hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(root.querySelector('[data-testid="nearby-host"]')?.textContent).toContain(
+      "Visible à proximité",
+    );
   });
 });

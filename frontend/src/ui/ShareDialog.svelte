@@ -159,7 +159,7 @@ async function join(e: SubmitEvent) {
 
   <section data-el="share.nearby-host" class="boxed card nearby-host" data-testid="nearby-host">
     <label class="row">
-      <span>{workspace.mayInvite ? t("share.visible") : t("share.host.adminOnly")}</span>
+      <span>{t("share.visible")}</span>
       <input data-el="share.nearby-visible" type="checkbox" class="check" checked={nearbyVisible} disabled={!workspace.mayInvite || !visibilityLoaded} data-testid="nearby-visible" onchange={toggleNearby} />
     </label>
     {#if nearbyVisible && visibleUntil}<p class="note in-card">{t("share.visible.until", { time: new Date(visibleUntil).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}</p>{/if}

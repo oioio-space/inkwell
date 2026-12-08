@@ -101,7 +101,7 @@ Host (host card of the same dialog, and the question banner).
 
 | State | Shows | Event → next |
 |---|---|---|
-| H0 hidden | switch « Visible à proximité pendant 10 minutes », off (admin only; others: `share.host.adminOnly`) | on → H1 |
+| H0 hidden | switch « Visible à proximité pendant 10 minutes », off (admin only; others see it disabled, the reason `share.host.adminOnly` being said once, in the invitation row above) | on → H1 |
 | H1 visible(until) | switch on, `share.visible.until` | requests event with n ≥ 1 → H2; window ends → H0; off → H0 |
 | H2 pending(id, name, words) | per request: `share.request.who`, `share.request.compare`, the four words (numbered), « Refuser » « Lecture seule » « Accepter (écriture) » — none focused or styled suggested | refuse → H3(refuse); reader → H3(reader); writer → H3(writer); request leaves the snapshot → H1 |
 | H3 answering | buttons disabled | ok → toast (`share.request.accepted` / `share.request.declined`) and H1; `request-gone` → `share.request.gone`, row removed, H1 |

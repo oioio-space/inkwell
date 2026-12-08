@@ -192,6 +192,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
 - worktree `inkwell-COH1a3` (slice a3, gate drafted, waits for OP1) → COH1a
+- run 47947899406 (`main`, `714085d`, `ci-e2e-2` WebKit red: UX-S7-4 found the admin-only reason twice, once in the new « Visible à proximité » row) → PQ1d2c4b (fixed in the next commit: the reason is said once)
 - run 45601671496 (`main`, `4147534`, `ci-e2e` WebKit red: the palette's warm open over budget on the runner) and worktree `inkwell-ci-fix2` (its diagnosis) → PAL1
 - `agent-a8b133d4e69426085` (branch `worktree-agent-a8b133d4e69426085`, uncommitted since 2026-11-13: presence, roster colours) → PR1 (its code)
 - `fix-main-ci` (local), `fix-flaky`, `fix-sav03-join3` (former `origin` work) → E2E1 (take up or delete in E2E1)
