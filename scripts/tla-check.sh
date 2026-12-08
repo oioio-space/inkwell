@@ -104,7 +104,7 @@ run() {
     local assigned
     # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
     case "$name" in
-      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*|NI2a*|NoSilentLoss*) assigned=1/3 ;;
+      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*|NI2a*|NI2b*|NoSilentLoss*) assigned=1/3 ;;
       SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|FileDocs*) assigned=2/3 ;;
       SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;

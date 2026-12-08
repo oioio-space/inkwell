@@ -3269,6 +3269,11 @@
       "id": "0fb22bf641b37131fcc53b1c8be7b2b0b8c87f6946738d81297baa670d8b3a41",
       "reason": "scripts/tla-check.sh: block NI2b registers 15 new TLC runs named NoSilentLoss* (one sound run, eleven mutants, three witnesses, each caught by its named property) on shard 1/3, and two runs on the InboundLifecycle module named NI2bInboundAck and NI2bPauseStopsReading, outside PU1c's '^InboundLifecycle' selector, whose frozen check counts exactly sixteen verdicts (rerun green after the rename); no existing run, property or bound removed or loosened (the existing InboundLifecycle configs gain constants that keep their behaviour: MaxRestarts = 0, HeadWin = Win = 2, ConnMargin = 0); block NI2b step 1",
       "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
+    },
+    {
+      "id": "0f48122198ee01ffb1881ade50d6a4951dbfa9f67e3b0384b5233a668823273c",
+      "reason": "scripts/tla-check.sh: gate dependency changed: the shard table gains NI2b* on shard 1/3, next to NoSilentLoss*; 19a1931 renamed InboundLifecycleAck and InboundLifecyclePauseStopsReading to NI2bInboundAck and NI2bPauseStopsReading without a shard, so every TLA_SHARD listing failed. No run, model or count changes; PU1c's 16 ^InboundLifecycle lines are untouched.",
+      "decision": "docs/plans/2026-12-08-ni2b-inbound-pause.md"
     }
   ]
 }
