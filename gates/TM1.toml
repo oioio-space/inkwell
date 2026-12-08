@@ -1,0 +1,251 @@
+# Frozen acceptance for TM1 (light, tooling; W106, the owner's request of 2026-12-08; plan
+# docs/plans/2026-12-08-tm1-time-metrics.md): measure where the time goes, automatically, without slowing the work.
+#
+# Red today for the right reason: scripts/metrics.py, scripts/metrics-lib.sh, the `metrics` mise task and the two test
+# files do not exist (lint:env, lint:claude-md and pregate are regression guards and pass today).
+#
+# The interface the criteria fix (the implementation follows it, the tests prove it):
+# - Store: ${INKWELL_METRICS_DIR:-${XDG_STATE_HOME:-~/.local/state}/inkwell/metrics}; events in events.jsonl there,
+#   one JSON object per line with `ts` (epoch seconds) and `kind`: "heavy" (wait_s, run_s, exit, exclusive),
+#   "push" (phase start|end, outcome, failing_task), "done" (block, step, phase start|end, outcome).
+# - scripts/metrics-lib.sh: bash function `metrics_event <kind> [key=value...]` (builtins only, no fork, always returns 0,
+#   a write failure is swallowed); scripts/heavy.sh and scripts/qpush.sh source it; scripts/block_done.py calls the
+#   Python emit of scripts/metrics.py. The data of events.jsonl is metadata only.
+# - scripts/metrics.py: `collect` (every collector, incremental, idempotent) and `--report [--json] [--since D]
+#   [--block ID]`; `mise run metrics -- ...` runs it. Collectors: claude (transcripts and subagent files), git, gates
+#   (gates/<lot>.json), github (a recorded `gh` JSON in tests), executors (Codex rollout JSONL under ~/.codex/sessions, opencode.db sessions, `orca orchestration worker-list --json`), events.
+# - JSON report: top-level keys flow, waiting, rework, cost, proof_cost, unattributed_s, sources ({collector: records});
+#   a distribution is a dict with p50 and p90 (never one score).
+# - Text report: one section per line-start heading Flow, Waiting, Rework, Cost, Proof cost.
+# - INKWELL_METRICS_DIR is declared in .env.reference (lint:env).
+#
+# Defect classes (method v2 rule 16, cheapest layer): a wrong figure from a collector (fixture unit tests), a double
+# count (idempotence), a leaked secret or prompt (metadata-only test on a planted fixture, then gitleaks on the real
+# store), a hook that changes or slows a command (behaviour run of heavy.sh with an unwritable store, in-process timing),
+# a report too slow or malformed on the real data (cap, schema).
+# Caps: 120 + 180 + 180 + 60 + 90 + 30 + 180 + 120 + 30 + 60 + 60 + 300 + 30 = 1440 s <= 1500 s (rule G-1). No nested gate.
+raw_results = ["gates/TM1/*", "docs/plans/2026-12-08-tm1-time-metrics.md"]
+max_minutes = 25
+
+[[criteria]]
+# Collectors, store and report on small fixtures. Named tests, each run and passed (bounded: pure parsing, < 10 s).
+id = "unit-collectors"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import re, subprocess, sys
+want = ["test_transcript_tool_call_duration_from_use_to_result",
+        "test_transcript_subagent_model_effort_duration_tokens",
+        "test_transcript_user_message_times",
+        "test_git_block_id_from_commit_subject",
+        "test_gate_json_per_criterion_duration_and_verdict",
+        "test_github_runs_from_recorded_json",
+        "test_codex_rollout_session_model_times_and_quota_outcome",
+        "test_orca_worker_list_fixture_states",
+        "test_opencode_db_sessions_cost_tokens",
+        "test_collect_twice_is_idempotent",
+        "test_store_holds_metadata_only",
+        "test_unattributed_time_is_reported_as_unattributed",
+        "test_report_has_the_five_sections_as_distributions",
+        "test_report_json_since_and_block_filters"]
+p = subprocess.run(["./scripts/heavy.sh", "python3", "-m", "unittest", "-v", "scripts/metrics_test.py"],
+                   capture_output=True, text=True)
+out = p.stdout + p.stderr
+if p.returncode:
+    sys.exit(f"unittest exit {p.returncode}:\n{out[-3000:]}")
+missing = [t for t in want if not re.search(rf"^{t} \(.*\) \.\.\. ok$", out, re.M)]
+sys.exit(f"named tests absent or not ok: {missing}" if missing else 0)
+PY'''
+
+[[criteria]]
+# Event hooks of the three scripts, with stubs (no real push, no real done): events carry the fields of the interface
+# above; an unwritable store changes neither exit code nor stdout of the wrapped command; the Python emit adds < 5 ms
+# median over 50 calls; qpush starts `metrics.py collect` detached after the push attempt (a fake collect that sleeps:
+# qpush returns before it ends, with its exit code unchanged).
+id = "unit-hooks"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import re, subprocess, sys
+want = ["test_heavy_event_records_wait_run_and_exit_code",
+        "test_heavy_exclusive_wait_is_recorded",
+        "test_qpush_event_records_attempt_outcome_and_failing_task",
+        "test_block_done_step_events",
+        "test_qpush_starts_detached_collect_without_waiting",
+        "test_unwritable_store_changes_neither_exit_code_nor_output",
+        "test_python_emit_median_under_5ms_over_50_calls"]
+p = subprocess.run(["./scripts/heavy.sh", "python3", "-m", "unittest", "-v", "scripts/metrics_hooks_test.py"],
+                   capture_output=True, text=True)
+out = p.stdout + p.stderr
+if p.returncode:
+    sys.exit(f"unittest exit {p.returncode}:\n{out[-3000:]}")
+missing = [t for t in want if not re.search(rf"^{t} \(.*\) \.\.\. ok$", out, re.M)]
+sys.exit(f"named tests absent or not ok: {missing}" if missing else 0)
+PY'''
+
+[[criteria]]
+# The real scripts/heavy.sh, independent of the unit tests: with the store unwritable (a read-only parent, then a path
+# under a regular file) the command's exit code (7) and stdout ("hello") are exactly those of the bare command; with a
+# writable store one heavy event is appended carrying the exit code and the wait and run times.
+id = "heavy-unwritable-store"
+command = '''timeout -k 10 180 bash -c 'set -euo pipefail
+ev=.task/TM1; [ -d "$ev/ro" ] && chmod 755 "$ev/ro"; rm -rf "$ev"; mkdir -p "$ev/ro" "$ev/ok"
+: > "$ev/file"; chmod 555 "$ev/ro"
+trap "chmod 755 $ev/ro" EXIT
+for store in "$PWD/$ev/ro/store" "$PWD/$ev/file/store"; do
+  rc=0; out=$(INKWELL_METRICS_DIR="$store" ./scripts/heavy.sh sh -c "echo hello; exit 7" 2>/dev/null) || rc=$?
+  [ "$rc" = 7 ] && [ "$out" = hello ] || { echo "store $store: exit $rc, stdout [$out]"; exit 1; }
+done
+rc=0; INKWELL_METRICS_DIR="$PWD/$ev/ok" ./scripts/heavy.sh sh -c "exit 3" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 3 ] || { echo "writable store: exit $rc, want 3"; exit 1; }
+python3 -I - "$ev/ok/events.jsonl" <<"PY"
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+h = [r for r in rows if r.get("kind") == "heavy"]
+ok = len(h) == 1 and h[0].get("exit") == 3 and all(isinstance(h[0].get(k), (int, float)) for k in ("ts", "wait_s", "run_s"))
+sys.exit(0 if ok else f"heavy event wrong: {rows}")
+PY'
+'''
+
+[[criteria]]
+# The shell hook's own cost, in process (the real heavy.sh run is too noisy for 5 ms): median of 50 metrics_event calls
+# under 5 ms with the store writable and with it unwritable (the swallowed-failure path), and every call returns 0
+# under `set -e`.
+id = "hook-overhead"
+command = '''timeout -k 10 60 bash -c 'set -euo pipefail
+export LC_ALL=C
+ev=.task/TM1; [ -d "$ev/ro2" ] && chmod 755 "$ev/ro2"; rm -rf "$ev/ro2" "$ev/ok2"; mkdir -p "$ev/ro2" "$ev/ok2"; chmod 555 "$ev/ro2"
+trap "chmod 755 $ev/ro2" EXIT
+source scripts/metrics-lib.sh
+for store in "$PWD/$ev/ok2" "$PWD/$ev/ro2/store"; do
+  export INKWELL_METRICS_DIR=$store
+  ts=()
+  for i in $(seq 50); do
+    s=${EPOCHREALTIME/./}; metrics_event probe n=$i; e=${EPOCHREALTIME/./}; ts+=($((e - s)))
+  done
+  med=$(printf "%s\n" "${ts[@]}" | sort -n | sed -n 25p)
+  echo "store $store: median ${med} us"
+  [ "$med" -lt 5000 ] || { echo "median ${med} us >= 5000 us"; exit 1; }
+done'
+'''
+
+[[criteria]]
+# First collection on this machine's real data into a fresh store (1.7 GB, 767 transcript files, 476k lines; measured
+# 2026-12-08: a plain streaming read 1.7 s warm, one json.loads per line 6.2 s; the cap is that x 3 plus git, 106 gate
+# reports, opencode.db, Codex rollouts and `gh run list`, rounded up).
+id = "collect-first"
+command = '''timeout -k 10 90 bash -c 'set -euo pipefail
+rm -rf .task/TM1real; mkdir -p .task/TM1real
+INKWELL_METRICS_DIR="$PWD/.task/TM1real" mise run metrics -- collect'
+'''
+
+[[criteria]]
+# Incrementality on real data: the same collection on the same store (offsets and ids remembered) takes under 30 s and
+# the store's files do not grow by more than what was written meanwhile (this session's own transcripts): its size is
+# within 5 % of the first run's.
+id = "collect-incremental"
+command = '''timeout -k 10 30 bash -c 'set -euo pipefail
+before=$(du -sb .task/TM1real | cut -f1)
+INKWELL_METRICS_DIR="$PWD/.task/TM1real" mise run metrics -- collect
+after=$(du -sb .task/TM1real | cut -f1)
+[ "$after" -le $((before + before / 20)) ] || { echo "store grew from $before to $after bytes on a second collect"; exit 1; }'
+'''
+
+[[criteria]]
+# The report on the store of collect-first, each form within 20 s: the text sections, then the JSON schema (the five sections,
+# unattributed time, per-collector counts with claude, git and gates non-empty, a p50/p90 distribution under flow),
+# then the filters.
+id = "report-real"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import json, os, re, subprocess, sys, time
+
+def run(*args):
+    t = time.monotonic()
+    env = {**os.environ, "INKWELL_METRICS_DIR": os.path.abspath(".task/TM1real")}
+    p = subprocess.run(["mise", "run", "metrics", "--", *args], capture_output=True, text=True, timeout=20, env=env)
+    if p.returncode:
+        sys.exit(f"metrics {' '.join(args)}: exit {p.returncode}\n{(p.stdout + p.stderr)[-1500:]}")
+    return p.stdout
+
+def has_distribution(x):
+    if isinstance(x, dict):
+        return {"p50", "p90"} <= x.keys() or any(has_distribution(v) for v in x.values())
+    return isinstance(x, list) and any(has_distribution(v) for v in x)
+
+text = run("--report")
+absent = [h for h in ("Flow", "Waiting", "Rework", "Cost", "Proof cost") if not re.search(rf"^{h}\b", text, re.M)]
+if absent:
+    sys.exit(f"report sections absent: {absent}")
+doc = json.loads(run("--report", "--json"))
+keys = {"flow", "waiting", "rework", "cost", "proof_cost", "unattributed_s", "sources"}
+if keys - doc.keys():
+    sys.exit(f"json keys absent: {sorted(keys - doc.keys())}")
+if not isinstance(doc["unattributed_s"], (int, float)) or doc["unattributed_s"] < 0:
+    sys.exit("unattributed_s is not a non-negative number")
+empty = [c for c in ("claude", "git", "gates") if not doc["sources"].get(c)]
+if empty:
+    sys.exit(f"collectors with no record on real data: {empty}")
+if not has_distribution(doc["flow"]):
+    sys.exit("flow holds no p50/p90 distribution")
+for args in (("--report", "--json", "--since", "2026-12-01"), ("--report", "--json", "--block", "TM1")):
+    json.loads(run(*args))
+PY'''
+
+[[criteria]]
+# Metadata only, on the real store of collect-first as well: gitleaks finds nothing in it (the planted-secret case is in the unit tests).
+id = "store-no-secret"
+command = '''timeout -k 10 120 bash -c 'set -euo pipefail
+store=.task/TM1real
+[ -s "$store/events.jsonl" ] || [ -n "$(ls -A "$store" 2>/dev/null)" ] || { echo "store $store is empty: nothing was collected"; exit 1; }
+mise x -- gitleaks dir --no-banner --redact "$store"'
+'''
+
+[[criteria]]
+# Wiring: qpush.sh starts the collection detached, the mise task exists, the two test files run in test:py (and so in ci), INKWELL_METRICS_DIR is declared.
+id = "wiring"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import re, sys
+from pathlib import Path
+mise = Path("mise.toml").read_text()
+bad = []
+q = Path("scripts/qpush.sh").read_text()
+if "metrics.py collect" not in q or not re.search(r"setsid|nohup", q):
+    bad.append("qpush.sh starting `metrics.py collect` detached (setsid/nohup)")
+if not re.search(r'^\[tasks\.metrics\]', mise, re.M):
+    bad.append("mise task `metrics`")
+for f in ("scripts/metrics_test.py", "scripts/metrics_hooks_test.py"):
+    if f not in mise:
+        bad.append(f"{f} not in test:py")
+if not re.search(r"^INKWELL_METRICS_DIR=", Path(".env.reference").read_text(), re.M):
+    bad.append("INKWELL_METRICS_DIR in .env.reference")
+for f in ("scripts/metrics.py", "scripts/metrics-lib.sh"):
+    if not Path(f).is_file():
+        bad.append(f"{f} missing")
+sys.exit(f"TM1 wiring absent: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint-env"
+command = '''timeout -k 10 60 mise run lint:env'''
+
+[[criteria]]
+# CLAUDE.md is not meant to be touched by TM1; this proves it stays coherent either way.
+id = "lint-claude-md"
+command = '''timeout -k 10 60 mise run lint:claude-md'''
+
+[[criteria]]
+# 52 s measured at rest on 2026-12-08, before the code (it lints the new files too): the cap leaves room.
+id = "pregate"
+command = '''timeout -k 10 300 mise run pregate'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/TM1/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("TM1 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("TM1 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"TM1 /simplify review lacks {h}")
+PY'''
