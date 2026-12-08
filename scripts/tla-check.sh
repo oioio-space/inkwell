@@ -2,7 +2,8 @@
 # P-TLA (ADR 0034 step 3, docs/protocol/tla/README.md): fetch the pinned TLA+ tools
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
-# ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode).
+# ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode,
+# LinkEligibility).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -597,6 +598,34 @@ PQWitnessKeyReset NoKeyReset
 PQWitnessAbort NoAbort
 PQWitnessBadKey NoBadKey
 PQWitnessStallCut NoStallCut
+MUTANTS
+# LinkEligibility (README "LinkEligibility", block PQ1d2c5, spec §8.8.3 rule 3, §8.9.2): a scoped stream runs only on a
+# connection whose own proven key is the key now expected for the peer; host side, joiner side (pre-pin), both.
+run IV1PQLinkHost LinkEligibilityHost.cfg LinkEligibility sound
+run IV1PQLinkJoiner LinkEligibilityJoiner.cfg LinkEligibility sound
+run IV1PQLinkWide LinkEligibilityWide.cfg LinkEligibility safety
+run IV1PQLinkRebind LinkEligibilityRebind.cfg LinkEligibility safety
+# LinkEligibility mutants (M1-M5 of the plan, M6-M7 liveness, M8 held stream, M9 split re-judgement, M15 relay server,
+# M17 one link of two re-judged) and witnesses: each caught by the property named.
+while read -r m prop; do
+  run "IV1PQLink$m" "mutants/LinkEligibility$m.cfg" mutants/LinkEligibilityMutants mutant "$prop"
+done <<'MUTANTS'
+RetainVerdict StreamBound
+RelayProofReuse HolderExpected
+StreamBeforeCompare StreamBound
+SkipProofOnReconnect HolderExpected
+PeerIdOnly StreamBound
+NoRetrigger HonestServed
+ReproveNoClose JoinerServed
+HeldUnchecked StreamBound
+SplitRejudge DeliveredBound
+RelayServerProven StreamBound
+RejudgeOneLink StreamBound
+WitnessStale NoStale
+WitnessKept NoKept
+WitnessShut NoShut
+WitnessRefusable NoRefusable
+WitnessTwoLinks NoTwoLinks
 MUTANTS
 # InvitationCode (README "InvitationCode", block PQ1e, spec §8.4): the invitation by code, v2. The ticket reaches only
 # the joiner whose X-Wing key the host sealed it to, bound to that exchange; nothing after an Abort; nothing to another

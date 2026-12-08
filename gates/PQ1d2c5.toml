@@ -1,0 +1,403 @@
+# DRAFT (not frozen; the integrator reviews and freezes). Frozen acceptance for PQ1d2c5 « a scoped stream runs only on a
+# link proven under the key now expected »: a connection opened before the peer's key is expected (a stranger at the
+# host, the nearby probe's connection before the joiner pins the host) is judged again when the expectation appears or
+# changes. The node owns the expectations (Node.Expect, under lpMu): the change, the close of every proven connection of
+# that identity whose own proven key the new expectation refuses, and every per-stream gate (outbound, inbound, held then
+# served) are one step; a connection whose proven key matches is kept (its proof binds its RFC 9266 exporter) and is
+# offered what the peer's new status allows; a proof never stands for another connection (reconnection, circuit, direct
+# upgrade); a relay-server connection carries no scoped stream; re-judgement closes are counted apart from key refusals;
+# the link probe passes the key comparison, not the member condition. Written before implementation. Complete tier
+# (trust, bytes and streams from Byzantine peers, writes on several devices: closed list of docs/engineering-principles.md
+# § 0).
+# Plan: docs/plans/2026-12-07-pq1d2c-switch.md « PQ1d2c5 »; spec, vectors, tests and mutants, timings:
+# docs/plans/drafts/pq1d2c5/ (spec.md rules R-E1..R-E6, vectors.md, tests-and-mutants.md, gate-timings.md); model:
+# docs/protocol/tla/LinkEligibility.tla (README « LinkEligibility »); decisions: docs/autonomous-decisions.md (2026-12-07,
+# PQ1d2c5 rows). Closes the PQ1d2b residual « a connection made before a pinned join is not re-proven » [PQ1d2c].
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class):
+# - event orders (the residual itself, R-E1..R-E6): TLA+ LinkEligibility, 4 sound runs, 11 mutants (M1-M9, M15, M17),
+#   5 witnesses, each mutant caught by its named property; plus IV1PQAsk and IV1PQRedeem, which assume what this model
+#   proves;
+# - the one key comparison (rule 3): vectors link_scope (20 scripts, protocol/vectors/linkproof.json), a reference
+#   automaton written from the proposed §8.8.10 (TestLinkScopeVectors) and the conformance runner; TestExpectAdmits;
+# - the implementation against the reference: a rapid state machine (TestLinkScopeModel) and the same 20 scripts on
+#   real loopback nodes (TestLinkScopeVectorsOnNodes); the impostor is a node with P's Ed25519 seed and its own ML-DSA key;
+# - atomicity of the change (R-E3 « same step »): TestRejudgeAtomicWithGates with a hook, -race;
+# - real network (PC1b: the block touches device arrival): netsim 1 2 5 with a link-scope readout (environment hypotheses
+#   only: on an honest network nothing is refused or closed for its key, every connection that carried a scoped stream
+#   is proven under the bound key, no extra dial after the pin); the readout's source of truth is the per-peer
+#   transport.Link counters carried by the Links notification (TestLinksNotificationCarriesLinkScope), and the gate
+#   recomputes every figure from the raw link entries the readout copies.
+# Every named Go test must report `pass` in `go test -json` (an absent or skipped test is a failure, never a vacuous
+# green); every go test runner also requires exit code 0.
+#
+# Added at the gate draft (to review with it), beyond drafts/pq1d2c5/tests-and-mutants.md: TestRejudgeCloseCountedApart
+# and TestLinkProbeNeedsKeyNotMembership (the two decided open points, which had no test), mutants M10-M15 (one per named
+# test that had none: counters, probe x2, key rotation, both expectations, relay server). Added at review round 1
+# (2026-12-08, tests-and-mutants.md §7): model slot rs and mutant M15 (R-E6), config Rebind, mutant M17 and vector A8
+# (two proven links, one key), witness Refusable (S3's pre-state), vector A9 (the probe), TestNilProvenKeyNeverBound and
+# M16 (a proven connection with no key is never bound), TestLinksNotificationCarriesLinkScope (the netsim readout), the
+# exact count of TLC verdicts, rapid's completed checks.
+#
+# Red today, for the right reasons: drafts/pq1d2c5/gate-timings.md « Red run ».
+#
+# Caps (rule G-1), measured on main 2026-12-08 (drafts/pq1d2c5/gate-timings.md): lint 120 + pregate 90 + tla (240 + 10)
+# + vectors 150 + go-named 300 + link-scope-model 180 + go-mutants 480 + regression (300 + 120) + netsim (160 + 540 + 10)
+# = 2700 s = 45 min <= 45 (gate.py's own sum). Caps are ceilings; the measured or estimated total is about 23 min.
+raw_results = ["gates/PQ1d2c5/*", "docs/plans/2026-12-07-pq1d2c-switch.md", "docs/plans/drafts/pq1d2c5/*",
+               "docs/autonomous-decisions.md", "gates/guard-overrides.json"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 120 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, catalogues, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The model of the block, without the verdict cache: the 4 sound runs hold (Host, Joiner with liveness; Wide, Rebind:
+# invariants; S1 StreamBound, S2 HolderExpected, S3 DeliveredBound, L1 HonestServed, L2 JoinerServed), every mutant
+# (M1-M9, M15 relay server, M17 one link of two) and witness (Stale, Kept, Shut, Refusable: S3's pre-state, TwoLinks:
+# vector A8 in Wide) is caught by the property named (tla-check.sh checks the name in TLC's « Invariant|Temporal property
+# X is violated »); then the invitation runs that assume it. The verdict lines must be exactly the 22 listed (each
+# present, none twice, no other ✓ or ✗ line), so that a selector matching nothing, or a run added or lost, is never a
+# green.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/PQ1d2c5
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^IV1PQ(Link[A-Za-z]+|Ask|Redeem)$' timeout -k 10 240 ./scripts/tla-check.sh 2>&1 | tee gates/PQ1d2c5/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import sys
+log = open("gates/PQ1d2c5/tla.log").read()
+want = [f"✓ IV1PQ{n}: no error (exhaustive, liveness checked)" for n in ("LinkHost", "LinkJoiner", "Redeem", "Ask")]
+want += [f"✓ IV1PQLink{n}: no error (exhaustive, invariants)" for n in ("Wide", "Rebind")]
+for m, p in (("RetainVerdict", "StreamBound"), ("RelayProofReuse", "HolderExpected"), ("StreamBeforeCompare", "StreamBound"),
+             ("SkipProofOnReconnect", "HolderExpected"), ("PeerIdOnly", "StreamBound"), ("NoRetrigger", "HonestServed"),
+             ("ReproveNoClose", "JoinerServed"), ("HeldUnchecked", "StreamBound"), ("SplitRejudge", "DeliveredBound"),
+             ("RelayServerProven", "StreamBound"), ("RejudgeOneLink", "StreamBound"),
+             ("WitnessStale", "NoStale"), ("WitnessKept", "NoKept"), ("WitnessShut", "NoShut"),
+             ("WitnessRefusable", "NoRefusable"), ("WitnessTwoLinks", "NoTwoLinks")):
+    want.append(f"✓ IV1PQLink{m}: violation detected ({p})")
+got = [l for l in log.splitlines() if l.startswith(("✓ ", "✗ "))]
+bad = [] if len(want) == 22 else [f"{len(want)} verdicts listed, want 22"]
+bad += [f"missing {w!r}" for w in want if w not in got]
+bad += [f"{got.count(w)} times {w!r}" for w in want if got.count(w) > 1]
+bad += [f"unexpected {l!r}" for l in got if l not in want]
+bad += [] if len(got) == 22 else [f"{len(got)} verdict lines, want 22"]
+sys.exit(f"PQ1d2c5 tla: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The link_scope vectors (vectors.md §3-4: A1-A9, R1-R10, R1b), proposed, scope transport, enforced at step 3, appended
+# to protocol/vectors/linkproof.json whose 17 link_proof+verify cases stay byte for byte those PQ1f1b froze; the
+# generator reproduces the committed corpus; the independent reference automaton (TestLinkScopeVectors, written from
+# the proposed §8.8.10) and the conformance runner (TestCorpus, no « future: ») pass every script; the one comparison
+# of rule 3 (bound, pin, both, none; a nil key admitted by none of them, B4) is TestExpectAdmits.
+id = "vectors"
+command = '''set -eu
+mkdir -p gates/PQ1d2c5
+timeout -k 10 150 python3 -I - <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+bad = []
+vs = json.load(open("protocol/vectors/linkproof.json"))["vectors"]
+old = [v for v in vs if v.get("decoder") == "link_proof+verify"]
+canon = "\n".join(json.dumps({k: x for k, x in v.items() if k != "enforce"}, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")) for v in old)
+if len(old) != 17 or hashlib.sha256(canon.encode()).hexdigest() != "43d4248fe83f9c295524696375d6f5c65cb024b38745a798f082d8bb17610698":
+    bad.append("the 17 link proof vectors of PQ1f1b changed")
+ids = ["ls-existing-key-dial", "ls-admitted-while-connected", "ls-pre-pin-host-kept", "ls-held-served-after-proof",
+       "ls-reconnect-proves", "ls-both-expectations", "ls-readmitted-other-key", "ls-pre-pin-impostor",
+       "ls-stranger-then-admitted-impostor", "ls-circuit-own-key", "ls-stale-proof-held", "ls-reconnect-no-inherit",
+       "ls-peerid-not-enough", "ls-admission-owes-opening", "ls-pre-pin-no-redial-needed", "ls-rebind-closes",
+       "ls-relay-server-carries-nothing", "ls-pin-conflicts-bound", "ls-two-links-same-key", "ls-probe-key-not-membership"]
+scope = {v["id"]: v for v in vs if v.get("decoder") == "link_scope"}
+if sorted(scope) != sorted(ids):
+    bad.append(f"link_scope ids {sorted(scope)}, want {sorted(ids)}")
+for v in scope.values():
+    if (v.get("status"), v.get("scope"), v.get("enforce")) != ("proposed", "transport", "step-3"):
+        bad.append(f"{v['id']}: {v.get('status')}/{v.get('scope')}/{v.get('enforce')}")
+names = ["TestLinkScopeVectors", "TestGenerateMatchesCommittedCorpus", "TestCorpus", "TestExpectAdmits"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+r = subprocess.run([str(heavy), "go", "test", "-json", "-count=1", "-timeout=140s", "-run", "^(" + "|".join(names) + ")$",
+                    "./cmd/vectors/", "./conformance/", "./linkproof/"], cwd="protocol", capture_output=True, text=True)
+pathlib.Path("gates/PQ1d2c5/vectors.json").write_text(r.stdout)
+ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+passed = {e["Test"] for e in ev if e.get("Action") == "pass" and "Test" in e}
+bad += [f"{t} did not pass" for t in names if t not in passed]
+for i in ids:
+    bad += [f"{t} did not pass" for t in (f"TestLinkScopeVectors/{i}", f"TestCorpus/linkproof.json/{i}") if t not in passed]
+future = sorted({e["Test"] for e in ev if e.get("Action") == "output" and "future:" in e.get("Output", "")
+                 and e.get("Test", "").startswith("TestCorpus/linkproof.json/")})
+if future:
+    bad.append(f"TestCorpus does not require {future}")
+if r.returncode != 0:
+    bad.append(f"go test exited {r.returncode}: " + r.stderr[-1500:])
+sys.exit(f"PQ1d2c5 vectors: {bad[:25]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named tests (drafts/pq1d2c5/tests-and-mutants.md §2, rule of each in brackets), race detector, twice; real
+# loopback libp2p in internal/transport/p2p, the joiner's real path in internal/app:
+#   TestExistingKeyDialChecksBoundKey (R-E1)        TestAdmittedWhileConnectedGetsSession (R-E3 keep, R-E4)
+#   TestAdmissionClosesStrangerTimeImpostor (R-E3)  TestCircuitProvesItsOwnKey (R-E1, R-E5)
+#   TestRelayServerConnCarriesNoScopedStream (R-E6) TestReconnectProvesAgain (R-E5)
+#   TestHeldStreamJudgedWhenServed (R-E2)           TestRejudgeAtomicWithGates (R-E3 same step, R-E2 at serve time)
+#   TestRebindClosesOldKeyLink (R-E3, rotation)     TestPinConflictingBoundClosesLink (rule 3, both expectations)
+#   TestRejudgeCloseCountedApart (decision: rejudge_closed counted, scoped_refused_key not, and the converse)
+#   TestLinkProbeNeedsKeyNotMembership (decision: a stranger's probe on a proven link runs, one on a link whose key
+#     the expectation refuses does not)
+#   TestNilProvenKeyNeverBound (R-E1, B4: a connection whose proof settled verified with no stored key carries no scoped
+#     stream, lobby with no expectation nor project to a member, inbound, held or outbound)
+#   TestLinkScopeVectorsOnNodes (every link_scope script on real nodes; each script a subtest named by its id)
+#   internal/app: TestPrePinLinkToImpostorClosedAtPin (R-E3, R-E1: the secret never reaches the impostor),
+#                 TestPrePinLinkToHostKeptWithoutRedial (R-E3 keep: no new dial, the Redeem on the existing connection)
+#   internal/bridge: TestLinksNotificationCarriesLinkScope (the netsim readout: each link-scope counter of a PeerLink,
+#                 distinct values, reaches the same-named field of the wire entry, one for one)
+id = "go-named"
+command = '''timeout -k 10 300 python3 -I - <<'PY'
+import json, subprocess, sys
+ids = ["ls-existing-key-dial", "ls-admitted-while-connected", "ls-pre-pin-host-kept", "ls-held-served-after-proof",
+       "ls-reconnect-proves", "ls-both-expectations", "ls-readmitted-other-key", "ls-pre-pin-impostor",
+       "ls-stranger-then-admitted-impostor", "ls-circuit-own-key", "ls-stale-proof-held", "ls-reconnect-no-inherit",
+       "ls-peerid-not-enough", "ls-admission-owes-opening", "ls-pre-pin-no-redial-needed", "ls-rebind-closes",
+       "ls-relay-server-carries-nothing", "ls-pin-conflicts-bound", "ls-two-links-same-key", "ls-probe-key-not-membership"]
+runs = [("./internal/transport/p2p", ["TestExistingKeyDialChecksBoundKey", "TestAdmittedWhileConnectedGetsSession",
+                                      "TestAdmissionClosesStrangerTimeImpostor", "TestCircuitProvesItsOwnKey",
+                                      "TestRelayServerConnCarriesNoScopedStream", "TestReconnectProvesAgain",
+                                      "TestHeldStreamJudgedWhenServed", "TestRejudgeAtomicWithGates",
+                                      "TestRebindClosesOldKeyLink", "TestPinConflictingBoundClosesLink",
+                                      "TestRejudgeCloseCountedApart", "TestLinkProbeNeedsKeyNotMembership",
+                                      "TestNilProvenKeyNeverBound", "TestLinkScopeVectorsOnNodes"], 140),
+        ("./internal/app", ["TestPrePinLinkToImpostorClosedAtPin", "TestPrePinLinkToHostKeptWithoutRedial"], 100),
+        ("./internal/bridge", ["TestLinksNotificationCarriesLinkScope"], 40)]
+bad = []
+for pkg, tests, cap in runs:
+    out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-race", "-count=2", f"-timeout={cap}s",
+                          "-run", "^(" + "|".join(tests) + ")$", pkg], capture_output=True, text=True)
+    ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+    want = tests + ([f"TestLinkScopeVectorsOnNodes/{i}" for i in ids] if "TestLinkScopeVectorsOnNodes" in tests else [])
+    for t in want:
+        acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+        if acts.count("pass") != 2:
+            bad.append(f"{pkg} {t}: {acts or 'absent'}")
+    if out.returncode != 0:
+        bad.append(f"{pkg}: go test exited {out.returncode}: " + out.stderr[-1500:])
+print("\n".join(bad) or "all named tests pass twice", flush=True)
+sys.exit(1 if bad else 0)
+PY'''
+
+[[criteria]]
+# Model-based (pgregory.net/rapid state machine, internal/transport/p2p, where Node.Expect and the per-connection
+# proven keys live): random orders of connect (direct, circuit, relay server; honest end or impostor) / proof end /
+# expectation change (bound, pin, both, none) / open and serve (lobby, project, probe; in, out, held) / lose, against a
+# reference model that is LinkEligibility's actions in Go; S1 (StreamBound) and S2 (HolderExpected) checked after every
+# step, R-E4 (an owed opening is offered) at every change. Not vacuous: rapid must report its 200 checks done (« [rapid]
+# OK, passed 200 tests »; rapid also says OK on an early exit at the test deadline, with fewer), and the test logs, once,
+# after rapid.Check returns, what its state machine ran (tests-and-mutants.md §7):
+#   link-scope-model: checks=<completed property runs> steps=<actions run> connect=<n> proof_end=<n> change=<n> open=<n>
+#   serve=<n> lose=<n> key_refused=<n> rejudge_closed=<n>
+# with checks = 200, steps >= 2000 (rapid's mean is 30 per check), every action >= 20, and at least 5 refusals for the
+# key and 5 re-judgement closes (the model reached the states the rule speaks of, not only the honest path).
+id = "link-scope-model"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import json, re, subprocess, sys
+out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-count=1", "-timeout=170s", "-run", "^TestLinkScopeModel$",
+                      "./internal/transport/p2p", "-args", "-rapid.checks=200"], capture_output=True, text=True)
+ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+ok = any(e.get("Test") == "TestLinkScopeModel" and e.get("Action") == "pass" for e in ev)
+text = "".join(e.get("Output", "") for e in ev if e.get("Test") == "TestLinkScopeModel" and e.get("Action") == "output")
+bad = [] if out.returncode == 0 and ok else [f"TestLinkScopeModel did not pass (exit {out.returncode}; absent, failed or skipped)"]
+if not re.search(r"\[rapid\] OK, passed 200 tests\b", text):
+    bad.append("rapid did not report 200 checks passed")
+lines = re.findall(r"link-scope-model: (checks=.*)", text)
+if len(lines) != 1:
+    bad.append(f"{len(lines)} « link-scope-model: » summary lines, want 1")
+else:
+    got = dict(kv.split("=", 1) for kv in lines[0].split())
+    want = ("checks", "steps", "connect", "proof_end", "change", "open", "serve", "lose", "key_refused", "rejudge_closed")
+    if sorted(got) != sorted(want) or not all(v.isdigit() for v in got.values()):
+        bad.append(f"summary fields {sorted(got)}, want {sorted(want)} as integers")
+    else:
+        n = {k: int(v) for k, v in got.items()}
+        bad += [] if n["checks"] == 200 else [f"checks={n['checks']}, want 200"]
+        bad += [] if n["steps"] >= 2000 else [f"steps={n['steps']}, want >= 2000"]
+        bad += [f"{k}={n[k]}, want >= 20" for k in want[2:8] if n[k] < 20]
+        bad += [f"{k}={n[k]}, want >= 5" for k in want[8:] if n[k] < 5]
+sys.exit(f"link-scope-model: {bad}\n" + out.stdout[-2000:] if bad else 0)
+PY'''
+
+[[criteria]]
+# Mutants of internal/transport/p2p/pq1d2c5.mutants.toml (format of internal/invite/pq1d2b2b.mutants.toml; anchors
+# written by the implementer on the final code, reviewed by Opus before this gate runs), each killed by EVERY test named
+# for it failing in its own `go test -json` events (a build failure or a timeout is no catch). One copy of the
+# repository (root-level ignores only, so internal/sidecar/bin stays: MUT2); the root module sees protocol/ through its
+# replace directive, so a mutant of protocol/linkproof reaches the p2p tests too.
+#   M1  the expectation setter re-judges nothing (retain a pre-admission link)   -> TestAdmissionClosesStrangerTimeImpostor,
+#                                                                                   TestPrePinLinkToImpostorClosedAtPin (app)
+#   M2  the gate reads the peer's best connection's key, not the stream's own    -> TestCircuitProvesItsOwnKey
+#   M3  an inbound stream accepted on « admitted PeerID », key not compared      -> TestHeldStreamJudgedWhenServed,
+#                                                                                   TestLinkScopeVectorsOnNodes
+#   M4  a new connection takes the proof of another connection of the PeerID     -> TestReconnectProvesAgain
+#   M5  Expect.Admits returns true for any key (protocol/linkproof)              -> TestExistingKeyDialChecksBoundKey,
+#                                                                                   TestExpectAdmits (protocol)
+#   M6  the setter does not offer kept connections their openings (R-E4)         -> TestAdmittedWhileConnectedGetsSession
+#   M7  a connection proven before the expectation refused but not closed        -> TestPrePinLinkToHostKeptWithoutRedial (app),
+#                                                                                   TestAdmittedWhileConnectedGetsSession
+#   M8  a held stream served on the end of its proof, key not compared           -> TestHeldStreamJudgedWhenServed
+#   M9  Node.Expect stores, releases lpMu, then closes (split re-judgement)      -> TestRejudgeAtomicWithGates (-race)
+#   M10 a re-judgement close counted as a key refusal                            -> TestRejudgeCloseCountedApart
+#   M11 the link probe also requires membership                                  -> TestLinkProbeNeedsKeyNotMembership
+#   M12 the link probe skips the key comparison                                  -> TestLinkProbeNeedsKeyNotMembership
+#   M13 a key change re-judges nothing, only a removal closes                    -> TestRebindClosesOldKeyLink
+#   M14 with a bound key and a pin, only the pin is compared                     -> TestPinConflictingBoundClosesLink
+#   M15 the gate's « needs no proof » branch admits at once, membership only     -> TestRelayServerConnCarriesNoScopedStream
+#       (today's linkProven; the model's M15)
+#   M16 a nil proven key matches an empty expectation (Admits' key guard dropped) -> TestNilProvenKeyNeverBound,
+#                                                                                   TestExpectAdmits (protocol)
+#   M17 the setter re-judges only the connection libp2p would pick (bestConn)     -> TestLinkScopeVectorsOnNodes (A8)
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/pq1d2c5
+timeout -k 10 480 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+P = lambda test, race=False: (".", "./internal/transport/p2p", test, 90, race)
+A = lambda test: (".", "./internal/app", test, 120, False)
+L = lambda test: ("protocol", "./linkproof", test, 60, False)
+want = {"M1": [P("TestAdmissionClosesStrangerTimeImpostor"), A("TestPrePinLinkToImpostorClosedAtPin")],
+        "M2": [P("TestCircuitProvesItsOwnKey")],
+        "M3": [P("TestHeldStreamJudgedWhenServed"), P("TestLinkScopeVectorsOnNodes")],
+        "M4": [P("TestReconnectProvesAgain")],
+        "M5": [P("TestExistingKeyDialChecksBoundKey"), L("TestExpectAdmits")],
+        "M6": [P("TestAdmittedWhileConnectedGetsSession")],
+        "M7": [A("TestPrePinLinkToHostKeptWithoutRedial"), P("TestAdmittedWhileConnectedGetsSession")],
+        "M8": [P("TestHeldStreamJudgedWhenServed")],
+        "M9": [P("TestRejudgeAtomicWithGates", race=True)],
+        "M10": [P("TestRejudgeCloseCountedApart")],
+        "M11": [P("TestLinkProbeNeedsKeyNotMembership")], "M12": [P("TestLinkProbeNeedsKeyNotMembership")],
+        "M13": [P("TestRebindClosesOldKeyLink")], "M14": [P("TestPinConflictingBoundClosesLink")],
+        "M15": [P("TestRelayServerConnCarriesNoScopedStream")],
+        "M16": [P("TestNilProvenKeyNeverBound"), L("TestExpectAdmits")], "M17": [P("TestLinkScopeVectorsOnNodes")]}
+path = pathlib.Path("internal/transport/p2p/pq1d2c5.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+ids = [m.get("id", "") for m in cat]
+bad = [] if sorted(ids) == sorted(want) and len(ids) == len(set(ids)) else [f"catalogue ids {ids}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+here = pathlib.Path(".").resolve()
+def ignore(d, names):
+    d = pathlib.Path(d).resolve()
+    if d == here:
+        return {n for n in names if n in (".git", "node_modules", ".task", "bin", "gates")}
+    if d == here / "frontend":
+        return {n for n in names if n != "src"}
+    if d == here / "frontend" / "src":
+        return {n for n in names if n != "i18n"}
+    return {n for n in names if n in (".git", "node_modules")}
+with tempfile.TemporaryDirectory(dir=".task/pq1d2c5") as tmp:
+    root = pathlib.Path(tmp).resolve() / "repo"
+    shutil.copytree(".", root, symlinks=True, ignore=ignore)
+    for m in cat:
+        if m.get("id") not in want:
+            continue
+        f = m.get("file", "")
+        src = pathlib.Path(f)
+        if not (f.endswith(".go") and not f.endswith("_test.go") and src.is_file()
+                and (f.startswith("internal/transport/p2p/") or f.startswith("internal/app/") or f.startswith("protocol/linkproof/"))):
+            bad.append(f"{m['id']}: file {f!r} is not an existing non-test .go file of p2p, app or protocol/linkproof")
+            continue
+        text = src.read_text()
+        if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+            continue
+        target = root / f
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        try:
+            for cwd, pkg, test, cap, race in want[m["id"]]:
+                args = ["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1"] + (["-race"] if race else [])
+                out = subprocess.run(args + ["-run", f"^{test}$", pkg], cwd=root / cwd, capture_output=True, text=True).stdout
+                ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+                if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+                    print(f"{m['id']} killed by {test}", flush=True)
+                elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+                    bad.append(f"{m['id']}: {test} did not run (the package does not build, or the test is absent)")
+                else:
+                    bad.append(f"{m['id']} survived {test}")
+        finally:
+            target.write_text(text)
+sys.exit(f"PQ1d2c5 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# No regression in what the block touches and its consumers, on the final tree: the transport (p2p gates, links, relay),
+# the application (wiring, joins, lobby), the invitation and identity, the relay binary; then the whole protocol module
+# (linkproof, vectors, conformance; rule G-2, as the spec gains §8.8.10).
+id = "regression"
+command = '''timeout -k 10 300 ./scripts/heavy.sh go test -count=1 -timeout=290s ./internal/transport/... ./internal/app/... ./internal/invite/... ./internal/identity/... ./cmd/inkwell-relay/ && cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test -count=1 -timeout=110s ./...'''
+
+[[criteria]]
+# The network scenarios (CLAUDE.md « Pièges connus », PC1b: the block touches device arrival and sync): 1 (cone NAT,
+# circuit then hole-punched direct), 2 (symmetric NAT, circuit only), 5 (NI-1, reconnections under impairment), strict,
+# one seed, as PQ1f2 and PQ1d2c2b. Each of these runs writes .task/netsim/results/<run>-linkscope.json from both
+# instances' link list (window.__inkwellLinks, fed by the Links notification). Source of truth (spec.md § 8): the
+# per-peer link-scope counters of transport.Link, which internal/bridge/linksnotice.go maps onto the wire entry
+# (TestLinksNotificationCarriesLinkScope, criterion go-named); each page copies the raw entries it read (`links`) and
+# the gate recomputes every figure from them, so the summary cannot be written apart from the counters:
+#   {"pages": [{"name": str, "keyRefused": int, "rejudgeClosed": int, "scopedConns": int, "scopedUnbound": int,
+#               "connectedBeforePin": bool, "dialsAfterPin": int,
+#               "links": [{"peer": str, "keyRefused": int, ..., "connectedBeforePin": bool, "dialsAfterPin": int}, ...]},
+#              ...]}
+# A page's integer figure is the sum of its links' figures, connectedBeforePin is any of them; at least one link.
+# Required for both pages: keyRefused = 0 and rejudgeClosed = 0 (the rule never costs the honest path), scopedConns >= 1
+# and scopedUnbound = 0 (every connection that carried a scoped stream has a proven key equal to the peer's bound key at
+# the end; at least one did), dialsAfterPin = 0 when connectedBeforePin (no reconnect for a matching pre-pin connection).
+id = "netsim"
+command = '''set -eu
+grep -q 'linkscope' frontend/e2e/netsim.spec.ts || { echo "netsim: frontend/e2e/netsim.spec.ts writes no <run>-linkscope.json readout"; exit 1; }
+timeout -k 10 160 ./scripts/heavy.sh mise run e2e:build
+NETSIM_SCENARIOS="1 2 5" NETSIM_SEEDS=20771 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 540 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh
+timeout -k 5 10 python3 -I - <<'PY'
+import json, pathlib, sys
+bad = []
+for run in ("1", "2", "5-s20771"):
+    f = pathlib.Path(f".task/netsim/results/{run}-linkscope.json")
+    if not f.is_file():
+        bad.append(f"{f}: absent")
+        continue
+    pages = json.loads(f.read_text()).get("pages", [])
+    if len(pages) != 2:
+        bad.append(f"{run}: {len(pages)} pages, want 2")
+    for p in pages:
+        n = f"{run}/{p.get('name')}"
+        for k in ("keyRefused", "rejudgeClosed", "scopedConns", "scopedUnbound", "dialsAfterPin"):
+            if not isinstance(p.get(k), int) or isinstance(p.get(k), bool):
+                bad.append(f"{n}: {k} missing or not an integer")
+        if not isinstance(p.get("connectedBeforePin"), bool):
+            bad.append(f"{n}: connectedBeforePin missing or not a boolean")
+        links = p.get("links")
+        if not isinstance(links, list) or not links:
+            bad.append(f"{n}: no raw link entries")
+        else:
+            for k in ("keyRefused", "rejudgeClosed", "scopedConns", "scopedUnbound", "dialsAfterPin"):
+                vals = [l.get(k) if isinstance(l, dict) else None for l in links]
+                if any(not isinstance(v, int) or isinstance(v, bool) for v in vals):
+                    bad.append(f"{n}: a link entry has no integer {k}")
+                elif p.get(k) != sum(vals):
+                    bad.append(f"{n}: {k} = {p.get(k)}, but its link entries sum to {sum(vals)}")
+            cbp = [l.get("connectedBeforePin") if isinstance(l, dict) else None for l in links]
+            if any(not isinstance(v, bool) for v in cbp):
+                bad.append(f"{n}: a link entry has no boolean connectedBeforePin")
+            elif p.get("connectedBeforePin") != any(cbp):
+                bad.append(f"{n}: connectedBeforePin = {p.get('connectedBeforePin')}, but its link entries say {any(cbp)}")
+        if bad:
+            continue
+        if p["keyRefused"] or p["rejudgeClosed"]:
+            bad.append(f"{n}: honest network refused {p['keyRefused']} streams for their key, closed {p['rejudgeClosed']} links on re-judgement")
+        if p["scopedConns"] < 1 or p["scopedUnbound"]:
+            bad.append(f"{n}: {p['scopedConns']} connections carried a scoped stream, {p['scopedUnbound']} not under the bound key")
+        if p["connectedBeforePin"] and p["dialsAfterPin"]:
+            bad.append(f"{n}: {p['dialsAfterPin']} dials after the pin although a connection existed before it")
+    print(f"{run}: {[{k: v for k, v in p.items() if k != 'links'} for p in pages]}", flush=True)
+sys.exit(f"PQ1d2c5 netsim link scope: {bad}" if bad else 0)
+PY'''

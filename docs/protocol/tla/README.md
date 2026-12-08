@@ -1756,6 +1756,91 @@ shows, residual of §8.9.6).
 Fifty-two runs of the `IV1` family without `IV1Code` (`INKWELL_TLA_ONLY='^IV1'`): 6 sound, 28 mutants, 18 witnesses;
 the three PQ sound runs add about 90 s here, so TLA shard 2/3's cold peak stays near 22 min of its 45.
 
+## LinkEligibility (block PQ1d2c5, spec §8.8.3 rule 3, §8.9.2 and the proposed §8.8.10: a scoped stream runs only on a connection proven under the key now expected)
+
+Model: [LinkEligibility.tla](LinkEligibility.tla); drafts `docs/plans/drafts/pq1d2c5/` (`spec.md`: rules R-E1 to R-E6,
+`vectors.md`, `tests-and-mutants.md`); plan [2026-12-07-pq1d2c-switch.md](../../plans/2026-12-07-pq1d2c-switch.md),
+« PQ1d2c5 ». It closes the PQ1d2b residual « a connection made before a pinned join is not re-proven »: libp2p reuses
+any open connection to a PeerID (`Swarm.NewStream` takes `bestConnToPeer`, `BasicHost.Connect` returns at once when
+connected), and today's code reads the expected key once, at the start of each connection's proof
+(`Options.ExpectKey` in `runProof`), so a connection proven while the peer was a stranger, or before a ticket pinned
+it, keeps carrying streams after the expectation appeared.
+
+One local node, one peer identity P, connection slots to P: `hd` (H direct), `hr` (H through a circuit), `ar` (the
+quantum adversary A through a circuit, presenting P's identity), `rs` (a configured relay server whose PeerID is P's:
+its connection needs no proof, §8.8.2, so nothing authenticates its end beyond P's Ed25519 identity, which A forges; it
+comes up as `noproof`, R-E6). A proof's key is its real end's
+([alloy/LinkProof.als](../alloy/LinkProof.als) `NoImpersonation` is the abstraction this model stands on: a proof
+accepted on a connection was made by that connection's real end). The expectation `Req` is the bound key (`bound`,
+host side) and the pin (`pin`, joiner side), both when both apply. A proof reads the expectation at its start
+(`sp`) and may end after it changed. Streams are `lobby` (a request to a stranger or to a pinned host) and `project`
+(sync, bulk, fill: to a member only). A stream the far end opens during the proof is **held** (`held`, `Arrive`)
+and judged when it is served (`Serve`); `Deliver` reads a byte from an open stream and sets the ghost `bad` when the
+expectation of that moment refuses the stream.
+
+**Requirement the safety properties rest on (R-E3).** `Change` updates the expectation and re-judges P's proven
+connections in **one** step: in the code, one lock covers `Node.Expect`, the proven keys and every gate, which reads
+the expectation at serve time. Mutant M9 splits the step (`Change` updates, `RunRejudge` closes later, every gate
+already reading the new expectation): a stream opened before the change still delivers in between, and
+`DeliveredBound` and `StreamBound` fail. Go test `TestRejudgeAtomicWithGates` proves the code keeps the one step.
+
+Rule operators (overridden by the mutants): `Gate` and `InGate` (R-E1, R-E2: every scoped stream, outbound or
+inbound, on a proven connection whose own key matches the current expectation), `HeldGate` (R-E2: the same gate
+for a held stream when it is served), `SplitRejudge` (R-E3's one step), `KeyOn`
+(the key of the connection itself), `KeyOK` (key compared, not PeerID), `Keeps` and `ShutConn` (R-E3: an expectation
+change closes every proven connection whose key no longer matches, with its streams, in the same step), `Retrigger`
+(R-E4: it owes every kept connection an opening), `SkipProof` (R-E5: every connection proves itself), `AfterProof`
+and `Fresh` (the key decides once proven; the plan's literal « reprove » is mutant M7). R-E6 is in `Gate` itself (a
+`noproof` connection is not proven) and in `Bound` (a connection without a key is never bound, whatever the
+expectation): M15 removes the first; removing it alone would be masked by the second, which Go test
+`TestNilProvenKeyNeverBound` and Go mutant M16 keep.
+
+Fairness: weak, on H's redial, on the ends of H's proofs, and on the local node's openings on H's connections; none on
+A, on losses (H's bounded by `MaxLoss`), on expectation changes (bounded by `MaxChanges`), nor on the far end's
+openings: the local rule must not lean on them.
+
+| Property | Meaning |
+|---|---|
+| `StreamBound` (S1, R-E1, R-E3, R-E6; the plan's exit proof) | in every state, every scoped stream runs on a proven connection whose own proven key matches the current expectation for P, and a project stream only to a member |
+| `HolderExpected` (S2, R-E5) | the real far end of every scoped stream holds the key now expected for P (S1 is what a node can check; S2 is what it is for) |
+| `DeliveredBound` (S3, R-E3 « same step ») | no byte is ever delivered from a stream that the expectation in force at that moment refuses (implied by S1, since `Deliver` reads a stream S1 would refuse; it is the observable consequence, and not vacuous: witness `Refusable` reaches its pre-state, M9 breaks it) |
+| `HonestServed` (L1, R-E4) | once P stays a member under H's key, H ends up with a project session for good, even when it was connected before its admission |
+| `JoinerServed` (L2, R-E3) | once the ticket pins H's key and stays so, the joiner ends up with its lobby stream to H for good, whatever connection it had before the pin |
+
+| Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-12-08, `heavy.sh`) |
+|---|---|---|---|
+| `LinkEligibilityHost.cfg` | `IV1PQLinkHost` | host side: P admitted, removed, re-admitted under KA (3 changes); `hd`, `ar`, `rs`; H's link lost once; S1-S3, L1 | **exhaustive, no error**: 1,195,313 states, 153,256 distinct, depth 23, liveness included, 6 s |
+| `LinkEligibilityJoiner.cfg` | `IV1PQLinkJoiner` | joiner side, the PQ1d2b residual: the pin set and dropped (2 changes) while connections may predate it; `hd`, `ar`, `rs`; S1-S3, L2 | **exhaustive, no error**: 241,761 states, 33,762 distinct, depth 21, liveness included, 1 s |
+| `LinkEligibilityWide.cfg` | `IV1PQLinkWide` (safety) | both expectations at once (a member that is also the pinned host), `hd`, `hr`, `ar`, 2 changes; S1-S3 (with liveness: 1,370,793 distinct, 143 s, no error, run once, 2026-12-07) | **exhaustive, no error**: 13,723,515 states, 1,370,793 distinct, depth 25, 25-29 s |
+| `LinkEligibilityRebind.cfg` | `IV1PQLinkRebind` (safety) | two connections of H by one key (`hd`, `hr`: a circuit and its direct upgrade, vector A8), bounds None/KH/KA, 3 changes: both kept at a matching change, both closed at a re-admission under KA or a removal; S1-S3 | **exhaustive, no error**: 362,329 states, 54,036 distinct, depth 21, 1 s |
+
+| Mutant (mutants/LinkEligibilityMutants.tla) | Config | Override | Broken rule | Caught by (trace length) |
+|---|---|---|---|---|
+| `IV1PQLinkRetainVerdict` (M1, plan « retain a pre-admission link »; today's code) | Joiner | `Gate <- GateRetained`, `Keeps <- KeepAll` | R-E1, R-E3: a connection's verdict is its proof's, kept whatever the expectation becomes | `StreamBound` (5: A's connection, proven before the pin, carries the lobby stream after it) |
+| `IV1PQLinkRelayProofReuse` (M2, plan « reuse relay proof under another key ») | Host | `KeyOn <- PeerKey` | R-E1: the key compared is the peer's best connection's, not the stream's own | `HolderExpected` (7: A's circuit rides on H's direct proof once P is admitted under KH) |
+| `IV1PQLinkStreamBeforeCompare` (M3, plan « allow project stream before comparison ») | Host | `InGate <- InGateNoCompare` | R-E2: an inbound or held stream is served once the proof ends, before the comparison | `StreamBound` (5: A's proof read the expectation before the admission and ends after it) |
+| `IV1PQLinkSkipProofOnReconnect` (M4, plan « skip proof on reconnect ») | Host | `SkipProof <- SkipSeen` | R-E5: a new connection of an identity proven once takes that proof | `HolderExpected` (6; `StreamBound` holds: the inherited key matches, checked once on 2026-12-07, before `rs`: 253,326 states, 36,668 distinct, no error) |
+| `IV1PQLinkPeerIdOnly` (M5, plan « check only PeerID ») | Host | `KeyOK <- PeerIdOnly` | R-E1: an admitted PeerID is enough, no key is compared | `StreamBound` (5) |
+| `IV1PQLinkNoRetrigger` (M6, liveness) | Host | `Retrigger <- NoRetrigger` | R-E4: a peer admitted while connected spent its opening before its admission (today's `onConnected`) | `HonestServed` (7, then a cycle of A's `rs` connection coming and going; liveness traces vary with the workers) |
+| `IV1PQLinkReproveNoClose` (M7, liveness; the plan's literal « must reconnect ») | Joiner | `AfterProof <- KeepSnap`, `Fresh <- SnapCurrent`, `Keeps <- KeepsFresh`, `ShutConn <- NoShutConn` | R-E3: a connection proven before the current expectation is refused but kept: nothing makes H redial (`Connect` returns the open connection) | `JoinerServed` (7, then a cycle) |
+| `IV1PQLinkHeldUnchecked` (M8, review 2026-12-07) | Host | `HeldGate <- HeldNoCompare` | R-E2: a stream held behind the proof is served once the proof ends, without the comparison | `StreamBound` (6: a stream held during a proof that read the expectation before it changed is served) |
+| `IV1PQLinkSplitRejudge` (M9, review 2026-12-07) | Host | `SplitRejudge <- SplitOn` | R-E3: the expectation update and the re-judgement are two steps; every gate reads the new expectation | `DeliveredBound` (6: a lobby stream open before the change delivers a byte before the close; `StreamBound` fails one state earlier, 5, ad-hoc run 2026-12-08) |
+| `IV1PQLinkRelayServerProven` (M15, review 2026-12-08 B3; Go M15) | Host | `Gate <- GateNoProofAdmits` | R-E6: « needs no proof » reads as « proven » (today's `linkProven`): the gate lets a relay server's connection through, membership only | `StreamBound` (3: A, at the end of `rs`, gets a lobby stream while P is a stranger) |
+| `IV1PQLinkRejudgeOneLink` (M17, review 2026-12-08 B2; Go M17) | Rebind | `Keeps <- KeepsBestOnly` | R-E3: an expectation change re-judges only the connection libp2p would pick (`bestConnToPeer`), not every connection of P | `StreamBound` (7: P admitted under KA while H's direct link and its circuit are proven under KH; the direct one is closed, the circuit keeps its stream) |
+| `IV1PQLinkWitnessStale` (witness) | Host | — | `NoStale`: a proof ends under an expectation that changed since it started, and its key no longer matches (the state M3 exploits) | violated, 4 |
+| `IV1PQLinkWitnessKept` (witness) | Joiner | — | `NoKept`: H's connection proven before the pin is kept once the pin is set (the residual's honest case, no reconnect) | violated, 4 |
+| `IV1PQLinkWitnessShut` (witness) | Host | — | `NoShut`: an expectation change closes a proven connection whose key no longer matches | violated, 4 |
+| `IV1PQLinkWitnessRefusable` (witness, review B1) | Host | — | `NoRefusable`: a stream is open on a proven connection that an enabled change would refuse (S3's pre-state: `DeliveredBound` holds because the change closes it in the same step) | violated, 4 |
+| `IV1PQLinkWitnessTwoLinks` (witness, review B2) | Wide | — | `NoTwoLinks`: H's direct connection and its circuit both proven under KH, both carrying a project stream (vector A8 in Wide) | violated, 8 |
+
+Abstracted, with the reason: the proof's cryptography (LinkProof.als: a proof is its real end's); time (D_proof and
+IV-5's delays are order here: a proof ends or the connection is lost); the stream contents and the lobby's rules
+(Invitation.tla, `IV1PQ*`, which assume what this model proves: a request runs on a link proven under the key now
+expected); several identities (each peer identity has its own expectation and connections, independent of the
+others); the link probe (a Go test and vector A9: it passes the key comparison, not the member condition). Twenty runs
+(`INKWELL_TLA_ONLY='^IV1PQLink'`): 51 s with `heavy.sh` (2026-12-08, Wide 25 s of it); they come on top of the
+fifty-two `IV1` runs above, in TLA shard 2/3.
+
 ## InvitationCode (block PQ1e, spec §8.4: the invitation by code, v2, delivers the ticket only to the key holder of this exchange)
 
 Model: [InvitationCode.tla](InvitationCode.tla); mutants and witnesses:
