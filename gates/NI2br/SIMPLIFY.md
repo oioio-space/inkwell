@@ -61,3 +61,13 @@ mutant catalogues (`ni2br.mutants.toml`, `scripts/netsim/mutants.toml` NR1-NR6),
 - `TestOB6ResyncWithNoStreamIsAnnouncedByTheNextOpening` `-count=100`: 0 failures (about 7 % before the `swapOut`
   close).
 - Mutation of `protocol/*`: no `protocol` package touched.
+
+## Follow-up after the push failed (fe:check under load)
+
+- Cause: a second epoch at simultaneous connect (a `welcome` answering our own `arrive` runs `#gone` after the
+  crossing `arrive` announced the peer) ends a `repo.find` in flight as unavailable. Traced in `obs.test.ts`.
+- Applied: 12 tests wait for the handshake round (`net.settle()`, the existing helper) before their first `find`.
+  No assertion or bound changed. Reuse, simplification, efficiency: nothing to change (one existing helper, one line
+  per site).
+- Altitude: this does not fix the product. The root fix (one epoch per connection, §9.3 and its model) is block
+  NI2bw in `PROGRESS.md`, the next block.

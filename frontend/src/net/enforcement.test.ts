@@ -88,6 +88,7 @@ describe("un lecteur forge une modification", () => {
       const ids = ["a", "b", "r"];
       mesh(net, ids);
       await until(() => [a, b, r].every((p) => p.connected.size === 2));
+      await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
 
       const ha = a.repo.create<Doc>({ text: "" });
       const hb = await b.repo.find<Doc>(ha.url);
@@ -158,6 +159,7 @@ describe("fragment de document complet", () => {
 
       net.link("a", "b"); // b holds nothing: a answers with the whole document
       await until(() => b.connected.has("a"));
+      await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
       const hb = await b.repo.find<Doc>(ha.url);
       await until(() => converged(ha, hb));
       expect(text(hb).length).toBe(edits);
@@ -177,6 +179,7 @@ describe("fragment de document complet", () => {
       await ready([a, r, c]);
       net.link("a", "r");
       await until(() => a.connected.has("r") && r.connected.has("a"));
+      await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
       const ha = a.repo.create<Doc>({ text: "" });
       const hr = await r.repo.find<Doc>(ha.url);
       for (let i = 0; i < 3 + Math.floor(random() * 5); i++) type(ha, "h");
@@ -187,6 +190,7 @@ describe("fragment de document complet", () => {
       // c meets the reader first: it sends the whole document, forged change included.
       net.link("c", "r");
       await until(() => c.connected.has("r") && r.connected.has("c"));
+      await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
       const found = c.repo.find<Doc>(ha.url);
       await until(() => c.adapter.coverageStats.dropped > 0, 5000, "the fragment was not dropped");
       // The honest path then gives c the document, without the forgery.
@@ -210,6 +214,7 @@ describe("écrivain révoqué hors ligne", () => {
     ];
     mesh(net, ["a", "b", "x"]);
     await until(() => [a, b, x].every((p) => p.connected.size === 2));
+    await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
     const ha = a.repo.create<Doc>({ text: "" });
     const hb = await b.repo.find<Doc>(ha.url);
     const hx = await x.repo.find<Doc>(ha.url);
@@ -276,6 +281,7 @@ describe("nouveau pair après révocation", () => {
       ];
       mesh(net, ["a", "b", "x"]);
       await until(() => [a, b, x].every((p) => p.connected.size === 2));
+      await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
       const ha = a.repo.create<Doc>({ text: "" });
       const hb = await b.repo.find<Doc>(ha.url);
       const hx = await x.repo.find<Doc>(ha.url);
@@ -298,6 +304,7 @@ describe("nouveau pair après révocation", () => {
       // x wrote before is covered by what they attest, not by x.
       mesh(net, ["n", "a", "b"]);
       await until(() => n.connected.size === 2);
+      await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
       const hn = await n.repo.find<Doc>(ha.url);
       await until(() => converged(ha, hb, hn), 10_000, "the newcomer did not converge");
       expect(text(hn)).toContain(history);
@@ -533,6 +540,7 @@ describe("liste de membres saturée", () => {
     const b = kit.peer(net, "b");
     mesh(net, ["a", "b"]);
     await until(() => a.connected.size === 1 && b.connected.size === 1);
+    await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
     const ha = a.repo.create<Doc>({ text: "" });
     const hb = await b.repo.find<Doc>(ha.url);
     net.seal("a");

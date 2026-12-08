@@ -355,6 +355,7 @@ describe("WailsNetworkAdapter", () => {
     expect(a.adapter.syncCounts("b")).toEqual({ sent: 0, recv: 0 });
     net.link("a", "b");
     await until(() => a.connected.has("b") && b.connected.has("a"));
+    await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
     const handle = a.repo.create<Doc>({ text: "" });
     const other = await b.repo.find<Doc>(handle.url);
     const before = a.adapter.syncCounts("b");
@@ -375,6 +376,7 @@ describe("WailsNetworkAdapter", () => {
     const b = peer(net, "b");
     net.link("a", "b");
     await until(() => a.connected.has("b") && b.connected.has("a"));
+    await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
     const handle = a.repo.create<Doc>({ text: "" });
     const other = await b.repo.find<Doc>(handle.url);
     handle.change((d) => A.splice(d, ["text"], 0, 0, "x"));
@@ -407,6 +409,7 @@ describe("convergence under link flaps (seeded)", () => {
       const [first] = peers;
       if (!first) throw new Error("no peers");
       await until(() => peers.every((p) => p.connected.size === ids.length - 1));
+      await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
       const root = first.repo.create<Doc>({ text: "" });
       const handles: DocHandle<Doc>[] = await Promise.all(
         peers.map((p) => (p === first ? root : p.repo.find<Doc>(root.url))),
