@@ -33,9 +33,8 @@ class PipeAdapter extends NetworkAdapter {
   async whenReady() {}
   connect(peerId: PeerId, peerMetadata?: PeerMetadata) {
     this.peerId = peerId;
-    this.peerMetadata = peerMetadata;
+    this.peerMetadata = peerMetadata ?? {};
     this.#ready = true;
-    this.emit("ready", { network: this });
   }
   send(message: Message) {
     this.sent.push(message);
