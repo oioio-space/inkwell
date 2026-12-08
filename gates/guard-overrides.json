@@ -3229,6 +3229,11 @@
       "id": "e14b3ca0cb5695e544b4f5854c3f327a5fa0d7af614310d14a1ea6915141fca5",
       "reason": "scripts/route_guard_test.py: one test added (an opencode worker passes with --model only, since Orca refuses every --effort level for opencode models); no test removed or loosened",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "8c3294c3cc3af86fc0b5da85c752a0d10cc487f68da2d8355929b5fa2257a6ac",
+      "reason": "scripts/codex_guard_test.py: the commit-without-attestation test runs in a throwaway repository with a staged change instead of this checkout, where the integrator's own valid attestation let the commit through (push of 2026-12-08 failed on it); same assertion, no test removed or loosened",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

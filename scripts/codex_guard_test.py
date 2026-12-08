@@ -55,7 +55,14 @@ class CodexGuard(unittest.TestCase):
 
     def test_commit_without_attestation_denied(self):
         verb = "com" + "mit"  # kept out of this file's literal text, which Claude's own hook would read as a commit
-        p = run("pre", bash(f"git {verb} -m x"))
+        # A repository of its own, with a staged change and no attestation: in this checkout the integrator's own
+        # valid attestation for its staged diff would let the commit through and turn the test red.
+        repo = self.temp_repo()
+        (repo / "a.txt").write_text("a\n")
+        subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True)
+        payload = bash(f"git {verb} -m x")
+        payload["cwd"] = str(repo)
+        p = run("pre", payload)
         self.assertEqual(p.returncode, 0)
         self.assertEqual(json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
 
