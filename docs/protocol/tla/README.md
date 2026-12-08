@@ -1276,6 +1276,9 @@ when the peer's protocol is cached (`cached`: NewStream returns at once, no byte
 (libp2p echoes, the handler never answers); a responder stuck in its handler (`StuckNodes`: it accepts and never
 decides, and fairness never forces it); Drop (admission off, every connection closed) and re-admission. Messages are
 a set; a stream's echo precedes its ACK or reset (`EchoGone`); bytes of an abandoned stream are stale.
+Block NI2b (P-18 (R)): `Restart(n)` opens a new session stream on any usable connection while up, `up` unchanged
+(no PeerDown), the old stream left, with the same deadline and ACK as any opening, bounded by `MaxOpens`; every run
+of this model and of `CloseScope` (which reuses it unchanged) keeps S1 to S7 and L3 with it.
 
 Time (P-5): each opening stream has a clock (`age`, `tot`: ticks since the open, NewStream and the ACK together); the
 deadline fires at `age = D` **whatever is in flight**. `HonestTiming = TRUE` is the environment assumption « the
@@ -1584,6 +1587,21 @@ Rule operators (overridden by the mutants): `PlaceAtArrival(l) == TRUE` (P-6, P-
 (P-12), `ConnWindow == Cap * 2 * Win` (P-13: the streams not read besides a head are at most `Cap * 2 - 1`; the
 spec's inequality adds one arriving or refused stream and divides by 1 − θ).
 
+**Block NI2b (rule P-18 (R), spec §8.7.3, §16.1; plan [2026-12-08-ni2b-inbound-pause.md](../../plans/2026-12-08-ni2b-inbound-pause.md)).**
+The node restarts the peer's session on the live connection without a gap (`Restart`, at most `MaxRestarts` times:
+the peer stays up, no `PeerDown` window; the loss side is `NoSilentLoss.tla`'s); its new outbound stream waits for
+the peer's ACK (`ackDue`), which comes back on the same connection and needs one unit of its credit (`PeerAck`,
+`AckRoom == SumQ(S) < ConnWindow + ConnMargin`, `ConnRoom` unchanged). `ConnMargin` is 0 in every configuration: the
+ACK is checked without the « + 1 » stream window of §16.1's inequality (`ConnMargin = Win` replays it with that window
+kept for the ACK). `HeadWin`: a stream's window from its turn, auto-tuned up
+(`= Win` in PU1c's configurations). Rule operator `ReadDuringRestart == TRUE`: readers keep reading while the
+restart waits for its ACK. `PeerAck` is strongly fair: the ACK competes with the readers for the connection's credit,
+which they refill between reads, and quic-go v0.64.1 serves streams round-robin (streams are incremental by default,
+`send_stream.go`; the framer's incremental queue is round-robin, `framer.go`), so a stream enabled infinitely often
+is served. Model finding: with that fairness, `AckDeliverable` holds in `InboundLifecycleAck` without the margin (and
+with it): under (R) the margin is a safety factor, not load-bearing; the plan's first statement that the ACK needs it
+came from the PeerDown window of the paused design.
+
 | Property | Meaning |
 |---|---|
 | `Places` | at most two places per lane |
@@ -1596,6 +1614,7 @@ spec's inequality adds one arriving or refused stream and divides by 1 − θ).
 | `NoBlindWait` | an accepting or waiting stream whose stream was reset (or whose connection was lost) leaves that state, even after its probe took units |
 | `BlockedFreed` (Byzantine) | a reader blocked on the budget is freed by its connection's loss |
 | `AllDelivered` (Honest), `HeadProgresses` (Credit) | every frame of an honest lane is delivered; in Credit, with three other streams of both lanes holding their windows and the bulk head blocked |
+| `AckDeliverable` (Ack; P-18 (R), §16.1) | the peer's ACK of our restarted stream arrives while every head is filled by a greedy peer: `ackDue ~> (¬ackDue ∨ ¬alive)` |
 
 | Configuration | Run | What it covers |
 |---|---|---|
@@ -1603,6 +1622,7 @@ spec's inequality adds one arriving or refused stream and divides by 1 − θ).
 | `InboundLifecycleByzantine.cfg` | `InboundLifecycleByzantine` | a Byzantine opener on a head and a waiting stream of one lane — an over-approximation of two Byzantine lanes on one credit (plan §6, « Composition of the two lanes »: the other lane acts only by holding credit, which only disables this lane's writes, and those are unfair choices already) —, every end kind in every state, a stalled consumer, `Stall`, a connection loss; safety, `EmptyLeaves`, `NoBlindWait`, `BlockedFreed` |
 | `InboundLifecycleByzantineSafety.cfg` | `InboundLifecycleByzantineSafety` (safety) | the same on three streams (a third place refused), a probe keeping two units (a whole and a truncated frame); invariants |
 | `InboundLifecycleCredit.cfg` | `InboundLifecycleCredit` | the sync head honest; a second sync stream and both bulk streams filled to their window before the head writes; the bulk consumer stalled; `HeadProgresses` |
+| `InboundLifecycleAck.cfg` | `InboundLifecycleAck` | P-18 (R) and §16.1: a sync head and two bulk streams, all filled by a greedy peer, the heads' windows grown (`HeadWin = 2 Win`), consumers fair, one restart, `ConnMargin = 0`; invariants and `AckDeliverable` |
 
 | Mutant (mutants/InboundLifecycleMutants.tla) | Override | Caught by |
 |---|---|---|
@@ -1614,6 +1634,7 @@ spec's inequality adds one arriving or refused stream and divides by 1 − θ).
 | `InboundLifecycleNoCancel` (QC6, review: the budget wait blind to the connection's loss) | `CancelOnLoss <- CancelOnLossMut` | `BlockedFreed` (Byzantine) |
 | `InboundLifecycleBulkTail` (QC7, `bulkTail`: bulk place after the up-wait, failed bulk stream waits) | `PlaceAtArrival <- PlaceBulkLate`, `EarlyOK <- EarlyBulkAtTurn` | `Order` (Honest) |
 | `InboundLifecycleSmallWindow` (QC8, P-13 off: the connection window too small) | `ConnWindow <- ConnWindowSmall` | `HeadProgresses` (Credit) |
+| `InboundLifecyclePauseStopsReading` (QC9, witness of the plan's design 1: readers stop while the restart waits) | `ReadDuringRestart <- StopsReading` | `AckDeliverable` (Ack): the full heads keep the connection's credit, the ACK starves |
 | `InboundLifecycleWitnessKept` (witness) | — | `NoKept`: an end after a probed prefix keeps the place |
 | `InboundLifecycleWitnessBlocked` (witness) | — | `NoBlocked`: a reader blocks on a full budget |
 | `InboundLifecycleWitnessTruncatedTail` (witness, ByzantineSafety) | — | `NoTruncatedTail`: whole frames delivered, then a truncated last one dropped |
@@ -1621,6 +1642,79 @@ spec's inequality adds one arriving or refused stream and divides by 1 − θ).
 
 Not modelled: real times — the temporal properties prove « eventually »; every bound (T = 250 ms, at once, 60 s, 30 s) is proved by Go arms on controlled time (`probe_period`, `wake_within_bound`, `immediate_when_first_and_up`, `interrupt_during_transition`, `matrix/*`) and by the vectors —, byte sizes (units), the auto-tuning of
 windows (the stated limit of P-13), the opener's retries (SyncOrder). Results: gates/PU1c/WITNESSES.md.
+
+## NoSilentLoss (block NI2b, rule P-18 « Aucune perte silencieuse », rule L §5.5, spec §8.7.3-§8.7.5: no loss between two peers is silent)
+
+Model: [NoSilentLoss.tla](NoSilentLoss.tla); plan
+[2026-12-08-ni2b-inbound-pause.md](../../plans/2026-12-08-ni2b-inbound-pause.md), « Model ». One direction of the
+sync lane, **both ends**: the sender X writes frames on its session stream, the receiver Y reads each X stream in
+order (P-6) and hands the frames to its application. X's epoch (`ex`) is the life of its sync state for Y (Automerge's
+`sentHashes`, cleared by a restart), so the end-to-end property is: every frame written in epoch e reaches Y's
+application in order, **or X's epoch passes e** (the Vitest evidence of the plan: only a sender restart resends).
+Each stream has its own channels (frames, FIN, X's reset, Y's RESTART, the ACK), so resets and data of different
+streams are reordered at will, a reset wins over its stream's unread data, and a stream's opening may reach Y after a
+newer one. (R): a restart is without a gap (Y's `YRestart`/`YRestartEnd`). (S): X restarts (`Reopen`: the epoch
+ends, the current stream is FINed, a pending one reset, every own reset carrying RESTART `0x494B0002`) when its
+session stream is lost with its connection while another lives, reset by Y after the ACK, or given RESTART before
+it; with no connection left the peer departs. Y sends RESTART (STOP_SENDING) on **every** accepted X stream still
+open at Y when an X stream with a successor ends by a reset other than RESTART or by its connection's loss, or when
+Y cannot deliver a frame (R-E3, park, UpWait: `YDrop`). Faults, one of each kind explored: a connection lost (`Die`),
+a moved stream's tail stuck until its connection is lost (`Stuck`, `StuckDie`) with `ReorderWait` expiring behind it
+(`Expire`), a failed write, a frame Y cannot deliver; besides, X's own restarts (`XSelf`, OB-5), a restart of Y and a
+move. Rule operators (overridden by the mutants): `ResyncOnLoss`, `ResyncOnRemoteReset`, `WatchRetired`,
+`ConsumeIgnored`, `DropSignals` (TRUE), `GapOnRestart`, `ExpireSignals` (FALSE), `OwnCode == "restart"`,
+`SigTarget(s, l)` (every accepted open stream), `SignalCond(s, code)` (a successor, a code other than RESTART).
+
+**Model findings (counterexamples against the plan's first text).**
+1. « Y signals on its latest accepted open stream » loses frames twice. (a) A stale opening that reached Y after a
+   newer one takes the signal, which X ignores (mutant `SignalLatestOnly`): Y signals on every accepted open stream.
+   (b) Y signals while X's move stream is still opening; X then swaps and FINs the stream the RESTART was sent on, and
+   its arrival is invisible (mutant `RetiredUnwatched`). Repair (`WatchRetired`): Y's RESTART is also a reset of Y's
+   own direction of the stream (QUIC RESET_STREAM, yamux RST), which X's watcher (`watchOut`) still reads on a stream
+   it retired after a move (its FIN closes only its own direction); X restarts on it while the stream belongs to its
+   current epoch. The same watcher sees a retired stream's connection lost before Y closed it (`XDone`: Y read its
+   FIN), which also restarts X: a move completed before X learned the old connection dead loses the tail while Y has
+   no successor yet to signal on.
+2. With `WatchRetired`, Y's tail signal is redundant: X sees every loss on its own streams of the current epoch, so
+   `NoTailSignal`, `SignalOnlyWithoutSuccessor` and `OrderGiveUpSignals` are equivalent mutants (whole state space,
+   no violation; the last one stays within `RestartsBounded`); the rule stays for defence in depth (a reset X's
+   watcher misses), its cost bounded by `RestartsBounded`.
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `NoSilentLoss` | P-18, rule L | at every quiescent state (no protocol step enabled) every frame written is delivered or X's epoch passed its epoch, and the current epoch's frames are delivered in order |
+| `Quiesces` | P-18 (termination) | the run reaches a quiescent state (faults bounded; protocol steps weakly fair) |
+| `RestartsBounded` | P-18 (S) | restarts ≤ 2 × losses + the restarts X asked for itself, under cross-stream reordering of resets and data |
+| `NoGapRestart` | P-18 (R) | every frame Y read is handed to its application, except a signalled drop |
+| `SignalOnOpen` | P-18 (S), RFC 9000 §3.5 | Y never sends RESTART on the stream that ended (X may have FINed it: the FIN hole) |
+| `SignalOrSenderSees` | P-18 (S) | a loss at Y leads to a signal, or X sees the stream's end, or X's epoch already passed the stream's |
+
+| Configuration | Run | What it covers |
+|---|---|---|
+| `NoSilentLoss.cfg` | `NoSilentLoss` | two connections, 4 streams of X, 2 frames, one fault of each kind, one move, one restart of X asked by itself, one restart of Y, `Stall`; all invariants, `Quiesces`, `SignalOrSenderSees` |
+
+| Mutant (mutants/NoSilentLossMutants.tla) | Override | Caught by |
+|---|---|---|
+| `NoSilentLossLostNoResync` (today's `stream.go:385`: a stream lost with its connection reopens with resync=false) | `ResyncOnLoss <- NoResyncOnLoss` | `NoSilentLoss` |
+| `NoSilentLossRemoteResetNoResync` (today's `stream.go:385`: a reset by Y after the ACK reopens with resync=false) | `ResyncOnRemoteReset <- NoResyncOnRemoteReset` | `NoSilentLoss` |
+| `NoSilentLossGapRestart` (today's `inbound.go:215`, design 1 and design 2's give-up: Y's restart reads and drops) | `GapOnRestart <- Gap` | `NoSilentLoss` |
+| `NoSilentLossGapRestartRead` (the same) | `GapOnRestart <- Gap` | `NoGapRestart` |
+| `NoSilentLossParkDrops` (a frame Y cannot deliver is dropped without a signal) | `DropSignals <- NoDropSignal` | `NoSilentLoss` |
+| `NoSilentLossParkDropsUnseen` (the same) | `DropSignals <- NoDropSignal` | `SignalOrSenderSees` |
+| `NoSilentLossOwnResetUnmarked` (X's own resets carry a plain code: ping-pong) | `OwnCode <- Plain` | `RestartsBounded` |
+| `NoSilentLossSignalOnEndedStream` (the FIN hole: RESTART on the stream that ended) | `SigTarget <- SignalOnEnded` | `SignalOnOpen` |
+| `NoSilentLossSignalLatestOnly` (finding 1a) | `SigTarget <- LatestOnly` | `NoSilentLoss` |
+| `NoSilentLossRetiredUnwatched` (finding 1b) | `WatchRetired <- Unwatched` | `NoSilentLoss` |
+| `NoSilentLossSigSpins` (an ignored RESTART is handled again for ever) | `ConsumeIgnored <- Spins` | `Quiesces` |
+| `NoSilentLossWitnessTail` (witness) | — | `NoTailRepaired`: a moved stream's stuck tail is lost, then repaired |
+| `NoSilentLossWitnessRedundant` (witness) | — | `NoRedundantRestart`: one loss gives two restarts under cross-stream reordering |
+| `NoSilentLossWitnessNoOpen` (witness) | — | `NoOpenLeftSeen`: Y lost frames with no open X stream left, and X saw the end itself |
+
+Equivalent mutants (not run; replay with the override in a copy of `NoSilentLoss.cfg`): `NoTailSignal`
+(`SignalCond <- NoTail`), `SignalOnlyWithoutSuccessor` (`SignalCond <- OnlyWithoutSucc`), `OrderGiveUpSignals`
+(`ExpireSignals <- ExpireSig`): finding 2. Not modelled: time (the pacing of forced restarts, 2 s doubling to 60 s:
+Go test `TestNSLForcedRestartsPaced`); a Byzantine X sending RESTART (its lies touch only its own frames, what it
+forces is bounded in time); the reverse direction (symmetric); the bulk lane (repaired by its requester, §8.1).
 
 ## RelayFanout (block RF1, spec §16.1: members are never refused because others share their relay or their address; rules RF-1 to RF-6)
 

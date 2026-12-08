@@ -1007,7 +1007,10 @@ classe est une violation : `#frame-wrong-stream`, `#retired-type`) et **ignorabl
 REPO ou LARGE réinitialisé, flux LARGE sans progrès — ou une demande de la webview **DOIT**
 faire changer de génération (§7.3). La raison est l'état de synchronisation d'Automerge : un
 message « envoyé » ne sera jamais renvoyé (`sentHashes`), donc une perte non dite est une
-divergence durable.
+divergence durable. La réparation se fait donc chez l'**émetteur** : seul son état de synchronisation peut renvoyer ce
+qu'il croit livré (un redémarrage du seul receveur ne fait rien renvoyer, test `restart-resends.test.ts`). Toute perte
+d'un sens, qu'elle soit vue par l'émetteur ou par le receveur, **DOIT** terminer l'époque de l'émetteur ; jusqu'à la
+session 2.0, la règle P-18 (§8.7.3) dit comment, y compris quand seul le receveur la voit.
 
 **Règle H (ce que le receveur ne garde pas, il le redemande).** Un message que le receveur a
 bien reçu mais ne remet pas au `Repo` — refusé (admission, garde), non couvert ou sans tuple
@@ -2536,14 +2539,14 @@ victime ne lui envoie que ce que ses seaux permettent. Vecteurs : `vectors/direc
 L1-L3, mutants M1-M30 ; bloc HP1c, plantage du pair : S19 `RoundOnLive` pour H-20, S20 `ProofKeepsLive` pour P-15,
 S21 `ResolveKeepsLive` pour l'attente de H-15, mutants M31-M33), `alloy/DirectUpgradeRoles.als`.
 
-### 8.7 `/inkwell/sync/2.0.0` : session existante, pair annoncé après son accusé (*existant, précisé*, bloc PU1)
+### 8.7 `/inkwell/sync/3.0.0` : session existante, pair annoncé après son accusé, aucune perte silencieuse (*existant, précisé*, blocs PU1 et NI2b)
 
 Plan : [2026-11-16-pu1-peerup-after-acceptance.md](../plans/2026-11-16-pu1-peerup-after-acceptance.md).
 Modèle : [tla/PeerUpAck.tla](tla/PeerUpAck.tla). Vecteurs : [vectors/syncack.json](vectors/syncack.json).
 Paquet de référence : `protocol/syncack` (§1.6).
 
 **8.7.1 Rôle.** Jusqu'à la session 2.0 (§5), deux membres synchronisent par la session existante :
-chacun ouvre vers l'autre **un** flux unidirectionnel `/inkwell/sync/2.0.0` (l'*ouvreur* y écrit des
+chacun ouvre vers l'autre **un** flux unidirectionnel `/inkwell/sync/3.0.0` (l'*ouvreur* y écrit des
 trames sync, §16.1 ; le *répondeur* ne fait que les lire). La présente section ajoute à ce flux
 un **accusé d'acceptation** : le seul octet que le répondeur écrive jamais sur ce flux. Il prouve
 que l'application du pair a accepté le flux, sur une connexion qu'il garde, alors qu'il admettait
@@ -2567,7 +2570,7 @@ réinitialisation avant cet octet est un refus ; tout octet après l'accusé est
 (comportement existant : le répondeur n'écrit jamais de données). Aucune valeur n'est ignorable :
 rien ne suit l'accusé, une extension prend une majeure (P-7).
 
-**8.7.3 Répondeur (règles P-2, P-3).** À l'arrivée d'un flux `/inkwell/sync/2.0.0`, le répondeur
+**8.7.3 Répondeur (règles P-2, P-3).** À l'arrivée d'un flux `/inkwell/sync/3.0.0`, le répondeur
 DOIT, dans cet ordre : (1) le réinitialiser sans rien écrire si le nœud est fermé ; (2) le
 réinitialiser **avec le code `0x494B0001`**, sans rien écrire, si le pair n'est pas membre, qu'`Admit` le refuse ou non ;
 ce jugement précède toute place de l'ordre ci-dessous, si bien que le troisième flux d'un non-membre reçoit ce code et
@@ -2630,9 +2633,56 @@ quic-go n'agrandit alors la fenêtre de connexion que si le gestionnaire de ress
 cette connexion peut attendre ce consommateur (une indépendance garantie demanderait d'isoler les voies dans le
 transport).
 
+*Aucune perte silencieuse (règle P-18, bloc NI2b ; jusqu'à la session 2.0).* Plan :
+[2026-12-08-ni2b-inbound-pause.md](../plans/2026-12-08-ni2b-inbound-pause.md). Modèle :
+[tla/NoSilentLoss.tla](tla/NoSilentLoss.tla). L'**époque** d'un nœud vers un pair est la vie de l'état de synchronisation
+de sa webview pour ce pair, d'un `PeerUp` au `PeerDown` suivant ; la quitter vide `sentHashes` (automerge-repo réencode
+l'état à chaque `PeerUp`, et l'encodage ne garde que les têtes partagées), si bien que l'émetteur renvoie ce qui manque
+au pair. Une trame peut se perdre ; elle NE DOIT PAS se perdre en silence : toute trame que l'émetteur X écrit dans une
+époque est livrée, dans l'ordre, à l'application du receveur Y, ou X quitte cette époque. Deux moyens y suffisent.
+
+(R) *Redémarrage sans trou.* Un redémarrage de la session sur une connexion qui reste ouverte (perte d'écriture,
+règle L ; demande de la webview, OB-5 ; resynchronisation due ; perte ou signal ci-dessous) n'est pas un départ : le
+pair reste annoncé. Le nœud émet `PeerDown` puis `PeerUp` **d'un seul pas** dans sa file d'événements (les trames lues
+avant restent avant, celles lues après restent après), détache son flux sortant (fermé en écriture ; réinitialisé avec
+`RESTART` après une écriture qui a échoué) et en ouvre un nouveau, qui attend son accusé comme toute ouverture
+(§8.7.4) ; un envoi attend ce flux. Il NE DOIT PAS cesser pendant ce temps de lire ni de livrer les trames du pair.
+Pour le pont (Annexe A), cette paire est un changement d'époque, pas un départ. Un départ véritable (plus de
+connexion, refus pour adhésion) reste un `PeerDown` seul.
+
+(S) *Qui voit une perte fait redémarrer l'émetteur.* Code de réinitialisation de flux `RESTART = 0x494B0002`, à côté
+du refus pour adhésion `0x494B0001` (§8.7.4), porté par RESET_STREAM et STOP_SENDING sur QUIC, par le RST de yamux
+sur TCP ; il voyage dans le TLS de bout en bout, un relais ne peut le forger.
+- *Émetteur.* X redémarre (R) quand un flux de session à lui, ouvert ou en ouverture, se perd avec sa connexion alors
+  qu'une autre vit, est réinitialisé par le pair après l'accusé (quel que soit le code), ou reçoit `RESTART` avant
+  l'accusé. Il en va de même d'un flux qu'il a retiré par un passage au direct tant qu'il porte l'époque en cours : sa
+  fermeture en écriture ne ferme que son sens, et son veilleur le lit jusqu'à ce que le pair le ferme ; une
+  réinitialisation du pair ou la perte de sa connexion avant cette fermeture redémarre X. Toute réinitialisation que X
+  fait lui-même porte `RESTART`, qui dit au receveur « l'écrivain a redémarré ».
+- *Receveur.* Y DOIT envoyer `RESTART` (STOP_SENDING : il cesse de lire) sur **chaque** flux de X qu'il a accepté et
+  qui est encore ouvert chez lui quand un flux de X qui a un successeur finit par une réinitialisation autre que
+  `RESTART` ou par la perte de sa connexion, ou quand une trame de X ne peut être livrée (départ véritable, attente
+  R-E3 du §8.8.10, flux abandonné à `UpWait`). Il NE DOIT PAS lire une trame pour la jeter. Sans flux de X encore
+  ouvert, il n'envoie rien : X a vu la fin de son flux (une réinitialisation est retransmise jusqu'à son acquittement,
+  sinon la connexion meurt, ce que X voit) et redémarre de lui-même. Abandonner l'ordre après 60 s ne jette rien et ne
+  signale rien. « Chaque flux », et non le plus récent : le plus récent n'est pas connaissable (deux ouvertures se
+  doublent, les identifiants de deux connexions ne sont pas ordonnés), et un signal porté par une ouverture périmée
+  serait ignoré par X (modèle, mutant `SignalLatestOnly`).
+- *Terminaison et rythme.* Un redémarrage n'appelle aucun signal en retour : (R) ne perd rien chez Y, et les
+  réinitialisations propres de X portent `RESTART`. Une perte cause donc au plus deux redémarrages, l'un vu par X,
+  l'autre signalé par Y. Les redémarrages qu'un pair impose par `RESTART` sont cadencés comme les resynchronisations
+  (OB-6, §16.3 : 2 s, doublant jusqu'à 60 s) ; un redémarrage cadencé est dû, jamais oublié.
+- *Accusé du nouveau flux.* Pendant (R), les lecteurs continuent de lire : l'accusé du pair, qui revient sur la même
+  connexion, ne dépend pas de la marge « + 1 fenêtre de flux » de l'inégalité du §16.1 (vérifié sans elle, modèle
+  `InboundLifecycleAck`, sous l'équité forte de l'accusé : quic-go v0.64.1 sert les flux à tour de rôle) ; cette marge
+  reste un facteur de sûreté.
+- *Hors de cette règle :* la voie vrac (§8.1), dont le demandeur redemande toute tranche perdue (son serveur ne garde
+  aucun « déjà envoyé ») ; les refus de l'application (règle H, §5.5).
+
 **8.7.4 Ouvreur (règles P-1, P-5, P-6, P-16, P-17).** Un nœud NE DOIT annoncer un pair (`PeerUp`, Annexe A.1)
 qu'après avoir lu son accusé sur le flux sortant qui porte la session, que l'ouverture ait été
-négociée ou optimiste. L'ouverture du flux et la lecture de l'accusé partagent **un seul** délai de 15 s, compté depuis
+négociée ou optimiste ; un redémarrage (P-18 (R)) ne retire pas l'annonce : il émet `PeerDown` puis `PeerUp` d'un seul
+pas, sans attendre l'accusé du nouveau flux. L'ouverture du flux et la lecture de l'accusé partagent **un seul** délai de 15 s, compté depuis
 l'ouverture et non relancé au retour de l'ouverture (une négociation lente suivie d'un accusé tardif
 n'a pas 15 s de plus) ;
 à son terme, ou sur un refus ou une violation, le nœud réinitialise le flux et ferme **la connexion qui le porte, et
@@ -2656,10 +2706,10 @@ le flux sur cette connexion même (un flux de la connexion, non un flux du pair 
 bien qu'un échec survenu avant que l'ouverture rende un flux (délai, négociation refusée) nomme toujours la connexion
 à fermer (propriété S7 `OpeningNamed`) ; un nœud qui ne la connaîtrait pas ne pourrait que les fermer toutes. Un refus,
 une violation ou la fin du délai de cette ouverture, ou du flux de la session une fois accusé (octet après l'accusé,
-fin ou réinitialisation par le pair sur une connexion vivante), ferment cette connexion et elle seule, sauf le refus pour adhésion, qui ne ferme rien
+fin ou réinitialisation par le pair sur une connexion vivante), ferment cette connexion et elle seule, sauf le refus pour adhésion et le signal `RESTART` (P-18), qui ne ferment rien
 (§8.7.4, « Trois sortes de refus ») ; le nœud NE
 DOIT PAS fermer pour cela ses autres connexions au pair (`ClosePeer`). Une autre connexion utilisable ouvre alors son
-propre flux (P-17), sans événement ; sans autre connexion, la fermeture mène à `PeerDown` si le pair était annoncé.
+propre flux (P-17), sans autre événement que le redémarrage de P-18 (R) quand le flux perdu avait son accusé ; sans autre connexion, la fermeture mène à `PeerDown` si le pair était annoncé.
 Seuls le retrait de l'admission (le pair n'est plus admis : `Drop`) et la fermeture du nœud ferment toutes les connexions au pair.
 Raison : l'accusé ne prouve l'acceptation que d'un flux sur une connexion (P-4) ; son absence ne prouve rien de plus.
 Un délai écoulé peut venir du chemin (circuit d'un relais qui ne transmet plus, connexion morte que libp2p préfère
@@ -2668,7 +2718,7 @@ pas faire fermer une connexion directe vivante, obtenue au prix d'appels DCUtR c
 ancienne gardée comme chemin de repli par P-15 ne sert que si l'échec de l'ouverture sur la plus récente la laisse
 ouverte. Deux ouvertures croisées restent indépendantes (§8.7.5) : l'échec de la sienne ne ferme jamais une autre connexion
 qui porte la session accusée du pair (propriété S6 `CrossedIndependent`). Un refus dû au pair lui-même (il ne nous
-admet pas, il ne parle pas `/inkwell/sync/2.0.0`) se répète sur chaque connexion : elles se ferment une à une, une
+admet pas, il ne parle pas `/inkwell/sync/3.0.0`) se répète sur chaque connexion : elles se ferment une à une, une
 ouverture chacune, au plus autant que de connexions au pair (deux en régime, §16.1) ; un pair byzantin ne fait fermer
 que ses propres connexions, comme avant.
 
@@ -2677,7 +2727,7 @@ connexion plus ancienne encore ouverte vers ce pair DOIT prouver qu'elle vit. Le
 précise, un flux `/ipfs/ping/1.0.0` et y écrit 32 octets. Tout octet reçu du pair sur cette connexion dans les
 `T_vie` = 5 s qui suivent l'enregistrement est une preuve : un écho, un refus de négociation ou une
 réinitialisation. Une connexion qui prouve qu'elle vit reste ouverte, et rien ne change. Une connexion sans preuve
-est fermée, mais seulement une fois que la nouvelle porte un flux `/inkwell/sync/2.0.0` accusé, dans un sens ou
+est fermée, mais seulement une fois que la nouvelle porte un flux `/inkwell/sync/3.0.0` accusé, dans un sens ou
 dans l'autre. Tant que l'ouverture sur la nouvelle connexion attend son accusé (15 s au plus, §8.7.4), l'ancienne
 reste le chemin de repli. Seule une connexion plus récente encore jugée vivante lève cette attente : accusée, et dont la
 preuve n'est pas restée sans réponse (la plus récente, dont la preuve est abandonnée, n'est jamais jugée). Une connexion
@@ -2711,7 +2761,9 @@ connexion à ce pair (P-17) ; `PeerDown` s'il était annoncé et n'a plus de ses
 prend fin avec la dernière connexion du pair, et ne retient rien d'autre ; un réveil (a) ou (b) reçu pendant que l'ouverture attend encore sa réponse annule la suspension que son refus causerait, et l'ouverture est refaite aussitôt, une fois ; pour un passage au direct, l'envoi d'un flux vrac, le refus pour
 adhésion abandonne le passage ou fait échouer l'envoi, sans rien fermer. Le code est envoyé après le jugement de la clé,
 dans le TLS de bout en bout : un relais ne peut le forger ; perdu (la remise est au mieux), l'ouvreur retombe sur le refus
-ci-dessous, qui est sûr. Toute autre réinitialisation avant l'accusé, ou la fin du flux, est un **refus**
+ci-dessous, qui est sûr. Une réinitialisation portant `0x494B0002` (`RESTART`, P-18), avant ou après l'accusé, n'est
+pas un refus : l'ouvreur redémarre (P-18 (R)) et rouvre aussitôt (cadencé, OB-6), sans rien fermer ; pour un passage au
+direct, il abandonne le passage et redémarre. Toute autre réinitialisation avant l'accusé, ou la fin du flux, est un **refus**
 (P-16 ne couvre que ces refus-là). Portée des
 fermetures : un refus, une violation ou la fin du délai (refus pour capacité compris) ferment la
 connexion de l'ouverture, et elle seule (P-16), **pour l'ouverture du flux de la session ou d'un flux rouvert** ;
@@ -2736,9 +2788,12 @@ s'entend donc après ce remplacement.
 | Attente | réinitialisation `0x1002` (capacité) | Ouverture d'un nouveau flux après l'attente, dans les 15 s ; session inchangée |
 | Attente | réinitialisation `0x494B0001` (adhésion) | En attente : flux réinitialisé, rien de fermé, aucun minuteur ; `PeerDown` si le pair était annoncé ; reprise à un changement d'attente (R-E4), un flux de projet de ce pair accepté, une nouvelle connexion (P-17) |
 | Attente | `0x01` | Ouvert : `PeerUp` si le pair n'était pas annoncé |
-| Ouvert | octet reçu ; fin ou réinitialisation par le pair, connexion vivante | violation ou refus : flux réinitialisé, sa connexion fermée, elle seule (P-16) ; ouverture sur une autre connexion utilisable (P-17), le pair reste annoncé |
-| Ouvert | flux perdu, connexion vivante | Ouverture d'un nouveau flux (le pair reste annoncé) |
-| Ouvert | connexion du flux fermée faute de preuve (P-15) | comme « flux perdu » : ouverture sur une connexion utilisable, sans événement |
+| Ouvert | octet reçu ; fin ou réinitialisation par le pair (code autre que `RESTART`), connexion vivante | violation ou refus : flux réinitialisé, sa connexion fermée, elle seule (P-16) ; redémarrage (P-18 (R)) et ouverture sur une autre connexion utilisable (P-17), le pair reste annoncé |
+| Ouvert, Attente | réinitialisation `0x494B0002` (`RESTART`) | redémarrage (P-18 (R)) : nouvelle ouverture, cadencée (OB-6), rien de fermé, le pair reste annoncé |
+| Ouvert | flux perdu, connexion vivante | redémarrage (P-18 (R)) : ouverture d'un nouveau flux, le pair reste annoncé |
+| Ouvert | connexion du flux perdue, une autre vivante | redémarrage (P-18 (R)) : ouverture sur une connexion utilisable (P-17), le pair reste annoncé |
+| Retiré par un passage au direct, époque en cours | réinitialisation par le pair, ou perte de sa connexion avant que le pair ne l'ait fermé | redémarrage (P-18 (R)) |
+| Ouvert | connexion du flux fermée faute de preuve (P-15) | comme « connexion du flux perdue » : redémarrage (P-18 (R)) sur une connexion utilisable |
 | tout état | plus de connexion ni de flux | `PeerDown` si le pair était annoncé |
 
 | Ouvreur, flux d'un passage au direct | Entrée | Sortie, action |
@@ -2746,7 +2801,15 @@ s'entend donc après ce remplacement.
 | Ouverture, Attente | échec, refus, violation, 15 s | abandon : flux réinitialisé, session inchangée, aucun événement |
 | Attente | réinitialisation `0x1002` (capacité) | nouvel essai après l'attente, dans les 15 s, sinon abandon |
 | Attente | réinitialisation `0x494B0001` (adhésion) | abandon, sans rien fermer |
+| Attente | réinitialisation `0x494B0002` (`RESTART`) | abandon du passage et redémarrage (P-18 (R)) |
 | Attente | `0x01` | remplacement du flux de la session (sans événement, ordre des trames gardé) |
+
+| Receveur, flux de X (P-18 (S)) | Entrée | Action |
+|---|---|---|
+| un flux de X qui a un successeur | fin par une réinitialisation autre que `RESTART`, ou perte de sa connexion | `RESTART` sur chaque flux de X accepté et encore ouvert ; aucun s'il n'y en a plus |
+| tout flux de X | une trame ne peut être livrée (départ véritable, R-E3, `UpWait`) | flux réinitialisé avec `RESTART`, et `RESTART` sur chaque autre flux de X accepté et encore ouvert ; aucune trame lue pour être jetée |
+| tout flux de X | réinitialisation `RESTART` par X | rien : X a redémarré |
+| un flux de X qui attend son tour | 60 s (ordre abandonné) | rien : aucune trame jetée |
 
 Deux ouvertures croisées sont indépendantes : chaque côté accuse le flux de l'autre sans attendre
 (8.7.3). Redémarrage d'une connexion : tout recommence sur la nouvelle, aucune mémoire d'accusé.
@@ -2756,7 +2819,9 @@ Deux ouvertures croisées sont indépendantes : chaque côté accuse le flux de 
 par le gestionnaire de ressources (4 par pair), dont deux au plus tiennent une place dans l'ordre
 (§8.7.3) ; un pair qui ouvre puis réinitialise des flux en boucle ne garde ni place ni attente :
 chaque flux parti sans trame quitte l'ordre aussitôt ; l'accusé n'est jamais répété ni rejoué (il vit
-dans un flux chiffré et authentifié de la connexion).
+dans un flux chiffré et authentifié de la connexion). Signal `RESTART` (P-18) : un pair qui en abuse ne fait que
+cadencer nos redémarrages (OB-6 : environ 15 en 10 minutes), chacun un échange Automerge par document partagé depuis
+les têtes partagées ; il n'obtient rien de plus qu'en envoyant des têtes vides (§5.5).
 
 **8.7.7 Sécurité et confidentialité.** L'accusé ne transporte rien : il est authentifié par la
 connexion (TLS 1.3, §3.1) et lié au flux par le multiplexeur ; un tiers ne peut ni le
@@ -2770,13 +2835,21 @@ n'apprend rien de nouveau au pair : un pair admis l'apprend par la session elle-
 admis reçoit une réinitialisation, comme avant.
 
 **8.7.8 Interopérabilité.** L'identifiant passe de `/inkwell/sync/1.0.0` à `/inkwell/sync/2.0.0`
-(changement incompatible, §1.4) ; `1.0.0` n'est plus servi ni ouvert (bascule nette : aucune
-version publiée ne le parle). Face à un appareil qui ne connaît que `1.0.0`, multistream-select
+(changement incompatible, §1.4), puis à `/inkwell/sync/3.0.0` (bloc NI2b, règle P-18 : un nœud `2.0.0` jette en
+silence, en receveur, ce qu'il lit pendant son propre redémarrage, et prend `RESTART` pour un refus ; un couple mêlé ne
+serait donc pas sûr) ; `1.0.0` et `2.0.0` ne sont plus servis ni ouverts (bascule nette : aucune version publiée ne
+les parle). Face à un nœud `2.0.0`, multistream-select répond `na` : aucune session, donc rien à perdre. Face à un appareil qui ne connaît que `1.0.0`, multistream-select
 répond `na` : l'ouverture échoue, sa connexion est fermée (P-16), aucun événement. Le flux vrac (§8.1) ne s'ouvre
 qu'après `PeerUp` ; depuis le bloc PU1c il porte le même accusé (`/inkwell/bulk/2.0.0`). Dans la session 2.0 (§5, §11.1), le HELLO du pair joue ce rôle :
 un nœud n'entre pas en Actif au retour de l'ouverture d'un flux, seulement sur des HELLO valides.
 
-**8.7.9 Conformité.** Cycle de vie des flux entrants (bloc PU1c) : vecteurs `inbound.json` (décodeurs
+**8.7.9 Conformité.** Aucune perte silencieuse (bloc NI2b, P-18) : modèle `NoSilentLoss` (les deux bouts d'un sens,
+canaux par flux, réordonnés d'un flux à l'autre) : `NoSilentLoss`, `Quiesces`, `RestartsBounded`, `NoGapRestart`,
+`SignalOnOpen`, `SignalOrSenderSees`, onze mutants (dont les deux `resync=false` d'avant NI2b, le trou de la fin
+d'écriture, le signal sur le seul flux le plus récent, le flux retiré non veillé) et trois témoins ; `PeerUpAck` et
+`CloseScope` gardent S1 à S7 et L3 avec le redémarrage ; `InboundLifecycleAck` : `AckDeliverable` ; vecteurs de la
+décision de fin d'un flux de session (`syncack.json`, `syncorder.json`) et code `RESTART`, livrés avec le code ; test
+de la webview `restart-resends.test.ts` ; porte `gates/NI2b.toml`. Cycle de vie des flux entrants (bloc PU1c) : vecteurs `inbound.json` (décodeurs
 `inbound_lifecycle`, `inbound_probe`, `quic_window`, portée `transport`) ; modèle `InboundLifecycle` (les deux voies à
 la fois, un crédit de connexion partagé) : `Places`, `Order`, `WaitNoBudget`, `ReservationsReturned`,
 `FinFramesDelivered`, `ArrivingHoldsNothing`, `EmptyLeaves`, `NoBlindWait`, `BlockedFreed`, `HeadProgresses` (« à terme » : les bornes de temps sont prouvées par les tests Go à horloge contrôlée), mutants QC1–QC8 (place après
@@ -2951,7 +3024,7 @@ toute connexion entre les mêmes identités (rejeu) ; rôle non vérifié (refle
 #### 8.8.10 Portée d'une connexion prouvée (normatif, bloc PQ1d2c5)
 
 Un flux `/inkwell/*` autre que `/inkwell/linkproof/1.0.0` est dit *de portée*. Il y en a deux sortes : le *salon*
-(`/inkwell/lobby/2.0.0`), ouvert à un inconnu tant qu'aucune clé n'est attendue, et le *projet* (`/inkwell/sync/2.0.0`,
+(`/inkwell/lobby/2.0.0`), ouvert à un inconnu tant qu'aucune clé n'est attendue, et le *projet* (`/inkwell/sync/3.0.0`,
 `/inkwell/bulk/2.0.0`, le flux de remplissage des simulations), réservé à un membre. La sonde de lien
 (`/inkwell/linkprobe/1.0.0`) n'est pas un flux de projet : elle passe la comparaison de clé de R-E1 et non la condition
 de membre. L'**attente** `E(P)` de l'identité P est, à l'instant considéré, la clé que la liste ouverte lie à P s'il en
@@ -3771,6 +3844,7 @@ ne lit pas.
 - **OB-6, une resynchronisation est cadencée, jamais refusée** : une par pair toutes les 2 s, doublant jusqu'à 60 s dans
   les 10 minutes (§7.3, règles I et R) ; une demande trop proche s'exécute à la fin de la cadence ; le pair reste
   connecté et admis, invitation comprise. Une coupure du transport (OB-1) n'est pas cadencée : elle coûte déjà 90 s.
+Les redémarrages qu'un pair impose par le signal `RESTART` (P-18, §8.7.3) suivent la même cadence.
 
 ## 17. Considérations de sécurité
 
@@ -3907,8 +3981,8 @@ triées, séparées par des virgules, ≤ 64) · `equiv/<hex32>/<seq décimal �
 `/inkwell/large/2.0.0` · `/inkwell/bulk/2.0.0` (§8.1, accusé d'acceptation, remplace `1.0.0`) ·
 `/inkwell/lobby/2.0.0` (§8.9, le seul salon) ·
 `/inkwell/linkprobe/1.0.0` (§8.5 ; hors session, sans capacité : son absence est permise,
-§8.5.9). `/libp2p/dcutr` (DCUtR de libp2p, inchangé ; rythme et bornes : §8.6). `/inkwell/sync/2.0.0` (§8.7, session existante avec accusé d'acceptation) remplace
-`/inkwell/sync/1.0.0`, qui n'est plus servi ; la session 2.0 (§5) retirera `sync` (bascule nette). Une nouvelle classe de session
+§8.5.9). `/libp2p/dcutr` (DCUtR de libp2p, inchangé ; rythme et bornes : §8.6). `/inkwell/sync/3.0.0` (§8.7, session existante avec accusé d'acceptation et règle P-18, bloc NI2b) remplace
+`/inkwell/sync/2.0.0` et `/inkwell/sync/1.0.0`, qui ne sont plus servis ; la session 2.0 (§5) retirera `sync` (bascule nette). Une nouvelle classe de session
 s'ajoute par une mineure, liée à une capacité.
 
 ### 20.7 Raisons de refus du salon
@@ -4239,7 +4313,7 @@ enveloppe { version u8 = 1 ; kind u8 ; peer str8 (PeerID, 1–64) ; payload [res
   (journal, panneau de diagnostic, aide au dépannage) avec sa borne d'erreur (§8.5.5,
   « Exactitude ») : l'interface **NE DOIT PAS** le montrer comme une qualité, et rien d'autre ne
   doit en dépendre. Chemin `lan` ou `direct` : le sondeur sur la connexion QUIC directe qui porte
-  la session du pair (§5.1 ; avant 2.0, celle qui porte `/inkwell/sync/1.0.0`, retiré en 2.0,
+  la session du pair (§5.1 ; avant 2.0, celle qui porte `/inkwell/sync/3.0.0`, retiré en 2.0,
   §20.6), `lossScope = 1`, et `quality` est le niveau de cette connexion ; quand la session passe à
   une autre connexion, chiffre et niveau repartent de celle-ci (inconnus d'abord). Chemin
   `relayed` : `lossPermille` est le chiffre du sondeur sur la connexion QUIC vers le relais, si le

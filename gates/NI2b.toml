@@ -1,0 +1,380 @@
+# DRAFT (not frozen; the integrator reviews and freezes it). Frozen acceptance for NI2b « no loss between two peers is
+# silent, whichever side sees it » (NI2c folded in), rule P-18 of spec §8.7.3 and rule L of §5.5:
+# - (R) a restart of the session on a live connection is PeerDown then PeerUp in one step, with no gap: nothing read
+#   is dropped, and a send waits for the new stream's ACK;
+# - (S) whoever sees a loss makes the SENDER restart:
+#   - the sender restarts when its stream is lost with its connection, reset by the peer after the ACK, or given
+#     RESTART (0x494B0002) before it;
+#   - its watcher keeps a stream it retired after a move (WatchRetired);
+#   - the receiver sends RESTART on EVERY accepted open stream of the sender and never reads a frame only to drop it;
+#   - own resets carry RESTART, and forced restarts are paced like OB-6;
+# - protocol id /inkwell/sync/3.0.0, a clean switch (a 2.0.0 node gets `na`).
+# Written before implementation. Complete tier (writes on several devices, bytes from Byzantine peers: closed list of
+# docs/engineering-principles.md § 0). Closes the netsim NI-2 failure's second cause; netsim itself is the companion
+# gate gates/NI2bn.toml (it does not fit in 45 min).
+# Plan: docs/plans/2026-12-08-ni2b-inbound-pause.md; vectors: docs/plans/drafts/ni2b/vectors.md; timings and red run:
+# docs/plans/drafts/ni2b/gate-timings.md; model: docs/protocol/tla/NoSilentLoss.tla (README « NoSilentLoss »).
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class):
+# - event orders across both ends (loss, reset, move, signal, restart, reordering across streams): TLA+ NoSilentLoss,
+#   1 sound run, 11 mutants and 3 witnesses, each caught by its named property; InboundLifecycle with the ACK of the
+#   new stream under blocked heads (run NI2bInboundAck, no margin), and the mutant NI2bPauseStopsReading;
+# - the wire (rule 3): the RESTART code, the refusal reading, the opener's events after the ACK, and the receiver's
+#   decision, as vectors plus an independent reference and the conformance runner; the §16 rows and limits.json;
+# - the loss paths on real transports (quic-go in natNet under synctest; loopback TCP for yamux): named Go tests, each
+#   with the mutant it kills;
+# - the load-bearing assumption (only a sender restart resends): Vitest on the pinned Automerge and automerge-repo,
+#   and the bridge's reading of the pair.
+# Every named Go test must report `pass` in `go test -json` (an absent or skipped test is a failure, never a vacuous
+# green); every named Vitest title must be `passed` exactly once; every go test runner also requires exit code 0.
+#
+# Red today, for the right reasons: drafts/ni2b/gate-timings.md « Red run ».
+#
+# Caps (rule G-1), measured on main 02336dc plus the step-1 files (drafts/ni2b/gate-timings.md): lint 60 + pregate 60 +
+# tla (600 + 10) + vectors 90 + go-named 360 + ts-named 90 + go-mutants 480 + ts-mutants (20 + 20 + 60) +
+# regression (240 + 90 + 45 + 90) = gate.py's own sum, below the 45 min of max_minutes.
+raw_results = ["gates/NI2b/*", "docs/plans/2026-12-08-ni2b-inbound-pause.md", "docs/plans/drafts/ni2b/*",
+               "docs/autonomous-decisions.md", "gates/guard-overrides.json"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, catalogues, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 60 mise run pregate'''
+
+[[criteria]]
+# The models of the block, without the verdict cache. The verdict lines must be exactly the 33 listed (each present,
+# none twice, no other ✓ or ✗ line), so that a selector matching nothing, or a run added or lost, is never a green.
+#   NoSilentLoss: the sound run, 11 mutants, 3 witnesses (README « NoSilentLoss »).
+#   InboundLifecycle: its 4 PU1c runs and 12 mutants and witnesses, plus NI2bInboundAck and NI2bPauseStopsReading
+#   (named outside the prefix so that PU1c's frozen count of sixteen holds).
+# Structure:
+#   - InboundLifecycleAck.cfg checks AckDeliverable with ConnMargin = 0 (§8.7.3 P-18: « vérifié sans elle »);
+#   - InboundLifecycle.tla keeps PU1c's frozen line `ConnRoom == SumQ(S) < ConnWindow` (gates/PU1c.toml pins it).
+# PeerUpAck and CloseScope gain only the Restart action (P-18 (R), the peer stays up); their families
+# (^PeerUpAck, ^PU1dCloseScope, ^IV1PQMember) do not fit here as well and run in `mise run formal`, step 4 of
+# `done`, before this gate (drafts/ni2b/gate-timings.md: 199 s, 20 s, PeerUpAck measured there).
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/NI2b
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^(NoSilentLoss|InboundLifecycle|NI2b)' INKWELL_TLA_WORKERS=4 timeout -k 10 600 ./scripts/heavy.sh ./scripts/tla-check.sh 2>&1 | tee gates/NI2b/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, re, sys
+log = pathlib.Path("gates/NI2b/tla.log").read_text()
+want = ["✓ NoSilentLoss: no error (exhaustive, liveness checked)"]
+for m, p in (("LostNoResync", "NoSilentLoss"), ("RemoteResetNoResync", "NoSilentLoss"), ("GapRestart", "NoSilentLoss"),
+             ("ParkDrops", "NoSilentLoss"), ("OwnResetUnmarked", "RestartsBounded"), ("RetiredUnwatched", "NoSilentLoss"),
+             ("SignalLatestOnly", "NoSilentLoss"), ("SignalOnEndedStream", "SignalOnOpen"), ("GapRestartRead", "NoGapRestart"),
+             ("ParkDropsUnseen", "SignalOrSenderSees"), ("SigSpins", "Quiesces"), ("WitnessTail", "NoTailRepaired"),
+             ("WitnessRedundant", "NoRedundantRestart"), ("WitnessNoOpen", "NoOpenLeftSeen")):
+    want.append(f"✓ NoSilentLoss{m}: violation detected ({p})")
+want += ["✓ InboundLifecycleHonest: no error (exhaustive, liveness checked)",
+         "✓ InboundLifecycleByzantine: no error (exhaustive, liveness checked)",
+         "✓ InboundLifecycleByzantineSafety: no error (exhaustive, invariants)",
+         "✓ InboundLifecycleCredit: no error (exhaustive, liveness checked)",
+         "✓ NI2bInboundAck: no error (exhaustive, liveness checked)",
+         "✓ NI2bPauseStopsReading: violation detected (AckDeliverable)"]
+for m, p in (("PlaceSyncLate", "Order"), ("FailedWaits", "EmptyLeaves"), ("ProbeOnce", "NoBlindWait"),
+             ("WaitCharges", "WaitNoBudget"), ("KeepWholeOnly", "FinFramesDelivered"), ("NoCancel", "BlockedFreed"),
+             ("BulkTail", "Order"), ("SmallWindow", "HeadProgresses"), ("WitnessKept", "NoKept"),
+             ("WitnessBlocked", "NoBlocked"), ("WitnessTruncatedTail", "NoTruncatedTail"),
+             ("WitnessExhausted", "NoCreditExhaustedFirst")):
+    want.append(f"✓ InboundLifecycle{m}: violation detected ({p})")
+got = [l for l in log.splitlines() if l.startswith(("✓ ", "✗ "))]
+bad = [] if len(want) == 33 else [f"{len(want)} verdicts listed, want 33"]
+bad += [f"missing {w!r}" for w in want if w not in got]
+bad += [f"{got.count(w)} times {w!r}" for w in want if got.count(w) > 1]
+bad += [f"unexpected {l!r}" for l in got if l not in want]
+tla = pathlib.Path("docs/protocol/tla")
+if not re.search(r"^  ConnMargin = 0$", (tla / "InboundLifecycleAck.cfg").read_text(), re.M):
+    bad.append("InboundLifecycleAck.cfg does not check AckDeliverable with ConnMargin = 0 (spec §8.7.3: the margin is not load-bearing)")
+if not re.search(r"^ConnRoom == SumQ\(S\) < ConnWindow$", (tla / "InboundLifecycle.tla").read_text(), re.M):
+    bad.append("InboundLifecycle.tla lost PU1c's frozen line « ConnRoom == SumQ(S) < ConnWindow » (gates/PU1c.toml)")
+sys.exit(f"NI2b tla: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The vectors (drafts/ni2b/vectors.md), proposed, scope transport, enforced at step 3:
+#   syncorder.json (sync_refusal): sync-refusal-restart, -restart-move, -restart-late, and sync-refusal-near-not-member-code
+#     moved from 0x494B0002 (now RESTART) to 0x494B0003, still close_conn;
+#   syncack.json (sync_ack_opener): the nine events after the ACK (RESTART, other reset, connection lost with another
+#     alive or the last, the retired stream reset / lost / FINed by the peer, the paced restart, own resets);
+#   syncsignal.json (sync_signal, new): the receiver's decision, eight vectors.
+# The generator reproduces the committed corpus; the reference in protocol/conformance (written from the spec text) and
+# the runner pass every vector (TestCorpus, no « future: »); protocol/syncack runs its corpus and the fuzzer's seeds;
+# the §16 rows say RESTART and limits.json/limits.go carry SyncRestartCode (TestLimitsMatchSpecification); the
+# protocol id is /inkwell/sync/3.0.0 in protocol/syncack, and internal/transport/p2p takes it from there.
+id = "vectors"
+command = '''set -eu
+mkdir -p gates/NI2b
+timeout -k 10 90 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+bad = []
+new = {
+  "syncorder.json": ["sync-refusal-restart", "sync-refusal-restart-move", "sync-refusal-restart-late"],
+  "syncack.json": ["sync-ack-opener-reset-restart", "sync-ack-opener-reset-other-after-ack",
+                   "sync-ack-opener-conn-lost-other-alive", "sync-ack-opener-conn-lost-last",
+                   "sync-ack-opener-retired-reset", "sync-ack-opener-retired-conn-lost",
+                   "sync-ack-opener-retired-peer-fin", "sync-ack-opener-restart-paced",
+                   "sync-ack-opener-own-reset-carries-restart"],
+  "syncsignal.json": ["sync-signal-reset-other-with-successor", "sync-signal-conn-lost-with-successor",
+                      "sync-signal-reset-restart", "sync-signal-no-open", "sync-signal-no-successor",
+                      "sync-signal-undeliverable", "sync-signal-order-give-up", "sync-signal-fin"]}
+vec = pathlib.Path("protocol/vectors")
+for f, ids in new.items():
+    p = vec / f
+    vs = {v["id"]: v for v in json.loads(p.read_text())["vectors"]} if p.is_file() else {}
+    for i in ids:
+        v = vs.get(i)
+        if v is None:
+            bad.append(f"{f}: {i} absent")
+        elif (v.get("status"), v.get("scope"), v.get("enforce")) != ("proposed", "transport", "step-3"):
+            bad.append(f"{f}: {i} {v.get('status')}/{v.get('scope')}/{v.get('enforce')}")
+    if f == "syncsignal.json" and p.is_file() and sorted(vs) != sorted(ids):
+        bad.append(f"syncsignal.json ids {sorted(vs)}, want {sorted(ids)}")
+so = {v["id"]: v for v in json.loads((vec / "syncorder.json").read_text())["vectors"]}
+near = so.get("sync-refusal-near-not-member-code", {})
+if near.get("context", {}).get("reset_code") != 1229651971 or near.get("expect", {}).get("action") != "close_conn":
+    bad.append("sync-refusal-near-not-member-code must test 0x494B0003 (close_conn): 0x494B0002 is RESTART")
+for i, act in (("sync-refusal-restart", "restart"), ("sync-refusal-restart-move", "abandon_restart"), ("sync-refusal-restart-late", "restart")):
+    v = so.get(i, {})
+    if v.get("context", {}).get("reset_code") != 1229651970 or v.get("expect", {}).get("action") != act:
+        bad.append(f"{i}: want reset_code 1229651970 and action {act}")
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+for s in ("`RESTART = 0x494B0002`", "*Aucune perte silencieuse (règle P-18", "### 8.7 `/inkwell/sync/3.0.0`",
+          "signal `RESTART` : code `0x494B0002`"):
+    if s not in spec:
+        bad.append(f"spec lacks {s!r}")
+lim = json.loads(pathlib.Path("protocol/testdata/limits.json").read_text())
+if not any(r.get("constants", {}).get("SyncRestartCode") == "1229651970" for r in lim):
+    bad.append("limits.json: no SyncRestartCode 1229651970")
+if not re.search(r'ProtocolID = "/inkwell/sync/3\.0\.0"', pathlib.Path("protocol/syncack/syncack.go").read_text()):
+    bad.append("protocol/syncack.ProtocolID is not /inkwell/sync/3.0.0")
+if not re.search(r"ProtocolSync = syncack\.ProtocolID", pathlib.Path("internal/transport/p2p/node.go").read_text()):
+    bad.append("internal/transport/p2p.ProtocolSync does not take syncack.ProtocolID (one source of truth)")
+heavy = str(pathlib.Path("scripts/heavy.sh").resolve())
+names = ["TestCorpus", "TestGenerateMatchesCommittedCorpus", "TestLimitsMatchSpecification", "TestRefusal",
+         "TestOnStreamEnd", "FuzzOnStreamEnd"]
+r = subprocess.run([heavy, "go", "test", "-json", "-count=1", "-timeout=80s", "-run", "^(" + "|".join(names) + ")$",
+                    ".", "./syncack/", "./cmd/vectors/", "./conformance/"], cwd="protocol", capture_output=True, text=True)
+pathlib.Path("gates/NI2b/vectors.json").write_text(r.stdout)
+ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+passed = {(e["Package"].rsplit("/", 1)[-1], e["Test"]) for e in ev if e.get("Action") == "pass" and "Test" in e}
+for pkg, t in (("protocol", "TestLimitsMatchSpecification"), ("vectors", "TestGenerateMatchesCommittedCorpus"),
+               ("conformance", "TestCorpus"), ("syncack", "TestCorpus"), ("syncack", "TestRefusal"),
+               ("syncack", "TestOnStreamEnd"), ("syncack", "FuzzOnStreamEnd")):
+    if (pkg, t) not in passed:
+        bad.append(f"{pkg} {t} did not pass")
+for f, ids in new.items():
+    for i in ids + (["sync-refusal-near-not-member-code"] if f == "syncorder.json" else []):
+        if ("conformance", f"TestCorpus/{f}/{i}") not in passed:
+            bad.append(f"conformance TestCorpus/{f}/{i} did not pass")
+future = sorted({e["Test"] for e in ev if e.get("Action") == "output" and "future:" in e.get("Output", "")
+                 and any(e.get("Test", "").startswith(f"TestCorpus/{f}/") for f in new)})
+if future:
+    bad.append(f"TestCorpus does not require {future}")
+if r.returncode != 0:
+    bad.append(f"go test exited {r.returncode}: " + r.stderr[-1500:])
+sys.exit(f"NI2b vectors: {bad[:30]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named Go tests (plan « Tests »), race detector, twice. internal/transport/p2p: natNet (simnet, real quic-go)
+# inside testing/synctest where time matters, loopback TCP for yamux where the test says so:
+#   TestNSLRestartHasNoGap (P-18 (R): subtests resync, write_loss, owed; the PeerDown/PeerUp pair adjacent in the queue,
+#     every frame the peer wrote delivered)
+#   TestNSLStreamLostWithConnRestartsSender (P-18 (S) sender: two connections, the session's is lost, restart on the other)
+#   TestNSLPeerResetAfterAckRestartsSender (P-18 (S): a plain reset after the ACK restarts; RESTART before or after the
+#     ACK restarts and closes nothing, P-16)
+#   TestNSLMovedTailLossIsSignalled (P-18 (S): relay to direct, the relay cut before the tail is read; repaired)
+#   TestNSLParkResetsWithRestart (P-18 (S) receiver: a real departure resets with RESTART, no frame read to be dropped)
+#   TestNSLRuleCloseSignals (R-E3 of §8.8.10 closes with RESTART on every open stream of the peer)
+#   TestNSLOwnResetNotResignalled (own resets carry RESTART; the receiver does not signal back; no ping-pong)
+#   TestNSLSignalOnEveryOpenStream (finding 1a: a stale opening reaches Y after a newer one; both get RESTART)
+#   TestNSLRetiredStreamWatched (finding 1b: after a move, Y's reset on the retired stream restarts X, and so does the
+#     loss of its connection before Y closed it)
+#   TestNSLForcedRestartsPaced (OB-6: restarts forced by RESTART follow 2 s doubling to 60 s; a paced one is due)
+#   TestNSLAckUnderBlockedHeads (§8.7.3, §16.1: the ACK of the new stream arrives under blocked heads, QUIC with shrunk
+#     windows and TCP)
+# internal/app: TestNSLPairReachesBridgeAdjacent (Annex A: the pair reaches the bridge adjacent and unmerged, through
+#   Wiring's reconcile)
+id = "go-named"
+command = '''timeout -k 10 360 python3 -I - <<'PY'
+import json, subprocess, sys
+runs = [("./internal/transport/p2p", ["TestNSLRestartHasNoGap", "TestNSLStreamLostWithConnRestartsSender",
+                                      "TestNSLPeerResetAfterAckRestartsSender", "TestNSLMovedTailLossIsSignalled",
+                                      "TestNSLParkResetsWithRestart", "TestNSLRuleCloseSignals",
+                                      "TestNSLOwnResetNotResignalled", "TestNSLSignalOnEveryOpenStream",
+                                      "TestNSLRetiredStreamWatched", "TestNSLForcedRestartsPaced",
+                                      "TestNSLAckUnderBlockedHeads"], 240),
+        ("./internal/app", ["TestNSLPairReachesBridgeAdjacent"], 100)]
+subs = {"TestNSLRestartHasNoGap": ["resync", "write_loss", "owed"]}
+bad = []
+for pkg, tests, cap in runs:
+    out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-race", "-count=2", f"-timeout={cap}s",
+                          "-run", "^(" + "|".join(tests) + ")$", pkg], capture_output=True, text=True)
+    ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+    for t in tests + [f"{p}/{s}" for p in tests for s in subs.get(p, [])]:
+        acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+        if acts.count("pass") != 2:
+            bad.append(f"{pkg} {t}: {acts or 'absent'}")
+    if out.returncode != 0:
+        bad.append(f"{pkg}: go test exited {out.returncode}: " + out.stderr[-1500:])
+print("\n".join(bad) or "all named tests pass twice", flush=True)
+sys.exit(1 if bad else 0)
+PY'''
+
+[[criteria]]
+# The Vitest tests, from one JSON report of the whole frontend/src/net directory: each title `passed` exactly once, and
+# no test of the directory failed:
+#   frontend/src/net/restart-resends.test.ts (pinned Automerge 3.5.0, automerge-repo 2.5.6), the load-bearing assumption
+#   of rule L's repair at the sender:
+#     SENDER restarts the receiver's session: dropped changes are resent, B does nothing
+#     RECEIVER restarts its own session: A does NOT resend (B stays behind)
+#   frontend/src/net/WailsNetworkAdapter.test.ts, the bridge's reading of P-18 (R) (Annex A):
+#     a PeerDown then PeerUp in one step reach the repo as a new epoch, unmerged (P-18 (R))
+id = "ts-named"
+command = '''set -eu
+mkdir -p .task/ni2b
+rm -f .task/ni2b/vitest.json
+cd frontend
+rc=0
+timeout -k 10 90 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/net --reporter=json --outputFile=../.task/ni2b/vitest.json || rc=$?
+cd ..
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["SENDER restarts the receiver's session: dropped changes are resent, B does nothing",
+        "RECEIVER restarts its own session: A does NOT resend (B stays behind)",
+        "a PeerDown then PeerUp in one step reach the repo as a new epoch, unmerged (P-18 (R))"]
+report = pathlib.Path(".task/ni2b/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+rows = [(a["title"], a["status"]) for f in r["testResults"] for a in f["assertionResults"]]
+bad = {}
+for n in need:
+    st = [s for t, s in rows if t == n]
+    if st != ["passed"]:
+        bad[n] = st or "absent"
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"NI2b ts-named: exit {sys.argv[1]}, titles {bad}, failed {failed[:20]}")
+PY'''
+
+[[criteria]]
+# Go mutants of internal/transport/p2p/ni2b.mutants.toml (format of pq1d2c5.mutants.toml; anchors written by the
+# implementer on the final code, reviewed by Opus before this gate runs), each killed by EVERY test named for it failing
+# in its own `go test -json` events (a build failure or a timeout is no catch). One copy of the repository.
+#   N1 a stream lost with its connection, another alive: no restart (today's resync=false) -> TestNSLStreamLostWithConnRestartsSender
+#   N2 a reset by the peer after the ACK: no restart (today's)              -> TestNSLPeerResetAfterAckRestartsSender
+#   N3 RESTART before the ACK read as a refusal (closes the connection)     -> TestNSLPeerResetAfterAckRestartsSender
+#   N4 a restart with a gap: PeerDown, then PeerUp after the new ACK (today) -> TestNSLRestartHasNoGap
+#   N5 the receiver drops a frame read while the peer is not up (today's)    -> TestNSLRestartHasNoGap, TestNSLParkResetsWithRestart
+#   N6 a stream retired by a move is no longer watched                       -> TestNSLRetiredStreamWatched
+#   N7 RESTART only on the most recent accepted stream                       -> TestNSLSignalOnEveryOpenStream
+#   N8 RESTART on the ended stream instead of the open ones                  -> TestNSLMovedTailLossIsSignalled
+#   N9 own resets carry code 0, not RESTART                                  -> TestNSLOwnResetNotResignalled
+#   N10 a real departure reads and drops frames, no RESTART                  -> TestNSLParkResetsWithRestart
+#   N11 R-E3 closes without RESTART                                          -> TestNSLRuleCloseSignals
+#   N12 forced restarts not paced                                            -> TestNSLForcedRestartsPaced
+#   N13 a restart stops the readers until the new ACK (design 1, the pause)  -> TestNSLAckUnderBlockedHeads (race)
+#   N14 the wiring puts another event between PeerDown and PeerUp, or merges them -> TestNSLPairReachesBridgeAdjacent
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/ni2b
+timeout -k 10 480 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+P = lambda test, race=False: (".", "./internal/transport/p2p", test, 90, race)
+A = lambda test: (".", "./internal/app", test, 120, False)
+want = {"N1": [P("TestNSLStreamLostWithConnRestartsSender")], "N2": [P("TestNSLPeerResetAfterAckRestartsSender")],
+        "N3": [P("TestNSLPeerResetAfterAckRestartsSender")], "N4": [P("TestNSLRestartHasNoGap")],
+        "N5": [P("TestNSLRestartHasNoGap"), P("TestNSLParkResetsWithRestart")],
+        "N6": [P("TestNSLRetiredStreamWatched")], "N7": [P("TestNSLSignalOnEveryOpenStream")],
+        "N8": [P("TestNSLMovedTailLossIsSignalled")], "N9": [P("TestNSLOwnResetNotResignalled")],
+        "N10": [P("TestNSLParkResetsWithRestart")], "N11": [P("TestNSLRuleCloseSignals")],
+        "N12": [P("TestNSLForcedRestartsPaced")], "N13": [P("TestNSLAckUnderBlockedHeads", race=True)],
+        "N14": [A("TestNSLPairReachesBridgeAdjacent")]}
+path = pathlib.Path("internal/transport/p2p/ni2b.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+ids = [m.get("id", "") for m in cat]
+bad = [] if sorted(ids) == sorted(want) and len(ids) == len(set(ids)) else [f"catalogue ids {ids}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+here = pathlib.Path(".").resolve()
+def ignore(d, names):
+    d = pathlib.Path(d).resolve()
+    if d == here:
+        return {n for n in names if n in (".git", "node_modules", ".task", "bin", "gates")}
+    if d == here / "frontend":
+        return {n for n in names if n != "src"}
+    if d == here / "frontend" / "src":
+        return {n for n in names if n != "i18n"}
+    return {n for n in names if n in (".git", "node_modules")}
+with tempfile.TemporaryDirectory(dir=".task/ni2b") as tmp:
+    root = pathlib.Path(tmp).resolve() / "repo"
+    shutil.copytree(".", root, symlinks=True, ignore=ignore)
+    for m in cat:
+        if m.get("id") not in want:
+            continue
+        f = m.get("file", "")
+        src = pathlib.Path(f)
+        if not (f.endswith(".go") and not f.endswith("_test.go") and src.is_file()
+                and (f.startswith("internal/transport/p2p/") or f.startswith("internal/app/"))):
+            bad.append(f"{m['id']}: file {f!r} is not an existing non-test .go file of p2p or app")
+            continue
+        text = src.read_text()
+        if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+            continue
+        target = root / f
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        try:
+            for cwd, pkg, test, cap, race in want[m["id"]]:
+                args = ["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1"] + (["-race"] if race else [])
+                out = subprocess.run(args + ["-run", f"^{test}$", pkg], cwd=root / cwd, capture_output=True, text=True).stdout
+                ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+                if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+                    print(f"{m['id']} killed by {test}", flush=True)
+                elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+                    bad.append(f"{m['id']}: {test} did not run (the package does not build, or the test is absent)")
+                else:
+                    bad.append(f"{m['id']} survived {test}")
+        finally:
+            target.write_text(text)
+sys.exit(f"NI2b go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# TypeScript mutant (scripts/netsim/mutants.toml, block NI2b, kind vitest, written with the code), naming the exact
+# title that must fail:
+#   NB1 the adapter folds a PeerDown followed by a PeerUp in one step (the epoch is not renewed)
+#       -> a PeerDown then PeerUp in one step reach the repo as a new epoch, unmerged (P-18 (R))
+id = "ts-mutants"
+command = '''set -eu
+timeout -k 10 20 python3 -I - <<'PY'
+import sys, tomllib
+ms = {m["id"]: m for m in tomllib.load(open("scripts/netsim/mutants.toml", "rb"))["mutant"] if m.get("block") == "NI2b"}
+T = {"NB1": "a PeerDown then PeerUp in one step reach the repo as a new epoch, unmerged (P-18 (R))"}
+bad = [] if sorted(ms) == sorted(T) else [f"catalogue ids {sorted(ms)}, want {sorted(T)}"]
+for mid, name in T.items():
+    m = ms.get(mid, {})
+    if m.get("kind") != "vitest" or m.get("retired") or m.get("test") != "frontend/src/net/WailsNetworkAdapter.test.ts" or m.get("name") != name:
+        bad.append(mid)
+sys.exit(f"NI2b ts-mutants: entries missing or wrong: {bad}" if bad else 0)
+PY
+timeout -k 10 20 python3 -I scripts/netsim/mutants.py --check
+timeout -k 10 60 ./scripts/heavy.sh python3 -I scripts/netsim/mutants.py NI2b NB1'''
+
+[[criteria]]
+# No regression in what the block touches and its consumers: the transport (p2p, mux, frame), the bridge, the
+# application and its wiring; then the whole protocol module (rule G-2: the spec gains P-18); Biome on the frontend
+# files the block touches; the other frontend consumers of the net layer.
+id = "regression"
+command = '''set -eu
+timeout -k 10 240 ./scripts/heavy.sh go test -count=1 -timeout=230s ./internal/transport/... ./internal/bridge/... ./internal/app/...
+(cd protocol && timeout -k 10 90 ../scripts/heavy.sh go test -count=1 -timeout=80s ./...)
+files=$( (git diff --name-only --diff-filter=d "$(git merge-base HEAD main)" -- frontend; git ls-files --others --exclude-standard -- frontend) | sort -u | grep -E '\.(ts|js|svelte|css|json)$' | sed 's|^frontend/||' || true)
+cd frontend
+if [ -n "$files" ]; then timeout -k 10 45 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check $files; fi
+timeout -k 10 90 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace packages/protocol'''

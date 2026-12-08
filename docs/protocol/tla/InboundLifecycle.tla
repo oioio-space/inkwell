@@ -47,6 +47,19 @@
 (*   CancelOnLoss       P-12: a blocked reader is freed by its connection's*)
 (*                      loss;                                              *)
 (*   ConnWindow         P-13: Cap * 2 * Win.                               *)
+(*                                                                         *)
+(* Block NI2b (plan docs/plans/2026-12-08-ni2b-inbound-pause.md, rule P-18 *)
+(* (R), §16.1): the node restarts the peer's session on the live           *)
+(* connection without a gap (Restart: the peer stays up, no PeerDown       *)
+(* window); its new outbound stream waits for the peer's ACK, which comes  *)
+(* back on the same connection and needs one unit of its credit (PeerAck,  *)
+(* AckRoom). AckDeliverable is checked with ConnMargin = 0: the ACK needs *)
+(* no part of §16.1's « + 1 » stream window (P-18: « vérifié sans elle »);  *)
+(* ConnMargin = Win replays the ACK with that window kept for it.          *)
+(* HeadWin: a stream's window from its turn, auto-tuned up (= Win: no      *)
+(* growth). Rule operator ReadDuringRestart == TRUE: the readers go on     *)
+(* reading while the restart waits for its ACK (the plan's design 1, which *)
+(* stopped them, is the witness PauseStopsReading: the ACK starves).       *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -63,7 +76,10 @@ CONSTANTS
   Greedy,         \* streams any opener fills to their window (junk frames)
   FairConsumers,  \* lanes whose consumer drains the budget fairly
   Stall,          \* TRUE: a waiting stream may give the order up (reorderWait)
-  MaxDrops        \* losses of the connection over the run
+  MaxDrops,       \* losses of the connection over the run
+  MaxRestarts,    \* P-18 (R): restarts of the peer's session on the live connection over the run
+  HeadWin,        \* P-18: a stream's receive window from its turn, auto-tuned up (>= Win; Win: no growth)
+  ConnMargin      \* §16.1: units of the « + 1 » window left to the ACK (AckRoom); 0 in every configuration
 
 Lanes == {"sync", "bulk"}
 S == Sync \cup Bulk
@@ -94,10 +110,13 @@ VARIABLES
   nf,        \* nf[l]: next frame number of lane l
   moves,     \* moves[l]: honest reopens so far
   drops,     \* connection losses so far
+  ackDue,    \* P-18 (R): our new outbound stream waits for the peer's ACK
+  restarts,  \* P-18 (R): restarts so far
   keptSeen, blockedSeen, truncSeen, exhaustedFirst  \* witnesses
 
 vars == <<st, q, pre, fin, rstd, rat, part, ackd, ch, got, wholeW, list, waitFor, dlv, used, up, alive,
-          expired, cur, pend, nf, moves, drops, keptSeen, blockedSeen, truncSeen, exhaustedFirst>>
+          expired, cur, pend, nf, moves, drops, ackDue, restarts, keptSeen, blockedSeen, truncSeen, exhaustedFirst>>
+rs == <<ackDue, restarts>>
 wit == <<keptSeen, blockedSeen, truncSeen, exhaustedFirst>>
 opener == <<cur, pend, moves>>
 
@@ -124,11 +143,16 @@ WaitCharges == FALSE
 KeepPrefix(s) == TRUE
 CancelOnLoss == TRUE
 ConnWindow == Cap * 2 * Win
+ReadDuringRestart == TRUE
 
 \* Credit: the stream's window (the probe's units are read but give no stream credit back: no window update below a
 \* quarter of the window) and the connection's.
-StreamRoom(s) == Len(q[s]) + (IF st[s] \in {"delivering", "blocked"} THEN 0 ELSE Len(pre[s])) < Win
+Reading == {"delivering", "blocked"}
+StreamRoom(s) == Len(q[s]) + (IF st[s] \in Reading THEN 0 ELSE Len(pre[s])) < (IF st[s] \in Reading THEN HeadWin ELSE Win)
 ConnRoom == SumQ(S) < ConnWindow
+\* P-18's ACK of our new stream travels on the same connection and needs one unit of its credit; ConnMargin = 0: the
+\* ACK is proved deliverable without §16.1's « + 1 » stream window.
+AckRoom == SumQ(S) < ConnWindow + ConnMargin
 Room(s) == StreamRoom(s) /\ ConnRoom
 Writable(s) == st[s] \in Open \cup {"refused"} /\ ~fin[s] /\ ~rstd[s] /\ ~rat[s] /\ ~part[s] /\ alive
 
@@ -136,7 +160,7 @@ TypeOK ==
   /\ st \in [S -> States]
   /\ waitFor \in [S -> S \cup {0}]
   /\ used \in [Lanes -> 0..Budget]
-  /\ \A s \in S : Len(pre[s]) <= ProbeMax /\ Len(q[s]) <= Win
+  /\ \A s \in S : Len(pre[s]) <= ProbeMax /\ Len(q[s]) <= HeadWin
 
 Init ==
   /\ st = [s \in S |-> "idle"]
@@ -149,6 +173,7 @@ Init ==
   /\ up = FALSE /\ alive = TRUE /\ expired = FALSE
   /\ cur = [l \in Lanes |-> 0] /\ pend = [l \in Lanes |-> 0]
   /\ nf = [l \in Lanes |-> 1] /\ moves = [l \in Lanes |-> 0] /\ drops = 0
+  /\ ackDue = FALSE /\ restarts = 0
   /\ keptSeen = FALSE /\ blockedSeen = FALSE /\ truncSeen = FALSE /\ exhaustedFirst = FALSE
 
 -----------------------------------------------------------------------------
@@ -186,7 +211,7 @@ Arrive(s) ==
                /\ Place(s) /\ UNCHANGED q
           ELSE /\ st' = [st EXCEPT ![s] = "refused"] \* reset with the capacity code; its units are released by Release
                /\ UNCHANGED <<q, list, waitFor>>
-  /\ UNCHANGED <<pre, ch, used>> /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED <<pre, ch, used>> /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 \* A refused stream's received units hold credit until its reset is processed (the opener's RESET_STREAM answers
 \* our STOP_SENDING; quic-go then abandons them): a step of its own, not part of the refusal.
@@ -195,7 +220,7 @@ Release(s) ==
   /\ st' = [st EXCEPT ![s] = "gone"] /\ q' = [q EXCEPT ![s] = <<>>]
   /\ rstd' = [rstd EXCEPT ![s] = TRUE] \* the refusal is a reset (code 0x1002): its units are dropped, not delivered
   /\ UNCHANGED <<pre, ch, used, list, waitFor, fin, rat, part, ackd, got, wholeW, dlv, up, alive, expired, nf, drops>>
-  /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 \* The mutants' late place: taken once the peer is up (the old up-wait).
 LatePlace(s) ==
@@ -203,7 +228,7 @@ LatePlace(s) ==
   /\ IF Len(list[Lane(s)]) < Cap
      THEN /\ Place(s) /\ UNCHANGED <<st, q, pre, ch, used>>
      ELSE /\ Remove(s)
-  /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 \* The ACK (both lanes); its write fails on a reset.
 Ack(s) ==
@@ -214,7 +239,7 @@ Ack(s) ==
           /\ st' = [st EXCEPT ![s] = "waiting"] /\ ackd' = [ackd EXCEPT ![s] = TRUE]
           /\ UNCHANGED <<q, pre, ch, used, list, waitFor>>
   /\ UNCHANGED <<fin, rstd, rat, part, got, wholeW, dlv, up, alive, expired, nf, drops>>
-  /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 EndedEmpty(s) == (fin[s] \/ rat[s]) /\ q[s] = <<>>
 
@@ -239,20 +264,20 @@ Probe(s) ==
            THEN /\ st' = [st EXCEPT ![s] = "kept"] /\ keptSeen' = TRUE
                 /\ UNCHANGED <<q, pre, ch, used, list, waitFor>>
            ELSE Remove(s) /\ UNCHANGED keptSeen
-  /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED <<blockedSeen, truncSeen, exhaustedFirst>>
+  /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED <<blockedSeen, truncSeen, exhaustedFirst>>
 
 \* The turn: nobody ahead holds a place (or the order was given up), and the peer is up.
 Turn(s) ==
   /\ st[s] \in {"waiting", "kept"} /\ InList(s) /\ waitFor[s] = 0 /\ up
   /\ st' = [st EXCEPT ![s] = "delivering"]
   /\ used' = [used EXCEPT ![Lane(s)] = @ - ch[s]] /\ ch' = [ch EXCEPT ![s] = 0] \* charged frames go to the decoder
-  /\ UNCHANGED <<q, pre, list, waitFor>> /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED <<q, pre, list, waitFor>> /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 Expire(s) ==
   /\ Stall /\ st[s] \in {"waiting", "kept"} /\ waitFor[s] # 0
   /\ waitFor' = [waitFor EXCEPT ![s] = 0] /\ expired' = TRUE
   /\ UNCHANGED <<st, q, pre, fin, rstd, rat, part, ackd, ch, got, wholeW, list, dlv, used, up, alive, nf, drops>>
-  /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 Src(s) == pre[s] \o q[s]
 Ends(s) == fin[s] \/ rat[s] \/ rstd[s]
@@ -260,7 +285,7 @@ Ends(s) == fin[s] \/ rat[s] \/ rstd[s]
 \* Delivering: the decoder reads the prefix, then the stream; each whole frame is charged to the lane's budget as it
 \* is handed over; a full budget blocks; a truncated last frame ends the stream (nothing more is delivered).
 Read(s) ==
-  /\ st[s] = "delivering"
+  /\ st[s] = "delivering" /\ (ReadDuringRestart \/ ~ackDue)
   /\ LET src == Src(s) IN
      \/ /\ src # <<>> /\ Head(src).w /\ used[Lane(s)] < Budget
         /\ dlv' = [dlv EXCEPT ![Lane(s)] = IF Head(src).f > 0 THEN Append(@, Head(src).f) ELSE @]
@@ -278,17 +303,17 @@ Read(s) ==
      \/ /\ src = <<>> /\ Ends(s)
         /\ Remove(s) /\ UNCHANGED <<dlv, got, blockedSeen, truncSeen>>
   /\ UNCHANGED <<fin, rstd, rat, part, ackd, wholeW, up, alive, expired, nf, drops>>
-  /\ UNCHANGED opener /\ UNCHANGED <<keptSeen, exhaustedFirst>>
+  /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED <<keptSeen, exhaustedFirst>>
 
 Unblock(s) ==
   /\ st[s] = "blocked" /\ used[Lane(s)] < Budget
   /\ st' = [st EXCEPT ![s] = "delivering"]
-  /\ UNCHANGED <<q, pre, ch, list, waitFor, used>> /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED <<q, pre, ch, list, waitFor, used>> /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 \* A blocked reader is freed by the loss of its own connection (AcquireCtx), never by its own reset.
 CancelLoss(s) ==
   /\ st[s] = "blocked" /\ ~alive /\ CancelOnLoss
-  /\ Remove(s) /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ Remove(s) /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 Reader(s) == Arrive(s) \/ Release(s) \/ LatePlace(s) \/ Ack(s) \/ Probe(s) \/ Turn(s) \/ Expire(s) \/ Read(s) \/ Unblock(s)
              \/ CancelLoss(s)
@@ -296,12 +321,29 @@ Reader(s) == Arrive(s) \/ Release(s) \/ LatePlace(s) \/ Ack(s) \/ Probe(s) \/ Tu
 Consume(l) ==
   /\ used[l] > 0 /\ used[l] > SumCh(l)
   /\ used' = [used EXCEPT ![l] = @ - 1]
-  /\ UNCHANGED <<st, q, pre, ch, list, waitFor>> /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED <<st, q, pre, ch, list, waitFor>> /\ UNCHANGED Keep /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 Announce ==
   /\ ~up /\ alive /\ up' = TRUE
   /\ UNCHANGED <<st, q, pre, fin, rstd, rat, part, ackd, ch, got, wholeW, list, waitFor, dlv, used, alive,
                  expired, nf, drops>>
+  /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
+
+\* P-18 (R): the node restarts the peer's session on the live connection (write loss, OB-5, an owed resync, a
+\* RESTART): the peer stays up; the new outbound stream waits for the peer's ACK.
+Restart ==
+  /\ up /\ alive /\ ~ackDue /\ restarts < MaxRestarts
+  /\ ackDue' = TRUE /\ restarts' = restarts + 1
+  /\ UNCHANGED <<st, q, pre, fin, rstd, rat, part, ackd, ch, got, wholeW, list, waitFor, dlv, used, up, alive,
+                 expired, nf, drops>>
+  /\ UNCHANGED opener /\ UNCHANGED wit
+
+\* The peer's ACK of the new stream arrives on the same connection: one unit of its credit (our opener reads it at once).
+PeerAck ==
+  /\ ackDue /\ alive /\ AckRoom
+  /\ ackDue' = FALSE
+  /\ UNCHANGED <<st, q, pre, fin, rstd, rat, part, ackd, ch, got, wholeW, list, waitFor, dlv, used, up, alive,
+                 expired, nf, drops, restarts>>
   /\ UNCHANGED opener /\ UNCHANGED wit
 
 \* The connection is lost: every open stream is reset (its unread units dropped).
@@ -311,7 +353,7 @@ Drop ==
   /\ rstd' = [s \in S |-> rstd[s] \/ st[s] \in Open]
   /\ q' = [s \in S |-> IF st[s] \in Open THEN <<>> ELSE q[s]]
   /\ UNCHANGED <<st, pre, fin, rat, part, ackd, ch, got, wholeW, list, waitFor, dlv, used, up, expired, nf>>
-  /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 -----------------------------------------------------------------------------
 \* Openers.
@@ -320,7 +362,7 @@ Write1(s, unit) ==
   /\ q' = [q EXCEPT ![s] = Append(@, unit)]
   /\ wholeW' = [wholeW EXCEPT ![s] = @ + (IF unit.w /\ unit.f > 0 THEN 1 ELSE 0)]
 
-OpUnchanged == UNCHANGED <<pre, ch, got, list, waitFor, dlv, used, up, alive, expired, drops>>
+OpUnchanged == UNCHANGED <<pre, ch, got, list, waitFor, dlv, used, up, alive, expired, drops>> /\ UNCHANGED rs
 
 FreshHonest(l) == {s \in LaneIds(l) : st[s] = "idle" /\ s \notin Greedy}
 NextHonest(l) == CHOOSE s \in FreshHonest(l) : \A t \in FreshHonest(l) : s <= t
@@ -348,13 +390,13 @@ HWrite(l) ==
   /\ l \in HonestLanes /\ cur[l] # 0 /\ nf[l] <= MaxFrames
   /\ Writable(cur[l]) /\ ackd[cur[l]] /\ Room(cur[l])
   /\ Write1(cur[l], [f |-> nf[l], w |-> TRUE]) /\ nf' = [nf EXCEPT ![l] = @ + 1]
-  /\ UNCHANGED <<st, fin, rstd, rat, part, ackd>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED <<st, fin, rstd, rat, part, ackd>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 \* The session ends once every frame is written: the session stream is closed for writing.
 HFinish(l) ==
   /\ l \in HonestLanes /\ cur[l] # 0 /\ pend[l] = 0 /\ nf[l] > MaxFrames /\ ~fin[cur[l]]
   /\ fin' = [fin EXCEPT ![cur[l]] = TRUE]
-  /\ UNCHANGED <<st, q, rstd, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED <<st, q, rstd, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 \* A Greedy stream (the peer's own opener, honest: it writes after the ACK; a connection carries one peer, so a
 \* Byzantine peer filling its streams before the ACK starves only itself) is opened once the lane's honest session stream has its place, then filled.
@@ -363,7 +405,7 @@ GOpen(s) ==
   /\ \/ Lane(s) \notin HonestLanes
      \/ \E t \in LaneIds(Lane(s)) : t \notin Greedy /\ InList(t)
   /\ st' = [st EXCEPT ![s] = "arrived"]
-  /\ UNCHANGED <<q, fin, rstd, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener
+  /\ UNCHANGED <<q, fin, rstd, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs
   /\ UNCHANGED wit
 
 GWrite(s) ==
@@ -371,37 +413,37 @@ GWrite(s) ==
   /\ Write1(s, Junk)
   /\ exhaustedFirst' = (exhaustedFirst \/ (SumQ(S) + 1 = ConnWindow - Win
                                             /\ \A l \in HonestLanes : nf[l] = 1))
-  /\ UNCHANGED <<st, fin, rstd, rat, part, ackd, nf>> /\ OpUnchanged /\ UNCHANGED opener
+  /\ UNCHANGED <<st, fin, rstd, rat, part, ackd, nf>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs
   /\ UNCHANGED <<keptSeen, blockedSeen, truncSeen>>
 
 BOpen(s) ==
   /\ Lane(s) \in Byz /\ s \notin Greedy /\ st[s] = "idle" /\ alive
   /\ st' = [st EXCEPT ![s] = "arrived"]
-  /\ UNCHANGED <<q, fin, rstd, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener
+  /\ UNCHANGED <<q, fin, rstd, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs
   /\ UNCHANGED wit
 
 BWrite(s, whole) ==
   /\ Lane(s) \in Byz /\ s \notin Greedy /\ Writable(s) /\ Room(s) /\ nf[Lane(s)] <= MaxFrames
   /\ Write1(s, [f |-> nf[Lane(s)], w |-> whole]) /\ nf' = [nf EXCEPT ![Lane(s)] = @ + 1]
   /\ part' = [part EXCEPT ![s] = ~whole]
-  /\ UNCHANGED <<st, fin, rstd, rat, ackd>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED wit
+  /\ UNCHANGED <<st, fin, rstd, rat, ackd>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs /\ UNCHANGED wit
 
 BFin(s) ==
   /\ Lane(s) \in Byz /\ s \notin Greedy /\ st[s] \in Open /\ ~fin[s] /\ ~rstd[s] /\ ~rat[s]
   /\ fin' = [fin EXCEPT ![s] = TRUE]
-  /\ UNCHANGED <<st, q, rstd, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener
+  /\ UNCHANGED <<st, q, rstd, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs
   /\ UNCHANGED wit
 
 BReset(s) ==
   /\ Lane(s) \in Byz /\ s \notin Greedy /\ st[s] \in Open /\ ~fin[s] /\ ~rstd[s] /\ ~rat[s]
   /\ rstd' = [rstd EXCEPT ![s] = TRUE] /\ q' = [q EXCEPT ![s] = <<>>]
-  /\ UNCHANGED <<st, fin, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener
+  /\ UNCHANGED <<st, fin, rat, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs
   /\ UNCHANGED wit
 
 BResetAt(s) ==
   /\ Lane(s) \in Byz /\ s \notin Greedy /\ st[s] \in Open /\ ~fin[s] /\ ~rstd[s] /\ ~rat[s]
   /\ rat' = [rat EXCEPT ![s] = TRUE]
-  /\ UNCHANGED <<st, q, fin, rstd, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener
+  /\ UNCHANGED <<st, q, fin, rstd, part, ackd, wholeW, nf>> /\ OpUnchanged /\ UNCHANGED opener /\ UNCHANGED rs
   /\ UNCHANGED wit
 
 -----------------------------------------------------------------------------
@@ -409,7 +451,7 @@ BResetAt(s) ==
 Next ==
   \/ \E s \in S : Reader(s)
   \/ \E l \in Lanes : Consume(l) \/ HOpen(l) \/ HReopen(l) \/ HSwap(l) \/ HWrite(l) \/ HFinish(l)
-  \/ Announce \/ Drop
+  \/ Announce \/ Drop \/ Restart \/ PeerAck
   \/ \E s \in S : GOpen(s) \/ GWrite(s) \/ BOpen(s) \/ BFin(s) \/ BReset(s) \/ BResetAt(s)
                   \/ \E w \in BOOLEAN : BWrite(s, w)
 
@@ -420,6 +462,10 @@ Fairness ==
   /\ \A l \in FairConsumers : WF_vars(Consume(l))
   /\ \A l \in Lanes : WF_vars(HOpen(l)) /\ WF_vars(HSwap(l)) /\ WF_vars(HWrite(l))
   /\ WF_vars(Announce)
+  \* The peer's sender serves its streams round-robin (quic-go v0.64.1: streams are incremental by default,
+  \* send_stream.go:105, and the framer's incremental queue is a ring, framer.go:316): an ACK whose unit of credit
+  \* comes back again and again is sent, even while the peer's other streams take every unit in between.
+  /\ SF_vars(PeerAck)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -455,6 +501,8 @@ BlockedFreed == \A s \in S : (st[s] = "blocked" /\ ~alive) ~> (st[s] = "gone")
 \* their window (and a blocked head on the other lane), this is « the head progresses under exhausted waiting credit ».
 AllDelivered == <>[](\A l \in HonestLanes : nf[l] = MaxFrames + 1 /\ Len(SelectSeq(dlv[l], LAMBDA f : f > 0)) = MaxFrames)
 HeadProgresses == AllDelivered
+\* P-18 (R), §16.1: the readers never keep the peer's ACK of our new stream from arriving (or the connection is lost).
+AckDeliverable == ackDue ~> (~ackDue \/ ~alive)
 
 \* Witnesses (invariants the sound model must violate).
 NoKept == ~keptSeen

@@ -22,4 +22,7 @@ PlaceBulkLate(l) == l # "bulk"
 EarlyBulkAtTurn(s) == Lane(s) # "bulk" \/ waitFor[s] = 0
 \* QC8 (P-13 off): the connection window leaves the head nothing once the other streams hold their windows.
 ConnWindowSmall == (Cap * 2 - 1) * Win
+\* PauseStopsReading (block NI2b, witness of the plan's design 1): the readers stop while the restart waits for its
+\* ACK; their unread bytes hold the connection's credit and the ACK starves.
+StopsReading == FALSE
 =============================================================================

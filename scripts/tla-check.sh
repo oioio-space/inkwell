@@ -104,7 +104,7 @@ run() {
     local assigned
     # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
     case "$name" in
-      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*|NI2a*) assigned=1/3 ;;
+      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*|NI2a*|NoSilentLoss*) assigned=1/3 ;;
       SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|FileDocs*) assigned=2/3 ;;
       SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;
@@ -494,6 +494,11 @@ run InboundLifecycleHonest InboundLifecycleHonest.cfg InboundLifecycle sound
 run InboundLifecycleByzantine InboundLifecycleByzantine.cfg InboundLifecycle sound
 run InboundLifecycleByzantineSafety InboundLifecycleByzantineSafety.cfg InboundLifecycle safety
 run InboundLifecycleCredit InboundLifecycleCredit.cfg InboundLifecycle sound
+# Block NI2b (rule P-18 (R), §16.1): a restart without a gap; the ACK of the new stream under blocked heads, without
+# the « + 1 » margin (ConnMargin = 0: it is not load-bearing); shard 1/3 with its family.
+# Named outside '^InboundLifecycle': PU1c's frozen gate counts exactly its sixteen runs under that prefix.
+run NI2bInboundAck InboundLifecycleAck.cfg InboundLifecycle sound
+run NI2bPauseStopsReading mutants/InboundLifecyclePauseStopsReading.cfg mutants/InboundLifecycleMutants mutant AckDeliverable
 while read -r m prop; do
   run "InboundLifecycle$m" "mutants/InboundLifecycle$m.cfg" mutants/InboundLifecycleMutants mutant "$prop"
 done <<'MUTANTS'
@@ -511,6 +516,29 @@ WitnessTruncatedTail NoTruncatedTail
 WitnessExhausted NoCreditExhaustedFirst
 MUTANTS
 
+
+# NoSilentLoss (README "NoSilentLoss", block NI2b, rule P-18, rule L §5.5, spec §8.7.3-§8.7.5): both ends of the sync
+# lane; a loss seen by either side ends the sender's epoch. Shard 1/3 (about 190 s of TLC: shard 2/3 is the
+# longest, and NI2b's Restart adds about 200 s to PeerUpAck and PU1d on shard 3/3).
+run NoSilentLoss NoSilentLoss.cfg NoSilentLoss sound
+while read -r m prop; do
+  run "NoSilentLoss$m" "mutants/NoSilentLoss$m.cfg" mutants/NoSilentLossMutants mutant "$prop"
+done <<'MUTANTS'
+LostNoResync NoSilentLoss
+RemoteResetNoResync NoSilentLoss
+GapRestart NoSilentLoss
+ParkDrops NoSilentLoss
+OwnResetUnmarked RestartsBounded
+RetiredUnwatched NoSilentLoss
+SignalLatestOnly NoSilentLoss
+SignalOnEndedStream SignalOnOpen
+GapRestartRead NoGapRestart
+ParkDropsUnseen SignalOrSenderSees
+SigSpins Quiesces
+WitnessTail NoTailRepaired
+WitnessRedundant NoRedundantRestart
+WitnessNoOpen NoOpenLeftSeen
+MUTANTS
 
 # RelayFanout (README "RelayFanout", block RF1, spec §16.1, rules RF-1 to RF-6): members leave the per-origin counts at
 # their handshake, a circuit is charged to its relay's PeerID, strangers' pending connections are bounded per origin,
