@@ -3,7 +3,7 @@
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
 # ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode,
-# LinkEligibility).
+# LinkEligibility, AskReason).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -105,7 +105,7 @@ run() {
     # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
     case "$name" in
       RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*|NI2a*|NI2b*|NoSilentLoss*) assigned=1/3 ;;
-      SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|FileDocs*) assigned=2/3 ;;
+      SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|AskReason*|FileDocs*) assigned=2/3 ;;
       SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;
     esac
@@ -708,6 +708,36 @@ WitnessForeignSealed NoForeignSealed
 WitnessV1Refused NoV1Refused
 WitnessGuessFailed NoGuessFailed
 WitnessSealedAfterAbort NoSealedAfterJoinerAbort
+MUTANTS
+# AskReason (README "AskReason", block PQ1d2c4c, spec §8.2.2 IV-4, §20.7, §18): the reason an Ask's joiner reads is
+# the host's cause (a person's refusal: Declined; T_ask and the window's end: NoAnswer; the stream's end: no reply);
+# the decline memory replays the reason it answered and never keeps the window's end; nothing reaches a stranger
+# outside the window. Both sound runs check R1-R7 and L1-L2; AskReasonEvict with a memory of one device.
+run AskReason AskReason.cfg AskReason sound
+run AskReasonEvict AskReasonEvict.cfg AskReason sound
+# AskReason mutants (MR1-MR14) and witnesses: each caught by the property its README row names.
+while read -r m prop; do
+  run "AskReason$m" "mutants/AskReason$m.cfg" mutants/AskReasonMutants mutant "$prop"
+done <<'MUTANTS'
+ExpiryDeclined ReasonIsCause
+RefuseNoAnswer ReasonIsCause
+WindowDeclined UnansweredReadsNoAnswer
+AllDeclined UnansweredReadsNoAnswer
+ReplaySwapped ReasonIsCause
+ReplayDeclined ReasonIsCause
+WindowKept ReplayIsJudgement
+StreamKept MemoryIsLastJudgement
+TimeoutForgotten NoReask
+EvictNewest OldestForgottenFirst
+ReplayHidden NothingOutsideWindow
+HelloHidden NothingOutsideWindow
+NoAskEnd AskEnds
+NoGiveUp JoinEnds
+WitnessReplayNoAnswer NoReplayNoAnswer
+WitnessReplayDeclined NoReplayDeclined
+WitnessAskAfterWindow NoAskAfterWindow
+WitnessEvict NoEvict
+WitnessAskAfterEvict NoAskAfterEvict
 MUTANTS
 
 # AdmissionHold mutants and witnesses (README "AdmissionHold", block E2E3b): each caught by the property named.

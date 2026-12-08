@@ -1457,7 +1457,7 @@ d'autre que `2.0.0` est servi, tout autre identifiant reçoit `na` de multistrea
 
 ```
 requête  { kind u8 : 1 Hello | 2 Ask (name str8 ; key) | 3 Redeem (project [32] ; secret [16] ; name str8 ; key) }
-réponse  { kind u8 : 1 Hello (machine str8 ; title str8)
+réponse  { kind u8 : 1 Hello (machine str8 ; title str8 ; name str8)
                    | 2 Welcome (en-tête puis ops, §8.9.1)
                    | 3 Refused (reason u8, registre §20.7) }
 ```
@@ -1474,8 +1474,9 @@ réponse  { kind u8 : 1 Hello (machine str8 ; title str8)
 
 Les règles IV-1 à IV-9 (bloc IV1, [ADR 0046]) font de l'admission une opération qu'on peut
 **rejouer** sans risque : la perte d'une réponse, d'un flux ou d'un circuit n'y laisse jamais un
-appareil signé dehors, et une demande reçue finit par sa réponse. Modèle :
-[tla/Invitation.tla](tla/Invitation.tla) ; vecteurs : `invite.json` (`lobby_decide`, `lobby_retry`).
+appareil signé dehors, et une demande reçue finit par sa réponse. Modèles :
+[tla/Invitation.tla](tla/Invitation.tla), et [tla/AskReason.tla](tla/AskReason.tla) pour la raison de fin d'un Ask
+(IV-4) ; vecteurs : `invite.json` (`lobby_decide`, `lobby_retry`).
 
 #### 8.2.1 Décision de l'hôte (IV-1 à IV-3)
 
@@ -1516,20 +1517,32 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
 
 #### 8.2.2 Fin d'une demande Ask (IV-4)
 
-- **IV-4.** Une demande Ask en attente finit par la première de ces causes :
+- **IV-4.** Une demande Ask en attente finit par la première de ces causes, et l'hôte **DOIT** répondre la raison
+  de cette cause, et nulle autre :
   - une personne l'accepte : décision IV-3 ;
   - une personne la refuse : `2 Declined` ;
-  - `T_ask` = 120 s depuis sa lecture sans réponse : `2 Declined` ;
-  - la fin de la fenêtre « visible », d'elle-même ou fermée par une personne : `2 Declined`, pour
+  - `T_ask` = 120 s depuis sa lecture sans réponse : `6 NoAnswer` ;
+  - la fin de la fenêtre « visible », d'elle-même ou fermée par une personne : `6 NoAnswer`, pour
     chaque demande en attente ;
   - la fin de son flux (réinitialisé, connexion fermée) : la demande est **retirée**, sans
     réponse ni signature, et disparaît de la liste que voit la personne.
 
+  `Declined` dit qu'une personne a décidé ; `NoAnswer`, que personne n'a décidé (rien d'autre : l'appareil qui
+  rejoint le déduisait déjà du temps passé à attendre). L'appareil qui rejoint **NE DOIT PAS** présenter un
+  `NoAnswer` comme un refus, ni déduire la raison de sa propre horloge : la raison est celle du fil.
   Une réponse d'une personne à une demande finie est refusée localement ; elle ne signe rien.
-  Un appareil dont l'Ask a été refusé par une personne ou par `T_ask` reçoit, pendant `T_ask`
-  depuis ce refus, `2 Declined` à tout nouvel Ask, sans qu'on redemande aux personnes : un
-  `Declined` perdu ne fait pas reposer la question (IV-5 reprend l'Ask). L'hôte retient au plus
-  64 appareils, les plus anciens oubliés d'abord ; la fin de la fenêtre n'est pas retenue.
+
+  **Mémoire des refus.** Un appareil dont l'Ask a fini par le refus d'une personne ou par `T_ask` reçoit, pendant
+  `T_ask` depuis cette fin, à tout nouvel Ask servi (pendant la fenêtre, comme tout Ask d'un inconnu), **la raison
+  qu'il a reçue** (`2 Declined` après un refus, `6 NoAnswer` après `T_ask`) aussitôt, avant le compte des demandes en
+  attente (`3 Busy`), sans qu'on redemande aux personnes : une réponse perdue ne fait pas reposer la question (IV-5
+  reprend l'Ask). Un membre est servi avant la mémoire (IV-2, étape 1 de IV-3) : il reçoit le Welcome et **jamais**
+  une raison retenue. La mémoire garde, par
+  appareil, la raison de sa dernière fin retenue ; elle retient au plus 64 appareils, les plus anciens oubliés
+  d'abord. La fin de la fenêtre n'est **jamais** retenue (personne n'a jugé l'appareil : son Ask à la fenêtre
+  suivante attend de nouveau une personne), ni la fin d'un flux. Modèle :
+  [tla/AskReason.tla](tla/AskReason.tla) (`ReasonIsCause`, `ReplayIsJudgement`, `MemoryIsLastJudgement`,
+  `OldestForgottenFirst`, `NoReask`).
 
 #### 8.2.3 Côté de l'appareil qui rejoint (IV-5, IV-7)
 
@@ -1548,7 +1561,7 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   annulation par la personne), jamais pendant une durée fixe comptée avant elle. Le délai d'un
   essai couvre tout ce que l'hôte peut encore faire de sa requête : lecture en 10 s au plus
   (§8.9.1), puis `T_ask` (Ask) et `D_dec` : 10 + 120 + 10 = 140 s < 150 s, et 10 + 10 = 20 s < 30 s
-  pour un Redeem. Un `Declined` de l'hôte arrive donc toujours avant ce délai, et une décision
+  pour un Redeem. Un `Declined` ou un `NoAnswer` de l'hôte arrive donc toujours avant ce délai, et une décision
   commencée finit avant que l'appareil abandonne l'essai, tant que la réponse met moins de 10 s
   à arriver. Une réponse plus lente est, pour l'appareil, un échec de transport : il reprend
   (IV-5), ce que IV-2 rend sans effet.
@@ -1571,9 +1584,11 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
 
 ```
 hôte, par requête :   lue ──► (Redeem) décision IV-3 ──► Welcome | Refused
+                       ├──► (Ask d'un inconnu retenu par la mémoire des refus, visible) ──► sa raison retenue
                        │
                        └──► (Ask d'un inconnu, visible) en attente ──► accord ──► décision IV-3
-                                     │                        refus, T_ask, fin de fenêtre ──► Declined
+                                     │                        refus ──► Declined
+                                     │                        T_ask, fin de fenêtre ──► NoAnswer
                                      └── fin du flux ──► retirée (sans réponse)
 rejoint :  envoi ──► attente ──► Welcome vérifié ──► fini
                        │   └──► Refused / réponse fausse ──► fini (sans reprise)
@@ -3071,7 +3086,7 @@ du §8.2 valent telles quelles ; IV-8 devient un budget d'octets (§8.9.5). Mod�
 requête  { kind u8 : 1 Hello
                    | 2 Ask    (name str8 ; sigalg u8 ; key [1952])
                    | 3 Redeem (project [32] ; secret [16] ; name str8 ; sigalg u8 ; key [1952]) }
-réponse  { kind u8 : 1 Hello   (machine str8 ; title str8)
+réponse  { kind u8 : 1 Hello   (machine str8 ; title str8 ; name str8)
                    | 2 Welcome (n u16 ; total u32)  puis  n × (len u16 ; op_v3 [len])
                    | 3 Refused (reason u8, registre §20.7) }
 ```
@@ -3087,6 +3102,27 @@ réponse  { kind u8 : 1 Hello   (machine str8 ; title str8)
   plus est une faute. Il n'y a plus de `root_url` : la racine est celle de la genèse (§4.11.1), sa seule source.
 - L'en-tête est « la réponse » au sens de IV-5 et IV-7 : il arrive dans le délai de l'essai (30 s Redeem, 150 s Ask) ;
   le corps suit les délais du §8.9.5.
+- **Hello** (normatif, bloc PQ1d2c4c). `machine` est le nom de la machine de l'hôte, `title` le titre du projet (le nom
+  de sa genèse, §4.11.1), `name` le nom que la personne de l'hôte a choisi dans l'application, celui que les membres
+  voient déjà dans la présence (§18) ; `name` est **vide** quand elle n'en a choisi aucun. L'hôte **DOIT** envoyer
+  chaque chaîne déjà nettoyée (ci-dessous) et prend `name` à l'ouverture de la fenêtre « visible » : un nom changé
+  pendant la fenêtre est servi à la suivante. Chaque chaîne est de l'UTF-8 de 0 à 255 octets ; un Hello tient donc en
+  au plus 769 octets (1 + 3 × 256), un Refused en 2. Ces 255 octets ne bornent que le cadrage : un hôte conforme
+  envoie chaque chaîne déjà nettoyée, donc d'au plus 40 points de code. Celui qui rejoint lit au plus 769 octets ; une
+  réponse plus longue, un champ tronqué, une chaîne qui n'est pas de l'UTF-8, un octet en trop ou un `kind` hors de 1
+  à 3 rendent la réponse **mal formée** : un Hello mal formé ne fait montrer aucun appareil ; pour un Ask ou un Redeem,
+  c'est une réponse fausse (IV-5 : fin sans nouvel essai). Celui qui rejoint **DOIT** nettoyer les trois chaînes avant
+  de les montrer, quoi que l'hôte ait envoyé (défense en profondeur : rien ne lui garantit que l'hôte est conforme), et
+  montre `name`, ou `machine` quand `name` nettoyé est vide.
+- **Nettoyage d'un nom** (normatif : `machine`, `title` et `name` d'un Hello chez celui qui rejoint ; `name` d'un Ask ou
+  d'un Redeem chez l'hôte, avant de le montrer à ses personnes). Garder les seuls points de code lettres (catégories
+  Unicode `L*`) et chiffres décimaux (`Nd`), l'espace U+0020 et `-`, `_`, `.`, `[`, `]` ; retirer les espaces du début
+  et de la fin ; garder les 40 premiers points de code, puis retirer de nouveau les espaces de la fin. Le résultat peut
+  être vide. Il ôte les caractères de contrôle, les marques et isolats bidirectionnels et les caractères invisibles :
+  un nom ne se fait pas passer pour un autre par ce qu'on ne voit pas, ni ne change la mise en page. La version
+  d'Unicode est celle de l'implémentation : un point de code qu'elle ne classe pas est retiré.
+- **Refused** : `reason` est une valeur attribuée du registre §20.7 (`1`, `2`, `3`, `4` ou `6`) ; `0`, `5` (réservé)
+  ou une valeur non attribuée rendent la réponse mal formée (réponse fausse, IV-5).
 
 #### 8.9.2 Clé de la requête et clé du lien (normatif, hôte)
 
@@ -3206,13 +3242,20 @@ dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
   reste le canal du ticket (§8.4, PQ1e) ; (3) dans le flux Ask, la protection est la comparaison d'empreintes par une
   personne : quatre mots, comme aujourd'hui pour l'identité seule.
 - **Confidentialité** : la clé ML-DSA-65 est publique (§4.11.6) ; la requête ne passe que par un lien chiffré (§1.4.3)
-  et, pour un Redeem, authentifié en post-quantique de bout en bout.
+  et, pour un Redeem, authentifié en post-quantique de bout en bout. Hello révèle à tout appareil du réseau local le
+  nom de la machine, le titre du projet et le nom choisi par la personne, **seulement** pendant la fenêtre « visible »
+  qu'elle a ouverte pour 10 min, comme l'option « Tout le monde pendant 10 minutes » d'AirDrop ; hors de la fenêtre,
+  rien n'est servi (§18, `AskReason.tla`, `NothingOutsideWindow`). Le nom n'est jamais dans l'annonce mDNS, que tout
+  appareil du lien lit sans fenêtre ([RFC 8882] §3.2.2, [RFC 6763] §6). `NoAnswer` ne dit que ce que le temps
+  d'attente disait déjà : personne n'a décidé.
 
 #### 8.9.7 Compatibilité
 
 Identifiant `/inkwell/lobby/2.0.0`, négocié par multistream-select (§1.4.3) ; c'est le seul identifiant de salon. Un nœud
 ne sert que lui et n'émet que des tickets v2 ; tout autre identifiant reçoit `na`, sans capacité ni repli (aucune version
-publiée ne se synchronise, §4.11.7). Un hôte qui répond `na` à `2.0.0` est un hôte d'une version antérieure :
+publiée ne se synchronise, §4.11.7). Le Hello à trois chaînes et la raison `6 NoAnswer` amendent `2.0.0` sur place
+(bloc PQ1d2c4c, [CHANGES.md](CHANGES.md)) : aucune version publiée ne servait le salon ; un appareil du brouillon
+précédent lit ces réponses comme mal formées, et n'est pas pris en charge. Un hôte qui répond `na` à `2.0.0` est un hôte d'une version antérieure :
 l'appareil qui rejoint le dit (« l'hôte doit mettre inkwell à jour ») et ne réessaie pas. Sans ticket (Hello, Ask), il
 n'offre que `2.0.0` à multistream-select : un adversaire qui se fait passer pour l'hôte et répond `na` n'obtient aucun
 autre salon à qui parler.
@@ -3236,6 +3279,9 @@ autre salon à qui parler.
   entier) ; `expect.cut`.
 - `lobby_welcome_budget` : `events`, un script par appareil membre : `request` (`at_ms`, `total`, `admission` ;
   attendu : `serve` ou `reset`) et `end` (`at_ms`, `written` : octets écrits quand le flux finit).
+- `lobby_reply_v2` (bloc PQ1d2c4c) : entrée une réponse Hello ou Refused (§8.9.1) ; `verdict` accept (bien formée) ou
+  reject (mal formée) ; `expect` : `kind` `hello` (et `machine`, `title`, `name` tels que sur le fil, `shown` : le texte
+  montré, `name` nettoyé ou, s'il est vide, `machine` nettoyé) ou `refused` (et `reason`).
 
 `fingerprint.json` (`proposed`, sans `scope` : `@inkwell/protocol` l'exécute aussi), engendré par
 `protocol/cmd/fingerprint-vectors/main.mjs` (`node:crypto`, c'est-à-dire OpenSSL, indépendant du code Go).
@@ -3247,7 +3293,7 @@ Décodeurs de la mise en mots du §8.9.6 :
 - `fingerprint_wordlist` : `context.lang` (`en`) ; `expect` : `sha256_hex` du fichier, `count`, `samples` (indice →
   mot).
 
-Les décodeurs de la requête, du ticket v2 et du flux de Welcome sont fuzzés, les entrées de ces vecteurs comprises dans
+Les décodeurs de la requête, de la réponse (Hello, Refused), du ticket v2 et du flux de Welcome sont fuzzés, les entrées de ces vecteurs comprises dans
 leur corpus de départ ; la porte du bloc passe ces vecteurs en `enforce`.
 
 #### 8.9.9 Modèle
@@ -3260,6 +3306,17 @@ face à un hôte byzantin. Mutants (`scripts/tla-check.sh`, chacun pris) : épin
 identité (la clé échangée par un relais) ; Add pris de la requête sans le lien ; lecture au-delà d'une op refusée ; clé
 propre non vérifiée ; pas de délai par objet. Le modèle a fait réécrire §8.9.2 (réinitialisation au lieu d'`Invalid`,
 lien d'un membre sous sa clé liée) : README de `tla/`, « Post-quantum lobby ».
+
+[tla/AskReason.tla](tla/AskReason.tla) (bloc PQ1d2c4c), configurations `AskReason.cfg` et `AskReasonEvict.cfg` (mémoire
+d'un seul appareil) : `ReasonIsCause` (la raison d'un Refused est celle de la cause chez l'hôte, et celle que lit
+l'appareil qui rejoint), `ReplayIsJudgement` et `MemoryIsLastJudgement` (la mémoire des refus rejoue la raison du
+dernier jugement de l'appareil, jamais la fin de la fenêtre ni celle d'un flux), `UnansweredReadsNoAnswer` (sans perte,
+un Ask auquel personne n'a répondu se lit NoAnswer), `OldestForgottenFirst` (pour faire place, la mémoire oublie les
+plus anciens d'abord), `NoReask`, `NothingOutsideWindow` (ni Hello ni réponse de la mémoire hors de la fenêtre),
+`AskEnds`, `JoinEnds`. Mutants (chacun pris) : `T_ask` ou la fin de fenêtre répond
+Declined ; un refus répond NoAnswer ; tout répond Declined (le code d'avant le bloc) ; la mémoire rejoue l'autre raison,
+ou toujours Declined ; la fin de fenêtre ou d'un flux retenue ; `T_ask` non retenu ; la mémoire pleine qui oublie le
+jugement le plus récent ; la mémoire ou Hello servis hors de la fenêtre ; pas de `T_ask` ; pas d'abandon. README de `tla/`, « AskReason ».
 
 ## 9. Couche dépôt : messages automerge-repo
 
@@ -3900,9 +3957,11 @@ Selon [RFC 6973] :
 
 - **Relais** : il connaît les PeerID et adresses des deux bouts, l'heure et le volume. Le
   mode « relais seulement » cache l'adresse IP aux autres membres.
-- **Réseau local** : mDNS (`_inkwell._udp`) annonce le PeerID ; pendant une fenêtre visible,
-  `Hello` du salon révèle le nom de la machine et le titre du projet. La découverte locale se
-  désactive.
+- **Réseau local** : mDNS (`_inkwell._udp`) annonce le PeerID seul ; pendant une fenêtre visible
+  (10 min, ouverte par une personne), `Hello` du salon révèle à tout appareil du réseau local le nom
+  de la machine, le titre du projet et le nom que la personne a choisi dans l'application (vide si
+  elle n'en a choisi aucun) ; hors de la fenêtre, rien (§8.9.1, §8.9.6). Un Ask fini sans décision
+  répond `NoAnswer`, ce que le temps d'attente disait déjà. La découverte locale se désactive.
 - **Ticket** : il contient le `ProjectID`, le PeerID et les adresses de l'hôte ; il se
   partage comme un mot de passe. Le serveur Wormhole public voit le numéro du code, les deux
   `side`, l'adresse IP de chaque appareil, des tailles fixes et l'horaire, jamais le ticket (§8.4.6).
@@ -3986,7 +4045,9 @@ s'ajoute par une mineure, liée à une capacité.
 
 ### 20.7 Raisons de refus du salon
 
-`1` Invalid · `2` Declined · `3` Busy · `4` Failed ; `5` réservé (ex-TooLarge : plus produit, refusé au décodage).
+`1` Invalid · `2` Declined (une personne a refusé) · `3` Busy · `4` Failed · `6` NoAnswer (personne n'a décidé :
+`T_ask` ou fin de la fenêtre, §8.2.2 ; bloc PQ1d2c4c) ; `5` réservé (ex-TooLarge : plus produit, refusé au décodage).
+Toute autre valeur, `0` comprise, est refusée au décodage (§8.9.1).
 
 ### 20.8 Types de message de la sonde de lien (`/inkwell/linkprobe/1.x`)
 
@@ -4171,6 +4232,8 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [RFC 8174]: https://www.rfc-editor.org/rfc/rfc8174
 [RFC 3552]: https://www.rfc-editor.org/rfc/rfc3552
 [RFC 6973]: https://www.rfc-editor.org/rfc/rfc6973
+[RFC 6763]: https://www.rfc-editor.org/rfc/rfc6763
+[RFC 8882]: https://www.rfc-editor.org/rfc/rfc8882.html
 [RFC 4648]: https://www.rfc-editor.org/rfc/rfc4648
 [RFC 7301]: https://www.rfc-editor.org/rfc/rfc7301
 [RFC 9113]: https://www.rfc-editor.org/rfc/rfc9113

@@ -1953,7 +1953,8 @@ two witnesses. Thirty-seven runs: 3 sound, 22 mutants, 12 witnesses, 101 s here 
 
 (Review C1's size bound on the 1.0.0 Welcome, and the room it needed, left the model with PQ1d2c2b.)
 
-Not covered: Hello (no state), the person-ticket's check (the joiner's verification, `protocol/invite` tests), the
+Not covered: Hello (no state; served only while visible: `AskReason`), the reason of a Refused (one `declined` reply
+for IV-4's three causes: `AskReason` separates them), the person-ticket's check (the joiner's verification, `protocol/invite` tests), the
 rate rule IV-8 (a time bound, Go tests), a stranger presenting a re-invitation (a second ticket admitting a second
 device is IV-1's ordinary case; `x` holds the first ticket's text only; a served ticket refused to another device is
 `TestMemberRedeemSpendsTicket`), more than one open ticket at once (`MaxOpen` = 1: the bound's 16 places behave
@@ -2036,6 +2037,99 @@ shows, residual of §8.9.6).
 
 Fifty-two runs of the `IV1` family without `IV1Code` (`INKWELL_TLA_ONLY='^IV1'`): 6 sound, 28 mutants, 18 witnesses;
 the three PQ sound runs add about 90 s here, so TLA shard 2/3's cold peak stays near 22 min of its 45.
+
+## AskReason (block PQ1d2c4c, spec §8.2.2 IV-4 and the decline memory, §20.7, §8.9.1, §18: an Ask's joiner reads the host's cause)
+
+Model: [AskReason.tla](AskReason.tla); plan [2026-12-08-pq1d2c4c-lobby-name-and-reason.md](../../plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md);
+drafts `docs/plans/drafts/pq1d2c4c/` (`vectors.md`, `tests-and-mutants.md`). Until this block a person's refusal,
+`T_ask` and the window's end all answered `2 Declined`, so a joiner whose host was away read a refusal. Now a person's
+refusal answers `2 Declined`, `T_ask` and the window's end answer `6 NoAnswer`, the stream's end answers nothing, and
+the decline memory keeps and replays the reason it answered. A module of its own, not `Invitation.tla`: the reason is
+independent of tickets, signatures, keys and the Welcome stream, and it needs what `Invitation` lacks (the decline
+memory with its bound, a window that opens again, Hello). `Invitation` keeps one `declined` reply for IV-4's three
+causes, an abstraction this model refines.
+
+- **The joiner `j`, honest.** One Ask at a time (`JSend`); it reads one reply (`JRecv`: a Welcome joins it, a Refused
+  ends the request, IV-5); a stream that fails without a reply is sent again (`JLost`, then `JSend`) within
+  `MaxTries`; with no attempt left it stops (`JGiveUp`). Its stream may be lost `MaxLoss` times with the reply in
+  flight (`Drop("j")`): the lost-answer case that the memory serves.
+- **The stranger `x`.** It asks or says Hello up to `MaxXReq` times (`XSend`), reads its reply (`XRead`) and drops its
+  stream at will (`Drop("x")`); never fair. Its judgements fill the memory (eviction at `Cap`).
+- **The host.** It reads a request (`HostRecv`): Hello only while visible; a member's Ask gets the Welcome (IV-2); a
+  stranger's Ask, while visible, gets the remembered reason at once if the memory holds the device, else waits for a
+  person; outside the window a stranger's stream is reset with no reply. A waiting Ask ends by a person (`HostAnswer`:
+  accepts `j` only, refuses anyone), by `T_ask` (`AskTimer`), by the window's end (`WindowEnd`, then each handler's
+  `WindowReply`, as the code's handlers each read `EndWindow`), or by its stream's end (`Drop`: withdrawn, no reply).
+  Each end writes its reply and updates the memory in one step (`EndAsk`, `Remember`).
+- **The memory.** A sequence of `<<device, reason>>`, oldest first, at most `Cap` entries (64 in the spec): a new
+  judgement replaces the device's entry and, at `Cap`, forgets the oldest (`Put`, a rule; `Evicted`, the spec's
+  order, is a ghost no mutant overrides). `MemExpire` forgets a device at any
+  moment (`T_ask` after its judgement; never fair: forgetting earlier than the spec only adds behaviours).
+- **Ghosts.** Each reply carries the cause it comes from (`rep[d].c`) and whether it is a replay (`rep[d].r`);
+  `judged` is each device's last judgement (a person's refusal or `T_ask`, the spec's definition, set whatever the
+  memory does); `fresh` the judged devices the host has not forgotten (by expiry or eviction); `jread` the reply `j`
+  read. The spec's table `Expected(c)` is fixed and never overridden: the properties read it, the rules use
+  `ReasonOf(c)`.
+
+Time is abstracted by order: `T_ask`, the window's end, its reopening (`WindowOpen`, `MaxOpens` times, never fair) and
+the memory's expiry happen at any moment. Fairness: weak fairness on `j`'s actions, the host's handlers, `T_ask` and
+the window's end; none on a person's answer, `x`, the losses, a new window and the memory's expiry.
+
+Rule operators (overridden by the mutants): `ReasonOf(c)`, `Kept(c)`, `Replayed(k)`, `Put(m, d, k)`, `ReplayNeedsWindow`,
+`HelloNeedsWindow`, `AskTimerOn`, `WindowAnswers`, `GiveUpOK`.
+
+| Property | Meaning |
+|---|---|
+| `ReasonIsCause` (R1, §8.2.2 IV-4, §20.7) | the reason a Refused carries is that of the host's cause (refusal: Declined; `T_ask`, the window's end: NoAnswer), and the reason `j` reads is that of the cause its reply came from |
+| `ReplayIsJudgement` (R2, §8.2.2 decline memory) | an answer given from the memory replays a judgement of that device (a person's refusal or `T_ask`), never the window's end, a stream's end or nothing |
+| `MemoryIsLastJudgement` (R3, §8.2.2 decline memory) | the memory holds, for each device it keeps, the reason of that device's last judgement |
+| `UnansweredReadsNoAnswer` (R4, §8.2.2 IV-4; the plan's « Léa ») | with no loss, an Ask the host registered and no person answered ends, for `j`, with NoAnswer: never a refusal, never « connexion perdue » |
+| `NoReask` (R5, §8.2.2 decline memory) | a device judged less than `T_ask` ago is not put to the people again, unless the memory forgot it to make room |
+| `NothingOutsideWindow` (R6, §8.2, §8.9.1, §18) | a stranger gets nothing, Hello (with the name) or a remembered answer, while the window is closed |
+| `OldestForgottenFirst` (R7, §8.2.2 decline memory: « les plus anciens oubliés d'abord ») | the memory holds exactly the devices judged and not forgotten, a device being forgotten by its expiry or, to make room, the oldest first (`Evicted`): a full memory never keeps an older judgement in place of a newer one |
+| `AskEnds` (L1, IV-4) | every Ask ends |
+| `JoinEnds` (L2, IV-5) | `j`'s request ends |
+
+`TypeOK` (the memory's bound, one entry per device) is checked in every sound run.
+
+| Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-12-08, `heavy.sh`) |
+|---|---|---|---|
+| `AskReason.cfg` | `AskReason` | `j` and `x`; `Cap` 2 (no eviction); one loss of `j`'s stream; `MaxTries` 3; the window opens again once; `x` sends 2 requests; R1-R7, L1-L2 | **exhaustive, no error**: 180,435 states, 40,644 distinct, depth 27, liveness included, 28 s |
+| `AskReasonEvict.cfg` | `AskReasonEvict` | the same with `Cap` 1: a judgement of `x` forgets `j` | **exhaustive, no error**: 195,519 states, 47,624 distinct, depth 27, liveness included, 29 s |
+
+| Mutant (mutants/AskReasonMutants.tla) | Config | Anchor (config line) | Broken rule | Caught by (trace length) |
+|---|---|---|---|---|
+| `AskReasonExpiryDeclined` (MR1, plan: « expiry answers Declined ») | AskReason | `ReasonOf <- ReasonExpiryDeclined` | §8.2.2: `T_ask` answers Declined | `ReasonIsCause` (5) |
+| `AskReasonRefuseNoAnswer` (MR2, plan: « refusal answers NoAnswer ») | AskReason | `ReasonOf <- ReasonRefuseNoAnswer` | §8.2.2: a person's refusal answers NoAnswer | `ReasonIsCause` (4) |
+| `AskReasonWindowDeclined` (MR3) | AskReason | `ReasonOf <- ReasonWindowDeclined` | §8.2.2: the window's end answers Declined | `UnansweredReadsNoAnswer` (6) |
+| `AskReasonAllDeclined` (MR4, today's `decide.go`) | AskReason | `ReasonOf <- ReasonAllDeclined` | §8.2.2 before this block: every end answers Declined | `UnansweredReadsNoAnswer` (5) |
+| `AskReasonReplaySwapped` (MR5, plan: « memory replays the other reason ») | AskReason | `Replayed <- ReplaySwapped` | §8.2.2: the memory answers the other reason | `ReasonIsCause` (7) |
+| `AskReasonReplayDeclined` (MR6, today's `addAsk`) | AskReason | `Replayed <- ReplayDeclined` | §8.2.2: the memory always answers Declined | `ReasonIsCause` (7) |
+| `AskReasonWindowKept` (MR7, plan: « window end remembered ») | AskReason | `Kept <- KeptWithWindow` | §8.2.2: the window's end is remembered | `ReplayIsJudgement` (9: `x`'s Ask ends with the window, which opens again, and `x`'s next Ask is answered NoAnswer at once) |
+| `AskReasonStreamKept` (MR8) | AskReason | `Kept <- KeptWithStream` | §8.2.2: a stream's end is remembered | `MemoryIsLastJudgement` (4) |
+| `AskReasonTimeoutForgotten` (MR9) | AskReason | `Kept <- KeptRefuseOnly` | §8.2.2: `T_ask` is not remembered, a lost NoAnswer asks the people again | `NoReask` (8) |
+| `AskReasonEvictNewest` (MR14, review finding 8) | AskReasonEvict | `Put <- PutNewestForgotten` | §8.2.2 « les plus anciens oubliés d'abord »: a full memory forgets the newest judgement (the one just made) and keeps the oldest | `OldestForgottenFirst` (7: a person refuses `j`, then `x`; the memory keeps `j` and forgets `x`) |
+| `AskReasonReplayHidden` (MR10) | AskReason | `ReplayNeedsWindow <- Off` | §8.2: the memory answers a stranger outside the window | `NothingOutsideWindow` (8) |
+| `AskReasonHelloHidden` (MR11) | AskReason | `HelloNeedsWindow <- Off` | §8.2, §18: Hello, with the name, answered outside the window | `NothingOutsideWindow` (4) |
+| `AskReasonNoAskEnd` (MR12, as `IV1NoAskEnd`) | AskReason | `AskTimerOn <- Off`, `WindowAnswers <- Off` | IV-4: no `T_ask`, the window keeps its requests | `AskEnds` (11) |
+| `AskReasonNoGiveUp` (MR13) | AskReason | `GiveUpOK <- Off` | IV-5: a joiner with no attempt left never stops | `JoinEnds` (12) |
+| `AskReasonWitnessReplayNoAnswer` (witness) | AskReason | — | `NoReplayNoAnswer`: `j`'s NoAnswer is lost with its stream, its retry reads NoAnswer from the memory | violated, 9 |
+| `AskReasonWitnessReplayDeclined` (witness) | AskReason | — | `NoReplayDeclined`: the same for a person's refusal | violated, 9 |
+| `AskReasonWitnessAskAfterWindow` (witness) | AskReason | — | `NoAskAfterWindow`: an Ask ended by the window waits for the people in the next one | violated, 9 |
+| `AskReasonWitnessEvict` (witness) | AskReasonEvict | — | `NoEvict`: the memory forgets a device to make room | violated, 7 |
+| `AskReasonWitnessAskAfterEvict` (witness) | AskReasonEvict | — | `NoAskAfterEvict`: `j`, forgotten to make room, is put to the people again (R5's exception is reached) | violated, 11 |
+
+Twenty-one runs (`INKWELL_TLA_ONLY='^AskReason'`): 2 sound, 14 mutants, 5 witnesses, TLA shard 2/3; with the five
+`IV1` runs of the gate's selector, 53 s without the cache (2026-12-08, 4 workers, `heavy.sh`). With two devices and
+`Cap` 1, evicting the newest entry other than the judged device's is the oldest one, so MR14 drops the judgement just
+made: the newest-first eviction this state space can tell apart.
+
+Abstracted, with the reason: Busy (a second Ask of a device that waits, IV-3; `Invitation` covers it); the Welcome,
+signatures and keys (`Invitation`); the host's restart, which empties the memory (in memory only: after it, a retry
+waits for the people again, the case of an expiry); the order of the memory's expiries (any device may be forgotten
+first, which only adds behaviours); the values of `T_ask` (120 s), of the memory's span (`T_ask`) and bound (64): the
+`lobby_decide` cases and Go tests (`docs/plans/drafts/pq1d2c4c/`) fix them; the joiner's text for each reason (the
+webview's catalogs, Vitest and the walkthrough).
 
 ## LinkEligibility (block PQ1d2c5, spec §8.8.3 rule 3, §8.9.2 and the proposed §8.8.10: a scoped stream runs only on a connection proven under the key now expected)
 

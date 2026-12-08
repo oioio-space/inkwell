@@ -866,3 +866,22 @@ Plan : [2026-12-08-ni2b-inbound-pause.md](../plans/2026-12-08-ni2b-inbound-pause
 | La relance d'un `arrive` gardé pouvait l'oublier (horloge murale, borne exacte du seau) | relance réarmée tant qu'un `arrive` est gardé ; budget et pauses sur une horloge monotone | §9.3 |
 | Redémarrages provoqués par un pair | cadencés comme OB-6 | §8.7.6, §16.3 |
 | Preuves | modèle `NoSilentLoss` (11 mutants, 3 témoins), `InboundLifecycleAck` ; tests Go et Vitest nommés ; aucun vecteur ; porte `gates/NI2br.toml`, réseau `gates/NI2bn.toml` (contrôle d'environnement) | §8.7.9 |
+
+# Bloc PQ1d2c4c : le salon nomme la personne, et un Ask dit comment il a fini (2026-12-08, proposé)
+
+Constats UX-ASK-4 et UX-ASK-3 du parcours du 2026-12-07 (`gates/PQ1d2c4br/SIMPLIFY.md`). Plan :
+[2026-12-08-pq1d2c4c-lobby-name-and-reason.md](../plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md).
+**Amendé sur place, sans changer de version** : `/inkwell/lobby/2.0.0` garde son identifiant, la spec garde sa
+version. Raison : le §8.9 est « proposé », aucune version publiée n'a servi le salon et personne n'utilise encore
+l'application (décision de l'utilisatrice, 2026-12-07) ; un nouvel identifiant n'aurait aucun appareil à servir. Un
+appareil du brouillon précédent lit le Hello à trois chaînes et la raison `6` comme des réponses mal formées : il n'est
+pas pris en charge (§8.9.7).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Celui qui cherche un document à proximité lisait « Rapport — fedora.home » : le nom de la machine, que la personne n'a pas choisi | la réponse Hello devient `{machine str8 ; title str8 ; name str8}` : `name` est le nom que la personne a choisi dans l'application (vide sinon), pris à l'ouverture de la fenêtre ; celui qui rejoint montre `name`, ou `machine` s'il est vide ; un Hello tient en 769 octets | §8.2, §8.9.1 |
+| Le nettoyage des noms venus d'un autre appareil n'était écrit que dans le code | règle normative « Nettoyage d'un nom » (lettres, chiffres, espace et `-_.[]`, 40 points de code), pour les trois chaînes du Hello et le nom d'un Ask ou d'un Redeem ; nouveau décodeur de conformité `lobby_reply_v2` | §8.9.1, §8.9.8 |
+| Un hôte absent : après 2 min, l'appareil qui rejoint lisait « n'a pas accepté » et croyait à un refus. Refus d'une personne, `T_ask` et fin de la fenêtre répondaient tous `2 Declined` | nouvelle raison `6 NoAnswer` : `T_ask` et la fin de la fenêtre répondent `NoAnswer`, seul le refus d'une personne répond `Declined` ; la fin du flux ne répond rien ; l'appareil qui rejoint ne présente jamais `NoAnswer` comme un refus et ne déduit pas la raison de son horloge (une minuterie chez lui se tromperait sur les reprises IV-5, la mémoire des refus et la latence ; essai retiré en PQ1d2c4br) | §8.2.2, §8.2.5, §20.7 |
+| La mémoire des refus répondait `Declined` quelle que soit la raison donnée | elle garde et rejoue la raison qu'elle a répondue (`Declined` après un refus, `NoAnswer` après `T_ask`), pendant la fenêtre seulement, avant le compte des demandes en attente ; la fin de la fenêtre et celle d'un flux ne sont jamais retenues | §8.2.2 |
+| Ce que révèle le nom | servi à tout appareil du réseau local **seulement** pendant la fenêtre « visible » de 10 min ouverte par la personne (modèle : « Tout le monde pendant 10 minutes » d'AirDrop, iOS 16.2), jamais dans mDNS (RFC 8882 §3.2.2, RFC 6763 §6) ; `NoAnswer` ne dit que ce que le temps d'attente disait déjà | §8.9.6, §18 |
+| Preuves | modèle `AskReason.tla` (`AskReason`, `AskReasonEvict` ; R1-R7, L1-L2 ; mutants MR1-MR14 ; cinq témoins) ; vecteurs `lobby_reply_v2` (24 cas), `lobby_decide` (2 changés, 5 ajoutés, contexte `remembered`), `lobby_retry` (1 ajouté), en brouillon jusqu'au code (`docs/plans/drafts/pq1d2c4c/vectors.md`) | §8.9.8, §8.9.9, `tla/AskReason.tla` |
