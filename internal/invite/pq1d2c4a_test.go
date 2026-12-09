@@ -83,7 +83,7 @@ func TestJoinerWordsAreThoseOfItsRequest(t *testing.T) {
 // ones the joiner computed; a request whose key is not the one proven on the link makes no pending at all.
 func TestAskWordsMatchAcrossSides(t *testing.T) {
 	p := newProject(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	bob := testDevice(t)
 	ctx, cancel := withTimeout(t)
 	defer cancel()
@@ -119,7 +119,7 @@ func TestAskWordsMatchAcrossSides(t *testing.T) {
 // words, even one word altered, sign nothing and leave the request waiting.
 func TestAnswerBoundToShownWords(t *testing.T) {
 	p := newProject(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	bob := testDevice(t)
 	ctx, cancel := withTimeout(t)
 	defer cancel()
@@ -163,7 +163,7 @@ func TestAnswerBoundToShownWords(t *testing.T) {
 // request waiting: an ID names one request of the process, never two.
 func TestAnswerOfAnEarlierHostNeverReachesANewOne(t *testing.T) {
 	p := newProject(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	bob := testDevice(t)
 	ctx, cancel := withTimeout(t)
 	defer cancel()
@@ -174,7 +174,7 @@ func TestAnswerOfAnEarlierHostNeverReachesANewOne(t *testing.T) {
 	<-endFirst
 
 	p.host = invite.NewHost(p.config()) // the application's runtime restarted: a new Host over the same list
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	end := startAsk(ctx, p, bob)
 	cur := waitPending(t, p.host, 1)[0]
 	if cur.Words != old.Words {
@@ -201,7 +201,7 @@ func TestAnswerOfAnEarlierHostNeverReachesANewOne(t *testing.T) {
 // the ticket is the consent.
 func TestRedeemCreatesNoPending(t *testing.T) {
 	p := newProject(t)
-	p.host.SetVisible(true) // the window is open: a Redeem still is no Ask
+	p.host.SetVisible(true, "") // the window is open: a Redeem still is no Ask
 	bob := testDevice(t)
 	var duringSign atomic.Int32
 	p.beforeIssue = func(trust.Op) error {
@@ -454,7 +454,7 @@ func TestAskAnswerModel(t *testing.T) {
 			rt: rt, p: p, devs: devs, relay: relay, host: p.host, visible: true, base: p.list.Len(),
 			rows: map[int]*modelRow{}, declined: map[int]bool{}, members: map[int]trust.Role{},
 		}
-		p.host.SetVisible(true)
+		p.host.SetVisible(true, "")
 		defer func() {
 			for _, row := range m.rows {
 				row.cancel()
@@ -485,7 +485,7 @@ func TestAskAnswerModel(t *testing.T) {
 			"answerNear": withRow(func(row *modelRow) { m.answerRow(row, true) }),
 			"cut":        withRow(m.endRow),
 			"windowOff": func(*rapid.T) {
-				m.host.SetVisible(false)
+				m.host.SetVisible(false, "")
 				m.visible = false
 				for _, row := range slices.Collect(func(yield func(*modelRow) bool) {
 					for _, r := range m.rows {
@@ -498,7 +498,7 @@ func TestAskAnswerModel(t *testing.T) {
 					delete(m.rows, row.id)
 				}
 			},
-			"windowOn": func(*rapid.T) { m.host.SetVisible(true); m.visible = true },
+			"windowOn": func(*rapid.T) { m.host.SetVisible(true, ""); m.visible = true },
 			"newHost": func(*rapid.T) {
 				for _, row := range slices.Collect(func(yield func(*modelRow) bool) {
 					for _, r := range m.rows {
@@ -510,7 +510,7 @@ func TestAskAnswerModel(t *testing.T) {
 					m.endRow(row)
 				}
 				m.host = invite.NewHost(p.config())
-				m.host.SetVisible(true)
+				m.host.SetVisible(true, "")
 				m.visible = true
 				m.declined = map[int]bool{}
 			},

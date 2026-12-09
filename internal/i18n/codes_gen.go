@@ -15,6 +15,7 @@ const (
 	CodeSelf            Code = "self"
 	CodeUnknownLanguage Code = "unknown-language"
 	CodeAskDeclined     Code = "ask-declined"
+	CodeAskNoAnswer     Code = "ask-no-answer"
 	CodeAskBusy         Code = "ask-busy"
 	CodeAskUnreachable  Code = "ask-unreachable"
 	CodeAskFailed       Code = "ask-failed"
@@ -35,6 +36,7 @@ var Codes = []Code{
 	CodeSelf,
 	CodeUnknownLanguage,
 	CodeAskDeclined,
+	CodeAskNoAnswer,
 	CodeAskBusy,
 	CodeAskUnreachable,
 	CodeAskFailed,

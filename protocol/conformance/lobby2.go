@@ -4,8 +4,10 @@ package conformance
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -19,6 +21,7 @@ import (
 func init() {
 	decoderTable["ticket_v2"] = decoderSpec{check: (*referenceCase).ticketV2}
 	decoderTable["lobby_request_v2+bind"] = decoderSpec{hasInput: true, check: (*referenceCase).requestV2}
+	decoderTable["lobby_reply_v2"] = decoderSpec{check: (*referenceCase).replyV2}
 	decoderTable["lobby_welcome_v2"] = decoderSpec{hasInput: true, check: (*referenceCase).welcomeV2}
 	decoderTable["lobby_welcome_timing"] = decoderSpec{check: (*referenceCase).welcomeTiming}
 	decoderTable["lobby_welcome_budget"] = decoderSpec{check: (*referenceCase).welcomeBudget}
@@ -75,6 +78,46 @@ func (c *referenceCase) requestV2() error {
 		return err
 	}
 	return c.matchExpect(got)
+}
+
+// replyV2 reads context.input_hex as a one-object reply of the lobby 2.0.0 (§8.9.1, block PQ1d2c4c): a Hello, whose
+// strings are read as they are on the wire and as shown (the cleaned name, or the cleaned machine when the cleaned name
+// is empty), or a Refused and its reason (§20.7). A malformed reply is a reject.
+func (c *referenceCase) replyV2() error {
+	ctx, err := c.v2Context()
+	if err != nil {
+		return err
+	}
+	input, ok := ctx["input_hex"]
+	if !ok {
+		return errors.New("context: no input_hex")
+	}
+	raw := c.unhex(input)
+	rep, derr := invite.DecodeReply(raw)
+	if err := c.verdictIs(derr == nil); err != nil || derr != nil {
+		return err
+	}
+	if !bytes.Equal(rep.Encode(), raw) {
+		return errors.New("binary round trip mismatch")
+	}
+	switch rep.Kind {
+	case invite.ReplyHello:
+		return c.matchExpect(map[string]any{
+			"kind": "hello", "machine": rep.Machine, "title": rep.Title, "name": rep.Name,
+			"shown": cmp.Or(invite.CleanName(rep.Name), invite.CleanName(rep.Machine)),
+		})
+	case invite.ReplyRefused:
+		// matchExpect leaves "reason" out; here it is the registered reason of §20.7.
+		var reason int
+		if err := json.Unmarshal(c.expect["reason"], &reason); err != nil {
+			return fmt.Errorf("expectation reason: %w", err)
+		}
+		if reason != int(rep.Reason) {
+			return fmt.Errorf("expectation reason: got %d, want %d", rep.Reason, reason)
+		}
+		return c.matchExpect(map[string]any{"kind": "refused"})
+	}
+	return fmt.Errorf("an accepted reply of kind %d", rep.Kind)
 }
 
 // welcomeV2 reads the input as a Welcome stream for the joiner of the context: where it stops and at which step of

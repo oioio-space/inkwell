@@ -17,9 +17,9 @@ import (
 const (
 	// MaxRequest bounds an encoded [Request]; every request is far smaller.
 	MaxRequest = transport.MaxLobbyRequest
-	// MaxReply bounds an encoded [Reply] of one object, a Hello or a Refused: a kind byte and two strings of at most
-	// maxFieldLen bytes. A Welcome has its own bound (§8.9.1, MaxWelcomeV2Bytes).
-	MaxReply = 1 + 2*(1+maxFieldLen)
+	// MaxReply bounds an encoded [Reply] of one object, a Hello or a Refused: a kind byte and three strings of at most
+	// maxFieldLen bytes (machine, title, name). A Welcome has its own bound (§8.9.1, MaxWelcomeV2Bytes).
+	MaxReply = 1 + 3*(1+maxFieldLen)
 
 	// maxFieldLen bounds the strings of a message (a one-byte length).
 	maxFieldLen = 255
@@ -101,24 +101,29 @@ const (
 // that is wrong, used, expired or for another project is always [ReasonInvalid].
 type Reason byte
 
-// The reasons of a [ReplyRefused].
+// The reasons of a [ReplyRefused], the registry of §20.7.
 const (
 	// ReasonInvalid: the ticket cannot be used.
 	ReasonInvalid Reason = iota + 1
-	// ReasonDeclined: a person of the project said no, or did not answer.
+	// ReasonDeclined: a person of the project said no. Only a person's refusal says it (§8.2.2, IV-4).
 	ReasonDeclined
 	// ReasonBusy: too many requests are waiting.
 	ReasonBusy
 	// ReasonFailed: the host could not admit the requester.
 	ReasonFailed
+	// reasonReserved is the value 5 (once TooLarge): never assigned again, refused at decoding like any unassigned value.
+	reasonReserved
+	// ReasonNoAnswer says nobody decided: the Ask ended by T_ask or by the end of the window « visible » (§8.2.2, IV-4).
+	ReasonNoAnswer
 )
 
 // Reply is a message from a host to a would-be member.
 type Reply struct {
-	// Machine and Title describe the host; Hello. They come from another
-	// machine: show them through identity.CleanName.
+	// Machine, Title and Name describe the host; Hello. Name is the one its person chose, empty when none. They
+	// come from another machine: show them through [CleanName] (§8.9.1).
 	Machine string
 	Title   string
+	Name    string
 	// Kind says what the reply is.
 	Kind ReplyKind
 	// Reason is set for Refused.
@@ -132,6 +137,7 @@ func (r Reply) Encode() []byte {
 	case ReplyHello:
 		b = appendStr(b, r.Machine)
 		b = appendStr(b, r.Title)
+		b = appendStr(b, r.Name)
 	case ReplyRefused:
 		b = append(b, byte(r.Reason))
 	}
@@ -150,9 +156,10 @@ func DecodeReply(b []byte) (Reply, error) {
 	case ReplyHello:
 		rep.Machine = r.str()
 		rep.Title = r.str()
+		rep.Name = r.str()
 	case ReplyRefused:
 		rep.Reason = Reason(r.u8())
-		if rep.Reason < ReasonInvalid || rep.Reason > ReasonFailed {
+		if rep.Reason < ReasonInvalid || rep.Reason > ReasonNoAnswer || rep.Reason == reasonReserved {
 			return Reply{}, fmt.Errorf("%w: reason %d", ErrMalformed, rep.Reason)
 		}
 	default:

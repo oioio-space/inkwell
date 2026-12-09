@@ -1,7 +1,7 @@
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
-import { t } from "../i18n";
+import { loadLocale, t, textIn } from "../i18n";
 import { withMutant } from "../mutant";
 import { workspace } from "../workspace/workspace.svelte";
 import AskJoin from "./AskJoin.svelte";
@@ -57,7 +57,7 @@ beforeEach(() => {
   workspace.error = "";
   notice.hide();
   vi.mocked(Session.Nearby).mockResolvedValue([
-    { peer: "host", title: "Report", machine: "Mac" },
+    { peer: "host", title: "Report", machine: "Mac", name: "" },
   ] as never);
   vi.mocked(Session.OwnWords).mockResolvedValue(own as never);
   vi.mocked(Session.Requests).mockResolvedValue([
@@ -76,7 +76,9 @@ afterEach(() => {
 
 describe("askJoin J-state card", () => {
   it("J1 and J2e show searching, then the empty-nearby message and a way to search again", async () => {
-    let resolveNearby!: (people: { peer: string; title: string; machine: string }[]) => void;
+    let resolveNearby!: (
+      people: { peer: string; title: string; machine: string; name: string }[],
+    ) => void;
     vi.mocked(Session.Nearby).mockReturnValue(
       new Promise((resolve) => (resolveNearby = resolve)) as never,
     );
@@ -115,8 +117,8 @@ describe("askJoin J-state card", () => {
       new Promise((resolve) => (resolveWords = resolve)) as never,
     );
     vi.mocked(Session.Nearby).mockResolvedValue([
-      { peer: "host", title: "Report", machine: "Mac" },
-      { peer: "other", title: "Notes", machine: "Pc" },
+      { peer: "host", title: "Report", machine: "Mac", name: "" },
+      { peer: "other", title: "Notes", machine: "Pc", name: "" },
     ] as never);
     const root = render(AskJoin, { dialogOpen: true, name: "Bob" });
     click(element(root, '[data-testid="ask-search"]'));
@@ -167,6 +169,98 @@ describe("askJoin J-state card", () => {
     );
     expect(root.querySelector('[data-testid="ask-search"]')).not.toBeNull();
     expect(workspace.joining).toBe(false);
+  });
+
+  it("J2n shows the sharer's name in each nearby row, the machine when the name is empty", async () => {
+    vi.mocked(Session.Nearby).mockResolvedValue([
+      { peer: "host", title: "Report", machine: "Mac", name: "Marc" },
+      { peer: "other", title: "Notes", machine: "Pc", name: "" },
+    ] as never);
+    const check = async (Component: typeof AskJoin) => {
+      const root = render(Component, { dialogOpen: true, name: "Bob" });
+      click(element(root, '[data-testid="ask-search"]'));
+      await settle();
+      const rows = [...root.querySelectorAll(".people li span")].map((row) => row.textContent);
+      expect(rows, "J2n rows").toEqual(["Report — Marc", "Notes — Pc"]);
+      cleanup();
+    };
+    await check(AskJoin);
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "U1",
+        "return person.name || person.machine;",
+        "return person.machine;",
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J2n rows");
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "U2",
+        "return person.name || person.machine;",
+        "return person.name;",
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J2n rows");
+  });
+
+  it("J3n names the person in the sent message", async () => {
+    vi.mocked(Session.Nearby).mockResolvedValue([
+      { peer: "host", title: "Report", machine: "Mac", name: "Marc" },
+    ] as never);
+    const root = render(AskJoin, { dialogOpen: true, name: "Bob" });
+    await startAsk(root);
+    const sent = element(root, '[data-el="ask.sent"]').textContent;
+    expect(sent).toBe(t("join.ask.sent", { machine: "Marc" }));
+    expect(sent).not.toContain("Mac");
+  });
+
+  it("J5d shows the refusal text for ask-declined and the no-answer text for ask-no-answer", async () => {
+    await loadLocale("en");
+    const asked = async (Component: typeof AskJoin, code: string, people: object[]) => {
+      vi.mocked(Session.Nearby).mockResolvedValue(people as never);
+      vi.mocked(Session.Ask).mockRejectedValue(new Error(code));
+      const root = render(Component, { dialogOpen: true, name: "Bob" });
+      await startAsk(root);
+      await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+      const text = root.querySelector('[role="alert"]')?.textContent;
+      cleanup();
+      return text;
+    };
+    const marc = [{ peer: "host", title: "Report", machine: "Mac", name: "Marc" }];
+    const nameless = [{ peer: "host", title: "Report", machine: "Mac", name: "" }];
+    const anonymous = [{ peer: "host", title: "Report", machine: "", name: "" }];
+    const noAnswer =
+      "n'a pas répondu. Demandez-lui de garder Inkwell ouvert et visible, puis demandez de nouveau.";
+    const check = async (Component: typeof AskJoin) => {
+      expect(await asked(Component, "ask-no-answer", marc), "J5d name").toBe(`Marc ${noAnswer}`);
+      expect(await asked(Component, "ask-no-answer", nameless), "J5d machine").toBe(
+        `Mac ${noAnswer}`,
+      );
+      expect(await asked(Component, "ask-no-answer", anonymous), "J5d static").toBe(
+        `La personne ${noAnswer}`,
+      );
+      expect(await asked(Component, "ask-declined", marc), "J5d refusal").toBe(
+        "La personne n'a pas accepté votre demande. Vérifiez avec elle, puis demandez de nouveau dans quelques minutes.",
+      );
+    };
+    await check(AskJoin);
+    expect(textIn("en", "join.ask.no-answer", { name: "Marc" })).toBe(
+      "Marc did not answer. Ask them to keep Inkwell open and visible, then ask again.",
+    );
+    expect(textIn("en", "error.ask-no-answer")).toBe(
+      "They did not answer. Ask them to keep Inkwell open and visible, then ask again.",
+    );
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "U3",
+        't("join.ask.no-answer", { name: shown })',
+        't("error.ask-declined")',
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J5d");
   });
 
   it("J6 cancellation shows its message and allows a new search", async () => {

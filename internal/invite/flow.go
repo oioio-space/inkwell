@@ -37,7 +37,7 @@ const (
 
 	maxTickets = 16
 	maxAsks    = 8
-	// maxDeclined bounds the devices whose decline is remembered (rule IV-4).
+	// maxDeclined bounds the devices whose judgement (a person's refusal, or T_ask) is remembered (rule IV-4).
 	maxDeclined = 64
 )
 
@@ -73,6 +73,8 @@ func (e *RefusedError) Error() string {
 	switch e.Reason {
 	case ReasonDeclined:
 		return "invite: the request was declined"
+	case ReasonNoAnswer:
+		return "invite: nobody answered the request"
 	case ReasonBusy:
 		return "invite: the host is busy"
 	case ReasonFailed:
@@ -127,8 +129,8 @@ type HostConfig struct {
 	// OnPending receives a full, oldest-first snapshot whenever a stranger's Ask is added or removed.
 	// It is always called without Host.mu held.
 	OnPending func([]Pending)
-	// OnExpired receives a request nobody answered within [AskTimeout], once, after it left the waiting list. The wire
-	// tells the joiner only Declined (rule IV-4), so this is how the host's own person learns that it expired.
+	// OnExpired receives a request nobody answered within [AskTimeout], once, after it left the waiting list. The
+	// joiner reads NoAnswer on the wire (rule IV-4); this is how the host's own person learns that it expired.
 	// It is called without Host.mu held.
 	OnExpired func(Pending)
 	// Self is the identity of this device and SelfKey its key.
@@ -164,6 +166,8 @@ type Host struct {
 	asks    map[int]*pendingAsk
 	tickets []p.Ticket
 	visible time.Time
+	// name is the sharer's chosen name, cleaned, taken when the window was last opened (§8.9.1): what Hello says.
+	name string
 	// deciding is the admission lock (rule IV-3): it holds one token while a request is decided.
 	deciding chan struct{}
 	// queued is, per device key, the number of its newest request to decide; an older one is superseded.
@@ -171,8 +175,11 @@ type Host struct {
 	// waiting counts the requests that wait for the admission lock.
 	waiting int
 	seq     uint64
-	// declined is, per device key, when its Ask was last declined (rule IV-4).
-	declined map[string]time.Time
+	// judged counts the judgements kept in declined, to tell the oldest: `at` alone cannot, two judgements can share an
+	// instant under a controlled clock.
+	judged uint64
+	// declined is, per device key, the last judgement on its Ask: when it ended and the reason answered (rule IV-4).
+	declined map[string]judgement
 	// budgets is, per member device key, its Welcome budget (rule IV-8).
 	budgets map[string]*p.Budget
 	mu      sync.Mutex
@@ -189,7 +196,7 @@ func NewHost(cfg HostConfig) *Host {
 	}
 	return &Host{
 		cfg: cfg, asks: make(map[int]*pendingAsk), deciding: make(chan struct{}, 1),
-		queued: make(map[string]uint64), declined: make(map[string]time.Time),
+		queued: make(map[string]uint64), declined: make(map[string]judgement),
 		budgets: make(map[string]*p.Budget), pin: sha256.Sum256(cfg.SelfBoundKey),
 	}
 }
@@ -264,14 +271,18 @@ func (h *Host) Outstanding(t Ticket) bool {
 }
 
 // SetVisible opens or closes the window "visible to join": for [VisibleFor],
-// the host answers Hello and takes requests to join. Its end, by itself or by
-// this call, declines the requests that wait (rule IV-4).
-func (h *Host) SetVisible(on bool) {
+// the host answers Hello and takes requests to join. Opening takes name, the one the person chose, which Hello says
+// (cleaned; empty when none) until the next opening (§8.9.1); a closing ignores it. The end of the window, by itself or
+// by this call, ends the requests that wait with NoAnswer (rule IV-4).
+func (h *Host) SetVisible(on bool, name string) {
 	h.mu.Lock()
 	if on {
 		h.visible = h.cfg.Now().Add(VisibleFor)
+		// The host cleans, so the wire never carries an uncleaned name; the joiner cleans again, the wire being
+		// untrusted (§8.9.1).
+		h.name = identity.CleanName(name)
 	} else {
-		h.visible = time.Time{}
+		h.visible, h.name = time.Time{}, ""
 		for _, a := range h.asks {
 			select {
 			case a.answer <- answer{end: p.EndWindow}:
@@ -285,9 +296,16 @@ func (h *Host) SetVisible(on bool) {
 
 // Visible reports whether the window "visible to join" is open.
 func (h *Host) Visible() bool {
+	visible, _ := h.visibleName()
+	return visible
+}
+
+// visibleName reads, under one lock, whether the window is open and the name taken at its opening: the one place that
+// tests the window.
+func (h *Host) visibleName() (bool, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.cfg.Now().Before(h.visible)
+	return h.cfg.Now().Before(h.visible), h.name
 }
 
 // VisibleUntil returns when the window "visible to join" closes; it is in the
@@ -441,10 +459,11 @@ type outcome struct {
 
 // hello is the answer to Hello: who this host is, while it is visible; no answer otherwise.
 func (h *Host) hello() ([]byte, bool) {
-	if p.Decide(p.Situation{Stage: p.StageHello, Visible: h.Visible()}).Answer != p.AnswerHello {
+	visible, name := h.visibleName()
+	if p.Decide(p.Situation{Stage: p.StageHello, Visible: visible}).Answer != p.AnswerHello {
 		return nil, false
 	}
-	return Reply{Kind: ReplyHello, Machine: h.cfg.Machine, Title: genesis(h.cfg.List.Since(nil)).Name}.Encode(), true
+	return Reply{Kind: ReplyHello, Machine: h.cfg.Machine, Title: genesis(h.cfg.List.Since(nil)).Name, Name: name}.Encode(), true
 }
 
 func refuse(why Reason) []byte { return Reply{Kind: ReplyRefused, Reason: why}.Encode() }
@@ -516,7 +535,7 @@ func (h *Host) ask(ctx context.Context, rq request) outcome {
 	if ans.end != p.EndAccept {
 		d := p.Decide(p.Situation{Stage: p.StageAnswer, End: ans.end})
 		if ans.end == p.EndDecline || ans.end == p.EndTimeout { // a judgement on this device, not the window's end
-			h.rememberDecline(rq.key)
+			h.remember(rq.key, d.Reason)
 		}
 		return outcome{key: rq.key, d: d}
 	}
@@ -569,23 +588,31 @@ func (h *Host) await(ctx context.Context, a *pendingAsk) answer {
 	}
 }
 
-// rememberDecline keeps, for [AskTimeout], that key's Ask was declined; at most maxDeclined keys, the oldest
-// forgotten first.
-func (h *Host) rememberDecline(key ed25519.PublicKey) {
+// judgement is the last end of a device's Ask that a person or T_ask decided: when it ended, and the reason answered.
+type judgement struct {
+	at     time.Time
+	n      uint64 // the order of the judgements: the oldest has the smallest
+	reason Reason
+}
+
+// remember keeps, for [AskTimeout], the reason answered to key's Ask (Declined after a person's refusal, NoAnswer after
+// T_ask), replacing an earlier one of the same device; at most maxDeclined keys, the oldest forgotten first.
+func (h *Host) remember(key ed25519.PublicKey, reason Reason) {
 	now := h.cfg.Now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	maps.DeleteFunc(h.declined, func(_ string, at time.Time) bool { return now.Sub(at) >= AskTimeout })
-	if len(h.declined) >= maxDeclined {
+	maps.DeleteFunc(h.declined, func(_ string, j judgement) bool { return now.Sub(j.at) >= AskTimeout })
+	if _, known := h.declined[string(key)]; !known && len(h.declined) >= maxDeclined {
 		oldest := ""
-		for k, at := range h.declined {
-			if oldest == "" || at.Before(h.declined[oldest]) {
+		for k, j := range h.declined {
+			if oldest == "" || j.n < h.declined[oldest].n {
 				oldest = k
 			}
 		}
 		delete(h.declined, oldest)
 	}
-	h.declined[string(key)] = now
+	h.judged++
+	h.declined[string(key)] = judgement{at: now, n: h.judged, reason: reason}
 }
 
 // addAsk registers a stranger's waiting request when [p.Decide] says so, and
@@ -594,10 +621,9 @@ func (h *Host) addAsk(rq request) (*pendingAsk, p.Decision) {
 	h.mu.Lock()
 	now := h.cfg.Now()
 	s := p.Situation{Stage: p.StageAsk, Visible: now.Before(h.visible)}
-	if at, ok := h.declined[string(rq.key)]; s.Visible && ok && now.Sub(at) < AskTimeout {
-		// Declined less than T_ask ago, and that answer was lost: the same answer, the people not asked again (IV-4).
-		h.mu.Unlock()
-		return nil, p.Decide(p.Situation{Stage: p.StageAnswer, End: p.EndDecline})
+	if j, ok := h.declined[string(rq.key)]; ok && now.Sub(j.at) < AskTimeout {
+		// Judged less than T_ask ago, and that answer was lost: the same reason, the people not asked again (IV-4).
+		s.Remembered = j.reason
 	}
 	switch {
 	case len(h.asks) >= maxAsks:
@@ -803,9 +829,14 @@ type Joined struct {
 
 // Hello is what a visible host says about itself.
 type Hello struct {
-	// Machine and Title are cleaned for display.
-	Machine, Title string
+	// Machine, Title and Name are cleaned for display (§8.9.1). Name is the one the host's person chose, empty when
+	// none or when nothing of it is displayable.
+	Machine, Title, Name string
 }
+
+// Shown is how a person is told who shares: the name the host's person chose, the machine's name when there is none
+// (§8.9.1).
+func (h Hello) Shown() string { return cmp.Or(h.Name, h.Machine) }
 
 // both is the lobby versions a device offers (spec §8.9.7): 2.0.0 only, there is no other to fall back to.
 var both = []transport.LobbyVersion{transport.LobbyV2}
@@ -820,7 +851,10 @@ func (j Joiner) Hello(ctx context.Context, host transport.PeerID) (Hello, error)
 	if res.reply.Kind != ReplyHello {
 		return Hello{}, fmt.Errorf("%w: unexpected reply", ErrMalformed)
 	}
-	return Hello{Machine: identity.CleanName(res.reply.Machine), Title: identity.CleanName(res.reply.Title)}, nil
+	return Hello{
+		Machine: identity.CleanName(res.reply.Machine), Title: identity.CleanName(res.reply.Title),
+		Name: identity.CleanName(res.reply.Name),
+	}, nil
 }
 
 // Redeem presents ticket t to its host, which must be connected, and checks

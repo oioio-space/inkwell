@@ -5,7 +5,7 @@ import type {
   NearbyPerson,
 } from "../../bindings/github.com/oioio-space/inkwell/internal/app/models";
 import { t } from "../i18n";
-import { errorText } from "../i18n/errors";
+import { errorCode, errorText } from "../i18n/errors";
 import { workspace } from "../workspace/workspace.svelte";
 import { notice } from "./notice.svelte";
 import WordList from "./WordList.svelte";
@@ -90,9 +90,25 @@ async function ask(person: NearbyPerson) {
   }
 }
 
+/** What a row calls the person: the name they chose, else their machine (spec §8.9.1). */
+function shownName(person: NearbyPerson): string {
+  return person.name || person.machine;
+}
+
+/** The person this Ask went to, as the row showed them; empty when the list no longer has them. */
+const askedName = $derived.by(() => {
+  const person = nearby.find((p) => p.peer === askPeer);
+  return person ? shownName(person) : "";
+});
+
 /** Ends the current Ask on error e: the reason is shown and the workspace stops waiting. */
 function stop(e: unknown) {
-  error = errorText(e);
+  // A silence is told with the name the row showed (the coded error carries none, rule L-9); a refusal keeps its text.
+  const shown = askedName;
+  error =
+    errorCode(e) === "ask-no-answer" && shown
+      ? t("join.ask.no-answer", { name: shown })
+      : errorText(e);
   phase = "stopped";
   askOperation = undefined;
   workspace.joining = false;
@@ -118,7 +134,7 @@ function cancelAsk() {
       <ul class="people">
         {#each nearby as person (person.peer)}
           <li>
-            <span>{t("share.nearby.item", { title: person.title, machine: person.machine })}</span>
+            <span>{t("share.nearby.item", { title: person.title, machine: shownName(person) })}</span>
             <button data-el="ask.person" type="button" class="btn" data-testid={`ask-peer-${person.peer}`} onclick={() => void ask(person)}>{t("share.nearby.ask")}</button>
           </li>
         {/each}
@@ -128,7 +144,7 @@ function cancelAsk() {
   {:else if phase === "searching"}
     <p data-el="ask.searching" role="status">{t("share.nearby.searching")}</p>
   {:else if phase === "asking"}
-    <p data-el="ask.sent" role="status">{t("join.ask.sent", { machine: nearby.find((person) => person.peer === askPeer)?.machine ?? "" })}</p>
+    <p data-el="ask.sent" role="status">{t("join.ask.sent", { machine: askedName })}</p>
     <div class="words">
       <h4>{t("join.ask.words")}</h4>
       <WordList words={words ?? ["…"]} testid="own-words" />
@@ -137,7 +153,7 @@ function cancelAsk() {
     <ul class="people">
       {#each nearby as person (person.peer)}
         <li>
-          <span>{t("share.nearby.item", { title: person.title, machine: person.machine })}</span>
+          <span>{t("share.nearby.item", { title: person.title, machine: shownName(person) })}</span>
           <button data-el="ask.person-waiting" type="button" class="btn" disabled data-testid={`ask-peer-${person.peer}`}>{t("share.nearby.ask")}</button>
         </li>
       {/each}

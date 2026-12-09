@@ -21,9 +21,8 @@ import (
 	"os"
 	"runtime"
 	"slices"
-	"strings"
-	"unicode"
 
+	"github.com/oioio-space/inkwell/protocol/invite"
 	"github.com/oioio-space/inkwell/protocol/linkproof"
 	"github.com/oioio-space/inkwell/protocol/sig"
 )
@@ -33,7 +32,6 @@ const (
 	mldsaKeyFile = "device-mldsa.key"
 	pemType      = "PRIVATE KEY"
 
-	maxMachineNameRunes = 40
 	fallbackMachineName = "machine"
 	maxKeyFileBytes     = 4 << 10
 )
@@ -294,20 +292,6 @@ func MachineName() string {
 
 func sanitizeMachineName(s string) string { return cmp.Or(CleanName(s), fallbackMachineName) }
 
-// CleanName makes s safe to display as a name: it keeps only letters, digits
-// and " -_.[]", which drops control characters, bidirectional overrides and
-// isolates, zero-width and other invisible format characters; trims spaces;
-// and truncates to 40 runes. The result may be empty.
-func CleanName(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(" -_.[]", r) {
-			return r
-		}
-		return -1
-	}, s)
-	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > maxMachineNameRunes {
-		s = strings.TrimSpace(string(r[:maxMachineNameRunes]))
-	}
-	return s
-}
+// CleanName makes s safe to display as a name, by the rule of the protocol (spec §8.9.1, [invite.CleanName]): one rule,
+// for the machine name, a Hello's strings and the name of an Ask. The result may be empty.
+func CleanName(s string) string { return invite.CleanName(s) }

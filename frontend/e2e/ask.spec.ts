@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect } from "./fixtures";
 import { clear, open, rename } from "./helpers";
@@ -65,6 +65,21 @@ async function noBobMember(page: Awaited<ReturnType<typeof open>>) {
   await expect(people.getByRole("listitem").filter({ hasText: "Bob" })).toHaveCount(0);
 }
 
+/**
+ * The machine name as the app shows it: Go cleans os.Hostname by the rule of spec §8.9.1 (internal/identity MachineName,
+ * protocol/invite CleanName): keep letters, decimal digits and " -_.[]", trim the spaces, keep the first 40 code points
+ * and trim the end again; "machine" when nothing is left.
+ */
+function machineName(): string {
+  let s = [...hostname()]
+    .filter((c) => /^[\p{L}\p{Nd} \-_.[\]]$/u.test(c))
+    .join("")
+    .replace(/^ +| +$/g, "");
+  const runes = [...s];
+  if (runes.length > 40) s = runes.slice(0, 40).join("").replace(/ +$/, "");
+  return s || "machine";
+}
+
 test("ASK-1 two devices show the joiner's four English words on both screens before admission", async ({
   browser,
 }) => {
@@ -117,6 +132,63 @@ test("ASK-2 refusal reports the decline and admits nobody", async ({ browser }) 
   await expect(bob.getByTestId("ask-join").getByRole("alert")).toContainText("n'a pas accepté", {
     timeout: 20_000,
   });
+  await expect(bob.getByTestId("ask-join").getByRole("alert")).not.toContainText("n'a pas répondu");
+  await noBobMember(alice);
+});
+
+test("ASK-4 the nearby row names the sharer", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice, "Alice");
+  const bob = await open(browser, BOB_URL, true);
+  await clear(bob);
+  await bob.getByRole("button", { name: "Partager" }).click();
+  const rows = bob.getByTestId("ask-join").locator(".people li span");
+  const search = async (expected: RegExp) => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await bob.getByTestId("ask-search").click();
+      try {
+        await expect(rows.first()).toHaveText(expected, { timeout: 3_000 });
+        return;
+      } catch {
+        if (attempt === 5) throw new Error(`No nearby row matched ${expected} after six searches`);
+      }
+    }
+  };
+  await search(/ — Alice$/);
+  await test
+    .info()
+    .attach("ASK-4-Bob-named-row", { body: await bob.screenshot(), contentType: "image/png" });
+
+  // With no name chosen, the window opens nameless and the row reads the machine.
+  await alice.getByTestId("nearby-visible").uncheck();
+  await expect(alice.getByTestId("nearby-visible")).not.toBeChecked();
+  await rename(alice, "");
+  await alice.getByTestId("nearby-visible").check();
+  await expect(alice.getByTestId("nearby-visible")).toBeChecked();
+  await search(new RegExp(` — ${machineName().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+  await expect(rows.first()).not.toContainText("Alice");
+});
+
+test("ASK-5 a closed window reads as no answer, not a refusal", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice, "Alice");
+  const bob = await askFromBob(browser);
+  await expect(alice.locator('[data-testid^="request-words-"]').first().locator("li")).toHaveCount(
+    4,
+    { timeout: 20_000 },
+  );
+  await alice.getByTestId("nearby-visible").uncheck();
+  const alert = bob.getByTestId("ask-join").getByRole("alert");
+  await expect(alert).toHaveText(
+    "Alice n'a pas répondu. Demandez-lui de garder Inkwell ouvert et visible, puis demandez de nouveau.",
+    { timeout: 20_000 },
+  );
+  await expect(alert).not.toContainText("n'a pas accepté");
+  await test
+    .info()
+    .attach("ASK-5-Bob-no-answer", { body: await bob.screenshot(), contentType: "image/png" });
   await noBobMember(alice);
 });
 

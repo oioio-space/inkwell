@@ -11,9 +11,11 @@ package main
 // (hello, ask, redeem; answer: a waiting Ask that ends), whether the requester is a member (role > 0, §4.9), whether
 // the host is visible, the ticket the secret names (outstanding, or none: unknown, used, cancelled, expired or of
 // another project, §8.2), the peer's waiting requests (none, same_peer, full), how a waiting Ask ended,
-// whether the signature succeeds, and the time since the request was read (or accepted).
+// whether the signature succeeds, the time since the request was read (or accepted), and the reason the host's memory
+// of refusals holds for the device (none, declined, no_answer; §8.2.2, block PQ1d2c4c).
 type ldIn struct {
 	kind, ticket, waiting, end string
+	remembered                 string
 	member, visible            bool
 	signOK                     bool
 	elapsedMs                  int
@@ -22,7 +24,7 @@ type ldIn struct {
 // ld is a stranger's Redeem of an outstanding ticket, on a host not visible, that signs: the case every
 // other varies.
 func ld() ldIn {
-	return ldIn{kind: "redeem", ticket: "outstanding", waiting: "none", end: "none", signOK: true}
+	return ldIn{kind: "redeem", ticket: "outstanding", waiting: "none", end: "none", remembered: "none", signOK: true}
 }
 
 // ldCase is one decision: the reply (hello, welcome, refused, wait: registered for a person's answer, none: no answer,
@@ -32,7 +34,7 @@ func ldCase(id, desc string, in ldIn, reply string, reason int, sign, consume bo
 		ID: id, Status: "proposed", Enforce: "step-3", Desc: desc, Decoder: "lobby_decide", Verdict: "accept", Scope: "transport",
 		Context: map[string]any{
 			"kind": in.kind, "member": in.member, "visible": in.visible, "ticket": in.ticket,
-			"waiting": in.waiting, "end": in.end, "sign_ok": in.signOK, "elapsed_ms": in.elapsedMs,
+			"waiting": in.waiting, "end": in.end, "remembered": in.remembered, "sign_ok": in.signOK, "elapsed_ms": in.elapsedMs,
 		},
 		Expect: map[string]any{"reply": reply, "reason": reason, "sign": sign, "consume": consume},
 	}
@@ -106,10 +108,23 @@ func inviteVectors() []vector {
 			answer("accept", func(in *ldIn) { in.elapsedMs = 10000 }), "refused", 4, false, false),
 		ldCase("lobby-answer-decline", "Une personne refuse : Declined.",
 			answer("decline", func(*ldIn) {}), "refused", 2, false, false),
-		ldCase("lobby-answer-timeout", "IV-4 : personne n'a répondu en T_ask (120 s) : Declined.",
-			answer("timeout", func(*ldIn) {}), "refused", 2, false, false),
-		ldCase("lobby-answer-window", "IV-4 : la fenêtre « visible » finit, d'elle-même ou fermée : Declined pour chaque demande en attente.",
-			answer("window", func(in *ldIn) { in.visible = false }), "refused", 2, false, false),
+		ldCase("lobby-answer-timeout", "IV-4 : personne n'a répondu en T_ask (120 s) : NoAnswer, jamais un refus.",
+			answer("timeout", func(*ldIn) {}), "refused", 6, false, false),
+		ldCase("lobby-answer-window", "IV-4 : la fenêtre « visible » finit, d'elle-même ou fermée : NoAnswer pour chaque demande en attente.",
+			answer("window", func(in *ldIn) { in.visible = false }), "refused", 6, false, false),
+		// §8.2.2 « Mémoire des refus »: the memory is a case of the decision, after IV-2 and before the count of waiting requests.
+		ldCase("lobby-ask-remembered-declined", "Mémoire des refus : un appareil refusé par une personne il y a moins de T_ask redemande : Declined aussitôt, sans redemander aux personnes.",
+			with(func(in *ldIn) { in.kind, in.ticket, in.visible, in.remembered = "ask", "none", true, "declined" }), "refused", 2, false, false),
+		ldCase("lobby-ask-remembered-no-answer", "Mémoire des refus : un appareil dont l'Ask a fini par T_ask redemande : NoAnswer aussitôt, la raison qu'il a reçue.",
+			with(func(in *ldIn) { in.kind, in.ticket, in.visible, in.remembered = "ask", "none", true, "no_answer" }), "refused", 6, false, false),
+		ldCase("lobby-ask-remembered-not-visible", "Hors de la fenêtre, la mémoire ne répond pas : un inconnu n'apprend rien.",
+			with(func(in *ldIn) { in.kind, in.ticket, in.remembered = "ask", "none", "declined" }), "none", 0, false, false),
+		ldCase("lobby-ask-remembered-member", "IV-2 d'abord : un membre a toujours le Welcome, quoi que garde la mémoire.",
+			with(func(in *ldIn) { in.kind, in.ticket, in.member, in.remembered = "ask", "none", true, "declined" }), "welcome", 0, false, false),
+		ldCase("lobby-ask-remembered-busy-order", "La mémoire répond avant le compte des demandes en attente (ordre d'addAsk).",
+			with(func(in *ldIn) {
+				in.kind, in.ticket, in.visible, in.waiting, in.remembered = "ask", "none", true, "full", "no_answer"
+			}), "refused", 6, false, false),
 		ldCase("lobby-answer-stream", "IV-4 : le flux de la demande a fini : elle est retirée, sans réponse, rien de signé.",
 			answer("stream", func(*ldIn) {}), "none", 0, false, false),
 
@@ -138,5 +153,7 @@ func inviteVectors() []vector {
 			"ask", "transport", 0, 1, 148000, "stop", 0, "closed"),
 		lrCase("lobby-retry-ask-declined", "Declined finit la demande, sans nouvel essai.",
 			"ask", "refused", 2, 1, 120050, "stop", 0, "refused"),
+		lrCase("lobby-retry-ask-no-answer", "NoAnswer finit la demande, sans nouvel essai (IV-5) : la personne lit que personne n'a répondu.",
+			"ask", "refused", 6, 1, 120050, "stop", 0, "refused"),
 	}
 }

@@ -87,7 +87,7 @@ async function toggleNearby() {
   const next = !nearbyVisible;
   nearbyError = "";
   try {
-    await Session.SetVisible(next);
+    await Session.SetVisible(next, workspace.chosenName);
     // The deadline first: the timer below reads both, and a stale one (Go's zero time while the window was closed)
     // would end the window the moment it opens.
     visibleUntil = next ? deadline(await Session.VisibleUntil()) : "";

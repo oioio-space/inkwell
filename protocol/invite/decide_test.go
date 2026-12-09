@@ -143,3 +143,60 @@ func FuzzDecide(f *testing.F) {
 		}
 	})
 }
+
+// TestDecideReasonPerCause: IV-4, the reason of a Refused is the cause of the Ask's end at the host, and nothing else
+// (§8.2.2, model AskReason.tla ReasonIsCause): a person's refusal is Declined; T_ask and the end of the window are
+// NoAnswer; the end of the stream is no reply; an acceptance is IV-3's. A refusal signs and consumes nothing.
+func TestDecideReasonPerCause(t *testing.T) {
+	for _, tc := range []struct {
+		end    invite.End
+		answer invite.Answer
+		reason invite.Reason
+	}{
+		{invite.EndDecline, invite.AnswerRefused, invite.ReasonDeclined},
+		{invite.EndTimeout, invite.AnswerRefused, invite.ReasonNoAnswer},
+		{invite.EndWindow, invite.AnswerRefused, invite.ReasonNoAnswer},
+		{invite.EndStream, invite.AnswerNone, 0},
+		{invite.EndNone, invite.AnswerNone, 0},
+		{invite.EndAccept, invite.AnswerWelcome, 0},
+	} {
+		for _, member := range []bool{false, true} {
+			for _, visible := range []bool{false, true} {
+				s := invite.Situation{Stage: invite.StageAnswer, End: tc.end, Member: member && tc.end == invite.EndAccept, Visible: visible, SignOK: true}
+				d := invite.Decide(s)
+				if d.Answer != tc.answer || d.Reason != tc.reason {
+					t.Errorf("Decide(%+v) = %+v, want answer %d reason %d", s, d, tc.answer, tc.reason)
+				}
+				if tc.answer != invite.AnswerWelcome && (d.Sign || d.Consume) {
+					t.Errorf("Decide(%+v) = %+v: a refusal changed state", s, d)
+				}
+			}
+		}
+	}
+}
+
+// TestDecideRememberedReason: §8.2.2 « Mémoire des refus »: a stranger's Ask while the window is open is answered by
+// the reason remembered for the device, before the count of waiting requests (Busy); outside the window there is no
+// reply; a member has its Welcome first (IV-2) and never a remembered reason.
+func TestDecideRememberedReason(t *testing.T) {
+	for _, r := range []invite.Reason{invite.ReasonDeclined, invite.ReasonNoAnswer} {
+		for _, waiting := range []invite.Waiting{invite.WaitingNone, invite.WaitingSamePeer, invite.WaitingFull} {
+			s := invite.Situation{Stage: invite.StageAsk, Visible: true, Waiting: waiting, Remembered: r}
+			if d := invite.Decide(s); d != (invite.Decision{Answer: invite.AnswerRefused, Reason: r}) {
+				t.Errorf("Decide(%+v) = %+v, want Refused %d, nothing signed", s, d, r)
+			}
+			s.Visible = false
+			if d := invite.Decide(s); d != (invite.Decision{}) {
+				t.Errorf("Decide(%+v) = %+v, want no reply outside the window", s, d)
+			}
+			s.Member = true
+			if d := invite.Decide(s); d != (invite.Decision{Answer: invite.AnswerWelcome, Sign: false}) {
+				t.Errorf("Decide(member %+v) = %+v, want the Welcome, nothing signed", s, d)
+			}
+		}
+	}
+	none := invite.Situation{Stage: invite.StageAsk, Visible: true}
+	if d := invite.Decide(none); d.Answer != invite.AnswerWait {
+		t.Errorf("Decide(%+v) = %+v, want the Ask to wait for a person", none, d)
+	}
+}

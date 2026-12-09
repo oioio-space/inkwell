@@ -51,7 +51,7 @@ func TestHostV2BindsProvenKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	unchanged := func(what string, before int) {
 		t.Helper()
 		if p.list.Len() != before || !p.host.Outstanding(tk) || len(p.host.Pending()) != 0 {
@@ -469,7 +469,7 @@ func bodyLimit(total int) time.Duration {
 // when only the proven ML-DSA key does.
 func TestAskFingerprintV2(t *testing.T) {
 	p := newProject(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	bob, other := testDevice(t), testDevice(t)
 	pending := func(proven []byte) [4]string {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -494,7 +494,7 @@ func TestAskFingerprintV2(t *testing.T) {
 // ML-DSA key; an Ask of 1.0.0 (without the joiner's key) is no request of 2.0.0 and gets no answer.
 func TestHostServesLobbyV2(t *testing.T) {
 	h := newProject(t)
-	h.host.SetVisible(true)
+	h.host.SetVisible(true, "")
 	hello := invite.Request{Kind: invite.KindHello}
 	if ok, w := h.serveV2(t.Context(), testDevice(t), testDevice(t).MLDSAPublicKey(), invite.RequestV2{Request: hello, Key: testDevice(t).MLDSAPublicKey()}.Encode()); !ok || len(w.writes) == 0 {
 		t.Error("a host did not answer a Hello of 2.0.0")
@@ -522,7 +522,7 @@ func TestHostV2MemberRedeemRefusedByBudgetKeepsTicket(t *testing.T) {
 	p := newProject(t)
 	bob := testDevice(t)
 	p.member(t, bob)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	key := bob.MLDSAPublicKey()
 	tk, err := p.host.Invite(trust.RoleWriter, nil)
 	if err != nil {

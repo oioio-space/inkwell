@@ -79,6 +79,9 @@ type Situation struct {
 	Waiting Waiting
 	// End is how the Ask ended (StageAnswer).
 	End End
+	// Remembered is the reason the host's memory of refusals holds for this device (§8.2.2): [ReasonDeclined] or
+	// [ReasonNoAnswer], 0 when it holds none (StageAsk).
+	Remembered Reason
 	// Member: the requester's authenticated key has a role in the list (§4.9), suspended or not.
 	Member bool
 	// Visible: the window « visible » is open.
@@ -121,7 +124,8 @@ type Decision struct {
 
 func refused(r Reason) Decision { return Decision{Answer: AnswerRefused, Reason: r} }
 
-// Decide returns the host's decision on s (rules IV-1 to IV-4). A refusal and no answer change nothing: only
+// Decide returns the host's decision on s (rules IV-1 to IV-4): a refusal's reason is the cause of the Ask's end, a
+// person's refusal alone being Declined (§8.2.2). A refusal and no answer change nothing: only
 // a stranger's Redeem of an outstanding ticket or an accepted Ask signs, and only a Redeem answered by a Welcome
 // consumes its outstanding ticket (a member's too, IV-2: an invitation works once).
 func Decide(s Situation) Decision {
@@ -134,6 +138,8 @@ func Decide(s Situation) Decision {
 	case StageAsk:
 		if !s.Member {
 			switch {
+			case s.Remembered != 0 && s.Visible: // the memory answers before the count of waiting requests
+				return refused(s.Remembered)
 			case !s.Visible:
 				return Decision{}
 			case s.Waiting != WaitingNone:
@@ -144,8 +150,10 @@ func Decide(s Situation) Decision {
 	case StageAnswer:
 		switch s.End {
 		case EndAccept:
-		case EndDecline, EndTimeout, EndWindow:
+		case EndDecline:
 			return refused(ReasonDeclined)
+		case EndTimeout, EndWindow:
+			return refused(ReasonNoAnswer)
 		default:
 			return Decision{} // withdrawn with its stream (IV-4)
 		}

@@ -543,7 +543,7 @@
     {
       "id": "section||class=\"boxed card\" data-testid=\"ask-join\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 111,
+      "line": 127,
       "tag": "section",
       "role": "",
       "el": "ask.card",
@@ -553,7 +553,7 @@
     {
       "id": "p|alert|class=\"error\" role=\"alert\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 115,
+      "line": 131,
       "tag": "p",
       "role": "alert",
       "el": "ask.error",
@@ -563,7 +563,7 @@
     {
       "id": "p|status|role=\"status\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 116,
+      "line": 132,
       "tag": "p",
       "role": "status",
       "el": "ask.cancelled",
@@ -573,7 +573,7 @@
     {
       "id": "button||class=\"btn\" data-testid={`ask-peer-${person.peer}`} onclick={() => void ask(person)} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 122,
+      "line": 138,
       "tag": "button",
       "role": "",
       "el": "ask.person",
@@ -583,7 +583,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"ask-search\" onclick={() => void search()} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 127,
+      "line": 143,
       "tag": "button",
       "role": "",
       "el": "ask.search",
@@ -593,7 +593,7 @@
     {
       "id": "p|status|role=\"status\"#2",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 129,
+      "line": 145,
       "tag": "p",
       "role": "status",
       "el": "ask.searching",
@@ -603,7 +603,7 @@
     {
       "id": "p|status|role=\"status\"#3",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 131,
+      "line": 147,
       "tag": "p",
       "role": "status",
       "el": "ask.sent",
@@ -613,7 +613,7 @@
     {
       "id": "button||class=\"btn\" data-testid={`ask-peer-${person.peer}`} disabled type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 141,
+      "line": 157,
       "tag": "button",
       "role": "",
       "el": "ask.person-waiting",
@@ -623,7 +623,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"ask-cancel\" onclick={cancelAsk} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 145,
+      "line": 161,
       "tag": "button",
       "role": "",
       "el": "ask.cancel",

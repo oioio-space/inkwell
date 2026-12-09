@@ -904,6 +904,7 @@ interface InkwellMessageArgs {
   "error.self": undefined;
   "error.unknown-language": undefined;
   "error.ask-declined": undefined;
+  "error.ask-no-answer": undefined;
   "error.ask-busy": undefined;
   "error.ask-unreachable": undefined;
   "error.ask-failed": undefined;
@@ -950,6 +951,7 @@ interface InkwellMessageArgs {
   "join.ask.next": undefined;
   "join.ask.cancel": undefined;
   "join.ask.cancelled": undefined;
+  "join.ask.no-answer": { name: string | number };
   "share.visible": undefined;
   "share.visible.until": { time: string | number };
   "share.requests.title": undefined;

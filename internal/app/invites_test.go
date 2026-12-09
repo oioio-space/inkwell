@@ -326,7 +326,7 @@ func TestLanAskAndAnswer(t *testing.T) {
 	if err := errors.Join(a.Node.LANError(), b.Node.LANError(), c.Node.LANError()); err != nil {
 		t.Skipf("mDNS is not available here: %v", err)
 	}
-	if err := a.Session.SetVisible(true); err != nil {
+	if err := a.Session.SetVisible(true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !a.Session.Visible() || a.Session.VisibleUntil().IsZero() {
@@ -481,7 +481,7 @@ func TestOnJoinRequestsReceivesSnapshots(t *testing.T) {
 		t.Fatalf("the host does not listen on loopback with LAN off: Addrs() = %v", a.Node.Addrs())
 	}
 	b.inv.node = fixedNearby{lobbyNode: b.inv.node, found: []p2p.Nearby{{ID: transport.PeerID(a.Session.LocalPeer()), Addrs: loopback}}}
-	if err := a.Session.SetVisible(true); err != nil {
+	if err := a.Session.SetVisible(true, ""); err != nil {
 		t.Fatal(err)
 	}
 	askAndCheckSnapshots(t, a, b, a.Session.LocalPeer(), &got)
@@ -495,7 +495,7 @@ func TestOnJoinRequestsReceivesSnapshotsOverMDNS(t *testing.T) {
 	if err := errors.Join(a.Node.LANError(), b.Node.LANError()); err != nil {
 		t.Skipf("mDNS is not available here: %v", err)
 	}
-	if err := a.Session.SetVisible(true); err != nil {
+	if err := a.Session.SetVisible(true, ""); err != nil {
 		t.Fatal(err)
 	}
 	near := nearbyHost(t, b)

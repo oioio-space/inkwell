@@ -177,12 +177,14 @@ func (s *Session) Join(ctx context.Context, codeOrText string) (JoinResult, erro
 
 // SetVisible opens (or closes) the window "visible to join", for ten minutes:
 // the devices of the local network see this one and may ask to join; requests
-// wait in [Session.Requests]. Outside the window this device is not visible.
-func (s *Session) SetVisible(on bool) error {
+// wait in [Session.Requests]. Outside the window this device is not visible. Opening gives the name the person chose
+// (empty when none), which the devices that look see in place of the machine's name until the next opening (spec
+// §8.9.1); closing ignores it.
+func (s *Session) SetVisible(on bool, name string) error {
 	if s.inv == nil {
 		return errNoProject
 	}
-	s.inv.currentHost().SetVisible(on)
+	s.inv.currentHost().SetVisible(on, name)
 	return nil
 }
 

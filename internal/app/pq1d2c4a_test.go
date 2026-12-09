@@ -61,7 +61,7 @@ func TestOwnWordsAreEnglish(t *testing.T) {
 	}
 
 	// The same person as the host shows it: a request of asker's device, as its link would prove it.
-	if err := host.Session.SetVisible(true); err != nil {
+	if err := host.Session.SetVisible(true, ""); err != nil {
 		t.Fatal(err)
 	}
 	key := asker.inv.dev.MLDSAPublicKey()
@@ -90,7 +90,7 @@ func TestLanAskWordsMatchAndBindAnswer(t *testing.T) {
 	if err := errors.Join(a.Node.LANError(), b.Node.LANError(), c.Node.LANError()); err != nil {
 		t.Fatalf("mDNS is not available here (this test never skips): %v", err)
 	}
-	if err := a.Session.SetVisible(true); err != nil {
+	if err := a.Session.SetVisible(true, ""); err != nil {
 		t.Fatal(err)
 	}
 	hostWords, err := a.Session.OwnWords()
@@ -172,6 +172,8 @@ func TestAskOutcomeCodes(t *testing.T) {
 		want i18n.Code
 	}{
 		{&invite.RefusedError{Reason: invite.ReasonDeclined}, "declined", i18n.CodeAskDeclined},
+		{&invite.RefusedError{Reason: invite.ReasonNoAnswer}, "no answer", i18n.CodeAskNoAnswer},
+		{fmt.Errorf("join: %w", &invite.RefusedError{Reason: invite.ReasonNoAnswer}), "wrapped no answer", i18n.CodeAskNoAnswer},
 		{&invite.RefusedError{Reason: invite.ReasonBusy}, "busy", i18n.CodeAskBusy},
 		{&invite.RefusedError{Reason: invite.ReasonFailed}, "failed", i18n.CodeAskFailed},
 		{&invite.RefusedError{Reason: invite.ReasonInvalid}, "invalid", i18n.CodeJoinInvalid},

@@ -97,6 +97,7 @@ func lobby2Vectors(sa, sb signer) (map[string]any, []vector) {
 	var vs []vector
 	vs = append(vs, l2TicketVectors(ka)...)
 	vs = append(vs, l2RequestVectors(ka, kj, kq)...)
+	vs = append(vs, l2ReplyVectors()...)
 	vs = append(vs, l2WelcomeVectors(ka, kb, kj, kq)...)
 	vs = append(vs, l2TimingVectors()...)
 	vs = append(vs, l2BudgetVectors()...)
@@ -264,6 +265,84 @@ func l2WelcomeVectors(ka, kb, kj, kq pqKey) []vector {
 }
 
 // l2TimingVectors: a body is cut once idle_ms >= 30 000, or elapsed_ms >= 30 000 + ceil(1000 × total / 2048) (§8.9.5).
+// l2Hello is a Hello of §8.9.1: kind 1, then machine, title and name, each a length byte and the bytes. A string over 255
+// bytes is not representable: the callers keep each at most 255 bytes.
+func l2Hello(machine, title string, name ...string) []byte {
+	b := []byte{1}
+	for _, s := range append([]string{machine, title}, name...) {
+		b = append(append(b, u8(len(s))), s...)
+	}
+	return b
+}
+
+// l2ReplyVectors are the one-object replies of §8.9.1 (decoder lobby_reply_v2, block PQ1d2c4c): a Hello of three strings,
+// the name cleaned as the joiner shows it, and a Refused with a reason of the registry §20.7 (1 to 4 and 6; 0 and 5 are
+// refused, as is every unassigned value). The input is in context.input_hex: the reply is one unframed object.
+func l2ReplyVectors() []vector {
+	const machine, title = "fedora.home", "Rapport"
+	long := func(n int, s string) string { return strings.Repeat(s, n) }
+	name255, shown40 := long(127, "é")+"a", long(40, "é")
+	m255, m40 := long(255, "m"), long(40, "m")
+	maxHello := l2Hello(m255, m255, m255)
+	rv := func(id, desc string, in []byte, expect map[string]any) vector {
+		v := vector{ID: id, Desc: desc, Decoder: "lobby_reply_v2", Verdict: "reject", Context: map[string]any{"input_hex": hx(in)}}
+		if expect != nil {
+			v.Verdict, v.Expect = "accept", expect
+		}
+		return v
+	}
+	hello := func(name, shown string) map[string]any {
+		return map[string]any{"kind": "hello", "machine": machine, "title": title, "name": name, "shown": shown}
+	}
+	refused := func(reason int) map[string]any { return map[string]any{"kind": "refused", "reason": reason} }
+	vs := []vector{
+		rv("rp-hello-name", "Hello with the sharer's name: shown « Marc ».", l2Hello(machine, title, "Marc"), hello("Marc", "Marc")),
+		rv("rp-hello-empty-name", "Hello with an empty name (none chosen): shown the machine.", l2Hello(machine, title, ""), hello("", machine)),
+		rv("rp-hello-name-255", "Name of 255 bytes (127 × é + a): accepted; shown its first 40 code points.",
+			l2Hello(machine, title, name255), hello(name255, shown40)),
+		rv("rp-hello-max", "Hello of 769 bytes: three strings of 255 bytes, the largest Hello.", maxHello,
+			map[string]any{"kind": "hello", "machine": m255, "title": m255, "name": m255, "shown": m40}),
+		rv("rp-hello-name-cleaned", "Name with a right-to-left override, a bell and spaces: accepted on the wire, shown « Marc ».",
+			l2Hello(machine, title, "  \u202eMarc\x07  "), hello("  \u202eMarc\x07  ", "Marc")),
+		rv("rp-hello-name-invisible", "Name of zero-width spaces only: cleaned empty, shown the machine.",
+			l2Hello(machine, title, "\u200b\u200b"), hello("\u200b\u200b", machine)),
+		rv("rp-hello-over-long", "770 bytes: the largest Hello and one byte more: malformed.", append(slices.Clone(maxHello), 0), nil),
+		rv("rp-hello-name-overrun", "Name length 255, 254 bytes follow: truncated, malformed.",
+			append(l2Hello(machine, title)[:1+1+len(machine)+1+len(title)], append([]byte{255}, long(254, "a")...)...), nil),
+		rv("rp-hello-no-name", "The earlier draft's Hello (machine, title), no name field: truncated, malformed (not supported).",
+			l2Hello(machine, title), nil),
+		rv("rp-hello-name-not-utf8", "Name that is not UTF-8: malformed.", l2Hello(machine, title, "\xff\xfe"), nil),
+		rv("rp-hello-trailing", "One byte after the name: malformed.", append(l2Hello(machine, title, "Marc"), 0), nil),
+	}
+	// The Refused replies: a reason of the registry is accepted, any other byte or shape is malformed.
+	for _, c := range []struct {
+		id, desc string
+		wire     []byte
+		reason   int // the reason of a well-formed reply; -1 for a malformed one
+	}{
+		{"rp-refused-invalid", "Refused, reason 1.", []byte{3, 1}, 1},
+		{"rp-refused-declined", "Refused, reason 2.", []byte{3, 2}, 2},
+		{"rp-refused-busy", "Refused, reason 3.", []byte{3, 3}, 3},
+		{"rp-refused-failed", "Refused, reason 4.", []byte{3, 4}, 4},
+		{"rp-refused-no-answer", "Refused, reason 6.", []byte{3, 6}, 6},
+		{"rp-refused-reason-0", "Refused, reason 0: 0 is not assigned, malformed.", []byte{3, 0}, -1},
+		{"rp-refused-reason-5", "Refused, reason 5: 5 is reserved (ex-TooLarge), malformed.", []byte{3, 5}, -1},
+		{"rp-refused-reason-7", "Refused, reason 7: 7 is not assigned, malformed.", []byte{3, 7}, -1},
+		{"rp-refused-reason-255", "Refused, reason 255: 255 is not assigned, malformed.", []byte{3, 255}, -1},
+		{"rp-refused-trailing", "Refused 6 and one byte more: malformed.", []byte{3, 6, 0}, -1},
+		{"rp-refused-short", "Refused without its reason: malformed.", []byte{3}, -1},
+	} {
+		var expect map[string]any
+		if c.reason >= 0 {
+			expect = refused(c.reason)
+		}
+		vs = append(vs, rv(c.id, c.desc, c.wire, expect))
+	}
+	return append(vs,
+		rv("rp-kind-4", "kind 4: malformed.", []byte{4}, nil),
+		rv("rp-empty", "Empty reply: malformed.", []byte{}, nil))
+}
+
 func l2TimingVectors() []vector {
 	tv := func(id, desc string, total, elapsed, idle int, cut bool) vector {
 		return vector{

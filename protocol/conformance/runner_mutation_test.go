@@ -141,7 +141,7 @@ func mustFail(t *testing.T, v Vector, what string) {
 
 // runnerDecoders are the decoders whose runners this file holds to account.
 var runnerDecoders = []string{
-	"lobby_decide", "lobby_retry", "invite_v2_code", "invite_v2_pake", "invite_v2_transcript", "invite_v2_version",
+	"lobby_decide", "lobby_retry", "lobby_reply_v2", "invite_v2_code", "invite_v2_pake", "invite_v2_transcript", "invite_v2_version",
 	"invite_v2_key", "invite_v2_sealed", "invite_v2_end",
 	"ticket_v2", "lobby_request_v2+bind", "lobby_welcome_v2", "lobby_welcome_timing", "lobby_welcome_budget",
 	"admit_ledger", "inbound_lifecycle", "inbound_probe", "quic_window", "sync_supersede",
@@ -243,7 +243,7 @@ func TestRunnersRefuseUnknownNames(t *testing.T) {
 	const bogus = "bogus"
 	// context: the decoders whose context fields are names
 	for decoder, keys := range map[string][]string{
-		"lobby_decide":      {"kind", "ticket", "waiting", "end"},
+		"lobby_decide":      {"kind", "ticket", "waiting", "end", "remembered"},
 		"lobby_retry":       {"request", "result"},
 		"inbound_lifecycle": {"lane"},
 		"sync_ack_opener":   {"role"},

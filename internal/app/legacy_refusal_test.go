@@ -369,7 +369,7 @@ func TestLegacyAttestationIsNotHeld(t *testing.T) {
 func TestAppServesLobbyV2Only(t *testing.T) {
 	host, _ := startRuntime(t, nil, false)
 	other, _ := startRuntime(t, nil, false)
-	if err := host.Session.SetVisible(true); err != nil {
+	if err := host.Session.SetVisible(true, ""); err != nil {
 		t.Fatal(err)
 	}
 	defer other.inv.openForJoin(host.Node.Local())()

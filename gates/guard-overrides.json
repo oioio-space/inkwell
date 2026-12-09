@@ -3369,6 +3369,51 @@
       "id": "ea250f352695ddcba9c0d65a3d31e3506aa1dd7cb9de9ea69c84cff1cd5e8f59",
       "reason": "scripts/tla-check.sh: gate dependency changed: NI2bw raises the default TLC heap (INKWELL_TLA_XMX) from 2g to 4g. Root cause measured: NoSilentLossSym keeps about 1.5 GB live, so on 2g TLC ran 135 full collections (57 s of GC pauses in a 7-min run, one every 0.5 s at the end) and its final liveness check took 27 s alone but over 8 min in the NI2bw gate; on 4g: 8 full collections, 11 s of pauses, 6 min 34 s. No run, property, bound, worker count or timeout changed; heavy.sh still caps the job at 8 GB.",
       "decision": "docs/plans/2026-12-08-ni2bw-one-epoch.md"
+    },
+    {
+      "id": "8f546e54fe886c528a624bd17dbf81a64364a1de410501e1269620c93cc8322c",
+      "reason": "internal/invite/flow.go: the doc comment of HostConfig.OnExpired is reworded (the joiner now reads NoAnswer on the wire, not Declined); T_ask itself and its use are unchanged",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
+    },
+    {
+      "id": "b2a831e80b95b5bfc8c4643d7178b4657e63c1d086019e668a39f7bfebef1f77",
+      "reason": "internal/invite/flow.go: the doc comment of rememberDecline moves to remember(), which keeps the reason answered (Declined or NoAnswer) beside the instant; the span of the memory stays AskTimeout and the bound stays 64",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
+    },
+    {
+      "id": "48ad7c29a5170b9db53456749438504bcb529e0a10057dc40c4a5952a3af3956",
+      "reason": "internal/invite/flow.go: the sweep of the memory reads the instant in the new judgement record (j.at instead of the bare time); the test stays now.Sub(...) >= AskTimeout, the span is unchanged",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
+    },
+    {
+      "id": "39caf5d02569a021eaef4b80c93dfecd74db38ba015ed045e607b9a3f747b8ea",
+      "reason": "internal/invite/flow.go: addAsk reads the judgement record and hands its reason to Decide (Situation.Remembered), which gates it on the window; the test stays now.Sub(j.at) < AskTimeout, the span is unchanged",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
+    },
+    {
+      "id": "1854e266a3788eb12916cbc69c0f702e69d9566fcd20e4154d7316925a4dc102",
+      "reason": "protocol/cmd/vectors/invite.go: the vector lobby-answer-timeout keeps T_ask = 120 s and now expects reason 6 NoAnswer instead of 2 Declined (spec §8.2.2 IV-4, frozen vectors.md §2); the delay is not touched",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
+    },
+    {
+      "id": "9a4c2ff02b3ea262adb7b8366f5774621042ca2d48a3060ce44c03f4b003dae9",
+      "reason": "protocol/cmd/vectors/invite.go: same case, the expected reason of the timeout answer changes from 2 to 6; the elapsed time of the case is not touched",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
+    },
+    {
+      "id": "94fb944bc60b8ec187eba03f663786ad5334cc6b6c0f141aee795c125ebbc4e6",
+      "reason": "protocol/invite/decide.go: the case EndDecline, EndTimeout, EndWindow is split: EndDecline answers Declined, EndTimeout and EndWindow answer NoAnswer (spec §8.2.2 IV-4); T_ask and every delay are unchanged",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
+    },
+    {
+      "id": "0c8a26a82819b49c15e64af5e16dfe6d465a6040d4e2f84b68e264e33e702db7",
+      "reason": "frontend/e2e/ask.spec.ts: the new tests ASK-4 and ASK-5 repeat the file's existing 120 s test bound (test.setTimeout(120_000)); no existing bound is raised, only the count of identical bounds grows with the two new tests",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
+    },
+    {
+      "id": "8a28277ac529d26555f0c68ef5d92bc3772ac6bab6173eb4dff777abf8bbca4b",
+      "reason": "frontend/e2e/ask.spec.ts: ASK-4 and ASK-5 add their own expect timeouts (3 s per search attempt, 20 s for the answer, the values of askFromBob and ASK-2); no existing timeout is raised",
+      "decision": "docs/plans/2026-12-08-pq1d2c4c-lobby-name-and-reason.md"
     }
   ]
 }

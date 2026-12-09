@@ -770,7 +770,7 @@ class Workspace {
     if (generation !== this.#generation) return;
     this.myId = id;
     void this.refreshStanding();
-    if (!this.myName) this.setName(`Personne ${id.slice(0, 4)}`);
+    if (!this.myName) this.setName(this.#neutralName());
 
     const adapter = new WailsNetworkAdapter(() => Stream("net") as unknown as SocketLike, {
       admitted: this.#admitted.has,
@@ -1404,6 +1404,16 @@ class Workspace {
     this.names = Object.fromEntries(people.map((p) => [p.peerId, p.name]));
     this.peerFiles = Object.fromEntries(people.map((p) => [p.peerId, p.file ?? entryPath()]));
     for (const p of people) if (p.name) this.#heard[p.peerId] = p.name;
+  }
+
+  /** The neutral name given at first start: every device id starts alike, so it names nobody. */
+  #neutralName(): string {
+    return `Personne ${this.myId.slice(0, 4)}`;
+  }
+
+  /** The name this person chose: empty while it is still the neutral one (what others read as « no name »). */
+  get chosenName(): string {
+    return this.myName === this.#neutralName() ? "" : this.myName;
   }
 
   setName(name: string): void {

@@ -4,6 +4,7 @@ package invite_test
 
 import (
 	"encoding/base32"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -128,14 +129,33 @@ func TestTicketLatestExpiry(t *testing.T) {
 	}
 }
 
-// TestReplyBounds: every registered reason decodes, and only those (5, once TooLarge, is reserved and refused). (The Welcome, which this test also bounded in
-// the lobby 1.0.0, is a stream of its own since 2.0.0: TestWelcomeV2BoundsBeforeRead bounds it.)
+// TestReplyBounds: every registered reason decodes (1 to 4 and 6, §20.7), and only those (0, 5, once TooLarge and
+// now reserved, and every unassigned value are refused); a Hello of three strings of 255 bytes, 769 bytes, decodes and
+// one byte more is refused (§8.9.1). (The Welcome, which this test also bounded in the lobby 1.0.0, is a stream of its
+// own since 2.0.0: TestWelcomeV2BoundsBeforeRead bounds it.)
 func TestReplyBounds(t *testing.T) {
-	for r := range invite.ReasonFailed + 3 {
+	for r := range 256 {
 		_, err := invite.DecodeReply([]byte{byte(invite.ReplyRefused), byte(r)})
-		if valid := r >= invite.ReasonInvalid && r <= invite.ReasonFailed; (err == nil) != valid {
+		valid := r >= int(invite.ReasonInvalid) && r <= int(invite.ReasonFailed) || r == int(invite.ReasonNoAnswer)
+		if (err == nil) != valid {
 			t.Errorf("DecodeReply(Refused %d) = %v, want valid %v", r, err, valid)
 		}
+	}
+	if invite.ReasonNoAnswer != 6 {
+		t.Errorf("ReasonNoAnswer = %d, want 6 (§20.7)", invite.ReasonNoAnswer)
+	}
+	hello := []byte{byte(invite.ReplyHello)}
+	for range 3 {
+		hello = append(append(hello, 255), strings.Repeat("m", 255)...)
+	}
+	if len(hello) != 769 || invite.MaxReply != 769 {
+		t.Fatalf("the largest Hello is %d bytes and MaxReply %d, want 769 (1 + 3 x 256)", len(hello), invite.MaxReply)
+	}
+	if rep, err := invite.DecodeReply(hello); err != nil || len(rep.Name) != 255 {
+		t.Errorf("DecodeReply(Hello of 769 bytes) = %d-byte name, %v, want accepted", len(rep.Name), err)
+	}
+	if _, err := invite.DecodeReply(append(hello, 0)); !errors.Is(err, invite.ErrMalformed) {
+		t.Errorf("DecodeReply(Hello of 770 bytes) = %v, want ErrMalformed", err)
 	}
 }
 

@@ -145,7 +145,7 @@ func TestHelloOnlyWhileVisible(t *testing.T) {
 		t.Errorf("window open until %v with nothing to offer", p.openUntil())
 	}
 
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	if !p.host.Visible() {
 		t.Fatal("Visible() = false after SetVisible(true)")
 	}
@@ -162,8 +162,8 @@ func TestHelloOnlyWhileVisible(t *testing.T) {
 		t.Error("the host still answers after the window")
 	}
 
-	p.host.SetVisible(true)
-	p.host.SetVisible(false)
+	p.host.SetVisible(true, "")
+	p.host.SetVisible(false, "")
 	if serve(hello) {
 		t.Error("the host answers after SetVisible(false)")
 	}
@@ -203,7 +203,7 @@ func waitPending(t *testing.T, h *invite.Host, n int) []invite.Pending {
 func TestLanAskAcceptReject(t *testing.T) {
 	p := newProject(t)
 	marie, noe, zoe := testDevice(t), testDevice(t), testDevice(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 
 	type result struct {
 		joined *invite.Joined
@@ -249,11 +249,11 @@ func TestLanAskAcceptReject(t *testing.T) {
 		t.Errorf("Answer(finished request) = %v, want ErrNoRequest", err)
 	}
 
-	// Closing the window declines what waits.
+	// Closing the window ends what waits with NoAnswer: nobody decided.
 	r3 := ask(p.joiner(zoe, "Zoé"))
 	waitPending(t, p.host, 1)
-	p.host.SetVisible(false)
-	wantRefused(t, (<-r3).err, invite.ReasonDeclined)
+	p.host.SetVisible(false, "")
+	wantRefused(t, (<-r3).err, invite.ReasonNoAnswer)
 	waitPending(t, p.host, 0)
 
 	// Not visible: no request at all.
@@ -264,7 +264,7 @@ func TestLanAskAcceptReject(t *testing.T) {
 
 func TestAskBounded(t *testing.T) {
 	p := newProject(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	ctx, cancel := context.WithCancel(t.Context())
 	var wg sync.WaitGroup
 	devs := make([]*identity.Device, 0, 12)

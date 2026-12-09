@@ -21,7 +21,7 @@ func TestOnPendingPublishesFullSnapshot(t *testing.T) {
 		updates <- append([]invite.Pending(nil), rows...)
 	}
 	p.host = invite.NewHost(cfg)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 
 	start := func(ctx context.Context, name string) (context.CancelFunc, <-chan error) {
 		ctx, cancel := context.WithCancel(ctx)
@@ -100,7 +100,7 @@ func TestOnPendingPublishesFullSnapshot(t *testing.T) {
 
 	_, windowed := start(context.Background(), "Windowed")
 	read(func(rows []invite.Pending) bool { return contains(rows, "Windowed") })
-	p.host.SetVisible(false) // Ends the visibility window and declines every still-waiting Ask.
+	p.host.SetVisible(false, "") // Ends the visibility window: every still-waiting Ask ends with NoAnswer.
 	read(func(rows []invite.Pending) bool { return len(rows) == 0 })
 	select {
 	case err := <-windowed:
@@ -129,7 +129,7 @@ func TestOnPendingSnapshotsAreSerialized(t *testing.T) {
 		}
 	}
 	p.host = invite.NewHost(cfg)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	ask := func(name string) {
 		ctx, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
@@ -211,7 +211,7 @@ func TestOnExpiredNamesTheRequestThatTimedOut(t *testing.T) {
 	}
 	cfg.OnExpired = func(row invite.Pending) { expired <- row }
 	p.host = invite.NewHost(cfg)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 
 	zoe := testDevice(t)
 	reply := make(chan invite.Reply, 1)
@@ -224,8 +224,8 @@ func TestOnExpiredNamesTheRequestThatTimedOut(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a request that timed out was not reported to OnExpired")
 	}
-	if rep := <-reply; rep.Reason != invite.ReasonDeclined {
-		t.Fatalf("the timed-out Ask answered %+v, want Declined (the wire carries no other reason)", rep)
+	if rep := <-reply; rep.Reason != invite.ReasonNoAnswer {
+		t.Fatalf("the timed-out Ask answered %+v, want NoAnswer (nobody decided: never a refusal)", rep)
 	}
 
 	// A person's decline is not an expiry.
@@ -234,7 +234,7 @@ func TestOnExpiredNamesTheRequestThatTimedOut(t *testing.T) {
 	qcfg := q.config()
 	qcfg.OnExpired = func(invite.Pending) { declinedExpiry.Store(true) }
 	q.host = invite.NewHost(qcfg)
-	q.host.SetVisible(true)
+	q.host.SetVisible(true, "")
 	done := make(chan invite.Reply, 1)
 	go func() {
 		rep, _ := serve(t, q, testDevice(t), invite.Request{Kind: invite.KindAsk, Name: "Yan"})

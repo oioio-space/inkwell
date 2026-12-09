@@ -34,7 +34,7 @@ func TestSmallOrderRedeemPreservesTicket(t *testing.T) {
 	if _, err := p.joiner(bob, "Bob").Redeem(t.Context(), ticket, p.clock.Now()); err != nil {
 		t.Fatal("consumed ticket", err)
 	}
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	askReq := invite.RequestV2{Kind: invite.KindAsk, Name: "bad", Key: badKey}.Encode()
 	if p.host.ServeV2(t.Context(), bad, badKey, askReq, &answerLog{}) {
 		t.Fatal("accepted lobby ask")

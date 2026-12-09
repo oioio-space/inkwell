@@ -411,6 +411,356 @@
       "scope": "transport"
     },
     {
+      "id": "rp-hello-name",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f7274044d617263"
+      },
+      "description": "Hello with the sharer's name: shown « Marc ».",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "hello",
+        "machine": "fedora.home",
+        "name": "Marc",
+        "shown": "Marc",
+        "title": "Rapport"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-empty-name",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f727400"
+      },
+      "description": "Hello with an empty name (none chosen): shown the machine.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "hello",
+        "machine": "fedora.home",
+        "name": "",
+        "shown": "fedora.home",
+        "title": "Rapport"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-name-255",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f7274ffc3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a961"
+      },
+      "description": "Name of 255 bytes (127 × é + a): accepted; shown its first 40 code points.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "hello",
+        "machine": "fedora.home",
+        "name": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééa",
+        "shown": "éééééééééééééééééééééééééééééééééééééééé",
+        "title": "Rapport"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-max",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "01ff6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6dff6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6dff6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d"
+      },
+      "description": "Hello of 769 bytes: three strings of 255 bytes, the largest Hello.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "hello",
+        "machine": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "name": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "shown": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "title": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-name-cleaned",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f72740c2020e280ae4d617263072020"
+      },
+      "description": "Name with a right-to-left override, a bell and spaces: accepted on the wire, shown « Marc ».",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "hello",
+        "machine": "fedora.home",
+        "name": "  ‮Marc\u0007  ",
+        "shown": "Marc",
+        "title": "Rapport"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-name-invisible",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f727406e2808be2808b"
+      },
+      "description": "Name of zero-width spaces only: cleaned empty, shown the machine.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "hello",
+        "machine": "fedora.home",
+        "name": "​​",
+        "shown": "fedora.home",
+        "title": "Rapport"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-over-long",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "01ff6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6dff6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6dff6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d00"
+      },
+      "description": "770 bytes: the largest Hello and one byte more: malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-name-overrun",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f7274ff6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
+      },
+      "description": "Name length 255, 254 bytes follow: truncated, malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-no-name",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f7274"
+      },
+      "description": "The earlier draft's Hello (machine, title), no name field: truncated, malformed (not supported).",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-name-not-utf8",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f727402fffe"
+      },
+      "description": "Name that is not UTF-8: malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-hello-trailing",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "010b6665646f72612e686f6d6507526170706f7274044d61726300"
+      },
+      "description": "One byte after the name: malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-invalid",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "0301"
+      },
+      "description": "Refused, reason 1.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "refused",
+        "reason": 1
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-declined",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "0302"
+      },
+      "description": "Refused, reason 2.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "refused",
+        "reason": 2
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-busy",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "0303"
+      },
+      "description": "Refused, reason 3.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "refused",
+        "reason": 3
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-failed",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "0304"
+      },
+      "description": "Refused, reason 4.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "refused",
+        "reason": 4
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-no-answer",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "0306"
+      },
+      "description": "Refused, reason 6.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "accept",
+      "expect": {
+        "kind": "refused",
+        "reason": 6
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-reason-0",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "0300"
+      },
+      "description": "Refused, reason 0: 0 is not assigned, malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-reason-5",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "0305"
+      },
+      "description": "Refused, reason 5: 5 is reserved (ex-TooLarge), malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-reason-7",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "0307"
+      },
+      "description": "Refused, reason 7: 7 is not assigned, malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-reason-255",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "03ff"
+      },
+      "description": "Refused, reason 255: 255 is not assigned, malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-trailing",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "030600"
+      },
+      "description": "Refused 6 and one byte more: malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-refused-short",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "03"
+      },
+      "description": "Refused without its reason: malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-kind-4",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": "04"
+      },
+      "description": "kind 4: malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
+      "id": "rp-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "context": {
+        "input_hex": ""
+      },
+      "description": "Empty reply: malformed.",
+      "decoder": "lobby_reply_v2",
+      "verdict": "reject",
+      "scope": "transport"
+    },
+    {
       "id": "wl-joined",
       "status": "proposed",
       "enforce": "step-3",

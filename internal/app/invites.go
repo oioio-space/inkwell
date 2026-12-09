@@ -87,6 +87,9 @@ type NearbyPerson struct {
 	Peer string `json:"peer"`
 	// Machine is the name of the machine.
 	Machine string `json:"machine"`
+	// Name is the name the person who shares chose, cleaned; empty when they chose none. A row shows Name, or
+	// Machine when it is empty (spec §8.9.1).
+	Name string `json:"name"`
 	// Title is the title of the project it offers.
 	Title string `json:"title"`
 }
@@ -403,6 +406,7 @@ func (inv *invites) ask(ctx context.Context, peer transport.PeerID, name string)
 	inv.joining.Lock()
 	defer inv.joining.Unlock()
 	res, err := inv.enter(ctx, peer, addrs, invite.KindAsk, func(ctx context.Context, _ time.Time) (*invite.Joined, error) {
+		// Name or machine, as a host's person is shown to a joiner: the rule is invite.Hello.Shown.
 		return inv.joiner(cmp.Or(identity.CleanName(name), identity.MachineName())).Ask(ctx, peer)
 	})
 	return res, askCoded(err)
@@ -417,8 +421,10 @@ func askCoded(err error) error {
 	}
 	if r, ok := errors.AsType[*invite.RefusedError](err); ok {
 		switch r.Reason {
-		case invite.ReasonDeclined:
+		case invite.ReasonDeclined: // a person refused
 			return i18n.Coded(i18n.CodeAskDeclined, err)
+		case invite.ReasonNoAnswer: // nobody decided: T_ask, or the end of the window; never read as a refusal
+			return i18n.Coded(i18n.CodeAskNoAnswer, err)
 		case invite.ReasonBusy:
 			return i18n.Coded(i18n.CodeAskBusy, err)
 		case invite.ReasonFailed:
@@ -585,7 +591,7 @@ func (inv *invites) nearby(ctx context.Context) []NearbyPerson {
 				return
 			}
 			mu.Lock()
-			out = append(out, NearbyPerson{Peer: string(n.ID), Machine: h.Machine, Title: h.Title})
+			out = append(out, NearbyPerson{Peer: string(n.ID), Machine: h.Machine, Name: h.Name, Title: h.Title})
 			mu.Unlock()
 		})
 	}

@@ -238,6 +238,69 @@ func refBudget(t *testing.T, evs []map[string]any) {
 	}
 }
 
+// refShownName is the cleaning of a name read from §8.9.1 « Nettoyage d'un nom »: keep only the code points of the
+// Unicode categories L* and Nd, U+0020 and "-_.[]"; drop the spaces at both ends; keep the first 40 code points, then drop
+// the spaces at the end again.
+func refShownName(s string) string {
+	var kept []rune
+	for _, r := range s {
+		if unicode.In(r, unicode.L, unicode.Nd) || r == ' ' || strings.ContainsRune("-_.[]", r) {
+			kept = append(kept, r)
+		}
+	}
+	for len(kept) > 0 && kept[0] == ' ' {
+		kept = kept[1:]
+	}
+	for len(kept) > 0 && kept[len(kept)-1] == ' ' {
+		kept = kept[:len(kept)-1]
+	}
+	if len(kept) > 40 {
+		kept = kept[:40]
+	}
+	for len(kept) > 0 && kept[len(kept)-1] == ' ' {
+		kept = kept[:len(kept)-1]
+	}
+	return string(kept)
+}
+
+// refReplyV2 is §8.9.1's one-object reply, read by the joiner: at most 769 bytes; kind 1, a Hello of three strings (one
+// length byte, 0 to 255 bytes of UTF-8: machine, title, name); kind 3, a Refused and one reason of the registry §20.7
+// (1, 2, 3, 4 or 6); nothing more. It returns the fields an accepted reply announces, or false when it is malformed.
+func refReplyV2(in []byte) (map[string]any, bool) {
+	if len(in) == 0 || len(in) > 1+3*256 {
+		return nil, false
+	}
+	rest := in[1:]
+	switch in[0] {
+	case 1:
+		var f [3]string
+		for i := range f {
+			if len(rest) == 0 || len(rest) < 1+int(rest[0]) {
+				return nil, false
+			}
+			n := int(rest[0])
+			if !utf8.Valid(rest[1 : 1+n]) {
+				return nil, false
+			}
+			f[i], rest = string(rest[1:1+n]), rest[1+n:]
+		}
+		if len(rest) != 0 {
+			return nil, false
+		}
+		shown := refShownName(f[2])
+		if shown == "" {
+			shown = refShownName(f[0])
+		}
+		return map[string]any{"kind": "hello", "machine": f[0], "title": f[1], "name": f[2], "shown": shown}, true
+	case 3:
+		if len(rest) != 1 || rest[0] == 0 || rest[0] == 5 || rest[0] > 6 {
+			return nil, false
+		}
+		return map[string]any{"kind": "refused", "reason": int(rest[0])}, true
+	}
+	return nil, false
+}
+
 func runLobby2(t *testing.T, v map[string]json.RawMessage) string {
 	t.Helper()
 	ctx := map[string]any{}
@@ -276,6 +339,13 @@ func runLobby2(t *testing.T, v map[string]json.RawMessage) string {
 		}
 		check(got)
 		if result == "serve" {
+			return "accept"
+		}
+		return "reject"
+	case "lobby_reply_v2":
+		got, ok := refReplyV2(hexb(t, str(ctx, "input_hex")))
+		if ok {
+			check(got)
 			return "accept"
 		}
 		return "reject"

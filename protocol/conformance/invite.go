@@ -135,14 +135,15 @@ func pickName[T any](field, name string, names map[string]T) (T, error) {
 // lobbyDecide checks the host's decision on one lobby request (spec §8.2.1-§8.2.4, rules IV-1 to IV-4).
 func (c *referenceCase) lobbyDecide() error {
 	var in struct {
-		Kind      string `json:"kind"`
-		Ticket    string `json:"ticket"`
-		Waiting   string `json:"waiting"`
-		End       string `json:"end"`
-		Member    bool   `json:"member"`
-		Visible   bool   `json:"visible"`
-		SignOK    bool   `json:"sign_ok"`
-		ElapsedMs int64  `json:"elapsed_ms"`
+		Kind       string `json:"kind"`
+		Ticket     string `json:"ticket"`
+		Waiting    string `json:"waiting"`
+		End        string `json:"end"`
+		Remembered string `json:"remembered"`
+		Member     bool   `json:"member"`
+		Visible    bool   `json:"visible"`
+		SignOK     bool   `json:"sign_ok"`
+		ElapsedMs  int64  `json:"elapsed_ms"`
 	}
 	if err := c.vector.Decode("context", &in); err != nil {
 		return fmt.Errorf("context: %w", err)
@@ -168,6 +169,11 @@ func (c *referenceCase) lobbyDecide() error {
 	if s.End, err = pickName("end", in.End, map[string]invite.End{
 		"none": invite.EndNone, "accept": invite.EndAccept, "decline": invite.EndDecline,
 		"timeout": invite.EndTimeout, "window": invite.EndWindow, "stream": invite.EndStream,
+	}); err != nil {
+		return err
+	}
+	if s.Remembered, err = pickName("remembered", in.Remembered, map[string]invite.Reason{
+		"none": 0, "declined": invite.ReasonDeclined, "no_answer": invite.ReasonNoAnswer,
 	}); err != nil {
 		return err
 	}

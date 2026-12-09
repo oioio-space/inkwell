@@ -16,7 +16,7 @@ import (
 // path, the one the writers had no test for.
 func TestAskAdmissionAddCarriesTheProvenKey(t *testing.T) {
 	p := newProject(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	bob := testDevice(t)
 	type result struct {
 		joined *invite.Joined

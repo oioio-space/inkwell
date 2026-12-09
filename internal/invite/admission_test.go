@@ -283,7 +283,7 @@ func TestNewerRequestSupersedes(t *testing.T) {
 	}
 }
 
-// TestAskEndsWithWindow: the window « visible » ending by itself declines the waiting Ask, which is then gone.
+// TestAskEndsWithWindow: the window « visible » ending by itself ends the waiting Ask with NoAnswer (nobody decided), which is then gone.
 func TestAskEndsWithWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := newProject(t)
@@ -291,14 +291,14 @@ func TestAskEndsWithWindow(t *testing.T) {
 		cfg.Now = time.Now
 		p.host = invite.NewHost(cfg)
 		zoe := testDevice(t)
-		p.host.SetVisible(true)
+		p.host.SetVisible(true, "")
 		time.Sleep(invite.VisibleFor - time.Minute) // the window ends before T_ask
 		n := p.list.Len()
 		done := make(chan invite.Reply, 1)
 		go func() {
 			rep, ok := serve(t, p, zoe, invite.Request{Kind: invite.KindAsk, Name: "Zoé"})
 			if !ok {
-				t.Error("IV-4 window end: the Ask got no answer, want Declined")
+				t.Error("IV-4 window end: the Ask got no answer, want NoAnswer")
 			}
 			done <- rep
 		}()
@@ -309,8 +309,8 @@ func TestAskEndsWithWindow(t *testing.T) {
 		}
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if rep := <-done; rep.Kind != invite.ReplyRefused || rep.Reason != invite.ReasonDeclined {
-			t.Errorf("IV-4 window end: the Ask answered %+v, want Declined", rep)
+		if rep := <-done; rep.Kind != invite.ReplyRefused || rep.Reason != invite.ReasonNoAnswer {
+			t.Errorf("IV-4 window end: the Ask answered %+v, want NoAnswer", rep)
 		}
 		if err := p.host.Answer(pend[0].ID, pend[0].Words, true, trust.RoleWriter); !errors.Is(err, invite.ErrNoRequest) {
 			t.Errorf("IV-4 window end: Answer(ended request) = %v, want ErrNoRequest", err)
@@ -325,7 +325,7 @@ func TestAskEndsWithWindow(t *testing.T) {
 func TestAskEndsWithStream(t *testing.T) {
 	p := newProject(t)
 	zoe := testDevice(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan bool, 1)
 	go func() {
@@ -387,7 +387,7 @@ func TestEndedStreamSignsNothing(t *testing.T) {
 func TestDeclinedIsRemembered(t *testing.T) {
 	p := newProject(t)
 	zoe := testDevice(t)
-	p.host.SetVisible(true)
+	p.host.SetVisible(true, "")
 	ask := invite.Request{Kind: invite.KindAsk, Name: "Zoé"}
 	first := make(chan invite.Reply, 1)
 	go func() { rep, _ := serve(t, p, zoe, ask); first <- rep }()

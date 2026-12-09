@@ -47,6 +47,9 @@ const ReasonInvalid = p.ReasonInvalid
 // ReasonDeclined is defined by the protocol.
 const ReasonDeclined = p.ReasonDeclined
 
+// ReasonNoAnswer is defined by the protocol: nobody decided (T_ask, or the end of the window).
+const ReasonNoAnswer = p.ReasonNoAnswer
+
 // ReasonBusy is defined by the protocol.
 const ReasonBusy = p.ReasonBusy
 
