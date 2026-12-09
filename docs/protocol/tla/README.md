@@ -2182,6 +2182,85 @@ first, which only adds behaviours); the values of `T_ask` (120 s), of the memory
 `lobby_decide` cases and Go tests (`docs/plans/drafts/pq1d2c4c/`) fix them; the joiner's text for each reason (the
 webview's catalogs, Vitest and the walkthrough).
 
+## AskMutual (block PQ1d2c6, spec §8.9.6 AV-1 to AV-4 and §8.9.3 step 8: the joiner of an Ask verifies the host before it sends anything)
+
+Model: [AskMutual.tla](AskMutual.tla); plan [2026-12-09-pq1d2c6-mutual-words.md](../../plans/2026-12-09-pq1d2c6-mutual-words.md);
+drafts `docs/plans/drafts/pq1d2c6/` (`vectors.md`, `tests-and-mutants.md`). Until this block only the host's person
+compared four words (the joiner's, proven on the link, §8.9.2): nothing proved the host to the joiner, and a
+look-alike on the LAN answering Hello with the host's title and name could admit the joiner into a project of its own
+(owner's decision 2026-12-07, W104). Now the person enters the four words the host's screen shows, and the joiner
+writes its Ask on a connection only if that connection's identity and proven key have those words. A module of its
+own, not `Invitation.tla`: the question is the order of the joiner's comparison against the connection that carries
+the Ask, under adversaries `Invitation` does not have (a look-alike with its own identity, a forger answering under
+the host's identity on a retry); `Invitation` keeps the host's side (`FPMatch`, `NoMisbinding`), restated here in one
+action (`HostAdmit`) so that both directions are in one property (`MutualAdmission`).
+
+- **Devices.** The host `H` (`IH`, `KH`), the joiner `J` (`IJ`, `KJ`), a look-alike `F` (its own `IF`, `KF`), a
+  quantum forger `Q` that presents `IH` (or `IJ` to the host) under its own `KQ`. A connection is the identity TLS
+  authenticated and the key proven on it (§8.8.3), as the joiner sees them, plus its true end (`ep`, a ghost).
+- **The person** (`Choose`) picks a row (a Hello from any device present: the rows look alike) and enters the words the
+  host's screen shows, or mistypes them (`Typo`).
+- **The joiner.** `Connect` reaches the row's identity (whoever answers it); `Check` compares the words of that
+  connection's identity and proven key with the entry and writes the Ask only on a match, else stops; after a loss
+  (`Lose`, never fair) it tries again within `MaxTries`, comparing again; `Welcome` keeps a list only if it binds the
+  host's identity to the compared key (step 8, on the ghost `ckey`: the key compared on the current attempt); an
+  adversary that withholds its answer is cut (`Cut`).
+- **No interval between the comparison and the write.** A connection is a constant record: its identity is the
+  Ed25519 key its TLS 1.3 handshake authenticated (TLS 1.3 has no renegotiation, RFC 8446 §4.1.2; the libp2p TLS
+  handshake binds the peer id to the certificate), and its proven key is set once, when its link proof ends (§8.8.3).
+  The Ask is written on a stream of the connection compared (`WriteConn`), so the only way the key written to can
+  differ from the key compared is a write on another connection under the same identity: mutant MA10.
+- **The host.** It reads `J`'s request when `J` wrote it on a connection to `H`, and any adversary's (`AdvAsk`: its own
+  identity, or `IJ` forged under `KQ`); its person admits a request only on the words `J`'s screen shows (`HostAdmit`).
+  With `HByz` the host whose words matched may serve a list binding `IH` to any key.
+
+Words are injective (`<<id, key>>`): a 44-bit collision is §8.9.6's residual. Fairness: weak fairness on the person's
+choice, the joiner's steps, the host's admission, the Welcome, the cut and the give-up; none on losses and adversaries.
+
+Rule operators (overridden by the mutants): `Words`, `CheckOn`, `StopOnMismatch`, `RecheckOnRetry`, `WriteFirst`,
+`Step8On`, `HostCompares`, `WordsConn(c, h)`, `KeyUsed(c)`, `WriteConn(c)`.
+
+| Property | Meaning |
+|---|---|
+| `AskOnlyToHost` (AV-1) | the joiner's Ask (its name and key) is written only on connections whose true end is the host |
+| `MismatchWritesNothing` (AV-1) | an entry that is not the host's words writes nothing, on any connection |
+| `KeptFromHost` (AV-1, AV-3) | a kept list was served by the host, after the person entered its words |
+| `KeptBindsCompared` (§8.9.3 step 8) | the kept list binds the host's identity to `ckey`, the key whose words were compared on the attempt that led to the Welcome (the spec's rule itself, and the key `Receive` checks since review round 2; its first form, « the current connection's key », passed MA10: 1,140 distinct states, no error) |
+| `HostAdmitsJoinerOnly` (§8.9.6, host's side) | the host admits only `J`, under its own key, whatever the adversaries ask |
+| `MutualAdmission` (both ways) | a kept list means the host admitted `J` on `J`'s words and `J` verified the host |
+| `JoinEnds` (IV-5) | every Ask ends, kept or stopped |
+| `HonestJoins` (honest configuration) | without adversary or typo, the joiner joins: the checks never stop an honest Ask |
+
+| Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-12-09, `heavy.sh`) |
+|---|---|---|---|
+| `AskMutual.cfg` | `AskMutual` | `F` and `Q`, typos, `HByz`, `MaxTries` 4 (= `RetryAttempts`), `MaxLoss` 3; all safety properties, `JoinEnds` | **exhaustive, no error**: 1,021 states, 420 distinct, depth 17, liveness included, < 1 s |
+| `AskMutualHonest.cfg` | `AskMutualHonest` | no adversary, no typo, honest host, `MaxTries` 4, up to three losses; `JoinEnds`, `HonestJoins` | **exhaustive, no error**: 36 states, 27 distinct, depth 15, liveness included, < 1 s |
+
+| Mutant (mutants/AskMutualMutants.tla) | Anchor (config line) | Broken rule | Caught by (trace length) |
+|---|---|---|---|
+| `AskMutualNoCheck` (MA1, plan: « joiner admitted without comparing ») | `CheckOn <- Off` | AV-1: no comparison | `AskOnlyToHost` (4: the look-alike's row, its connection, the Ask written) |
+| `AskMutualClaimedKey` (MA2, plan: « words derived from an unproved key ») | `KeyUsed <- KeyClaimed` | AV-1: the words of a key a message claims | `AskOnlyToHost` (4) |
+| `AskMutualHelloWords` (MA3, plan: « host's words from Hello ») | `WordsConn <- WordsOfHello` | AV-1: the words of the Hello's connection, not the Ask's | `AskOnlyToHost` (4: Hello from `H`, the Ask's connection answered by `Q`) |
+| `AskMutualNoStop` (MA4, plan: « mismatch not stopping ») | `StopOnMismatch <- Off` | AV-1: a mismatch goes on | `MismatchWritesNothing` (4) |
+| `AskMutualNoRecheck` (MA5) | `RecheckOnRetry <- Off` | AV-1: only the first attempt compares | `AskOnlyToHost` (7: the host's connection matched, was lost, the retry reached `Q`) |
+| `AskMutualNoStep8` (MA6) | `Step8On <- Off` | §8.9.3 step 8 absent | `KeptBindsCompared` (6) |
+| `AskMutualIdOnly` (MA7) | `Words <- WordsIdOnly` | §8.9.6: words on the identity alone | `AskOnlyToHost` (4: `Q` under `IH`) |
+| `AskMutualHostNoCompare` (MA8) | `HostCompares <- Off` | §8.9.6: the host's person admits without comparing | `HostAdmitsJoinerOnly` (4) |
+| `AskMutualWriteFirst` (MA9) | `WriteFirst <- On` | AV-1: the Ask is written, then the words compared | `AskOnlyToHost` (4) |
+| `AskMutualWriteOther` (MA10, review round 1) | `WriteConn <- WriteOther` | AV-1: the words of one connection compared, the Ask written on another under the same identity | `AskOnlyToHost` (4: compared on `H`'s connection, the Ask written on `Q`'s); with step 8 on `ckey` (round 2), `Q`'s list is kept only if it binds `KH`, so `KeptBindsCompared` no longer sees it and `KeptFromHost` does |
+| `AskMutualWitnessImpostor` (witness) | — | `NoImpostorReached`: a look-alike or a forger holds the joiner's connection | violated, 3 |
+| `AskMutualWitnessRetryForger` (witness) | — | `NoRetryOnForger`: a retry lands on `Q` after the host's attempt, and stops | violated, 7 |
+| `AskMutualWitnessStep8` (witness) | — | `NoStep8Stop`: step 8 stops a verified host's list that binds another key | violated, 6 |
+| `AskMutualWitnessTypo` (witness) | — | `NoTypoStop`: a mistyped entry stops the Ask | violated, 4 |
+
+Sixteen runs (`INKWELL_TLA_ONLY='^AskMutual'`): 2 sound, 10 mutants, 4 witnesses, TLA shard 2/3, 10 s without the
+cache (2026-12-09).
+
+Abstracted, with the reason: the words' derivation (`fingerprint.json`), the entry's parsing (`fingerprint_entry`
+vectors) and the comparison's inputs (`lobby_ask_check` vectors); a 44-bit collision (§8.9.6 residual); the Welcome's
+own verification (`Invitation`, `JoinVerified`); the host's IV-1 to IV-4 (`Invitation`, `AskReason`); the person
+starting again after a stop (a new Ask, the same model from `Init`); what the screens show (Vitest, walkthrough).
+
 ## LinkEligibility (block PQ1d2c5, spec §8.8.3 rule 3, §8.9.2 and the proposed §8.8.10: a scoped stream runs only on a connection proven under the key now expected)
 
 Model: [LinkEligibility.tla](LinkEligibility.tla); drafts `docs/plans/drafts/pq1d2c5/` (`spec.md`: rules R-E1 to R-E6,

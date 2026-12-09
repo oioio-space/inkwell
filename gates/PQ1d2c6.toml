@@ -1,0 +1,645 @@
+# DRAFT (not frozen until the cross-family review of the spec and this gate; the integrator freezes it). Frozen
+# acceptance for PQ1d2c6 « the joining device also verifies the host's four words » (owner's decision 2026-12-07, W104):
+# before writing an Ask on a lobby stream, the joiner compares the four words of that connection's TLS identity and
+# proven key with the words its person typed from the host's screen; a mismatch writes nothing and ends the request
+# without retry; every IV-5 attempt compares again; the kept list binds the host to the compared key (§8.9.3 step 8);
+# the host shows its own words while visible. Spec §8.2.3 IV-5, §8.9.3, §8.9.4, §8.9.6 (AV-1 to AV-4, « Saisie des
+# mots »), §8.9.7-§8.9.9. Complete tier: authentication of a peer and admission.
+# Plan: docs/plans/2026-12-09-pq1d2c6-mutual-words.md. Named tests, mutants and texts:
+# docs/plans/drafts/pq1d2c6/tests-and-mutants.md. Vectors (frozen content): docs/plans/drafts/pq1d2c6/vectors.md.
+# Model: docs/protocol/tla/AskMutual.tla (README « AskMutual »). Timings: docs/plans/drafts/pq1d2c6/gate-timings.md.
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class): the entry's reading and the comparison's inputs are
+# pure (vectors through three implementations: the Node generator, the @noble TypeScript runner, the Go reference, plus
+# the independent Go runner of lobby2.json); the order « compare, then write », the retry and step 8 are Go tests over
+# the in-memory lobby with real link keys and one rapid model; one app test over two real runtimes (mDNS; a skip is a
+# failure); Vitest for what the screens render; one two-instance Playwright run. No netsim scenario: Ask is LAN-only and
+# no netsim topology shares a LAN (drafts/pq1d2c4/current-state.md §6).
+#
+# Red today, for the right reasons: no ParseEntry nor AskCheck, no fingerprint_entry or lobby_ask_check decoder, no
+# step 8, Session.Ask takes no words, no `verify` phase nor own words in the visible card, none of the named tests,
+# mutants or texts; the step-1 artefacts (spec, CHANGES, the AskMutual model and its runs) already pass. As PQ1d2c4c,
+# the vectors are NOT in protocol/vectors at the freeze (they are enforce step-3 and would turn `mise run ci` red); the
+# code step generates them (never by hand) and `vectors-match-draft` pins them to the draft.
+#
+# Pins the code step must follow (each checked below):
+#   - fingerprint_entry cases carry the entry as `context.entry` (no input_hex); lobby_ask_check cases carry
+#     `context.host_hex`, `context.proven_key_hex`, `context.entry`; every Ask lobby_welcome_v2 case (empty project_hex)
+#     carries `host_hex` and `host_key_hex`;
+#   - the comparison is one pure function of the protocol module, `protocol/invite.AskCheck(host, provenKey []byte,
+#     entry string) error` (ErrEntryIllegible, ErrWordsDiffer), over `protocol/fingerprint.ParseEntry`; internal/invite
+#     and the conformance reference both call it; the independent runner protocol/cmd/vectors/lobby2_test.go derives the
+#     words from the spec text (its own SHA-256, Argon2id and list reading) and imports neither protocol/fingerprint nor
+#     protocol/invite;
+#   - the Go mutants live in internal/invite/pq1d2c6.mutants.toml, ids G1-G13 exactly; the UI mutants U1-U4 are
+#     withMutant cases inside the Vitest tests J6v (U1), J7v (U2), J8v (U3) and S9w (U4).
+#
+# Every Go runner requires process exit 0 and, for each named test, its `pass` events (an absent or skipped test is a
+# failure, never a vacuous green).
+#
+# Caps (rule G-1): lint 60 + pregate 90 + spec 20 + tla (90 + 10) + vectors-match-draft 30 + vectors-go (20 + 90) +
+# vectors-ts 60 + fuzz-entry 60 + go-named 180 + app-lan 120 + go-mutants 300 + ts-named 60 + ts-mutants (40 + 10) +
+# i18n-strings 30 + e2e 360 + regression (90 + 360 + 60) = 2140 s = 35.7 min <= 45 (9.3 min margin); measured on the
+# step-1 tree: docs/plans/drafts/pq1d2c6/gate-timings.md.
+raw_results = ["gates/PQ1d2c6/*", "docs/plans/2026-12-09-pq1d2c6-mutual-words.md", "docs/plans/drafts/pq1d2c6/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, catalogues, inventory, arch, deadcode, shell, yaml, actions, base guard).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The specification sections exist with the decided content (whitespace-normalised, so a reflow is no failure), and the
+# CHANGES and tla README entries.
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+norm = lambda s: re.sub(r"\s+", " ", s)
+spec = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+need = [
+ "ou, pour un Ask, des mots de l'hôte différents de ceux que la personne a saisis (AV-1, §8.9.6), finissent la demande sans nouvel essai",
+ "par la comparaison de ses quatre mots par la personne qui rejoint (AV-1 à AV-4, §8.9.6)",
+ "8. **l'hôte vérifié** (Ask seulement, bloc PQ1d2c6, AV-3)",
+ "`liée(liste reçue, hôte)` est la clé prouvée sur cette connexion, celle dont la personne a vérifié les mots (AV-1)",
+ "Seule une liste qui passe les sept étapes (huit pour un Ask) est gardée", "Un échec des étapes 1 à 8 finit la demande",
+ "rejoint (Ask), à chaque essai : connexion ──► mots(identité TLS, clé prouvée) = mots saisis (AV-1) ?",
+ "l'accord passe par la comparaison d'empreintes **dans les deux sens** du §8.9.6",
+ "**Ask, dans les deux sens (normatif, bloc PQ1d2c6 ; décision de l'utilisatrice du 2026-12-07, W104).**",
+ "**AV-1 (comparer avant d'écrire).**", "**avant d'en écrire le premier octet**",
+ "l'identité Ed25519 que la poignée de main TLS de **cette** connexion a authentifiée",
+ "la demande finit **sans nouvel essai** (IV-5 ; sa fenêtre IV-7 se ferme avec elle)",
+ "Chaque essai d'IV-5 compare de nouveau, sur sa propre connexion",
+ "Entre la comparaison et l'écriture, rien ne peut changer ce qui a été comparé",
+ "l'Ask s'écrit sur un flux de **la connexion comparée**, jamais sur une autre connexion ouverte sous la même identité",
+ "La clé comparée se lit donc une fois, sur la connexion du flux, à son ouverture",
+ "Ask écrit sur une autre connexion que celle comparée",
+ "[RFC 8446 §4.1.2]: https://www.rfc-editor.org/rfc/rfc8446#section-4.1.2",
+ "Les mots ne se calculent jamais sur une clé lue dans un message (Hello, Welcome, carnet de pairs), ni sur celle d'une autre connexion, celle du Hello comprise",
+ "**AV-2 (les mots attendus viennent de la personne).**",
+ "l'appareil qui rejoint ne montre jamais les mots d'une clé reçue de l'hôte, ni avant ni après la comparaison",
+ "**AV-3 (le projet gardé est celui de l'hôte vérifié).**", "**AV-4 (l'hôte montre ses mots).**",
+ "**Saisie des mots (normatif, bloc PQ1d2c6 ; vecteurs `fingerprint_entry`).**",
+ "Un mot d'au moins quatre lettres désigne l'entrée de la liste anglaise dont les quatre premières lettres sont les siennes",
+ "un mot plus court désigne l'entrée qui lui est égale", "Il faut exactement quatre mots",
+ "un mot qui garde un chiffre ou une lettre hors de `a`–`z` rend la saisie illisible",
+ "2^44 évaluations d'Argon2id en moyenne, au moins une dizaine d'années-GPU H100 (borne du débit mémoire, calcul dans le plan de PQ1d2c6, non mesurée)",
+ "(4) la vérification vaut ce que vaut le chemin des mots",
+ "ne change aucun octet du fil : un hôte la sert sans le savoir, et `2.0.0` garde son identifiant",
+ "`lobby_ask_check` (bloc PQ1d2c6, AV-1, AV-2)", "`entry-illegible` (la saisie ne se lit pas) ou `words-differ`",
+ "et pour un Ask `host_hex` et `host_key_hex`", "ou `end` pour l'étape 6, 7 ou 8",
+ "`fingerprint_entry` (bloc PQ1d2c6, « Saisie des mots »)", "`not-a-z`, un mot qui garde un chiffre ou une lettre hors de `a`–`z`", "`not-a-word`, un mot qui ne désigne aucune entrée", "`count`, un autre nombre de mots que quatre",
+ "[tla/AskMutual.tla](tla/AskMutual.tla) (bloc PQ1d2c6)", "`AskOnlyToHost` (l'Ask ne part que vers l'hôte dont la personne a saisi les mots)",
+ "[RFC 6189]: https://www.rfc-editor.org/rfc/rfc6189.html",
+ "[Tan 2017]: https://users.ece.cmu.edu/~lbauer/papers/2017/chi2017-fingerprints-author.pdf",
+ "[Kainda 2009]: https://cups.cs.cmu.edu/soups/2009/proceedings/a11-kainda.pdf",
+]
+bad = [f"spec lacks {s!r}" for s in need if s not in spec]
+if "l'hôte est un inconnu pour l'appareil qui rejoint (§8.8.3, règle 3, dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6" in spec:
+    bad.append("spec still has the one-way Ask paragraph of §8.9.4")
+changes = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+if "# Bloc PQ1d2c6 :" not in changes or "**Aucun octet du fil ne change**" not in changes:
+    bad.append("CHANGES.md lacks the PQ1d2c6 entry")
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+if "## AskMutual (block PQ1d2c6" not in readme:
+    bad.append("tla README has no AskMutual section")
+sys.exit(f"PQ1d2c6 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The AskMutual model (README « AskMutual », spec §8.9.6 AV-1 to AV-4, §8.9.3 step 8), without the verdict cache, and the
+# Invitation runs of the host's side it restates (IV1PQAsk sound; IV1PQFingerprintEdOnly, the host-side mutant « words
+# on the identity alone »). The verdict lines must be exactly the 18 listed (each once, no other ✓ or ✗ line), so a
+# selector matching nothing, or a run added or lost, is never a green. Structure: AskMutual.cfg keeps every adversary
+# (F and Q), typos, HByz and the spec's four attempts (MaxTries 4 = RetryAttempts, MaxLoss 3); both sound
+# configurations check their safety invariants and liveness.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/PQ1d2c6
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^(AskMutual|IV1PQ(Ask|FingerprintEdOnly)$)' INKWELL_TLA_WORKERS=4 timeout -k 10 90 ./scripts/heavy.sh ./scripts/tla-check.sh 2>&1 | tee gates/PQ1d2c6/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, re, sys
+log = pathlib.Path("gates/PQ1d2c6/tla.log").read_text()
+want = ["✓ AskMutual: no error (exhaustive, liveness checked)", "✓ AskMutualHonest: no error (exhaustive, liveness checked)"]
+for m, p in (("NoCheck", "AskOnlyToHost"), ("ClaimedKey", "AskOnlyToHost"), ("HelloWords", "AskOnlyToHost"),
+             ("NoStop", "MismatchWritesNothing"), ("NoRecheck", "AskOnlyToHost"), ("NoStep8", "KeptBindsCompared"),
+             ("IdOnly", "AskOnlyToHost"), ("HostNoCompare", "HostAdmitsJoinerOnly"), ("WriteFirst", "AskOnlyToHost"),
+             ("WriteOther", "AskOnlyToHost"),
+             ("WitnessImpostor", "NoImpostorReached"), ("WitnessRetryForger", "NoRetryOnForger"),
+             ("WitnessStep8", "NoStep8Stop"), ("WitnessTypo", "NoTypoStop")):
+    want.append(f"✓ AskMutual{m}: violation detected ({p})")
+want += ["✓ IV1PQAsk: no error (exhaustive, liveness checked)", "✓ IV1PQFingerprintEdOnly: violation detected (NoMisbinding)"]
+got = [l for l in log.splitlines() if l.startswith(("✓ ", "✗ "))]
+bad = [] if len(want) == 18 else [f"{len(want)} verdicts listed, want 18"]
+bad += [f"missing {w!r}" for w in want if w not in got]
+bad += [f"{got.count(w)} times {w!r}" for w in want if got.count(w) > 1]
+bad += [f"unexpected {l!r}" for l in got if l not in want]
+tla = pathlib.Path("docs/protocol/tla")
+full = (tla / "AskMutual.cfg").read_text()
+for name in ("TypeOK", "AskOnlyToHost", "MismatchWritesNothing", "KeptFromHost", "KeptBindsCompared", "HostAdmitsJoinerOnly",
+             "MutualAdmission", "JoinEnds"):
+    if not re.search(rf"^  {name}$", full, re.M):
+        bad.append(f"AskMutual.cfg does not check {name}")
+for line in ('  Adv = {"F", "Q"}', "  HByz = TRUE", "  Typos = TRUE", "  MaxTries = 4", "  MaxLoss = 3"):
+    if line not in full.splitlines():
+        bad.append(f"AskMutual.cfg lacks {line.strip()!r}")
+honest = (tla / "AskMutualHonest.cfg").read_text()
+for name in ("AskOnlyToHost", "KeptBindsCompared", "MutualAdmission", "JoinEnds", "HonestJoins"):
+    if not re.search(rf"^  {name}$", honest, re.M):
+        bad.append(f"AskMutualHonest.cfg does not check {name}")
+sys.exit(f"PQ1d2c6 tla: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The generated vectors are the draft's (vectors.md §1-§3): fingerprint.json gains exactly the 18 fingerprint_entry cases
+# (11 -> 29) with their entries, verdicts and exact `expect`; lobby2.json gains exactly the 9 lobby_ask_check cases and the
+# 4 lobby_welcome_v2 step-8 cases (85 -> 98), each with the draft's context (identities and keys taken from the named
+# fingerprint.json cases) and expectation; every Ask lobby_welcome_v2 case carries host_hex and host_key_hex, and no
+# Redeem case does. The generators' outputs themselves are checked by vectors-go.
+id = "vectors-match-draft"
+command = '''timeout -k 5 30 python3 -I - <<'PY'
+import json, pathlib, sys
+V = pathlib.Path("protocol/vectors")
+fp_all = json.loads((V / "fingerprint.json").read_text())["vectors"]
+l2 = json.loads((V / "lobby2.json").read_text())["vectors"]
+bad = []
+if len(fp_all) != 29:
+    bad.append(f"fingerprint.json has {len(fp_all)} cases, want 29 (11 + 18)")
+if len(l2) != 98:
+    bad.append(f"lobby2.json has {len(l2)} cases, want 98 (85 + 9 + 4)")
+H = [642, 1072, 1288, 435]
+ENTRY = [  # id, entry, verdict, indices or why
+ ("en-exact", "expect maid patient cushion", "accept", H),
+ ("en-upper", "EXPECT Maid PATIENT cushion", "accept", H),
+ ("en-separators", " expect·maid, patient-cushion\n", "accept", H),
+ ("en-prefix4", "expe maid pati cush", "accept", H),
+ ("en-beyond4", "expectation maid patients cushy", "accept", H),
+ ("en-short-exact", "act add zoo abandon", "accept", [19, 25, 2047, 0]),
+ ("en-short-not-prefix", "act maid patient cushion", "accept", [19, 1072, 1288, 435]),
+ ("en-four-of-action", "acti maid patient cushion", "accept", [20, 1072, 1288, 435]),
+ ("rj-three", "expect maid patient", "reject", "count"),
+ ("rj-five", "expect maid patient cushion zoo", "reject", "count"),
+ ("rj-empty", "", "reject", "count"),
+ ("rj-only-separators", " · , ", "reject", "count"),
+ ("rj-not-a-word-4", "expx maid patient cushion", "reject", "not-a-word"),
+ ("rj-not-a-word-short", "exp maid patient cushion", "reject", "not-a-word"),
+ ("rj-accent", "élève maid patient cushion", "reject", "not-a-z"),
+ ("rj-digit", "expect ma1d patient cushion", "reject", "not-a-z"),
+ ("rj-fullwidth", "ｅｘｐｅｃｔ maid patient cushion", "reject", "not-a-z"),
+ ("rj-turkish-i", "EXPECT MAİD PATIENT CUSHION", "reject", "not-a-z"),
+]
+fp = {v["id"]: v for v in fp_all}
+mine = sorted(v["id"] for v in fp_all if v.get("decoder") == "fingerprint_entry")
+if mine != sorted(e[0] for e in ENTRY):
+    bad.append(f"fingerprint_entry ids {mine} differ from the draft's 18")
+for vid, entry, verdict, want in ENTRY:
+    v = fp.get(vid)
+    if v is None:
+        bad.append(f"{vid}: absent"); continue
+    if (v.get("status"), v.get("enforce"), v.get("scope"), v.get("decoder"), v.get("verdict")) != ("proposed", "step-3", None, "fingerprint_entry", verdict):
+        bad.append(f"{vid}: status/enforce/scope/decoder/verdict {(v.get('status'), v.get('enforce'), v.get('scope'), v.get('decoder'), v.get('verdict'))}")
+    if (v.get("context") or {}).get("entry") != entry or "input_hex" in v:
+        bad.append(f"{vid}: context.entry {(v.get('context') or {}).get('entry')!r} != {entry!r}, or an input_hex")
+    exp = {"indices": want} if verdict == "accept" else {"why": want}
+    if v.get("expect") != exp:
+        bad.append(f"{vid}: expect {v.get('expect')!r} != {exp!r}")
+def idkey(case):
+    raw = bytes.fromhex(fp[case]["input_hex"])
+    return raw[:32].hex(), raw[32:].hex()
+GOLD, FORGER, LOOK = idkey("fp-golden"), idkey("fp-key-last-byte"), idkey("fp-id-other")
+HW = "expect maid patient cushion"
+ASK = [  # id, (host, key), entry, expect
+ ("ac-match", GOLD, HW, {"result": "send"}),
+ ("ac-match-prefix", GOLD, "EXPE maid pati cush", {"result": "send"}),
+ ("ac-forger", FORGER, HW, {"result": "stop", "why": "words-differ"}),
+ ("ac-lookalike", LOOK, HW, {"result": "stop", "why": "words-differ"}),
+ ("ac-one-word", GOLD, "expect maid patient cut", {"result": "stop", "why": "words-differ"}),
+ ("ac-order", GOLD, "maid expect patient cushion", {"result": "stop", "why": "words-differ"}),
+ ("ac-own-words", GOLD, "describe animal together latin", {"result": "stop", "why": "words-differ"}),
+ ("ac-illegible", GOLD, "expect maid patient", {"result": "stop", "why": "entry-illegible"}),
+ ("ac-key-size", (GOLD[0], GOLD[1][:1951 * 2]), HW, {"result": "stop", "why": "words-differ"}),
+]
+lb = {v["id"]: v for v in l2}
+mine = sorted(v["id"] for v in l2 if v.get("decoder") == "lobby_ask_check")
+if mine != sorted(a[0] for a in ASK):
+    bad.append(f"lobby_ask_check ids {mine} differ from the draft's 9")
+for vid, (host, key), entry, exp in ASK:
+    v = lb.get(vid)
+    if v is None:
+        bad.append(f"{vid}: absent"); continue
+    if (v.get("status"), v.get("enforce"), v.get("scope"), v.get("decoder"), v.get("verdict")) != ("proposed", "step-3", "transport", "lobby_ask_check", "accept"):
+        bad.append(f"{vid}: status/enforce/scope/decoder/verdict")
+    c = v.get("context") or {}
+    if (c.get("host_hex"), c.get("proven_key_hex"), c.get("entry")) != (host, key, entry):
+        bad.append(f"{vid}: context host/key/entry differ from the draft (identity and key of the named fingerprint.json case)")
+    if v.get("expect") != exp:
+        bad.append(f"{vid}: expect {v.get('expect')!r} != {exp!r}")
+STEP8 = {"wv-ask-host-bound": {"result": "joined"}, "wv-ask-host-other-key": {"result": "stop", "at": "end", "step": 8},
+         "wv-ask-host-not-admin": {"result": "stop", "at": "end", "step": 8}, "wv-ask-host-absent": {"result": "stop", "at": "end", "step": 8}}
+for vid, exp in STEP8.items():
+    v = lb.get(vid)
+    if v is None:
+        bad.append(f"{vid}: absent"); continue
+    if (v.get("status"), v.get("enforce"), v.get("decoder")) != ("proposed", "step-3", "lobby_welcome_v2"):
+        bad.append(f"{vid}: status/enforce/decoder")
+    bad += [f"{vid}: expect {k} = {v.get('expect', {}).get(k)!r}, want {x!r}" for k, x in exp.items() if v.get("expect", {}).get(k) != x]
+for v in l2:
+    if v.get("decoder") != "lobby_welcome_v2":
+        continue
+    c = v.get("context") or {}
+    ask = not c.get("project_hex")
+    has = bool(c.get("host_hex")) and bool(c.get("host_key_hex"))
+    if ask != has:
+        bad.append(f"{v['id']}: {'Ask' if ask else 'Redeem'} case {'without' if ask else 'with'} host_hex/host_key_hex")
+sys.exit(f"PQ1d2c6 vectors-match-draft: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The vectors through their runners, exit 0 and every case by id with a `pass` event: fingerprint.json is exactly the
+# Node generator's output (OpenSSL, independent of Go); lobby2.json is the Go generator's (TestGenerateMatchesCommittedCorpus);
+# TestCorpus (the Go reference, protocol/conformance, over ParseEntry and AskCheck) and TestLobby2Vectors (the independent
+# runner, words derived from the spec text: it imports neither reference package and calls argon2.IDKey over the
+# spec's domain string itself, review round 1 #9) pass the block's cases. No `future:` line for them.
+id = "vectors-go"
+command = '''set -eu
+timeout -k 5 20 mise x -- node protocol/cmd/fingerprint-vectors/main.mjs internal/identity/wordlist/en.txt | cmp - protocol/vectors/fingerprint.json
+f=protocol/cmd/vectors/lobby2_test.go
+grep -q 'lobby_ask_check' "$f" || { echo "$f has no lobby_ask_check decoder (the independent runner)"; exit 1; }
+! grep -Eq '"github.com/oioio-space/inkwell/protocol/(fingerprint|invite)"' "$f" || { echo "$f imports the reference: it must derive the words from the spec text"; exit 1; }
+{ grep -q 'argon2.IDKey(' "$f" && grep -q '"inkwell/fingerprint/v2"' "$f"; } || { echo "$f does not derive the words itself (argon2.IDKey over the spec's domain string, « Mise en mots »)"; exit 1; }
+cd protocol
+timeout -k 10 90 python3 -I - <<'PY'
+import json, subprocess, sys
+ENTRY = ["en-exact", "en-upper", "en-separators", "en-prefix4", "en-beyond4", "en-short-exact", "en-short-not-prefix",
+         "en-four-of-action", "rj-three", "rj-five", "rj-empty", "rj-only-separators", "rj-not-a-word-4", "rj-not-a-word-short",
+         "rj-accent", "rj-digit", "rj-fullwidth", "rj-turkish-i"]
+LOBBY = ["ac-match", "ac-match-prefix", "ac-forger", "ac-lookalike", "ac-one-word", "ac-order", "ac-own-words", "ac-illegible",
+         "ac-key-size", "wv-ask-host-bound", "wv-ask-host-other-key", "wv-ask-host-not-admin", "wv-ask-host-absent"]
+out = subprocess.run(["../scripts/heavy.sh", "go", "test", "-json", "-count=1", "-timeout=80s",
+                      "-run", "^(TestCorpus|TestLobby2Vectors|TestGenerateMatchesCommittedCorpus)$", "./conformance", "./cmd/vectors"],
+                     capture_output=True, text=True)
+if out.returncode != 0:
+    sys.exit(f"go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+passed = {(e["Package"].rsplit("/", 1)[-1], e["Test"]) for e in ev if e.get("Action") == "pass" and e.get("Test")}
+need = [("conformance", f"TestCorpus/fingerprint.json/{i}") for i in ENTRY] + [("conformance", f"TestCorpus/lobby2.json/{i}") for i in LOBBY]
+need += [("vectors", f"TestLobby2Vectors/{i}") for i in LOBBY] + [("vectors", "TestGenerateMatchesCommittedCorpus")]
+miss = [f"{p}:{t}" for p, t in need if (p, t) not in passed]
+future = [e["Output"].strip() for e in ev if "future:" in e.get("Output", "") and any(i in e.get("Test", "") for i in ENTRY + LOBBY)]
+if miss or future:
+    sys.exit(f"vectors-go: not passed {miss[:10]} ({len(miss)}); not required at this step {future[:3]}")
+print(f"{len(ENTRY)} fingerprint_entry and {len(LOBBY)} lobby2 cases pass in the Go reference and the independent runner")
+PY'''
+
+[[criteria]]
+# The independent TypeScript runner of fingerprint.json (@noble, from the spec text) reads the entry too: every
+# fingerprint_entry case passes in it (vitest JSON report, by case id), with no other test failed; the grep pins that
+# the runner is the noble one reading that file.
+id = "vectors-ts"
+command = '''set -eu
+f=frontend/packages/protocol/fingerprint.test.ts
+grep -q 'fingerprint.json' "$f" && grep -q '@noble/hashes/argon2' "$f" && grep -q 'fingerprint_entry' "$f" || { echo "$f is not the independent noble runner of fingerprint.json with fingerprint_entry"; exit 1; }
+mkdir -p .task/PQ1d2c6
+rm -f .task/PQ1d2c6/vitest-protocol.json
+rc=0
+(cd frontend && timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner packages/protocol --reporter=json --outputFile=../.task/PQ1d2c6/vitest-protocol.json) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ids = ["en-exact", "en-upper", "en-separators", "en-prefix4", "en-beyond4", "en-short-exact", "en-short-not-prefix",
+       "en-four-of-action", "rj-three", "rj-five", "rj-empty", "rj-only-separators", "rj-not-a-word-4", "rj-not-a-word-short",
+       "rj-accent", "rj-digit", "rj-fullwidth", "rj-turkish-i"]
+p = pathlib.Path(".task/PQ1d2c6/vitest-protocol.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+rows = [(f["name"], a["title"], a["status"]) for f in r["testResults"] for a in f["assertionResults"]]
+bad = [i for i in ids if [s for n, t, s in rows if t == i and n.endswith("fingerprint.test.ts")] != ["passed"]]
+failed = [t for n, t, s in rows if s != "passed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"PQ1d2c6 vectors-ts: exit {sys.argv[1]}, not passed by id {bad}, failed {failed[:10]}")
+PY'''
+
+[[criteria]]
+# The entry's reader is fuzzed (vectors.md §4: never panics; an accepted entry gives four indices < 2048; reading the
+# words of those indices again gives the same indices; four list words separated by spaces are accepted). A `-fuzz`
+# pattern that matches no target exits 0 (measured on the red run), so the target's presence is checked first.
+id = "fuzz-entry"
+command = '''cd protocol && { grep -qs '^func FuzzParseEntry(' fingerprint/*_test.go || { echo "FuzzParseEntry absent"; exit 1; }; } && timeout -k 10 60 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzParseEntry$' -fuzztime=10s ./fingerprint'''
+
+[[criteria]]
+# The named tests (tests-and-mutants.md §2), race detector, twice, each reported `pass` twice (absent or skipped fails).
+# protocol (pure): T1 TestParseEntryVectors, TestParseEntryReadsIndices (ParseEntry on the words of every index),
+#   T5 TestWelcomeStep8Vectors, TestAskCheckOrder (illegible before any key work; words-differ on a wrong-size key).
+# internal/invite (in-memory lobby, real link keys, fake clock): T6 TestAskComparesBeforeWrite, T7
+#   TestAskWordsDifferNoRetry, T8 TestAskRetryRechecks, T9 TestAskWordsOfTheAskConnection, T10 TestAskStep8HostBound,
+#   T11 TestAskHonestJoins (rapid); ancestors TestAskFingerprintV2, TestAskWordsMatchAcrossSides,
+#   TestJoinerWordsAreThoseOfItsRequest, TestAnswerBoundToShownWords.
+# internal/app: T13 TestAskIllegibleConnectsNothing, TestAskOutcomeCodes (ask-words-differ, ask-words-illegible).
+# internal/transport/p2p: T20 TestLobbyCallProvenKey (one host identity on two connections proving two keys, the
+#   stream steered to each in turn: the caller's LobbyStream.ProvenKey is the key proven on the stream's own
+#   connection, read once when the stream opens; still that key once the connection closes), ancestor
+#   TestLobbyV2ProvenKeyToHandler.
+id = "go-named"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys
+heavy = str(pathlib.Path("scripts/heavy.sh").resolve())
+runs = [("protocol", "./fingerprint", ["TestParseEntryVectors", "TestParseEntryReadsIndices"]),
+        ("protocol", "./invite", ["TestWelcomeStep8Vectors", "TestAskCheckOrder"]),
+        (".", "./internal/invite", ["TestAskComparesBeforeWrite", "TestAskWordsDifferNoRetry", "TestAskRetryRechecks",
+                                    "TestAskWordsOfTheAskConnection", "TestAskStep8HostBound", "TestAskHonestJoins",
+                                    "TestAskFingerprintV2", "TestAskWordsMatchAcrossSides", "TestJoinerWordsAreThoseOfItsRequest",
+                                    "TestAnswerBoundToShownWords"]),
+        (".", "./internal/app", ["TestAskIllegibleConnectsNothing", "TestAskOutcomeCodes"]),
+        (".", "./internal/transport/p2p", ["TestLobbyCallProvenKey", "TestLobbyV2ProvenKeyToHandler"])]
+bad = []
+for cwd, pkg, tests in runs:
+    out = subprocess.run([heavy, "go", "test", "-json", "-race", "-count=2", "-timeout=80s", "-run", "^(" + "|".join(tests) + ")$", pkg],
+                         cwd=cwd, capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"{cwd} {pkg}: go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+    ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+    for t in tests:
+        acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+        if acts != ["pass", "pass"]:
+            bad.append(f"{pkg} {t}: {acts or 'absent'}")
+print("\n".join(bad) or "all named tests pass twice", flush=True)
+sys.exit(1 if bad else 0)
+PY'''
+
+[[criteria]]
+# Both ways through the real application: two runtimes over mDNS, race detector (a skip is a failure). T12
+# TestLanAskWithHostWords: the entry of the host's Session.OwnWords joins and the host's request shows the joiner's
+# OwnWords; a wrong entry returns ask-words-differ and the host's Pending() stays empty. Ancestors TestLanAskAndAnswer,
+# TestNearbyShowsChosenName.
+id = "app-lan"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import json, subprocess, sys
+tests = ["TestLanAskWithHostWords", "TestLanAskAndAnswer", "TestNearbyShowsChosenName"]
+out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-race", "-count=2", "-timeout=110s", "-run", "^(" + "|".join(tests) + ")$",
+                      "./internal/app"], capture_output=True, text=True)
+if out.returncode != 0:
+    sys.exit(f"go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+bad = []
+for t in tests:
+    acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+    if acts != ["pass", "pass"]:
+        bad.append(f"{t}: {acts or 'absent'}")
+sys.exit(f"PQ1d2c6 app-lan: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Go mutants of internal/invite/pq1d2c6.mutants.toml (format of pq1d2c4c.mutants.toml; anchors written by the
+# implementer on the final code, then reviewed by Opus before this gate runs; ids exactly G1-G13), each killed by EVERY
+# test named for it failing in its own `go test -json` events (a build failure or a timeout is no catch). One copy of
+# the repository (root-level ignores only). Protocol-module tests run from the copy's protocol/.
+#   G1  the joiner writes the Ask without comparing (MA1)          -> TestAskComparesBeforeWrite, TestLanAskWithHostWords
+#   G2  the Ask is written, then the words compared (MA9)          -> TestAskComparesBeforeWrite
+#   G3  the words of the peer's first live link (MA3; MA10, invite) -> TestAskWordsOfTheAskConnection
+#   G4  ErrWordsDiffer wrapped as ErrNoAnswer (retried)            -> TestAskWordsDifferNoRetry
+#   G5  only the first attempt compares (MA5)                      -> TestAskRetryRechecks
+#   G6  AskCheck: words over the identity with a zero key (MA7)    -> corpus ac-forger, TestAskComparesBeforeWrite
+#   G7  ReadWelcomeV2: step 8 skipped (MA6)                        -> TestWelcomeStep8Vectors, corpus wv-ask-host-other-key, TestAskStep8HostBound
+#   G8  step 8 compares the joiner's bound key, not the host's     -> TestWelcomeStep8Vectors, corpus wv-ask-host-other-key
+#   G9  ParseEntry accepts a 3-letter prefix                       -> TestParseEntryVectors, corpus rj-not-a-word-short
+#   G10 ParseEntry folds case with Unicode rules                   -> TestParseEntryVectors, corpus rj-turkish-i
+#   G11 ParseEntry accepts three words                             -> TestParseEntryVectors, corpus rj-three
+#   G12 askCoded: ErrWordsDiffer -> the generic join error         -> TestAskOutcomeCodes
+#   G13 CallLobby: ProvenKey of the peer's first connection, not the stream's (MA10) -> TestLobbyCallProvenKey
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/PQ1d2c6
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+P = lambda pkg, *tests, cap=60, args=(): ("protocol", pkg, tests, cap, args)
+A = lambda pkg, *tests, cap=60, args=(): (".", pkg, tests, cap, args)
+corpus = lambda f, case: P("./conformance", f"TestCorpus/{f}/{case}")
+INV = lambda *t: A("./internal/invite", *t)
+want = {
+ "G1": [INV("TestAskComparesBeforeWrite"), A("./internal/app", "TestLanAskWithHostWords", cap=120)],
+ "G2": [INV("TestAskComparesBeforeWrite")],
+ "G3": [INV("TestAskWordsOfTheAskConnection")],
+ "G4": [INV("TestAskWordsDifferNoRetry")],
+ "G5": [INV("TestAskRetryRechecks")],
+ "G6": [corpus("lobby2.json", "ac-forger"), INV("TestAskComparesBeforeWrite")],
+ "G7": [P("./invite", "TestWelcomeStep8Vectors"), corpus("lobby2.json", "wv-ask-host-other-key"), INV("TestAskStep8HostBound")],
+ "G8": [P("./invite", "TestWelcomeStep8Vectors"), corpus("lobby2.json", "wv-ask-host-other-key")],
+ "G9": [P("./fingerprint", "TestParseEntryVectors"), corpus("fingerprint.json", "rj-not-a-word-short")],
+ "G10": [P("./fingerprint", "TestParseEntryVectors"), corpus("fingerprint.json", "rj-turkish-i")],
+ "G11": [P("./fingerprint", "TestParseEntryVectors"), corpus("fingerprint.json", "rj-three")],
+ "G12": [A("./internal/app", "TestAskOutcomeCodes", cap=90)],
+ "G13": [A("./internal/transport/p2p", "TestLobbyCallProvenKey", cap=90)],
+}
+path = pathlib.Path("internal/invite/pq1d2c6.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {sorted(m.get('id') for m in cat)}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+here = pathlib.Path(".").resolve()
+def ignore(d, names):
+    d = pathlib.Path(d).resolve()
+    if d == here:
+        return {n for n in names if n in (".git", "node_modules", ".task", "bin", "gates")}
+    if d == here / "frontend":
+        return {n for n in names if n != "src"}
+    if d == here / "frontend" / "src":
+        return {n for n in names if n != "i18n"}
+    return {n for n in names if n in (".git", "node_modules")}
+def run_test(root, cwd, pkg, tests, cap, args):
+    plain = [t for t in tests if "/" not in t]
+    jobs = ([plain] if plain else []) + [[t] for t in tests if "/" in t]
+    events = []
+    for job in jobs:
+        pattern = "^(" + "|".join(job) + ")$" if "/" not in job[0] else "/".join(f"^{p}$" for p in job[0].split("/"))
+        out = subprocess.run(["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1", "-run", pattern, pkg, *args],
+                             cwd=root / cwd, capture_output=True, text=True).stdout
+        events += [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+    return events
+with tempfile.TemporaryDirectory(dir=".task/PQ1d2c6") as tmp:
+    root = pathlib.Path(tmp).resolve() / "repo"
+    shutil.copytree(".", root, symlinks=True, ignore=ignore)
+    for m in cat:
+        if m.get("id") not in want:
+            continue
+        f = m.get("file", "")
+        src = pathlib.Path(f)
+        if not (f.endswith(".go") and not f.endswith("_test.go") and f.startswith(("protocol/", "internal/", "cmd/")) and src.is_file()):
+            bad.append(f"{m['id']}: file {f!r} is not an existing non-test .go file of protocol/, internal/ or cmd/")
+            continue
+        text = src.read_text()
+        if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+            continue
+        target = root / f
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        try:
+            for cwd, pkg, tests, cap, args in want[m["id"]]:
+                ev = run_test(root, cwd, pkg, tests, cap, args)
+                for test in tests:
+                    if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+                        print(f"{m['id']} killed by {test}", flush=True)
+                    elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+                        bad.append(f"{m['id']}: {test} did not run (the package does not build, or it timed out)")
+                    else:
+                        bad.append(f"{m['id']} survived: {test} did not fail")
+        finally:
+            target.write_text(text)
+sys.exit(f"PQ1d2c6 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The component tests of the webview, each by exact title, passed once, none failed or skipped, Vitest exit zero:
+#   askJoin.test.ts: J6v (the verify step: the field, its reading, « Send request » enabled only on four read words),
+#     J7v (ask-words-differ shown next to the field, the entry kept, nothing more sent), J8v (no word is rendered that
+#     the entry did not give: the host's words never reach the screen), and the ancestors J2n, J3n, J5d;
+#   any src/ui test file: S9w (the « Visible nearby » card shows the device's own words while visible, not when hidden);
+#   src/i18n: the catalogue tests.
+id = "ts-named"
+command = '''set -eu
+mkdir -p .task/PQ1d2c6
+rm -f .task/PQ1d2c6/vitest.json
+cd frontend
+rc=0
+timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/ui src/i18n --reporter=json --outputFile=../.task/PQ1d2c6/vitest.json || rc=$?
+cd ..
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ask = ["J6v shows the entry's reading and enables Send only on four read words",
+       "J7v shows words-differ next to the field and keeps the entry",
+       "J8v never renders words that the entry did not give",
+       "J2n shows the sharer's name in each nearby row, the machine when the name is empty", "J3n names the person in the sent message",
+       "J5d shows the refusal text for ask-declined and the no-answer text for ask-no-answer"]
+share = "S9w shows the device's own words while visible, not when hidden"
+report = pathlib.Path(".task/PQ1d2c6/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+rows = [(f["name"], a["title"], a["status"]) for f in r["testResults"] for a in f["assertionResults"]]
+bad = {}
+for n in ask:
+    st = [s for name, t, s in rows if t == n and name.endswith("src/ui/askJoin.test.ts")]
+    if st != ["passed"]:
+        bad[n] = st or "absent"
+st = [s for name, t, s in rows if t == share and "/src/ui/" in name]
+if st != ["passed"]:
+    bad[share] = st or "absent"
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] != "passed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"PQ1d2c6 ts-named: exit {sys.argv[1]}, titles {bad}, not passed {failed[:20]}")
+PY'''
+
+[[criteria]]
+# The UI mutants U1-U4 are withMutant cases (frontend/src/mutant.ts) of the named Vitest tests, each of which must fail on
+# its mutant (`.rejects.toThrow`), so the named test passing is the kill: U1 « Send request » enabled on an illegible
+# entry (J6v), U2 a mismatch clears the entry (J7v), U3 the verify step also renders the joiner's own words (J8v), all on
+# ui/AskJoin.svelte; U4 the visible card hides the own words (S9w, ui/ShareDialog.svelte). The report of ts-named is
+# re-made here (fresh run) and read.
+id = "ts-mutants"
+command = '''set -eu
+mkdir -p .task/PQ1d2c6
+rm -f .task/PQ1d2c6/vitest-mutants.json
+cd frontend
+rc=0
+timeout -k 10 40 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/ui --reporter=json --outputFile=../.task/PQ1d2c6/vitest-mutants.json || rc=$?
+cd ..
+timeout -k 10 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+bad = []
+srcs = {p: p.read_text() for p in pathlib.Path("frontend/src/ui").glob("*.test.ts")}
+def block(test):
+    for p, s in srcs.items():
+        for b in re.split(r'\n\s*(?:it|test)\("', s)[1:]:
+            if b.split(" ", 1)[0] == test:
+                return b
+    return ""
+for test, file, mid in (("J6v", "AskJoin", "U1"), ("J7v", "AskJoin", "U2"), ("J8v", "AskJoin", "U3"), ("S9w", "ShareDialog", "U4")):
+    b = block(test)
+    if not re.search(r'"ui/%s\.svelte",\s*"%s"' % (file, mid), b):
+        bad.append(f"{test} has no withMutant on ui/{file}.svelte tagged {mid}")
+    if ".rejects.toThrow(" not in b:
+        bad.append(f"{test} has no .rejects.toThrow(")
+report = pathlib.Path(".task/PQ1d2c6/vitest-mutants.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+rows = {a["title"].split(" ", 1)[0]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad += [f"{t} is {rows.get(t, 'absent')}, not passed" for t in ("J6v", "J7v", "J8v", "S9w") if rows.get(t) != "passed"]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"PQ1d2c6 ts-mutants: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The texts decided on 2026-12-09 (tests-and-mutants.md §4), exactly, in both catalogues, and the generated code and
+# types (internal/i18n/codes_gen.go: CodeAskWordsDiffer, CodeAskWordsIllegible; frontend/src/i18n/messages.d.ts).
+id = "i18n-strings"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, sys
+expected = {
+"join.verify.title": ("Vérifiez que c'est l'appareil de {$name}", "Check that this is {$name}'s device"),
+"join.verify.help": ("Demandez à {$name} de vous lire les quatre mots affichés sur son écran, sous « Visible à proximité », et tapez-les ici.", "Ask {$name} to read you the four words shown on their screen, under “Visible nearby”, and type them here."),
+"join.verify.label": ("Ses quatre mots", "Their four words"),
+"join.verify.read": ("Lu : {$words}", "Read as: {$words}"),
+"join.verify.send": ("Envoyer la demande", "Send request"),
+"join.verify.cancel": ("Annuler", "Cancel"),
+"join.verify.notAWord": ("« {$word} » n'est pas un des mots d'Inkwell. Vérifiez l'orthographe avec {$name}.", "“{$word}” is not one of the words Inkwell uses. Check the spelling with {$name}."),
+"join.verify.differ": ("Ce ne sont pas les mots de l'appareil joint. Rien n'a été envoyé. Vérifiez les mots avec {$name} ; s'ils sont justes, ce n'est pas l'appareil de {$name}.", "These are not the words of the device you reached. Nothing was sent. Check the words with {$name}; if they are right, this is not {$name}'s device."),
+"error.ask-words-differ": ("Ce ne sont pas les mots de l'appareil joint. Rien n'a été envoyé.", "These are not the words of the device you reached. Nothing was sent."),
+"error.ask-words-illegible": ("Ce ne sont pas quatre mots d'Inkwell. Rien n'a été envoyé.", "These are not four words Inkwell uses. Nothing was sent."),
+"share.visible.words": ("Vos quatre mots", "Your four words"),
+"share.visible.wordsHelp": ("Lisez-les à la personne qui demande à rejoindre.", "Read them to a person who asks to join."),
+}
+bad = []
+for lang, index in (("fr", 0), ("en", 1)):
+    catalog = json.loads(pathlib.Path(f"frontend/src/i18n/{lang}.json").read_text())
+    for key, values in expected.items():
+        if catalog.get(key) != values[index]:
+            bad.append(f"{lang}.{key}: {catalog.get(key)!r}")
+codes = pathlib.Path("internal/i18n/codes_gen.go").read_text()
+for name, code in (("CodeAskWordsDiffer", "ask-words-differ"), ("CodeAskWordsIllegible", "ask-words-illegible")):
+    if name not in codes or f'"{code}"' not in codes:
+        bad.append(f"internal/i18n/codes_gen.go lacks {name} ({code}): regenerate with scripts/i18n_gen.py")
+types = pathlib.Path("frontend/src/i18n/messages.d.ts").read_text()
+for s in ('"error.ask-words-differ": undefined;', '"error.ask-words-illegible": undefined;', '"join.verify.differ": { name: string | number };',
+          '"join.verify.notAWord": { word: string | number; name: string | number };', '"join.verify.read": { words: string | number };'):
+    if s not in types:
+        bad.append(f"messages.d.ts lacks {s}")
+sys.exit("catalog mismatch: " + "; ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# Two live instances on the loopback LAN (WebKit through the pinned CI image, as CI runs it), exactly these six pass:
+#   ASK-6 both ways: Bob types the words Alice's « Visible nearby » card shows, Alice's request row shows Bob's own words,
+#         Alice accepts as writer, Bob is in (captures of both screens attached before the acceptance);
+#   ASK-7 a wrong entry: Bob types four list words that are not Alice's, reads the words-differ text next to the field
+#         with his entry kept, and Alice never shows a request;
+#   ASK-1, ASK-2, ASK-4, ASK-5 (ancestors, now typing Alice's words before asking).
+# The source check pins what ASK-6 and ASK-7 assert, because a test that no longer asserts would still pass.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/PQ1d2c6
+f=frontend/e2e/ask.spec.ts
+python3 -I - "$f" <<'PY'
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1]).read_text()
+blocks = re.split(r'\n(?=test\()', src)
+by = {b.split('"')[1].split(" ", 1)[0]: b for b in blocks[1:] if b.startswith("test(") and '"' in b}
+bad = [f"{t} is not a test of ask.spec.ts" for t in ("ASK-1", "ASK-2", "ASK-4", "ASK-5", "ASK-6", "ASK-7") if t not in by]
+a6, a7 = by.get("ASK-6", ""), by.get("ASK-7", "")
+if "own-words" not in a6 or "request-words-" not in a6 or "attach(" not in a6:
+    bad.append("ASK-6 does not read Alice's own words, check Bob's words in the request row and attach the captures")
+if "Ce ne sont pas les mots de l'appareil joint" not in a7 and "These are not the words of the device you reached" not in a7:
+    bad.append("ASK-7 does not assert the words-differ text")
+if "join-requests" not in a7 or ".not" not in a7:
+    bad.append("ASK-7 does not assert (with .not) that Alice shows no request")
+sys.exit(f"PQ1d2c6 e2e source: {bad}" if bad else 0)
+PY
+timeout -k 10 360 mise run e2e:webkit -- --grep 'ASK-[124567] ' --retries=0 --reporter=line > .task/PQ1d2c6/e2e.log 2>&1 || { tail -80 .task/PQ1d2c6/e2e.log; exit 1; }
+grep -Eq '(^|[^0-9])6 passed' .task/PQ1d2c6/e2e.log || { tail -30 .task/PQ1d2c6/e2e.log; echo "not exactly 6 passed"; exit 1; }
+! grep -Eq '[0-9]+ (failed|skipped|flaky)' .task/PQ1d2c6/e2e.log'''
+
+[[criteria]]
+# No regression in what the block touches and its consumers, on the final tree: the whole protocol module (vectors,
+# conformance, fuzz seeds, rule G-2), then the application packages that read the entry, compare, carry the proven key
+# of a lobby stream, or render the codes: internal/transport (the LobbyStream interface), internal/invite, internal/app,
+# internal/i18n, cmd/inkwell. internal/transport/p2p (the ProvenKey implementation) is covered by its named lobby tests
+# below rather than its whole suite: under -race that suite did not finish in 9 min 50 s on the step-1 tree
+# (gate-timings.md), past any cap of this gate; the lobby, link-proof and proven-key tests are those that touch the change.
+id = "regression"
+command = '''cd protocol && timeout -k 10 90 ../scripts/heavy.sh go test -count=1 -timeout=80s ./... && cd .. && timeout -k 10 360 ./scripts/heavy.sh go test -race -count=1 -timeout=350s ./internal/transport ./internal/invite/... ./internal/app/... ./internal/i18n/... ./cmd/inkwell/... && timeout -k 10 60 ./scripts/heavy.sh go test -race -count=1 -timeout=50s -run 'Lobby|LinkProof|Proven' ./internal/transport/p2p'''

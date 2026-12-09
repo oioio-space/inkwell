@@ -901,3 +901,18 @@ le côté qui accepte tard un `arrive` gardé. Aucune version n'a été publiée
 | Revue croisée (premier tour) : avec une file d'attente des deux côtés, le minuteur de fin de pause (AH-3) envoyait un `arrive` depuis une époque vivante (pair annoncé de nouveau par une poignée de main acceptée après la pause) ; le pair jetait nos données retenues et son `welcome` ne terminait plus rien | tout `arrive` part d'un côté dont l'époque est terminée : la fin d'une pause n'envoie pas d'`arrive` si le pair est de nouveau annoncé ; « en a jeté » se lit sur la file d'attente du pair, non vide à l'acceptation | §9.3 |
 | Borne des `#gone` | au plus deux par redémarrage, le sien et celui que termine son `arrive` (trois avec la règle NI2br), prouvée par redémarrage et non plus seulement en somme | §8.7.3 |
 | Preuves | modèle `NoSilentLoss` : propriétés `OneEpochPerOpen` et `Answered`, imputation de chaque `#gone` dans `RestartsBounded`, configuration symétrique `NoSilentLossSym`, six mutants (`WelcomeResets`, `WelcomeResetsBound`, `ResetBare`, `AnnounceOnSend`, `LostWelcomeNoRetry`, `AwaitNoCross`), trois témoins ; aucun vecteur (aucun octet propre) ; tests Vitest nommés (`docs/plans/drafts/ni2bw/tests.md`) | §8.7.9 |
+
+# Bloc PQ1d2c6 : l'appareil qui rejoint vérifie aussi l'hôte (2026-12-09, proposé)
+
+Décision de l'utilisatrice du 2026-12-07 (W104) : la vérification va dans les deux sens, contre un faux hôte du réseau
+local qui montrerait le même titre. Plan : [2026-12-09-pq1d2c6-mutual-words.md](../plans/2026-12-09-pq1d2c6-mutual-words.md).
+**Aucun octet du fil ne change** : `/inkwell/lobby/2.0.0` garde son identifiant ; un hôte sert la vérification sans le
+savoir. Changent ce que fait l'appareil qui rejoint avant d'écrire un Ask, et une étape de la vérification du Welcome.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Dans un Ask, rien ne prouvait l'hôte à l'appareil qui rejoint : un sosie du réseau local, répondant au Hello avec le titre et le nom de l'hôte, pouvait l'admettre dans un projet à lui ; seule la personne de l'hôte comparait des mots | AV-1 : avant d'écrire un Ask sur un flux, l'appareil qui rejoint compare les quatre mots de l'identité TLS et de la clé prouvée de **cette** connexion à ceux que sa personne a saisis ; différents, il n'écrit rien et la demande finit sans nouvel essai ; chaque essai IV-5 compare de nouveau | §8.2.3 (IV-5), §8.9.4, §8.9.6 |
+| Comparer à l'œil laisse passer une part des attaques (Tan 2017 : de 6 % à 72 % selon la présentation) | AV-2 : la personne qui rejoint **saisit** les mots de l'hôte et son appareil compare ; il ne montre jamais les mots d'une clé reçue ; règle normative « Saisie des mots » (quatre premières lettres, propriété de BIP-39) ; AV-4 : l'hôte montre ses propres mots pendant la fenêtre « visible » | §8.9.6 |
+| Un hôte dont les mots correspondent pouvait servir une liste qui lie son identité à une autre clé : le projet gardé n'était pas celui de l'appareil vérifié | étape 8 du §8.9.3 (Ask seulement) : l'hôte est admin de la liste reçue et `liée(liste, hôte)` est la clé dont les mots ont été vérifiés | §8.9.3 |
+| Le résiduel des quatre mots n'était chiffré pour aucun sens | 44 bits, 2^44 évaluations d'Argon2id contre un appareil visé, au moins une dizaine d'années-GPU H100 (borne du débit mémoire, estimation) ; une chaîne de session avec engagement (ZRTP, Bluetooth, Matrix) écartée : mots stables par appareil (W104) | §8.9.6 |
+| Preuves | modèle `AskMutual.tla` (`AskMutual`, `AskMutualHonest` ; mutants MA1-MA10, quatre témoins) ; vecteurs `fingerprint_entry`, `lobby_ask_check`, `lobby_welcome_v2` (étape 8), en brouillon jusqu'au code (`docs/plans/drafts/pq1d2c6/vectors.md`) | §8.9.8, §8.9.9, `tla/AskMutual.tla` |

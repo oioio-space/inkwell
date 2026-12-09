@@ -1553,9 +1553,9 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   départ** : Redeem 30 s, Ask `T_ask` + 30 s = 150 s, comptés depuis le **premier envoi** (la
   connexion avant le premier envoi n'est pas comptée). Chaque essai parti attend sa réponse
   jusqu'à **son propre délai**, de même valeur (30 s ou 150 s depuis son envoi), sauf échec de
-  transport. Un `Refused`, ou une réponse mal formée ou qui ne se vérifie pas (§8.9.3), finit la
-  demande sans nouvel essai. Quand plus aucun essai n'est possible, la personne voit « connexion
-  perdue ».
+  transport. Un `Refused`, une réponse mal formée ou qui ne se vérifie pas (§8.9.3), ou, pour un Ask, des mots de
+  l'hôte différents de ceux que la personne a saisis (AV-1, §8.9.6), finissent la demande sans nouvel essai. Quand
+  plus aucun essai n'est possible, la personne voit « connexion perdue ».
 - **IV-7 (fenêtre de celui qui rejoint).** L'appareil qui rejoint laisse l'hôte, qui lui est
   inconnu, se connecter jusqu'à la **fin de sa demande** (Welcome vérifié, refus, délai, ou
   annulation par la personne), jamais pendant une durée fixe comptée avant elle. Le délai d'un
@@ -3079,11 +3079,11 @@ Modèle : [tla/LinkEligibility.tla](tla/LinkEligibility.tla) (`StreamBound`, `Ho
 
 ### 8.9 `/inkwell/lobby/2.0.0` : salon hybride (*proposé*, bloc PQ1d2b, [ADR 0048], [ADR 0049])
 
-Le salon du §8.2 : la requête porte la clé ML-DSA-65 de l'appareil qui rejoint, que
-l'hôte inscrit dans l'Add qui l'admet ; l'hôte est authentifié par l'épingle du ticket v2 (§8.3) et la preuve de lien
-(§8.8) ; le Welcome porte la liste entière **en flux**, objet par objet, vérifié à mesure. Les règles IV-1 à IV-7 et IV-9
-du §8.2 valent telles quelles ; IV-8 devient un budget d'octets (§8.9.5). Modèle : [tla/Invitation.tla](tla/Invitation.tla)
-(§8.9.9).
+Le salon du §8.2 : la requête porte la clé ML-DSA-65 de l'appareil qui rejoint, que l'hôte inscrit dans l'Add qui
+l'admet ; l'hôte est authentifié par l'épingle du ticket v2 (§8.3) et la preuve de lien (§8.8), et dans un Ask, où il
+n'a pas de ticket, par la comparaison de ses quatre mots par la personne qui rejoint (AV-1 à AV-4, §8.9.6) ; le Welcome
+porte la liste entière **en flux**, objet par objet, vérifié à mesure. Les règles IV-1 à IV-7 et IV-9 du §8.2 valent
+telles quelles ; IV-8 devient un budget d'octets (§8.9.5). Modèle : [tla/Invitation.tla](tla/Invitation.tla) (§8.9.9).
 
 #### 8.9.1 Messages
 
@@ -3160,12 +3160,17 @@ L'appareil qui rejoint vérifie le Welcome **à mesure**, dans cet ordre (§1.3 
    admin, K-1, K-2, signature composite) ; une op refusée, ou déjà reçue (même empreinte), est un échec ;
 6. après la `n`-ième : `Σ len = total` et la fin du flux, sans octet de plus ;
 7. **sa propre clé** : `liée(liste reçue, sa clé Ed25519)` (§4.11.3) est sa clé ML-DSA-65, et son rôle au pli (§4.9)
-   n'est pas nul.
+   n'est pas nul ;
+8. **l'hôte vérifié** (Ask seulement, bloc PQ1d2c6, AV-3) : l'identité Ed25519 de l'hôte, celle que la poignée de main
+   TLS de la connexion qui porte le flux a authentifiée, a le rôle admin au pli de la liste reçue, et
+   `liée(liste reçue, hôte)` est la clé prouvée sur cette connexion, celle dont la personne a vérifié les mots (AV-1) :
+   le projet gardé est celui de l'appareil vérifié, et toute connexion ultérieure à l'hôte prouve cette même clé
+   (§8.8.10, attente du membre). Pour un Redeem, l'épingle du ticket tient ce rôle (§8.3) et l'étape ne s'applique pas.
 
-Seule une liste qui passe les sept étapes est gardée, d'un bloc (§14) ; avant, rien n'est écrit ni montré. Un échec des
-étapes 1 à 7 finit la demande sans nouvel essai (IV-5 : « une réponse qui ne se vérifie pas »), flux réinitialisé, et la
-personne voit « invitation non valable » ; un délai dépassé (§8.9.5), un flux réinitialisé ou une connexion perdue sont
-des échecs de **transport** (reprise IV-5).
+Seule une liste qui passe les sept étapes (huit pour un Ask) est gardée, d'un bloc (§14) ; avant, rien n'est écrit ni
+montré. Un échec des étapes 1 à 8 finit la demande sans nouvel essai (IV-5 : « une réponse qui ne se vérifie pas »),
+flux réinitialisé, et la personne voit « invitation non valable » ; un délai dépassé (§8.9.5), un flux réinitialisé ou
+une connexion perdue sont des échecs de **transport** (reprise IV-5).
 Vecteurs : `lobby2.json`, décodeur `lobby_welcome_v2` (§8.9.8), dont l'objet où l'arrêt a lieu.
 
 #### 8.9.4 Machines à états
@@ -3178,10 +3183,15 @@ rejoint :  connexion ──► preuve de l'hôte sous l'épingle (§8.3) ? non �
              └── oui ──► envoi ──► en-tête ──► objet 1 … objet n ──► fin ──► sa clé ? ──► liste gardée, fini
                                       │            └── échec §8.9.3 ──► fini, « invitation non valable »
                                       └── délai §8.9.5, flux perdu ──► reprise IV-5 (nouvelle connexion)
+rejoint (Ask), à chaque essai :  connexion ──► mots(identité TLS, clé prouvée) = mots saisis (AV-1) ?
+             ├── non ──► rien d'écrit, flux réinitialisé, fini sans reprise, « mots différents »
+             └── oui ──► envoi ──► (comme ci-dessus ; étape 8 du §8.9.3 comprise)
 ```
 
-Le flux Ask n'a pas de ticket, donc pas d'épingle : l'hôte est un inconnu pour l'appareil qui rejoint (§8.8.3, règle 3,
-dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
+Le flux Ask n'a pas de ticket, donc pas d'épingle : l'hôte n'a pas de clé attendue (§8.8.3, règle 3, dernier cas), et
+l'accord passe par la comparaison d'empreintes **dans les deux sens** du §8.9.6 : la personne qui rejoint saisit les
+quatre mots que l'écran de l'hôte montre, et son appareil les compare à ceux de la connexion avant d'écrire quoi que ce
+soit (AV-1) ; la personne de l'hôte compare ceux de l'appareil qui rejoint avant d'accepter.
 
 #### 8.9.5 Délais, budget et débit (IV-8, version 2)
 
@@ -3218,11 +3228,56 @@ dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
 - **Redeem** : l'épingle (§8.3) fait que la requête, son secret et sa clé ne vont qu'au détenteur de la clé épinglée, au
   bout de cette connexion (§8.8.3) ; un relais quantique ne peut ni lire la requête, ni y changer la clé
   (`NoMisbinding`, mutant « épingle non vérifiée »).
-- **Ask** : sans ticket, l'hôte n'est pas épinglé. La personne qui accepte compare des **empreintes v2** : l'hôte montre
-  celle de la demande, l'appareil qui rejoint la sienne, toutes deux calculées sur `SHA-256("inkwell/fingerprint/v2" ||
-  id [32] || key [1952])`, l'identité Ed25519 et la clé ML-DSA-65 **prouvée sur le lien** (côté hôte) ou détenue (côté
-  appareil) ; la mise en mots, ci-dessous, est normative. Une empreinte sur la seule identité laisserait un relais
-  changer la clé sans que personne ne le voie (`NoMisbinding`, mutant « clé échangée par un relais »).
+- **Ask** : sans ticket, l'hôte n'est pas épinglé. Les personnes comparent des **empreintes v2**, dans les deux sens,
+  chacune calculée sur `SHA-256("inkwell/fingerprint/v2" || id [32] || key [1952])`, l'identité Ed25519 et la clé
+  ML-DSA-65 **prouvée sur le lien** (chez l'appareil qui vérifie) ou détenue (chez celui qui montre les siennes) ; la
+  mise en mots, ci-dessous, est normative. Vers l'hôte : il montre celle de la demande, l'appareil qui rejoint la
+  sienne, et la personne de l'hôte n'accepte que si elles sont les mêmes. Vers l'appareil qui rejoint : l'hôte montre
+  la sienne, la personne qui rejoint la saisit, et son appareil la compare à celle du lien (AV-1 à AV-4, ci-dessous).
+  Une empreinte sur la seule identité laisserait un relais changer la clé sans que personne ne le voie (`NoMisbinding`,
+  mutant « clé échangée par un relais » ; `AskOnlyToHost`, mutant « mots sur l'identité seule »).
+- **Ask, dans les deux sens (normatif, bloc PQ1d2c6 ; décision de l'utilisatrice du 2026-12-07, W104).** Un appareil du
+  réseau local peut répondre au Hello avec le titre, le nom de la personne et le nom de machine de l'hôte (rien ne les
+  authentifie) ; sans vérification de l'hôte, il admettrait l'appareil qui rejoint dans un projet à lui, où la personne
+  écrirait en le croyant celui de l'hôte. Pour l'empêcher :
+  - **AV-1 (comparer avant d'écrire).** Sur chaque flux de salon qui porterait un Ask, **avant d'en écrire le premier
+    octet**, l'appareil qui rejoint calcule les quatre indices (`i_0 … i_3`, « Mise en mots ») de `id`, l'identité
+    Ed25519 que la poignée de main TLS de **cette** connexion a authentifiée, et de `clé(c)`, la clé ML-DSA-65 prouvée
+    sur **cette** connexion (§8.8.3, §8.8.10), et les compare à ceux de la saisie de sa personne (AV-2). Égaux : il
+    écrit l'Ask. Différents : il n'écrit rien, réinitialise le flux, et la demande finit **sans nouvel essai**
+    (IV-5 ; sa fenêtre IV-7 se ferme avec elle) ; la personne voit que les mots ne sont pas ceux de l'appareil joint et
+    que rien n'a été envoyé. Chaque essai d'IV-5 compare de nouveau, sur sa propre connexion. Les mots ne se calculent
+    jamais sur une clé lue dans un message (Hello, Welcome, carnet de pairs), ni sur celle d'une autre connexion, celle
+    du Hello comprise : les chaînes d'un Hello ne sont qu'une étiquette (§8.9.1), et une personne ne choisit entre deux
+    lignes semblables qu'à l'aide des mots. Ni le nom, ni la clé de l'appareil qui rejoint ne partent donc vers un
+    appareil dont les mots diffèrent (`AskOnlyToHost`, `MismatchWritesNothing`). Entre la comparaison et l'écriture, rien
+    ne peut changer ce qui a été comparé : ni l'identité ni la clé d'une connexion ne changent pendant sa vie (TLS 1.3
+    n'a pas de renégociation, [RFC 8446 §4.1.2], et la poignée de main libp2p lie l'identité au certificat présenté
+    [libp2p TLS] ; la clé prouvée est fixée une fois, à la fin de la preuve du lien, §8.8.3), et l'Ask s'écrit sur un
+    flux de **la connexion comparée**, jamais sur une autre connexion ouverte sous la même identité. La clé comparée se
+    lit donc une fois, sur la connexion du flux, à son ouverture ; une connexion fermée entre-temps fait échouer
+    l'écriture (IV-5).
+  - **AV-2 (les mots attendus viennent de la personne).** Les quatre mots attendus sont ceux que la personne lit sur
+    l'écran de l'hôte, ou qu'on lui lit, et qu'elle **saisit** ; l'appareil qui rejoint ne montre jamais les mots d'une
+    clé reçue de l'hôte, ni avant ni après la comparaison. La saisie se lit selon « Saisie des mots » ; une saisie
+    illisible ne connecte rien et n'envoie rien. Raison : comparer à l'œil puis confirmer laisse passer une part des
+    attaques, de 6 % à 72 % selon la présentation dans [Tan 2017], et la sélection parmi plusieurs propositions est la
+    pire ; la saisie fait comparer la machine et supprime cet échec ([Kainda 2009] ; [Tan 2017] §5.4). La liste anglaise
+    de BIP-39 se tape sur tout clavier (W105) et ses mots se reconnaissent à leurs quatre premières lettres.
+  - **AV-3 (le projet gardé est celui de l'hôte vérifié).** §8.9.3, étape 8 : la liste reçue lie l'identité de l'hôte à
+    la clé dont la personne a vérifié les mots (`KeptBindsCompared`).
+  - **AV-4 (l'hôte montre ses mots).** Pendant la fenêtre « visible », l'hôte montre ses propres quatre mots, ceux de
+    son identité Ed25519 et de la clé ML-DSA-65 qu'il prouve sur chaque lien (§8.8) ; ce sont les mots que la personne
+    qui rejoint saisit. L'appareil qui rejoint montre les siens dès que son Ask est parti, pour la comparaison de
+    l'hôte.
+- **Saisie des mots (normatif, bloc PQ1d2c6 ; vecteurs `fingerprint_entry`).** La saisie se découpe en mots aux points
+  de code qui ne sont ni des lettres (catégories Unicode `L*`) ni des chiffres décimaux (`Nd`) ; chaque mot passe en
+  minuscules ASCII (`A`–`Z` → `a`–`z`) ; un mot qui garde un chiffre ou une lettre hors de `a`–`z` rend la saisie
+  illisible. Un mot d'au moins quatre lettres désigne l'entrée de la liste anglaise dont les quatre premières lettres
+  sont les siennes (BIP-39 garantit qu'il y en a au plus une) ; un mot plus court désigne l'entrée qui lui est égale ;
+  un mot qui ne désigne aucune entrée rend la saisie illisible. Il faut exactement quatre mots ; ils donnent quatre
+  indices, comparés dans l'ordre à `i_0 … i_3`. Les lettres au-delà de la quatrième ne comptent pas : une faute de
+  frappe y est sans effet, et seule la comparaison des indices décide.
 - **Mise en mots (normatif, bloc PQ1d2c4a).** `d = SHA-256("inkwell/fingerprint/v2" || id [32] || key [1952])` ;
   `t = Argon2id(mot de passe d, sel "inkwell-fp-v2" (13 octets ASCII), t = 1, m = 65 536 Kio, p = 1, version 0x13,
   8 octets)` ([RFC 9106]) ; `v` = les 44 bits de poids fort de `t` lu en gros-boutiste ;
@@ -3244,8 +3299,15 @@ dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
 - **Résiduels** : (1) un relais quantique peut empêcher une arrivée (déni de service, comme toute coupure) mais ne la
   détourne pas ; (2) le ticket est au porteur (§8.3) : un adversaire qui en tient le texte rejoint comme un appareil à
   lui, sous l'identité qu'il montre, y compris celle d'un autre appareil qui n'est pas encore membre ; la protection
-  reste le canal du ticket (§8.4, PQ1e) ; (3) dans le flux Ask, la protection est la comparaison d'empreintes par une
-  personne : quatre mots, comme aujourd'hui pour l'identité seule.
+  reste le canal du ticket (§8.4, PQ1e) ; (3) dans le flux Ask, la protection est la comparaison d'empreintes par les
+  personnes, dans les deux sens : quatre mots, 44 bits. Un adversaire qui vise un appareil précis doit trouver une clé
+  ML-DSA-65 aux mêmes quatre mots que lui : 2^44 évaluations d'Argon2id en moyenne, au moins une dizaine
+  d'années-GPU H100 (borne du débit mémoire, calcul dans le plan de PQ1d2c6, non mesurée) ; une clé trouvée vaut,
+  contre toute arrivée vers cet appareil, jusqu'au changement de sa clé. Une chaîne de session avec engagement préalable (ZRTP, [RFC 6189] §4.4.1.1 ; comparaison
+  numérique de Bluetooth ; SAS de Matrix) ne lui laisserait qu'un essai par arrivée, au prix d'un message de plus et de
+  mots qui changent à chaque arrivée : écartée, les quatre mots restent ceux de l'appareil (§8.9.6, W104) ; (4) la
+  vérification vaut ce que vaut le chemin des mots : une personne qui saisit des mots que lui dicte un autre que l'hôte,
+  sans les lire sur son écran, n'est pas protégée.
 - **Confidentialité** : la clé ML-DSA-65 est publique (§4.11.6) ; la requête ne passe que par un lien chiffré (§1.4.3)
   et, pour un Redeem, authentifié en post-quantique de bout en bout. Hello révèle à tout appareil du réseau local le
   nom de la machine, le titre du projet et le nom choisi par la personne, **seulement** pendant la fenêtre « visible »
@@ -3256,14 +3318,16 @@ dernier cas) et l'accord passe par la comparaison d'empreintes du §8.9.6.
 
 #### 8.9.7 Compatibilité
 
-Identifiant `/inkwell/lobby/2.0.0`, négocié par multistream-select (§1.4.3) ; c'est le seul identifiant de salon. Un nœud
-ne sert que lui et n'émet que des tickets v2 ; tout autre identifiant reçoit `na`, sans capacité ni repli (aucune version
-publiée ne se synchronise, §4.11.7). Le Hello à trois chaînes et la raison `6 NoAnswer` amendent `2.0.0` sur place
-(bloc PQ1d2c4c, [CHANGES.md](CHANGES.md)) : aucune version publiée ne servait le salon ; un appareil du brouillon
-précédent lit ces réponses comme mal formées, et n'est pas pris en charge. Un hôte qui répond `na` à `2.0.0` est un hôte d'une version antérieure :
-l'appareil qui rejoint le dit (« l'hôte doit mettre inkwell à jour ») et ne réessaie pas. Sans ticket (Hello, Ask), il
-n'offre que `2.0.0` à multistream-select : un adversaire qui se fait passer pour l'hôte et répond `na` n'obtient aucun
-autre salon à qui parler.
+Identifiant `/inkwell/lobby/2.0.0`, négocié par multistream-select (§1.4.3) ; c'est le seul identifiant de salon. Un
+nœud ne sert que lui et n'émet que des tickets v2 ; tout autre identifiant reçoit `na`, sans capacité ni repli (aucune
+version publiée ne se synchronise, §4.11.7). La vérification de l'hôte par l'appareil qui rejoint (AV-1 à AV-4, étape 8
+du §8.9.3, bloc PQ1d2c6) ne change aucun octet du fil : un hôte la sert sans le savoir, et `2.0.0` garde son
+identifiant. Le Hello à trois chaînes et la raison `6 NoAnswer` amendent `2.0.0` sur place (bloc PQ1d2c4c,
+[CHANGES.md](CHANGES.md)) : aucune version publiée ne servait le salon ; un appareil du brouillon précédent lit ces
+réponses comme mal formées, et n'est pas pris en charge. Un hôte qui répond `na` à `2.0.0` est un hôte d'une version
+antérieure : l'appareil qui rejoint le dit (« l'hôte doit mettre inkwell à jour ») et ne réessaie pas. Sans ticket
+(Hello, Ask), il n'offre que `2.0.0` à multistream-select : un adversaire qui se fait passer pour l'hôte et répond `na`
+n'obtient aucun autre salon à qui parler.
 
 #### 8.9.8 Conformité
 
@@ -3276,14 +3340,18 @@ autre salon à qui parler.
   `bound_key_hex` (pour un membre : sa clé liée ; absent sinon) ; `expect` : `result` `serve` (et `kind`,
   `key_sha256`, la clé que l'Add portera), `reset` (§8.9.2) ou `malformed` (§8.9.1).
 - `lobby_welcome_v2` : entrée le flux entier (en-tête et objets) ; `context` : `project_hex` (vide pour un Ask),
-  `own_public_hex` et `own_key_hex` (identité Ed25519 et clé ML-DSA-65 de celui qui rejoint) ; `expect` : `result`
-  `joined` (et `ops`, `project_id_hex`) ou `stop` (et `at` : `header`, ou l'indice à partir de 0 de l'objet où la
-  vérification s'arrête, ou `end` pour l'étape 6 ou 7 ; `step` : le numéro de l'étape du §8.9.3). Dans ces cas, la
+  `own_public_hex` et `own_key_hex` (identité Ed25519 et clé ML-DSA-65 de celui qui rejoint), et pour un Ask
+  `host_hex` et `host_key_hex` (l'identité TLS et la clé prouvée de la connexion, étape 8, bloc PQ1d2c6) ; `expect` :
+  `result` `joined` (et `ops`, `project_id_hex`) ou `stop` (et `at` : `header`, ou l'indice à partir de 0 de l'objet où
+  la vérification s'arrête, ou `end` pour l'étape 6, 7 ou 8 ; `step` : le numéro de l'étape du §8.9.3). Dans ces cas, la
   liste est une seule chaîne d'admins : le pli du §4.9 s'y réduit à appliquer les ops dans l'ordre.
 - `lobby_welcome_timing` : `context` : `total`, `elapsed_ms` (depuis l'en-tête), `idle_ms` (depuis le dernier objet
   entier) ; `expect.cut`.
 - `lobby_welcome_budget` : `events`, un script par appareil membre : `request` (`at_ms`, `total`, `admission` ;
   attendu : `serve` ou `reset`) et `end` (`at_ms`, `written` : octets écrits quand le flux finit).
+- `lobby_ask_check` (bloc PQ1d2c6, AV-1, AV-2) : `context` : `host_hex` (l'identité TLS de la connexion),
+  `proven_key_hex` (la clé ML-DSA-65 prouvée sur cette connexion), `entry` (la saisie, en UTF-8) ; `expect.result`
+  `send`, ou `stop` et `why` : `entry-illegible` (la saisie ne se lit pas) ou `words-differ`.
 - `lobby_reply_v2` (bloc PQ1d2c4c) : entrée une réponse Hello ou Refused (§8.9.1) ; `verdict` accept (bien formée) ou
   reject (mal formée) ; `expect` : `kind` `hello` (et `machine`, `title`, `name` tels que sur le fil, `shown` : le texte
   montré, `name` nettoyé ou, s'il est vide, `machine` nettoyé) ou `refused` (et `reason`).
@@ -3297,8 +3365,12 @@ Décodeurs de la mise en mots du §8.9.6 :
 - `fingerprint_indices` : entrée les 8 octets de `t` ; `expect.indices` : la fenêtre de 44 bits et l'ordre des mots.
 - `fingerprint_wordlist` : `context.lang` (`en`) ; `expect` : `sha256_hex` du fichier, `count`, `samples` (indice →
   mot).
+- `fingerprint_entry` (bloc PQ1d2c6, « Saisie des mots ») : `context.entry`, la saisie en UTF-8 ; `verdict` accept
+  (et `expect.indices`) ou reject (et `expect.why` : `not-a-z`, un mot qui garde un chiffre ou une lettre hors de
+  `a`–`z` ; `not-a-word`, un mot qui ne désigne aucune entrée ; `count`, un autre nombre de mots que quatre).
 
-Les décodeurs de la requête, de la réponse (Hello, Refused), du ticket v2 et du flux de Welcome sont fuzzés, les entrées de ces vecteurs comprises dans
+Les décodeurs de la requête, de la réponse (Hello, Refused), du ticket v2 et du flux de Welcome, et la lecture d'une
+saisie de mots, sont fuzzés, les entrées de ces vecteurs comprises dans
 leur corpus de départ ; la porte du bloc passe ces vecteurs en `enforce`.
 
 #### 8.9.9 Modèle
@@ -3311,6 +3383,16 @@ face à un hôte byzantin. Mutants (`scripts/tla-check.sh`, chacun pris) : épin
 identité (la clé échangée par un relais) ; Add pris de la requête sans le lien ; lecture au-delà d'une op refusée ; clé
 propre non vérifiée ; pas de délai par objet. Le modèle a fait réécrire §8.9.2 (réinitialisation au lieu d'`Invalid`,
 lien d'un membre sous sa clé liée) : README de `tla/`, « Post-quantum lobby ».
+
+[tla/AskMutual.tla](tla/AskMutual.tla) (bloc PQ1d2c6), configurations `AskMutual.cfg` (un sosie du réseau local, un
+adversaire quantique qui répond sous l'identité de l'hôte, fautes de frappe, hôte vérifié qui lierait une autre clé) et
+`AskMutualHonest.cfg` : `AskOnlyToHost` (l'Ask ne part que vers l'hôte dont la personne a saisi les mots),
+`MismatchWritesNothing`, `KeptFromHost`, `KeptBindsCompared` (étape 8), `HostAdmitsJoinerOnly`, `MutualAdmission` (une
+liste gardée suppose les deux comparaisons), `JoinEnds`, `HonestJoins`. Mutants (`scripts/tla-check.sh`, chacun
+pris) : pas de comparaison ; mots d'une clé qu'un message prétend ; mots de la connexion du Hello ; différence qui
+n'arrête pas ; premier essai seul comparé ; étape 8 absente ; mots sur l'identité seule ; hôte qui accepte sans
+comparer ; Ask écrit avant la comparaison ; Ask écrit sur une autre connexion que celle comparée (pris par
+`AskOnlyToHost`). L'étape 8 du modèle compare à la clé dont la personne a vérifié les mots (`KeptBindsCompared`).
 
 [tla/AskReason.tla](tla/AskReason.tla) (bloc PQ1d2c4c), configurations `AskReason.cfg` et `AskReasonEvict.cfg` (mémoire
 d'un seul appareil) : `ReasonIsCause` (la raison d'un Refused est celle de la cause chez l'hôte, et celle que lit
@@ -4282,6 +4364,11 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [RFC 10024]: https://www.rfc-editor.org/rfc/rfc10024.html
 [RFC 10073]: https://www.rfc-editor.org/rfc/rfc10073.html
 [RFC 9106]: https://www.rfc-editor.org/rfc/rfc9106.html
+[RFC 6189]: https://www.rfc-editor.org/rfc/rfc6189.html
+[Tan 2017]: https://users.ece.cmu.edu/~lbauer/papers/2017/chi2017-fingerprints-author.pdf
+[Kainda 2009]: https://cups.cs.cmu.edu/soups/2009/proceedings/a11-kainda.pdf
+[RFC 8446 §4.1.2]: https://www.rfc-editor.org/rfc/rfc8446#section-4.1.2
+[libp2p TLS]: https://github.com/libp2p/specs/blob/master/tls/tls.md
 [RFC 8446 §7.5]: https://www.rfc-editor.org/rfc/rfc8446#section-7.5
 [RFC 9266]: https://www.rfc-editor.org/rfc/rfc9266
 [RFC 10073 §3.1, §9.3]: https://www.rfc-editor.org/rfc/rfc10073.html#section-9.3

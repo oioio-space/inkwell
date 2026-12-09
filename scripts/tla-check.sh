@@ -3,7 +3,7 @@
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
 # ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode,
-# LinkEligibility, AskReason).
+# LinkEligibility, AskReason, AskMutual).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -108,7 +108,7 @@ run() {
     # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
     case "$name" in
       RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*|NI2a*|NI2b*|NoSilentLoss*) assigned=1/3 ;;
-      SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|AskReason*|FileDocs*) assigned=2/3 ;;
+      SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|AskReason*|AskMutual*|FileDocs*) assigned=2/3 ;;
       SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
       *) die "no shard assigned to '$name'" ;;
     esac
@@ -753,6 +753,33 @@ WitnessReplayDeclined NoReplayDeclined
 WitnessAskAfterWindow NoAskAfterWindow
 WitnessEvict NoEvict
 WitnessAskAfterEvict NoAskAfterEvict
+MUTANTS
+
+# AskMutual (README "AskMutual", block PQ1d2c6, spec §8.9.6 AV-1 to AV-4, §8.9.3 step 8): the joiner of an Ask writes
+# its request only on a connection whose identity and proven key have the four words the person entered from the
+# host's screen; a mismatch writes nothing; every attempt compares on its own connection; the kept list binds the host
+# to the key compared; the host's person admits only on the joiner's words. AskMutual: every adversary (a look-alike,
+# a quantum forger), typos, a host that binds another key; AskMutualHonest: the honest join ends kept.
+run AskMutual AskMutual.cfg AskMutual sound
+run AskMutualHonest AskMutualHonest.cfg AskMutual sound
+# AskMutual mutants (MA1-MA10) and witnesses: each caught by the property its README row names.
+while read -r m prop; do
+  run "AskMutual$m" "mutants/AskMutual$m.cfg" mutants/AskMutualMutants mutant "$prop"
+done <<'MUTANTS'
+NoCheck AskOnlyToHost
+ClaimedKey AskOnlyToHost
+HelloWords AskOnlyToHost
+NoStop MismatchWritesNothing
+NoRecheck AskOnlyToHost
+NoStep8 KeptBindsCompared
+IdOnly AskOnlyToHost
+HostNoCompare HostAdmitsJoinerOnly
+WriteFirst AskOnlyToHost
+WriteOther AskOnlyToHost
+WitnessImpostor NoImpostorReached
+WitnessRetryForger NoRetryOnForger
+WitnessStep8 NoStep8Stop
+WitnessTypo NoTypoStop
 MUTANTS
 
 # AdmissionHold mutants and witnesses (README "AdmissionHold", block E2E3b): each caught by the property named.
