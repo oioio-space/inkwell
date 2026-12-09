@@ -1,0 +1,401 @@
+# NI2bw supersedes gates/NI2br.toml on the owner's word (2026-12-08): one epoch per connection. NI2br's `tla`, `spec`,
+# `ts-named` and `ts-mutants` criteria pin the rule this block replaces (a `welcome` from an announced peer ends the
+# epoch) and go red if rerun after it, as NI2b's did after NI2br; the plan's « Gates » section lists each pin.
+# Frozen acceptance for NI2bw « one epoch per connection: a welcome ends no epoch », rule §9.3 (epochs), bound of
+# §8.7.3, model §8.7.9. Found by the NI2br push (fe:check under load): two peers that connect at once each live a
+# second epoch (the welcome that answers our own arrive ends the epoch the crossing arrive began) and a `repo.find` in
+# flight then ends « Document ... is unavailable ». The fix:
+# - a `welcome` never ends an epoch (it announces the peer if it is not yet announced, admission reset unchanged);
+# - a retried arrive (accepted late by #schedulePending) whose acceptance dropped held messages is not answered by a
+#   welcome: the side that dropped restarts its own session (#restart: #gone, peer unannounced, its own arrive), the
+#   peer ends its epoch on that arrive, answers welcome and sends again (P-18, rule L of §5.5);
+# - a peer is not announced when our own arrive is sent, and is announced on the peer's arrive even while ours is
+#   unanswered (waiting for the welcome is not live: model mutant AwaitNoCross); an own restart sends a new arrive while
+#   the previous one is unanswered (a lost welcome: mutant LostWelcomeNoRetry);
+# - every arrive leaves a side whose epoch has ended: the end of a cooldown (#scheduleReset) sends no arrive when the
+#   peer is announced again (review round 1: the symmetric model NoSilentLossSym, mutant ResetBare).
+# Standard tier, complete where it touches peer state (the model with mutants). No wire change: no vector, no Go
+# change, `/inkwell/sync/2.0.0` stays; the netsim criterion is an environment check of the arrival scenarios, not a
+# proof of the rule (PC1b).
+# Plan: docs/plans/2026-12-08-ni2bw-one-epoch.md. Named tests: docs/plans/drafts/ni2bw/tests.md. Model:
+# docs/protocol/tla/NoSilentLoss.tla (README « NoSilentLoss »). Timings and red run: docs/plans/drafts/ni2bw/gate-timings.md.
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class):
+# - event orders across both ends (crossing, late arrive, lost welcome, restart rounds, a cooldown's end): TLA+
+#   NoSilentLoss, 3 sound runs (one symmetric, both peers write and hold), 17 mutants (six new) and 6 witnesses (three
+#   new); the effect on a find in flight: SimNet, real automerge-repo 2.5.6, Vitest fake timers, no real-time wait;
+# - the rules of the handshake: the scripted adapter (one adapter, frames driven by hand); each rule has its mutant as a
+#   withMutant case of the test that proves it (frontend/src/mutant.ts, the test passing is the kill);
+# - the product no longer needs the waits that hid the defect: the 14 `net.settle()` of the tests are gone (12 tagged
+#   NI2bw, 2 on the same cause), each pinned by its place, while the same tests pass: that is the proof, not a smaller test.
+# Every named Vitest title must be `passed` exactly once, in its file; a title absent or skipped is a failure.
+#
+# Red today, for the right reasons: docs/plans/drafts/ni2bw/gate-timings.md « Red run » (the tests, the withMutant
+# cases and the removal of the waits are absent; the step-1 spec and model already pass).
+#
+# Caps (rule G-1), measured on f76b840 plus the step-1 files and review round 1 (drafts/ni2bw/gate-timings.md): lint 60 +
+# pregate 90 + spec 20 + tla (1000 + 10; 671 s measured for the 26 runs on 8 workers, NoSilentLossSym 433 s of it) +
+# ts-named 90 + no-settle 20 + ts-mutants (60 + 20) + regression (90 + 45 + 120) + netsim 900 = 2525 s = 42.1 min =
+# gate.py's own sum, below the 45 min of max_minutes.
+raw_results = ["gates/NI2bw/*", "docs/plans/2026-12-08-ni2bw-one-epoch.md", "docs/plans/drafts/ni2bw/*",
+               "docs/autonomous-decisions.md", "gates/guard-overrides.json"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, catalogues, inventory, arch, deadcode, shell, yaml, actions, base guard).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The specification says what the block decided (whitespace-normalised, so a reflow is no failure): §9.3 one epoch per
+# connection, a welcome ends none, the dropper restarts its own session, no wait for the welcome, a new arrive while one
+# is unanswered; §8.7.3 at most two #gone per restart; §8.7.9 the model's properties and counts; CHANGES.md and the
+# tla README carry the block. NI2br's sentences it replaces are gone; the wire is unchanged (ids at 2.0.0, no Go or
+# vector change of the protocol module for this block).
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+norm = lambda s: re.sub(r"\s+", " ", s)
+spec = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+bad = []
+for s in ("Époques (règle P-18, §8.7.3, blocs NI2br et NI2bw). Une époque par connexion : seul un `arrive` termine l'époque",
+          "Un `welcome` accepté ne termine **jamais** d'époque : il annonce le pair s'il ne l'est pas encore",
+          "propriété `OneEpochPerOpen`, mutants `WelcomeResets` et `AnnounceOnSend`",
+          "Le pair n'est pas annoncé à l'envoi de son propre `arrive`",
+          "ce côté ne répond pas `welcome` : il DOIT redémarrer sa propre session avec ce pair",
+          "mutant `WelcomeIgnored`",
+          "Une acceptation dans l'ordre n'en a jamais besoin",
+          "(aucun ping-pong : au plus deux `#gone` par redémarrage, le sien et celui que termine son `arrive`, aucun n'étant dû à un `welcome`",
+          "si la file d'attente de ce pair n'était pas vide au moment de l'acceptation, avant sa remise à zéro",
+          "Un `arrive` n'est jamais la réponse à une poignée de main : celui du côté qui a jeté est son propre redémarrage (P-18)",
+          "tout `arrive` part d'un côté dont l'époque avec ce pair est terminée (pair non annoncé)",
+          "À la fin de cette pause, le côté n'envoie **pas** d'`arrive` si le pair est de nouveau annoncé",
+          "configuration symétrique `NoSilentLossSym`, mutant `ResetBare`", "mutant `WelcomeResetsBound`",
+          "Un pair n'attend pas le `welcome` de son propre `arrive` pour annoncer l'autre",
+          "mutant `AwaitNoCross`",
+          "nouvel `arrive` même si le précédent reste sans réponse (propriété `Answered`, mutant `LostWelcomeNoRetry`)",
+          "chacun au plus deux `#gone`, le sien et celui que termine son `arrive` (§9.3, bloc NI2bw ; trois avant lui ; propriété `RestartsBounded`)",
+          "s'y ajoute au plus un redémarrage tardif par `arrive` gardé",
+          "`OneEpochPerOpen` et `Answered` (§9.3)", "dix-sept mutants", "six témoins",
+          "la relance DOIT se réarmer tant qu'il est gardé", "horloge monotone (`performance.now`)"):
+    if s not in spec:
+        bad.append(f"spec lacks {s!r}")
+for s in ("un `welcome` accepté d'un pair annoncé termine aussi l'époque, sans réponse",
+          "au plus trois `#gone` par redémarrage", "chacun au plus trois `#gone` (§9.3)",
+          "RESTART", "0x494B0002 comme", "sync/3.0.0"):
+    if s in spec:
+        bad.append(f"spec still has {s!r}")
+changes = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+for s in ("# Bloc NI2bw :", "# Bloc NI2br :"):
+    if s not in changes:
+        bad.append(f"CHANGES.md has no {s!r} entry")
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+for s in ("OneEpochPerOpen", "Answered", "WelcomeResets", "AnnounceOnSend", "LostWelcomeNoRetry", "AwaitNoCross",
+          "WitnessCross", "WitnessLateArrive", "NoSilentLossSym", "WelcomeResetsBound", "ResetBare", "WitnessLateBoth"):
+    if s not in readme:
+        bad.append(f"tla/README.md does not name {s}")
+if not re.search(r'^const ProtocolID = "/inkwell/sync/2\.0\.0"$', pathlib.Path("protocol/syncack/syncack.go").read_text(), re.M):
+    bad.append("syncack.ProtocolID is not /inkwell/sync/2.0.0")
+if "/inkwell/sync/2.0.0" not in pathlib.Path("internal/transport/p2p/node.go").read_text():
+    bad.append("p2p.ProtocolSync is not /inkwell/sync/2.0.0")
+sys.exit(f"NI2bw spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The NoSilentLoss family, without the verdict cache. The verdict lines must be exactly the 26 listed (each present, none
+# twice, no other ✓ or ✗ line), so that a selector matching nothing, or a run added or lost, is never a green:
+#   NoSilentLoss (sound; checks OneEpochPerOpen and Answered besides NoSilentLoss), NoSilentLossSym (sound; both peers
+#   write and hold, review round 1) and NoSilentLossRearm (the code's retry re-armed, sound); 17 mutants, each detected by
+#   the property named (the six new: WelcomeResets and AnnounceOnSend -> OneEpochPerOpen, WelcomeResetsBound ->
+#   RestartsBounded, ResetBare -> NoSilentLoss on the symmetric constants, LostWelcomeNoRetry -> Answered, AwaitNoCross ->
+#   NoSilentLoss); 6 witnesses (the three new: WitnessCross -> NoCross, a simultaneous open happens; WitnessLateArrive ->
+#   NoLateArrive, the late path is reached; WitnessLateBoth -> NoLateBoth, late restarts on both sides in one run).
+# The sound model's rule operators keep the decided values, and both sound cfgs check every property.
+# NI2br's NI2b* runs (InboundLifecycleAck, PeerUpAck, CloseScope) are not touched by this block and stay in `mise run formal`.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/NI2bw
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^NoSilentLoss' INKWELL_TLA_WORKERS=8 timeout -k 10 1000 ./scripts/heavy.sh ./scripts/tla-check.sh 2>&1 | tee gates/NI2bw/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, re, sys
+log = pathlib.Path("gates/NI2bw/tla.log").read_text()
+want = ["✓ NoSilentLoss: no error (exhaustive, liveness checked)",
+        "✓ NoSilentLossSym: no error (exhaustive, liveness checked)",
+        "✓ NoSilentLossRearm: no error (exhaustive, liveness checked)"]
+for m, p in (("NoGoneOnArrive", "NoSilentLoss"), ("NoGoneOnArriveSender", "LossRestartsSender"),
+             ("TailNoRestart", "NoSilentLoss"), ("DropNoRestart", "NoSilentLoss"), ("RetryForgotten", "NoSilentLoss"),
+             ("RetryEarly", "NoSilentLoss"), ("RetrySpins", "Quiesces"), ("ArriveAnswersArrive", "NoPingPong"),
+             ("ArriveAnswersArriveBound", "RestartsBounded"), ("RestartVisible", "RestartsBounded"),
+             ("WelcomeIgnored", "NoSilentLoss"), ("WelcomeResets", "OneEpochPerOpen"),
+             ("WelcomeResetsBound", "RestartsBounded"), ("ResetBare", "NoSilentLoss"),
+             ("AnnounceOnSend", "OneEpochPerOpen"), ("LostWelcomeNoRetry", "Answered"), ("AwaitNoCross", "NoSilentLoss"),
+             ("WitnessTail", "NoTailRepaired"), ("WitnessRetry", "NoRetryAccepted"),
+             ("WitnessSharedSlot", "NoSharedSlot"), ("WitnessCross", "NoCross"), ("WitnessLateArrive", "NoLateArrive"),
+             ("WitnessLateBoth", "NoLateBoth")):
+    want.append(f"✓ NoSilentLoss{m}: violation detected ({p})")
+got = [l for l in log.splitlines() if l.startswith(("✓ ", "✗ "))]
+bad = [] if len(want) == 26 else [f"{len(want)} verdicts listed, want 26"]
+bad += [f"missing {w!r}" for w in want if w not in got]
+bad += [f"{got.count(w)} times {w!r}" for w in want if got.count(w) > 1]
+bad += [f"unexpected {l!r}" for l in got if l not in want]
+tla = pathlib.Path("docs/protocol/tla")
+nsl = (tla / "NoSilentLoss.tla").read_text()
+for line in ("GoneOnArrive == TRUE", "SenderSeesLost == TRUE", "ReceiverSeesAbrupt == TRUE", "DropRestarts == TRUE",
+             "StorePending == TRUE", "RetryEarly == FALSE", 'Answer == "welcome"', "RestartVisible == FALSE",
+             "WelcomeRestarts == FALSE", 'RetryRearm == "kept"', 'LateAnswer == "restart"', 'AwaitMode == "none"',
+             "SupersedeKept == FALSE", "AnnounceOnSend == FALSE", "RearriveWhileAwaiting == TRUE",
+             "ResetSkipsAnnounced == TRUE"):
+    if not re.search("^" + re.escape(line) + "$", nsl, re.M):
+        bad.append(f"NoSilentLoss.tla lost the rule line « {line} »")
+for name, consts in (("NoSilentLoss.cfg", ('Writers = {"X"}', 'Holders = {"Y"}')),
+                     ("NoSilentLossSym.cfg", ('Writers = {"X", "Y"}', 'Holders = {"X", "Y"}'))):
+    cfg = (tla / name).read_text()
+    for prop in ("TypeOK", "NoSilentLoss", "RestartsBounded", "NoPingPong", "OneEpochPerOpen", "Quiesces",
+                 "LossRestartsSender", "Answered"):
+        if not re.search(r"^\s*(PROPERT(Y|IES)|INVARIANTS?)?\s*" + prop + r"\s*$", cfg, re.M):
+            bad.append(f"{name} does not check {prop}")
+    bad += [f"{name} lacks « {c} »" for c in consts if not re.search(r"^\s*" + re.escape(c) + r"\s*$", cfg, re.M)]
+sys.exit(f"NI2bw tla: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named Vitest tests, from one JSON report of the whole frontend/src/net directory: each title `passed` exactly once, in
+# its file, and no test of the directory failed (the real adapters on SimNet, pinned Automerge 3.5.0 and automerge-repo 2.5.6).
+#   frontend/src/net/one-epoch.test.ts (new; T1-T9 of drafts/ni2bw/tests.md; SimNet with fake timers for T1 and T2, the
+#   scripted adapter for the others; no real-time wait):
+#     T1 two devices that connect at once each announce the other once and end no epoch (events exactly ["up:Y"], ["up:X"])
+#     T2 a find started at the crossing resolves (no « unavailable »)
+#     T3 a welcome from an announced peer ends no epoch and is never answered
+#     T3b a peer is not announced when our own arrive is sent
+#     T4 a retried arrive whose acceptance dropped held messages restarts the dropper's session, and the dropped change is resent
+#     T5 a retried arrive that dropped nothing is answered by a welcome
+#     T6 an arrive read in order is answered by a welcome even when it drops held messages
+#     T7 a device whose own arrive is unanswered announces the peer on the peer's arrive
+#     T8 an own restart sends a new arrive while the previous one is unanswered
+#     T9 the late restart's arrive is answered by one welcome, and nothing answers that welcome
+#     T10 the end of a cooldown sends no arrive when the peer is announced again (review round 1, model ResetBare)
+#   Superseded and rewritten (the rule changed, no assertion weakened): receiver-restart.test.ts's no-ping-pong test no
+#   longer expects `down, up` after a welcome; its late-welcome test is T4 (old title gone); the two
+#   WailsNetworkAdapter.test.ts tests that waited for the crossed arrives' extra epoch assert the exact events without a wait.
+#   Kept as they are: the five other titles of the NI2br gate (receiver-restart.test.ts, restart-resends.test.ts).
+id = "ts-named"
+command = '''set -eu
+mkdir -p .task/ni2bw
+rm -f .task/ni2bw/vitest.json
+cd frontend
+rc=0
+timeout -k 10 90 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/net --reporter=json --outputFile=../.task/ni2bw/vitest.json || rc=$?
+cd ..
+python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+OE, RR, BARE, WAN = (f"frontend/src/net/{n}.test.ts" for n in ("one-epoch", "receiver-restart", "restart-resends", "WailsNetworkAdapter"))
+need = {
+    "NI2bw: two devices that connect at once each announce the other once and end no epoch (§9.3)": OE,
+    "NI2bw: a find started at the crossing resolves (§9.3)": OE,
+    "NI2bw: a welcome from an announced peer ends no epoch and is never answered (§9.3)": OE,
+    "NI2bw: a peer is not announced when our own arrive is sent (§9.3)": OE,
+    "NI2bw: a retried arrive whose acceptance dropped held messages restarts the dropper's session, and the dropped change is resent (§9.3, P-18)": OE,
+    "NI2bw: a retried arrive that dropped nothing is answered by a welcome (no extra epoch, §9.3)": OE,
+    "NI2bw: an arrive read in order is answered by a welcome even when it drops held messages (§9.3)": OE,
+    "NI2bw: a device whose own arrive is unanswered announces the peer on the peer's arrive (§9.3)": OE,
+    "NI2bw: an own restart sends a new arrive while the previous one is unanswered (a lost welcome, §9.3)": OE,
+    "NI2bw: the late restart's arrive is answered by one welcome, and nothing answers that welcome (no ping-pong, §9.3)": OE,
+    "NI2bw: the end of a cooldown sends no arrive when the peer is announced again (§9.3)": OE,
+    "a receiver-only restart makes the sender resend through the real adapters (P-18)": RR,
+    "witness: the receiver's arrive lost, the sender resends nothing (the handshake is load-bearing)": RR,
+    "a welcome is never answered and an arrive never answered by an arrive (no ping-pong, §9.3)": RR,
+    "a kept arrive is retried until accepted, even when no token is back when the timer fires (§9.3)": RR,
+    "the arrive budget runs on a monotonic clock: a wall clock stepped back an hour does not delay the retry (§9.3)": RR,
+    "bare automerge-repo: a sender restart resends the dropped changes": BARE,
+    "bare automerge-repo: a receiver-only restart resends nothing (the protocol's arrive is what restarts the sender)": BARE,
+    "announces a peer only after the repo handshake": WAN,
+    "emits peer-disconnected on PeerDown and re-handshakes on reconnect": WAN,
+}
+gone = ["a late welcome from an announced peer restarts the session: the held change a retried arrive dropped is resent (§9.3)"]
+report = pathlib.Path(".task/ni2bw/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+rows = [(f["name"], a["title"], a["status"]) for f in r["testResults"] for a in f["assertionResults"]]
+bad = {}
+for n, file in need.items():
+    st = [s for name, t, s in rows if t == n and name.endswith(file)]
+    if st != ["passed"] or sum(t == n for _, t, _ in rows) != 1:
+        bad[n] = st or "absent"
+bad.update({n: "still present" for n in gone if any(t == n for _, t, _ in rows)})
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] == "failed"]
+# A rewritten assertion is checked in the source (a test that kept its title would otherwise pass unchanged):
+def block(path, title):
+    src = pathlib.Path(path).read_text()
+    i = src.find(title)
+    j = src.find('\n  it("', i + 1) if i >= 0 else -1
+    return "" if i < 0 else src[i:(j if j > 0 else len(src))]
+rr = block(RR, "a welcome is never answered and an arrive never answered by an arrive (no ping-pong, §9.3)")
+if not rr or re.search(r'"up:peer",\s*"down:peer",\s*"up:peer"', rr):
+    bad["receiver-restart no-ping-pong"] = "a welcome from an announced peer must leave the events unchanged (no down, up)"
+w1 = block(WAN, "announces a peer only after the repo handshake")
+if not w1 or "new Set(" in w1 or not re.search(r'expect\(seen\)\.toEqual\(\["b"\]\)', w1.split("net.link", 1)[-1]):
+    bad["WailsNetworkAdapter announces"] = "the last assertion must be the exact toEqual([\"b\"]), no Set"
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"NI2bw ts-named: exit {sys.argv[1]}, titles {bad}, failed {failed[:20]}")
+PY'''
+
+[[criteria]]
+# Proof the product no longer needs the waits that hid the defect, pinned by place (review round 1): the 12
+# `net.settle()` tagged NI2bw (« ...; NI2bw) » on the same line) and the 2 untagged ones of WailsNetworkAdapter.test.ts
+# (« announces a peer only after the repo handshake », « re-handshakes on reconnect »; lines 90 and 103 on f76b840) are
+# gone: each is named by the line before it and the statement after it on f76b840, which must now follow within three
+# lines with no wait between them (an added assertion is allowed, a moved or renamed wait is not); the 4 settles that
+# wait for something else (a convergence, a delivery after a change: WailsNetworkAdapter.test.ts :108,
+# enforcement.test.ts :261 and :549, obs.test.ts :91) stay in place between the same two lines, and the per-file counts
+# are exactly those. The tests that lost their wait are named in ts-named and in `regression`.
+id = "no-settle"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("frontend/src")
+def code(name):
+    return [l.strip() for l in (src / name).read_text().splitlines() if l.strip() and not l.strip().startswith("//")]
+WAIT = re.compile(r"settle\(|setTimeout\(|sleep\(|advanceTimers|until\(|new Promise|waitFor")
+WAN, ENF, OBS = "net/WailsNetworkAdapter.test.ts", "net/enforcement.test.ts", "obs/obs.test.ts"
+CREATE = 'const ha = a.repo.create<Doc>({ text: "" });'
+# The 14 waits that go (f76b840 line), each by the line before it and the statement after it: after the block, at
+# most three lines lie between the two and none of them waits (an assertion may be added, a wait may not).
+GONE = [
+    (WAN, "await until(() => seen.length >= 1);", 'expect(seen).toEqual(["b"]);', 1),  # :90
+    (WAN, "await until(() => events.length >= 1);", "const first = events.length;", 1),  # :103
+    (WAN, 'await until(() => a.connected.has("b") && b.connected.has("a"));', 'const handle = a.repo.create<Doc>({ text: "" });', 2),  # :358, :379
+    (WAN, "await until(() => peers.every((p) => p.connected.size === ids.length - 1));", 'const root = first.repo.create<Doc>({ text: "" });', 1),  # :412
+    (ENF, "await until(() => [a, b, r].every((p) => p.connected.size === 2));", CREATE, 1),  # :91
+    (ENF, 'await until(() => b.connected.has("a"));', "const hb = await b.repo.find<Doc>(ha.url);", 1),  # :162
+    (ENF, 'await until(() => a.connected.has("r") && r.connected.has("a"));', CREATE, 1),  # :182
+    (ENF, 'await until(() => c.connected.has("r") && r.connected.has("c"));', "const found = c.repo.find<Doc>(ha.url);", 1),  # :193
+    (ENF, "await until(() => [a, b, x].every((p) => p.connected.size === 2));", CREATE, 2),  # :217, :284
+    (ENF, "await until(() => n.connected.size === 2);", "const hn = await n.repo.find<Doc>(ha.url);", 1),  # :307
+    (ENF, "await until(() => a.connected.size === 1 && b.connected.size === 1);", CREATE, 1),  # :543
+    (OBS, 'await until(() => connected.has("b"));', 'const handle = a.create<Doc>({ text: "" });', 1),  # :74
+]
+# The waits that stay (a convergence, a delivery after a change), each in place between the same two lines.
+KEPT = [
+    (WAN, "await until(() => events.length > first + 1);", "const again = events.slice(first);"),  # :108
+    (ENF, 'net.link("x", "b");', "expect(x.connected.size).toBe(0);"),  # :261
+    (ENF, 'type(ha, "s");', 'expect(net.refused).toContain("a");'),  # :549
+    (OBS, "await until(() => bridge.Flush.mock.calls.length > 0);", "const batch = bridge.Flush.mock.calls.flatMap(([batch]) => batch);"),  # :91
+]
+bad = []
+for f in sorted(src.rglob("*.ts")):
+    for n, line in enumerate(f.read_text().splitlines(), 1):
+        if "settle()" in line and "NI2bw" in line:
+            bad.append(f"{f}:{n} still waits (tagged NI2bw)")
+for name, prev, nxt, want in GONE:
+    L = code(name)
+    ok = 0
+    for i, l in enumerate(L):
+        if l != prev:
+            continue
+        j = next((j for j in range(i + 1, min(i + 5, len(L))) if L[j] == nxt), None)
+        if j is not None and not any(WAIT.search(x) for x in L[i + 1:j]):
+            ok += 1
+    if ok < want:
+        bad.append(f"{name}: {ok} of {want} « {prev} » -> « {nxt} » without a wait between")
+for name, prev, nxt in KEPT:
+    L = code(name)
+    if not any(L[i] == prev and L[i + 1] == "await net.settle();" and L[i + 2] == nxt for i in range(len(L) - 2)):
+        bad.append(f"{name}: the wait after « {prev} » is not in place")
+for name, left in ((WAN, 1), (ENF, 2), (OBS, 1)):
+    n = (src / name).read_text().count("settle()")
+    if n != left:
+        bad.append(f"{name}: {n} settle() calls, want {left}")
+for s in ("The two arrives cross: each side also gets the other's welcome", "the crossed arrives' extra epoch (§9.3) is over"):
+    if s in (src / WAN).read_text():
+        bad.append(f"{WAN} still carries the comment « {s} »")
+sys.exit(f"NI2bw no-settle: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The mutants of the rules, as withMutant cases (frontend/src/mutant.ts) of the test that proves each one, in the new file
+# one-epoch.test.ts; a case makes a copy of WailsNetworkAdapter.ts with one edit, imports and runs it, and expects the
+# test's own check to fail on it (`.rejects.toThrow`), so the named test passing is the kill: Vitest executes every
+# mutant, this criterion runs the file. Anchors are written by the implementer on the final code.
+#   NW1 a welcome from an announced peer ends the epoch (NI2br's rule)             -> T3  (model: WelcomeResets)
+#   NW2 the peer is announced when our own arrive is sent                           -> T3b (AnnounceOnSend)
+#   NW3 a retried arrive that dropped held messages answered by welcome, no restart -> T4  (WelcomeIgnored)
+#   NW4 no new arrive sent while the previous one is unanswered                     -> T8  (LostWelcomeNoRetry)
+#   NW5 the peer announced only on the welcome of our own arrive (the rejected candidate A) -> T7 (AwaitNoCross)
+#   NW6 the end of a cooldown sends its arrive although the peer is announced again          -> T10 (ResetBare)
+# Structure (review round 1): each test has its withMutant on "net/WailsNetworkAdapter.ts" tagged as above, followed in
+# the test by a `.rejects.toThrow(` whose matcher names the rule (§9.3 or P-18), so a stray error (an import that fails,
+# a TypeError) is no kill; no withMutant sits inside an `expect(`, so an anchor that matches no line, or twice
+# (withMutant throws), fails the test instead of passing as a kill; no `.rejects.toThrow()` without a matcher in the
+# file; and the file runs green (a fresh report is read here).
+id = "ts-mutants"
+command = '''set -eu
+mkdir -p .task/ni2bw
+rm -f .task/ni2bw/vitest-mutants.json
+cd frontend
+rc=0
+timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/net/one-epoch.test.ts --reporter=json --outputFile=../.task/ni2bw/vitest-mutants.json || rc=$?
+cd ..
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+P = "NI2bw: "
+T = {"NW1": "a welcome from an announced peer ends no epoch and is never answered (§9.3)",
+     "NW2": "a peer is not announced when our own arrive is sent (§9.3)",
+     "NW3": "a retried arrive whose acceptance dropped held messages restarts the dropper's session, and the dropped change is resent (§9.3, P-18)",
+     "NW4": "an own restart sends a new arrive while the previous one is unanswered (a lost welcome, §9.3)",
+     "NW5": "a device whose own arrive is unanswered announces the peer on the peer's arrive (§9.3)",
+     "NW6": "the end of a cooldown sends no arrive when the peer is announced again (§9.3)"}
+path = pathlib.Path("frontend/src/net/one-epoch.test.ts")
+src = path.read_text() if path.is_file() else ""
+parts = re.split(r'\n\s*(?:it|test)\(\s*(?=")', src)
+by = {}
+for b in parts[1:]:
+    m = re.match(r'"((?:[^"\\]|\\.)*)"', b)
+    if m:
+        by[m.group(1)] = b
+bad = []
+if re.search(r"expect\(\s*withMutant", src):
+    bad.append("a withMutant sits inside expect(: an anchor error would pass as a kill")
+if re.search(r"\.rejects\.toThrow\(\s*\)", src):
+    bad.append("a .rejects.toThrow() has no matcher: any error would pass as a kill")
+for mid, title in T.items():
+    block = by.get(P + title, "")
+    if not block:
+        bad.append(f"{mid}: test {title!r} absent from one-epoch.test.ts")
+        continue
+    m = re.search(r'withMutant\b[^(]*\(\s*"net/WailsNetworkAdapter\.ts",\s*"%s"' % mid, block)
+    if not m:
+        bad.append(f"{mid}: no withMutant on net/WailsNetworkAdapter.ts tagged {mid} in its test")
+        continue
+    after = block[m.end():]
+    if not re.search(r'\.rejects\.toThrow\(\s*(/[^/\n]*(§9\.3|P-18)[^/\n]*/|"[^"\n]*(§9\.3|P-18)[^"\n]*")', after):
+        bad.append(f"{mid}: no .rejects.toThrow( after its withMutant whose matcher names the rule (§9.3 or P-18)")
+report = pathlib.Path(".task/ni2bw/vitest-mutants.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+rows = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad += [f"{t!r} is {rows.get(P + t, 'absent')}, not passed" for t in T.values() if rows.get(P + t) != "passed"]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"NI2bw ts-mutants: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# No regression in what the block touches and its consumers: the adapter's consumers (obs, workspace, store, the shared
+# protocol package) on the whole directories; the whole protocol module (rule G-2: spec.md changes; no Go change of the
+# transport, so no Go package of internal/ is rerun); Biome on the frontend files the block touches.
+id = "regression"
+command = '''set -eu
+(cd protocol && timeout -k 10 90 ../scripts/heavy.sh go test -count=1 -timeout=80s ./...)
+files=$( (git diff --name-only --diff-filter=d "$(git merge-base HEAD main)" -- frontend; git ls-files --others --exclude-standard -- frontend) | sort -u | grep -E '\.(ts|js|svelte|css|json)$' | sed 's|^frontend/||' || true)
+cd frontend
+if [ -n "$files" ]; then timeout -k 10 45 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec biome check $files; fi
+timeout -k 10 120 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/obs src/workspace src/store packages/protocol'''
+
+[[criteria]]
+# Environment check of the arrival scenarios (CLAUDE.md « Pièges connus »: a block that touches arrival or sync carries
+# the netsim scenario concerned; the webview's handshake is what a device's arrival runs): NI-1 (bad Wi-Fi that changes:
+# reconnects, converge, stay up) and NI-4 (three devices, alice-bob down: converge through carol), strict. Scenario 6
+# (NI-2) and 7 (NI-3) carry known failures (NI2a, NI-3 C1) that this block neither causes nor fixes; they are not here.
+id = "netsim"
+command = '''set -eu
+NETSIM_SCENARIOS="5 8" NETSIM_EXPECT=strict timeout -k 10 900 mise run e2e:netsim:impaired'''

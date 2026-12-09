@@ -2676,8 +2676,10 @@ poignée de main fait redémarrer l'autre côté, sans aucun octet de plus sur l
   `SenderNoResync`).
 - *Terminaison.* Un redémarrage ferme son flux par une FIN (seule une écriture qui échoue le réinitialise, perte que
   les deux côtés voient) : l'autre côté n'y voit aucune perte et ne redémarre pas.
-  Une perte cause donc au plus deux redémarrages (un par côté qui la voit), et chacun au plus trois `#gone` (§9.3). Un
-  pair qui termine ses flux sans FIN ne fait que cadencer nos redémarrages (OB-6).
+  Une perte cause donc au plus deux redémarrages (un par côté qui la voit ; s'y ajoute au plus un redémarrage tardif
+  par `arrive` gardé, §9.3), et chacun au plus deux `#gone`, le sien et celui que termine son `arrive` (§9.3, bloc
+  NI2bw ; trois avant lui ; propriété `RestartsBounded`). Un pair qui termine ses flux sans FIN ne fait que cadencer
+  nos redémarrages (OB-6).
 - *Accusé du nouveau flux.* Pendant la fenêtre d'un redémarrage, les lecteurs continuent de lire (et de jeter) :
   l'accusé du pair, qui revient sur la même connexion, ne dépend pas de la marge « + 1 fenêtre de flux » de
   l'inégalité du §16.1 (vérifié sans elle, modèle `InboundLifecycleAck`, sous l'équité forte de l'accusé : quic-go
@@ -2848,8 +2850,11 @@ un nœud n'entre pas en Actif au retour de l'ouverture d'un flux, seulement sur 
 
 **8.7.9 Conformité.** Aucune perte silencieuse (bloc NI2br, P-18) : modèle `NoSilentLoss` (deux pairs, deux voies
 FIFO qui portent aussi la poignée de main, le budget d'`arrive` et sa relance) : `NoSilentLoss`, `Quiesces`,
-`LossRestartsSender`, `RestartsBounded`, `NoPingPong`, onze mutants (dont l'`arrive` d'un pair annoncé sans `#gone`, la
-fin sans FIN ignorée par le receveur, la relance oubliée, le `welcome` tardif ignoré) et trois témoins ;
+`LossRestartsSender`, `RestartsBounded`, `NoPingPong`, et depuis le bloc NI2bw `OneEpochPerOpen` et `Answered` (§9.3),
+une configuration symétrique (les deux pairs écrivent et retiennent : `NoSilentLossSym`), dix-sept mutants (dont
+l'`arrive` d'un pair annoncé sans `#gone`, la fin sans FIN ignorée par le receveur, la relance oubliée, l'`arrive`
+tardif répondu par un `welcome`, le `welcome` qui termine une époque, l'attente du `welcome` avant d'annoncer, l'`arrive`
+de fin de pause parti d'une époque vivante) et six témoins ;
 `InboundLifecycleAck` : `AckDeliverable` sans la marge ; tests Go nommés de chaque chemin de perte et du côté qui le
 voit, tests de la webview `receiver-restart.test.ts` (vrais adaptateurs) et `restart-resends.test.ts` (automerge-repo
 nu) ; aucun vecteur (aucun octet propre) ; porte `gates/NI2br.toml`. Cycle de vie des flux entrants (bloc PU1c) : vecteurs `inbound.json` (décodeurs
@@ -3395,12 +3400,33 @@ utilisé (aucun état de synchronisation persistant par pair). `projectUrl` (≤
 URL Automerge valide) annonce le document racine. Un pair peut renvoyer `arrive` au plus 3
 fois, puis 1 fois par 20 s.
 
-Époques (règle P-18, §8.7.3, bloc NI2br). Un `arrive` accepté d'un pair annoncé termine l'époque (`#gone`) puis reçoit
-`welcome` ; un `welcome` accepté d'un pair annoncé termine aussi l'époque, sans réponse ; le pair est annoncé de
-nouveau dans les deux cas. Un `arrive` n'est jamais répondu par un `arrive`, un `welcome` jamais répondu (aucun
-ping-pong : au plus trois `#gone` par redémarrage). Raison du `welcome` : un `arrive` gardé et accepté tard par la relance
-peut l'être après des données du pair, que son acceptation jette de la file d'attente (AH-3) ; son `welcome` est alors
-le seul signal qui fait renvoyer le pair (modèle `NoSilentLoss`, mutant `WelcomeIgnored`). Un `arrive` au-delà du
+Époques (règle P-18, §8.7.3, blocs NI2br et NI2bw). Une époque par connexion : seul un `arrive` termine l'époque du
+pair qui le reçoit. Un `arrive` accepté d'un pair annoncé termine l'époque (`#gone`) puis reçoit `welcome` ; le pair
+est annoncé de nouveau. Un `welcome` accepté ne termine **jamais** d'époque : il annonce le pair s'il ne l'est pas
+encore. Ainsi deux pairs qui se connectent en même temps (leurs `arrive` se croisent) vivent chacun une seule époque :
+chacun annonce l'autre sur son `arrive`, et le `welcome` qui répond au sien ne la termine pas (modèle `NoSilentLoss`,
+propriété `OneEpochPerOpen`, mutants `WelcomeResets` et `AnnounceOnSend` ; une seconde époque mettait fin à une demande
+de document en cours, « unavailable »). Le pair n'est pas annoncé à l'envoi de son propre `arrive`, et tout `arrive`
+part d'un côté dont l'époque avec ce pair est terminée (pair non annoncé) : un redémarrage, une reconnexion ou la fin
+d'une pause d'AH-3. À la fin de cette pause, le côté n'envoie **pas** d'`arrive` si le pair est de nouveau annoncé :
+une poignée de main acceptée depuis la fin de la pause a ouvert une époque après tout ce qu'il a jeté, et un `arrive`
+parti de cette époque vivante ferait jeter au pair nos données qu'il retient sans terminer la nôtre, puisque son
+`welcome` n'en termine aucune (modèle `NoSilentLoss`, configuration symétrique `NoSilentLossSym`, mutant `ResetBare`).
+Exception, du seul côté qui a jeté : un `arrive` gardé et accepté tard par la relance peut l'être après des données du
+pair, que son acceptation jette de la file d'attente (AH-3) ; s'il en a jeté, c'est-à-dire si la file d'attente de ce
+pair n'était pas vide au moment de l'acceptation, avant sa remise à zéro, ce côté ne répond pas `welcome` : il DOIT
+redémarrer sa propre session avec ce pair (qui voit une perte redémarre sa propre session, P-18 : fin de l'époque, pair
+non annoncé, son propre `arrive`), et le pair, qui l'a annoncé, termine son époque, répond `welcome` et renvoie (mutant
+`WelcomeIgnored`). Une acceptation dans l'ordre n'en a jamais besoin : l'`arrive` précède sur son flux toute trame de
+l'époque qui le suit, et ce qu'il fait jeter appartient à une époque que son émetteur a déjà terminée. Un `arrive`
+n'est jamais la réponse à une poignée de main : celui du côté qui a jeté est son propre redémarrage (P-18), au plus un
+par `arrive` gardé ; un `welcome` n'est jamais répondu (aucun ping-pong : au plus deux `#gone` par redémarrage, le
+sien et celui que termine son `arrive`, aucun n'étant dû à un `welcome` ; propriété `RestartsBounded`, mutant
+`WelcomeResetsBound`). Un pair n'attend pas
+le `welcome` de son propre `arrive` pour annoncer l'autre : un `arrive` de l'autre, accepté, l'annonce aussi (attendre
+le `welcome` bloquerait pour toujours si son `arrive` était perdu et que seul l'autre côté redémarrait : mutant
+`AwaitNoCross`) ; un `welcome` perdu est couvert par le redémarrage du côté qui voit la perte (P-18), qui envoie un
+nouvel `arrive` même si le précédent reste sans réponse (propriété `Answered`, mutant `LostWelcomeNoRetry`). Un `arrive` au-delà du
 budget est gardé (le dernier, un par pair) et la relance DOIT se réarmer tant qu'il est gardé et que le pair est
 connecté ; le budget et les pauses se comptent sur une horloge monotone (`performance.now`), jamais sur l'heure
 murale, qui peut reculer (mutant `RetryEarly`).

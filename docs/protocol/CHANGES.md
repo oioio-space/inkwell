@@ -885,3 +885,19 @@ pas pris en charge (§8.9.7).
 | La mémoire des refus répondait `Declined` quelle que soit la raison donnée | elle garde et rejoue la raison qu'elle a répondue (`Declined` après un refus, `NoAnswer` après `T_ask`), pendant la fenêtre seulement, avant le compte des demandes en attente ; la fin de la fenêtre et celle d'un flux ne sont jamais retenues | §8.2.2 |
 | Ce que révèle le nom | servi à tout appareil du réseau local **seulement** pendant la fenêtre « visible » de 10 min ouverte par la personne (modèle : « Tout le monde pendant 10 minutes » d'AirDrop, iOS 16.2), jamais dans mDNS (RFC 8882 §3.2.2, RFC 6763 §6) ; `NoAnswer` ne dit que ce que le temps d'attente disait déjà | §8.9.6, §18 |
 | Preuves | modèle `AskReason.tla` (`AskReason`, `AskReasonEvict` ; R1-R7, L1-L2 ; mutants MR1-MR14 ; cinq témoins) ; vecteurs `lobby_reply_v2` (24 cas), `lobby_decide` (2 changés, 5 ajoutés, contexte `remembered`), `lobby_retry` (1 ajouté), en brouillon jusqu'au code (`docs/plans/drafts/pq1d2c4c/vectors.md`) | §8.9.8, §8.9.9, `tla/AskReason.tla` |
+
+# Bloc NI2bw : une époque par connexion ; un `welcome` ne termine plus d'époque (2026-12-08, proposé)
+
+Corrige une règle du bloc NI2br (même jour). **Aucun changement de version** : `/inkwell/sync/2.0.0` garde son
+identifiant, aucun octet, champ, code ni identifiant ne change ; seuls changent ce que termine un `welcome` et ce que fait
+le côté qui accepte tard un `arrive` gardé. Aucune version n'a été publiée (décision de l'utilisatrice,
+2026-12-07). Plan : [2026-12-08-ni2bw-one-epoch.md](../plans/2026-12-08-ni2bw-one-epoch.md).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Deux pairs qui se connectent en même temps vivaient chacun une seconde époque : le `welcome` qui répond à son propre `arrive` trouvait le pair annoncé par l'`arrive` croisé et terminait l'époque ; une demande de document en cours finissait « unavailable » | un `welcome` ne termine jamais d'époque ; seul un `arrive` termine celle du pair qui le reçoit | §9.3 |
+| Le `welcome` tardif (NI2br) était le seul signal après un `arrive` gardé, accepté tard par la relance, qui jette des données du pair | ce côté, qui a jeté, ne répond pas `welcome` : il redémarre sa propre session (P-18 : fin de l'époque, son propre `arrive`) ; le pair termine son époque et renvoie | §9.3 |
+| Candidat écarté : attendre le `welcome` de son propre `arrive` avant d'annoncer le pair | bloquerait pour toujours si cet `arrive` était perdu et que seul l'autre côté redémarrait (modèle) ; un `arrive` accepté annonce donc le pair | §9.3 |
+| Revue croisée (premier tour) : avec une file d'attente des deux côtés, le minuteur de fin de pause (AH-3) envoyait un `arrive` depuis une époque vivante (pair annoncé de nouveau par une poignée de main acceptée après la pause) ; le pair jetait nos données retenues et son `welcome` ne terminait plus rien | tout `arrive` part d'un côté dont l'époque est terminée : la fin d'une pause n'envoie pas d'`arrive` si le pair est de nouveau annoncé ; « en a jeté » se lit sur la file d'attente du pair, non vide à l'acceptation | §9.3 |
+| Borne des `#gone` | au plus deux par redémarrage, le sien et celui que termine son `arrive` (trois avec la règle NI2br), prouvée par redémarrage et non plus seulement en somme | §8.7.3 |
+| Preuves | modèle `NoSilentLoss` : propriétés `OneEpochPerOpen` et `Answered`, imputation de chaque `#gone` dans `RestartsBounded`, configuration symétrique `NoSilentLossSym`, six mutants (`WelcomeResets`, `WelcomeResetsBound`, `ResetBare`, `AnnounceOnSend`, `LostWelcomeNoRetry`, `AwaitNoCross`), trois témoins ; aucun vecteur (aucun octet propre) ; tests Vitest nommés (`docs/plans/drafts/ni2bw/tests.md`) | §8.7.9 |

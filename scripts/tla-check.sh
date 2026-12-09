@@ -517,9 +517,12 @@ WitnessExhausted NoCreditExhaustedFirst
 MUTANTS
 
 
-# NoSilentLoss (README "NoSilentLoss", block NI2br, rule P-18, rule L §5.5): whoever sees a loss restarts its own
-# session; the arrive/welcome handshake, itself lossy and rate-limited, restarts the other side. Shard 1/3.
+# NoSilentLoss (README "NoSilentLoss", blocks NI2br and NI2bw, rule P-18, rule L §5.5, §9.3): whoever sees a loss
+# restarts its own session; the arrive/welcome handshake, itself lossy and rate-limited, restarts the other side, with
+# one epoch per connection (a welcome ends none). Shard 1/3. NoSilentLossSym: both peers write and hold (late answers,
+# overflows and cooldowns on either side); ResetBare and WitnessLateBoth run on its constants.
 run NoSilentLoss NoSilentLoss.cfg NoSilentLoss sound
+run NoSilentLossSym NoSilentLossSym.cfg NoSilentLoss sound
 run NoSilentLossRearm mutants/NoSilentLossRearm.cfg mutants/NoSilentLossMutants sound
 while read -r m prop; do
   run "NoSilentLoss$m" "mutants/NoSilentLoss$m.cfg" mutants/NoSilentLossMutants mutant "$prop"
@@ -535,9 +538,18 @@ ArriveAnswersArrive NoPingPong
 ArriveAnswersArriveBound RestartsBounded
 RestartVisible RestartsBounded
 WelcomeIgnored NoSilentLoss
+WelcomeResets OneEpochPerOpen
+WelcomeResetsBound RestartsBounded
+ResetBare NoSilentLoss
+AnnounceOnSend OneEpochPerOpen
+LostWelcomeNoRetry Answered
+AwaitNoCross NoSilentLoss
 WitnessTail NoTailRepaired
 WitnessRetry NoRetryAccepted
 WitnessSharedSlot NoSharedSlot
+WitnessCross NoCross
+WitnessLateArrive NoLateArrive
+WitnessLateBoth NoLateBoth
 MUTANTS
 
 # RelayFanout (README "RelayFanout", block RF1, spec §16.1, rules RF-1 to RF-6): members leave the per-origin counts at

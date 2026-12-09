@@ -1640,32 +1640,46 @@ came from the PeerDown window of the paused design.
 Not modelled: real times — the temporal properties prove « eventually »; every bound (T = 250 ms, at once, 60 s, 30 s) is proved by Go arms on controlled time (`probe_period`, `wake_within_bound`, `immediate_when_first_and_up`, `interrupt_during_transition`, `matrix/*`) and by the vectors —, byte sizes (units), the auto-tuning of
 windows (the stated limit of P-13), the opener's retries (SyncOrder). Results: gates/PU1c/WITNESSES.md.
 
-## NoSilentLoss (block NI2br, rule P-18 « Aucune perte silencieuse », rule L §5.5: no loss between two peers is silent)
+## NoSilentLoss (blocks NI2br and NI2bw, rule P-18 « Aucune perte silencieuse », rule L §5.5, §9.3: no loss between two peers is silent, one epoch per connection)
 
 Model: [NoSilentLoss.tla](NoSilentLoss.tla). It supersedes block NI2b's design (the side that sees a loss forces the
 sender to restart with a stream code RESTART): the webview adapter already restarts the other side in band. **Rule:
 whoever sees a loss restarts its own session** with (R) (PeerDown and PeerUp in one step, the connection kept; paced
 and coalesced by `Node.Resync`); on PeerUp it sends `arrive` (`WailsNetworkAdapter.ts`); the other side, when the peer
 is announced, runs `#gone` (its repo drops its sync state, Automerge's `sentHashes` included), answers `welcome` and
-announces it again (`beginSync`). Two peers X and Y, two FIFO lanes (both carry the handshake, X→Y carries X's
-changes; the reverse direction is symmetric). X's epoch (`ep`) is the life of its sync state: `#gone` clears `sent`,
-and X, once announced, sends every change again. Loss paths (one fault over the run) and who restarts: `LoseCur`
+announces it again (`beginSync`). Since block NI2bw (plan `docs/plans/2026-12-08-ni2bw-one-epoch.md`) a `welcome` ends
+no epoch (`WelcomeRestarts == FALSE`), and a retried `arrive` whose acceptance dropped held data of the peer is not
+answered: the dropper restarts its own session (`LateAnswer == "restart"`: `#gone`, the peer unannounced, its own
+`arrive`); the end of a cooldown sends no `arrive` when the peer is announced again (`ResetSkipsAnnounced`, review
+round 1 of NI2bw: every `arrive` leaves a side whose epoch has ended). Two peers X and Y, two FIFO lanes (both carry
+the handshake). The peers in `Writers` send changes, those in `Holders` may hold the other's data back (AH): X writes
+and Y holds in `NoSilentLoss.cfg`, both do both in `NoSilentLossSym.cfg`. A writer's epoch (`ep`) is the life of its
+sync state: `#gone` clears its `sent`, and the writer, once announced, sends every change again. Loss paths (one fault over the run) and who restarts: `LoseCur`
 (the current stream's unread frames: a connection lost while another lives, P-15 supersede, a reset after the ACK;
 `stream.go` `outLost`): the receiver only (a stream ended without its FIN; the sender's restart there is dropped,
 decision 3 of the plan); `WriteFail` (the same frames, a failed write): the sender (rule L) and the receiver (the
 reset); `LoseTail` (a moved stream's unread tail, FINed by the sender): the receiver only; `RDrop` (R-E3's
 `dropQueuedLocked`) while the peer stays connected: the receiver only (when the closed connection was the last one,
 it is `Depart`); `Depart` (every connection lost; frames read while down dropped: park, the window of `inbound.go`
-deliver): both, by their PeerUp; `HoldOverflow` (AH-3): Y's `#gone`, a cooldown, then `arrive`. The webview drops that
+deliver): both, by their PeerUp; `HoldOverflow` (AH-3): the holder's `#gone`, a cooldown, then `arrive` (a fault
+enabled whenever the hold is not empty, so it stands for any capacity of the queue). The webview drops that
 no transport sees are modelled as such: data from an unannounced peer (`admission.ts:172`), everything during a
 cooldown, what a peer held when it accepts a handshake (admission reset). The `arrive` budget (`admission.ts`:
 `Budget` tokens, refilled with time) keeps a refused `arrive` and retries it by a timer that fires after a refill
 (`#schedulePending`, 20 s; re-armed while the `arrive` is kept, the adopted repair), in a timer slot shared with
 `#scheduleReset`. Rule operators (overridden by the mutants):
 `GoneOnArrive`, `SenderSeesLost`, `ReceiverSeesAbrupt`, `DropRestarts`, `StorePending` (TRUE), `RetryEarly`,
-`GapOnRestart`, `RestartVisible` (FALSE), `RetryRearm == "kept"`, `Answer == "welcome"`, `WelcomeRestarts` (TRUE).
+`GapOnRestart`, `RestartVisible`, `WelcomeRestarts`, `SupersedeKept`, `AnnounceOnSend` (FALSE),
+`RearriveWhileAwaiting`, `ResetSkipsAnnounced` (TRUE), `RetryRearm == "kept"`, `Answer == "welcome"`, `LateAnswer == "restart"`,
+`AwaitMode == "none"` (`"strict"`, `"keep"`: the rejected candidates of NI2bw). `await[p]`: p's own `arrive` is not
+answered yet by an accepted handshake (the candidates keep it across a crossing `arrive`); ghost `fresh[p]`: the same
+wait under the adopted rule, whatever `AwaitMode` (an `arrive` accepted then crosses p's own); ghost `starts[p]`: epochs
+p started in the current handshake round (since its own last restart, or since the last `arrive` of the other that did
+not cross its own).
 `own` counts the restarts a side starts itself (an owed `Node.Resync`, a departure's PeerDown, a hold overflow, which
-the adapter runs without `Node.Resync`, hence without `owed`); each ends in at most one `arrive`.
+the adapter runs without `Node.Resync`, hence without `owed`); each ends in at most one `arrive`. Ghost `gc` charges each
+`#gone` to an own restart or to an accepted `arrive` (a `welcome`'s is charged to neither); ghost `lateAt`: the sides
+that made a late restart.
 
 **Model findings (2026-12-08).**
 1. A retried `arrive` is accepted out of its order with the peer's data, and today it loses a frame
@@ -1675,7 +1689,7 @@ the adapter runs without `Node.Resync`, hence without `owed`); each ends in at m
    Y's admission reset drops the held frame, Y runs `#gone` and answers `welcome`, which X ignores (it has Y
    announced, `WailsNetworkAdapter.ts:658`), so X never sends the change again. Repair modelled (`WelcomeRestarts`): a
    `welcome` from an announced peer runs `#gone` too (never answered: no ping-pong; at most three `#gone` per own
-   restart). Without the hold the same order loses nothing (whole state space).
+   restart). Without the hold the same order loses nothing (whole state space). **Superseded by NI2bw** (finding 4).
 2. Neither the sender's restart on `LoseCur` (`stream.go:385` with resync) nor the absence of a window (R) carries
    any load: the receiver sees every such loss, and what a window drops is the other side's older epoch, which the
    restart's own `arrive` ends (equivalent mutants below). Both were dropped from the design; the model's `LoseCur`
@@ -1685,18 +1699,39 @@ the adapter runs without `Node.Resync`, hence without `owed`); each ends in at m
    (`RetryEarly`). Repairs (both adopted): a monotonic clock (`performance.now`), and the timer re-armed while an
    `arrive` is kept (the base model's `RetryRearm == "kept"`; run `NoSilentLossRearm`: every property holds with
    `RetryEarly` too).
+4. (NI2bw, 2026-12-08) The repair of finding 1 gave two peers that connect at once a second epoch each: each announces
+   the other on its crossing `arrive`, then reads the `welcome` to its own `arrive` from an announced peer
+   (`WelcomeResets`, today's rule: `OneEpochPerOpen` violated); in the webview a `repo.find` in flight then ends
+   « unavailable ». A `welcome` cannot tell that crossing from finding 1's late acceptance; the welcomer can (it
+   dropped held data or not). Repair: a `welcome` ends no epoch, and the side whose late acceptance dropped held data
+   restarts its own session instead of answering. Announcing the peer when one's own `arrive` is sent
+   (`AnnounceOnSend`) loses nothing but gives two epochs in a round (the crossing `arrive` ends the first). The brief's
+   candidate (`AwaitNoCross`: announce only on the `welcome` to one's own `arrive`) deadlocks when that `arrive` is lost
+   and only the other side restarts (depth 9, with every other rule as adopted).
+5. (NI2bw review round 1, 2026-12-09) With a hold on both sides (`NoSilentLossSym`), finding 4's repair loses a change
+   (`ResetBare`, depth 18): X's hold overflows (its `#gone`, a cooldown); after the cooldown, before `#scheduleReset`'s
+   timer fires, X accepts Y's `arrive`, announces Y and sends a change, which Y holds; the timer then sends X's
+   `arrive` from that live epoch; Y drops the held change on accepting it and answers `welcome`, which ends nothing, so
+   X never sends it again (NI2br's `welcome` rule hid this: the `welcome` ended X's epoch). The one-writer model cannot
+   reach it (the side that cools down never writes). Repair: the end of a cooldown sends no `arrive` when the peer is
+   announced again (the handshake accepted since began an epoch after everything X dropped), so every `arrive` leaves a
+   side whose epoch has ended, the premise of « only an `arrive` ends an epoch ». The symmetric run also reaches late
+   restarts on both sides in one run (`WitnessLateBoth`) and keeps every property, `RestartsBounded` included.
 
 | Property | Rule | Meaning |
 |---|---|---|
-| `NoSilentLoss` | P-18, rule L | at every quiescent state (no protocol step enabled) Y holds every change of X and each side has the other announced |
+| `NoSilentLoss` | P-18, rule L | at every quiescent state (no protocol step enabled) each peer holds every change of the other and each side has the other announced |
 | `Quiesces` | P-18 (termination) | the run comes to rest (faults bounded; protocol steps weakly fair) |
-| `LossRestartsSender` | P-18 | a frame of X lost in its epoch e leads to X's epoch passing e (its `sentHashes` cleared) |
-| `RestartsBounded` | P-18 (bounded restarts) | own restarts ≤ 2 × losses + restarts asked without a loss; `#gone` runs ≤ 3 × own restarts |
-| `NoPingPong` | P-18 (termination) | every `arrive` comes from a PeerUp or the end of a cooldown, never from a handshake |
+| `LossRestartsSender` | P-18 | a frame of a writer lost in its epoch e leads to its epoch passing e (its `sentHashes` cleared) |
+| `RestartsBounded` | P-18 (bounded restarts) | own restarts ≤ 2 × losses + restarts asked without a loss + late restarts; late restarts ≤ half the own restarts; `#gone` runs ≤ 2 × own restarts, and per restart (§8.7.3): every `#gone` is charged to an own restart (≤ 1 each) or to an accepted `arrive` (≤ 1 each; ≤ 1 `arrive` per restart by `NoPingPong`), none to a `welcome` (NI2br's third) |
+| `NoPingPong` | P-18 (termination) | every `arrive` comes from an own restart (a PeerUp, the end of a cooldown, a late acceptance that dropped held data), never as the answer to a handshake |
+| `OneEpochPerOpen` | §9.3 (NI2bw) | in a handshake round (from an own restart of either side), simultaneous open included, each side starts at most one epoch with the other |
+| `Answered` | §9.3 (NI2bw, liveness) | every own `arrive` is eventually answered by an accepted handshake of the other |
 
 | Configuration | Run | What it covers |
 |---|---|---|
-| `NoSilentLoss.cfg` | `NoSilentLoss` | two changes of X, one fault of any kind, one restart asked without a loss, one `arrive` token, Y's hold; all invariants, `Quiesces`, `LossRestartsSender` |
+| `NoSilentLoss.cfg` | `NoSilentLoss` | two changes of X, one fault of any kind, one restart asked without a loss, one `arrive` token, Y's hold; all invariants (`OneEpochPerOpen` included), `Quiesces`, `LossRestartsSender`, `Answered`; 201 886 distinct states, depth 30, 95 s on 8 workers (NI2bw review round 1, 2026-12-09) |
+| `NoSilentLossSym.cfg` | `NoSilentLossSym` | both peers write one change and may hold the other's data (late answers, overflows and cooldowns on either side, in alternation); one fault, one restart asked without a loss, one token; every property; 493 077 distinct states, depth 39, 433 s on 8 workers (2026-12-09) |
 | `mutants/NoSilentLossRearm.cfg` | `NoSilentLossRearm` (sound) | the same on a clock that may fire the retry before a token is back (`RetryEarly <- Early`): the adopted re-arm holds whatever the budget's clock; every property |
 
 | Mutant (mutants/NoSilentLossMutants.tla) | Override | Caught by |
@@ -1711,16 +1746,32 @@ the adapter runs without `Node.Resync`, hence without `owed`); each ends in at m
 | `NoSilentLossArriveAnswersArrive` (an `arrive` answered by an `arrive`) | `Answer <- AnswerArrive` | `NoPingPong` |
 | `NoSilentLossArriveAnswersArriveBound` (the same) | `Answer <- AnswerArrive` | `RestartsBounded` |
 | `NoSilentLossRestartVisible` (an own restart resets its replaced stream, seen as a loss) | `RestartVisible <- Visible` | `RestartsBounded` |
-| `NoSilentLossWelcomeIgnored` (finding 1, today's code) | `WelcomeRestarts <- Ignored` | `NoSilentLoss` |
+| `NoSilentLossWelcomeIgnored` (finding 1, NI2bw form: a late retried `arrive` that dropped held data answered by a `welcome`, which ends nothing, instead of the dropper's own restart) | `LateAnswer <- WelcomeAnswer` | `NoSilentLoss` |
+| `NoSilentLossWelcomeResets` (finding 4, today's code: NI2br's rule) | `WelcomeRestarts <- Restarts`, `LateAnswer <- WelcomeAnswer` | `OneEpochPerOpen` |
+| `NoSilentLossWelcomeResetsBound` (the same: a `welcome`'s `#gone`, a third per restart, §8.7.3; the sum bound alone does not see it) | `WelcomeRestarts <- Restarts`, `LateAnswer <- WelcomeAnswer` | `RestartsBounded` |
+| `NoSilentLossResetBare` (finding 5, today's code: the end of a cooldown sends `arrive` from a live epoch; constants of `NoSilentLossSym.cfg`) | `ResetSkipsAnnounced <- Bare` | `NoSilentLoss` |
+| `NoSilentLossAnnounceOnSend` (the peer announced when one's own `arrive` is sent; safe for `NoSilentLoss`) | `AnnounceOnSend <- Eager` | `OneEpochPerOpen` |
+| `NoSilentLossLostWelcomeNoRetry` (no new `arrive` while one is unanswered) | `RearriveWhileAwaiting <- NoRearrive` | `Answered` |
+| `NoSilentLossAwaitNoCross` (NI2bw's rejected candidate: announce only on the `welcome` to one's own `arrive`; every other rule as adopted) | `AwaitMode <- Strict` | `NoSilentLoss` |
 | `NoSilentLossWitnessTail` (witness) | — | `NoTailRepaired`: a moved stream's tail carrying data is lost, and the run comes to rest repaired |
 | `NoSilentLossWitnessRetry` (witness) | — | `NoRetryAccepted`: a refused `arrive` is accepted by the retry |
 | `NoSilentLossWitnessSharedSlot` (witness) | — | `NoSharedSlot`: an `arrive` passes while `#scheduleReset`'s timer holds the slot (`#schedulePending` is then a no-op; the reset's own `arrive` repairs) |
+| `NoSilentLossWitnessCross` (witness) | — | `NoCross`: two `arrive`s cross (a simultaneous open) |
+| `NoSilentLossWitnessLateArrive` (witness) | — | `NoLateArrive`: a late acceptance that dropped held data restarts the dropper's own session |
+| `NoSilentLossWitnessLateBoth` (witness, constants of `NoSilentLossSym.cfg`) | — | `NoLateBoth`: both sides make a late restart in one run (late answers on alternate sides) |
 
 Equivalent mutants (not run; replay with the override in a copy of `NoSilentLoss.cfg`), whole state space without a
-violation (2026-12-08): `SenderNoResync` (`SenderSeesLost <- NoSender`: no sender restart on any loss of the
-current stream, failed write included; 218 706 states, as before the split of `LoseCur`), `GapRestart`
-(`GapOnRestart <- Gap`, 325 082), and finding 1 without the hold (`Hold = FALSE`, `WelcomeRestarts <- Ignored`, 122 174). One deeper run, safety only, two
-faults (`MaxLoss = 2`): no error, 51 488 907 distinct states, depth 41, 490 s on 4 workers (not in CI). Not modelled:
+violation of any property: `SenderNoResync` (`SenderSeesLost <- NoSender`: no sender restart on any loss of the
+current stream, failed write included; 97 377 distinct states on the NI2bw model after review round 1, 2026-12-09),
+`GapRestart` (`GapOnRestart <- Gap`, 231 697), and, on the NI2br model (2026-12-08), finding 1 without the hold (`Hold = FALSE`,
+`WelcomeRestarts <- Ignored`, 122 174). Rejected candidates of NI2bw (scratch runs, 2026-12-09, every property):
+`AwaitKeep` (`AwaitMode <- Keep`, `WelcomeRestarts <- Restarts`, `LateAnswer <- WelcomeAnswer`) violates
+`NoSilentLoss` (depth 21); with `SupersedeKept <- Supersede` it keeps `NoSilentLoss` (226 122 states) but violates
+`OneEpochPerOpen` (depth 12: a side that restarts twice within a round trip ends the epoch on the second `welcome`).
+A deeper run of the NI2bw model (review round 1, finding M5: the budget scaled from 3 tokens to 1), safety only, two
+tokens and two restarts asked without a loss (`Budget = 2`, `MaxSelf = 2`): no error, 3 574 462 distinct states, depth
+37, 30 s on 8 workers, and the late path is reached (`NoLateArrive` violated, depth 18); not in CI. One deeper run, safety only, two
+faults (`MaxLoss = 2`), on the NI2br model: no error, 51 488 907 distinct states, depth 41, 490 s on 4 workers (not in CI). Not modelled:
 time beyond the token refill and the 20 s timer (`Node.Resync`'s pacing, 2 s doubling to 60 s: Go tests); the
 Automerge exchange inside one epoch (assumed to converge on a loss-free epoch); stream-level order (the lanes are
 FIFO, a loss removes a prefix or a suffix of what is in flight; cross-stream reordering is `InboundLifecycle`'s); that
