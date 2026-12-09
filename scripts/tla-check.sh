@@ -37,7 +37,10 @@ vsix_version="2026.10.301552"
 vsix_sha="89adb8d05d3136f74a4a33c97ae35b04730cdb3fb551b81d4299ba5b56c3c5a8"
 vsix_url="https://open-vsx.org/api/tlaplus/vscode-ide/${vsix_version}/file/tlaplus.vscode-ide-${vsix_version}.vsix"
 
-xmx="${INKWELL_TLA_XMX:-2g}"
+# 4g, not 2g (NI2bw, 2026-12-09): NoSilentLossSym keeps about 1.5 GB live; on a 2g heap TLC spent its last
+# minutes in back-to-back full collections (135 in a 7-min run, one every 0.5 s at the end), so its final
+# liveness check took 27 s alone and over 8 min in a gate. heavy.sh caps the job at 8 GB.
+xmx="${INKWELL_TLA_XMX:-4g}"
 workers="${INKWELL_TLA_WORKERS:-2}"
 
 die() { printf 'tla: %s\n' "$*" >&2; exit 1; }

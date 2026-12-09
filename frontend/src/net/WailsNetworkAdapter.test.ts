@@ -85,10 +85,8 @@ describe("WailsNetworkAdapter", () => {
     expect(seen).toEqual([]);
     net.link("a", "b");
     await until(() => seen.length >= 1);
-    // The two arrives cross: each side also gets the other's welcome from a peer it announced, which ends
-    // the epoch and announces the peer again (rule P-18, §9.3); the peer is "b" every time.
-    await net.settle();
-    expect(new Set(seen)).toEqual(new Set(["b"]));
+    // The two arrives cross: one epoch per connection (§9.3), so the peer is announced once, as "b".
+    expect(seen).toEqual(["b"]);
   });
 
   it("emits peer-disconnected on PeerDown and re-handshakes on reconnect", async () => {
@@ -100,7 +98,7 @@ describe("WailsNetworkAdapter", () => {
     a.adapter.on("peer-disconnected", ({ peerId }) => events.push(`down:${peerId}`));
     net.link("a", "b");
     await until(() => events.length >= 1);
-    await net.settle(); // the crossed arrives' extra epoch (§9.3) is over
+    expect(events).toEqual(["up:b"]); // one epoch per connection (§9.3): the crossed arrives end none
     const first = events.length;
     net.partition("a", "b");
     net.link("a", "b");
@@ -236,9 +234,10 @@ describe("WailsNetworkAdapter", () => {
       }),
     );
     deliver(arrive);
-    deliver(welcome); // from an announced peer: it ends the epoch too, unanswered (rule P-18, §9.3)
-    deliver(arrive);
-    expect(events).toEqual(["up:alice", "down:alice", "up:alice", "down:alice", "up:alice"]);
+    deliver(welcome); // from an announced peer: it ends no epoch (§9.3), and is not answered
+    expect(events).toEqual(["up:alice"]);
+    deliver(arrive); // only an arrive ends the epoch (rule P-18)
+    expect(events).toEqual(["up:alice", "down:alice", "up:alice"]);
   });
 
   it("signs the held heads again when a peer starts over on a link Go never saw go down", async () => {
@@ -355,7 +354,6 @@ describe("WailsNetworkAdapter", () => {
     expect(a.adapter.syncCounts("b")).toEqual({ sent: 0, recv: 0 });
     net.link("a", "b");
     await until(() => a.connected.has("b") && b.connected.has("a"));
-    await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
     const handle = a.repo.create<Doc>({ text: "" });
     const other = await b.repo.find<Doc>(handle.url);
     const before = a.adapter.syncCounts("b");
@@ -376,7 +374,6 @@ describe("WailsNetworkAdapter", () => {
     const b = peer(net, "b");
     net.link("a", "b");
     await until(() => a.connected.has("b") && b.connected.has("a"));
-    await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
     const handle = a.repo.create<Doc>({ text: "" });
     const other = await b.repo.find<Doc>(handle.url);
     handle.change((d) => A.splice(d, ["text"], 0, 0, "x"));
@@ -409,7 +406,6 @@ describe("convergence under link flaps (seeded)", () => {
       const [first] = peers;
       if (!first) throw new Error("no peers");
       await until(() => peers.every((p) => p.connected.size === ids.length - 1));
-      await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
       const root = first.repo.create<Doc>({ text: "" });
       const handles: DocHandle<Doc>[] = await Promise.all(
         peers.map((p) => (p === first ? root : p.repo.find<Doc>(root.url))),

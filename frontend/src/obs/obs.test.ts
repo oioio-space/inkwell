@@ -71,7 +71,6 @@ it("OBS1 P-3 a webview session sends nothing but the person's edits", async () =
   const { repo: b } = peer(net, "b");
   net.link("a", "b");
   await until(() => connected.has("b"));
-  await net.settle(); // the handshake round ends (a second epoch at simultaneous connect, §9.3, would end a find in flight as unavailable; NI2bw)
   const handle = a.create<Doc>({ text: "" });
   const view = new EditorView({
     parent: document.body,

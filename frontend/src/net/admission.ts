@@ -374,12 +374,15 @@ export class Admission {
     p.pending = undefined;
     return hs;
   }
-  reset(id: string): void {
+  /** Forgets the peer's session and drops what it holds; whether it dropped any held message (§9.3). */
+  reset(id: string): boolean {
     const p = this.#peers.get(id);
-    if (!p) return;
+    if (!p) return false;
+    const dropped = p.queue.length > 0;
     delete p.session;
     p.count = 0;
     this.#empty(p);
+    return dropped;
   }
   /**
    * Holds a message for a document (AH-3): at most HOLD_PER_DOC per document, HOLD_COUNT and

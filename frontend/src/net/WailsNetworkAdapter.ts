@@ -144,6 +144,12 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   }
   /** The repo forgets its sync state with the peer, which is asked to arrive again. */
   #restart(peer: PeerId): void {
+    // An own restart supersedes a kept arrive (§9.3; model NoSilentLoss, OwnRestart): our arrive ends the peer's
+    // epoch after it, so its retry would only end a second one. Announced, the peer runs no cooldown: the timer is
+    // the retry's.
+    this.#admission.forget(peer);
+    clearTimeout(this.#pendingTimers.get(peer));
+    this.#pendingTimers.delete(peer);
     this.#announced.delete(peer);
     this.#gone(peer);
     this.#sendHandshake(peer, "arrive");
@@ -639,7 +645,15 @@ export class WailsNetworkAdapter extends NetworkAdapter {
       from,
       setTimeout(() => {
         this.#pendingTimers.delete(from);
-        this.#sendHandshake(from, "arrive");
+        // The timer is no proof the cooldown is over: the monotonic clock is coarsened and may read a hair behind
+        // it (as in #schedulePending). Re-armed until it is, or the welcome would be dropped by the cooldown.
+        if (this.#admission.blocked(from)) {
+          this.#scheduleReset(from);
+          return;
+        }
+        // §9.3: an `arrive` leaves only a side whose epoch has ended; a handshake accepted since the cooldown's
+        // end opened one after all that was dropped, and an `arrive` from it would make the peer drop ours.
+        if (!this.#announced.has(from)) this.#sendHandshake(from, "arrive");
       }, this.#admission.retryAfter(from)),
     );
   }
@@ -656,27 +670,32 @@ export class WailsNetworkAdapter extends NetworkAdapter {
       setTimeout(() => {
         this.#pendingTimers.delete(from);
         const hs = this.#admission.pending(from) as Handshake | undefined;
-        if (hs) this.#acceptHandshake(from, hs);
+        if (hs) this.#acceptHandshake(from, hs, true);
         else if (this.#admission.kept(from)) this.#schedulePending(from);
       }, 20000),
     );
   }
 
   /**
-   * A handshake accepted from `from` ends the epoch of the peer if it was announced: the repo forgets
-   * its sync state (rule P-18, §9.3). That holds for a `welcome` as for an `arrive`, which is the only
-   * one answered (never a `welcome` by a `welcome`, no ping-pong): a `welcome` that comes late, after
-   * the peer's data, reaches a side that holds the peer announced, and the other side's `arrive` dropped
-   * what it held.
+   * A handshake accepted from `from` (§9.3, P-18). Only an `arrive` ends the epoch of an announced peer (the
+   * repo forgets its sync state) and is answered by a `welcome`; a `welcome` ends no epoch, is never answered,
+   * and announces the peer if it is not yet. `late` is the retry of a kept `arrive`: if acceptance dropped held
+   * messages of the peer, they were sent in an epoch the peer has already ended, so this side restarts its own
+   * session instead of answering (the peer ends its epoch on that `arrive` and sends again).
    */
-  #acceptHandshake(from: PeerId, hs: Handshake): void {
-    this.#admission.reset(from);
-    if (this.#announced.delete(from)) {
+  #acceptHandshake(from: PeerId, hs: Handshake, late = false): void {
+    const dropped = this.#admission.reset(from);
+    const ends = hs.type === "arrive";
+    if (ends && this.#announced.delete(from)) {
       this.#gone(from);
       this.#coverage.forgetPeer(from);
       this.#reattest();
     }
-    if (hs.type === "arrive") this.#sendHandshake(from, "welcome");
+    if (ends && late && dropped) {
+      this.#sendHandshake(from, "arrive");
+      return;
+    }
+    if (ends) this.#sendHandshake(from, "welcome");
     this.#announce(from, hs);
   }
 

@@ -6336,15 +6336,16 @@ kind = "vitest"
 test = "frontend/src/net/receiver-restart.test.ts"
 name = "a receiver-only restart makes the sender resend through the real adapters (P-18)"
 clause = "§9.3: an arrive accepted from an announced peer ends the epoch (#gone), so the repo sends again"
-why = "an arrive from an announced peer is answered without #gone: the sender's repo keeps its sync state"
+why = "an arrive from an announced peer is answered without #gone (NI2bw: `ends` inverted, so a welcome ends the epoch instead): the sender's repo keeps its sync state"
 [[mutant.edit]]
 file = "frontend/src/net/WailsNetworkAdapter.ts"
-before = '''if (this.#announced.delete(from)) {'''
-after = '''if (hs.type === "welcome" && this.#announced.delete(from)) {'''
+before = '''if (ends && this.#announced.delete(from)) {'''
+after = '''if (!ends && this.#announced.delete(from)) {'''
 
 [[mutant]]
 id = "NR2"
 block = "NI2br"
+retired = "NI2bw (one epoch per connection, §9.3): a welcome from an announced peer ends no epoch and is ignored by design, so the early return this mutant restores is the rule itself, not a defect; its test is gone (T4 of NI2bw replaces it)."
 kind = "vitest"
 test = "frontend/src/net/receiver-restart.test.ts"
 name = "a late welcome from an announced peer restarts the session: the held change a retried arrive dropped is resent (§9.3)"
@@ -6366,7 +6367,7 @@ clause = "§9.3: a welcome is never answered (no ping-pong)"
 why = "a welcome is answered by a welcome"
 [[mutant.edit]]
 file = "frontend/src/net/WailsNetworkAdapter.ts"
-before = '''if (hs.type === "arrive") this.#sendHandshake(from, "welcome");'''
+before = '''if (ends) this.#sendHandshake(from, "welcome");'''
 after = '''this.#sendHandshake(from, "welcome");'''
 
 [[mutant]]

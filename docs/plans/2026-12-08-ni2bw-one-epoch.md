@@ -150,3 +150,13 @@ criterion of NI2bw runs NI2br's gate (method v2, rule 6).
 - automerge-repo 2.5.6 (pinned): `CollectionSynchronizer.js:156-163` (`removePeer` → `endSync`),
   `DocSynchronizer.js:298-318` (`#checkDocUnavailable`). Code at f76b840: `WailsNetworkAdapter.ts:636-681`,
   `admission.ts:355-383`.
+
+## TLC heap (2026-12-09, found by the first gate run)
+
+The gate's `tla` criterion failed on its 1000 s cap: `NoSilentLossSym` finished its search in 6.5 min, but its final
+liveness check ran past 8 min, where it takes 27 s alone. The GC log shows the cause: about 1.5 GB of the 2 GB heap
+stays live, and TLC runs back-to-back full collections (135 in a 7-min run, 57 s of pauses, one every 0.5 s at the
+end). Any extra memory pressure then stretches the run without bound. `scripts/tla-check.sh` now defaults to a 4 GB
+heap (`INKWELL_TLA_XMX`): 8 full collections, 11 s of pauses, 6 min 34 s. `heavy.sh` still caps the job at 8 GB, and
+no run, bound or cap changed. TLC's own guidance is to give the JVM most of the memory it may use, sized to the
+model (<https://lamport.azurewebsites.net/tla/current-tools.pdf>, « Running TLC »).

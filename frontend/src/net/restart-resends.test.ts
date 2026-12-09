@@ -9,7 +9,7 @@ import {
   Repo,
 } from "@automerge/automerge-repo";
 import { afterEach, describe, expect, it } from "vitest";
-import { until } from "./testkit";
+import { heads, until } from "./testkit";
 
 // NI2br: does a restart of a peer's sync session (peer-disconnected then peer-candidate, as
 // WailsNetworkAdapter does on PeerDown/PeerUp) make the SENDER resend changes the receiver never got?
@@ -92,7 +92,6 @@ async function pair() {
   await until(() => A.getHeads(hb.doc()).join() === A.getHeads(ha.doc()).join());
   return { a, b, ha, hb };
 }
-const heads = (h: DocHandle<Doc>) => A.getHeads(h.doc()).join();
 
 /** Counts the sync messages of `m` that carry at least one change (not bare handshakes). */
 const carrying = (m: Message[]) =>
