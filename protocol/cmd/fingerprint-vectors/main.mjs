@@ -69,6 +69,28 @@ const ix = (id, description, tagHex) => ({
   input_hex: tagHex, verdict: "accept", expect: { indices: indices(Buffer.from(tagHex, "hex")) },
 });
 
+// « Saisie des mots » (spec §8.9.6): split at what is neither a letter (L*) nor a decimal digit (Nd), lower A-Z only, a word
+// of four letters or more is the entry whose first four letters it has, a shorter one the entry equal to it; exactly four.
+const entryKey = (w) => w.slice(0, 4);
+const byKey = new Map(words.map((w, i) => [entryKey(w), i]));
+if (byKey.size !== words.length) throw new Error("two entries share their first four letters");
+const readEntry = (text) => {
+  const toks = text.split(/[^\p{L}\p{Nd}]+/u).filter((w) => w !== "").map((w) => w.replace(/[A-Z]/g, (c) => c.toLowerCase()));
+  const bad = toks.find((w) => /[^a-z]/.test(w));
+  if (bad !== undefined) return { why: "not-a-z" };
+  const missing = toks.find((w) => !byKey.has(entryKey(w)));
+  if (missing !== undefined) return { why: "not-a-word" };
+  if (toks.length !== 4) return { why: "count" };
+  return { indices: toks.map((w) => byKey.get(entryKey(w))) };
+};
+const en = (id, description, entry) => {
+  const r = readEntry(entry);
+  return {
+    id, status: "proposed", enforce: ENFORCE, description, decoder: "fingerprint_entry",
+    context: { entry }, verdict: r.indices ? "accept" : "reject", expect: r,
+  };
+};
+
 const vectors = [
   v2("fp-golden", "Identité de la graine 00…1f, clé 1952 × 0x5a : la dérivation entière du §8.9.6.", id0, k5a),
   v2("fp-key-last-byte", "Même identité, dernier octet de la clé changé : la clé entière est dans le condensé.", id0, k5b),
@@ -86,6 +108,24 @@ const vectors = [
     context: { lang: "en" }, verdict: "accept",
     expect: { sha256_hex: listSha, count: words.length, samples: { 0: words[0], 1: words[1], 1024: words[1024], 2047: words[2047] } },
   },
+  en("en-exact", "Les quatre mots tels que l'écran les montre : les indices de fp-golden.", "expect maid patient cushion"),
+  en("en-upper", "Majuscules : lues comme des minuscules ASCII.", "EXPECT Maid PATIENT cushion"),
+  en("en-separators", "Espaces, point médian, virgule, tiret, saut de ligne : tout ce qui n'est ni lettre ni chiffre sépare.", " expect\u00b7maid, patient-cushion\n"),
+  en("en-prefix4", "Les quatre premières lettres suffisent.", "expe maid pati cush"),
+  en("en-beyond4", "Les lettres au-delà de la quatrième ne comptent pas : une faute de frappe y est sans effet.", "expectation maid patients cushy"),
+  en("en-short-exact", "Les mots de moins de quatre lettres sont lus tels quels (act, add, zoo) ; abandon est l'indice 0.", "act add zoo abandon"),
+  en("en-short-not-prefix", "act est l'entrée « act » (19), jamais « action » (20) : un mot court ne désigne que lui-même.", "act maid patient cushion"),
+  en("en-four-of-action", "acti : quatre lettres, l'entrée « action » (20).", "acti maid patient cushion"),
+  en("rj-three", "Trois mots : le nombre de mots est refusé.", "expect maid patient"),
+  en("rj-five", "Cinq mots : le nombre de mots est refusé.", "expect maid patient cushion zoo"),
+  en("rj-empty", "Saisie vide : aucun mot.", ""),
+  en("rj-only-separators", "Que des séparateurs : aucun mot.", " \u00b7 , "),
+  en("rj-not-a-word-4", "expx : aucune entrée ne commence par ces quatre lettres.", "expx maid patient cushion"),
+  en("rj-not-a-word-short", "exp : trois lettres, aucune entrée n'est « exp » (expect n'est pas un préfixe de trois lettres).", "exp maid patient cushion"),
+  en("rj-accent", "Une lettre accentuée est une lettre hors de a-z : saisie illisible.", "\u00e9l\u00e8ve maid patient cushion"),
+  en("rj-digit", "Un chiffre dans un mot n'est pas un séparateur : saisie illisible.", "expect ma1d patient cushion"),
+  en("rj-fullwidth", "Lettres pleine chasse (U+FF45 …) : des lettres, pas de l'ASCII.", "\uff45\uff58\uff50\uff45\uff43\uff54 maid patient cushion"),
+  en("rj-turkish-i", "U+0130 (İ) : une lettre hors de a-z, aucune minuscule locale n'est appliquée.", "EXPECT MA\u0130D PATIENT CUSHION"),
 ];
 
 process.stdout.write(`${JSON.stringify({

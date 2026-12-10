@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/network"
 	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/oioio-space/inkwell/internal/transport"
@@ -38,7 +39,7 @@ func readAll(s transport.LobbyStream, d time.Duration) ([]byte, error) {
 // askV2 runs one 2.0.0 exchange from b to a: req as the request frame, then the whole answer.
 func askV2(ctx context.Context, b, a *Node, req []byte) ([]byte, error) {
 	var got []byte
-	err := b.CallLobby(ctx, a.Local(), []transport.LobbyVersion{transport.LobbyV2}, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+	err := b.CallLobby(ctx, a.Local(), []transport.LobbyVersion{transport.LobbyV2}, nil, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
 		if err := frame.Write(s, req); err != nil {
 			return err
 		}
@@ -129,7 +130,7 @@ func TestLobbyV2StreamedResponse(t *testing.T) {
 
 	// The joiner stops reading: the host's write deadline cuts it.
 	start := time.Now()
-	_ = b.CallLobby(t.Context(), a.Local(), []transport.LobbyVersion{transport.LobbyV2}, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+	_ = b.CallLobby(t.Context(), a.Local(), []transport.LobbyVersion{transport.LobbyV2}, nil, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
 		if err := frame.Write(s, []byte("stall")); err != nil {
 			return err
 		}
@@ -148,7 +149,7 @@ func TestLobbyV2StreamedResponse(t *testing.T) {
 		<-ctx.Done() // nothing more, until the joiner gives up
 		return false
 	})
-	err = b.CallLobby(t.Context(), a.Local(), []transport.LobbyVersion{transport.LobbyV2}, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+	err = b.CallLobby(t.Context(), a.Local(), []transport.LobbyVersion{transport.LobbyV2}, nil, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
 		if err := frame.Write(s, []byte("x")); err != nil {
 			return err
 		}
@@ -175,7 +176,7 @@ func TestLobbyVersionNegotiation(t *testing.T) {
 		_, err := w.Write(append([]byte("v2:"), req...))
 		return err == nil
 	}
-	if err := b.CallLobby(t.Context(), a.Local(), []transport.LobbyVersion{transport.LobbyVersion(99)}, func(transport.LobbyVersion, transport.LobbyStream) error { return nil }); !errors.Is(err, ErrLobbyVersion) {
+	if err := b.CallLobby(t.Context(), a.Local(), []transport.LobbyVersion{transport.LobbyVersion(99)}, nil, func(transport.LobbyVersion, transport.LobbyStream) error { return nil }); !errors.Is(err, ErrLobbyVersion) {
 		t.Fatalf("CallLobby(unknown version) = %v, want ErrLobbyVersion", err)
 	}
 
@@ -252,5 +253,142 @@ func TestLinkProofBoundKeyAndPin(t *testing.T) {
 				t.Errorf("a lobby stream was served (%d) or answered (%v) on a refused link", served.Load(), err)
 			}
 		})
+	}
+}
+
+// TestLobbyCallProvenKey (spec §8.9.6, AV-1; model mutant MA10): the key a lobby call hands its gate is the one proven on
+// the connection the stream is opened on, read once as it opens, never looked up again by peer. One Ed25519 identity
+// reaches the node on two connections, the first proving the key KA and the second another key KB (the model's forger Q:
+// it holds the identity, not the host's ML-DSA key). The call is steered to each in turn (an idle stream on a connection
+// gives it the most streams, which the swarm's order prefers): the gate's key is that connection's, the one whose host
+// then reads the request.
+func TestLobbyCallProvenKey(t *testing.T) {
+	n, _ := provingNode(t, 1, Options{})
+	ra, rb := newRawPeer(t, 2), newRawPeer(t, 2)
+	if ra.h.ID() != rb.h.ID() || bytes.Equal(ra.k.public(), rb.k.public()) {
+		t.Fatal("the two raw hosts must share an identity and prove different keys")
+	}
+	hold := make(chan struct{})
+	t.Cleanup(func() { close(hold) })
+	served := make(chan string, 4) // which raw host read a request
+	for who, r := range map[string]*rawPeer{"A": ra, "B": rb} {
+		r.h.SetStreamHandler(ProtocolLobbyV2, func(s network.Stream) {
+			if _, err := frame.Read(s, MaxLobbyRequest); err == nil {
+				served <- who
+				_, _ = s.Write([]byte("ok"))
+				_ = s.CloseWrite()
+				_, _ = io.Copy(io.Discard, s)
+			}
+			_ = s.Close()
+		})
+		r.h.SetStreamHandler(heldProtocol, func(s network.Stream) { <-hold; _ = s.Reset() })
+	}
+	for _, r := range []*rawPeer{ra, rb} {
+		r.proveHonestly(t, r.dial(t, n, loopbackQUIC(n)))
+	}
+	conns := map[string]network.Conn{} // the node's two connections, by the raw host at their other end
+	deadline := time.Now().Add(wait)
+	for len(conns) < 2 && time.Now().Before(deadline) {
+		for _, c := range n.h.Network().ConnsToPeer(ra.h.ID()) {
+			switch k := n.linkKey(c); {
+			case bytes.Equal(k, ra.k.public()):
+				conns["A"] = c
+			case bytes.Equal(k, rb.k.public()):
+				conns["B"] = c
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(conns) != 2 || conns["A"] == conns["B"] {
+		t.Fatalf("the node holds %d proven connections to the identity, want two with the two keys", len(conns))
+	}
+	keys := map[string][]byte{"A": ra.k.public(), "B": rb.k.public()}
+
+	for _, to := range []string{"A", "B", "B", "A"} {
+		idle, err := newStreamOn(t.Context(), conns[to], heldProtocol) // the connection with the most streams wins
+		if err != nil {
+			t.Fatalf("hold a stream on connection %s: %v", to, err)
+		}
+		var proven []byte
+		gate := func(key []byte) error { proven = bytes.Clone(key); return nil }
+		err = n.CallLobby(t.Context(), ra.name(), []transport.LobbyVersion{transport.LobbyV2}, gate, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+			if err := frame.Write(s, []byte("request")); err != nil {
+				return err
+			}
+			_, err := readAll(s, wait)
+			return err
+		})
+		_ = idle.Reset()
+		if err != nil {
+			t.Fatalf("CallLobby steered to %s = %v", to, err)
+		}
+		if got := <-served; got != to {
+			t.Fatalf("CallLobby steered to %s reached the host at the other end of %s: the steering does not hold", to, got)
+		}
+		if !bytes.Equal(proven, keys[to]) {
+			t.Errorf("AV-1: the gate of the call on connection %s was not given the key that connection proved", to)
+		}
+	}
+}
+
+// TestLobbyCallGate (AV-1, « no byte before the comparison »): the gate of a call is asked with the
+// key the connection proved, before any stream is opened; when it refuses, no stream reaches the host, not even for the
+// protocol negotiation (the opening of a stream writes its first bytes), and the gate's error is the call's.
+func TestLobbyCallGate(t *testing.T) {
+	n, _ := provingNode(t, 1, Options{})
+	r := newRawPeer(t, 2)
+	r.proveHonestly(t, r.dial(t, n, loopbackQUIC(n)))
+	waitFor(t, "the node holds the proven connection", func() bool {
+		for _, c := range n.h.Network().ConnsToPeer(r.h.ID()) {
+			if bytes.Equal(n.linkKey(c), r.k.public()) {
+				return true
+			}
+		}
+		return false
+	})
+	// Streams that reached the raw host for the lobby: those that offer its protocol, and those opened and dropped
+	// before a byte (the node's own streams to other protocols, identify and the like, are not the lobby's).
+	var arrived atomic.Int32
+	r.h.Network().SetStreamHandler(func(s network.Stream) {
+		defer func() { _ = s.Reset() }()
+		var got []byte
+		buf := make([]byte, 256)
+		for !bytes.Contains(got, []byte(ProtocolLobbyV2)) {
+			_ = s.SetReadDeadline(time.Now().Add(time.Second))
+			k, err := s.Read(buf)
+			got = append(got, buf[:k]...)
+			if err != nil {
+				if len(got) == 0 {
+					arrived.Add(1)
+				}
+				return
+			}
+		}
+		arrived.Add(1)
+	})
+	versions := []transport.LobbyVersion{transport.LobbyV2}
+
+	errStop := errors.New("the words differ")
+	var asked []byte
+	called := false
+	err := n.CallLobby(t.Context(), r.name(), versions, func(provenKey []byte) error {
+		asked = bytes.Clone(provenKey)
+		return errStop
+	}, func(transport.LobbyVersion, transport.LobbyStream) error {
+		called = true
+		return nil
+	})
+	if !errors.Is(err, errStop) || called {
+		t.Fatalf("CallLobby with a refusing gate = %v (exchange run: %v), want the gate's error and no exchange", err, called)
+	}
+	if !bytes.Equal(asked, r.k.public()) {
+		t.Error("AV-1: the gate was not asked with the key the connection proved")
+	}
+
+	// The control: with a gate that accepts, a stream does reach the host (it resets it, so the call fails).
+	_ = n.CallLobby(t.Context(), r.name(), versions, func([]byte) error { return nil }, func(transport.LobbyVersion, transport.LobbyStream) error { return nil })
+	waitFor(t, "the control stream reaches the host", func() bool { return arrived.Load() >= 1 })
+	if got := arrived.Load(); got != 1 {
+		t.Errorf("AV-1: %d streams reached the host over a refused call and an accepted one, want 1 (the accepted one)", got)
 	}
 }

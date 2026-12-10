@@ -214,13 +214,17 @@ func (s *Session) Nearby(ctx context.Context) []NearbyPerson {
 }
 
 // Ask asks the nearby device peer (see [Session.Nearby]) to let this device
-// join its project, under name, and waits for a person to answer. Its result
-// is the one of [Session.Join].
-func (s *Session) Ask(ctx context.Context, peer, name string) (JoinResult, error) {
+// join its project, under name, and waits for a person to answer. hostWords is
+// what the person typed from the peer's screen, its four words (spec §8.9.6,
+// AV-2): before anything is sent, on each attempt, they are compared with the
+// words of the connection that carries the request, and a request whose words
+// differ is not sent. Its result is the one of [Session.Join]; an entry that
+// does not read, or words that differ, are coded errors.
+func (s *Session) Ask(ctx context.Context, peer, name, hostWords string) (JoinResult, error) {
 	if err := s.leaving(); err != nil {
 		return JoinResult{}, err
 	}
-	return s.inv.ask(ctx, transport.PeerID(peer), name)
+	return s.inv.ask(ctx, transport.PeerID(peer), name, hostWords)
 }
 
 // Requests returns the requests to join that wait for an answer.

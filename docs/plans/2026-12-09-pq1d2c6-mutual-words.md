@@ -136,6 +136,10 @@ phase, none of the named tests or mutants; the spec and model criteria already p
 words typed on the joiner and the joiner's words accepted on the host before admission; T19 shows a mismatch with no
 request on the host. Then the `ux-walkthrough` (both screens) and an R14 session.
 
+## Gate errata (owner's approval, 2026-12-10)
+
+Three errata of the frozen gate, found at step 2 and replayed, corrected with the owner's approval (`docs/design/decisions-utilisatrice.md`, 2026-12-10): `ac-one-word` uses `cute` (a list word), the i18n type line follows the generator's sorted order, and the e2e grep excludes `UX-ASK-`. Detail and evidence: `gates/PQ1d2c6/REVIEW.md`, « Errata ». No criterion or bound is weakened.
+
 ## Sources
 
 [RFC 6189]: https://www.rfc-editor.org/rfc/rfc6189.html

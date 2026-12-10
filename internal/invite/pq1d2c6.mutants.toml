@@ -1,0 +1,95 @@
+# PQ1d2c6 Go mutants (gate gates/PQ1d2c6.toml, criterion go-mutants): each replacement is one realistic compiling defect of
+# the joiner's check of the host's four words before an Ask (spec §8.9.6 AV-1 to AV-3, « Saisie des mots »); the named
+# tests must fail on it. Paths are from the repository root; the protocol/ mutants run from the copy's protocol/ module,
+# the internal/ ones from its root.
+
+[[mutant]]
+id = "G1"
+file = "internal/invite/flow.go"
+anchor = "if err := askCheck(link.id, provenKey, link.entry); err != nil {"
+replacement = "if err := error(nil); err != nil {"
+description = "the comparison is skipped: every Ask is written, whatever the words (killed by TestAskComparesBeforeWrite, TestLanAskWithHostWords)"
+
+[[mutant]]
+id = "G2"
+file = "internal/invite/flow.go"
+anchor = "\terr := j.Caller.CallLobby(cctx, host, both, gate, func(_ transport.LobbyVersion, s transport.LobbyStream) error {\n\t\tif err := framing.Write(s, p.RequestV2{Request: req, Key: j.Key}.Encode()); err != nil {\n\t\t\treturn err\n\t\t}\n"
+replacement = "\tlate, kept := gate, []byte(nil)\n\terr := j.Caller.CallLobby(cctx, host, both, func(key []byte) error { kept = key; return nil }, func(_ transport.LobbyVersion, s transport.LobbyStream) error {\n\t\tif err := framing.Write(s, p.RequestV2{Request: req, Key: j.Key}.Encode()); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif late != nil {\n\t\t\tif err := late(kept); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n"
+description = "the request is written, then compared: the host has the Ask of a device whose words were wrong (killed by TestAskComparesBeforeWrite)"
+
+[[mutant]]
+id = "G3"
+file = "internal/invite/flow.go"
+anchor = "askCheck(link.id, provenKey, link.entry)"
+replacement = "askCheck(link.id, j.Caller.(interface{ FirstKey(transport.PeerID) []byte }).FirstKey(host), link.entry)"
+description = "the key compared is the one looked up by peer (its first link), not the one proven on the stream's own connection (killed by TestAskWordsOfTheAskConnection)"
+
+[[mutant]]
+id = "G4"
+file = "internal/invite/flow.go"
+anchor = "final = fmt.Errorf(\"invite: asking %s: %w\", host, err)"
+replacement = "final = fmt.Errorf(\"invite: asking %s: %w: %w\", host, ErrNoAnswer, err)"
+description = "a mismatch of words is told as a silence, which IV-5 tries again (killed by TestAskWordsDifferNoRetry)"
+
+[[mutant]]
+id = "G5"
+file = "internal/invite/askcheck.go"
+anchor = "k := verdictKey(host, provenKey, entry)"
+replacement = "k := verdictKey(host, nil, entry)"
+description = "the remembered verdict ignores the proven key: a retry on a connection that proves another key is not compared again (killed by TestAskRetryRechecks)"
+
+[[mutant]]
+id = "G6"
+file = "protocol/invite/ask.go"
+anchor = "d, err := fingerprint.Digest(host, provenKey)"
+replacement = "d, err := fingerprint.Digest(host, func() []byte {\n\t\tk := make([]byte, 1952)\n\t\tfor i := range k {\n\t\t\tk[i] = 0x5a\n\t\t}\n\t\treturn k\n\t}())"
+description = "the words are those of the identity with a fixed key, not with the key proven on the connection: a host that proves another key passes (killed by ac-forger, TestAskComparesBeforeWrite)"
+
+[[mutant]]
+id = "G7"
+file = "protocol/invite/welcome2.go"
+anchor = "if j.Host != nil && ("
+replacement = "if false && ("
+description = "step 8 is never run: the project kept may be one the host's words were not verified for (killed by TestWelcomeStep8Vectors, wv-ask-host-other-key, TestAskStep8HostBound)"
+
+[[mutant]]
+id = "G8"
+file = "protocol/invite/welcome2.go"
+anchor = "!bytes.Equal(l.BoundKey(j.Host), j.HostKey)"
+replacement = "!bytes.Equal(l.BoundKey(j.Public), j.Key)"
+description = "step 8 binds the joiner's own key, not the key compared with the person's words (killed by TestWelcomeStep8Vectors, wv-ask-host-other-key)"
+
+[[mutant]]
+id = "G9"
+file = "protocol/fingerprint/entry.go"
+anchor = "i, ok := entryIndex()[entryKey(w)]"
+replacement = "i, ok := entryIndex()[entryKey(w)]\n\t\tif !ok && len(w) == 3 {\n\t\t\tfor k, v := range entryIndex() {\n\t\t\t\tif strings.HasPrefix(k, w) {\n\t\t\t\t\ti, ok = v, true\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t}\n\t\t}"
+description = "a word of three letters is read as the prefix of a longer one: a short word that is not on the list is accepted (killed by TestParseEntryVectors, rj-not-a-word-short)"
+
+[[mutant]]
+id = "G10"
+file = "protocol/fingerprint/entry.go"
+anchor = "w = lowerASCII(w)"
+replacement = "w = strings.ToLower(w)"
+description = "Unicode lowering: the Turkish capital dotted I reads as an ASCII i (killed by TestParseEntryVectors, rj-turkish-i)"
+
+[[mutant]]
+id = "G11"
+file = "protocol/fingerprint/entry.go"
+anchor = "if len(idx) != words {"
+replacement = "if len(idx) == words-1 {\n\t\tidx = append(idx, idx[0])\n\t}\n\tif len(idx) != words {"
+description = "three words are completed to four: an entry that is not four words is accepted (killed by TestParseEntryVectors, rj-three)"
+
+[[mutant]]
+id = "G12"
+file = "internal/app/invites.go"
+anchor = "return i18n.Coded(i18n.CodeAskWordsDiffer, err)"
+replacement = "return i18n.Coded(i18n.CodeJoinInvalid, err)"
+description = "words that differ are told as an invalid invitation, not as words that differ (killed by TestAskOutcomeCodes)"
+
+[[mutant]]
+id = "G13"
+file = "internal/transport/p2p/lobby2.go"
+anchor = "key := n.linkKey(conn)"
+replacement = "key := n.linkKey(n.h.Network().ConnsToPeer(id)[0])"
+description = "the key is that of the peer's first connection, not of the one the stream is opened on (killed by TestLobbyCallProvenKey)"

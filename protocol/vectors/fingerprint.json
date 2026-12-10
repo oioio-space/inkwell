@@ -225,6 +225,298 @@
           "2047": "zoo"
         }
       }
+    },
+    {
+      "id": "en-exact",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Les quatre mots tels que l'écran les montre : les indices de fp-golden.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "expect maid patient cushion"
+      },
+      "verdict": "accept",
+      "expect": {
+        "indices": [
+          642,
+          1072,
+          1288,
+          435
+        ]
+      }
+    },
+    {
+      "id": "en-upper",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Majuscules : lues comme des minuscules ASCII.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "EXPECT Maid PATIENT cushion"
+      },
+      "verdict": "accept",
+      "expect": {
+        "indices": [
+          642,
+          1072,
+          1288,
+          435
+        ]
+      }
+    },
+    {
+      "id": "en-separators",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Espaces, point médian, virgule, tiret, saut de ligne : tout ce qui n'est ni lettre ni chiffre sépare.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": " expect·maid, patient-cushion\n"
+      },
+      "verdict": "accept",
+      "expect": {
+        "indices": [
+          642,
+          1072,
+          1288,
+          435
+        ]
+      }
+    },
+    {
+      "id": "en-prefix4",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Les quatre premières lettres suffisent.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "expe maid pati cush"
+      },
+      "verdict": "accept",
+      "expect": {
+        "indices": [
+          642,
+          1072,
+          1288,
+          435
+        ]
+      }
+    },
+    {
+      "id": "en-beyond4",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Les lettres au-delà de la quatrième ne comptent pas : une faute de frappe y est sans effet.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "expectation maid patients cushy"
+      },
+      "verdict": "accept",
+      "expect": {
+        "indices": [
+          642,
+          1072,
+          1288,
+          435
+        ]
+      }
+    },
+    {
+      "id": "en-short-exact",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Les mots de moins de quatre lettres sont lus tels quels (act, add, zoo) ; abandon est l'indice 0.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "act add zoo abandon"
+      },
+      "verdict": "accept",
+      "expect": {
+        "indices": [
+          19,
+          25,
+          2047,
+          0
+        ]
+      }
+    },
+    {
+      "id": "en-short-not-prefix",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "act est l'entrée « act » (19), jamais « action » (20) : un mot court ne désigne que lui-même.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "act maid patient cushion"
+      },
+      "verdict": "accept",
+      "expect": {
+        "indices": [
+          19,
+          1072,
+          1288,
+          435
+        ]
+      }
+    },
+    {
+      "id": "en-four-of-action",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "acti : quatre lettres, l'entrée « action » (20).",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "acti maid patient cushion"
+      },
+      "verdict": "accept",
+      "expect": {
+        "indices": [
+          20,
+          1072,
+          1288,
+          435
+        ]
+      }
+    },
+    {
+      "id": "rj-three",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Trois mots : le nombre de mots est refusé.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "expect maid patient"
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "count"
+      }
+    },
+    {
+      "id": "rj-five",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Cinq mots : le nombre de mots est refusé.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "expect maid patient cushion zoo"
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "count"
+      }
+    },
+    {
+      "id": "rj-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Saisie vide : aucun mot.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": ""
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "count"
+      }
+    },
+    {
+      "id": "rj-only-separators",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Que des séparateurs : aucun mot.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": " · , "
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "count"
+      }
+    },
+    {
+      "id": "rj-not-a-word-4",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "expx : aucune entrée ne commence par ces quatre lettres.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "expx maid patient cushion"
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "not-a-word"
+      }
+    },
+    {
+      "id": "rj-not-a-word-short",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "exp : trois lettres, aucune entrée n'est « exp » (expect n'est pas un préfixe de trois lettres).",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "exp maid patient cushion"
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "not-a-word"
+      }
+    },
+    {
+      "id": "rj-accent",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Une lettre accentuée est une lettre hors de a-z : saisie illisible.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "élève maid patient cushion"
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "not-a-z"
+      }
+    },
+    {
+      "id": "rj-digit",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Un chiffre dans un mot n'est pas un séparateur : saisie illisible.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "expect ma1d patient cushion"
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "not-a-z"
+      }
+    },
+    {
+      "id": "rj-fullwidth",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Lettres pleine chasse (U+FF45 …) : des lettres, pas de l'ASCII.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "ｅｘｐｅｃｔ maid patient cushion"
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "not-a-z"
+      }
+    },
+    {
+      "id": "rj-turkish-i",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "U+0130 (İ) : une lettre hors de a-z, aucune minuscule locale n'est appliquée.",
+      "decoder": "fingerprint_entry",
+      "context": {
+        "entry": "EXPECT MAİD PATIENT CUSHION"
+      },
+      "verdict": "reject",
+      "expect": {
+        "why": "not-a-z"
+      }
     }
   ]
 }

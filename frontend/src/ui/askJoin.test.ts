@@ -27,10 +27,24 @@ const settle = async () => {
   await Promise.resolve();
   flushSync();
 };
-async function startAsk(root: HTMLElement) {
+// What the person types from the host's screen: the four words, here by their first four letters.
+const typed = "expe maid pati cush";
+const type = (root: ParentNode, text: string) => {
+  const field = element(root, '[data-testid="ask-entry"]') as HTMLInputElement;
+  field.value = text;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  flushSync();
+};
+async function chooseHost(root: HTMLElement) {
   click(element(root, '[data-testid="ask-search"]'));
   await settle();
   click(element(root, '[data-testid="ask-peer-host"]'));
+  await settle();
+}
+async function startAsk(root: HTMLElement) {
+  await chooseHost(root);
+  type(root, typed);
+  click(element(root, '[data-testid="ask-send"]'));
   await settle();
 }
 async function askTwice(Component: typeof AskJoin): Promise<string> {
@@ -44,10 +58,7 @@ async function askTwice(Component: typeof AskJoin): Promise<string> {
   await startAsk(root);
   expect(root.querySelector('[data-testid="own-words"]')?.textContent).toContain("one");
   click(element(root, '[data-testid="ask-cancel"]'));
-  click(element(root, '[data-testid="ask-search"]'));
-  await settle();
-  click(element(root, '[data-testid="ask-peer-host"]'));
-  await settle();
+  await startAsk(root);
   return root.querySelector('[data-testid="own-words"]')?.textContent ?? "";
 }
 
@@ -105,7 +116,7 @@ describe("askJoin J-state card", () => {
     ).toEqual(own);
     expect(root.textContent).not.toContain(host.join(" "));
     expect(Session.OwnWords).toHaveBeenCalledOnce();
-    expect(Session.Ask).toHaveBeenCalledWith("host", "Bob");
+    expect(Session.Ask).toHaveBeenCalledWith("host", "Bob", typed);
     click(element(root, '[data-testid="ask-cancel"]'));
     expect(cancel).toHaveBeenCalledOnce();
     expect(workspace.joining).toBe(false);
@@ -121,10 +132,7 @@ describe("askJoin J-state card", () => {
       { peer: "other", title: "Notes", machine: "Pc", name: "" },
     ] as never);
     const root = render(AskJoin, { dialogOpen: true, name: "Bob" });
-    click(element(root, '[data-testid="ask-search"]'));
-    await settle();
-    click(element(root, '[data-testid="ask-peer-host"]'));
-    await settle();
+    await startAsk(root);
     expect(
       [...root.querySelectorAll('[data-testid="own-words"] li')].map((li) => li.textContent),
     ).toEqual(["…"]);
@@ -287,6 +295,163 @@ describe("askJoin J-state card", () => {
     await settle();
     expect(cancel).toHaveBeenCalledOnce();
     expect(workspace.joining).toBe(false);
+  });
+
+  it("J6v shows the entry's reading and enables Send only on four read words", async () => {
+    const check = async (Component: typeof AskJoin) => {
+      const root = render(Component, { dialogOpen: true, name: "Bob" });
+      await chooseHost(root);
+      const send = element(root, '[data-testid="ask-send"]') as HTMLButtonElement;
+      expect(element(root, '[data-testid="ask-entry"]'), "J6v field").toBeTruthy();
+      expect(root.querySelector('[data-testid="ask-reading"]'), "J6v nothing read yet").toBeNull();
+      expect(send.disabled, "J6v send disabled on an empty entry").toBe(true);
+      type(root, "expe maid pati");
+      expect(element(root, '[data-testid="ask-reading"]').textContent).toBe(
+        t("join.verify.read", { words: "expect maid patient" }),
+      );
+      expect(send.disabled, "J6v send disabled on three words").toBe(true);
+      type(root, "expe maid pati xyzw");
+      expect(send.disabled, "J6v send disabled on a word that is not one of the list").toBe(true);
+      type(root, typed);
+      expect(element(root, '[data-testid="ask-reading"]').textContent).toBe(
+        t("join.verify.read", { words: "expect maid patient cushion" }),
+      );
+      expect(send.disabled, "J6v send enabled on four read words").toBe(false);
+      expect(Session.Ask, "J6v nothing is sent before Send").not.toHaveBeenCalled();
+      cleanup();
+    };
+    await check(AskJoin);
+    // A word that is not on the list is told once the field is left, with the word and the person.
+    const root = render(AskJoin, { dialogOpen: true, name: "Bob" });
+    await chooseHost(root);
+    type(root, "expe maid pati xyzw");
+    expect(root.querySelector('[data-testid="ask-not-a-word"]')).toBeNull();
+    element(root, '[data-testid="ask-entry"]').dispatchEvent(new Event("blur"));
+    flushSync();
+    expect(element(root, '[data-testid="ask-not-a-word"]').textContent).toBe(
+      t("join.verify.notAWord", { word: "xyzw", name: "Mac" }),
+    );
+    cleanup();
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "U1",
+        "disabled={!reading.ok}",
+        "disabled={false}",
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J6v send disabled");
+  });
+
+  it("J7v shows words-differ next to the field and keeps the entry", async () => {
+    vi.mocked(Session.Ask).mockRejectedValue(new Error("ask-words-differ"));
+    const check = async (Component: typeof AskJoin) => {
+      const root = render(Component, { dialogOpen: true, name: "Bob" });
+      await startAsk(root);
+      await vi.waitFor(() =>
+        expect(root.querySelector('[data-testid="ask-differ"]')).not.toBeNull(),
+      );
+      expect(element(root, '[data-testid="ask-differ"]').textContent).toBe(
+        t("join.verify.differ", { name: "Mac" }),
+      );
+      expect(
+        root.querySelector('[data-testid="ask-feedback"] [data-testid="ask-differ"]'),
+      ).not.toBeNull();
+      expect(
+        (element(root, '[data-testid="ask-entry"]') as HTMLInputElement).value,
+        "J7v keeps the entry",
+      ).toBe(typed);
+      expect(Session.Ask).toHaveBeenCalledOnce();
+      expect(workspace.joining).toBe(false);
+      expect(root.querySelector('[data-testid="own-words"]')).toBeNull();
+      // Correcting the entry takes the error away; a second Send is a new request.
+      type(root, "expe maid pati cush ");
+      expect(root.querySelector('[data-testid="ask-differ"]')).toBeNull();
+      cleanup();
+      vi.clearAllMocks();
+      vi.mocked(Session.Ask).mockRejectedValue(new Error("ask-words-differ"));
+    };
+    await check(AskJoin);
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "U2",
+        "// The words are wrong, not the connection: back to the field, the entry kept, nothing was sent.",
+        'entry = "";',
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J7v keeps the entry");
+  });
+
+  it("J8v never renders words that the entry did not give", async () => {
+    const check = async (Component: typeof AskJoin) => {
+      const root = render(Component, { dialogOpen: true, name: "Bob" });
+      await chooseHost(root);
+      type(root, "expe maid");
+      const shown = root.textContent ?? "";
+      for (const word of [...host, ...own]) {
+        expect(shown, `J8v renders ${word}`).not.toContain(word);
+      }
+      expect(
+        root.querySelector('[data-testid="own-words"]'),
+        "J8v renders two sets of words",
+      ).toBeNull();
+      expect(
+        [...root.querySelectorAll("li")].map((li) => li.textContent),
+        "J8v lists no words",
+      ).toEqual([]);
+      expect(element(root, '[data-testid="ask-reading"]').textContent).toBe(
+        t("join.verify.read", { words: "expect maid" }),
+      );
+      expect(Session.OwnWords, "J8v asks for no words before Send").not.toHaveBeenCalled();
+      cleanup();
+    };
+    await check(AskJoin);
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "U3",
+        '<p data-el="ask.read"',
+        '<WordList words={["one", "two", "three", "four"]} testid="own-words" /><p data-el="ask.read"',
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J8v renders");
+  });
+
+  it("J9v says what is missing when Enter is pressed on an entry that is not four read words, and sends nothing", async () => {
+    const root = render(AskJoin, { dialogOpen: true, name: "Bob" });
+    await chooseHost(root);
+    expect(element(root, "h4").textContent).toBe(t("join.verify.title", { name: "Mac" }));
+    const enter = () => {
+      element(root, '[data-testid="ask-entry"]').dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+      flushSync();
+    };
+    type(root, "expe maid");
+    expect(
+      root.querySelector('[data-testid="ask-count"]'),
+      "nothing is told while typing",
+    ).toBeNull();
+    enter();
+    expect(element(root, '[data-testid="ask-count"]').textContent).toBe(
+      t("join.verify.count", { read: 2 }),
+    );
+    type(root, "expe maid pati");
+    expect(element(root, '[data-testid="ask-count"]').textContent).toBe(
+      t("join.verify.count", { read: 3 }),
+    );
+    type(root, "expe maid pati xyzw");
+    enter();
+    expect(element(root, '[data-testid="ask-not-a-word"]').textContent).toBe(
+      t("join.verify.notAWord", { word: "xyzw", name: "Mac" }),
+    );
+    expect(Session.Ask).not.toHaveBeenCalled();
+    type(root, typed);
+    expect(root.querySelector('[data-testid="ask-count"]')).toBeNull();
+    enter();
+    await settle();
+    expect(Session.Ask).toHaveBeenCalledWith("host", "Bob", typed);
   });
 
   it("M2 renders this device's OwnWords, not the host request words", async () => {

@@ -212,7 +212,7 @@ func TestLanAskAcceptReject(t *testing.T) {
 	ask := func(j invite.Joiner) chan result {
 		c := make(chan result, 1)
 		go func() {
-			joined, err := j.Ask(context.Background(), peerOf(p.admin))
+			joined, err := j.Ask(context.Background(), peerOf(p.admin), p.hostWords())
 			c <- result{joined, err}
 		}()
 		return c
@@ -257,7 +257,7 @@ func TestLanAskAcceptReject(t *testing.T) {
 	waitPending(t, p.host, 0)
 
 	// Not visible: no request at all.
-	if _, err := p.joiner(zoe, "Zoé").Ask(t.Context(), peerOf(p.admin)); err == nil {
+	if _, err := p.joiner(zoe, "Zoé").Ask(t.Context(), peerOf(p.admin), p.hostWords()); err == nil {
 		t.Error("Ask() on a host that is not visible = nil")
 	}
 }

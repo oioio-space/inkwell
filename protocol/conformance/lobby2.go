@@ -23,6 +23,7 @@ func init() {
 	decoderTable["lobby_request_v2+bind"] = decoderSpec{hasInput: true, check: (*referenceCase).requestV2}
 	decoderTable["lobby_reply_v2"] = decoderSpec{check: (*referenceCase).replyV2}
 	decoderTable["lobby_welcome_v2"] = decoderSpec{hasInput: true, check: (*referenceCase).welcomeV2}
+	decoderTable["lobby_ask_check"] = decoderSpec{check: (*referenceCase).askCheck}
 	decoderTable["lobby_welcome_timing"] = decoderSpec{check: (*referenceCase).welcomeTiming}
 	decoderTable["lobby_welcome_budget"] = decoderSpec{check: (*referenceCase).welcomeBudget}
 }
@@ -128,6 +129,9 @@ func (c *referenceCase) welcomeV2() error {
 		return err
 	}
 	j := invite.Joiner{Public: c.unhex(ctx["own_public_hex"]), Key: c.unhex(ctx["own_key_hex"])}
+	if h, ok := ctx["host_hex"]; ok { // an Ask: the host of the connection and the key it proved (step 8, PQ1d2c6)
+		j.Host, j.HostKey = c.unhex(h), c.unhex(ctx["host_key_hex"])
+	}
 	if p := c.unhex(ctx["project_hex"]); len(p) > 0 {
 		j.Project = new(trust.ProjectID(p))
 	}
@@ -151,6 +155,29 @@ func (c *referenceCase) welcomeV2() error {
 		at = "end"
 	}
 	return c.matchExpect(map[string]any{"result": "stop", "at": at, "step": we.Step})
+}
+
+// askCheck is the joiner's comparison before it writes an Ask (§8.9.6, AV-1, AV-2, block PQ1d2c6): it sends when the words
+// of context.host_hex and proven_key_hex are those of context.entry, and stops otherwise, because the entry does not read
+// or because the words differ.
+func (c *referenceCase) askCheck() error {
+	ctx, err := c.v2Context()
+	if err != nil {
+		return err
+	}
+	got := map[string]any{"result": "send"}
+	switch err := invite.AskCheck(c.unhex(ctx["host_hex"]), c.unhex(ctx["proven_key_hex"]), ctx["entry"]); {
+	case errors.Is(err, invite.ErrEntryIllegible):
+		got["result"], got["why"] = "stop", "entry-illegible"
+	case errors.Is(err, invite.ErrWordsDiffer):
+		got["result"], got["why"] = "stop", "words-differ"
+	case err != nil:
+		return err
+	}
+	if err := c.verdictIs(true); err != nil {
+		return err
+	}
+	return c.matchExpect(got)
 }
 
 // welcomeTiming says whether a Welcome body of context.total bytes is cut elapsed_ms after its header and idle_ms

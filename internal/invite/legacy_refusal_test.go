@@ -12,10 +12,14 @@ import (
 // PQ1d2c2b « classical removed » (docs/plans/2026-12-07-pq1d2c-switch.md), row L4/L5: the joiner talks to lobby 2.0.0
 // only. A host that serves no 2.0.0 is an old host: ErrHostNeedsUpdate, once, with nothing offered on 1.0.0.
 
+// legibleEntry is four words of the list that nobody's screen shows: an entry that reads, for the tests that never reach
+// the comparison.
+const legibleEntry = "abandon ability able about"
+
 // spy records what a joiner offers. Its host serves no version at all, as an old one does.
 type spy struct{ offered [][]transport.LobbyVersion }
 
-func (s *spy) CallLobby(_ context.Context, _ transport.PeerID, versions []transport.LobbyVersion, _ func(transport.LobbyVersion, transport.LobbyStream) error) error {
+func (s *spy) CallLobby(_ context.Context, _ transport.PeerID, versions []transport.LobbyVersion, _ transport.LobbyGate, _ func(transport.LobbyVersion, transport.LobbyStream) error) error {
 	s.offered = append(s.offered, versions)
 	return transport.ErrLobbyVersion
 }
@@ -31,7 +35,11 @@ func spyJoiner(t testing.TB, s *spy) invite.Joiner {
 func TestJoinerOffersLobbyV2Only(t *testing.T) {
 	for name, call := range map[string]func(invite.Joiner) error{
 		"hello": func(j invite.Joiner) error { _, err := j.Hello(t.Context(), testHost); return err },
-		"ask":   func(j invite.Joiner) error { _, err := j.Ask(t.Context(), testHost); return err },
+		// An Ask names its host by a peer that holds a key: it compares the host's words with the entry.
+		"ask": func(j invite.Joiner) error {
+			_, err := j.Ask(t.Context(), peerOf(testDevice(t)), legibleEntry)
+			return err
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &spy{}

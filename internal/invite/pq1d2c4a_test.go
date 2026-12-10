@@ -35,7 +35,7 @@ func startAsk(ctx context.Context, p *project, dev *identity.Device) <-chan askE
 	end := make(chan askEnd, 1)
 	j := p.joiner(dev, "Bob")
 	go func() {
-		joined, err := j.Ask(ctx, peerOf(p.admin))
+		joined, err := j.Ask(ctx, peerOf(p.admin), p.hostWords())
 		end <- askEnd{joined, err}
 	}()
 	return end
@@ -50,13 +50,13 @@ func TestJoinerWordsAreThoseOfItsRequest(t *testing.T) {
 	bob := testDevice(t)
 	var got []byte
 	var from transport.PeerID
-	d := &direct{host: p.host, from: peerOf(bob), proven: bob.MLDSAPublicKey(), clock: p.clock}
+	d := &direct{host: p.host, from: peerOf(bob), proven: bob.MLDSAPublicKey(), hostKey: p.admin.MLDSAPublicKey(), clock: p.clock}
 	d.serve = func(_ context.Context, f transport.PeerID, _, req []byte, _ transport.LobbyReply) bool {
 		got, from = bytes.Clone(req), f
 		return false // no answer: the exchange ends, the request was captured
 	}
 	j := invite.Joiner{Caller: d, KeyOf: keyOf, Name: "Bob", Self: bob.Public(), Key: bob.MLDSAPublicKey(), Now: p.clock.Now}
-	if _, err := j.Ask(t.Context(), peerOf(p.admin)); !errors.Is(err, invite.ErrNoAnswer) {
+	if _, err := j.Ask(t.Context(), peerOf(p.admin), p.hostWords()); !errors.Is(err, invite.ErrNoAnswer) {
 		t.Fatalf("Ask against a host that resets = %v, want ErrNoAnswer", err)
 	}
 	req, err := pinvite.DecodeRequestV2(got)
@@ -105,9 +105,9 @@ func TestAskWordsMatchAcrossSides(t *testing.T) {
 
 	// A request whose key is not the one the link proved is reset before any pending exists (§8.9.2).
 	eve, mallory := testDevice(t), testDevice(t)
-	d := &direct{host: p.host, from: peerOf(eve), proven: mallory.MLDSAPublicKey(), clock: p.clock}
+	d := &direct{host: p.host, from: peerOf(eve), proven: mallory.MLDSAPublicKey(), hostKey: p.admin.MLDSAPublicKey(), clock: p.clock}
 	j := invite.Joiner{Caller: d, KeyOf: keyOf, Name: "Eve", Self: eve.Public(), Key: eve.MLDSAPublicKey(), Now: p.clock.Now}
-	if _, err := j.Ask(ctx, peerOf(p.admin)); !errors.Is(err, invite.ErrNoAnswer) {
+	if _, err := j.Ask(ctx, peerOf(p.admin), p.hostWords()); !errors.Is(err, invite.ErrNoAnswer) {
 		t.Errorf("Ask with a key other than the proven one = %v, want no answer", err)
 	}
 	if n := len(p.host.Pending()); n != 0 {

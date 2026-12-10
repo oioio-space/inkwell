@@ -246,6 +246,19 @@
   font-size: 12px;
 }
 
+/* Text fields: the single-line field at the end of a row (share name, join address, the host's four words). */
+.field {
+  box-sizing: border-box;
+  flex: 0 1 220px;
+  min-height: var(--target-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--btn-bg);
+  color: inherit;
+  font: 14px var(--font-ui);
+}
+
 /* Cards, boxed lists, toggle groups ------------------------------------------------------ */
 .card {
   border-radius: var(--radius);

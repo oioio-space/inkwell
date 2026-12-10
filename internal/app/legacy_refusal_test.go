@@ -377,11 +377,11 @@ func TestAppServesLobbyV2Only(t *testing.T) {
 		t.Fatal(err)
 	}
 	noop := func(transport.LobbyVersion, transport.LobbyStream) error { return nil }
-	if err := other.Node.CallLobby(t.Context(), host.Node.Local(), []transport.LobbyVersion{1}, noop); !errors.Is(err, transport.ErrLobbyVersion) {
+	if err := other.Node.CallLobby(t.Context(), host.Node.Local(), []transport.LobbyVersion{1}, nil, noop); !errors.Is(err, transport.ErrLobbyVersion) {
 		t.Errorf("a request offering only lobby 1.0.0 = %v, want ErrLobbyVersion", err)
 	}
 	var chosen transport.LobbyVersion
-	err := other.Node.CallLobby(t.Context(), host.Node.Local(), []transport.LobbyVersion{transport.LobbyV2}, func(v transport.LobbyVersion, _ transport.LobbyStream) error {
+	err := other.Node.CallLobby(t.Context(), host.Node.Local(), []transport.LobbyVersion{transport.LobbyV2}, nil, func(v transport.LobbyVersion, _ transport.LobbyStream) error {
 		chosen = v
 		return nil
 	})

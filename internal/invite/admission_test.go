@@ -27,8 +27,8 @@ type loseFirstReply struct {
 
 var errReplyLost = errors.New("connection closed before the Welcome arrived")
 
-func (l *loseFirstReply) CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
-	err := l.LobbyCaller.CallLobby(ctx, to, versions, exchange)
+func (l *loseFirstReply) CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, gate transport.LobbyGate, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
+	err := l.LobbyCaller.CallLobby(ctx, to, versions, gate, exchange)
 	if err != nil || l.lost {
 		return err
 	}
@@ -354,7 +354,7 @@ func TestMemberAskOutsideWindow(t *testing.T) {
 	bob := testDevice(t)
 	p.member(t, bob)
 	n := p.list.Len()
-	joined, err := p.joiner(bob, "Bob").Ask(t.Context(), peerOf(p.admin))
+	joined, err := p.joiner(bob, "Bob").Ask(t.Context(), peerOf(p.admin), p.hostWords())
 	if err != nil {
 		t.Fatalf("IV-2 ask: a member's Ask while not visible = %v, want the Welcome", err)
 	}

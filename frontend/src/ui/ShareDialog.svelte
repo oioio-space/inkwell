@@ -9,6 +9,7 @@ import Icon from "./icons/Icon.svelte";
 import { inviteRequests } from "./inviteRequests.svelte";
 import JoinConfirmDialog from "./JoinConfirmDialog.svelte";
 import JoinRequests from "./JoinRequests.svelte";
+import WordList from "./WordList.svelte";
 
 let { open = $bindable(false) }: { open: boolean } = $props();
 let dialog: HTMLDialogElement | undefined = $state();
@@ -21,6 +22,8 @@ let nearbyVisible = $state(false);
 let visibleUntil = $state("");
 let nearbyError = $state("");
 let visibilityLoaded = $state(false);
+/** This device's four words, read to the person who asks to join while it is visible (spec §8.9.6, AV-4). */
+let ownWords = $state<string[]>([]);
 
 const hostHelp = $derived(
   {
@@ -64,6 +67,23 @@ $effect(() => {
     Math.max(0, until - Date.now()),
   );
   return () => clearTimeout(timer);
+});
+
+// The words are shown only while the device is visible nearby: they are what a person at the other device compares.
+$effect(() => {
+  if (!nearbyVisible) {
+    ownWords = [];
+    return;
+  }
+  let current = true;
+  Session.OwnWords()
+    .then((words) => {
+      if (current) ownWords = words ?? [];
+    })
+    .catch(() => undefined);
+  return () => {
+    current = false;
+  };
 });
 
 $effect(() => {
@@ -120,7 +140,7 @@ async function join(e: SubmitEvent) {
   <label class="boxed card name">
     <span class="row">
       <span>{t("share.name")}</span>
-      <input data-el="share.name"
+      <input data-el="share.name" class="field"
         value={workspace.myName}
         maxlength="40"
         autocomplete="nickname"
@@ -144,7 +164,7 @@ async function join(e: SubmitEvent) {
     {:else if workspace.invitation}
       <div class="row">
         <input data-el="share.invitation"
-          class="invitation"
+          class="field invitation"
           readonly
           aria-label={t("share.invitation")}
           value={workspace.invitation}
@@ -163,6 +183,9 @@ async function join(e: SubmitEvent) {
       <input data-el="share.nearby-visible" type="checkbox" class="check" checked={nearbyVisible} disabled={!workspace.mayInvite || !visibilityLoaded} data-testid="nearby-visible" onchange={toggleNearby} />
     </label>
     {#if nearbyVisible && visibleUntil}<p class="note in-card">{t("share.visible.until", { time: new Date(visibleUntil).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}</p>{/if}
+    {#if nearbyVisible && ownWords.length}
+      <WordList data-el="share.visible-words" title={t("share.visible.words")} help={t("share.visible.wordsHelp")} words={ownWords} testid="visible-words" />
+    {/if}
     {#if nearbyError}<p data-el="share.nearby-error" class="error in-card" role="alert">{nearbyError}</p>{/if}
   </section>
 {/snippet}
@@ -185,7 +208,7 @@ async function join(e: SubmitEvent) {
   <form data-el="share.join-card" class="boxed card" onsubmit={join}>
     <label class="row">
       <span>{foreign ? t("share.join.foreignHelp") : t("share.join.help")}</span>
-      <input data-el="share.join-address"
+      <input data-el="share.join-address" class="field"
         bind:value={address}
         placeholder={t("share.join.placeholder")}
         spellcheck="false"
@@ -296,17 +319,6 @@ async function join(e: SubmitEvent) {
   }
   .end {
     justify-content: flex-end;
-  }
-  input {
-    box-sizing: border-box;
-    flex: 0 1 220px;
-    min-height: var(--target-min);
-    padding: 0 var(--space-2);
-    border: 0;
-    border-radius: var(--radius-button);
-    background: var(--btn-bg);
-    color: inherit;
-    font: 14px var(--font-ui);
   }
   /* A checkbox is a small control at the end of its row: the row (a label) is the 44 px target. */
   .check {

@@ -24,7 +24,7 @@ func TestAskAdmissionAddCarriesTheProvenKey(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		joined, err := p.joiner(bob, "Bob").Ask(context.Background(), peerOf(p.admin))
+		joined, err := p.joiner(bob, "Bob").Ask(context.Background(), peerOf(p.admin), p.hostWords())
 		done <- result{joined, err}
 	}()
 	pend := waitPending(t, p.host, 1)

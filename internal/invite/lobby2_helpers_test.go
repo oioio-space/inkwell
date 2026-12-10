@@ -138,10 +138,16 @@ func (j *joinerEnd) SetReadDeadline(t time.Time) error {
 
 func (*joinerEnd) SetWriteDeadline(time.Time) error { return nil }
 
-// CallLobby serves the one version there is, if offered, as p2p.Node.CallLobby does.
-func (d *direct) CallLobby(ctx context.Context, _ transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
+// CallLobby serves the one version there is, if offered, as p2p.Node.CallLobby does: the gate, if any, is asked with the
+// key the link proves before the stream exists, and its error ends the call.
+func (d *direct) CallLobby(ctx context.Context, _ transport.PeerID, versions []transport.LobbyVersion, gate transport.LobbyGate, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
 	if !slices.Contains(versions, transport.LobbyV2) {
 		return transport.ErrLobbyVersion
+	}
+	if gate != nil {
+		if err := gate(d.hostKey); err != nil {
+			return err
+		}
 	}
 	serve := d.serve
 	if serve == nil {

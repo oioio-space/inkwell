@@ -377,3 +377,4 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   de réseau et un test sur les vrais adaptateurs montrent qu'un redémarrage du seul receveur fait déjà redémarrer
   l'expéditeur par l'échange `arrive`/`welcome` existant. Règle retenue : qui voit une perte redémarre sa propre
   session ; nouveau modèle, nouvelle porte `gates/NI2br.toml`, revue avant le gel.
+- **2026-12-10, 18:55 — Trois erratums de la porte figée PQ1d2c6 acceptés.** L'utilisatrice accepte de corriger trois erreurs de la porte relevées à l'implémentation et rejouées : le mot « cut » (absent de la liste) devient « cute » dans le cas `ac-one-word`, l'ordre du type i18n suit le générateur (`{ name; word }`), le filtre e2e exclut `UX-ASK-` ; aucun critère ni seuil assoupli. Détail : `gates/PQ1d2c6/REVIEW.md`, « Errata ».

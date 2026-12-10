@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +23,13 @@ import (
 func ownWordsOf(r *Runtime) [4]string {
 	return identity.FingerprintV2(r.inv.dev.Public(), r.inv.dev.MLDSAPublicKey())
 }
+
+// entryOf is what a person types for four words they read from a screen.
+func entryOf(words [4]string) string { return strings.Join(words[:], " ") }
+
+// legibleEntry is four words of the list that nobody's screen shows: an entry that reads, for the tests that never reach
+// the comparison.
+const legibleEntry = "abandon ability able about"
 
 // english is the set of the English BIP-39 list, read through [fingerprint.Words].
 var english = sync.OnceValue(func() map[string]bool {
@@ -108,7 +116,7 @@ func TestLanAskWordsMatchAndBindAnswer(t *testing.T) {
 		near := nearbyHost(t, r)
 		end := make(chan error, 1)
 		go func() {
-			_, err := r.Session.Ask(context.Background(), near[0].Peer, name)
+			_, err := r.Session.Ask(context.Background(), near[0].Peer, name, entryOf(hostWords))
 			end <- err
 		}()
 		return end
@@ -183,6 +191,8 @@ func TestAskOutcomeCodes(t *testing.T) {
 		{fmt.Errorf("%w: %w", invite.ErrHostNeedsUpdate, io.EOF), "host of another version", i18n.CodeHostUpdate},
 		{fmt.Errorf("%w: reply does not verify", invite.ErrBadProject), "reply that does not verify", i18n.CodeJoinInvalid},
 		{fmt.Errorf("%w: reply exceeds", invite.ErrMalformed), "malformed reply", i18n.CodeJoinInvalid},
+		{fmt.Errorf("join: %w", invite.ErrWordsDiffer), "words differ (AV-1)", i18n.CodeAskWordsDiffer},
+		{invite.CheckEntry("one two"), "entry illegible (AV-2)", i18n.CodeAskWordsIllegible},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -201,7 +211,7 @@ func TestAskOutcomeCodes(t *testing.T) {
 	}
 	// Through Session.Ask: a device that is not nearby is no answer, as a failed connection is.
 	rt, _ := startRuntime(t, nil, false)
-	if _, err := rt.Session.Ask(t.Context(), "nobody", "Bob"); codeOfErr(err) != i18n.CodeAskUnreachable {
+	if _, err := rt.Session.Ask(t.Context(), "nobody", "Bob", legibleEntry); codeOfErr(err) != i18n.CodeAskUnreachable {
 		t.Errorf("Ask of a device that is not nearby = %v, want the code ask-unreachable", err)
 	}
 	if askCoded(nil) != nil {

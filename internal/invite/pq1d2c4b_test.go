@@ -28,7 +28,7 @@ func TestOnPendingPublishesFullSnapshot(t *testing.T) {
 		result := make(chan error, 1)
 		dev := testDevice(t)
 		go func() {
-			_, err := p.joiner(dev, name).Ask(ctx, peerOf(p.admin))
+			_, err := p.joiner(dev, name).Ask(ctx, peerOf(p.admin), p.hostWords())
 			result <- err
 		}()
 		return cancel, result
@@ -134,7 +134,7 @@ func TestOnPendingSnapshotsAreSerialized(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
 		dev := testDevice(t)
-		go func() { _, _ = p.joiner(dev, name).Ask(ctx, peerOf(p.admin)) }()
+		go func() { _, _ = p.joiner(dev, name).Ask(ctx, peerOf(p.admin), p.hostWords()) }()
 	}
 	next := func() []invite.Pending {
 		t.Helper()

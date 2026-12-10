@@ -190,7 +190,7 @@ func prePinLink(t *testing.T) (host, guest *Runtime, tk invite.Ticket, seen *ato
 		t.Fatalf("Connect(host) before the pin: %v", err)
 	}
 	// A request over the link, which carries it once its proof ended: the link is then proven and has carried a stream.
-	_ = guest.Node.CallLobby(ctx, tk.Host, []transport.LobbyVersion{transport.LobbyV2}, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+	_ = guest.Node.CallLobby(ctx, tk.Host, []transport.LobbyVersion{transport.LobbyV2}, nil, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
 		_, err := s.Write([]byte("before the pin"))
 		return err
 	})

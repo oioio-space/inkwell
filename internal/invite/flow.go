@@ -786,10 +786,11 @@ func genesis(ops []trust.Op) trust.Op {
 func isGenesis(op trust.Op) bool { return op.Kind == trust.OpGenesis }
 
 // LobbyCaller opens a lobby stream to a connected host, offering versions in order (spec §8.9.7), and runs exchange on
-// the version the host chose; a host that serves none of them gives [transport.ErrLobbyVersion]. It is implemented by
-// p2p.Node.
+// the version the host chose; a host that serves none of them gives [transport.ErrLobbyVersion]. gate, if not nil, is
+// asked with the key the host proved on the connection the stream is about to open on, before it opens, and its error
+// ends the call ([transport.LobbyGate]). It is implemented by p2p.Node.
 type LobbyCaller interface {
-	CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error
+	CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, gate transport.LobbyGate, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error
 }
 
 // Joiner is the side of a device that wants to join a project.
@@ -844,7 +845,7 @@ var both = []transport.LobbyVersion{transport.LobbyV2}
 // Hello asks the connected host who it is. A host that is not visible does not
 // answer, which is an error here.
 func (j Joiner) Hello(ctx context.Context, host transport.PeerID) (Hello, error) {
-	res, err := j.call(ctx, host, Request{Kind: KindHello}, nil)
+	res, err := j.call(ctx, host, Request{Kind: KindHello}, nil, nil)
 	if err != nil {
 		return Hello{}, err
 	}
@@ -868,7 +869,7 @@ func (j Joiner) Redeem(ctx context.Context, t Ticket, now time.Time) (*Joined, e
 	if t.Expired(now) {
 		return nil, ErrExpired
 	}
-	res, err := j.call(ctx, t.Host, Request{Kind: KindRedeem, Project: t.Project, Secret: t.Secret, Name: j.Name}, &t.Project)
+	res, err := j.call(ctx, t.Host, Request{Kind: KindRedeem, Project: t.Project, Secret: t.Secret, Name: j.Name}, &t.Project, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -879,8 +880,22 @@ func (j Joiner) Redeem(ctx context.Context, t Ticket, now time.Time) (*Joined, e
 // serves, and waits for a person of the project to answer. The project is not
 // known in advance, so it is only checked to be coherent: the host's own genesis
 // certifies it, and the person who accepted compared fingerprints.
-func (j Joiner) Ask(ctx context.Context, host transport.PeerID) (*Joined, error) {
-	res, err := j.call(ctx, host, Request{Kind: KindAsk, Name: j.Name}, nil)
+//
+// entry is what this device's person typed from the host's screen: the four words of the host. On each attempt, before
+// the first byte of the request, they are compared with the words of the identity and the key that the connection
+// carrying the request's stream proved (spec §8.9.6, AV-1). Words that differ write nothing, reset the stream and end
+// the request with [ErrWordsDiffer], which is not worth another attempt; an entry that does not read is
+// [ErrEntryIllegible], before anything is connected. The list that comes back must bind the host to the key that was
+// compared (§8.9.3, step 8).
+func (j Joiner) Ask(ctx context.Context, host transport.PeerID, entry string) (*Joined, error) {
+	if err := p.CheckEntry(entry); err != nil {
+		return nil, err
+	}
+	id, err := j.KeyOf(host)
+	if err != nil {
+		return nil, fmt.Errorf("invite: host key: %w", err)
+	}
+	res, err := j.call(ctx, host, Request{Kind: KindAsk, Name: j.Name}, nil, &askLink{id: id, entry: entry})
 	if err != nil {
 		return nil, err
 	}
@@ -905,13 +920,22 @@ type answerOf struct {
 	reply Reply
 }
 
+// askLink is what an Ask is checked against: the identity the host's connection authenticated (resolved from its peer)
+// and what the person typed from the host's screen.
+type askLink struct {
+	id    ed25519.PublicKey
+	entry string
+}
+
 // call sends req to host on /inkwell/lobby/2.0.0: the request carries this device's key and the answer is read from
-// its first byte, a Welcome verified as it arrives (§8.9.3) against project (nil for an Ask). ctx's deadline, the attempt's (IV-5, IV-7), bounds
-// the exchange until the answer's first byte, the header (§8.9.1); the body then runs under its own delays (§8.9.5),
-// and only a cancellation of ctx stops it. A failure of the transport or a delay is [ErrNoAnswer] (IV-5 tries again);
-// a Welcome that does not verify is final ([ErrBadProject], « invitation non valable »), and so is a host of another
-// version ([ErrHostNeedsUpdate]).
-func (j Joiner) call(ctx context.Context, host transport.PeerID, req Request, project *trust.ProjectID) (answerOf, error) {
+// its first byte, a Welcome verified as it arrives (§8.9.3) against project (nil for an Ask). For an Ask, link names
+// the host: before the first byte of the stream, the words of its identity and of the key proven on the stream's own
+// connection must be the person's entry (§8.9.6, AV-1), else nothing is written and the verdict is final. ctx's
+// deadline, the attempt's (IV-5, IV-7), bounds the exchange until the answer's first byte, the header (§8.9.1); the
+// body then runs under its own delays (§8.9.5), and only a cancellation of ctx stops it. A failure of the transport or
+// a delay is [ErrNoAnswer] (IV-5 tries again); a Welcome that does not verify is final ([ErrBadProject], « invitation
+// non valable »), and so is a host of another version ([ErrHostNeedsUpdate]).
+func (j Joiner) call(ctx context.Context, host transport.PeerID, req Request, project *trust.ProjectID, link *askLink) (answerOf, error) {
 	var answered atomic.Bool
 	cctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
@@ -923,7 +947,22 @@ func (j Joiner) call(ctx context.Context, host transport.PeerID, req Request, pr
 	defer stop()
 	var res answerOf
 	var final error // a verdict on the answer, not a failure of the transport
-	err := j.Caller.CallLobby(cctx, host, both, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+	want := p.Joiner{Project: project, Public: j.Self, Key: j.Key}
+	var gate transport.LobbyGate
+	if link != nil {
+		// The transport asks before it opens the stream, whose opening writes the first bytes of the negotiation: the
+		// words of the connection's identity and of the key it proved must be the person's entry (AV-1), or nothing is
+		// written and the verdict is final. Step 8 then holds the host to the very key that was compared (AV-3).
+		gate = func(provenKey []byte) error {
+			if err := askCheck(link.id, provenKey, link.entry); err != nil {
+				final = fmt.Errorf("invite: asking %s: %w", host, err)
+				return final
+			}
+			want.Host, want.HostKey = link.id, provenKey
+			return nil
+		}
+	}
+	err := j.Caller.CallLobby(cctx, host, both, gate, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
 		if err := framing.Write(s, p.RequestV2{Request: req, Key: j.Key}.Encode()); err != nil {
 			return err
 		}
@@ -933,7 +972,7 @@ func (j Joiner) call(ctx context.Context, host transport.PeerID, req Request, pr
 		}
 		answered.Store(true)
 		var terr error
-		res, final, terr = j.readV2(s, kind[0], project)
+		res, final, terr = j.readV2(s, kind[0], want)
 		return cmp.Or(terr, final)
 	})
 	switch {
@@ -947,10 +986,10 @@ func (j Joiner) call(ctx context.Context, host transport.PeerID, req Request, pr
 	return res, nil
 }
 
-// readV2 reads the rest of an answer whose first byte is kind: a Welcome verified as it arrives, each read under the
-// deadline of §8.9.5, or a one-object reply that ends with the stream. It returns the answer, or a verdict on it
+// readV2 reads the rest of an answer whose first byte is kind: a Welcome verified as it arrives against want, each read
+// under the deadline of §8.9.5, or a one-object reply that ends with the stream. It returns the answer, or a verdict on it
 // (wrapped in [ErrBadProject], or a [*RefusedError]), or a failure of the stream (a delay, a reset, a lost link).
-func (j Joiner) readV2(s transport.LobbyStream, kind byte, project *trust.ProjectID) (res answerOf, verdict, failure error) {
+func (j Joiner) readV2(s transport.LobbyStream, kind byte, want p.Joiner) (res answerOf, verdict, failure error) {
 	now := cmpNow(j.Now)
 	if kind != byte(ReplyWelcome) {
 		_ = s.SetReadDeadline(now().Add(limits.LobbyWelcomeObjectTimeout))
@@ -965,7 +1004,7 @@ func (j Joiner) readV2(s transport.LobbyStream, kind byte, project *trust.Projec
 		return answerOf{reply: rep}, err, nil
 	}
 	var header time.Time
-	l, err := p.ReadWelcomeV2(io.MultiReader(bytes.NewReader([]byte{kind}), s), p.Joiner{Project: project, Public: j.Self, Key: j.Key}, func(total int) {
+	l, err := p.ReadWelcomeV2(io.MultiReader(bytes.NewReader([]byte{kind}), s), want, func(total int) {
 		t := now()
 		if header.IsZero() {
 			header = t

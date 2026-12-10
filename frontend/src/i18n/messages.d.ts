@@ -905,6 +905,8 @@ interface InkwellMessageArgs {
   "error.unknown-language": undefined;
   "error.ask-declined": undefined;
   "error.ask-no-answer": undefined;
+  "error.ask-words-differ": undefined;
+  "error.ask-words-illegible": undefined;
   "error.ask-busy": undefined;
   "error.ask-unreachable": undefined;
   "error.ask-failed": undefined;
@@ -952,8 +954,19 @@ interface InkwellMessageArgs {
   "join.ask.cancel": undefined;
   "join.ask.cancelled": undefined;
   "join.ask.no-answer": { name: string | number };
+  "join.verify.title": { name: string | number };
+  "join.verify.help": { name: string | number };
+  "join.verify.label": undefined;
+  "join.verify.read": { words: string | number };
+  "join.verify.send": undefined;
+  "join.verify.cancel": undefined;
+  "join.verify.count": { read: string | number };
+  "join.verify.notAWord": { name: string | number; word: string | number };
+  "join.verify.differ": { name: string | number };
   "share.visible": undefined;
   "share.visible.until": { time: string | number };
+  "share.visible.words": undefined;
+  "share.visible.wordsHelp": undefined;
   "share.requests.title": undefined;
   "share.request.who": { name: string | number };
   "share.request.compare": { name: string | number };

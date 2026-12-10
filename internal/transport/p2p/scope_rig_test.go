@@ -399,7 +399,7 @@ func answerLobby(r *rawPeer) {
 
 // callLobby has L send a lobby request to P, as the joiner does its Redeem.
 func (r *scopeRig) callLobby(ctx context.Context) error {
-	return r.L.CallLobby(ctx, r.name, []transport.LobbyVersion{transport.LobbyV2}, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+	return r.L.CallLobby(ctx, r.name, []transport.LobbyVersion{transport.LobbyV2}, nil, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
 		if err := frame.Write(s, []byte("request")); err != nil {
 			return err
 		}

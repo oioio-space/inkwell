@@ -67,8 +67,10 @@ func lobbyProtocols(versions []transport.LobbyVersion) ([]protocol.ID, error) {
 // CallLobby opens a lobby stream to the peer to, which must be connected, offering versions in this order to
 // multistream-select (spec §8.9.7: 2.0.0 first when both), and runs exchange on the version the peer chose: it writes
 // the request and reads the answer, under the deadlines it sets. A peer that serves none of versions gives
-// [ErrLobbyVersion]. The stream is reset when ctx ends or exchange fails, and closed otherwise.
-func (n *Node) CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
+// [ErrLobbyVersion]. A gate ([transport.LobbyGate], nil for none) is asked with the key the connection proved before
+// the stream is opened, and ends the call with its error. The stream is reset when ctx ends or exchange fails, and
+// closed otherwise.
+func (n *Node) CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, gate transport.LobbyGate, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
 	id, ok := parseID(to)
 	if !ok {
 		return fmt.Errorf("p2p: lobby: %q is not a peer id", to)
@@ -92,6 +94,12 @@ func (n *Node) CallLobby(ctx context.Context, to transport.PeerID, versions []tr
 	}
 	if err := n.awaitScoped(sctx, conn, scopeLobby); err != nil {
 		return fmt.Errorf("p2p: lobby: %s: %w", to, err)
+	}
+	key := n.linkKey(conn) // read once, on the connection the stream is opened on (spec §8.9.6, AV-1)
+	if gate != nil {
+		if err := gate(key); err != nil { // before the stream: its opening writes the negotiation's first bytes
+			return fmt.Errorf("p2p: lobby: %s: %w", to, err)
+		}
 	}
 	s, err := conn.NewStream(sctx)
 	if err != nil {

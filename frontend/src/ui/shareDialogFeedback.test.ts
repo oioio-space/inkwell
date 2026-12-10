@@ -2,9 +2,11 @@ import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import type { JoinRequest } from "../../bindings/github.com/oioio-space/inkwell/internal/app/models";
+import { withMutant } from "../mutant";
 import { workspace } from "../workspace/workspace.svelte";
 import { inviteRequests } from "./inviteRequests.svelte";
 import { notice } from "./notice.svelte";
+import ShareDialog from "./ShareDialog.svelte";
 import ShareDialogTestHarness from "./ShareDialogTestHarness.svelte";
 import { cleanup, click, render } from "./testkit.svelte";
 
@@ -79,5 +81,43 @@ describe("share dialog feedback", () => {
     expect(root.querySelector('[data-testid="nearby-host"]')?.textContent).toContain(
       "Visible à proximité",
     );
+  });
+  it("S9w shows the device's own words while visible, not when hidden", async () => {
+    const own = ["expect", "maid", "patient", "cushion"];
+    const check = async (Component: typeof ShareDialog, visible: boolean) => {
+      vi.mocked(Session.Visible).mockResolvedValue(visible);
+      vi.mocked(Session.VisibleUntil).mockResolvedValue(
+        visible ? new Date(Date.now() + 600_000).toISOString() : "",
+      );
+      vi.mocked(Session.OwnWords).mockResolvedValue(own as never);
+      const root = render(Component, { open: true });
+      await vi.waitFor(() =>
+        expect(
+          (root.querySelector('[data-testid="nearby-visible"]') as HTMLInputElement).checked,
+        ).toBe(visible),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      flushSync();
+      const words = [...root.querySelectorAll('[data-testid="visible-words"] li')].map(
+        (li) => li.textContent,
+      );
+      cleanup();
+      return words;
+    };
+    expect(await check(ShareDialog, true), "S9w shows the words while visible").toEqual(own);
+    expect(await check(ShareDialog, false), "S9w hides the words when hidden").toEqual([]);
+    await expect(
+      withMutant<{ default: typeof ShareDialog }, void>(
+        "ui/ShareDialog.svelte",
+        "U4",
+        "{#if nearbyVisible && ownWords.length}",
+        "{#if false}",
+        async (mutant) => {
+          expect(await check(mutant.default, true), "S9w shows the words while visible").toEqual(
+            own,
+          );
+        },
+      ),
+    ).rejects.toThrow("S9w shows the words while visible");
   });
 });

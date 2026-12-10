@@ -341,7 +341,7 @@ func TestLanAskAndAnswer(t *testing.T) {
 	// The host declines first.
 	errc := make(chan error, 1)
 	go func() {
-		_, err := b.Session.Ask(context.Background(), near[0].Peer, "Bob")
+		_, err := b.Session.Ask(context.Background(), near[0].Peer, "Bob", hostWordsOf(t, a))
 		errc <- err
 	}()
 	var reqs []JoinRequest
@@ -361,7 +361,7 @@ func TestLanAskAndAnswer(t *testing.T) {
 
 	// Bob asking again within T_ask gets the same answer, the people not asked again: a lost
 	// Declined does not put the question again (rule IV-4).
-	_, err := b.Session.Ask(t.Context(), near[0].Peer, "Bob")
+	_, err := b.Session.Ask(t.Context(), near[0].Peer, "Bob", hostWordsOf(t, a))
 	if r, ok := errors.AsType[*invite.RefusedError](err); !ok || r.Reason != invite.ReasonDeclined {
 		t.Errorf("IV-4 Ask() again after a decline = %v, want declined", err)
 	}
@@ -373,7 +373,7 @@ func TestLanAskAndAnswer(t *testing.T) {
 	near = nearbyHost(t, c)
 	resc := make(chan JoinResult, 1)
 	go func() {
-		res, err := c.Session.Ask(context.Background(), near[0].Peer, "Carol")
+		res, err := c.Session.Ask(context.Background(), near[0].Peer, "Carol", hostWordsOf(t, a))
 		resc <- res
 		errc <- err
 	}()
@@ -435,7 +435,7 @@ func askAndCheckSnapshots(t *testing.T, a, b *Runtime, peer string, got *joinSna
 	t.Helper()
 	errc := make(chan error, 1)
 	go func() {
-		_, err := b.Session.Ask(context.Background(), peer, "Bob")
+		_, err := b.Session.Ask(context.Background(), peer, "Bob", hostWordsOf(t, a))
 		errc <- err
 	}()
 	var reqs []JoinRequest
@@ -533,7 +533,7 @@ func TestNotVisibleIsInvisible(t *testing.T) {
 			t.Errorf("Nearby() = %+v lists a host that is not visible", n)
 		}
 	}
-	if _, err := b.Session.Ask(t.Context(), a.Session.LocalPeer(), "Bob"); err == nil {
+	if _, err := b.Session.Ask(t.Context(), a.Session.LocalPeer(), "Bob", hostWordsOf(t, a)); err == nil {
 		t.Error("Ask() to a host that is not visible = nil")
 	}
 }

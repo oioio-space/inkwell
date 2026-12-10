@@ -396,7 +396,10 @@ func (inv *invites) join(ctx context.Context, codeOrText string) (JoinResult, er
 
 // ask asks the nearby device peer, which is visible, to let this one join,
 // and waits for a person to answer.
-func (inv *invites) ask(ctx context.Context, peer transport.PeerID, name string) (JoinResult, error) {
+func (inv *invites) ask(ctx context.Context, peer transport.PeerID, name, hostWords string) (JoinResult, error) {
+	if err := invite.CheckEntry(hostWords); err != nil {
+		return JoinResult{}, askCoded(err) // what the person typed does not read: nothing is connected
+	}
 	nearby := inv.node.Nearby()
 	i := slices.IndexFunc(nearby, func(n p2p.Nearby) bool { return n.ID == peer })
 	if i < 0 {
@@ -407,14 +410,15 @@ func (inv *invites) ask(ctx context.Context, peer transport.PeerID, name string)
 	defer inv.joining.Unlock()
 	res, err := inv.enter(ctx, peer, addrs, invite.KindAsk, func(ctx context.Context, _ time.Time) (*invite.Joined, error) {
 		// Name or machine, as a host's person is shown to a joiner: the rule is invite.Hello.Shown.
-		return inv.joiner(cmp.Or(identity.CleanName(name), identity.MachineName())).Ask(ctx, peer)
+		return inv.joiner(cmp.Or(identity.CleanName(name), identity.MachineName())).Ask(ctx, peer, hostWords)
 	})
 	return res, askCoded(err)
 }
 
 // askCoded gives the webview the reason an Ask ended without admission as an error code, never a text (rule L-9): a
 // refusal of the host by its reason, a transport that ended the retries (the host does not answer), a host of another
-// version, a reply that does not verify. Any other error (a cancellation, a close) is returned as it is.
+// version, a reply that does not verify, the words typed (they do not read, or they are not those of the device reached:
+// AV-1, AV-2 of §8.9.6). Any other error (a cancellation, a close) is returned as it is.
 func askCoded(err error) error {
 	if err == nil {
 		return nil
@@ -433,6 +437,10 @@ func askCoded(err error) error {
 		return i18n.Coded(i18n.CodeJoinInvalid, err) // not a reason an Ask can end with: the host's reply is not a valid one
 	}
 	switch {
+	case errors.Is(err, invite.ErrEntryIllegible): // what the person typed does not read (AV-2)
+		return i18n.Coded(i18n.CodeAskWordsIllegible, err)
+	case errors.Is(err, invite.ErrWordsDiffer): // the device reached is not the one whose words were typed (AV-1)
+		return i18n.Coded(i18n.CodeAskWordsDiffer, err)
 	case errors.Is(err, invite.ErrHostNeedsUpdate):
 		return i18n.Coded(i18n.CodeHostUpdate, err)
 	case errors.Is(err, invite.ErrNoAnswer): // the transport ended every retry, or there was no connection at all

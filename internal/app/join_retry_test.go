@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"log/slog"
 	"os"
@@ -27,8 +28,8 @@ type lossyLobby struct {
 	lost bool
 }
 
-func (l *lossyLobby) CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
-	err := l.lobbyNode.CallLobby(ctx, to, versions, exchange)
+func (l *lossyLobby) CallLobby(ctx context.Context, to transport.PeerID, versions []transport.LobbyVersion, gate transport.LobbyGate, exchange func(transport.LobbyVersion, transport.LobbyStream) error) error {
+	err := l.lobbyNode.CallLobby(ctx, to, versions, gate, exchange)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err != nil || l.lost {
@@ -92,7 +93,7 @@ func (f *windowNode) Connect(context.Context, transport.PeerID, []string) error 
 func (f *windowNode) Peers() []transport.PeerID        { return nil }
 func (f *windowNode) HandleLobbyV2(p2p.LobbyV2Handler) {}
 
-func (f *windowNode) CallLobby(ctx context.Context, _ transport.PeerID, _ []transport.LobbyVersion, _ func(transport.LobbyVersion, transport.LobbyStream) error) error {
+func (f *windowNode) CallLobby(ctx context.Context, _ transport.PeerID, _ []transport.LobbyVersion, _ transport.LobbyGate, _ func(transport.LobbyVersion, transport.LobbyStream) error) error {
 	f.mu.Lock()
 	i := len(f.attempts)
 	f.attempts = append(f.attempts, attempt{sent: time.Now()})
@@ -138,9 +139,11 @@ func TestJoinWindowLastsTheRequest(t *testing.T) {
 		}
 		node := &windowNode{}
 		inv := &invites{node: node, dev: dev, log: slog.New(slog.DiscardHandler), now: time.Now, chg: &change{}}
+		// An Ask names its host by a peer id that holds a key: it compares the host's words with the person's entry.
+		hostID := p2p.IDFromKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey))
 		start := time.Now()
-		_, err = inv.enter(t.Context(), "host", nil, invite.KindAsk, func(ctx context.Context, _ time.Time) (*invite.Joined, error) {
-			return inv.joiner("Zoé").Ask(ctx, "host")
+		_, err = inv.enter(t.Context(), hostID, nil, invite.KindAsk, func(ctx context.Context, _ time.Time) (*invite.Joined, error) {
+			return inv.joiner("Zoé").Ask(ctx, hostID, legibleEntry)
 		})
 		ended := time.Now()
 		if !errors.Is(err, invite.ErrNoAnswer) {
@@ -151,7 +154,7 @@ func TestJoinWindowLastsTheRequest(t *testing.T) {
 		var host []openWindow
 		for _, w := range node.windows {
 			switch {
-			case w.peer == "host":
+			case w.peer == hostID:
 				host = append(host, w)
 			case w.until.After(w.at):
 				t.Errorf("IV-7 join window: at %v a window opened to %q until %v: a join lets in its host only", w.at.Sub(start), w.peer, w.until.Sub(start))

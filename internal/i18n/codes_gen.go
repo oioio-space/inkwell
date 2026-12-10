@@ -5,23 +5,25 @@ package i18n
 // The codes of the errors the webview writes, as its error.<code> message (rule L-9): one per error.* key of the
 // source catalog.
 const (
-	CodeJoin            Code = "join"
-	CodeHost            Code = "host"
-	CodeInternal        Code = "internal"
-	CodeDiskFull        Code = "disk-full"
-	CodeMalformed       Code = "malformed"
-	CodeLeaving         Code = "leaving"
-	CodeUnknownPerson   Code = "unknown-person"
-	CodeSelf            Code = "self"
-	CodeUnknownLanguage Code = "unknown-language"
-	CodeAskDeclined     Code = "ask-declined"
-	CodeAskNoAnswer     Code = "ask-no-answer"
-	CodeAskBusy         Code = "ask-busy"
-	CodeAskUnreachable  Code = "ask-unreachable"
-	CodeAskFailed       Code = "ask-failed"
-	CodeHostUpdate      Code = "host-update"
-	CodeJoinInvalid     Code = "join-invalid"
-	CodeRequestGone     Code = "request-gone"
+	CodeJoin              Code = "join"
+	CodeHost              Code = "host"
+	CodeInternal          Code = "internal"
+	CodeDiskFull          Code = "disk-full"
+	CodeMalformed         Code = "malformed"
+	CodeLeaving           Code = "leaving"
+	CodeUnknownPerson     Code = "unknown-person"
+	CodeSelf              Code = "self"
+	CodeUnknownLanguage   Code = "unknown-language"
+	CodeAskDeclined       Code = "ask-declined"
+	CodeAskNoAnswer       Code = "ask-no-answer"
+	CodeAskWordsDiffer    Code = "ask-words-differ"
+	CodeAskWordsIllegible Code = "ask-words-illegible"
+	CodeAskBusy           Code = "ask-busy"
+	CodeAskUnreachable    Code = "ask-unreachable"
+	CodeAskFailed         Code = "ask-failed"
+	CodeHostUpdate        Code = "host-update"
+	CodeJoinInvalid       Code = "join-invalid"
+	CodeRequestGone       Code = "request-gone"
 )
 
 // Codes lists every code, in the source catalog's order.
@@ -37,6 +39,8 @@ var Codes = []Code{
 	CodeUnknownLanguage,
 	CodeAskDeclined,
 	CodeAskNoAnswer,
+	CodeAskWordsDiffer,
+	CodeAskWordsIllegible,
 	CodeAskBusy,
 	CodeAskUnreachable,
 	CodeAskFailed,

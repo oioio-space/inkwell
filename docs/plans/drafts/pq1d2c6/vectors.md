@@ -50,7 +50,7 @@ failing token from the left decides `why`; a reject case names one cause only.
 | ac-match-prefix | fp-golden | `EXPE maid pati cush` | `send` |
 | ac-forger | fp-key-last-byte (H's identity, another key) | H's words | `stop`, `words-differ` |
 | ac-lookalike | fp-id-other (another identity, H's key) | H's words | `stop`, `words-differ` |
-| ac-one-word | fp-golden | `expect maid patient cut` (last word differs) | `stop`, `words-differ` |
+| ac-one-word | fp-golden | `expect maid patient cute` (last word differs) | `stop`, `words-differ` |
 | ac-order | fp-golden | `maid expect patient cushion` (two words swapped) | `stop`, `words-differ` |
 | ac-own-words | fp-golden | the joiner's own words, `describe animal together latin` (fp-real-keys: a person who types her own) | `stop`, `words-differ` |
 | ac-illegible | fp-golden | `expect maid patient` | `stop`, `entry-illegible` |

@@ -55,3 +55,19 @@ After the round-2 fixes:
 
 None of the three fixes is a design change. Each one aligns the model's wording with the spec, names a check more
 precisely, or adds a mutant and its test. The verdict stands: ready to freeze.
+
+## Errata to the frozen gate (owner's approval, 2026-12-10)
+
+Found at step 2 (implementation), each replayed by the integrator before the change. The owner approved
+the three corrections; no criterion, threshold or proof is weakened.
+
+1. `vectors-match-draft`, case `ac-one-word`: the entry `expect maid patient cut` used `cut`, which is not
+   a word of the list (`internal/identity/wordlist/en.txt` has `cute`, not `cut`), so a conforming
+   `AskCheck` answers `entry-illegible` (§8.9.8), not the expected `words-differ`. Corrected to `cute`, in
+   the gate and in `docs/plans/drafts/pq1d2c6/vectors.md`; the case still differs in its last word only.
+2. `i18n-strings`: the pinned type line listed `{ word; name }`, but the generator
+   (`frontend/src/build/mf2Types.ts`) sorts variables and `i18n1a.test.ts` requires its exact output, so
+   both criteria could not pass together. Corrected to `{ name; word }`.
+3. `e2e`: `--grep 'ASK-[124567] '` also matched `UX-ASK-6` (`frontend/e2e/ux/UX-ASK-6.spec.ts`), giving
+   7 passes against the required exactly 6. Added `--grep-invert 'UX-ASK-'`; the six named tests and the
+   « exactly 6 passed » check are unchanged.

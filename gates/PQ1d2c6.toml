@@ -217,7 +217,7 @@ ASK = [  # id, (host, key), entry, expect
  ("ac-match-prefix", GOLD, "EXPE maid pati cush", {"result": "send"}),
  ("ac-forger", FORGER, HW, {"result": "stop", "why": "words-differ"}),
  ("ac-lookalike", LOOK, HW, {"result": "stop", "why": "words-differ"}),
- ("ac-one-word", GOLD, "expect maid patient cut", {"result": "stop", "why": "words-differ"}),
+ ("ac-one-word", GOLD, "expect maid patient cute", {"result": "stop", "why": "words-differ"}),
  ("ac-order", GOLD, "maid expect patient cushion", {"result": "stop", "why": "words-differ"}),
  ("ac-own-words", GOLD, "describe animal together latin", {"result": "stop", "why": "words-differ"}),
  ("ac-illegible", GOLD, "expect maid patient", {"result": "stop", "why": "entry-illegible"}),
@@ -597,7 +597,7 @@ for name, code in (("CodeAskWordsDiffer", "ask-words-differ"), ("CodeAskWordsIll
         bad.append(f"internal/i18n/codes_gen.go lacks {name} ({code}): regenerate with scripts/i18n_gen.py")
 types = pathlib.Path("frontend/src/i18n/messages.d.ts").read_text()
 for s in ('"error.ask-words-differ": undefined;', '"error.ask-words-illegible": undefined;', '"join.verify.differ": { name: string | number };',
-          '"join.verify.notAWord": { word: string | number; name: string | number };', '"join.verify.read": { words: string | number };'):
+          '"join.verify.notAWord": { name: string | number; word: string | number };', '"join.verify.read": { words: string | number };'):
     if s not in types:
         bad.append(f"messages.d.ts lacks {s}")
 sys.exit("catalog mismatch: " + "; ".join(bad) if bad else 0)
@@ -630,7 +630,7 @@ if "join-requests" not in a7 or ".not" not in a7:
     bad.append("ASK-7 does not assert (with .not) that Alice shows no request")
 sys.exit(f"PQ1d2c6 e2e source: {bad}" if bad else 0)
 PY
-timeout -k 10 360 mise run e2e:webkit -- --grep 'ASK-[124567] ' --retries=0 --reporter=line > .task/PQ1d2c6/e2e.log 2>&1 || { tail -80 .task/PQ1d2c6/e2e.log; exit 1; }
+timeout -k 10 360 mise run e2e:webkit -- --grep 'ASK-[124567] ' --grep-invert 'UX-ASK-' --retries=0 --reporter=line > .task/PQ1d2c6/e2e.log 2>&1 || { tail -80 .task/PQ1d2c6/e2e.log; exit 1; }
 grep -Eq '(^|[^0-9])6 passed' .task/PQ1d2c6/e2e.log || { tail -30 .task/PQ1d2c6/e2e.log; echo "not exactly 6 passed"; exit 1; }
 ! grep -Eq '[0-9]+ (failed|skipped|flaky)' .task/PQ1d2c6/e2e.log'''
 

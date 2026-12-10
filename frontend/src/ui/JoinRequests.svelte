@@ -52,10 +52,7 @@ async function answer(
         <li data-request-id={request.id}>
           <p>{t("share.request.who", { name: request.name })}</p>
           <p>{t("share.request.compare", { name: request.name })}</p>
-          <div class="words">
-            <h4>{t("share.request.words", { name: request.name })}</h4>
-            <WordList words={request.words} testid={`request-words-${request.id}`} />
-          </div>
+          <WordList title={t("share.request.words", { name: request.name })} words={request.words} testid={`request-words-${request.id}`} />
           <div class="actions">
             <button data-el="requests.refuse" type="button" class="btn" disabled={answering !== undefined} data-testid={`refuse-${request.id}`} onclick={(event) => void answer(event, request, "refuse")}>{t("share.request.refuse")}</button>
             <button data-el="requests.reader" type="button" class="btn" disabled={answering !== undefined} data-testid={`reader-${request.id}`} onclick={(event) => void answer(event, request, "reader")}>{t("share.request.reader")}</button>
@@ -77,8 +74,8 @@ async function answer(
 {/if}
 
 <style>
-  h3, h4, p { margin: 0; }
-  h3, h4 { font: 600 14px/1.4 var(--font-ui); }
+  h3, p { margin: 0; }
+  h3 { font: 600 14px/1.4 var(--font-ui); }
   /* The card's children are its rows (.boxed > *): the list and its rows carry the same padding as theirs. */
   ul { display: grid; margin: 0; padding: 0; list-style: none; }
   ul > li { display: grid; }
@@ -88,6 +85,5 @@ async function answer(
   .outcomes > p { padding: var(--space-2) var(--space-3); }
   .outcomes:empty { display: none; }
   .error { color: var(--warning); }
-  .words { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
   .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 </style>

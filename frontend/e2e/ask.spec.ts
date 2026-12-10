@@ -30,15 +30,41 @@ const test = base.extend<{ instances: undefined }>({
   ],
 });
 
-async function visibleHost(page: Awaited<ReturnType<typeof open>>, name = "Alice") {
+/** The four words this device shows other devices, read through the app's e2e hook (the host's, to compare with another's). */
+async function ownWordsOf(page: Awaited<ReturnType<typeof open>>): Promise<string[]> {
+  return page.evaluate(async () => {
+    const words = (
+      globalThis as typeof globalThis & { __inkwellOwnWords?: () => Promise<string[]> }
+    ).__inkwellOwnWords;
+    if (!words) throw new Error("OwnWords e2e hook is absent");
+    return words();
+  });
+}
+
+/** Makes the host visible nearby and returns the four words its screen shows under « Visible à proximité » (AV-4). */
+async function visibleHost(
+  page: Awaited<ReturnType<typeof open>>,
+  name = "Alice",
+): Promise<string[]> {
   await clear(page);
   await page.getByRole("button", { name: "Partager" }).click();
   await rename(page, name);
   await page.getByTestId("nearby-visible").check();
   await expect(page.getByTestId("nearby-visible")).toBeChecked();
+  const words = page.getByTestId("visible-words").locator("li");
+  await expect(words).toHaveCount(4);
+  return words.allTextContents();
 }
 
-async function askFromBob(browser: Parameters<typeof open>[0], name = "Bob") {
+/**
+ * Bob chooses the host in the nearby list, types the four words read from the host's screen, and sends the request;
+ * `entry` replaces what is typed (the words of the host, by default).
+ */
+async function askFromBob(
+  browser: Parameters<typeof open>[0],
+  hostWords: readonly string[],
+  { name = "Bob", entry = hostWords.join(" ") }: { name?: string; entry?: string } = {},
+) {
   const bob = await open(browser, BOB_URL, true);
   await clear(bob);
   await bob.getByRole("button", { name: "Partager" }).click();
@@ -54,6 +80,8 @@ async function askFromBob(browser: Parameters<typeof open>[0], name = "Bob") {
     }
   }
   await ask.click();
+  await bob.getByTestId("ask-entry").fill(entry);
+  await bob.getByTestId("ask-send").click();
   return bob;
 }
 
@@ -85,8 +113,8 @@ test("ASK-1 two devices show the joiner's four English words on both screens bef
 }) => {
   test.setTimeout(120_000);
   const alice = await open(browser, ALICE_URL);
-  await visibleHost(alice);
-  const bob = await askFromBob(browser);
+  const hostWords = await visibleHost(alice);
+  const bob = await askFromBob(browser, hostWords);
 
   const ownWords = bob.getByTestId("own-words").locator("li");
   await expect(ownWords).toHaveCount(4);
@@ -95,13 +123,7 @@ test("ASK-1 two devices show the joiner's four English words on both screens bef
   const bobWords = await ownWords.allTextContents();
   const shownWords = await requestWords.allTextContents();
   expect(bobWords).toEqual(shownWords);
-  const aliceWords = await alice.evaluate(async () => {
-    const words = (
-      globalThis as typeof globalThis & { __inkwellOwnWords?: () => Promise<string[]> }
-    ).__inkwellOwnWords;
-    if (!words) throw new Error("OwnWords e2e hook is absent");
-    return words();
-  });
+  const aliceWords = await ownWordsOf(alice);
   expect(aliceWords).toHaveLength(4);
   expect(aliceWords).not.toEqual(bobWords);
   await test
@@ -122,8 +144,8 @@ test("ASK-1 two devices show the joiner's four English words on both screens bef
 test("ASK-2 refusal reports the decline and admits nobody", async ({ browser }) => {
   test.setTimeout(120_000);
   const alice = await open(browser, ALICE_URL);
-  await visibleHost(alice);
-  const bob = await askFromBob(browser);
+  const hostWords = await visibleHost(alice);
+  const bob = await askFromBob(browser, hostWords);
   await expect(alice.locator('[data-testid^="request-words-"]').first().locator("li")).toHaveCount(
     4,
     { timeout: 20_000 },
@@ -173,8 +195,8 @@ test("ASK-4 the nearby row names the sharer", async ({ browser }) => {
 test("ASK-5 a closed window reads as no answer, not a refusal", async ({ browser }) => {
   test.setTimeout(120_000);
   const alice = await open(browser, ALICE_URL);
-  await visibleHost(alice, "Alice");
-  const bob = await askFromBob(browser);
+  const hostWords = await visibleHost(alice, "Alice");
+  const bob = await askFromBob(browser, hostWords);
   await expect(alice.locator('[data-testid^="request-words-"]').first().locator("li")).toHaveCount(
     4,
     { timeout: 20_000 },
@@ -192,11 +214,68 @@ test("ASK-5 a closed window reads as no answer, not a refusal", async ({ browser
   await noBobMember(alice);
 });
 
+test("ASK-6 the joiner types the host's words, the host sees the request with the joiner's words, and the joiner is in", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  const hostWords = await visibleHost(alice);
+  const bob = await askFromBob(browser, hostWords);
+
+  // Both ways: Bob typed what Alice's screen shows, and Alice's request row shows what Bob's screen shows.
+  const ownWords = bob.getByTestId("own-words").locator("li");
+  await expect(ownWords).toHaveCount(4);
+  const requestWords = alice.locator('[data-testid^="request-words-"]').first().locator("li");
+  await expect(requestWords).toHaveCount(4, { timeout: 20_000 });
+  const bobWords = await ownWords.allTextContents();
+  expect(await requestWords.allTextContents()).toEqual(bobWords);
+  expect(bobWords).not.toEqual(hostWords);
+  await test
+    .info()
+    .attach("ASK-6-Alice-words", { body: await alice.screenshot(), contentType: "image/png" });
+  await test
+    .info()
+    .attach("ASK-6-Bob-own-words", { body: await bob.screenshot(), contentType: "image/png" });
+
+  await alice.getByRole("button", { name: "Accepter (écriture)" }).click();
+  const confirm = bob.getByTestId("join-confirm");
+  await expect(confirm).toBeVisible({ timeout: 60_000 });
+  await confirm.getByRole("button", { name: "Redémarrer et ouvrir" }).click();
+  await expect(bob.getByRole("status").first()).toHaveText(/Synchronisé/, { timeout: 60_000 });
+});
+
+test("ASK-7 a wrong entry shows words differ next to the field and the host never shows a request", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  const hostWords = await visibleHost(alice);
+  // Four real words, but not the host's: the words of Bob's own screen, which a careless person might read out.
+  const bobOwn = await open(browser, BOB_URL, true);
+  const own = await ownWordsOf(bobOwn);
+  expect(own).not.toEqual(hostWords);
+  const bob = await askFromBob(browser, hostWords, { entry: own.join(" ") });
+
+  const differ = bob.getByTestId("ask-feedback").getByTestId("ask-differ");
+  await expect(differ).toContainText("Ce ne sont pas les mots de l'appareil joint", {
+    timeout: 20_000,
+  });
+  await expect(bob.getByTestId("ask-entry")).toHaveValue(own.join(" "));
+  await expect(bob.getByTestId("own-words")).toHaveCount(0);
+  await test
+    .info()
+    .attach("ASK-7-Bob-words-differ", { body: await bob.screenshot(), contentType: "image/png" });
+  // Nothing reached Alice: no request row, no request card.
+  await expect(alice.getByTestId("join-requests")).not.toBeVisible();
+  await expect(alice.locator("[data-request-id]")).toHaveCount(0);
+  await noBobMember(alice);
+});
+
 test("ASK-3 cancellation removes the waiting row and admits nobody", async ({ browser }) => {
   test.setTimeout(120_000);
   const alice = await open(browser, ALICE_URL);
-  await visibleHost(alice);
-  const bob = await askFromBob(browser);
+  const hostWords = await visibleHost(alice);
+  const bob = await askFromBob(browser, hostWords);
   const row = alice.locator("[data-request-id]");
   await expect(row).toHaveCount(1, { timeout: 20_000 });
   await bob.getByRole("button", { name: "Annuler" }).click();
@@ -210,8 +289,8 @@ test("ASK-UX1 the joiner's four own words are stacked, one per line, without ove
 }) => {
   test.setTimeout(120_000);
   const alice = await open(browser, ALICE_URL);
-  await visibleHost(alice);
-  const bob = await askFromBob(browser);
+  const hostWords = await visibleHost(alice);
+  const bob = await askFromBob(browser, hostWords);
   const words = bob.getByTestId("own-words").locator("li");
   await expect(words).toHaveCount(4);
   const boxes = [];
@@ -230,8 +309,8 @@ test("ASK-UX1 the joiner's four own words are stacked, one per line, without ove
 test("ASK-UX2 the host's answer is told inside the dialog, in view", async ({ browser }) => {
   test.setTimeout(120_000);
   const alice = await open(browser, ALICE_URL);
-  await visibleHost(alice);
-  await askFromBob(browser);
+  const hostWords = await visibleHost(alice);
+  await askFromBob(browser, hostWords);
   await expect(alice.locator('[data-testid^="request-words-"]').first().locator("li")).toHaveCount(
     4,
     { timeout: 20_000 },
@@ -248,8 +327,8 @@ test("ASK-UX3 the answer and cancel buttons are in view in a 1100 x 700 window",
 }) => {
   test.setTimeout(120_000);
   const alice = await open(browser, ALICE_URL);
-  await visibleHost(alice);
-  const bob = await askFromBob(browser);
+  const hostWords = await visibleHost(alice);
+  const bob = await askFromBob(browser, hostWords);
   await expect(alice.locator('[data-testid^="request-words-"]').first().locator("li")).toHaveCount(
     4,
     { timeout: 20_000 },

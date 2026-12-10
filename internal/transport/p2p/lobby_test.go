@@ -49,7 +49,7 @@ func lobbyAnswer(h func(ctx context.Context, from transport.PeerID, req []byte) 
 // askLobby runs one 2.0.0 exchange from b to a: req as the request frame, then the whole answer.
 func askLobby(ctx context.Context, b, a *p2p.Node, req []byte) ([]byte, error) {
 	var got []byte
-	err := b.CallLobby(ctx, a.Local(), []transport.LobbyVersion{transport.LobbyV2}, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
+	err := b.CallLobby(ctx, a.Local(), []transport.LobbyVersion{transport.LobbyV2}, nil, func(_ transport.LobbyVersion, s transport.LobbyStream) error {
 		if err := frame.Write(s, req); err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func TestLobbyGivesNoAnswer(t *testing.T) {
 	if err := ask(nil); err == nil {
 		t.Error("askLobby() after HandleLobbyV2(nil) = nil, want an error")
 	}
-	if err := b.CallLobby(t.Context(), "not-a-peer", []transport.LobbyVersion{transport.LobbyV2}, nil); err == nil {
+	if err := b.CallLobby(t.Context(), "not-a-peer", []transport.LobbyVersion{transport.LobbyV2}, nil, nil); err == nil {
 		t.Error("CallLobby(bad peer) = nil, want an error")
 	}
 }

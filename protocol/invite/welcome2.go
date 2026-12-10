@@ -90,6 +90,12 @@ type Joiner struct {
 	Public ed25519.PublicKey
 	// Key is the joiner's ML-DSA-65 public key, the one its admission must carry.
 	Key []byte
+	// Host is the Ed25519 identity that the TLS handshake of the connection carrying the stream authenticated, for an Ask
+	// (step 8, §8.9.3); nil for a Redeem, where the ticket's pin holds that part (§8.3) and step 8 does not apply.
+	Host ed25519.PublicKey
+	// HostKey is the ML-DSA-65 key the host proved on that connection (§8.8.3): the one whose words the person
+	// verified (AV-1, §8.9.6), and the one the list must bind Host to. Used with Host.
+	HostKey []byte
 }
 
 // WelcomeError is a Welcome that does not verify (§8.9.3): the request ends without a new attempt, the stream is
@@ -97,7 +103,7 @@ type Joiner struct {
 type WelcomeError struct {
 	// Err says why.
 	Err error
-	// Step is the step of §8.9.3 that failed, 1 to 7: 1 is the header, 2 to 5 an object, 6 and 7 the end.
+	// Step is the step of §8.9.3 that failed, 1 to 8: 1 is the header, 2 to 5 an object, 6 to 8 the end.
 	Step int
 	// Object is the index, from 0, of the object where the reading stopped, for steps 2 to 5.
 	Object int
@@ -121,16 +127,18 @@ var (
 	errDuplicate    = errors.New("invite: op already received")
 	errParentLater  = errors.New("invite: a parent of the op was not received before it")
 	errOwnKey       = errors.New("invite: the list does not admit the joiner under its key")
+	errHost         = errors.New("invite: the list does not make the verified host an admin under the key it proved")
 	errTrailingByte = fmt.Errorf("%w: a byte after the last object", ErrMalformed)
 )
 
 // ReadWelcomeV2 reads a version 2 Welcome, from its kind byte, from src and verifies it as it arrives, in the order of
 // §8.9.3, stopping at the first failure without reading a byte past the failing object. Only a list that passes the
-// seven steps is returned; a failure is a [*WelcomeError]. An end of src before the bytes a step needs is a failure of
-// that step; any other read error (a deadline, a reset stream, a lost connection) is returned wrapped, as a transport
-// failure (rule IV-5). pace, if not nil, is called once the header has passed and as soon as each object's bytes are
-// read, before it is verified, with the announced total: the joiner renews its read deadline there to
-// [WelcomeDeadline], so the verification's time is not counted against the host.
+// seven steps (eight for an Ask, whose [Joiner] names the verified host) is returned; a failure is a [*WelcomeError].
+// An end of src before the bytes a step needs is a failure of that step; any other read error (a deadline, a reset
+// stream, a lost connection) is returned wrapped, as a transport failure (rule IV-5). pace, if not nil, is called once
+// the header has passed and as soon as each object's bytes are read, before it is verified, with the announced total:
+// the joiner renews its read deadline there to [WelcomeDeadline], so the verification's time is not counted against the
+// host.
 func ReadWelcomeV2(src io.Reader, j Joiner, pace func(total int)) (*trust.List, error) {
 	var head [welcomeHeaderLen]byte
 	if err := readFull(src, head[:], 1, 0); err != nil {
@@ -195,10 +203,22 @@ func ReadWelcomeV2(src io.Reader, j Joiner, pace func(total int)) (*trust.List, 
 	case !errors.Is(err, io.EOF):
 		return nil, fmt.Errorf("invite: welcome: %w", err)
 	}
-	if !bytes.Equal(l.BoundKey(j.Public), j.Key) || l.Role(j.Public) == 0 {
-		return nil, stop(7, n, errOwnKey)
+	if err := checkJoiner(l, j, n); err != nil {
+		return nil, err
 	}
 	return l, nil
+}
+
+// checkJoiner is steps 7 and 8 of §8.9.3 on the list that was read (n ops): the list admits the joiner under its key,
+// and, for an Ask, makes the verified host an admin under the key whose words the person checked (AV-3).
+func checkJoiner(l *trust.List, j Joiner, n int) error {
+	if !bytes.Equal(l.BoundKey(j.Public), j.Key) || l.Role(j.Public) == 0 {
+		return stop(7, n, errOwnKey)
+	}
+	if j.Host != nil && (len(j.HostKey) == 0 || l.Role(j.Host) != trust.RoleAdmin || !bytes.Equal(l.BoundKey(j.Host), j.HostKey)) {
+		return stop(8, n, errHost)
+	}
+	return nil
 }
 
 // readFull fills b from src for step at object i: an end of src before b is full fails the step; another error is

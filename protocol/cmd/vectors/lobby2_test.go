@@ -11,10 +11,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/crypto/argon2"
 
 	"github.com/oioio-space/inkwell/protocol/sig"
 	"github.com/oioio-space/inkwell/protocol/vectors"
@@ -131,7 +135,10 @@ func refRequestV2(in, proven, bound []byte) (result, kind string, key []byte) {
 
 // refWelcome is §8.9.3: the stream verified in order; it returns where it stops ("header", an object index or "end")
 // and the step, or the list's size and ProjectID when the device joins.
-func refWelcome(in, project, ownPub, ownKey []byte) (at any, step, ops int, pid []byte) {
+//
+// host and hostKey, for an Ask, are the identity of the connection and the key it proved: step 8 (block PQ1d2c6) wants
+// the host an admin at the fold, bound to that key (nil host: no step 8, a Redeem).
+func refWelcome(in, project, ownPub, ownKey, host, hostKey []byte) (at any, step, ops int, pid []byte) {
 	if len(in) < 7 || in[0] != 2 {
 		return "header", 1, 0, nil
 	}
@@ -180,21 +187,112 @@ func refWelcome(in, project, ownPub, ownKey []byte) (at any, step, ops int, pid 
 	}
 	keys := l.boundIn(all, ownPub)
 	// Role at the fold (§4.9): these scenarios are one chain by admins, so the fold is the ops applied in order.
-	role := byte(0)
-	for _, o := range order {
-		if bytes.Equal(o.subject, ownPub) {
-			switch o.kind {
-			case 1, 2, 3:
-				role = o.role
-			case 4:
-				role = 0
+	roleOf := func(who []byte) byte {
+		role := byte(0)
+		for _, o := range order {
+			if bytes.Equal(o.subject, who) {
+				switch o.kind {
+				case 1, 2, 3:
+					role = o.role
+				case 4:
+					role = 0
+				}
 			}
 		}
+		return role
 	}
-	if len(keys) != 1 || !bytes.Equal(keys[0], ownKey) || role == 0 {
+	if len(keys) != 1 || !bytes.Equal(keys[0], ownKey) || roleOf(ownPub) == 0 {
 		return "end", 7, 0, nil
 	}
+	if host != nil {
+		hk := l.boundIn(all, host)
+		if roleOf(host) != 3 || len(hk) != 1 || len(hostKey) == 0 || !bytes.Equal(hk[0], hostKey) {
+			return "end", 8, 0, nil
+		}
+	}
 	return nil, 0, n, l.project[:]
+}
+
+// refWordsOf is « Mise en mots » (§8.9.6), from the spec text and not from protocol/fingerprint: d = SHA-256("inkwell/fingerprint/v2"
+// || id || key); t = Argon2id(d, salt "inkwell-fp-v2", t = 1, m = 65 536 KiB, p = 1, 8 bytes); the 44 high bits of t read
+// big-endian make four 11-bit indices, the first word from the most significant bits. It returns false for an identity
+// or a key of another size (there are no words for it).
+func refWordsOf(id, key []byte) ([4]int, bool) {
+	if len(id) != 32 || len(key) != 1952 {
+		return [4]int{}, false
+	}
+	h := sha256.New()
+	h.Write([]byte("inkwell/fingerprint/v2"))
+	h.Write(id)
+	h.Write(key)
+	tag := argon2.IDKey(h.Sum(nil), []byte("inkwell-fp-v2"), 1, 65536, 1, 8)
+	v := binary.BigEndian.Uint64(tag) >> 20
+	var idx [4]int
+	for k := range idx {
+		idx[k] = int(v >> (11 * (3 - k)) & 0x7ff)
+	}
+	return idx, true
+}
+
+// refEntryList is the English list (BIP-39, SHA-256 pinned by §8.9.6), read from the file the Go module embeds.
+func refEntryList(t *testing.T) []string {
+	t.Helper()
+	raw, err := os.ReadFile("../../fingerprint/wordlist/en.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda" {
+		t.Fatalf("the English list has SHA-256 %x, not the pinned one", sum)
+	}
+	return strings.Fields(string(raw))
+}
+
+// refEntry is « Saisie des mots » (§8.9.6): words are the maximal runs of letters (L*) and decimal digits (Nd), lowered
+// A-Z only; a word with a digit or a character outside a-z is "not-a-z", one that is no entry (the first four letters
+// for a word of four or more, the whole word for a shorter one) "not-a-word", the first fault from the left deciding;
+// then exactly four words, else "count". It returns the indices or the cause.
+func refEntry(list []string, entry string) ([]int, string) {
+	words := strings.FieldsFunc(entry, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	var idx []int
+	for _, w := range words {
+		w = strings.Map(func(r rune) rune {
+			if r >= 'A' && r <= 'Z' {
+				return r + 32
+			}
+			return r
+		}, w)
+		if strings.ContainsFunc(w, func(r rune) bool { return r < 'a' || r > 'z' }) {
+			return nil, "not-a-z"
+		}
+		found := -1
+		for i, e := range list {
+			if len(w) >= 4 && len(e) >= 4 && e[:4] == w[:4] || len(w) < 4 && e == w {
+				found = i
+			}
+		}
+		if found < 0 {
+			return nil, "not-a-word"
+		}
+		idx = append(idx, found)
+	}
+	if len(idx) != 4 {
+		return nil, "count"
+	}
+	return idx, ""
+}
+
+// refAskCheck is the joiner's comparison before it writes an Ask (§8.9.6, AV-1, AV-2): the entry must read (checked
+// first), then the four words of the identity and the key must be the entry's.
+func refAskCheck(list []string, host, key []byte, entry string) (result, why string) {
+	want, bad := refEntry(list, entry)
+	if bad != "" {
+		return "stop", "entry-illegible"
+	}
+	got, ok := refWordsOf(host, key)
+	if !ok || !slices.Equal(got[:], want) {
+		return "stop", "words-differ"
+	}
+	return "send", ""
 }
 
 // refTimingCut is §8.9.5: cut once idle ≥ 30 000 ms or elapsed ≥ 30 000 + ⌈1000 × total / 2048⌉ ms.
@@ -350,13 +448,25 @@ func runLobby2(t *testing.T, v map[string]json.RawMessage) string {
 		}
 		return "reject"
 	case "lobby_welcome_v2":
+		var host, hostKey []byte
+		if h := str(ctx, "host_hex"); h != "" {
+			host, hostKey = hexb(t, h), hexb(t, str(ctx, "host_key_hex"))
+		}
 		at, step, ops, pid := refWelcome(hexb(t, field[string](t, v, "input_hex")), hexb(t, str(ctx, "project_hex")),
-			hexb(t, str(ctx, "own_public_hex")), hexb(t, str(ctx, "own_key_hex")))
+			hexb(t, str(ctx, "own_public_hex")), hexb(t, str(ctx, "own_key_hex")), host, hostKey)
 		if step != 0 {
 			check(map[string]any{"result": "stop", "at": at, "step": step})
 			return "reject"
 		}
 		check(map[string]any{"result": "joined", "ops": ops, "project_id_hex": hex.EncodeToString(pid)})
+		return "accept"
+	case "lobby_ask_check":
+		result, why := refAskCheck(refEntryList(t), hexb(t, str(ctx, "host_hex")), hexb(t, str(ctx, "proven_key_hex")), str(ctx, "entry"))
+		got := map[string]any{"result": result}
+		if why != "" {
+			got["why"] = why
+		}
+		check(got)
 		return "accept"
 	case "lobby_welcome_timing":
 		num := func(k string) int64 { return int64(ctx[k].(float64)) }

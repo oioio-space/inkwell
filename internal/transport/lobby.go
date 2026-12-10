@@ -25,6 +25,14 @@ type LobbyStream interface {
 	SetWriteDeadline(t time.Time) error
 }
 
+// LobbyGate is what a caller of a lobby call asks of the connection before anything is opened on it (spec §8.9.6,
+// AV-1): the transport calls it with the ML-DSA-65 key the host proved on the connection it is about to use, nil if that
+// connection's proof did not verify, before it opens the stream, whose opening writes the first bytes of the protocol
+// negotiation. An error ends the call with that error, wrapped, and nothing reaches the host. The key is that of this
+// connection and no other: never looked up again by peer, which could name another connection under the same identity.
+// A caller that compares nothing (a Hello) passes nil.
+type LobbyGate func(provenKey []byte) error
+
 // LobbyReply is the host's side of a lobby stream, once its request is read: the answer is written in
 // pieces, each under the deadline the host sets (spec §8.9.5).
 type LobbyReply interface {

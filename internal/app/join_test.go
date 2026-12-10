@@ -599,7 +599,7 @@ func TestRequestsRefusedOnceJoinHeld(t *testing.T) {
 	_, refused["TakeOver"] = s.TakeOver(t.Context())
 	_, refused["Invite"] = s.Invite("writer")
 	_, refused["InviteDevice"] = s.InviteDevice()
-	_, refused["Ask"] = s.Ask(t.Context(), "peer", "Ana")
+	_, refused["Ask"] = s.Ask(t.Context(), "peer", "Ana", legibleEntry)
 	for name, err := range refused {
 		if !errors.Is(err, errLeaving) {
 			t.Errorf("N-13 one change per image: %s while a Welcome is held = %v, want refused", name, err)

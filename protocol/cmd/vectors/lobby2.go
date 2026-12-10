@@ -99,6 +99,7 @@ func lobby2Vectors(sa, sb signer) (map[string]any, []vector) {
 	vs = append(vs, l2RequestVectors(ka, kj, kq)...)
 	vs = append(vs, l2ReplyVectors()...)
 	vs = append(vs, l2WelcomeVectors(ka, kb, kj, kq)...)
+	vs = append(vs, l2AskCheckVectors()...)
 	vs = append(vs, l2TimingVectors()...)
 	vs = append(vs, l2BudgetVectors()...)
 	for i := range vs {
@@ -219,8 +220,22 @@ func l2WelcomeVectors(ka, kb, kj, kq pqKey) []vector {
 	unknown := v3(pid, ka, ka.ml, []node{g}, opV3{kind: 2, role: 2, subject: kj.pub(), name: "Jo", key: kj.mlPub()})
 	unknown.sigalg = 9
 	v1op := classicalOp(pid, signer{ka.ed}, []node{g}, 2, 2, kj.pub(), "Jo", "")
-	ctx := func(project []byte) map[string]any {
-		return map[string]any{"project_hex": hx(project), "own_public_hex": hx(kj.pub()), "own_key_hex": hx(kj.mlPub())}
+	// host names, for an Ask (empty project), the identity of the connection and the key it proved (§8.9.3 step 8, PQ1d2c6).
+	ctxFor := func(project []byte, host, hostKey []byte) map[string]any {
+		c := map[string]any{"project_hex": hx(project), "own_public_hex": hx(kj.pub()), "own_key_hex": hx(kj.mlPub())}
+		if len(project) == 0 {
+			c["host_hex"], c["host_key_hex"] = hx(host), hx(hostKey)
+		}
+		return c
+	}
+	ctx := func(project []byte) map[string]any { return ctxFor(project, ka.pub(), ka.mlPub()) }
+	addBw := nodeV3(v3(pid, ka, ka.ml, []node{g}, opV3{kind: 2, role: 2, subject: kb.pub(), name: "Béa", key: kb.mlPub()}))
+	jByAAfterB := nodeV3(v3(pid, ka, ka.ml, []node{addBw}, opV3{kind: 2, role: 2, subject: kj.pub(), name: "Jo", key: kj.mlPub()}))
+	askStop := func(id, desc string, in []byte, host, hostKey []byte) vector {
+		return vector{
+			ID: id, Desc: desc, Decoder: "lobby_welcome_v2", Input: hx(in), Verdict: "reject", Context: ctxFor(nil, host, hostKey),
+			Expect: map[string]any{"result": "stop", "at": "end", "step": 8},
+		}
 	}
 	joined := func(id, desc string, in []byte, project []byte, n int) vector {
 		return vector{
@@ -261,6 +276,55 @@ func l2WelcomeVectors(ka, kb, kj, kq pqKey) []vector {
 		stop("wl-own-key-other", "L'Add de J porte la clé de Q (un relais l'a substituée) : arrêt à la fin (étape 7), rien n'est gardé.", l2Welcome(g.enc, jUnderQ.enc), "end", 7),
 		stop("wl-not-admitted", "La liste n'admet pas J : arrêt à la fin (étape 7).", l2Welcome(g.enc, addB.enc), "end", 7),
 		stop("wl-removed", "J admis puis retiré : sa clé liée n'existe plus, rôle nul : arrêt à la fin (étape 7).", l2Welcome(g.enc, addJ.enc, rmJ.enc), "end", 7),
+		// Step 8, an Ask only (§8.9.3, block PQ1d2c6): the host of the connection, whose words the person verified, is an admin
+		// of the received list bound to the key it proved.
+		{
+			ID: "wv-ask-host-bound", Desc: "Ask : l'hôte H est admin de la liste reçue, liée à la clé KH qu'il a prouvée : J rejoint.",
+			Decoder: "lobby_welcome_v2", Input: hx(full), Verdict: "accept", Context: ctxFor(nil, ka.pub(), ka.mlPub()),
+			Expect: map[string]any{"result": "joined", "ops": 2, "project_id_hex": hx(pid[:])},
+		},
+		askStop("wv-ask-host-other-key", "Ask : la liste lie H à KH, mais la connexion a prouvé une autre clé KQ (celle dont les mots ont été saisis) : arrêt à la fin (étape 8), rien n'est gardé.",
+			full, ka.pub(), kq.mlPub()),
+		askStop("wv-ask-host-not-admin", "Ask : H n'est qu'écrivain dans la liste reçue (A est admin et a ajouté J) : arrêt à la fin (étape 8).",
+			l2Welcome(g.enc, addBw.enc, jByAAfterB.enc), kb.pub(), kb.mlPub()),
+		askStop("wv-ask-host-absent", "Ask : H n'est pas membre de la liste reçue : arrêt à la fin (étape 8).",
+			full, kb.pub(), kb.mlPub()),
+	}
+}
+
+// l2AskCheckVectors are the decisions of the joiner's comparison before it writes an Ask (decoder lobby_ask_check,
+// §8.9.6 AV-1, AV-2, block PQ1d2c6): the identity of the connection and the key it proved, with what the person typed.
+// The identities and keys are those of fingerprint.json's fp-golden (H, words « expect maid patient cushion »),
+// fp-key-last-byte (H's identity, another key) and fp-id-other (another identity, H's key).
+func l2AskCheckVectors() []vector {
+	seq := make([]byte, 32)
+	for i := range seq {
+		seq[i] = byte(i)
+	}
+	h := ed25519.NewKeyFromSeed(seq).Public().(ed25519.PublicKey)
+	other := ed25519.NewKeyFromSeed(slices.Repeat([]byte{9}, 32)).Public().(ed25519.PublicKey)
+	key := slices.Repeat([]byte{0x5a}, 1952)
+	forger := slices.Clone(key)
+	forger[1951] = 0x5b
+	const hostWords = "expect maid patient cushion"
+	av := func(id, desc string, host, k []byte, entry string, expect map[string]any) vector {
+		return vector{
+			ID: id, Desc: desc, Decoder: "lobby_ask_check", Verdict: "accept", Expect: expect,
+			Context: map[string]any{"host_hex": hx(host), "proven_key_hex": hx(k), "entry": entry},
+		}
+	}
+	send := map[string]any{"result": "send"}
+	stop := func(why string) map[string]any { return map[string]any{"result": "stop", "why": why} }
+	return []vector{
+		av("ac-match", "Les mots de l'identité et de la clé de la connexion : l'Ask s'écrit.", h, key, hostWords, send),
+		av("ac-match-prefix", "Quatre premières lettres et majuscules : la même saisie, l'Ask s'écrit.", h, key, "EXPE maid pati cush", send),
+		av("ac-forger", "Un hôte à l'identité de H qui prouve une autre clé (un adversaire quantique) : ses mots diffèrent, rien n'est écrit.", h, forger, hostWords, stop("words-differ")),
+		av("ac-lookalike", "Un appareil d'une autre identité qui prouve la clé de H : ses mots diffèrent, rien n'est écrit.", other, key, hostWords, stop("words-differ")),
+		av("ac-one-word", "Le dernier mot saisi diffère : rien n'est écrit.", h, key, "expect maid patient cute", stop("words-differ")),
+		av("ac-order", "Les bons mots dans un autre ordre : rien n'est écrit.", h, key, "maid expect patient cushion", stop("words-differ")),
+		av("ac-own-words", "La personne a saisi les mots de son propre appareil : rien n'est écrit.", h, key, "describe animal together latin", stop("words-differ")),
+		av("ac-illegible", "Trois mots : la saisie ne se lit pas, avant toute clé.", h, key, "expect maid patient", stop("entry-illegible")),
+		av("ac-key-size", "Une clé de 1951 octets : pas de mots pour elle, la comparaison n'est jamais satisfaite.", h, key[:1951], hostWords, stop("words-differ")),
 	}
 }
 

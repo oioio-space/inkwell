@@ -3429,6 +3429,61 @@
       "id": "1c50aff97cde39e73ea6182d1ece195d5d26f7844d3a3f8161b9b8c89a74ee31",
       "reason": "scripts/tla_shards_test.py: gate dependency changed: block CI3n (docs/plans/2026-12-10-ci3n-tla-shards.md) adds a test that moving a run between shards leaves the verdict key's runner part unchanged while editing run() changes it; the existing test (every run in exactly one matrix shard, none empty) is unchanged and now follows a six-shard matrix",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "b954ab614d33c17fd46b0d191f774210b65aa7d7739edbc023fd247b3d5554c3",
+      "reason": "frontend/e2e/ask.spec.ts: the two new tests ASK-6 and ASK-7 each carry the 120 s test bound that every other test of the file has (a new test, no existing bound raised)",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "b6d4a89e7a19e04be0e56fb0003eafd2b34cb421ea9ad197ba180c89722d816f",
+      "reason": "frontend/e2e/ask.spec.ts: ASK-6 waits for the request row like ASK-1 does, with the same 20 s bound (a new test, no existing bound raised)",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "08fcb73b27361d5c57f7822600003405151c450043dd2f1d7544e15c5947e63e",
+      "reason": "frontend/e2e/ask.spec.ts: ASK-6 waits for the join confirmation like ASK-1 does, with the same 60 s bound (a new test, no existing bound raised)",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "1ae2cf848d177de1b1d4f6bace5b245daa6cd35aa5c838a471b3a3b4a91f2815",
+      "reason": "frontend/e2e/ask.spec.ts: ASK-6 waits for the synchronised status like ASK-1 does, with the same 60 s bound (a new test, no existing bound raised)",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "69e6bf795e5d11cb9cb8f665d453e00a3adfaf07c24a518d2e2cf05cae398318",
+      "reason": "frontend/e2e/ask.spec.ts: ASK-7 waits for the words-differ text with the 20 s bound of the other waits on the joiner's screen (a new test, no existing bound raised)",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "8aa5e28b5555ffa6fe41a5d9d2ae5dc5a9fca4c1d9ec0f74cdf55851af75545b",
+      "reason": "internal/app/pq1d2c6_test.go: TestLanAskWithHostWords skips when mDNS is unavailable, as the other LAN tests of the package do; the gate's app-lan criterion counts a skip as a failure, so a machine without mDNS cannot pass it silently",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "e5419a6441b1c4d9612501d9398598baa3d49f21b6f7b823c74ad737a988b0e0",
+      "reason": "owner-approved erratum of the frozen gate PQ1d2c6 (2026-12-10, gates/PQ1d2c6/REVIEW.md « Errata »): vectors-match-draft case ac-one-word uses 'cute' (a list word) instead of 'cut' (not a word, so the case would be entry-illegible); same check, same expectation",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "d46c89e63aa059b3fca231b139145b7028817b13ddb83afce15bf9bd715d97d8",
+      "reason": "owner-approved erratum of the frozen gate PQ1d2c6 (2026-12-10, gates/PQ1d2c6/REVIEW.md « Errata »): i18n-strings pins the type line in the generator's sorted order { name; word }; same keys and texts",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "00c02e7cc581b2f64746ca9b4de12f7d3bcb3ca5e8b1af503c3c7778d44a7ceb",
+      "reason": "owner-approved erratum of the frozen gate PQ1d2c6 (2026-12-10, gates/PQ1d2c6/REVIEW.md « Errata »): e2e adds --grep-invert 'UX-ASK-' so the grep selects exactly the six named tests; the exactly-6-passed check and the 360 s bound are unchanged",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "df2c46ff51cd63fbf353834395169e26d45a3758296605a1739c0945558b90ae",
+      "reason": "owner-approved erratum of the frozen gate PQ1d2c6 (2026-12-10, gates/PQ1d2c6/REVIEW.md « Errata »): same e2e line: only --grep-invert 'UX-ASK-' added, the timeout -k 10 360 bound is unchanged",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "fbaff246f50a62549547931a299af7cf7068ea267a893c8270d2a72ce08830c0",
+      "reason": "frontend/e2e/ux/UX-VER-1.spec.ts: new walkthrough defect test (2026-12-10), fixme because the message it checks (join.verify.differ) is pinned by the frozen gate PQ1d2c6; block PQ1d2c4d supersedes that text and turns the test on (docs/ux/walkthrough-2026-12-10-pq1d2c6-words.md)",
+      "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
     }
   ]
 }

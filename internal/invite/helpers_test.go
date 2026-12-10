@@ -157,13 +157,19 @@ type direct struct {
 	serve  func(ctx context.Context, from transport.PeerID, proven, req []byte, w transport.LobbyReply) bool
 	from   transport.PeerID
 	proven []byte
+	// hostKey is the key the host proves on the link of every stream (the joiner's view of it): what a call's gate is
+	// given, as a transport gives it the key of the connection it is about to open the stream on.
+	hostKey []byte
 }
 
 // joiner returns the side of dev that talks to p's host, proving dev's own ML-DSA key on the link.
 func (p *project) joiner(dev *identity.Device, name string) invite.Joiner {
-	d := &direct{host: p.host, from: peerOf(dev), proven: dev.MLDSAPublicKey(), clock: p.clock}
+	d := &direct{host: p.host, from: peerOf(dev), proven: dev.MLDSAPublicKey(), hostKey: p.admin.MLDSAPublicKey(), clock: p.clock}
 	return invite.Joiner{Caller: d, KeyOf: keyOf, Name: name, Self: dev.Public(), Key: dev.MLDSAPublicKey(), Now: p.clock.Now}
 }
+
+// hostWords is what a person types from the screen of p's host: the four words of its identity and key.
+func (p *project) hostWords() string { return wordsOfHost(p, p.admin.MLDSAPublicKey()) }
 
 // serveRaw answers one request of dev to p's host on 2.0.0, as dev's link proves its own key, and returns the bytes
 // written and whether the stream was answered (not reset).

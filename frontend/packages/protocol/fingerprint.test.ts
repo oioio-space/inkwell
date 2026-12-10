@@ -63,7 +63,7 @@ describe("fingerprint.json (spec §8.9.6)", () => {
     expect(words.length).toBe(2048);
   });
 
-  test("carries the 11 cases", () => expect(cases.length).toBe(11));
+  test("carries the 29 cases", () => expect(cases.length).toBe(29));
 
   test.each(cases.map((v) => [v.id, v] as const))("%s", (_id, v) => {
     const e = (v.expect ?? {}) as Record<string, unknown>;
@@ -84,6 +84,33 @@ describe("fingerprint.json (spec §8.9.6)", () => {
         expect({ sha256_hex: bytesToHex(sha256(listBytes)), count: words.length, samples }).toEqual(
           e,
         );
+        break;
+      }
+      case "fingerprint_entry": {
+        // §8.9.6 « Saisie des mots », from the spec text: split at every code point that is neither a letter (L*) nor a
+        // decimal digit (Nd); lower A-Z only; a word is its four first letters, or the whole word when it has fewer;
+        // the first word from the left that fails decides (not-a-z, then not-a-word), the count of four comes last.
+        const entry = String((v.context as { entry: string }).entry);
+        const key = (w: string) => w.slice(0, 4);
+        const tokens = entry.split(/[^\p{L}\p{Nd}]+/u).filter((t) => t !== "");
+        let why: string | undefined;
+        const idx: number[] = [];
+        for (const t of tokens) {
+          const w = [...t].map((c) => (c >= "A" && c <= "Z" ? c.toLowerCase() : c)).join("");
+          if ([...w].some((c) => c < "a" || c > "z")) {
+            why = "not-a-z";
+            break;
+          }
+          const hit = words.findIndex((x) => key(x) === key(w));
+          if (hit < 0) {
+            why = "not-a-word";
+            break;
+          }
+          idx.push(hit);
+        }
+        if (!why && idx.length !== 4) why = "count";
+        expect(v.verdict).toBe(why ? "reject" : "accept");
+        expect(why ? { why } : { indices: idx }).toEqual(e);
         break;
       }
       default:

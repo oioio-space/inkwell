@@ -18,6 +18,24 @@ func init() {
 	decoderTable["fingerprint_v2"] = decoderSpec{hasInput: true, check: (*referenceCase).fingerprintV2}
 	decoderTable["fingerprint_indices"] = decoderSpec{hasInput: true, check: (*referenceCase).fingerprintIndices}
 	decoderTable["fingerprint_wordlist"] = decoderSpec{check: (*referenceCase).fingerprintWordlist}
+	decoderTable["fingerprint_entry"] = decoderSpec{check: (*referenceCase).fingerprintEntry}
+}
+
+// fingerprintEntry reads context.entry as a person's typed words (« Saisie des mots », block PQ1d2c6): the four indices
+// of an accepted entry, or the one cause of a refused one.
+func (c *referenceCase) fingerprintEntry() error {
+	ctx, err := c.v2Context()
+	if err != nil {
+		return err
+	}
+	idx, perr := fingerprint.ParseEntry(ctx["entry"])
+	if err := c.verdictIs(perr == nil); err != nil {
+		return err
+	}
+	if perr == nil {
+		return c.matchExpect(map[string]any{"indices": idx})
+	}
+	return c.matchExpect(map[string]any{"why": fingerprint.EntryWhy(perr)})
 }
 
 // fingerprintV2 reads the input as id || key and checks every intermediate value of the derivation.
