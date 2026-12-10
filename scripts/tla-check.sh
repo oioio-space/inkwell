@@ -10,7 +10,7 @@
 # mutant passes. TLC runs through scripts/heavy.sh with a bounded heap.
 #
 #   mise run tla
-#   TLA_SHARD=1/3 mise run tla   # run the same shard as GitHub CI
+#   TLA_SHARD=1/6 mise run tla   # run the same shard as GitHub CI
 #   INKWELL_TLA_XMX=1g INKWELL_TLA_WORKERS=2 mise run tla
 #   INKWELL_TLA_ONLY='^ProjectChange' ./scripts/tla-check.sh   # inner loop: only the runs whose name matches
 #   INKWELL_FORMAL_NO_CACHE=1 mise run tla   # rerun every model: no verdict reused (scripts/gate.py sets it)
@@ -47,15 +47,17 @@ die() { printf 'tla: %s\n' "$*" >&2; exit 1; }
 
 shard="${TLA_SHARD:-}"
 case "$shard" in
-  ''|1/3|2/3|3/3) ;;
-  *) die "invalid TLA_SHARD '$shard' (expected 1/3, 2/3 or 3/3)" ;;
+  ''|1/6|2/6|3/6|4/6|5/6|6/6) ;;
+  *) die "invalid TLA_SHARD '$shard' (expected 1/6 … 6/6)" ;;
 esac
 
 list=0
+runner_only=0
 case "${1:-}" in
   '') ;;
   --list) list=1 ;;
-  *) die "usage: tla-check.sh [--list]" ;;
+  --runner-sha) list=1 runner_only=1 ;; # prints the verdict key's runner part and stops (scripts/tla_shards_test.py)
+  *) die "usage: tla-check.sh [--list|--runner-sha]" ;;
 esac
 
 if ((!list)); then
@@ -95,6 +97,22 @@ fi
 
 fail=0
 
+# shard_of NAME: the CI shard (k/6) a run belongs to, by the measured cost of its family on a GitHub runner (CI3n,
+# plan 2026-12-10-ci3n-tla-shards.md: total 138 min uncached, no shard above 26 min, so a full uncached shard keeps
+# 40 % under the job's 45-min cap). First match wins, so a narrower pattern goes before the family it leaves.
+# Left out of the verdict cache's runner key (runner_sha, below): where a run executes changes no verdict.
+shard_of() {
+  case "$1" in
+    NoSilentLossSym*|RepoGen*|ConnCredit*|WriteBudget*|RFR*) printf '1/6' ;;
+    NoSilentLoss*|FileDocs*|IV1*) printf '2/6' ;;
+    InboundLifecycle*|SP1*|BridgeOutbox*) printf '3/6' ;;
+    AdmissionHold*|DirectUpgrade*|HP1c[!S]*) printf '4/6' ;;
+    HP1cSupersede*|PU1d*|LinkProbe*|PeerUpAck*|HP1r*) printf '5/6' ;;
+    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*) printf '6/6' ;;
+    *) die "no shard assigned to '$1'" ;;
+  esac
+}
+
 # run NAME CONFIG MODULE sound|safety|mutant [PROPERTY]
 # PROPERTY (mutants): the violation must be of that invariant or temporal property, named by TLC.
 run() {
@@ -105,13 +123,7 @@ run() {
   fi
   if [[ -n "$shard" ]]; then
     local assigned
-    # Family totals and the headroom for InboundLifecycle are recorded in the CI2 plan.
-    case "$name" in
-      RepoGen*|ConnCredit*|WriteBudget*|OISingleInstance*|SyncOrder*|InboundLifecycle*|HP1c[!S]*|RF1*|RFR*|BridgeOutbox*|NI2a*|NI2b*|NoSilentLoss*) assigned=1/3 ;;
-      SendPath*|SP1*|SandboxScope*|ProjectChange*|IV1*|AskReason*|AskMutual*|FileDocs*) assigned=2/3 ;;
-      SyncIndicator*|AdmissionHold*|LinkProbe*|DirectUpgrade*|HP1r*|HP1cSupersede*|PeerUpAck*|PU1d*) assigned=3/3 ;;
-      *) die "no shard assigned to '$name'" ;;
-    esac
+    assigned="$(shard_of "$name")" || exit 1 # die inside $(…) ends only the subshell
     [[ "$assigned" == "$shard" ]] || return 0
   fi
   if ((list)); then
@@ -203,10 +215,15 @@ run() {
     fi
   fi
 }
-# The verdict cache keys on every function this script defines (run and each helper it calls; `declare -f` prints
+# The verdict cache keys on every function this script defines but shard_of (run and each helper it calls; `declare -f` prints
 # them in a stable order), not on the list of runs below: adding a model changes no other run's key.
-mapfile -t own_functions < <(comm -13 <(printf '%s\n' "$inherited_functions" | sort) <(declare -F | sort) | sed 's/^declare -f //')
+mapfile -t own_functions < <(comm -13 <(printf '%s\n' "$inherited_functions" | sort) <(declare -F | sort) | sed 's/^declare -f //' \
+  | grep -vx shard_of)
 runner_sha="$(declare -f "${own_functions[@]}" | sha256sum | cut -d' ' -f1)"
+if ((runner_only)); then
+  printf '%s\n' "$runner_sha"
+  exit 0
+fi
 
 # Sound models (README tables): exhaustive, liveness included.
 run RepoGenSmall RepoGenSmall.cfg RepoGen sound
@@ -460,7 +477,7 @@ WitnessNeg NoUnreturnedFail
 MUTANTS
 # CloseScope, block PQ1d2c5 (the refusal for membership parks the opening, R-E1, §8.7.4): named IV1PQMember*, outside
 # '^PU1d' (PU1d's frozen count, 10) and outside gates/PQ1d2c5.toml's '^IV1PQ(Link[A-Za-z]+|Ask|Redeem)$' (exactly 22);
-# shard 2/3 by the IV1* prefix. Park checks L4 ParkEnds (once the peer admits for good, a park ends).
+# the IV1* prefix picks its shard. Park checks L4 ParkEnds (once the peer admits for good, a park ends).
 run IV1PQMemberPark CloseScopePark.cfg CloseScope sound
 while read -r m prop; do
   run "IV1PQMember$m" "mutants/CloseScope$m.cfg" mutants/CloseScopeMutants mutant "$prop"
@@ -498,7 +515,7 @@ run InboundLifecycleByzantine InboundLifecycleByzantine.cfg InboundLifecycle sou
 run InboundLifecycleByzantineSafety InboundLifecycleByzantineSafety.cfg InboundLifecycle safety
 run InboundLifecycleCredit InboundLifecycleCredit.cfg InboundLifecycle sound
 # Block NI2b (rule P-18 (R), §16.1): a restart without a gap; the ACK of the new stream under blocked heads, without
-# the « + 1 » margin (ConnMargin = 0: it is not load-bearing); shard 1/3 with its family.
+# the « + 1 » margin (ConnMargin = 0: it is not load-bearing); sharded with its family.
 # Named outside '^InboundLifecycle': PU1c's frozen gate counts exactly its sixteen runs under that prefix.
 run NI2bInboundAck InboundLifecycleAck.cfg InboundLifecycle sound
 run NI2bPauseStopsReading mutants/InboundLifecyclePauseStopsReading.cfg mutants/InboundLifecycleMutants mutant AckDeliverable
@@ -522,7 +539,7 @@ MUTANTS
 
 # NoSilentLoss (README "NoSilentLoss", blocks NI2br and NI2bw, rule P-18, rule L §5.5, §9.3): whoever sees a loss
 # restarts its own session; the arrive/welcome handshake, itself lossy and rate-limited, restarts the other side, with
-# one epoch per connection (a welcome ends none). Shard 1/3. NoSilentLossSym: both peers write and hold (late answers,
+# one epoch per connection (a welcome ends none). NoSilentLossSym: both peers write and hold (late answers,
 # overflows and cooldowns on either side); ResetBare and WitnessLateBoth run on its constants.
 run NoSilentLoss NoSilentLoss.cfg NoSilentLoss sound
 run NoSilentLossSym NoSilentLossSym.cfg NoSilentLoss sound
@@ -809,7 +826,7 @@ MUTANTS
 
 # CoverageHold (README "CoverageHold", block NI2a, spec §9.4 step 3, §6.2 ATTEST_WANT, rule H): an uncovered change waits
 # in the hold, is pulled by ATTEST_WANT and is refused at 30 s. A sibling of AdmissionHold, whose runs and state counts
-# stay; named NI2a*, outside every frozen gate's '^…' pattern; shard 1/3. Lossy checks rule H's history-request (five
+# stay; named NI2a*, outside every frozen gate's '^…' pattern; sharded as NI2a*. Lossy checks rule H's history-request (five
 # losses); All checks every event at once on one document, invariants only.
 for c in Honest Lossy Phantom Revoke Cap; do
   run "NI2a$c" "CoverageHold$c.cfg" CoverageHold sound

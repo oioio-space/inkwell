@@ -3419,6 +3419,16 @@
       "id": "2a31a282d2224319b9ccd09968f2fbb89601e26873a607c4faef07025c6ce755",
       "reason": "scripts/tla-check.sh: gate dependency changed: block PQ1d2c6 registers 16 new TLC runs named AskMutual* (two sound runs AskMutual and AskMutualHonest, ten mutants MA1-MA10, four witnesses, each caught by the property its README row names) on shard 2/3, and names AskMutual in the header comment; no existing run, option or shard changes",
       "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "6a4dafcde0d8c0a36877c1da34bae488b0359b1df361d98013bdae8bc1b862b0",
+      "reason": "scripts/tla-check.sh: gate dependency changed: block CI3n (docs/plans/2026-12-10-ci3n-tla-shards.md) moves the shard rule out of run() into shard_of(), which the verdict key leaves out (run 48261745570: adding AskMutual* to the rule changed the key of all 589 verdicts), and spreads the 589 runs over six shards by measured cost (largest 26.0 min uncached, 42 % under the 45-min cap); no run, model, option, bound or expected verdict changes, and every run stays in exactly one shard",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "1c50aff97cde39e73ea6182d1ece195d5d26f7844d3a3f8161b9b8c89a74ee31",
+      "reason": "scripts/tla_shards_test.py: gate dependency changed: block CI3n (docs/plans/2026-12-10-ci3n-tla-shards.md) adds a test that moving a run between shards leaves the verdict key's runner part unchanged while editing run() changes it; the existing test (every run in exactly one matrix shard, none empty) is unchanged and now follows a six-shard matrix",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

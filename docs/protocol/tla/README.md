@@ -1261,7 +1261,7 @@ java -cp tla2tools.jar tlc2.TLC -workers 2 -config DirectUpgradeHonest.cfg Direc
 java -cp tla2tools.jar tlc2.TLC -workers 2 -config mutants/DirectUpgradeLowerOnly.cfg mutants/DirectUpgradeMutants
 INKWELL_TLA_ONLY='^DirectUpgrade' ./scripts/tla-check.sh    # the 44 DirectUpgrade runs only, 273 s (heavy.sh --exclusive)
 INKWELL_TLA_ONLY='^HP1r' ./scripts/tla-check.sh             # block HP1r's two runs (H-19), named outside ^DirectUpgrade so HP1's count stays 44
-INKWELL_TLA_ONLY='^HP1c' ./scripts/tla-check.sh             # block HP1c's 17 runs (H-20, P-15: DirectUpgrade and Supersede), 194 s; CI2 puts the seven DirectUpgrade ones (`HP1c[!S]*`) on shard 1/3, the ten `HP1cSupersede*` on 3/3
+INKWELL_TLA_ONLY='^HP1c' ./scripts/tla-check.sh             # block HP1c's 17 runs (H-20, P-15: DirectUpgrade and Supersede), 194 s; CI3n puts the seven DirectUpgrade ones (`HP1c[!S]*`) on shard 4/6, the ten `HP1cSupersede*` on 5/6
 ```
 
 ## PeerUpAck (block PU1, spec §8.7: a peer is announced only after its acceptance ACK of this stream)

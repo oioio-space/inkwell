@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
 
 
@@ -45,3 +46,27 @@ class TlaShardsTest(unittest.TestCase):
             self.list_runs("4/3")
         self.assertEqual(error.exception.returncode, 1)
         self.assertIn("invalid TLA_SHARD", error.exception.stderr)
+
+
+class TlaVerdictKeyTest(unittest.TestCase):
+    """CI3n: where a run executes changes no verdict, so the shard rule stays out of the verdict key's runner part."""
+
+    SCRIPT = ROOT / "scripts/tla-check.sh"
+
+    def runner_sha(self, source):
+        # The runner part is computed before any file of the repository is read: the copy can live anywhere.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "tla-check.sh"
+            copy.write_text(source)
+            return subprocess.check_output(["bash", str(copy), "--runner-sha"], text=True).strip()
+
+    def test_shard_rule_is_not_in_the_key_but_the_runner_is(self):
+        source = self.SCRIPT.read_text()
+        base = self.runner_sha(source)
+        self.assertRegex(base, r"^[0-9a-f]{64}$")
+        moved = source.replace("AskMutual*) printf '6/6'", "AskMutual*) printf '1/6'")
+        self.assertNotEqual(moved, source)
+        self.assertEqual(self.runner_sha(moved), base)
+        changed = source.replace('local name="$1" cfg="$2"', 'local name="$1" cfg="$2" # changed')
+        self.assertNotEqual(changed, source)
+        self.assertNotEqual(self.runner_sha(changed), base)
