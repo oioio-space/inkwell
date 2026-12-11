@@ -543,7 +543,7 @@
     {
       "id": "section||class=\"boxed card\" data-testid=\"ask-join\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 186,
+      "line": 217,
       "tag": "section",
       "role": "",
       "el": "ask.card",
@@ -553,7 +553,7 @@
     {
       "id": "p|alert|class=\"error\" role=\"alert\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 190,
+      "line": 221,
       "tag": "p",
       "role": "alert",
       "el": "ask.error",
@@ -563,7 +563,7 @@
     {
       "id": "p|status|role=\"status\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 191,
+      "line": 222,
       "tag": "p",
       "role": "status",
       "el": "ask.cancelled",
@@ -571,9 +571,9 @@
       "forwards": false
     },
     {
-      "id": "button||class=\"btn\" data-testid={`ask-peer-${person.peer}`} onclick={() => choose(person)} type=\"button\"#1",
+      "id": "button||class=\"btn\" data-testid={`ask-peer-${person.peer}`} disabled={holding(person.peer)} onclick={() => choose(person)} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 197,
+      "line": 228,
       "tag": "button",
       "role": "",
       "el": "ask.person",
@@ -583,7 +583,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"ask-search\" onclick={() => void search()} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 202,
+      "line": 233,
       "tag": "button",
       "role": "",
       "el": "ask.search",
@@ -593,7 +593,7 @@
     {
       "id": "p|status|role=\"status\"#2",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 204,
+      "line": 235,
       "tag": "p",
       "role": "status",
       "el": "ask.searching",
@@ -603,7 +603,7 @@
     {
       "id": "input||aria-describedby=\"ask-entry-feedback\" aria-invalid={verifyError !== \"\" || (left && !reading.ok && reading.cause !== \"count\")} autocapitalize=\"none\" autocomplete=\"off\" bind:this={entryField} bind:value={entry} class=\"field\" data-testid=\"ask-entry\" onblur={() => (left = true)} oninput={() => (verifyError = \"\")} onkeydown={(e) => { if (e.key === \"Enter\") send(); }} spellcheck=\"false\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 212,
+      "line": 243,
       "tag": "input",
       "role": "",
       "el": "ask.entry",
@@ -613,7 +613,7 @@
     {
       "id": "div||aria-live=\"polite\" class=\"stack\" data-testid=\"ask-feedback\" id=\"ask-entry-feedback\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 218,
+      "line": 249,
       "tag": "div",
       "role": "",
       "el": "ask.feedback",
@@ -623,7 +623,7 @@
     {
       "id": "p|alert|class=\"error\" data-testid=\"ask-differ\" role=\"alert\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 222,
+      "line": 253,
       "tag": "p",
       "role": "alert",
       "el": "ask.differ",
@@ -633,7 +633,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"ask-verify-cancel\" onclick={leaveVerify} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 225,
+      "line": 256,
       "tag": "button",
       "role": "",
       "el": "ask.verify-cancel",
@@ -641,9 +641,9 @@
       "forwards": false
     },
     {
-      "id": "button||class=\"sug\" data-testid=\"ask-send\" disabled={!reading.ok} onclick={send} type=\"button\"#1",
+      "id": "button||class=\"sug\" data-testid=\"ask-send\" disabled={!reading.ok || verifyError !== \"\"} onclick={send} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 226,
+      "line": 257,
       "tag": "button",
       "role": "",
       "el": "ask.send",
@@ -653,7 +653,7 @@
     {
       "id": "p|status|role=\"status\"#3",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 229,
+      "line": 260,
       "tag": "p",
       "role": "status",
       "el": "ask.sent",
@@ -663,7 +663,7 @@
     {
       "id": "button||class=\"btn\" data-testid={`ask-peer-${person.peer}`} disabled type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 236,
+      "line": 268,
       "tag": "button",
       "role": "",
       "el": "ask.person-waiting",
@@ -673,7 +673,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"ask-cancel\" onclick={cancelAsk} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 240,
+      "line": 272,
       "tag": "button",
       "role": "",
       "el": "ask.cancel",
@@ -1733,7 +1733,7 @@
     {
       "id": "button||class=\"btn\" data-testid={`refuse-${request.id}`} disabled={answering !== undefined} onclick={(event) => void answer(event, request, \"refuse\")} type=\"button\"#1",
       "file": "frontend/src/ui/JoinRequests.svelte",
-      "line": 57,
+      "line": 58,
       "tag": "button",
       "role": "",
       "el": "requests.refuse",
@@ -1743,7 +1743,7 @@
     {
       "id": "button||class=\"btn\" data-testid={`reader-${request.id}`} disabled={answering !== undefined} onclick={(event) => void answer(event, request, \"reader\")} type=\"button\"#1",
       "file": "frontend/src/ui/JoinRequests.svelte",
-      "line": 58,
+      "line": 59,
       "tag": "button",
       "role": "",
       "el": "requests.reader",
@@ -1753,7 +1753,7 @@
     {
       "id": "button||class=\"btn\" data-testid={`writer-${request.id}`} disabled={answering !== undefined} onclick={(event) => void answer(event, request, \"writer\")} type=\"button\"#1",
       "file": "frontend/src/ui/JoinRequests.svelte",
-      "line": 59,
+      "line": 60,
       "tag": "button",
       "role": "",
       "el": "requests.writer",
@@ -1763,7 +1763,7 @@
     {
       "id": "p|alert|class=\"error\" role=\"alert\"#1",
       "file": "frontend/src/ui/JoinRequests.svelte",
-      "line": 62,
+      "line": 63,
       "tag": "p",
       "role": "alert",
       "el": "requests.failure",
@@ -1773,7 +1773,7 @@
     {
       "id": "div||aria-live=\"polite\" class=\"outcomes\"#1",
       "file": "frontend/src/ui/JoinRequests.svelte",
-      "line": 68,
+      "line": 70,
       "tag": "div",
       "role": "",
       "el": "requests.outcomes",
@@ -2421,9 +2421,9 @@
       "forwards": false
     },
     {
-      "id": "input||autocomplete=\"nickname\" class=\"field\" maxlength=\"40\" onchange={(e) => workspace.setName(e.currentTarget.value)} value={workspace.myName}#1",
+      "id": "input||autocomplete=\"nickname\" class=\"field\" maxlength=\"40\" onchange={(e) => rename(e.currentTarget.value)} value={workspace.myName}#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 143,
+      "line": 153,
       "tag": "input",
       "role": "",
       "el": "share.name",
@@ -2433,7 +2433,7 @@
     {
       "id": "section||class=\"boxed card\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 152,
+      "line": 162,
       "tag": "section",
       "role": "",
       "el": "share.host-card",
@@ -2443,7 +2443,7 @@
     {
       "id": "button||class=\"btn\" disabled={!workspace.mayInvite} onclick={() => workspace.host()} type=\"button\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 155,
+      "line": 165,
       "tag": "button",
       "role": "",
       "el": "share.host",
@@ -2453,7 +2453,7 @@
     {
       "id": "div|status|class=\"row\" role=\"status\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 160,
+      "line": 170,
       "tag": "div",
       "role": "status",
       "el": "share.invitation-state",
@@ -2463,7 +2463,7 @@
     {
       "id": "button||class=\"btn\" disabled={!workspace.mayInvite} onclick={() => workspace.host()} type=\"button\"#2",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 162,
+      "line": 172,
       "tag": "button",
       "role": "",
       "el": "share.renew",
@@ -2473,7 +2473,7 @@
     {
       "id": "input||aria-label={t(\"share.invitation\")} class=\"field invitation\" onfocus={(e) => e.currentTarget.select()} readonly value={workspace.invitation}#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 166,
+      "line": 176,
       "tag": "input",
       "role": "",
       "el": "share.invitation",
@@ -2483,7 +2483,7 @@
     {
       "id": "button||class=\"btn flat\" onclick={copy} type=\"button\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 173,
+      "line": 183,
       "tag": "button",
       "role": "",
       "el": "share.copy",
@@ -2493,7 +2493,7 @@
     {
       "id": "section||class=\"boxed card nearby-host\" data-testid=\"nearby-host\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 180,
+      "line": 190,
       "tag": "section",
       "role": "",
       "el": "share.nearby-host",
@@ -2503,7 +2503,7 @@
     {
       "id": "input||checked={nearbyVisible} class=\"check\" data-testid=\"nearby-visible\" disabled={!workspace.mayInvite || !visibilityLoaded} onchange={toggleNearby} type=\"checkbox\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 183,
+      "line": 193,
       "tag": "input",
       "role": "",
       "el": "share.nearby-visible",
@@ -2513,7 +2513,7 @@
     {
       "id": "p|alert|class=\"error in-card\" role=\"alert\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 189,
+      "line": 199,
       "tag": "p",
       "role": "alert",
       "el": "share.nearby-error",
@@ -2523,7 +2523,7 @@
     {
       "id": "dialog||aria-labelledby=\"share-title\" bind:this={dialog} onclose={() => (open = false)}#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 193,
+      "line": 203,
       "tag": "dialog",
       "role": "",
       "el": "share.dialog",
@@ -2533,7 +2533,7 @@
     {
       "id": "header||#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 194,
+      "line": 204,
       "tag": "header",
       "role": "",
       "el": "share.header",
@@ -2543,7 +2543,7 @@
     {
       "id": "button||aria-label={t(\"share.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 196,
+      "line": 206,
       "tag": "button",
       "role": "",
       "el": "share.close",
@@ -2553,7 +2553,7 @@
     {
       "id": "form||class=\"boxed card\" onsubmit={join}#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 208,
+      "line": 218,
       "tag": "form",
       "role": "",
       "el": "share.join-card",
@@ -2563,7 +2563,7 @@
     {
       "id": "input||bind:value={address} class=\"field\" placeholder={t(\"share.join.placeholder\")} required spellcheck=\"false\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 211,
+      "line": 221,
       "tag": "input",
       "role": "",
       "el": "share.join-address",
@@ -2573,7 +2573,7 @@
     {
       "id": "button||aria-busy={workspace.joining} class=\"sug\" disabled={workspace.joining} type=\"submit\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 219,
+      "line": 229,
       "tag": "button",
       "role": "",
       "el": "share.join",
@@ -2583,7 +2583,7 @@
     {
       "id": "p|status|class=\"note in-card\" role=\"status\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 228,
+      "line": 238,
       "tag": "p",
       "role": "status",
       "el": "share.joining",
@@ -2593,7 +2593,7 @@
     {
       "id": "p|status|class=\"note in-card\" role=\"status\"#2",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 230,
+      "line": 240,
       "tag": "p",
       "role": "status",
       "el": "share.join-cancelled",
@@ -2603,7 +2603,7 @@
     {
       "id": "p|alert|class=\"error\" role=\"alert\"#1",
       "file": "frontend/src/ui/ShareDialog.svelte",
-      "line": 237,
+      "line": 247,
       "tag": "p",
       "role": "alert",
       "el": "share.error",
