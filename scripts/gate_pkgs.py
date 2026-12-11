@@ -160,7 +160,8 @@ def log_reads(log, start):
     """(files, directories) a testlog shows the test opened or stat'ed, as absolute paths. A stat of a directory does
     not read its content; an open of one does (a walk), so only an open selects what lies under it."""
     files, dirs, pwd = set(), set(), start
-    for line in log.read_text().splitlines():
+    # Paths are bytes on Linux; a test may open a name that is not UTF-8 (2026-12-11: byte 0xe9 in a testlog).
+    for line in log.read_text(errors="surrogateescape").splitlines():
         verb, _, arg = line.partition(" ")
         if verb == "chdir":
             pwd = pathlib.Path(os.path.normpath(pwd / arg))
@@ -172,9 +173,18 @@ def log_reads(log, start):
     return files, dirs
 
 
-def log_names(log, start, path):
-    files, dirs = log_reads(log, start)
+def log_names(reads, path):
+    files, dirs = reads
     return path in files or any(d in path.parents for d in dirs)
+
+
+def compact(log, start, root):
+    """Rewrites a testlog to the repository paths it read, absolute, each once (a raw log runs to millions of lines,
+    mostly temporary directories: internal/launch's was 142 MB). The selection reads the same format back."""
+    files, dirs = log_reads(log, start)
+    inside = lambda p: p == root or root in p.parents
+    lines = sorted({f"open {p}" for p in dirs if inside(p)} | {f"stat {p}" for p in files - dirs if inside(p)})
+    log.write_text("# test log (compacted)\n" + "".join(l + "\n" for l in lines), errors="surrogateescape")
 
 
 def select(root, base="main", cache=None, graph=None, files=None, head=None, say=lambda m: None):
@@ -191,9 +201,6 @@ def select(root, base="main", cache=None, graph=None, files=None, head=None, say
         chosen |= owners
         if not owners:
             orphans.append(path)
-    chosen = graph.reverse_closure(chosen)
-    if any_go:
-        chosen |= graph.guards
     if orphans:
         logs = {p: testlog_path(cache, graph, p) for p in graph.dir_of}
         missing = sorted(str(graph.dir_of[p].relative_to(root)) for p, f in logs.items() if not f.is_file())
@@ -203,9 +210,14 @@ def select(root, base="main", cache=None, graph=None, files=None, head=None, say
             chosen = set(graph.dir_of)
         else:
             for pkg, log in logs.items():
-                if any(log_names(log, graph.dir_of[pkg], o) for o in orphans):
+                reads = log_reads(log, graph.dir_of[pkg])  # once per log, not once per orphan
+                if any(log_names(reads, o) for o in orphans):
                     chosen.add(pkg)
-            chosen = graph.reverse_closure(chosen)
+    # The guards join after the closure: a guard runs for what its own tests parse, and a package importing it is not
+    # affected by the change (2026-12-11: closing over them pulled 17 extra packages into COH1a3's selection).
+    chosen = graph.reverse_closure(chosen)
+    if any_go:
+        chosen |= graph.guards
     return sorted((graph.module_of[p], graph.pattern(p)) for p in chosen)
 
 
@@ -225,6 +237,7 @@ def record_testlogs(root, cache, only):
         done = subprocess.run(cmd, cwd=directory)
         if not log.is_file():  # a package without tests writes none: an empty log says it was looked at
             log.write_text("# test log\n")
+        compact(log, directory, root)
         failed += done.returncode != 0
     return 1 if failed else 0
 

@@ -197,6 +197,39 @@ class TestlogTests(Fixture):
         self.write("docs/y.txt", "changed\n")
         self.assertEqual(self.sel(), [".:./a", ".:./b", ".:./c"])
 
+    def test_a_path_that_is_not_utf8_does_not_stop_the_selection(self):
+        self.fake_logs()
+        graph = gp.Graph(self.root)
+        pkg = next(p for p, d in graph.dir_of.items() if d.name == "d")
+        gp.testlog_path(self.cache, graph, pkg).write_bytes(b"# test log\nopen /tmp/caf\xe9\nopen ../docs/x.txt\n")
+        self.write("docs/x.txt", "changed\n")
+        self.assertEqual(self.sel(), [".:./d"])
+
+    def test_compaction_keeps_each_repository_read_once_and_the_same_selection(self):
+        graph = gp.Graph(self.root)
+        pkg = next(p for p, d in graph.dir_of.items() if d.name == "d")
+        log = self.tmp / "raw.log"
+        log.write_bytes(b"# test log\nopen ../docs/x.txt\nopen ../docs/x.txt\nstat ../docs/y.txt\nopen /tmp/x\xe9\n"
+                        + f"chdir {self.root}/docs\nopen x.txt\n".encode())
+        before = gp.log_reads(log, graph.dir_of[pkg])
+        gp.compact(log, graph.dir_of[pkg], self.root)
+        self.assertEqual(log.read_text().splitlines(),
+                         ["# test log (compacted)", f"open {self.root}/docs/x.txt", f"stat {self.root}/docs/y.txt"])
+        after = gp.log_reads(log, pathlib.Path("/elsewhere"))  # absolute paths: the start no longer matters
+        inside = lambda ps: {p for p in ps if self.root in p.parents}
+        self.assertEqual((inside(after[0]), inside(after[1])), (inside(before[0]), inside(before[1])))
+
+    def test_importers_of_a_guard_are_not_pulled_in(self):
+        # A guard is run for what its own tests parse; a package importing it is not affected by the change.
+        (self.root / "h").mkdir()
+        self.write("h/h.go", 'package h\n\nimport _ "example.com/fx/g"\n')
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "h imports the guard")
+        self.fake_logs()
+        self.write("d/d.go", "package d\n\nvar X = 1\n")
+        self.write("docs/y.txt", "changed\n")  # read by no test: an orphan with every testlog present
+        self.assertEqual(self.sel(base="HEAD"), [".:./d", ".:./g"])
+
     def test_recorded_testlog_has_the_format_the_selection_reads(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(gp.record_testlogs(self.root, self.cache, {"d"}), 0)

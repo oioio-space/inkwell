@@ -3659,6 +3659,26 @@
       "id": "724f0d1f27762a2f58ac8b1f1088d480926c9553d673cf670bd01fe4f68097bb",
       "reason": "scripts/gate_pkgs_test.py: gate machinery changed (CA1b: the replay bound is one go list per module, not a wall-clock assert that failed under load)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "84547c77d957ef149b36928175429f5df2c286238a5b9ca33d7b4988a407391a",
+      "reason": "scripts/gate_pkgs.py: gate dependency changed (CA1b: testlogs read with surrogateescape, compacted to repository paths, parsed once; guards join after the reverse closure)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "a36b96377f3ebc4e4fcfbe382a38c243af67b9b722d61550508acaa30c9f4dab",
+      "reason": "scripts/gate_pkgs.py: gate machinery changed (CA1b: testlogs read with surrogateescape, compacted to repository paths, parsed once; guards join after the reverse closure)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "62a9d510dd127cbc466b44ae9e6d68028e2935d915829c3eee04a071b15ef66d",
+      "reason": "scripts/gate_pkgs_test.py: gate dependency changed (CA1b: testlogs read with surrogateescape, compacted to repository paths, parsed once; guards join after the reverse closure)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "0df1dca5e17f660f67c41fd379978cd5f9628dd621a1e338e2d6c1bd807e3c10",
+      "reason": "scripts/gate_pkgs_test.py: gate machinery changed (CA1b: testlogs read with surrogateescape, compacted to repository paths, parsed once; guards join after the reverse closure)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }
