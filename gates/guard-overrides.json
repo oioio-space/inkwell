@@ -3584,6 +3584,41 @@
       "id": "c2ff76b015638d89337713294d9691e63254d02e578f87bee394bb09b1193317",
       "reason": "scripts/heavy.sh: gate machinery changed (CA1a: heavy.sh --timeout, one candidate branch)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "d0d86af3fa9df0a4f218ac4cd05b5d055d2c9533e7d452e588af5fa5efb7f0bd",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (new refs to gate_pkgs_test.py, gate_pkgs_rule_test.py) (CA1b)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "7e290b9258e4648e0b5a8ca31577cdc2d8de0262bc9637bee0c297f3f7d4b30f",
+      "reason": "mise.toml: timeout expression only reflowed: two test files added to the test:py list (CA1b)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "0f7b397beed57fbb3b52f73e45e861037ee2057147c01835e9d234efb8b2b71d",
+      "reason": "scripts/gate.py: gate dependency changed (CA1b: gate_pkgs.py and rule G-3)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "4c5b06a6055c20c1f58f8a6de18a8a6f7a7411f067ad6e8930de1b986a665812",
+      "reason": "scripts/gate.py: gate machinery changed (CA1b: gate_pkgs.py and rule G-3)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "4c0f9f6e6cbf05e135ddecf104fd82df6c28e6de136cb66a8943017ce701829d",
+      "reason": "scripts/gate_pkgs.py: gate machinery changed (CA1b: gate_pkgs.py and rule G-3)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "3ace8c43fb19325ddb031358e4219e6021f3623d5f909597c30b03ab68dcced1",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate machinery changed (CA1b: gate_pkgs.py and rule G-3)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "fdc91dadfd6bd1c8760d5f2c690cf0988a6544bcf2400f66c464b916c82ad5d5",
+      "reason": "scripts/gate_pkgs_test.py: gate machinery changed (CA1b: gate_pkgs.py and rule G-3)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

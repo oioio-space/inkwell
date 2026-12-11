@@ -392,6 +392,33 @@ def spec_tests_problem(lot, config, root):
             f"(`cd protocol && … go test ./...` or TestLimitsMatchSpecification); see rule G-2 in scripts/gate.py")
 
 
+# Rule G-3 (block CA1b, 2026-12-11): a suite `go test` criterion (one without `-run`) takes its packages from
+# scripts/gate_pkgs.py or from `./...`, never from a list written by hand: a hand-kept list goes stale silently (NC1's
+# fix was in internal/transport/p2p, and the architecture test of internal/transport that parses it ran only on the push
+# CI). A criterion that names its test with `-run` keeps its package, since the test it names lives there. The gates
+# written before the rule are listed, and the list is closed.
+LEGACY_GATE_PKGS = "gates/legacy-no-gate-pkgs.txt"
+GO_TEST = re.compile(r"\bgo\s+(?:-C\s+\S+\s+)?test\b")
+NAMED_TEST = re.compile(r"\s-{1,2}(?:test\.)?run[\s=]")
+DERIVED_PACKAGES = re.compile(r"\./\.\.\.|\bgate_pkgs\.py\b")
+
+
+def hand_named_suite(command):
+    """True when the command is a `go test` suite (no `-run`) that neither derives nor wildcards its packages."""
+    return bool(GO_TEST.search(command) and not NAMED_TEST.search(command) and not DERIVED_PACKAGES.search(command))
+
+
+def gate_pkgs_problem(lot, config, root):
+    """Why the gate may not start (a suite criterion names its packages by hand), or None."""
+    if lot in listed_gates(root, LEGACY_GATE_PKGS):
+        return None
+    for c in config["criteria"]:
+        if hand_named_suite(c.get("command", "")):
+            return (f"criterion {c['id']} of gates/{lot}.toml runs `go test` over hand-named packages: take them from "
+                    f"`scripts/gate_pkgs.py` or use `./...`, or name the test with `-run`; see rule G-3 in scripts/gate.py")
+    return None
+
+
 def process_groups(leader):
     """The process groups of `leader`'s tree: its own and those its descendants made (`timeout` makes one)."""
     table = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid="], capture_output=True, text=True).stdout
@@ -534,7 +561,8 @@ def run(lot, root=ROOT, pins=None, guard=True, resume=False):
     ids = [c["id"] for c in config["criteria"]]
     if len(set(ids)) != len(ids) or any(not NAME.fullmatch(i) for i in ids):
         raise ValueError("invalid or duplicate criterion IDs")
-    problem = deadline_problem(lot, config, root) or spec_tests_problem(lot, config, root)
+    problem = (deadline_problem(lot, config, root) or spec_tests_problem(lot, config, root)
+               or gate_pkgs_problem(lot, config, root))
     if problem:
         raise ValueError(problem)
     deadline = clock() + config["max_minutes"] * 60 if "max_minutes" in config else None

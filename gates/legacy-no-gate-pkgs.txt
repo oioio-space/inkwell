@@ -1,0 +1,45 @@
+# Gates committed before rule G-3 (scripts/gate.py, block CA1b) with a suite `go test` criterion naming its packages by hand.
+# Closed list: scripts/gate_pkgs_rule_test.py fails when a name is added; a new gate takes its packages from
+# scripts/gate_pkgs.py or `./...`, or names its test with `-run`.
+BLOB1
+C5S
+CI1c
+E2E3g
+E2E3i
+EX0
+L1
+L2
+L3
+NI2a
+NI2b
+NI2br
+OBS1
+P2
+P2PT1
+PB
+PQ1d1
+PQ1d2a
+PQ1d2b1
+PQ1d2c4a
+PQ1d2c4b
+PQ1d2c4br
+PQ1d2c4c
+PQ1d2c4d
+PQ1d2c5
+PQ1d2c6
+PQ1f1
+PQ1f1b
+PU1
+PU1b
+PU1c
+PU1d
+RC1
+RT1
+SB1
+SB1b
+SB2a1
+SB2b1g
+SP1
+SP1b
+TC1
+WB

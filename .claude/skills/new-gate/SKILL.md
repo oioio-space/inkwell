@@ -37,6 +37,12 @@ command = "mise run gate -- <previous block>"
    - Keep the regression criterion on the previous block.
    - A Go mutant criterion calls `scripts/go_mutants.py` (catalogue plus want map: mutant id to package, tests, cap)
      through Go's `-overlay`, never a copy of the repository (`docs/plans/2026-12-11-mut2-go-mutants-overlay.md`).
+   - A suite `go test` criterion (no `-run`) takes its packages from the diff, never from a hand-kept list:
+     `scripts/gate_pkgs.py --module . | xargs -r scripts/heavy.sh --timeout N go test` (and, for the nested module,
+     `cd protocol && ../scripts/gate_pkgs.py --module protocol | xargs -r ../scripts/heavy.sh --timeout N go test`),
+     or `./...`. It adds the reverse importers, the guard packages (tests that parse other packages' source) and, with
+     testlogs recorded (`--record-testlogs`), the readers of a changed non-Go file. A named-test criterion (`-run`)
+     keeps its package. `scripts/gate.py` refuses a new gate otherwise (rule G-3, block CA1b).
    - A block that changes `docs/protocol/spec.md` runs the protocol module's tests (`cd protocol &&
      ../scripts/heavy.sh timeout … go test ./...`): `scripts/gate.py` refuses its gate otherwise (rule G-2).
 3. Create `gates/<bloc>/SIMPLIFY.md` with this skeleton (filled at step 3, after implementation;
