@@ -3649,6 +3649,16 @@
       "id": "2691410ab5daf302bdbb81669233eed71f13f975209bbaeb5cd089428ad3da52",
       "reason": "scripts/inventory_test.py: gate dependency changed (CA1c: a main run cancelled because a newer run superseded it is not judged red)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "68ba10ae11884f3102bf740b084bc6d6f7d520c532e9db0a9a36b45dd5814163",
+      "reason": "scripts/gate_pkgs_test.py: gate dependency changed (CA1b: the replay bound is one go list per module, not a wall-clock assert that failed under load)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "724f0d1f27762a2f58ac8b1f1088d480926c9553d673cf670bd01fe4f68097bb",
+      "reason": "scripts/gate_pkgs_test.py: gate machinery changed (CA1b: the replay bound is one go list per module, not a wall-clock assert that failed under load)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

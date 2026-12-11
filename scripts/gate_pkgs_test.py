@@ -13,7 +13,6 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
-import time
 import unittest
 import unittest.mock
 
@@ -233,9 +232,13 @@ class ReplayTests(unittest.TestCase):
         return sha
 
     def replay(self, sha):
-        start = time.monotonic()
-        pairs = gp.select(self.REPO, sha + "~1", self.cache, head=sha)
-        self.assertLess(time.monotonic() - start, 2.0)
+        # The cost bound is structural, not wall-clock (a timing assert failed under the push CI's load, 2.008 s):
+        # one `go list -deps -test -json` per module, about 0.9 s on the repository at rest (gates/CA1b/SIMPLIFY.md).
+        calls = []
+        real = gp.go_list
+        with unittest.mock.patch.object(gp, "go_list", lambda root, m: calls.append(m) or real(root, m)):
+            pairs = gp.select(self.REPO, sha + "~1", self.cache, head=sha)
+        self.assertEqual(sorted(calls), gp.modules(self.REPO))
         return [f"{m}:{p}" for m, p in pairs]
 
     def test_nc1_fix_selects_internal_transport(self):
