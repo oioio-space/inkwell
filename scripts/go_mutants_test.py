@@ -60,7 +60,7 @@ class Pure(unittest.TestCase):
         return m
 
     def tree(self):
-        d = pathlib.Path(tempfile.mkdtemp(dir=REPO / ".task"))
+        d = pathlib.Path(tempfile.mkdtemp(prefix="go-mutants-"))
         self.addCleanup(shutil.rmtree, d, True)
         (d / "internal/calc").mkdir(parents=True)
         (d / "internal/calc/calc.go").write_text(GO_SRC)
@@ -123,7 +123,7 @@ class Pure(unittest.TestCase):
 
 class Integration(unittest.TestCase):
     def test_killed_survived_and_did_not_run(self):
-        root = pathlib.Path(tempfile.mkdtemp(dir=REPO / ".task"))
+        root = pathlib.Path(tempfile.mkdtemp(prefix="go-mutants-"))
         self.addCleanup(shutil.rmtree, root, True)
         (root / "internal/calc").mkdir(parents=True)
         (root / "go.mod").write_text("module example.com/calc\n\ngo 1.21\n")
