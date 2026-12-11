@@ -348,10 +348,9 @@ Claude Code (OpenRouter, opencode, Gemini) : lancement, prérequis hors dépôt 
   d'abord, modifications non commitées archivées hors du dépôt) ; au plus un par bloc actif, environ trois checkouts
   en tout (méthode v2, règle 1) ; créer avec `scripts/worktree.sh <bloc> [base]` (mise.toml approuvé,
   `mise.local.toml` lié, sidecars récupérés).
-- Un commit depuis un worktree est refusé par `pre-commit-simplify.sh`, qui lit l'arbre principal : porter le worktree
-  dans `main` avec `scripts/port-worktree.sh <worktree>`, patch pris contre la base du worktree, jamais contre un
-  commit de `main` (il annulerait les commits de `main` faits depuis ; 2026-11-24), appliqué en `--3way`, sans les
-  icônes que `app:build` régénère.
+- Un bloc se commite sur sa branche dans son worktree (`pre-commit-simplify.sh` juge le dépôt visé par `git -C` ou
+  `cd`), rebasé sur `main`, puis fusionné par `git merge --ff-only` depuis l'arbre principal (CA1c, 2026-12-11) ;
+  `port-worktree.sh` est retiré : son patch en `--3way` a perdu W80/W81.
 - Flux d'E/S simulé : `io.BytesIO`, jamais un `MagicMock` dont `read()` rend toujours la même valeur
   (`shutil.copyfileobj` boucle sans fin ; `/tmp` est un tmpfs, donc en RAM ; 2026-11-08).
 - Lancer l'application (test, parcours d'interface) exige `INKWELL_DOCS` et les dossiers de profil (`INKWELL_HOME`, où

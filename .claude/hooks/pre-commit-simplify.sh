@@ -15,8 +15,11 @@ cmd="$(hook_cmd)"
 hook_is_git_commit "$cmd" || exit 0
 case "$cmd" in *--no-verify*) exit 0 ;; esac # explicit bypass
 
-cd "$HOOK_REPO_DIR" || exit 0
-marker="$(git rev-parse --git-dir 2>/dev/null || echo .git)/claude-simplify-ok"
+# The commit's own repository (a worktree has its own git dir and marker); when it cannot be read confidently,
+# .githooks/pre-commit, which judges its own staged diff and $GIT_DIR, decides (block CA1c).
+target="$(hook_commit_target "$cmd")" || exit 0
+cd "$target" || exit 0
+marker="$(git rev-parse --absolute-git-dir 2>/dev/null || echo .git)/claude-simplify-ok"
 staged_hash="$(git diff --cached | sha1sum | cut -d' ' -f1)"
 
 # Already approved for this exact staged content → let the commit through.
@@ -31,4 +34,4 @@ if grep -q '\.go$' <<<"$files"; then
     checks+=", exported-API ergonomics"
   grep -v '_test\.go$' <<<"$files" | grep -q '\.go$' && checks+=", README/PROGRESS if user-facing"
 fi
-hook_emit_deny "Review the staged diff first: ${checks}. Substantial Go → go-reviewer (Sonnet); trivial → inline. Then, in a separate call: git diff --cached | sha1sum | cut -d' ' -f1 > \"$marker\""
+hook_emit_deny "Review the staged diff first: ${checks}. Substantial Go → go-reviewer (Sonnet); trivial → inline. Then, in a separate call: git -C \"$target\" diff --cached | sha1sum | cut -d' ' -f1 > \"$marker\""

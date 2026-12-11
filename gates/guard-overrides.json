@@ -3619,6 +3619,26 @@
       "id": "fdc91dadfd6bd1c8760d5f2c690cf0988a6544bcf2400f66c464b916c82ad5d5",
       "reason": "scripts/gate_pkgs_test.py: gate machinery changed (CA1b: gate_pkgs.py and rule G-3)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "e1cbc6a17990bfdb77d1d3725fe1bbd5801b56698706b2c2c289fdd11f923759",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (CA1c: scripts/port_worktree_test.py retired, scripts/commit_target_test.py added)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "4f1eecc6afc338e36c7f2890c9875982c2d4b940b9fdee63274fa08761c72c69",
+      "reason": "mise.toml: timeout expression of the test:py task rewritten (CA1c: port_worktree_test.py swapped for commit_target_test.py; the timeouts are unchanged)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "13ae825713c09ef684d989cf0ed98b605b4f1c8370400c8e95a69ada65d00b5c",
+      "reason": "scripts/port_worktree_test.py: file retired with scripts/port-worktree.sh (CA1c: a block is committed in its worktree and merged --ff-only)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "4d87768e1607bb891ba119f5ca8dcaf2e4592018e8e8957c9ca319995ec8e868",
+      "reason": "scripts/port_worktree_test.py: file retired with scripts/port-worktree.sh (CA1c: a block is committed in its worktree and merged --ff-only)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }
