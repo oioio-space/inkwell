@@ -3679,6 +3679,26 @@
       "id": "0df1dca5e17f660f67c41fd379978cd5f9628dd621a1e338e2d6c1bd807e3c10",
       "reason": "scripts/gate_pkgs_test.py: gate machinery changed (CA1b: testlogs read with surrogateescape, compacted to repository paths, parsed once; guards join after the reverse closure)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "cdf42b19d924408bdf7360a7c7d52f70d96e4593e42213b550776c9ec786ae6f",
+      "reason": "scripts/gate_pkgs.py: gate dependency changed (CA1b: --owners lists the packages whose files changed, the set a gate runs under -race)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "ab4df437371f8c3a1641b6ec148b3190c2e2148fa53e878b25d7d193a9c63349",
+      "reason": "scripts/gate_pkgs.py: gate machinery changed (CA1b: --owners lists the packages whose files changed, the set a gate runs under -race)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "d2621a869de8b1f077f11a0c8bf2edc2f0208deda8708fd68f0e8ad690cbf82c",
+      "reason": "scripts/gate_pkgs_test.py: gate dependency changed (CA1b: --owners lists the packages whose files changed, the set a gate runs under -race)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "b28e379b5414cd4158b8aaf0bde664ba3781fa455f9fec3d96b55a9ea58d4b9e",
+      "reason": "scripts/gate_pkgs_test.py: gate machinery changed (CA1b: --owners lists the packages whose files changed, the set a gate runs under -race)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

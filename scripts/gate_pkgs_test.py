@@ -219,6 +219,12 @@ class TestlogTests(Fixture):
         inside = lambda ps: {p for p in ps if self.root in p.parents}
         self.assertEqual((inside(after[0]), inside(after[1])), (inside(before[0]), inside(before[1])))
 
+    def test_owners_only_lists_the_packages_whose_files_changed(self):
+        self.write("a/a.go", "package a\n\nfunc A() int { return 2 }\n")
+        self.write("docs/y.txt", "changed\n")  # an orphan, and no testlog: ignored, nothing is closed over
+        self.assertEqual(self.sel(owners_only=True), [".:./a"])
+        self.assertEqual(self.err, "")
+
     def test_importers_of_a_guard_are_not_pulled_in(self):
         # A guard is run for what its own tests parse; a package importing it is not affected by the change.
         (self.root / "h").mkdir()

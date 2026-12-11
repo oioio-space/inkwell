@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Go packages a gate's suite criterion must test for a diff (block CA1b, docs/plans/2026-12-11-ca1-criterion-cache.md (c)).
 
-    scripts/gate_pkgs.py [--base REF] [--root DIR] [--module DIR] [--cache DIR]
+    scripts/gate_pkgs.py [--base REF] [--root DIR] [--module DIR] [--cache DIR] [--owners]
     scripts/gate_pkgs.py --record-testlogs [PKG_DIR...]
 
 The diff is REF...HEAD (REF defaults to main) plus the working tree: staged, unstaged and untracked files
@@ -187,8 +187,10 @@ def compact(log, start, root):
     log.write_text("# test log (compacted)\n" + "".join(l + "\n" for l in lines), errors="surrogateescape")
 
 
-def select(root, base="main", cache=None, graph=None, files=None, head=None, say=lambda m: None):
-    """Sorted (module, pattern) pairs a suite criterion must test."""
+def select(root, base="main", cache=None, graph=None, files=None, head=None, say=lambda m: None,
+           owners_only=False):
+    """Sorted (module, pattern) pairs a suite criterion must test; with owners_only, only the packages that own a
+    changed file (set a), whose own code changed: the set a gate runs under -race, the closure running without."""
     graph = graph or Graph(root)
     cache = cache or root / ".task/gate-pkgs/testlog"
     files = changed_files(root, base, head) if files is None else files
@@ -201,6 +203,8 @@ def select(root, base="main", cache=None, graph=None, files=None, head=None, say
         chosen |= owners
         if not owners:
             orphans.append(path)
+    if owners_only:
+        return sorted((graph.module_of[p], graph.pattern(p)) for p in chosen)
     if orphans:
         logs = {p: testlog_path(cache, graph, p) for p in graph.dir_of}
         missing = sorted(str(graph.dir_of[p].relative_to(root)) for p, f in logs.items() if not f.is_file())
@@ -249,6 +253,7 @@ def main(argv=None):
     ap.add_argument("--root", type=pathlib.Path, default=None)
     ap.add_argument("--module", help="print only this module's patterns, bare (default: MODULE<TAB>PATTERN)")
     ap.add_argument("--cache", type=pathlib.Path, default=None)
+    ap.add_argument("--owners", action="store_true", help="only the packages owning a changed file (set a), for -race")
     ap.add_argument("--record-testlogs", nargs="*", metavar="PKG_DIR", default=None)
     args = ap.parse_args(argv)
     root = (args.root or pathlib.Path(run(["git", "rev-parse", "--show-toplevel"], pathlib.Path.cwd()).strip())).resolve()
@@ -256,7 +261,7 @@ def main(argv=None):
     if args.record_testlogs is not None:
         return record_testlogs(root, cache, set(args.record_testlogs))
     try:
-        pairs = select(root, args.base, cache, head=args.head, say=lambda m: print(m, file=sys.stderr))
+        pairs = select(root, args.base, cache, head=args.head, owners_only=args.owners, say=lambda m: print(m, file=sys.stderr))
     except subprocess.CalledProcessError as err:
         print(f"gate_pkgs: {' '.join(err.cmd)} failed: {err.stderr.strip()}", file=sys.stderr)
         return 2
