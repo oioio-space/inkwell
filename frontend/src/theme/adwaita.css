@@ -250,6 +250,7 @@
 .field {
   box-sizing: border-box;
   flex: 0 1 220px;
+  min-width: 160px;
   min-height: var(--target-min);
   padding: 0 var(--space-2);
   border: 0;
@@ -257,6 +258,11 @@
   background: var(--btn-bg);
   color: inherit;
   font: 14px var(--font-ui);
+}
+/* A row that holds a field wraps it under its label when it is narrow, instead of overflowing (a flex item keeps
+   `min-width: auto`, MDN « min-width: auto of flex items »); the field keeps at least 160 px. */
+.boxed > *:has(> .field) {
+  flex-wrap: wrap;
 }
 
 /* Cards, boxed lists, toggle groups ------------------------------------------------------ */

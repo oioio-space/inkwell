@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/oioio-space/inkwell/internal/bridge"
+	"github.com/oioio-space/inkwell/internal/i18n"
 )
 
 // A project change (a take-over or a join) is never applied to the running session: it is
@@ -19,7 +20,9 @@ import (
 
 // errLeaving refuses a request made once a change was requested: one change per process image
 // (rule N-13).
-var errLeaving = errors.New("restarting: nothing else can change until then")
+//
+// It carries the code restart-pending (rule L-9): the webview reads an actionable text, not « erreur interne ».
+var errLeaving = i18n.Coded(i18n.CodeRestartPending, errors.New("restarting: nothing else can change until then"))
 
 // errNoRestart refuses a take-over where this build cannot restart Inkwell (residual R-8).
 var errNoRestart = errors.New("take-over: Inkwell cannot restart on this platform")

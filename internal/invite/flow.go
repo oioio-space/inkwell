@@ -294,19 +294,33 @@ func (h *Host) SetVisible(on bool, name string) {
 	h.opened()
 }
 
+// Rename changes the name Hello says (cleaned as at the opening) while the window is open: the next Hello carries it.
+// It never opens the window and never moves its end; while the window is closed it changes nothing, the person's
+// next opening taking its own name (§8.9.1, §8.9.6; model AskName).
+func (h *Host) Rename(name string) {
+	clean := identity.CleanName(name)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.openLocked() {
+		h.name = clean
+	}
+}
+
 // Visible reports whether the window "visible to join" is open.
 func (h *Host) Visible() bool {
 	visible, _ := h.visibleName()
 	return visible
 }
 
-// visibleName reads, under one lock, whether the window is open and the name taken at its opening: the one place that
-// tests the window.
+// visibleName reads, under one lock, whether the window is open and the name it serves now (§8.9.1).
 func (h *Host) visibleName() (bool, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.cfg.Now().Before(h.visible), h.name
+	return h.openLocked(), h.name
 }
+
+// openLocked is the one place that tests the window "visible to join"; h.mu is held.
+func (h *Host) openLocked() bool { return h.cfg.Now().Before(h.visible) }
 
 // VisibleUntil returns when the window "visible to join" closes; it is in the
 // past or zero when the window is closed.

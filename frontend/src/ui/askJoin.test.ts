@@ -1,3 +1,4 @@
+import { ASK_TIMEOUT_MS } from "@inkwell/protocol";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
@@ -249,7 +250,15 @@ describe("askJoin J-state card", () => {
       expect(await asked(Component, "ask-no-answer", anonymous), "J5d static").toBe(
         `La personne ${noAnswer}`,
       );
-      expect(await asked(Component, "ask-declined", marc), "J5d refusal").toBe(
+      const declined = (who: string) =>
+        `${who} n'a pas accepté votre demande. Vérifiez avec ${who}, puis demandez de nouveau dans quelques minutes.`;
+      expect(await asked(Component, "ask-declined", marc), "J5d refusal name").toBe(
+        declined("Marc"),
+      );
+      expect(await asked(Component, "ask-declined", nameless), "J5d refusal machine").toBe(
+        declined("Mac"),
+      );
+      expect(await asked(Component, "ask-declined", anonymous), "J5d refusal static").toBe(
         "La personne n'a pas accepté votre demande. Vérifiez avec elle, puis demandez de nouveau dans quelques minutes.",
       );
     };
@@ -269,6 +278,15 @@ describe("askJoin J-state card", () => {
         async (mutant) => check(mutant.default),
       ),
     ).rejects.toThrow("J5d");
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "D1",
+        't("join.ask.declined", { name: shown })',
+        't("error.ask-declined")',
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J5d refusal");
   });
 
   it("J6 cancellation shows its message and allows a new search", async () => {
@@ -336,8 +354,8 @@ describe("askJoin J-state card", () => {
       withMutant<{ default: typeof AskJoin }, void>(
         "ui/AskJoin.svelte",
         "U1",
-        "disabled={!reading.ok}",
-        "disabled={false}",
+        'disabled={!reading.ok || verifyError !== ""}',
+        'disabled={verifyError !== ""}',
         async (mutant) => check(mutant.default),
       ),
     ).rejects.toThrow("J6v send disabled");
@@ -381,6 +399,142 @@ describe("askJoin J-state card", () => {
         async (mutant) => check(mutant.default),
       ),
     ).rejects.toThrow("J7v keeps the entry");
+  });
+
+  it("J10v keeps Send disabled after words-differ until the entry changes", async () => {
+    vi.mocked(Session.Ask).mockRejectedValue(new Error("ask-words-differ"));
+    const check = async (Component: typeof AskJoin) => {
+      const root = render(Component, { dialogOpen: true, name: "Bob" });
+      await startAsk(root);
+      await vi.waitFor(() =>
+        expect(root.querySelector('[data-testid="ask-differ"]')).not.toBeNull(),
+      );
+      const send = element(root, '[data-testid="ask-send"]') as HTMLButtonElement;
+      expect(send.disabled, "J10v send disabled while the words-differ text stands").toBe(true);
+      click(send);
+      await settle();
+      expect(Session.Ask, "J10v the same entry is not sent again").toHaveBeenCalledOnce();
+      type(root, "expe maid pati cush ");
+      expect(send.disabled, "J10v one keystroke enables Send again").toBe(false);
+      cleanup();
+      vi.clearAllMocks();
+      vi.mocked(Session.Ask).mockRejectedValue(new Error("ask-words-differ"));
+    };
+    await check(AskJoin);
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "D5",
+        'disabled={!reading.ok || verifyError !== ""}',
+        "disabled={!reading.ok}",
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J10v send disabled");
+  });
+
+  it("J12r keeps the rows after a refusal or no answer and holds the asked row until the host has forgotten it", async () => {
+    await loadLocale("fr");
+    vi.mocked(Session.Nearby).mockResolvedValue([
+      { peer: "host", title: "Report", machine: "Mac", name: "Marc" },
+      { peer: "other", title: "Notes", machine: "Pi", name: "" },
+    ] as never);
+    const button = (root: ParentNode, peer: string) =>
+      element(root, `[data-testid="ask-peer-${peer}"]`) as HTMLButtonElement;
+    const check = async (Component: typeof AskJoin) => {
+      for (const code of ["ask-declined", "ask-no-answer"]) {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+        try {
+          vi.setSystemTime(new Date(2026, 11, 11, 10, 0, 0));
+          vi.mocked(Session.Ask).mockRejectedValue(new Error(code));
+          const root = render(Component, { dialogOpen: true, name: "Bob" });
+          await startAsk(root);
+          for (let i = 0; i < 5; i++) await settle();
+          expect(root.querySelector('[role="alert"]'), `J12r ${code} alert`).not.toBeNull();
+          expect(root.querySelectorAll(".people li").length, `J12r ${code} rows kept`).toBe(2);
+          expect(button(root, "host").disabled, `J12r ${code} asked row waits`).toBe(true);
+          expect(button(root, "other").disabled, `J12r ${code} other row enabled`).toBe(false);
+          expect(element(root, '[data-testid="ask-again-host"]').textContent).toBe(
+            "Nouvelle demande possible à 10:02",
+          );
+          expect(root.querySelector('[data-testid="ask-again-other"]')).toBeNull();
+          await vi.advanceTimersByTimeAsync(ASK_TIMEOUT_MS - 1);
+          flushSync();
+          expect(button(root, "host").disabled, `J12r ${code} 1 ms early`).toBe(true);
+          await vi.advanceTimersByTimeAsync(1);
+          flushSync();
+          expect(button(root, "host").disabled, `J12r ${code} at the end of the wait`).toBe(false);
+          expect(root.querySelector('[data-testid="ask-again-host"]')).toBeNull();
+          cleanup();
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+      vi.mocked(Session.Ask).mockRejectedValue(new Error("ask-busy"));
+      const root = render(Component, { dialogOpen: true, name: "Bob" });
+      await startAsk(root);
+      for (let i = 0; i < 5; i++) await settle();
+      expect(root.querySelectorAll(".people li").length, "J12r busy rows kept").toBe(2);
+      expect(button(root, "host").disabled, "J12r busy: no row waits").toBe(false);
+      cleanup();
+    };
+    await check(AskJoin);
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "D2",
+        '{#if phase === "list" || phase === "stopped"}',
+        '{#if phase === "list"}',
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J12r");
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "D3",
+        "disabled={holding(person.peer)}",
+        "disabled={false}",
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J12r");
+  });
+
+  it("J13w tells when the request stops without an answer", async () => {
+    await loadLocale("fr");
+    vi.mocked(Session.Ask).mockImplementation(() => new Promise(() => {}) as never);
+    const check = async (Component: typeof AskJoin) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      try {
+        vi.setSystemTime(new Date(2026, 11, 11, 10, 0, 0));
+        const root = render(Component, { dialogOpen: true, name: "Bob" });
+        await startAsk(root);
+        const until = root.querySelector('[data-testid="ask-until"]');
+        if (!until) throw new Error("J13w no deadline line");
+        expect(until.textContent, "J13w deadline").toBe(
+          "Sans réponse, la demande s'arrêtera vers 10:02.",
+        );
+        expect(until.closest("[aria-live]"), "J13w static, not a live region").toBeNull();
+        expect(until.closest("[role]"), "J13w static, no role").toBeNull();
+        await vi.advanceTimersByTimeAsync(30_000);
+        flushSync();
+        expect(
+          root.querySelector('[data-testid="ask-until"]')?.textContent,
+          "J13w does not tick",
+        ).toBe("Sans réponse, la demande s'arrêtera vers 10:02.");
+        cleanup();
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    await check(AskJoin);
+    await expect(
+      withMutant<{ default: typeof AskJoin }, void>(
+        "ui/AskJoin.svelte",
+        "D4",
+        '<p data-el="ask.until" data-testid="ask-until">{t("join.ask.until", { time: clock(sentAt + ASK_TIMEOUT_MS) })}</p>',
+        "",
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("J13w");
   });
 
   it("J8v never renders words that the entry did not give", async () => {

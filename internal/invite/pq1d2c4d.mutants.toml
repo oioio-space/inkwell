@@ -1,0 +1,45 @@
+# PQ1d2c4d Go mutants (gate gates/PQ1d2c4d.toml, criterion go-mutants): each replacement is one realistic compiling defect of
+# the host's name (spec §8.9.1, §8.9.6; model AskName MN1-MN3) or of the coded refusal of a held change (UX-VER-4); the
+# named tests must fail on it. Paths are from the repository root.
+
+[[mutant]]
+id = "G1"
+file = "internal/invite/flow.go"
+anchor = "if h.openLocked() {\n\t\th.name = clean"
+replacement = "if false {\n\t\th.name = clean"
+description = "Rename changes nothing while the window is open: the rule before this block (model MN1; killed by TestHelloFollowsRename, TestNearbyFollowsRename)"
+
+[[mutant]]
+id = "G2"
+file = "internal/invite/flow.go"
+anchor = "if h.openLocked() {\n\t\th.name = clean"
+replacement = "if h.openLocked() {\n\t\th.visible = h.cfg.Now().Add(VisibleFor)\n\t\th.name = clean"
+description = "Rename restarts the window's ten minutes (model MN2; killed by TestHelloFollowsRename)"
+
+[[mutant]]
+id = "G3"
+file = "internal/invite/flow.go"
+anchor = "if h.openLocked() {\n\t\th.name = clean"
+replacement = "h.visible = h.cfg.Now().Add(VisibleFor)\n\tif true {\n\t\th.name = clean"
+description = "Rename opens the window, also while it is closed (model MN3; killed by TestRenameOpensNothing)"
+
+[[mutant]]
+id = "G4"
+file = "internal/invite/flow.go"
+anchor = "clean := identity.CleanName(name)"
+replacement = "clean := name"
+description = "Rename stores the name uncleaned (killed by TestHelloFollowsRename)"
+
+[[mutant]]
+id = "G5"
+file = "internal/app/session.go"
+anchor = "s.inv.currentHost().Rename(name)"
+replacement = "_ = name"
+description = "Session.SetVisibleName returns nil without calling Rename (killed by TestSetVisibleNameThroughSession)"
+
+[[mutant]]
+id = "G6"
+file = "internal/app/change.go"
+anchor = "var errLeaving = i18n.Coded(i18n.CodeRestartPending, errors.New(\"restarting: nothing else can change until then\"))"
+replacement = "var _ = i18n.CodeRestartPending\n\nvar errLeaving = errors.New(\"restarting: nothing else can change until then\")"
+description = "errLeaving is uncoded again: the webview reads error.internal (killed by TestHeldChangeRefusalIsCoded)"

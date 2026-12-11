@@ -11,6 +11,7 @@ const (
 	CodeDiskFull          Code = "disk-full"
 	CodeMalformed         Code = "malformed"
 	CodeLeaving           Code = "leaving"
+	CodeRestartPending    Code = "restart-pending"
 	CodeUnknownPerson     Code = "unknown-person"
 	CodeSelf              Code = "self"
 	CodeUnknownLanguage   Code = "unknown-language"
@@ -34,6 +35,7 @@ var Codes = []Code{
 	CodeDiskFull,
 	CodeMalformed,
 	CodeLeaving,
+	CodeRestartPending,
 	CodeUnknownPerson,
 	CodeSelf,
 	CodeUnknownLanguage,

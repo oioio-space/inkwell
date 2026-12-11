@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import type { Vector } from "./src/conformance";
-import { parseEntry } from "./src/entry";
+import { ASK_TIMEOUT_MS, parseEntry } from "./src/entry";
 import { WORDS_EN } from "./src/wordlist";
 
 const file = fileURLToPath(new URL("../../../protocol/vectors/fingerprint.json", import.meta.url));
@@ -58,4 +58,8 @@ describe("parseEntry", () => {
     expect(read("expect maid patient cus\u212Aion")).toMatchObject({ ok: false, cause: "not-a-z" });
     expect(read("kite maid patient cushion").ok).toBe(true);
   });
+});
+
+test("ASK_TIMEOUT_MS is T_ask of §8.2.2", () => {
+  expect(ASK_TIMEOUT_MS).toBe(120_000); // Go's invite.AskTimeout is the same 120 s
 });

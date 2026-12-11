@@ -5,6 +5,9 @@
 // and the vectors of `fingerprint.json` (decoder `fingerprint_entry`).
 import { WORDS_EN } from "./wordlist";
 
+/** How long a request to join waits for an answer, in ms: `T_ask` of spec §8.2.2 (Go: `invite.AskTimeout`). */
+export const ASK_TIMEOUT_MS = 120_000;
+
 /** Why an entry is refused: a word with a digit or a letter outside a-z, a word not on the list, not four words. */
 export type EntryCause = "not-a-z" | "not-a-word" | "count";
 

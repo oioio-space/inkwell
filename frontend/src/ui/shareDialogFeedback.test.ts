@@ -24,6 +24,7 @@ vi.mock("../../bindings/github.com/oioio-space/inkwell/internal/app/index", () =
     Visible: vi.fn(async () => false),
     VisibleUntil: vi.fn(async () => ""),
     SetVisible: vi.fn(),
+    SetVisibleName: vi.fn(async () => undefined),
   },
 }));
 
@@ -60,7 +61,7 @@ describe("share dialog feedback", () => {
     pressed(root, "harness-close");
     expect(inviteRequests.outcomes).toEqual([]);
     inviteRequests.expired(bo);
-    expect(notice.text).toBe("La demande de Bo a expiré : personne n'a répondu à temps.");
+    expect(notice.text).toBe("La demande de Bo a expiré sans réponse.");
     expect(inviteRequests.outcomes).toEqual([]);
     // Reopened: no stale status.
     inviteRequests.replace([]);
@@ -81,6 +82,38 @@ describe("share dialog feedback", () => {
     expect(root.querySelector('[data-testid="nearby-host"]')?.textContent).toContain(
       "Visible à proximité",
     );
+  });
+  it("S10n gives every change of the chosen name to Go at once", async () => {
+    const check = async (Component: typeof ShareDialog) => {
+      const root = render(Component, { open: true });
+      flushSync();
+      const field = root.querySelector('[data-el="share.name"]') as HTMLInputElement;
+      const names: [string, string][] = [
+        ["Léa", "Léa"],
+        ["", ""],
+      ];
+      for (const [typed, given] of names) {
+        vi.mocked(Session.SetVisibleName).mockClear();
+        field.value = typed;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+        flushSync();
+        expect(
+          vi.mocked(Session.SetVisibleName).mock.calls,
+          `S10n the name ${JSON.stringify(typed)} is given to Go`,
+        ).toEqual([[given]]);
+      }
+      cleanup();
+    };
+    await check(ShareDialog);
+    await expect(
+      withMutant<{ default: typeof ShareDialog }, void>(
+        "ui/ShareDialog.svelte",
+        "D7",
+        "Session.SetVisibleName(workspace.chosenName).catch(() => undefined);",
+        "",
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("S10n");
   });
   it("S9w shows the device's own words while visible, not when hidden", async () => {
     const own = ["expect", "maid", "patient", "cushion"];

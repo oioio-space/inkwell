@@ -47,6 +47,7 @@ async function answer(
 {#if inviteRequests.visible}
   <section data-el="requests.card" class="boxed card" data-testid="join-requests">
     <h3>{t("share.requests.title")}</h3>
+    {#if waiting.length}
     <ul>
       {#each waiting as request (request.id)}
         <li data-request-id={request.id}>
@@ -64,6 +65,7 @@ async function answer(
         </li>
       {/each}
     </ul>
+    {/if}
     <!-- The answer to a request replaces its row: a toast would be under this dialog. -->
     <div data-el="requests.outcomes" class="outcomes" aria-live="polite">
       {#each polite as outcome (outcome.id)}

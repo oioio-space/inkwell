@@ -3494,6 +3494,26 @@
       "id": "5170348958825a436b7e72558604b1f07e7d5d23ac7ceefe93fdcdfb8531bb42",
       "reason": "Block PQ1d2c4d (follow-up of CI3n): tla_shards_test.py found shard 6 by its last model name (AskMutual*), which broke when AskName joined shard 6; it now finds the unique printf '6/6' and asserts it is unique. Same two checks: a shard move keeps the verdict key, a runner change changes it.",
       "decision": "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md"
+    },
+    {
+      "id": "a6862120d9ba5fdd66b034c43d4c0a6d0b84efec859831e8b57dc682c6046a13",
+      "reason": "Block PQ1d2c4d: the new test ASK-8 of frontend/e2e/ask.spec.ts repeats the 120 s test budget and the 3 s poll of its siblings (a second instance pair, the same lobby); no existing timeout of the file changed.",
+      "decision": "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md"
+    },
+    {
+      "id": "e0343736d2f5b2537a6a41eedcdd161ef52bb1eb1ebf02ea85f380f0cde6da3a",
+      "reason": "Block PQ1d2c4d: the new test ASK-8 of frontend/e2e/ask.spec.ts repeats the 120 s test budget and the 3 s poll of its siblings (a second instance pair, the same lobby); no existing timeout of the file changed.",
+      "decision": "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md"
+    },
+    {
+      "id": "98731f911b7bb32f1d2f73b39193e6ac53fdb3c9bde0f3e4904b2c85642f395e",
+      "reason": "Block PQ1d2c4d: the new test ASK-8 of frontend/e2e/ask.spec.ts repeats the 120 s test budget and the 3 s poll of its siblings (a second instance pair, the same lobby); no existing timeout of the file changed.",
+      "decision": "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md"
+    },
+    {
+      "id": "6453d9f3d3656392fe8f0019b46a2ebae73728868fed8dd2ca7826355fcaee0d",
+      "reason": "Block PQ1d2c4d: the new test ASK-8 of frontend/e2e/ask.spec.ts repeats the 120 s test budget and the 3 s poll of its siblings (a second instance pair, the same lobby); no existing timeout of the file changed.",
+      "decision": "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md"
     }
   ]
 }

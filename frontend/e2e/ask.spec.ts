@@ -151,10 +151,13 @@ test("ASK-2 refusal reports the decline and admits nobody", async ({ browser }) 
     { timeout: 20_000 },
   );
   await alice.getByRole("button", { name: "Refuser" }).click();
-  await expect(bob.getByTestId("ask-join").getByRole("alert")).toContainText("n'a pas accepté", {
-    timeout: 20_000,
-  });
-  await expect(bob.getByTestId("ask-join").getByRole("alert")).not.toContainText("n'a pas répondu");
+  const alert = bob.getByTestId("ask-join").getByRole("alert");
+  await expect(alert).toContainText("Alice n'a pas accepté votre demande", { timeout: 20_000 });
+  await expect(alert).not.toContainText("n'a pas répondu");
+  // The rows stay, and Alice's waits until her device has forgotten the refusal (T_ask), with the time told.
+  const again = bob.getByTestId("ask-join").getByRole("button", { name: "Demander à rejoindre" });
+  await expect(again).toBeDisabled();
+  await expect(bob.getByTestId("ask-join")).toContainText("Nouvelle demande possible à");
   await noBobMember(alice);
 });
 
@@ -257,10 +260,13 @@ test("ASK-7 a wrong entry shows words differ next to the field and the host neve
   const bob = await askFromBob(browser, hostWords, { entry: own.join(" ") });
 
   const differ = bob.getByTestId("ask-feedback").getByTestId("ask-differ");
-  await expect(differ).toContainText("Ce ne sont pas les mots de l'appareil joint", {
-    timeout: 20_000,
-  });
+  await expect(differ).toContainText(
+    "Ces mots ne correspondent pas à l'appareil qui apparaît sous le nom Alice",
+    { timeout: 20_000 },
+  );
   await expect(bob.getByTestId("ask-entry")).toHaveValue(own.join(" "));
+  // The same entry would get the same answer: Send waits for a change of the entry.
+  await expect(bob.getByTestId("ask-send")).toBeDisabled();
   await expect(bob.getByTestId("own-words")).toHaveCount(0);
   await test
     .info()
@@ -269,6 +275,41 @@ test("ASK-7 a wrong entry shows words differ next to the field and the host neve
   await expect(alice.getByTestId("join-requests")).not.toBeVisible();
   await expect(alice.locator("[data-request-id]")).toHaveCount(0);
   await noBobMember(alice);
+});
+
+test("ASK-8 a name changed while visible is the one the next search shows, the window unchanged", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const alice = await open(browser, ALICE_URL);
+  await visibleHost(alice, "Alice");
+  const until = alice.getByText(/Visible jusqu'à/);
+  const windowEnd = await until.textContent();
+  const bob = await open(browser, BOB_URL, true);
+  await clear(bob);
+  await bob.getByRole("button", { name: "Partager" }).click();
+  const rows = bob.getByTestId("ask-join").locator(".people li span");
+  const search = async (expected: RegExp) => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await bob.getByTestId("ask-search").click();
+      try {
+        await expect(rows.first()).toHaveText(expected, { timeout: 3_000 });
+        return;
+      } catch {
+        if (attempt === 5) throw new Error(`No nearby row matched ${expected} after six searches`);
+      }
+    }
+  };
+  await search(/ — Alice$/);
+
+  // Alice renames without touching « Visible à proximité »: the next Hello carries the new name.
+  await rename(alice, "Alice Martin");
+  await expect(alice.getByTestId("nearby-visible")).toBeChecked();
+  await search(/ — Alice Martin$/);
+  await expect(until).toHaveText(windowEnd ?? "");
+  await test
+    .info()
+    .attach("ASK-8-Bob-renamed-row", { body: await bob.screenshot(), contentType: "image/png" });
 });
 
 test("ASK-3 cancellation removes the waiting row and admits nobody", async ({ browser }) => {

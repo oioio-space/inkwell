@@ -29,3 +29,7 @@ export const listFormat = (locale: string, options: Intl.ListFormatOptions = {})
   cached("list", locale, options, () => new Intl.ListFormat(locale, options));
 export const collator = (locale: string, options: Intl.CollatorOptions = {}) =>
   cached("collator", locale, options, () => new Intl.Collator(locale, options));
+
+/** A clock time (« 10:42 ») in the interface's locale, as « Visible jusqu'à » and the ask deadlines show it. */
+export const clockTime = (at: number | string | Date): string =>
+  dateTimeFormat(uiLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(at));

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { parseEntry } from "@inkwell/protocol";
+import { ASK_TIMEOUT_MS, parseEntry } from "@inkwell/protocol";
 import { Session } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import type {
   JoinResult,
@@ -7,6 +7,8 @@ import type {
 } from "../../bindings/github.com/oioio-space/inkwell/internal/app/models";
 import { t } from "../i18n";
 import { errorCode, errorText } from "../i18n/errors";
+// `clock` names the D4 mutant anchor (gates/PQ1d2c4d.toml, ts-mutants).
+import { clockTime as clock } from "../i18n/intl";
 import { workspace } from "../workspace/workspace.svelte";
 import { notice } from "./notice.svelte";
 import WordList from "./WordList.svelte";
@@ -51,6 +53,15 @@ let tried = $state(false);
 let askedName = $state("");
 /** Why the last request was not sent: the words are not the connected device's (the entry is kept to be corrected). */
 let verifyError = $state("");
+/** When the request that is waiting was sent: it stops without an answer `ASK_TIMEOUT_MS` later (spec §8.2.2, T_ask). */
+let sentAt = $state(0);
+/**
+ * The people who gave a reason, by peer, and when their host forgets it: a new request before that is answered from the
+ * host's memory, the same refusal or silence (spec §8.2.2). It counts from the reading of the reason, which follows the
+ * Ask's end, so waiting this long is never too short.
+ */
+let holds = $state<Record<string, number>>({});
+let now = $state(Date.now());
 let entryField = $state<HTMLInputElement | undefined>();
 let askOperation: { cancel?: () => void } | undefined;
 let turn = 0;
@@ -67,6 +78,18 @@ $effect(() => {
   if (phase === "verify") entryField?.focus();
 });
 
+$effect(() => {
+  const ends = Object.values(holds).filter((end) => end > now);
+  if (!ends.length) return;
+  const timer = setTimeout(() => (now = Date.now()), Math.min(...ends) - Date.now());
+  return () => clearTimeout(timer);
+});
+
+/** Whether the host of the row has not yet forgotten the reason it gave: asking again now would only repeat it. */
+function holding(peer: string): boolean {
+  return (holds[peer] ?? 0) > now;
+}
+
 async function search() {
   phase = "searching";
   error = "";
@@ -75,6 +98,7 @@ async function search() {
     phase = nearby.length ? "list" : "empty";
   } catch (e) {
     error = errorText(e);
+    nearby = [];
     phase = "stopped";
   }
 }
@@ -93,6 +117,7 @@ function choose(person: NearbyPerson) {
 
 /** Sends the request to the person chosen, once the entry reads as four words. */
 function send() {
+  if (verifyError) return; // the same entry would get the same answer
   if (!reading.ok) {
     tried = true;
     left = true;
@@ -109,6 +134,7 @@ function leaveVerify() {
 
 async function ask(peer: string) {
   const myTurn = ++turn;
+  sentAt = Date.now();
   phase = "asking";
   workspace.joining = true;
   askPeer = peer;
@@ -164,8 +190,13 @@ function stop(e: unknown) {
     phase = "verify";
     return;
   }
-  error =
-    code === "ask-no-answer" && shown ? t("join.ask.no-answer", { name: shown }) : errorText(e);
+  if (code === "ask-declined" || code === "ask-no-answer") {
+    now = Date.now();
+    if (askPeer) holds[askPeer] = now + ASK_TIMEOUT_MS;
+  }
+  if (shown && code === "ask-no-answer") error = t("join.ask.no-answer", { name: shown });
+  else if (shown && code === "ask-declined") error = t("join.ask.declined", { name: shown });
+  else error = errorText(e);
   phase = "stopped";
 }
 
@@ -189,12 +220,12 @@ function cancelAsk() {
     {#if phase === "empty"}<p>{t("share.nearby.none")}</p>{/if}
     {#if phase === "stopped"}<p data-el="ask.error" class="error" role="alert">{error}</p>{/if}
     {#if phase === "cancelled"}<p data-el="ask.cancelled" role="status">{t("join.ask.cancelled")}</p>{/if}
-    {#if phase === "list"}
+    {#if phase === "list" || phase === "stopped"}
       <ul class="people">
         {#each nearby as person (person.peer)}
           <li>
-            <span>{t("share.nearby.item", { title: person.title, machine: shownName(person) })}</span>
-            <button data-el="ask.person" type="button" class="btn" data-testid={`ask-peer-${person.peer}`} onclick={() => choose(person)}>{t("share.nearby.ask")}</button>
+            <span>{t("share.nearby.item", { title: person.title, machine: shownName(person) })}{#if holding(person.peer)}<small class="note" data-testid={`ask-again-${person.peer}`}>{t("share.nearby.again", { time: clock(holds[person.peer] ?? 0) })}</small>{/if}</span>
+            <button data-el="ask.person" type="button" class="btn" data-testid={`ask-peer-${person.peer}`} disabled={holding(person.peer)} onclick={() => choose(person)}>{t("share.nearby.ask")}</button>
           </li>
         {/each}
       </ul>
@@ -223,11 +254,12 @@ function cancelAsk() {
     </div>
     <div class="actions">
       <button data-el="ask.verify-cancel" type="button" class="btn" data-testid="ask-verify-cancel" onclick={leaveVerify}>{t("join.verify.cancel")}</button>
-      <button data-el="ask.send" type="button" class="sug" data-testid="ask-send" disabled={!reading.ok} onclick={send}>{t("join.verify.send")}</button>
+      <button data-el="ask.send" type="button" class="sug" data-testid="ask-send" disabled={!reading.ok || verifyError !== ""} onclick={send}>{t("join.verify.send")}</button>
     </div>
   {:else if phase === "asking"}
     <p data-el="ask.sent" role="status">{t("join.ask.sent", { machine: askedName })}</p>
     <WordList title={t("join.ask.words")} words={words ?? ["…"]} testid="own-words" />
+    <p data-el="ask.until" data-testid="ask-until">{t("join.ask.until", { time: clock(sentAt + ASK_TIMEOUT_MS) })}</p>
     <p>{t("join.ask.next")}</p>
     <ul class="people">
       {#each nearby as person (person.peer)}
@@ -252,5 +284,6 @@ function cancelAsk() {
   .people { display: grid; margin: 0; padding: 0; list-style: none; }
   .people li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--target-min); padding: var(--space-2) var(--space-3); }
   .people li + li { box-shadow: inset 0 1px var(--card-shade); }
+  .note { display: block; color: var(--fg-dim); }
   .error { color: var(--warning); }
 </style>

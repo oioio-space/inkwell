@@ -900,6 +900,7 @@ interface InkwellMessageArgs {
   "error.disk-full": undefined;
   "error.malformed": undefined;
   "error.leaving": undefined;
+  "error.restart-pending": undefined;
   "error.unknown-person": undefined;
   "error.self": undefined;
   "error.unknown-language": undefined;
@@ -947,6 +948,7 @@ interface InkwellMessageArgs {
   "share.nearby.searching": undefined;
   "share.nearby.none": undefined;
   "share.nearby.item": { machine: string | number; title: string | number };
+  "share.nearby.again": { time: string | number };
   "share.nearby.ask": undefined;
   "join.ask.sent": { machine: string | number };
   "join.ask.words": undefined;
@@ -954,6 +956,8 @@ interface InkwellMessageArgs {
   "join.ask.cancel": undefined;
   "join.ask.cancelled": undefined;
   "join.ask.no-answer": { name: string | number };
+  "join.ask.declined": { name: string | number };
+  "join.ask.until": { time: string | number };
   "join.verify.title": { name: string | number };
   "join.verify.help": { name: string | number };
   "join.verify.label": undefined;

@@ -1,8 +1,9 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import { Session } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
-import { t, uiLocale } from "../i18n";
+import { t } from "../i18n";
 import { errorText } from "../i18n/errors";
+import { clockTime } from "../i18n/intl";
 import { workspace } from "../workspace/workspace.svelte";
 import AskJoin from "./AskJoin.svelte";
 import Icon from "./icons/Icon.svelte";
@@ -103,6 +104,15 @@ function deadline(until: string): string {
   return Date.parse(until) > 0 ? until : "";
 }
 
+/**
+ * Keeps the name and gives it to Go at once: while the window is open the next Hello says it (a name cleared stops
+ * being served), while it is closed Go ignores it and the next opening takes its own (spec §8.9.1).
+ */
+function rename(value: string) {
+  workspace.setName(value);
+  Session.SetVisibleName(workspace.chosenName).catch(() => undefined);
+}
+
 async function toggleNearby() {
   const next = !nearbyVisible;
   nearbyError = "";
@@ -144,7 +154,7 @@ async function join(e: SubmitEvent) {
         value={workspace.myName}
         maxlength="40"
         autocomplete="nickname"
-        onchange={(e) => workspace.setName(e.currentTarget.value)}
+        onchange={(e) => rename(e.currentTarget.value)}
       />
     </span>
   </label>
@@ -182,7 +192,7 @@ async function join(e: SubmitEvent) {
       <span>{t("share.visible")}</span>
       <input data-el="share.nearby-visible" type="checkbox" class="check" checked={nearbyVisible} disabled={!workspace.mayInvite || !visibilityLoaded} data-testid="nearby-visible" onchange={toggleNearby} />
     </label>
-    {#if nearbyVisible && visibleUntil}<p class="note in-card">{t("share.visible.until", { time: new Date(visibleUntil).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}</p>{/if}
+    {#if nearbyVisible && visibleUntil}<p class="note in-card">{t("share.visible.until", { time: clockTime(visibleUntil) })}</p>{/if}
     {#if nearbyVisible && ownWords.length}
       <WordList data-el="share.visible-words" title={t("share.visible.words")} help={t("share.visible.wordsHelp")} words={ownWords} testid="visible-words" />
     {/if}

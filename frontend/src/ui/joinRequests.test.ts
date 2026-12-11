@@ -171,7 +171,7 @@ describe("joinRequests expiry", () => {
     const root = render(JoinRequests, {});
     inviteRequests.expired(ana);
     flushSync();
-    expect(status(root)).toBe("La demande de Ana a expiré : personne n'a répondu à temps.");
+    expect(status(root)).toBe("La demande de Ana a expiré sans réponse.");
     expect(root.querySelector('[data-request-id="1"]')).toBeNull();
     expect(root.querySelector('[data-request-id="2"]')).not.toBeNull();
     expect(root.querySelector('[aria-live="polite"]')).not.toBeNull();
@@ -184,8 +184,43 @@ describe("joinRequests expiry", () => {
   it("ASK-UX6 with the dialog closed, the expiry is a toast", () => {
     inviteRequests.dialogOpen = false;
     inviteRequests.expired(ana);
-    expect(notice.text).toBe("La demande de Ana a expiré : personne n'a répondu à temps.");
+    expect(notice.text).toBe("La demande de Ana a expiré sans réponse.");
     expect(inviteRequests.outcomes).toEqual([]);
+  });
+});
+
+describe("joinRequests empty rows", () => {
+  it("R1e leaves no empty row once the last request has its outcome", async () => {
+    const check = async (Component: typeof JoinRequests) => {
+      const emptyChildren = (root: ParentNode) =>
+        [...(root.querySelector('[data-testid="join-requests"]')?.children ?? [])].filter(
+          (child) => !(child.textContent ?? "").trim(),
+        );
+      inviteRequests.clearOutcomes();
+      inviteRequests.replace([ana]);
+      const root = render(Component, {});
+      click(required(root, '[data-testid="refuse-1"]'));
+      await vi.waitFor(() => expect(status(root)).toBe("Demande de Ana refusée."));
+      expect(emptyChildren(root).length, "R1e after a refusal").toBe(0);
+      inviteRequests.clearOutcomes();
+      inviteRequests.replace([bo]);
+      flushSync();
+      inviteRequests.expired(bo);
+      flushSync();
+      expect(status(root)).toBe("La demande de Bo a expiré sans réponse.");
+      expect(emptyChildren(root).length, "R1e after an expiry").toBe(0);
+      cleanup();
+    };
+    await check(JoinRequests);
+    await expect(
+      withMutant<{ default: typeof JoinRequests }, void>(
+        "ui/JoinRequests.svelte",
+        "D6",
+        "{#if waiting.length}",
+        "{#if true}",
+        async (mutant) => check(mutant.default),
+      ),
+    ).rejects.toThrow("R1e");
   });
 });
 

@@ -188,6 +188,17 @@ func (s *Session) SetVisible(on bool, name string) error {
 	return nil
 }
 
+// SetVisibleName gives the host the name the person has chosen now: while the window is open the next Hello says it,
+// the window's end unchanged; while it is closed nothing happens, the next opening taking its own name (§8.9.1; the
+// webview gives every change of the name, Go decides).
+func (s *Session) SetVisibleName(name string) error {
+	if s.inv == nil {
+		return errNoProject
+	}
+	s.inv.currentHost().Rename(name)
+	return nil
+}
+
 // Visible reports whether the window "visible to join" is open.
 func (s *Session) Visible() bool { return s.inv != nil && s.inv.currentHost().Visible() }
 

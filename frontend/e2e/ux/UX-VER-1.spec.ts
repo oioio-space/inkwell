@@ -10,7 +10,7 @@ import { CAROL_PORT, SPARE_PORT } from "../ports";
 // mots de l'appareil joint ». « L'appareil joint » names nobody and « joint » is not a word the person uses: they typed
 // the words of a colleague they chose from the list and must read that colleague's name again, as the title above the
 // field does (« Vérifiez que c'est l'appareil de … »). Expected: the message names the person, with no « joint ».
-// Fixme: the text is pinned by the frozen gate PQ1d2c6 (join.verify.differ); PQ1d2c4d supersedes it → PQ1d2c4d
+// Fixed by PQ1d2c4d: « … ne correspondent pas à l'appareil qui apparaît sous le nom {name} », the name the row showed.
 const ALICE_URL = `http://127.0.0.1:${SPARE_PORT}/`;
 const BOB_URL = `http://127.0.0.1:${CAROL_PORT}/`;
 const scratchRoot = resolve(import.meta.dirname, "../../../.task/e2e");
@@ -34,8 +34,7 @@ const test = base.extend<{ instances: undefined }>({
   ],
 });
 
-// Block PQ1d2c4d (UX-VER-1): the text is pinned by the frozen gate PQ1d2c6.
-test.fixme("UX-VER-1 the « words differ » message names the person whose words were typed", async ({
+test("UX-VER-1 the « words differ » message names the person whose words were typed", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -58,8 +57,7 @@ test.fixme("UX-VER-1 the « words differ » message names the person whose words
     }
   }
   await choose.first().click();
-  await bob.getByTestId("ask-entry").fill("abandon ability able about");
-  await bob.getByTestId("ask-entry").press("Enter");
+  await bob.getByTestId("ask-entry").fill("expect maid patient cushion");
   await expect(bob.getByTestId("ask-send")).toBeEnabled();
   await bob.getByTestId("ask-send").click();
   const differ = bob.getByTestId("ask-differ");
