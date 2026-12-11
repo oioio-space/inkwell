@@ -32,6 +32,8 @@ command = "mise run gate -- <previous block>"
      model-based tests — the gate runs them.
    - Every test command is memory-capped (`heavy.sh` or a mise task), or `heavy-guard.sh` refuses it.
    - Keep the regression criterion on the previous block.
+   - A Go mutant criterion calls `scripts/go_mutants.py` (catalogue plus want map: mutant id to package, tests, cap)
+     through Go's `-overlay`, never a copy of the repository (`docs/plans/2026-12-11-mut2-go-mutants-overlay.md`).
    - A block that changes `docs/protocol/spec.md` runs the protocol module's tests (`cd protocol &&
      ../scripts/heavy.sh timeout … go test ./...`): `scripts/gate.py` refuses its gate otherwise (rule G-2).
 3. Create `gates/<bloc>/SIMPLIFY.md` with this skeleton (filled at step 3, after implementation;
