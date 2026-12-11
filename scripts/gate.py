@@ -321,6 +321,8 @@ def take_nested(root, lot, out):
 # Rule G-1 (docs/plans/2026-11-15-pc1a-take-over.md): a gate has a deadline, max_minutes, that its criteria's
 # `timeout` caps fit in; the gates written before the rule are listed, and the list is closed.
 LEGACY_NO_DEADLINE = "gates/legacy-no-deadline.txt"
+# Both forms count once: the outer `timeout [-k K] N heavy.sh cmd` and heavy.sh's own `heavy.sh --timeout [-k K] N cmd`
+# (CA1a: its cap starts when the slot is held); `\b` matches `timeout` after the `--`.
 CAP = re.compile(r"\btimeout\s+(?:-k\s+\S+\s+)?(\d+(?:\.\d+)?)([smhd]?)(?=\s)")
 UNIT_SECONDS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 KILL_GRACE_SECONDS = 10
@@ -329,7 +331,7 @@ clock = time.monotonic
 
 
 def criterion_caps(command):
-    """Seconds of every `timeout [-k K] N` cap in a criterion's command, summed."""
+    """Seconds of every `timeout [-k K] N` or `--timeout [-k K] N` cap in a criterion's command, summed."""
     return sum(float(n) * UNIT_SECONDS[unit] for n, unit in CAP.findall(command))
 
 

@@ -30,7 +30,10 @@ command = "mise run gate -- <previous block>"
 
    - Spec first: vectors (`protocol/vectors`), TLA+/Alloy models with mutants (agent `formal-modeler`),
      model-based tests — the gate runs them.
-   - Every test command is memory-capped (`heavy.sh` or a mise task), or `heavy-guard.sh` refuses it.
+   - Every test command is memory-capped (`heavy.sh` or a mise task), or `heavy-guard.sh` refuses it. Write the cap
+     as `scripts/heavy.sh --timeout N …` (`-k K` allowed; with `--exclusive` too): it starts when the slot is held, so
+     queueing does not kill the criterion (CA1a). Rule G-1 counts it like `timeout N`; the outer `timeout N
+     scripts/heavy.sh …` form stays valid for frozen gates.
    - Keep the regression criterion on the previous block.
    - A Go mutant criterion calls `scripts/go_mutants.py` (catalogue plus want map: mutant id to package, tests, cap)
      through Go's `-overlay`, never a copy of the repository (`docs/plans/2026-12-11-mut2-go-mutants-overlay.md`).

@@ -3529,6 +3529,61 @@
       "id": "948930c5a3f52f2e7e1e9e1afe30ef395159e50b7e02cadf47b4b84157062054",
       "reason": "Block MUT2: go_mutants_test.py's two fixtures take the system temp dir (scratch_guard_test rule) instead of .task/; same tests, same assertions.",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "0bbe2fa7217e80f911403967d464d66200bae9660c15a1a1f68daec8584f106d",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "79d117fd6c14a891b7f6533e804e2348ac35a0206f0d72cf4790c232de7a69b5",
+      "reason": "mise.toml: timeout expression rewritten for CA1a (heavy.sh --timeout form counted as a cap, outer form unchanged)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "4d888a3d3c8006e1cc366415dfce7da7b0eba9b4b36bf9f4174790a40ce4c2af",
+      "reason": "scripts/candidate.sh: gate dependency changed (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "ff8484e8ba1456323f3db1eb970357f620e70c22e73299d0d7780e3f56f1e483",
+      "reason": "scripts/candidate_test.py: gate dependency changed (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "1d2255712293bf07ae9024904ed503c924e45a3124fe3b901902e4591764e3b4",
+      "reason": "scripts/gate.py: gate dependency changed (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "f811cd8b5ca887192089518e14e5dbffd0828edc0a8791d4926cf615fcad1bfd",
+      "reason": "scripts/gate.py: gate machinery changed (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "e52b0917f9c0762cd3c386315fd396f0f67c994a34ef5dc5c31211c820aa7201",
+      "reason": "scripts/gate.py: timeout expression rewritten for CA1a (heavy.sh --timeout form counted as a cap, outer form unchanged)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "f84a286ce0abffacf8c50e47a9e549f0a18c887894ca10a8a358184a80289862",
+      "reason": "scripts/gate_deadline_test.py: gate dependency changed (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "141829f8f26151c506348cb44b51d3adde3c9d6c141bc86794ef9fab5eb3ea37",
+      "reason": "scripts/gate_deadline_test.py: gate machinery changed (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "6a51c2245347974a3e9abf4e3dd38b4f1a96a03d9ce6c4228a3d3ff4a99e0594",
+      "reason": "scripts/heavy.sh: gate dependency changed (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "c2ff76b015638d89337713294d9691e63254d02e578f87bee394bb09b1193317",
+      "reason": "scripts/heavy.sh: gate machinery changed (CA1a: heavy.sh --timeout, one candidate branch)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

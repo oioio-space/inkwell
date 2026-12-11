@@ -3,7 +3,7 @@
 # down. Two global out-of-memory kills on 2026-10-26 came from parallel agents: a mutant in
 # internal/trust allocated 8.7 GB, and headless Chrome 3.4 GB.
 #
-#   scripts/heavy.sh [--exclusive] <command> [args…]
+#   scripts/heavy.sh [--exclusive] [--timeout [-k K] N] <command> [args…]
 #
 # - At most INKWELL_HEAVY_SLOTS jobs (default 2) run at once on the machine, across every
 #   checkout and worktree; the others wait for a free slot.
@@ -20,6 +20,9 @@
 #   {"criterion","exclusive","slots","load_before","load_after","max_load","waited_seconds",
 #   "exit_code"} to $INKWELL_PERF_OUT/exclusive.jsonl (criterion from INKWELL_GATE_CRITERION).
 #   An exclusive job cannot start inside a shared slot: that would wait for itself.
+# - --timeout [-k K] N (block CA1a) caps the command like coreutils `timeout [-k K] N` (status 124 on expiry), but the
+#   cap starts when the slot is held, after any exclusive load wait: queue time is not counted, which an outer
+#   `timeout N heavy.sh cmd` does count (it killed criteria that were only waiting). The outer form stays valid.
 set -euo pipefail
 
 here=${BASH_SOURCE[0]%/*}
@@ -33,11 +36,24 @@ t_run=""
 outcome=ran
 
 exclusive=0
-if [[ ${1:-} == --exclusive ]]; then
-  exclusive=1
-  shift
-fi
-[[ $# -gt 0 ]] || { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+tmo=() # `timeout [-k K] N`, applied around the capped command once the slot is held
+while :; do
+  case ${1:-} in
+    --exclusive) exclusive=1; shift ;;
+    --timeout)
+      shift
+      if [[ ${1:-} == -k ]]; then
+        [[ ${2:-} =~ ^[0-9]+(\.[0-9]+)?[smhd]?$ ]] || { echo "heavy.sh: --timeout -k needs a duration" >&2; exit 2; }
+        tmo=(timeout -k "$2"); shift 2
+      else
+        tmo=(timeout)
+      fi
+      [[ ${1:-} =~ ^[0-9]+(\.[0-9]+)?[smhd]?$ ]] || { echo "heavy.sh: --timeout needs a duration" >&2; exit 2; }
+      tmo+=("$1"); shift ;;
+    *) break ;;
+  esac
+done
+[[ $# -gt 0 ]] || { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 dir="${XDG_RUNTIME_DIR:-/tmp}/inkwell-heavy" # slot locks
 
@@ -69,7 +85,7 @@ if [[ -n "${INKWELL_HEAVY_HELD:-}" ]]; then
     echo "heavy.sh: --exclusive inside a shared heavy slot would wait for itself" >&2
     exit 2
   fi
-  exec "$@"
+  exec "${tmo[@]}" "$@"
 fi
 
 # Each job gets its own TMPDIR, on disk, removed when the job ends. A job killed before it cleans up (SIGKILL, a test
@@ -155,11 +171,11 @@ trap 'exit 129' HUP
 # background and is waited for, so a signal reaches the trap at once instead of after the command.
 capped() {
   if [[ -n "${CI:-}" ]] || ! systemctl --user show-environment >/dev/null 2>&1; then
-    "$@"
+    "${tmo[@]}" "$@"
     return
   fi
   scope="inkwell-heavy-$$-$RANDOM.scope"
-  systemd-run --user --scope --quiet --collect --unit="$scope" -p MemoryMax="$mem" -p MemorySwapMax=0 -- "$@" <&0 &
+  systemd-run --user --scope --quiet --collect --unit="$scope" -p MemoryMax="$mem" -p MemorySwapMax=0 -- "${tmo[@]}" "$@" <&0 &
   local rc=0
   wait $! || rc=$?
   stop_scope

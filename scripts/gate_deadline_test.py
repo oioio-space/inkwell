@@ -98,6 +98,14 @@ class Deadline(unittest.TestCase):
     def manifest(self):
         return json.loads((self.root / "gates/T.json").read_text())
 
+    def test_heavy_timeout_option_counts_once_as_a_cap(self):
+        """CA1a: `heavy.sh --timeout [-k K] N cmd` is a cap, like the outer `timeout [-k K] N heavy.sh cmd`."""
+        caps = self.gate.criterion_caps
+        self.assertEqual(caps("scripts/heavy.sh --timeout 300 go test ./..."), 300)
+        self.assertEqual(caps("scripts/heavy.sh --timeout -k 10 2m go test"), 120)
+        self.assertEqual(caps("scripts/heavy.sh --exclusive --timeout 45 x && scripts/heavy.sh --timeout -k 5 15 y"), 60)
+        self.assertEqual(caps("timeout 60 scripts/heavy.sh go test"), 60, "the outer form still counts")
+
     def test_caps_over_max_minutes_refused_before_any_run(self):
         self.assertEqual(self.gate.criterion_caps("timeout -k 10 300 a && timeout 60 b; timeout -k 5 2m c"), 480)
         self.write("max_minutes = 1\n", ("a", "timeout -k 10 50 touch sentinel/a"), ("b", "timeout 20 touch sentinel/b"))

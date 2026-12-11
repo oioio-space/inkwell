@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Push one commit as N candidate branches and dispatch one GitHub CI run on each (2026-11-24).
+# Push one commit as the branch candidate/<name> and dispatch N GitHub CI runs on it (2026-11-24; one branch since CA1a).
 # Usage: scripts/candidate.sh <name> [commit] [runs]   (commit: HEAD; runs: 1)
-# Branches are candidate/<name> for one run, candidate/<name>-1 .. -N for several. .github/workflows/ci.yml has
-# `concurrency: group: <workflow>-<ref>, cancel-in-progress: true`: several runs dispatched on ONE branch cancel each
-# other (four of five were cancelled on candidate/sb2b1g-1), so each run needs its own branch. All refs go in one
-# `git push`, so the pre-push CI runs once. Prints one « run: <id> » line per dispatched run (the format of the
+# .github/workflows/ci.yml has `cancel-in-progress: true` with a concurrency group that is the run id for a
+# workflow_dispatch run and the ref otherwise (block CA1a): runs dispatched on ONE branch no longer cancel each other
+# (before, four of five were cancelled on candidate/sb2b1g-1, so each run had its own branch), while a push to the
+# branch still cancels the previous push's run. One `git push`, so the pre-push CI runs once. Prints one « run: <id> » line per dispatched run (the format of the
 # gates' GITHUB.md files) on stdout; progress goes to stderr.
 #
 # Usage: scripts/candidate.sh --image <name> [commit]   (block CI4a: a commit that changes the CI image's inputs)
@@ -28,24 +28,16 @@ runs=${3:-1}
 [[ $image -eq 0 || $runs -eq 1 ]] || { echo "candidate: --image takes one run" >&2; exit 2; }
 sha=$(git rev-parse --verify --quiet "$commit^{commit}") || { echo "candidate: unknown commit $commit" >&2; exit 1; }
 workflow=.github/workflows/ci.yml
-# shellcheck disable=SC2016 # the literal GitHub expression is what is searched for
-grep -q 'cancel-in-progress: true' "$workflow" && grep -qF 'group: ${{ github.workflow }}-${{ github.ref }}' "$workflow" ||
-  echo "candidate: $workflow concurrency changed; one branch per run is kept anyway" >&2
+grep -qF "group: \${{ github.workflow }}-\${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}" "$workflow" ||
+  echo "candidate: $workflow concurrency group changed: runs dispatched on one branch may cancel each other" >&2
 
-branches=()
-if [[ $runs -eq 1 ]]; then branches=("candidate/$name"); else
-  for i in $(seq 1 "$runs"); do branches+=("candidate/$name-$i"); done
-fi
-refspecs=()
+b=candidate/$name
 resume=0
-for b in "${branches[@]}"; do
-  remote=$(git ls-remote --heads origin "refs/heads/$b" | cut -f1)
-  if [[ -n $remote ]]; then
-    [[ $image -eq 1 && $remote == "$sha" ]] || { echo "candidate: $b already exists on origin" >&2; exit 1; }
-    resume=1
-  fi
-  refspecs+=("$sha:refs/heads/$b")
-done
+remote=$(git ls-remote --heads origin "refs/heads/$b" | cut -f1)
+if [[ -n $remote ]]; then
+  [[ $image -eq 1 && $remote == "$sha" ]] || { echo "candidate: $b already exists on origin" >&2; exit 1; }
+  resume=1
+fi
 
 # dispatch_ci BRANCH: starts ci.yml on BRANCH and prints « run: <id> », the id the dispatch itself answers (the
 # pinned gh prints the created run's URL). The run list filtered by --branch or --event is not used: GitHub serves it
@@ -70,7 +62,6 @@ if [[ $image -eq 1 ]]; then
     { echo "candidate: the image inputs of ${sha:0:12} equal the pinned ones ($inputs): nothing to build, use scripts/candidate.sh $name" >&2; exit 1; }
   [[ $("${guard[@]}" inputs-hash) == "$inputs" ]] ||
     { echo "candidate: the worktree's image inputs differ from those of ${sha:0:12}; the pin is written in the worktree, check out that commit" >&2; exit 1; }
-  b=${branches[0]}
   if [[ $resume -eq 1 ]]; then
     echo "candidate: $b already holds ${sha:0:12}: resuming after the push" >&2
   else
@@ -105,7 +96,7 @@ if [[ $image -eq 1 ]]; then
   exit 0
 fi
 
-echo "candidate: pushing ${#branches[@]} branch(es) at ${sha:0:12} (one pre-push CI)" >&2
-"${CANDIDATE_PUSH:-scripts/qpush.sh}" origin "${refspecs[@]}" >&2
+echo "candidate: pushing $b at ${sha:0:12} (one pre-push CI)" >&2
+"${CANDIDATE_PUSH:-scripts/qpush.sh}" origin "$sha:refs/heads/$b" >&2
 
-for b in "${branches[@]}"; do dispatch_ci "$b"; done
+for _ in $(seq 1 "$runs"); do dispatch_ci "$b"; done

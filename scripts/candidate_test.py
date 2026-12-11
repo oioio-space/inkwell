@@ -1,5 +1,5 @@
-"""scripts/candidate.sh: one candidate branch per GitHub run, all pushed in one push (2026-11-24: five runs dispatched on
-one branch cancelled each other through ci.yml's per-ref concurrency)."""
+"""scripts/candidate.sh: N runs dispatched on ONE candidate branch (2026-11-24: five runs on one branch cancelled each other
+through ci.yml's per-ref concurrency; block CA1a: a workflow_dispatch run now has its own concurrency group, its run id)."""
 
 import os
 import pathlib
@@ -46,7 +46,7 @@ class Candidate(unittest.TestCase):
         (self.repo / "scripts").mkdir()
         shutil.copy(SCRIPT, self.repo / "scripts/candidate.sh")
         (self.repo / ".github/workflows/ci.yml").write_text(
-            "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\n")
+            "concurrency:\n  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}\n  cancel-in-progress: true\n")
         git = ["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + ["commit", "-q", "-m", "c"], check=True)
@@ -63,18 +63,23 @@ class Candidate(unittest.TestCase):
         return subprocess.run(["bash", "scripts/candidate.sh", *args], cwd=self.repo, env=self.env,
                               capture_output=True, text=True, timeout=60)
 
-    def test_several_runs_get_one_branch_each_and_one_push(self):
+    def test_several_runs_share_one_branch_and_one_push(self):
         out = self.run_script("x", "HEAD", "3")
         self.assertEqual(out.returncode, 0, out.stderr)
         log = self.log.read_text().splitlines()
         self.assertEqual(sum(line.startswith("push ") for line in log), 1, log)
-        self.assertEqual([line for line in log if line.startswith("dispatch")],
-                         [f"dispatch candidate/x-{i}" for i in (1, 2, 3)])
+        self.assertEqual([line for line in log if line.startswith("dispatch")], ["dispatch candidate/x"] * 3)
         self.assertEqual(out.stdout.splitlines(), ["run: 1001", "run: 1002", "run: 1003"])
         heads = subprocess.run(["git", "-C", str(self.repo), "ls-remote", "--heads", "origin"], capture_output=True,
                                text=True, check=True).stdout
-        self.assertEqual(sorted(line.split("refs/heads/")[1] for line in heads.splitlines()),
-                         ["candidate/x-1", "candidate/x-2", "candidate/x-3"])
+        self.assertEqual([line.split("refs/heads/")[1] for line in heads.splitlines()], ["candidate/x"])
+
+    def test_the_old_per_ref_group_is_warned_about(self):
+        """With the old group, runs on one branch cancel each other: say so instead of dispatching blindly."""
+        (self.repo / ".github/workflows/ci.yml").write_text(
+            "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\n")
+        out = self.run_script("old", "HEAD", "2")
+        self.assertIn("concurrency group changed", out.stderr)
 
     def test_one_run_uses_the_bare_name(self):
         out = self.run_script("y")
