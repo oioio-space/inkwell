@@ -1544,6 +1544,14 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   [tla/AskReason.tla](tla/AskReason.tla) (`ReasonIsCause`, `ReplayIsJudgement`, `MemoryIsLastJudgement`,
   `OldestForgottenFirst`, `NoReask`).
 
+  **Côté de l'appareil qui rejoint (conseil, bloc PQ1d2c4d).** Un nouvel Ask au même hôte, moins de `T_ask` après la
+  lecture d'un `Declined` ou d'un `NoAnswer`, peut recevoir la raison retenue sans qu'aucune personne ne le voie, et
+  l'appareil qui rejoint ne le distingue pas d'une réponse nouvelle (mêmes octets ; il ne déduit pas la raison de son
+  horloge). Une application peut donc attendre `T_ask` depuis cette lecture avant de proposer de redemander à cet
+  hôte, et en dire l'heure : la mémoire de l'hôte court depuis la fin de l'Ask, qui précède la lecture, si bien qu'à
+  cette heure l'hôte a oublié et la demande va de nouveau à une personne. Elle n'a pas à distinguer `T_ask` de la fin
+  de la fenêtre (même raison) : attendre après une fin de fenêtre ne coûte au plus que `T_ask`.
+
 #### 8.2.3 Côté de l'appareil qui rejoint (IV-5, IV-7)
 
 - **IV-5 (reprise).** Quand un Redeem ou un Ask échoue **en transport** (flux réinitialisé, pas de
@@ -3110,8 +3118,10 @@ réponse  { kind u8 : 1 Hello   (machine str8 ; title str8 ; name str8)
 - **Hello** (normatif, bloc PQ1d2c4c). `machine` est le nom de la machine de l'hôte, `title` le titre du projet (le nom
   de sa genèse, §4.11.1), `name` le nom que la personne de l'hôte a choisi dans l'application, celui que les membres
   voient déjà dans la présence (§18) ; `name` est **vide** quand elle n'en a choisi aucun. L'hôte **DOIT** envoyer
-  chaque chaîne déjà nettoyée (ci-dessous) et prend `name` à l'ouverture de la fenêtre « visible » : un nom changé
-  pendant la fenêtre est servi à la suivante. Chaque chaîne est de l'UTF-8 de 0 à 255 octets ; un Hello tient donc en
+  chaque chaîne déjà nettoyée (ci-dessous) et sert dans chaque Hello le `name` choisi **au moment où il l'écrit**
+  (bloc PQ1d2c4d) : un nom changé pendant la fenêtre « visible » est servi dès le Hello suivant, un nom effacé cesse
+  aussitôt d'être servi ; changer de nom **n'ouvre ni ne prolonge** la fenêtre, et un nom changé fenêtre fermée n'est
+  servi qu'une fois la fenêtre ouverte par la personne ; un Hello déjà écrit garde le nom qu'il porte. Chaque chaîne est de l'UTF-8 de 0 à 255 octets ; un Hello tient donc en
   au plus 769 octets (1 + 3 × 256), un Refused en 2. Ces 255 octets ne bornent que le cadrage : un hôte conforme
   envoie chaque chaîne déjà nettoyée, donc d'au plus 40 points de code. Celui qui rejoint lit au plus 769 octets ; une
   réponse plus longue, un champ tronqué, une chaîne qui n'est pas de l'UTF-8, un octet en trop ou un `kind` hors de 1
@@ -3312,7 +3322,10 @@ soit (AV-1) ; la personne de l'hôte compare ceux de l'appareil qui rejoint avan
   et, pour un Redeem, authentifié en post-quantique de bout en bout. Hello révèle à tout appareil du réseau local le
   nom de la machine, le titre du projet et le nom choisi par la personne, **seulement** pendant la fenêtre « visible »
   qu'elle a ouverte pour 10 min, comme l'option « Tout le monde pendant 10 minutes » d'AirDrop ; hors de la fenêtre,
-  rien n'est servi (§18, `AskReason.tla`, `NothingOutsideWindow`). Le nom n'est jamais dans l'annonce mDNS, que tout
+  rien n'est servi (§18, `AskReason.tla`, `NothingOutsideWindow`). Le nom servi est le nom actuel (§8.9.1, bloc
+  PQ1d2c4d) : une personne qui efface ou change son nom pendant la fenêtre ne le laisse pas servir jusqu'à la fin de
+  celle-ci, et changer de nom ne prolonge ni ne rouvre ce que la fenêtre révèle (`AskName.tla` : `CurrentName`,
+  `WindowNotExtended`, `OpenOnlyByPerson`). Le nom n'est jamais dans l'annonce mDNS, que tout
   appareil du lien lit sans fenêtre ([RFC 8882] §3.2.2, [RFC 6763] §6). `NoAnswer` ne dit que ce que le temps
   d'attente disait déjà : personne n'a décidé.
 
@@ -3324,7 +3337,8 @@ version publiée ne se synchronise, §4.11.7). La vérification de l'hôte par l
 du §8.9.3, bloc PQ1d2c6) ne change aucun octet du fil : un hôte la sert sans le savoir, et `2.0.0` garde son
 identifiant. Le Hello à trois chaînes et la raison `6 NoAnswer` amendent `2.0.0` sur place (bloc PQ1d2c4c,
 [CHANGES.md](CHANGES.md)) : aucune version publiée ne servait le salon ; un appareil du brouillon précédent lit ces
-réponses comme mal formées, et n'est pas pris en charge. Un hôte qui répond `na` à `2.0.0` est un hôte d'une version
+réponses comme mal formées, et n'est pas pris en charge. Le nom servi au moment où le Hello s'écrit (bloc PQ1d2c4d)
+ne change aucun octet du fil. Un hôte qui répond `na` à `2.0.0` est un hôte d'une version
 antérieure : l'appareil qui rejoint le dit (« l'hôte doit mettre inkwell à jour ») et ne réessaie pas. Sans ticket
 (Hello, Ask), il n'offre que `2.0.0` à multistream-select : un adversaire qui se fait passer pour l'hôte et répond `na`
 n'obtient aucun autre salon à qui parler.
@@ -3393,6 +3407,15 @@ pris) : pas de comparaison ; mots d'une clé qu'un message prétend ; mots de la
 n'arrête pas ; premier essai seul comparé ; étape 8 absente ; mots sur l'identité seule ; hôte qui accepte sans
 comparer ; Ask écrit avant la comparaison ; Ask écrit sur une autre connexion que celle comparée (pris par
 `AskOnlyToHost`). L'étape 8 du modèle compare à la clé dont la personne a vérifié les mots (`KeptBindsCompared`).
+
+[tla/AskName.tla](tla/AskName.tla) (bloc PQ1d2c4d), configuration `AskName.cfg` (la personne ouvre la fenêtre deux
+fois, la ferme ou la laisse finir, change deux fois de nom, fenêtre ouverte ou non ; celui qui rejoint cherche de
+nouveau) : `NothingOutsideWindow`, `CurrentName` (chaque Hello porte le nom choisi au moment où il s'écrit),
+`WindowNotExtended` (changer de nom ne déplace pas la fin de la fenêtre), `OpenOnlyByPerson`, et `JoinerSeesName`
+(fenêtre ouverte et nom inchangé, celui qui cherche de nouveau finit par montrer ce nom). Mutants
+(`scripts/tla-check.sh`, chacun pris) : le nom pris à l'ouverture (la règle d'avant) ; un nom donné en rouvrant la
+fenêtre, qui la prolonge ; ou qui l'ouvre fenêtre fermée ; Hello servi hors de la fenêtre ; la ligne de celui qui
+rejoint qui garde le premier nom lu.
 
 [tla/AskReason.tla](tla/AskReason.tla) (bloc PQ1d2c4c), configurations `AskReason.cfg` et `AskReasonEvict.cfg` (mémoire
 d'un seul appareil) : `ReasonIsCause` (la raison d'un Refused est celle de la cause chez l'hôte, et celle que lit

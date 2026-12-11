@@ -1,0 +1,484 @@
+# Frozen acceptance (2026-12-11, after the cross-family review: gates/PQ1d2c4d/REVIEW.md) for PQ1d2c4d « the nearby
+# join's eight UX defects » (walkthroughs 2026-12-09 UX-ASK-7 to -10, 2026-12-10 UX-VER-1, -3, -4, -5). Complete tier
+# for UX-ASK-7 (what a device reveals on the LAN: every Hello carries the name chosen when it is written, a change of
+# name neither opens nor extends the window; spec §8.9.1, §8.9.6, model AskName); standard for the rest (texts, the
+# asked row's wait, the empty request row, the field at 360 px, the coded refusal of a held change, Send after a
+# mismatch). Plan: docs/plans/2026-12-10-pq1d2c4d-ask-ux.md. Named tests, mutants and texts:
+# docs/plans/drafts/pq1d2c4d/tests-and-mutants.md. Model: docs/protocol/tla/AskName.tla (README « AskName »). Timings
+# and red run: docs/plans/drafts/pq1d2c4d/gate-timings.md.
+#
+# PQ1d2c4d supersedes, on the owner's word at the freeze (2026-12-11, docs/design/decisions-utilisatrice.md), three
+# criteria of frozen gates, each pinning a rule this block replaces (the plan's « Gates » section lists each pin):
+# gates/PQ1d2c4c.toml `spec` (the name « pris à l'ouverture », §8.9.1), gates/PQ1d2c6.toml `i18n-strings` and `e2e` (the
+# words-differ text « l'appareil joint »). This gate carries every other pin of those three criteria.
+#
+# Method v2 rule 16 (cheapest layer that keeps the defect class): the order of events around a change of name (window
+# open or closed, its end, a Hello in flight) is the AskName model; the host's rule is Go over the in-memory lobby with
+# the fake clock, the chain to a joiner one app test over two real runtimes (mDNS; a skip fails); what the screens
+# render and when (the asked row's wait, the deadline) is Vitest with fake timers; one two-instance Playwright run for
+# the texts in place and the 360 px layout. No netsim scenario: Ask is LAN-only (drafts/pq1d2c4/current-state.md §6).
+# No protocol package changes: no vector, no gremlins criterion.
+#
+# Red today, for the right reasons: no Host.Rename nor Session.SetVisibleName, errLeaving uncoded, none of the named
+# tests, mutants or texts; UX-VER-1 is fixme, ASK-8 and UX-VER-3 absent. The step-1 artefacts (spec, CHANGES, the
+# AskName model and its runs) already pass.
+#
+# Pins the code step must follow (each checked below): the Go mutants live in internal/invite/pq1d2c4d.mutants.toml,
+# ids G1-G6 exactly; the UI mutants D1-D7 are withMutant cases inside J5d (D1), J12r (D2, D3), J13w (D4), J10v (D5),
+# R1e (D6), S10n (D7), and PQ1d2c6's U1 stays in J6v (re-anchored); `ASK_TIMEOUT_MS = 120_000` is exported by
+# @inkwell/protocol (T_ask, §8.2.2).
+#
+# Every Go runner requires process exit 0 and, for each named test, its `pass` events (an absent or skipped test is a
+# failure, never a vacuous green).
+#
+# Caps (rule G-1): lint 60 + pregate 90 + spec 20 + tla (60 + 10) + go-named 180 + app-lan 90 + go-mutants 300 +
+# ts-named 60 + ts-mutants (40 + 10) + i18n-strings 30 + e2e 360 + regression (90 + 360) = 1760 s = 29.3 min <= 45
+# (15.7 min margin); measured on the step-1 tree: docs/plans/drafts/pq1d2c4d/gate-timings.md.
+raw_results = ["gates/PQ1d2c4d/*", "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md", "docs/plans/drafts/pq1d2c4d/*", "gates/guard-overrides.json"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 60 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, catalogues, inventory, arch, deadcode, shell, yaml, actions, base guard).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The specification sections exist with the decided content (whitespace-normalised, so a reflow is no failure), the old
+# §8.9.1 sentence is gone, and every other pin of PQ1d2c4c's superseded `spec` criterion still holds; the CHANGES and
+# tla README entries.
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+norm = lambda s: re.sub(r"\s+", " ", s)
+spec = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+need = [
+ "sert dans chaque Hello le `name` choisi **au moment où il l'écrit** (bloc PQ1d2c4d)",
+ "un nom changé pendant la fenêtre « visible » est servi dès le Hello suivant, un nom effacé cesse aussitôt d'être servi",
+ "changer de nom **n'ouvre ni ne prolonge** la fenêtre, et un nom changé fenêtre fermée n'est servi qu'une fois la fenêtre ouverte par la personne",
+ "un Hello déjà écrit garde le nom qu'il porte",
+ "Le nom servi est le nom actuel (§8.9.1, bloc PQ1d2c4d)",
+ "`AskName.tla` : `CurrentName`, `WindowNotExtended`, `OpenOnlyByPerson`",
+ "Le nom servi au moment où le Hello s'écrit (bloc PQ1d2c4d) ne change aucun octet du fil",
+ "[tla/AskName.tla](tla/AskName.tla) (bloc PQ1d2c4d), configuration `AskName.cfg`",
+ "`JoinerSeesName` (fenêtre ouverte et nom inchangé, celui qui cherche de nouveau finit par montrer ce nom)",
+ "**Côté de l'appareil qui rejoint (conseil, bloc PQ1d2c4d).**",
+ "Une application peut donc attendre `T_ask` depuis cette lecture avant de proposer de redemander à cet hôte",
+ # Carried from gates/PQ1d2c4c.toml `spec` (superseded): every pin but the rewritten §8.9.1 sentence.
+ "1 Hello (machine str8 ; title str8 ; name str8) | 2 Welcome (n u16 ; total u32)",
+ "et l'hôte **DOIT** répondre la raison de cette cause, et nulle autre",
+ "une personne la refuse : `2 Declined`",
+ "`T_ask` = 120 s depuis sa lecture sans réponse : `6 NoAnswer`",
+ "la fin de la fenêtre « visible », d'elle-même ou fermée par une personne : `6 NoAnswer`",
+ "`Declined` dit qu'une personne a décidé ; `NoAnswer`, que personne n'a décidé",
+ "**NE DOIT PAS** présenter un `NoAnswer` comme un refus, ni déduire la raison de sa propre horloge",
+ "**Mémoire des refus.**", "**la raison qu'il a reçue** (`2 Declined` après un refus, `6 NoAnswer` après `T_ask`)",
+ "avant le compte des demandes en attente (`3 Busy`)", "elle retient au plus 64 appareils, les plus anciens oubliés d'abord",
+ "La fin de la fenêtre n'est **jamais** retenue", "ni la fin d'un flux",
+ "T_ask, fin de fenêtre ──► NoAnswer",
+ "**Hello** (normatif, bloc PQ1d2c4c)", "`name` est **vide** quand elle n'en a choisi aucun",
+ "au plus 769 octets (1 + 3 × 256), un Refused en 2", "montre `name`, ou `machine` quand `name` nettoyé est vide",
+ "**Nettoyage d'un nom**", "Garder les seuls points de code lettres (catégories Unicode `L*`) et chiffres décimaux (`Nd`)",
+ "garder les 40 premiers points de code, puis retirer de nouveau les espaces de la fin",
+ "`reason` est une valeur attribuée du registre §20.7 (`1`, `2`, `3`, `4` ou `6`) ; `0`, `5` (réservé) ou une valeur non attribuée rendent la réponse mal formée",
+ "seulement** pendant la fenêtre « visible » qu'elle a ouverte pour 10 min", "Le nom n'est jamais dans l'annonce mDNS",
+ "[RFC 8882] §3.2.2", "[RFC 6763] §6", "`NoAnswer` ne dit que ce que le temps d'attente disait déjà",
+ "amendent `2.0.0` sur place (bloc PQ1d2c4c, [CHANGES.md](CHANGES.md))",
+ "`lobby_reply_v2` (bloc PQ1d2c4c)", "`verdict` accept (bien formée) ou reject (mal formée)",
+ "[tla/AskReason.tla](tla/AskReason.tla) (bloc PQ1d2c4c), configurations `AskReason.cfg` et `AskReasonEvict.cfg`",
+ "`ReasonIsCause` (la raison d'un Refused est celle de la cause chez l'hôte",
+ "mDNS (`_inkwell._udp`) annonce le PeerID seul", "Un Ask fini sans décision répond `NoAnswer`",
+ "`6` NoAnswer (personne n'a décidé : `T_ask` ou fin de la fenêtre, §8.2.2 ; bloc PQ1d2c4c) ; `5` réservé (ex-TooLarge",
+ "Toute autre valeur, `0` comprise, est refusée au décodage (§8.9.1)",
+ "[RFC 6763]: https://www.rfc-editor.org/rfc/rfc6763", "[RFC 8882]: https://www.rfc-editor.org/rfc/rfc8882.html",
+]
+bad = [f"spec lacks {s!r}" for s in need if s not in spec]
+for s in ("prend `name` à l'ouverture de la fenêtre « visible »", "un nom changé pendant la fenêtre est servi à la suivante",
+          "(machine str8 ; title str8)", "`T_ask` = 120 s depuis sa lecture sans réponse : `2 Declined`",
+          "d'elle-même ou fermée par une personne : `2 Declined`"):
+    if s in spec:
+        bad.append(f"spec still has {s!r}")
+if len(re.findall(re.escape("name str8)"), spec)) < 2:
+    bad.append("Hello with name appears fewer than twice (§8.2 and §8.9.1)")
+changes = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+mine = changes.split("# Bloc PQ1d2c4d :")[-1] if "# Bloc PQ1d2c4d :" in changes else ""
+if "**Aucun octet du fil ne change**" not in mine or "`AskName.tla`" not in mine:
+    bad.append("CHANGES.md lacks the PQ1d2c4d entry (no byte of the wire changes, AskName)")
+if "# Bloc PQ1d2c4c :" not in changes or "`6 NoAnswer`" not in changes or "`/inkwell/lobby/2.0.0` garde son identifiant" not in changes:
+    bad.append("CHANGES.md lacks the PQ1d2c4c entry (Hello name, NoAnswer, amended in place)")
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+for h in ("## AskName (block PQ1d2c4d", "## AskReason (block PQ1d2c4c"):
+    if h not in readme:
+        bad.append(f"tla README has no {h!r} section")
+sys.exit(f"PQ1d2c4d spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The AskName model (README « AskName », spec §8.9.1, §8.9.6), without the verdict cache: exactly the 9 verdict lines
+# listed (each once, no other ✓ or ✗ line), so a selector matching nothing, or a run added or lost, is never a green.
+# Structure: the sound configuration checks N1-N4 and L1 with three names, two openings and two changes of name; the
+# rule operators and the fairness are those of the spec.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/PQ1d2c4d
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^AskName' INKWELL_TLA_WORKERS=4 timeout -k 10 60 ./scripts/heavy.sh ./scripts/tla-check.sh 2>&1 | tee gates/PQ1d2c4d/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, re, sys
+log = pathlib.Path("gates/PQ1d2c4d/tla.log").read_text()
+want = ["✓ AskName: no error (exhaustive, liveness checked)"]
+for m, p in (("NameAtOpening", "CurrentName"), ("RenameRestarts", "WindowNotExtended"), ("RenameOpens", "OpenOnlyByPerson"),
+             ("HelloHidden", "NothingOutsideWindow"), ("JoinerKeepsFirst", "JoinerSeesName"),
+             ("WitnessRenameShown", "NoRenameShown"), ("WitnessClearShown", "NoClearShown"), ("WitnessStaleInFlight", "NoStaleInFlight")):
+    want.append(f"✓ AskName{m}: violation detected ({p})")
+got = [l for l in log.splitlines() if l.startswith(("✓ ", "✗ "))]
+bad = [] if len(want) == 9 else [f"{len(want)} verdicts listed, want 9"]
+bad += [f"missing {w!r}" for w in want if w not in got]
+bad += [f"{got.count(w)} times {w!r}" for w in want if got.count(w) > 1]
+bad += [f"unexpected {l!r}" for l in got if l not in want]
+cfg = pathlib.Path("docs/protocol/tla/AskName.cfg").read_text()
+for name in ("TypeOK", "NothingOutsideWindow", "CurrentName", "WindowNotExtended", "OpenOnlyByPerson", "JoinerSeesName"):
+    if not re.search(rf"^  {name}$", cfg, re.M):
+        bad.append(f"AskName.cfg does not check {name}")
+for line in ('  Names = {"", "A", "B"}', "  W = 2", "  MaxOpens = 2", "  MaxRenames = 2"):
+    if line not in cfg.splitlines():
+        bad.append(f"AskName.cfg lacks {line.strip()!r}")
+model = pathlib.Path("docs/protocol/tla/AskName.tla").read_text()
+for rule in ("RenameServes == TRUE", "RenameKeepsWindow == TRUE", "RenameMayOpen == FALSE", "HelloNeedsWindow == TRUE",
+             "JoinerUpdates == TRUE", "Fairness == WF_vars(JSend) /\\ WF_vars(HostHello) /\\ WF_vars(JRead)"):
+    if rule not in model:
+        bad.append(f"AskName.tla lacks {rule!r}")
+sys.exit(f"PQ1d2c4d tla: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named tests (tests-and-mutants.md §1), race detector, twice, each reported `pass` twice (absent or skipped fails).
+# internal/invite (in-memory lobby, fake clock): T1 TestHelloFollowsRename, T2 TestRenameOpensNothing; ancestors
+#   TestHelloCarriesNameGivenAtOpening, TestHelloOnlyWhileVisible, TestJoinerShowsNameOrMachine,
+#   TestDeclineMemoryOnlyInWindow.
+# internal/app: T3 TestSetVisibleNameThroughSession, T5 TestHeldChangeRefusalIsCoded; ancestors TestAskOutcomeCodes,
+#   TestRequestsRefusedOnceJoinHeld.
+id = "go-named"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys
+heavy = str(pathlib.Path("scripts/heavy.sh").resolve())
+runs = [("./internal/invite", ["TestHelloFollowsRename", "TestRenameOpensNothing", "TestHelloCarriesNameGivenAtOpening",
+                               "TestHelloOnlyWhileVisible", "TestJoinerShowsNameOrMachine", "TestDeclineMemoryOnlyInWindow"]),
+        ("./internal/app", ["TestSetVisibleNameThroughSession", "TestHeldChangeRefusalIsCoded", "TestAskOutcomeCodes",
+                            "TestRequestsRefusedOnceJoinHeld"])]
+bad = []
+for pkg, tests in runs:
+    out = subprocess.run([heavy, "go", "test", "-json", "-race", "-count=2", "-timeout=150s", "-run", "^(" + "|".join(tests) + ")$", pkg],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"{pkg}: go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+    ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+    for t in tests:
+        acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+        if acts != ["pass", "pass"]:
+            bad.append(f"{pkg} {t}: {acts or 'absent'}")
+print("\n".join(bad) or "all named tests pass twice", flush=True)
+sys.exit(1 if bad else 0)
+PY'''
+
+[[criteria]]
+# The chain through the real application: two runtimes over mDNS, race detector (a skip is a failure). T4
+# TestNearbyFollowsRename: the host renames while visible, the joiner's next Nearby row shows the new name, the host's
+# VisibleUntil is unchanged. Ancestors TestNearbyShowsChosenName, TestLanAskAndAnswer.
+id = "app-lan"
+command = '''timeout -k 10 90 python3 -I - <<'PY'
+import json, subprocess, sys
+tests = ["TestNearbyFollowsRename", "TestNearbyShowsChosenName", "TestLanAskAndAnswer"]
+out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-race", "-count=2", "-timeout=80s", "-run", "^(" + "|".join(tests) + ")$",
+                      "./internal/app"], capture_output=True, text=True)
+if out.returncode != 0:
+    sys.exit(f"go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+bad = []
+for t in tests:
+    acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+    if acts != ["pass", "pass"]:
+        bad.append(f"{t}: {acts or 'absent'}")
+sys.exit(f"PQ1d2c4d app-lan: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Go mutants of internal/invite/pq1d2c4d.mutants.toml (format of pq1d2c6.mutants.toml; anchors written by the
+# implementer on the final code, then reviewed by Opus before this gate runs; ids exactly G1-G6), each killed by EVERY
+# test named for it failing in its own `go test -json` events (a build failure or a timeout is no catch). One copy of the
+# repository (root-level ignores only).
+#   G1  Rename changes nothing while visible (the rule before this block; MN1) -> TestHelloFollowsRename, TestNearbyFollowsRename
+#   G2  Rename restarts the window's ten minutes (MN2)                         -> TestHelloFollowsRename
+#   G3  Rename while closed opens the window (MN3)                             -> TestRenameOpensNothing
+#   G4  Rename stores the name uncleaned                                       -> TestHelloFollowsRename
+#   G5  Session.SetVisibleName returns nil without calling Rename              -> TestSetVisibleNameThroughSession
+#   G6  errLeaving uncoded again (errors.New)                                  -> TestHeldChangeRefusalIsCoded
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/PQ1d2c4d
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+A = lambda pkg, *tests, cap=60: (pkg, tests, cap)
+INV = lambda *t: A("./internal/invite", *t)
+want = {
+ "G1": [INV("TestHelloFollowsRename"), A("./internal/app", "TestNearbyFollowsRename", cap=120)],
+ "G2": [INV("TestHelloFollowsRename")],
+ "G3": [INV("TestRenameOpensNothing")],
+ "G4": [INV("TestHelloFollowsRename")],
+ "G5": [A("./internal/app", "TestSetVisibleNameThroughSession", cap=120)],
+ "G6": [A("./internal/app", "TestHeldChangeRefusalIsCoded", cap=120)],
+}
+path = pathlib.Path("internal/invite/pq1d2c4d.mutants.toml")
+cat = tomllib.loads(path.read_text()).get("mutant", []) if path.exists() else []
+bad = [] if sorted(m.get("id", "") for m in cat) == sorted(want) else [f"catalogue ids {sorted(m.get('id') for m in cat)}, want {sorted(want)}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+here = pathlib.Path(".").resolve()
+def ignore(d, names):
+    d = pathlib.Path(d).resolve()
+    if d == here:
+        return {n for n in names if n in (".git", "node_modules", ".task", "bin", "gates")}
+    if d == here / "frontend":
+        return {n for n in names if n != "src"}
+    if d == here / "frontend" / "src":
+        return {n for n in names if n != "i18n"}
+    return {n for n in names if n in (".git", "node_modules")}
+with tempfile.TemporaryDirectory(dir=".task/PQ1d2c4d") as tmp:
+    root = pathlib.Path(tmp).resolve() / "repo"
+    shutil.copytree(".", root, symlinks=True, ignore=ignore)
+    for m in cat:
+        if m.get("id") not in want:
+            continue
+        f = m.get("file", "")
+        src = pathlib.Path(f)
+        if not (f.endswith(".go") and not f.endswith("_test.go") and f.startswith("internal/") and src.is_file()):
+            bad.append(f"{m['id']}: file {f!r} is not an existing non-test .go file of internal/")
+            continue
+        text = src.read_text()
+        if text.count(m.get("anchor", "\0")) != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor', chr(0)))} times in {f}, or no real replacement")
+            continue
+        target = root / f
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        try:
+            for pkg, tests, cap in want[m["id"]]:
+                out = subprocess.run(["timeout", "-k", "5", str(cap), str(heavy), "go", "test", "-json", "-count=1", "-run",
+                                      "^(" + "|".join(tests) + ")$", pkg], cwd=root, capture_output=True, text=True).stdout
+                ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+                for test in tests:
+                    if any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+                        print(f"{m['id']} killed by {test}", flush=True)
+                    elif not any(e.get("Test") == test and e.get("Action") == "run" for e in ev):
+                        bad.append(f"{m['id']}: {test} did not run (the package does not build, or it timed out)")
+                    else:
+                        bad.append(f"{m['id']} survived: {test} did not fail")
+        finally:
+            target.write_text(text)
+sys.exit(f"PQ1d2c4d go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The component tests of the webview, each by exact title, passed once, none failed or skipped, Vitest exit zero:
+#   askJoin.test.ts: J5d (body rewritten: the named refusal), J10v, J12r, J13w; ancestors J2n, J3n, J6v, J7v, J8v;
+#   joinRequests.test.ts: R1e; ancestors ASK-UX5, ASK-UX6 (the new expiry text);
+#   any src/ui test file: S10n; ancestor S9w;
+#   packages/protocol: P1t (ASK_TIMEOUT_MS is T_ask, exported as 120_000); the catalogue tests (src/i18n).
+id = "ts-named"
+command = '''set -eu
+mkdir -p .task/PQ1d2c4d
+rm -f .task/PQ1d2c4d/vitest.json
+cd frontend
+rc=0
+timeout -k 10 60 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/ui src/i18n packages/protocol --reporter=json --outputFile=../.task/PQ1d2c4d/vitest.json || rc=$?
+cd ..
+python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+by_file = {
+ "src/ui/askJoin.test.ts": ["J5d shows the refusal text for ask-declined and the no-answer text for ask-no-answer",
+                            "J10v keeps Send disabled after words-differ until the entry changes",
+                            "J12r keeps the rows after a refusal or no answer and holds the asked row until the host has forgotten it",
+                            "J13w tells when the request stops without an answer",
+                            "J2n shows the sharer's name in each nearby row, the machine when the name is empty",
+                            "J3n names the person in the sent message",
+                            "J6v shows the entry's reading and enables Send only on four read words",
+                            "J7v shows words-differ next to the field and keeps the entry",
+                            "J8v never renders words that the entry did not give"],
+ "src/ui/joinRequests.test.ts": ["R1e leaves no empty row once the last request has its outcome"],
+}
+anywhere_ui = ["S10n gives every change of the chosen name to Go at once", "S9w shows the device's own words while visible, not when hidden"]
+prefix_ui = {"src/ui/joinRequests.test.ts": ["ASK-UX5 ", "ASK-UX6 "]}
+protocol = ["ASK_TIMEOUT_MS is T_ask of §8.2.2"]
+report = pathlib.Path(".task/PQ1d2c4d/vitest.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+rows = [(f["name"], a["title"], a["status"]) for f in r["testResults"] for a in f["assertionResults"]]
+bad = {}
+for file, titles in by_file.items():
+    for n in titles:
+        st = [s for name, t, s in rows if t == n and name.endswith(file)]
+        if st != ["passed"]:
+            bad[n] = st or "absent"
+for n in anywhere_ui:
+    st = [s for name, t, s in rows if t == n and "/src/ui/" in name]
+    if st != ["passed"]:
+        bad[n] = st or "absent"
+for file, prefixes in prefix_ui.items():
+    for p in prefixes:
+        st = [s for name, t, s in rows if t.startswith(p) and name.endswith(file)]
+        if st != ["passed"]:
+            bad[p] = st or "absent"
+for n in protocol:
+    st = [s for name, t, s in rows if t == n and "/packages/protocol/" in name]
+    if st != ["passed"]:
+        bad[n] = st or "absent"
+src = "\n".join(p.read_text() for p in pathlib.Path("frontend/packages/protocol/src").glob("*.ts"))
+if not re.search(r"^export const ASK_TIMEOUT_MS = 120_000;", src, re.M):
+    bad["ASK_TIMEOUT_MS"] = "not exported as 120_000 by @inkwell/protocol"
+failed = [a["fullName"] for f in r["testResults"] for a in f["assertionResults"] if a["status"] != "passed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"PQ1d2c4d ts-named: exit {sys.argv[1]}, titles {bad}, not passed {failed[:20]}")
+PY'''
+
+[[criteria]]
+# The UI mutants D1-D7 are withMutant cases (frontend/src/mutant.ts) of the named Vitest tests, each of which must fail
+# on its mutant (`.rejects.toThrow`), so the named test passing is the kill: D1 the refusal reads error.ask-declined
+# whatever the name (J5d), D2 the rows hidden after a stop and D3 no wait on the asked row (J12r), D4 no deadline line
+# (J13w), D5 Send enabled after words-differ (J10v), all on ui/AskJoin.svelte; D6 an empty list row (R1e,
+# ui/JoinRequests.svelte); D7 the change of name not given to Go (S10n, the file that calls Session.SetVisibleName).
+# PQ1d2c6's U1 stays in J6v (re-anchored on the new `disabled` expression). The report is re-made here and read.
+id = "ts-mutants"
+command = '''set -eu
+mkdir -p .task/PQ1d2c4d
+rm -f .task/PQ1d2c4d/vitest-mutants.json
+cd frontend
+rc=0
+timeout -k 10 40 ../scripts/heavy.sh pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/ui --reporter=json --outputFile=../.task/PQ1d2c4d/vitest-mutants.json || rc=$?
+cd ..
+timeout -k 10 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+bad = []
+srcs = {p: p.read_text() for p in pathlib.Path("frontend/src/ui").glob("*.test.ts")}
+def block(test):
+    for p, s in srcs.items():
+        for b in re.split(r'\n\s*(?:it|test)\("', s)[1:]:
+            if b.split(" ", 1)[0] == test:
+                return b
+    return ""
+for test, file, mid in (("J5d", r"ui/AskJoin\.svelte", "D1"), ("J12r", r"ui/AskJoin\.svelte", "D2"), ("J12r", r"ui/AskJoin\.svelte", "D3"),
+                        ("J13w", r"ui/AskJoin\.svelte", "D4"), ("J10v", r"ui/AskJoin\.svelte", "D5"),
+                        ("R1e", r"ui/JoinRequests\.svelte", "D6"), ("S10n", r"[\w/.]+", "D7"), ("J6v", r"ui/AskJoin\.svelte", "U1")):
+    if not re.search(r'"%s",\s*"%s"' % (file, mid), block(test)):
+        bad.append(f"{test} has no withMutant tagged {mid}")
+for test, n in (("J5d", 2), ("J12r", 2), ("J13w", 1), ("J10v", 1), ("R1e", 1), ("S10n", 1), ("J6v", 1)):
+    if block(test).count(".rejects.toThrow(") < n:
+        bad.append(f"{test} has fewer than {n} .rejects.toThrow(")
+report = pathlib.Path(".task/PQ1d2c4d/vitest-mutants.json")
+r = json.loads(report.read_text()) if report.is_file() else {"testResults": []}
+rows = {a["title"].split(" ", 1)[0]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad += [f"{t} is {rows.get(t, 'absent')}, not passed" for t in ("J5d", "J12r", "J13w", "J10v", "R1e", "S10n", "J6v") if rows.get(t) != "passed"]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"PQ1d2c4d ts-mutants: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The texts decided on 2026-12-10 (tests-and-mutants.md §4), exactly, in both catalogues; the keys of PQ1d2c6's
+# superseded `i18n-strings` that this block does not change, carried; the generated code and types
+# (internal/i18n/codes_gen.go: CodeRestartPending and PQ1d2c6's two codes; frontend/src/i18n/messages.d.ts); « l'appareil
+# joint » gone from both catalogues.
+id = "i18n-strings"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, sys
+expected = {
+"join.verify.differ": ("Ces mots ne correspondent pas à l'appareil qui apparaît sous le nom {$name}. Rien n'a été envoyé. Relisez-les avec {$name} : s'ils sont justes, cet appareil n'est pas le sien.", "These words do not match the device listed as {$name}. Nothing was sent. Read them again with {$name}: if they are right, this device is not theirs."),
+"error.ask-words-differ": ("Ces mots ne correspondent pas à l'appareil trouvé. Rien n'a été envoyé.", "These words do not match the device found. Nothing was sent."),
+"join.ask.declined": ("{$name} n'a pas accepté votre demande. Vérifiez avec {$name}, puis demandez de nouveau dans quelques minutes.", "{$name} did not accept your request. Check with {$name}, then ask again in a few minutes."),
+"join.ask.until": ("Sans réponse, la demande s'arrêtera vers {$time}.", "Without an answer, the request stops at about {$time}."),
+"share.nearby.again": ("Nouvelle demande possible à {$time}", "You can ask again at {$time}"),
+"share.request.expired": ("La demande de {$name} a expiré sans réponse.", "{$name}'s request expired without an answer."),
+"error.restart-pending": ("Un changement de document attend le redémarrage d'Inkwell : rien d'autre ne peut changer d'ici là. Redémarrez ou annulez ce changement, puis recommencez.", "A change of document is waiting for Inkwell to restart: nothing else can change until then. Restart or cancel that change, then try again."),
+# Carried from gates/PQ1d2c6.toml `i18n-strings` (superseded), unchanged.
+"join.verify.title": ("Vérifiez que c'est l'appareil de {$name}", "Check that this is {$name}'s device"),
+"join.verify.help": ("Demandez à {$name} de vous lire les quatre mots affichés sur son écran, sous « Visible à proximité », et tapez-les ici.", "Ask {$name} to read you the four words shown on their screen, under “Visible nearby”, and type them here."),
+"join.verify.label": ("Ses quatre mots", "Their four words"),
+"join.verify.read": ("Lu : {$words}", "Read as: {$words}"),
+"join.verify.send": ("Envoyer la demande", "Send request"),
+"join.verify.cancel": ("Annuler", "Cancel"),
+"join.verify.notAWord": ("« {$word} » n'est pas un des mots d'Inkwell. Vérifiez l'orthographe avec {$name}.", "“{$word}” is not one of the words Inkwell uses. Check the spelling with {$name}."),
+"error.ask-words-illegible": ("Ce ne sont pas quatre mots d'Inkwell. Rien n'a été envoyé.", "These are not four words Inkwell uses. Nothing was sent."),
+"share.visible.words": ("Vos quatre mots", "Your four words"),
+"share.visible.wordsHelp": ("Lisez-les à la personne qui demande à rejoindre.", "Read them to a person who asks to join."),
+}
+bad = []
+for lang, index in (("fr", 0), ("en", 1)):
+    text = pathlib.Path(f"frontend/src/i18n/{lang}.json").read_text()
+    catalog = json.loads(text)
+    for key, values in expected.items():
+        if catalog.get(key) != values[index]:
+            bad.append(f"{lang}.{key}: {catalog.get(key)!r}")
+    if "appareil joint" in text or "device you reached" in text:
+        bad.append(f"{lang}.json still says « l'appareil joint » / « the device you reached »")
+codes = pathlib.Path("internal/i18n/codes_gen.go").read_text()
+for name, code in (("CodeRestartPending", "restart-pending"), ("CodeAskWordsDiffer", "ask-words-differ"), ("CodeAskWordsIllegible", "ask-words-illegible")):
+    if name not in codes or f'"{code}"' not in codes:
+        bad.append(f"internal/i18n/codes_gen.go lacks {name} ({code}): regenerate with scripts/i18n_gen.py")
+types = pathlib.Path("frontend/src/i18n/messages.d.ts").read_text()
+for s in ('"error.restart-pending": undefined;', '"join.ask.declined": { name: string | number };', '"join.ask.until": { time: string | number };',
+          '"share.nearby.again": { time: string | number };', '"share.request.expired": { name: string | number };',
+          '"error.ask-words-differ": undefined;', '"error.ask-words-illegible": undefined;', '"join.verify.differ": { name: string | number };',
+          '"join.verify.notAWord": { name: string | number; word: string | number };', '"join.verify.read": { words: string | number };'):
+    if s not in types:
+        bad.append(f"messages.d.ts lacks {s}")
+sys.exit("catalog mismatch: " + "; ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# Two live instances on the loopback LAN (WebKit through the pinned CI image, as CI runs it), exactly these nine pass:
+#   ASK-2 (strengthened) the refusal names Alice, never « n'a pas répondu »; the rows stay and Alice's row waits;
+#   ASK-7 (rewritten) the words-differ text names the device by its row and blames nobody, Send disabled after it, Alice
+#         shows no request;
+#   ASK-8 (new) Alice renames while visible: Bob's next search shows the new name, Alice's « Visible jusqu'à » unchanged;
+#   UX-VER-1 (fixme removed) the mismatch names the person, no « joint »;
+#   UX-VER-3 (new) at 360 px nothing of the dialog overflows its box and every field stays at least 160 px wide;
+#   ASK-1, ASK-4, ASK-5, ASK-6 (ancestors: with ASK-2 and ASK-7, the set of PQ1d2c6's superseded `e2e`).
+# The source check pins what the strengthened and new tests assert, because a test that no longer asserts would pass.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/PQ1d2c4d
+python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("frontend/e2e/ask.spec.ts").read_text()
+blocks = re.split(r'\n(?=test\()', src)
+by = {b.split('"')[1].split(" ", 1)[0]: b for b in blocks[1:] if b.startswith("test(") and '"' in b}
+bad = [f"{t} is not a test of ask.spec.ts" for t in ("ASK-1", "ASK-2", "ASK-4", "ASK-5", "ASK-6", "ASK-7", "ASK-8") if t not in by]
+a2, a5, a6, a7, a8 = (by.get(t, "") for t in ("ASK-2", "ASK-5", "ASK-6", "ASK-7", "ASK-8"))
+if "Alice n'a pas accepté votre demande" not in a2 or "n'a pas répondu" not in a2 or ".not" not in a2 or "Nouvelle demande possible à" not in a2:
+    bad.append("ASK-2 does not assert the named refusal, the absence of « n'a pas répondu » and the asked row's wait")
+if "Alice n'a pas répondu. Demandez-lui de garder Inkwell ouvert et visible, puis demandez de nouveau." not in a5 or "n'a pas accepté" not in a5 or ".not" not in a5:
+    bad.append("ASK-5 does not assert the exact no-answer text and the absence of « n'a pas accepté »")
+if "own-words" not in a6 or "request-words-" not in a6 or "attach(" not in a6:
+    bad.append("ASK-6 does not read Alice's own words, check Bob's words in the request row and attach the captures")
+if "Ces mots ne correspondent pas à l'appareil qui apparaît sous le nom Alice" not in a7 or "ask-send" not in a7 or "toBeDisabled" not in a7:
+    bad.append("ASK-7 does not assert the new words-differ text and Send disabled after it")
+if "join-requests" not in a7 or ".not" not in a7:
+    bad.append("ASK-7 does not assert (with .not) that Alice shows no request")
+if "Alice Martin" not in a8 or "nearby-visible" not in a8 or "Visible jusqu'à" not in a8:
+    bad.append("ASK-8 does not rename Alice while visible, read the new name in Bob's row and check the window's end")
+ver1 = pathlib.Path("frontend/e2e/ux/UX-VER-1.spec.ts").read_text()
+if "test.fixme(" in ver1 or 'not.toContainText("joint")' not in ver1:
+    bad.append("UX-VER-1 is still fixme, or no longer asserts the absence of « joint »")
+v3 = pathlib.Path("frontend/e2e/ux/UX-VER-3.spec.ts")
+v3s = v3.read_text() if v3.is_file() else ""
+if "360" not in v3s or "scrollWidth" not in v3s or "160" not in v3s or "ask-entry" not in v3s:
+    bad.append("UX-VER-3 does not check, at 360 px, the dialog's overflow and the fields' width in the verify step")
+sys.exit(f"PQ1d2c4d e2e source: {bad}" if bad else 0)
+PY
+timeout -k 10 360 mise run e2e:webkit -- --grep 'ASK-[1245678] |UX-VER-[13] ' --grep-invert 'UX-ASK-' --retries=0 --reporter=line > .task/PQ1d2c4d/e2e.log 2>&1 || { tail -80 .task/PQ1d2c4d/e2e.log; exit 1; }
+grep -Eq '(^|[^0-9])9 passed' .task/PQ1d2c4d/e2e.log || { tail -30 .task/PQ1d2c4d/e2e.log; echo "not exactly 9 passed"; exit 1; }
+! grep -Eq '[0-9]+ (failed|skipped|flaky)' .task/PQ1d2c4d/e2e.log'''
+
+[[criteria]]
+# No regression in what the block touches and its consumers, on the final tree: the whole protocol module (rule G-2: the
+# spec changed), then the application packages that serve or show the name, code the refusal, or render the codes:
+# internal/invite, internal/app, internal/i18n, cmd/inkwell, under the race detector.
+id = "regression"
+command = '''cd protocol && timeout -k 10 90 ../scripts/heavy.sh go test -count=1 -timeout=80s ./... && cd .. && timeout -k 10 360 ./scripts/heavy.sh go test -race -count=1 -timeout=350s ./internal/invite/... ./internal/app/... ./internal/i18n/... ./cmd/inkwell/...'''

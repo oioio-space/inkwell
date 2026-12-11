@@ -916,3 +916,15 @@ savoir. Changent ce que fait l'appareil qui rejoint avant d'écrire un Ask, et u
 | Un hôte dont les mots correspondent pouvait servir une liste qui lie son identité à une autre clé : le projet gardé n'était pas celui de l'appareil vérifié | étape 8 du §8.9.3 (Ask seulement) : l'hôte est admin de la liste reçue et `liée(liste, hôte)` est la clé dont les mots ont été vérifiés | §8.9.3 |
 | Le résiduel des quatre mots n'était chiffré pour aucun sens | 44 bits, 2^44 évaluations d'Argon2id contre un appareil visé, au moins une dizaine d'années-GPU H100 (borne du débit mémoire, estimation) ; une chaîne de session avec engagement (ZRTP, Bluetooth, Matrix) écartée : mots stables par appareil (W104) | §8.9.6 |
 | Preuves | modèle `AskMutual.tla` (`AskMutual`, `AskMutualHonest` ; mutants MA1-MA10, quatre témoins) ; vecteurs `fingerprint_entry`, `lobby_ask_check`, `lobby_welcome_v2` (étape 8), en brouillon jusqu'au code (`docs/plans/drafts/pq1d2c6/vectors.md`) | §8.9.8, §8.9.9, `tla/AskMutual.tla` |
+
+# Bloc PQ1d2c4d : le Hello sert le nom actuel (2026-12-10, proposé)
+
+Constat UX-ASK-7 du parcours du 2026-12-09 (`docs/ux/walkthrough-2026-12-09-pq1d2c4c-lobby.md`). Plan :
+[2026-12-10-pq1d2c4d-ask-ux.md](../plans/2026-12-10-pq1d2c4d-ask-ux.md). **Aucun octet du fil ne change** :
+`/inkwell/lobby/2.0.0` garde son identifiant ; change le moment où l'hôte prend le `name` qu'il sert.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un nom choisi pendant la fenêtre « visible » n'était servi qu'à la fenêtre suivante : celui qui cherchait lisait encore le nom de la machine ; et un nom effacé pendant la fenêtre restait servi jusqu'à sa fin (10 min) | l'hôte sert dans chaque Hello le nom choisi au moment où il l'écrit ; changer de nom n'ouvre ni ne prolonge la fenêtre ; un nom changé fenêtre fermée n'est servi qu'à son ouverture | §8.9.1, §8.9.6, §8.9.7 |
+| Après un refus ou une absence de réponse, redemander aussitôt recevait la raison retenue par la mémoire des refus, que l'appareil qui rejoint ne distingue pas d'une réponse nouvelle | conseil côté de l'appareil qui rejoint : attendre `T_ask` depuis la lecture avant de redemander à cet hôte, et en dire l'heure | §8.2.2 |
+| Preuves | modèle `AskName.tla` (`AskName` ; N1-N4, L1 ; mutants MN1-MN5 ; trois témoins) | §8.9.9, `tla/AskName.tla` |

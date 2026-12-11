@@ -378,3 +378,10 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   l'expéditeur par l'échange `arrive`/`welcome` existant. Règle retenue : qui voit une perte redémarre sa propre
   session ; nouveau modèle, nouvelle porte `gates/NI2br.toml`, revue avant le gel.
 - **2026-12-10, 18:55 — Trois erratums de la porte figée PQ1d2c6 acceptés.** L'utilisatrice accepte de corriger trois erreurs de la porte relevées à l'implémentation et rejouées : le mot « cut » (absent de la liste) devient « cute » dans le cas `ac-one-word`, l'ordre du type i18n suit le générateur (`{ name; word }`), le filtre e2e exclut `UX-ASK-` ; aucun critère ni seuil assoupli. Détail : `gates/PQ1d2c6/REVIEW.md`, « Errata ».
+- **2026-12-11, 18:55 — PQ1d2c4d remplace trois critères de portes figées.** L'utilisatrice accepte que la porte
+  `gates/PQ1d2c4d.toml` remplace `spec` de `gates/PQ1d2c4c.toml` (le nom « pris à l'ouverture » de la fenêtre visible :
+  désormais chaque Hello porte le nom choisi au moment où il est écrit, UX-ASK-7) et `i18n-strings` et `e2e` de
+  `gates/PQ1d2c6.toml` (le texte « l'appareil joint » devient « Ces mots ne correspondent pas à l'appareil qui apparaît
+  sous le nom {name}… », UX-VER-1). La nouvelle porte reprend toutes leurs autres vérifications ; les portes figées ne
+  sont pas modifiées (précédent : NI2bw sur NI2br). Relecture croisée gratuite : « merge as is »
+  (`gates/PQ1d2c4d/REVIEW.md`).

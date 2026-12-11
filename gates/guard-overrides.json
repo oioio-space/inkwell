@@ -3484,6 +3484,11 @@
       "id": "fbaff246f50a62549547931a299af7cf7068ea267a893c8270d2a72ce08830c0",
       "reason": "frontend/e2e/ux/UX-VER-1.spec.ts: new walkthrough defect test (2026-12-10), fixme because the message it checks (join.verify.differ) is pinned by the frozen gate PQ1d2c6; block PQ1d2c4d supersedes that text and turns the test on (docs/ux/walkthrough-2026-12-10-pq1d2c6-words.md)",
       "decision": "docs/plans/2026-12-09-pq1d2c6-mutual-words.md"
+    },
+    {
+      "id": "3ca1a7e587b738ea73368fc7220cfd8b805c77f43cd769a1b7e8fec9bc988b16",
+      "reason": "Block PQ1d2c4d: tla-check.sh adds the AskName model (one sound configuration, spec §8.9.1 and §8.9.6) and its five mutants and three witnesses, in shard 6/6; every earlier model and mutant run is unchanged.",
+      "decision": "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md"
     }
   ]
 }

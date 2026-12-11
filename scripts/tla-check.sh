@@ -3,7 +3,7 @@
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
 # ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode,
-# LinkEligibility, AskReason, AskMutual).
+# LinkEligibility, AskReason, AskMutual, AskName).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -108,7 +108,7 @@ shard_of() {
     InboundLifecycle*|SP1*|BridgeOutbox*) printf '3/6' ;;
     AdmissionHold*|DirectUpgrade*|HP1c[!S]*) printf '4/6' ;;
     HP1cSupersede*|PU1d*|LinkProbe*|PeerUpAck*|HP1r*) printf '5/6' ;;
-    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*) printf '6/6' ;;
+    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*) printf '6/6' ;;
     *) die "no shard assigned to '$1'" ;;
   esac
 }
@@ -797,6 +797,24 @@ WitnessImpostor NoImpostorReached
 WitnessRetryForger NoRetryOnForger
 WitnessStep8 NoStep8Stop
 WitnessTypo NoTypoStop
+MUTANTS
+
+# AskName (README "AskName", block PQ1d2c4d, spec §8.9.1, §8.9.6, §18): every Hello carries the name chosen when the host
+# writes it; a change of name neither opens nor extends the window; nothing is served outside the window; a joiner that
+# searches again shows the name in force. AskName checks N1-N4 and L1.
+run AskName AskName.cfg AskName sound
+# AskName mutants (MN1-MN5) and witnesses: each caught by the property its README row names.
+while read -r m prop; do
+  run "AskName$m" "mutants/AskName$m.cfg" mutants/AskNameMutants mutant "$prop"
+done <<'MUTANTS'
+NameAtOpening CurrentName
+RenameRestarts WindowNotExtended
+RenameOpens OpenOnlyByPerson
+HelloHidden NothingOutsideWindow
+JoinerKeepsFirst JoinerSeesName
+WitnessRenameShown NoRenameShown
+WitnessClearShown NoClearShown
+WitnessStaleInFlight NoStaleInFlight
 MUTANTS
 
 # AdmissionHold mutants and witnesses (README "AdmissionHold", block E2E3b): each caught by the property named.

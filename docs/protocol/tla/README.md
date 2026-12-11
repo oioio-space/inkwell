@@ -2182,6 +2182,64 @@ first, which only adds behaviours); the values of `T_ask` (120 s), of the memory
 `lobby_decide` cases and Go tests (`docs/plans/drafts/pq1d2c4c/`) fix them; the joiner's text for each reason (the
 webview's catalogs, Vitest and the walkthrough).
 
+## AskName (block PQ1d2c4d, spec §8.9.1 Hello, §8.9.6 Confidentialité, §18: every Hello carries the name chosen when it is written)
+
+Model: [AskName.tla](AskName.tla); plan [2026-12-10-pq1d2c4d-ask-ux.md](../../plans/2026-12-10-pq1d2c4d-ask-ux.md);
+drafts `docs/plans/drafts/pq1d2c4d/`. Until this block the host took the name when the window « visible » opened and
+served it to the window's end (UX-ASK-7: a name chosen while visible reached nobody before the next window, and a name
+cleared while visible stayed on the LAN for up to 10 min). Now every Hello carries the name chosen when the host writes
+it, a change of name neither opens nor extends the window, and nothing is served outside it. A module of its own, not
+`AskReason.tla`: the name is independent of the reason and of the decline memory, and needs what `AskReason` lacks
+(the window's length in ticks, the person's changes of name, the joiner's row). `AskReason`'s Hello carries no name.
+
+- **The person and time.** `Open` (at most `MaxOpens`): the host takes the name chosen now. `Close` (the person) and
+  `Expire` (its `W` ticks are over, `Tick`) end the window and clear the host's name. `Rename(n)` (at most
+  `MaxRenames`): while open, the host serves `n` from the next Hello and the window's end does not move; while closed,
+  nothing changes on the host. None of these is fair: the window may stay open as long as a behaviour needs.
+- **The joiner `j`.** It searches again and again (`JSend`, one Hello per search, as `Session.Nearby`); the host
+  writes Hello with the name it holds while visible, else resets the stream (`HostHello`); `j`'s row shows the name of
+  the last Hello read, no row after a reset (`JRead`). Weakly fair.
+- **Ghosts.** `epoch` counts changes of name and stamps each Hello; `openE` is the epoch at the window's opening (a
+  Hello of a later epoch follows a change made while open); `opened` says the window open now was opened by `Open`;
+  `elapsed` counts ticks since then; `leak` and `stale` record a Hello written while closed, or with a name other than
+  the one chosen at that moment. A Hello written before a change and read after it is not stale: `CurrentName` judges
+  the name when the Hello is written (§8.9.1: « un Hello déjà écrit garde le nom qu'il porte »).
+
+Rule operators (overridden by the mutants): `RenameServes`, `RenameKeepsWindow`, `RenameMayOpen`, `HelloNeedsWindow`,
+`JoinerUpdates`.
+
+| Property | Meaning |
+|---|---|
+| `NothingOutsideWindow` (N1, §8.2, §8.9.1, §8.9.6, §18) | no Hello, so no name, is written while the window is closed |
+| `CurrentName` (N2, §8.9.1) | every Hello carries the name chosen when it is written: a new name from the next Hello, a cleared name no longer |
+| `WindowNotExtended` (N3, §8.9.1) | a change of name never moves the window's end: it ends `W` ticks after the person opened it |
+| `OpenOnlyByPerson` (N4, §8.9.6, §18: « la fenêtre qu'elle a ouverte ») | the window is open only because the person opened it |
+| `JoinerSeesName` (L1, §8.9.1, UX-ASK-7) | while the window stays open and the name stays the same, a joiner that searches again ends up showing that name |
+
+`TypeOK` is checked in the sound run.
+
+| Configuration | Run | What it covers | Result (TLC 1.8.0, 4 workers, 2026-12-10, `heavy.sh`) |
+|---|---|---|---|
+| `AskName.cfg` | `AskName` | three names (none, A, B), `W` 2, two openings, two changes of name, the joiner searching; N1-N4, L1 | **exhaustive, no error**: 5,400 states, 1,728 distinct, depth 15, liveness included, 1 s |
+
+| Mutant (mutants/AskNameMutants.tla) | Config | Anchor (config line) | Broken rule | Caught by (trace length) |
+|---|---|---|---|---|
+| `AskNameNameAtOpening` (MN1, the rule of PQ1d2c4c) | AskName | `RenameServes <- Off` | §8.9.1: the name taken when the window opens, served to its end | `CurrentName` (5) |
+| `AskNameRenameRestarts` (MN2) | AskName | `RenameKeepsWindow <- Off` | §8.9.1: the new name given by reopening the window (`SetVisible(true, name)` restarts its ten minutes) | `WindowNotExtended` (4) |
+| `AskNameRenameOpens` (MN3) | AskName | `RenameMayOpen <- On` | §8.9.6: the same pitfall while closed: a change of name opens a window nobody opened | `OpenOnlyByPerson` (2) |
+| `AskNameHelloHidden` (MN4, as `AskReasonHelloHidden`) | AskName | `HelloNeedsWindow <- Off` | §8.9.1, §18: Hello, with the name, answered outside the window | `NothingOutsideWindow` (3) |
+| `AskNameJoinerKeepsFirst` (MN5) | AskName | `JoinerUpdates <- Off` | §8.9.1: the joiner's row keeps the first name it read | `JoinerSeesName` (12, a lasso) |
+| `AskNameWitnessRenameShown` (witness) | AskName | — | `NoRenameShown`: a name chosen while visible reaches the joiner's row in the same window | violated, 6 |
+| `AskNameWitnessClearShown` (witness) | AskName | — | `NoClearShown`: a name cleared while visible, the joiner's next search shows the machine | violated, 6 |
+| `AskNameWitnessStaleInFlight` (witness) | AskName | — | `NoStaleInFlight`: a Hello written before a change of name is read after it (allowed) | violated, 5 |
+
+Nine runs (`INKWELL_TLA_ONLY='^AskName'`): 1 sound, 5 mutants, 3 witnesses, TLA shard 6/6. Abstracted, with the
+reason: the window's ten minutes and the clock (`W` ticks; the gate's Go tests fix the values with the fake clock);
+the cleaning of a name (§8.9.1, vectors `lobby_reply_v2` and `TestCleanNameRule`); the Ask, the reason and the decline
+memory (`AskReason`); the person's words (`AskMutual`); the path from the application's name field to the host (one
+atomic step here; the webview gives every change to Go, `S10n` in the drafts). Liveness is checked with no fairness on
+time, so behaviours where the window stays open exist; its end is the safety properties' business.
+
 ## AskMutual (block PQ1d2c6, spec §8.9.6 AV-1 to AV-4 and §8.9.3 step 8: the joiner of an Ask verifies the host before it sends anything)
 
 Model: [AskMutual.tla](AskMutual.tla); plan [2026-12-09-pq1d2c6-mutual-words.md](../../plans/2026-12-09-pq1d2c6-mutual-words.md);
