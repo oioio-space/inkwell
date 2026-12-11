@@ -1,0 +1,216 @@
+# Frozen acceptance for COH1a3 (one atomic write: one owner for « publish a file so that a crash leaves the old content
+# or the new one »), written before implementation. Plan: docs/plans/2026-12-04-coh1a-core-owners.md, §1 row « Atomic
+# write », §2 row a3, §3 « a3 one atomic write », D6. Standard tier (plan §3: M ≈ 250 lines, Go only, no peer bytes).
+# Owner after the slice: internal/store `Write(r *os.Root, name string, src io.Reader, o WriteOptions) error` with
+# `WriteOptions{Perm, NoReplace, NoSync, Check}`; `WriteAtomic` and `WriteAtomicFrom` are wrappers that call it. The
+# recipe (D6, google/renameio): temporary file (O_EXCL) + file fsync + rename (or link(2) when NoReplace, which refuses
+# an existing target atomically) + directory fsync; File.Sync is F_FULLFSYNC on macOS; Windows is not a target.
+# NoSync only for rebuildable data (project snapshot objects). The five copies of plan §1 go through it:
+#   1. internal/identity/device.go: `install` (temp + Sync + Link) and `syncDir`, verbatim store.SyncDir → Write with
+#      NoReplace (the key is published by link(2), never replaced);
+#   2. internal/app/preview.go: `writeFileAtomic` (os.CreateTemp + os.Rename, no fsync at all) → the PDF export opens
+#      `os.OpenRoot(dir)` and calls Write: the exported PDF becomes durable (file and directory synced);
+#   3. internal/project/snapshot.go: `writeSnapshotObject` (os.CreateTemp + os.Rename) → Write with NoSync;
+#   4. internal/sidecar/store.go: `extract` (os.CreateTemp + os.Rename) → Write with Check (size and pinned SHA-256);
+#      the launch re-check (SHA-256 before every start, ADR 0024) is unchanged;
+#   5. internal/sidecar/fetch/fetch.go: the download (:225/:251) and `extract` (:262/:333) → Write with Check.
+# Kept apart (plan §3): internal/blob (a two-file commit, its own fsyncs), directory renames (app/persist.go,
+# app/takeover.go, installJoin, typst/packages.go), store/kv.go's quarantine move, project/safe.go linkThenUnlink (a
+# move, not a write) and the snapshot's os.Link of an object into a checkout.
+# Go packages (rule G-3, block CA1b; revised 2026-12-11 on main 1cb317a+): both Go criteria derive them from the diff
+# with scripts/gate_pkgs.py. `go-race` runs -race over the owners of changed files (--owners: store, identity, app,
+# project, sidecar, sidecar/fetch on the planned diff); `go-test` runs without -race over every package the diff can
+# affect: the owners, their reverse closure, the guard packages and the readers of a changed non-Go file (testlogs
+# recorded in this worktree on 2026-12-11; a missing testlog selects every package, which fails the cap, never passes
+# short). The 2026-12-04 draft listed nine packages by hand and missed ten consumers, among them invite, trust, typst,
+# bridge and internal/transport/p2p (which imports identity).
+# Red on main for the right reason: `map` (no Write/WriteOptions; the five copies above present), `go-race` (the four
+# named tests are absent), `go-mutants` (the catalogue internal/store/coh1a3.mutants.toml does not exist yet: it is
+# written with the code, its ids, files and killing tests are fixed here) and `go-test` (no Go file changed yet, so
+# internal/transport/p2p is not derived). Every other criterion is green on the unchanged tree.
+# No nested gate. No netsim: the slice touches neither arrival, invitation nor sync. No vitest or fe:check: the
+# webview does not change (a webview file in the diff is out of scope). The PDF export is reachable from the UI
+# (« Exporter en PDF »), and the sidecar extraction runs at every instance's first compile, so the e2e specs of plan §2
+# row a3 run on Chromium and WebKit: preview.spec.ts, save.spec.ts, shell.spec.ts, except PRV-108 (--grep-invert).
+# Why PRV-108 is left out: it is flaky before any export runs (it times out waiting for both people's claims and
+#   heads to match), class A of block E2E3 (PROGRESS.md « E2E3 »: the guest stays « Vérification… »), which owns it;
+#   reproduced 1 failure in 3 on Chromium alone (heavy.sh --exclusive) on the unchanged tree, 2026-12-04.
+#   The export path is still proven by preview.spec.ts PRV-102 (« Exporter en PDF » writes a valid PDF with its
+#   pdf.attach files) and PRV-103 (an export of a document with errors is refused), and by the Go test
+#   TestExportPDFIsDurable (criterion go-race; mutant W4).
+# Measured on the unchanged worktree (2026-12-11, main 475d3dc, at rest, after the push of main): lint 7 s, pregate
+#   20 s, map 0 s, e2e:build 6 s, e2e 91 s (31 passed), e2e-webkit 145 s (29 passed, 2 skipped). The Go criteria on
+#   the planned diff's derived sets: -race over the six owners 389 s; plain over the 19 root packages 141 s; protocol's
+#   root 16 s; all 19 under -race took 634 s with internal/transport/p2p past Go's 10 min default, hence the split.
+#   go-mutants: five single-test overlay runs (MUT2: six took 38 s in PQ1d2c4d), each capped at 60 s.
+# Caps (rule G-1): lint 60 + pregate 90 + map 20 + go-race (120 + 780) + go-test (290 + 60) + go-mutants 330
+#   + e2e (240 + 300) + e2e-webkit 400 = 2690 s <= 2700 s; every cap is at least twice its measure; heavy.sh's
+#   --timeout starts once the slot is held (CA1a).
+# A measure past half its cap re-splits the block, and a cap is never raised.
+raw_results = ["gates/COH1a3/*", "docs/plans/2026-12-04-coh1a-core-owners.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 60 mise run lint'''
+
+[[criteria]]
+# The cheap checks (lock, pins, env, CLAUDE.md, mutants catalogue, inventory, arch, deadcode, shell, yaml, actions).
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The coherence map (plan §1 row « Atomic write »), as checked text. The owner: internal/store exports Write over an
+# *os.Root with WriteOptions{Perm, NoReplace, NoSync, Check}, and WriteAtomic / WriteAtomicFrom call it. The five
+# copies are gone: identity/device.go has no syncDir, install, Link( or Sync() of its own; app/preview.go has no
+# writeFileAtomic, os.CreateTemp or os.Rename, opens os.OpenRoot and calls store.Write; project/snapshot.go,
+# sidecar/store.go and sidecar/fetch/fetch.go have no os.CreateTemp or os.Rename and call store.Write. Nowhere in the
+# non-test Go of internal/, cmd/ and protocol/ is os.CreateTemp used, nor is a file synced (`.Sync()`) outside
+# internal/store and internal/blob (kept, plan §3); the `NoSync:` key (any value) appears only in internal/project/snapshot.go; internal/store publishes a NoReplace
+# write with `.Link(` (link(2); a stat-then-rename emulation races).
+id = "map"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+def read(rel):
+    p = pathlib.Path(rel)
+    return p.read_text() if p.is_file() else ""
+store = "".join(read(p.as_posix()) for p in sorted(pathlib.Path("internal/store").glob("*.go")) if not p.name.endswith("_test.go"))
+if not re.search(r"func\s+Write\(\s*(\w+\s+)?\*os\.Root\s*,\s*(\w+\s+)?string\s*,\s*(\w+\s+)?io\.Reader\s*,\s*(\w+\s+)?WriteOptions\s*\)\s+error", store):
+    bad.append("internal/store: no func Write(r *os.Root, name string, src io.Reader, o WriteOptions) error")
+m = re.search(r"type\s+WriteOptions\s+struct\s*\{(.*?)\n\}", store, re.S)
+fields = {f for names in re.findall(r"^\s*(\w+(?:\s*,\s*\w+)*)\s+\S", m.group(1), re.M) for f in re.split(r"\s*,\s*", names)} if m else set()
+for f in ("Perm", "NoReplace", "NoSync", "Check"):
+    if f not in fields:
+        bad.append(f"internal/store: WriteOptions lacks {f}")
+for w in ("WriteAtomic", "WriteAtomicFrom"):
+    body = re.search(r"\nfunc\s+" + w + r"\(.*?\n\}", store, re.S)
+    if not body or not re.search(r"\breturn\s+Write\(", body.group(0)):
+        bad.append(f"internal/store: {w} is not a wrapper of Write")
+copies = {
+    "internal/identity/device.go": [r"func\s+syncDir\b", r"func\s+install\b", r"\.Link\(", r"\.Sync\(\)"],
+    "internal/app/preview.go": [r"func\s+writeFileAtomic\b", r"os\.CreateTemp\(", r"os\.Rename\("],
+    "internal/project/snapshot.go": [r"os\.CreateTemp\(", r"os\.Rename\("],
+    "internal/sidecar/store.go": [r"os\.CreateTemp\(", r"os\.Rename\("],
+    "internal/sidecar/fetch/fetch.go": [r"os\.CreateTemp\(", r"os\.Rename\("],
+}
+for rel, pats in copies.items():
+    text = read(rel)
+    for n, line in enumerate(text.splitlines(), 1):
+        for pat in pats:
+            if re.search(pat, line):
+                bad.append(f"{rel}:{n}: second atomic write ({line.strip()[:60]})")
+    if not re.search(r"\bstore\.Write(Atomic(From)?)?\(", text):
+        bad.append(f"{rel}: does not write through store.Write")
+if not re.search(r"\.Link\(", store):
+    bad.append("internal/store: NoReplace does not publish by link(2) (a stat then rename races)")
+if not re.search(r"os\.OpenRoot\(", read("internal/app/preview.go")):
+    bad.append("internal/app/preview.go: the PDF export does not open os.OpenRoot(dir)")
+for top in ("internal", "cmd", "protocol"):
+    for p in sorted(pathlib.Path(top).rglob("*.go")):
+        if p.name.endswith("_test.go"):
+            continue
+        rel, text = p.as_posix(), p.read_text()
+        if "os.CreateTemp(" in text:
+            bad.append(f"{rel}: os.CreateTemp outside the owner")
+        if re.search(r"\.Sync\(\)", text) and not rel.startswith(("internal/store/", "internal/blob/")):
+            bad.append(f"{rel}: syncs a file outside the owner")
+        if re.search(r"\bNoSync\s*:", text) and rel != "internal/project/snapshot.go":
+            bad.append(f"{rel}: NoSync outside rebuildable data")
+sys.exit(f"COH1a3 map: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Go, with the race detector, over the packages whose own files change (scripts/gate_pkgs.py --owners, rule G-3: store,
+# identity, app, project, sidecar, sidecar/fetch on the planned diff): the named tests pass and no test fails.
+# TestWriteNoReplaceKeepsTheExistingFile: a NoReplace write onto an existing name fails with fs.ErrExist and the old
+# content is intact, byte for byte, and no temporary file is left. TestWriteSyncsFileThenDirectory: through the test
+# syncer, a Write syncs the temporary file before it is published and the directory after, in that order; NoSync syncs
+# neither. TestWriteCheckFailurePublishesNothing: when Check rejects the written content (the sidecar's size or pinned
+# SHA-256), Write returns its error, the target name is untouched (absent, or its old content) and no temporary file is
+# left. TestExportPDFIsDurable: « Exporter en PDF » writes the PDF and, through the same test syncer, both the file
+# and its directory are synced (today: neither). The six owners must all be listed (an empty or short list is a
+# derivation fault, not a pass). Go's own `-timeout=25m` only lifts its 10 min per-binary default; the cap is
+# heavy.sh's (rule G-1), which starts once the slot is held (CA1a).
+id = "go-race"
+command = '''set -eu
+mkdir -p .task/coh1a3
+timeout -k 10 120 go build ./...
+python3 -I scripts/gate_pkgs.py --owners --module . > .task/coh1a3/owners.txt
+for p in ./internal/store ./internal/identity ./internal/app ./internal/project ./internal/sidecar ./internal/sidecar/fetch; do
+  grep -qx "$p" .task/coh1a3/owners.txt || { echo "COH1a3 go-race: $p not derived"; exit 1; }
+done
+rc=0
+xargs -r -a .task/coh1a3/owners.txt ./scripts/heavy.sh --timeout -k 10 780 go test -race -json -count=1 -timeout=25m > .task/coh1a3/go-race.json || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = {"internal/store": ["TestWriteNoReplaceKeepsTheExistingFile", "TestWriteSyncsFileThenDirectory",
+                           "TestWriteCheckFailurePublishesNothing"],
+        "internal/app": ["TestExportPDFIsDurable"]}
+ev = [json.loads(l) for l in pathlib.Path(".task/coh1a3/go-race.json").read_text().splitlines() if l.startswith("{")]
+done = {(e.get("Package", "").split("/inkwell/")[-1], e.get("Test")): e["Action"] for e in ev if e.get("Test") and e.get("Action") in ("pass", "fail", "skip")}
+bad = [f"{p}.{t}: {done.get((p, t), 'absent')}" for p, ts in need.items() for t in ts if done.get((p, t)) != "pass"]
+failed = sorted({f"{p}.{t}" for (p, t), a in done.items() if a == "fail"})
+pkgfail = sorted({e.get("Package") for e in ev if not e.get("Test") and e.get("Action") == "fail"})
+if bad or failed or pkgfail or sys.argv[1] != "0":
+    sys.exit(f"COH1a3 go-race: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}, packages {pkgfail}")
+PY'''
+
+[[criteria]]
+# Go without the race detector over every package the diff can affect (scripts/gate_pkgs.py: the owners, their reverse
+# closure, the guard packages, and the packages whose recorded testlog read a changed non-Go file), in both modules:
+# 19 root packages and protocol's root on the planned diff (identity's importers include internal/transport/p2p, whose
+# -race suite alone passes Go's 10 min default; its contract, not this slice's concurrency, is what it checks here).
+id = "go-test"
+command = '''set -eu
+mkdir -p .task/coh1a3
+python3 -I scripts/gate_pkgs.py --module . > .task/coh1a3/pkgs.txt
+grep -qx ./internal/transport/p2p .task/coh1a3/pkgs.txt || { echo "COH1a3 go-test: identity's importers not derived"; exit 1; }
+xargs -r -a .task/coh1a3/pkgs.txt ./scripts/heavy.sh --timeout -k 10 290 go test -count=1 -timeout=20m
+cd protocol && python3 -I ../scripts/gate_pkgs.py --module protocol | xargs -r ../scripts/heavy.sh --timeout -k 10 60 go test -count=1'''
+
+[[criteria]]
+# Go mutants from internal/store/coh1a3.mutants.toml (format of internal/project/ed1.mutants.toml: id, rule, file,
+# anchor, replacement), written with the code; ids, files and killing tests are fixed here. W1 Write without the
+# temporary file's fsync; W2 Write without the directory fsync; W3 NoReplace publishes by rename (replacing the
+# target) instead of link(2); W4 the PDF export writes with NoSync; W5 Write ignores the Check error (or checks after
+# publishing). Run by scripts/go_mutants.py (block MUT2: Go's
+# build overlay, the tree is never written): each anchor found exactly once with a real replacement, and a mutant is
+# killed only by its named test failing in its own `go test -json` events (a build failure or a timeout is no catch).
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 330 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+files = {"W1": "internal/store/atomic.go", "W2": "internal/store/atomic.go", "W3": "internal/store/atomic.go",
+         "W4": "internal/app/preview.go", "W5": "internal/store/atomic.go"}
+want = {"W1": [{"pkg": "./internal/store", "tests": ["TestWriteSyncsFileThenDirectory"], "cap": 60}],
+        "W2": [{"pkg": "./internal/store", "tests": ["TestWriteSyncsFileThenDirectory"], "cap": 60}],
+        "W3": [{"pkg": "./internal/store", "tests": ["TestWriteNoReplaceKeepsTheExistingFile"], "cap": 60}],
+        "W4": [{"pkg": "./internal/app", "tests": ["TestExportPDFIsDurable"], "cap": 60}],
+        "W5": [{"pkg": "./internal/store", "tests": ["TestWriteCheckFailurePublishesNothing"], "cap": 60}]}
+catp = pathlib.Path("internal/store/coh1a3.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [f"{m.get('id')}: file {m.get('file')}, expected {files.get(m.get('id'))}" for m in cat
+       if m.get("file") != files.get(m.get("id"))]
+bad += go_mutants.run(catp, want)
+sys.exit(f"COH1a3 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Chromium, retries 0: the specs of plan §2 row a3 (export PDF, first start and compile through the extracted sidecar).
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/coh1a3
+./scripts/heavy.sh --timeout -k 10 240 mise run e2e:build
+(cd frontend && INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 300 ./node_modules/.bin/playwright test preview.spec.ts save.spec.ts shell.spec.ts --grep-invert "PRV-108" --retries=0 --reporter=line) > .task/coh1a3/e2e.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# WebKit in its official container (e2e:webkit), retries 0: the same specs.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p .task/coh1a3
+./scripts/heavy.sh --exclusive --timeout -k 10 400 mise run e2e:webkit -- preview.spec.ts save.spec.ts shell.spec.ts --grep-invert "PRV-108" --retries=0 --reporter=line > .task/coh1a3/e2e-webkit.log 2>&1'''
+exclusive = true
