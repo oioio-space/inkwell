@@ -3489,6 +3489,11 @@
       "id": "3ca1a7e587b738ea73368fc7220cfd8b805c77f43cd769a1b7e8fec9bc988b16",
       "reason": "Block PQ1d2c4d: tla-check.sh adds the AskName model (one sound configuration, spec §8.9.1 and §8.9.6) and its five mutants and three witnesses, in shard 6/6; every earlier model and mutant run is unchanged.",
       "decision": "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md"
+    },
+    {
+      "id": "5170348958825a436b7e72558604b1f07e7d5d23ac7ceefe93fdcdfb8531bb42",
+      "reason": "Block PQ1d2c4d (follow-up of CI3n): tla_shards_test.py found shard 6 by its last model name (AskMutual*), which broke when AskName joined shard 6; it now finds the unique printf '6/6' and asserts it is unique. Same two checks: a shard move keeps the verdict key, a runner change changes it.",
+      "decision": "docs/plans/2026-12-10-pq1d2c4d-ask-ux.md"
     }
   ]
 }

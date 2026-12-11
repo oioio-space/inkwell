@@ -64,7 +64,9 @@ class TlaVerdictKeyTest(unittest.TestCase):
         source = self.SCRIPT.read_text()
         base = self.runner_sha(source)
         self.assertRegex(base, r"^[0-9a-f]{64}$")
-        moved = source.replace("AskMutual*) printf '6/6'", "AskMutual*) printf '1/6'")
+        # The shard-6 assignment, found by its output (unique in the script), not by the last model on its line.
+        self.assertEqual(source.count("printf '6/6'"), 1)
+        moved = source.replace("printf '6/6'", "printf '1/6'")
         self.assertNotEqual(moved, source)
         self.assertEqual(self.runner_sha(moved), base)
         changed = source.replace('local name="$1" cfg="$2"', 'local name="$1" cfg="$2" # changed')
