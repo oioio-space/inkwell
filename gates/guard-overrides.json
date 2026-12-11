@@ -3639,6 +3639,16 @@
       "id": "4d87768e1607bb891ba119f5ca8dcaf2e4592018e8e8957c9ca319995ec8e868",
       "reason": "scripts/port_worktree_test.py: file retired with scripts/port-worktree.sh (CA1c: a block is committed in its worktree and merged --ff-only)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "9a216b28ad1fad96be5cf8c6ccb141d77fb70317b629b8c59ad650b8fafb349b",
+      "reason": "scripts/inventory.py: gate dependency changed (CA1c: a main run cancelled because a newer run superseded it is not judged red)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "2691410ab5daf302bdbb81669233eed71f13f975209bbaeb5cd089428ad3da52",
+      "reason": "scripts/inventory_test.py: gate dependency changed (CA1c: a main run cancelled because a newer run superseded it is not judged red)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

@@ -239,18 +239,19 @@ class GitTest(Base):
 
 class FakeGh:
     def __init__(self, runs, jobs, authed=True):
-        self.runs, self.jobs, self.authed = runs, jobs, authed
+        self.runs, self.jobs, self.authed, self.viewed = runs, jobs, authed, []
 
     def __call__(self, root, *args):
         if args[:2] == ("auth", "status"):
             return subprocess.CompletedProcess(args, 0 if self.authed else 1, "", "")
         if args[:2] == ("run", "list"):
             return subprocess.CompletedProcess(args, 0, json.dumps(self.runs), "")
+        self.viewed.append(args[2])
         return subprocess.CompletedProcess(args, 0, json.dumps({"jobs": self.jobs}), "")
 
 
 class CiTest(unittest.TestCase):
-    RUN = [{"databaseId": 7, "createdAt": "2026-11-16T10:00:00Z", "conclusion": "success"}]
+    RUN = [{"databaseId": 7, "createdAt": "2026-11-16T10:00:00Z", "status": "completed", "conclusion": "success"}]
     GREEN = [{"name": "ci", "status": "completed", "conclusion": "success"}]
 
     def test_recent_green_run_passes(self):
@@ -274,6 +275,20 @@ class CiTest(unittest.TestCase):
         self.assertIn("filed", notice)
         for section in (["- `ci.yml` run 77 → SB2a1"], ["- `ci.yml` run 7 → ZZ9"]):
             self.assertEqual(len(inventory.check_ci(None, NOW, FakeGh(self.RUN, red), section, known)[0]), 1)
+
+    def test_cancelled_run_superseded_by_a_newer_run_is_not_judged(self):
+        # ci.yml's cancel-in-progress cancels a main run when the next push starts one: the judged run is the
+        # latest completed one that no newer run superseded.
+        newer = {"databaseId": 9, "createdAt": "2026-11-16T12:00:00Z", "status": "in_progress", "conclusion": ""}
+        cancelled = {"databaseId": 8, "createdAt": "2026-11-16T11:00:00Z", "status": "completed",
+                     "conclusion": "cancelled"}
+        red = [{"name": "ci", "status": "completed", "conclusion": "cancelled"}]
+        gh = FakeGh([newer, cancelled] + self.RUN, self.GREEN)
+        self.assertEqual(inventory.check_ci(None, NOW, gh), ([], None))
+        self.assertEqual(gh.viewed, ["7"])
+        # The latest run cancelled with nothing after it is still judged: nobody superseded it.
+        found, _ = inventory.check_ci(None, NOW, FakeGh([cancelled] + self.RUN, red))
+        self.assertIn("run 8", found[0])
 
     def test_old_run_fails(self):
         old = [dict(self.RUN[0], createdAt="2026-11-01T10:00:00Z")]

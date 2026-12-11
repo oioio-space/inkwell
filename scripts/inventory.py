@@ -17,7 +17,8 @@ Checks (docs/plans/2026-11-17-inv1-inventory.md gives the reason of each thresho
   5 git           a branch not merged into main whose tip is older than 7 days, a worktree whose uncommitted
                   changes are older than 3 days, and a folder of .claude/worktrees/ git does not know, are listed
                   in PROGRESS.md « Travaux en cours » on a line naming a listed block;
-  6 ci            (only when `gh` is authenticated) the latest completed ci.yml run on main is at most 7 days old
+  6 ci            (only when `gh` is authenticated) the latest completed ci.yml run on main (a run cancelled because a newer
+                  one superseded it is skipped) is at most 7 days old
                   and every job completed with success; a red run is filed only by a line of « Travaux en cours »
                   naming its run ID and a listed block (a newer red run opens the finding again), and is then
                   printed as a notice;
@@ -375,16 +376,20 @@ def check_ci(root, now, run=gh, section=(), known=frozenset()):
     try:
         if run(root, "auth", "status").returncode != 0:
             return [], "ci: skipped, `gh` is not authenticated"
-        runs = run(root, "run", "list", "--workflow", CI_WORKFLOW, "--branch", "main", "--status", "completed",
-                   "--limit", "1", "--json", "databaseId,createdAt,conclusion")
+        runs = run(root, "run", "list", "--workflow", CI_WORKFLOW, "--branch", "main", "--limit", "20",
+                   "--json", "databaseId,createdAt,status,conclusion")
     except (OSError, subprocess.TimeoutExpired) as exc:
         return [], f"ci: skipped, `gh` unavailable ({exc})"
     if runs.returncode != 0:
         return [f"ci: `gh run list` failed: {runs.stderr.strip()[:200]}"], None
+    # The judged run is the latest completed one, newest first, skipping a run that ci.yml's cancel-in-progress
+    # cancelled because a newer run on main superseded it (CA1c, 2026-12-11: every quick second push read as a red
+    # main). A cancelled run with nothing after it is judged: nobody superseded it.
     rows = json.loads(runs.stdout or "[]")
-    if not rows:
+    last = next((r for i, r in enumerate(rows) if r.get("status") == "completed"
+                 and not (r.get("conclusion") == "cancelled" and i > 0)), None)
+    if last is None:
         return [f"ci: no completed {CI_WORKFLOW} run on main — run it (`gh workflow run {CI_WORKFLOW} --ref main`)"], None
-    last = rows[0]
     rid = last["databaseId"]
     found = []
     age = (now - datetime.fromisoformat(last["createdAt"].replace("Z", "+00:00"))).total_seconds() / 86400
