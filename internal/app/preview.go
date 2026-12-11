@@ -19,6 +19,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/obs"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/sidecar"
+	"github.com/oioio-space/inkwell/internal/store"
 	"github.com/oioio-space/inkwell/internal/typst"
 )
 
@@ -891,7 +892,7 @@ func (p *Preview) exportPDF() (ExportResult, error) {
 	if fail != "" {
 		return ExportResult{Reason: fail}, nil
 	}
-	if err := writeFileAtomic(path, pdf); err != nil {
+	if err := writeFile(path, pdf); err != nil {
 		return ExportResult{}, err
 	}
 	return ExportResult{Path: path}, nil
@@ -952,29 +953,17 @@ func (p *Preview) currentPDF() (pdf []byte, fail string, err error) {
 	return res.PDF, "", nil
 }
 
-// writeFileAtomic writes data to path through a temporary file in the same
-// folder, so that a failure leaves nothing half written. The file is the
-// person's own: readable like their other documents.
-func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".inkwell-export-*")
+// writeFile writes the exported PDF to path through [store.Write]: a failure
+// leaves nothing half written, and the file and its directory are synced. The
+// file is the person's own: readable like their other documents.
+func writeFile(path string, data []byte) error {
+	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return fmt.Errorf("writing the PDF: %w", err)
 	}
-	name := tmp.Name()
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(name)
-		return fmt.Errorf("writing the PDF: %w", err)
-	}
+	defer func() { _ = dir.Close() }()
 	// #nosec G302 -- an exported document is the person's file, not a secret of Inkwell.
-	if err := os.Chmod(name, 0o644); err != nil {
-		_ = os.Remove(name)
-		return fmt.Errorf("writing the PDF: %w", err)
-	}
-	if err := os.Rename(name, path); err != nil {
-		_ = os.Remove(name)
+	if err := store.Write(dir, filepath.Base(path), bytes.NewReader(data), store.WriteOptions{Perm: 0o644}); err != nil {
 		return fmt.Errorf("writing the PDF: %w", err)
 	}
 	return nil

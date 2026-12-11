@@ -1,6 +1,7 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/oioio-space/inkwell/internal/store"
 )
 
 const (
@@ -215,20 +218,13 @@ func writeSnapshotObject(name string, raw []byte) error {
 	if info, err := os.Lstat(name); err == nil && info.Mode().IsRegular() && info.Size() == int64(len(raw)) && info.Mode().Perm() == 0o400 {
 		return nil
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(name), "object-")
+	dir, err := os.OpenRoot(filepath.Dir(name))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(temporary.Name()) }()
-	_, writeErr := temporary.Write(raw)
-	if writeErr == nil {
-		writeErr = temporary.Chmod(0o400)
-	}
-	closeErr := temporary.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
-		return err
-	}
-	return os.Rename(temporary.Name(), name)
+	defer func() { _ = dir.Close() }()
+	// A snapshot object is rebuilt from the project on the next projection.
+	return store.Write(dir, filepath.Base(name), bytes.NewReader(raw), store.WriteOptions{Perm: 0o400, NoSync: true})
 }
 
 func (p *Project) pruneSnapshotObjects(current ProjectionSnapshot) {

@@ -37,6 +37,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/oioio-space/inkwell/internal/store"
 )
 
 var (
@@ -217,38 +219,49 @@ func (s *Store) extract(name, dir, path string, art Artifact) (err error) {
 	}
 	defer func() { _ = zr.Close() }()
 
-	tmp, err := os.CreateTemp(dir, name+".tmp-*")
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("sidecar: extract %s: %w", name, err)
 	}
-	defer func() {
-		if err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}
-	}()
+	defer func() { _ = root.Close() }()
 	h := sha256.New()
 	// One byte more than pinned: an oversized stream is detected without
 	// writing an unbounded file.
-	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(zr, art.Size+1))
-	switch {
-	case err != nil:
-		return fmt.Errorf("%w: embedded %s: %w", ErrIntegrity, name, err)
-	case n != art.Size:
-		return fmt.Errorf("%w: embedded %s is %d bytes, pinned %d", ErrIntegrity, name, n, art.Size)
-	case hex.EncodeToString(h.Sum(nil)) != art.SHA256:
-		return fmt.Errorf("%w: embedded %s does not match its pinned SHA-256", ErrIntegrity, name)
-	}
-	if err := tmp.Chmod(0o500); err != nil {
-		return fmt.Errorf("sidecar: extract %s: %w", name, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("sidecar: extract %s: %w", name, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	stream := &integrityReader{r: io.TeeReader(io.LimitReader(zr, art.Size+1), h), name: name}
+	err = store.Write(root, filepath.Base(path), stream, store.WriteOptions{
+		Perm: 0o500,
+		Check: func(n int64) error {
+			switch {
+			case n != art.Size:
+				return fmt.Errorf("%w: embedded %s is %d bytes, pinned %d", ErrIntegrity, name, n, art.Size)
+			case hex.EncodeToString(h.Sum(nil)) != art.SHA256:
+				return fmt.Errorf("%w: embedded %s does not match its pinned SHA-256", ErrIntegrity, name)
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		if errors.Is(err, ErrIntegrity) {
+			return err
+		}
 		return fmt.Errorf("sidecar: extract %s: %w", name, err)
 	}
 	return nil
+}
+
+// integrityReader reports a failure of the embedded stream (a corrupt gzip) as
+// [ErrIntegrity], not as a failure to write.
+type integrityReader struct {
+	r    io.Reader
+	name string
+}
+
+func (i *integrityReader) Read(p []byte) (int, error) {
+	n, err := i.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = fmt.Errorf("%w: embedded %s: %w", ErrIntegrity, i.name, err)
+	}
+	return n, err
 }
 
 // ensurePrivateDir makes dir an owner-only directory (not a link).

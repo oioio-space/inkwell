@@ -29,9 +29,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oioio-space/inkwell/internal/sidecar"
+	"github.com/oioio-space/inkwell/internal/store"
 	"github.com/ulikunitz/xz"
 )
 
@@ -222,33 +224,27 @@ func (c *Config) download(ctx context.Context, art sidecar.Artifact, dest string
 		return fmt.Errorf("download %s: %s", art.URL, resp.Status)
 	}
 
-	tmp, err := os.CreateTemp(c.CacheDir, "download-*")
+	root, err := os.OpenRoot(filepath.Dir(dest))
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}
-	}()
+	defer func() { _ = root.Close() }()
 	h := sha256.New()
 	// One byte more than pinned: a server that sends too much is caught
 	// without filling the disk.
-	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(resp.Body, art.ArchiveSize+1))
-	if err != nil {
-		return err
-	}
-	if n != art.ArchiveSize {
-		return fmt.Errorf("%w: archive is %d bytes, pinned %d", ErrMismatch, n, art.ArchiveSize)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != art.ArchiveSHA256 {
-		return fmt.Errorf("%w: archive sha256 %s, pinned %s", ErrMismatch, got, art.ArchiveSHA256)
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), dest)
+	body := io.TeeReader(io.LimitReader(resp.Body, art.ArchiveSize+1), h)
+	return store.Write(root, filepath.Base(dest), body, store.WriteOptions{
+		Perm: 0o600,
+		Check: func(n int64) error {
+			if n != art.ArchiveSize {
+				return fmt.Errorf("%w: archive is %d bytes, pinned %d", ErrMismatch, n, art.ArchiveSize)
+			}
+			if got := hex.EncodeToString(h.Sum(nil)); got != art.ArchiveSHA256 {
+				return fmt.Errorf("%w: archive sha256 %s, pinned %s", ErrMismatch, got, art.ArchiveSHA256)
+			}
+			return nil
+		},
+	})
 }
 
 // extract streams the archive member out of tar (which reads xz and gzip),
@@ -259,17 +255,6 @@ func extract(ctx context.Context, archive, out string, art sidecar.Artifact) (er
 	if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(out), filepath.Base(out)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}
-	}()
-
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -305,15 +290,33 @@ func extract(ctx context.Context, archive, out string, art sidecar.Artifact) (er
 			break
 		}
 	}
-	stdout := tr
+	// Level and header are fixed so the same input gives the same bytes. The
+	// compressed bytes flow through a pipe into store.Write; the pinned size
+	// and SHA-256 of the member are checked as it is drained, and a mismatch
+	// ends the pipe with its error, so nothing is published.
+	root, err := os.OpenRoot(filepath.Dir(out))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	pr, pw := io.Pipe()
+	var wg sync.WaitGroup
+	wg.Go(func() { pw.CloseWithError(compressMember(pw, tr, art)) })
+	err = store.Write(root, filepath.Base(out), pr, store.WriteOptions{Perm: 0o600})
+	_ = pr.Close() // frees the producer if Write stopped early
+	wg.Wait()
+	return err
+}
 
-	// Level and header are fixed so the same input gives the same bytes.
-	zw, err := gzip.NewWriterLevel(tmp, gzip.BestCompression)
+// compressMember gzips the archive member read from member into w, verifying
+// it against the pins. It does not close w.
+func compressMember(w io.Writer, member io.Reader, art sidecar.Artifact) error {
+	zw, err := gzip.NewWriterLevel(w, gzip.BestCompression)
 	if err != nil {
 		return err
 	}
 	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(zw, h), io.LimitReader(stdout, art.Size+1))
+	n, copyErr := io.Copy(io.MultiWriter(zw, h), io.LimitReader(member, art.Size+1))
 	switch {
 	case copyErr != nil:
 		return copyErr
@@ -324,11 +327,5 @@ func extract(ctx context.Context, archive, out string, art sidecar.Artifact) (er
 	case hex.EncodeToString(h.Sum(nil)) != art.SHA256:
 		return fmt.Errorf("%w: %s does not match its pinned SHA-256", ErrMismatch, art.Member)
 	}
-	if err := zw.Close(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), out)
+	return zw.Close()
 }

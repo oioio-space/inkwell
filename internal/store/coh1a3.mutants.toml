@@ -1,0 +1,44 @@
+# COH1a3 Go mutants (gates/COH1a3.toml, criterion « go-mutants »): each breaks one rule of store.Write
+# (docs/plans/2026-12-04-coh1a-core-owners.md, row « Atomic write », D6). The gate applies it through Go's build overlay
+# (anchor found exactly once in its file, replacement different) and requires its named test to fail in its own
+# `go test -json` events.
+
+[[mutant]]
+id = "W1"
+rule = "D6: the temporary file is synced before it is published"
+file = "internal/store/atomic.go"
+anchor = "err = ActiveSyncer.SyncFile(f)"
+replacement = "err = nil"
+# killed by internal/store TestWriteSyncsFileThenDirectory
+
+[[mutant]]
+id = "W2"
+rule = "D6: the directory is synced after the publication"
+file = "internal/store/atomic.go"
+anchor = "if err = ActiveSyncer.SyncDir(r, path.Dir(name)); err != nil {"
+replacement = "if err = nil; path.Dir(name) == \"!\" {"
+# killed by internal/store TestWriteSyncsFileThenDirectory
+
+[[mutant]]
+id = "W3"
+rule = "NoReplace publishes by link(2), which refuses an existing target, never by rename"
+file = "internal/store/atomic.go"
+anchor = "err = r.Link(tmp, name)"
+replacement = "err = r.Rename(tmp, name)"
+# killed by internal/store TestWriteNoReplaceKeepsTheExistingFile
+
+[[mutant]]
+id = "W4"
+rule = "the PDF export is durable: the exported file and its directory are synced"
+file = "internal/app/preview.go"
+anchor = "store.WriteOptions{Perm: 0o644}"
+replacement = "store.WriteOptions{Perm: 0o644, NoSync: true}"
+# killed by internal/app TestExportPDFIsDurable
+
+[[mutant]]
+id = "W5"
+rule = "Check runs before publication and its error stops the write"
+file = "internal/store/atomic.go"
+anchor = "err = o.Check(n)"
+replacement = "_ = o.Check(n)"
+# killed by internal/store TestWriteCheckFailurePublishesNothing

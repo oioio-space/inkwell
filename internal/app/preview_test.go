@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/app"
 	"github.com/oioio-space/inkwell/internal/bridge"
 	"github.com/oioio-space/inkwell/internal/sidecar"
+	"github.com/oioio-space/inkwell/internal/store"
 	"github.com/oioio-space/inkwell/internal/typst"
 )
 
@@ -744,4 +746,46 @@ func TestPreviewScheduling(t *testing.T) {
 			t.Errorf("NetworkMode = %q", got)
 		}
 	})
+}
+
+// storeSyncLog is a [store.Syncer] that logs the syncs and performs them.
+type storeSyncLog struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (l *storeSyncLog) SyncFile(f *os.File) error {
+	l.mu.Lock()
+	l.calls = append(l.calls, "file:"+filepath.Dir(f.Name()))
+	l.mu.Unlock()
+	return f.Sync()
+}
+
+func (l *storeSyncLog) SyncDir(r *os.Root, dir string) error {
+	l.mu.Lock()
+	l.calls = append(l.calls, "dir:"+filepath.Join(r.Name(), dir))
+	l.mu.Unlock()
+	return store.SyncDir(r, dir)
+}
+
+// COH1a3: the exported PDF is durable, the file and then its directory.
+func TestExportPDFIsDurable(t *testing.T) {
+	eng := realEngine(t)
+	root := writePreviewProject(t, map[string]string{"main.typ": "= Rapport\nTexte.\n"})
+	out := t.TempDir()
+	p := app.NewPreview(app.PreviewOptions{Engine: eng, Root: root, Choose: func(name string) (string, error) { return filepath.Join(out, name), nil }})
+	t.Cleanup(p.Close)
+
+	var log storeSyncLog
+	prev := store.ActiveSyncer
+	store.ActiveSyncer = &log
+	t.Cleanup(func() { store.ActiveSyncer = prev })
+	res, err := app.NewPreviewService(p).ExportPDF()
+	if err != nil || res.Path == "" {
+		t.Fatalf("ExportPDF = %+v, %v", res, err)
+	}
+	want := []string{"file:" + out, "dir:" + out}
+	if got := log.calls; !slices.Equal(got, want) {
+		t.Errorf("syncs = %v, want %v", got, want)
+	}
 }

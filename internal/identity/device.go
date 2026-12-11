@@ -9,6 +9,7 @@
 package identity
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/ed25519"
 	"crypto/mldsa"
@@ -22,6 +23,7 @@ import (
 	"runtime"
 	"slices"
 
+	"github.com/oioio-space/inkwell/internal/store"
 	"github.com/oioio-space/inkwell/protocol/invite"
 	"github.com/oioio-space/inkwell/protocol/linkproof"
 	"github.com/oioio-space/inkwell/protocol/sig"
@@ -162,68 +164,19 @@ func create[K any](dir *os.Root, kind keyKind[K]) (K, error) {
 	}
 	data := pem.EncodeToMemory(&pem.Block{Type: pemType, Bytes: der})
 
-	err = install(dir, kind.name, data)
+	// NoReplace: store.Write links a synced temporary file to the final name.
+	// link(2) fails atomically when the target exists (unlike rename, which
+	// silently replaces it) and the key becomes visible only when complete, so
+	// no reader or concurrent creator ever sees a partial or overwritten key.
+	err = store.Write(dir, kind.name, bytes.NewReader(data), store.WriteOptions{Perm: 0o600, NoReplace: true})
 	if errors.Is(err, fs.ErrExist) {
 		// Another process created the key first: its key wins, ours is dropped.
 		return load(dir, kind)
 	}
 	if err != nil {
-		return zero, err
+		return zero, fmt.Errorf("identity: install %s: %w", kind.name, err)
 	}
 	return k, nil
-}
-
-// install publishes data as name if and only if no such file exists,
-// returning an error wrapping [fs.ErrExist] otherwise. The content is written
-// and synced to a uniquely named temporary file first, then hard-linked to
-// the final name: link(2) fails atomically when the target exists (unlike
-// rename, which silently replaces it) and the key becomes visible only when
-// complete, so no reader or concurrent creator ever sees a partial or
-// overwritten key. The temporary name is removed in all cases.
-func install(dir *os.Root, name string, data []byte) (err error) {
-	tmp := name + "." + rand.Text() + ".tmp"
-	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("identity: create %s: %w", tmp, err)
-	}
-	defer func() {
-		if rmErr := dir.Remove(tmp); rmErr != nil && err == nil {
-			err = fmt.Errorf("identity: remove %s: %w", tmp, rmErr)
-		}
-	}()
-	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return fmt.Errorf("identity: write %s: %w", tmp, err)
-	}
-	if err = dir.Link(tmp, name); err != nil {
-		return fmt.Errorf("identity: install %s: %w", name, err)
-	}
-	return syncDir(dir)
-}
-
-// syncDir flushes the directory entry of the new key. Windows cannot fsync a
-// directory handle, and NTFS journals metadata, so it is skipped there.
-func syncDir(dir *os.Root) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := dir.Open(".")
-	if err != nil {
-		return fmt.Errorf("identity: open directory: %w", err)
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return fmt.Errorf("identity: sync directory: %w", err)
-	}
-	return nil
 }
 
 // Public returns the device public key.
