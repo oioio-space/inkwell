@@ -3734,6 +3734,26 @@
       "id": "628694e1403276bdbdb1099316dc8983ba7ad1499923aaa6e7e806710270c2cd",
       "reason": "scripts/wc1_native_check_test.py: gate dependency changed (WAILS1: two cases added, an unlisted failure and the parent failing without FM1; no existing case changed)",
       "decision": "docs/plans/2026-12-12-wails1.md"
+    },
+    {
+      "id": "54e093615a51e6ef0201dcfc8e4439767bf571b893890cc7b71221f78f86daff",
+      "reason": "frontend/playwright.config.ts: gate dependency changed (E2E4a: in CI the reporters are github and json, the JSON report kept to refresh the shard durations; retries, timeouts and the local reporter unchanged)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "40a83ac7a316c40bf4968fe0f32e81618d79ff78e4193fdd14b753a6222d16c7",
+      "reason": "mise.toml: gate dependency changed, mise task e2e (E2E4a: it forwards its arguments to playwright, as e2e:webkit does, so CI can pass --test-list; heavy.sh and the browser choice unchanged)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "8c8909bf334e8b066cc9290337417bb9ea66672086d819370668d26ea8116aaa",
+      "reason": "mise.toml: gate dependency changed, mise task test:py (E2E4a: scripts/e2e_shards_test.py added to the list)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "6cbaa149c872e246fb7ee2908544539818adb24d34b690ade9dc8bf23260deea",
+      "reason": "mise.toml: test:py's run list rewritten only by one more test file, scripts/e2e_shards_test.py (E2E4a); every existing timeout and command unchanged",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }
