@@ -392,3 +392,8 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   commençant par un point) et ceux marqués « Ne pas synchroniser » ; un bandeau dit ce qui n'est pas partagé et
   pourquoi. Écartés : « annoncer puis partager » (un geste par fichier) et une revue des fichiers à l'invitation.
   Plan : `docs/plans/2026-12-12-fm1a-discovered-files.md`.
+- **2026-12-12 — Fichiers trouvés dans le dossier d'un projet partagé : partagés d'office (FM1a).** Un fichier déposé
+  dans le dossier (hors de l'application) est partagé avec les autres personnes dès qu'il est trouvé ; les fichiers
+  cachés et ceux marqués « Ne pas synchroniser » restent sur l'appareil, et une bannière dit ce qui n'est pas partagé.
+  Choix recommandé, retenu par l'utilisatrice ; détail et suites : `docs/plans/2026-12-12-fm1a-discovered-files.md`
+  § 10, lignes FM1a de `docs/autonomous-decisions.md`.
