@@ -17,3 +17,18 @@ Opus session.
 
 Applied: the gate's apt check skips desktop-install, whose apt runs inside `pkg:test`'s own container; the walk's
 threshold is the measured 12 cases. Set aside: none.
+
+## Candidate round 1 (run 48927400879)
+
+The first GitHub run showed the window draws on Ubuntu 24.04 (WK1 confirmed) and two defects the local machine hid:
+
+- **SAV-03b read French texts on an English runner.** The app takes its language from the locale
+  (`internal/i18n/system.go`); the walk asserts the French « Non enregistré ». Root cause: the test inherited the
+  machine's locale. Fix: `nativeProcessStart` pins `LC_ALL=fr_FR.UTF-8` and `LANGUAGE=fr` for the app it starts, like
+  it already pins the rendezvous off. Replayed locally under `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8`: 12 passed,
+  SHEET-MU-01b failing for FM1, as on a French machine. Set aside: making the walk language-neutral (asserting
+  message keys instead of texts), which would stop checking what a person reads.
+- **PKG-01 found quic-go's UDP receive-buffer warning in the app log.** That is a product question (how the app
+  reports a kernel limit), not CI's: block QB1, before CI5's next candidate. The pattern is not widened.
+
+The image pin moves to the image built with the compositor packages (`mutter`, `dbus-daemon`, `libgl1-mesa-dri`).

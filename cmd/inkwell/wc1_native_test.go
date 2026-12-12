@@ -391,6 +391,9 @@ func nativeProcessStart(t *testing.T, root, mode, scenario, request, proof strin
 		childEnv+"=wc1-native",
 		"WC1_NATIVE_CHILD="+root, "WC1_NATIVE_MODE="+mode, "WC1_NATIVE_SCENARIO="+scenario,
 		"WC1_NATIVE_REQUEST="+request, "WC1_NATIVE_PROOF="+proof, "INKWELL_RENDEZVOUS=off",
+		// The walk reads the window's French texts (« Non enregistré »): the app takes its language from the
+		// locale (internal/i18n/system.go), and a CI runner is in English (block CI5).
+		"LC_ALL=fr_FR.UTF-8", "LANGUAGE=fr",
 	)
 	for key, suffix := range map[string]string{
 		"INKWELL_DOCS": "docs", "INKWELL_HOME": "profile", "XDG_CACHE_HOME": "cache",
