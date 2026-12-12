@@ -24,3 +24,8 @@ xz-utils
 unzip
 procps
 ca-certificates
+# The GTK walk of the desktop-walk job (block CI5): a headless compositor with software rendering, on a private bus
+# (dbus-run-session ships with dbus-daemon, gdbus with libglib2.0-bin, which GTK brings)
+mutter
+dbus-daemon
+libgl1-mesa-dri

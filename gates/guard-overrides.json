@@ -3704,6 +3704,26 @@
       "id": "6660197c1d2511236d71f776079a1e4223d6757977330062912201fd14275df6",
       "reason": "scripts/wc1-webkit.sh: gate dependency changed (TMP2: sockets in /run/user/<uid> so WebKitGTK's bubblewrap sandbox starts under heavy.sh's TMPDIR=/var/tmp; work folders on disk; --native-only)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "c5248c2e6fcfd8435657e13cf3ed259016c587f6a5836c3c8c966a61ae3a9bdc",
+      "reason": "ci.yml: timeout-minutes of the three new jobs desktop-pkg, desktop-install and desktop-walk (CI5); no existing timeout is raised",
+      "decision": "docs/plans/2026-12-12-ci5-desktop-ci.md"
+    },
+    {
+      "id": "8bc40055296d0ec747dd8d0ee989c0d97017f70d794896ab9dc31d51480d0691",
+      "reason": "mise.toml: gate dependency changed, mise task test:py (CI5: scripts/wc1_native_check_test.py added to the list)",
+      "decision": "docs/plans/2026-12-12-ci5-desktop-ci.md"
+    },
+    {
+      "id": "78bd1e91d475fd66f9266adeafacfbeb3ff6ce690316a6f8ed37374b319d4959",
+      "reason": "mise.toml: test:py's run list rewritten only by one more test file, scripts/wc1_native_check_test.py (CI5); every existing timeout and command unchanged",
+      "decision": "docs/plans/2026-12-12-ci5-desktop-ci.md"
+    },
+    {
+      "id": "76e9af28a4eada811784348f38737570809ba7102d8da6cf58d8e1f099d199b4",
+      "reason": "scripts/wc1-webkit.sh: gate dependency changed (CI5: --native-only no longer runs `playwright install --with-deps webkit` in CI, the image carries what the walk needs)",
+      "decision": "docs/plans/2026-12-12-ci5-desktop-ci.md"
     }
   ]
 }
