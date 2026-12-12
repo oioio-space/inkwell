@@ -160,6 +160,8 @@ type linkState struct {
 	// counted once.
 	seq      uint64
 	rejudged bool
+	// reported is set by the first report of a violation on the connection (refuseLink).
+	reported atomic.Bool
 }
 
 func newLinkState(c network.Conn) *linkState {
@@ -319,20 +321,38 @@ func (n *Node) proveLink(st *linkState) {
 }
 
 // endProof ends the proof of st's connection with the outcome of the exchange: a failure closes the connection (there
-// is no fallback, spec §8.8.4) and is reported as a violation unless the connection or the node was lost; the proof is
+// is no fallback, spec §8.8.4) and is reported as a violation by its cause: a verdict on the peer's proof always, any
+// other error unless the connection was already closed (lost with it). The state of the connection never decides a
+// verdict: the node's own reset of the proof stream makes the peer close it, which can land first (LPV1). The proof is
 // then settled, under the lock the gates and Node.Expect take, so that what they decide and what they use is one state.
 func (n *Node) endProof(st *linkState, key []byte, err error) {
 	if err != nil {
 		err = fmt.Errorf("%w: %w", errLinkUnproven, err)
-		lost := st.c.IsClosed() || n.ctx.Err() != nil // lost with its connection or the node: no violation
-		_ = st.c.Close()
-		if !lost {
-			n.refused(st.c.RemotePeer(), err)
+		if isVerdict(err) || !st.c.IsClosed() {
+			n.refuseLink(st, err)
+		} else {
+			_ = st.c.Close()
 		}
 	}
 	n.settleProof(st, key, err)
 	if st.c.IsClosed() { // closed before linkProof registered it, its notifee may have run already
 		n.forgetLink(st.c)
+	}
+}
+
+// isVerdict reports whether err judges the bytes the peer sent on the proof stream, as opposed to a local or I/O
+// failure: a cut connection never surfaces as one of these.
+func isVerdict(err error) bool {
+	return errors.Is(err, linkproof.ErrUnexpectedKey) || errors.Is(err, linkproof.ErrInvalid) ||
+		errors.Is(err, errTrailingBytes)
+}
+
+// refuseLink closes st's connection for a violation and reports it, once per connection (endProof and
+// handleLinkProof can both judge one), and not once the node is stopping.
+func (n *Node) refuseLink(st *linkState, err error) {
+	_ = st.c.Close()
+	if n.ctx.Err() == nil && st.reported.CompareAndSwap(false, true) {
+		n.refused(st.c.RemotePeer(), err)
 	}
 }
 
@@ -404,10 +424,7 @@ func (n *Node) handleLinkProof(s network.Stream) {
 		_ = s.Reset()
 	case st.link.role == linkproof.Client && st.broken == nil:
 		_ = s.Reset()
-		if !st.c.IsClosed() {
-			_ = st.c.Close()
-			n.refused(st.c.RemotePeer(), fmt.Errorf("%w: %w", errLinkUnproven, errServerOpened))
-		}
+		n.refuseLink(st, fmt.Errorf("%w: %w", errLinkUnproven, errServerOpened))
 	case !st.claimed.CompareAndSwap(false, true):
 		_ = s.Reset()
 	default:

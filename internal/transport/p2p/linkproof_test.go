@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"sync"
@@ -878,4 +879,63 @@ func (c *chunked) Read(p []byte) (int, error) {
 	k := copy(p, c.data[:min(len(c.data), c.n)])
 	c.data = c.data[k:]
 	return k, nil
+}
+
+// TestEndProofReportsVerdict (LPV1, spec §8.8.4): a failed proof is reported as a violation by its cause, never by
+// the state of the connection when endProof runs. On a verdict the node resets the proof stream, the peer then fails
+// its own proof and closes the connection: under load that close lands first (GitHub run 48984781070), and the node's
+// own refusal was taken for a loss. Here endProof meets that state on purpose: the connection already closed.
+func TestEndProofReportsVerdict(t *testing.T) {
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	verdict := func(e error) error { return fmt.Errorf("verify the peer's proof: %w", e) }
+	ioErr := fmt.Errorf("read the peer's proof: %w", io.ErrClosedPipe)
+	for _, tt := range []struct {
+		name     string
+		ctx      context.Context
+		closed   bool
+		err      error
+		reported bool
+	}{
+		{"verdict-unexpected-key-closed", t.Context(), true, verdict(linkproof.ErrUnexpectedKey), true},
+		{"verdict-invalid-closed", t.Context(), true, verdict(fmt.Errorf("%w: bad signature", linkproof.ErrInvalid)), true},
+		{"trailing-bytes-closed", t.Context(), true, errTrailingBytes, true},
+		{"io-error-closed", t.Context(), true, ioErr, false},
+		{"io-error-open", t.Context(), false, ioErr, true},
+		{"io-error-node-stopped", stopped, false, ioErr, false},
+		{"verdict-node-stopped", stopped, false, verdict(linkproof.ErrUnexpectedKey), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []error
+			n := &Node{ctx: tt.ctx, refused: func(_ peer.ID, err error) { got = append(got, err) }}
+			c := &modelWire{id: "c", peer: "P"}
+			c.closed.Store(tt.closed)
+			st := &linkState{c: c, done: make(chan struct{})}
+			n.endProof(st, nil, tt.err)
+			if !c.IsClosed() {
+				t.Error("a failed proof left its connection open")
+			}
+			if st.err == nil || !errors.Is(st.err, errLinkUnproven) {
+				t.Errorf("settled with %v, want errLinkUnproven", st.err)
+			}
+			if reported := len(got) == 1; reported != tt.reported || len(got) > 1 {
+				t.Fatalf("reports %v, want reported %v", got, tt.reported)
+			}
+			if tt.reported && (!errors.Is(got[0], errLinkUnproven) || !errors.Is(got[0], tt.err)) {
+				t.Errorf("report %v, want errLinkUnproven wrapping %v", got[0], tt.err)
+			}
+		})
+	}
+	t.Run("reported-once", func(t *testing.T) {
+		var got []error
+		n := &Node{ctx: t.Context(), refused: func(_ peer.ID, err error) { got = append(got, err) }}
+		c := &modelWire{id: "c", peer: "P"}
+		c.closed.Store(true)
+		st := &linkState{c: c, link: tlsLink{role: linkproof.Client}, done: make(chan struct{})}
+		n.endProof(st, nil, verdict(linkproof.ErrUnexpectedKey))
+		n.refuseLink(st, fmt.Errorf("%w: %w", errLinkUnproven, errServerOpened)) // handleLinkProof's path, later
+		if len(got) != 1 || !errors.Is(got[0], linkproof.ErrUnexpectedKey) {
+			t.Errorf("reports %v, want the first refusal only", got)
+		}
+	})
 }
