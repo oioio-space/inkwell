@@ -47,6 +47,15 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertIn("SHEET-MU-01b: fail (FM1)", summary)
 
+    def test_unlisted_failure_is_refused(self):
+        # WAILS1 review: a case the walk gains, or one outside REQUIRED, that fails must not pass unseen.
+        bad, _ = check.judge(walk({"TestWC1NativeClose/NEW-CASE": "fail"}))
+        self.assertEqual(bad, ["TestWC1NativeClose/NEW-CASE"])
+
+    def test_parent_failure_without_fm1_is_refused(self):
+        bad, _ = check.judge(walk({check.FM1: "pass"}))
+        self.assertEqual(bad, ["TestWC1NativeClose"])
+
     def test_fm1_fixed_is_accepted(self):
         bad, summary = check.judge(walk({check.FM1: "pass", "TestWC1NativeClose": "pass"}))
         self.assertEqual(bad, [])

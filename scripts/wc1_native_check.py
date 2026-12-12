@@ -30,7 +30,10 @@ def judge(lines):
         if event.get("Action") == "output":
             text.append(event["Output"])
     recovery = {test for test in result if test.startswith("TestWC1NativeRecovery/")}
-    bad = sorted(test for test in REQUIRED | recovery if result.get(test) != "pass")
+    # The required cases must pass; any other case that fails is refused too, but FM1's and the parent it turns red.
+    excused = {FM1, FM1.rpartition("/")[0]} if result.get(FM1) == "fail" else set()
+    failed = {test for test, action in result.items() if action == "fail"} - excused
+    bad = sorted({test for test in REQUIRED | recovery if result.get(test) != "pass"} | failed)
     if not recovery:
         bad.append("no TestWC1NativeRecovery subtest ran")
     log = "".join(text)

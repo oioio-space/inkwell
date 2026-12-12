@@ -141,7 +141,7 @@ version = "2.30.0"
 backend = "go:github.com/securego/gosec/v2/cmd/gosec"
 
 [[tools."go:github.com/wailsapp/wails/v3/cmd/wails3"]]
-version = "v3.0.0"
+version = "v3.1.0"
 backend = "go:github.com/wailsapp/wails/v3/cmd/wails3"
 
 [[tools."go:golang.org/x/perf/cmd/benchstat"]]
