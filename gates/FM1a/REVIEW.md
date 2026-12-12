@@ -28,3 +28,10 @@ Measured red run on bf282d8 (logs archived in `~/inkwell-archive/2026-12-12/FM1a
 right reason (named tests, catalogues, bench line, `fm1a.spec.ts` or `MaxWatchedDirs` absent; SHEET-MU-01 and -01b
 red alone on Chromium, WebKit and the native walk); formal, go-suite, protocol and netsim scenario 8 green as
 regression guards.
+
+## `gates/FM1ar.toml` (supersedes FM1a; `code-mutants` copy links internal/, docs/, protocol/, gates/)
+
+| reviewer | verdict | notes |
+|----------|---------|-------|
+| Opus (blind) | accept | only that criterion changed; fixes the control run's false red (tests import ../../../internal/... JSON); no false green (scoped suites write nothing through the links; the mutated src/ is still loaded); internal/ alone would suffice |
+| Gemini | accept | no finding |
