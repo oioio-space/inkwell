@@ -87,6 +87,23 @@ The first three-shard run (48980789020) held every job cap but spread 7.4 min (1
 recorded run was an outlier for the two heaviest files. Durations now keep the last five samples per file and weigh
 their median, as timing-based splitters weigh history (CircleCI `--split-by=timings`, Knapsack Pro, pytest-split).
 
+## E2E4a2 measured: the host, not the plan, spread the shards (2026-12-12)
+
+E2E4a2's run 48993016495 held every job cap (19.0, 22.9, 17.7 min) but its Playwright times spread 5.2 min (880, 1120,
+813 s; `gates/E2E4a2/MEASURE.md`). Against the medians the plan predicted 868 s each; shard 1 ran 1.01 times that,
+shard 3 0.92, and shard 2 1.27 on every one of its files. GitHub's hosted runners mix CPU models (RunsOn lists several
+EPYC generations behind the same label, https://runs-on.com/benchmarks/github-actions-cpu-performance/; CodSpeed saw
+a run land on a different CPU, https://codspeed.io/blog/unrelated-benchmark-regression), and this suite ran 1.27 to
+1.45 times slower on a slow host (runs 48975597054, 48993016495). A balanced plan cannot remove that: the spread one
+run shows is about the host spread times the shard load, 0.35 x 14.5 min = 5.1 min with three shards, and the slow
+host also brings a three-shard load to 1.45 x 14.5 = 21 min, past the 20-minute cap.
+
+**E2E4a3** shrinks the load, not the bounds: four shards (`ci-e2e-1` to `ci-e2e-4`), 11.4 min each with CI's durations
+(E2E4a2's three reports recorded), so 4.0 min of spread for the same host spread and 16.5 min on the slowest host
+seen. `ux/elements.spec.ts` (about 650 s) now fits under the mean load; five shards would leave it alone above the
+others. Each e2e job logs its CPU model (`/proc/cpuinfo`), and the gate reports it, so a future host-made spread is
+shown, not supposed. Gate `gates/E2E4a3.toml`.
+
 ## Depends on FM1 (measured 2026-12-12)
 
 Local WebKit baseline of the SHEET-MU group alone (`e2e:webkit -- e2e/sheet.spec.ts -g SHEET-MU`, main 9d43576):
