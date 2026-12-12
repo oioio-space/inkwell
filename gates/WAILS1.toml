@@ -1,0 +1,104 @@
+# Frozen acceptance for WAILS1 (Wails v3.0.0 -> v3.1.0, its CLI and its JS runtime together), written before the
+# upgrade is committed. Plan: docs/plans/2026-12-12-wails1.md. Standard tier: a dependency of the desktop shell, no
+# peer bytes, no protocol rule. No nested gate. No netsim: neither arrival, invitation nor sync changes.
+# Reviewed before the freeze (gates/WAILS1/REVIEW.md): blind Opus and a free model (Gemini's quota was out).
+# Red on main for the right reason: `pins` fails (go.mod, mise.toml, package.json and both locks say 3.0.0), and
+#   `wc1-native` fails if a walk case outside the verdict's list fails, which main's verdict does not see.
+# Measured on the candidate tree (2026-12-12): pins 1 s; lint 11 s; pregate 32 s; module build 2 s, vet 1 s, server
+#   build 3 s, bindings by both CLIs 4 s; race of cmd/inkwell 22 s; go-test of the derived packages 131 s; native
+#   walk 123 s; e2e:build 6 s and the eight Chromium specs 241 s (48 passed); pkg:build + pkg:test on ubuntu:24.04
+#   244 s, pkg:lint 1 s.
+# Caps (rule G-1), each at least twice its measure: pins 60 + lint 60 + pregate 90 + build (90 + 60 + 90 + 120 + 60)
+#   + go-race 120 + go-test 300 + wc1-native (30 + 400) + e2e (120 + 480) + pkg (60 + 540) = 2680 s <= 2700 s.
+raw_results = ["gates/WAILS1/*", "docs/plans/2026-12-12-wails1.md"]
+max_minutes = 45
+
+[[criteria]]
+# The three pins and both locks move together, and what is installed is what is pinned.
+id = "pins"
+command = '''set -eu
+test "$(awk '$1 == "github.com/wailsapp/wails/v3" {print $2}' go.mod)" = v3.1.0
+grep -q '"go:github.com/wailsapp/wails/v3/cmd/wails3" = "v3.1.0"' mise.toml
+grep -B1 -F 'backend = "go:github.com/wailsapp/wails/v3/cmd/wails3"' mise.lock | grep -qx 'version = "v3.1.0"'
+grep -q '"@wailsio/runtime": "3.1.0"' frontend/package.json
+grep -q "'@wailsio/runtime@3.1.0'" frontend/pnpm-lock.yaml
+! grep -q "@wailsio/runtime@3.0" frontend/pnpm-lock.yaml
+timeout -k 10 60 mise x -- wails3 version 2>&1 | grep -qx v3.1.0
+grep -q '"version": "3.1.0"' frontend/node_modules/@wailsio/runtime/package.json'''
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 60 mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The whole module builds and vets; the server build too. frontend/bindings is ignored by git, so the proof that the
+# v3.1.0 CLI generates the same bindings is a diff against the v3.0.0 CLI's output, both made here, and the tree's.
+id = "build"
+command = '''set -eu
+d="$(realpath -m .task/wails1/bindings)"
+rm -rf "$d" && mkdir -p "$d"
+timeout -k 10 90 go build ./...
+timeout -k 10 60 go build -tags server -o "$d/inkwell-server" ./cmd/inkwell
+timeout -k 10 90 go vet ./...
+timeout -k 10 120 go run github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0 generate bindings -ts -i -d "$d/v3.0.0" ./cmd/inkwell
+timeout -k 10 60 mise x -- wails3 generate bindings -ts -i -d "$d/v3.1.0" ./cmd/inkwell
+test "$(find "$d/v3.1.0" -type f | wc -l)" -gt 0
+diff -r "$d/v3.0.0" "$d/v3.1.0"
+diff -r "$d/v3.1.0" frontend/bindings'''
+
+[[criteria]]
+# Race detector over every package that links any Wails package (only cmd/inkwell today; derived, never empty).
+id = "go-race"
+command = '''set -eu
+mkdir -p .task/wails1
+go list -f '{{.ImportPath}} {{join .Deps " "}}' ./... | grep -E ' github.com/wailsapp/wails/v3/' | cut -d' ' -f1 > .task/wails1/race.txt
+grep -qx github.com/oioio-space/inkwell/cmd/inkwell .task/wails1/race.txt || { echo "WAILS1 race: cmd/inkwell not derived"; exit 1; }
+xargs -r -a .task/wails1/race.txt ./scripts/heavy.sh --timeout -k 10 120 go test -race -count=1 -timeout=20m'''
+
+[[criteria]]
+# Every package scripts/gate_pkgs.py derives from the diff (rule G-3; a go.mod change derives the whole module).
+id = "go-test"
+command = '''set -eu
+mkdir -p .task/wails1
+python3 -I scripts/gate_pkgs.py --module . > .task/wails1/pkgs.txt
+grep -qx ./cmd/inkwell .task/wails1/pkgs.txt || { echo "WAILS1 go-test: cmd/inkwell not derived"; exit 1; }
+xargs -r -a .task/wails1/pkgs.txt ./scripts/heavy.sh --timeout -k 10 300 go test -count=1 -timeout=30m'''
+
+[[criteria]]
+# WC1's native WebKitGTK walk (close, save failure, retry, reopen) on v3.1.0's hook order, judged by the verdict that
+# TMP2 and CI5 share: every case passes but SHEET-MU-01b, red for FM1's reason only. This block makes the verdict
+# refuse any failing case, listed or not (review finding), and its unit tests prove it.
+id = "wc1-native"
+command = '''set -euo pipefail
+(cd scripts && ../scripts/heavy.sh --timeout -k 10 30 python3 -m unittest wc1_native_check_test) 2>&1 | tail -3
+grep -q 'def test_unlisted_failure_is_refused' scripts/wc1_native_check_test.py
+out="$(realpath -m .task/wails1/wc1)"
+rm -rf "$out" && mkdir -p "$out"
+./scripts/heavy.sh --timeout -k 10 400 bash scripts/wc1-webkit.sh --native-only "$out" > "$out/walk.log" 2>&1 || true
+python3 -I scripts/wc1_native_check.py "$out"'''
+
+[[criteria]]
+# Streams and events through Wails server mode with the 3.1.0 runtime: save, collaboration, shell, preview (binary
+# payloads, preview stream), offline (reconnect after a relay restart), files, ask (the host's join requests arrive by
+# the Go-emitted `invite:requests` event, whose dispatch v3.1.0 rewrote) and i18n1b (the Go-emitted language event).
+# PRV-108 is left out as in WK1: flaky before any change (block E2E3 owns it).
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/wails1
+./scripts/heavy.sh --timeout -k 10 120 mise run e2e:build
+(cd frontend && INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 480 ./node_modules/.bin/playwright test save.spec.ts collab.spec.ts shell.spec.ts preview.spec.ts offline.spec.ts files.spec.ts ask.spec.ts i18n1b.spec.ts --grep-invert "PRV-108" --retries=0 --reporter=line) > .task/wails1/e2e.log 2>&1'''
+exclusive = true
+
+[[criteria]]
+# The GTK4/WebKitGTK 6.0 package of this tree: its metadata lints, it installs in a clean ubuntu:24.04, every PKG
+# check passes (pkg:test's exit status) and the window shows the interface (PKG-01).
+id = "pkg"
+command = '''set -eu
+mkdir -p .task/wails1
+timeout -k 10 60 mise run pkg:lint
+timeout -k 10 540 bash -c 'mise run pkg:build && PKG_DISTROS=ubuntu:24.04 mise run pkg:test' > .task/wails1/pkg.log 2>&1
+grep -q "ok    PKG-01 the window shows the interface" .task/wails1/pkg.log'''
