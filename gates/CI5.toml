@@ -1,0 +1,110 @@
+# Frozen acceptance for CI5 (the desktop in GitHub CI), light tier (tooling, no product code). Plan:
+# docs/plans/2026-12-12-ci5-desktop-ci.md, which names the sources and the measures behind the design.
+# What it adds: three jobs in ci.yml. desktop-pkg builds the .deb and .rpm in the CI image; desktop-install installs the
+# .deb on a clean Ubuntu 24.04 container on the stock runner and runs PKG-01 to PKG-11 (PKG-01 is WK1's defect: a window
+# left empty by the distribution's WebKitGTK); desktop-walk runs WC1's GTK walk under a private D-Bus and headless mutter
+# (TMP2's defect: the walk broken for two weeks) and judges native.jsonl with scripts/wc1_native_check.py, the judgement
+# TMP2's `native` criterion wrote inline. The image gains mutter (packages.txt), hence the candidate run needs
+# `scripts/candidate.sh --image ci5` (CI4a), whose pin commit is the one this gate compares.
+# Red on main 138ead9 for the right reason: no desktop job in ci.yml, no scripts/wc1_native_check.py, no GITHUB.md.
+# Not here, on purpose: Debian 13 and Fedora 44 (release.yml tests them on every release, ~100 s each of a job already
+# on the critical path); the browser legs of WC1 (webkit.json) and SHEET-MU-01b, red until FM1.
+# Caps (rule G-1): lint:actions 120 + py 120 + pregate 90 + github 240 = 570 s <= 1800 s. No nested gate.
+raw_results = ["gates/CI5/*", "docs/plans/2026-12-12-ci5-desktop-ci.md", "gates/guard-overrides.json"]
+max_minutes = 30
+
+[[criteria]]
+# actionlint, zizmor (every action pinned, permissions, credentials) and ci_image.py check (no apt, no image reference in
+# ci.yml: the three jobs take the image from the ci-image job).
+id = "lint-actions"
+command = '''./scripts/heavy.sh --timeout -k 10 120 mise run lint:actions'''
+
+[[criteria]]
+# The verdict script: a green walk but for FM1, FM1 fixed, each required case red or missing, the sandbox exit, the early
+# probe read, no evidence file; and, when this machine's archive holds it, the real evidence of TMP2's gate.
+id = "py"
+command = '''./scripts/heavy.sh --timeout -k 10 120 python3 -m unittest scripts/wc1_native_check_test.py'''
+
+[[criteria]]
+# The cheap checks: shellcheck of scripts/wc1-webkit.sh, the inventory, the guards.
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The measure on GitHub. gates/CI5/GITHUB.md names « ci: <id> », a ci.yml run on a candidate/ci5* branch whose head has
+# this tree's CI files (ci.yml, the image's inputs and pin, the walk's and the verdict's scripts, the packaging scripts,
+# the Go sources the build compiles), successful as a whole. Checks: desktop-pkg, desktop-install and desktop-walk each
+# succeeded in at most 25 minutes; desktop-pkg is a container job on the pinned image and desktop-install a host job
+# (no « Initialize containers »); desktop-install's log holds « ok PKG-01 » lines, the closing « pkg:test: ... on
+# ubuntu:24.04 » line and no « FAIL »; desktop-walk's log holds « WC1 native: N passed; TestWC1NativeClose/SHEET-MU-01b:
+# fail|pass » with N >= 12 (measured: 12), from wc1_native_check.py; desktop-pkg and desktop-walk show no apt/dpkg
+# output (the image carries what they need; desktop-install's apt runs inside pkg:test's throwaway container).
+id = "github"
+command = '''timeout -k 10 240 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+from datetime import datetime
+g = pathlib.Path("gates/CI5/GITHUB.md")
+text = g.read_text() if g.is_file() else ""
+m = re.search(r"^ci: (\d+)$", text, re.M)
+if not m:
+    sys.exit("CI5 github: gates/CI5/GITHUB.md does not name « ci: <id> »")
+repo = "oioio-space/inkwell"
+base = f"repos/{repo}/actions"
+def api(path, raw=False):
+    out = subprocess.run(["gh", "api", *(["--allow-escape-sequences"] if raw else []), path], check=True,
+                         capture_output=True, text=True).stdout
+    return out if raw else json.loads(out)
+def log(job_id):
+    return re.sub(r"\x1b\[[0-9;]*m", "", api(f"{base}/jobs/{job_id}/logs", raw=True))
+def ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+def same(sha, paths):
+    subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+    return subprocess.run(["git", "diff", "--quiet", sha, "--", *paths], capture_output=True).returncode == 0
+FILES = [".github/workflows/ci.yml", ".github/ci-image", ".github/ci-image-pin.env", ".github/actions", "mise.toml",
+         "scripts/wc1-webkit.sh", "scripts/wc1_native_check.py", "scripts/pkgtest", "scripts/pkg", ".goreleaser.yaml",
+         "*.go", "go.mod", "go.sum", "frontend/package.json", "frontend/pnpm-lock.yaml"]
+bad = []
+r = api(f"{base}/runs/{m.group(1)}")
+if r.get("path", "").split("@")[0] != ".github/workflows/ci.yml":
+    bad.append("ci: not a run of ci.yml")
+if not str(r.get("head_branch") or "").startswith("candidate/ci5"):
+    bad.append(f"ci: branch {r.get('head_branch')!r} is not candidate/ci5*")
+if r.get("conclusion") != "success":
+    bad.append(f"ci: conclusion {r.get('conclusion')!r}")
+if not same(str(r.get("head_sha") or ""), FILES):
+    bad.append(f"ci: the run's head differs from this tree in {FILES}")
+jobs = {j["name"]: j for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+logs = {}
+for n in ("desktop-pkg", "desktop-install", "desktop-walk"):
+    j = jobs.get(n)
+    if not j or j.get("conclusion") != "success":
+        bad.append(f"job {n}: {j.get('conclusion') if j else None!r}")
+        continue
+    if (ts(j["completed_at"]) - ts(j["started_at"])).total_seconds() > 25 * 60:
+        bad.append(f"job {n} took more than 25 minutes")
+    in_container = any(s["name"] == "Initialize containers" for s in j.get("steps", []))
+    if in_container != (n != "desktop-install"):
+        bad.append(f"job {n}: container job is {in_container}, expected {n != 'desktop-install'}")
+    logs[n] = log(j["id"])
+APT = re.compile(r"^Reading package lists\.\.\.|^Setting up \S+ \(|^Unpacking \S+ \(|^Get:\d+ https?://|^Selecting previously unselected package")
+for n, t in logs.items():
+    if n == "desktop-install":
+        continue  # pkg:test installs the package with apt inside its own throwaway container
+    hits = [l for l in (re.sub(r"^\S+Z ", "", x) for x in t.splitlines()) if APT.search(l)]
+    if hits:
+        bad.append(f"job {n} shows apt/dpkg output: {hits[0][:120]}")
+t = logs.get("desktop-install", "")
+if not re.search(r"^\S+Z\s+ok\s+PKG-01 ", t, re.M):
+    bad.append("desktop-install: no « ok PKG-01 » line")
+if re.search(r"^\S+Z\s+FAIL ", t, re.M):
+    bad.append("desktop-install: a FAIL line")
+if not re.search(r"pkg:test: \S+ on ubuntu:24\.04 \(amd64\)", t):
+    bad.append("desktop-install: no « pkg:test: <version> on ubuntu:24.04 (amd64) » closing line")
+w = re.search(r"WC1 native: (\d+) passed; TestWC1NativeClose/SHEET-MU-01b: (fail|pass)", logs.get("desktop-walk", ""))
+if not w or int(w.group(1)) < 12:
+    bad.append(f"desktop-walk: verdict line {w.group(0) if w else None!r}, expected >= 12 passed")
+if bad:
+    sys.exit("CI5 github: " + "; ".join(bad))
+print(f"CI5 github: run {m.group(1)}: 3 desktop jobs green; {w.group(0)}")
+PY'''
