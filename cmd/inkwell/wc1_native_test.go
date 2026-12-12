@@ -369,9 +369,10 @@ func makeNativeProject(t *testing.T, root, projection string) {
 
 func nativeFixture(t *testing.T) string {
 	t.Helper()
-	// Keep the instance socket address within Unix's sun_path limit even for
-	// long subtest names and evidence directory paths.
-	root, err := os.MkdirTemp(os.Getenv("XDG_RUNTIME_DIR"), "case-")
+	// A short folder on disk (heavy.sh's TMPDIR, block TMP1: about 130 MB of sidecars per case must not sit in
+	// RAM), whatever the subtest name and evidence path, keeps the instance socket within Unix's sun_path limit.
+	// Never XDG_RUNTIME_DIR, which is /run/user/<uid> under wc1-webkit.sh (block TMP2), a tmpfs.
+	root, err := os.MkdirTemp("", "case-")
 	if err != nil {
 		t.Fatal(err)
 	}

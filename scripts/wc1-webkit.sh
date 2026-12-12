@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # WC1 browser and native desktop evidence. The frozen gate owns the wall-clock cap and heavy slot.
+#   scripts/wc1-webkit.sh [--native-only] ABSOLUTE_EVIDENCE_DIR
+# --native-only runs the GTK walk alone (no browser legs, no webkit.json), for a loop on the native part (block TMP2).
 set -euo pipefail
 
+native_only=0
+if [[ "${1:-}" == --native-only ]]; then native_only=1; shift; fi
 out="${1:?absolute evidence directory required}"
 [[ "$out" = /* && -d "$out" ]] || { echo "Expected an existing absolute evidence directory" >&2; exit 2; }
 cd "$(dirname "$0")/.."
@@ -34,10 +38,19 @@ native_walk() (
         command -v "$tool" >/dev/null || { echo "WC1 native: missing $tool on PATH" >&2; exit 2; }
     done
 
-    # Keep the Wayland, D-Bus and fixture sockets within the Unix address limit. Under TMPDIR, heavy.sh's job
-    # folder: a walk killed past its trap left this folder (60 MB) in /tmp.
-    runtime="$(mktemp -d "${TMPDIR:-/tmp}/inkwell-wc1.XXXXXX")"
-    trap 'rm -rf -- "$runtime"' EXIT
+    # XDG_RUNTIME_DIR holds the Wayland, D-Bus and instance sockets only, so it must be short (sun_path, 103 bytes)
+    # and private: $XDG_RUNTIME_DIR of the person running (/run/user/<uid>), else /tmp. It is never under /var/tmp:
+    # WebKitGTK's bubblewrap sandbox makes /var/tmp a symlink to its private /tmp after creating the runtime
+    # folder (--dir "$XDG_RUNTIME_DIR", then --symlink ../tmp /var/tmp; WebKit BubblewrapLauncher.cpp,
+    # bubblewrapSpawn), and a runtime folder below /var/tmp makes that /var/tmp a real folder: "bwrap: Can't make
+    # symlink at /var/tmp: destination exists and is not a symlink" (block TMP2). heavy.sh's TMPDIR is /var/tmp
+    # (block TMP1), so the files of the walk live apart, under TMPDIR, on disk: a walk killed past its trap left
+    # 60 MB of them in /tmp.
+    runtime_parent="${XDG_RUNTIME_DIR:-}"
+    [[ -d "$runtime_parent" && -O "$runtime_parent" && -w "$runtime_parent" ]] || runtime_parent=/tmp
+    runtime="$(mktemp -d "$runtime_parent/inkwell-wc1.XXXXXX")"
+    work="$(mktemp -d "${TMPDIR:-/tmp}/inkwell-wc1.XXXXXX")"
+    trap 'rm -rf -- "$runtime" "$work"' EXIT
 
     # The walk's services register directly. Omit service search directories
     # so the private bus cannot activate the host's portal or accessibility services.
@@ -54,11 +67,15 @@ native_walk() (
 </busconfig>
 WC1_BUS
 
+    # Run the real go: from a shell without mise's tool path, `go` is a mise shim, which reads its trust and tool
+    # folders from the XDG_* set below and refuses the repository's mise config ("not trusted"; block TMP2).
+    if go_real="$(mise which go 2>/dev/null)"; then PATH="${go_real%/*}:$PATH"; fi
+
     unset DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS
     unset XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID SESSION_MANAGER
     export XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY=wc1-test
-    export XDG_CONFIG_HOME="$runtime/config" XDG_CACHE_HOME="$runtime/cache"
-    export XDG_STATE_HOME="$runtime/state" XDG_DATA_HOME="$runtime/data"
+    export XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
+    export XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data"
     export GDK_BACKEND=wayland GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
     export GTK_A11Y=none NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory
     mkdir -p "$XDG_STATE_HOME"
@@ -100,6 +117,13 @@ if [[ -n "${CI:-}" ]]; then
     # GitHub's Ubuntu runner uses the host Playwright browsers and their apt dependencies.
     INKWELL_E2E_BROWSER=chromium mise run e2e:build
     (cd frontend && ./node_modules/.bin/playwright install --with-deps webkit)
+fi
+if ((native_only)); then
+    # The browser leg builds the instrumented frontend (VITE_E2E_OBSERVE) the app embeds; alone, build it here
+    # (CI built it above).
+    [[ -n "${CI:-}" ]] || INKWELL_E2E_BROWSER=chromium mise run e2e:build
+    native_walk
+    exit
 fi
 browser_walk webkit
 browser_walk chromium

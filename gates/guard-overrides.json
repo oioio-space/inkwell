@@ -3699,6 +3699,11 @@
       "id": "b28e379b5414cd4158b8aaf0bde664ba3781fa455f9fec3d96b55a9ea58d4b9e",
       "reason": "scripts/gate_pkgs_test.py: gate machinery changed (CA1b: --owners lists the packages whose files changed, the set a gate runs under -race)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "6660197c1d2511236d71f776079a1e4223d6757977330062912201fd14275df6",
+      "reason": "scripts/wc1-webkit.sh: gate dependency changed (TMP2: sockets in /run/user/<uid> so WebKitGTK's bubblewrap sandbox starts under heavy.sh's TMPDIR=/var/tmp; work folders on disk; --native-only)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

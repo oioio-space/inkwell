@@ -136,8 +136,11 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
         }
         case "publish": {
           // One key typed and taken back in the open file: its first change publishes it (ED-3),
-          // its text unchanged.
-          const handle = workspace.opened?.handle;
+          // its text unchanged. A file is shown on its text and gets its document later (OP1: after a
+          // dwell and an idle moment); a typed key asks for it at once (`PendingText.edit`), as does
+          // `ready()`, which this uses.
+          const opened = workspace.opened;
+          const handle = opened?.handle ?? (await opened?.pending?.ready());
           if (!handle) throw new Error("no file document is open");
           const end = textOf(handle.doc())?.length ?? 0;
           handle.change((doc) => A.splice(doc, ["text"], end, 0, "x"));
