@@ -21,7 +21,16 @@ if (import.meta.env.VITE_PERF_NATIVE === "1" && !isPublic) {
   const { installNativeEarly } = await import("./perf/nativeEarly");
   installNativeEarly(true);
 }
-if (!isPublic) preloadStartup();
+// Automerge initialises its wasm with a top-level await. WebKitGTK 2.52 (Ubuntu 24.04, the R1 target) runs a
+// module whose async dependency is still pending as soon as a second import() reaches it (WebKit bug 242740,
+// fixed in 2.54): preloadStartup() and the root import both reach `people`, which extends a class of that
+// chunk, so it ran with the class still undefined and the window stayed empty (WK1). Settle the wasm first:
+// once it is done no import() of the application graph meets a pending module. The public window never loads
+// Automerge.
+if (!isPublic) {
+  await import("@automerge/automerge");
+  preloadStartup();
+}
 // One loader per root, never `cond ? import(a) : import(b)`: Vite wraps each import() in a preload
 // call whose dependency list (the chunk's CSS) is filled in after the minifier ran, and the
 // minifier folds the two identical-looking calls of a conditional into one, which then carries
