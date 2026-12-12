@@ -1,0 +1,54 @@
+# Frozen acceptance for LPV1 (a link proof verdict is always reported), written before the code. Standard tier: the
+# local report (log, onRefused) of a refused link, no wire change, no new peer bytes.
+# Plan: docs/plans/2026-12-12-lpv1-proof-violation-report.md.
+# Cause (measured): Node.endProof (internal/transport/p2p/linkproof.go) decides « lost with its connection, no
+#   violation » from st.c.IsClosed() at the time it runs. On a verdict (linkproof.ErrUnexpectedKey, ErrInvalid,
+#   errTrailingBytes) runProof first resets the proof stream; the peer then fails its own proof and closes the
+#   connection, and under load that close lands before endProof: the node's own refusal is taken for a loss and never
+#   reported. GitHub run 48984781070 (job ci): TestLinkProofBoundKeyAndPin/bound-matches-pin-does-not « was not
+#   refused »; reproduced locally under CPU load in 5 of 6 parallel copies (40 iterations each), with endProof
+#   instrumented: closed=true, err=…proves another key than the one expected. The connection was closed and nothing was
+#   served: the defect is the missing report (the log of an attack, onRefused).
+# Fix: classify by cause, not by connection state: a verdict is a violation whatever the connection's state; an error
+#   that is not a verdict is a loss on a closed connection; nothing is reported once the node is stopping; a connection
+#   is reported at most once. handleLinkProof's errServerOpened (a verdict on the peer's stream, same IsClosed guard,
+#   review row 1) goes through the same rule.
+# Red on main: `named` fails (TestEndProofReportsVerdict does not exist); with the test and without the fix, it fails on
+#   the verdict-on-closed cases (the red run shows it). Reviewed before the freeze (gates/LPV1/REVIEW.md).
+# Measured (2026-12-12): go test ./internal/transport/p2p 100 s; lint 11 s; pregate 32 s.
+# Caps (rule G-1): lint 60 + pregate 90 + named 120 + pkg 400 = 670 s <= 900 s. Gate validation (rule G-3) refused the
+#   first freeze before any command ran: `pkg` named its package by hand; it now derives it.
+raw_results = ["gates/LPV1/*"]
+max_minutes = 15
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 60 mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The race made deterministic: endProof is called with the connection already closed, as the peer's close after the
+# reset leaves it. A verdict (ErrUnexpectedKey, ErrInvalid, errTrailingBytes, wrapped as production wraps them) is
+# reported; an I/O error on a closed connection is not; on an open one it is; nothing is reported once the node is
+# stopping (an I/O error on an open connection, a verdict); a connection is reported once.
+id = "named"
+command = '''set -euo pipefail
+mkdir -p .task/lpv1
+./scripts/heavy.sh --timeout -k 10 120 go test -count=1 -v -run '^TestEndProofReportsVerdict$' ./internal/transport/p2p > .task/lpv1/named.log 2>&1 || { tail -30 .task/lpv1/named.log; exit 1; }
+for c in verdict-unexpected-key-closed verdict-invalid-closed trailing-bytes-closed io-error-closed io-error-open io-error-node-stopped verdict-node-stopped reported-once; do
+  grep -qE -- "--- PASS: TestEndProofReportsVerdict/$c " .task/lpv1/named.log || { echo "LPV1 named: missing pass of $c"; exit 1; }
+done
+grep -E '^(ok|FAIL)' .task/lpv1/named.log'''
+
+[[criteria]]
+# The packages whose own files change (scripts/gate_pkgs.py --owners, rule G-3): internal/transport/p2p, which holds the
+# real-network tests of the refusal (TestLinkProofBoundKeyAndPin and its siblings).
+id = "pkg"
+command = '''set -euo pipefail
+mkdir -p .task/lpv1
+python3 -I scripts/gate_pkgs.py --owners --module . > .task/lpv1/pkgs.txt
+grep -qx './internal/transport/p2p' .task/lpv1/pkgs.txt || { echo "LPV1 pkg: internal/transport/p2p not derived"; cat .task/lpv1/pkgs.txt; exit 1; }
+./scripts/heavy.sh --timeout -k 10 400 go test -count=1 $(cat .task/lpv1/pkgs.txt)'''
