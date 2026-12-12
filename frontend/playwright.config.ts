@@ -65,7 +65,8 @@ export default defineConfig({
   workers: 1,
   shard,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? "github" : "list",
+  // CI also writes a JSON report (to PLAYWRIGHT_JSON_OUTPUT_NAME), kept to refresh the shard durations (E2E4a).
+  reporter: process.env.CI ? [["github"], ["json"]] : "list",
   use: { trace: "retain-on-failure" },
   // WebKit is the engine behind WebKitGTK, which the Linux desktop app uses; CI (Ubuntu)
   // runs it. Playwright's WebKit build does not run on Fedora, so local runs default to
