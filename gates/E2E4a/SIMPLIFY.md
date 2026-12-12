@@ -31,3 +31,8 @@ rewritten `test:py` run list (no timeout changed).
 took 16.5 min (shard 1) and 24.9 min (shard 2, one SHEET-MU-02 retry of 31 s) with the local bootstrap durations; with
 CI's durations the plan predicts 1226 s and 1222 s. The suite's CI total (41.4 min) leaves about 20.5 min per shard,
 at the frozen 20-minute bound: the measure run decides.
+
+## E2E4a2 (three shards)
+
+Diff: `ci.yml`'s matrix `shard: [1, 2, 3]`, one more frontend exclude, `SHARD: k/3`, and its comment. Nothing to
+reuse or simplify: the script already takes any N (`--total`, `K/N`), so the change is the shard count alone.
