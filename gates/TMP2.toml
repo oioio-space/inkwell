@@ -1,0 +1,77 @@
+# Frozen acceptance for TMP2 (WC1's native walk under heavy.sh), written before the fix is committed. Light tier
+# (tooling and a test probe; no product code).
+# Causes (proven 2026-12-12, scratchpad evidence archived in ~/inkwell-archive/2026-12-12/tmp2/):
+#   1. scripts/wc1-webkit.sh put XDG_RUNTIME_DIR under TMPDIR, which heavy.sh sets to /var/tmp (block TMP1).
+#      WebKitGTK's bubblewrap sandbox runs --dir "$XDG_RUNTIME_DIR" and then --symlink ../tmp /var/tmp
+#      (Source/WebKit/UIProcess/Launcher/glib/BubblewrapLauncher.cpp, bubblewrapSpawn). A runtime folder below /var/tmp
+#      makes /var/tmp a real folder first: « bwrap: Can't make symlink at /var/tmp », then dbus-proxy fails and the app
+#      aborts (exit 2) in every case. Reproduced with bare bwrap: /var/tmp/x fails, /tmp/x and /run/user/<uid>/x pass.
+#      Fix: sockets in the caller's XDG_RUNTIME_DIR (/run/user/<uid>, else /tmp). The XDG homes and each case's
+#      folder (nativeFixture: about 130 MB of sidecars) go under TMPDIR, on disk (TMP1).
+#   2. The probe's `publish` read `workspace.opened.handle` as soon as the sheet showed. Since OP1 a file gets its
+#      document after a dwell (PendingText), so the probe threw « no file document is open ». Fix: it asks for the
+#      document at once (`pending.ready()`), as a typed key does.
+#   3. From a shell where `go` is mise's shim, the walk's XDG_CONFIG_HOME hides mise's trust list. Fix: the walk puts
+#      the real go first on PATH.
+# wc1-webkit.sh gains --native-only, so a loop or a gate can run the GTK walk without the browser legs.
+# Out of scope: SHEET-MU-01b, browser and native. After a first join the guest's file list holds main.typ only, never
+#   sheet.csv. That is FM1's defect (PROGRESS.md, FM1, « Seen again 2026-12-12 »), and the case stays red until FM1
+#   sends the CSV. `native` therefore requires every other native case, by name, to pass, and SHEET-MU-01b to fail on
+#   that very reason, never on the sandbox.
+# Red on main 0b1a205: `native` fails, since wc1-webkit.sh has no --native-only there. The same walk run alone on main
+#   (its native part, through a copy of the script) has every case exit 2 before « page-ready » (bwrap).
+# Measured on the fixed tree (2026-12-12): the native walk 40-50 s after e2e:build 6 s; lint 7 s; pregate 20 s;
+#   fe:check 307 s.
+# Caps (rule G-1): lint 60 + pregate 90 + fe 700 + native 600 = 1450 s <= 1800 s.
+raw_results = ["gates/TMP2/*"]
+max_minutes = 30
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 60 mise run lint'''
+
+[[criteria]]
+# The cheap checks, among them shellcheck of scripts/wc1-webkit.sh.
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Biome, svelte-check and Vitest (the probe is frontend code).
+id = "fe"
+command = '''timeout -k 10 700 mise run fe:check'''
+
+[[criteria]]
+# The GTK walk under heavy.sh (TMPDIR=/var/tmp). Every native case but SHEET-MU-01b passes, and SHEET-MU-01b fails
+# for FM1's reason (no sheet.csv after the join), never with the sandbox's exit 2 nor the probe's early read.
+id = "native"
+command = '''set -u
+out="$(realpath -m .task/tmp2)"
+rm -rf "$out" && mkdir -p "$out"
+./scripts/heavy.sh --timeout -k 10 600 bash scripts/wc1-webkit.sh --native-only "$out" > "$out/walk.log" 2>&1
+python3 -I - "$out" <<'PY'
+import json, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+want = {f"TestWC1NativeClose/{c}" for c in ("SAV-03b", "PC1b-join", "Quit", "SIGTERM", "GNOMELogout")}
+want |= {"TestWC1NativeRecovery"}
+result, text = {}, []
+for line in (out / "native.jsonl").read_text().splitlines():
+    e = json.loads(line)
+    if e.get("Test") and e.get("Action") in ("pass", "fail"):
+        result[e["Test"]] = e["Action"]
+    if e.get("Action") == "output":
+        text.append(e["Output"])
+recovery = {t for t in result if t.startswith("TestWC1NativeRecovery/")}
+bad = sorted(t for t in want | recovery if result.get(t) != "pass")
+if len(recovery) < 1:
+    bad.append("no TestWC1NativeRecovery subtest ran")
+fm1 = "TestWC1NativeClose/SHEET-MU-01b"
+log = "".join(text)
+if "exit status 2" in log:
+    bad.append("an app still exits 2 (sandbox)")
+if result.get(fm1) == "fail" and "no file document is open" in log:
+    bad.append("the probe still reads the document before it exists")
+if bad:
+    sys.exit(f"TMP2 native: {bad}")
+print(f"TMP2 native: {sum(v == 'pass' for v in result.values())} passed; {fm1}: {result.get(fm1)} (FM1)")
+PY'''
