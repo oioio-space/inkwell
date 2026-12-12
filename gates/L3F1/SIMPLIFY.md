@@ -10,3 +10,8 @@ Diff: `frontend/e2e/ux/l3.spec.ts`, UX-L3-6 only.
 - **Efficiency:** one wait per source on the panel's text replaces a wait that returned at once; no timeout changed.
 - **Set aside:** Biome's two `useDomNodeTextContent` warnings (lines 111 and 140) predate the block and are outside
   its diff.
+
+## Guard override
+
+One entry in `gates/guard-overrides.json`: the base guard counts one more `timeout: 30_000` in UX-L3-6. The loop ran its
+one 30 s wait once per source; the two explicit sequences have one each: as many waits, none longer.

@@ -3734,6 +3734,11 @@
       "id": "628694e1403276bdbdb1099316dc8983ba7ad1499923aaa6e7e806710270c2cd",
       "reason": "scripts/wc1_native_check_test.py: gate dependency changed (WAILS1: two cases added, an unlisted failure and the parent failing without FM1; no existing case changed)",
       "decision": "docs/plans/2026-12-12-wails1.md"
+    },
+    {
+      "id": "4492f09c61d08bd1d563be7b321b28022ec074e65a27bc21bc745b4196a40a1e",
+      "reason": "frontend/e2e/ux/l3.spec.ts (L3F1): UX-L3-6's loop over two sources, whose one wait of 30 s ran once per source, became two explicit sequences, each with its own 30 s wait on its own summary; the waits run as many times and as long as before, none is raised (gates/L3F1/SIMPLIFY.md)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }
