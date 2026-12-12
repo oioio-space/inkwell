@@ -83,6 +83,10 @@ setup (~3.5 min of runner time); Actions minutes are free on this public reposit
 file (up to 647 s) above the mean load. Shrinking `ux/elements.spec.ts` (a quarter of the suite) is a test-cost
 question for its own block, not a way to meet this bound.
 
+The first three-shard run (48980789020) held every job cap but spread 7.4 min (18.0, 10.6, 14.7): the single
+recorded run was an outlier for the two heaviest files. Durations now keep the last five samples per file and weigh
+their median, as timing-based splitters weigh history (CircleCI `--split-by=timings`, Knapsack Pro, pytest-split).
+
 ## Depends on FM1 (measured 2026-12-12)
 
 Local WebKit baseline of the SHEET-MU group alone (`e2e:webkit -- e2e/sheet.spec.ts -g SHEET-MU`, main 9d43576):

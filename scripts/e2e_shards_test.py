@@ -108,15 +108,43 @@ def report(files):
 class RecordTest(unittest.TestCase):
     def test_record_from_report(self):
         rep = report({"a.spec.ts": [[1000, 2040], [500]], "ux/b.spec.ts": [[149]]})
-        out = shards.record(rep, {"old.spec.ts": 7.0, "a.spec.ts": 1.0})
-        # a: 1000 + 2040 + 500 ms = 3.54 s -> 3.5 ; b: 0.149 -> 0.1 ; old kept ; a replaced
-        self.assertEqual(out, {"a.spec.ts": 3.5, "old.spec.ts": 7.0, "ux/b.spec.ts": 0.1})
+        out = shards.record(rep, {"old.spec.ts": 7.0, "a.spec.ts": [1.0]})
+        # a: 1000 + 2040 + 500 ms = 3.54 s -> 3.5, appended to its samples; b: 0.149 -> 0.1; old kept
+        self.assertEqual(out, {"a.spec.ts": [1.0, 3.5], "old.spec.ts": [7.0], "ux/b.spec.ts": [0.1]})
         self.assertEqual(list(out), sorted(out))
+
+    def test_malformed_durations_fail(self):
+        for bad in ("[]", '{"a.spec.ts": []}', '{"a.spec.ts": ["1"]}', '{"a.spec.ts": true}'):
+            with tempfile.TemporaryDirectory() as d, self.subTest(bad=bad):
+                p = pathlib.Path(d) / "dur.json"
+                p.write_text(bad)
+                with self.assertRaises(SystemExit):
+                    shards.load_durations(p)
+
+    def test_dump_is_biome_layout(self):
+        # Biome (frontend/biome.json, lineWidth 100) keeps short arrays inline; a refresh must commit as written.
+        self.assertEqual(shards.dump({"a.spec.ts": [1.5, 2.0], "ux/b.spec.ts": [3]}),
+                         '{\n  "a.spec.ts": [1.5, 2.0],\n  "ux/b.spec.ts": [3]\n}\n')
+        self.assertEqual(json.loads(shards.dump({"a": [1.0]})), {"a": [1.0]})
+        self.assertEqual(shards.dump({}), "{}\n")
+
+    def test_record_keeps_the_last_samples(self):
+        rep = report({"a.spec.ts": [[6000]]})
+        out = shards.record(rep, {"a.spec.ts": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        self.assertEqual(out, {"a.spec.ts": [2.0, 3.0, 4.0, 5.0, 6.0]})
+
+    def test_weight_is_the_median_of_the_samples(self):
+        # One slow host (a: 9) or one failing retry must not move a file: the median of its samples weighs it.
+        durations = {"a.spec.ts": [9, 4, 4, 4, 9], "b.spec.ts": [5], "c.spec.ts": [3, 2, 3]}  # not first, last, mean, min or max
+        files = {f: ["t"] for f in durations}
+        plan = shards.plan(shards.parse_list(listing(files)), durations, 2)
+        self.assertEqual([s["seconds"] for s in plan["shards"]], [5.0, 7.0])
+        self.assertEqual(plan["shards"][0]["files"], ["b.spec.ts"])
 
     def test_record_with_a_deeply_nested_suite(self):
         rep = {"suites": [{"file": "a.spec.ts", "specs": [], "suites": [{"specs": [], "suites": [
             {"specs": [{"tests": [{"results": [{"duration": 2000}]}]}]}]}]}]}
-        self.assertEqual(shards.record(rep, {}), {"a.spec.ts": 2.0})
+        self.assertEqual(shards.record(rep, {}), {"a.spec.ts": [2.0]})
 
 
 class CommandTest(unittest.TestCase):
@@ -144,7 +172,7 @@ class CommandTest(unittest.TestCase):
             (d / "rep.json").write_text(json.dumps(report({"a.spec.ts": [[1000]]})))
             r = self.run_script("--record", str(d / "rep.json"), "--durations", str(d / "dur.json"))
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(json.loads((d / "dur.json").read_text())["a.spec.ts"], 1.0)
+            self.assertEqual(json.loads((d / "dur.json").read_text())["a.spec.ts"], [5, 1.0])
 
     def test_bad_shard_exits_nonzero(self):
         with tempfile.TemporaryDirectory() as d:
