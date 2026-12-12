@@ -494,6 +494,7 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	processBufferReporter.report(cmp.Or(o.Log, slog.New(slog.DiscardHandler)))
 	if o.Port < 0 || o.Port > 65535 {
 		return nil, fmt.Errorf("p2p: invalid port %d", o.Port)
 	}

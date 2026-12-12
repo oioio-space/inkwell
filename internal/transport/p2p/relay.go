@@ -105,6 +105,7 @@ type RelayOptions struct {
 // Allow, a listed peer's connection leaves the count of its address at its
 // handshake (RF-2).
 func RunRelay(ctx context.Context, key ed25519.PrivateKey, o RelayOptions) error {
+	processBufferReporter.report(cmp.Or(o.Log, slog.New(slog.DiscardHandler)))
 	priv, err := privateKey(key)
 	if err != nil {
 		return err
