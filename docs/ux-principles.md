@@ -26,7 +26,9 @@ mesuré en tests utilisateurs à chaque étape.
    jour dès la première frappe ; aucune question réseau avant le premier partage.
 9. **Clavier complet, lecteur d'écran, contraste** : focus visible, tailles de cible de la spec de design (A-7),
    `prefers-reduced-motion`, thème système.
-10. **Rien ne quitte l'appareil sans un geste explicite** : aucune télémétrie, aucun envoi automatique ;
+10. **Rien ne quitte l'appareil sans un geste explicite** : aucune télémétrie, aucun envoi automatique ; partager
+    un projet est le geste qui couvre tout son dossier, hors fichiers cachés et « Ne pas synchroniser » (décision de
+    l'utilisatrice du 2026-12-12, FM1a) ;
     les statistiques locales sont permises, sous le contrôle de la personne (voir, exporter, effacer,
     couper : `docs/plans/2026-11-24-obs1-observability.md`) ; l'interface se mesure par des tests en
     personne. Seule place de cette règle : les autres textes y renvoient.

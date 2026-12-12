@@ -385,3 +385,10 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   sous le nom {name}… », UX-VER-1). La nouvelle porte reprend toutes leurs autres vérifications ; les portes figées ne
   sont pas modifiées (précédent : NI2bw sur NI2br). Relecture croisée gratuite : « merge as is »
   (`gates/PQ1d2c4d/REVIEW.md`).
+- **2026-12-12, 11:50 — Les fichiers trouvés dans le dossier d'un projet sont partagés d'office (FM1a).** Un fichier
+  posé dans le dossier d'un projet partagé part chez les autres personnes même si personne ne l'a ouvert ni modifié,
+  comme dans Dropbox ou Syncthing : inviter quelqu'un au projet est le geste explicite qui couvre tout le dossier
+  (principe n° 10 de `docs/ux-principles.md`, précisé en ce sens). Restent sur l'appareil les fichiers cachés (nom
+  commençant par un point) et ceux marqués « Ne pas synchroniser » ; un bandeau dit ce qui n'est pas partagé et
+  pourquoi. Écartés : « annoncer puis partager » (un geste par fichier) et une revue des fichiers à l'invitation.
+  Plan : `docs/plans/2026-12-12-fm1a-discovered-files.md`.
