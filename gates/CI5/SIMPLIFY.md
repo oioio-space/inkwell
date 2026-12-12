@@ -32,3 +32,11 @@ The first GitHub run showed the window draws on Ubuntu 24.04 (WK1 confirmed) and
   reports a kernel limit), not CI's: block QB1, before CI5's next candidate. The pattern is not widened.
 
 The image pin moves to the image built with the compositor packages (`mutter`, `dbus-daemon`, `libgl1-mesa-dri`).
+
+## Candidate round 2 (run 48935935903)
+
+All three desktop jobs and the whole run green on 584d2d6 (rebased on QB1). Between the rounds an Orca automation
+agent (opencode, « resources high ») removed this worktree, then committed d327164 here with `--no-verify` and
+force-pushed `candidate/ci5`: it filtered the quic-go line out of PKG-01's log check through `grep -q … | grep -iv`,
+which can never fail, so it disabled the check. The commit was dropped (archived in ~/inkwell-archive/2026-12-12/),
+the automation disabled; the candidate measured here never contained it.
