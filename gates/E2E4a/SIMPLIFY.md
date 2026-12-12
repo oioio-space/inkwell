@@ -36,3 +36,14 @@ at the frozen 20-minute bound: the measure run decides.
 
 Diff: `ci.yml`'s matrix `shard: [1, 2, 3]`, one more frontend exclude, `SHARD: k/3`, and its comment. Nothing to
 reuse or simplify: the script already takes any N (`--total`, `K/N`), so the change is the shard count alone.
+
+## Durations as samples (E2E4a2, run 48980789020)
+
+The first three-shard run passed every job (25-minute caps held: 22.2, 13.9, 18.8 min) but its Playwright times were
+18.0, 10.6 and 14.7 min for 814, 817 and 817 s predicted: a 7.4-minute spread, over the gate's 5. Cause, measured per
+file: the single recorded run was the outlier for the two heaviest files (`ux/elements.spec.ts` 442 s recorded, then
+647 and 675 s; `sheet.spec.ts` 402 s recorded with SHEET-MU retries, then 236 s). Fix: `durations.json` keeps the last
+five samples of each file and a file weighs their median (CircleCI, Knapsack Pro and pytest-split weigh history the
+same way); rebuilt from the six CI reports of runs 48971222106, 48975597054 (shard 1) and 48980789020. A test
+(`test_weight_is_the_median_of_the_samples`) kills the first, last, mean, min and max variants, each checked by hand.
+Reuse: `statistics.median`, already the fallback for an unknown file. `--record` writes the file in Biome's layout (`dump`), so a refresh passes the pre-commit check as written.

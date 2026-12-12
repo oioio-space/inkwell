@@ -12,11 +12,17 @@ shards by count; here whole files go to shards by measured WebKit duration, long
 missing from the durations gets the median of the known ones and is reported under "unknown". A list whose test count
 differs from its footer, or without any test, stops the run (fail closed), as does a malformed shard.
 
+Durations hold the last SAMPLES measures of each file (seconds, oldest first; a bare number is one sample), and a file
+weighs the median of its samples: one GitHub host is up to 1.5 times slower than another on CPU-bound files, and a
+failing SHEET-MU retry adds minutes, so one run's figure is not a file's cost (E2E4a2, runs 48971222106, 48975597054,
+48980789020: ux/elements.spec.ts 442, 647, 675 s; sheet.spec.ts 402, 236 s). Timing-based splitters weigh history
+the same way (CircleCI `tests split --split-by=timings`, Knapsack Pro, pytest-split's stored durations).
+
 --test-list format chosen (https://playwright.dev/docs/test-cli, read in playwright/lib/runner `loadTestList`): one line
 per test, copied verbatim from LIST (project prefix, file:line:col, title path, separated by « › »). Playwright
 ignores line and column numbers, matches each line by project, file relative to testDir and title path, so the
 selection is exactly the listed tests; it is a filter, so the run order stays the config's. The lines come out in LIST
-order, files grouped, for a deterministic file. Durations are seconds per spec file, rounded to 0.1, sorted keys.
+order, files grouped, for a deterministic file. Samples are seconds per spec file, rounded to 0.1, sorted keys.
 Standard library only."""
 import argparse
 import json
@@ -27,6 +33,7 @@ from pathlib import Path
 
 TEST_LINE = re.compile(r"^\[[^\]]+\] › ([^›]+?):\d+:\d+ › .+$")
 SHARD = re.compile(r"([1-9][0-9]*)/([1-9][0-9]*)", re.ASCII)
+SAMPLES = 5
 TOTAL = re.compile(r"^Total: (\d+) tests? in \d+ files?$")
 
 
@@ -59,7 +66,12 @@ def parse_list(text):
     return files
 
 
+def samples(value):
+    return list(value) if isinstance(value, list) else [value]
+
+
 def plan(files, durations, total):
+    durations = {f: statistics.median(samples(v)) for f, v in durations.items()}
     known = [durations[f] for f in files if f in durations]
     fallback = statistics.median(known) if known else 1.0
     unknown = sorted(f for f in files if f not in durations)
@@ -87,10 +99,16 @@ def spec_seconds(suite):
 
 
 def record(report, durations):
-    out = dict(durations)
+    out = {f: samples(v) for f, v in durations.items()}
     for suite in report.get("suites", []):
-        out[suite["file"]] = round(spec_seconds(suite), 1)
+        out[suite["file"]] = (out.get(suite["file"], []) + [round(spec_seconds(suite), 1)])[-SAMPLES:]
     return dict(sorted(out.items()))
+
+
+def dump(durations):
+    """durations.json as Biome formats it (one file per line, its samples inline), so a refresh commits as is."""
+    rows = [f"  {json.dumps(f)}: {json.dumps(v)}" for f, v in durations.items()]
+    return "{\n" + ",\n".join(rows) + "\n}\n" if rows else "{}\n"
 
 
 def load_durations(path):
@@ -98,8 +116,11 @@ def load_durations(path):
         data = json.loads(Path(path).read_text())
     except (OSError, ValueError) as e:
         die(f"cannot read durations {path}: {e}")
-    if not isinstance(data, dict) or not all(isinstance(v, (int, float)) for v in data.values()):
-        die(f"{path} is not an object of seconds")
+    def seconds(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not isinstance(data, dict) or not all(seconds(v) or (isinstance(v, list) and v and all(map(seconds, v)))
+                                             for v in data.values()):
+        die(f"{path} is not an object of seconds or non-empty lists of seconds")
     return data
 
 
@@ -115,7 +136,7 @@ def main(argv):
             report = json.loads(Path(a.record).read_text())
         except (OSError, ValueError) as e:
             die(f"cannot read report {a.record}: {e}")
-        path.write_text(json.dumps(record(report, old), indent=2) + "\n")
+        path.write_text(dump(record(report, old)))
         return 0
     p = argparse.ArgumentParser(prog="e2e_shards.py")
     sub = p.add_subparsers(dest="cmd", required=True)
