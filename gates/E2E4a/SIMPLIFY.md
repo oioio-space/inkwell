@@ -24,3 +24,10 @@ The four entries of `gates/guard-overrides.json` for E2E4a (decision field: `doc
 frozen manifest lists, as TMP2 did): `frontend/playwright.config.ts` (CI reporters
 github and json), `mise.toml` task `e2e` (forwards its arguments), task `test:py` (one more test file), and the
 rewritten `test:py` run list (no timeout changed).
+
+## Durations from CI (bootstrap run 48971222106)
+
+`frontend/e2e/durations.json` rewritten by `--record` from both shards' JSON reports (data only, no code). Playwright
+took 16.5 min (shard 1) and 24.9 min (shard 2, one SHEET-MU-02 retry of 31 s) with the local bootstrap durations; with
+CI's durations the plan predicts 1226 s and 1222 s. The suite's CI total (41.4 min) leaves about 20.5 min per shard,
+at the frozen 20-minute bound: the measure run decides.
