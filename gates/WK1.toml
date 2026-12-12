@@ -1,0 +1,47 @@
+# Frozen acceptance for WK1 (empty window on Ubuntu 24.04), written before the fix. Plan:
+# docs/plans/2026-12-12-wk1-webkit-tla.md. Standard tier: a product defect, no peer bytes, no protocol rule.
+# Cause: WebKit bug 242740 (fixed in WebKitGTK 2.54; Ubuntu 24.04 ships 2.52.6). Two concurrent import() calls reach
+# the chunk that holds Automerge's top-level await, and a dependant ran before it settled.
+# Fix: main.ts settles Automerge before preloadStartup() and the root import start.
+# Red on main for the right reason (887badb, 2026-12-12): `pkg01` fails on « PKG-01 the screen is blank or unreadable
+# (1 colours) ». Every other criterion is green on the unchanged tree.
+# Measured on main 887badb and on the trial fix (2026-12-12):
+#   pkg:build 27-41 s; pkg:test on ubuntu:24.04 95-110 s; e2e:build 6 s; the three Chromium specs 94 s (33 passed);
+#   lint 7 s; pregate 20 s; fe:check 307 s (CLAUDE.md).
+# No Go criterion: no Go file changes. No nested gate. No netsim: neither arrival, invitation nor sync changes.
+# Caps (rule G-1): lint 60 + pregate 90 + fe 700 + pkg01 600 + e2e (240 + 300) = 1990 s <= 2700 s; every cap is at
+#   least twice its measure; heavy.sh's --timeout starts once the slot is held (CA1a).
+raw_results = ["gates/WK1/*", "docs/plans/2026-12-12-wk1-webkit-tla.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 60 mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Biome, svelte-check and Vitest over the frontend.
+id = "fe"
+command = '''timeout -k 10 700 mise run fe:check'''
+
+[[criteria]]
+# The package of this tree, installed in a clean ubuntu:24.04 container. The app must show its interface: PKG-01's
+# screenshot check counts more than 20 distinct colours, ten seconds after launch.
+id = "pkg01"
+command = '''set -eu
+mkdir -p .task/wk1
+timeout -k 10 600 bash -c 'mise run pkg:build && PKG_DISTROS=ubuntu:24.04 mise run pkg:test' > .task/wk1/pkg.log 2>&1
+grep -q "ok    PKG-01 the window shows the interface" .task/wk1/pkg.log'''
+
+[[criteria]]
+# The boot order change keeps start-up, save and the shell working (Chromium, two real instances). PRV-108 is left
+# out as in COH1a3: flaky before any change (class A of block E2E3, which owns it).
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/wk1
+./scripts/heavy.sh --timeout -k 10 240 mise run e2e:build
+(cd frontend && INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 300 ./node_modules/.bin/playwright test preview.spec.ts save.spec.ts shell.spec.ts --grep-invert "PRV-108" --retries=0 --reporter=line) > .task/wk1/e2e.log 2>&1'''
+exclusive = true
