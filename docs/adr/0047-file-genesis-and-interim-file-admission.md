@@ -147,6 +147,8 @@ PT4 decides whether ADR 0031's `node` announcement replaces the interim node poi
 
 ## More information
 
+- Amended by ADR 0050 (2026-12-12): files found in the folder are published at discovery, not only on a first edit;
+  its Consequences and spec §4.10.1's privacy statement change accordingly.
 - Amends ADR 0031 §2 (G12 exceptions; applied at PT4).
 - Brings forward ADR 0030 §3 (G built now).
 - Amends ADR 0023 (homonym suffix with the id's hex; accepted for text nodes).

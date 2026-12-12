@@ -547,7 +547,7 @@ admis = racine ∪ G ∪ annonces debout sous le point de gel ∪ documents adop
 Le détail (purge, finalité, arbitrage `equiv/`) est dans [ADR 0031] §2 ; ce paragraphe en
 est l'énoncé normatif minimal pour décider l'admission d'un `documentId`.
 
-#### 4.10.1 Ensemble admis intérimaire et documents de fichier (bloc ED1, ADR 0047)
+#### 4.10.1 Ensemble admis intérimaire et documents de fichier (blocs ED1 et FM1a, ADR 0047 et ADR 0050)
 
 Jusqu'à l'étape 8 de l'[ADR 0034] (PT4), les annonces n'existent pas. Chaque fichier texte du projet a son propre
 document (règles ED-1 à ED-17 du plan `docs/plans/2026-12-03-ed1-edit-any-file.md` ; [ADR 0047]). L'ensemble admis
@@ -611,13 +611,216 @@ d'un fichier à venir).
   - Les préfixes `…/v1` sont les identifiants versionnés de cette partie : un changement de forme **DOIT** en changer
     la version.
   - Aucune autre modification **NE DOIT** porter l'acteur `aF`.
-- **Publication (ED-2, ED-3).** Ouvrir un fichier importe sa genèse localement et ne publie rien : le document n'est
-  pas admis, il n'est ni annoncé ni servi. La première modification locale **DOIT** suivre cet ordre :
-  1. le chemin est revendiqué localement (`ClaimText`, interne) ;
+- **Publication (ED-2, ED-3 ; FM1a, [ADR 0050]).** Ouvrir un fichier importe sa genèse localement et ne publie rien :
+  le document n'est pas admis, il n'est ni annoncé ni servi. Deux déclencheurs publient un fichier : sa première
+  modification locale, et sa découverte dans le dossier (FD-1 à FD-4 ci-dessous). Les deux **DOIVENT** suivre une
+  seule séquence, dans cet ordre :
+  1. le chemin est revendiqué localement (`ClaimText`, interne ; pour la découverte, revendication **libre**, FD-4) ;
   2. le nœud est écrit dans G ;
   3. la modification du document est attestée puis envoyée.
   - Une revendication qui échoue ne publie rien.
   - Un lecteur ne publie jamais (ED-11).
+- **Fichiers trouvés dans le dossier (bloc FM1a, [ADR 0050] ; plan `docs/plans/2026-12-12-fm1a-discovered-files.md`
+  §4, §10).** Un fichier du dossier du projet est partagé dès qu'il est trouvé, sauf exclusion sur cet appareil
+  (décision de l'utilisatrice, 2026-12-12). L'exclusion est la couche personnelle de la règle « non synchronisé »
+  (architecture §6.9, IG-1 à IG-6 ; design §4.42) : ce n'est ni un contrôle d'accès ni un filtre du protocole (IG-1).
+  - **FD-1 Découvrable.** Un chemin `p` est découvrable sur l'appareil `d` si et seulement si toutes ces conditions
+    tiennent :
+    1. `Project.List` le liste : aucun composant ne commence par un point (`.inkwell/` compris), il ne finit pas par
+       `.tmp`, sa profondeur est d'au plus 64 dossiers, et c'est un fichier régulier dans la racine
+       (`internal/project/files.go`) ;
+    2. Go ne le possède pas (aucun enregistrement de propriété, ni projeté ni revendiqué ; une revendication « en
+       attente » relève de la reprise de FD-4), et ce n'est pas un chemin que Go a retiré (FD-4) dont les octets sont
+       encore ceux qu'il a consignés ;
+    3. ce n'est pas le document principal (`entryPath()`) ;
+    4. il n'est pas exclu sur `d` : le prédicat unique `excluded` de Go (FD-6) ne le couvre pas ;
+    5. son nom passe les règles de Go (`pathRefusal`, mêmes vecteurs `names.json`, `collision.json`, `tree.json`) ;
+    6. son type au registre des extensions n'est pas `storage: "blob"` (les blobs sont FM1b) ;
+    7. Go le décode comme texte (ADR 0027, règle 6) ;
+    8. il compte au plus `MAX_EDITABLE_CHARS` caractères (2 Mi) ;
+    9. après pliage de casse (`CollisionKey`), il n'est le chemin nominal (avant tout suffixe d'homonyme) d'aucun nœud
+       texte du G de `d`, qu'il soit admis, au-delà du plafond ou refusé (`materialize`), et sa genèse (ED-1, ses
+       octets) n'est celle d'aucun nœud que G a retiré (son historique) : un fichier qu'un retrait laisse aux octets de
+       la genèse n'est jamais redécouvert, des octets différents en font un nouveau fichier (FD-4, « Retrait »).
+  - **FD-2 Qui.** Un appareil **NE DOIT** découvrir que s'il peut écrire (`locked()` faux, ED-11) : jamais dans l'un
+    des états qui verrouillent tout le projet (`frontend/src/workspace/readOnly.ts`, `LOCKING`) : `rightsUnknown`,
+    `removed`, `notNamed`, `suspended`, `reader`, `sealed`. Aucun appareil n'est élu : deux appareils qui
+    découvrent les mêmes octets au même chemin construisent la même genèse et le même nœud (ED-1), qui fusionnent.
+  - **FD-3 Quand.** Seulement sur un événement, sans aucune minuterie périodique :
+    - une passe dès que G a été lu une fois (`FileDocs.ready`) et que les droits sont connus ;
+    - une passe par notification `Listed` (FD-12, changement de taille ou de date d'un fichier non possédé compris),
+      par levée du verrou d'écriture, par exclusion levée (« Resynchroniser »), quand un nœud quitte G (son chemin
+      nominal se libère) et au redémarrage de la webview ;
+    - les passes s'exécutent une à la fois, dans la file de FileDocs ; les revendications d'une passe précèdent ses
+      nœuds, et tous ses nœuds s'écrivent dans **une** modification de G ;
+    - un fichier vide apparu depuis la passe de départ est retenu un anti-rebond de plus, celui des événements de la
+      surveillance (WR-2 : un éditeur tronque, puis écrit) ; un fichier vide présent à la passe de départ est publié
+      aussitôt.
+  - **FD-4 Ordre.** La séquence de la publication ci-dessus, avec une revendication libre. Sous le verrou sous lequel
+    il consigne la propriété des fichiers qu'il projette (`p.mu`), Go **DOIT** refuser un chemin qu'il possède déjà
+    (sinon un fichier projeté lu avant son enregistrement serait publié une seconde fois, sous une autre genèse) et un
+    chemin que son prédicat d'exclusion couvre (FD-6) : la vérification de l'exclusion et la revendication sont une
+    seule opération atomique. Il refuse de même, pour une première modification comme pour une découverte, un fichier
+    absent et un chemin qu'il a retiré (ci-dessous) dont les octets sont encore ceux qu'il a consignés.
+    - Une revendication **de découverte** refusée ne publie rien et ne laisse rien dans le dépôt (aucune copie
+      orpheline, aucun nouvel essai par fusion) ; la passe suivante, que déclenche le `Listed` de l'écriture qui l'a
+      fait échouer (FD-12 : un changement de taille ou de date d'un fichier que Go ne possède pas), repart des octets
+      du disque. Une première modification refusée pour un changement du fichier garde la fusion et le nouvel essai
+      d'ED1 (ED-3, ED-8).
+    - **Retour au fichier.** Tout document non publié qu'une publication abandonnée ou refusée, une exclusion (FD-6)
+      ou une mise de côté (FD-7) laisse derrière un fichier suit cette règle : un document qui ne porte que sa genèse
+      est retiré du dépôt sans rien écrire ; sinon les octets actuels du disque y sont d'abord fusionnés (ED-8, B1),
+      Go écrit le texte fusionné sous le contrôle d'empreinte d'ED-7 contre ces octets et recommence (relire,
+      fusionner, écrire) si le fichier a encore changé ; puis le document est retiré du dépôt. Écrire le texte du
+      document sans fusion effacerait ce que la personne a enregistré entre-temps dans son éditeur (modèle
+      `FileDocs`, configuration `DiscoverFlush`, mutant `FlushOverwrites`).
+    - **Frappes laissées par un plantage.** Au redémarrage, la webview reprend chaque document non publié de son
+      fichier qui porte des frappes (aucune revendication n'a atteint Go : `claimedDoc` n'en sait rien), que sa vue
+      soit rouverte ou non. Si le fichier est à elle, non possédé et non exclu, sa publication repart comme une
+      première modification (ED-3 : la revendication fusionne une modification extérieure et recommence) ; sinon le
+      retour au fichier s'applique. La passe ne découvre pas un fichier derrière lequel un tel document attend
+      (mutant `NoRecover`).
+    - Go **DOIT** garder **toute** revendication de la séquence (première modification ou découverte) « en attente »
+      dans l'enregistrement de propriété du chemin, écrit avec elle, jusqu'à ce que la webview lui dise l'attestation
+      de l'étape 3 faite (opération `SettleClaim` du Stream `store`) ; il la marque alors réglée. Aujourd'hui Go ne
+      garde rien de l'attestation par chemin (`Attest` du pont porte un document et ses têtes, pas un chemin).
+    - **Identité revendiquée, durable.** L'enregistrement porte un champ à part, `claimedDoc` : le `documentId` de la
+      genèse revendiquée (qui donne `fileNodeId`). Seul le règlement de la revendication l'efface. Ce n'est pas le
+      point de synchronisation : `Project.record` (`internal/project/project.go:609-617`) réécrit celui-ci à chaque
+      `WriteProjectionAt` et `AcknowledgeAt` et l'efface à `Acknowledge`, si bien que la première projection d'un
+      document revendiqué, ou une modification extérieure fusionnée, effacerait l'identité avant `SettleClaim`.
+      Vecteurs de l'enregistrement et cas de fuzz (plan FM1a §6, §7).
+    - **Écriture anticipée.** Avant que la webview écrive le nœud dans G (étape 2), Go marque la revendication « nœud
+      écrit ». L'étape 2 n'écrit jamais un nœud que G montre retiré : la revendication se règle alors sans nœud.
+    - **Seule une publication interrompue est reprise** : une revendication encore en attente est reprise par la
+      passe suivante, **par `claimedDoc`**, jamais par le chemin, et **sans lire l'historique de G** (ses sauvegardes
+      sont différées : un plantage peut perdre un nœud écrit, puis retiré par un pair). Si son nœud est dans G, la
+      passe atteste seulement ; si la revendication n'est pas marquée, le nœud n'a jamais été écrit : la passe l'écrit,
+      puis atteste ; si elle est marquée et que le nœud est absent, la passe ne le réécrit **jamais** : la
+      revendication se règle sans nœud. (Reprendre « si aucun nœud de G ne nomme le chemin » réécrirait un nœud effacé
+      pendant l'interruption : modèle `FileDocs`, mutant `ResumeByPresence`.)
+    - **Règlement sans nœud.** Si cet appareil a écrit le nœud (la webview l'a écrit, puis le voit retiré de G), Go
+      libère le chemin comme un retrait (ci-dessous). Sinon (l'écriture refusée parce que G montre le nœud retiré, un
+      plantage après la marque, ou un retrait que G a oublié), Go **retire** le chemin : il cesse de le posséder et
+      garde dans l'enregistrement l'empreinte qu'il a consignée ; le document abandonné suit le retour au fichier ;
+      rien n'est supprimé. Un fichier dont cet appareil n'a jamais écrit le nœud n'est donc jamais supprimé, que le
+      retrait arrive avant la passe ou pendant sa revendication (mutant `ReleaseUnwritten`). Tant que les octets du fichier sont ceux-là, ni la découverte (FD-1, condition 2)
+      ni une première modification ne le publient, et le bandeau de FD-8 le liste ; des octets différents en font un
+      nouveau fichier (mutant `ClaimIgnoresRetired`).
+    - **Retrait** (FM1c ; ce que le modèle en suppose). À la réception d'un retrait, Go libère le chemin du nœud, sauf
+      une revendication en cours (sa publication ou sa reprise la règle) : un fichier inchangé depuis la dernière
+      écriture de Go est supprimé ; un fichier que la personne a modifié depuis reste sur le disque, non possédé, et la
+      passe le publie comme un nouveau fichier (nouvelle genèse). Un fichier aux octets de la genèse d'un nœud retiré
+      n'est jamais redécouvert (FD-1, condition 9 ; mutants `RediscoverRemoved`, `WriteIgnoresRemoval`).
+  - **FD-5 Un seul état par document.** Une vue ouverte et non publiée d'un fichier que la découverte publie devient
+    le document lié (chemin K9 du plan ED1) ; les frappes faites avant sont gardées (K9b). Une vue sans frappe d'un
+    fichier changé depuis son ouverture est relue : sa genèse est celle des octets du disque. Un document non publié
+    qui porte des frappes (un plantage l'a laissé) est d'abord repris (FD-4, « Frappes laissées par un plantage »).
+  - **FD-6 Exclusion, par appareil** (IG-2, couche personnelle ; IG-5).
+    - « Ne pas synchroniser » est enregistré par Go sur cet appareil seulement, en lignes gitignore ancrées et
+      échappées, pour un chemin ou un préfixe de dossier, lues par `plumbing/format/gitignore` de go-git (IG-3). Une
+      règle **NE DOIT** jamais être envoyée ; aucun pair n'apprend qu'elle existe.
+    - **Correspondance.** Un chemin est comparé à une règle après normalisation : séparateurs ramenés à `/`, puis
+      pliage de casse (`CollisionKey`, celui de la condition 9 de FD-1), des deux côtés. go-git compare à la casse
+      près : sans ce pliage, `private/secret.txt` échapperait à une règle posée sur `Private/secret.txt` sur APFS ou
+      NTFS.
+    - Exclusions intégrées : les défauts d'IG-4 (`.DS_Store`, `Thumbs.db`, `desktop.ini`, `*~`, `*.swp`, `.git/`,
+      `.jj/`, et les dossiers de sortie déclarés). Les fichiers dont un composant commence par un point ne sont ni
+      listés ni partagés (FD-1, condition 1), comme aujourd'hui. Un dossier de sortie déclaré est le dossier de sortie
+      des réglages de compilation du projet (un réglage partagé). Aujourd'hui aucun n'est déclaré : la compilation
+      écrit dans un dossier temporaire hors du projet (`internal/typst/engine.go:550`) et l'export demande où
+      enregistrer (`internal/app/preview.go:867-870`) ; la liste reste vide tant qu'un tel réglage n'existe pas.
+    - **Un seul prédicat.** Go réunit le registre d'exclusion et les exclusions intégrées dans un prédicat unique,
+      `excluded(chemin)`, qu'appellent `Project.List` (la marque), la revendication libre et `ApplyTree`, ces deux
+      derniers sous `p.mu`. Vecteurs : `optout.json` (règles, séparateurs, casse, préfixes, exclusions intégrées).
+    - **Projection.** Sous `p.mu`, `ApplyTree` ne matérialise jamais un nœud à un chemin, ou à sa `CollisionKey`, que
+      le prédicat couvre (le fichier exclu peut être absent un instant : un éditeur qui enregistre par suppression puis
+      renommage, un déplacement) : le nœud prend son nom suffixé (ADR 0023). « Couvert » veut dire visé par la règle,
+      au sens gitignore ; un fichier déjà possédé ou partagé avant la règle continue de se synchroniser (préfixe de
+      dossier, ci-dessous). Mutant `TreeIgnoresOptOut`.
+    - **Aucun nom libre.** Si le nom suffixé est couvert lui aussi (une règle de dossier couvre le nom et chacun de
+      ses suffixes), le nœud n'est pas écrit sur le disque de cet appareil : il reste dans G, sans fichier ici, et le
+      bandeau de FD-8 le liste sous « dans un dossier non synchronisé », avec « Resynchroniser » (modèle : règle qui
+      couvre `P` et `P2`, configuration `DiscoverFolder`, mutant `FolderSuffixed`, témoin `WitnessHidden`).
+    - **Marque :** un fichier exclu, par une règle personnelle ou par une exclusion intégrée listée, porte la marque
+      `cloud-off` de Fichiers (design §4.42).
+    - **Fichier pas encore publié :** il n'est jamais découvert, jamais écrasé (IG-5), et **jamais adopté en place,
+      même aux mêmes octets** : le nœud d'un pair à son chemin est projeté sous son nom suffixé, avec le bandeau
+      d'ED-14. La confidentialité l'emporte : c'est la seule exception à la règle d'ED-14 qui adopte en place un
+      fichier aux octets de la genèse du nœud (`NoDuplicateCopy`), et le modèle `FileDocs` la porte. Le bandeau propose
+      « Resynchroniser ».
+    - **Aucun document derrière un fichier exclu :** un fichier exclu **NE DOIT** être lié à aucun document Automerge
+      (ni importé, ni ouvert comme document) ; sa vue lit le disque, en lecture seule. La confidentialité est ainsi
+      structurelle, pas affaire de vue : le document de sa genèse est, aux mêmes octets, celui du nœud d'un pair
+      (ED-1), et toute frappe qui s'y ferait partirait avec lui.
+    - **L'exclusion attend, puis vide le dépôt.** « Ne pas synchroniser » passe par la file de FileDocs : il attend la
+      fin d'une publication de ce fichier en cours (revendication demandée, pas encore réglée ni refusée), sans
+      l'interrompre. Si elle a publié, l'exclusion est refusée (IG-5, ci-dessous), comme le veut « partagé par
+      défaut ». Sinon, dans la même opération et **avant** la règle, tout document non publié de ce fichier (frappes
+      comprises, y compris celles qu'un plantage a laissées) suit le retour au fichier (FD-4) et quitte le dépôt, et
+      une vue ouverte sur lui se ferme et relit le disque. Sans ce retrait, un nœud
+      d'un pair aux mêmes octets ferait admettre le document et partir ses frappes (mutant `OptOutKeepsDoc`). Une vue
+      encore ouverte sur un document déjà publié le quitte et relit le disque (mutant `NoUnbind`).
+    - **Fichier déjà publié :** l'exclusion est refusée, avec le texte d'IG-5 : « Ce fichier est déjà partagé ; ses
+      nouvelles modifications continueront de se synchroniser ». La corbeille est le seul retrait.
+    - **Fichier utilisé par la compilation :** l'exclusion est refusée, avec le texte d'IG-4 (« `logo.png` est utilisé
+      par le document principal ; il doit rester synchronisé »).
+    - **Préfixe de dossier :** il couvre les fichiers pas encore publiés du dossier et ceux créés ensuite. Les fichiers
+      déjà publiés qu'il contient continuent de se synchroniser ; le texte d'IG-5 le dit, avec leur nombre. L'aperçu
+      « N fichiers concernés » (design §4.42) est montré avant que la règle soit posée.
+    - **« Resynchroniser »** retire la règle, et rien d'autre, puis lance une passe (FD-3) ; les règles ordinaires
+      s'appliquent ensuite :
+      - un nœud de G a ce chemin pour chemin nominal (`CollisionKey`) et sa genèse est celle des octets du fichier :
+        le fichier est adopté en place (ED-15, un seul document). Dans l'opération de revendication, Go délie le
+        chemin suffixé où ce nœud était projeté, supprime la copie suffixée sous le contrôle d'empreinte d'ED-7 (une
+        modification extérieure de la copie est fusionnée d'abord), et revendique le chemin nominal ;
+      - même chemin nominal, genèse différente : c'est un homonyme d'ED-14 ;
+      - aucun nœud ne le nomme : la passe le découvre (FD-1) et le publie comme un nouveau fichier (IG-5), ce que le
+        toast dit.
+    - Un chemin exclu sur `d` **NE DOIT** jamais être revendiqué ni publié par `d`.
+  - **FD-7 Mis de côté vaut exclu.** `SetAside` (ED-14, « Prendre la leur » sur son fichier **jamais adopté**, donc
+    non possédé) exclut le nom de mise de côté dans la même opération de Go : rien du fichier mis de côté n'est
+    partagé ; ses documents non publiés suivent d'abord le retour au fichier (FD-4). Un fichier déjà publié que
+    l'échange déplace (« Prendre la leur » sur son fichier revendiqué) garde son document et reste partagé ; Go refuse
+    cet échange tant que la revendication du fichier est en cours (après un plantage, la reprise la règle d'abord ;
+    sinon son règlement retirerait le fichier mis de côté, ni possédé ni exclu : mutant `SwapInFlight`). La règle suit le fichier (IG-5 : « un renommage
+    applique la règle au nouveau chemin ») : une règle qui couvrait le chemin d'origine passe au nom de mise de côté
+    et ne couvre plus le chemin d'origine, où le nœud gagnant est projeté.
+  - **FD-8 Bornes, dites.** L'ordre de `Project.List` (dossiers d'abord, ordre naturel) choisit ce que **cet
+    appareil** publie, jusqu'aux bornes d'ED-13 : 256 nœuds texte, ou 8 Mi caractères chargés. Aucune part n'est
+    réservée aux publications par première modification. L'admission entre appareils reste celle d'ED-4, par
+    identifiant de nœud. Un fichier n'est pas partagé s'il est au-delà d'une borne, trop gros, pas du texte ou d'un
+    type blob, sous un nom que Go refuse, ou exclu ; un nœud n'a aucun fichier ici quand une règle de dossier couvre
+    tous ses noms (FD-6, « Aucun nom libre »). Un bandeau d'information unique de l'hôte des bandeaux (K6) le dit,
+    selon ce que voit cet appareil : « N fichiers du dossier ne sont pas partagés », avec chaque fichier et sa raison.
+    Seul un fichier exclu porte une marque de ligne (`cloud-off`, FD-6) ; un fichier écarté pour une borne, sa
+    taille, son type ou son nom n'en porte aucune (cette place est à UX1-4).
+    - Une passe revendique sous la borne ; si G croît entre-temps (les nœuds d'autres appareils) et que son nœud
+      tombe au-delà d'ED-13, la revendication se règle normalement, le nœud refusé suit le comportement existant
+      d'ED-13 (fichier en lecture seule, bandeau d'ED-13), et le bandeau de FD-8 liste ce fichier sous « au-delà d'une
+      borne ».
+  - **FD-9 Jamais sur un nœud.** Par la condition 9 de FD-1, la découverte ne publie jamais un chemin qu'un nœud de son
+    G tient déjà ; le fichier différent de la personne garde le chemin, sous ED-14 pour un fichier jamais adopté. Avec
+    un G en retard, deux appareils peuvent encore publier en même temps des octets différents au même chemin : ED-14
+    le résout sans perte.
+  - **FD-10 Arrivée.** Le nouveau dossier d'un appareil qui rejoint (`internal/app/join.go`) ne contient que des
+    fichiers projetés, possédés : il n'en découvre aucun et reçoit chaque fichier publié par ED-4 à ED-7.
+  - **FD-11 Confidentialité.** Voir « Sécurité » ci-dessous.
+  - **FD-12 Surveillance.** Go signale les changements de la liste, jamais un contenu :
+    - il s'abonne à chaque dossier listé, au plus `MaxWatchedDirs`, et à un nouveau dossier dès son événement
+      `Create`. `MaxWatchedDirs` est une borne de ressource locale, pas du protocole : elle vit dans
+      `internal/project`, sans ligne au §16, et sa valeur est mesurée à l'étape de la porte (plan FM1a §8) ;
+    - il envoie une notification `Listed`, après le même anti-rebond que les modifications extérieures (200 ms), quand
+      un nom listé apparaît, disparaît ou est renommé, quand la taille ou la date d'un fichier listé qu'il ne possède
+      pas change (métadonnées seulement : WR-4 tient ; sans elle, un fichier enregistré sur place après que la passe
+      l'a lu resterait non partagé, mutant `NoMetaListed`), et quand il cesse de posséder un fichier qu'il laisse sur
+      le disque (FD-4, « Retrait ») ;
+    - un débordement (`ErrEventOverflow` de fsnotify) ou un dossier au-delà de `MaxWatchedDirs` provoque une passe
+      complète et une ligne de journal, **jamais** l'arrêt de la surveillance ;
+    - seuls les fichiers possédés sont lus (WR-1 à WR-4 inchangées).
+  - **Interopérabilité.** Aucun message ne change : un nœud écrit par la découverte est un nœud ordinaire (ED-4). Un
+    appareil sans FM1a admet et projette les fichiers que les autres découvrent ; ses propres fichiers ne sont publiés
+    qu'à leur première modification. `Listed` et l'exclusion sont internes à l'appareil (Stream `store`).
 - **Autorité.** Le nœud porte l'autorité, pas la genèse : un document de fichier compte parce qu'un nœud de G le
   nomme, écrit par un écrivain couvert (T10). La genèse n'en porte aucune, comme un blob.
 - **Interopérabilité.** Rien ne se négocie, et aucun message ne change de forme (§9). Un appareil qui ne connaît pas
@@ -630,13 +833,26 @@ d'un fichier à venir).
   - Jusqu'à la garde structurelle (ADR 0030 §4, PT4), il peut effacer des nœuds de G, comme il peut effacer le texte
     de la racine ; l'historique les rend.
   - La genèse ne peut pas être contrefaite (ED-5, §9.4).
-  - Confidentialité : un fichier seulement ouvert ne quitte jamais l'appareil (ED-2).
+  - Confidentialité (FD-11, [ADR 0050]) : un fichier caché, exclu (« Ne pas synchroniser ») ou mis de côté ne quitte
+    jamais l'appareil **tant qu'il garde son chemin** ; ouvrir n'ajoute rien. Les règles sont des règles de chemin
+    (comparées par `CollisionKey`, FD-6) : renommer un fichier exclu hors de l'application, ou démasquer un fichier
+    caché, le rend découvrable aussitôt ; le toast et l'aperçu de l'exclusion le disent (« Un renommage hors de
+    l'application laisse la règle à l'ancien nom »). Tout autre fichier texte du dossier, découvrable (FD-1), est partagé
+    avec chaque pair sans geste de la personne : inviter quelqu'un au projet couvre tout le dossier.
+  - La découverte ne lit que le disque local : un pair ne peut pas la déclencher, et elle ne donne à un écrivain
+    hostile rien qu'une première modification ne donne déjà. Un écrivain qui remplit G jusqu'à 256 nœuds arrête la
+    découverte comme la première modification (ED-13) ; le bandeau de FD-8 le dit.
 - **Preuves :**
   - vecteurs `protocol/vectors/filegenesis.json` (FILE-GENESIS-1..3, G-GENESIS-1) ;
   - modèle [tla/FileDocs.tla](tla/FileDocs.tla), section « FileDocs » de [tla/README.md](tla/README.md) :
     10 configurations, 19 mutants, 13 témoins, borné en deçà des plafonds d'ED-13 ;
   - Alloy [alloy/Tree.als](alloy/Tree.als) (`OneNodePerFile`, `DistinctFilesDistinctPaths`) ;
-  - porte `gates/ED1.toml`.
+  - porte `gates/ED1.toml` ;
+  - FM1a : extension de [tla/FileDocs.tla](tla/FileDocs.tla), section « FileDocs, block FM1a » de
+    [tla/README.md](tla/README.md) (`Discover`, `ClaimFree`, `Mark`, `Resume`, `Recover`, `OptOut`, `Remove` ; invariants
+    `OptOutNotShared`, `PrivateStays`, `AsideOptedOut`, `DiscoveredWasHers`, `NoAutoHomonym`, `RemovalStays`,
+    `OptOutWaits`, et `Converges`) : 11 configurations, 28 mutants, 13 témoins ; tests nommés FM1a-T1 à T12 et
+    FM1a-P1, porte `gates/FM1a.toml` (plan FM1a §5 à §7).
 - **À l'étape 8**, l'exception G12 de la genèse de fichier (ADR 0047 §4) s'ajoute à celles de G et de `past(L_d)`.
 
 ### 4.11 Liste des membres hybride, version 3 (*proposé*, bloc PQ1c, [ADR 0048])
@@ -4448,6 +4664,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [ADR 0045]: ../adr/0045-direct-upgrade-retry.md
 [ADR 0046]: ../adr/0046-idempotent-lobby-admission.md
 [ADR 0047]: ../adr/0047-file-genesis-and-interim-file-admission.md
+[ADR 0050]: ../adr/0050-discovered-files-shared-by-default.md
 
 ## Annexe A — Pont interne Go ↔ webview (hors contrat public)
 

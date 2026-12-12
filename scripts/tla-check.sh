@@ -913,9 +913,15 @@ MUTANTS
 for c in "" Outside Same Homonym Byz Reader ReaderOutside Promote TakeTheirs; do
   run "FileDocs$c" "FileDocs$c.cfg" FileDocs sound
 done
+# FileDocs, block FM1a (README "FileDocs", spec §4.10.1 FD-1 to FD-12, ADR 0050): files found in the folder are
+# published by any writer through the same sequence, with a free claim; per-device opt-out; crash and removal (FD-4).
+for c in Discover DiscoverSame DiscoverHomonym DiscoverReader DiscoverOptOut DiscoverResync DiscoverTakeTheirs DiscoverCrash \
+  DiscoverRemove DiscoverFolder DiscoverFlush; do
+  run "FileDocs$c" "FileDocs$c.cfg" FileDocs sound
+done
 run FileDocsHomonymThree FileDocsHomonymThree.cfg FileDocs safety
 # FileDocs mutants (the eight of the plan's §5, then one per remaining property) and witnesses (anti-vacuity): each
-# caught by the property named.
+# caught by the property named. Then block FM1a's (plan 2026-12-12-fm1a §5).
 while read -r m prop; do
   run "FileDocs$m" "mutants/FileDocs$m.cfg" mutants/FileDocsMutants mutant "$prop"
 done <<'MUTANTS'
@@ -951,6 +957,47 @@ WitnessKeptPromoted NoKeptPromoted
 WitnessTook NoTook
 WitnessTookLocal NoTookLocal
 WitnessRivalRefused NoRivalRefused
+NoDiscover Converges
+DiscoverByReader ReaderNeverPublishes
+DiscoverIgnoresOptOut OptOutNotShared
+ClaimIgnoresOptOut OptOutNotShared
+OptOutPublished OptOutNotShared
+AdoptOptedOut Converges
+DiscoverOwned DiscoveredWasHers
+DiscoverAtNode NoAutoHomonym
+AsideNoOptOut PrivateStays
+EditsOptOut PrivateStays
+ResumeByPresence RemovalStays
+NoResume Converges
+PendingFreeOnly Converges
+WitnessDiscovered NoDiscovered
+WitnessDiscoverBoth NoDiscoverBoth
+WitnessOptOutHomonym NoOptOutHomonym
+WitnessOptOutRefused NoOptOutRefused
+WitnessOwnedRefused NoOwnedRefused
+WitnessResumed NoResumed
+WitnessRemovedClaim NoRemovedClaim
+WitnessRemovedPending NoRemovedPending
+WitnessAsideOptOut NoAsideOptOut
+WitnessPromotedDiscovers NoPromotedDiscovers
+ResyncKeepsCopy Converges
+WitnessReadopted NoReadopted
+OptOutNoWait OptOutWaits
+OptOutKeepsDoc PrivateStays
+TreeIgnoresOptOut OptOutNotShared
+ViewDocAny Converges
+NoUnbind Converges
+NoMetaListed Converges
+ClaimIgnoresRetired RemovalStays
+RediscoverRemoved RemovalStays
+WriteIgnoresRemoval RemovalStays
+WitnessRediscoveredNew NoRediscoveredNew
+FlushOverwrites NoClobber
+FolderSuffixed OptOutNotShared
+ReleaseUnwritten UserFileKept
+WitnessHidden NoHidden
+NoRecover Converges
+SwapInFlight AsideOptedOut
 MUTANTS
 
 exit "$fail"

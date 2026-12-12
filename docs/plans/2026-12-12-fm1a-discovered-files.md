@@ -52,14 +52,26 @@ discovery is opt-out. ADR 0047's deterministic genesis makes this cheap:
 
 **3.2 One publication path, two triggers.** « First edit » and « found » both run one sequence, `#publishFile(path,
 read, genesis)`. It claims, then writes the node, then binds (ED-3). `#publish` becomes a caller of it. Discovery
-claims through `ClaimText` with `free = true`. Go then refuses, under `p.mu`, a path it already owns. This makes the
-check atomic with projection writes, which record ownership under the same lock (`internal/project/project.go:498-532`).
+claims through `ClaimText` with `free = true`. Go then refuses, under `p.mu`, a path it already owns and a path its
+opt-out store covers. This makes both checks atomic with projection writes and opt-out writes, which record under
+the same lock (`internal/project/project.go:498-532`).
 Without it, a projected file read before its record would be published again under a second genesis: one document
 shown twice.
+The opt-out command runs as a job of the same FileDocs queue (`#enqueue`): an opt-out of a path whose publication is
+in flight (a first change or a discovery: the claim was requested and is not yet settled or refused) waits until it
+ends, and never aborts it. If it published, the opt-out is refused (IG-5), as « shared by default » wants. If not, the
+same job, before Go records the rule, writes the text of every unpublished document of that file (keystrokes
+included, also those a crash left) to her file, removes that document from the repo, and closes a view open on it.
+Every abandoned or refused publication does the same, so no unpublished document outlives its publication (review
+round 1, item 1 and G2; model mutants `OptOutNoWait`, `OptOutKeepsDoc`).
 
 **3.3 Go reports listing changes, never content.**
-- `Watch` also subscribes to every listed folder, bounded by `MaxWatchedDirs` (measured at the spec step). It pushes a
-  `Listed` frame, debounced like `watchDebounce` (200 ms), when a listed name appears, goes or is renamed.
+- `Watch` also subscribes to every listed folder, bounded by `MaxWatchedDirs` (a local resource bound in
+  `internal/project`, not a protocol bound; measured at the gate step). It pushes a
+  `Listed` frame, debounced like `watchDebounce` (200 ms), when a listed name appears, goes or is renamed, when the
+  size or date of a listed file Go does not own changes (metadata only: an editor that saves in place after the pass
+  read the file would otherwise leave it unshared; review round 1, item 2), and when Go stops owning a file it
+  leaves on disk (a removal, FD-4).
 - WR-4 stays true: only owned files are read by the watcher.
 - A new folder is subscribed when its `Create` event arrives.
 - Overflow and folders past the bound trigger one full listing pass, and the log records it.
@@ -68,89 +80,192 @@ shown twice.
 **3.4 Layout.**
 - **Go:**
   - `internal/project/optout.go` (new, the `owned.go` store pattern): the per-device opt-out set, by path or folder
-    prefix.
+    prefix, and the one predicate `excluded(path)`: the store plus IG-4's built-ins, matched after separators become
+    `/` and both sides are case-folded (`CollisionKey`). `List` (the mark), the free claim and `ApplyTree` call it;
+    the last two under `p.mu` (review round 1, items 6 and 7, G1). Vectors `optout.json`.
   - `files.go`: `List` entries gain `Owned` and `OptOut`.
-  - `tree.go`: `ClaimText(…, free)`. `SetAside` opts out the aside name in the same operation.
+  - `tree.go`: `ClaimText(…, free)`, which also refuses an opted-out path, a missing file and a retired path whose
+    bytes are unchanged, and records the claim « pending » until the attestation is reported (FD-4). The owned record
+    gains a durable `claimedDoc` (the claimed genesis's `documentId`), separate from the sync point that
+    `Project.record` rewrites (`project.go:609-617`), cleared only when the claim settles (item 4). `MarkNodeWritten`
+    marks the pending claim before the webview writes the node (write-ahead, item 5). `ApplyTree` never
+    materializes a node at a path `excluded` covers: it takes the suffixed name (item 3). `SetAside` opts out the
+    aside name in the same operation.
   - `watch.go`: `onListed`, overflow handling.
-  - The store stream gets the ops `SetOptOut` and `Listed`, with vectors and fuzzing, like `FuzzClaimText`.
+  - The store stream gets the ops `SetOptOut`, `MarkNodeWritten`, `SettleClaim` (the webview reports the ED-3 attestation of a claim; FD-4) and `Listed`, with vectors and fuzzing, like `FuzzClaimText`.
   - `cmd/inkwell/main.go:257` wires `onListed` to the store server.
 - **TS:**
   - `workspace/discover.ts` (new, pure): `discoverable(listing, placed, opts) → { publish, notShared }`.
   - `files.svelte.ts`: `discover()`, one queued job per pass (`#enqueue`, :367). It writes all of a pass's nodes in one
     `G` change: one sync message and one reconcile on each peer (MF2). The claims of the pass still come first.
   - `GoStorageAdapter.ts`: `onListed`, `setOptOut`, the `free` flag.
-  - `workspace.svelte.ts`: a pass when `FileDocs.ready` resolves, on `Listed`, on unlock, and after an opt-out is
-    lifted.
+  - `workspace.svelte.ts`: a pass when `FileDocs.ready` resolves, on `Listed`, on unlock, after an opt-out is
+    lifted, when a node leaves G, and at restart.
+  - « Resynchroniser » (G3): it clears the rule, then runs a pass. If a node of G has the path as its nominal path
+    (`CollisionKey`) and the file's bytes give its genesis, the file is adopted in place: in the claim operation, Go
+    unbinds the suffixed path where that node was projected, deletes the suffixed copy under ED-7's hash check (an
+    outside edit of the copy merged first), and claims the nominal path. A different genesis is an ED-14 homonym; no
+    node there, and the pass discovers the file as a new one.
 
 ## 4. Rules
 
 - **FD-1 Discoverable.** A path is discoverable on device d when all of these hold:
   - `Project.List` lists it: not hidden, not `.inkwell/`, not `*.tmp`, depth ≤ 64, a regular file in the root
     (`internal/project/files.go:39-121`);
-  - Go does not own it;
+  - Go does not own it, and it is not a path Go retired (FD-4) whose bytes are still the ones Go recorded;
   - it is not the entry (`entryPath()`);
-  - it is not opted out on d;
+  - it is not opted out on d: Go's one predicate `excluded` (FD-6) does not cover it;
   - its name passes Go's rules (`store/names.ts` `pathRefusal`, the same vectors);
   - its registry type is not `storage: "blob"` (`extensions/registry.ts:583, 728`);
   - Go decodes it as text (ADR 0027 rule 6, `project/text.go:146`);
   - it is at most `MAX_EDITABLE_CHARS` (2 Mi, `store/limits.ts:23`);
   - its case-folded path is the plain path of no text node in d's `G`, whether admitted, over the bound or refused
-    (`materialize`).
-- **FD-2 Who.** Every device that may write: `!locked()`. A device never discovers while it is a reader, suspended,
-  removed, sealed or leaving, or while its rights are unknown (`workspace/readOnly.ts:53-61`, ED-11). No device is
+    (`materialize`), and its genesis (its bytes) is that of no node G removed (G's history): a file a removal left
+    with the genesis's bytes is never discovered again; different bytes make it a new file (G4).
+- **FD-2 Who.** Every device that may write: `!locked()`. A device never discovers in any of the states that lock the
+  whole project (`workspace/readOnly.ts:53-61`, `LOCKING`, ED-11): `rightsUnknown`, `removed`, `notNamed`,
+  `suspended`, `reader`, `sealed`. No device is
   elected: ED-1 makes concurrent discovery idempotent.
-- **FD-3 When.** Events only, never a timer:
+- **FD-3 When.** Events only, with no periodic timer:
   - one pass when G has been read once (`FileDocs.ready`, :280) and the rights are known;
-  - one pass per `Listed` push, per unlock, and per opt-out lifted.
-  - A newly created empty file is held one more debounce, as WR-2 does: editors truncate, then write. An empty file
+  - one pass per `Listed` push (a size or date change of a file Go does not own included), per unlock, per opt-out
+    lifted, when a node leaves G (its plain path is freed), and at a webview restart.
+  - A newly created empty file is held one more debounce, the watcher's existing event debounce, as WR-2 does:
+    editors truncate, then write. An empty file
     present at the start pass is published at once (SHEET-MU's `sheet.csv`).
   - Passes run one at a time in FileDocs' queue.
 - **FD-4 Order.** As ED-3:
-  - the claim (`ClaimText`, `free`) succeeds;
+  - the claim (`ClaimText`, `free`) succeeds; under `p.mu`, Go refuses a path it owns or that its opt-out store
+    covers, so the opt-out check and the claim are atomic;
   - then the node is written;
   - then the document is attested.
-  A claim that fails publishes nothing and imports nothing into the repo, so no orphan copy is left (OP1). The next
-  `Listed` event, caused by that very edit, retries. A path that Go owns with a genesis sync point, and that no node
-  of G names, is a claim left by a crash between steps 1 and 2. The next pass writes its node.
-  Unverified: whether ED1 already resumes this case. Check it at the spec step.
+  Go also refuses, for a first edit as for a discovery, a missing file and a retired path whose bytes are unchanged.
+  A **discovery** claim that fails publishes nothing and leaves nothing in the repo, so no orphan copy is left (OP1),
+  and it is not retried by a merge: the next `Listed` event, caused by the very write that made it fail (a size or
+  date change, FD-12), retries from the disk's bytes. A first edit refused for a change keeps ED1's merge and retry
+  (ED-3, ED-8). **Back to her file** (review round 2, item 1): every unpublished document that an abandoned or refused
+  publication, an opt-out (FD-6) or a set-aside (FD-7) leaves behind a file follows one rule. A document holding only
+  its genesis leaves the repo with nothing written. Otherwise the disk's current bytes are merged into it first (ED-8,
+  B1), Go writes the merged text under ED-7's hash check against those bytes, and reads, merges and writes again if
+  the file changed meanwhile; then the document leaves the repo. Writing the document's text without the merge would
+  erase a save she made in her editor since (`FileDocsFlushOverwrites`). **Keystrokes a crash left:** at its restart,
+  the webview takes up each unpublished document of her file that holds keystrokes (no claim of it reached Go, so
+  `claimedDoc` knows nothing of it), its view reopened or not. If the file is hers, not owned and not opted out, its
+  publication starts again as a first edit (the claim merges an outside change and retries); otherwise it goes back
+  to her file. The pass does not discover a file behind which such a document waits (`FileDocsNoRecover`).
+  **Only an interrupted publication is resumed.** Go persists nothing of the attestation per path today (the bridge's
+  `Attest` names a document and its heads, not a path; `internal/project` has no attestation state), so Go keeps
+  **every** claim of the sequence (first edit or discovery) « pending » in the path's ownership record until the
+  webview reports the attestation, then marks it settled. The record holds the claimed genesis's `documentId` in a
+  durable field of its own, `claimedDoc`, which only settling clears: the sync point is no place for it, since
+  `Project.record` (`internal/project/project.go:609-617`) rewrites it on every `WriteProjectionAt` and
+  `AcknowledgeAt` and deletes it on `Acknowledge` (item 4). Before the webview writes the node, Go marks the claim
+  « node written » (write-ahead, item 5), and the node write never writes a node G shows removed. The next pass
+  resumes a pending claim **by `claimedDoc`**, never by the path, and **without reading G's history** (G's saves are
+  debounced: a crash may lose a node written and then removed by a peer): if its node (`fileNodeId`) is in G, it only
+  attests; if the claim is not marked, the node was never written: it writes it, then attests; if it is marked and
+  the node is absent, it never writes it again, and the claim settles with no node. **A claim that settles with no
+  node:** if this device wrote the node (the webview wrote it, then sees it removed), Go releases the path as a
+  removal does (below); otherwise (the write refused because G shows the node removed, a crash after the mark, or a
+  removal G forgot) Go **retires** the path, so a file whose node this device never wrote is never deleted, whether
+  the removal arrives before the pass or during its claim (review round 2, item 3, `FileDocsReleaseUnwritten`): it no longer owns it and keeps the bytes it
+  recorded; while the file keeps those bytes, neither discovery nor a first edit publishes it (FD-8's banner lists
+  it); different bytes make it a new file. **A removal** (FM1c; what the model assumes of it): Go releases the node's
+  path, except a claim in flight, which its publication or resumption settles; a file unchanged since Go's last write
+  is deleted; a file she changed since stays, unowned, and the pass publishes it as a new file. Integrator's
+  resolutions 1 and 2 of the model's findings, and review round 1 items 4 and 5 and G4 (`FileDocsResumeByPresence`,
+  `FileDocsPendingFreeOnly`, `FileDocsClaimIgnoresRetired`, `FileDocsRediscoverRemoved`,
+  `FileDocsWriteIgnoresRemoval`).
 - **FD-5 One state per document.** An open, unpublished view (`#opened` or `#pending`) of a file that discovery
   publishes becomes the bound document by the K9 path: `#reconcile` :783 and `#make` :626. Keystrokes typed before
-  that are kept (K9b).
+  that are kept (K9b). A view with no keystroke of a file changed since it opened is read again: its genesis is the
+  disk's bytes. An unpublished document holding keystrokes (a crash left it) is taken up first (FD-4).
 - **FD-6 Opt-out, per device.**
   - « Ne pas synchroniser » is stored by Go on this device only. It is never sent, and peers learn nothing, as with
     Syncthing's `.stignore` and Dropbox's `com.dropbox.ignored` attribute.
-  - **On a file not yet published:** it is never discovered and never adopted in place. `InPlace` excludes it, so a
-    peer's node with the same bytes is suffixed, with the ED-14 banner. Its view opens read-only, and the banner offers
-    « Resynchroniser » (decision 2).
+  - **Matching** (items 6 and 7, G1): a path meets a rule after separators become `/` and both sides are case-folded
+    (`CollisionKey`, FD-1's last clause); go-git's matcher is case-sensitive, so without it a rule on
+    `Private/secret.txt` would miss `private/secret.txt` on APFS or NTFS. One Go predicate, `excluded(path)`, holds
+    the store and IG-4's built-ins; `List`, the free claim and `ApplyTree` call it (the last two under `p.mu`).
+    « Declared output folders » means the output folder of the project's compile settings, a shared setting. None is
+    declared today: compilation writes to a temporary folder outside the project (`internal/typst/engine.go:550`),
+    and export asks where to save (`internal/app/preview.go:867-870`), so that part of the set stays empty until such
+    a setting exists.
+  - **Projection** (item 3): under `p.mu`, `ApplyTree` never materializes a node at a path, or its `CollisionKey`,
+    that `excluded` covers (her file may be away a moment: an editor's unlink and rename, a move); the node takes its
+    suffixed name. « Covered » means matched by the rule, in gitignore's sense; a file owned or shared before the rule
+    keeps syncing (the folder prefix below). **No free name** (review round 2, item 2): if the suffixed name is
+    covered too (a folder rule covers the name and each of its suffixes), the node is not written to this device's
+    disk; it stays in G with no file here, and FD-8's banner lists it under « dans un dossier non synchronisé », with
+    « Resynchroniser » (`FileDocsDiscoverFolder`, `FileDocsFolderSuffixed`, `FileDocsWitnessHidden`).
+  - **On a file not yet published:** it is never discovered and never adopted in place, even with the same bytes:
+    privacy wins. `InPlace` excludes it, so a peer's node with the same bytes is suffixed, with the ED-14 banner. This
+    is the only exception to ED-14's in-place adoption (`NoDuplicateCopy`); ADR 0050 states it and the model carries
+    it. The banner offers « Resynchroniser » (decision 2).
+  - **No document behind an opted-out file:** it is never bound to an Automerge document. Its view reads the disk,
+    read-only. Privacy is structural, not a property of the view: at the same bytes, its genesis's document is a
+    peer's node's (ED-1), and any keystroke in it would leave with it. The opt-out waits for a publication in flight
+    and then empties the repo of that file's unpublished documents, each back to her file first (FD-4; §3.2, item 1,
+    G2; round 2, item 1). A view
+    still open on a document already published leaves it and reads the disk (integrator's resolution 4).
   - **On a published file:** refused (IG-5): the screen says « Ce fichier est déjà partagé ; ses nouvelles
     modifications continueront de se synchroniser »; the trash is the only removal (removal for everyone is FM1c).
-  - **A folder prefix** covers files created later. This is how a person keeps a file private before it exists.
-  - **Undo:** « Resynchroniser » clears the rule.
-    - The file is then found by the next pass and imported as a new file (IG-5), which the toast says.
-- **FD-7 Set aside means opted out.** `SetAside` (ED-14) opts out the aside name in the same Go operation, so
-  « nothing of hers is shared » stays true after « Garder la version du projet ».
-- **FD-8 Bounds, explicit.** Discovery publishes in `List` order (natural order, folders first) until ED-13 is
-  reached: 256 text nodes (`net/admission.ts:238`) or 8 Mi loaded characters (`files.svelte.ts:107`). A file is not
-  shared when it is:
+  - **On a file the compilation uses:** refused with IG-4's text (« `logo.png` est utilisé par le document principal ;
+    il doit rester synchronisé »).
+  - **A folder prefix** covers the folder's files not yet published and files created later. This is how a person
+    keeps a file private before it exists. Its files already published keep syncing: IG-5's text says so, with their
+    count. The « N fichiers concernés » preview (design §4.42) is shown before the rule is set.
+  - **Mark:** opted-out files and listed built-in exclusions carry the `cloud-off` mark (§4.42).
+  - **Undo:** « Resynchroniser » clears the rule, and nothing else, then runs a pass; the ordinary rules then apply
+    (integrator's resolution 3, G3; the steps are in §3.4):
+    - a node of G names the path, same bytes: adopted in place (ED-15), one document; Go unbinds the suffixed path,
+      deletes the suffixed copy under ED-7's hash check, and claims the nominal path;
+    - a node of G names the path, different bytes: an ED-14 homonym;
+    - no node names it: the next pass discovers it and imports it as a new file (IG-5), which the toast says.
+- **FD-7 Set aside means opted out.** `SetAside` (ED-14, « Prendre la leur » on her file never adopted, so not owned)
+  opts out the aside name in the same Go operation, its unpublished documents back to her file first (FD-4); a claimed
+  file the swap moves keeps its document and stays shared (G5), and Go refuses that swap while the file's claim is in
+  flight (after a crash the resumption settles it first; otherwise its end would retire the aside file, owned by
+  nothing and not opted out: `FileDocsSwapInFlight`, found in round 2), so
+  « nothing of hers is shared » stays true after « Garder la version du projet ». The rule moves with the file (IG-5,
+  « un renommage applique la règle au nouveau chemin »): a rule on the original path goes to the aside name and no
+  longer covers the original path, where the winning node is projected (integrator's resolution 5).
+- **FD-8 Bounds, explicit.** `List` order (natural order, folders first) chooses what this device publishes, until
+  ED-13 is reached: 256 text nodes (`net/admission.ts:238`) or 8 Mi loaded characters (`files.svelte.ts:107`).
+  Admission across devices stays ED-4's, by node id. A file is not shared when it is:
   - past a bound;
   - too big;
   - not text, or a blob type (FM1b);
   - under a name Go refuses;
   - opted out.
-  Such a file is listed in one information banner of the banner host (K6): « N fichiers du dossier ne sont pas
-  partagés », with each file and its reason. No row mark: that slot belongs to UX1-4 (ED1 K2).
+  Such a file is listed in one information banner of the banner host (K6), which counts this device's view: « N
+  fichiers du dossier ne sont pas partagés », with each file and its reason. Only an opted-out or built-in-excluded
+  file carries a row mark (`cloud-off`, FD-6); a file left out for a bound, its size, its type or its name carries
+  none: that slot belongs to UX1-4 (ED1 K2). A claim a pass makes under the bound whose node lands past ED-13 because
+  G grew meanwhile settles as usual; the refused node follows ED-13's existing behaviour (read-only, ED-13's banner),
+  and FD-8's banner lists the file under « past a bound » (item 8). A retired file (FD-4) is listed too, and so is a
+  node with no free name under her folder rule, under « dans un dossier non synchronisé » (FD-6, round 2 item 2).
 - **FD-9 Never over a node.** By FD-1's last clause, discovery never publishes a path that a node in its `G` already
   holds. Her different file keeps the path, under ED-14 for a file never adopted. With a stale `G`, two devices may
   still publish different bytes concurrently. ED-14 resolves that losslessly.
 - **FD-10 Join.** A joiner's new folder (`internal/app/join.go:202`) holds only projected, owned files. It discovers
   nothing of them, and it receives every published file through ED-4 to ED-7.
 - **FD-11 Privacy statement.** Spec §4.10.1 (`docs/protocol/spec.md:633`) now says: « un fichier caché, exclu
-  (« Ne pas synchroniser ») ou mis de côté ne quitte jamais l'appareil ; ouvrir n'ajoute rien ». ED-2 keeps its
+  (« Ne pas synchroniser ») ou mis de côté ne quitte jamais l'appareil tant qu'il garde son chemin ; ouvrir n'ajoute
+  rien ». Rules are path rules: an outside rename of an opted-out file, un-hiding a dot-file, or a case-only rename
+  makes it discoverable at once; the opt-out toast and preview say « Un renommage hors de l'application laisse la
+  règle à l'ancien nom » (item 6). ED-2 keeps its
   meaning: opening still publishes nothing by itself.
-- **FD-12 Watcher.** `ErrEventOverflow` and a folder past `MaxWatchedDirs` cause one full pass and a log line. They
-  never stop the watcher. The owned-file decisions (WR-1 to WR-4) are unchanged.
+- **FD-12 Watcher.** `Listed` also fires on a size or date change of a listed file Go does not own, and when Go stops
+  owning a file it leaves on disk (§3.3, item 2). `ErrEventOverflow` and a folder past `MaxWatchedDirs` cause one
+  full pass and a log line. They
+  never stop the watcher. `MaxWatchedDirs` is a local resource bound in `internal/project`, not a wire bound: no spec
+  §16 row; its value is measured at the gate step. The owned-file decisions (WR-1 to WR-4) are unchanged.
 
 ## 5. Formal model: extend `docs/protocol/tla/FileDocs.tla`
+
+The model as built, its configurations, mutants, witnesses and state counts, is `docs/protocol/tla/README.md`,
+« FileDocs, block FM1a », which is authoritative; the lists below are the draft it started from.
 
 - **New state and actions:**
   - `optout[d]`, a set of paths;
@@ -209,9 +324,13 @@ shown twice.
   gate's):
   - FM1a-T1 to T12, one or more per FD rule. Among them:
     - T2: a locked device, and a device whose rights are unknown, publish nothing;
-    - T4: a claim fails, then the retry on `Listed`; a crash between claim and node is resumed;
+    - T4: a claim fails, then the retry on `Listed`; a crash between claim and node is resumed; back to her file
+      (round 2): a genesis-only document writes nothing, a typed one merges a save made in her editor meanwhile and
+      loses neither; keystrokes a crash left are published as a first edit, or go back to her file; when that write lands on a file
+      Go owns, Go refreshes its recorded bytes and hash in the same operation (closure check, 2026-12-12);
     - T5: an open view becomes the bound document with its keystrokes;
-    - T6: opt-out, folder prefix, undo;
+    - T6: opt-out, folder prefix, undo; a folder rule covering every name of a peer's node: no file, banner « dans un
+      dossier non synchronisé »;
     - T7: the aside name is opted out;
     - T8: the banner lists every reason at 256 nodes and at 8 Mi;
     - T9: never over a node.
@@ -226,10 +345,20 @@ shown twice.
     empty hold).
 - **Go:**
   - `TestClaimTextFreeRefusesOwned` (with a concurrent `WriteProjectionAt`, `-race`);
-  - `TestOptOutPersists`, `TestSetAsideOptsOut`;
+  - `TestOptOutPersists`, `TestSetAsideOptsOut`, `TestSwapWaitsForClaim` (round 2: « Prendre la leur » refused while
+    the claim is in flight), `TestRetireUnwrittenKeepsFile` (round 2: a claim whose node was never written ends retired,
+    the file kept), `TestFlushHashCheckRetries` (round 2: a save between the read and the write makes Go read and merge
+    again);
   - `TestWatchReportsListing`, `TestWatchSubscribesNewFolder`, `TestWatchOverflowRelists` (the overflow is injected
     through `watchHooks`);
   - `FuzzDecodeSetOptOut`, plus a vector for the `Listed` frame;
+  - the owned record (items 4 and 5): a vector of its encoding with `claimedDoc` and the « node written » mark
+    (`owned.json`), a fuzz case `FuzzDecodeOwnedRecord`, and `TestClaimedDocSurvivesProjection` (a projection and an
+    acknowledged outside edit between the claim and `SettleClaim` leave `claimedDoc` intact);
+  - `TestApplyTreeAvoidsOptOut` (a covered path, its file absent, gets the suffixed name), `TestApplyTreeNoFreeName`
+    (round 2: a folder rule covers the name and its suffixes, nothing is written), `TestExcludedFolds` and
+    the `optout.json` vectors (separators, case, prefixes, IG-4's built-ins), `TestListedOnMetadata`,
+    `TestRetiredNotReclaimed`;
   - go-mutants on the `free` check and the overflow branch.
 - **e2e** (two real instances joined by invitation; entry through `[data-path=…]` rows; no `__inkwell` hook):
   - SHEET-MU-01 and SHEET-MU-01b, unchanged, run alone (`--grep`, one worker) on Chromium and on WebKit
@@ -252,7 +381,7 @@ shown twice.
 - `formal`: `INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^FileDocs' ./scripts/heavy.sh ./scripts/tla-check.sh`, then
   a Python check, as in `gates/ED1t.toml:48-83`. It covers:
   - the 10 ED1 sound configurations and the 7 new ones;
-  - the 19 ED1 mutants and the 9 new ones, each with « violation detected (property) »;
+  - the 19 ED1 mutants and FM1a's, each with « violation detected (property) » (the README lists them);
   - the witnesses.
 - `vitest`: `./scripts/heavy.sh … vitest run src/workspace src/store src/net -t 'FM1a-|ED1'`, plus the check that
   each named title passed.
@@ -271,7 +400,7 @@ shown twice.
   - ADR 0050 exists;
   - §4.10.1 carries FD-11's sentence and names FD-1 to FD-12;
   - the README « FileDocs » table has the new rows;
-  - the §16 row and `protocol/testdata/limits.json` gain `MaxWatchedDirs`, in the same commit.
+  - `MaxWatchedDirs` is in `internal/project` with its measured value (no §16 row, FD-12).
 - `fe-check`, `inventory`, `simplify-report`.
 - **Red on main for the right reason:** SHEET-MU-01 run alone fails, and the named tests and mutants are absent.
 
@@ -282,8 +411,8 @@ shown twice.
 2. Model: the §5 extension. Measure the state counts, kill the mutants, check the witnesses, and fill the README rows.
 3. Cross-family review of 1 and 2. Codex is out until 2027-01-06, so use agy or free models (`codex-routing`). Loop
    until accepted.
-4. Freeze `gates/FM1a.toml` after measuring the caps on main. Record the red run in the freeze, without its
-   `gates/FM1a.json`.
+4. Freeze `gates/FM1a.toml` after measuring the caps on main, and `MaxWatchedDirs`. Record the red run in the freeze,
+   without its `gates/FM1a.json`.
 5. Go: opt-out store, `ClaimText` `free`, `SetAside` opt-out, watcher (`Listed`, new folders, overflow), store ops,
    vectors, fuzzing.
 6. TS:
@@ -315,15 +444,23 @@ The opt-out is the personal layer of the existing « non synchronisé » rule (a
 design spec §4.42). Reasons and alternatives: `docs/autonomous-decisions.md`, rows FM1a.
 
 1. **Default** (the user's choice, `docs/design/decisions-utilisatrice.md`): shared at discovery.
-2. **A file not yet shared, opted out:** never imported, never overwritten (IG-5); read-only, with « Resynchroniser ».
+2. **A file not yet shared, opted out:** never imported, never overwritten (IG-5); read from the disk, read-only, with
+   no document behind it, and « Resynchroniser ».
 3. **A file already shared:** the opt-out is refused with IG-5's text; the trash is the only removal. ED-17's
    « stop following » is not used; removal for everyone stays FM1c.
 4. **Wording and place:** « Ne pas synchroniser » / « Resynchroniser », `cloud-off` mark, the file or folder context
    menu in Fichiers (§4.42). The rules screen and the « Pour tout le projet » choice come with AD-90 and PD-1.
-5. **Built-in exclusions:** IG-4's defaults plus dot-files, shown with the same mark, never hidden.
+5. **Built-in exclusions:** IG-4's defaults, declared output folders included; the listed ones are shown with the
+   `cloud-off` mark, never hidden. Dot-files stay excluded by `List`: neither shown nor shared, as today; showing them
+   moves to AD-90 (corrected 2026-12-12, integrator's resolution 6).
 6. **Rule format:** gitignore lines, matched by go-git (IG-3); FM1a writes only anchored, escaped rules; pattern
    editing and the `git check-ignore` conformance set come with AD-90.
 7. **Budget:** no reserve; discovery publishes in path order up to the budget, and the banner counts what is left out.
+8. **Review round 1** (blind Opus and Gemini, integrator's decisions, `docs/autonomous-decisions.md`): the opt-out
+   waits, then empties the repo (items 1, G2); `Listed` on metadata (2); `ApplyTree` avoids covered paths (3); a
+   durable `claimedDoc` (4); the write-ahead mark, retired paths (5); rules matched by `CollisionKey` after `/`
+   (6, G1); one predicate `excluded` (7); a claim past ED-13 settles (8); model fidelity (9); « Resynchroniser »
+   steps (G3); removed nodes never rediscovered, changed bytes a new file (G4); `SetAside` on unowned files (G5).
 
 ## Appendix A: what exists today, by layer
 

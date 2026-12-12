@@ -2715,12 +2715,12 @@ is no longer hers and `Converges` fails (found by the model).
 | `FileDocs.cfg` (base): only `A`'s disk holds the file, `A` types once, `B` and `C` receive (with `A`'s outside edit: 598 492 distinct, 2 min 33 s, hence `Outside`) | **exhaustive, no error**: 168 064 states, 41 511 distinct, depth 24, liveness included, 11 s |
 | `FileDocsOutside.cfg`: two devices, `A` and `B` each type once and edit outside the app once (three devices: more than 727 670 distinct after 3 min) | **exhaustive, no error**: 8 861 states, 3 173 distinct, depth 23, liveness included, < 1 s |
 | `FileDocsSame.cfg`: two devices whose disks hold the same file; each may type and publish | **exhaustive, no error**: 7 289 states, 2 522 distinct, depth 17, liveness included, < 1 s |
-| `FileDocsHomonym.cfg`: two devices, `A` holds content I1 and `B` I2 at the same path; each may type and publish | **exhaustive, no error**: 15 735 states, 4 981 distinct, depth 27, liveness included, 2 s |
-| `FileDocsHomonymThree.cfg`: `Homonym` with `C`, which holds no file: `C` renames when a smaller id arrives; `A` and `B` reach each other only through `C` (`LinkAB FALSE`; fully connected: more than 3.5 million distinct after 2 min) (invariants; liveness: `Homonym`) | **exhaustive, no error**: 15 240 209 states, 3 016 337 distinct, depth 42, 4 min 19 s |
+| `FileDocsHomonym.cfg`: two devices, `A` holds content I1 and `B` I2 at the same path; each may type and publish | **exhaustive, no error**: 15 575 states, 4 933 distinct, depth 27, 2 s, liveness included (FM1a round 2; ED1: 15 735 states, 4 981 distinct) |
+| `FileDocsHomonymThree.cfg`: `Homonym` with `C`, which holds no file: `C` renames when a smaller id arrives; `A` and `B` reach each other only through `C` (`LinkAB FALSE`; fully connected: more than 3.5 million distinct after 2 min) (invariants; liveness: `Homonym`) | **exhaustive, no error**: 15 235 217 states, 3 015 185 distinct, depth 42, 5 min 38 s (FM1a round 2; ED1: 15 240 209 states, 3 016 337 distinct, 4 min 19 s) |
 | `FileDocsByz.cfg`: two devices, `Z` forges twice to `B` (three devices: 454 065 distinct, 2 min 10 s) | **exhaustive, no error**: 1 678 states, 605 distinct, depth 17, liveness included, < 1 s |
 | `FileDocsReaderOutside.cfg`: two devices (the rule is local to the reader's device); `A` publishes, `B` is a reader and edits the projected file outside the app (ED-17) | **exhaustive, no error**: 178 states, 95 distinct, depth 15, liveness included, < 1 s |
 | `FileDocsPromote.cfg`: `ReaderOutside`, and `B` may become a writer | **exhaustive, no error**: 2 234 states, 934 distinct, depth 20, liveness included, < 1 s |
-| `FileDocsTakeTheirs.cfg`: two devices, homonyms as in `Homonym`, `A` edits its own file outside the app, « Prendre la leur » on a claimed file and on a file never adopted (ED-14) | **exhaustive, no error**: 127 729 states, 34 876 distinct, depth 31, liveness included, 9 s |
+| `FileDocsTakeTheirs.cfg`: two devices, homonyms as in `Homonym`, `A` edits its own file outside the app, « Prendre la leur » on a claimed file and on a file never adopted (ED-14) | **exhaustive, no error**: 126 327 states, 34 516 distinct, depth 31, 13 s, liveness included (FM1a round 2; ED1: 127 729 states, 34 876 distinct) |
 | `FileDocsReader.cfg`: `C` is a reader (the same graph as the base, where `C` never types; `ReaderNeverPublishes` bites here) | **exhaustive, no error**: 168 064 states, 41 511 distinct, depth 24, liveness included, 11 s |
 
 Mutants (`mutants/FileDocsMutants.tla`). Each config overrides definitions of the sound model; the anchor is the
@@ -2772,5 +2772,252 @@ Decided after the first model (plan §7): the pull also calls `repo.shareConfigC
 not synced by `find`); ED-17 covers a reader's outside edit; ED-14 names the third device's rename and the
 « Prendre la leur » branch, all modelled above.
 
-Forty-two runs (`INKWELL_TLA_ONLY='^FileDocs'`): 10 sound, 19 mutants, 13 witnesses, 5 min 51 s here without the cache
-(2026-12-03, `heavy.sh`, 4 workers; TLA shard 2/3).
+Forty-two runs for ED1 (10 sound, 19 mutants, 13 witnesses), 5 min 51 s here without the cache (2026-12-03, `heavy.sh`, 4 workers; TLA shard 2/3). With FM1a below (2026-12-12), ED1's configurations keep the counts above except `Homonym`, `HomonymThree` and `TakeTheirs`, whose rows now give FM1a's counts: « Prendre la leur » on a claimed file waits until its claim settles (FM1a review round 2), which prunes interleavings; every ED1 property still holds.
+
+### FileDocs, block FM1a (files found in the folder, spec §4.10.1 FD-1 to FD-12, ADR 0050)
+
+Plan `docs/plans/2026-12-12-fm1a-discovered-files.md` §5. A writer's pass publishes every file of its folder that it
+can share (`Discover`, FD-1 to FD-3): her file, listed, not owned as the listing shows it, not opted out on this
+device, text, not the genesis of a node its `G` removed, and not the nominal path of a node of its `G` (FD-1
+conditions 2, 4 and 9, FD-9). The pass examines a path only when it is due (`due`): at the start, after a crash, and
+after an event of FD-3 and FD-12 (a new name, a size or date change of a file Go does not own, a released path, a lifted
+rule). It builds the genesis (ED-1) and runs ED-3's one sequence with a **free** claim (`ClaimFree`, FD-4): under
+`p.mu`, Go refuses a path it owns, a path its opt-out store covers, a path it retired whose bytes are unchanged
+(`RetiredOK`), and a file changed since it was read. A refused claim publishes and imports nothing. Then Go marks the
+node written before it goes to `G` (`Mark`, write-ahead, review round 1 item 5), then `WriteNode`, then `Attest`: the
+webview reports the attestation and Go settles the claim (`SettleClaim`). Until then the claim is in flight (`cl`:
+« pending », then « written »). An open, unpublished view of that file becomes the published document; a view whose
+file changed outside the app reloads first (FD-5). Readers never discover (FD-2).
+
+« Ne pas synchroniser » (`OptOut`, FD-6) is recorded by Go under `p.mu`, refused for a path Go owns (IG-5), and waits
+for a publication of that file in flight, free or first change: both go through FileDocs' queue (`OptOutWaitsFor`,
+property `OptOutWaits`, integrator's G2). In the same job, before the rule, her unpublished documents of that file go
+to her file, then leave the repo, and a view open on one of them closes (`DropsDocs`, decision 1); an abandoned or
+refused publication does the same (`Abandon`). Each claim refuses an opted-out path, so the opt-out and the claim are
+atomic in both directions. An opted-out file is never adopted in place (`InPlace` gains « not opted out », ADR 0050's
+one exception to ED-15), and the tree never materializes a node at a path the store covers, even while her file is away
+(`TreeAvoids`, `DeleteOwn`, decision 3): the peer's node of the same bytes is shown suffixed, with the banner. An
+opted-out file is never bound to a document (`ViewDoc`), and a view open on a file being opted out leaves its document
+(`Unbind`, fair): her view is read-only (decision 2). « Prendre la leur » on a file never adopted opts the aside name
+out in the same Go operation (`AsideRule`, FD-7). The rule follows her file, as IG-5's « un renommage applique la
+règle au nouveau chemin ». « Resynchroniser » (`Resync`, once per run) only lifts the rule and makes the path due; the
+ordinary rules then apply. A node bound suffixed beside her file of its bytes is adopted in place, and Go removes that
+copy under ED-7's hash check (`Claim`). The ghost `exc` excuses the duplicate until then, and `Converges` requires it
+to go.
+
+Every unpublished document that an abandoned or refused publication, an opt-out or a set-aside leaves behind a file
+goes back to it (`Flushed`, review round 2 item 1): one holding only its genesis is dropped with nothing written;
+otherwise the disk's current bytes are merged in first and the merged text is written. A discovery claim refused for a
+change is not retried by a merge (the next pass reads the disk); a first edit keeps ED1's merge and retry. A folder rule
+(`FolderDevs`: a rule on `P` also covers `P2`) can leave a node no free name on this device: it stays in `G` with no
+file, listed in FD-8's banner (`Want` is `NoPath`, round 2 item 2).
+
+A webview crash (`Crash`) loses the publication's volatile state, and also what `G` knew of the removal of a node this
+device wrote (`rmk`: `G`'s saves are debounced). Go's records (`cl`, `rec`), the disk and the repo's documents are
+durable. Every claim of the sequence, first change or discovery, stays in flight until attested (`EdClaim`). The pass
+then resumes a claim in flight (`Resume`), and only one in flight, by the claimed genesis's identity (`at[d][f]`,
+Go's durable `claimedDoc`), never by the path: never marked written, it writes the node; marked and in `G`, it attests;
+marked and gone from `G`, the claim ends (`EndClaim`), and `G`'s history is never read (`NodeWritable`). A claim whose
+node left `G` releases its path only when this device wrote the node and then saw it removed (`ReleaseOK`, round 2
+item 3); otherwise Go retires the path
+(`cl` = « retired »): it no longer owns it, keeps the bytes it recorded, and refuses to claim it again while those
+bytes stay (`RetiredOK`). Her text goes to her file first. An unpublished document holding keystrokes that a crash
+left (no claim reached Go) is taken up at the restart (`Recover`): its publication starts again as a first edit if the
+file is hers, not owned and not opted out, and otherwise it goes back to her file; the pass waits for it. Go refuses
+« Prendre la leur » on her claimed file while its claim is in flight (`SwapSettled`).
+
+Abstracted, with the reason:
+- Paths: a discovered file lives at `P` (her file) or `P3` (her file set aside). The listing may show a file Go just
+  projected at a suffixed name before its record, and a path she just opted out before its rule (`stale`), because
+  `Project.List` reads without `p.mu` (`internal/project/files.go`), while `WriteProjectionAt` and the opt-out write,
+  then record under `p.mu`. `ListRefresh` (fair) catches up. At `P`, FD-1 condition 9 already covers a projection.
+- The genesis's `origin` is not modelled: in every configuration a text lives at one path only, so it never tells two
+  documents apart. Every node's nominal path is `P`. A discovered text is an initial text, or, on a device that edits
+  its file outside the app (`OutsideEdit`, any file of a discovering device), that text and its one outside change
+  (`GenTexts`, integrator's G5: the abstraction is lifted for one outside edit). A file whose bytes are none of these
+  is out of the model's reach, and `Settled` does not ask for its discovery.
+- A pass that skips a path (not discoverable at that moment) and then needs an event once it becomes discoverable is
+  not modelled: a path stays due until the pass starts on it. A claim refused for a change consumes it; only an event
+  makes it due again (the case FD-12's metadata `Listed` covers, `MetaListed`, decision 2).
+- Folder prefixes, hidden files and built-in exclusions are not modelled. A hidden file is never listed: it is an
+  opt-out set before the start, which `OptOut` as the first step covers. The separator canonicalization (G1) and the
+  one `excluded` predicate (decision 7) are Go's (FM1a Go tests); FD-8's bounds are ED-13's (vitest FM1a-T8), and
+  FD-12's watcher is Go's (FM1a Go tests).
+- `Remove` is FM1c's removal, as this model assumes it until FM1c specifies it: one step that reaches every device's
+  `G`, after which each Go releases the node's path (except a claim in flight, which its own steps end), deletes the
+  file if unchanged since Go wrote it and leaves it otherwise; the freed paths are due. A removal and a publication that
+  cross stay Automerge's concurrent `put`.
+- Going back to her file is one step: Go reads the bytes, the webview merges them, Go writes under ED-7's hash check
+  and repeats if her editor saved in between, so the loop ends with the last bytes merged. A merge is a union of
+  atoms: the model cannot tell « merge then write » from a lossless write, which is why the mutant that skips the merge
+  writes the document's text alone (`FlushOverwrites`). Bytes a flush makes (keystrokes in her file) are out of
+  `GenTexts`: the model does not rediscover them.
+- A folder rule is a rule on `P` that also covers `P2`; it is set only while Go owns neither (a folder rule over a file
+  already shared leaves that file syncing, IG-5's case, not modelled). FD-8's banner is derived (`G` minus what is
+  projected), so no ghost stands for it; `WitnessHidden` shows the case is reached.
+- A crash resets the webview only. The sync sessions are other models' concern (AdmissionHold, InboundLifecycle).
+- Reduction: without a crash (`CrashDevs = {}`), Go's mark, the node write and the attestation of one publication are
+  one step (`AttestNow`). The mark and the attestation write only `stage[d]` and the record `cl[d][q]` of a claim in
+  flight, which only `Resume` reads, and `Resume` needs a crash. Every other action that reads `stage[d]` is disabled
+  in « node », « write » and « attest » and enabled in « idle », or does not tell them apart: the later steps are
+  left movers, and doing them at once never disables another step (Lipton's reduction, Cohen and Lamport 1998). A
+  removal between the write and the attestation is the case `EndClaim` covers in both forms. With a crash possible,
+  the three are separate steps.
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `OpenSharesNothing` (changed) | ED-2, FD-11 « ouvrir n'ajoute rien » | a node is in `G` only for a document someone changed **or a writer discovered** (`found`); no frame for a document its sender has not published or admitted (or that was removed after it sent the frame) |
+| `PublishedIsClaimed` (changed) | ED-3, FD-4 | every node a device wrote is its claimed document, or was removed since |
+| `UserFileKept` (changed) | ED-7, FD-6, FD-4 | her file's bytes stay on her disk, unless she deleted them (`DeleteOwn`) or they belong to a removed node this device's `G` held when it was removed (FM1c; `hg`, round 2 item 3) |
+| `NoDuplicateCopy` (changed) | ED-15, FD-6, ADR 0050 | a device never shows a document beside its own unadopted copy of it, **unless that copy was opted out when the node was bound** (the one exception, `exc`); `Converges` requires the copy to go once « Resynchroniser » lifts the rule |
+| `OptOutNotShared` | FD-6, FD-4 | a path opted out on `d` is never claimed by `d` (no record, or retired) and never owned by its Go |
+| `PrivateStays` | FD-11, FD-6, FD-7 | what only an opted-out or set-aside file of `d` held, what she typed in an unpublished document of that file, and what she wrote in it outside the app, is in no document of any other device |
+| `AsideOptedOut` | FD-7 | a file set aside by « Prendre la leur » (never adopted, not owned) is opted out, until she lifts that rule herself |
+| `DiscoveredWasHers` | FD-1 to FD-4 | every document a writer published by discovery is the genesis of her own file's bytes (initial, or changed by her outside the app), never a file Go projected |
+| `NoAutoHomonym` | FD-9, FD-1 condition 9 | a pass never starts publishing a path that is the nominal path of a node of its `G` |
+| `RemovalStays` | FD-4, FD-1 condition 9 | a node removed from `G` is never written again, by any trigger |
+| `OptOutWaits` | FD-6, G2 | an opt-out never lands while a publication of that file is in flight |
+| `Converges` (changed) | FD-3, FD-4, FD-6, FD-12 | as above, and also: no claim stays in flight, every claimed document is in `G` unless removed, every node of `G` is projected unless her rule covers every name it could take, no writer that discovers is left with a discoverable file, no duplicate copy is left, and no view stays bound to an opted-out file |
+
+| Configuration | Result (TLC 2 workers) |
+|---|---|
+| `FileDocsDiscover.cfg`: only `A`'s disk holds the file, nobody opens or edits it, `A`, `B`, `C` discover (SHEET-MU-01's case) | **exhaustive, no error**: 73 660 states, 20 758 distinct, depth 22, 11 s, liveness included |
+| `FileDocsDiscoverSame.cfg`: two devices hold the same file; both discover | **exhaustive, no error**: 619 states, 300 distinct, depth 12, 1 s, liveness included |
+| `FileDocsDiscoverHomonym.cfg`: `A` holds I1, `B` I2; both discover | **exhaustive, no error**: 2 991 states, 1 351 distinct, depth 23, 1 s, liveness included |
+| `FileDocsDiscoverReader.cfg`: `A` holds I1 and may save it in place once outside the app; `B`, a reader, holds I2 and may become a writer | **exhaustive, no error**: 29 444 states, 9 708 distinct, depth 28, 4 s, liveness included |
+| `FileDocsDiscoverOptOut.cfg`: both hold the same file; `A` may opt it out at any time, types once, may crash once, and her opted-out file may go away a moment; both discover | **exhaustive, no error**: 426 089 states, 111 682 distinct, depth 29, 36 s, liveness included |
+| `FileDocsDiscoverResync.cfg`: `DiscoverOptOut`, and `A` may choose « Resynchroniser » once (resolution 3) | **exhaustive, no error**: 257 578 states, 73 722 distinct, depth 26, 23 s, liveness included |
+| `FileDocsDiscoverTakeTheirs.cfg`: `A` holds I1, `B` I2; both discover; `A` may take `B`'s version over her file, adopted or not; `A`'s webview may crash once (round 2) | **exhaustive, no error**: 85 146 states, 25 272 distinct, depth 31, 9 s, liveness included |
+| `FileDocsDiscoverCrash.cfg`: `A` holds the file, discovers it or types once; `A`'s webview may crash once; `B` may remove the node | **exhaustive, no error**: 13 006 states, 5 406 distinct, depth 20, 2 s, liveness included |
+| `FileDocsDiscoverRemove.cfg`: both hold the same file and discover; `B` may remove the node; `A` may change her file outside the app once (G4) | **exhaustive, no error**: 77 389 states, 34 339 distinct, depth 29, 9 s, liveness included |
+| `FileDocsDiscoverFolder.cfg`: `DiscoverResync`, and `A`'s rule is a folder rule that also covers the suffixed name (round 2 item 2) | **exhaustive, no error**: 61 315 states, 19 611 distinct, depth 23, 6 s, liveness included |
+| `FileDocsDiscoverFlush.cfg`: only `A` holds the file; both discover; `A` types once, saves the file once in her editor, may crash once and may opt the file out (round 2 item 1) | **exhaustive, no error**: 54 373 states, 17 851 distinct, depth 23, 6 s, liveness included |
+
+ED1's sound configurations also check the seven new invariants (`DiscDevs = {}`: no discovery, no opt-out, no crash).
+
+Mutants and witnesses (`mutants/FileDocsMutants.tla`), as above: the anchor is the override line in the config. The
+rows marked « as first written » restore a rule's text before the integrator's resolutions or review round 1 (below);
+each is the evidence of a finding.
+
+| Mutant | Config | Anchor (config line) | Broken rule | Caught by (TLC) |
+|---|---|---|---|---|
+| `FileDocsNoDiscover` | Discover | `CanDiscover <- NeverDiscover` | FD-1 to FD-3: no discovery (ED1 today); the untouched file never reaches `B` and `C` | `Converges`, 3-state lasso |
+| `FileDocsDiscoverByReader` | DiscoverReader | `CanDiscover <- AnyDiscover` | FD-2: a reader's pass publishes its file | `ReaderNeverPublishes`, 2-state trace |
+| `FileDocsDiscoverIgnoresOptOut` | DiscoverOptOut | `OptOutSeen <- AnyOptOut`, `OptOutOK <- AnyOptOut` | FD-6: neither the pass nor Go reads the opt-out store | `OptOutNotShared`, 5-state trace |
+| `FileDocsClaimIgnoresOptOut` | DiscoverOptOut | `OptOutOK <- AnyOptOut` | FD-4: Go's claim does not check the opt-out under `p.mu`; one set between the pass and the claim is lost | `OptOutNotShared`, 5-state trace |
+| `FileDocsOptOutPublished` | DiscoverOptOut | `OptOutAllowed <- AnyOptOutAllowed` | FD-6, IG-5: Go records an opt-out of a path it owns (the screen's check alone) | `OptOutNotShared`, 5-state trace |
+| `FileDocsAdoptOptedOut` | DiscoverOptOut | `InPlace <- InPlaceIgnoresOptOut` | FD-6, ADR 0050: an opted-out file of the node's bytes is taken for adoption in place; the claim refuses it and the node is never projected | `Converges`, 16-state lasso |
+| `FileDocsDiscoverOwned` | DiscoverHomonym | `FreeOK <- AnyFree` | FD-4: the claim is not free; a projected file the listing showed before its record is published as hers | `DiscoveredWasHers`, 11-state trace |
+| `FileDocsDiscoverAtNode` | DiscoverHomonym | `NoNodeAt <- AnyNode` | FD-1 condition 9, FD-9: the pass publishes over a node of its `G` | `NoAutoHomonym`, 6-state trace |
+| `FileDocsAsideNoOptOut` | DiscoverTakeTheirs | `AsideRule <- AsideNoRule` | FD-7: her file set aside is not opted out; the next pass shares it | `PrivateStays`, 20-state trace |
+| `FileDocsEditsOptOut` | DiscoverOptOut | `EditOK <- AnyEdit` | FD-6, decision 2: a view still bound when its file is opted out is editable; her keystrokes reach `B` through the peer's document of the same bytes | `PrivateStays`, 12-state trace |
+| `FileDocsResumeByPresence` | DiscoverCrash | `NodeWritable <- AnyWritable` | FD-4 **as first written** (resolution 1 read `G`, round 1 item 5): no write-ahead mark; a node written, then removed while the crashed webview's `G` forgot it, is written again | `RemovalStays`, 11-state trace |
+| `FileDocsNoResume` | DiscoverCrash | `ResumeOK <- NeverResume` | FD-4: a claim in flight is never resumed after a crash | `Converges`, 5-state lasso |
+| `FileDocsPendingFreeOnly` | DiscoverCrash | `EdClaim <- EdClaimSettled` | FD-4 **as first written**: only the free claim is pending; a first change's claim cut by a crash is never published | `Converges`, 7-state lasso |
+| `FileDocsResyncKeepsCopy` | DiscoverResync | `AdoptOK <- AdoptUnbound` | FD-6 « Resynchroniser » **as first written**: a node already bound suffixed is never adopted in place, one document shown twice | `Converges`, 13-state lasso |
+| `FileDocsOptOutNoWait` | DiscoverOptOut | `OptOutWaitsFor <- NoWait` | FD-6, G2 **as first written**: the opt-out waits for a first change's claim only, not for a free claim | `OptOutWaits`, 4-state trace |
+| `FileDocsOptOutKeepsDoc` | DiscoverOptOut | `DropsDocs <- KeepDocs` | FD-6, FD-4, decision 1 **as first written**: an opt-out, an abandoned or refused publication leaves her unpublished document in the repo; with the opt-out not waiting, the reviewer's trace | `PrivateStays`, 13-state trace |
+| `FileDocsTreeIgnoresOptOut` | DiscoverOptOut | `TreeAvoids <- AnyTree` | FD-6, decision 3: while her opted-out file is away, the tree materializes the peer's node at its path | `OptOutNotShared`, 10-state trace |
+| `FileDocsViewDocAny` | DiscoverOptOut | `ViewDoc <- AnyView` | FD-6, resolution 4, item 9: an opted-out file opens as a document | `Converges`, 24-state lasso |
+| `FileDocsNoUnbind` | DiscoverOptOut | `Unbind <- NeverUnbind` | FD-6, resolution 4, item 9: a view open on a file being opted out keeps its document | `Converges`, 21-state lasso |
+| `FileDocsNoMetaListed` | DiscoverReader | `MetaListed <- NoMeta` | FD-12 **as first written**, decision 2: `Listed` fires on a name change only; a file saved in place after the pass read it stays unshared | `Converges`, 6-state lasso |
+| `FileDocsClaimIgnoresRetired` | DiscoverCrash | `RetiredOK <- AnyRetired` | FD-4, decision 5: Go keeps no retired record; after a crash lost `G`'s removal, her first change publishes the removed node again | `RemovalStays`, 13-state trace |
+| `FileDocsRediscoverRemoved` | DiscoverRemove | `NotRemoved <- AnyRemoved`, `WriteOK <- AnyWriteOK`, `RetiredOK <- AnyRetired` | FD-1 condition 9, G4: nothing checks a removed node's genesis; a file a removal left with its bytes is discovered and the node written again | `RemovalStays`, 8-state trace |
+| `FileDocsWriteIgnoresRemoval` | DiscoverRemove | `WriteOK <- AnyWriteOK` | FD-4, G4: the node write does not check `G` again; a removal that arrives after the pass is undone | `RemovalStays`, 8-state trace |
+| `FileDocsWitnessDiscovered` | Discover | — | witness: another device projects a file a writer discovered | `NoDiscovered`, 9-state trace |
+| `FileDocsWitnessDiscoverBoth` | DiscoverSame | — | witness: two devices discover and publish one document (ED-1) | `NoDiscoverBoth`, 5-state trace |
+| `FileDocsWitnessOptOutHomonym` | DiscoverOptOut | — | witness: the node of her opted-out file's bytes shown suffixed beside it | `NoOptOutHomonym`, 9-state trace |
+| `FileDocsWitnessOptOutRefused` | DiscoverOptOut | — | witness: an opt-out between the pass and the claim; the claim refused | `NoOptOutRefused`, 5-state trace |
+| `FileDocsWitnessOwnedRefused` | DiscoverHomonym | — | witness: the listing shows a projected file before its record; the free claim refuses it | `NoOwnedRefused`, 11-state trace |
+| `FileDocsWitnessResumed` | DiscoverCrash | — | witness: a crash between the steps; the claim in flight resumed | `NoResumed`, 6-state trace |
+| `FileDocsWitnessRemovedClaim` | DiscoverCrash | — | witness: a removal releases a settled claim's path | `NoRemovedClaim`, 9-state trace |
+| `FileDocsWitnessRemovedPending` | DiscoverCrash | — | witness: a claim in flight whose node was removed ends (released or retired) | `NoRemovedPending`, 7-state trace |
+| `FileDocsWitnessAsideOptOut` | DiscoverTakeTheirs | — | witness: her file set aside is opted out (FD-7) | `NoAsideOptOut`, 12-state trace |
+| `FileDocsWitnessPromotedDiscovers` | DiscoverReader | — | witness: a promoted reader's pass publishes its file (FD-3, « per unlock ») | `NoPromotedDiscovers`, 4-state trace |
+| `FileDocsWitnessReadopted` | DiscoverResync | — | witness: after « Resynchroniser », the node bound suffixed is adopted in place and its copy removed | `NoReadopted`, 10-state trace |
+| `FileDocsWitnessRediscoveredNew` | DiscoverRemove | — | witness: a file a removal left on disk, changed by her since, is discovered as a new file (G4) | `NoRediscoveredNew`, 8-state trace |
+| `FileDocsFlushOverwrites` | DiscoverFlush | `Flushed <- FlushOverwrites` | FD-4, FD-6 **as first written** (round 2 item 1): the unpublished documents' text goes over her file with no merge, genesis-only ones included; a save she made since is lost | `NoClobber`, 4-state trace |
+| `FileDocsNoRecover` | DiscoverFlush | `RecoverOK <- NoRecover` | FD-4 (round 2): keystrokes a crash left in an unpublished document are never taken up | `Converges`, 6-state lasso |
+| `FileDocsFolderSuffixed` | DiscoverFolder | `TreeAvoids <- PlainOnly` | FD-6 « Projection » **as first written** (round 2 item 2): the tree takes the suffixed name even where her folder rule covers it | `OptOutNotShared`, 8-state trace |
+| `FileDocsReleaseUnwritten` | DiscoverRemove | `ReleaseOK <- AnyRelease` | FD-4 « Règlement sans nœud » **as first written** (round 2 item 3): a claim whose node this device never wrote is released, her unchanged file deleted | `UserFileKept`, 8-state trace |
+| `FileDocsSwapInFlight` | DiscoverTakeTheirs | `SwapSettled <- SwapInFlight` | ED-14, FD-7 (round 2): « Prendre la leur » while her claim is in flight after a crash; the claim's end retires the aside file, not opted out | `AsideOptedOut`, 16-state trace |
+| `FileDocsWitnessHidden` | DiscoverFolder | — | witness: her folder rule leaves a node of `G` no name on her device (FD-6, FD-8) | `NoHidden`, 6-state trace |
+
+The plan's `FileDocsDiscoverDiverged` (`DiscoverFree <- KeptToo`) has no row. A file a reader kept (ED-17) is
+projected, so Go owns it, and it sits at the nominal path of its node. FD-1 conditions 2 and 9 both exclude it, and
+`FileDocsDiscoverOwned` already shows the ownership check biting. `FileDocsResumeSettled` (a settled claim whose node
+was removed published again) is gone with review round 1: Go now marks the node before writing it, so no settled
+record lacks its node, and the mutant became equivalent to the sound model.
+
+What the model showed in FD-4, FD-6 and FD-7, and the integrator's resolutions (2026-12-12, spec §4.10.1, plan §4,
+ADR 0050, `docs/autonomous-decisions.md`):
+1. **Resuming « when no node of `G` names the path »** wrote again a node that `G` held and lost to a removal. In
+   that trace the claim is pending, the node is written and synced, the webview crashes before the attestation, a
+   peer removes the node, and the pass resumes. Resolution: resume by the claimed genesis's identity, and write its
+   node only if `G` never held it (superseded by review round 1, item 5 below).
+2. **Only the free claim was pending.** A first change's claim (ED-3) cut by a crash before its node left the file
+   owned, unpublished and undiscoverable, with its keystrokes (`FileDocsPendingFreeOnly`). Resolution: every claim of
+   the sequence stays pending until `SettleClaim`, and resumption covers both (`EdClaim`).
+3. **« Resynchroniser »** imported the file « as a new file », against FD-1 condition 9. With the same bytes the
+   device showed one document twice (`FileDocsResyncKeepsCopy`). Resolution: it only lifts the rule, then the ordinary
+   rules apply. Same bytes as a node at its path: adopted in place, and the suffixed copy goes under the hash check.
+   Different bytes: an ED-14 homonym. No node: the next pass discovers it. Resynchronising the aside name is her
+   choice too, which `AsideOptedOut` allows (found by that configuration).
+4. **A view of an opted-out file was a document.** At the same bytes, that document is a peer's node's (ED-1's
+   deterministic genesis), so an editable view sent her keystrokes out (`FileDocsEditsOptOut`, caught by
+   `PrivateStays`). Resolution: an opted-out file is never bound to a document, and its view reads the disk (`ViewDoc`,
+   `Unbind`). Privacy is structural, and no invariant changes.
+5. **FD-7** did not say where a rule on the plain path goes when the opted-out file is set aside. Resolution: the rule
+   moves with the file to its aside name (IG-5, rename), as modelled (`AsideRule`).
+
+Review round 1 (blind Opus, then Gemini; 2026-12-12, same documents). Each trace was first reproduced by the model
+(the mutant named, or a configuration without the fix), then fixed:
+1. **An opt-out, an abandoned or a refused publication left her unpublished document in the repo**, and the opt-out
+   raced a free claim. The reviewer's trace (claim refused by the opt-out, her keystrokes in the orphan document, a
+   sync to the peer whose node has the same bytes) fails `PrivateStays` (`FileDocsOptOutKeepsDoc`). Resolution: the
+   text goes to her file, then the document leaves the repo and its view closes; the opt-out waits for any publication
+   of that file (`FileDocsOptOutNoWait`, `OptOutWaits`). The wait is a conformance property, not the privacy
+   argument: once the documents leave, `p.mu` alone keeps the claim and the opt-out atomic.
+2. **`Listed` fired on a name change only**: a file saved in place after the pass read it stayed unshared for good
+   (`FileDocsNoMetaListed`, on `DiscoverReader` with one outside save). Resolution: FD-12's metadata change.
+3. **The tree could materialize a node at an opted-out path** while her file was away (`FileDocsTreeIgnoresOptOut`,
+   with `DeleteOwn`). Resolution: never at a covered path; the suffixed name.
+4. **Resumption needs the claimed document**: Go's durable `claimedDoc` (spec FD-4; plan §3.4, vector and fuzz case).
+   Text only: the model's `at[d][f]` already stood for it.
+5. **`G`'s history is not durable**: `G`'s saves are debounced, so a crash may lose a removal of a node this device
+   wrote, and resumption by `G` wrote it again (`FileDocsResumeByPresence`); a retired file, reopened and changed,
+   published it again too (`FileDocsClaimIgnoresRetired`). Resolution: Go marks the node written before it goes to `G`
+   and resumption never writes a marked node; a marked node gone from `G` retires the path, which Go refuses to claim
+   while its bytes stay. `hist` is gone from the model.
+6. to 8. FD-11 « tant qu'il garde son chemin » and its toast, one Go predicate for every exclusion (output folders:
+   none today, `internal/typst/engine.go`, `internal/app/preview.go`), and FD-8's overflow settled with the file named
+   in the banner: text and Go tests, nothing modelled.
+9. `exc` shrinks when the copy is readopted; the reduction argument is rewritten as a left-mover argument
+   (`AttestNow`); `FileDocsViewDocAny` and `FileDocsNoUnbind` now cover `ViewDoc` and `Unbind`.
+- G1 (separators) is Go's. G2 is item 1. G3 makes `Resync`'s steps explicit (the path is due). G4: a removed node's
+  file left with its bytes is never rediscovered (`FileDocsRediscoverRemoved`, `FileDocsWriteIgnoresRemoval`); changed
+  bytes are a new file (`FileDocsWitnessRediscoveredNew`, `DiscoverRemove`). G5: the queue covers the free claim
+  (item 1), FD-7 names the aside file as unowned, and `GenTexts` lifts the initial-texts abstraction for one outside
+  edit.
+
+Review round 2 (blind Opus, 2026-12-12). Each trace was reproduced first (the mutant named fails the property), then
+fixed:
+1. **« Text first to her file » overwrote a save made in her editor** (the reviewer's trace: a view open, a save, a
+   refused claim or an opt-out). The model could not see it: `Flushed` was a union of atoms and no discovery
+   configuration had an outside edit with a view or a leftover. Resolution: back to her file (above); FD-4's « no
+   retry by merge » holds for discovery only. `FileDocsFlushOverwrites` writes the document's text alone and fails
+   `NoClobber` in `DiscoverFlush`. The coordinator asked for the outside edit in `DiscoverOptOut`: there it grows to
+   1 401 666 distinct states (368 s with 4 workers), past `mise run formal`'s budget with its eleven mutants, so
+   `DiscoverFlush` carries it (only `A` holds the file). Adding the outside edit showed two more holes, both fixed:
+   keystrokes a crash left in a document whose file then changed were taken up by nothing (`Converges`; now
+   `Recover`, mutant `FileDocsNoRecover`), and « Prendre la leur » during a claim in flight after a crash let the
+   claim's end retire the aside file, not opted out (`AsideOptedOut`; now `SwapSettled`, mutant
+   `FileDocsSwapInFlight`, checked by `DiscoverTakeTheirs` with one crash).
+2. **A folder rule covering the suffixed name**: FD-6 both required the suffixed name and forbade it. Resolution: no
+   free name, the node stays in `G` with no file here, listed by the banner (`DiscoverFolder`;
+   `FileDocsFolderSuffixed` fails `OptOutNotShared`; `FileDocsWitnessHidden`).
+3. **A race decided whether her file was deleted**: a removal learnt during her claim released the path and deleted
+   her unchanged file, never shared, while one learnt before the pass left it. Resolution: release only after this
+   device wrote the node; `UserFileKept` now excuses only nodes its `G` held (`FileDocsReleaseUnwritten`).
+
+Ninety-four runs (`INKWELL_TLA_ONLY='^FileDocs'`): 20 sound, 1 safety, 47 mutants, 26 witnesses (FM1a: 11 sound, 28 mutants, 13 witnesses), 12 min 16 s here without the cache inside `timeout 900 mise run formal` (2026-12-12, review round 2, through `heavy.sh`, default 2 workers; every other model's verdict reused; TLA shard 2/6), `FileDocsHomonymThree` alone 5 min 38 s (15 235 217 states, 3 015 185 distinct, depth 42: « Prendre la leur » now waits for the claim to settle). The configuration and mutant rows above are from that run.
