@@ -64,8 +64,24 @@ stops the run (fail closed, like `INKWELL_E2E_SHARD`). Order inside a file is ke
 
 ## Out of scope
 
-Other flaky WebKit tests on `main` (none in the last three runs). A third shard (it pays a build and setup again;
-not needed once the load is balanced).
+Other flaky WebKit tests on `main` (none in the last three runs). A third shard was set aside here (« not needed
+once the load is balanced »); E2E4a's measure refuted it (next section).
+
+## E2E4a measured: two shards are not enough (2026-12-12)
+
+E2E4a's balancing works: with CI's durations (`--record` from run 48971222106) the plan predicts 1226 s and 1222 s.
+But the suite is 41.4 min of Playwright time on one GitHub host (run 48971222106: 16.5 + 24.9 min), and the next run
+(48975597054) landed on a slow host: its build took 94 s instead of 66 s, the CPU-bound tests ran about 1.45 times
+slower (`ux/elements.spec.ts` 442 → 647 s), shard 1 took 25.4 min of Playwright (predicted 20.4) and 29.7 min of job,
+and shard 2 was cancelled at the 35-minute cap with SHEET-MU failures. Two shards cannot hold the 20-minute bound on
+such a host, so E2E4a's gate cannot pass by design; it is not rerun in the hope of a fast host.
+
+**E2E4a2** replaces it: the same balancing over three shards (`ci-e2e-1` to `ci-e2e-3`), the same bounds (25 min per
+job, 20 min of Playwright per shard, 5 min between shards), gate `gates/E2E4a2.toml`. Predicted loads with CI's
+durations: 814, 817 and 817 s (13.6 min; about 16.7 min on the slow host). The extra shard pays one more build and
+setup (~3.5 min of runner time); Actions minutes are free on this public repository. Four shards would put the largest
+file (up to 647 s) above the mean load. Shrinking `ux/elements.spec.ts` (a quarter of the suite) is a test-cost
+question for its own block, not a way to meet this bound.
 
 ## Depends on FM1 (measured 2026-12-12)
 
