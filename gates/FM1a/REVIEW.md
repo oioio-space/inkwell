@@ -14,3 +14,17 @@ the user's setting); cross-family reviewer: Gemini 3.8 Flash by API key. Blind O
 Every finding was first reproduced as a failing mutant, then fixed; each decision has a row « FM1a » in
 `docs/autonomous-decisions.md`. Final model: FileDocs 94 runs (11 FM1a configs, 28 mutants, 13 witnesses), `mise
 run formal` 650 runs green in 736 s. Full review texts: `~/inkwell-archive/2026-12-12/FM1a-reviews/`.
+
+## Gates (`gates/FM1a.toml`, `gates/FM1a-e2e.toml`), before the freeze
+
+| round | reviewer | verdict | blocking items |
+|-------|----------|---------|----------------|
+| 1 | Opus (blind) | reject | fuzz steps green with no fuzz target (`go test -fuzz` exits 0 on no match); consumers and guard tests not run; no mutant for the privacy and crash rules; e2e absences not ordered; SHEET-MU not proven unchanged; crash and opted-out view off the real path (+5 minor) |
+| 1 | Gemini | (cut at its output limit) | the same fuzz false green; nothing new |
+| 2 | Opus (blind) | accept with minor fixes | helper wait ban false red; order steps resumed mid-statement; E2E-6 could miss the discovery pass; bench floor; SHEET-MU's imported helpers — all applied |
+| final | Gemini | accept | none; every round-1 and round-2 finding verified closed |
+
+Measured red run on bf282d8 (logs archived in `~/inkwell-archive/2026-12-12/FM1a-gate/`): each criterion red for the
+right reason (named tests, catalogues, bench line, `fm1a.spec.ts` or `MaxWatchedDirs` absent; SHEET-MU-01 and -01b
+red alone on Chromium, WebKit and the native walk); formal, go-suite, protocol and netsim scenario 8 green as
+regression guards.

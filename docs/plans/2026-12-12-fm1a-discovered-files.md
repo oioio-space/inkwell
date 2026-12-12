@@ -264,6 +264,10 @@ round 1, item 1 and G2; model mutants `OptOutNoWait`, `OptOutKeepsDoc`).
 
 ## 5. Formal model: extend `docs/protocol/tla/FileDocs.tla`
 
+**As built (2026-12-12), the reference:** `docs/protocol/tla/README.md`, section « FileDocs, block FM1a »: 11
+configurations, 28 mutants each with the property that catches it, 13 witnesses. The sketch below is the starting
+point the two review rounds changed (`gates/FM1a/REVIEW.md`); where they differ, the README holds.
+
 The model as built, its configurations, mutants, witnesses and state counts, is `docs/protocol/tla/README.md`,
 « FileDocs, block FM1a », which is authoritative; the lists below are the draft it started from.
 
@@ -322,60 +326,98 @@ The model as built, its configurations, mutants, witnesses and state counts, is 
 
 - **Vitest** (`workspace/files.discover.test.ts`, real Repo, `fakeDisk.ts` running Go's `checkTree`; the names are the
   gate's):
-  - FM1a-T1 to T12, one or more per FD rule. Among them:
+  - FM1a-T1 to T12, one or more per FD rule: FM1a-T<n> (or T<n>a, T<n>b…) proves FD-<n> and its title names
+    « FD-<n> ». No `.fails`, `.only`, `.skip`, `.todo` or `.skipIf` in their files. Among them:
     - T2: a locked device, and a device whose rights are unknown, publish nothing;
-    - T4: a claim fails, then the retry on `Listed`; a crash between claim and node is resumed; back to her file
-      (round 2): a genesis-only document writes nothing, a typed one merges a save made in her editor meanwhile and
-      loses neither; keystrokes a crash left are published as a first edit, or go back to her file; when that write lands on a file
-      Go owns, Go refreshes its recorded bytes and hash in the same operation (closure check, 2026-12-12);
+    - T4 (at least five tests): a claim fails, then the retry on `Listed`; a crash between claim and node is resumed;
+      back to her file (round 2): a genesis-only document writes nothing, a typed one merges a save made in her editor
+      meanwhile and loses neither; keystrokes a crash left are published as a first edit, or go back to her file; when
+      that write lands on a file Go owns, Go refreshes its recorded bytes and hash in the same operation (closure check,
+      2026-12-12);
     - T5: an open view becomes the bound document with its keystrokes;
-    - T6: opt-out, folder prefix, undo; a folder rule covering every name of a peer's node: no file, banner « dans un
-      dossier non synchronisé »;
+    - T6 (at least four tests): opt-out, folder prefix, undo; a folder rule covering every name of a peer's node: no
+      file, banner « dans un dossier non synchronisé »;
     - T7: the aside name is opted out;
     - T8: the banner lists every reason at 256 nodes and at 8 Mi;
     - T9: never over a node.
-  - FM1a-P1, a property test: three devices over `simnet.ts`, six printed seeds. Random steps: files appear on disks,
+  - FM1a-P1, a property test: three devices over `simnet.ts`, six distinct seeds, each printed on stderr as
+    « FM1a-P1: seed <n> ». Random steps: files appear on disks,
     opt-out, edit, sync, join. At every quiescent point it checks:
     - one document per (path, bytes);
     - every discoverable file of a writer is in every device's G;
     - no opted-out byte is on another device.
-  - FM1a-B1, the bench: 256 files of 8 KiB discovered. It measures the time until G is written and Bob's disk is
-    complete, and the RSS. It runs only with `FM1A_BENCH=1`.
-  - `discover.mutants.toml`: one code mutant per FD guard (locked, opt-out, node path, `free`, `Listed` pass, bound,
-    empty hold).
+  - FM1a-B1, the bench: 256 files of 8 KiB discovered, three runs. It measures the time until G is written and Bob's
+    disk is complete, and the RSS, and prints « FM1a-B1: median <n> ms, RSS first run +<n> MB, three runs +<n> MB,
+    third run +<n> MB ». The gate's limits: median under 40 s (ED1-B1 took 50.5 s for four times the text), RSS at
+    most 1 200 MB for the first run and the three, the third run's growth at most a tenth of the first's or 8 MB. It runs
+    only with `FM1A_BENCH=1`.
+  - `frontend/src/workspace/discover.mutants.toml`, one code mutant per guard that a rule or a model finding names,
+    each with the test that must kill it (a control run of the unmutated copy passes first):
+    - `locked` (FD-2) → T2; `optout` (FD-6) → T6; `node` (FD-1 condition 9, FD-9) → T9; `free` (FD-4) → T1 or T4;
+      `listed` (FD-3, FD-12) → T3; `bound` (FD-8) → T8; `empty` (FD-3's hold) → T3;
+    - `keepdoc` (FD-6, FD-4: an opt-out leaves her unpublished document in the repo; model `OptOutKeepsDoc`) → T6;
+    - `viewdoc` (FD-6, FD-11: an opted-out file's view is bound to a document and editable; `EditsOptOut`,
+      `ViewDocAny`) → T6 or T11;
+    - `flush` (FD-4: back to her file without merging the disk first; `FlushOverwrites`) → T4;
+    - `recover` (FD-4, FD-5: keystrokes a crash left never taken up; `NoRecover`) → T4 or T5;
+    - `rebind` (FD-5: an open unpublished view does not become the published document, its keystrokes dropped) → T5.
 - **Go:**
-  - `TestClaimTextFreeRefusesOwned` (with a concurrent `WriteProjectionAt`, `-race`);
+  - `TestClaimTextFreeRefusesOwned` (with a concurrent `WriteProjectionAt`, `-race`), `TestClaimTextRefusesOptedOut`
+    (the opt-out checked under `p.mu`, for a discovery and for a first edit);
   - `TestOptOutPersists`, `TestSetAsideOptsOut`, `TestSwapWaitsForClaim` (round 2: « Prendre la leur » refused while
     the claim is in flight), `TestRetireUnwrittenKeepsFile` (round 2: a claim whose node was never written ends retired,
     the file kept), `TestFlushHashCheckRetries` (round 2: a save between the read and the write makes Go read and merge
     again);
   - `TestWatchReportsListing`, `TestWatchSubscribesNewFolder`, `TestWatchOverflowRelists` (the overflow is injected
-    through `watchHooks`);
-  - `FuzzDecodeSetOptOut`, plus a vector for the `Listed` frame;
+    through `watchHooks`), `TestWatchPastMaxWatchedDirsRelists` (past `MaxWatchedDirs`, one full pass and a log line,
+    the watcher keeps running);
+  - `FuzzDecodeSetOptOut`, plus a vector for the `Listed` frame (`TestListedFrameVector`);
   - the owned record (items 4 and 5): a vector of its encoding with `claimedDoc` and the « node written » mark
-    (`owned.json`), a fuzz case `FuzzDecodeOwnedRecord`, and `TestClaimedDocSurvivesProjection` (a projection and an
-    acknowledged outside edit between the claim and `SettleClaim` leave `claimedDoc` intact);
+    (`owned.json`, `TestOwnedRecordVectors`), a fuzz case `FuzzDecodeOwnedRecord`, and
+    `TestClaimedDocSurvivesProjection` (a projection and an acknowledged outside edit between the claim and
+    `SettleClaim` leave `claimedDoc` intact);
   - `TestApplyTreeAvoidsOptOut` (a covered path, its file absent, gets the suffixed name), `TestApplyTreeNoFreeName`
-    (round 2: a folder rule covers the name and its suffixes, nothing is written), `TestExcludedFolds` and
-    the `optout.json` vectors (separators, case, prefixes, IG-4's built-ins), `TestListedOnMetadata`,
+    (round 2: a folder rule covers the name and its suffixes, nothing is written), `TestExcludedFolds` and the
+    `optout.json` vectors (`TestOptOutVectors`: separators, case, prefixes, IG-4's built-ins), `TestListedOnMetadata`,
     `TestRetiredNotReclaimed`;
-  - go-mutants on the `free` check and the overflow branch.
+  - `internal/project/fm1a.mutants.toml`, each mutant with the test that must kill it: `F1` the free claim accepts an
+    owned path → `TestClaimTextFreeRefusesOwned`; `O1` ClaimText skips the opt-out (`ClaimIgnoresOptOut`) →
+    `TestClaimTextRefusesOptedOut`; `T1` the tree ignores the opt-out (`TreeIgnoresOptOut`) →
+    `TestApplyTreeAvoidsOptOut`; `N1` the tree takes a covered suffixed name (`FolderSuffixed`) →
+    `TestApplyTreeNoFreeName`; `R1` no `RetiredOK` (`ClaimIgnoresRetired`) → `TestRetiredNotReclaimed`; `U1` an
+    unwritten claim released (`ReleaseUnwritten`) → `TestRetireUnwrittenKeepsFile`; `S1` no `SwapSettled`
+    (`SwapInFlight`, FD-7) → `TestSwapWaitsForClaim`; `A1` no `AsideRule` (`AsideNoOptOut`, FD-7) →
+    `TestSetAsideOptsOut`; `W1` the overflow stops the watcher → `TestWatchOverflowRelists`; `D1` past `MaxWatchedDirs`
+    the watcher stops → `TestWatchPastMaxWatchedDirsRelists`.
 - **e2e** (two real instances joined by invitation; entry through `[data-path=…]` rows; no `__inkwell` hook):
-  - SHEET-MU-01 and SHEET-MU-01b, unchanged, run alone (`--grep`, one worker) on Chromium and on WebKit
-    (`e2e:webkit`). The native walk too (`scripts/wc1-webkit.sh --native-only`: `PROGRESS.md:52`).
+  - SHEET-MU-01 and SHEET-MU-01b, unchanged (`sheet.spec.ts`, `sheetHelpers.ts` and `wc1_native_test.go` equal to the
+    merge base), each run alone in its own run (`--grep`, one worker) on Chromium and on WebKit (`e2e:webkit`). The
+    native walk too (`scripts/wc1-webkit.sh --native-only`: `PROGRESS.md:52`).
+  - No `setTimeout`, `waitForTimeout` or `node:timers/promises` in what the block writes under `frontend/e2e`
+    (`fm1a.spec.ts`, new helpers, added lines).
   - `frontend/e2e/fm1a.spec.ts`:
     - **FM1a-E2E-1 « Bob joins and gets an untouched chapter.typ ».** Alice's folder holds `chapter.typ` before the
       start, and nobody opens it. Bob joins. His row shows, his disk equals `Encode(text)` with his EOL, a click opens
       it editable, and Alice's later edit reaches him.
     - **FM1a-E2E-2.** `main.typ` includes `chapter.typ`, which nobody touched. Bob's preview compiles without
-      « introuvable » (UX-1-1, UX-4-1).
+      « introuvable » (UX-1-1, UX-4-1): « Synchronisé », then the preview shown, then « introuvable » asserted absent.
     - **FM1a-E2E-3.** A file Alice creates while Bob is connected appears in Bob's list.
     - **FM1a-E2E-4.** Alice opts out folder `private/`, then writes `private/a.md`, then the sentinel `public.md`.
       Once `public.md` is at Bob's and both show « Synchronisé », `private/a.md` is absent from Bob's list and disk.
-      This is asserted on order, not on a wait.
-    - **FM1a-E2E-5.** A reader's own new file is never shared.
+      This is asserted on order, not on a wait: the gate checks that order in the test's text. Alice then opens
+      `private/a.md` from its row: the view is read-only and offers « Resynchroniser » (FD-6, FD-11).
+    - **FM1a-E2E-5.** A reader's own new file is never shared: the reader's file, then a writer's sentinel, then the
+      sentinel at the reader's, then « Synchronisé », then the absence on the writer's list and disk.
+    - **FM1a-E2E-6 (crash, FD-4).** Alice's folder holds many files nobody opened. Her instance is killed (SIGKILL)
+      while the discovery pass runs (Bob shows fewer rows than files just before), then restarted on the same
+      profile. Afterwards every file reaches Bob exactly once: one row per file, no suffixed duplicate, his disk equal
+      to hers. No timing-precise interleaving and no `__inkwell`
+      hook: the kill lands somewhere in the pass, and every place must end the same way.
 
 ## 7. Gate sketch (`gates/FM1a.toml`; every cap measured on main before the freeze)
+
+As written (2026-12-12): two gates, `gates/FM1a.toml` (logic) and `gates/FM1a-e2e.toml` (the real path), split by
+rule G-1; the gates, not this sketch, are the reference.
 
 - `lint`: `./scripts/heavy.sh --timeout -k 10 60 mise run lint`. `pregate`: `timeout -k 10 90 mise run pregate`.
 - `formal`: `INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^FileDocs' ./scripts/heavy.sh ./scripts/tla-check.sh`, then

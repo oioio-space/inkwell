@@ -1,0 +1,419 @@
+# Frozen acceptance for FM1a, part 1 of 2 (logic): a file found in the project folder reaches every peer, untouched,
+# unless this device opted it out (« Ne pas synchroniser »). Part 2, the real path (two instances, WebKit, the native
+# GTK walk, netsim), is gates/FM1a-e2e.toml: the two together exceed the 134 min accepted for ED1t, so rule G-1 splits
+# them; both pass on the same candidate before the merge, each run on its own (no gate runs another, method v2 rule 6).
+# Plan: docs/plans/2026-12-12-fm1a-discovered-files.md (§4 FD-1..FD-12, §6 tests, §7 gate sketch). Spec §4.10.1 FD-1 to
+# FD-12 and « Sécurité » FD-11; ADR 0050. Model: docs/protocol/tla/FileDocs.tla, README « FileDocs, block FM1a ».
+# Tier: complete (bytes from a peer; writes the app makes on its own on several devices; three devices on shared state).
+# Cause (plan §1): ED1 publishes a text file only on its first change, so a file nobody edits never enters G; SHEET-MU-01
+# and SHEET-MU-01b fail when run alone (they passed only after an earlier test's edit had published sheet.csv).
+# Pre-freeze review round 1 (blind Opus, gates/FM1a/REVIEW.md material in the integrator's scratchpad): applied — the
+# fuzz targets named and their run proven (« fuzz: elapsed »); a non-race run over G-3's whole selection; a mutant for
+# every privacy and crash guard the model found (FD-4..FD-7, FD-11, FD-12); a control run of the unmutated copy; exact
+# FD-<n> matching, P1's six seeds, no it.fails/.only/.skip; the safety run checked by its own verdict; the bench's leak
+# share and a time bound scaled to its data; a named test of MaxWatchedDirs.
+# Red on main for the right reason (each criterion's command run on bf282d8, 2026-12-12, logs in the integrator's
+# scratchpad fm1a-gate/): formal passes already (the model is committed: it guards the spec, it proves no code), and so
+# do the guards lint, pregate, protocol, go-suite (no testlog yet, so G-3 selects every package), fe-check, test-py
+# and inventory; vitest, code-mutants (its control run finds no killing test), go, go-mutants and bench fail on their
+# named tests, catalogues or bench line being absent; spec fails on MaxWatchedDirs absent from internal/project;
+# simplify-report fails (gates/FM1a/SIMPLIFY.md absent).
+# Measured on this tree (2026-12-12, through heavy.sh, the machine shared with one other heavy job unless said):
+#   formal 963 s (736 s at rest per the README); lint 79 s; pregate 44 s; fe-check 483 s (307 s at rest, TMP2);
+#   protocol 34 s; the vitest command on main 24 s (91 ED1 tests); go-suite, the non-race run over the 31 packages
+#   G-3 selects for a change in internal/project and internal/bridge (simulated, then reverted): 136 s, green;
+#   test-py, inventory: ED1t's 40 s and 4 s.
+# Not measurable yet (the code does not exist), estimated from gates/ED1t.json's closest analogue: vitest 55 s (ED1t);
+# code-mutants 13 runs (12 mutants and the control) x ~31 s = ~400 s (ED1t: 13 in 407 s); go -race 258 s (ED1t go, over
+# project, bridge, app); go-mutants 10 x ~5 s (ED1t: 4 in 3 s, cached builds); bench ~150 s (ED1t perf-mem, the same
+# 256-node bound). They are measured on the first candidate; a time above half its cap re-splits the block, and a cap
+# is never raised.
+# Caps: formal 1800 + lint 240 + pregate 180 + vitest 300 + code-mutants 1200 + go (600 + 90 + 90) + go-suite 400
+#       + go-mutants 660 + protocol 300 + spec 20 + bench 360 + fe-check 900 + test-py 120 + inventory 60
+#       + simplify-report 30 = 7350 s <= 7380 s (max_minutes 123, rule G-1). The per-run caps inside the
+#       runners (90 s x 13 TS runs, 60 s x 10 Go mutants) sit within their criterion's outer cap.
+raw_results = ["gates/FM1a/*", "docs/plans/2026-12-12-fm1a-discovered-files.md"]
+max_minutes = 123
+
+[[criteria]]
+# TLA+: every FileDocs configuration, mutant and witness through the formal task's own runner, with no verdict cache.
+# ED1's sound configurations now also check FM1a's seven new invariants; FM1a adds eleven sound configurations, 28
+# mutants and 13 witnesses, each caught by the property the README names. 94 runs: 20 sound with liveness, 1 safety
+# (HomonymThree, invariants only), 47 mutants, 26 witnesses. Cap 1800 s: 736 s at rest is 41 %.
+id = "formal"
+command = '''set -eu
+mkdir -p .task/fm1a
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^FileDocs' ./scripts/heavy.sh --timeout -k 10 1800 ./scripts/tla-check.sh > .task/fm1a/tla.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/fm1a/tla.log").read_text()
+ed1_sound = ["", "Outside", "Same", "Homonym", "Byz", "Reader", "ReaderOutside", "Promote", "TakeTheirs"]
+safety = ["HomonymThree"]
+fm1a_sound = ["Discover", "DiscoverSame", "DiscoverHomonym", "DiscoverReader", "DiscoverOptOut", "DiscoverResync",
+              "DiscoverTakeTheirs", "DiscoverCrash", "DiscoverRemove", "DiscoverFolder", "DiscoverFlush"]
+ed1_caught = [("AdmitBeforeNode", "NeverUnadmitted"), ("PublishOnOpen", "OpenSharesNothing"),
+              ("RandomGenesisActor", "OneDocPerFile"), ("NoHashCheck", "NoClobber"), ("NoPull", "Converges"),
+              ("NoAnchor", "AnchorOnly"), ("GenesisActorReused", "UniqueSeq"), ("TreeBeforeDoc", "ProjectionComplete"),
+              ("NodeBeforeClaim", "PublishedIsClaimed"), ("ClaimNoCheck", "NoClobber"), ("OverwriteOwn", "UserFileKept"),
+              ("SilentSuffix", "ToldWhenSuffixed"), ("SuffixSameBytes", "NoDuplicateCopy"),
+              ("ReaderOverwritten", "ReaderEditKept"), ("ReaderShares", "ReaderEditNotShared"),
+              ("PromoteShares", "ReaderEditNotShared"), ("TakeTheirsNoCheck", "NoClobber"),
+              ("TakeTheirsDestroys", "UserFileKept"), ("ReaderWrites", "ReaderNeverPublishes")]
+ed1_witnesses = [("WitnessTrap", "NoTrap"), ("WitnessClaimFail", "NoClaimFail"), ("WitnessHashWait", "NoHashWait"),
+                 ("WitnessInPlace", "NoInPlace"), ("WitnessRename", "NoRename"), ("WitnessSuffixOwn", "NoSuffixOwn"),
+                 ("WitnessDiverged", "NoDiverged"), ("WitnessRestore", "NoRestore"), ("WitnessKept", "NoKept"),
+                 ("WitnessKeptPromoted", "NoKeptPromoted"), ("WitnessTook", "NoTook"),
+                 ("WitnessTookLocal", "NoTookLocal"), ("WitnessRivalRefused", "NoRivalRefused")]
+# The README « FileDocs, block FM1a » table, row by row.
+fm1a_caught = [("NoDiscover", "Converges"), ("DiscoverByReader", "ReaderNeverPublishes"),
+               ("DiscoverIgnoresOptOut", "OptOutNotShared"), ("ClaimIgnoresOptOut", "OptOutNotShared"),
+               ("OptOutPublished", "OptOutNotShared"), ("AdoptOptedOut", "Converges"),
+               ("DiscoverOwned", "DiscoveredWasHers"), ("DiscoverAtNode", "NoAutoHomonym"),
+               ("AsideNoOptOut", "PrivateStays"), ("EditsOptOut", "PrivateStays"),
+               ("ResumeByPresence", "RemovalStays"), ("NoResume", "Converges"), ("PendingFreeOnly", "Converges"),
+               ("ResyncKeepsCopy", "Converges"), ("OptOutNoWait", "OptOutWaits"), ("OptOutKeepsDoc", "PrivateStays"),
+               ("TreeIgnoresOptOut", "OptOutNotShared"), ("ViewDocAny", "Converges"), ("NoUnbind", "Converges"),
+               ("NoMetaListed", "Converges"), ("ClaimIgnoresRetired", "RemovalStays"),
+               ("RediscoverRemoved", "RemovalStays"), ("WriteIgnoresRemoval", "RemovalStays"),
+               ("FlushOverwrites", "NoClobber"), ("NoRecover", "Converges"), ("FolderSuffixed", "OptOutNotShared"),
+               ("ReleaseUnwritten", "UserFileKept"), ("SwapInFlight", "AsideOptedOut")]
+fm1a_witnesses = [("WitnessDiscovered", "NoDiscovered"), ("WitnessDiscoverBoth", "NoDiscoverBoth"),
+                  ("WitnessOptOutHomonym", "NoOptOutHomonym"), ("WitnessOptOutRefused", "NoOptOutRefused"),
+                  ("WitnessOwnedRefused", "NoOwnedRefused"), ("WitnessResumed", "NoResumed"),
+                  ("WitnessRemovedClaim", "NoRemovedClaim"), ("WitnessRemovedPending", "NoRemovedPending"),
+                  ("WitnessAsideOptOut", "NoAsideOptOut"), ("WitnessPromotedDiscovers", "NoPromotedDiscovers"),
+                  ("WitnessReadopted", "NoReadopted"), ("WitnessRediscoveredNew", "NoRediscoveredNew"),
+                  ("WitnessHidden", "NoHidden")]
+counts = tuple(map(len, (ed1_sound, safety, fm1a_sound, ed1_caught, fm1a_caught, ed1_witnesses, fm1a_witnesses)))
+assert counts == (9, 1, 11, 19, 28, 13, 13), counts
+need = [f"✓ FileDocs{c}: no error (exhaustive, liveness checked)" for c in ed1_sound + fm1a_sound]
+need += [f"✓ FileDocs{c}: no error (exhaustive, invariants)" for c in safety]
+need += [f"✓ FileDocs{m}: violation detected ({p})" for m, p in ed1_caught + ed1_witnesses + fm1a_caught + fm1a_witnesses]
+bad = [n for n in need if n not in log]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1a formal: exit {sys.argv[1]}, missing {bad}")
+print(f"FM1a formal: {len(need)} verdicts present")
+PY'''
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 240 mise run lint'''
+
+[[criteria]]
+# The cheap checks (lint:env declares FM1A_BENCH; lint:mutants reads the new catalogues; the base guard).
+id = "pregate"
+command = '''timeout -k 10 180 mise run pregate'''
+
+[[criteria]]
+# Vitest, named (plan §6), on the real Repo with fakeDisk running Go's checkTree. FM1a-T<n> proves FD-<n> (its title
+# names « FD-<n> » exactly, so FD-1 never counts for FD-10), one or more tests per rule; FM1a-T4 covers at least the
+# five cases of §6 (a refused claim retried on Listed; a crash between claim and node resumed; a genesis-only document
+# writes nothing; a typed one merges a save made meanwhile; keystrokes a crash left are published as a first edit or go
+# back to her file) and FM1a-T6 the four (opt-out, folder prefix, undo, no free name under a folder rule). FM1a-P1, the
+# three-device property test over simnet, prints « FM1a-P1: seed <n> » per seed and runs six distinct seeds. No file
+# holding an FM1a- test uses .fails, .only, .skip, .todo or .skipIf, nor .runIf outside the bench file. Every ED1 test of
+# those folders is still green, and no fewer of them pass than on main (91 on bf282d8; ED1-B1 is skipped without
+# ED1_BENCH).
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1a
+rm -f .task/fm1a/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace src/store src/net src/ui/banners -t 'FM1a-|ED1' --reporter=default --reporter=json --outputFile.json=../.task/fm1a/vitest.json > ../.task/fm1a/vitest.log 2>&1) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1a/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = []
+for n in range(1, 13):
+    mine = {t: s for t, s in status.items() if re.match(rf"FM1a-T{n}[a-z]? ", t)}
+    if not mine:
+        bad.append(f"FM1a-T{n} absent")
+    elif any(not re.search(rf"\bFD-{n}\b", t) for t in mine):
+        bad.append(f"FM1a-T{n}: a title does not name FD-{n}")
+    least = {4: 5, 6: 4}.get(n, 1)
+    if sum(s == "passed" for s in mine.values()) < least:
+        bad.append(f"FM1a-T{n}: {sum(s == 'passed' for s in mine.values())} passed, at least {least} wanted")
+p1 = [t for t in status if t.startswith("FM1a-P1 ")]
+if not p1 or any(status[t] != "passed" for t in p1):
+    bad.append(f"FM1a-P1: {[(t, status[t]) for t in p1] or 'absent'}")
+seeds = set(re.findall(r"FM1a-P1: seed (\d+)", pathlib.Path(".task/fm1a/vitest.log").read_text()))
+if len(seeds) < 6:
+    bad.append(f"FM1a-P1: {len(seeds)} seeds printed, six wanted")
+ed1 = [t for t in status if t.startswith("ED1")]
+if sum(status[t] == "passed" for t in ed1) < 91:
+    bad.append(f"ED1: {sum(status[t] == 'passed' for t in ed1)} passed, 91 on main")
+for f in pathlib.Path("frontend/src").rglob("*.test.ts"):
+    text = f.read_text()
+    if "FM1a-" not in text:
+        continue
+    if re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an FM1a test file")
+    if ".runIf(" in text and "bench" not in f.name:
+        bad.append(f"{f}: .runIf outside the bench file")
+failed = [t for t, s in status.items() if s == "failed"]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"FM1a vitest: exit {sys.argv[1]}, {bad}, failed {failed[:5]}")
+PY'''
+
+[[criteria]]
+# Code mutants, one per guard of the webview that a rule or a model finding names (plan §6), from
+# frontend/src/workspace/discover.mutants.toml ([[mutant]]: id, file, anchor, replacement). The ids are exactly the
+# ones below; each file is a source file under frontend/src, each anchor found exactly once with a real replacement.
+# Each run works in a copy of frontend/ under .task/fm1a (never /tmp). A control run of the unmutated copy comes first:
+# it must exit 0 with every killing test present and passed, or no mutant counts. A mutant is killed only if its run
+# exits non-zero and one of its named tests fails.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1a
+timeout -k 10 1200 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"locked": ["FM1a-T2"],            # FD-2: a locked device (or rights unknown) discovers
+             "optout": ["FM1a-T6"],            # FD-6: the pass ignores the opt-out
+             "node": ["FM1a-T9"],              # FD-1 condition 9, FD-9: the pass publishes over a node of G
+             "free": ["FM1a-T1", "FM1a-T4"],   # FD-4: the discovery claim is not sent free
+             "listed": ["FM1a-T3"],            # FD-3, FD-12: no pass on a Listed push
+             "bound": ["FM1a-T8"],             # FD-8: discovery ignores ED-13's bound
+             "empty": ["FM1a-T3"],             # FD-3: a new empty file published without the debounce hold
+             "keepdoc": ["FM1a-T6"],           # FD-6, FD-4: an opt-out leaves her unpublished document in the repo (OptOutKeepsDoc)
+             "viewdoc": ["FM1a-T6", "FM1a-T11"],  # FD-6, FD-11: an opted-out file's view is bound to a document, editable (EditsOptOut, ViewDocAny)
+             "flush": ["FM1a-T4"],             # FD-4: back to her file writes the document's text without merging the disk (FlushOverwrites)
+             "recover": ["FM1a-T4", "FM1a-T5"],  # FD-4, FD-5: keystrokes a crash left are never taken up (NoRecover)
+             "rebind": ["FM1a-T5"]}            # FD-5: an open unpublished view does not become the published document, its keystrokes dropped
+catp = pathlib.Path("frontend/src/workspace/discover.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def named(title, prefixes):
+    return any(title.startswith(p + " ") or (title.startswith(p) and title[len(p):len(p) + 1].isalpha()) for p in prefixes)
+def run(change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1a") as d:
+        root = pathlib.Path(d).resolve() / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = root.parent / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/workspace", "src/store", "src/net",
+                             "src/ui/banners", "-t", "FM1a-", "--reporter=json", f"--outputFile={out}"],
+                            cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+rc, status = run(None)
+killers = sorted({p for ps in need_kill.values() for p in ps})
+missing = [p for p in killers if not any(named(t, [p]) and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"FM1a code-mutants: the control run of the unmutated copy is not green (exit {rc}, not passed {missing})")
+print(f"control: exit 0, killing tests present: {killers}", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if m.get("id") not in need_kill or not str(f).startswith("frontend/src/") or not f.is_file() or ".test." in f.name:
+        bad.append(f"{m.get('id')}: file {f} not a source file under frontend/src")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and named(k, need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"FM1a code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Go with the race detector over the packages that own a changed file (scripts/gate_pkgs.py --owners, rule G-3): on the
+# planned diff internal/project (opt-out store, ClaimText free, SetAside, watcher, owned record) and internal/bridge (the
+# store server's ops and decoders), both of which must be derived (an empty list is a derivation fault, not a pass).
+# The named tests of plan §6 pass in that one run, every other test of those packages too, the two fuzz targets' seed
+# corpora among them; then each new decoder is fuzzed for 60 s, and the step fails unless Go reports the fuzzing ran
+# (« fuzz: elapsed »: `-fuzz` matching no target only warns and exits 0). The vector tests' names are the gate's:
+# TestOwnedRecordVectors (owned.json, claimedDoc and the « node written » mark), TestOptOutVectors (optout.json:
+# separators, case, prefixes, IG-4's built-ins) and TestListedFrameVector.
+id = "go"
+command = '''set -eu
+mkdir -p .task/fm1a
+python3 -I scripts/gate_pkgs.py --owners --module . > .task/fm1a/owners.txt
+for p in ./internal/project ./internal/bridge; do
+  grep -qx "$p" .task/fm1a/owners.txt || { echo "FM1a go: $p not derived by gate_pkgs.py --owners"; exit 1; }
+done
+rc=0
+xargs -r -a .task/fm1a/owners.txt ./scripts/heavy.sh --timeout -k 10 600 go test -json -count=1 -race > .task/fm1a/go.json || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = {"TestClaimTextFreeRefusesOwned", "TestClaimTextRefusesOptedOut", "TestOptOutPersists", "TestSetAsideOptsOut",
+        "TestSwapWaitsForClaim", "TestRetireUnwrittenKeepsFile", "TestFlushHashCheckRetries", "TestWatchReportsListing",
+        "TestWatchSubscribesNewFolder", "TestWatchOverflowRelists", "TestWatchPastMaxWatchedDirsRelists",
+        "TestClaimedDocSurvivesProjection", "TestApplyTreeAvoidsOptOut", "TestApplyTreeNoFreeName", "TestExcludedFolds",
+        "TestListedOnMetadata", "TestRetiredNotReclaimed", "TestOwnedRecordVectors", "TestOptOutVectors",
+        "TestListedFrameVector", "FuzzDecodeSetOptOut", "FuzzDecodeOwnedRecord"}
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1a/go.json").read_text().splitlines() if l.startswith("{")]
+passed = {e["Test"].split("/")[0] for e in ev if e.get("Action") == "pass" and e.get("Test")}
+failed = sorted({e.get("Test") or e.get("Package") for e in ev if e.get("Action") == "fail"})
+missing = sorted(need - passed)
+if missing or failed or sys.argv[1] != "0":
+    sys.exit(f"FM1a go: exit {sys.argv[1]}, missing {missing}, failed {failed[:5]}")
+PY
+./scripts/heavy.sh --timeout -k 10 90 go test -run '^$' -fuzz '^FuzzDecodeSetOptOut$' -fuzztime 60s ./internal/bridge > .task/fm1a/fuzz-optout.log 2>&1 || { tail -20 .task/fm1a/fuzz-optout.log; exit 1; }
+grep -q 'fuzz: elapsed' .task/fm1a/fuzz-optout.log || { echo "FM1a go: FuzzDecodeSetOptOut did not fuzz"; exit 1; }
+./scripts/heavy.sh --timeout -k 10 90 go test -run '^$' -fuzz '^FuzzDecodeOwnedRecord$' -fuzztime 60s ./internal/project > .task/fm1a/fuzz-owned.log 2>&1 || { tail -20 .task/fm1a/fuzz-owned.log; exit 1; }
+grep -q 'fuzz: elapsed' .task/fm1a/fuzz-owned.log || { echo "FM1a go: FuzzDecodeOwnedRecord did not fuzz"; exit 1; }'''
+
+[[criteria]]
+# Go without the race detector over G-3's whole selection (scripts/gate_pkgs.py --module .: the owners, their reverse
+# importers such as internal/app and cmd/inkwell, the guard packages that parse other packages' source, the readers of
+# changed non-Go files), as COH1a3 does: every test green. internal/app must be derived (the wiring of the watcher and
+# the opt-out ops lives there).
+id = "go-suite"
+command = '''set -eu
+mkdir -p .task/fm1a
+python3 -I scripts/gate_pkgs.py --module . > .task/fm1a/pkgs.txt
+grep -qx ./internal/app .task/fm1a/pkgs.txt || { echo "FM1a go-suite: internal/app not derived"; exit 1; }
+xargs -r -a .task/fm1a/pkgs.txt ./scripts/heavy.sh --timeout -k 10 400 go test -count=1 -timeout=20m'''
+
+[[criteria]]
+# Go mutants from internal/project/fm1a.mutants.toml, through scripts/go_mutants.py (Go's build overlay, the tree is
+# never written), one per guard of Go that a rule or a model finding names, each killed by its named test failing in
+# its own `go test -json` events (a build failure or a timeout is no catch). Each file is a non-test .go file under
+# internal/project, where every killing test lives (a mutant elsewhere could not be killed by them).
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 660 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+tests = {"F1": "TestClaimTextFreeRefusesOwned",        # FD-4: the free claim accepts a path Go owns (DiscoverOwned)
+         "O1": "TestClaimTextRefusesOptedOut",         # FD-4, FD-6: ClaimText skips the opt-out check under p.mu (ClaimIgnoresOptOut)
+         "T1": "TestApplyTreeAvoidsOptOut",            # FD-6: the tree materializes a node at a covered path (TreeIgnoresOptOut)
+         "N1": "TestApplyTreeNoFreeName",              # FD-6: the tree takes a suffixed name a folder rule covers (FolderSuffixed)
+         "R1": "TestRetiredNotReclaimed",              # FD-4: a retired path with unchanged bytes is claimed again (ClaimIgnoresRetired)
+         "U1": "TestRetireUnwrittenKeepsFile",         # FD-4: a claim whose node this device never wrote is released, her file deleted (ReleaseUnwritten)
+         "S1": "TestSwapWaitsForClaim",                # FD-7: « Prendre la leur » while her claim is in flight (SwapInFlight)
+         "A1": "TestSetAsideOptsOut",                  # FD-7: the aside name is not opted out (AsideNoOptOut)
+         "W1": "TestWatchOverflowRelists",             # FD-12: the watcher returns on ErrEventOverflow
+         "D1": "TestWatchPastMaxWatchedDirsRelists"}   # FD-12: past MaxWatchedDirs the watcher stops instead of one full pass
+want = {k: [{"pkg": "./internal/project", "tests": [t], "cap": 60}] for k, t in tests.items()}
+catp = pathlib.Path("internal/project/fm1a.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [] if catp.is_file() else [f"{catp} absent"]
+bad += [f"{m.get('id')}: file {m.get('file')} not under internal/project" for m in cat
+        if not str(m.get("file", "")).startswith("internal/project/")]
+bad += go_mutants.run(catp, want)
+sys.exit(f"FM1a go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Rule G-2: the block changes docs/protocol/spec.md (§4.10.1), so the protocol module's tests run.
+id = "protocol"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test ./...'''
+
+[[criteria]]
+# The rules in the spec, the ADR and the model (plan §7 « spec »): ADR 0050 exists; §4.10.1 names FD-1 to FD-12 and
+# carries FD-11's sentence; the README « FileDocs, block FM1a » table has the eleven configuration rows; MaxWatchedDirs
+# is declared in internal/project with a measured value (a local bound, no §16 row, FD-12; its behaviour is
+# TestWatchPastMaxWatchedDirsRelists's, criterion go).
+id = "spec"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+m = re.search(r"^#### 4\.10\.1\b.*?(?=^#{2,4} \d)", spec, re.M | re.S)
+s = m.group(0) if m else ""
+bad = [] if list(pathlib.Path("docs/adr").glob("0050-*.md")) else ["ADR 0050 absent"]
+bad += [f"§4.10.1 lacks FD-{n}" for n in range(1, 13) if not re.search(rf"\bFD-{n}\b", s)]
+flat = " ".join(s.split())
+bad += [] if "ne quitte jamais l'appareil **tant qu'il garde son chemin** ; ouvrir n'ajoute rien" in flat \
+    else ["§4.10.1 lacks FD-11's sentence"]
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+r = re.search(r"^### FileDocs, block FM1a\b.*?(?=^## |\Z)", readme, re.M | re.S)
+rows = ["Discover", "DiscoverSame", "DiscoverHomonym", "DiscoverReader", "DiscoverOptOut", "DiscoverResync",
+        "DiscoverTakeTheirs", "DiscoverCrash", "DiscoverRemove", "DiscoverFolder", "DiscoverFlush"]
+bad += [f"README FM1a lacks the row FileDocs{c}.cfg" for c in rows if not r or f"`FileDocs{c}.cfg`" not in r.group(0)]
+go = "".join(p.read_text() for p in pathlib.Path("internal/project").glob("*.go") if not p.name.endswith("_test.go"))
+bad += [] if re.search(r"\bMaxWatchedDirs\s*=\s*\d", go) else ["MaxWatchedDirs with a value absent from internal/project"]
+sys.exit(f"FM1a spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# FM1a-B1 (plan §6), run only with FM1A_BENCH=1 (it.runIf, declared in .env.reference): 256 files of 8 KiB found in
+# Alice's folder, discovered; the time until G is written and Bob's disk is complete, and the process RSS growth, over
+# three runs. The test prints one line « FM1a-B1: median <n> ms, RSS first run +<n> MB, three runs +<n> MB, third run
+# +<n> MB »; the limits are this gate's:
+#   - RSS: ED1-B1's frozen ones for the same 256-node bound: first run and three runs at most 1 200 MB each, the third
+#     run's growth at most a tenth of the first's (LEAK_SHARE), and never less than 8 MB of allowance (whole MB are
+#     printed, and a quarter of ED1-B1's text may grow the first run by a few MB only: allocator noise is no leak);
+#   - time: a median under 40 000 ms. ED1-B1 measured 50.5 s for four times the text (8 Mi characters against 2 MiB);
+#     40 s leaves FM1a's 256 claims about 40 ms each over a cost that the smaller text lowers, and a serial hold of a
+#     quarter second per file (64 s) fails.
+# A first measure may tighten them in a later gate, never loosen them.
+id = "bench"
+command = '''set -eu
+mkdir -p .task/fm1a
+rm -f .task/fm1a/bench.json
+rc=0
+(cd frontend && FM1A_BENCH=1 ../scripts/heavy.sh --timeout -k 10 360 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace -t "FM1a-B" --reporter=default --reporter=json --outputFile.json=../.task/fm1a/bench.json > ../.task/fm1a/bench.log 2>&1) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1a/bench.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+b1 = [t for t in status if t.startswith("FM1a-B1 ")]
+bad = [] if b1 and all(status[t] == "passed" for t in b1) else [f"FM1a-B1: {[(t, status[t]) for t in b1] or 'absent'}"]
+m = re.search(r"FM1a-B1: median (\d+) ms, RSS first run \+(\d+) MB, three runs \+(\d+) MB, third run \+(\d+) MB",
+              pathlib.Path(".task/fm1a/bench.log").read_text())
+if not m:
+    bad.append("the FM1a-B1 line is absent")
+else:
+    ms, first, total, third = map(int, m.groups())
+    if not (ms < 40000 and first <= 1200 and total <= 1200 and third <= max(0.1 * first, 8)):
+        bad.append(f"FM1a-B1 past the limits: {m.group(0)}")
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1a bench: exit {sys.argv[1]}, {bad}")
+print(m.group(0))
+PY'''
+
+[[criteria]]
+# Biome, svelte-check and the whole Vitest suite: the consumers of the touched modules stay green.
+id = "fe-check"
+command = '''timeout -k 10 900 mise run fe:check'''
+
+[[criteria]]
+# A guard: the TLA+ shard map (scripts/tla-check.sh changed) and the tooling's Python tests pass.
+id = "test-py"
+command = '''timeout -k 10 120 mise run test:py'''
+
+[[criteria]]
+# A guard: every open item carries a block (FM1b for blobs, FM1c for the file manager, rename, trash and removal).
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/FM1a/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("FM1a /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("FM1a /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"FM1a /simplify review lacks {heading}")
+    body = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    if not any(line.strip() for line in body):
+        sys.exit(f"FM1a /simplify review lacks content under {heading}")
+PY'''

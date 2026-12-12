@@ -3759,6 +3759,11 @@
       "id": "6cbaa149c872e246fb7ee2908544539818adb24d34b690ade9dc8bf23260deea",
       "reason": "mise.toml: test:py's run list rewritten only by one more test file, scripts/e2e_shards_test.py (E2E4a); every existing timeout and command unchanged",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "3bda274d0019c4ce4dc476bd409c5f60cff1dda4fc798889599ba3ae1f796026",
+      "reason": "scripts/tla-check.sh (FM1a): adds block FM1a's 11 FileDocs configurations, 28 mutants (each with the property that must catch it) and 13 witnesses; no existing run, mutant or witness is removed or weakened, one comment line extended (gates/FM1a/REVIEW.md)",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }
