@@ -599,4 +599,166 @@ jobs:
           path: go-test.json
           if-no-files-found: error
           retention-days: 30
+  # The desktop (block CI5, docs/plans/2026-12-12-ci5-desktop-ci.md): the package a person installs and the GTK app a
+  # person runs, which no other job exercised (WK1: a window left empty on Ubuntu 24.04 for eight days, PKG-01 of
+  # `pkg:test` sees it; TMP2: the native walk of WC1 broken for two weeks). Three jobs, because what needs apt (the build
+  # libraries, the compositor) is in the CI image and what needs podman is on the stock runner:
+  #   desktop-pkg      the image builds the .deb and .rpm of this tree, and the previous package for the upgrade test;
+  #   desktop-install  the stock runner (Ubuntu 24.04, its WebKitGTK 2.52 is the R1 target) installs the .deb in a clean
+  #                    Ubuntu 24.04 container and runs PKG-01 to PKG-11, nothing built or installed on the host;
+  #   desktop-walk     the image runs the app under a private D-Bus and a headless mutter (scripts/wc1-webkit.sh).
+  # The container options are the ones of the `ci` job.
+  desktop-pkg:
+    needs: ci-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }} # zizmor: ignore[unpinned-images] -- the digest of .github/ci-image-pin.env, verified by ci-image
+      options: --privileged --init --ipc=host --user 1001
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # goreleaser reads the tags and the commit date (release.yml does the same)
+      - name: Cache the Go build and tool caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
+      - name: Cache the pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-pnpm-
+      - name: Cache the sidecar binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            internal/sidecar/bin/**/*.gz
+            ~/.cache/inkwell/sidecar-dl
+          key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
+      # What goes in the package is built from the image's WebKitGTK 6.0 (noble-updates, rebuilt weekly); what the package
+      # is tested against is the distribution's, in desktop-install.
+      - name: Build the .deb and .rpm, and the previous package (upgrade test)
+        timeout-minutes: 20
+        run: |
+          mise run pkg:build
+          scripts/pkg/build-prev.sh prev
+      - name: Keep the packages for desktop-install
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-packages
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            prev/
+          if-no-files-found: error
+          retention-days: 3
+  desktop-install:
+    needs: desktop-pkg
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      # Only what the test mounts into its containers: the packages come from desktop-pkg.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/pkgtest
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-packages
+          path: .
+      # The machine the person has: the kernel, podman, and whether AppArmor restricts user namespaces (stock: it does).
+      - name: Record the machine
+        run: |
+          uname -r
+          podman --version
+          echo "kernel.apparmor_restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
+          ls dist prev
+      # A fresh Ubuntu 24.04 container: install and its dependencies (distribution WebKitGTK), desktop integration, the
+      # headless smoke test with the network cut, uninstall, upgrade. Root podman: the runner user has no sub-uid range and
+      # the containers are throwaway (release.yml does the same). Debian 13 and Fedora 44 stay in the release workflow.
+      - name: Install the package on Ubuntu 24.04 (PKG-01 to PKG-11)
+        timeout-minutes: 20
+        run: sudo env "PATH=$PATH" PKG_DIST=dist PKG_PREV_DIST=prev PKG_DISTROS=ubuntu:24.04 ./scripts/pkgtest/run.sh
+      - name: Keep the logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-install-logs
+          path: .task/pkgtest/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+  desktop-walk:
+    needs: ci-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }} # zizmor: ignore[unpinned-images] -- the digest of .github/ci-image-pin.env, verified by ci-image
+      options: --privileged --init --ipc=host --user 1001
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache the Go build and tool caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - uses: ./.github/actions/mise-tools # zizmor: ignore[self-repository] -- the pinned actionlint rejects `$/`
+      - name: Cache the pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-pnpm-
+      - name: Cache the sidecar binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            internal/sidecar/bin/**/*.gz
+            ~/.cache/inkwell/sidecar-dl
+          key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
+      # WebKitGTK's bubblewrap sandbox needs user namespaces, which the runner's AppArmor restricts (the `ci` job lifts it
+      # the same way); the walk's own sockets live in /tmp, not under /var/tmp (TMP2).
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # scripts/wc1-webkit.sh builds the instrumented frontend, then runs the GTK walk under a private D-Bus and a headless
+      # mutter. It exits non-zero while SHEET-MU-01b is red (FM1): the verdict is scripts/wc1_native_check.py, the one
+      # judgement of the walk, which accepts that case and nothing else.
+      - name: Walk the GTK app (headless mutter)
+        timeout-minutes: 20
+        run: |
+          out="${RUNNER_TEMP}/wc1"
+          mkdir -p "$out"
+          rc=0
+          bash scripts/wc1-webkit.sh --native-only "$out" > "$out/walk.log" 2>&1 || rc=$?
+          echo "wc1-webkit.sh --native-only exited ${rc}; the last lines of its log:"
+          tail -n 25 "$out/walk.log"
+          python3 -I scripts/wc1_native_check.py "$out"
+      - name: Keep the walk's logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-walk-logs
+          path: ${{ runner.temp }}/wc1/
+          if-no-files-found: ignore
+          retention-days: 7
   # The release itself is .github/workflows/release.yml (tags v*; ADR 0025).

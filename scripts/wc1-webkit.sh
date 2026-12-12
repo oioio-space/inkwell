@@ -114,9 +114,11 @@ WC1_SESSION
 )
 
 if [[ -n "${CI:-}" ]]; then
-    # GitHub's Ubuntu runner uses the host Playwright browsers and their apt dependencies.
+    # GitHub's runner: the browsers and their libraries come from the CI image (the `desktop-walk` job of ci.yml, block
+    # CI5, runs this with --native-only), so e2e:build only checks that the engine is there. The walk needs the
+    # instrumented frontend it leaves in frontend/dist. Installing WebKit with its apt dependencies is for the browser legs.
     INKWELL_E2E_BROWSER=chromium mise run e2e:build
-    (cd frontend && ./node_modules/.bin/playwright install --with-deps webkit)
+    ((native_only)) || (cd frontend && ./node_modules/.bin/playwright install --with-deps webkit)
 fi
 if ((native_only)); then
     # The browser leg builds the instrumented frontend (VITE_E2E_OBSERVE) the app embeds; alone, build it here
