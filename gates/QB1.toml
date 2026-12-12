@@ -1,0 +1,36 @@
+# Frozen acceptance for QB1 (the app reports a small UDP buffer limit itself), written before the code. Standard tier.
+# Plan: docs/plans/2026-12-12-qb1-udp-buffers.md.
+# Cause (CI5 run 48927400879, PKG-01 on Ubuntu 24.04): quic-go v0.64.1 prints, through the standard `log` package,
+#   « failed to sufficiently increase receive buffer size » when the kernel grants less than 7 MiB (stock rmem_max
+#   212992). The line is true but not an error, and bypasses the app's structured log; PKG-01 reads « Failed to » as a
+#   failure. Fix: internal/transport/p2p probes the granted sizes once, reports them as one slog Info record and sets
+#   QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING (unless the person set it). The end-to-end proof is CI5's next candidate.
+# Red on main: `report` fails, the tests do not exist.
+# Measured on main (2026-12-12): go test -race of internal/transport/p2p 653 s (cap 1000).
+# Caps (rule G-1): lint 60 + pregate 90 + report 300 + race (120 + 1000) = 1570 s <= 1800 s.
+raw_results = ["gates/QB1/*"]
+max_minutes = 30
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 60 mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The named tests of the plan, each required to run and pass.
+id = "report"
+command = '''./scripts/heavy.sh --timeout -k 10 300 go test -count=1 -v -run 'TestUDPBufferReport|TestUDPBufferProbe' ./internal/transport/p2p/ > gates/QB1/report.log 2>&1; rc=$?; cat gates/QB1/report.log | tail -40; test $rc -eq 0 || exit 1; for t in TestUDPBufferReport/short TestUDPBufferReport/enough TestUDPBufferReport/person-set TestUDPBufferReport/once TestUDPBufferProbe; do grep -q -- "--- PASS: $t " gates/QB1/report.log || { echo "missing pass: $t"; exit 1; }; done'''
+
+[[criteria]]
+# Go with the race detector over the packages whose own files change (scripts/gate_pkgs.py --owners, rule G-3); on the
+# planned diff that is internal/transport/p2p, which must be listed (an empty list is a derivation fault, not a pass).
+id = "race"
+command = '''set -eu
+mkdir -p .task/qb1
+timeout -k 10 120 go build ./...
+python3 -I scripts/gate_pkgs.py --owners --module . > .task/qb1/owners.txt
+grep -qx ./internal/transport/p2p .task/qb1/owners.txt || { echo "QB1 race: internal/transport/p2p not derived"; exit 1; }
+xargs -r -a .task/qb1/owners.txt ./scripts/heavy.sh --timeout -k 10 1000 go test -race -count=1 -timeout=20m'''
