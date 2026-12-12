@@ -184,16 +184,13 @@ test("UX-L3-6: common compiler messages are in French in the problems panel", as
   const page = await open(browser, ALICE_URL);
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const source of ["#let f(a b) = a\n", '#set text(font: "PoliceInexistante")\nBonjour\n']) {
-      await editor(page).fill(source);
-      await page.keyboard.press("ControlOrMeta+s");
-      await expect(page.getByTestId("problems")).toHaveAttribute("data-errors", /./, {
-        timeout: 30_000,
-      });
-      await page.getByTestId("problems").click({ modifiers: ["Shift"] });
-      const panel = page.getByRole("region", { name: "Problèmes" });
+    // Each source waits for what only its own compilation shows, its French summary in the panel: a counter can be
+    // stale (UX-L3-5 leaves one error on this document; « 0 » is any clean result's), L3F1.
+    const problems = page.getByTestId("problems");
+    const panel = page.getByRole("region", { name: "Problèmes" });
+    // The English original stays in "Détails techniques" (closed), never as the summary.
+    const summaryOnly = async () => {
       await expect(panel.getByRole("button").first()).toBeVisible();
-      // The English original stays in "Détails techniques" (closed), never as the summary.
       const shown = await panel.evaluate((el) => {
         const copy = el.cloneNode(true) as HTMLElement;
         for (const d of copy.querySelectorAll("details")) d.remove();
@@ -201,7 +198,23 @@ test("UX-L3-6: common compiler messages are in French in the problems panel", as
       });
       expect(shown).not.toMatch(/expected comma|unknown font|policeinexistante/i);
       expect(shown).not.toContain("Consultez les détails techniques");
-    }
+    };
+
+    await editor(page).fill("#let f(a b) = a\n");
+    await page.keyboard.press("ControlOrMeta+s");
+    await problems.click({ modifiers: ["Shift"] });
+    await expect(panel).toContainText("Il manque une virgule.", { timeout: 30_000 });
+    await expect(problems).toHaveAttribute("data-errors", "1");
+    await expect(problems).toHaveAttribute("data-warnings", "0");
+    await summaryOnly();
+
+    await editor(page).fill('#set text(font: "PoliceInexistante")\nBonjour\n');
+    await page.keyboard.press("ControlOrMeta+s");
+    await problems.click({ modifiers: ["Shift"] });
+    await expect(panel).toContainText("Cette police n'est pas installée.", { timeout: 30_000 });
+    await expect(problems).toHaveAttribute("data-errors", "0");
+    await expect(problems).toHaveAttribute("data-warnings", "1");
+    await summaryOnly();
   } finally {
     await editor(page).fill("");
   }
