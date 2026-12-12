@@ -1,0 +1,211 @@
+# Frozen acceptance for E2E4a (the e2e shards are balanced by measured duration), written before the code. Standard
+# tier: CI tooling, no product code, no peer bytes. Plan: docs/plans/2026-12-12-e2e4-shard-margin.md (R2).
+# Cause (measured): Playwright with fullyParallel false gives whole files to shards by count; shard 1 runs ~24 min of
+#   tests and shard 2 ~14 min (runs 48922309159, 48914646848, 48944988103: 142 passed in 23.3 min on shard 1), so a
+#   slow GitHub host or one SHEET-MU retry pushes shard 1 past its 35-minute job cap (runs 48932884967, 48954331112).
+# Fix: scripts/e2e_shards.py assigns whole spec files to shards by measured WebKit duration (LPT, longest first onto
+#   the least-loaded shard; Graham 1969: within 4/3 of optimal); frontend/e2e/durations.json holds the durations,
+#   refreshed from a Playwright JSON report (`--record`); CI lists the suite, writes its shard's list and runs
+#   `playwright test --test-list`; CI uploads each shard's JSON report so the durations can be refreshed from CI.
+#   No timeout is raised; INKWELL_E2E_SHARD stays for local runs only.
+# Out of scope: SHEET-MU's own budget (E2E4b, after FM1a). `github` therefore tolerates failing or flaky SHEET-MU tests
+#   only, named, and nothing else.
+# CLI the criteria rely on (the implementation follows it):
+#   e2e_shards.py plan  --list LIST --durations D.json --total N            -> JSON {"shards": [{"files": [...],
+#                                                                              "seconds": S}, ...], "unknown": [...]}
+#   e2e_shards.py write --list LIST --durations D.json --shard K/N --out F  -> F, a file for `playwright --test-list`
+#   e2e_shards.py --record REPORT.json --durations D.json                    -> D.json rewritten from the report
+#   LIST is the output of `playwright test --list` (WebKit project).
+# Red on main: `shards-py`, `partition` and `ci-yml` fail (no script, no durations, CI still uses INKWELL_E2E_SHARD).
+# Measured (2026-12-12): lint 11 s; pregate 32 s; fe:check 307 s; `playwright test --list` 5 s.
+# Reviewed before the freeze (gates/E2E4a/REVIEW.md).
+# Caps (rule G-1): lint 60 + pregate 90 + fe 700 + shards-py 60 + partition 60 (each listing; measured 5 s) + ci-yml 30 +
+#   github (60 + 240) = 1300 s <= 1800 s.
+raw_results = ["gates/E2E4a/*"]
+max_minutes = 30
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 60 mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Biome, svelte-check and Vitest (playwright.config.ts may change).
+id = "fe"
+command = '''timeout -k 10 700 mise run fe:check'''
+
+[[criteria]]
+# The named unit tests of the splitter, each required to run and pass.
+id = "shards-py"
+command = '''set -euo pipefail
+mkdir -p .task/e2e4a
+(cd scripts && ../scripts/heavy.sh --timeout -k 10 60 python3 -m unittest -v e2e_shards_test) > .task/e2e4a/shards-py.log 2>&1 || { tail -30 .task/e2e4a/shards-py.log; exit 1; }
+tail -3 .task/e2e4a/shards-py.log
+for t in test_partition_is_exact test_lpt_known_case test_unknown_file_gets_median test_malformed_shard_fails test_record_from_report test_order_inside_file_kept; do
+  grep -qE "^$t \(.*\) \.\.\. ok$" .task/e2e4a/shards-py.log || { echo "missing pass: $t"; exit 1; }
+done'''
+
+[[criteria]]
+# The real suite: the two lists Playwright accepts are disjoint, their union is the whole `--list`, each list holds
+# exactly the files `plan` puts in its shard, every spec file has a measured duration, and the predicted loads differ
+# by at most 20 %. (Loading the config wipes the e2e docs folders: never run this beside an e2e run in this tree.)
+id = "partition"
+command = '''set -euo pipefail
+out="$(realpath -m .task/e2e4a/partition)"
+rm -rf "$out" && mkdir -p "$out"
+cd frontend
+pw() { INKWELL_E2E_BROWSER=webkit timeout -k 10 60 ./node_modules/.bin/playwright test --list --reporter=list "$@"; }
+norm() { grep -E '^\s*\[webkit\] › ' | sed -E 's/^\s+//' | sort; }
+pw > "$out/all.raw"; norm < "$out/all.raw" > "$out/all.txt"
+test "$(wc -l < "$out/all.txt")" -gt 100
+python3 -I ../scripts/e2e_shards.py plan --list "$out/all.raw" --durations e2e/durations.json --total 2 > "$out/plan.json"
+for k in 1 2; do
+  python3 -I ../scripts/e2e_shards.py write --list "$out/all.raw" --durations e2e/durations.json --shard "$k/2" --out "$out/shard$k.list"
+  pw --test-list "$out/shard$k.list" | norm > "$out/shard$k.txt"
+  test -s "$out/shard$k.txt"
+done
+test -z "$(comm -12 "$out/shard1.txt" "$out/shard2.txt")" || { echo "E2E4a partition: a test is in both shards"; exit 1; }
+sort -m "$out/shard1.txt" "$out/shard2.txt" | diff - "$out/all.txt" || { echo "E2E4a partition: union differs from --list"; exit 1; }
+python3 -I - "$out" <<'PY'
+import json, pathlib, re, sys
+out = pathlib.Path(sys.argv[1])
+p = json.loads((out / "plan.json").read_text())
+s = [x["seconds"] for x in p["shards"]]
+bad = []
+if len(s) != 2 or min(s) <= 0:
+    sys.exit(f"E2E4a partition: plan loads {s}")
+if p.get("unknown"):
+    bad.append(f"spec files without a measured duration: {p['unknown']}")
+if (max(s) - min(s)) / max(s) > 0.20:
+    bad.append(f"loads {s} differ by more than 20 %")
+for k in (1, 2):
+    ran = {re.match(r"\[webkit\] › ([^:]+):", l).group(1) for l in (out / f"shard{k}.txt").read_text().splitlines()}
+    if ran != set(p["shards"][k - 1]["files"]):
+        bad.append(f"shard {k} runs {sorted(ran ^ set(p['shards'][k - 1]['files']))[:3]} unlike its plan")
+if bad:
+    sys.exit("E2E4a partition: " + "; ".join(bad))
+print(f"E2E4a partition: loads {s}")
+PY'''
+
+[[criteria]]
+# CI runs the shard lists through `mise run e2e` (whose « [e2e] » prefix keeps the reporter's annotations and summary
+# in the job log), not the config's count-based sharding, and keeps each shard's JSON report.
+id = "ci-yml"
+command = '''set -eu
+timeout -k 10 30 python3 -I - <<'PY'
+import re, sys
+y = open(".github/workflows/ci.yml").read()
+cfg = open("frontend/playwright.config.ts").read()
+bad = []
+if "INKWELL_E2E_SHARD" in y:
+    bad.append("ci.yml still sets INKWELL_E2E_SHARD")
+if "scripts/e2e_shards.py write" not in y:
+    bad.append("ci.yml does not write the shard's list with scripts/e2e_shards.py")
+if "--test-list" not in y:
+    bad.append("ci.yml does not run playwright with --test-list")
+if not re.search(r"run: mise run e2e( |$)", y, re.M):
+    bad.append("ci.yml does not run the tests through `mise run e2e`")
+if not re.search(r"name: e2e-report-\$\{\{ matrix\.shard \}\}-\$\{\{ github\.run_attempt \}\}", y):
+    bad.append("ci.yml does not upload e2e-report-<shard>-<attempt>")
+if not re.search(r"\[\s*\"json\"", cfg) or "PLAYWRIGHT_JSON_OUTPUT_NAME" not in y + cfg:
+    bad.append("CI's reporters do not write a JSON report")
+if bad:
+    sys.exit("E2E4a ci-yml: " + "; ".join(bad))
+print("E2E4a ci-yml: shard lists through mise run e2e, --test-list, JSON report kept")
+PY'''
+
+[[criteria]]
+# The measure on GitHub. gates/E2E4a/GITHUB.md names « ci: <id> », the first attempt of a ci.yml run on a
+# candidate/e2e4a* branch whose head has this tree's CI and e2e files. Checks: both e2e jobs completed (not cancelled),
+# each in at most 25 minutes (CI3f's cap) with Playwright's own time at most 20 minutes, the two Playwright times
+# within 5 minutes; both summaries together account for every test of `--list` (passed, flaky, failed, skipped, did
+# not run); every failed or flaky test, from the summaries and the annotations, is a SHEET-MU test (E2E4b); every
+# other job of the run succeeded.
+id = "github"
+command = '''set -euo pipefail
+mkdir -p .task/e2e4a
+(cd frontend && INKWELL_E2E_BROWSER=webkit timeout -k 10 60 ./node_modules/.bin/playwright test --list --reporter=list) | grep -cE '^\s*\[webkit\] › ' > .task/e2e4a/listed.txt
+timeout -k 10 240 python3 -I - "$(cat .task/e2e4a/listed.txt)" <<'PY'
+import json, pathlib, re, subprocess, sys
+from datetime import datetime
+listed = int(sys.argv[1])
+g = pathlib.Path("gates/E2E4a/GITHUB.md")
+text = g.read_text() if g.is_file() else ""
+m = re.search(r"^ci: (\d+)$", text, re.M)
+if not m:
+    sys.exit("E2E4a github: gates/E2E4a/GITHUB.md does not name « ci: <id> »")
+base = "repos/oioio-space/inkwell/actions"
+def api(path, raw=False):
+    out = subprocess.run(["gh", "api", *(["--allow-escape-sequences"] if raw else []), path], check=True,
+                         capture_output=True, text=True).stdout
+    return out if raw else json.loads(out)
+def ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+def minutes(t):
+    u = re.search(r"(ms|m|s|h)$", t).group(1); v = float(t[:-len(u)])
+    return {"ms": v / 60000, "s": v / 60, "m": v, "h": v * 60}[u]
+FILES = [".github/workflows/ci.yml", "mise.toml", "scripts/e2e_shards.py", "frontend/e2e",
+         "frontend/playwright.config.ts", "frontend/package.json", "frontend/pnpm-lock.yaml"]
+bad = []
+r = api(f"{base}/runs/{m.group(1)}")
+if r.get("path", "").split("@")[0] != ".github/workflows/ci.yml":
+    bad.append("not a run of ci.yml")
+if r.get("run_attempt") != 1:
+    bad.append(f"attempt {r.get('run_attempt')}: a rerun can hide an overrun, the first attempt counts")
+if not str(r.get("head_branch") or "").startswith("candidate/e2e4a"):
+    bad.append(f"branch {r.get('head_branch')!r} is not candidate/e2e4a*")
+sha = str(r.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+if subprocess.run(["git", "diff", "--quiet", sha, "--", *FILES], capture_output=True).returncode != 0:
+    bad.append(f"the run's head differs from this tree in {FILES}")
+jobs = {j["name"]: j for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+play, total = {}, 0
+for n in ("ci-e2e-1", "ci-e2e-2"):
+    j = jobs.get(n)
+    if not j or j.get("status") != "completed" or j.get("conclusion") not in ("success", "failure"):
+        bad.append(f"job {n}: {j.get('conclusion') if j else None!r}")
+        continue
+    jm = (ts(j["completed_at"]) - ts(j["started_at"])).total_seconds() / 60
+    if jm > 25:
+        bad.append(f"job {n} took {jm:.1f} min > 25")
+    lines = [re.sub(r"^\S+Z \[e2e\] ", "", l) for l in
+             re.sub(r"\x1b\[[0-9;]*m", "", api(f"{base}/jobs/{j['id']}/logs", raw=True)).splitlines()]
+    counts, titles, section = {}, set(), None
+    for l in lines:
+        c = re.match(r"^  (\d+) (failed|flaky|skipped|passed|did not run|interrupted)(?: \(([\d.]+(?:ms|m|s|h))\))?$", l)
+        if c:
+            counts[c.group(2)] = int(c.group(1)); section = c.group(2)
+            if c.group(3):
+                play[n] = minutes(c.group(3))
+            continue
+        t = re.match(r"^    \[webkit\] › (.+?)\s*$", l)
+        if t and section in ("failed", "flaky", "interrupted"):
+            titles.add(t.group(1))
+        elif not t:
+            section = None
+    titles |= {re.sub(r"\s+$", "", x) for x in re.findall(r"::error file=[^,]+,title=\[webkit\] › (.+?),line=\d+,col=", "\n".join(lines))}
+    if n not in play:
+        bad.append(f"job {n}: no Playwright summary « N passed (time) »")
+    elif play[n] > 20:
+        bad.append(f"job {n}: Playwright took {play[n]:.1f} min > 20")
+    total += sum(counts.values())
+    other = sorted(t for t in titles if "SHEET-MU" not in t)
+    if other:
+        bad.append(f"job {n}: failed or flaky tests other than SHEET-MU: {other[:3]}")
+    if j["conclusion"] == "failure" and not titles:
+        bad.append(f"job {n}: failed without a failing test")
+for n, j in jobs.items():
+    if n not in ("ci-e2e-1", "ci-e2e-2") and j.get("conclusion") not in ("success", "skipped"):
+        bad.append(f"job {n}: {j.get('conclusion')!r}")
+if len(play) == 2 and abs(play["ci-e2e-1"] - play["ci-e2e-2"]) > 5:
+    bad.append(f"Playwright times differ by {abs(play['ci-e2e-1'] - play['ci-e2e-2']):.1f} min > 5")
+if total != listed:
+    bad.append(f"the two summaries count {total} tests, --list has {listed}")
+if bad:
+    sys.exit("E2E4a github: " + "; ".join(bad))
+print("E2E4a github: run " + m.group(1) + ": " + ", ".join(f"{k} {v:.1f} min" for k, v in sorted(play.items()))
+      + f"; {total} tests")
+PY'''
