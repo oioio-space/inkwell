@@ -1,0 +1,71 @@
+# Frozen acceptance for L3F1r, which replaces L3F1's gate: L3F1's `ux-l3-6` read Playwright's summary at the start of
+# the line, but `mise run` prefixes each line with « [e2e:webkit] », so it failed on « 5 passed » and its check for
+# failed or flaky tests could never match (first run: gates/L3F1/, 5 passed, criterion red). Same criteria otherwise.
+# For L3F1 (UX-L3-6 waits for the compilation it asserts on), written before the change. Standard
+# tier: one e2e test, no product code. Plan: docs/plans/2026-12-12-l3f1-problems-wait.md.
+# Cause (measured, trace of GitHub run 48984781070 shard 3): `toHaveAttribute("data-errors", /./)` passed 9 ms after
+#   Ctrl+S on the previous result's « 0 »; the panel was opened before the compilation ended and had no button in 5 s.
+# Fix: exact counters per source (error source: errors « 1 »; unknown font, a warning in the pinned typst: errors « 0 »,
+#   warnings « 1 »). No timeout changes.
+# Red on main: `waits` fails (l3.spec.ts:190 accepts « 0 ») and `own-output` fails (no wait on the summaries); `ux-l3-6`
+#   is green on main too (measured: the race needs a loaded host and the CI order), a regression run, not the proof.
+# Reviewed before the freeze (gates/L3F1/REVIEW.md); the summary parsing fixed after its first run (gates/L3F1r/REVIEW.md).
+# Measured (2026-12-12, unfixed tree): `mise run e2e:webkit -- … -g UX-L3-6 --repeat-each 5` 20 s, 5 passed (the race needs
+#   a loaded host; the static `waits` is what is red); `playwright --list` 5 s.
+# Caps (rule G-1): waits 30 + own-output 30 + biome 60 + ux-l3-6 300 = 420 s <= 600 s.
+raw_results = ["gates/L3F1r/*"]
+max_minutes = 10
+
+[[criteria]]
+# A wait on a problems counter must not accept « 0 » along with other values: « 0 » is what any previous result shows.
+id = "waits"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+for p in sorted(pathlib.Path("frontend/e2e").rglob("*.ts")):
+    text = p.read_text()
+    for m in re.finditer(r'toHaveAttribute\(\s*"data-(?:errors|warnings)"\s*,\s*([^,)]+)', text):
+        v, line = m.group(1).strip(), text.count("\n", 0, m.start()) + 1
+        if v.startswith('"'):
+            continue  # an exact value
+        if v.startswith("/") and v.rfind("/") > 0 and re.search(v[1:v.rindex("/")], "0") is None:
+            continue  # a pattern that never matches « 0 »
+        bad.append(f"{p}:{line}: {v}")
+if bad:
+    sys.exit("L3F1 waits: a problems-counter wait accepts « 0 »: " + "; ".join(bad))
+print("L3F1 waits: every problems-counter wait excludes a stale « 0 » or is exact")
+PY'''
+
+[[criteria]]
+# Each source of UX-L3-6 waits for what only its own compilation shows: its French summary in the panel (the comma
+# error: writing.comma; the unknown font: writing.font), so a counter left by UX-L3-5 (errors « 1 ») cannot satisfy it.
+id = "own-output"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import json, pathlib, re, sys
+fr = json.loads(pathlib.Path("frontend/src/i18n/fr.json").read_text())
+text = pathlib.Path("frontend/e2e/ux/l3.spec.ts").read_text()
+start = text.index('test("UX-L3-6')
+body = text[start:text.index("\ntest(", start + 1) if "\ntest(" in text[start + 1:] else len(text)]
+bad = [k for k in ("writing.comma", "writing.font")
+       if not re.search(r"to(?:Contain|Have)Text\(\s*" + re.escape(json.dumps(fr[k], ensure_ascii=False)), body)]
+if bad:
+    sys.exit(f"L3F1 own-output: UX-L3-6 does not wait for the panel's summary of {bad}")
+if not re.search(r'"data-warnings"\s*,\s*"1"', body):
+    sys.exit("L3F1 own-output: UX-L3-6 does not check the unknown font as one warning")
+print("L3F1 own-output: each source waits for its own summary in the panel")
+PY'''
+
+[[criteria]]
+id = "biome"
+command = '''cd frontend && timeout -k 10 60 ./node_modules/.bin/biome check e2e/ux/l3.spec.ts'''
+
+[[criteria]]
+# UX-L3-6 as CI runs it (WebKit, the pinned CI image), five times in a row; every run of it passes on its first try.
+id = "ux-l3-6"
+command = '''set -euo pipefail
+mkdir -p .task/l3f1
+timeout -k 10 300 mise run e2e:webkit -- e2e/ux/l3.spec.ts -g "UX-L3-6" --repeat-each 5 --retries 0 > .task/l3f1/ux-l3-6.log 2>&1 || { tail -40 .task/l3f1/ux-l3-6.log; exit 1; }
+sed -E 's/^\[[^]]+\] //' .task/l3f1/ux-l3-6.log > .task/l3f1/ux-l3-6.clean  # mise's « [task] » prefix
+grep -E '^\s+5 passed' .task/l3f1/ux-l3-6.clean
+grep -cE '^\s+[0-9]+ passed' .task/l3f1/ux-l3-6.clean | grep -qx 1
+! grep -qE '^\s+[0-9]+ (failed|flaky|interrupted|did not run)' .task/l3f1/ux-l3-6.clean'''
