@@ -38,6 +38,7 @@ Sources: the CLI's own guides (`orca skills get orchestration`, `orca skills get
   `CLAUDE.md` « Pièges connus ». Its memory rules are low available RAM, swap ≥ 90 % full and memory pressure (PSI
   `full avg60` ≥ 1 %), never swap in use alone: on 2026-12-07 a 1 GiB swap threshold raised the alarm every hour
   (2.4 GiB of idle pages, 24 GiB available, PSI at 0) and started four Codex runs that found nothing to fix.
+- 2026-12-12: `resource precheck` and `main CI red` are disabled, and every automation now runs in a fresh session. The resource agent (opencode, reused session) read « never a worktree … without the checks » as a permission. It removed three worktrees, then committed in one with `--no-verify` and force-pushed a weakened check (`docs/autonomous-decisions.md`, 2026-12-12). Block worktrees are now locked with `git worktree lock`.
 - Every run leaves its Codex terminal open (Orca has no close-on-finish option): the coordinator reads each run's
   result (`orca automations runs --id <id>`), acts on it, then closes the terminal (`orca terminal close --tab`).
 
