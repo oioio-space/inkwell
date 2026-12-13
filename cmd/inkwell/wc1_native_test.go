@@ -4,13 +4,16 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -64,15 +67,9 @@ func (f nativeStoreFault) Save(key []string, value []byte) error {
 			case "store":
 				f.record("fault-at-store", f.mode)
 				<-make(chan struct{}) // the supervised process must exit with this write still stuck
-			default:
-				// A failing renderer leaves the store healthy: its last throttled
-				// write may carry the typed cut before the renderer stops.
-				err := f.KV.Save(key, value)
-				if err == nil {
-					f.record("cut-stored", f.mode)
-				}
-				return err
 			}
+			// Otherwise a failing renderer leaves the store healthy: its last throttled write may
+			// carry the typed cut before the renderer stops, and the walk asks the store (storedText).
 		}
 	}
 	return f.KV.Save(key, value)
@@ -506,6 +503,7 @@ type pageWitness struct {
 	Unsaved string
 	Remote  int
 	Peers   int
+	Doc     string // the main file's document id
 }
 
 func (p *nativeProcess) ready(t *testing.T) pageWitness {
@@ -524,12 +522,73 @@ func (p *nativeProcess) ready(t *testing.T) pageWitness {
 	return state
 }
 
-func (p *nativeProcess) seed(t *testing.T, text string) {
+// seed writes text into the main file's document and waits until it is stored; it returns the page
+// once stored, its Doc naming that document.
+func (p *nativeProcess) seed(t *testing.T, text string) pageWitness {
 	t.Helper()
 	p.send(t, "write", text)
 	p.until(t, 5*time.Second, "write")
 	p.send(t, "durable")
-	p.until(t, 5*time.Second, "durable")
+	return eventValue[pageWitness](t, p.until(t, 5*time.Second, "durable").Value)
+}
+
+// storedText is the text the store of root's project holds for document doc, the app gone: its
+// snapshot and incremental chunks, loaded by Automerge in node as automerge-repo loads them
+// (frontend/scripts/wc1-stored-text.mjs; Go never decodes Automerge, ADR 0011). Block WC1f.
+func storedText(t *testing.T, root, doc string) string {
+	t.Helper()
+	if doc == "" {
+		t.Fatal("the page named no main document")
+	}
+	docs, err := os.OpenRoot(filepath.Join(root, "docs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer docs.Close()
+	proj, err := project.Open(docs, "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proj.Close()
+	chunks := map[string][]string{"snapshot": {}, "incremental": {}}
+	for _, kind := range []string{"snapshot", "incremental"} {
+		entries, err := proj.LoadRange([]string{doc, kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			chunks[kind] = append(chunks[kind], base64.StdEncoding.EncodeToString(e.Data))
+		}
+	}
+	in, err := json.Marshal(map[string][]string{"snapshots": chunks["snapshot"], "incrementals": chunks["incremental"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := exec.LookPath("node") // on the walk's PATH, as for its frontend build
+	if err != nil {
+		t.Fatalf("node, which loads the stored chunks, is not on PATH: %v", err)
+	}
+	cmd := exec.Command(node, "scripts/wc1-stored-text.mjs")
+	cmd.Dir = filepath.Join("..", "..", "frontend")
+	// The loader is not under test: without the walk's XDG homes, a mise shim finds its own trust list
+	// again (as scripts/wc1-webkit.sh resolves go before setting them, block TMP2).
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains([]string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"}, name)
+	})
+	cmd.Stdin = bytes.NewReader(in)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("loading the stored chunks of %s: %v: %s", doc, err, stderr.String())
+	}
+	var got struct{ Text *string }
+	if err := json.Unmarshal(out, &got); err != nil || got.Text == nil {
+		t.Fatalf("the stored chunks of %s hold no text (%d snapshots, %d incrementals): %s",
+			doc, len(chunks["snapshot"]), len(chunks["incremental"]), out)
+	}
+	return *got.Text
 }
 
 func (p *nativeProcess) lifecycle(t *testing.T, event string, pid int, exit *int) {
@@ -1020,7 +1079,7 @@ func TestWC1NativeRecovery(t *testing.T) {
 			makeNativeProject(t, root, nativeProjection)
 			p := nativeProcessStart(t, root, tc.mode, "", "", proof)
 			p.ready(t)
-			p.seed(t, nativeProjection)
+			base := p.seed(t, nativeProjection)
 			marker := filepath.Join(root, "fault-armed")
 			if err := os.WriteFile(marker, []byte(tc.mode), 0o600); err != nil {
 				t.Fatal(err)
@@ -1102,10 +1161,11 @@ func TestWC1NativeRecovery(t *testing.T) {
 				renderersGone(t, renderers, time.Second)
 				// Force keeps exactly what the store holds: the typed cut only if
 				// the renderer stored it before it hung, stopped or crashed.
-				if p.seen["cut-stored"] == 0 {
-					want = nativeProjection
-				} else {
-					t.Logf("the %s renderer stored the typed cut before failing", tc.mode)
+				cut := want
+				want = storedText(t, root, base.Doc)
+				t.Logf("the store holds %q after a forced close (%s)", want, tc.mode)
+				if want != nativeProjection && want != cut {
+					t.Fatalf("the store holds %q, neither %q nor %q", want, nativeProjection, cut)
 				}
 			}
 			reopen := nativeProcessStart(t, root, reopenMode, "", "", proof)

@@ -42,7 +42,8 @@ the forced process has exited and before the reopen, instead of inferring it fro
   field), run by node from `frontend/`. The case expects the reopened text to equal that text, and that text to be
   `Committed prefix` or `Committed prefixx` (anything else fails: the store lost or invented something).
 - `nativeStoreFault` keeps its faults (ENOSPC, stuck write, healthy store under a failing renderer) and drops the
-  `cut-stored` event; `scripts/wc1-webkit.sh` puts the real node first on PATH, as it does for go (TMP2 cause 3).
+  `cut-stored` event. node is taken from the walk's PATH, where the walk's own frontend build already needs it
+  (`scripts/wc1-webkit.sh`, a dependency of frozen gates, is unchanged); a missing node fails the case by name.
 
 Why it is right: the storage keys cannot tell what a chunk carries. automerge-repo 2.5.6 names an incremental chunk
 by the SHA-256 of its bytes (`keyHash(binary)`) and a snapshot by the SHA-256 of its heads (`headsHash`,

@@ -35,6 +35,8 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
     unsaved: document.querySelector("[data-testid=unsaved]")?.textContent?.trim() ?? "",
     remote: document.querySelectorAll(".cell.rem").length,
     peers: workspace.peers.length,
+    // The main file's document, whose stored chunks the walk loads after a forced close (block WC1f).
+    doc: workspace.file.handle?.documentId ?? "",
   });
   let release: (() => void) | undefined;
   socket.onopen = () => {
