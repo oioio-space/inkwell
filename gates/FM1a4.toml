@@ -1,0 +1,182 @@
+# Frozen acceptance for block FM1a4 (standard), written before its code: main red after SI2 and FM1a2 (CI run
+# 49119029672 of main 5e19099, WebKit shard 4: FM1a-E2E-6 and PRS-37 failed, N29 flaky).
+# Plan: docs/plans/2026-12-13-fm1a4-shard4-after-si2.md.
+#   FM1a4-1  FM1a-E2E-6 kills Alice while her pass claims, read from her disk (a pending claim, none marked), not
+#            from a race on Bob's rows; the restart then brings every file to Bob exactly once (spec FD-4);
+#   FM1a4-2  the tests of ex0.spec.ts that wrote a file of a megabyte into the shared instances run on an instance of
+#            their own: since FM1a such a file is published and stays in G after its deletion (FM1c), and every
+#            later pairing of the run carried it (PRS-37: 8.1 s to « Synchronisé » instead of 2.9 s, then timed out).
+# N29 (flaky) is N29f's and the open budgets judged only in an exclusive slot are OP1r's: this gate runs the e2e as CI
+# does (no exclusive slot, so `judgeBudget` reports and does not judge) and names neither as a victim.
+#
+#   The mutant FM1a4-ResumeRetires (scripts/netsim/mutants.toml) shows FM1a-E2E-6 sees a restart that retires an
+#   unmarked claim instead of writing its node.
+#
+# Deadline: repro (20 + 1500 + 20) + kill-point (20 + 900 + 20) + isolation (20 + 900 + 20) + mutant (900 + 20)
+# + fe-check 900 + inventory 60 + simplify 30 = 5350 s; 90 min.
+raw_results = ["gates/FM1a4/*", "docs/plans/2026-12-13-fm1a4-shard4-after-si2.md"]
+max_minutes = 90
+
+[[criteria]]
+# The reproduction, in WebKit: the exact shard 4 of main 5e19099 (frontend/e2e/lists/main-5e19099-shard4.list, 58
+# tests, written by scripts/e2e_shards.py over that tree's list and durations, as ci.yml does), one worker, in
+# Playwright's order, as CI's retries allow. No test may end failed except N29 (N29f); FM1a-E2E-6 and PRS-37 must
+# pass on their first attempt.
+id = "repro"
+command = '''
+set -eu
+mkdir -p .task/fm1a4
+rm -f .task/fm1a4/repro.json
+cp frontend/e2e/lists/main-5e19099-shard4.list .task/fm1a4/shard4.list
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/fm1a4/repro.json" ./scripts/heavy.sh --timeout -k 10 1500 mise run e2e:webkit -- --test-list "$PWD/.task/fm1a4/shard4.list" --workers=1 --reporter=line,json > .task/fm1a4/repro.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1a4/repro.json")
+out = []
+def walk(s):
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            out.append((spec["title"], [r["status"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad = []
+if len(out) < 55:
+    bad.append(f"shard 4: {len(out)} tests reported, at least 55 wanted")
+bad += [f"{t}: {r}" for t, r in out if r and r[-1] not in ("passed", "skipped") and not t.startswith("N29:")]
+for w in ("FM1a-E2E-6 ", "PRS-37 the presenter disappears"):
+    got = [r for t, r in out if t.startswith(w)]
+    if got != [["passed"]]:
+        bad.append(f"{w.strip()}: {got or 'absent'}")
+rc = int(sys.argv[1])
+failed = [t for t, r in out if r and r[-1] not in ("passed", "skipped")]
+n29_only = bool(failed) and all(t.startswith("N29:") for t in failed)
+if bad or (rc and not n29_only) or not out:
+    sys.exit(f"FM1a4 repro (exit {rc}): {bad or 'no report'}")
+print(f"FM1a4 repro: shard 4 ({len(out)} tests), FM1a-E2E-6 and PRS-37 at first try")
+PY
+'''
+
+[[criteria]]
+# FM1a4-1: the kill point is read on Alice's disk, in order: the read of her claims, none marked, Bob with no row,
+# the kill; after the restart no claim pending and none retired, then one row per file. Then the file fm1a.spec.ts three times in WebKit, no retry: FM1a-E2E-6 passes each time.
+id = "kill-point"
+command = '''
+set -eu
+mkdir -p .task/fm1a4
+rm -f .task/fm1a4/kill.json
+timeout -k 10 20 python3 -I - <<'PY'
+import re, pathlib, sys
+src = pathlib.Path("frontend/e2e/fm1a.spec.ts").read_text()
+m = re.search(r'test\("FM1a-E2E-6 .*?\n\}\);', src, re.S)
+if not m:
+    sys.exit("FM1a-E2E-6 absent")
+body = m.group(0)
+steps = [("claims read from the disk", r"claimsOn\("), ("none marked", r"\.marked\)\.toBe\(0\)"),
+         ("Bob with no row", r"\bbob\w*.*toBeLessThan\(1\)"), ("the kill", r"SIGKILL"),
+         ("no claim left pending after the restart", r"\.pending, \{ timeout: \d[\d_]* \}\)\s*\.toBe\(0\)"),
+         ("none retired", r"\.retired, \"a claim the kill left is retired\"\)\.toBe\(0\)"),
+         ("one row per file", r"toHaveCount\(1\)")]
+at = 0
+for name, rx in steps:
+    hit = re.compile(rx).search(body, at)
+    if not hit:
+        sys.exit(f"FM1a-E2E-6: {name} absent or out of order")
+    at = hit.end()
+if "__inkwell" in body:
+    sys.exit("FM1a-E2E-6 uses a page hook")
+print("FM1a-E2E-6 kill point read on the disk, in order")
+PY
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/fm1a4/kill.json" ./scripts/heavy.sh --timeout -k 10 900 mise run e2e:webkit -- fm1a.spec.ts --repeat-each=3 --workers=1 --retries=0 --reporter=line,json > .task/fm1a4/kill.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1a4/kill.json")
+out = []
+def walk(s):
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            out.extend((spec["title"], r["status"]) for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+six = [s for t, s in out if t.startswith("FM1a-E2E-6 ")]
+bad = [f"{t}: {s}" for t, s in out if s != "passed"]
+if int(sys.argv[1]) or bad or six != ["passed"] * 3:
+    sys.exit(f"FM1a4 kill-point (exit {sys.argv[1]}): FM1a-E2E-6 {six}, {bad}")
+print("FM1a4 kill-point: FM1a-E2E-6 3/3, the file's other tests passed")
+PY
+'''
+
+[[criteria]]
+# FM1a4-2: after ex0.spec.ts, the shared instances (frontend's .task/e2e/docs-*/<port>) own no file but main.typ.
+id = "isolation"
+command = '''
+set -eu
+mkdir -p .task/fm1a4
+rm -rf .task/e2e/docs-*
+rc=0
+./scripts/heavy.sh --timeout -k 10 900 mise run e2e:webkit -- ex0.spec.ts --workers=1 --retries=0 --reporter=line > .task/fm1a4/isolation.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+docs = sorted(pathlib.Path(".task/e2e").glob("docs-*"))
+if len(docs) != 1:
+    sys.exit(f"FM1a4 isolation: {len(docs)} shared docs folders, one wanted")
+owned = []
+for rec in docs[0].glob("*/*/.inkwell/owned/repo/f/*~"):
+    # The store's header: "IKV1" and the SHA-256 of the data (internal/store/kv.go), then the record's JSON.
+    path = json.loads(rec.read_bytes()[36:])["path"]
+    if path != "main.typ":
+        owned.append(f"{rec.parts[-7]}: {path}")
+if int(sys.argv[1]) or owned:
+    sys.exit(f"FM1a4 isolation (exit {sys.argv[1]}): the shared instances own {owned}")
+print("FM1a4 isolation: ex0.spec.ts passed and left no file in the shared instances")
+PY
+'''
+
+[[criteria]]
+# The mutant FM1a4-ResumeRetires (copy of the tree, Chromium) is caught by FM1a-E2E-6 with its message.
+id = "mutant"
+command = '''
+set -eu
+mkdir -p .task/fm1a4
+rc=0
+./scripts/heavy.sh --timeout -k 10 900 mise run netsim:mutants -- FM1a4 > .task/fm1a4/mutant.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/fm1a4/mutant.log").read_text()
+caught = set(re.findall(r"^mutant (\S+) -> \S+: caught", log, re.M))
+if int(sys.argv[1]) or "FM1a4-ResumeRetires" not in caught:
+    sys.exit(f"FM1a4 mutant (exit {sys.argv[1]}): FM1a4-ResumeRetires not caught")
+print("FM1a4 mutant: FM1a4-ResumeRetires caught")
+PY
+'''
+
+[[criteria]]
+id = "fe-check"
+command = "timeout -k 10 900 mise run fe:check"
+
+[[criteria]]
+id = "inventory"
+command = "timeout -k 10 60 mise run inventory"
+
+[[criteria]]
+id = "simplify-report"
+command = '''
+timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/FM1a4/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("FM1a4 /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("FM1a4 /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"FM1a4 /simplify review lacks {heading}")
+PY
+'''

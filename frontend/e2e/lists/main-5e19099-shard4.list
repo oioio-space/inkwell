@@ -1,0 +1,58 @@
+[webkit] › ex0.spec.ts:58:1 › EX0-E1 entries load on demand: main.typ loads none, a CSV its grid, a Markdown file its grammar
+[webkit] › ex0.spec.ts:113:1 › EX0-E2 PERF-EXT-VIEWER-CSV opens a 1 MiB table within budget
+[webkit] › ex0.spec.ts:187:1 › OP1-E1 the same 1 MiB table once published opens within budget after a reload
+[webkit] › ex0.spec.ts:231:1 › OP1-E2 a 1 MiB Markdown file shows its first line within budget
+[webkit] › ex0.spec.ts:273:3 › OP1-E3 › OP1-E3 the first keystroke in an unpublished 1 MiB table is kept, published and seen by the other person
+[webkit] › ex0b1.spec.ts:28:1 › EX0b1-E1 keys run their commands: the last letter saved, a held Ctrl+S once, Ctrl+B in the text only, F5, Ctrl+F in a grid, F7 held
+[webkit] › ex0b1.spec.ts:123:1 › EX0b1-E2 every control bound to a command names one of the built-ins and shows its label
+[webkit] › ex0c2.spec.ts:76:1 › EX0c2-E1 the sides, the grid's bar and menu, the view bar, the history strip and the difference bar are their resolved items, or fixed widgets
+[webkit] › ex0c2.spec.ts:189:1 › EX0c2-E2 the drawer's tabs and the grid's menu by keyboard, the focus given back, the drawer ready at once
+[webkit] › fm1a.spec.ts:70:1 › FM1a-E2E-1 Bob joins and gets an untouched chapter.typ: his row shows, his disk holds its text, it opens editable, and Alice's later edit reaches him
+[webkit] › fm1a.spec.ts:89:1 › FM1a-E2E-2 main.typ includes the untouched chapter: Bob's preview compiles, and nothing says it is not found
+[webkit] › fm1a.spec.ts:105:1 › FM1a-E2E-3 a file Alice creates while Bob is connected appears in Bob's list and on his disk
+[webkit] › fm1a.spec.ts:115:1 › FM1a-E2E-4 a folder Alice does not sync: what she writes there never reaches Bob, and its view is read-only with « Resynchroniser »
+[webkit] › fm1a.spec.ts:138:1 › FM1a-E2E-5 a reader's own new file is never shared: it stays on the reader's disk, out of the writer's list
+[webkit] › fm1a.spec.ts:155:1 › FM1a-E2E-6 Alice's instance is killed during the discovery pass of many files nobody opened: restarted, every file reaches Bob exactly once
+[webkit] › link.spec.ts:8:1 › LINK-01 the link survives a third pairing in a row and a heading typed right after
+[webkit] › openWith.spec.ts:35:1 › OI second launch shows a file of the current project in the running window
+[webkit] › openWith.spec.ts:62:1 › OI second launch with no file changes nothing
+[webkit] › openWith.spec.ts:80:1 › OI second launch with a loose file shows the toast
+[webkit] › openWith.spec.ts:99:1 › OI first launch with a file opens its project
+[webkit] › openWith.spec.ts:125:1 › OI another profile runs separately
+[webkit] › openWith.spec.ts:145:1 › OI second launch with a file whose name is not UTF-8 shows the toast
+[webkit] › openWith.spec.ts:173:1 › OI second launch whose file the window cannot show is said in the window
+[webkit] › openWith.spec.ts:199:1 › OI a burst of launches is applied one by one through the window
+[webkit] › present.spec.ts:54:1 › PRS-31 PRS-32 PRS-40 the public window follows the presenter, and shows only the slide
+[webkit] › present.spec.ts:151:1 › PRS-06 PRS-08 the timer starts at the first advance, and the size of the notes is remembered
+[webkit] › present.spec.ts:176:1 › PRS-33 PRS-35 PRS-36 PRS-37 PRS-39 one machine pilots another; control is asked and handed over
+[webkit] › present.spec.ts:267:1 › PRS-37 the presenter disappears: the audience view keeps the slide, says so, and resumes on return
+[webkit] › preview.spec.ts:35:1 › PRV-100 typing updates the preview, and 'Page X sur Y' follows the document
+[webkit] › preview.spec.ts:54:1 › PRV-101 an error shows in the status bar and jumps to its line; the preview keeps the last good page
+[webkit] › preview.spec.ts:93:1 › PRV-102 'Exporter en PDF' writes a valid PDF with its pdf.attach files
+[webkit] › preview.spec.ts:114:1 › PRV-103 an export of a document with errors is refused, with the reason
+[webkit] › preview.spec.ts:129:1 › PRV-104 offline: a bundled package compiles, a missing one says why, and the About dialog tells how
+[webkit] › preview.spec.ts:154:1 › PRV-105 jumps both ways between the source and the preview
+[webkit] › preview.spec.ts:185:1 › PRV-106 a long document draws only the pages near the view, and the rest as you scroll
+[webkit] › preview.spec.ts:213:1 › PRV-107 hiding the preview keeps the problems in the status bar, and the choice is remembered
+[webkit] › preview.spec.ts:231:1 › PRV-108 two people: Bob's edit updates Alice's preview, and both exports carry the same date
+[webkit] › problems.spec.ts:8:1 › ER-1–4: one count, F8 and click open the file and select the diagnostic range
+[webkit] › problems.spec.ts:79:1 › N29: Typst completion uses the bundled language service
+[webkit] › problems.spec.ts:98:1 › ER-4 LSP-4: shared documentation stays inert plain text in signature help
+[webkit] › project-change.spec.ts:123:1 › PC1-E2E the take-over restarts Inkwell on the same document, writable
+[webkit] › project-change.spec.ts:177:1 › PC1-E2E the banner's actions stay whole in a narrow window and keep a shape in forced colours
+[webkit] › project-change.spec.ts:244:1 › PC1-E2E nothing of the old session survives the restart
+[webkit] › project-change.spec.ts:313:1 › PC1-E2E a third profile joins after the take-over and receives the earlier text
+[webkit] › project-change.spec.ts:337:1 › PC1-E2E the first profile then opens the folder as a readable non-member
+[webkit] › project-change.spec.ts:469:1 › PC1-E2E a join restarts Inkwell on the document of the inviter
+[webkit] › project-change.spec.ts:522:1 › PC1-E2E a pending join waits while the inviter is away
+[webkit] › project-change.spec.ts:571:1 › PC1-E2E a waiting join returns to the previous document
+[webkit] › project-change.spec.ts:631:1 › PC1-E2E after a join and a save of the joined document, the previous text is still in its folder
+[webkit] › ux/lup.spec.ts:65:8 › UX-LUP-1 at 1100px, opening the history covers nothing in the header and the status bar
+[webkit] › ux/lup.spec.ts:65:8 › UX-LUP-1 at 950px, opening the history covers nothing in the header and the status bar
+[webkit] › ux/lup.spec.ts:79:1 › UX-LUP-2 back on main.typ from another file, the caret is where it was
+[webkit] › ux/oiDefects.spec.ts:25:1 › UX-OI-1 three loose files opened in a row are all reported, none is silently replaced
+[webkit] › ux/oiDefects.spec.ts:47:1 › UX-OI-2 several files: the toast says which one was shown and which others were not
+[webkit] › ux/oiDefects.spec.ts:70:1 › UX-OI-3 a failure toast interrupts a screen reader (role alert)
+[webkit] › ux/UX-ASK-6.spec.ts:33:1 › UX-ASK-6 a sharer who never chose a name is listed by machine, not as « Personne 12D3 »
+[webkit] › ux/UX-VER-1.spec.ts:37:1 › UX-VER-1 the « words differ » message names the person whose words were typed
+[webkit] › ux/UX-X04b.spec.ts:119:1 › UX-X04b-1/2 the heading-fix history entry is whole and appears once
