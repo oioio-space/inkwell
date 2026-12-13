@@ -83,6 +83,18 @@ Fix (test only): the four tests of `ex0.spec.ts` that wrote into the shared inst
 (`CAROL_PORT`, own folder, stopped and removed after the file), as OP1-E3 already does. What they measure (opening a
 file of their own instance) is unchanged.
 
+The leak is general, not ex0's alone. Other specs write small files into the shared instance and delete them
+afterwards; since FM1a those files also stay in G:
+- `ex0b2.spec.ts`;
+- `ex0c1.spec.ts`;
+- `ex0c2.spec.ts`;
+- `ex0c3.spec.ts`;
+- `files.spec.ts`.
+
+They leave a few bytes each, not megabytes, so they slow no pairing measurably. FM1c's removal closes the leak for
+all of them at once, and isolating each one would only patch instances. `ex0.spec.ts` alone is isolated here,
+because its megabytes are what PRS-37 paid for.
+
 The product gap is filed under FM1c (`PROGRESS.md`): deleting a file from the folder while the project is shared.
 No test or budget of PRS-37 changes.
 

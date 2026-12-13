@@ -5,23 +5,42 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { docsRoot, mainTypIn, readDisk } from "./disk";
+import { mainTypIn, readDisk } from "./disk";
 import { expect, test } from "./fixtures";
 import { acceptJoin, editor, freshInvitation, judgeBudget, open, rename } from "./helpers";
 import { startInstance, stopInstance } from "./instance";
-import { ALICE_PORT, ALICE_URL, DAVE_PORT, SPARE_PORT } from "./ports";
+import { CAROL_PORT, DAVE_PORT, SPARE_PORT } from "./ports";
 import { cell, projectDir as instanceDir, pick } from "./sheetHelpers";
 
 /** The chunks of the lazy entries, by their entry's name (Vite names a dynamic chunk after it). */
 const LAZY = { grid: /\/assets\/grid-[\w-]+\.js$/, markdown: /\/assets\/markdown-[\w-]+\.js$/ };
 const OTHER_LAZY = [/\/assets\/image-[\w-]+\.js$/, /\/assets\/card-[\w-]+\.js$/];
 
+// EX0-E1, EX0-E2, OP1-E1 and OP1-E2 run on an instance of their own (FM1a4, plan §3): every file
+// found in the folder is shared (FM1a) and a file deleted from the disk stays in the project (its
+// removal is FM1c's), so the tables of a megabyte they write would stay in a shared instance and
+// reach every later pairing of the run.
+const OWN = `http://127.0.0.1:${CAROL_PORT}/`;
+let ownDocs = "";
+let own: ChildProcess | undefined;
+
+test.beforeAll(async () => {
+  ownDocs = mkdtempSync(join(tmpdir(), "inkwell-e2e-ex0-"));
+  own = await startInstance(CAROL_PORT, ownDocs);
+});
+
+test.afterAll(async () => {
+  if (!own) return;
+  await stopInstance(own);
+  rmSync(ownDocs, { recursive: true, force: true });
+});
+
 /** The project folder of the instance, made by a first save of main.typ. */
 async function projectDir(page: Page): Promise<string> {
   await editor(page).fill("= EX0\n");
   await page.keyboard.press("ControlOrMeta+s");
-  await expect.poll(() => mainTypIn(join(docsRoot, String(ALICE_PORT)))).toBeTruthy();
-  return dirname(mainTypIn(join(docsRoot, String(ALICE_PORT))));
+  await expect.poll(() => mainTypIn(ownDocs)).toBeTruthy();
+  return dirname(mainTypIn(ownDocs));
 }
 
 /** The editor of main.typ takes keys. */
@@ -58,7 +77,7 @@ function table(bytes: number): string {
 test("EX0-E1 entries load on demand: main.typ loads none, a CSV its grid, a Markdown file its grammar", async ({
   browser,
 }) => {
-  const page = await open(browser, ALICE_URL);
+  const page = await open(browser, OWN);
   const scripts: string[] = [];
   page.on("request", (r) => {
     if (r.resourceType() === "script") scripts.push(new URL(r.url()).pathname);
@@ -112,7 +131,7 @@ test("EX0-E1 entries load on demand: main.typ loads none, a CSV its grid, a Mark
 
 test("EX0-E2 PERF-EXT-VIEWER-CSV opens a 1 MiB table within budget", async ({ browser }) => {
   test.setTimeout(180_000);
-  const page = await open(browser, ALICE_URL);
+  const page = await open(browser, OWN);
   const dir = await projectDir(page);
   const file = join(dir, "table-1mib.csv");
   const values: number[] = [];
@@ -188,7 +207,7 @@ test("OP1-E1 the same 1 MiB table once published opens within budget after a rel
   browser,
 }) => {
   test.setTimeout(240_000);
-  const page = await open(browser, ALICE_URL);
+  const page = await open(browser, OWN);
   const dir = await projectDir(page);
   const file = join(dir, "published-1mib.csv");
   try {
@@ -230,7 +249,7 @@ function notes(bytes: number): string {
 
 test("OP1-E2 a 1 MiB Markdown file shows its first line within budget", async ({ browser }) => {
   test.setTimeout(180_000);
-  const page = await open(browser, ALICE_URL);
+  const page = await open(browser, OWN);
   const dir = await projectDir(page);
   const file = join(dir, "notes-1mib.md");
   try {
