@@ -35,3 +35,18 @@ regression guards.
 |----------|---------|-------|
 | Opus (blind) | accept | only that criterion changed; fixes the control run's false red (tests import ../../../internal/... JSON); no false green (scoped suites write nothing through the links; the mutated src/ is still loaded); internal/ alone would suffice |
 | Gemini | accept | no finding |
+
+## `gates/FM1ar2.toml` (supersedes FM1ar; mutant maps gain giveback, sharedhandle, refusedhandle, recoverstart, wroteit and H1)
+
+| reviewer | verdict | notes |
+|----------|---------|-------|
+| Opus (blind, implementation round 2) | accept (gate part) | differs from FM1ar only by the header, five TS map entries and H1; every name matches a test that kills its mutant in the full run |
+| Gemini | accept | no finding |
+
+## Implementation reviews
+
+| round | reviewer | verdict | findings |
+|-------|----------|---------|----------|
+| 1 | Opus (blind) | reject | an opted-out path adopted into a peer's shared document (high); a claim whose node G removed kept its document and keystrokes; restart recovery only inside a discovery pass; a retirement without a hash lost at restart; the `listed` mutant timed out (tests failing only after 20 quiet rounds) |
+| 2 | Opus (blind) | reject | the four fixes hold; a new `await` in `open()` let another `open()` close the first file (OP1 review 2, 2b red); the plain-claim `optedOut` guard unkillable (kept as defence in depth, docs/autonomous-decisions.md); keystrokes typed while the private document was written back could be lost |
+| 3 | Opus (confirmation) | reject | `open()` fixed; `#privateDoc` still lossy (asynchronous reopen; four refused write-backs dropped the text): design decision, an opted-out path never gets an editable handle (docs/autonomous-decisions.md) |
