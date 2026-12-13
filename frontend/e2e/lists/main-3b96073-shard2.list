@@ -1,0 +1,116 @@
+[webkit] › ed1.spec.ts:61:1 › ED1-E2E-1 a CSV clicked in the sidebar is edited by both, on both disks, each in its own line endings
+[webkit] › ed1.spec.ts:87:1 › ED1-E2E-2 a Markdown note clicked in the sidebar has its formatting bar; Bold then typing writes **x**
+[webkit] › ed1.spec.ts:104:1 › ED1-E2E-3 an outside edit of the open CSV is merged, its cells marked, and reaches Bob
+[webkit] › ed1.spec.ts:136:1 › ED1-K1e chapter.typ clicked in the sidebar is editable, shows the entry's preview and offers Present; notes.md shows neither; Bob's people list shows Alice on the file she has open
+[webkit] › ed1.spec.ts:168:1 › ED1-K2e manual mode: Alice types in notes.md and main.typ, ● shows on each; Ctrl+S on notes.md writes both; notes.md deleted outside, Ctrl+S recreates notes.md and leaves main.typ as it is
+[webkit] › ed1.spec.ts:207:1 › ED1-K3e ask mode: notes.md edited outside while main.typ is shown: the host's +1 question shows; a click on notes.md shows its banner, and main.typ's area has none
+[webkit] › ed1.spec.ts:238:1 › ED1-K4e Alice makes a variant of notes.md in its history; Bob sees it in notes.md's history with its text
+[webkit] › ed1.spec.ts:274:1 › ED1-K6e a problem in chapter.typ opens chapter.typ at its line
+[webkit] › ed1.spec.ts:298:1 › ED1-E2E-4 for a reader the grid is read-only and the reader banner shows
+[webkit] › ed1.spec.ts:312:1 › ED1 UX 3: for a reader on data.csv the read-only sentence is said once, by the banner
+[webkit] › ed1.spec.ts:321:1 › ED1-E2E-5 a reader's outside edit stays his: the diverged banner shows and Alice's text is unchanged
+[webkit] › ex0c1.spec.ts:75:1 › EX0c1-E1 the header bar, the formatting bar and the preview's tools are their locations' items, or named fixed widgets
+[webkit] › ex0c1.spec.ts:146:1 › EX0c1-E2 the status bar shows its items for main.typ, a note and a picture, keeps its layout at 640 px, and its zoom menu steps
+[webkit] › ex0c3.spec.ts:104:1 › EX0c3-E1 the Insert menu is the insert location's items in order, or fixed widgets; names, descriptions and the palette
+[webkit] › ex0c3.spec.ts:163:1 › EX0c3-E2 insertions in Typst, the picker's types, cite without a bibliography, the status bar's language and words
+[webkit] › format.spec.ts:10:1 › FMT-29 one person bolds a word while the other types inside it: both converge, no letter lost
+[webkit] › i18n1a.spec.ts:61:1 › I18N1a-E1 French start: one catalog, French plurals, no other catalog at the palette's opening
+[webkit] › i18n1a.spec.ts:76:1 › I18N1a-E2 English start: one catalog, English plurals, no other catalog at the palette's opening
+[webkit] › people.spec.ts:53:1 › S7 people: a role, disconnect Paul, let him back, and Léa as a reader
+[webkit] › problems.spec.ts:8:1 › ER-1–4: one count, F8 and click open the file and select the diagnostic range
+[webkit] › problems.spec.ts:79:1 › N29: Typst completion uses the bundled language service
+[webkit] › problems.spec.ts:98:1 › ER-4 LSP-4: shared documentation stays inert plain text in signature help
+[webkit] › remote-caret.spec.ts:58:1 › PR1a-E2E1 text inserted right after the first remote caret is drawn at its line start lands at the caret
+[webkit] › remote-caret.spec.ts:81:1 › PR1a-E2E3 another person's selection and named caret are drawn beside the text, in their colour, where they are
+[webkit] › remote-caret.spec.ts:114:1 › PR1a-E2E2 in the app, text inserted when another person's caret first appears on its line lands at the caret
+[webkit] › sheet.spec.ts:59:3 › copy, cut and paste (the user's first priority) › SHEET-CLIP-01 copying a range puts TSV and an HTML table on the system clipboard
+[webkit] › sheet.spec.ts:73:3 › copy, cut and paste (the user's first priority) › CSV-07 a 200 x 10 block from a spreadsheet extends the grid in one change; one undo removes it
+[webkit] › sheet.spec.ts:98:3 › copy, cut and paste (the user's first priority) › CSV-08 / CSV-09 paste a range over a smaller selection extends; HTML tables and values-only
+[webkit] › sheet.spec.ts:134:3 › copy, cut and paste (the user's first priority) › one value over a range fills it; cut then paste moves the cells as one undo step
+[webkit] › sheet.spec.ts:160:3 › copy, cut and paste (the user's first priority) › CSV-22 copying a cell that looks like a formula neutralises it and says so
+[webkit] › sheet.spec.ts:173:3 › copy, cut and paste (the user's first priority) › copying from the text view and pasting in the table lands in the right cells
+[webkit] › sheet.spec.ts:196:3 › dragging › SHEET-DRAG-01 the fill handle continues a series down, copies, goes up and left
+[webkit] › sheet.spec.ts:229:3 › dragging › SHEET-DRAG-02 a selected row is moved by dragging its header, as one undo step
+[webkit] › sheet.spec.ts:254:3 › dragging › SHEET-DRAG-03 a selected column is moved by dragging its header
+[webkit] › sheet.spec.ts:274:3 › dragging › SHEET-DRAG-04 a header border resizes the column; a double-click fits it to its contents
+[webkit] › sheet.spec.ts:299:3 › inserting and deleting rows and columns › SHEET-ROWS context menu, Ctrl++ and Ctrl+-, several rows, each one undo step
+[webkit] › sheet.spec.ts:343:3 › inserting and deleting rows and columns › SHEET-COLS context menu and Ctrl+Minus on whole columns
+[webkit] › sheet.spec.ts:363:3 › keyboard and editing › SHEET-KEY typing replaces, F2 edits, Escape cancels, Enter and Tab walk, Delete clears, undo
+[webkit] › sheet.spec.ts:394:3 › keyboard and editing › SHEET-KEY Ctrl+arrows, Ctrl+Space, Ctrl+A, Alt+Enter, Ctrl+;, Ctrl+D and the name box
+[webkit] › sheet.spec.ts:434:3 › keyboard and editing › CSV-21 a formula typed is stored as text and the interface says it is not calculated
+[webkit] › sheet.spec.ts:447:3 › keyboard and editing › CSV-02 / CSV-01 a cell with the separator, quote and newline is quoted on save; an unchanged file is byte for byte the same
+[webkit] › sheet.spec.ts:463:3 › sort, filter, freeze, zoom, dialect › CSV-11 / CSV-12 sort and filter are views; the file changes only when the sort is applied
+[webkit] › sheet.spec.ts:489:3 › sort, filter, freeze, zoom, dialect › SHEET-FREEZE / SHEET-ZOOM freeze up to the selection; zoom 50 to 200 %
+[webkit] › sheet.spec.ts:511:3 › sort, filter, freeze, zoom, dialect › CSV-EDGE-14 the status bar shows how the file is written and converts it once
+[webkit] › sheet.spec.ts:524:3 › sort, filter, freeze, zoom, dialect › SHEET-STATUS the status bar sums, averages and counts the selection, in French
+[webkit] › sheet.spec.ts:537:3 › find, replace and the file's quirks (CSV-EDGE) › CSV-EDGE-16..19 find in the cells, jump with F3, replace re-quotes, locked structure untouched
+[webkit] › sheet.spec.ts:561:3 › find, replace and the file's quirks (CSV-EDGE) › CSV-EDGE-04 / EDGE-01 a badly quoted file is flagged with its line and left byte for byte as it is; the separator is said to be guessed
+[webkit] › sheet.spec.ts:573:3 › find, replace and the file's quirks (CSV-EDGE) › a double-click edits the cell, Enter commits it
+[webkit] › sheet.spec.ts:586:3 › switching to the text view (CSV-15) › the same position on both sides, and undo is shared
+[webkit] › sheet.spec.ts:609:3 › accessibility, security and looks (CSV-20) › CSV-20 ARIA grid, keyboard navigation, spoken cell, no axe violation, no CSP violation
+[webkit] › sheet.spec.ts:631:5 › accessibility, security and looks (CSV-20) › screenshots (light): selection, fill handle, filter dropdown, context menu
+[webkit] › sheet.spec.ts:631:5 › accessibility, security and looks (CSV-20) › screenshots (dark): selection, fill handle, filter dropdown, context menu
+[webkit] › sheet.spec.ts:665:3 › a file too big to edit (SHEET-BIG) › a 12 MB CSV on the disk opens read-only: view, sort, filter, search and copy work, editing does not
+[webkit] › sheet.spec.ts:726:3 › a file too big to edit (SHEET-BIG) › under 'ask', a huge file on the disk is never written over
+[webkit] › sheet.spec.ts:764:3 › performance in the real browser (SHEET-PERF) › SHEET-PERF scrolling, moving, selecting and editing on 12 000 rows x 12 columns
+[webkit] › sheet.spec.ts:911:3 › two people on one sheet (SHEET-MU) › SHEET-MU-01 presence: each one sees the other's cell as a coloured rectangle with a name
+[webkit] › sheet.spec.ts:925:3 › two people on one sheet (SHEET-MU) › SHEET-MU-01b presence: the rectangle goes when its person leaves
+[webkit] › sheet.spec.ts:938:3 › two people on one sheet (SHEET-MU) › SHEET-MU-02 same row, different cells; same cell; insert row vs edit below
+[webkit] › sheet.spec.ts:965:3 › two people on one sheet (SHEET-MU) › SHEET-MU-02 delete a column vs an edit in it; paste vs typing; sort vs edit; fill vs edit
+[webkit] › sheet.spec.ts:1029:3 › two people on one sheet (SHEET-MU) › SHEET-MU-03 undo is per person: Ctrl+Z only undoes my own action
+[webkit] › sheet.spec.ts:1047:8 › two people on one sheet (SHEET-MU) › SHEET-MU-04..07 roles, locked zones, suspension and history entries: need B3 (rights, ADR 0021/0022) and B2 (history); the sheet already refuses edits when `readOnly` / `isLocked` are given (unit tests CSV-18, CSV-19)
+[webkit] › sheet.spec.ts:1048:3 › two people on one sheet (SHEET-MU) › CSV-DIALECT a .csv that is really tab-separated says so, offers the choice, and remembers it
+[webkit] › sheet.spec.ts:1080:3 › two people on one sheet (SHEET-MU) › CSV-14 a file edited outside Inkwell is merged, its cells highlighted; Ctrl+Z takes it back
+[webkit] › sheet.spec.ts:1116:8 › two people on one sheet (SHEET-MU) › CSV-16 / CSV-17 Typst preview of `csv()` tables and charts: needs wave C (Typst sidecar and the plotting package); the code is generated and unit-tested
+[webkit] › ux/harness.spec.ts:47:1 › UX1-0a-S1 text at 3:1 is a contrast finding
+[webkit] › ux/harness.spec.ts:52:1 › UX1-0a-S2 a text dark only too pale is a finding in dark, none in light
+[webkit] › ux/harness.spec.ts:60:1 › UX1-0a-S3 an icon at 2:1 is a non-text contrast finding
+[webkit] › ux/harness.spec.ts:68:1 › UX1-0a-S4 a 20 px button is a target finding
+[webkit] › ux/harness.spec.ts:76:1 › UX1-0a-S5 a 30 px button in a toolbar is a target finding
+[webkit] › ux/harness.spec.ts:84:1 › UX1-0a-S6 an icon button without a name is a name finding
+[webkit] › ux/harness.spec.ts:92:1 › UX1-0a-S7 a name that leaves out its visible label is a name finding
+[webkit] › ux/harness.spec.ts:102:1 › UX1-0a-S8 outline none with no other indicator is a focus finding
+[webkit] › ux/harness.spec.ts:110:1 › UX1-0a-S9 a button under a transparent overlay fails UF-2
+[webkit] › ux/harness.spec.ts:118:1 › UX1-0a-S10 a clickable div no key reaches is a focus finding
+[webkit] › ux/harness.spec.ts:126:1 › UX1-0a-S11 a button without data-el fails the runtime list
+[webkit] › ux/harness.spec.ts:131:1 › UX1-0a-S12 one data-el twice outside a list fails the runtime list
+[webkit] › ux/harness.spec.ts:141:1 › UX1-0a-S13 an image without alt fails UF-1
+[webkit] › ux/harness.spec.ts:149:1 › UX1-0a-S14 text on its own translucent background over a dark parent is a contrast finding
+[webkit] › ux/harness.spec.ts:159:1 › UX1-0a-S15 a 1 px box-shadow ring and a 2 px one at 0.3 alpha are focus findings
+[webkit] › ux/harness.spec.ts:171:1 › UX1-0a-S16 text over a gradient whose dark end fails is a contrast finding
+[webkit] › ux/harness.spec.ts:181:1 › UX1-0a-S17 a disabled button at 2:1 is exempt, an enabled one is a finding
+[webkit] › ux/harness.spec.ts:191:1 › UX1-0a-S18 a dialog that closes on Tab fails the walk
+[webkit] › ux/harness.spec.ts:201:1 › UX1-0a-S19 a toolbar whose arrow keys do not move the focus is a focus finding
+[webkit] › ux/harness.spec.ts:213:1 › UX1-0a-R1 the capture gives back every inline style it found
+[webkit] › ux/harness.spec.ts:230:1 › UX1-0a-R2 a ring always drawn, or drawn under another element, is no indicator
+[webkit] › ux/harness.spec.ts:243:1 › UX1-0a-R3 a tooltip shown on focus is not the indicator
+[webkit] › ux/harness.spec.ts:253:1 › UX1-0a-R4 a ring the host declares counts, one an undeclared parent draws does not
+[webkit] › ux/harness.spec.ts:266:1 › UX1-0a-R5 a field's placeholder, value and border are measured
+[webkit] › ux/harness.spec.ts:277:1 › FOC1s-S1 a focused field with an inset 2 px ring keeps its placeholder ratio
+[webkit] › ux/harness.spec.ts:295:1 › UX1-0a-R6 text drawn by ::before is measured
+[webkit] › ux/harness.spec.ts:303:1 › UX1-0a-R7 a text no data-el owns is a finding
+[webkit] › ux/harness.spec.ts:316:1 › UX1-0a-R8 a text another element covers is unmeasured, saying by what
+[webkit] › ux/harness.spec.ts:326:1 › UX1-0a-R9 an infinite animation is named and the text under it unmeasured
+[webkit] › ux/harness.spec.ts:337:1 › UX1-0a-R10 a field focused when the run starts is judged against its unfocused pixels
+[webkit] › ux/harness.spec.ts:376:1 › UX1-0b-T1 a 60 px button with PL-1 text and its overflow hidden is clipped
+[webkit] › ux/harness.spec.ts:386:1 › UX1-0b-T2 chrome text ending in an ellipsis without a tooltip is truncated
+[webkit] › ux/harness.spec.ts:396:1 › UX1-0b-T3 two buttons of a bar overlapping by 4 px overlap
+[webkit] › ux/harness.spec.ts:406:1 › UX1-0b-T4 a button at left 620 px in a 640 px window overflows
+[webkit] › ux/harness.spec.ts:415:1 › UX1-0b-T5 a hard-coded « Partager » under PL-1 is unmarked
+[webkit] › ux/harness.spec.ts:425:1 › UX1-0b-T6 two messages in one text node are concat
+[webkit] › ux/harness.spec.ts:430:1 › UX1-0b-T7 a message sliced by code unit is cut
+[webkit] › ux/harness.spec.ts:435:1 › UX1-0b-T8 margin-left where margin-inline-start belongs breaks the mirror
+[webkit] › ux/harness.spec.ts:453:1 › UX1-0b-T9 Thai in a box one em high, its overflow hidden, has its glyphs clipped
+[webkit] › ux/harness.spec.ts:464:1 › UX1-0b-T10 wrapped Devanagari at line height 1.1 is a line-height finding
+[webkit] › ux/harness.spec.ts:475:1 › UX1-0b-T11 a field that submits on Enter while composing is a composing failure
+[webkit] › ux/harness.spec.ts:492:1 › UX1-0b-T12 user content in an ellipsis with its tooltip and name passes, chrome beside it does not
+[webkit] › ux/harness.spec.ts:505:1 › UX1-0b-T13 « 1 234 % » is formatting, not an unmarked message
+[webkit] › ux/l3.spec.ts:50:1 › UX-L3-1: clicking a problem in a narrow window shows the editor, not the preview
+[webkit] › ux/l3.spec.ts:66:1 › UX-L3-2: the status bar never overlaps itself with the problems panel open
+[webkit] › ux/l3.spec.ts:97:1 › UX-L3-3: signature help reads as plain text and fits the window
+[webkit] › ux/l3.spec.ts:123:1 › UX-L3-4: file completion hides the internal folder and shows no empty card
+[webkit] › ux/l3.spec.ts:147:1 › UX-L3-5: an error found by the compiler alone stays clickable after saving
+[webkit] › ux/l3.spec.ts:181:1 › UX-L3-6: common compiler messages are in French in the problems panel
+[webkit] › ux/l3.spec.ts:223:1 › UX-L3-7: the problem counter tells how to reach the next problem and the list
+[webkit] › ux/pc1b2.spec.ts:26:1 › UX-PC1b2-1 after the guest cancels, the inviter is not offered the spent invitation again
+[webkit] › ux/pc1b2.spec.ts:58:1 › UX-PC1b2-2 after joining, the person can reach the document they had before from the application

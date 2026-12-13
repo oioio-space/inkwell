@@ -81,3 +81,12 @@ CS-5; the oracle did not. Fix: the generator's honest time of a carried claim is
 dependencies, as CS-5 says. No case inside the property's statement is lost: the seed passes, five fresh runs pass,
 and the mutants P1 must kill (M1, M2, M7 of `frontend/src/history/claim-session.mutants.toml`) still turn it red.
 
+## 6. Gate superseded: FM1a2r (2026-12-13)
+
+SI2 merged first (`7c2e0d9`) and added `frontend/e2e/si2.spec.ts`; FM1a2's frozen `repro` recomputed shard 2 from the
+tree under test, so FMT-29 left it and the criterion read « FMT-29: absent » although the 112 tests of the new shard
+all passed. `gates/FM1a2r.toml` replays the exact shard 2 of `main` `3b96073` (`frontend/e2e/lists/main-3b96073-shard2.list`,
+116 tests); every other criterion is FM1a2's. Reviewed by Gemini (accept, `gates/FM1a2r/REVIEW.md`), which also
+corrected §3's order: Playwright runs spec files alphabetically, so FMT-29 and PR1a-E2E2 run before CSV-DIALECT and
+only UX-PC1b2-2 joins after `tabs.csv`'s node is written; it is the shard's victim of defect 1, as in run 49081596062.
+
