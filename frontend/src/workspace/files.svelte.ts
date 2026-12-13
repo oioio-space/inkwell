@@ -907,6 +907,10 @@ export class FileDocs {
     }
     if (claimed.length === 0) return;
     for (const it of claimed) it.handle ??= await this.#holdGenesis(it.genesis);
+    // A node is never written before its document is durable: automerge-repo's import (the genesis a
+    // discovery seeds) saves nothing until a later change, so a page closed after the node would leave
+    // a node whose document nobody holds (every peer then waits on it, FM1a2).
+    await this.#o.repo.flush(claimed.map((it) => it.genesis.documentId as DocumentId));
     for (const it of claimed) await disk.markNodeWritten(it.path, it.genesis.documentId);
     // Never a node G shows removed (FD-4): the claim ends with no node, its path retired.
     const gone = this.#removedIds(this.#index?.doc());

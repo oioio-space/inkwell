@@ -1361,3 +1361,25 @@ it("FM1a-T5d FD-5 in Ctrl+S mode a file whose read fails (there, but unreadable)
   expect(a.disk.log.filter(([op, p]) => op === "write" && p === "p.md")).toEqual([]);
   expect(a.disk.files.get("p.md")).toBe("mine\n");
 });
+
+it("FM1a2-T1 FD-4 a discovered file's node is written only once its document is in the storage: a page closed after the publication leaves no node without its document", async () => {
+  const storage = new MemoryStorage();
+  const { net, all } = await project(["a", "b"], {
+    discover: true,
+    start: false,
+    storage: alone(storage),
+  });
+  const [a] = all as [Device, Device];
+  a.disk.files.set("found.md", "untouched\n");
+  const id = fileGenesis(PROJECT, "found.md", "untouched\n").documentId;
+  // When G gains the node, the document it names must already be durable (automerge-repo's import
+  // saves nothing until a later change: the publication has to make it so).
+  const stored: boolean[] = [];
+  a.index.on("change", () => {
+    if (nodesOf(a) > stored.length) stored.push(storage.docs().has(id));
+  });
+  startAll(all);
+  await until(net, all, () => nodesOf(a), 1);
+  await quiet(net, all);
+  expect(stored).toEqual([true]);
+});
