@@ -52,3 +52,7 @@ redesigned as write-ahead marks (gate OP1r2), the integrating Opus session alone
   (main bb38f70: 335-880, up to 613, 297-1359).
 - WebKit (`mise run e2e:webkit`, CI image, shared slot: reported, not judged), one run each: EX0-E2 p95 144 ms,
   OP1-E1 p95 140 ms, OP1-E2 median 128 ms, p95 299 ms (one open of ten); before, on main 5e19099: 511, 209, 473 ms.
+- After the gate (2026-12-13): OP1r-H4 timed out (5 s) in a full `fe:check` run on WC1f's tree, its fixture building
+  and reloading a 1 MiB document under the suite's load. The decoder spies throw on any call, so the size proved
+  nothing: the fixture is now 64 characters. Replayed: heads.test.ts green, and the `decodes` mutant (A.hasHeads put
+  back) still fails OP1r-H4 (5 ms).

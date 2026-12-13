@@ -69,8 +69,9 @@ it("OP1r-H3 a change received but staged (its dependency missing) is not held", 
 });
 
 it("OP1r-H4 the check never decodes a change (a 1 MiB change costs ~250 ms to decode)", () => {
+  // Any size proves it: a decoder called at all throws. A loaded document, as the app's are, keeps its changes encoded.
   const built = A.change(A.from<Doc>({ n: 0 }), (d) => {
-    d.text = "x".repeat(1 << 20);
+    d.text = "x".repeat(64);
   });
   const doc = A.load<Doc>(A.save(built));
   const backend = A.getBackend(doc) as unknown as Record<string, unknown>;
