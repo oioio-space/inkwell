@@ -1,0 +1,129 @@
+# Frozen acceptance for N29f (plan docs/plans/2026-12-13-n29f-completion-cancel.md), written before the fix.
+# Standard tier: the frontend language client and its feed from App.svelte; no protocol, no write across devices.
+# Defect (plan §2): LanguageClient.change treats new Automerge heads with the same text as a document change, cancels
+#   every pending request and bumps the version; a completion cancelled so resolves to nothing and CodeMirror does
+#   not ask again (N29's failure, drawer 4 of run 49114949294).
+# Fix (plan §3): the client's document state is its text; open and change take no revision; App.svelte stops
+#   reading heads for the language service.
+# Red before the fix, on main d865988: `unit` fails (N29f-1 absent; open and change still take a revision),
+#   `mutant` finds no anchor, `simplify-report` finds no report. With the revision gone from the signatures,
+#   svelte-check (`fe`) refuses any caller that still passes heads.
+# Measured (2026-12-13, this machine): pregate ~20 s; fe:check 307 s; the language vitest files ~5 s; 60 WebKit N29
+#   runs 2.3 min after e2e:build ~20 s and the image start.
+# Caps (rule G-1): pregate 90 + fe 700 + unit 140 + mutant 140 + e2e 600 + inventory 120 + report 10
+#   = 1800 s <= 2100 s.
+# Review (Gemini, 2026-12-13, round 1 REJECT): mutant independent of the call's arity, signature check instead of a
+#   one-line regex, outer timeout on the mutant, list reporter for e2e. Round 2 REJECT (restore skipped on SIGTERM)
+#   and its minors (mutant judged from vitest's JSON, e2e without shard or colour, no skipped test, heads stage gone):
+#   applied before the freeze.
+raw_results = ["gates/N29f/*"]
+max_minutes = 35
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Biome, svelte-check and Vitest.
+id = "fe"
+command = '''timeout -k 10 700 mise run fe:check'''
+
+[[criteria]]
+# N29f-1 passes, the kept reply-discard tests pass, no test of the language files fails, and the client's open and
+# change take a file and a text only.
+id = "unit"
+command = '''set -eu
+mkdir -p .task/n29f
+rm -f .task/n29f/unit.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/language --reporter=json --outputFile=../.task/n29f/unit.json) > .task/n29f/unit.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/n29f/unit.json")
+if not p.exists():
+    sys.exit(f"N29f unit: no vitest report (exit {sys.argv[1]})")
+r = json.loads(p.read_text())
+tests = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+need = [
+    "N29f-1: a pending reply survives new heads that keep the text",
+    "discards replies after local or remote document changes",
+    "cancels work superseded by a document change",
+    "discards a main reply when an imported open document changes",
+]
+bad = [f"{t}: {tests.get(t, 'absent')}" for t in need if tests.get(t) != "passed"]
+bad += [f"{t}: {s}" for t, s in tests.items() if s != "passed" and t not in need]
+if "automerge-getHeads" in pathlib.Path("frontend/src/App.svelte").read_text():
+    bad.append("App.svelte still reads heads for the language service")
+client = pathlib.Path("frontend/src/language/client.ts").read_text()
+for name in ("open", "change"):
+    if not re.search(rf"^  {name}\(file: string, text: string\) \{{$", client, re.M):
+        bad.append(f"client.ts: {name} does not take exactly (file: string, text: string)")
+if bad or sys.argv[1] != "0":
+    sys.exit(f"N29f unit (exit {sys.argv[1]}): {bad}")
+print(f"N29f unit: {len(tests)} tests passed")
+PY'''
+
+[[criteria]]
+# In place, restored and checked by SHA-256: a change with equal text counts again as a change (version bumped,
+# pending replies cancelled), as heads did before; N29f-1 must fail.
+id = "mutant"
+command = '''set -u
+mkdir -p .task/n29f
+rm -f .task/n29f/mutant.json
+timeout -k 10 140 python3 -I - <<'PY'
+import hashlib, json, signal, subprocess, sys
+from pathlib import Path
+# A timeout's SIGTERM must still run the restore below.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit("N29f mutant: terminated"))
+f = Path("frontend/src/language/client.ts")
+anchor = "if (doc.text === text) return;"
+replacement = "if (doc.text === text && doc.version < 0) return;"
+text = f.read_text()
+digest = hashlib.sha256(text.encode()).hexdigest()
+if text.count(anchor) != 1:
+    sys.exit(f"N29f mutant: anchor found {text.count(anchor)} times")
+try:
+    f.write_text(text.replace(anchor, replacement))
+    with open(".task/n29f/mutant.log", "w") as log:
+        rc = subprocess.run(["../scripts/heavy.sh", "--timeout", "-k", "10", "100", "pnpm",
+                             "--config.verifyDepsBeforeRun=false", "exec", "vitest", "run", "--configLoader", "runner",
+                             "src/language/client.test.ts", "-t", "N29f-1", "--reporter=json",
+                             "--outputFile=../.task/n29f/mutant.json"],
+                            cwd="frontend", stdout=log, stderr=subprocess.STDOUT).returncode
+finally:
+    f.write_text(text)
+if hashlib.sha256(f.read_text().encode()).hexdigest() != digest:
+    sys.exit("N29f mutant: client.ts was not restored")
+r = Path(".task/n29f/mutant.json")
+status = {a["title"]: a["status"] for t in json.loads(r.read_text())["testResults"]
+          for a in t["assertionResults"]} if r.exists() else {}
+if status.get("N29f-1: a pending reply survives new heads that keep the text") != "failed":
+    sys.exit(f"N29f mutant not killed (exit {rc}): {status}")
+print("N29f mutant killed by N29f-1")
+PY'''
+
+[[criteria]]
+# Non-regression, not proof of the CI case: 30 WebKit runs of N29 in the pinned CI image, no retries, all pass.
+id = "e2e"
+command = '''set -u
+mkdir -p .task/n29f
+rc=0
+timeout -k 10 600 env -u INKWELL_E2E_SHARD -u FORCE_COLOR NO_COLOR=1 mise run e2e:webkit -- e2e/problems.spec.ts -g N29 --repeat-each 30 --retries 0 --workers 1 --reporter=list > .task/n29f/e2e.log 2>&1 || rc=$?
+grep -qE '\b30 passed' .task/n29f/e2e.log && ! grep -qE '\b[0-9]+ (failed|flaky)' .task/n29f/e2e.log && [ "$rc" = 0 ] ||
+  { echo "N29f e2e: exit $rc"; tail -n 20 .task/n29f/e2e.log; exit 1; }
+echo "N29f e2e: 30 passed"'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 120 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 10 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+p = Path("gates/N29f/SIMPLIFY.md")
+s = p.read_text() if p.exists() else ""
+miss = [h for h in ("Reviewer:", "## Applied", "## Set aside", "## Verified") if h not in s]
+sys.exit(f"N29f simplify-report: {p} missing {miss}" if miss else 0)
+PY'''
