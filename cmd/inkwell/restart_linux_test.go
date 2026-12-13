@@ -210,11 +210,12 @@ func barrierChild() int {
 		c := &lspConn{ctx: ctx, cancel: cancel, in: make(chan []byte, 1), out: make(chan []byte, 1)}
 		go s.language.Serve(c)
 		c.in <- []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}`)
+		// No clock of its own: start-up is CPU work, and only the parent's deadline, a hang guard, bounds it (PC1f).
 		select {
 		case b := <-c.out:
 			fmt.Printf("language service answered %d bytes\n", len(b))
-		case <-time.After(30 * time.Second):
-			fmt.Println("language service did not answer")
+		case <-ctx.Done(): // the service closed its stream without answering
+			fmt.Println("language service ended without answering")
 		}
 		kids, sockets, fds, _ := census(false)
 		pids, _ := sidecar.Children()
@@ -252,6 +253,15 @@ func barrierChild() int {
 	return startup(nil, d)
 }
 
+// childContext bounds a child launch by the test binary's own deadline (go test -timeout), less time to report,
+// as Go's internal/testenv.CommandContext does: a hang guard, never a speed limit on start-up work (PC1f).
+func childContext(t *testing.T) (context.Context, context.CancelFunc) {
+	if d, ok := t.Deadline(); ok {
+		return context.WithDeadline(t.Context(), d.Add(-10*time.Second))
+	}
+	return context.WithCancel(t.Context())
+}
+
 var censusRE = regexp.MustCompile(`(?m)^(before|after): children (\d+) sockets (\d+) descriptors (\d+)`)
 
 var (
@@ -266,7 +276,7 @@ var (
 // the standard three (rule N-14).
 func TestRestartBarrier(t *testing.T) {
 	home, docs := t.TempDir(), t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := childContext(t)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^$") // #nosec G204 -- the test binary itself
 	cmd.Env = cleanEnv(childEnv+"=barrier", "INKWELL_HOME="+home, "INKWELL_DOCS="+docs, "INKWELL_RENDEZVOUS=off")
@@ -391,7 +401,7 @@ func TestFirstLaunchJoinRestarts(t *testing.T) {
 	}
 
 	home, docs := t.TempDir(), t.TempDir() // a new profile and an empty documents folder
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := childContext(t)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^$") // #nosec G204 -- the test binary itself
 	cmd.Env = cleanEnv(childEnv+"=firstjoin", "INKWELL_HOME="+home, "INKWELL_DOCS="+docs, "INKWELL_RENDEZVOUS=off", "INKWELL_CHILD_TICKET="+inv.Text)
