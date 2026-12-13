@@ -91,6 +91,20 @@ fall back to the cheapest Claude tier. Never secrets, security, design or code r
   models. The second family since Codex is gone (2026-11-24); when its quota is out, OpenRouter (method v2).
 - Gemini CLI reads `GEMINI.md`, which imports `AGENTS.md`.
 
+## Grok (Grok Build CLI, since 2026-12-13)
+
+- Installed by xAI's script (`https://x.ai/cli/install.sh`, no checksum, no sudo) to `~/.grok/bin/grok`; it
+  updates itself (`[cli] auto_update` in `~/.grok/config.toml`). Signed in with `grok login --device-code` on the
+  owner's grok.com subscription (SuperGrok or X Premium+); `grok models` lists what the plan allows (grok-4.7 on
+  2026-12-13), `grok usage` its limit.
+- Orca: `orchestration worker-start --agent grok --model grok-4.7 --effort <level>`. Headless:
+  `grok -p "<prompt>" --no-memory --disable-web-search` (or `--prompt-file`).
+- Grok reads Claude Code's hooks (`~/.claude/settings.json`, the project's `.claude/settings.json`) and maps their
+  matchers (`Bash` → `run_terminal_command`), but the project's hooks run only in a folder it trusts: `grok --trust`
+  once per checkout, which `scripts/worktree-prepare.sh` does. Each git worktree is a separate workspace for that
+  trust. Checked on 2026-12-13: `heavy-guard.sh` denied an uncapped `go test` run by Grok.
+- A third model family for reviews beside Gemini, on subscription quota (« Routage des modèles »).
+
 ## Orca (agent dashboard, trial since 2026-12-06)
 
 Orca (`orca` CLI, `orca agent installed`) launches Claude, Codex, Antigravity (`agy`) and opencode in its own

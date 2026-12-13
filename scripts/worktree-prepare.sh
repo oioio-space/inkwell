@@ -13,6 +13,9 @@ main=${2:-}
 [[ $# -eq 2 && -d $path && -d $main ]] || { echo "usage: $0 <checkout> <main-tree>" >&2; exit 2; }
 
 mise trust --quiet "$path/mise.toml"
+# Grok runs the project's Claude hooks only in a folder it trusts (docs/executors.md « Grok »).
+! command -v grok >/dev/null || (cd "$path" && grok --trust -p "Reply: ok" --no-memory --disable-web-search >/dev/null 2>&1) ||
+  echo "worktree-prepare: grok could not trust $path: its workers would skip the project hooks" >&2
 
 secrets=$main/mise.local.toml
 link=$path/mise.local.toml

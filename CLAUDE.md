@@ -284,7 +284,7 @@ frontend, couverture, bout en bout, netsim, mutation gremlins et Stryker) passe 
 **Règle :** pour chaque tâche (agent, sous-tâche, skill, revue, audit), le modèle le moins cher et l'effort le plus bas
 qui gardent la qualité, choisis explicitement à chaque lancement (`model:` + `effort:`) ; chaque agent de
 `.claude/agents/` fixe son niveau dans son en-tête. Ordre de coût (2026-12-07) : d'abord ce qui ne coûte rien de plus,
-gratuit (OpenRouter `:free`, Gemini par clé, Groq) puis quota d'abonnement déjà payé (Codex, Gemini `agy`), en
+gratuit (OpenRouter `:free`, Gemini par clé, Groq) puis quota d'abonnement déjà payé (Codex, Grok, Gemini `agy`), en
 worker Orca ; Claude ensuite, Opus réservé à l'orchestration, à la sécurité et aux relectures qui font foi ; OpenRouter
 payant en dernier. Qualité constante : un modèle moins cher qui échoue à la porte ou à la relecture rend la tâche au
 niveau au-dessus, jamais un critère assoupli.
@@ -292,7 +292,7 @@ niveau au-dessus, jamais un critère assoupli.
 | Tâche | Exécutant | Modèle / effort |
 |-------|-----------|-----------------|
 | Brouillons (message de commit, traduction i18n), tri de longs journaux | `scripts/llm.sh` (Groq → Cloudflare Workers AI → OpenRouter gratuit → OpenRouter payant ZDR ; traduction et rédaction : OpenRouter payant seul, ADR 0013 ; quotas : `mise run quotas`) ; texte mécanique seulement, jamais secret, sécurité, conception ni revue de code ; sortie 3 → Haiku | open-weight hébergé |
-| Revue adverse avant commit, de spécification ou de porte avant le gel, relecture d'une spec de sécurité ou d'une ADR, débat de conception, second avis | worker Orca Codex (quota d'abonnement) ; quota épuisé : Gemini `agy -p … --output-format text` ; quota épuisé : `scripts/review-or.py` (appel unique sur un dossier préparé, bloc complet ou décision qui le touche seulement) ; jamais Opus seul pour un bloc complet | Gemini gratuit (une revue par diff final) ; OpenRouter ≤ 0,50 $ par point, un seul appel ciblé, seulement si nécessaire |
+| Revue adverse avant commit, de spécification ou de porte avant le gel, relecture d'une spec de sécurité ou d'une ADR, débat de conception, second avis | worker Orca Codex (quota d'abonnement) ; quota épuisé : worker Orca Grok (`--agent grok`, abonnement, 2026-12-13) ou Gemini `agy -p … --output-format text` ; quota épuisé : `scripts/review-or.py` (appel unique sur un dossier préparé, bloc complet ou décision qui le touche seulement) ; jamais Opus seul pour un bloc complet | Gemini gratuit (une revue par diff final) ; OpenRouter ≤ 0,50 $ par point, un seul appel ciblé, seulement si nécessaire |
 | Implémentation guidée par une porte, sans crédit | worker Orca opencode (défaut gratuit, liste mesurée dans `scripts/opencode-free.sh`) ou `mise x -- bash scripts/opencode-free.sh -m <modèle> < consigne.md` | gratuit ; jamais de sécurité ; ne commite jamais |
 | Implémentation difficile, diagnostic, catalogue de mutants | worker Orca Codex (`--model gpt-6-luna`, effort `medium`, `high` seulement pour un raisonnement de correction) | quota d'abonnement ; relu par Opus ; ne commite jamais |
 | Vérifications (lint, tests, ci, scans), format trivial | `quality-runner` | Haiku / low |
@@ -312,7 +312,7 @@ avant et après (`openrouter.ai/api/v1/credits`).
 **Sonnet ne fait pas foi (règle de l'utilisatrice, 2026-11-03) :** tout code écrit par Sonnet est relu par Opus avant
 fusion ; une revue qui compte pour une fusion ou une porte est faite par Opus (ou une autre famille forte), jamais par
 Sonnet seul ; Sonnet et Haiku restent à l'exécution mécanique (vérifications, format, recherche). Exécutants hors
-Claude Code (OpenRouter, opencode, Gemini) : lancement, prérequis hors dépôt et pièges dans `docs/executors.md`.
+Claude Code (OpenRouter, opencode, Gemini, Grok) : lancement, prérequis hors dépôt et pièges dans `docs/executors.md`.
 
 **Boucle principale (Opus) :**
 - elle orchestre ; débogage, lecture de journaux et gros conflits vont à un agent Sonnet ou Haiku ;
