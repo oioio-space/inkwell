@@ -35,6 +35,28 @@ export interface Observed {
 const sameHeads = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
+/**
+ * `A.hasHeads` per document snapshot and heard heads (SI2). It costs up to 285 ms on a 1 MiB document
+ * loaded from its bytes, on every call; a snapshot never changes (a change makes a new object), so a
+ * kept answer never goes stale and leaves with its snapshot.
+ */
+const holdsHeard = new WeakMap<A.Doc<unknown>, Map<string, boolean>>();
+
+function holds(mine: A.Doc<unknown>, theirs: readonly string[]): boolean {
+  const key = [...theirs].sort().join(",");
+  let byHeads = holdsHeard.get(mine);
+  if (!byHeads) {
+    byHeads = new Map();
+    holdsHeard.set(mine, byHeads);
+  }
+  let held = byHeads.get(key);
+  if (held === undefined) {
+    held = A.hasHeads(mine, [...theirs]);
+    byHeads.set(key, held);
+  }
+  return held;
+}
+
 /** The state of one peer: the first that holds of offline, checking, behind, sending. */
 export function peerSyncState(o: Observed): PeerSyncState {
   if (!o.announced) return "offline";
@@ -42,9 +64,11 @@ export function peerSyncState(o: Observed): PeerSyncState {
   if (docs.length === 0 || docs.some((d) => d.mine === undefined || d.theirs === null))
     return "checking";
   const known = docs as { mine: A.Doc<unknown>; theirs: readonly string[] }[];
-  if (known.some((d) => !A.hasHeads(d.mine, [...d.theirs]))) return "behind";
-  if (known.some((d) => !sameHeads(A.getHeads(d.mine), d.theirs))) return "sending";
-  return "synced";
+  // Equal heads settle a document first (SI2): a snapshot holds its own heads, so such a document is
+  // neither behind nor sending, and only the documents that differ pay for `hasHeads`.
+  const differ = known.filter((d) => !sameHeads(A.getHeads(d.mine), d.theirs));
+  if (differ.some((d) => !holds(d.mine, d.theirs))) return "behind";
+  return differ.length > 0 ? "sending" : "synced";
 }
 
 /** The worst state among the connected peers (behind > sending > checking); never synced with none. */

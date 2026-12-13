@@ -78,7 +78,8 @@ describe("SI2 sync indicator cost", () => {
     let got: PeerSyncState | undefined;
     expect(elapsed(() => (got = peerSyncState(o)))).toBeLessThan(100);
     expect(got).toBe("synced");
-  });
+    // Building 1000 documents by load takes about 10 s; only the call above is measured.
+  }, 60_000);
 
   it("SI2-5 one peerSyncState over three synced loaded documents of 1 MiB stays under 50 ms", () => {
     // The CI shard 4 starvation (run 49095150274): three 1 MiB files shared by FM1a's discovery.

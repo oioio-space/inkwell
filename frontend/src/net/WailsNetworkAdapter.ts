@@ -138,7 +138,8 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   scopeChanged(): void {
     this.#admission.clearQueues();
     this.#settle();
-    this.#heard.clear();
+    // Each restart forgets what was heard from its peer (#gone); heads are only ever heard from an
+    // announced peer, so nothing heard survives the new epoch.
     for (const peer of [...this.#announced]) this.#restart(peer);
     this.#notifySync();
   }

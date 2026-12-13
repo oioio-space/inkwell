@@ -54,3 +54,29 @@ Minor advisory taken into the code: the cache key joins the sorted heard heads.
 Added from new evidence (CI run 49095150274, shard 4 starvation; probe in plan §1): SI2-5 (three loaded 1 MiB
 documents) and test documents loaded from bytes. Both only add cases to the gate the reviewer accepted; no criterion
 was removed or relaxed.
+
+## Code review after the smoke — Verdict: accept
+
+Gemini (gemini-3.8-flash), 2026-12-13, on the code diff after SI2-E2E-1 passed (19 s):
+
+### 1. Correctness of `peerSyncState` and cache safety
+- **Verdict equivalence:** For every input `d`, if `sameHeads(A.getHeads(d.mine), d.theirs)` is true, $d.\text{theirs}$ contains identical heads to `getHeads(d.mine)`. Because an Automerge document unconditionally holds its own current heads, `A.hasHeads(d.mine, d.theirs)` is mathematically guaranteed true. Therefore, filtering out documents where `sameHeads` is true before the behind check (`!holds(...)`) can never change the verdict:
+  - If any document in `differ` lacks heard heads, it returns `"behind"`, identical to SI1.
+  - If none lack heard heads, `differ.length > 0` is identical to `known.some(!sameHeads)`, returning `"sending"`, or `"synced"` if empty.
+- **Snapshot immutability and identity:** `@automerge/automerge` documents are immutable CRDT snapshots. Any change (local edit, sync integration, or incremental load) instantiates a new `Doc` reference. The history graph of a given `Doc` instance cannot be mutated in place, making `A.hasHeads(mine, theirs)` strictly referentially transparent over the lifetime of `mine`.
+- **Heads arrays:** `holds` creates a shallow copy `[...theirs].sort()` before joining with `","`. It never mutates caller arrays in place. String keys are primitive and immutable; mutation of `theirs` by the caller between calls produces a distinct cache key on the next call. Duplicate heads or reordered heads map deterministically to the correct canonical key without alias hazards.
+
+### 2. Removal of `#heard.clear()` in `scopeChanged`
+- **Invariant:** `#heard.keys() ⊆ #announced`.
+  - Additions to `#heard` only occur in `#hear` and `#shared`, both of which guard with `!this.#announced.has(senderId / peer)`.
+  - Removals from `#announced` across all paths (`#restart`, `#gone`, `drain`, disconnect) unconditionally invoke `#gone(peerId)`, which executes `this.#heard.delete(peerId)`.
+- **Exhaustive clearance:** `scopeChanged()` iterates `[...this.#announced]` and invokes `#restart(peer)`, which invokes `#gone(peer)` for every announced peer. Since no peer outside `#announced` can exist in `#heard`, `#heard` is guaranteed empty at the end of the loop. Removing `#heard.clear()` is fully safe.
+
+### 3. Mutant re-anchoring
+- **`M-IgnoreRemote`:** Anchor moved to `differ.some((d) => !holds(d.mine, d.theirs))`. Omits the missing-heads check; exact semantic match.
+- **`M-SentIsAcked`:** Replaced `differ.length > 0 ? "sending" : "synced"` with `differ.some(...) ? "sending" : "synced"`. Because the preceding `if (differ.some(...))` already returned `"behind"` if true, the mutant condition is guaranteed false, forcing `"synced"` and preventing `"sending"` from ever returning. Exact semantic match to SI1.
+- **`M-QueueOnly`:** Re-anchored to the ternary return branch; sending verdict depends purely on `o.pendingMsgs > 0`. Exact semantic match.
+- **`SI1-ScopeKept`:** Properly marked `retired` with documented justification; SI1-A continues to verify that the restart loop clears heard heads.
+
+### 4. No weakening
+- All performance budgets (SI2-1 $\le 50\text{ ms}$, SI2-3 $\le 50\text{ ms}$, SI2-4 $\le 100\text{ ms}$, SI2-5 $\le 50\text{ ms}$) remain intact. The 60 s timeout added to SI2-4 applies only to Vitest harness execution while generating 1,000 documents via load; the timed assertion on `peerSyncState` remains bounded at 100 ms.

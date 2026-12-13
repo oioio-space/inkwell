@@ -1286,7 +1286,7 @@ clause = "W33 sync indicator follows SyncIndicator.tla"
 why = "the peer's heads are ignored: a change it reports that I lack is never « behind »"
 [[mutant.edit]]
 file = "frontend/src/net/syncIndicator.ts"
-before = "  if (known.some((d) => !A.hasHeads(d.mine, [...d.theirs]))) return \"behind\";\n"
+before = "  if (differ.some((d) => !holds(d.mine, d.theirs))) return \"behind\";\n"
 after = ""
 
 [[mutant]]
@@ -1298,8 +1298,8 @@ clause = "W33 sync indicator follows SyncIndicator.tla"
 why = "having sent counts as acknowledged: only what the peer reports I lack is checked"
 [[mutant.edit]]
 file = "frontend/src/net/syncIndicator.ts"
-before = "if (known.some((d) => !sameHeads(A.getHeads(d.mine), d.theirs))) return \"sending\";"
-after = "if (known.some((d) => !A.hasHeads(d.mine, [...d.theirs]))) return \"sending\";"
+before = "  return differ.length > 0 ? \"sending\" : \"synced\";"
+after = "  return differ.some((d) => !holds(d.mine, d.theirs)) ? \"sending\" : \"synced\";"
 
 [[mutant]]
 id = "M-QueueOnly"
@@ -1310,8 +1310,8 @@ clause = "W33 sync indicator follows SyncIndicator.tla"
 why = "sending is decided by the bridge queue (pendingMsgs = 0 means synced)"
 [[mutant.edit]]
 file = "frontend/src/net/syncIndicator.ts"
-before = "if (known.some((d) => !sameHeads(A.getHeads(d.mine), d.theirs))) return \"sending\";"
-after = "if (o.pendingMsgs > 0) return \"sending\";"
+before = "  return differ.length > 0 ? \"sending\" : \"synced\";"
+after = "  return o.pendingMsgs > 0 ? \"sending\" : \"synced\";"
 
 [[mutant]]
 id = "M-EveryVacuous"
@@ -1368,6 +1368,7 @@ kind = "vitest"
 test = "frontend/src/net/syncIndicator.test.ts"
 clause = "SI1-A a scope change clears the heard heads"
 why = "a scope change keeps the heads heard in the old scope"
+retired = "SI2 (2026-12-13): equivalent since NI2br (4ff839b), which made scopeChanged restart every announced peer; #restart calls #gone, which deletes that peer's heard heads, and heads are only heard from announced peers (#hear, #shared), so the separate #heard.clear() was dead and is removed. SI1-A's test still proves the rule: removing the restart loop leaves heard heads and turns it red."
 [[mutant.edit]]
 file = "frontend/src/net/WailsNetworkAdapter.ts"
 before = "    this.#heard.clear();\n"
@@ -6408,3 +6409,42 @@ why = "a refused arrive is not kept: there is nothing to retry"
 file = "frontend/src/net/admission.ts"
 before = '''p.pending = hs;'''
 after = '''void hs;'''
+
+[[mutant]]
+id = "SI2-NoShortcut"
+block = "SI2"
+kind = "vitest"
+test = "frontend/src/net/syncIndicator.cost.test.ts"
+name = "SI2-1 one peerSyncState over 250 synced documents of 14 KB stays under 50 ms"
+clause = "SI2-1"
+why = "every document pays for hasHeads, even those whose heads equal the peer's"
+[[mutant.edit]]
+file = "frontend/src/net/syncIndicator.ts"
+before = "  if (differ.some((d) => !holds(d.mine, d.theirs))) return \"behind\";\n"
+after = "  if (known.some((d) => !holds(d.mine, d.theirs))) return \"behind\";\n"
+
+[[mutant]]
+id = "SI2-NoCache"
+block = "SI2"
+kind = "vitest"
+test = "frontend/src/net/syncIndicator.cost.test.ts"
+name = "SI2-3 a second refresh over 250 unchanged documents ahead of the peer stays under 50 ms"
+clause = "SI2-3"
+why = "the hasHeads answer for an unchanged snapshot is recomputed on every refresh"
+[[mutant.edit]]
+file = "frontend/src/net/syncIndicator.ts"
+before = "  let held = byHeads.get(key);\n"
+after = "  let held: boolean | undefined;\n"
+
+[[mutant]]
+id = "SI2-CacheIgnoresTheirs"
+block = "SI2"
+kind = "vitest"
+test = "frontend/src/net/syncIndicator.cost.test.ts"
+name = "SI2-2 peerSyncState gives the verdict of the SI1 rule on random documents and heard heads"
+clause = "SI2-2"
+why = "a kept hasHeads answer for one heard heads answers for another"
+[[mutant.edit]]
+file = "frontend/src/net/syncIndicator.ts"
+before = "  const key = [...theirs].sort().join(\",\");\n"
+after = "  const key = \"\";\n"
