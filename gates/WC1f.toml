@@ -1,0 +1,114 @@
+# Frozen acceptance for WC1f (plan docs/plans/2026-12-13-wc1f-cut-stored-oracle.md), written before the fix.
+# Standard tier: a test harness, a test probe and a walk script; no product code.
+# Defect (proven 2026-12-13, plan §2): the GTK walk's Force cases expect the typed cut back whenever `cut-stored` was
+#   recorded, and `nativeStoreFault.Save` records it for any chunk saved after arming, among them a re-save of the
+#   seeded state (346-byte snapshot of the main document without « x »). On OP1r's tree HungRendererForce is red 5/5.
+# Fix (plan §3): after the forced exit the walk loads the main document's stored chunks with Automerge in node
+#   (frontend/scripts/wc1-stored-text.mjs) and expects the reopened text to be exactly that text, itself either the
+#   seeded text or the seeded text plus the cut.
+# Red before the fix, on OP1r's tree (7932871): `native` fails (HungRendererForce, « recovered "Committed prefix",
+#   expected "Committed prefixx" »), `mutant` finds no anchor, `simplify-report` finds no report.
+# Measured (2026-12-13, this machine): one walk ~80 s after e2e:build ~20 s; lint ~10 s; pregate ~20 s;
+#   fe:check 307 s.
+# Caps (rule G-1): lint 120 + pregate 90 + fe 700 + native 3 x 300 + mutant 300 + inventory 120 + report 10
+#   = 2240 s <= 2400 s.
+raw_results = ["gates/WC1f/*"]
+max_minutes = 40
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 120 mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Biome, svelte-check and Vitest (the probe and the loader are frontend code).
+id = "fe"
+command = '''timeout -k 10 700 mise run fe:check'''
+
+[[criteria]]
+# Three GTK walks: every native case passes, and each Force case says which stored text it judged by.
+id = "native"
+command = '''set -u
+for i in 1 2 3; do
+  out="$(realpath -m .task/wc1f/walk-$i)"
+  rm -rf "$out" && mkdir -p "$out"
+  ./scripts/heavy.sh --timeout -k 10 300 bash scripts/wc1-webkit.sh --native-only "$out" > "$out/walk.log" 2>&1
+  python3 -I - "$out" <<'PY' || exit 1
+import json, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+result, logs = {}, {}
+for line in (out / "native.jsonl").read_text().splitlines():
+    e = json.loads(line)
+    t = e.get("Test")
+    if t and e.get("Action") in ("pass", "fail"):
+        result[t] = e["Action"]
+    if t and e.get("Action") == "output":
+        logs[t] = logs.get(t, "") + e["Output"]
+force = [f"TestWC1NativeRecovery/{c}" for c in
+         ("HungStoreForce", "HungRendererForce", "CrashedRendererForce", "StoppedRendererForce")]
+bad = sorted(t for t, a in result.items() if a != "pass")
+if not any(t.startswith("TestWC1NativeClose/") for t in result) or "TestWC1NativeRecovery" not in result:
+    bad.append("the walk did not run both TestWC1NativeClose and TestWC1NativeRecovery")
+bad += [f"{t}: no « the store holds » log" for t in force if "the store holds " not in logs.get(t, "")]
+if bad:
+    sys.exit(f"WC1f native {out.name}: {bad}")
+print(f"WC1f native {out.name}: {len(result)} passed; " +
+      "; ".join(l.strip() for t in force for l in logs[t].splitlines() if "the store holds " in l))
+PY
+done'''
+
+[[criteria]]
+# The walk expects the typed cut whatever the store holds (the old oracle's outcome, without its event): a Force case
+# whose store lacks the cut must turn red. Mutated in place, restored byte for byte whatever happens.
+id = "mutant"
+command = '''set -u
+out="$(realpath -m .task/wc1f/mutant)"
+rm -rf "$out" && mkdir -p "$out"
+python3 -I - "$out" <<'PY'
+import hashlib, json, subprocess, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+f = Path("cmd/inkwell/wc1_native_test.go")
+anchor, replacement = "want = storedText(t, root, base.Doc)", "_ = base.Doc"
+text = f.read_text()
+digest = hashlib.sha256(text.encode()).hexdigest()
+if text.count(anchor) != 1:
+    sys.exit(f"WC1f mutant: anchor found {text.count(anchor)} times")
+try:
+    f.write_text(text.replace(anchor, replacement))
+    with open(out / "walk.log", "w") as log:
+        subprocess.run(["./scripts/heavy.sh", "--timeout", "-k", "10", "300", "bash", "scripts/wc1-webkit.sh",
+                        "--native-only", str(out)], stdout=log, stderr=subprocess.STDOUT)
+finally:
+    f.write_text(text)
+if hashlib.sha256(f.read_text().encode()).hexdigest() != digest:
+    sys.exit("WC1f mutant: the test file was not restored")
+killed = set()
+for line in (out / "native.jsonl").read_text().splitlines() if (out / "native.jsonl").exists() else []:
+    e = json.loads(line)
+    t = e.get("Test") or ""
+    if t.startswith("TestWC1NativeRecovery/") and t.endswith("Force") and "recovered " in (e.get("Output") or ""):
+        killed.add(t)
+if not killed:
+    sys.exit("WC1f mutant survived: no Force case recovered other than the typed cut")
+print(f"WC1f mutant killed by {sorted(killed)}")
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 120 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 10 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+p = Path("gates/WC1f/SIMPLIFY.md")
+s = p.read_text() if p.exists() else ""
+miss = [h for h in ("Reviewer:", "## Applied", "## Set aside", "## Verified") if h not in s]
+sys.exit(f"WC1f simplify-report: {p} missing {miss}" if miss else 0)
+PY'''
