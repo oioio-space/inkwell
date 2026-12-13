@@ -388,8 +388,16 @@ describe("E2E3j another person's claim does not split a session", () => {
             let message: string | null = null;
             if (x.who === "alice") {
               message = claimMsg("Alice");
-              if (cur === "plain") time += x.fast ? 30 * MIN_MS : 0;
-              else {
+              if (cur === "plain") {
+                time += x.fast ? 30 * MIN_MS : 0;
+                // Carried: its own clock is not believed (CS-5), so a dependent may take only the time
+                // of its dependencies, as `sessionsOf` does; its own time here would let a later
+                // uncarried claim bring a time the stripped history does not have (seed 709375637).
+                honest = Math.max(
+                  0,
+                  ...depsOf(i, x.picks).map((d) => honestTimes[Number(d.slice(1))] as number),
+                );
+              } else {
                 // Not carried: its clock is believed as before, so it must not look backward: it takes
                 // the time of its latest dependency (0 if none, as `sessionsOf` reads a missing one: a
                 // later BASE would make its dependents look backward, which the stripped history cannot).

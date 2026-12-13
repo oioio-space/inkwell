@@ -67,3 +67,17 @@ already has its document, and on readiness otherwise.
 - A node of G already orphaned (its document held nowhere) keeps every join at « Vérification… », and `#resume`
   attests such a claim without checking the document. → **SI2** (the indicator's state for a document no connected
   person holds).
+
+## 5. A third red found by the gate: E2E3j-P1's generator (2026-12-13)
+
+The gate's `fe-check` failed once on `src/history/log.test.ts` E2E3j-P1 (fast-check seed 709375637; the history code
+is identical on `main`, so the defect predates FM1a2 and can turn any run red at random). Replayed deterministically
+from the seed. Cause, in the test's generator: a carried claim (CS-5: its own clock is not believed, `sessionsOf`
+gives it the time of its dependencies) kept its own time as the « honest » time a later uncarried claim may take. In
+the counterexample, Alice's carried claim h1 (9 min after Bob's h0) is believed at h0's time by `sessionsOf`, but the
+generator let her later uncarried claim h3 (depending on h1) take 9 min: h3 then brought a time the stripped history
+does not have, and Bob's next edit, 2 min behind it, became « skewed » only with the claims present. The code follows
+CS-5; the oracle did not. Fix: the generator's honest time of a carried claim is the latest honest time of its
+dependencies, as CS-5 says. No case inside the property's statement is lost: the seed passes, five fresh runs pass,
+and the mutants P1 must kill (M1, M2, M7 of `frontend/src/history/claim-session.mutants.toml`) still turn it red.
+

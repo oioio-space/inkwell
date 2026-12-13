@@ -9,6 +9,10 @@ mutants.
   `OPEN_STEPS`, which own every other `ex0:*` mark: one place for the marks, and a pure function a unit test reaches
   without the workspace (FM1a2-T2), instead of a second `onReady` branch in `#show`.
 
+- E2E3j-P1's generator (plan §5): the carried claim's honest time comes from its dependencies, written with the
+  same `depsOf`/`honestTimes` expression as the uncarried branch below it rather than a new helper (two uses, three
+  lines each, in one test).
+
 ## Set aside
 
 - Flushing only the live claims (Gemini round 2, finding 4): a claim whose node G already removed is flushed and then
@@ -24,3 +28,4 @@ mutants.
 - Altitude: the order « document durable, then node » is enforced at the one publication path (`#publishFile`, both a
   first edit's and a discovery's), not in the indicator that showed the symptom.
 - Mutation: FM1a2-NoFlush and FM1a2-NoReadyMark caught (`mise run netsim:mutants -- FM1a2`).
+- E2E3j-P1 after the generator fix: mutants M1, M2, M7 replayed against the new test, each turns E2E3j-P1 red.
