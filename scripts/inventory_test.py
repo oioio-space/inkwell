@@ -170,6 +170,13 @@ class SkipsTest(Base):
         self.assertEqual(self.check("x_test.go", 'func TestA(t *testing.T) {\n\tif raceEnabled {\n'
                                                  '\t\tt.Skip("the race detector leaves no room under the bound")\n\t}\n}\n'), [])
 
+    def test_opt_in_measure_skip_is_allowed(self):
+        # A measure run on demand, like INKWELL_PERF (FM1a: FM1A_BENCH, declared in .env.reference).
+        self.assertEqual(self.check("x_test.go", 'func TestA(t *testing.T) {\n\tif os.Getenv("FM1A_BENCH") != "1" {\n'
+                                                 '\t\tt.Skip("FM1A_BENCH=1 measures the inotify cost")\n\t}\n}\n'), [])
+        self.assertEqual(len(self.check("x_test.go", 'func T(t *testing.T) {\n\tif run_BENCHMARK {\n'
+                                                     '\t\tt.Skip("flaky")\n\t}\n}\n')), 1)
+
     def test_unknown_conditional_skip_is_reported(self):
         self.assertEqual(len(self.check("x_test.go", 'func T(t *testing.T) {\n\tif x {\n\t\tt.Skip("flaky")\n\t}\n}\n')), 1)
 

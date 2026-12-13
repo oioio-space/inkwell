@@ -46,3 +46,11 @@ Filed (→ FM1b, discovery at scale and coherence; each perf change proven with 
 
 - The native walk's SHEET-MU-01b (a guest in Ctrl+S mode) never saw the host's shared `sheet.csv`: in manual mode the follower wrote nothing at start, so a file that exists only as a peer's document never reached the disk nor Go's listing. Root fix (docs/autonomous-decisions.md, 2026-12-13): `startProjection` writes once at start when the sink has no copy (`absent`); `FileDocs.#follow` reads the disk copy first and passes `known` or `absent`, and a read that fails is neither (FM1a-P1, FM1a-P2, FM1a-T5c, FM1a-T5d; T5c and T5d red before).
 - Incident: the diagnosing agent's `git checkout --` erased tree.go and project.go edits; replayed from the implementer's transcript and proven byte-identical with the gate's candidate digest before any further change.
+
+## Inventory fix found by the pregate after the rebase on main
+
+`mise run inventory` reported the FM1A_BENCH skip of `internal/project/watch_measure_test.go` as a skip with no
+environment reason. An opt-in measure is an environment reason of the same kind as INKWELL_PERF, so `ENV_SKIP` in
+`scripts/inventory.py` gains one narrow alternative, `_BENCH\b` (a variable declared in `.env.reference`, which
+`lint:env` checks); `test_opt_in_measure_skip_is_allowed` proves that it passes and that a `_BENCHMARK` condition is
+still reported. Reviewed inline (three-line tooling diff, no product code).

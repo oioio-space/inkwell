@@ -63,7 +63,7 @@ SKIP_RE = re.compile(r"\b(?:test|it|describe)\.(fixme|skip)\b|\bt\.Skip(?:f|Now)
 TODO_RE = re.compile(r"TODO|FIXME|XXX|not merged|not yet|\bneeds? (?:B\d|wave|ADR)|known defect|blocked", re.I)
 ENV_SKIP = re.compile(
     r"mDNS|multicast|\broot\b|Getuid|symlink|symbolic link|hard link|link count|Windows|GOOS|platform|this OS"
-    r"|Linux-only|kernel|Unix modes|socket|taken meanwhile|AppArmor|namespace|testing\.Short|INKWELL_PERF"
+    r"|Linux-only|kernel|Unix modes|socket|taken meanwhile|AppArmor|namespace|testing\.Short|INKWELL_PERF|_BENCH\b"
     r"|process\.env|browserName|skipIf|covered by Fuzz|privilege|parent-death|refuses removals|/proc\b"
     r"|unavailable on this machine|refused on this machine|not delegated|block device|io controller|race detector", re.I)
 TEST_FILE = re.compile(r"(?:_test\.go|\.(?:spec|test)\.[cm]?[jt]sx?)$")

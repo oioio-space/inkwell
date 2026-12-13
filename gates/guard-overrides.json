@@ -3799,6 +3799,16 @@
       "id": "a5204733e16bf3394dd0cd1621670c6406621abe10cfde113762cd876b822792",
       "reason": "scripts/gate_nested_test.py (FM1a): adds test_gate_tests_clear_inherited_env, which requires every *_test.py calling gate.run() to clear the inherited INKWELL_ variables (it fails on the previous gate_pkgs_rule_test.py); a new check, nothing removed",
       "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "8dc912dde46a3b23c1705e8a27d980a6741b7416f08fbd9887947828228445cf",
+      "reason": "scripts/inventory.py (FM1a): ENV_SKIP accepts an opt-in measure variable named *_BENCH (FM1A_BENCH, declared in .env.reference), as it already accepts INKWELL_PERF; one alternative added to the environment reasons, no check removed",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "0b0b1823ce659f1dffe2e56eaf33717109e1ec88da47cdd48dd27236b02413c0",
+      "reason": "scripts/inventory_test.py (FM1a): adds test_opt_in_measure_skip_is_allowed (an FM1A_BENCH skip passes, an unrelated *_BENCHMARK condition is still reported); a new test, nothing removed",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
     }
   ]
 }
