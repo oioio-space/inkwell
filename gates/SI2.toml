@@ -1,0 +1,153 @@
+# Frozen acceptance for block SI2 (standard), written before its code: the sync indicator must not freeze the
+# pages when many documents arrive. Plan: docs/plans/2026-12-13-si2-sync-indicator-cost.md.
+#   SI2-1  equal heads settle a document before the « behind » test: peerSyncState over 250 synced documents of
+#          14 KB under 50 ms (before: about 750 ms);
+#   SI2-2  same verdict as the SI1 rule written plainly (fast-check oracle), the cache key included;
+#   SI2-3  a repeated refresh over 250 unchanged documents ahead of the peer under 50 ms (verdict kept per snapshot);
+#   SI2-4  (W108) 1000 synced documents of 14 KB under 100 ms;
+#   SI2-5  three synced documents of 1 MiB, loaded from bytes, under 50 ms (CI shard 4 starvation, run 49095150274);
+#   the test documents are loaded from saved bytes, as the page holds them (hasHeads is costliest there);
+#   SI2-E2E-1  250 files of 14 KB found in Alice's folder reach Bob's list within 60 s, then both say « Synchronisé ».
+# SI1's rule, tests and mutants stay as they are (their anchors may move with the code), and the impaired netsim
+# clause SI1 still holds (the block touches synchronisation, PC1b).
+#
+# Deadline: vitest (600 + 20) + mutants (900 + 20) + si1-mutants 900 + e2e (240 + 900 + 20) + netsim (1800 + 20)
+# + fe-check 900 + inventory 60 + simplify 30 = 6430 s; 110 min. Measured on this tree before the code, 2026-12-13:
+# netsim 5 and 6 seeds 1-3 1130 s, SI1 mutants 24 s, fe-check 383 s (FM1a2's gate).
+raw_results = ["gates/SI2/*", "docs/plans/2026-12-13-si2-sync-indicator-cost.md"]
+max_minutes = 110
+
+[[criteria]]
+# Vitest of the touched packages: SI2-1..SI2-4 and SI1's named tests pass, and nothing else fails.
+id = "vitest"
+command = '''
+set -eu
+mkdir -p .task/si2
+rm -f .task/si2/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 600 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/net src/workspace --reporter=default --reporter=json --outputFile.json=../.task/si2/vitest.json > ../.task/si2/vitest.log 2>&1) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/si2/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = [t for t, s in status.items() if s == "failed"]
+for n in ("SI2-1 ", "SI2-2 ", "SI2-3 ", "SI2-4 ", "SI2-5 ", "W33 sync indicator follows SyncIndicator.tla",
+          "SI1b DS-1..DS-5 hold", "SI1-1 behind wins over sending", "SI1-A a local edit makes a synced peer sending"):
+    got = [t for t in status if t.startswith(n)]
+    if not got or any(status[t] != "passed" for t in got):
+        bad.append(f"{n.strip()}: {[(t, status[t]) for t in got] or 'absent'}")
+if int(sys.argv[1]) or bad or not status:
+    sys.exit(f"SI2 vitest (exit {sys.argv[1]}): {bad or 'no report'}")
+print(f"SI2 vitest: {len(status)} tests, SI2-1..5 and SI1's named tests passed")
+PY
+'''
+
+[[criteria]]
+# Each part of the fix is seen by its test: SI2-NoShortcut (no equality first) turns SI2-1 red, SI2-NoCache (cache
+# bypassed) turns SI2-3 red, SI2-CacheIgnoresTheirs (cache key without the heard heads) turns SI2-2 red.
+id = "mutants"
+command = '''
+set -eu
+mkdir -p .task/si2
+rc=0
+./scripts/heavy.sh --timeout -k 10 900 mise run netsim:mutants -- SI2 > .task/si2/mutants.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/si2/mutants.log").read_text()
+caught = set(re.findall(r"^mutant (\S+) -> \S+: caught", log, re.M))
+miss = [m for m in ("SI2-NoShortcut", "SI2-NoCache", "SI2-CacheIgnoresTheirs") if m not in caught]
+if int(sys.argv[1]) or miss:
+    sys.exit(f"SI2 mutants (exit {sys.argv[1]}): not caught {miss}")
+print("SI2 mutants: all three caught")
+PY
+'''
+
+[[criteria]]
+# SI1's mutants are all still caught on the new code (the rule is unchanged); SI1-ScopeKept is retired as equivalent
+# (plan §2: the separate #heard.clear() it removed was dead since NI2br).
+id = "si1-mutants"
+command = "./scripts/heavy.sh --timeout -k 10 900 mise run netsim:mutants -- SI1"
+
+[[criteria]]
+# The reproduction, on two real instances (Chromium): SI2-E2E-1 passes on its first attempt.
+id = "e2e"
+command = '''
+set -eu
+mkdir -p .task/si2
+rm -f .task/si2/e2e.json
+timeout -k 10 240 ./scripts/heavy.sh mise run e2e:build
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/si2/e2e.json" ./scripts/heavy.sh --exclusive --timeout -k 10 900 mise run e2e -- si2.spec.ts --workers=1 --retries=0 --reporter=line,json > .task/si2/e2e.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/si2/e2e.json")
+out = []
+def walk(s):
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            out.append((spec["title"], [r["status"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+got = [r for t, r in out if t.startswith("SI2-E2E-1 ")]
+if int(sys.argv[1]) or got != [["passed"]]:
+    sys.exit(f"SI2 e2e (exit {sys.argv[1]}): SI2-E2E-1 {got or 'absent'}")
+print("SI2 e2e: SI2-E2E-1 passed")
+PY
+'''
+
+[[criteria]]
+# Impaired netsim NI-1 (5) and NI-2 (6), seeds 1-3: clause SI1 « never Synchronisé while a token of the other side
+# is missing » passes on every seed, as in SI1b.
+id = "NI-SI1"
+command = '''
+set -eu
+mkdir -p .task/si2
+rm -f .task/netsim/results/5-s[123].json .task/netsim/results/6-s[123].json
+rc=0
+NETSIM_SCENARIOS='5 6' NETSIM_SEEDS='1 2 3' timeout -k 10 1800 mise run e2e:netsim:impaired > .task/si2/netsim.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, sys
+bad = []
+for n in (5, 6):
+    for s in (1, 2, 3):
+        try:
+            c = {x["id"]: x for x in json.load(open(f".task/netsim/results/{n}-s{s}.json"))["clauses"]}.get("SI1", {})
+        except OSError as e:
+            bad.append((n, s, str(e)))
+            continue
+        if c.get("status") != "pass":
+            bad.append((n, s, c.get("status")))
+if int(sys.argv[1]) or bad:
+    sys.exit(f"SI1 clause (netsim exit {sys.argv[1]}): {bad}")
+print("SI2 netsim: clause SI1 passes on 5 and 6, seeds 1-3")
+PY
+'''
+
+[[criteria]]
+id = "fe-check"
+command = "timeout -k 10 900 mise run fe:check"
+
+[[criteria]]
+id = "inventory"
+command = "timeout -k 10 60 mise run inventory"
+
+[[criteria]]
+id = "simplify-report"
+command = '''
+timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+report = Path("gates/SI2/SIMPLIFY.md")
+if not report.is_file():
+    sys.exit("SI2 /simplify review evidence is absent")
+lines = report.read_text().splitlines()
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in lines):
+    sys.exit("SI2 /simplify reviewer is absent")
+for heading in ("## Applied", "## Set aside", "## Verified"):
+    if heading not in lines:
+        sys.exit(f"SI2 /simplify review lacks {heading}")
+PY
+'''
