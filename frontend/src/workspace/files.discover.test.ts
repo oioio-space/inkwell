@@ -16,6 +16,7 @@ import {
   type,
   until,
 } from "./ed1kit";
+import { HELD_MARK, LEFTOVERS_SCANNED } from "./files.svelte";
 import { MemoryStorage } from "./memoryStorage";
 import { optOutScope } from "./optoutScope";
 import { usedByEntry } from "./usedByEntry";
@@ -346,6 +347,130 @@ it("FM1a-T4e FD-4 the keystrokes a crash left in the document of an opted-out fi
   expect(nodesOf(b)).toBe(0);
   expect(at(b, "s.md")).toBeUndefined();
   expect(Object.hasOwn(a.repo.handles, g.documentId)).toBe(false);
+  await a.repo.flush();
+  expect(storage.docs().has(g.documentId)).toBe(false);
+});
+
+// OP1r (C2, docs/plans/2026-12-13-op1r-open-budget-after-fm1a.md §5, gate OP1r2): FD-4's start recovery reads the
+// copies a write-ahead mark names, never every owned or opted-out file, except once per device for older copies.
+const OPTED = ["o1.md", "o2.md", "o3.md"];
+
+/** Opts `OPTED` out on `d`'s disk, each holding `text(path)`; returns the OPTED paths read since. */
+function optedReads(d: Device, text: (path: string) => string): () => string[] {
+  for (const path of OPTED) {
+    d.disk.files.set(path, text(path));
+    d.disk.rules.push({ path, folder: false });
+  }
+  const read = vi.spyOn(d.disk, "read");
+  return () => read.mock.calls.map(([path]) => path).filter((path) => OPTED.includes(path));
+}
+
+/** A device past its once-per-device scan of the copies older than the marks. */
+async function scanned(storage: MemoryStorage): Promise<MemoryStorage> {
+  await storage.save(LEFTOVERS_SCANNED, new Uint8Array([1]));
+  return storage;
+}
+
+const markOf = (id: string) => [HELD_MARK, id];
+
+it("OP1r-R1 past its one scan, a start with no marked copy reads none of the owned or opted-out files", async () => {
+  const storage = await scanned(new MemoryStorage());
+  const { net, all } = await project(["a", "b"], {
+    discover: true,
+    start: false,
+    storage: alone(storage),
+  });
+  const [a] = all as [Device, Device];
+  const reads = optedReads(a, (path) => `${path}\n`.repeat(50));
+  startAll(all);
+  await quiet(net, all);
+  expect(reads()).toEqual([]);
+});
+
+it("OP1r-R2 a marked copy a crash left still goes back to its file, its mark goes, and only its file is read", async () => {
+  const storage = await scanned(new MemoryStorage());
+  const g = await crashed(storage, "s.md", "secret\n", "typed ");
+  await storage.save(markOf(g.documentId), new Uint8Array());
+  const { net, all } = await project(["a", "b"], {
+    discover: true,
+    start: false,
+    storage: alone(storage),
+  });
+  const [a, b] = all as [Device, Device];
+  a.disk.files.set("s.md", "secret\n");
+  a.disk.rules.push({ path: "s.md", folder: false });
+  const reads = optedReads(a, (path) => `${path}\n`);
+  startAll(all);
+  await until(net, all, () => at(a, "s.md"), "typed secret\n");
+  await quiet(net, all);
+  expect(nodesOf(b)).toBe(0);
+  expect(reads()).toEqual([]);
+  await a.repo.flush();
+  expect(storage.docs().has(g.documentId)).toBe(false);
+  await until(net, all, () => storage.data.has(markOf(g.documentId).join("/")), false);
+});
+
+it("OP1r-R3 an unpublished copy is marked before its first chunk is stored, and its mark goes with it", async () => {
+  const storage = new MemoryStorage();
+  const order: string[] = [];
+  const save = storage.save.bind(storage);
+  storage.save = async (key, value) => {
+    order.push(key.join("/"));
+    return save(key, value);
+  };
+  const { net, all } = await project(["a", "b"], { discover: false, storage: alone(storage) });
+  const [a] = all as [Device, Device];
+  await quiet(net, all);
+  a.disk.files.set("t.md", "base\n");
+  const view = await openFile(a, "t.md");
+  const id = view.handle?.documentId as string;
+  expect(id).toBeDefined();
+  type(a, "t.md", "typed ");
+  await a.repo.flush();
+  const mark = markOf(id).join("/");
+  const first = order.findIndex((k) => k.startsWith(`${id}/`));
+  expect(first).toBeGreaterThan(-1);
+  expect(order.indexOf(mark)).toBeGreaterThan(-1);
+  expect(order.indexOf(mark)).toBeLessThan(first);
+  // A copy dropped (« Ne pas synchroniser » while she types, FD-6): its keystrokes go to her file, and the copy
+  // and its mark leave the storage.
+  a.disk.files.set("u.md", "other\n");
+  const u = (await openFile(a, "u.md")).handle?.documentId as string;
+  expect(storage.data.has(markOf(u).join("/"))).toBe(true);
+  const out = a.docs.optOut("u.md");
+  type(a, "u.md", "typed ");
+  expect((await out).ok).toBe(true);
+  await quiet(net, all);
+  expect(at(a, "u.md")).toBe("typed other\n");
+  await until(net, all, () => storage.data.has(markOf(u).join("/")), false);
+  expect(storage.docs().has(u)).toBe(false);
+});
+
+it("OP1r-R4 an unmarked copy an older build left is brought back by the one scan, which runs once per device", async () => {
+  const storage = new MemoryStorage();
+  const g = await crashed(storage, "s.md", "secret\n", "typed ");
+  const { net, all } = await project(["a", "b"], {
+    discover: true,
+    start: false,
+    storage: alone(storage),
+  });
+  const [a] = all as [Device, Device];
+  a.disk.files.set("s.md", "secret\n");
+  a.disk.rules.push({ path: "s.md", folder: false });
+  const reads = optedReads(a, (path) => `${path}\n`);
+  startAll(all);
+  await until(net, all, () => at(a, "s.md"), "typed secret\n");
+  await quiet(net, all);
+  expect(await storage.load(LEFTOVERS_SCANNED)).toBeDefined();
+  expect(reads().sort()).toEqual([...OPTED].sort());
+  // The next start of this device reads none of them again.
+  const again = a.remake();
+  const before = reads().length;
+  again.start(a.index);
+  await again.ready;
+  await quiet(net, all);
+  again.stop();
+  expect(reads().length).toBe(before);
   await a.repo.flush();
   expect(storage.docs().has(g.documentId)).toBe(false);
 });

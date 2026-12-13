@@ -1,5 +1,6 @@
 import { next as A } from "@automerge/automerge";
 import type { DocHandle, DocHandleChangePayload } from "@automerge/automerge-repo";
+import { holdsHeads } from "../store/heads";
 import { actionMessage, type HDoc } from "./types";
 
 /**
@@ -68,7 +69,7 @@ export class ChangeIndex {
 
   /** Indexes the changes of `doc` not indexed yet. */
   cover(doc: A.Doc<unknown>): void {
-    const since = A.hasHeads(doc, this.#heads) ? this.#heads : [];
+    const since = holdsHeads(doc, this.#heads) ? this.#heads : [];
     for (const c of A.getChangesMetaSince(doc, since)) {
       if (this.#byHash.has(c.hash)) continue;
       this.#byHash.set(c.hash, c);

@@ -1,6 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import type { ChangeMark } from "../editor/changeGutter";
 import { t } from "../i18n";
+import { holdsHeads } from "../store/heads";
 import type { Author } from "./people";
 import { type Blame, firstSpan } from "./track";
 import { clock } from "./when";
@@ -19,7 +20,7 @@ function cursorAt(doc: A.Doc<Doc>, pos: number): string {
  * never seen it (or what it remembers is not in this document): nothing is marked then.
  */
 export function sinceHeads(doc: A.Doc<Doc>, visit: { heads: string[] } | undefined): string[] {
-  return visit && visit.heads.length > 0 && A.hasHeads(doc, visit.heads)
+  return visit && visit.heads.length > 0 && holdsHeads(doc, visit.heads)
     ? visit.heads
     : A.getHeads(doc);
 }

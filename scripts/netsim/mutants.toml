@@ -1286,7 +1286,7 @@ clause = "W33 sync indicator follows SyncIndicator.tla"
 why = "the peer's heads are ignored: a change it reports that I lack is never « behind »"
 [[mutant.edit]]
 file = "frontend/src/net/syncIndicator.ts"
-before = "  if (differ.some((d) => !holds(d.mine, d.theirs))) return \"behind\";\n"
+before = "  if (differ.some((d) => !holdsHeads(d.mine, d.theirs))) return \"behind\";\n"
 after = ""
 
 [[mutant]]
@@ -6418,10 +6418,11 @@ test = "frontend/src/net/syncIndicator.cost.test.ts"
 name = "SI2-1 one peerSyncState over 250 synced documents of 14 KB stays under 50 ms"
 clause = "SI2-1"
 why = "every document pays for hasHeads, even those whose heads equal the peer's"
+retired = "OP1r (2026-12-13): equivalent since holdsHeads (store/heads.ts) replaced A.hasHeads: a held-heads question is a change-graph lookup (0.09 ms on a 1 MiB document, against 247 ms for hasHeads, which decoded the change), so asking it of the documents whose heads equal the peer's costs nothing SI2-1 can see (replayed: SI2-1 green under this mutant). The shortcut stays as a plain filter; OP1r-H4 proves no change is decoded."
 [[mutant.edit]]
 file = "frontend/src/net/syncIndicator.ts"
-before = "  if (differ.some((d) => !holds(d.mine, d.theirs))) return \"behind\";\n"
-after = "  if (known.some((d) => !holds(d.mine, d.theirs))) return \"behind\";\n"
+before = "  if (differ.some((d) => !holdsHeads(d.mine, d.theirs))) return \"behind\";\n"
+after = "  if (known.some((d) => !holdsHeads(d.mine, d.theirs))) return \"behind\";\n"
 
 [[mutant]]
 id = "SI2-NoCache"
@@ -6431,6 +6432,7 @@ test = "frontend/src/net/syncIndicator.cost.test.ts"
 name = "SI2-3 a second refresh over 250 unchanged documents ahead of the peer stays under 50 ms"
 clause = "SI2-3"
 why = "the hasHeads answer for an unchanged snapshot is recomputed on every refresh"
+retired = "OP1r (2026-12-13): the per-snapshot cache of hasHeads answers is removed with hasHeads itself: holdsHeads asks the change graph (0.09 ms, no change decoded, OP1r-H4), so there is no costly answer left to keep. SI2-3 still holds the second-refresh budget without it."
 [[mutant.edit]]
 file = "frontend/src/net/syncIndicator.ts"
 before = "  let held = byHeads.get(key);\n"
@@ -6444,6 +6446,7 @@ test = "frontend/src/net/syncIndicator.cost.test.ts"
 name = "SI2-2 peerSyncState gives the verdict of the SI1 rule on random documents and heard heads"
 clause = "SI2-2"
 why = "a kept hasHeads answer for one heard heads answers for another"
+retired = "OP1r (2026-12-13): the cache keyed on the heard heads is removed (see SI2-NoCache); SI2-2 still checks the SI1 rule's verdict on random documents and heard heads against holdsHeads."
 [[mutant.edit]]
 file = "frontend/src/net/syncIndicator.ts"
 before = "  const key = [...theirs].sort().join(\",\");\n"

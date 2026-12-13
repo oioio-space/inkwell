@@ -165,6 +165,14 @@ export interface FileStorage extends StoredDocs {
 /** The storage key that says ED1's orphan copies were purged on this device (OP1, once). */
 export const ORPHANS_PURGED = ["inkwell-op1-orphans-purged"];
 
+/**
+ * FD-4 (OP1r, plan §5): the write-ahead mark of an unpublished file copy, `[HELD_MARK, id]`, saved before the copy can
+ * reach the storage and removed with it; a start reads this prefix, never a listing of the store.
+ */
+export const HELD_MARK = "inkwell-op1r-held";
+/** The storage key that says this device scanned once for the copies stored before the marks existed (OP1r). */
+export const LEFTOVERS_SCANNED = ["inkwell-op1r-scanned"];
+
 /** FD-3: how long a newly created empty file is held: the watcher's event debounce (WR-2). */
 export const HOLD_MS = 200;
 
@@ -358,6 +366,8 @@ export class FileDocs {
   #index: DocHandle<IndexDoc> | undefined;
   /** Published documents bound to a path here, by url. */
   #bound = new Map<string, Bound>();
+  /** The unpublished copies marked this session (OP1r): each mark is saved once while it stands. */
+  readonly #marked = new Set<string>();
   #opened: Opened | undefined;
   /** The file shown on its text, its document not built yet (OP1); `read` is the text it opened on. */
   #pending: { path: string; read: string; pt: PendingText<FileDoc> } | undefined;
@@ -450,7 +460,28 @@ export class FileDocs {
   async #recoverAtStart(): Promise<void> {
     if (this.#stopped) return;
     const listing = await this.#listOptOuts();
-    await this.#recoverLeft(listing.filter((f) => f.optOut || f.owned));
+    const files = listing.filter((f) => f.optOut || f.owned);
+    const storage = this.#o.storage;
+    if (!storage) return;
+    // Once per device, every such file: the copies a crash left before the marks existed (OP1r, plan §5).
+    if (!(await storage.load(LEFTOVERS_SCANNED).catch(() => undefined))) {
+      await this.#recoverLeft(files);
+      await storage.save(LEFTOVERS_SCANNED, new Uint8Array([1]));
+      return;
+    }
+    const byPath = new Map(files.map((f) => [f.path, f]));
+    for (const { key } of await storage.loadRange([HELD_MARK]).catch(() => [])) {
+      const id = key[1];
+      if (key.length !== 2 || id === undefined || Object.hasOwn(this.#o.repo.handles, id)) continue;
+      if (this.#o.admitted.has(id) || !(await this.#hasStored(id))) {
+        await this.#unmark(id);
+        continue;
+      }
+      // A copy whose file is neither owned nor opted out keeps its mark: its keystrokes stay for FD-4's pass.
+      const origin = (await this.#readStored(id)).origin?.toString();
+      const f = origin === undefined ? undefined : byPath.get(origin);
+      if (f) await this.#recoverLeft([f]);
+    }
   }
 
   /**
@@ -472,30 +503,58 @@ export class FileDocs {
       const idle = this.#o.idle ?? afterPaintIdle;
       for (const id of ids) {
         if (this.#stopped) return;
-        if (this.#o.admitted.has(id) || Object.hasOwn(this.#o.repo.handles, id)) continue;
+        if (!this.#unheld(id)) continue;
         await new Promise<void>((resolve) => idle(resolve));
-        // Read here, never through the repo: a document the repo loaded would stay in its cache.
-        let doc = A.init<FileDoc>();
-        for (const chunk of await storage.loadRange([id])) {
-          try {
-            if (chunk.data) doc = A.loadIncremental(doc, chunk.data);
-          } catch {
-            // Not a document's chunk (a sync state): nothing of the history.
-          }
-        }
-        const heads = A.getHeads(doc);
+        const heads = A.getHeads(await this.#readStored(id));
         const own =
           heads.length === 1 &&
           interpretAsDocumentId(
             fileDocumentId(this.#o.projectId, fromHex(heads[0] as string)) as BinaryDocumentId,
           ) === id;
-        if (own && !this.#o.admitted.has(id) && !Object.hasOwn(this.#o.repo.handles, id))
-          await storage.removeRange([id]);
+        if (own && this.#unheld(id)) await storage.removeRange([id]);
       }
       await storage.save(ORPHANS_PURGED, new Uint8Array([1]));
     } catch (err) {
       console.warn("files: orphans:", err instanceof Error ? err.message : "failed");
     }
+  }
+
+  /** A document neither admitted in G nor held by the repo: a stored copy only this device knows. */
+  #unheld(id: string): boolean {
+    return !this.#o.admitted.has(id) && !Object.hasOwn(this.#o.repo.handles, id);
+  }
+
+  /**
+   * The stored document `id`, read from its chunks, never through the repo: a document the repo loaded would stay in
+   * its cache.
+   */
+  async #readStored(id: string): Promise<A.Doc<FileDoc>> {
+    let doc = A.init<FileDoc>();
+    for (const chunk of (await this.#o.storage?.loadRange([id])) ?? []) {
+      try {
+        if (chunk.data) doc = A.loadIncremental(doc, chunk.data);
+      } catch {
+        // Not a document's chunk (a sync state): nothing of the history.
+      }
+    }
+    return doc;
+  }
+
+  /**
+   * Marks the unpublished file copy `id` before it can reach the storage (OP1r, plan §5): once per id while its mark
+   * stands, never for a document G admits.
+   */
+  async #mark(id: string): Promise<void> {
+    const storage = this.#o.storage;
+    if (!storage || this.#marked.has(id) || this.#o.admitted.has(id)) return;
+    await storage.save([HELD_MARK, id], new Uint8Array());
+    this.#marked.add(id);
+  }
+
+  /** Removes the mark of `id`: its copy left the storage, or G admits it. */
+  async #unmark(id: string): Promise<void> {
+    this.#marked.delete(id);
+    await this.#o.storage?.removeRange([HELD_MARK, id]).catch(() => {});
   }
 
   stop(): void {
@@ -803,6 +862,7 @@ export class FileDocs {
       this.#keepTyped(path, text, self);
       return undefined;
     }
+    await this.#mark(genesis.documentId);
     const handle = await openGenesis<FileDoc>(this.#o.repo, genesis, this.#o.storage);
     this.#o.onSeeded?.(handle.documentId, base);
     if (this.#opened?.path !== path) this.#close();
@@ -1017,6 +1077,7 @@ export class FileDocs {
       ? (this.#o.repo.handles[g.documentId] as DocHandle<FileDoc>)
       : undefined;
     if (known?.isReady()) return known;
+    await this.#mark(g.documentId);
     const handle = await openGenesis<FileDoc>(this.#o.repo, g, this.#o.storage);
     this.#o.onSeeded?.(handle.documentId, [g.hash]);
     return handle;
@@ -1076,7 +1137,10 @@ export class FileDocs {
     await storage?.removeRange([id]).catch(() => {});
     if (!storage) return;
     await new Promise((r) => setTimeout(r, SAVE_WINDOW_MS));
-    if (!this.#o.admitted.has(id)) await storage.removeRange([id]).catch(() => {});
+    if (this.#o.admitted.has(id)) return;
+    await storage.removeRange([id]).catch(() => {});
+    // After the copy's chunks: a crash in between leaves a mark the next start finds with nothing stored.
+    await this.#unmark(id);
   }
 
   /** A first edit Go refused: her keystrokes go back to her file, the document and the view leave. */
@@ -1171,6 +1235,7 @@ export class FileDocs {
       return;
     }
     const doc = typedFrom(genesis, typed);
+    await this.#mark(genesis.documentId);
     await storage.save([genesis.documentId, "snapshot", A.getHeads(doc).join("")], A.save(doc));
   }
 
@@ -1253,8 +1318,7 @@ export class FileDocs {
   /** Whether this device stored a document under `id` that the repo does not hold yet (a crash left it, FD-4). */
   async #hasStored(id: string): Promise<boolean> {
     const storage = this.#o.storage;
-    if (!storage || this.#o.admitted.has(id) || Object.hasOwn(this.#o.repo.handles, id))
-      return false;
+    if (!storage || !this.#unheld(id)) return false;
     return (await storage.loadRange([id]).catch(() => [])).length > 0;
   }
 

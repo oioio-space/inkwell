@@ -1,0 +1,43 @@
+# OP1r code mutants (gates/OP1r2.toml, criterion code-mutants): one per guard of the plan's two root causes.
+# Each replaces `anchor` (found once in `file`) with `replacement`; the tests named by the gate must then fail.
+
+# C1: the check decodes each change again (A.hasHeads)
+[[mutant]]
+id = "decodes"
+file = "frontend/src/store/heads.ts"
+anchor = "return heads.every((hash) => backend.getChangeMetaByHash(hash) != null);"
+replacement = "return backend && A.hasHeads(doc, [...heads]);"
+
+# C1: a staged head (received, its dependency missing) is read as held (A.getMissingDeps)
+[[mutant]]
+id = "staged"
+file = "frontend/src/store/heads.ts"
+anchor = "return heads.every((hash) => backend.getChangeMetaByHash(hash) != null);"
+replacement = "const missing = new Set(A.getMissingDeps(doc, [...heads])); return backend && heads.every((hash) => !missing.has(hash));"
+# C2: the old scan of every owned or opted-out file runs at every start
+[[mutant]]
+id = "scanall"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    if (!(await storage.load(LEFTOVERS_SCANNED).catch(() => undefined))) {"
+replacement = "    if (true) {"
+
+# C2: the once-per-device scan of copies older than the marks never runs
+[[mutant]]
+id = "once"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    if (!(await storage.load(LEFTOVERS_SCANNED).catch(() => undefined))) {"
+replacement = "    if (false) {"
+
+# C2: a marked copy's origin is not matched to its file
+[[mutant]]
+id = "origin"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "      const f = origin === undefined ? undefined : byPath.get(origin);"
+replacement = "      const f = origin === undefined ? undefined : byPath.get(`${origin}~`);"
+
+# C2: an unpublished copy is stored with no mark
+[[mutant]]
+id = "nomark"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await storage.save([HELD_MARK, id], new Uint8Array());"
+replacement = "    void storage;"

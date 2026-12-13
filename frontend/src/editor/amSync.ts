@@ -4,6 +4,7 @@ import { EditorState, type Extension, Prec, type Transaction } from "@codemirror
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { profileNativeStage } from "../perf/nativeDispatch";
 import { applyEdits, chunkEdits, type Edit, spliceAll } from "../store/chunked";
+import { holdsHeads } from "../store/heads";
 import { growthRefused } from "../store/limits";
 import { applyAmPatchesToCm, isReconcileTx, reconcileAnnotationType } from "./amPatches";
 
@@ -251,7 +252,7 @@ export function amSync({
         this.rebase = rebase;
         try {
           handle.update((doc) => {
-            if (!A.hasHeads(doc, base)) {
+            if (!holdsHeads(doc, base)) {
               this.recover(doc, edits, new Error("the document no longer has the edits' base"));
               return doc;
             }
