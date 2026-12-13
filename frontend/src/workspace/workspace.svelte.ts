@@ -35,7 +35,7 @@ import {
   sendingCount,
 } from "../net/syncIndicator";
 import { type SocketLike, WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
-import { markStep, OPEN_STEPS } from "../perf/openMarks";
+import { markDocBuilt, markStep, OPEN_STEPS } from "../perf/openMarks";
 import { type LeaveKind, markLeave } from "../restart/mark";
 import type { ExternalSync, Notice } from "../store/externalSync";
 import { entryPath, MAIN_PATH } from "../store/fileIndex";
@@ -353,8 +353,8 @@ class Workspace {
    */
   #show(result: Opened): void {
     this.opened = result;
+    markDocBuilt(result);
     result.pending?.onReady((handle) => {
-      markStep(OPEN_STEPS.doc);
       if (this.opened === result) this.opened = { ...result, handle };
     });
   }

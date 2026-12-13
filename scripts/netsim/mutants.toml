@@ -6408,3 +6408,30 @@ why = "a refused arrive is not kept: there is nothing to retry"
 file = "frontend/src/net/admission.ts"
 before = '''p.pending = hs;'''
 after = '''void hs;'''
+
+# Block FM1a2 (plan docs/plans/2026-12-13-fm1a2-main-red-after-fm1a.md §3): each undoes one fix of main red after FM1a.
+[[mutant]]
+id = "FM1a2-NoFlush"
+block = "FM1a2"
+kind = "vitest"
+test = "frontend/src/workspace/files.discover.test.ts"
+name = "FM1a2-T1 FD-4 a discovered file's node is written only once its document is in the storage: a page closed after the publication leaves no node without its document"
+clause = "FM1a2-T1"
+why = "the node of a discovered file is written before its document is durable"
+[[mutant.edit]]
+file = "frontend/src/workspace/files.svelte.ts"
+before = "    await this.#o.repo.flush(claimed.map((it) => it.genesis.documentId as DocumentId));\n"
+after = ""
+
+[[mutant]]
+id = "FM1a2-NoReadyMark"
+block = "FM1a2"
+kind = "vitest"
+test = "frontend/src/perf/openMarks.test.ts"
+name = "FM1a2-T2 a file opened with its document already built marks ex0:doc at once; a pending one when it is built"
+clause = "FM1a2-T2"
+why = "a file opened with its document already built leaves no ex0:doc mark (OP1-E3 reads NaN)"
+[[mutant.edit]]
+file = "frontend/src/perf/openMarks.ts"
+before = "  if (opened.handle) markStep(OPEN_STEPS.doc);\n  else opened.pending"
+after = "  opened.pending"

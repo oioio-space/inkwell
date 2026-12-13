@@ -26,6 +26,18 @@ const shown = (path: string) =>
     `[role="grid"] [role="gridcell"], [data-file="${CSS.escape(path)}"] .cm-content .cm-line`,
   );
 
+/**
+ * `ex0:doc` for an opened file: at once when its document is already built (a file already shared,
+ * FM1a2), else once its pending document is.
+ */
+export function markDocBuilt(opened: {
+  handle?: unknown;
+  pending?: { onReady(fn: () => void): unknown } | undefined;
+}): void {
+  if (opened.handle) markStep(OPEN_STEPS.doc);
+  else opened.pending?.onReady(() => markStep(OPEN_STEPS.doc));
+}
+
 export function markOpen(path: string): void {
   if (!observed()) return;
   for (const name of ["ex0:open", "ex0:first-render", ...Object.values(OPEN_STEPS)])
