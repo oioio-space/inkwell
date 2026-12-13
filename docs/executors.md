@@ -101,9 +101,11 @@ fall back to the cheapest Claude tier. Never secrets, security, design or code r
   `grok -p "<prompt>" --no-memory --disable-web-search` (or `--prompt-file`).
 - Grok reads Claude Code's hooks (`~/.claude/settings.json`, the project's `.claude/settings.json`) and maps their
   matchers (`Bash` → `run_terminal_command`), but the project's hooks run only in a folder it trusts: `grok --trust`
-  once per checkout, which `scripts/worktree-prepare.sh` does. Each git worktree is a separate workspace for that
-  trust. Checked on 2026-12-13: `heavy-guard.sh` denied an uncapped `go test` run by Grok.
+  once in the main tree (`~/.grok/trusted_folders.toml`); its git worktrees count as trusted too (`grok inspect` in
+  `inkwell-N29f`, 2026-12-13). Checked the same day: `heavy-guard.sh` denied an uncapped `go test` run by Grok.
 - A third model family for reviews beside Gemini, on subscription quota (« Routage des modèles »).
+- 2026-12-13: after three short prompts the account answered 402 `personal-team-blocked:spending-limit` (« run out
+  of credits or need a Grok subscription »): Grok waits for the owner's plan; reviews fall back to Gemini.
 
 ## Orca (agent dashboard, trial since 2026-12-06)
 
