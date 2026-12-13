@@ -49,8 +49,8 @@ Not retained:
   millisecond, so it removes no cause, and it would need its own test and mutant (review round 1, finding 3);
 - **coalescing refreshes to one per frame** (the track in `PROGRESS.md`): with 1 and 2, a refresh over 250
   documents costs about a millisecond, so batching would add latency and a new asynchronous path to the SI1 display
-  rules (DS-1..DS-5, model-tested synchronously) without removing any cause. It is kept for later only if the
-  measure of §3 shows refresh counts as the remaining cost;
+  rules (DS-1..DS-5, model-tested synchronously) without removing any cause. The measure of §3 closed it:
+  SI2-E2E-1 passes in 19 s with the fix alone, so refresh counts are not a remaining cost;
 - **automerge-repo's sync state (`sharedHeads`)**: [samod](https://docs.rs/crate/samod/0.11.0/source/src/peer_connection_info.rs)
   exposes per-peer shared heads for this purpose, but the JS repo in use does not expose it on the handle, and the
   heads heard by the adapter (SI1, model `SyncIndicator.tla`) are the observable the indicator is proved on. The

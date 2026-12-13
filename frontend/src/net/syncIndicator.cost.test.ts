@@ -54,6 +54,8 @@ const elapsed = (f: () => void) => {
   return performance.now() - t;
 };
 
+// Building the documents by load takes seconds (more under fe:check's parallel load); only the
+// peerSyncState calls are measured, against their own ceilings.
 describe("SI2 sync indicator cost", () => {
   it("SI2-1 one peerSyncState over 250 synced documents of 14 KB stays under 50 ms", () => {
     const docs = new Map<string, ObservedDoc>();
@@ -78,8 +80,7 @@ describe("SI2 sync indicator cost", () => {
     let got: PeerSyncState | undefined;
     expect(elapsed(() => (got = peerSyncState(o)))).toBeLessThan(100);
     expect(got).toBe("synced");
-    // Building 1000 documents by load takes about 10 s; only the call above is measured.
-  }, 60_000);
+  });
 
   it("SI2-5 one peerSyncState over three synced loaded documents of 1 MiB stays under 50 ms", () => {
     // The CI shard 4 starvation (run 49095150274): three 1 MiB files shared by FM1a's discovery.
@@ -179,4 +180,4 @@ describe("SI2 sync indicator cost", () => {
       { numRuns: 300 },
     );
   });
-});
+}, 60_000);

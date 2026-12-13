@@ -11,8 +11,9 @@ dead line removed (`WailsNetworkAdapter.ts`), three new mutants and three re-anc
 - The dead `#heard.clear()` of `scopeChanged` is removed rather than kept « for safety »: one place forgets heard heads
   (`#gone`), and the comment says why nothing survives the new epoch (plan §2 point 3; SI1-ScopeKept retired with
   that reason).
-- SI2-4 gets a 60 s test timeout for building 1000 documents by load; its measured ceiling (100 ms on the call) is
-  unchanged.
+- The cost suite gets a 60 s test timeout for building its documents by load (seconds; 12 s for SI2-1 under
+  fe:check's parallel load, where the 5 s default failed the gate's first run); every measured ceiling on the
+  peerSyncState calls is unchanged.
 
 ## Set aside
 
