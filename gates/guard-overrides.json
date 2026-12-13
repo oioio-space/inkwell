@@ -3764,6 +3764,41 @@
       "id": "3bda274d0019c4ce4dc476bd409c5f60cff1dda4fc798889599ba3ae1f796026",
       "reason": "scripts/tla-check.sh (FM1a): adds block FM1a's 11 FileDocs configurations, 28 mutants (each with the property that must catch it) and 13 witnesses; no existing run, mutant or witness is removed or weakened, one comment line extended (gates/FM1a/REVIEW.md)",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "f6c6b62097fd5292440d3ecc9fb1041ace75988e984dcc7ca91c0a9e010b6277",
+      "reason": "frontend/src/workspace/files.discover.bench.test.ts (FM1a, new file): the discovery benchmark FM1a-B1 runs only with FM1A_BENCH=1 (declared in .env.reference); the gate's bench criterion sets it, the ordinary suite skips it — a measurement, not a removed check",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "2b0155ae6aeef85c030e72b91fd3fe0e527cea320684ff8bfd6d4c918347a3e3",
+      "reason": "internal/project/watch.go (FM1a): `timer: time.NewTimer(watchDebounce)` only realigned by gofmt beside the new listTimer field; same duration, same Stop; FD-12's listing debounce is the new listTimer at the same watchDebounce",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "3e5a77e8b78a4f4c64953f646554e6af0f81107d5b5fb34a0c5b4136c5882f92",
+      "reason": "internal/project/watch_measure_test.go (FM1a, new file): the inotify-cost measurement of MaxWatchedDirs runs only with FM1A_BENCH=1; a measurement, not a removed check",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "5e9b4e3792c292fcb7b58672a6f097eb3decc3718ab00e65fbcc6c65292d49ad",
+      "reason": "scripts/gate_pkgs_rule_test.py (FM1a): setUp clears the inherited INKWELL_ variables (mock.patch.dict), as gate_deadline_test, gate_nested_test and gate_resume_test already do; run as gate FM1ar2's test-py criterion, an inherited INKWELL_GATE_PARENT turned its gate.run() calls into deferrals (3 false failures, reproduced with the variables set); test isolation only, no gate behaviour changed",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "6db8a0e8edc997adcd3fc5e8aa41c1fdf1031959757fd149757840b81f169f6d",
+      "reason": "scripts/gate_pkgs_rule_test.py (FM1a): setUp clears the inherited INKWELL_ variables (mock.patch.dict), as gate_deadline_test, gate_nested_test and gate_resume_test already do; run as gate FM1ar2's test-py criterion, an inherited INKWELL_GATE_PARENT turned its gate.run() calls into deferrals (3 false failures, reproduced with the variables set); test isolation only, no gate behaviour changed",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "2057b50a84980216aadc65b8f17da53740232385f09655e55b275a4b5cf90886",
+      "reason": "scripts/gate_nested_test.py (FM1a): adds test_gate_tests_clear_inherited_env, which requires every *_test.py calling gate.run() to clear the inherited INKWELL_ variables (it fails on the previous gate_pkgs_rule_test.py); a new check, nothing removed",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "a5204733e16bf3394dd0cd1621670c6406621abe10cfde113762cd876b822792",
+      "reason": "scripts/gate_nested_test.py (FM1a): adds test_gate_tests_clear_inherited_env, which requires every *_test.py calling gate.run() to clear the inherited INKWELL_ variables (it fails on the previous gate_pkgs_rule_test.py); a new check, nothing removed",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
     }
   ]
 }

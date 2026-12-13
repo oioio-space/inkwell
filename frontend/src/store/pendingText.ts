@@ -78,6 +78,9 @@ export class PendingText<D = { text: string }> {
   #cancelIdle: (() => void) | undefined;
   readonly #idle: Idle;
   #left = false;
+  /** Closed for good: no edit is taken, no document will take them (see {@link close}). */
+  #closed = false;
+  #closing = new Set<() => void>();
   /** The view's first content is painted: the build may start in the next idle moment. */
   #painted = false;
   #onPainted: (() => void) | undefined;
@@ -144,9 +147,40 @@ export class PendingText<D = { text: string }> {
     return this.#handle ? 0 : this.#queue.length;
   }
 
+  /** True once {@link close}d: the view takes no more keystroke. */
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  /**
+   * FD-6, FD-11: the file turns out opted out here, so no document will ever take these keystrokes
+   * (a document of its bytes is a peer's). Synchronously: the waiting edits are dropped from the
+   * queue and returned as the text they make, the view is told (it turns read-only before any
+   * await) and every later edit is ignored. The caller writes that text to the file.
+   */
+  close(): string {
+    const text = this.text();
+    if (this.#handle || this.#closed) return text;
+    this.#closed = true;
+    this.#queue = [];
+    for (const fn of this.#closing) fn();
+    this.#closing.clear();
+    return text;
+  }
+
+  /** Runs `fn` once, when the pending text is {@link close}d; returns a function that stops it. */
+  onClosed(fn: () => void): () => void {
+    if (this.#closed) {
+      fn();
+      return () => {};
+    }
+    this.#closing.add(fn);
+    return () => this.#closing.delete(fn);
+  }
+
   /** Applies `edits` (in order, each in the coordinates the previous ones left) as one change. */
   edit(edits: readonly Edit[]): void {
-    if (edits.length === 0) return;
+    if (edits.length === 0 || this.#closed) return;
     const handle = this.#handle;
     if (handle) {
       // A document that is not `{text: string}` takes no edit (ED1 round 4, B2).

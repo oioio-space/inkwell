@@ -61,7 +61,7 @@ import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
 import { flushCloseBuffers, pauseClosePresence, resumeClosePresence } from "./closePage";
 import { type CurrentFile, currentFile, type Shown, sameOrNext } from "./current";
-import { type FileBanner, type FileDisk, FileDocs } from "./files.svelte";
+import { type FileBanner, type FileDisk, FileDocs, type OptOutResult } from "./files.svelte";
 import { BootstrapLoader } from "./loader";
 import { NoticeBoard } from "./notices.svelte";
 import {
@@ -73,6 +73,7 @@ import {
 import { locks, readOnlyReason } from "./readOnly";
 import { SizeWatch } from "./size.svelte";
 import { watchSuperseded } from "./superseded";
+import { usedByEntry } from "./usedByEntry";
 import { viewChoice } from "./viewChoice.svelte";
 
 /** The project's text, and what the history keeps beside it (named versions, variants, actors). */
@@ -133,6 +134,8 @@ type Opened = {
   /** Shown on its text, editable, its document built after the paint (OP1); `handle` once built. */
   pending?: PendingText<FileDoc>;
   readOnly?: boolean;
+  /** FD-6: the file is not synced here: its view reads the disk, bound to no document. */
+  optedOut?: boolean;
 };
 /** The answers of `Session.InvitationState` (PC1b, rule J-8). */
 export type InvitationState = "open" | "used" | "expired";
@@ -310,6 +313,7 @@ class Workspace {
         malformed,
         bound: this.#boundOf(path),
         tooBig: this.big !== undefined,
+        optedOut: this.opened?.optedOut === true,
       }),
     });
   }
@@ -406,6 +410,7 @@ class Workspace {
       return { opening: loaded.opening, handle: view.handle, readOnly: view.readOnly };
     if (view?.pending)
       return { opening: loaded.opening, pending: view.pending, readOnly: view.readOnly };
+    if (view?.optedOut) return { ...loaded, readOnly: true, optedOut: true };
     return view ? { ...loaded, readOnly: true } : loaded;
   }
 
@@ -1095,7 +1100,24 @@ class Workspace {
       setSyncPoint: (name, point) => storage.setSyncPoint(name, point),
       readSyncPoint: (name) => storage.readSyncPoint(name),
       acknowledge: (name, point) => storage.acknowledge(name, point),
-      claimText: (name, point, sum) => storage.claimText(name, point, sum),
+      claimText: (name, point, sum, doc, free) => storage.claimText(name, point, sum, doc, free),
+      adoptInPlace: (name, point, sum, doc, aside, asideSum) =>
+        storage.adoptInPlace(name, point, sum, doc, aside, asideSum),
+      markNodeWritten: (name, doc) => storage.markNodeWritten(name, doc),
+      settleClaim: (name, doc, outcome) => storage.settleClaim(name, doc, outcome),
+      pendingClaims: () => storage.pendingClaims(),
+      writeBack: (name, sum, text) => storage.writeBack(name, sum, text),
+      setOptOut: (name, set, folder) => storage.setOptOut(name, set, folder),
+      listFiles: () => storage.listFiles(),
+      read: async (path) => {
+        const read = await this.#readText(path);
+        return typeof read === "object"
+          ? read
+          : read === "binary" || read === "large"
+            ? read
+            : undefined;
+      },
+      onListed: (cb) => storage.onListed(cb),
       sendTree: (entries) => storage.sendTree(entries),
       setAside: (name, to, sum) => storage.setAside(name, to, sum),
       owned: async (path) => (await storage.fileInfo(path).catch(() => undefined))?.owned === true,
@@ -1111,6 +1133,10 @@ class Workspace {
       },
       root,
       disk,
+      // FM1b keeps the files whose type is bytes; discovery leaves them out (FD-1, condition 6).
+      usedByEntry: (path) => usedByEntry(textOf(this.handle?.doc()) ?? "", path),
+      isBlob: (path) =>
+        !registry.needsContent(path, { choice: viewChoice.typeFor(this.project, path) }),
       ...(this.#storage ? { storage: this.#storage } : {}),
       onSeeded: (id, heads) => this.#journal?.known(id, heads),
       admitted: this.#admitted,
@@ -1148,6 +1174,23 @@ class Workspace {
   /** ED-17 « Restaurer la version partagée ». */
   restoreShared(path: string): Promise<void> {
     return this.#fileDocs?.restore(path) ?? Promise.resolve();
+  }
+  /**
+   * FD-6 « Ne pas synchroniser » on a file or a folder of this device: `{ok: false}` when the file
+   * is already shared (IG-5: its new changes keep syncing). The file list is read again.
+   */
+  async optOut(path: string, folder = false): Promise<OptOutResult> {
+    const result: OptOutResult = (await this.#fileDocs?.optOut(path, folder)) ?? {
+      ok: false,
+      reason: "shared",
+    };
+    await this.refreshFiles();
+    return result;
+  }
+  /** FD-6 « Resynchroniser »: lifts the rule; the next pass shares the file as a new one. */
+  async resync(path: string, folder = false): Promise<void> {
+    await this.#fileDocs?.resync(path, folder);
+    await this.refreshFiles();
   }
   /** ED-17 « Garder la mienne (non partagée) ». */
   keepUnshared(path: string): void {

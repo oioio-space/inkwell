@@ -254,11 +254,13 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 	wails.HandleStream(app.PresentStreamName, func(c *application.StreamConn) { presentHub.Serve(c) })
 
 	loops.Go("project watch", func() {
-		if err := proj.Watch(ctx, func(rel string) {
+		onExternal := func(rel string) {
 			log.Info("project file edited outside Inkwell", "file", rel)
 			storeServer.NotifyExternal(rel)
 			rt.Preview.Changed(rel)
-		}); err != nil {
+		}
+		// Listed: the folder's listing changed, so the webview runs a discovery pass (FM1a FD-12).
+		if err := proj.WatchWith(ctx, onExternal, project.WatchOptions{OnListed: storeServer.NotifyListed, Log: log}); err != nil {
 			log.Error("watching project files", "err", err)
 		}
 	})

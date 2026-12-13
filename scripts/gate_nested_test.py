@@ -253,6 +253,16 @@ class Nested(unittest.TestCase):
             for name in ("INKWELL_GATE_PARENT", "INKWELL_GATE_PARENT_OUT"):
                 self.assertRegex(source, rf'os\.environ\.pop\("{name}"', f"{path.name} does not clear {name}")
 
+    def test_gate_tests_clear_inherited_env(self):
+        # A test that calls gate.run() inherits a running gate's INKWELL_GATE_PARENT when test:py is one of
+        # its criteria; each must clear the INKWELL_ variables first (FM1ar2's test-py, 2026-12-13).
+        for path in sorted(SCRIPTS.glob("*_test.py")):
+            source = path.read_text()
+            if "gate.run(" not in source:
+                continue
+            self.assertRegex(source, r'mock\.patch\.dict\(os\.environ, \{k: v for k, v in os\.environ\.items\(\) if not '
+                             r'k\.startswith\("INKWELL_"\)\}', f"{path.name} does not clear the inherited INKWELL_ variables")
+
     # (5) A runner that skips the nested gate without recording it is caught by test (2)'s check.
     def test_mutant_skipping_without_record_is_caught(self):
         source = (self.runner / "gate.py").read_text()

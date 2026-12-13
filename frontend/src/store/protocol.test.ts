@@ -63,7 +63,15 @@ describe("store protocol golden vectors (shared with Go)", () => {
         expect(hex(encodeResponse(resp))).toBe(v.wireHex);
         expect(decodeResponse(unhex(v.wireHex))).toEqual(resp);
       } else if (v.type === "filelist") {
-        const files = v.files as { path: string; size: number; main: boolean }[];
+        const files = (
+          v.files as {
+            path: string;
+            size: number;
+            main: boolean;
+            owned: boolean;
+            optout: boolean;
+          }[]
+        ).map(({ optout, ...f }) => ({ ...f, optOut: optout }));
         expect(hex(encodeFileList(files))).toBe(v.wireHex);
         expect(decodeFileList(unhex(v.wireHex))).toEqual(files);
       } else if (v.type === "fileinfo") {
@@ -142,7 +150,7 @@ describe("encodeRequest rejects what Go would", () => {
 describe("decoders reject malformed frames", () => {
   it("short response", () => expect(() => decodeResponse(unhex("000000"))).toThrow(ProtocolError));
   it("unknown status", () => {
-    expect(() => decodeResponse(unhex("000000010a"))).toThrow(ProtocolError);
+    expect(() => decodeResponse(unhex("000000010c"))).toThrow(ProtocolError);
   });
   it.each([
     ["empty", ""],
@@ -165,7 +173,7 @@ describe("file payload decoders reject what Go would", () => {
     ["version 1, with its kind byte", "0100000000"],
     ["unknown version", "0300000000"],
     ["count without entry", "0200000001"],
-    ["bad flags", one("02", zero, "0001", "61")],
+    ["bad flags", one("08", zero, "0001", "61")],
     ["empty path", one("00", zero, "0000", "")],
     ["path past the end", one("00", zero, "0005", "61")],
     ["size over 2^53", one("00", "0020000000000001", "0001", "61")],
@@ -194,7 +202,7 @@ describe("file payload decoders reject what Go would", () => {
     expect(decodeResponse(unhex("0000000807")).status).toBe(Status.EditedOutside);
     expect(decodeResponse(unhex("00000009080000000000000400")).status).toBe(Status.TooLarge);
     expect(decodeResponse(unhex("0000000009")).status).toBe(Status.Superseded);
-    expect(() => decodeResponse(unhex("000000010a"))).toThrow(ProtocolError);
+    expect(() => decodeResponse(unhex("000000010c"))).toThrow(ProtocolError);
   });
 });
 
@@ -236,7 +244,7 @@ describe("path keys and the new operations", () => {
     expect(decodeResponse(unhex("0000001008")).status).toBe(Status.TooLarge);
     expect(decodeTooLarge(limit)).toBe(100 * 1024 * 1024);
     expect(() => decodeTooLarge(unhex("0000"))).toThrow(ProtocolError);
-    expect(() => decodeResponse(unhex("000000010a"))).toThrow(ProtocolError);
+    expect(() => decodeResponse(unhex("000000010c"))).toThrow(ProtocolError);
   });
 });
 

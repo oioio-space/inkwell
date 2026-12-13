@@ -154,8 +154,8 @@ describe("project files", () => {
     go.files.set("notes.txt", text("n"));
     go.info.set("notes.txt", { encoding: "windows-1252", eol: Eol.CRLF, bom: false, mixed: true });
     expect(await a.listFiles()).toEqual([
-      { path: "main.typ", size: 4, main: true },
-      { path: "notes.txt", size: 1, main: false },
+      { path: "main.typ", size: 4, main: true, owned: false, optOut: false },
+      { path: "notes.txt", size: 1, main: false, owned: false, optOut: false },
     ]);
     expect(await a.fileInfo("main.typ")).toEqual({
       encoding: "utf-8",

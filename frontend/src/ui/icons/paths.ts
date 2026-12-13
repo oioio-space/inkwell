@@ -16,6 +16,8 @@ export const ICONS = {
   right: '<path d="M6 4l4 4-4 4"/>',
   back: '<path d="M10 4L6 8l4 4"/>',
   close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  cloudoff:
+    '<path d="M4.6 12.5h7a2.6 2.6 0 0 0 .8-5.1A4 4 0 0 0 5.2 6.2 3.2 3.2 0 0 0 4.6 12.5z"/><path d="M2 2l12 12"/>',
   more: '<circle cx="3.5" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="12.5" cy="8" r="1" fill="currentColor"/>',
   check: '<path d="M3 8.5l3 3 7-7"/>',
   link: '<path d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"/>',

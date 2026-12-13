@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"lukechampine.com/blake3"
 
@@ -106,6 +107,10 @@ const (
 	RejectTaken RejectReason = 2
 	// RejectDisk is a failure of the disk for that entry.
 	RejectDisk RejectReason = 3
+	// RejectExcluded is a path (or its folded form) that this device's opt-out rules or IG-4's
+	// built-ins cover and Go does not own (FD-6): nothing is written there, her file may be away.
+	// The node is placed under another name; when every name is covered, it has no file here.
+	RejectExcluded RejectReason = 4
 )
 
 // ErrTreeConflict is wrapped by the [Rejection] of an entry that collides with
@@ -251,7 +256,10 @@ func (p *Project) ApplyTree(entries []TreeEntry) (TreeResult, error) {
 	for _, e := range accepted {
 		if err := p.apply(e); err != nil {
 			reason := RejectDisk
-			if errors.Is(err, ErrTreeConflict) || errors.Is(err, ErrLink) {
+			switch {
+			case errors.Is(err, ErrExcluded):
+				reason = RejectExcluded // the person's rule covers the path: the node takes another name
+			case errors.Is(err, ErrTreeConflict), errors.Is(err, ErrLink):
 				reason = RejectTaken // a file, folder or link of the user's is in the way
 			}
 			res.Rejected = append(res.Rejected, Rejection{Path: e.Path, Reason: reason, Err: err})
@@ -285,6 +293,9 @@ func (p *Project) apply(e TreeEntry) error {
 		return p.mkdir(e.Path)
 	}
 	if _, owned := p.m.Files[e.Path]; !owned {
+		if p.excluded(e.Path) { // her file may be away a moment: the rule holds with no file there
+			return fmt.Errorf("%w: %q", ErrExcluded, e.Path)
+		}
 		if _, err := p.lstatPath(e.Path); err == nil {
 			return fmt.Errorf("%w: a file is there already, not written by Inkwell", ErrTreeConflict)
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -324,11 +335,14 @@ func (p *Project) moveRenamed(next map[string]string) []error {
 		if _, stillListed := next[src]; stillListed {
 			continue
 		}
-		if _, taken := p.m.Files[dst]; taken || p.m.Files[src] == "" {
-			continue // dst is owned, or Inkwell never wrote src
+		if _, taken := p.m.Files[dst]; taken || p.m.Files[src] == "" || p.excluded(dst) {
+			continue // dst is owned or covered by an opt-out (apply refuses it), or Inkwell never wrote src
 		}
 		if p.claimed[src] || !p.unchanged(src) {
 			continue // a claimed file is the user's: the tree's ref says nothing of its content
+		}
+		if _, inFlight := p.claims[src]; inFlight {
+			continue // « Prendre la leur » waits until the claim settles (FD-7, SwapInFlight)
 		}
 		if _, err := p.lstatPath(dst); err == nil || !errors.Is(err, fs.ErrNotExist) {
 			continue // something is there already, or the path is not safe: leave both
@@ -449,30 +463,84 @@ func (p *Project) Claim(rel, sum string) error {
 }
 
 // ClaimText takes the text file rel into the project, for a document of its own
-// (ED1 rule ED-3): the user changed it in Inkwell, so its genesis is about to be
-// published. sum is the SHA-256 of the text the genesis holds, as
-// [Project.ReadProjectText] decoded it (UTF-8, LF), and point the file's sync
-// point, the genesis heads (required). The claim fails with [ErrExternalEdit],
-// and the file stays the user's, if the file no longer decodes to that text:
-// it changed since it was read, and the webview reads it again as an outside
-// edit. Unlike [Project.Claim], the file is not marked as the user's: from now
-// on its content is the document's, which the tree names, so a tree may move it
-// under the hash check (ED-14, « Prendre la leur »).
-func (p *Project) ClaimText(rel string, sum [32]byte, point []byte) error {
+// (ED1 rule ED-3, FM1a FD-4): the user changed it in Inkwell, or the pass found it, so its
+// genesis is about to be published. sum is the SHA-256 of the text the genesis holds, as
+// [Project.ReadProjectText] decoded it (UTF-8, LF), point the file's sync point, the genesis
+// heads (required), and doc the documentId of the genesis, which the record keeps as claimedDoc
+// until [Project.SettleClaim] (the claim is pending: an interrupted publication is resumed by it).
+//
+// The claim fails, and the file stays the user's, with [ErrExternalEdit] if the file no longer
+// decodes to that text (it changed since it was read, and the webview reads it again as an outside
+// edit); with [ErrOptedOut] if this device opted the path out; with [ErrRetired] if Go retired the
+// path and its bytes are still the ones it kept; with [fs.ErrNotExist] if the file is missing; and
+// with [ErrClaimInFlight] if another document's claim of the path is not settled. With free (a
+// discovery) it also fails with [ErrOwned] for a path Go owns: every check is made under p.mu, the
+// lock the projections record under, so a projected file read before its record is never published
+// a second time, and the opt-out check and the claim are one operation. Unlike [Project.Claim],
+// the file is not marked as the user's: from now on its content is the document's, which the tree
+// names, so a tree may move it under the hash check (ED-14, « Prendre la leur »).
+func (p *Project) ClaimText(rel string, sum [32]byte, point []byte, doc string, free bool) error {
+	if err := checkClaimArgs(point, doc); err != nil {
+		return err
+	}
+	if err := listedValid(rel); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.claimLocked(rel, sum, point, doc, free)
+}
+
+// checkClaimArgs checks the sync point and the document of a claim (ClaimText, AdoptInPlace).
+func checkClaimArgs(point []byte, doc string) error {
 	if len(point) == 0 {
 		return fmt.Errorf("%w: empty", ErrSyncPoint)
 	}
 	if err := checkSyncPoint(point); err != nil {
 		return err
 	}
+	if doc == "" || len(doc) > MaxClaimedDoc || !utf8.ValidString(doc) {
+		return fmt.Errorf("%w: %d bytes", ErrClaimDoc, len(doc))
+	}
+	return nil
+}
+
+// listedValid checks that rel is a valid path ([ErrNotOwned] otherwise) that the project lists
+// ([fs.ErrNotExist] otherwise): the two refusals every writer of a user's file makes first.
+func listedValid(rel string) error {
 	if err := ValidatePath(rel); err != nil {
 		return fmt.Errorf("%w: %w", ErrNotOwned, err)
 	}
 	if !listedPath(rel) {
 		return fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	return nil
+}
+
+// checkTextSum reads the text file rel and checks that its SHA-256 is sum, else [ErrExternalEdit]
+// (ED-7: it changed since it was read). It returns the text read. The caller holds p.mu.
+func (p *Project) checkTextSum(rel string, sum [32]byte) (Text, error) {
+	t, err := p.readTextLocked(rel)
+	if err != nil {
+		return Text{}, err
+	}
+	if sha256.Sum256([]byte(t.Body)) != sum {
+		return Text{}, fmt.Errorf("%w: %q changed since it was read", ErrExternalEdit, rel)
+	}
+	return t, nil
+}
+
+// claimLocked is [Project.ClaimText] once its arguments are checked. The caller holds p.mu.
+func (p *Project) claimLocked(rel string, sum [32]byte, point []byte, doc string, free bool) error {
+	if p.excluded(rel) {
+		return fmt.Errorf("%w: %q", ErrOptedOut, rel)
+	}
+	if _, owned := p.m.Files[rel]; owned && free {
+		return fmt.Errorf("%w: %q", ErrOwned, rel)
+	}
+	if c, inFlight := p.claims[rel]; inFlight && c.doc != doc {
+		return fmt.Errorf("%w: %q", ErrClaimInFlight, rel)
+	}
 	if exists, err := p.regular(rel); err != nil {
 		return err
 	} else if !exists {
@@ -488,6 +556,15 @@ func (p *Project) ClaimText(rel string, sum [32]byte, point []byte) error {
 	}
 	if sha256.Sum256([]byte(t.Body)) != sum {
 		return fmt.Errorf("%w: %q changed since it was read", ErrExternalEdit, rel)
+	}
+	if kept, retired := p.retired[rel]; retired {
+		if kept == hashOf(raw) {
+			return fmt.Errorf("%w: %q", ErrRetired, rel)
+		}
+		delete(p.retired, rel) // other bytes: a new file
+	}
+	if _, inFlight := p.claims[rel]; !inFlight {
+		p.claims[rel] = claimRec{doc: doc}
 	}
 	return p.record(rel, hashOf(raw), point)
 }
@@ -528,11 +605,8 @@ func (p *Project) SetAside(rel, tag string, sum [32]byte) (AsideOutcome, string,
 		return 0, "", fmt.Errorf("%w: no aside name for %d bytes", ErrNotOwned, len(rel))
 	}
 	for _, r := range []string{rel, first} {
-		if err := ValidatePath(r); err != nil {
-			return 0, "", fmt.Errorf("%w: %w", ErrNotOwned, err)
-		}
-		if !listedPath(r) {
-			return 0, "", fmt.Errorf("project: %s: %w", r, fs.ErrNotExist)
+		if err := listedValid(r); err != nil {
+			return 0, "", err
 		}
 	}
 	p.mu.Lock()
@@ -572,16 +646,39 @@ func (p *Project) SetAside(rel, tag string, sum [32]byte) (AsideOutcome, string,
 		if ValidatePath(dst) != nil || !listedPath(dst) {
 			continue // not a name the project can hold or list: never used
 		}
-		err := p.renameNoReplace(rel, dst)
-		if errors.Is(err, fs.ErrExist) {
-			continue // taken, or something appeared there meanwhile: the next name
+		moved, err := p.moveAsideLocked(rel, dst)
+		switch {
+		case moved:
+			return AsideMoved, dst, err // the file moved, whatever the rule's bookkeeping says
+		case err != nil:
+			return 0, dst, err
 		}
-		if err != nil {
-			return 0, dst, fmt.Errorf("project: move %q: %w", rel, err)
-		}
-		return AsideMoved, dst, nil
 	}
 	return AsideTaken, first, nil
+}
+
+// moveAsideLocked moves the file rel to dst, opted out (FD-7). The rule is stored before the move,
+// so that the file never stands at its new name unprotected and a crash between the two steps
+// shares nothing; a name that is taken gives the rule back (moved is false: the next name). Once
+// moved, the rule moves with the file (IG-5): one on the original path no longer covers it, where
+// the winning node is projected. The caller holds p.mu.
+func (p *Project) moveAsideLocked(rel, dst string) (moved bool, err error) {
+	line := ruleLine(dst, false)
+	_, had := p.optout.lines[foldLine(line)]
+	if err := p.addRuleLocked(line); err != nil {
+		return false, err
+	}
+	err = p.renameNoReplace(rel, dst)
+	if err != nil && !had {
+		err = errors.Join(err, p.removeRuleLocked(line))
+	}
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		return false, nil // taken, or something appeared there meanwhile
+	case err != nil:
+		return false, fmt.Errorf("project: move %q: %w", rel, err)
+	}
+	return true, p.removeRuleLocked(ruleLine(rel, false))
 }
 
 // BlobPaths returns the paths where the current tree lists the blob hash, in

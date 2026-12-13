@@ -1,0 +1,121 @@
+# FM1a code mutants (gates/FM1a.toml, criterion code-mutants): one per guard that a rule or a model finding names.
+# Each replaces `anchor` (found once in `file`) with `replacement`; the tests named by the gate must then fail.
+
+# a locked device, or one whose rights are unknown, discovers
+[[mutant]]
+id = "locked"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "this.#o.discover === false || this.#o.locked()) {"
+replacement = "this.#o.discover === false) {"
+
+# the pass ignores the opt-out
+[[mutant]]
+id = "optout"
+file = "frontend/src/workspace/discover.ts"
+anchor = "if (f.optOut) notShared.push({ path: f.path, reason: \"optedOut\" });"
+replacement = "if (false) notShared.push({ path: f.path, reason: \"optedOut\" });"
+
+# the pass publishes over a node of G
+[[mutant]]
+id = "node"
+file = "frontend/src/workspace/discover.ts"
+anchor = "else if (ctx.taken.has(fold(f.path))) continue;"
+replacement = "else if (false) continue;"
+
+# the discovery claim is not sent free
+[[mutant]]
+id = "free"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "await this.#publishFile(items, true, notShared);"
+replacement = "await this.#publishFile(items, false, notShared);"
+
+# no pass on a Listed push
+[[mutant]]
+id = "listed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "this.#offListed = this.#o.disk.onListed(() => void this.#discoverSoon());"
+replacement = "this.#offListed = this.#o.disk.onListed(() => {});"
+
+# discovery ignores ED-13's bound
+[[mutant]]
+id = "bound"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const bound = budget.take(text.length);"
+replacement = "const bound = undefined as ReturnType<typeof budget.take>;"
+
+# a new empty file is published without the debounce hold
+[[mutant]]
+id = "empty"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (text === \"\" && pass > 1 && !this.#seenPaths.has(f.path)) {"
+replacement = "if (false) {"
+
+# an opt-out leaves her unpublished document in the repo
+[[mutant]]
+id = "keepdoc"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "        await this.#dropDoc(o.genesis.documentId);\n      }\n      if (this.#pending && covers"
+replacement = "      }\n      if (this.#pending && covers"
+
+# an opted-out file's view is bound to a document, editable
+[[mutant]]
+id = "viewdoc"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (this.#optedOutAt?.has(fold(path))) {"
+replacement = "if (false) {"
+
+# back to her file writes the document's text without merging the disk
+[[mutant]]
+id = "flush"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const merged = mergeOutside(handle, point, cur);"
+replacement = "const merged = null as ReturnType<typeof mergeOutside>;"
+
+# the keystrokes a crash left are never taken up
+[[mutant]]
+id = "recover"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (!(await this.#hasStored(genesis.documentId))) continue;"
+replacement = "continue;"
+
+# a view shown with other bytes than the file has now is published on its stale genesis
+[[mutant]]
+id = "rebind"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if ((o && o.read !== text) || (p && p.read !== text)) continue;"
+replacement = "if (false) continue;"
+
+# a publication that ends with no node (G shows it removed) leaves its document and its keystrokes behind (FD-4)
+[[mutant]]
+id = "giveback"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "await this.#giveBack(it);"
+replacement = "void it;"
+
+# an opted-out path is adopted: the view gets the peer's shared document and types into it (FD-6, FD-11)
+[[mutant]]
+id = "sharedhandle"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (this.#optedOutAt?.has(fold(path))) return undefined;"
+replacement = "if (this.#optedOutAt?.has(fold(path))) return handle;"
+
+# Go refuses the in-place adoption of an opted-out path, and the view still gets the bound shared document (FD-6, FD-11)
+[[mutant]]
+id = "refusedhandle"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (err instanceof RefusedError && err.reason === \"optedOut\") return true;"
+replacement = "if (err instanceof RefusedError && err.reason === \"optedOut\") return false;"
+
+# the restart recovers nothing outside a discovery pass (FD-4)
+[[mutant]]
+id = "recoverstart"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "void this.#enqueue(() => this.#recoverAtStart());"
+replacement = "void 0;"
+
+# the restart releases a claim whose node another device wrote, deleting her file (FD-4)
+[[mutant]]
+id = "wroteit"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const wroteIt = actor !== undefined && this.#actors.has(authorActor(actor));"
+replacement = "const wroteIt = actor !== undefined;"

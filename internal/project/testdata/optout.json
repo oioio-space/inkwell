@@ -1,0 +1,82 @@
+{
+  "comment": "FM1a FD-6 vectors of the per-device opt-out store: the rules are set in order, `lines` is what the store keeps (anchored gitignore lines, a [ spelled [[] so that no platform's matcher reads it as a class), `paths` says which paths the one predicate `excluded` covers. A path is compared after separators become / and both sides are folded (CollisionKey). IG-4's built-ins hold with no rule.",
+  "cases": [
+    {
+      "name": "file rule, anchored",
+      "rules": [{"path": "Private/secret.txt", "folder": false}],
+      "lines": ["/Private/secret.txt"],
+      "paths": {
+        "Private/secret.txt": true,
+        "private/secret.txt": true,
+        "PRIVATE/SECRET.TXT": true,
+        "Private\\secret.txt": true,
+        "secret.txt": false,
+        "x/Private/secret.txt": false,
+        "Private/secret.txt2": false,
+        "Private/other.txt": false
+      }
+    },
+    {
+      "name": "folder prefix covers what is below and later files",
+      "rules": [{"path": "drafts", "folder": true}],
+      "lines": ["/drafts/"],
+      "paths": {
+        "drafts/a.md": true,
+        "Drafts/deep/er/b.md": true,
+        "drafts\\c.md": true,
+        "draftsX/a.md": false,
+        "drafts.md": false,
+        "a/drafts/b.md": false
+      }
+    },
+    {
+      "name": "brackets and spaces are literal",
+      "rules": [{"path": "a b/c[1].md", "folder": false}, {"path": "x y", "folder": true}],
+      "lines": ["/a b/c[[]1].md", "/x y/"],
+      "paths": {
+        "a b/c[1].md": true,
+        "A B/C[1].MD": true,
+        "a b/c1.md": false,
+        "a b/c.md": false,
+        "x y/z.md": true,
+        "x/z.md": false
+      }
+    },
+    {
+      "name": "full case folding and normalization",
+      "rules": [{"path": "Straße/Été.md", "folder": false}],
+      "lines": ["/Straße/Été.md"],
+      "paths": {
+        "STRASSE/été.md": true,
+        "straße/Été.md": true,
+        "strasse/ete.md": false
+      }
+    },
+    {
+      "name": "the same rule twice is one line",
+      "rules": [{"path": "a.md", "folder": false}, {"path": "A.MD", "folder": false}],
+      "lines": ["/a.md"],
+      "paths": {"a.md": true, "A.md": true}
+    },
+    {
+      "name": "IG-4 built-ins need no rule",
+      "rules": [],
+      "paths": {
+        ".DS_Store": true,
+        "sub/.DS_Store": true,
+        "Thumbs.db": true,
+        "a/b/THUMBS.DB": true,
+        "desktop.ini": true,
+        "notes.md~": true,
+        "x/a.swp": true,
+        ".git/config": true,
+        "a/.jj/op": true,
+        "notes.md": false,
+        "a.swpx": false,
+        "thumbs.db.md": false,
+        "images/logo.png": false,
+        ".typstdeps/pkg/x.typ": false
+      }
+    }
+  ]
+}

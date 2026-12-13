@@ -222,4 +222,27 @@ describe("the sync point", () => {
     expect(recorded).toEqual([]);
     p.stop();
   });
+
+  it("FM1a-P1 FD-5 in Ctrl+S mode a document whose file is absent is written once at start, and only then", async () => {
+    const sink = new Sink();
+    const h = repo.create<Doc>({ text: "peer's" });
+    const p = startProjection(h, sink, { schedule: () => undefined, absent: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sink.writes).toEqual(["peer's"]);
+    type(h, " more"); // later changes wait for the save
+    await vi.advanceTimersByTimeAsync(PROJECTION_DELAY_MS * 3);
+    expect(sink.writes).toEqual(["peer's"]);
+    p.stop();
+  });
+
+  it("FM1a-P2 FD-5 in Ctrl+S mode a file that exists is not written until the save", async () => {
+    const sink = new Sink();
+    const h = repo.create<Doc>({ text: "b" });
+    const p = startProjection(h, sink, { schedule: () => undefined, known: "a" });
+    await vi.advanceTimersByTimeAsync(PROJECTION_DELAY_MS * 3);
+    expect(sink.writes).toEqual([]);
+    await p.flush();
+    expect(sink.writes).toEqual(["b"]);
+    p.stop();
+  });
 });

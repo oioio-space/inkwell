@@ -46,7 +46,7 @@ func slicesContain(s []int, n int) bool {
 func sampleFiles() []project.File {
 	return []project.File{
 		{Path: "main.typ", Size: 12, Main: true},
-		{Path: "sub/é.png", Size: math.MaxInt64},
+		{Path: "sub/é.png", Size: math.MaxInt64, Owned: true, OptOut: true},
 		{Path: "z", Size: 0},
 	}
 }
@@ -84,7 +84,9 @@ func TestFileListStrictness(t *testing.T) {
 	}{
 		{"plain", entry(0, 5, "a"), true},
 		{"main flag", entry(1, 5, "a"), true},
-		{"unknown flag", entry(2, 5, "a"), false},
+		{"owned flag", entry(2, 5, "a"), true},
+		{"opt-out flag", entry(4, 5, "a"), true},
+		{"unknown flag", entry(8, 5, "a"), false},
 		{"largest size", entry(0, math.MaxInt64, "a"), true},
 		{"size over int64", entry(0, math.MaxInt64+1, "a"), false},
 		{"empty path", entry(0, 5, ""), false},
@@ -559,7 +561,7 @@ func TestEnvelopeLimitsAreExact(t *testing.T) {
 
 func TestStoreCodecStrictness(t *testing.T) {
 	// Responses: any length from the header up, every status to the last.
-	for status := bridge.StatusOK; status <= bridge.StatusSuperseded; status++ {
+	for status := bridge.StatusOK; status <= bridge.StatusRefused; status++ {
 		enc, err := bridge.EncodeStoreResponse(bridge.StoreResponse{ID: 7, Status: status, Payload: []byte("p")})
 		if err != nil {
 			t.Fatal(err)
@@ -568,10 +570,10 @@ func TestStoreCodecStrictness(t *testing.T) {
 			t.Errorf("round trip of status %d = %+v, %v", status, got, err)
 		}
 	}
-	if _, err := bridge.EncodeStoreResponse(bridge.StoreResponse{Status: bridge.StatusSuperseded + 1}); !errors.Is(err, bridge.ErrMalformed) {
+	if _, err := bridge.EncodeStoreResponse(bridge.StoreResponse{Status: bridge.StatusRefused + 1}); !errors.Is(err, bridge.ErrMalformed) {
 		t.Errorf("EncodeStoreResponse(status past the last) = %v, want ErrMalformed", err)
 	}
-	if _, err := bridge.DecodeStoreResponse([]byte{0, 0, 0, 1, byte(bridge.StatusSuperseded) + 1}); !errors.Is(err, bridge.ErrMalformed) {
+	if _, err := bridge.DecodeStoreResponse([]byte{0, 0, 0, 1, byte(bridge.StatusRefused) + 1}); !errors.Is(err, bridge.ErrMalformed) {
 		t.Errorf("DecodeStoreResponse(status past the last) = %v, want ErrMalformed", err)
 	}
 	if got, err := bridge.DecodeStoreResponse([]byte{0, 0, 0, 1, 0}); err != nil || len(got.Payload) != 0 {

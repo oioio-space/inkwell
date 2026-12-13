@@ -22,6 +22,8 @@ export interface FollowOptions {
   saveDelayMs: () => number;
   /** What the file holds at start, when it is not written then (Ctrl+S mode). */
   known?: string | undefined;
+  /** The file has no copy on disk: it is written once at start, in every save mode. */
+  absent?: boolean;
   /** Where an older version kept the sync point (main.typ only). */
   legacyKey?: string;
   onNotice: (notice: Notice | null) => void;
@@ -62,6 +64,7 @@ function start(o: FollowOptions): Follower {
     name: o.name,
     schedule: () => (o.manual() ? undefined : o.saveDelayMs()),
     known: o.known,
+    ...(o.absent ? { absent: true } : {}),
     onDirty: o.onDirty,
     onError: (err) => {
       // A refused write means the file was edited outside: the notice already asks the person.

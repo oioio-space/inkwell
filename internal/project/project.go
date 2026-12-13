@@ -140,6 +140,16 @@ type Project struct {
 	claimed   map[string]bool
 	// points holds the sync point of the files that have one (see ownedRec).
 	points map[string]json.RawMessage
+	// claims holds the claims in flight, by path: published and not yet attested (FD-4, see
+	// [Project.ClaimText]). retired holds the retired paths and the hash of the bytes Go kept.
+	claims  map[string]claimRec
+	retired map[string]string
+	// optout holds the rules of this device (FD-6); optoutKV and optoutRoot are its store.
+	optout     *optOutSet
+	optoutKV   *store.KV
+	optoutRoot *os.Root
+	// listingChanged wakes [Project.WatchWith] when Go stops owning a file it leaves on disk.
+	listingChanged chan struct{}
 	// watchHooks observes [Project.Watch] in tests; nil in production.
 	watchHooks *watchHooks
 }
@@ -166,7 +176,7 @@ func createIn(base *os.Root, dir, title, rootURL string) (*Project, error) {
 	if err != nil {
 		return nil, fmt.Errorf("project: open %s: %w", dir, err)
 	}
-	p := &Project{dir: dir, root: root, notified: map[string]string{}, treeChanged: make(chan struct{}, 1), claimed: map[string]bool{}, points: map[string]json.RawMessage{}}
+	p := newProject(dir, root)
 	p.m = manifest{
 		ID: rand.Text(), Title: title, RootURL: rootURL,
 		Files: map[string]string{MainFile: ""},
@@ -179,13 +189,24 @@ func createIn(base *os.Root, dir, title, rootURL string) (*Project, error) {
 	return p, nil
 }
 
+// newProject returns a project over the folder root, with its state empty.
+func newProject(dir string, root *os.Root) *Project {
+	return &Project{
+		dir: dir, root: root, notified: map[string]string{}, treeChanged: make(chan struct{}, 1),
+		claimed: map[string]bool{}, points: map[string]json.RawMessage{},
+		claims: map[string]claimRec{}, retired: map[string]string{},
+		optout:         &optOutSet{lines: map[string]string{}},
+		listingChanged: make(chan struct{}, 1),
+	}
+}
+
 // Open opens the existing project in folder dir of base.
 func Open(base *os.Root, dir string) (*Project, error) {
 	root, err := base.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("project: open %s: %w", dir, err)
 	}
-	p := &Project{dir: dir, root: root, notified: map[string]string{}, treeChanged: make(chan struct{}, 1), claimed: map[string]bool{}, points: map[string]json.RawMessage{}}
+	p := newProject(dir, root)
 	if err := p.initInkwell(false); err != nil {
 		_ = root.Close()
 		return nil, err
@@ -218,6 +239,9 @@ func (p *Project) initInkwell(create bool) error {
 	if err == nil {
 		err = p.openOwned()
 	}
+	if err == nil {
+		err = p.openOptOut()
+	}
 	switch {
 	case err != nil:
 	case create:
@@ -231,6 +255,7 @@ func (p *Project) initInkwell(create bool) error {
 		if p.ownedRoot != nil {
 			_ = p.ownedRoot.Close()
 		}
+		_ = p.closeOptOut()
 		_ = ink.Close()
 		return err
 	}
@@ -403,7 +428,7 @@ func (p *Project) OpenDir(name string) (*os.Root, error) {
 
 // Close releases the project folder. Stop [Project.Watch] first.
 func (p *Project) Close() error {
-	return errors.Join(p.ownedRoot.Close(), p.inkwell.Close(), p.root.Close())
+	return errors.Join(p.ownedRoot.Close(), p.closeOptOut(), p.inkwell.Close(), p.root.Close())
 }
 
 // owned returns the recorded hash of rel, or ErrNotOwned. A path that is not

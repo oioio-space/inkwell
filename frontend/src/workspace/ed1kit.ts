@@ -77,9 +77,17 @@ export async function devices(
     start?: boolean;
     maxChars?: number;
     /** The device's storage (none by default): a page that stores its documents (OP1). */
-    storage?: (id: string) => StorageAdapterInterface;
+    storage?: (id: string) => StorageAdapterInterface | undefined;
     /** When a pending file's document is built (OP1): the next macrotask by default. */
     idle?: Idle;
+    /** FM1a: the devices run discovery passes. Off by default: the ED1 suites predate it. */
+    discover?: boolean;
+    /** FM1a: FileDocs' timer (FD-3's hold), a controlled clock in tests. */
+    later?: (run: () => void, ms: number) => () => void;
+    /** FM1a: the registry keeps this path's type as bytes (FM1b). */
+    isBlob?: (path: string) => boolean;
+    /** FM1a: IG-4's check, the files the compile entry uses. */
+    usedByEntry?: (path: string) => boolean;
   } = {},
 ): Promise<{ all: Device[]; root: AutomergeUrl }> {
   const all: Device[] = [];
@@ -159,6 +167,10 @@ export async function devices(
           policy: () => "import",
           idle: opts.idle ?? nextTask,
           dwellMs: 0,
+          discover: opts.discover ?? false,
+          ...(opts.later ? { later: opts.later } : {}),
+          ...(opts.isBlob ? { isBlob: opts.isBlob } : {}),
+          ...(opts.usedByEntry ? { usedByEntry: opts.usedByEntry } : {}),
           ...(storage ? { storage } : {}),
           onNotice: (path, notice) => device.notices.push({ path, notice }),
           ensure: (doc) => l.ensure(doc),
@@ -242,9 +254,23 @@ function reached<T>(got: T, want: T): boolean {
   }
 }
 
+/** What the devices have done so far: Go's requests, G's heads, the documents held. Equal twice, nothing is happening. */
+function activity(all: Device[]): string {
+  return all
+    .map((d) => {
+      const g = d.index.doc();
+      return `${d.disk.log.length}:${g ? A.getHeads(g).join() : ""}:${Object.keys(d.repo.handles).length}`;
+    })
+    .join("|");
+}
+
+/** Rounds in a row with no activity at all after which waiting is futile: the network and every queue are idle. */
+const IDLE_ROUNDS = 3;
+
 /**
  * Lets the network and the file work run, a quiet round at a time, until `read` gives
- * `want`; after `maxRounds` rounds it fails on the last value read. Bounded by rounds,
+ * `want`; after `maxRounds` rounds, or `IDLE_ROUNDS` rounds in which nothing at all happened
+ * (the signal that nothing more will), it fails on the last value read. Bounded by rounds,
  * never by the clock (method v2 rule 16).
  */
 export async function until<T>(
@@ -254,12 +280,20 @@ export async function until<T>(
   want: T,
   { maxRounds = 20 } = {},
 ): Promise<number> {
+  let seen = activity(all);
+  let idle = 0;
+  let rounds = 0;
   for (let round = 1; round <= maxRounds; round++) {
+    rounds = round;
     await quiet(net, all);
     if (reached(read(), want)) return round;
+    const now = activity(all);
+    idle = now === seen ? idle + 1 : 0;
+    seen = now;
+    if (idle >= IDLE_ROUNDS) break;
   }
-  expect(read(), `not reached after ${maxRounds} quiet rounds`).toEqual(want);
-  return maxRounds;
+  expect(read(), `not reached after ${rounds} quiet rounds`).toEqual(want);
+  return rounds;
 }
 
 export const nodesOf = (d: Device) => admittedUrls(d.index.doc(), undefined).length - 1; // the root's node

@@ -153,9 +153,10 @@ export function decodeTree(b: Uint8Array): TreeEntry[] {
 /**
  * Why Go refused a tree entry (internal/project `RejectReason`), a fact the webview acts on (ED1
  * round 4): `name`, the tree's own rules (sending it again changes nothing); `taken`, a file or
- * folder of the person's is there; `disk`, a failure of the disk for that entry.
+ * folder of the person's is there; `disk`, a failure of the disk for that entry; `excluded`, a rule of this
+ * device's « Ne pas synchroniser » covers the path (FM1a FD-6): the node takes another name.
  */
-export const RejectReason = { name: 1, taken: 2, disk: 3 } as const;
+export const RejectReason = { name: 1, taken: 2, disk: 3, excluded: 4 } as const;
 export type RejectReason = keyof typeof RejectReason;
 const REASONS = Object.fromEntries(Object.entries(RejectReason).map(([k, v]) => [v, k])) as Record<
   number,

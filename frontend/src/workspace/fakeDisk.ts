@@ -1,20 +1,26 @@
 import { suffixedName } from "../store/fileIndex";
-import { ExternalEditError } from "../store/GoStorageAdapter";
+import type { ProjectFile } from "../store/files";
+import { ExternalEditError, RefusedError, StoreError } from "../store/GoStorageAdapter";
 import { checkTree, fold } from "../store/names";
-import type { AsideOutcome } from "../store/protocol";
+import type { AsideOutcome, PendingClaim, Settle } from "../store/protocol";
 import type { Refusal, TreeEntry } from "../store/tree";
-import type { FileDisk } from "./files.svelte";
+import type { FileDisk, ReadResult } from "./files.svelte";
 
 const utf8 = new TextEncoder();
 
 const hex = (b: ArrayBuffer) =>
   Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
+/** IG-4: the names the system litters, folded. */
+const LITTER = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
+/** The SHA-256 of `text` (UTF-8), hex: what Go's hash checks compare. */
+const sumOf = async (text: string) => hex(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
 
 /**
  * A device's disk and Go's project, for the ED1 tests: what internal/project does with a file's
  * text, its ownership, its recorded content and its sync point (ClaimText, ApplyTree with its move
  * under the hash check, its checkTree on the same vectors as Go's, SetAside, WriteProjectionAt refusing
- * an unacknowledged outside edit). Text stands for
+ * an unacknowledged outside edit; FM1a: the free claim, the pending claims, the opt-out rules and the
+ * listing flags, WriteBack, SetAside's rule). Text stands for
  * bytes: the file's encoding and line endings are Go's business (ED-9), tested in Go.
  */
 export class FakeDisk implements FileDisk {
@@ -32,6 +38,21 @@ export class FakeDisk implements FileDisk {
   readonly refuseAsName = new Set<string>();
   /** Called at each claim, before Go answers (the order checks of ED-3). */
   onClaim: ((path: string) => void) | undefined;
+  /** Called once a claim is recorded, before Go answers: throw to stop the publication there (a crash). */
+  afterClaim: ((path: string) => void) | undefined;
+  /** Called when the mark « node written » is recorded, before Go answers. */
+  afterMark: ((path: string) => void) | undefined;
+  /** Go's pending claims, by path (FD-4): the claimed document and the write-ahead mark. */
+  readonly claims = new Map<string, { doc: string; written: boolean }>();
+  /** Paths Go retired, by path: the bytes it kept (FD-4). */
+  readonly retired = new Map<string, string>();
+  /** This device's « Ne pas synchroniser » rules (FD-6): a file, or a folder and what is under it. */
+  readonly rules: { path: string; folder: boolean }[] = [];
+  /** Files whose bytes are not text (Go's decoder says so). */
+  readonly binary = new Set<string>();
+  /** Files Go reads as too big for a document (its read answers « large »). */
+  readonly large = new Set<string>();
+  #listed = new Set<() => void>();
 
   async readText(path: string): Promise<string | undefined> {
     return this.files.get(path);
@@ -43,14 +64,155 @@ export class FakeDisk implements FileDisk {
     if (!this.records.has(name)) throw new Error(`not owned: ${name}`);
     return this.files.get(name);
   }
-  async claimText(path: string, point: string, sum: Uint8Array): Promise<void> {
+  /**
+   * Go's `excluded` (checked against its vectors, internal/project/testdata/optout.json): IG-4's
+   * built-ins, or this device's rules cover `path` (the file's own, or a folder above it), by
+   * collision key, `\` read as `/`.
+   */
+  excluded(path: string): boolean {
+    const key = fold(path.replaceAll("\\", "/"));
+    const parts = key.split("/");
+    const name = parts.at(-1) ?? "";
+    if (
+      LITTER.has(name) ||
+      name.endsWith("~") ||
+      name.endsWith(".swp") ||
+      parts.slice(0, -1).some((d) => d === ".git" || d === ".jj")
+    )
+      return true;
+    return this.rules.some((r) =>
+      r.folder ? key.startsWith(`${fold(r.path)}/`) : key === fold(r.path),
+    );
+  }
+  async claimText(
+    path: string,
+    point: string,
+    sum: Uint8Array,
+    doc: string,
+    free: boolean,
+  ): Promise<void> {
     this.log.push(["claim", path]);
     this.onClaim?.(path);
+    if (this.excluded(path)) throw new RefusedError("optedOut");
+    if (free && this.records.has(path)) throw new RefusedError("owned");
+    const pending = this.claims.get(path);
+    if (pending && pending.doc !== doc) throw new RefusedError("inFlight");
     const text = this.files.get(path);
-    if (text === undefined) throw new Error("absent");
-    const now = hex(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
+    if (text === undefined) throw new StoreError("absent");
+    const now = await sumOf(text);
     if (now !== hex(sum.slice().buffer)) throw new ExternalEditError();
+    const kept = this.retired.get(path);
+    if (kept !== undefined) {
+      if (kept === text) throw new RefusedError("retired");
+      this.retired.delete(path);
+    }
+    if (!pending) this.claims.set(path, { doc, written: false });
     this.records.set(path, { recorded: text, point });
+    this.afterClaim?.(path);
+  }
+  async adoptInPlace(
+    path: string,
+    point: string,
+    sum: Uint8Array,
+    doc: string,
+    aside: string,
+    asideSum: Uint8Array,
+  ): Promise<void> {
+    this.log.push(["adopt", path]);
+    if (this.excluded(path)) throw new RefusedError("optedOut");
+    const copy = this.files.get(aside);
+    if (!this.records.has(aside) || path === aside) throw new RefusedError("owned");
+    if (copy !== undefined && (await sumOf(copy)) !== hex(asideSum.slice().buffer))
+      throw new ExternalEditError();
+    // The claim's own checks and record come first; the copy goes only if the claim stands.
+    await this.claimText(path, point, sum, doc, true);
+    this.files.delete(aside);
+    this.records.delete(aside);
+    this.tree.delete(aside);
+    this.claims.delete(aside);
+    this.emitListed();
+  }
+  async markNodeWritten(path: string, doc: string): Promise<void> {
+    this.log.push(["mark", path]);
+    const c = this.claims.get(path);
+    if (!c || c.doc !== doc) throw new RefusedError("noClaim");
+    c.written = true;
+    this.afterMark?.(path);
+  }
+  async settleClaim(path: string, doc: string, outcome: Settle): Promise<void> {
+    this.log.push([`settle:${outcome}`, path]);
+    const c = this.claims.get(path);
+    if (!c || c.doc !== doc) throw new RefusedError("noClaim");
+    this.claims.delete(path);
+    if (outcome === "attested") return;
+    const own = this.records.get(path);
+    if (outcome === "retired") this.retired.set(path, own?.recorded ?? "");
+    else if (own && this.files.get(path) === own.recorded) this.files.delete(path);
+    this.records.delete(path);
+    this.tree.delete(path);
+    this.emitListed();
+  }
+  async pendingClaims(): Promise<PendingClaim[]> {
+    return [...this.claims].map(([path, c]) => ({ path, doc: c.doc, written: c.written }));
+  }
+  async writeBack(path: string, readSum: Uint8Array | undefined, text: string): Promise<void> {
+    this.log.push(["writeBack", path]);
+    const here = this.files.get(path);
+    const zero = readSum === undefined || readSum.every((b) => b === 0);
+    if (here === undefined) {
+      if (!zero) throw new Error("absent");
+    } else if (zero || (await sumOf(here)) !== hex(readSum.slice().buffer))
+      throw new ExternalEditError();
+    this.files.set(path, text);
+    const own = this.records.get(path);
+    if (own) own.recorded = text;
+  }
+  async setOptOut(path: string, set: boolean, folder: boolean): Promise<void> {
+    this.log.push([set ? "optout" : "optin", path]);
+    const at = this.rules.findIndex((r) => fold(r.path) === fold(path) && r.folder === folder);
+    if (!set) {
+      if (at >= 0) this.rules.splice(at, 1);
+      return;
+    }
+    if (!folder && this.records.has(path)) throw new RefusedError("shared");
+    if (at < 0) this.rules.push({ path, folder });
+  }
+  /** The files the listing shows: not hidden, in Go's natural order folders first. */
+  async listFiles(): Promise<ProjectFile[]> {
+    const visible = [...this.files].filter(([p]) => !p.split("/").some((c) => c.startsWith(".")));
+    const parts = (p: string) => p.split("/");
+    visible.sort(([a], [b]) => {
+      const x = parts(a);
+      const y = parts(b);
+      for (let i = 0; i < Math.min(x.length, y.length); i++) {
+        const fx = i < x.length - 1;
+        const fy = i < y.length - 1;
+        if (fx !== fy) return fx ? -1 : 1;
+        if (x[i] !== y[i]) return (x[i] as string) < (y[i] as string) ? -1 : 1;
+      }
+      return x.length - y.length;
+    });
+    return visible.map(([path, text]) => ({
+      path,
+      size: utf8.encode(text).length,
+      main: path === "main.typ",
+      owned: this.records.has(path),
+      optOut: !this.records.has(path) && this.excluded(path),
+    }));
+  }
+  async read(path: string): Promise<ReadResult> {
+    if (this.binary.has(path)) return "binary";
+    if (this.large.has(path)) return "large";
+    const text = this.files.get(path);
+    return text === undefined ? undefined : { text };
+  }
+  onListed(cb: () => void): () => void {
+    this.#listed.add(cb);
+    return () => this.#listed.delete(cb);
+  }
+  /** Go's `Listed` push: the listing changed, a pass is due (FD-12). */
+  emitListed(): void {
+    for (const cb of this.#listed) cb();
   }
   async writeProjection(name: string, text: string, point?: string): Promise<void> {
     const own = this.records.get(name);
@@ -92,6 +254,15 @@ export class FakeDisk implements FileDisk {
       ...checkTree(entries.map((e) => ({ path: e.path }))),
       ...entries.map((e) => e.path).filter((p) => this.refuseAsName.has(p)),
     ];
+    // FD-6: a path a rule covers that Go does not own is never materialized: the node takes another name.
+    for (const e of entries)
+      if (!this.records.has(e.path) && this.excluded(e.path)) {
+        const i = checked.findLastIndex((x) => x.path === e.path);
+        if (i >= 0) {
+          checked.splice(i, 1);
+          out.push({ path: e.path, reason: "excluded" });
+        }
+      }
     for (const path of bad) {
       const i = checked.findLastIndex((e) => e.path === path);
       if (i < 0) continue;
@@ -140,11 +311,15 @@ export class FakeDisk implements FileDisk {
     if (text === undefined) throw new Error("absent");
     if (this.records.has(path)) return { outcome: "notHers", name: first };
     const owned = new Set([...this.records.keys()].map(fold));
-    const now = hex(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
+    const now = await sumOf(text);
     if (now !== hex(sum.slice().buffer)) return { outcome: "changed", name: first };
     for (let n = 1; n <= 99; n++) {
       const name = suffixedName(path, tag, n);
       if (this.files.has(name) || owned.has(fold(name))) continue;
+      // FD-7: the aside name is opted out, and the rule on the original path goes with the file.
+      this.rules.push({ path: name, folder: false });
+      const rule = this.rules.findIndex((r) => !r.folder && fold(r.path) === fold(path));
+      if (rule >= 0) this.rules.splice(rule, 1);
       this.files.set(name, text);
       this.files.delete(path);
       return { outcome: "moved", name };

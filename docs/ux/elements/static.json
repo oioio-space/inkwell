@@ -3301,9 +3301,39 @@
       "forwards": false
     },
     {
+      "id": "MenuButton||align=\"end\" bind:open={() => menu[path] === true, (v) => (menu[path] = v)} label={t(\"sidebar.actions\", { name })} name={t(\"sidebar.actions\", { name })} triggerClass=\"more\" width={220}#1",
+      "file": "frontend/src/ui/shell/Sidebar.svelte",
+      "line": 64,
+      "tag": "MenuButton",
+      "role": "",
+      "el": "files.actions",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi\" onclick={() => { close(); onOptOut?.(path, folder); }} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/shell/Sidebar.svelte",
+      "line": 71,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "files.optout",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button|menuitem|class=\"mi\" onclick={() => { close(); onResync?.(path, folder); }} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/shell/Sidebar.svelte",
+      "line": 76,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "files.resync",
+      "each": false,
+      "forwards": false
+    },
+    {
       "id": "nav||aria-label={t(\"sidebar.files\")}#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 34,
+      "line": 85,
       "tag": "nav",
       "role": "",
       "el": "files.nav",
@@ -3311,9 +3341,9 @@
       "forwards": false
     },
     {
-      "id": "button||aria-expanded={open} class=\"row folder\" onclick={() => toggle(node.path)} type=\"button\"#1",
+      "id": "button||aria-expanded={open} class:off class=\"row folder\" onclick={() => toggle(node.path)} oncontextmenu={(e) => context(e, node.path)} type=\"button\"#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 40,
+      "line": 92,
       "tag": "button",
       "role": "",
       "el": "files.folder",
@@ -3321,9 +3351,9 @@
       "forwards": false
     },
     {
-      "id": "button||aria-current={node.path === current ? \"page\" : undefined} class:sel={node.path === current} class=\"row\" data-path={node.path} onclick={() => onOpen(node.path)} onkeydown={(e) => {\n                if (e.key !== \" \") return;\n                e.preventDefault();\n                onOpen(node.path, true);\n              }} onkeyup={(e) => {\n                if (e.key === \" \") e.preventDefault();\n              }} type=\"button\"#1",
+      "id": "button||aria-current={node.path === current ? \"page\" : undefined} class:off={node.file.optOut} class:sel={node.path === current} class=\"row\" data-path={node.path} onclick={() => onOpen(node.path)} oncontextmenu={(e) => context(e, node.path)} onkeydown={(e) => {\n                if (e.key !== \" \") return;\n                e.preventDefault();\n                onOpen(node.path, true);\n              }} onkeyup={(e) => {\n                if (e.key === \" \") e.preventDefault();\n              }} type=\"button\"#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 46,
+      "line": 102,
       "tag": "button",
       "role": "",
       "el": "files.file",

@@ -8,12 +8,13 @@ import {
   type Repo,
 } from "@automerge/automerge-repo";
 import { fileActor, fileDocumentId, fromHex, toHex } from "@inkwell/protocol";
-import { claimsOf, type DeviceClaim, stepsOf } from "../history/log";
+import { authorActor, claimsOf, type DeviceClaim, stepsOf } from "../history/log";
 import { headingWatch } from "../history/normalize";
 import type { HDoc } from "../history/types";
 import { MAX_TEXT_NODES } from "../net/admission";
 import { type AdmittedSet, documentIdOf, pullAdmitted } from "../net/scope";
 import {
+  detachedHandle,
   type ExternalSync,
   mergeOutside,
   type Notice,
@@ -24,14 +25,19 @@ import {
   createdByMine,
   creatorOf,
   derivedFileIds,
+  documentIdsOf,
+  entryPath,
   type Keep,
   MAIN_PATH,
   materialize,
+  type NewTextNode,
+  nodesOf,
   type Placed,
-  writeTextNode,
+  writeTextNodes,
 } from "../store/fileIndex";
+import type { ProjectFile } from "../store/files";
 import { type Follower, Followers } from "../store/follow";
-import { ExternalEditError } from "../store/GoStorageAdapter";
+import { ExternalEditError, RefusedError, StoreError } from "../store/GoStorageAdapter";
 import {
   type ChangeHead,
   type FileDoc,
@@ -45,14 +51,18 @@ import {
   seedGenesis,
   textOf,
 } from "../store/genesis";
+import { MAX_EDITABLE_CHARS } from "../store/limits";
 import { fold } from "../store/names";
 import { afterPaintIdle, type Idle, type MakeDoc, PendingText } from "../store/pendingText";
 import type { ProjectionSink } from "../store/projection";
-import type { AsideOutcome } from "../store/protocol";
+import type { AsideOutcome, PendingClaim, Settle } from "../store/protocol";
 import type { ExternalPolicy } from "../store/settings.svelte";
 import { encodeSyncPoint } from "../store/syncPoint";
 import { NodeType, type Refusal, type TreeEntry } from "../store/tree";
 import { mineInMemory } from "../store/visit";
+import { Budget, boundOf, discoverable, type NotShared, type NotSharedReason } from "./discover";
+import { covers as ruleCovers } from "./optoutScope";
+import { UrlHistory } from "./urlHistory";
 
 /**
  * ED1: every text file of the project is an Automerge document of its own (rules ED-1 to ED-17 of
@@ -73,8 +83,51 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   readText(path: string): Promise<string | undefined>;
   /** The paths of the project's files. */
   listPaths(): Promise<string[]>;
-  /** ClaimText (ED-3): rejects with ExternalEditError if the file changed since it was read. */
-  claimText(path: string, point: string, sum: Uint8Array): Promise<void>;
+  /**
+   * ClaimText (ED-3, FD-4): `doc` is the claimed genesis's documentId, kept by Go as a pending claim
+   * until {@link settleClaim}; `free` is a discovery's claim. Rejects with ExternalEditError if the
+   * file changed since it was read, and with RefusedError if Go refuses the path.
+   */
+  claimText(
+    path: string,
+    point: string,
+    sum: Uint8Array,
+    doc: string,
+    free: boolean,
+  ): Promise<void>;
+  /**
+   * « Resynchroniser » on her file `path`, the genesis of `doc`, whose document is projected at the
+   * suffixed path `aside` (FD-6, ED-15): one operation claims `path`, unbinds `aside` and deletes the
+   * copy there if it still is the text whose SHA-256 is `asideSum`. Rejects as `claimText` does.
+   */
+  adoptInPlace(
+    path: string,
+    point: string,
+    sum: Uint8Array,
+    doc: string,
+    aside: string,
+    asideSum: Uint8Array,
+  ): Promise<void>;
+  /** FD-4's write-ahead: the pending claim of `path` on `doc` may have its node in G from now on. */
+  markNodeWritten(path: string, doc: string): Promise<void>;
+  /** Ends the pending claim of `path` on `doc`. */
+  settleClaim(path: string, doc: string, outcome: Settle): Promise<void>;
+  /** The claims no settlement ended: what a restart resumes (FD-4). */
+  pendingClaims(): Promise<PendingClaim[]>;
+  /**
+   * WriteBack (FD-4, « Retour au fichier »): writes `text` to her file under ED-7's hash check;
+   * `readSum` is the SHA-256 of the text the caller read (undefined: the file was absent). Rejects
+   * with ExternalEditError when the file is no longer that text.
+   */
+  writeBack(path: string, readSum: Uint8Array | undefined, text: string): Promise<void>;
+  /** SetOptOut (FD-6): sets or lifts this device's rule; rejects with RefusedError « shared » for a file Go owns. */
+  setOptOut(path: string, set: boolean, folder: boolean): Promise<void>;
+  /** The project's files with Go's flags (owned, opted out), in the listing's order. */
+  listFiles(): Promise<ProjectFile[]>;
+  /** Any listed file as Go decodes it, for a discovery: its text, or why it has none. */
+  read(path: string): Promise<ReadResult>;
+  /** Go pushes `Listed` when the folder's listing changed (FD-12): a pass is due. */
+  onListed(cb: () => void): () => void;
   /** The materialized tree (ADR 0023); resolves with the entries Go refused, each with its reason. */
   sendTree(entries: TreeEntry[]): Promise<Refusal[]>;
   /**
@@ -91,6 +144,15 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   owned(path: string): Promise<boolean>;
 }
 
+/** What « Ne pas synchroniser » answers: done, refused for a shared file (IG-5) or for one the compilation uses (IG-4). */
+export type OptOutResult =
+  | { ok: true }
+  | { ok: false; reason: "shared" }
+  | { ok: false; reason: "used"; name: string };
+
+/** What Go finds in a file's bytes (ADR 0027 rule 6): its text, or why it is none (`undefined`: gone). */
+export type ReadResult = { text: string } | "binary" | "large" | undefined;
+
 /** What FileDocs reads and writes of this device's storage (automerge-repo's, plus Go's key list). */
 export interface FileStorage extends StoredDocs {
   load(key: string[]): Promise<Uint8Array | undefined>;
@@ -102,6 +164,12 @@ export interface FileStorage extends StoredDocs {
 
 /** The storage key that says ED1's orphan copies were purged on this device (OP1, once). */
 export const ORPHANS_PURGED = ["inkwell-op1-orphans-purged"];
+
+/** FD-3: how long a newly created empty file is held: the watcher's event debounce (WR-2). */
+export const HOLD_MS = 200;
+
+/** automerge-repo's default throttle of document saves, and a margin (see {@link FileDocs.#dropDoc}). */
+const SAVE_WINDOW_MS = 150;
 
 /** ED-13: the most characters loaded file documents hold together. */
 export const MAX_FILE_CHARS = 8 * 1024 * 1024;
@@ -127,7 +195,12 @@ export type FileBanner =
   /** A node of G names a document that is not a file document (`{text: string}`): never projected. */
   | { kind: "invalid"; path: string }
   /** A node's path is one Go refuses (not portable, or colliding as a folder): never written here. */
-  | { kind: "unnamed"; path: string };
+  | { kind: "unnamed"; path: string }
+  /**
+   * FD-8: files of the folder this device does not share, each with its reason; one banner for all
+   * of them (`path` is "" : it is about no file in particular).
+   */
+  | { kind: "notShared"; path: ""; files: NotShared[] };
 
 /** What opening a file gives the view. */
 export interface FileView {
@@ -141,6 +214,8 @@ export interface FileView {
   /** The text, for a view that does not edit (a bound reached). */
   text?: string;
   readOnly: boolean;
+  /** FD-6: the file is opted out on this device: its view reads the disk and is bound to no document. */
+  optedOut?: true;
 }
 
 export interface FileDocsOptions {
@@ -188,6 +263,17 @@ export interface FileDocsOptions {
   maxChars?: number;
   /** The page's followed files (main.typ's among them); a FileDocs of its own when absent. */
   followers?: Followers;
+  /**
+   * Whether a pass publishes the files found in the folder (FD-1 to FD-12); true unless false. The
+   * suites of the rules that predate FM1a run with it off: their files wait for a first edit.
+   */
+  discover?: boolean;
+  /** IG-4: whether the compile entry uses the project file `path`: such a file is never opted out. */
+  usedByEntry?: (path: string) => boolean;
+  /** Whether the registry keeps the type of `path` as bytes (FM1b: such a file is not discovered). */
+  isBlob?: (path: string) => boolean;
+  /** Runs `run` after `ms`, returns its cancel (a timer by default; tests give a clock, FD-3's hold). */
+  later?: (run: () => void, ms: number) => () => void;
   /** A file's write failed (`err`), or succeeded again (undefined). */
   onFailed?: (path: string, err: unknown | undefined) => void;
   /** A file is too big to take in (ADR 0028), or small again (undefined). */
@@ -221,6 +307,39 @@ interface Opened {
   stage: "idle" | "claim" | "node" | "aside";
   off: () => void;
 }
+
+/** What a publication takes of one file (a first edit's or a discovery's). */
+interface PubItem {
+  path: string;
+  /** The text the file held when read, and the sync point the document agrees with it at. */
+  read: string;
+  point: string;
+  genesis: FileGenesis;
+  /** The document: the view's, or the one a crash left; made after the claim when absent. */
+  handle?: DocHandle<FileDoc> | undefined;
+  /** The open view this publishes, closed once it is bound. */
+  opened?: Opened;
+  /** A first edit: a file changed since it was read is merged in and the claim asked again. */
+  merge?: boolean;
+  /** The claim is Go's already (a resumed publication). */
+  claimed?: boolean;
+  /** What Go's refusal of the path leaves of the document: her keystrokes go back to her file. */
+  abandon?: () => Promise<void>;
+}
+
+/** The document of `genesis` with its text replaced by `typed`: a detached copy, in memory only. */
+function typedFrom(genesis: FileGenesis, typed: string): A.Doc<FileDoc> {
+  return A.change(A.load<FileDoc>(A.save(genesis.doc)), (d) => A.updateText(d, ["text"], typed));
+}
+
+/** How a claim ended: made, tried again later, or refused by Go (`reason` for the banner). */
+type ClaimResult = { ok: true } | { ok: false; refused?: true; reason?: NotSharedReason };
+
+/** The page's timer (FD-3's hold). */
+const later = (run: () => void, ms: number): (() => void) => {
+  const id = setTimeout(run, ms);
+  return () => clearTimeout(id);
+};
 
 const utf8 = new TextEncoder();
 
@@ -266,6 +385,8 @@ export class FileDocs {
   #invalidIds = new Set<string>();
   /** Paths of admitted nodes Go would refuse (materialize's `refused`): never sent nor retried. */
   #unnamed: string[] = [];
+  /** FD-6: nodes of G with no free name on this device, every name being under a folder rule. */
+  #folded: NotShared[] = [];
   /** Admitted file documents past the first 256 by node id (ED-13: sticky, shown at the bound). */
   #over = new Set<string>();
   /** Where the last reconciliation placed each published document: path → url. */
@@ -282,6 +403,19 @@ export class FileDocs {
   });
   #stopped = false;
   #offIndex: (() => void) | undefined;
+  #offListed: (() => void) | undefined;
+  /** FD-3: the passes that ran; the first is the start pass (an empty file there is published at once). */
+  #passes = 0;
+  /** The paths of the last listing: a new empty file is one this has not seen (FD-3's hold). */
+  #seenPaths = new Set<string>();
+  /** FD-8: the files the last pass left out, each with its reason. */
+  #notShared: NotShared[] = [];
+  #cancelHold: (() => void) | undefined;
+  #queuedDiscover: Promise<void> | undefined;
+  /** G's history of the documents its nodes named: what was removed (FD-1, FD-4). */
+  readonly #urls = new UrlHistory();
+  /** The folded plain paths of G's text nodes at the last reconciliation (a freed one is due a pass, FD-3). */
+  #keys = new Set<string>();
   /** The path shown in the editor, for the caller; every file is projected whether shown or not. */
   current: string | undefined;
 
@@ -303,6 +437,20 @@ export class FileDocs {
     changed();
     void this.#chain.then(this.#started);
     void this.ready.then(() => this.#purgeOrphans());
+    // FD-3: a pass when G has been read once, and on each push of Go's `Listed`.
+    this.#offListed = this.#o.disk.onListed(() => void this.#discoverSoon());
+    // FD-4, the restart: first what a crash left (whatever the discovery setting or the lock), then the pass.
+    void this.ready.then(() => {
+      void this.#enqueue(() => this.#recoverAtStart());
+      return this.#discoverSoon();
+    });
+  }
+
+  /** The keystrokes a crash left in the document of a file Go owns or this device opted out go back to her file. */
+  async #recoverAtStart(): Promise<void> {
+    if (this.#stopped) return;
+    const listing = await this.#listOptOuts();
+    await this.#recoverLeft(listing.filter((f) => f.optOut || f.owned));
   }
 
   /**
@@ -353,6 +501,8 @@ export class FileDocs {
   stop(): void {
     this.#stopped = true;
     this.#offIndex?.();
+    this.#offListed?.();
+    this.#cancelHold?.();
     this.#opened?.off();
     this.#leavePending();
     this.#holdHeadings();
@@ -366,6 +516,7 @@ export class FileDocs {
   /** Runs after the jobs already queued: the reconciliations and publications, one at a time. */
   #enqueue(job: () => Promise<void>): Promise<void> {
     this.#queuedReconcile = undefined;
+    this.#queuedDiscover = undefined;
     const next = this.#chain.then(job).catch((err: unknown) => {
       console.warn("files:", err instanceof Error ? err.message : "failed");
     });
@@ -432,6 +583,12 @@ export class FileDocs {
     for (const [path, d] of this.#diverged) out.push({ kind: "diverged", path, ...d });
     for (const path of this.#invalid) out.push({ kind: "invalid", path });
     for (const path of this.#unnamed) out.push({ kind: "unnamed", path });
+    // FD-8, item 8: a file whose node G grew past ED-13's target after it was published is listed too.
+    const past: NotShared[] = [];
+    for (const b of this.#bound.values())
+      if (this.#over.has(b.url) && b.path) past.push({ path: b.path, reason: "nodes" });
+    const left = [...this.#notShared, ...this.#folded, ...past];
+    if (left.length > 0) out.push({ kind: "notShared", path: "", files: left });
     return out;
   }
 
@@ -476,6 +633,10 @@ export class FileDocs {
    */
   async open(path: string, text: string): Promise<FileView> {
     await this.settled();
+    // FD-6: which paths this device opted out is held (every pass and every opt-out refreshes it); the
+    // first open of a page reads it. Never a wait after the view of the previous file was left: the
+    // build of its document could end meanwhile, and the swap below would close it with its edit.
+    if (!this.#optedOutAt) await this.#listOptOuts();
     this.current = path;
     if (this.#pending?.path !== path) this.#leavePending();
     const held = [...this.#bound.values()].find((b) => b.path === path);
@@ -489,6 +650,14 @@ export class FileDocs {
         .find<FileDoc>(placed as AutomergeUrl)
         .catch(() => undefined);
       if (handle) return { path, handle, readOnly: ro(handle) };
+    }
+    // FD-6: a file opted out on this device is never bound to a document, not even an unpublished
+    // one: its view reads the disk, read-only. Privacy is structural: at the same bytes its genesis's
+    // document is a peer's node's (ED-1), and a keystroke in it would leave with it (FD-11).
+    if (this.#optedOutAt?.has(fold(path))) {
+      this.#leavePending();
+      if (this.#opened?.path === path) this.#close();
+      return { path, text, readOnly: true, optedOut: true };
     }
     // The opened file again: the same view, unless the disk changed and nothing was typed in it.
     const o = this.#opened;
@@ -521,12 +690,12 @@ export class FileDocs {
   #boundOf(path: string, text: string): "nodes" | "chars" | undefined {
     const g = this.#index?.doc();
     const nodes = this.#fileUrls(g, derivedFileIds(g)).length;
-    const bound =
-      nodes >= MAX_TEXT_NODES
-        ? "nodes"
-        : this.#loadedChars() + text.length > (this.#o.maxChars ?? MAX_FILE_CHARS)
-          ? "chars"
-          : undefined;
+    const bound = boundOf(
+      nodes,
+      this.#loadedChars(),
+      text.length,
+      this.#o.maxChars ?? MAX_FILE_CHARS,
+    );
     // Rare: only at a bound is the genesis built now, to tell a published file (K review 8).
     if (bound && this.isFileDocument(fileGenesis(this.#o.projectId, path, text).documentId))
       return undefined;
@@ -628,7 +797,11 @@ export class FileDocs {
       const handle = await this.#adopt(path, genesis, text);
       if (this.#pending?.pt === self()) this.#pending = undefined;
       void this.#reconcileSoon();
-      return { handle, base };
+      if (handle) return { handle, base };
+      // FD-6, FD-11: not hers to share (opted out here, or Go refused the path): no document takes her
+      // keystrokes, they go to her file.
+      this.#keepTyped(path, text, self);
+      return undefined;
     }
     const handle = await openGenesis<FileDoc>(this.#o.repo, genesis, this.#o.storage);
     this.#o.onSeeded?.(handle.documentId, base);
@@ -684,56 +857,232 @@ export class FileDocs {
   /**
    * ED-3: the first change of an opened file publishes it, in order: Go claims the path (a file
    * changed since it was read is merged in as an outside edit, and the claim is tried again), the
-   * node is written in G, and then the document is admitted and its changes go out.
+   * node is written in G, and then the document is admitted and its changes go out. One path with
+   * a discovery's: {@link #publishFile}.
    */
   async #publish(o: Opened): Promise<void> {
     if (this.#stopped || this.#opened !== o || this.#o.locked()) {
       o.stage = "idle";
       return;
     }
-    const claimed = await this.#claim(o);
-    if (!claimed) {
-      o.stage = "idle";
-      return;
-    }
-    o.stage = "node";
-    this.#writeNode(o);
+    await this.#publishFile(
+      [
+        {
+          path: o.path,
+          read: o.read,
+          point: o.point,
+          genesis: o.genesis,
+          handle: o.handle,
+          opened: o,
+          merge: true,
+          abandon: () => this.#abandon(o),
+        },
+      ],
+      false,
+      [],
+    );
     o.stage = "idle";
-    this.#close(true);
-    this.#bind(o.genesis.url, o.path, o.handle, o.genesis.nodeId);
+  }
+
+  /**
+   * FD-4: the one publication path, a first edit's and a discovery's. Each file's claim comes first
+   * (Go, under its lock: `free` also refuses a path it owns, and any path this device opted out);
+   * then the write-ahead mark; then every node in one change of G (one sync message and one
+   * reconciliation on each peer, MF2); then each document is bound and, once admitted, settled. A
+   * claim that fails publishes nothing and leaves nothing in the repo: a first edit's document goes
+   * back to her file (`abandon`) when Go refuses the path, and is merged and claimed again when the
+   * file changed; a discovery is tried again by the next `Listed`, which its cause fires.
+   */
+  async #publishFile(items: PubItem[], free: boolean, notShared: NotShared[]): Promise<void> {
+    const disk = this.#o.disk;
+    const claimed: PubItem[] = [];
+    for (const it of items) {
+      if (this.#stopped) return;
+      const r = it.claimed ? ({ ok: true } as const) : await this.#claim(it, free);
+      if (r.ok) claimed.push(it);
+      else if (r.refused) {
+        if (r.reason) notShared.push({ path: it.path, reason: r.reason });
+        await it.abandon?.();
+      }
+    }
+    if (claimed.length === 0) return;
+    for (const it of claimed) it.handle ??= await this.#holdGenesis(it.genesis);
+    for (const it of claimed) await disk.markNodeWritten(it.path, it.genesis.documentId);
+    // Never a node G shows removed (FD-4): the claim ends with no node, its path retired.
+    const gone = this.#removedIds(this.#index?.doc());
+    const live = claimed.filter((it) => !gone.has(it.genesis.documentId));
+    for (const it of claimed)
+      if (gone.has(it.genesis.documentId)) {
+        notShared.push({ path: it.path, reason: "retired" });
+        await this.#settle(it.path, it.genesis.documentId, "retired");
+        await this.#giveBack(it);
+      }
+    if (live.length === 0) return;
+    for (const it of live) if (it.opened) it.opened.stage = "node";
+    this.#writeNodes(live);
+    for (const it of live) {
+      if (it.opened) {
+        it.opened.stage = "idle";
+        if (this.#opened === it.opened) this.#close(true);
+      }
+      this.#bind(it.genesis.url, it.path, it.handle as DocHandle<FileDoc>, it.genesis.nodeId);
+    }
     await this.#reconcile();
+    for (const it of live) await this.#settle(it.path, it.genesis.documentId, "attested");
+  }
+
+  /**
+   * FD-4: a publication that ends with no node leaves its document nowhere: the keystrokes it holds go
+   * back to her file (`abandon`, or the open view's), and a genesis only a discovery seeded leaves the repo.
+   */
+  async #giveBack(it: PubItem): Promise<void> {
+    if (it.abandon) await it.abandon();
+    else if (it.opened) await this.#abandon(it.opened);
+    else await this.#dropDoc(it.genesis.documentId as DocumentId);
   }
 
   /** ED-3 step 1, with the re-read of a file changed since it was read (model `Claim`). */
-  async #claim(o: Opened): Promise<boolean> {
-    for (let attempt = 0; attempt < 3; attempt++) {
+  async #claim(it: PubItem, free: boolean): Promise<ClaimResult> {
+    for (let attempt = 0; attempt < (it.merge ? 3 : 1); attempt++) {
       try {
-        await this.#o.disk.claimText(o.path, o.point, await sha256(o.read));
-        return true;
+        await this.#o.disk.claimText(
+          it.path,
+          it.point,
+          await sha256(it.read),
+          it.genesis.documentId,
+          free,
+        );
+        return { ok: true };
       } catch (err) {
-        if (!(err instanceof ExternalEditError)) throw err;
+        if (err instanceof RefusedError) {
+          const reason =
+            err.reason === "optedOut" || err.reason === "retired" ? err.reason : undefined;
+          return { ok: false, refused: true, ...(reason ? { reason } : {}) };
+        }
+        if (err instanceof ExternalEditError) {
+          if (!it.merge || !it.handle) return { ok: false };
+        } else if (err instanceof StoreError) {
+          console.warn("files: claim:", err.message);
+          return { ok: false };
+        } else throw err;
       }
       // Nothing was published: the disk's text is merged in from where the document agreed with
       // it, and the claim is asked again for what the disk holds now.
-      const text = await this.#o.disk.readText(o.path);
-      if (text === undefined) return false;
-      const merged = mergeOutside(o.handle, o.point, text);
-      if (!merged) return false;
-      o.read = text;
-      o.point = encodeSyncPoint(merged.heads, text);
+      const text = await this.#o.disk.readText(it.path);
+      if (text === undefined) break;
+      const merged = mergeOutside(it.handle, it.point, text);
+      if (!merged) break;
+      it.read = text;
+      it.point = encodeSyncPoint(merged.heads, text);
+      if (it.opened) {
+        it.opened.read = it.read;
+        it.opened.point = it.point;
+      }
     }
-    return false;
+    return { ok: false };
   }
 
-  /** ED-3 step 2: the node, then (by G's change) the admission. */
-  #writeNode(o: Opened): void {
+  /** ED-3 step 2: the nodes, then (by G's change) the admission. */
+  #writeNodes(items: readonly PubItem[]): void {
     if (!this.#index) throw new Error("no index");
     const doc = this.#index.doc();
     if (doc) this.#actors.add(A.getActorId(doc));
-    writeTextNode(this.#index, this.#o.projectId, o.path, o.genesis.nodeId, o.genesis.url, {
+    const nodes: NewTextNode[] = items.map((it) => ({
+      path: it.path,
+      nodeId: it.genesis.nodeId,
+      url: it.genesis.url,
+    }));
+    writeTextNodes(this.#index, this.#o.projectId, nodes, {
       peer: this.#o.me,
       name: this.#o.name?.() ?? "",
     });
+  }
+
+  /** The step that ends a claim in Go; one the removal already took is no failure. */
+  async #settle(path: string, doc: string, outcome: Settle): Promise<void> {
+    try {
+      await this.#o.disk.settleClaim(path, doc, outcome);
+    } catch (err) {
+      if (!(err instanceof RefusedError)) throw err;
+    }
+  }
+
+  /** The handle of a genesis, seeded here (OP1): what only a discovery holds is never journaled. */
+  async #holdGenesis(g: FileGenesis): Promise<DocHandle<FileDoc>> {
+    const known = Object.hasOwn(this.#o.repo.handles, g.documentId)
+      ? (this.#o.repo.handles[g.documentId] as DocHandle<FileDoc>)
+      : undefined;
+    if (known?.isReady()) return known;
+    const handle = await openGenesis<FileDoc>(this.#o.repo, g, this.#o.storage);
+    this.#o.onSeeded?.(handle.documentId, [g.hash]);
+    return handle;
+  }
+
+  /**
+   * FD-4, « Retour au fichier »: what an abandoned or refused publication, an opt-out or a set-aside
+   * leaves behind a file goes to her file. A document holding only its genesis writes nothing.
+   * Otherwise the disk's current bytes are merged into it first (ED-8), then Go writes the merged
+   * text under ED-7's hash check against those bytes, and reads, merges and writes again if the file
+   * changed meanwhile: writing the document's text without the merge would erase a save she made
+   * in her editor since. Returns what four refusals left (the last bytes read, the text not written).
+   */
+  async #backToFile(
+    path: string,
+    handle: DocHandle<FileDoc>,
+    base: { point: string; read: string },
+    genesis: FileGenesis,
+  ): Promise<{ read: string; text: string } | undefined> {
+    const heads = A.getHeads(handle.doc() as A.Doc<FileDoc>);
+    if (heads.length === 1 && heads[0] === genesis.hash) return undefined;
+    let { point, read } = base;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const cur = await this.#o.disk.readText(path);
+      if (cur !== undefined && cur !== read) {
+        const merged = mergeOutside(handle, point, cur);
+        if (merged) point = encodeSyncPoint(merged.heads, cur);
+        read = cur;
+      }
+      try {
+        await this.#o.disk.writeBack(
+          path,
+          cur === undefined ? undefined : await sha256(cur),
+          textOf(handle.doc()) ?? "",
+        );
+        return undefined;
+      } catch (err) {
+        if (!(err instanceof ExternalEditError)) throw err;
+      }
+    }
+    // Every attempt refused: the last bytes read and the text that never reached them.
+    return { read, text: textOf(handle.doc()) ?? "" };
+  }
+
+  /**
+   * Takes the document of an unpublished file out of the repo and the storage (FD-4, FD-6). A save
+   * automerge-repo scheduled before (its throttle, `saveDebounceRate` 100 ms by default, cannot be
+   * cancelled) may still write the range back after the first removal, so the range is removed a
+   * second time once that window is over: no chunk of the document survives (privacy: her keystrokes
+   * never come back when a peer's document of the same id is loaded).
+   */
+  async #dropDoc(id: DocumentId): Promise<void> {
+    if (this.#o.admitted.has(id)) return;
+    const storage = this.#o.storage;
+    await this.#o.repo.flush([id]).catch(() => {});
+    await this.#o.repo.removeFromCache(id).catch(() => {});
+    await storage?.removeRange([id]).catch(() => {});
+    if (!storage) return;
+    await new Promise((r) => setTimeout(r, SAVE_WINDOW_MS));
+    if (!this.#o.admitted.has(id)) await storage.removeRange([id]).catch(() => {});
+  }
+
+  /** A first edit Go refused: her keystrokes go back to her file, the document and the view leave. */
+  async #abandon(o: Opened): Promise<void> {
+    o.stage = "idle";
+    await this.#backToFile(o.path, o.handle, { point: o.point, read: o.read }, o.genesis);
+    if (this.#opened === o) this.#close();
+    await this.#dropDoc(o.genesis.documentId);
+    this.#o.onChange?.();
+    if (this.current === o.path) this.#o.onReopen?.(o.path);
   }
 
   /**
@@ -741,17 +1090,421 @@ export class FileDocs {
    * loaded, merged with what this device holds of it, claimed in place and bound, never suffixed.
    * A reader only shows it (ED-11); a file changed since it was read stays hers.
    */
-  async #adopt(path: string, g: FileGenesis, text: string): Promise<DocHandle<FileDoc>> {
+  async #adopt(
+    path: string,
+    g: FileGenesis,
+    text: string,
+  ): Promise<DocHandle<FileDoc> | undefined> {
     const handle = await openGenesis<FileDoc>(this.#o.repo, g, this.#o.storage);
-    if (this.#bound.has(g.url) || this.#o.locked()) return handle;
+    // FD-6: an opted-out path is never claimed, not even to be refused (Go refuses it all the same),
+    // and no view of it ever gets the peer's document: nothing is returned.
+    if (this.#optedOutAt?.has(fold(path))) return undefined;
+    if (this.#o.locked()) return handle;
+    const there = this.#bound.get(g.url);
+    if (there) {
+      // Bound elsewhere already: projected at a suffixed path (it took that name while her file held the
+      // plain one), or named nowhere here. One Go operation claims her path and unbinds the copy
+      // (FD-6, ED-15); Go says whether the path is opted out.
+      const where = there.following ?? there.path;
+      if (fold(where) !== fold(path) && (await this.#adoptBound(there, path, g, text)))
+        return undefined; // the path is opted out: nothing of the peer's document is hers to type in
+      return handle;
+    }
     try {
-      await this.#o.disk.claimText(path, encodeSyncPoint([g.hash], text), await sha256(text));
+      await this.#o.disk.claimText(
+        path,
+        encodeSyncPoint([g.hash], text),
+        await sha256(text),
+        g.documentId,
+        false,
+      );
     } catch (err) {
-      if (err instanceof ExternalEditError) return handle;
+      // Reached on a stale listing while the node is not yet in #bound (defence in depth, no test).
+      if (err instanceof RefusedError && err.reason === "optedOut") return undefined;
+      if (err instanceof ExternalEditError || err instanceof RefusedError) return handle;
       throw err;
     }
     this.#bind(g.url, path, handle, g.nodeId);
+    await this.#settle(path, g.documentId, "attested");
     return handle;
+  }
+
+  /**
+   * FD-6, FD-11: the keystrokes a file opted out here has waiting, when no document may take them (its
+   * genesis's is a peer's, which they would leave with). The pending text is closed at once, so the
+   * view is read-only before any await and no handle is ever exposed to it. Its text goes back to her
+   * file by the one policy of {@link #backToFile} (ED-8 then ED-7), merged on a detached document
+   * that is never in the repo; then the view reads the disk. If every attempt is refused, the
+   * merged text stays in an unpublished document of the last bytes read, in the storage alone: the
+   * next start takes it back as it does after a crash (FD-4, {@link #recoverAtStart}).
+   */
+  #keepTyped(path: string, text: string, self: () => PendingText<FileDoc> | undefined): void {
+    const typed = self()?.close() ?? text;
+    const genesis = fileGenesis(this.#o.projectId, path, text);
+    const job = this.#enqueue(async () => {
+      if (typed !== text) {
+        const refused = await this.#backToFile(
+          path,
+          detachedHandle(typedFrom(genesis, typed)) as DocHandle<FileDoc>,
+          { point: encodeSyncPoint([genesis.hash], text), read: text },
+          genesis,
+        );
+        if (refused)
+          await this.#storeTyped(fileGenesis(this.#o.projectId, path, refused.read), refused.text);
+      }
+      this.#o.onChange?.();
+      if (this.current === path) this.#o.onReopen?.(path);
+    });
+    this.#writing.add(job);
+    void job.finally(() => this.#writing.delete(job));
+  }
+
+  /** The text as an unpublished document of the genesis, written to the storage alone. */
+  async #storeTyped(genesis: FileGenesis, typed: string): Promise<void> {
+    const storage = this.#o.storage;
+    if (!storage) {
+      console.warn("files: keystrokes of an opted-out file not kept (no storage)");
+      return;
+    }
+    const doc = typedFrom(genesis, typed);
+    await storage.save([genesis.documentId, "snapshot", A.getHeads(doc).join("")], A.save(doc));
+  }
+
+  /**
+   * ED-15 after the fact: her file at `path` is the genesis of the document `b` projects at a suffixed
+   * path (or names nowhere yet: then Go is asked for the plain claim, which it refuses for an opted-out path). An outside edit of the copy is merged first and the projection written, so the copy is the
+   * document's text (ED-7: Go deletes it only if it is still the text read), then Go adopts her file in
+   * place and the document follows `path`. A copy that cannot be made current stays: her file keeps
+   * its homonym banner and the next pass tries again. True when Go says the path is opted out here.
+   */
+  async #adoptBound(b: Bound, path: string, g: FileGenesis, text: string): Promise<boolean> {
+    const disk = this.#o.disk;
+    const aside = b.following ?? "";
+    let copy: string | undefined;
+    if (aside !== "") {
+      await b.follower?.sync.integrateAsked();
+      await b.follower?.projection.flush(true);
+      copy = await disk.readText(aside).catch(() => undefined);
+      if (copy !== undefined && copy !== textOf(b.handle.doc())) return false;
+    }
+    try {
+      if (aside === "")
+        await disk.claimText(
+          path,
+          encodeSyncPoint([g.hash], text),
+          await sha256(text),
+          g.documentId,
+          false,
+        );
+      else
+        await disk.adoptInPlace(
+          path,
+          encodeSyncPoint([g.hash], text),
+          await sha256(text),
+          g.documentId,
+          aside,
+          await sha256(copy ?? ""),
+        );
+    } catch (err) {
+      if (err instanceof RefusedError && err.reason === "optedOut") return true;
+      if (err instanceof ExternalEditError || err instanceof RefusedError) return false;
+      throw err;
+    }
+    if (b.follower) this.#followers.unfollow(b.follower);
+    delete b.follower;
+    delete b.following;
+    b.path = path;
+    this.#follow(b);
+    await this.#settle(path, g.documentId, "attested");
+    return false;
+  }
+
+  /**
+   * FD-3: a pass over the folder's listing, once the queued work is done; a burst of requests (a
+   * `Listed` per file of a copied folder) costs one pass, as a burst of G's changes costs one
+   * reconciliation (MF2).
+   */
+  #discoverSoon(): Promise<void> {
+    if (this.#queuedDiscover) return this.#queuedDiscover;
+    const next = this.#enqueue(() => {
+      if (this.#queuedDiscover === next) this.#queuedDiscover = undefined;
+      return this.#discover();
+    });
+    this.#queuedDiscover = next;
+    return next;
+  }
+
+  /** Runs a pass now, after the queued work (tests, diagnostics); the triggers of FD-3 call it themselves. */
+  discover(): Promise<void> {
+    return this.#discoverSoon();
+  }
+
+  /** The documents some node of G named and none names now, with the actor that named each. */
+  #removedIds(doc: IndexDoc | undefined): Map<string, string> {
+    if (!doc) return new Map();
+    this.#urls.update(doc as A.Doc<IndexDoc>);
+    return this.#urls.removed(documentIdsOf(doc));
+  }
+
+  /** Whether this device stored a document under `id` that the repo does not hold yet (a crash left it, FD-4). */
+  async #hasStored(id: string): Promise<boolean> {
+    const storage = this.#o.storage;
+    if (!storage || this.#o.admitted.has(id) || Object.hasOwn(this.#o.repo.handles, id))
+      return false;
+    return (await storage.loadRange([id]).catch(() => [])).length > 0;
+  }
+
+  /**
+   * FD-1 to FD-5, FD-8, FD-9: one pass. A device that may write publishes every file of the folder
+   * that is discoverable, in the listing's order up to ED-13's bounds, and records the others with
+   * their reason for the banner. The claims of the pass come first, then one change of G.
+   */
+  async #discover(): Promise<void> {
+    const index = this.#index;
+    if (!index || this.#stopped) return;
+    if (this.#o.discover === false || this.#o.locked()) {
+      // FD-2: nothing is published; the opt-outs are read all the same (FD-6: a view never binds one).
+      await this.#listOptOuts();
+      return;
+    }
+    const disk = this.#o.disk;
+    const pass = ++this.#passes;
+    await this.#resume();
+    const listing = await this.#listOptOuts();
+    const g = index.doc();
+    const all = this.#materialize(g);
+    const { publish, notShared } = discoverable(listing, {
+      entry: entryPath(),
+      taken: new Set(all.map((p) => p.key)),
+      isBlob: this.#o.isBlob ?? (() => false),
+    });
+    const removed = this.#removedIds(g);
+    const budget = new Budget(
+      this.#fileUrls(g, derivedFileIds(g)).length,
+      this.#loadedChars(),
+      this.#o.maxChars ?? MAX_FILE_CHARS,
+    );
+    const items: PubItem[] = [];
+    let held = false;
+    for (const f of publish) {
+      if (this.#stopped) return;
+      const o = this.#opened?.path === f.path ? this.#opened : undefined;
+      const p = this.#pending?.path === f.path ? this.#pending : undefined;
+      // A first edit is under way: its publication is the file's (FD-5).
+      if (o && (o.stage !== "idle" || textOf(o.handle.doc()) !== o.read)) continue;
+      if (p && p.pt.waiting > 0) continue;
+      const read = await disk.read(f.path);
+      if (read === undefined) continue;
+      if (read === "binary") notShared.push({ path: f.path, reason: "notText" });
+      else if (read === "large" || read.text.length > MAX_EDITABLE_CHARS)
+        notShared.push({ path: f.path, reason: "tooBig" });
+      else {
+        const text = read.text;
+        // Shown with other bytes than the file has now: the view reads it again first (FD-5).
+        if ((o && o.read !== text) || (p && p.read !== text)) continue;
+        // An empty file that just appeared is held one more debounce: editors truncate, then write.
+        if (text === "" && pass > 1 && !this.#seenPaths.has(f.path)) {
+          held = true;
+          continue;
+        }
+        const genesis = fileGenesis(this.#o.projectId, f.path, text);
+        if (removed.has(genesis.documentId)) {
+          notShared.push({ path: f.path, reason: "retired" });
+          continue;
+        }
+        const bound = budget.take(text.length);
+        if (bound) {
+          notShared.push({ path: f.path, reason: bound });
+          continue;
+        }
+        const item = await this.#itemOf(f.path, text, genesis, o, pass === 1);
+        if (item) items.push(item);
+      }
+    }
+    this.#seenPaths = new Set(listing.map((f) => f.path));
+    if (held) {
+      this.#cancelHold?.();
+      this.#cancelHold = (this.#o.later ?? later)(() => void this.#discoverSoon(), HOLD_MS);
+    }
+    await this.#publishFile(items, true, notShared);
+    this.#notShared = notShared;
+    this.#o.onChange?.();
+  }
+
+  /**
+   * What a discovery publishes of the file at `path` holding `text`: the open view's document when it
+   * has no keystroke (it becomes the published document, FD-5), the document a crash left with
+   * keystrokes (a first edit starting again, FD-4), or the genesis alone, whose document is made
+   * only once Go claimed the path (a refused discovery leaves nothing in the repo).
+   */
+  async #itemOf(
+    path: string,
+    text: string,
+    genesis: FileGenesis,
+    o: Opened | undefined,
+    restart: boolean,
+  ): Promise<PubItem> {
+    if (o)
+      return { path, read: text, point: o.point, genesis: o.genesis, handle: o.handle, opened: o };
+    if (restart && (await this.#hasStored(genesis.documentId))) {
+      const handle = await this.#holdGenesis(genesis);
+      const heads = A.getHeads(handle.doc() as A.Doc<FileDoc>);
+      if (!(heads.length === 1 && heads[0] === genesis.hash))
+        return {
+          path,
+          read: text,
+          point: encodeSyncPoint(heads, text),
+          genesis,
+          handle,
+          merge: true,
+          abandon: async () => {
+            await this.#backToFile(
+              path,
+              handle,
+              { point: encodeSyncPoint([genesis.hash], text), read: text },
+              genesis,
+            );
+            await this.#dropDoc(genesis.documentId);
+          },
+        };
+    }
+    return { path, read: text, point: encodeSyncPoint([genesis.hash], text), genesis };
+  }
+
+  /**
+   * FD-4, the restart: the keystrokes a crash left in the document of a file that is owned or opted
+   * out go back to her file (no publication of such a file starts again: Go refuses it).
+   */
+  async #recoverLeft(files: readonly ProjectFile[]): Promise<void> {
+    for (const f of files) {
+      const read = await this.#o.disk.read(f.path);
+      if (!read || typeof read === "string") continue;
+      const genesis = fileGenesis(this.#o.projectId, f.path, read.text);
+      if (!(await this.#hasStored(genesis.documentId))) continue;
+      const handle = await this.#holdGenesis(genesis);
+      await this.#backToFile(
+        f.path,
+        handle,
+        { point: encodeSyncPoint([genesis.hash], read.text), read: read.text },
+        genesis,
+      );
+      await this.#dropDoc(genesis.documentId);
+    }
+  }
+
+  /**
+   * FD-4: resumes the claims an interrupted publication left in Go, each by its claimed document
+   * (never by its path), without reading G's history for it: its node in G, it only attests; never
+   * marked written, it writes the node; marked and absent, it is never written again and the claim
+   * settles with no node (released when this device wrote the node and then saw it removed, retired
+   * otherwise, so a file whose node this device never wrote is never deleted).
+   */
+  async #resume(): Promise<void> {
+    const claims = await this.#o.disk.pendingClaims();
+    if (claims.length === 0) return;
+    const index = this.#index;
+    const g = index?.doc();
+    const inG = documentIdsOf(g);
+    const removed = this.#removedIds(g);
+    const items: PubItem[] = [];
+    for (const c of claims) {
+      const read = await this.#o.disk.read(c.path);
+      const text = read && typeof read === "object" ? read.text : undefined;
+      const genesis = text === undefined ? undefined : fileGenesis(this.#o.projectId, c.path, text);
+      const mine = genesis?.documentId === c.doc ? genesis : undefined;
+      if (inG.has(c.doc)) {
+        if (mine) await this.#holdGenesis(mine);
+        await this.#settle(c.path, c.doc, "attested");
+      } else if (!c.written && mine && !removed.has(c.doc)) {
+        items.push({
+          path: c.path,
+          read: mine.text,
+          point: encodeSyncPoint([mine.hash], mine.text),
+          genesis: mine,
+          claimed: true,
+        });
+      } else if (!c.written) await this.#settle(c.path, c.doc, "retired");
+      else {
+        const actor = removed.get(c.doc);
+        const wroteIt = actor !== undefined && this.#actors.has(authorActor(actor));
+        await this.#settle(c.path, c.doc, wroteIt ? "released" : "retired");
+      }
+    }
+    await this.#publishFile(items, true, []);
+  }
+
+  /**
+   * The collision keys of the files the last listing showed opted out (FD-6): adoption never claims
+   * them. Undefined until the listing was read once.
+   */
+  #optedOutAt: ReadonlySet<string> | undefined;
+
+  /** Reads Go's listing for the files opted out here (a rule just set or lifted); returns the listing. */
+  async #listOptOuts(): Promise<ProjectFile[]> {
+    const listing = await this.#o.disk.listFiles();
+    this.#optedOutAt = new Set(listing.filter((f) => f.optOut).map((f) => fold(f.path)));
+    return listing;
+  }
+
+  /**
+   * FD-6 « Ne pas synchroniser » on the file or folder `path`, as one job of the queue: an
+   * opt-out of a path whose publication is in flight waits until it ends, and never aborts it. If
+   * that published, Go refuses (IG-5: a file already shared keeps syncing). If not, before Go
+   * records the rule, the text of each unpublished document under it goes back to her file and the
+   * document leaves; a view open on it closes, then reads the disk (read-only, bound to nothing).
+   */
+  optOut(path: string, folder = false): Promise<OptOutResult> {
+    let result: OptOutResult = { ok: true };
+    return this.#enqueue(async () => {
+      const covers = (p: string) => ruleCovers(p, path, folder);
+      // IG-4: a file the compilation uses stays shared; the rule is refused, nothing is touched.
+      const used = this.#o.usedByEntry;
+      if (used) {
+        const hit = (await this.#o.disk.listFiles()).find(
+          (f) => !f.owned && covers(f.path) && used(f.path),
+        );
+        if (hit) {
+          result = { ok: false, reason: "used", name: hit.path };
+          return;
+        }
+      }
+      const o = this.#opened;
+      if (o && covers(o.path) && o.stage === "idle") {
+        await this.#backToFile(o.path, o.handle, { point: o.point, read: o.read }, o.genesis);
+        this.#close();
+        await this.#dropDoc(o.genesis.documentId);
+      }
+      if (this.#pending && covers(this.#pending.path)) this.#leavePending();
+      try {
+        await this.#o.disk.setOptOut(path, true, folder);
+      } catch (err) {
+        if (!(err instanceof RefusedError && err.reason === "shared")) throw err;
+        result = { ok: false, reason: "shared" };
+      }
+      await this.#listOptOuts();
+      this.#o.onChange?.();
+      if (this.current !== undefined && covers(this.current)) this.#o.onReopen?.(this.current);
+    }).then(() => result);
+  }
+
+  /**
+   * FD-6 « Resynchroniser »: lifts the rule and nothing else, then runs a pass, so that the ordinary
+   * rules apply (a node of G at the path, other bytes: an ED-14 homonym; no node: the file is
+   * discovered and imported as a new one).
+   */
+  resync(path: string, folder = false): Promise<void> {
+    return this.#enqueue(async () => {
+      await this.#o.disk.setOptOut(path, false, folder);
+      await this.#listOptOuts();
+      // The nodes that had no name here under the rule may have one now.
+      for (const [url, r] of this.#refusals) {
+        for (const [p, reason] of r.paths) if (reason === "excluded") r.paths.delete(p);
+        if (r.paths.size === 0) this.#refusals.delete(url);
+      }
+      await this.#reconcile();
+      await this.#discover();
+      if (this.current !== undefined) this.#o.onReopen?.(this.current);
+    });
   }
 
   /**
@@ -803,6 +1556,11 @@ export class FileDocs {
     for (const r of this.#refusals.values())
       for (const path of r.paths.keys()) if (onDisk.has(fold(path))) r.listed.add(path);
     const all = this.#materialize(doc);
+    // FD-3: a node that leaves G frees its plain path: a file of hers there may be discoverable now.
+    const keys = new Set(all.map((p) => p.key));
+    const freed = [...this.#keys].some((k) => !keys.has(k));
+    this.#keys = keys;
+    if (freed) void this.#discoverSoon();
     const placed = all.filter((p) => files.has(p.url) && this.#o.admitted.has(idOf(p.url)));
     this.#over = new Set(placed.filter((p) => !target.has(p.url)).map((p) => p.url));
     const { want, unnamed } = await this.#place(placed, disk);
@@ -873,7 +1631,8 @@ export class FileDocs {
   #refusedByName(): Set<string> {
     const out = new Set<string>();
     for (const [url, r] of this.#refusals)
-      for (const reason of r.paths.values()) if (reason !== "taken") out.add(url);
+      for (const [path, reason] of r.paths)
+        if (reason !== "taken" && !(reason === "excluded" && path === r.plain)) out.add(url);
     return out;
   }
 
@@ -936,8 +1695,14 @@ export class FileDocs {
     const want = new Map<string, string>();
     /** Paths her files hold that no document holds, and those where Go found something of hers. */
     const local = new Set<string>();
-    for (const r of this.#refusals.values())
-      for (const [path, reason] of r.paths) if (reason === "taken") local.add(path);
+    // FD-6: a path this device's rule covers is no node's here: the node takes its suffixed name; when
+    // that name is covered too (a folder rule covers every name under it) it has no file here.
+    const noName = new Set<string>();
+    for (const [url, r] of this.#refusals)
+      for (const [path, reason] of r.paths) {
+        if (reason === "taken" || (reason === "excluded" && path === r.plain)) local.add(path);
+        else if (reason === "excluded") noName.add(url);
+      }
     /** The banners: her path → the winning node, and her file's text then. */
     const told = new Map<string, { winner: Placed; text?: string }>();
     const onDisk = new Map([...disk].map((p) => [fold(p), p]));
@@ -984,11 +1749,14 @@ export class FileDocs {
     const at = new Map(final.map((p) => [p.url, p]));
     const out = new Map<string, string>();
     const unnamed: string[] = [];
+    const folded: NotShared[] = [];
     for (const p of placed) {
       const q = at.get(p.url) ?? p;
-      if (q.refused) unnamed.push(q.plain);
+      if (q.refused && noName.has(p.url)) folded.push({ path: q.plain, reason: "folder" });
+      else if (q.refused) unnamed.push(q.plain);
       else out.set(p.url, q.path);
     }
+    this.#folded = folded;
     const homonyms = new Map<string, { theirs: string; text?: string }>();
     for (const [path, { winner, text }] of told) {
       const theirs = out.get(winner.url);
@@ -1047,9 +1815,32 @@ export class FileDocs {
   #follow(b: Bound): void {
     if (b.following === b.path) return;
     if (b.follower) this.#followers.unfollow(b.follower);
-    const o = this.#o;
     const path = b.path;
     b.following = path;
+    delete b.follower;
+    if (!this.#o.manual()) {
+      this.#startFollower(b, path, {});
+      return;
+    }
+    // Ctrl+S mode holds back what is written to a file already on disk, never the first writing of a
+    // file that only exists as a peer's document: the copy is read first, and `known` set only when
+    // one exists (a file with none is written once, at start).
+    // A read that fails (the file is there but unreadable, or not text) is not an absence: the
+    // follower then starts as before, writing nothing until the save.
+    void this.#o.disk.readProjection(path).then(
+      (copy) =>
+        this.#startFollower(b, path, copy === undefined ? { absent: true } : { known: copy }),
+      () => this.#startFollower(b, path, {}),
+    );
+  }
+
+  /**
+   * Starts the follower of `b` at `path`, unless `b` moved on meanwhile. `disk`, in Ctrl+S mode: what
+   * the file holds (`known`), or that it has no copy (`absent`); empty when that is unknown.
+   */
+  #startFollower(b: Bound, path: string, disk: { known?: string; absent?: true }): void {
+    if (b.following !== path || b.follower || this.#stopped) return;
+    const o = this.#o;
     b.follower = this.#followers.follow({
       handle: b.handle as DocHandle<{ text: string }>,
       name: path,
@@ -1057,6 +1848,7 @@ export class FileDocs {
       policy: o.policy,
       manual: o.manual,
       saveDelayMs: o.saveDelayMs,
+      ...(o.manual() ? disk : {}),
       onNotice: (notice) => {
         o.onNotice?.(path, notice);
         // A merged outside edit may unblock a move Go skipped: the next tree tries again.
@@ -1210,6 +2002,8 @@ export class FileDocs {
    */
   rightsChanged(): void {
     this.#holdHeadings();
+    // FD-3: a device that may write now runs a pass (it ran none while locked).
+    if (!this.#o.locked()) void this.#discoverSoon();
     for (const d of this.#diverged.values()) if (d.kept) d.canShare = !this.#o.locked();
     this.#o.onChange?.();
   }

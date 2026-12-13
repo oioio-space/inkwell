@@ -17,6 +17,20 @@ import { decodeSyncPoint, encodeSyncPoint, mergeHeads, type SyncPoint } from "./
 type Doc = { text: string };
 
 /**
+ * A document held in memory only, given to {@link mergeOutside} as its handle: never in a repo, never
+ * stored, never shown to an editor (FD-6: no document of an opted-out file exists on the page).
+ */
+export function detachedHandle<D extends Doc>(start: A.Doc<D>): DocHandle<D> {
+  let doc = start;
+  return {
+    doc: () => doc,
+    update: (fn: (d: A.Doc<D>) => A.Doc<D>) => {
+      doc = fn(doc);
+    },
+  } as unknown as DocHandle<D>;
+}
+
+/**
  * The one merge of an outside edit (K5): the file holds `text`; `point` is where it last agreed with
  * the document (recorded, or as encoded). It is decoded, its heads kept if the document still has
  * them with the text recorded, else the document's heads (a malformed or foreign point never

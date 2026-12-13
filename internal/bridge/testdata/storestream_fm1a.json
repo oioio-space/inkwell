@@ -1,0 +1,345 @@
+{
+  "comment": "FM1a wire vectors of the store stream (docs/plans/2026-12-12-fm1a-discovered-files.md §3.4): the claim with its document and free flag, the mark and settlement of a claim, the opt-out, the write-back, the pending claims, and the Listed and Refused frames. Frames are as internal/bridge/storestream.go describes them; `decoded` is what the Data or payload holds.",
+  "vectors": [
+    {
+      "name": "claim text of a discovery (free)",
+      "type": "request",
+      "id": 1,
+      "op": "ClaimText",
+      "key": [
+        "notes",
+        "ch1.typ"
+      ],
+      "dataHex": "00065b226831225d492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b74700106335a70375471",
+      "wireHex": "000000011102056e6f746573076368312e74797000065b226831225d492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b74700106335a70375471",
+      "decoded": {
+        "pointHex": "5b226831225d",
+        "sumHex": "492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b7470",
+        "doc": "3Zp7Tq",
+        "free": true
+      }
+    },
+    {
+      "name": "claim text of a first edit",
+      "type": "request",
+      "id": 2,
+      "op": "ClaimText",
+      "key": [
+        "data.csv"
+      ],
+      "dataHex": "00065b226831225d492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b74700006335a70375471",
+      "wireHex": "00000002110108646174612e63737600065b226831225d492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b74700006335a70375471",
+      "decoded": {
+        "pointHex": "5b226831225d",
+        "sumHex": "492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b7470",
+        "doc": "3Zp7Tq",
+        "free": false
+      }
+    },
+    {
+      "name": "mark the node written",
+      "type": "request",
+      "id": 3,
+      "op": "MarkNodeWritten",
+      "key": [
+        "notes",
+        "ch1.typ"
+      ],
+      "dataHex": "335a70375471",
+      "wireHex": "000000031502056e6f746573076368312e747970335a70375471",
+      "decoded": {
+        "doc": "3Zp7Tq"
+      }
+    },
+    {
+      "name": "settle: attested",
+      "type": "request",
+      "id": 4,
+      "op": "SettleClaim",
+      "key": [
+        "notes",
+        "ch1.typ"
+      ],
+      "dataHex": "01335a70375471",
+      "wireHex": "000000041602056e6f746573076368312e74797001335a70375471",
+      "decoded": {
+        "outcome": 1,
+        "doc": "3Zp7Tq"
+      }
+    },
+    {
+      "name": "settle: released",
+      "type": "request",
+      "id": 5,
+      "op": "SettleClaim",
+      "key": [
+        "a.md"
+      ],
+      "dataHex": "02335a70375471",
+      "wireHex": "00000005160104612e6d6402335a70375471",
+      "decoded": {
+        "outcome": 2,
+        "doc": "3Zp7Tq"
+      }
+    },
+    {
+      "name": "settle: retired",
+      "type": "request",
+      "id": 6,
+      "op": "SettleClaim",
+      "key": [
+        "a.md"
+      ],
+      "dataHex": "03335a70375471",
+      "wireHex": "00000006160104612e6d6403335a70375471",
+      "decoded": {
+        "outcome": 3,
+        "doc": "3Zp7Tq"
+      }
+    },
+    {
+      "name": "opt out a file",
+      "type": "request",
+      "id": 7,
+      "op": "SetOptOut",
+      "key": [
+        "secret.md"
+      ],
+      "dataHex": "01",
+      "wireHex": "000000071401097365637265742e6d6401",
+      "decoded": {
+        "set": true,
+        "folder": false
+      }
+    },
+    {
+      "name": "opt out a folder",
+      "type": "request",
+      "id": 8,
+      "op": "SetOptOut",
+      "key": [
+        "private"
+      ],
+      "dataHex": "03",
+      "wireHex": "000000081401077072697661746503",
+      "decoded": {
+        "set": true,
+        "folder": true
+      }
+    },
+    {
+      "name": "lift the rule of a file",
+      "type": "request",
+      "id": 9,
+      "op": "SetOptOut",
+      "key": [
+        "secret.md"
+      ],
+      "dataHex": "00",
+      "wireHex": "000000091401097365637265742e6d6400",
+      "decoded": {
+        "set": false,
+        "folder": false
+      }
+    },
+    {
+      "name": "lift the rule of a folder",
+      "type": "request",
+      "id": 10,
+      "op": "SetOptOut",
+      "key": [
+        "private"
+      ],
+      "dataHex": "02",
+      "wireHex": "0000000a1401077072697661746502",
+      "decoded": {
+        "set": false,
+        "folder": true
+      }
+    },
+    {
+      "name": "write a document's text back to her file",
+      "type": "request",
+      "id": 11,
+      "op": "WriteBack",
+      "key": [
+        "a.md"
+      ],
+      "dataHex": "492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b74706f6e650a74776f0a",
+      "wireHex": "0000000b170104612e6d64492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b74706f6e650a74776f0a",
+      "decoded": {
+        "sumHex": "492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b7470",
+        "text": "one\ntwo\n"
+      }
+    },
+    {
+      "name": "write back to a file nothing was read of",
+      "type": "request",
+      "id": 12,
+      "op": "WriteBack",
+      "key": [
+        "new.md"
+      ],
+      "dataHex": "0000000000000000000000000000000000000000000000000000000000000000780a",
+      "wireHex": "0000000c1701066e65772e6d640000000000000000000000000000000000000000000000000000000000000000780a",
+      "decoded": {
+        "sumHex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "text": "x\n"
+      }
+    },
+    {
+      "name": "ask the pending claims",
+      "type": "request",
+      "id": 13,
+      "op": "PendingClaims",
+      "key": [],
+      "dataHex": "",
+      "wireHex": "0000000d1800",
+      "decoded": {}
+    },
+    {
+      "name": "pending claims",
+      "type": "response",
+      "id": 13,
+      "status": "OK",
+      "payloadHex": "000000020006335a703754710004612e6d6401026432000d6e6f7465732f6368312e747970",
+      "wireHex": "0000000d00000000020006335a703754710004612e6d6401026432000d6e6f7465732f6368312e747970",
+      "decoded": {
+        "claims": [
+          {
+            "path": "a.md",
+            "doc": "3Zp7Tq",
+            "written": false
+          },
+          {
+            "path": "notes/ch1.typ",
+            "doc": "d2",
+            "written": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "no pending claim",
+      "type": "response",
+      "id": 14,
+      "status": "OK",
+      "payloadHex": "00000000",
+      "wireHex": "0000000e0000000000",
+      "decoded": {
+        "claims": []
+      }
+    },
+    {
+      "name": "Listed push",
+      "type": "response",
+      "id": 0,
+      "status": "Listed",
+      "payloadHex": "",
+      "wireHex": "000000000a"
+    },
+    {
+      "name": "refused: owned",
+      "type": "response",
+      "id": 20,
+      "status": "Refused",
+      "payloadHex": "01",
+      "wireHex": "000000140b01",
+      "decoded": {
+        "reason": 1
+      }
+    },
+    {
+      "name": "refused: optedOut",
+      "type": "response",
+      "id": 21,
+      "status": "Refused",
+      "payloadHex": "02",
+      "wireHex": "000000150b02",
+      "decoded": {
+        "reason": 2
+      }
+    },
+    {
+      "name": "refused: retired",
+      "type": "response",
+      "id": 22,
+      "status": "Refused",
+      "payloadHex": "03",
+      "wireHex": "000000160b03",
+      "decoded": {
+        "reason": 3
+      }
+    },
+    {
+      "name": "refused: inFlight",
+      "type": "response",
+      "id": 23,
+      "status": "Refused",
+      "payloadHex": "04",
+      "wireHex": "000000170b04",
+      "decoded": {
+        "reason": 4
+      }
+    },
+    {
+      "name": "refused: shared",
+      "type": "response",
+      "id": 24,
+      "status": "Refused",
+      "payloadHex": "05",
+      "wireHex": "000000180b05",
+      "decoded": {
+        "reason": 5
+      }
+    },
+    {
+      "name": "refused: noClaim",
+      "type": "response",
+      "id": 25,
+      "status": "Refused",
+      "payloadHex": "06",
+      "wireHex": "000000190b06",
+      "decoded": {
+        "reason": 6
+      }
+    },
+    {
+      "name": "adopt in place: her file is the genesis of the document projected at the suffixed path",
+      "type": "request",
+      "id": 40,
+      "op": "AdoptInPlace",
+      "key": [
+        "a.md"
+      ],
+      "dataHex": "00065b226831225d2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c5254348062c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c52543480606335a70375471612028426f62292e6d64",
+      "wireHex": "00000028190104612e6d6400065b226831225d2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c5254348062c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c52543480606335a70375471612028426f62292e6d64",
+      "decoded": {
+        "pointHex": "5b226831225d",
+        "sumHex": "2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806",
+        "asideSumHex": "2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806",
+        "doc": "3Zp7Tq",
+        "aside": "a (Bob).md"
+      }
+    },
+    {
+      "name": "adopt in place in a folder, the copy merged with an outside edit",
+      "type": "request",
+      "id": 41,
+      "op": "AdoptInPlace",
+      "key": [
+        "notes",
+        "ch1.typ"
+      ],
+      "dataHex": "00065b226831225da1f9e5595b077b9e746b211b5789a34860ec703a614d186d4dc75a5904307af4250a94a00a2dd96c742cfcb4c325d4e2918a382f4f028af43cbbd45aba6c1fcf06335a703754716e6f7465732f6368312028426f62292e747970",
+      "wireHex": "000000291902056e6f746573076368312e74797000065b226831225da1f9e5595b077b9e746b211b5789a34860ec703a614d186d4dc75a5904307af4250a94a00a2dd96c742cfcb4c325d4e2918a382f4f028af43cbbd45aba6c1fcf06335a703754716e6f7465732f6368312028426f62292e747970",
+      "decoded": {
+        "pointHex": "5b226831225d",
+        "sumHex": "a1f9e5595b077b9e746b211b5789a34860ec703a614d186d4dc75a5904307af4",
+        "asideSumHex": "250a94a00a2dd96c742cfcb4c325d4e2918a382f4f028af43cbbd45aba6c1fcf",
+        "doc": "3Zp7Tq",
+        "aside": "notes/ch1 (Bob).typ"
+      }
+    }
+  ]
+}

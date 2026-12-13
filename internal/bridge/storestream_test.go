@@ -35,6 +35,9 @@ type storeVector struct {
 		Path string `json:"path"`
 		Size int64  `json:"size"`
 		Main bool   `json:"main"`
+		// Owned and OptOut are the flags FM1a adds to a list entry.
+		Owned  bool `json:"owned"`
+		OptOut bool `json:"optout"`
 	} `json:"files"`
 	Info *struct {
 		Encoding string `json:"encoding"`
@@ -58,6 +61,8 @@ var storeOps = map[string]bridge.StoreOp{
 	"WriteProjectionAt": bridge.OpWriteProjectionAt, "ReadSyncPoint": bridge.OpReadSyncPoint, "SetSyncPoint": bridge.OpSetSyncPoint,
 	"Tree": bridge.OpTree, "Referenced": bridge.OpReferenced, "PutBlob": bridge.OpPutBlob, "ClaimText": bridge.OpClaimText,
 	"SetAside": bridge.OpSetAside, "LoadKeys": bridge.OpLoadKeys,
+	"SetOptOut": bridge.OpSetOptOut, "MarkNodeWritten": bridge.OpMarkNodeWritten, "SettleClaim": bridge.OpSettleClaim,
+	"WriteBack": bridge.OpWriteBack, "PendingClaims": bridge.OpPendingClaims, "AdoptInPlace": bridge.OpAdoptInPlace,
 }
 
 var eols = map[string]project.EOL{"LF": project.LF, "CRLF": project.CRLF, "CR": project.CR}
@@ -67,7 +72,7 @@ var storeStatuses = map[string]bridge.StoreStatus{
 	"Error": bridge.StatusError, "External": bridge.StatusExternal,
 	"Binary": bridge.StatusBinary, "InvalidText": bridge.StatusInvalidText,
 	"EditedOutside": bridge.StatusEditedOutside, "TooLarge": bridge.StatusTooLarge,
-	"Superseded": bridge.StatusSuperseded,
+	"Superseded": bridge.StatusSuperseded, "Listed": bridge.StatusListed, "Refused": bridge.StatusRefused,
 }
 
 func unhex(t *testing.T, s string) []byte {
@@ -134,7 +139,7 @@ func TestStoreVectors(t *testing.T) {
 			case "filelist":
 				var files []project.File
 				for _, f := range v.Files {
-					files = append(files, project.File{Path: f.Path, Size: f.Size, Main: f.Main})
+					files = append(files, project.File{Path: f.Path, Size: f.Size, Main: f.Main, Owned: f.Owned, OptOut: f.OptOut})
 				}
 				got, err := bridge.EncodeFileList(files)
 				if err != nil || !bytes.Equal(got, wire) {
@@ -173,7 +178,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "short header", wire: []byte{0, 0, 0, 1, 1}},
 		{name: "id zero", wire: []byte{0, 0, 0, 0, 1, 1, 1, 'a'}},
 		{name: "unknown op 0", wire: []byte{0, 0, 0, 5, 0, 1, 1, 'a'}, id: 5},
-		{name: "unknown op 20", wire: []byte{0, 0, 0, 5, 20, 1, 1, 'a'}, id: 5},
+		{name: "unknown op 26", wire: []byte{0, 0, 0, 5, 26, 1, 1, 'a'}, id: 5},
 		{name: "list files with a key", wire: []byte{0, 0, 0, 5, 9, 1, 1, 'a'}, id: 5},
 		{name: "data on list files", wire: []byte{0, 0, 0, 5, 9, 0, 1}, id: 5},
 		{name: "file info without name", wire: []byte{0, 0, 0, 5, 10, 0}, id: 5},
@@ -303,7 +308,12 @@ type fakeStorage struct {
 	points     map[string][]byte
 	trees      [][]project.TreeEntry
 	referenced [][bridge.HashSize]byte
-	mu         sync.Mutex
+	// claims, calls and pendingClaims are what the claim, opt-out and write-back ops record or serve (FM1a).
+	claims        []fakeClaim
+	calls         []string
+	pendingClaims []project.PendingClaim
+	claimErr      error
+	mu            sync.Mutex
 }
 
 func newFakeStorage(t *testing.T) (*fakeStorage, *os.Root) {

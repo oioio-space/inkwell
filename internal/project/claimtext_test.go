@@ -27,7 +27,7 @@ func TestClaimTextRefusesChangedFile(t *testing.T) {
 	if err := base.WriteFile("p/data.csv", []byte("a,b\r\n1,3\r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err = p.ClaimText("data.csv", sha256.Sum256([]byte(read.Body)), genesisPoint)
+	err = p.ClaimText("data.csv", sha256.Sum256([]byte(read.Body)), genesisPoint, "doc", false)
 	if !errors.Is(err, ErrExternalEdit) {
 		t.Fatalf("ClaimText of a changed file = %v, want ErrExternalEdit", err)
 	}
@@ -39,13 +39,13 @@ func TestClaimTextRefusesChangedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ClaimText("data.csv", sha256.Sum256([]byte(now.Body)), genesisPoint); err != nil {
+	if err := p.ClaimText("data.csv", sha256.Sum256([]byte(now.Body)), genesisPoint, "doc", false); err != nil {
 		t.Fatalf("ClaimText of the text as read: %v", err)
 	}
-	if err := p.ClaimText("absent.csv", sha256.Sum256(nil), genesisPoint); !errors.Is(err, fs.ErrNotExist) {
+	if err := p.ClaimText("absent.csv", sha256.Sum256(nil), genesisPoint, "doc", false); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("ClaimText of an absent file = %v, want ErrNotExist", err)
 	}
-	if err := p.ClaimText("../x.csv", sha256.Sum256(nil), genesisPoint); !errors.Is(err, ErrNotOwned) {
+	if err := p.ClaimText("../x.csv", sha256.Sum256(nil), genesisPoint, "doc", false); !errors.Is(err, ErrNotOwned) {
 		t.Errorf("ClaimText of a hostile path = %v, want ErrNotOwned", err)
 	}
 }
@@ -58,13 +58,13 @@ func TestClaimTextRecordsSyncPoint(t *testing.T) {
 	if err := base.WriteFile("p/notes.md", []byte("# A\r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ClaimText("notes.md", sha256.Sum256([]byte("# A\n")), genesisPoint); err != nil {
+	if err := p.ClaimText("notes.md", sha256.Sum256([]byte("# A\n")), genesisPoint, "doc", false); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := p.SyncPoint("notes.md"); err != nil || string(got) != string(genesisPoint) {
 		t.Errorf("SyncPoint = %q, %v; want the genesis point", got, err)
 	}
-	if err := p.ClaimText("notes.md", sha256.Sum256([]byte("# A\n")), nil); !errors.Is(err, ErrSyncPoint) {
+	if err := p.ClaimText("notes.md", sha256.Sum256([]byte("# A\n")), nil, "doc", false); !errors.Is(err, ErrSyncPoint) {
 		t.Errorf("ClaimText without a point = %v, want ErrSyncPoint", err)
 	}
 	if err := p.WriteProjectionAt("notes.md", []byte("# A\nb\n"), []byte(`["next"]`)); err != nil {
@@ -85,7 +85,7 @@ func TestApplyTreeOwnsClaimedTextOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := p.ClaimText("mine.md", sha256.Sum256([]byte("x\n")), genesisPoint); err != nil {
+	if err := p.ClaimText("mine.md", sha256.Sum256([]byte("x\n")), genesisPoint, "doc", false); err != nil {
 		t.Fatal(err)
 	}
 	res, err := p.ApplyTree([]TreeEntry{text("mine.md"), text("theirs.md")})

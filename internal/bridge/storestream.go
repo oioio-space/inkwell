@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/project"
@@ -121,12 +122,37 @@ const (
 	// the webview stored, for its one-time purge of copies it stored for
 	// nothing (OP1).
 	OpLoadKeys
+	// OpSetOptOut sets or lifts this device's « Ne pas synchroniser » rule for the file or folder
+	// Key (FM1a FD-6). Data is one byte decoded by [DecodeSetOptOut].
+	// Refused ([StatusRefused], [RefusedShared]) for a file Go owns.
+	OpSetOptOut
+	// OpMarkNodeWritten marks the pending claim of Key on the document in Data (a documentId, 1 to
+	// 128 bytes) « node written », before the webview writes the node into G (FD-4, write-ahead).
+	OpMarkNodeWritten
+	// OpSettleClaim ends the pending claim of Key. Data is the outcome (u8, a
+	// [project.SettleOutcome]) then the documentId of the claimed document (1 to 128 bytes).
+	OpSettleClaim
+	// OpWriteBack writes the text of a document back to the file Key, under ED-7's hash check
+	// (FD-4, « Retour au fichier »). Data is the SHA-256 of the text the caller read from the file
+	// (32 zero bytes when it read nothing), then the text to write, UTF-8 with LF. Refused
+	// ([StatusEditedOutside]) when the file is no longer the text read.
+	OpWriteBack
+	// OpPendingClaims takes no key and returns the claims no OpSettleClaim ended, as a payload
+	// decoded by [DecodePendingClaims]: what a restart resumes (FD-4).
+	OpPendingClaims
+	// OpAdoptInPlace is « Resynchroniser » on her file Key when the document her bytes are the
+	// genesis of is already projected at a suffixed path (FD-6, ED-15): in one operation Go claims
+	// Key for that document, unbinds the suffixed path and deletes the copy there under ED-7's hash
+	// check. Data is decoded by [DecodeAdoptInPlace]. Refused as a claim is ([StatusRefused]);
+	// [StatusEditedOutside] when her file or the copy changed since it was read.
+	OpAdoptInPlace
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
 func isPathOp(op StoreOp) bool {
 	switch op {
-	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside:
+	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace:
 		return true
 	}
 	return false
@@ -162,10 +188,41 @@ const (
 	// StatusSuperseded is pushed with id 0 and no payload to a stream a newer page replaced, just
 	// before it is closed: that page stays down (ADR 0020, RT1 rule C-1).
 	StatusSuperseded
+	// StatusListed is pushed with id 0 and no payload: the project folder's listing changed (a
+	// listed name appeared, went or was renamed, a file Go does not own changed size or date, Go
+	// stopped owning a file, or the watcher missed events), so a full listing pass is due. It names
+	// no file and carries no content (FM1a FD-12). Nothing is kept for a page that is not
+	// connected: a page runs a pass when it starts (FD-3).
+	StatusListed
+	// StatusRefused means a request was refused for a reason the webview acts on; the payload is
+	// one byte, a [RefusedReason].
+	StatusRefused
 )
 
 // maxStatus is the last status a frame may carry.
-const maxStatus = StatusSuperseded
+const maxStatus = StatusRefused
+
+// RefusedReason says why a request got [StatusRefused]. The values cross the bridge: they are
+// stable.
+type RefusedReason uint8
+
+// The reasons.
+const (
+	// RefusedOwned: a free claim of a path Go owns ([project.ErrOwned]).
+	RefusedOwned RefusedReason = 1
+	// RefusedOptedOut: a claim of a path this device opted out ([project.ErrOptedOut]).
+	RefusedOptedOut RefusedReason = 2
+	// RefusedRetired: a claim of a path Go retired, its bytes unchanged ([project.ErrRetired]).
+	RefusedRetired RefusedReason = 3
+	// RefusedInFlight: a claim of a path whose claim of another document is pending
+	// ([project.ErrClaimInFlight]).
+	RefusedInFlight RefusedReason = 4
+	// RefusedShared: an opt-out of a file already shared ([project.ErrShared]).
+	RefusedShared RefusedReason = 5
+	// RefusedNoClaim: a mark or a settlement with no pending claim of that document
+	// ([project.ErrNoClaim]).
+	RefusedNoClaim RefusedReason = 6
+)
 
 // StoreRequest is one decoded request of the store stream.
 type StoreRequest struct {
@@ -197,11 +254,12 @@ func (r StoreRequest) validate() error {
 		err = store.ValidKey(r.Key)
 	case OpLoadRange, OpLoadKeys:
 		err = store.ValidPrefix(r.Key)
-	case OpListFiles, OpTree, OpReferenced:
+	case OpListFiles, OpTree, OpReferenced, OpPendingClaims:
 		if len(r.Key) != 0 {
 			err = fmt.Errorf("%d components, want 0", len(r.Key))
 		}
-	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside:
+	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace:
 		err = validPathKey(r.Key)
 	default:
 		err = fmt.Errorf("op %d", r.Op)
@@ -222,7 +280,8 @@ func (r StoreRequest) validate() error {
 // hasData reports whether an operation accepts a request payload.
 func (op StoreOp) hasData() bool {
 	switch op {
-	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced, OpClaimText, OpSetAside:
+	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced, OpClaimText, OpSetAside,
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace:
 		return true
 	}
 	return false
@@ -396,7 +455,21 @@ type Tree interface {
 	PutBlob(rel string) (hash [HashSize]byte, size int64, err error)
 	// ClaimText takes the text file rel into the project (see
 	// [project.Project.ClaimText]).
-	ClaimText(rel string, sum [sha256.Size]byte, point []byte) error
+	ClaimText(rel string, sum [sha256.Size]byte, point []byte, doc string, free bool) error
+	// MarkNodeWritten, SettleClaim and PendingClaims keep the state of a claim (see
+	// [project.Project.SettleClaim]).
+	MarkNodeWritten(rel, doc string) error
+	SettleClaim(rel, doc string, outcome project.SettleOutcome) error
+	PendingClaims() []project.PendingClaim
+	// SetOptOut and LiftOptOut keep this device's rules (see [project.Project.SetOptOut]).
+	SetOptOut(rel string, folder bool) error
+	LiftOptOut(rel string, folder bool) error
+	// WriteBack writes a document's text to her file under the hash check (see
+	// [project.Project.WriteBack]).
+	WriteBack(rel string, readSum [sha256.Size]byte, text []byte) error
+	// AdoptInPlace claims her file for the document it is the genesis of and unbinds its suffixed
+	// copy (see [project.Project.AdoptInPlace]).
+	AdoptInPlace(rel string, sum [sha256.Size]byte, point []byte, doc, aside string, asideSum [sha256.Size]byte) error
 	// SetAside moves the user's text file rel aside and reports what it did
 	// and where (see [project.Project.SetAside]).
 	SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error)
@@ -457,6 +530,18 @@ func (s *StoreServer) NotifyExternal(rel string) {
 	s.mu.Unlock()
 	if cur != nil {
 		s.send(cur, StoreResponse{Status: StatusExternal, Payload: []byte(rel)})
+	}
+}
+
+// NotifyListed tells the webview that the project folder's listing changed and a full listing
+// pass is due (FD-12). Nothing is kept for a page that is not connected: a page runs a pass when it
+// starts. It is safe to call from any goroutine and matches [project.WatchOptions.OnListed].
+func (s *StoreServer) NotifyListed() {
+	s.mu.Lock()
+	cur := s.cur
+	s.mu.Unlock()
+	if cur != nil {
+		s.send(cur, StoreResponse{Status: StatusListed})
 	}
 }
 
@@ -588,7 +673,7 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 	switch req.Op {
 	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange, OpLoadKeys:
 		payload, err = s.handleKV(req)
-	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside:
+	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace:
 		payload, err = s.handleTree(req)
 	default:
 		payload, err = s.handleProjection(req)
@@ -665,13 +750,47 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 	case OpReferenced:
 		err = s.setReferenced(req.Data)
 	case OpClaimText:
-		var (
-			point []byte
-			sum   [sha256.Size]byte
-		)
-		if point, sum, err = DecodeClaimText(req.Data); err == nil {
-			err = s.tree.ClaimText(rel, sum, point)
+		var c ClaimRequest
+		if c, err = DecodeClaimText(req.Data); err == nil {
+			err = s.tree.ClaimText(rel, c.Sum, c.Point, c.Doc, c.Free)
 		}
+	case OpAdoptInPlace:
+		var a AdoptRequest
+		if a, err = DecodeAdoptInPlace(req.Data); err == nil {
+			err = s.tree.AdoptInPlace(rel, a.Sum, a.Point, a.Doc, a.Aside, a.AsideSum)
+		}
+	case OpMarkNodeWritten:
+		var doc string
+		if doc, err = DecodeClaimedDoc(req.Data); err == nil {
+			err = s.tree.MarkNodeWritten(rel, doc)
+		}
+	case OpSettleClaim:
+		var (
+			outcome project.SettleOutcome
+			doc     string
+		)
+		if outcome, doc, err = DecodeSettleClaim(req.Data); err == nil {
+			err = s.tree.SettleClaim(rel, doc, outcome)
+		}
+	case OpSetOptOut:
+		var a OptOutAction
+		if a, err = DecodeSetOptOut(req.Data); err == nil {
+			if a.Set {
+				err = s.tree.SetOptOut(rel, a.Folder)
+			} else {
+				err = s.tree.LiftOptOut(rel, a.Folder)
+			}
+		}
+	case OpWriteBack:
+		var (
+			sum  [sha256.Size]byte
+			text []byte
+		)
+		if sum, text, err = DecodeWriteBack(req.Data); err == nil {
+			err = s.tree.WriteBack(rel, sum, text)
+		}
+	case OpPendingClaims:
+		payload, err = EncodePendingClaims(s.tree.PendingClaims())
 	case OpSetAside:
 		var (
 			tag     []byte
@@ -711,23 +830,216 @@ func (s *StoreServer) writeAt(rel string, data []byte) error {
 // DecodeWriteAt parses the Data built by [EncodeWriteAt]; the results alias
 // data. It returns an error wrapping [ErrMalformed] for a truncated one.
 func DecodeWriteAt(data []byte) (point, text []byte, err error) {
+	return splitPoint(data, "write")
+}
+
+// splitPoint cuts the length-prefixed (u16) sync point off the front of a frame: the point, which
+// aliases the frame, and what follows it. `what` names the frame in the error, wrapping [ErrMalformed].
+func splitPoint(data []byte, what string) (point, rest []byte, err error) {
 	if len(data) < 2 {
-		return nil, nil, fmt.Errorf("%w: truncated write", ErrMalformed)
+		return nil, nil, fmt.Errorf("%w: truncated %s", ErrMalformed, what)
 	}
 	n := int(binary.BigEndian.Uint16(data))
 	if len(data)-2 < n {
-		return nil, nil, fmt.Errorf("%w: sync point of %d bytes in a frame of %d", ErrMalformed, n, len(data))
+		return nil, nil, fmt.Errorf("%w: %s sync point of %d bytes in a frame of %d", ErrMalformed, what, n, len(data))
 	}
 	return data[2 : 2+n], data[2+n:], nil
 }
 
-// DecodeClaimText parses the Data of OpClaimText: the sync point's length
-// (u16), the sync point, then the 32-byte SHA-256 of the text. point aliases
-// data. It returns an error wrapping [ErrMalformed] unless the frame holds
-// exactly that, with a sync point that is not empty: the bytes come from the
-// webview, which relays a peer's document, so nothing is guessed.
-func DecodeClaimText(data []byte) (point []byte, sum [sha256.Size]byte, err error) {
-	return decodeWithSum(data, "claim")
+// ClaimRequest is the Data of an OpClaimText request, decoded.
+type ClaimRequest struct {
+	// Point is the file's sync point, the genesis heads; it aliases the frame.
+	Point []byte
+	// Sum is the SHA-256 of the text the genesis holds.
+	Sum [sha256.Size]byte
+	// Doc is the documentId of the claimed genesis.
+	Doc string
+	// Free asks for a discovery's claim: Go also refuses a path it owns (FD-4).
+	Free bool
+}
+
+// claimFlagFree is bit 0 of the flags byte of an OpClaimText frame.
+const claimFlagFree = 1 << 0
+
+// DecodeClaimText parses the Data of OpClaimText:
+//
+//	len(point) u16 | point | sum [32]byte | flags u8 | len(doc) u8 | doc
+//
+// flags bit 0 is Free; every other bit is zero. The sync point and the document identity (1 to
+// [project.MaxClaimedDoc] bytes of UTF-8) are not empty. It returns an error wrapping
+// [ErrMalformed] unless the frame holds exactly that: the bytes come from the webview, which
+// relays a peer's document, so nothing is guessed.
+func DecodeClaimText(data []byte) (ClaimRequest, error) {
+	var c ClaimRequest
+	point, rest, err := splitPoint(data, "claim")
+	if err != nil {
+		return c, err
+	}
+	if len(point) == 0 || len(rest) < sha256.Size+2 {
+		return c, fmt.Errorf("%w: claim of %d bytes with a sync point of %d", ErrMalformed, len(data), len(point))
+	}
+	c.Point = point
+	copy(c.Sum[:], rest)
+	rest = rest[sha256.Size:]
+	flags := rest[0]
+	if flags&^claimFlagFree != 0 {
+		return ClaimRequest{}, fmt.Errorf("%w: claim flags %#x", ErrMalformed, flags)
+	}
+	c.Free = flags&claimFlagFree != 0
+	if int(rest[1]) != len(rest)-2 {
+		return ClaimRequest{}, fmt.Errorf("%w: claim document of %d bytes in a frame of %d", ErrMalformed, rest[1], len(rest)-2)
+	}
+	doc, err := claimedDoc(rest[2:])
+	if err != nil {
+		return ClaimRequest{}, err
+	}
+	c.Doc = doc
+	return c, nil
+}
+
+// AdoptRequest is the Data of an OpAdoptInPlace request, decoded.
+type AdoptRequest struct {
+	// Point is the sync point of the claim, the genesis heads; it aliases the frame.
+	Point []byte
+	// Sum is the SHA-256 of the text of her file, the genesis' text.
+	Sum [sha256.Size]byte
+	// AsideSum is the SHA-256 of the text of the suffixed copy the webview read and merged.
+	AsideSum [sha256.Size]byte
+	// Doc is the documentId of the claimed genesis.
+	Doc string
+	// Aside is the suffixed path where the document is projected now.
+	Aside string
+}
+
+// DecodeAdoptInPlace parses the Data of OpAdoptInPlace:
+//
+//	len(point) u16 | point | sum [32]byte | asideSum [32]byte | len(doc) u8 | doc | aside
+//
+// aside is the rest of the frame, a path ([project.ValidatePath] judges it). The sync point, the
+// document identity (1 to [project.MaxClaimedDoc] bytes of UTF-8) and the path are not empty. It
+// returns an error wrapping [ErrMalformed] unless the frame holds exactly that.
+func DecodeAdoptInPlace(data []byte) (AdoptRequest, error) {
+	var a AdoptRequest
+	point, rest, err := splitPoint(data, "adoption")
+	if err != nil {
+		return a, err
+	}
+	if len(point) == 0 || len(rest) < 2*sha256.Size+2 {
+		return a, fmt.Errorf("%w: adoption of %d bytes with a sync point of %d", ErrMalformed, len(data), len(point))
+	}
+	a.Point = point
+	copy(a.Sum[:], rest)
+	copy(a.AsideSum[:], rest[sha256.Size:])
+	rest = rest[2*sha256.Size:]
+	d := int(rest[0])
+	if len(rest) < 1+d+1 {
+		return AdoptRequest{}, fmt.Errorf("%w: adoption document of %d bytes in a frame of %d", ErrMalformed, d, len(rest)-1)
+	}
+	doc, err := claimedDoc(rest[1 : 1+d])
+	if err != nil {
+		return AdoptRequest{}, err
+	}
+	aside := rest[1+d:]
+	if !utf8.Valid(aside) {
+		return AdoptRequest{}, fmt.Errorf("%w: adoption path is not UTF-8", ErrMalformed)
+	}
+	a.Doc, a.Aside = doc, string(aside)
+	return a, nil
+}
+
+// claimedDoc checks the identity of a claimed document: 1 to [project.MaxClaimedDoc] bytes of UTF-8.
+func claimedDoc(b []byte) (string, error) {
+	if len(b) == 0 || len(b) > project.MaxClaimedDoc || !utf8.Valid(b) {
+		return "", fmt.Errorf("%w: claimed document of %d bytes", ErrMalformed, len(b))
+	}
+	return string(b), nil
+}
+
+// DecodeClaimedDoc parses the Data of OpMarkNodeWritten: the documentId of the claimed document,
+// and nothing else.
+func DecodeClaimedDoc(data []byte) (string, error) { return claimedDoc(data) }
+
+// DecodeSettleClaim parses the Data of OpSettleClaim: the outcome (u8, one of the
+// [project.SettleOutcome] values) then the documentId of the claimed document.
+func DecodeSettleClaim(data []byte) (project.SettleOutcome, string, error) {
+	if len(data) < 1 {
+		return 0, "", fmt.Errorf("%w: truncated settlement", ErrMalformed)
+	}
+	outcome := project.SettleOutcome(data[0])
+	if outcome < project.SettleAttested || outcome > project.SettleRetired {
+		return 0, "", fmt.Errorf("%w: settlement outcome %d", ErrMalformed, data[0])
+	}
+	doc, err := claimedDoc(data[1:])
+	if err != nil {
+		return 0, "", err
+	}
+	return outcome, doc, nil
+}
+
+// OptOutAction is the Data of an OpSetOptOut request, decoded.
+type OptOutAction struct {
+	// Set is true to set the rule, false to lift it.
+	Set bool
+	// Folder is true for the folder Key and everything under it, false for the file Key.
+	Folder bool
+}
+
+// The bits of the one byte of an OpSetOptOut request.
+const (
+	optOutSet    = 1 << 0
+	optOutFolder = 1 << 1
+)
+
+// DecodeSetOptOut parses the Data of OpSetOptOut: one byte, bit 0 set (else lift) and bit 1
+// folder (else file), every other bit zero. It returns an error wrapping [ErrMalformed] for
+// anything else.
+func DecodeSetOptOut(data []byte) (OptOutAction, error) {
+	if len(data) != 1 || data[0]&^(optOutSet|optOutFolder) != 0 {
+		return OptOutAction{}, fmt.Errorf("%w: opt-out of %d bytes", ErrMalformed, len(data))
+	}
+	return OptOutAction{Set: data[0]&optOutSet != 0, Folder: data[0]&optOutFolder != 0}, nil
+}
+
+// DecodeWriteBack parses the Data of OpWriteBack: the SHA-256 of the text read, then the text to
+// write (UTF-8, checked by the project). text aliases data.
+func DecodeWriteBack(data []byte) (readSum [sha256.Size]byte, text []byte, err error) {
+	if len(data) < sha256.Size {
+		return readSum, nil, fmt.Errorf("%w: write-back of %d bytes", ErrMalformed, len(data))
+	}
+	copy(readSum[:], data)
+	return readSum, data[sha256.Size:], nil
+}
+
+// EncodePendingClaims serializes claims as the payload of an OpPendingClaims response:
+//
+//	count u32 | count × (flags u8 | len(doc) u8 | doc | len(path) u16 | path)
+//
+// flags bit 0 is the « node written » mark. It returns an error wrapping [ErrMalformed] if a claim is
+// invalid or the result would not fit a frame.
+func EncodePendingClaims(claims []project.PendingClaim) ([]byte, error) {
+	size := 4
+	for _, c := range claims {
+		if len(c.Doc) == 0 || len(c.Doc) > project.MaxClaimedDoc || c.Path == "" || len(c.Path) > math.MaxUint16 {
+			return nil, fmt.Errorf("%w: pending claim of %q", ErrMalformed, c.Path)
+		}
+		size += 1 + 1 + len(c.Doc) + 2 + len(c.Path)
+	}
+	if size > maxStoreWire-respHeaderLen {
+		return nil, fmt.Errorf("%w: %d pending claims in %d bytes", ErrMalformed, len(claims), size)
+	}
+	b := make([]byte, 0, size)
+	b = binary.BigEndian.AppendUint32(b, uint32(len(claims))) // #nosec G115 -- size bounds the count.
+	for _, c := range claims {
+		var flags byte
+		if c.NodeWritten {
+			flags |= 1
+		}
+		b = append(b, flags, byte(len(c.Doc))) // #nosec G115 -- checked ≤ MaxClaimedDoc.
+		b = append(b, c.Doc...)
+		b = binary.BigEndian.AppendUint16(b, uint16(len(c.Path))) // #nosec G115 -- checked ≤ MaxUint16.
+		b = append(b, c.Path...)
+	}
+	return b, nil
 }
 
 // DecodeSetAside parses the Data of OpSetAside, framed as OpClaimText's: the
@@ -740,15 +1052,15 @@ func DecodeSetAside(data []byte) (tag []byte, sum [sha256.Size]byte, err error) 
 // decodeWithSum parses a u16-length-prefixed field that is not empty followed
 // by a 32-byte SHA-256, and nothing else.
 func decodeWithSum(data []byte, what string) (field []byte, sum [sha256.Size]byte, err error) {
-	if len(data) < 2 {
-		return nil, sum, fmt.Errorf("%w: truncated %s", ErrMalformed, what)
+	field, rest, err := splitPoint(data, what)
+	if err != nil {
+		return nil, sum, err
 	}
-	n := int(binary.BigEndian.Uint16(data))
-	if n == 0 || len(data) != 2+n+sha256.Size {
-		return nil, sum, fmt.Errorf("%w: %s of %d bytes with a field of %d", ErrMalformed, what, len(data), n)
+	if len(field) == 0 || len(rest) != sha256.Size {
+		return nil, sum, fmt.Errorf("%w: %s of %d bytes with a field of %d", ErrMalformed, what, len(data), len(field))
 	}
-	copy(sum[:], data[2+n:])
-	return data[2 : 2+n], sum, nil
+	copy(sum[:], rest)
+	return field, sum, nil
 }
 
 // EncodeAside builds the payload of an OpSetAside response: the outcome byte,
@@ -820,6 +1132,25 @@ func (s *StoreServer) loadRange(prefix []string) ([]byte, error) {
 	return EncodeRange(entries)
 }
 
+// refusedReason says which [RefusedReason] err is, or 0.
+func refusedReason(err error) RefusedReason {
+	switch {
+	case errors.Is(err, project.ErrOwned):
+		return RefusedOwned
+	case errors.Is(err, project.ErrOptedOut):
+		return RefusedOptedOut
+	case errors.Is(err, project.ErrRetired):
+		return RefusedRetired
+	case errors.Is(err, project.ErrClaimInFlight):
+		return RefusedInFlight
+	case errors.Is(err, project.ErrShared):
+		return RefusedShared
+	case errors.Is(err, project.ErrNoClaim):
+		return RefusedNoClaim
+	}
+	return 0
+}
+
 // respond maps err to a status. Messages carry no document bytes.
 func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) StoreResponse {
 	switch {
@@ -836,6 +1167,8 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 		return StoreResponse{ID: req.ID, Status: StatusEditedOutside}
 	case errors.Is(err, ErrMalformed):
 		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeMalformed)}
+	case refusedReason(err) != 0:
+		return StoreResponse{ID: req.ID, Status: StatusRefused, Payload: []byte{byte(refusedReason(err))}}
 	case errors.Is(err, syscall.ENOSPC):
 		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeDiskFull)}
 	}

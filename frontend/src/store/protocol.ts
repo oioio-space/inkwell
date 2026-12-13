@@ -24,7 +24,12 @@
  *
  * ClaimText takes a text file of the project into it before its document's first change is
  * published (ED1 rule ED-3): its data is point length u16 | point | the SHA-256 of the text the
- * genesis holds (see {@link encodeClaimText}); EditedOutside if the file changed since it was read.
+ * genesis holds | flags u8 | the claimed documentId (see {@link encodeClaimText}); EditedOutside if
+ * the file changed since it was read, Refused if Go refuses the path (FM1a FD-4). The claim stays
+ * pending until SettleClaim; MarkNodeWritten marks it before the node is written, WriteBack writes a
+ * document's text back to her file under the hash check, SetOptOut sets or lifts this device's
+ * « Ne pas synchroniser » rule, PendingClaims lists the claims a restart resumes. Go pushes Listed
+ * (id 0, no payload) when the folder's listing changed.
  * SetAside moves a person's text file no document holds aside, to the name Go makes from a tag
  * (ED-14, « Prendre la leur »), framed as ClaimText with the tag in place of the point (see
  * {@link encodeSetAside}); Go owns neither path, and its payload says what it did and where (see
@@ -54,6 +59,12 @@ export const Op = {
   ClaimText: 17,
   SetAside: 18,
   LoadKeys: 19,
+  SetOptOut: 20,
+  MarkNodeWritten: 21,
+  SettleClaim: 22,
+  WriteBack: 23,
+  PendingClaims: 24,
+  AdoptInPlace: 25,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -82,6 +93,10 @@ export const Status = {
   EditedOutside: 7,
   TooLarge: 8,
   Superseded: 9,
+  /** Pushed with id 0, no payload: the folder's listing changed, a pass is due (FM1a FD-12). */
+  Listed: 10,
+  /** Refused for a reason the webview acts on: the payload is one byte, a {@link Refused}. */
+  Refused: 11,
 } as const;
 export type Status = (typeof Status)[keyof typeof Status];
 
@@ -121,6 +136,11 @@ const PATH_OPS: ReadonlySet<number> = new Set([
   Op.SetSyncPoint,
   Op.ClaimText,
   Op.SetAside,
+  Op.SetOptOut,
+  Op.MarkNodeWritten,
+  Op.SettleClaim,
+  Op.WriteBack,
+  Op.AdoptInPlace,
 ]);
 const MAX_PATH_DEPTH = 32;
 const MAX_PATH_COMPONENT = 255;
@@ -165,32 +185,186 @@ function u32(value: number): number[] {
 const readU32 = (b: Uint8Array, at: number): number =>
   new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(at);
 
-/** The data of a WriteProjectionAt request: the length of `point` as a u16, `point`, then `text`. */
-export function encodeWriteAt(point: Uint8Array, text: Uint8Array): Uint8Array {
-  if (point.length > 0xffff) throw new ProtocolError(`sync point of ${point.length} bytes`);
-  const out = new Uint8Array(2 + point.length + text.length);
-  out.set([point.length >>> 8, point.length & 0xff]);
-  out.set(point, 2);
-  out.set(text, 2 + point.length);
+/**
+ * `head` as a u16 length then its bytes, then each of `rest` as is: the frame shape of the requests
+ * that open with a sync point (the caller checks the length fits).
+ */
+function u16Prefixed(head: Uint8Array, ...rest: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(2 + head.length + rest.reduce((n, b) => n + b.length, 0));
+  out.set([head.length >>> 8, head.length & 0xff]);
+  out.set(head, 2);
+  let at = 2 + head.length;
+  for (const b of rest) {
+    out.set(b, at);
+    at += b.length;
+  }
   return out;
 }
 
-/** The data of a ClaimText request: the length of `point` as a u16, `point`, then the 32-byte `sum`. */
-export function encodeClaimText(point: Uint8Array, sum: Uint8Array): Uint8Array {
+/** The data of a WriteProjectionAt request: the length of `point` as a u16, `point`, then `text`. */
+export function encodeWriteAt(point: Uint8Array, text: Uint8Array): Uint8Array {
+  if (point.length > 0xffff) throw new ProtocolError(`sync point of ${point.length} bytes`);
+  return u16Prefixed(point, text);
+}
+
+/** The longest documentId of a claim, in bytes (internal/project MaxClaimedDoc). */
+const MAX_CLAIMED_DOC = 128;
+
+function checkDoc(doc: Uint8Array): void {
+  if (doc.length === 0 || doc.length > MAX_CLAIMED_DOC)
+    throw new ProtocolError(`claimed document of ${doc.length} bytes`);
+}
+
+/**
+ * The data of a ClaimText request: the length of `point` as a u16, `point`, the 32-byte `sum`, a flags
+ * byte (bit 0: `free`, a discovery's claim that Go also refuses for a path it owns, FD-4), and the
+ * documentId of the claimed genesis (u8 length, 1 to 128 bytes), which Go keeps until the claim settles.
+ */
+export function encodeClaimText(
+  point: Uint8Array,
+  sum: Uint8Array,
+  doc: string,
+  free: boolean,
+): Uint8Array {
+  const id = textEncoder.encode(doc);
   if (point.length === 0 || point.length > 0xffff || sum.length !== 32)
     throw new ProtocolError(
       `claim with a point of ${point.length} bytes and a sum of ${sum.length}`,
     );
-  const out = new Uint8Array(2 + point.length + 32);
-  out.set([point.length >>> 8, point.length & 0xff]);
-  out.set(point, 2);
-  out.set(sum, 2 + point.length);
+  checkDoc(id);
+  return u16Prefixed(point, sum, Uint8Array.of(free ? 1 : 0, id.length), id);
+}
+
+/**
+ * The data of an AdoptInPlace request: the length of `point` as a u16, `point`, the 32-byte `sum` of
+ * her file's text, the 32-byte `asideSum` of the suffixed copy's text as the webview read and merged
+ * it, the documentId (u8 length, 1 to 128 bytes), then the suffixed path to the end of the frame.
+ */
+export function encodeAdoptInPlace(
+  point: Uint8Array,
+  sum: Uint8Array,
+  asideSum: Uint8Array,
+  doc: string,
+  aside: string,
+): Uint8Array {
+  const id = textEncoder.encode(doc);
+  const at = textEncoder.encode(aside);
+  if (
+    point.length === 0 ||
+    point.length > 0xffff ||
+    sum.length !== 32 ||
+    asideSum.length !== 32 ||
+    at.length === 0
+  )
+    throw new ProtocolError(
+      `adoption with a point of ${point.length} bytes, sums of ${sum.length} and ${asideSum.length}, a path of ${at.length}`,
+    );
+  checkDoc(id);
+  return u16Prefixed(point, sum, asideSum, Uint8Array.of(id.length), id, at);
+}
+
+/** The data of a SetAside request: the point's frame of ClaimText without its flags nor document. */
+function encodeTagged(tag: Uint8Array, sum: Uint8Array): Uint8Array {
+  if (tag.length === 0 || tag.length > 0xffff || sum.length !== 32)
+    throw new ProtocolError(`aside with a tag of ${tag.length} bytes and a sum of ${sum.length}`);
+  return u16Prefixed(tag, sum);
+}
+
+/** Why Go refused a request with {@link Status.Refused} (internal/bridge `RefusedReason`). */
+export const Refused = {
+  /** A free claim of a path Go owns. */
+  owned: 1,
+  /** A claim of a path this device opted out. */
+  optedOut: 2,
+  /** A claim of a path Go retired, its bytes unchanged. */
+  retired: 3,
+  /** A claim of a path whose claim of another document is pending. */
+  inFlight: 4,
+  /** An opt-out of a file already shared. */
+  shared: 5,
+  /** A mark or a settlement with no pending claim of that document. */
+  noClaim: 6,
+} as const;
+export type Refused = keyof typeof Refused;
+const REFUSED = Object.fromEntries(Object.entries(Refused).map(([k, v]) => [v, k])) as Record<
+  number,
+  Refused
+>;
+
+/** The reason in the payload of a {@link Status.Refused} response. */
+export function decodeRefused(payload: Uint8Array): Refused {
+  const reason = payload.length === 1 ? REFUSED[payload[0] as number] : undefined;
+  if (!reason) throw new ProtocolError(`refused payload of ${payload.length} bytes`);
+  return reason;
+}
+
+/** How a claim ended, as Go's SettleClaim takes it (internal/project `SettleOutcome`). */
+export const Settle = { attested: 1, released: 2, retired: 3 } as const;
+export type Settle = keyof typeof Settle;
+
+/** The data of a SettleClaim request: the outcome byte, then the documentId. */
+export function encodeSettle(outcome: Settle, doc: string): Uint8Array {
+  const id = textEncoder.encode(doc);
+  checkDoc(id);
+  return Uint8Array.from([Settle[outcome], ...id]);
+}
+
+/** The data of a SetOptOut request: bit 0 sets the rule (else lifts it), bit 1 is for a folder. */
+export function encodeSetOptOut(set: boolean, folder: boolean): Uint8Array {
+  return Uint8Array.of((set ? 1 : 0) | (folder ? 2 : 0));
+}
+
+/** The data of a MarkNodeWritten request: the documentId. */
+export function encodeClaimedDoc(doc: string): Uint8Array {
+  const id = textEncoder.encode(doc);
+  checkDoc(id);
+  return id;
+}
+
+/** The data of a WriteBack request: the SHA-256 of the text read (zeros: none), then the text. */
+export function encodeWriteBack(readSum: Uint8Array | undefined, text: Uint8Array): Uint8Array {
+  if (readSum && readSum.length !== 32) throw new ProtocolError(`sum of ${readSum.length} bytes`);
+  const out = new Uint8Array(32 + text.length);
+  if (readSum) out.set(readSum);
+  out.set(text, 32);
   return out;
 }
 
-/** The data of a SetAside request: framed as {@link encodeClaimText}, the tag for the point. */
+/** A claim no SettleClaim ended: what a restart resumes. */
+export interface PendingClaim {
+  path: string;
+  doc: string;
+  /** The write-ahead mark: the node may be in G. */
+  written: boolean;
+}
+
+/** The payload of a PendingClaims answer: count u32 | count × (flags u8 | doc u8+bytes | path u16+bytes). */
+export function decodePendingClaims(b: Uint8Array): PendingClaim[] {
+  if (b.length < 4) throw new ProtocolError("truncated pending claims");
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const count = view.getUint32(0);
+  const out: PendingClaim[] = [];
+  let at = 4;
+  for (let i = 0; i < count; i++) {
+    if (at + 2 > b.length) throw new ProtocolError("truncated pending claim");
+    const flags = b[at] as number;
+    const n = b[at + 1] as number;
+    if (flags > 1 || n === 0 || at + 2 + n + 2 > b.length)
+      throw new ProtocolError("bad pending claim");
+    const doc = textDecoder.decode(b.subarray(at + 2, at + 2 + n));
+    const m = view.getUint16(at + 2 + n);
+    at += 2 + n + 2;
+    if (m === 0 || at + m > b.length) throw new ProtocolError("bad pending claim path");
+    out.push({ path: textDecoder.decode(b.subarray(at, at + m)), doc, written: flags === 1 });
+    at += m;
+  }
+  if (at !== b.length) throw new ProtocolError("trailing bytes in pending claims");
+  return out;
+}
+
+/** The data of a SetAside request: the tag in the place of the point, then the sum. */
 export function encodeSetAside(tag: string, sum: Uint8Array): Uint8Array {
-  return encodeClaimText(textEncoder.encode(tag), sum);
+  return encodeTagged(textEncoder.encode(tag), sum);
 }
 
 /** What Go's SetAside did (internal/project `AsideOutcome`): only `moved` moved anything. */
@@ -225,8 +399,9 @@ export function encodeRequest(r: Request): Uint8Array {
   }
   const head: number[] = [...u32(r.id), r.op];
   if (PATH_OPS.has(r.op)) appendPathKey(head, r.key);
-  else if (r.op === Op.Tree || r.op === Op.Referenced) {
-    if (r.key.length !== 0) throw new ProtocolError("Tree and Referenced take no key");
+  else if (r.op === Op.Tree || r.op === Op.Referenced || r.op === Op.PendingClaims) {
+    if (r.key.length !== 0)
+      throw new ProtocolError("Tree, Referenced and PendingClaims take no key");
     head.push(0);
   } else appendKey(head, r.key);
   const out = new Uint8Array(head.length + r.data.length);
@@ -261,7 +436,7 @@ export function encodeResponse(r: Response): Uint8Array {
 export function decodeResponse(b: Uint8Array): Response {
   if (b.length < 5) throw new ProtocolError("short response");
   const status = b[4] as number;
-  if (status > Status.Superseded) throw new ProtocolError(`unknown status ${status}`);
+  if (status > Status.Refused) throw new ProtocolError(`unknown status ${status}`);
   return { id: readU32(b, 0), status: status as Status, payload: b.subarray(5) };
 }
 

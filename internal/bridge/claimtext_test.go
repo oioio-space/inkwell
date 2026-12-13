@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 
@@ -12,39 +13,107 @@ import (
 )
 
 // ClaimText records what the webview claimed, for the fake storage of the store stream tests.
-func (s *fakeStorage) ClaimText(rel string, sum [sha256.Size]byte, point []byte) error {
+func (s *fakeStorage) ClaimText(rel string, sum [sha256.Size]byte, point []byte, doc string, free bool) error {
 	if rel == "changed.csv" {
 		return project.ErrExternalEdit
 	}
+	if s.claimErr != nil {
+		return s.claimErr
+	}
+	s.mu.Lock()
+	s.claims = append(s.claims, fakeClaim{rel: rel, doc: doc, free: free})
+	s.mu.Unlock()
 	return s.AcknowledgeAt(rel, point)
+}
+
+// fakeClaim is a claim the fake storage received.
+type fakeClaim struct {
+	rel, doc string
+	free     bool
+}
+
+// The other parts of a claim's life, and the opt-out, record what they were told in the fake storage.
+func (s *fakeStorage) MarkNodeWritten(rel, doc string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, "mark "+rel+" "+doc)
+	return nil
+}
+
+func (s *fakeStorage) SettleClaim(rel, doc string, outcome project.SettleOutcome) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, fmt.Sprintf("settle %s %s %d", rel, doc, outcome))
+	return nil
+}
+
+func (s *fakeStorage) PendingClaims() []project.PendingClaim { return s.pendingClaims }
+
+func (s *fakeStorage) SetOptOut(rel string, folder bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, fmt.Sprintf("optout %s %t", rel, folder))
+	if rel == "shared.md" {
+		return project.ErrShared
+	}
+	return nil
+}
+
+func (s *fakeStorage) LiftOptOut(rel string, folder bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, fmt.Sprintf("lift %s %t", rel, folder))
+	return nil
+}
+
+func (s *fakeStorage) AdoptInPlace(rel string, sum [sha256.Size]byte, point []byte, doc, aside string, asideSum [sha256.Size]byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, fmt.Sprintf("adopt %s %x %s %s %x %s", rel, sum[:2], point, doc, asideSum[:2], aside))
+	return nil
+}
+
+func (s *fakeStorage) WriteBack(rel string, sum [sha256.Size]byte, text []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, fmt.Sprintf("writeback %s %x %q", rel, sum[:2], text))
+	return nil
 }
 
 // ED-3: the ClaimText decoder takes exactly a sync point and a 32-byte hash; a truncated, padded
 // or point-less frame is malformed, and nothing reaches the project.
 func TestDecodeClaimTextRefusesTruncated(t *testing.T) {
 	sum := sha256.Sum256([]byte("a,b\n"))
-	good, err := bridge.EncodeClaimText([]byte(`["h"]`), sum)
+	want := bridge.ClaimRequest{Point: []byte(`["h"]`), Sum: sum, Doc: "3Zp7Tq", Free: true}
+	good, err := bridge.EncodeClaimText(want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	point, got, err := bridge.DecodeClaimText(good)
-	if err != nil || string(point) != `["h"]` || got != sum {
-		t.Fatalf("DecodeClaimText(good) = %q, %x, %v", point, got, err)
+	got, err := bridge.DecodeClaimText(good)
+	if err != nil || string(got.Point) != `["h"]` || got.Sum != sum || got.Doc != "3Zp7Tq" || !got.Free {
+		t.Fatalf("DecodeClaimText(good) = %+v, %v", got, err)
 	}
-	empty, err := bridge.EncodeClaimText(nil, sum)
+	empty, err := bridge.EncodeClaimText(bridge.ClaimRequest{Sum: sum, Doc: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	noDoc, _ := bridge.EncodeClaimText(bridge.ClaimRequest{Point: []byte("p"), Sum: sum})
+	badFlags := bytes.Clone(good)
+	badFlags[len(badFlags)-len("3Zp7Tq")-2] = 2
+	badUTF8, _ := bridge.EncodeClaimText(bridge.ClaimRequest{Point: []byte("p"), Sum: sum, Doc: "\xff"})
 	for name, data := range map[string][]byte{
 		"empty":           nil,
 		"one byte":        good[:1],
 		"point cut":       good[:4],
-		"hash cut":        good[:len(good)-1],
+		"doc cut":         good[:len(good)-1],
 		"trailing byte":   append(bytes.Clone(good), 0),
 		"no sync point":   empty,
+		"no document":     noDoc,
+		"unknown flag":    badFlags,
+		"doc not UTF-8":   badUTF8,
 		"length overflow": {0xff, 0xff, 1, 2, 3},
 	} {
-		if _, _, err := bridge.DecodeClaimText(data); !errors.Is(err, bridge.ErrMalformed) {
+		if _, err := bridge.DecodeClaimText(data); !errors.Is(err, bridge.ErrMalformed) {
 			t.Errorf("%s: DecodeClaimText(%x) = %v, want ErrMalformed", name, data, err)
 		}
 	}
@@ -54,22 +123,22 @@ func TestDecodeClaimTextRefusesTruncated(t *testing.T) {
 // what it accepts re-encodes to the same frame.
 func FuzzClaimText(f *testing.F) {
 	sum := sha256.Sum256([]byte("x"))
-	seed, _ := bridge.EncodeClaimText([]byte(`["h"]`), sum)
+	seed, _ := bridge.EncodeClaimText(bridge.ClaimRequest{Point: []byte(`["h"]`), Sum: sum, Doc: "d", Free: true})
 	f.Add(seed)
 	f.Add([]byte{0, 0})
 	f.Add([]byte{0xff, 0xff})
 	f.Fuzz(func(t *testing.T, b []byte) {
-		point, got, err := bridge.DecodeClaimText(b)
+		got, err := bridge.DecodeClaimText(b)
 		if err != nil {
 			if !errors.Is(err, bridge.ErrMalformed) {
 				t.Fatalf("DecodeClaimText error %v does not wrap ErrMalformed", err)
 			}
 			return
 		}
-		if len(point) == 0 {
-			t.Fatal("accepted a claim without a sync point")
+		if len(got.Point) == 0 || got.Doc == "" {
+			t.Fatal("accepted a claim without a sync point or a document")
 		}
-		back, err := bridge.EncodeClaimText(point, got)
+		back, err := bridge.EncodeClaimText(got)
 		if err != nil || !bytes.Equal(back, b) {
 			t.Fatalf("round trip = %x, %v; want %x", back, err, b)
 		}
@@ -114,11 +183,11 @@ func TestStoreClaimTextTreeWrite(t *testing.T) {
 	t.Cleanup(func() { c.conn.close(); <-done })
 
 	key := []string{"data.csv"}
-	stale, _ := bridge.EncodeClaimText([]byte(`["g"]`), sha256.Sum256([]byte("a,b\n9,9\n")))
+	stale, _ := bridge.EncodeClaimText(bridge.ClaimRequest{Point: []byte(`["g"]`), Sum: sha256.Sum256([]byte("a,b\n9,9\n")), Doc: "g1"})
 	if r := c.call(bridge.OpClaimText, key, string(stale)); r.Status != bridge.StatusEditedOutside {
 		t.Fatalf("stale claim: status %d, want EditedOutside", r.Status)
 	}
-	claim, _ := bridge.EncodeClaimText([]byte(`["g"]`), sha256.Sum256([]byte("a,b\n1,2\n")))
+	claim, _ := bridge.EncodeClaimText(bridge.ClaimRequest{Point: []byte(`["g"]`), Sum: sha256.Sum256([]byte("a,b\n1,2\n")), Doc: "g1", Free: true})
 	if r := c.call(bridge.OpClaimText, key, string(claim)); r.Status != bridge.StatusOK {
 		t.Fatalf("claim: status %d %q", r.Status, r.Payload)
 	}
@@ -175,7 +244,7 @@ func TestStoreFileInfoOwned(t *testing.T) {
 	if i := info(); i.Owned || i.EOL != project.CRLF {
 		t.Errorf("a person's file: %+v, want not owned, CRLF", i)
 	}
-	claim, _ := bridge.EncodeClaimText([]byte(`["g"]`), sha256.Sum256([]byte("a\n")))
+	claim, _ := bridge.EncodeClaimText(bridge.ClaimRequest{Point: []byte(`["g"]`), Sum: sha256.Sum256([]byte("a\n")), Doc: "g2"})
 	if r := c.call(bridge.OpClaimText, []string{"mine.csv"}, string(claim)); r.Status != bridge.StatusOK {
 		t.Fatalf("claim: status %d", r.Status)
 	}

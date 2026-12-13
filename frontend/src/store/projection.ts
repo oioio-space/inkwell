@@ -39,6 +39,11 @@ export interface ProjectionOptions {
   /** What the file is known to hold at start, when it is not written then (save with Ctrl+S). */
   known?: string | undefined;
   /**
+   * The sink holds no copy of the file (a peer's new document, first materialized here): it is written
+   * once at start whatever the save mode, since a file that is not on disk cannot wait for a save.
+   */
+  absent?: boolean;
+  /**
    * Called when a write fails, for instance because the file was edited outside Inkwell. The
    * projection keeps going and writes again at the next change or {@link Projection.flush}.
    */
@@ -185,7 +190,10 @@ export function startProjection(
     emitDirty();
   };
   handle.on("change", onChange);
-  if (schedule() === undefined) {
+  if (schedule() === undefined && opts.absent) {
+    // Ctrl+S mode holds back a file that is on disk, never one that only exists as a peer's document.
+    void flush();
+  } else if (schedule() === undefined) {
     // Nothing is written at open: the file keeps what it holds until the person saves. If the
     // document is the file, that is where they agree; an outside edit is later merged from there.
     const doc = handle.doc();

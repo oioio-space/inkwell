@@ -1,0 +1,81 @@
+# FM1a Go mutants (gates/FM1a.toml, criterion « go-mutants »): each breaks one guard that a rule of
+# docs/plans/2026-12-12-fm1a-discovered-files.md (FD-4, FD-6, FD-7, FD-12) or a finding of its model names. The gate
+# applies it through `go test -overlay` (anchor found exactly once in its file, replacement different) and requires
+# its named test to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "F1"
+rule = "FD-4: the free claim accepts a path Go owns (model mutant DiscoverOwned)"
+file = "internal/project/tree.go"
+anchor = "if _, owned := p.m.Files[rel]; owned && free {"
+replacement = "if _, owned := p.m.Files[rel]; owned && free && false {"
+
+[[mutant]]
+id = "O1"
+rule = "FD-4, FD-6: ClaimText skips the opt-out check under p.mu (model mutant ClaimIgnoresOptOut)"
+file = "internal/project/tree.go"
+anchor = "if p.excluded(rel) {"
+replacement = "if false && p.excluded(rel) {"
+
+[[mutant]]
+id = "T1"
+rule = "FD-6: ApplyTree materializes a node at a path the opt-out covers (model mutant TreeIgnoresOptOut)"
+file = "internal/project/tree.go"
+anchor = "if p.excluded(e.Path) {"
+replacement = "if false && p.excluded(e.Path) {"
+
+[[mutant]]
+id = "N1"
+rule = "FD-6: ApplyTree takes a suffixed name that a folder rule covers too (model mutant FolderSuffixed)"
+file = "internal/project/tree.go"
+anchor = "if p.excluded(e.Path) {"
+replacement = "if p.excluded(e.Path) && !strings.Contains(e.Path, \" (\") {"
+
+[[mutant]]
+id = "R1"
+rule = "FD-4: a retired path whose bytes are unchanged is claimed again (model mutant ClaimIgnoresRetired)"
+file = "internal/project/tree.go"
+anchor = "if kept == hashOf(raw) {"
+replacement = "if false && kept == hashOf(raw) {"
+
+[[mutant]]
+id = "U1"
+rule = "FD-4: a claim whose node this device never wrote is released, her file deleted (model mutant ReleaseUnwritten)"
+file = "internal/project/claims.go"
+anchor = "return p.retireLocked(rel)"
+replacement = "return p.releaseLocked(rel)"
+
+[[mutant]]
+id = "S1"
+rule = "FD-7: « Prendre la leur » moves a file whose claim is in flight (model mutant SwapInFlight)"
+file = "internal/project/tree.go"
+anchor = "if _, inFlight := p.claims[src]; inFlight {"
+replacement = "if _, inFlight := p.claims[src]; inFlight && false {"
+
+[[mutant]]
+id = "A1"
+rule = "FD-7: SetAside does not opt the aside name out (model mutant AsideNoOptOut)"
+file = "internal/project/tree.go"
+anchor = "if err := p.addRuleLocked(line); err != nil {"
+replacement = "if err := error(nil); err != nil {"
+
+[[mutant]]
+id = "W1"
+rule = "FD-12: the watcher returns on ErrEventOverflow"
+file = "internal/project/watch.go"
+anchor = "if !errors.Is(err, fsnotify.ErrEventOverflow) {"
+replacement = "if true {"
+
+[[mutant]]
+id = "D1"
+rule = "FD-12: past MaxWatchedDirs the watcher stops instead of asking one full pass"
+file = "internal/project/watch.go"
+anchor = "if over && !s.pastBound {"
+replacement = "if over && !s.pastBound {\n\t\t_ = s.w.Close()"
+
+[[mutant]]
+id = "H1"
+rule = "FD-4: a retirement with no recorded bytes keeps an empty hash, a record that loading refuses (the retirement vanishes at a restart)"
+file = "internal/project/claims.go"
+anchor = "if kept == \"\" { // no bytes recorded: the file's own are what the claim read"
+replacement = "if false && kept == \"\" { // no bytes recorded: the file's own are what the claim read"

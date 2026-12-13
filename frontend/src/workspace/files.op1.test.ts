@@ -13,6 +13,7 @@ import * as genesis from "../store/genesis";
 import type { Idle } from "../store/pendingText";
 import { type Device, PROJECT, project, quiet, shutdownLive, until } from "./ed1kit";
 import { ORPHANS_PURGED } from "./files.svelte";
+import { MemoryStorage } from "./memoryStorage";
 
 // OP1 (docs/plans/2026-12-04-op1-open-speed.md §3 D1-D2, §6): a file opens on the text the
 // workspace read, its document built after the paint, kept in memory, stored at its first change.
@@ -31,40 +32,18 @@ afterEach(async () => {
 });
 
 /** A storage in memory that counts the values saved under each document. */
-class CountingStorage implements StorageAdapterInterface {
-  readonly data = new Map<string, Uint8Array>();
+class CountingStorage extends MemoryStorage {
   readonly saves = new Map<string, number>();
-  async load(key: StorageKey) {
-    return this.data.get(key.join("/"));
-  }
-  async save(key: StorageKey, value: Uint8Array) {
-    this.data.set(key.join("/"), value);
+  override async save(key: StorageKey, value: Uint8Array) {
+    await super.save(key, value);
     const doc = key[0] as string;
     this.saves.set(doc, (this.saves.get(doc) ?? 0) + 1);
   }
-  async remove(key: StorageKey) {
-    this.data.delete(key.join("/"));
-  }
-  async loadRange(prefix: StorageKey): Promise<Chunk[]> {
-    const p = prefix.join("/");
-    return [...this.data]
-      .filter(([k]) => p === "" || k === p || k.startsWith(`${p}/`))
-      .map(([k, data]) => ({ key: k.split("/"), data }));
-  }
-  async removeRange(prefix: StorageKey) {
-    for (const k of [...this.data.keys()]) if (k.startsWith(prefix.join("/"))) this.data.delete(k);
-  }
   readonly listed: StorageKey[] = [];
   /** Go's LoadKeys: the keys under a prefix, no value. */
-  async loadKeys(prefix: StorageKey): Promise<StorageKey[]> {
+  override async loadKeys(prefix: StorageKey): Promise<StorageKey[]> {
     this.listed.push(prefix);
-    return (await this.loadRange(prefix)).map((c) => c.key);
-  }
-  /** The documents something is stored under. */
-  docs(): Set<string> {
-    return new Set(
-      [...this.data.keys()].filter((k) => k.includes("/")).map((k) => k.split("/")[0] as string),
-    );
+    return super.loadKeys(prefix);
   }
 }
 

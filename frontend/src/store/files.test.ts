@@ -15,8 +15,11 @@ describe("file list v2", () => {
     for (const v of lists) {
       const wire = unhex(v.wireHex);
       expect(wire[0]).toBe(2);
-      const files = v.files as { path: string; size: number; main: boolean }[];
-      for (const f of files) expect(Object.keys(f).sort()).toEqual(["main", "path", "size"]);
+      const files = (
+        v.files as { path: string; size: number; main: boolean; owned: boolean; optout: boolean }[]
+      ).map(({ optout, ...f }) => ({ ...f, optOut: optout }));
+      for (const f of files)
+        expect(Object.keys(f).sort()).toEqual(["main", "optOut", "owned", "path", "size"]);
       expect(decodeFileList(wire)).toEqual(files);
     }
     // Version 1, with its kind byte per entry (`main.typ`, typst, 4 bytes, main): refused by its

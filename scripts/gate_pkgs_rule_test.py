@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import os
 import json
 import pathlib
 import shutil
@@ -17,6 +18,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 
@@ -69,6 +71,12 @@ class PackageRuleTests(unittest.TestCase):
         (self.root / "gates").mkdir()
         (self.root / "sentinel").mkdir()
         (self.root / ".gitignore").write_text("/sentinel/\n/gates/*/*\n!/gates/*/*.md\n/gates/*.json\n")
+        # Run inside a gate's criterion (test:py), an inherited INKWELL_GATE_PARENT would turn every
+        # gate.run() here into a deferral: the same isolation as the other gate tests.
+        env = mock.patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith("INKWELL_")},
+                              clear=True)
+        env.start()
+        self.addCleanup(env.stop)
         git(self.root, "init", "-q", "-b", "main")
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "-m", "base")

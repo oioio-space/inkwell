@@ -2,9 +2,11 @@
 import { SvelteSet } from "svelte/reactivity";
 import { t } from "../../i18n";
 import type { ProjectFile } from "../../store/files";
+import { optOutScope } from "../../workspace/optoutScope";
 import FileIcon from "../icons/FileIcon.svelte";
 import Icon from "../icons/Icon.svelte";
-import { buildTree, visibleNodes } from "./tree";
+import MenuButton from "../popover/MenuButton.svelte";
+import { buildTree, type FolderNode, visibleNodes } from "./tree";
 
 /**
  * The project's files as a tree; folders fold, the main document is marked. The body of the left
@@ -14,15 +16,43 @@ let {
   files,
   current,
   onOpen,
+  onOptOut,
+  onResync,
 }: {
   files: readonly ProjectFile[];
   current: string;
   /** `keepFocus`: opened with Space, the focus stays on the tree. */
   onOpen: (path: string, keepFocus?: boolean) => void;
+  /** FD-6 « Ne pas synchroniser » on a file, or on a folder and what is in it. */
+  onOptOut?: (path: string, folder: boolean) => void;
+  /** FD-6 « Resynchroniser »: lifts the rule of a file or a folder. */
+  onResync?: (path: string, folder: boolean) => void;
 } = $props();
+
+/** FD-6: the rows offer « Ne pas synchroniser » and « Resynchroniser » when the workspace handles both. */
+const canSync = $derived(Boolean(onOptOut && onResync));
 
 const collapsed = new SvelteSet<string>();
 const nodes = $derived(visibleNodes(buildTree(files), collapsed));
+
+/** The row menus that are open, by path (a right click opens the one of the row). */
+const menu: Record<string, boolean> = $state({});
+
+/** Whether every file under `folder` is opted out: then « Resynchroniser » is what the folder offers. */
+function folderOff(folder: FolderNode): boolean {
+  const files = folder.children.flatMap((c) => (c.type === "file" ? [c.file] : []));
+  const below = folder.children.filter((c): c is FolderNode => c.type === "folder");
+  return (
+    files.length + below.length > 0 &&
+    files.every((f) => f.optOut === true) &&
+    below.every(folderOff)
+  );
+}
+
+function context(e: MouseEvent, path: string) {
+  e.preventDefault();
+  menu[path] = true;
+}
 
 function toggle(path: string) {
   if (collapsed.has(path)) collapsed.delete(path);
@@ -30,26 +60,54 @@ function toggle(path: string) {
 }
 </script>
 
+{#snippet actions(path: string, name: string, folder: boolean, off: boolean)}
+  <MenuButton data-el="files.actions" bind:open={() => menu[path] === true, (v) => (menu[path] = v)} label={t("sidebar.actions", { name })} name={t("sidebar.actions", { name })} align="end" width={220} triggerClass="more">
+    {#snippet trigger()}<Icon name="more" size={14} />{/snippet}
+    {#snippet children({ close })}
+      {#if folder && !off}
+        <div class="cap" data-el="files.optout-preview">{t("files.optOut.preview", { count: optOutScope(files, path, true).covered })}</div>
+      {/if}
+      {#if !off || folder}
+        <button data-el="files.optout" type="button" class="mi" role="menuitem" onclick={() => { close(); onOptOut?.(path, folder); }}>
+          <span>{t("files.optOut")}</span>
+        </button>
+      {/if}
+      {#if off}
+        <button data-el="files.resync" type="button" class="mi" role="menuitem" onclick={() => { close(); onResync?.(path, folder); }}>
+          <span>{t("files.resync")}</span>
+        </button>
+      {/if}
+    {/snippet}
+  </MenuButton>
+{/snippet}
+
 <div class="head"><h2>{t("sidebar.title")}</h2></div>
   <nav data-el="files.nav" aria-label={t("sidebar.files")}>
     <ul>
       {#each nodes as node (node.path)}
-        <li style:--depth={node.depth}>
+        <li style:--depth={node.depth} class="item">
           {#if node.type === "folder"}
             {@const open = !collapsed.has(node.path)}
-            <button data-el="files.folder" type="button" class="row folder" aria-expanded={open} onclick={() => toggle(node.path)}>
+            {@const off = folderOff(node)}
+            <button data-el="files.folder" type="button" class="row folder" class:off aria-expanded={open} onclick={() => toggle(node.path)} oncontextmenu={(e) => context(e, node.path)}>
               <span class="chev" class:open><Icon name="right" size={12} /></span>
               <FileIcon folder />
               <span class="name">{node.name}</span>
+              {#if off}<span class="cloud" title={t("files.notSynced.tip")}><Icon name="cloudoff" size={14} /></span>{/if}
             </button>
+            {#if canSync}
+              {@render actions(node.path, node.name, true, off)}
+            {/if}
           {:else}
             <button data-el="files.file"
               type="button"
               class="row"
               class:sel={node.path === current}
+              class:off={node.file.optOut}
               aria-current={node.path === current ? "page" : undefined}
               data-path={node.path}
               onclick={() => onOpen(node.path)}
+              oncontextmenu={(e) => context(e, node.path)}
               onkeydown={(e) => {
                 if (e.key !== " ") return;
                 e.preventDefault();
@@ -63,7 +121,11 @@ function toggle(path: string) {
               <FileIcon path={node.file.path} />
               <span class="name">{node.name}</span>
               {#if node.file.main}<span class="tag">{t("sidebar.main")}</span>{/if}
+              {#if node.file.optOut}<span class="cloud" title={t("files.notSynced.tip")} role="img" aria-label={t("files.notSynced.tip")}><Icon name="cloudoff" size={14} /></span>{/if}
             </button>
+            {#if canSync && !node.file.main}
+              {@render actions(node.path, node.name, false, node.file.optOut === true)}
+            {/if}
           {/if}
         </li>
       {/each}
@@ -95,6 +157,23 @@ function toggle(path: string) {
     padding: 0;
     list-style: none;
   }
+  .item {
+    display: flex;
+    align-items: center;
+  }
+  .item > :global(.anchor) {
+    flex: none;
+  }
+  .item :global(.more) {
+    opacity: 0;
+    min-width: 28px;
+    padding: 0 4px;
+  }
+  .item:hover :global(.more),
+  .item:focus-within :global(.more),
+  .item :global(.more[aria-expanded="true"]) {
+    opacity: 1;
+  }
   .row {
     box-sizing: border-box;
     display: flex;
@@ -113,6 +192,14 @@ function toggle(path: string) {
   }
   .row:hover {
     background: var(--hover-bg);
+  }
+  .row.off .name {
+    color: var(--fg-dim);
+  }
+  .cloud {
+    display: inline-grid;
+    place-items: center;
+    color: var(--fg-dim);
   }
   .row.sel {
     background: var(--selected-bg);

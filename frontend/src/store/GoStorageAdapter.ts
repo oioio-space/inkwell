@@ -11,16 +11,26 @@ import {
   type AsideOutcome,
   decodeAside,
   decodeKeys,
+  decodePendingClaims,
   decodeRange,
+  decodeRefused,
   decodeResponse,
+  encodeAdoptInPlace,
+  encodeClaimedDoc,
   encodeClaimText,
   encodeRequest,
   encodeSetAside,
+  encodeSetOptOut,
+  encodeSettle,
   encodeWriteAt,
+  encodeWriteBack,
   Op,
+  type PendingClaim,
   ProtocolError,
   REASON_LEAVING,
+  type Refused,
   type Response,
+  type Settle,
   Status,
 } from "./protocol";
 import { decodeTreeResult, encodeTree, type Refusal, type TreeEntry } from "./tree";
@@ -78,6 +88,20 @@ export class ExternalEditError extends StoreError {
   }
 }
 
+/** Why Go refused a request: the reasons of {@link Refused}, as a union. */
+export type RefusedReason = Refused;
+
+/**
+ * A request Go refused for a reason the webview acts on (FM1a FD-4, FD-6): a path Go owns or
+ * retired, an opt-out rule, a claim in flight, a file already shared.
+ */
+export class RefusedError extends StoreError {
+  override name = "RefusedError";
+  constructor(readonly reason: RefusedReason) {
+    super(`refused: ${reason}`);
+  }
+}
+
 interface Pending {
   resolve: (r: Response) => void;
   reject: (e: Error) => void;
@@ -97,6 +121,11 @@ const WRITES: ReadonlySet<Op> = new Set([
   Op.ClaimText,
   Op.SetAside,
   Op.Tree,
+  Op.SetOptOut,
+  Op.MarkNodeWritten,
+  Op.SettleClaim,
+  Op.WriteBack,
+  Op.AdoptInPlace,
 ]);
 
 const textDecoder = new TextDecoder();
@@ -121,6 +150,7 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   #external = new Set<(rel: string) => void>();
   #leaving = new Set<() => void>();
   #superseded = new Set<() => void>();
+  #listed = new Set<() => void>();
   /** Set once Go said a newer page took the store: every request fails from then on (rule C-2). */
   #gone = false;
   #nextId = 0;
@@ -222,12 +252,81 @@ export class GoStorageAdapter implements StorageAdapterInterface {
 
   /**
    * Takes the text file `name` into the project before its document's first change is published
-   * (ED1 rule ED-3): Go checks the file still decodes to the text whose SHA-256 is `sum`, and records
-   * `point` as its sync point. Rejects with {@link ExternalEditError} if it changed since it was read.
+   * (ED1 rule ED-3, FM1a FD-4): Go checks the file still decodes to the text whose SHA-256 is `sum`,
+   * records `point` as its sync point and the claim as pending for the document `doc` until
+   * {@link settleClaim}. With `free` (a discovery) Go also refuses a path it owns. Rejects with
+   * {@link ExternalEditError} if the file changed since it was read, and with {@link RefusedError}
+   * if Go refuses the path (it owns or retired it, the person opted it out, another claim of it is
+   * pending).
    */
-  async claimText(name: string, point: string, sum: Uint8Array): Promise<void> {
-    const data = encodeClaimText(textEncoder.encode(point), sum);
+  async claimText(
+    name: string,
+    point: string,
+    sum: Uint8Array,
+    doc: string,
+    free: boolean,
+  ): Promise<void> {
+    const data = encodeClaimText(textEncoder.encode(point), sum, doc, free);
     expectOk(await this.#call(Op.ClaimText, pathKey(name), data));
+  }
+
+  /**
+   * « Resynchroniser » on her file `name`, which is the genesis of `doc`, already projected at the
+   * suffixed path `aside` (FD-6, ED-15): in one operation Go claims `name` for `doc` (pending until
+   * {@link settleClaim}), unbinds `aside` and deletes the copy there, if it still is the text whose
+   * SHA-256 is `asideSum`. Rejects as {@link claimText} does, and with {@link ExternalEditError} if
+   * her file or the copy changed since it was read.
+   */
+  async adoptInPlace(
+    name: string,
+    point: string,
+    sum: Uint8Array,
+    doc: string,
+    aside: string,
+    asideSum: Uint8Array,
+  ): Promise<void> {
+    const data = encodeAdoptInPlace(textEncoder.encode(point), sum, asideSum, doc, aside);
+    expectOk(await this.#call(Op.AdoptInPlace, pathKey(name), data));
+  }
+
+  /** Marks the pending claim of `name` on `doc` « node written », before the node goes to G (write-ahead). */
+  async markNodeWritten(name: string, doc: string): Promise<void> {
+    expectOk(await this.#call(Op.MarkNodeWritten, pathKey(name), encodeClaimedDoc(doc)));
+  }
+
+  /** Ends the pending claim of `name` on `doc`: the document attested, or no node (released, retired). */
+  async settleClaim(name: string, doc: string, outcome: Settle): Promise<void> {
+    expectOk(await this.#call(Op.SettleClaim, pathKey(name), encodeSettle(outcome, doc)));
+  }
+
+  /** The claims no settlement ended: what a restart resumes (FD-4). */
+  async pendingClaims(): Promise<PendingClaim[]> {
+    const r = await this.#call(Op.PendingClaims, []);
+    expectOk(r);
+    return decodePendingClaims(r.payload);
+  }
+
+  /**
+   * Writes `text` (UTF-8, LF) back to her file `name`, under ED-7's hash check: `readSum` is the
+   * SHA-256 of the text the caller read and merged into (undefined: it read nothing, the file being
+   * absent). Rejects with {@link ExternalEditError} if the file is no longer that text.
+   */
+  async writeBack(name: string, readSum: Uint8Array | undefined, text: string): Promise<void> {
+    expectOk(
+      await this.#call(
+        Op.WriteBack,
+        pathKey(name),
+        encodeWriteBack(readSum, textEncoder.encode(text)),
+      ),
+    );
+  }
+
+  /**
+   * Sets or lifts this device's « Ne pas synchroniser » rule for the file or folder `name` (FD-6).
+   * Rejects with {@link RefusedError} (`shared`) for a file Go owns.
+   */
+  async setOptOut(name: string, set: boolean, folder: boolean): Promise<void> {
+    expectOk(await this.#call(Op.SetOptOut, pathKey(name), encodeSetOptOut(set, folder)));
   }
 
   /**
@@ -315,6 +414,15 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     return () => this.#superseded.delete(cb);
   }
 
+  /**
+   * Calls `cb` each time Go says the folder's listing changed (FD-12): a pass over the listing is
+   * due. It names no file and carries no content. Returns an unsubscribe.
+   */
+  onListed(cb: () => void): () => void {
+    this.#listed.add(cb);
+    return () => this.#listed.delete(cb);
+  }
+
   /** Closes the stream; requests still waiting fail. */
   close(): void {
     const conn = this.#conn;
@@ -359,6 +467,8 @@ export class GoStorageAdapter implements StorageAdapterInterface {
       if (r.status === Status.External) {
         const name = textDecoder.decode(r.payload);
         for (const cb of this.#external) cb(name);
+      } else if (r.status === Status.Listed) {
+        for (const cb of this.#listed) cb();
       } else if (r.status === Status.Superseded && !this.#gone) {
         this.#gone = true;
         this.#failAll(new StoreSupersededError());
@@ -432,6 +542,7 @@ function failure(r: Response): StoreError {
     return new NotTextError("invalid-utf8", decodeInvalidLine(r.payload));
   }
   if (r.status === Status.EditedOutside) return new ExternalEditError();
+  if (r.status === Status.Refused) return new RefusedError(decodeRefused(r.payload));
   if (r.status === Status.Error) return new StoreError(textDecoder.decode(r.payload));
   return new StoreError(`unexpected status ${r.status}`);
 }

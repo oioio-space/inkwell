@@ -5,6 +5,9 @@ import { readOnlyText } from "../workspace/readOnly";
 import { workspace } from "../workspace/workspace.svelte";
 import { type Posted, useBanners } from "./banners/banners.svelte";
 
+/** How many files the banner names before « … »: the rest is in Fichiers. */
+const NAMED = 3;
+
 let busy = $state(false);
 
 async function run(action: () => Promise<void> | void) {
@@ -22,7 +25,10 @@ useBanners(() =>
   // The banner about the file shown comes first in its class (UX-3-2).
   workspace.fileBanners.map((banner) => ({
     ...post(`file:${banner.kind}:${banner.path}`, banner.path, banner),
-    here: banner.path === workspace.current,
+    here:
+      banner.kind === "notShared"
+        ? banner.files.some((f) => f.path === workspace.current)
+        : banner.path === workspace.current,
   })),
 );
 
@@ -58,6 +64,36 @@ function post(id: string, path: string, banner: FileBanner): Posted {
             onMine: () => workspace.keepMine(path),
             onProject: () => run(() => workspace.takeTheirs(path)),
           },
+        },
+      };
+    }
+    case "notShared": {
+      // FD-8: one information banner for every file of the folder this device does not share, each
+      // with its reason. Only the file shown can be synced again from here (the rows of Fichiers do
+      // the others).
+      const shown = banner.files.find(
+        (f) => f.path === workspace.current && f.reason === "optedOut",
+      );
+      const names = banner.files
+        .slice(0, NAMED)
+        .map((f) => t(`files.notShared.${f.reason}`, { name: f.path }))
+        .concat(banner.files.length > NAMED ? ["…"] : [])
+        .join(", ");
+      return {
+        id,
+        cls: "information",
+        banner: {
+          text: t("files.notShared", { count: banner.files.length, names }),
+          ...(shown
+            ? {
+                actions: [
+                  {
+                    label: t("files.resync"),
+                    run: () => run(() => workspace.resync(shown.path)),
+                  },
+                ],
+              }
+            : {}),
         },
       };
     }

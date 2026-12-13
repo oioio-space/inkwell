@@ -718,11 +718,11 @@ d'un fichier à venir).
     qui porte des frappes (un plantage l'a laissé) est d'abord repris (FD-4, « Frappes laissées par un plantage »).
   - **FD-6 Exclusion, par appareil** (IG-2, couche personnelle ; IG-5).
     - « Ne pas synchroniser » est enregistré par Go sur cet appareil seulement, en lignes gitignore ancrées et
-      échappées, pour un chemin ou un préfixe de dossier, lues par `plumbing/format/gitignore` de go-git (IG-3). Une
+      échappées, pour un chemin ou un préfixe de dossier, plus les motifs de nom d'IG-4 ; Go ne lit que ces formes (la syntaxe gitignore complète, par `plumbing/format/gitignore` de go-git, et son jeu de conformité d'IG-3 viennent avec AD-90). Une
       règle **NE DOIT** jamais être envoyée ; aucun pair n'apprend qu'elle existe.
     - **Correspondance.** Un chemin est comparé à une règle après normalisation : séparateurs ramenés à `/`, puis
-      pliage de casse (`CollisionKey`, celui de la condition 9 de FD-1), des deux côtés. go-git compare à la casse
-      près : sans ce pliage, `private/secret.txt` échapperait à une règle posée sur `Private/secret.txt` sur APFS ou
+      pliage de casse (`CollisionKey`, celui de la condition 9 de FD-1), des deux côtés. Une comparaison à la casse
+      près ne suffit pas : sans ce pliage, `private/secret.txt` échapperait à une règle posée sur `Private/secret.txt` sur APFS ou
       NTFS.
     - Exclusions intégrées : les défauts d'IG-4 (`.DS_Store`, `Thumbs.db`, `desktop.ini`, `*~`, `*.swp`, `.git/`,
       `.jj/`, et les dossiers de sortie déclarés). Les fichiers dont un composant commence par un point ne sont ni

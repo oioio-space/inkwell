@@ -22,6 +22,9 @@ export const SLOW_CHARS = 512 * Ki;
  */
 export const MAX_EDITABLE_CHARS = 2 * Mi;
 
+/** The most bytes a text of {@link MAX_EDITABLE_CHARS} characters can take (3 per UTF-16 unit). */
+export const MAX_EDITABLE_BYTES = 3 * MAX_EDITABLE_CHARS;
+
 /** A document that already exists may grow to this size; a local addition beyond is refused. */
 export const MAX_GROWN_CHARS = 4 * Mi;
 

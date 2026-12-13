@@ -495,14 +495,20 @@ design spec §4.42). Reasons and alternatives: `docs/autonomous-decisions.md`, r
 5. **Built-in exclusions:** IG-4's defaults, declared output folders included; the listed ones are shown with the
    `cloud-off` mark, never hidden. Dot-files stay excluded by `List`: neither shown nor shared, as today; showing them
    moves to AD-90 (corrected 2026-12-12, integrator's resolution 6).
-6. **Rule format:** gitignore lines, matched by go-git (IG-3); FM1a writes only anchored, escaped rules; pattern
-   editing and the `git check-ignore` conformance set come with AD-90.
+6. **Rule format:** gitignore lines; FM1a writes only anchored, escaped rules and IG-4's name globs, and Go matches
+   only those shapes (`internal/project/optout.go`, 2026-12-12: go-git is not yet a dependency, and a full gitignore
+   engine for three shapes is not needed). Full gitignore matching by go-git (IG-3), pattern editing and the
+   `git check-ignore` conformance set come with AD-90; the swap is isolated to `compileLines` and `excluded`.
 7. **Budget:** no reserve; discovery publishes in path order up to the budget, and the banner counts what is left out.
 8. **Review round 1** (blind Opus and Gemini, integrator's decisions, `docs/autonomous-decisions.md`): the opt-out
    waits, then empties the repo (items 1, G2); `Listed` on metadata (2); `ApplyTree` avoids covered paths (3); a
    durable `claimedDoc` (4); the write-ahead mark, retired paths (5); rules matched by `CollisionKey` after `/`
    (6, G1); one predicate `excluded` (7); a claim past ED-13 settles (8); model fidelity (9); « Resynchroniser »
    steps (G3); removed nodes never rediscovered, changed bytes a new file (G4); `SetAside` on unowned files (G5).
+
+## 11. Implementation notes (2026-12-13)
+
+- Gate overrides (`gates/guard-overrides.json`): the bench FM1a-B1 and the inotify measurement run only with `FM1A_BENCH=1`; `watch.go`'s debounce timer is only realigned beside the new `listTimer`; `scripts/gate_pkgs_rule_test.py` now clears the inherited `INKWELL_` variables like the other gate tests (inside FM1ar2's `test-py` it inherited `INKWELL_GATE_PARENT` and its `gate.run()` calls became deferrals), and `scripts/gate_nested_test.py` checks that every test calling `gate.run()` does so (`gates/FM1a/SIMPLIFY.md`).
 
 ## Appendix A: what exists today, by layer
 

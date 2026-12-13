@@ -19,6 +19,14 @@ type File struct {
 	Size int64
 	// Main is true for the project's main document, [MainFile].
 	Main bool
+	// Owned is true when Go owns the file: Inkwell wrote it, a claim took it, or the person brought it
+	// in. It is read once the list is made, so a file projected meanwhile may still read false (FD-1:
+	// the claim re-checks under p.mu).
+	Owned bool
+	// OptOut is true when this device does not share the file: a rule of the person's, or one of
+	// IG-4's built-ins, covers it (FD-6), and Go does not own it (a file shared before the rule stays
+	// shared). The file is listed all the same, with its mark.
+	OptOut bool
 }
 
 const (
@@ -34,12 +42,18 @@ const (
 // folder the sub-folders come first, then the files, each in natural order
 // ("ch2" before "ch10").
 //
-// Listing reads no file content: an entry is its path, its size and whether
-// it is the main document. What a file is, is the interface's to decide.
+// Listing reads no file content: an entry is its path, its size, whether it is the main
+// document, whether Go owns it and whether this device does not share it. What a file is, is the interface's to decide.
 func (p *Project) List() ([]File, error) {
 	var out []File
 	if err := p.listDir(p.root, "", 0, &out); err != nil {
 		return nil, fmt.Errorf("project: list: %w", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := range out {
+		_, out[i].Owned = p.m.Files[out[i].Path]
+		out[i].OptOut = !out[i].Owned && p.excluded(out[i].Path)
 	}
 	return out, nil
 }
@@ -52,14 +66,7 @@ func (p *Project) listDir(dir *os.Root, prefix string, depth int, out *[]File) e
 	if depth > maxListDepth {
 		return nil
 	}
-	d, err := dir.Open(".")
-	if err != nil {
-		return err
-	}
-	entries, err := d.ReadDir(-1)
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
+	entries, err := readDirEntries(dir)
 	if err != nil {
 		return err
 	}
@@ -95,6 +102,19 @@ func (p *Project) listDir(dir *os.Root, prefix string, depth int, out *[]File) e
 	}
 	*out = append(*out, files...)
 	return nil
+}
+
+// readDirEntries reads the entries of the folder dir is opened on.
+func readDirEntries(dir *os.Root) ([]fs.DirEntry, error) {
+	d, err := dir.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	entries, err := d.ReadDir(-1)
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return entries, err
 }
 
 // listedName reports whether [Project.List] shows an entry (file or folder)

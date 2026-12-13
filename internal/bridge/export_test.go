@@ -42,12 +42,13 @@ func DecodeFileList(b []byte) ([]project.File, error) {
 		size := binary.BigEndian.Uint64(b[1:])
 		n := int(binary.BigEndian.Uint16(b[9:]))
 		b = b[11:]
-		if flags&^flagMain != 0 || size > math.MaxInt64 ||
+		if flags&^(flagMain|flagListOwned|flagListOptOut) != 0 || size > math.MaxInt64 ||
 			n == 0 || len(b) < n || !utf8.Valid(b[:n]) {
 			return nil, fmt.Errorf("%w: bad file entry", ErrMalformed)
 		}
 		out = append(out, project.File{
 			Path: string(b[:n]), Size: int64(size), Main: flags&flagMain != 0, // #nosec G115 -- checked.
+			Owned: flags&flagListOwned != 0, OptOut: flags&flagListOptOut != 0,
 		})
 		b = b[n:]
 	}
@@ -146,23 +147,85 @@ func EncodeWriteAt(point, text []byte) ([]byte, error) {
 	return append(b, text...), nil
 }
 
-// EncodeClaimText builds the Data of an OpClaimText request: the length of
-// point as a u16, point, then the SHA-256 of the text. It returns an error
-// wrapping [ErrMalformed] if point does not fit a u16.
-func EncodeClaimText(point []byte, sum [sha256.Size]byte) ([]byte, error) {
-	if len(point) > math.MaxUint16 {
-		return nil, fmt.Errorf("%w: sync point of %d bytes", ErrMalformed, len(point))
+// EncodeClaimText builds the Data of an OpClaimText request (see [DecodeClaimText]). It returns an
+// error wrapping [ErrMalformed] if the point or the document does not fit its field.
+func EncodeClaimText(c ClaimRequest) ([]byte, error) {
+	if len(c.Point) > math.MaxUint16 || len(c.Doc) > math.MaxUint8 {
+		return nil, fmt.Errorf("%w: claim of %d and %d bytes", ErrMalformed, len(c.Point), len(c.Doc))
 	}
-	b := binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(point)+sha256.Size), uint16(len(point))) // #nosec G115 -- checked above.
-	b = append(b, point...)
+	b := binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(c.Point)+sha256.Size+2+len(c.Doc)), uint16(len(c.Point))) // #nosec G115 -- checked above.
+	b = append(b, c.Point...)
+	b = append(b, c.Sum[:]...)
+	var flags byte
+	if c.Free {
+		flags |= claimFlagFree
+	}
+	b = append(b, flags, byte(len(c.Doc))) // #nosec G115 -- checked above.
+	return append(b, c.Doc...), nil
+}
+
+// EncodeAdoptInPlace builds the Data of an OpAdoptInPlace request (see [DecodeAdoptInPlace]).
+func EncodeAdoptInPlace(a AdoptRequest) ([]byte, error) {
+	if len(a.Point) > math.MaxUint16 || len(a.Doc) > math.MaxUint8 {
+		return nil, fmt.Errorf("%w: adoption of %d and %d bytes", ErrMalformed, len(a.Point), len(a.Doc))
+	}
+	b := binary.BigEndian.AppendUint16(nil, uint16(len(a.Point))) // #nosec G115 -- checked above.
+	b = append(b, a.Point...)
+	b = append(b, a.Sum[:]...)
+	b = append(b, a.AsideSum[:]...)
+	b = append(b, byte(len(a.Doc))) // #nosec G115 -- checked above.
+	b = append(b, a.Doc...)
+	return append(b, a.Aside...), nil
+}
+
+// EncodeSetAside builds the Data of an OpSetAside request: the length of the tag as a u16, the
+// tag, then the SHA-256 of the text.
+func EncodeSetAside(tag string, sum [sha256.Size]byte) ([]byte, error) {
+	if len(tag) > math.MaxUint16 {
+		return nil, fmt.Errorf("%w: tag of %d bytes", ErrMalformed, len(tag))
+	}
+	b := binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(tag)+sha256.Size), uint16(len(tag))) // #nosec G115 -- checked above.
+	b = append(b, tag...)
 	return append(b, sum[:]...), nil
 }
 
-// EncodeSetAside builds the Data of an OpSetAside request, framed as
-// [EncodeClaimText]'s: the length of the tag as a u16, the tag, then the
-// SHA-256 of the text.
-func EncodeSetAside(tag string, sum [sha256.Size]byte) ([]byte, error) {
-	return EncodeClaimText([]byte(tag), sum)
+// EncodeSettleClaim builds the Data of an OpSettleClaim request.
+func EncodeSettleClaim(outcome project.SettleOutcome, doc string) []byte {
+	return append([]byte{byte(outcome)}, doc...)
+}
+
+// EncodeWriteBack builds the Data of an OpWriteBack request.
+func EncodeWriteBack(readSum [sha256.Size]byte, text []byte) []byte {
+	return append(readSum[:], text...)
+}
+
+// DecodePendingClaims parses the payload built by [EncodePendingClaims]. It returns an error
+// wrapping [ErrMalformed] on any inconsistency.
+func DecodePendingClaims(b []byte) ([]project.PendingClaim, error) {
+	if len(b) < 4 {
+		return nil, fmt.Errorf("%w: truncated pending claims", ErrMalformed)
+	}
+	count := binary.BigEndian.Uint32(b)
+	b = b[4:]
+	var out []project.PendingClaim
+	for range count {
+		if len(b) < 2 || len(b[2:]) < int(b[1])+2 || b[0]&^1 != 0 || b[1] == 0 {
+			return nil, fmt.Errorf("%w: bad pending claim", ErrMalformed)
+		}
+		written, n := b[0]&1 != 0, int(b[1])
+		doc := string(b[2 : 2+n])
+		b = b[2+n:]
+		pn := int(binary.BigEndian.Uint16(b))
+		if pn == 0 || len(b) < 2+pn || !utf8.Valid(b[2:2+pn]) || !utf8.ValidString(doc) {
+			return nil, fmt.Errorf("%w: bad pending claim", ErrMalformed)
+		}
+		out = append(out, project.PendingClaim{Path: string(b[2 : 2+pn]), Doc: doc, NodeWritten: written})
+		b = b[2+pn:]
+	}
+	if len(b) != 0 {
+		return nil, fmt.Errorf("%w: %d trailing bytes", ErrMalformed, len(b))
+	}
+	return out, nil
 }
 
 // DecodeBlobInfo parses the payload built by [EncodeBlobInfo].
@@ -251,3 +314,15 @@ var (
 // off, attach included, for tests that are not about Links. Call it before
 // [Router.Serve].
 func (r *Router) SetLinksPeriod(d time.Duration) { r.linksPeriod = d }
+
+// EncodeSetOptOut is the Data of an OpSetOptOut request (the webview encodes it; tests round-trip the vectors).
+func EncodeSetOptOut(a OptOutAction) []byte {
+	var b byte
+	if a.Set {
+		b |= optOutSet
+	}
+	if a.Folder {
+		b |= optOutFolder
+	}
+	return []byte{b}
+}

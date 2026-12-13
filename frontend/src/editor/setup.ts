@@ -171,7 +171,8 @@ export function createEditor(
     }),
   ];
   // ED1 round 4 (B2): a document that is not `{text: string}` opens read-only, never edited as "".
-  const malformed = () => handle !== undefined && textOf(handle.doc()) === undefined;
+  const malformed = () =>
+    (handle !== undefined && textOf(handle.doc()) === undefined) || pending?.closed === true;
   const initial = pending ? pending.text() : (textOf(handle?.doc()) ?? "");
   // Once per window: the first key typed must not pay for code never run (PERF-TYPE-native cold).
   prewarmTyping([
@@ -247,6 +248,10 @@ export function createEditor(
     if (malformed()) view?.dispatch({ effects: access.reconfigure(readOnlyFacets(true)) });
   };
   handle?.on("change", guard);
+  // FD-6: the file turned out opted out here: the view is read-only the moment it is closed.
+  const stopClosing = pending?.onClosed(() =>
+    view?.dispatch({ effects: access.reconfigure(readOnlyFacets(true)) }),
+  );
   const stopWaiting = pending?.onReady((h) => {
     if (handle || !view) return;
     handle = h;
@@ -271,6 +276,7 @@ export function createEditor(
     },
     destroy: () => {
       stopWaiting?.();
+      stopClosing?.();
       handle?.off("change", guard);
       presence?.stop();
       view?.destroy();

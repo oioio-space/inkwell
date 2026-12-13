@@ -47,6 +47,16 @@ export function nodesOf(doc: IndexDoc | undefined): Node[] {
   return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+/** The ids of the documents the nodes of the index name (nodes with no document id left out). */
+export function documentIdsOf(doc: IndexDoc | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const n of nodesOf(doc)) {
+    const id = documentIdOf(n.url);
+    if (id !== undefined) ids.add(id);
+  }
+  return ids;
+}
+
 /**
  * The urls of G's text nodes, in node-id order, the root's excluded: what the admitted set reads
  * (ED-4), which admits the first 256 of them (ED-13).
@@ -272,13 +282,59 @@ export function createdByMine(
   return creator !== undefined && mine.has(creator);
 }
 
+/** A text node to write: its path, its id (32 hex) and the url of its document. */
+export interface NewTextNode {
+  path: string;
+  nodeId: string;
+  url: string;
+}
+
 /**
- * ED-3 step 2: writes the text node `nodeId` for the document `url` at `path` into G, with the
- * folders above it (their ids derive from their paths, so two devices write the same ones). A node
+ * ED-3 step 2: writes the text nodes `nodes` into G in one change (a discovery pass writes all of
+ * its nodes at once: one sync message and one reconciliation on each peer, MF2), with the folders
+ * above each (their ids derive from their paths, so two devices write the same ones). A node
  * already there is left as it is (R-nodes: a node is made once). The change carries the device's
  * claim (who it is, the name it uses: `claim`) in its message, as every history claim (X-20): the
  * history's « ajouté par » reads the node's creator and that actor's claim.
  */
+export function writeTextNodes(
+  index: DocHandle<IndexDoc>,
+  projectId: Uint8Array,
+  nodes: readonly NewTextNode[],
+  claim: DeviceClaim,
+): void {
+  const message = actionMessage("claim", JSON.stringify({ name: claim.name, peer: claim.peer }));
+  index.change(
+    (d) => {
+      for (const { path, nodeId, url } of nodes) {
+        const parts = path.split("/");
+        let parent: string | null = null;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const dir = parts.slice(0, i + 1).join("/");
+          const id = toHex(dirNodeId(projectId, dir));
+          if (!d.nodes[id])
+            d.nodes[id] = {
+              type: new A.ImmutableString("dir"),
+              name: new A.ImmutableString(parts[i] as string),
+              parent: parent === null ? null : new A.ImmutableString(parent),
+            };
+          parent = id;
+        }
+        if (d.nodes[nodeId]) continue;
+        d.nodes[nodeId] = {
+          type: new A.ImmutableString("text"),
+          name: new A.ImmutableString(parts.at(-1) as string),
+          parent: parent === null ? null : new A.ImmutableString(parent),
+          url: new A.ImmutableString(url),
+          at: Date.now(),
+        };
+      }
+    },
+    { message },
+  );
+}
+
+/** ED-3 step 2 for one node: {@link writeTextNodes} of one. */
 export function writeTextNode(
   index: DocHandle<IndexDoc>,
   projectId: Uint8Array,
@@ -287,31 +343,5 @@ export function writeTextNode(
   url: string,
   claim: DeviceClaim,
 ): void {
-  const parts = path.split("/");
-  const message = actionMessage("claim", JSON.stringify({ name: claim.name, peer: claim.peer }));
-  index.change(
-    (d) => {
-      let parent: string | null = null;
-      for (let i = 0; i < parts.length - 1; i++) {
-        const dir = parts.slice(0, i + 1).join("/");
-        const id = toHex(dirNodeId(projectId, dir));
-        if (!d.nodes[id])
-          d.nodes[id] = {
-            type: new A.ImmutableString("dir"),
-            name: new A.ImmutableString(parts[i] as string),
-            parent: parent === null ? null : new A.ImmutableString(parent),
-          };
-        parent = id;
-      }
-      if (d.nodes[nodeId]) return;
-      d.nodes[nodeId] = {
-        type: new A.ImmutableString("text"),
-        name: new A.ImmutableString(parts.at(-1) as string),
-        parent: parent === null ? null : new A.ImmutableString(parent),
-        url: new A.ImmutableString(url),
-        at: Date.now(),
-      };
-    },
-    { message },
-  );
+  writeTextNodes(index, projectId, [{ path, nodeId, url }], claim);
 }

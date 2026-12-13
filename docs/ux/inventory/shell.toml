@@ -1,5 +1,22 @@
 # Inspection records of the shell (UX1 plan §4.2). Machine fields: scripts/ux_elements.mjs --records.
 
+["files.actions"]
+surface = "shell"
+element = "files.actions"
+role = "MenuButton"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
 ["files.file"]
 surface = "shell"
 element = "files.file"
@@ -42,6 +59,40 @@ states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromiu
 themes = ["dark", "light"]
 keyboard = "none"
 name = ["Liste des fichiers"]
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["files.optout"]
+surface = "shell"
+element = "files.optout"
+role = "menuitem"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["files.resync"]
+surface = "shell"
+element = "files.resync"
+role = "menuitem"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
 task = "pending UX1-A"
 rules = ["9", "A-7"]
 position = "pending UX1-1"

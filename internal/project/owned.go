@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/oioio-space/inkwell/internal/store"
 )
@@ -35,10 +37,76 @@ type ownedRec struct {
 	// no blob of the tree has been written there since: Inkwell does not
 	// replace it with a version a peer announces.
 	Claimed bool `json:"claimed,omitempty"`
+	// ClaimedDoc is the documentId of the genesis a claim of the path published, while the claim is
+	// in flight: pending until [Project.SettleClaim] clears it (FD-4). It is a field of its own,
+	// never the sync point, which every projection rewrites; empty once the claim settled.
+	ClaimedDoc string `json:"claimedDoc,omitempty"`
+	// NodeWritten is the write-ahead mark: the webview is about to write, or wrote, the node of the
+	// claimed document into G ([Project.MarkNodeWritten]). Only meaningful with ClaimedDoc.
+	NodeWritten bool `json:"nodeWritten,omitempty"`
+	// Retired marks a path Go no longer owns and keeps the bytes of (FD-4): the file is hers, and
+	// while it keeps the bytes Hash records, no claim takes it again. A retired record holds nothing
+	// else.
+	Retired bool `json:"retired,omitempty"`
 	// Point is where the document and the file last agreed, as the webview
 	// described it (see [Project.WriteProjectionAt]). It lives in the record
 	// of the hash it goes with, so a crash cannot separate them.
 	Point json.RawMessage `json:"point,omitzero"`
+}
+
+// MaxClaimedDoc is the longest identity of a claimed document, in bytes.
+const MaxClaimedDoc = 128
+
+// errOwnedRecord says a record does not hold a state Go writes.
+var errOwnedRecord = errors.New("project: invalid owned record")
+
+// decodeOwnedRec parses one record and refuses what Go never writes: a path [ValidatePath] refuses,
+// a hash that is not hex SHA-256, a mark without a claim, a retired record that holds more than its
+// path and hash, an oversized identity. A sync point that is not valid is dropped, the record kept. Every record it accepts encodes back to the
+// bytes [encodeOwnedRec] gives.
+func decodeOwnedRec(data []byte) (ownedRec, error) {
+	var r ownedRec
+	if err := json.Unmarshal(data, &r); err != nil {
+		return ownedRec{}, fmt.Errorf("%w: %w", errOwnedRecord, err)
+	}
+	switch {
+	case ValidatePath(r.Path) != nil:
+		return ownedRec{}, fmt.Errorf("%w: path", errOwnedRecord)
+	case r.Hash != "" && !validHash(r.Hash):
+		return ownedRec{}, fmt.Errorf("%w: hash", errOwnedRecord)
+	case len(r.ClaimedDoc) > MaxClaimedDoc || !utf8.ValidString(r.ClaimedDoc) || (r.NodeWritten && r.ClaimedDoc == ""):
+		return ownedRec{}, fmt.Errorf("%w: claim", errOwnedRecord)
+	case r.Retired && (r.Hash == "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0):
+		return ownedRec{}, fmt.Errorf("%w: retired", errOwnedRecord)
+	}
+	if len(r.Point) > 0 && checkSyncPoint(r.Point) != nil {
+		r.Point = nil // the record stays, without a point that cannot be trusted
+	}
+	return r, nil
+}
+
+// encodeOwnedRec is the bytes of a record.
+func encodeOwnedRec(r ownedRec) ([]byte, error) {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return nil, fmt.Errorf("project: encode a record: %w", err)
+	}
+	return data, nil
+}
+
+// validHash reports whether h is a lower-case hex SHA-256.
+func validHash(h string) bool {
+	if len(h) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(h)
+	return err == nil && h == strings.ToLower(h)
+}
+
+// claimRec is a claim in flight (FD-4): the document it published and whether the node is marked.
+type claimRec struct {
+	doc     string
+	written bool
 }
 
 // MaxSyncPoint is the largest sync point, in bytes.
@@ -85,11 +153,18 @@ func (p *Project) loadOwned() error {
 		return fmt.Errorf("project: read the owned files: %w", err)
 	}
 	for _, e := range entries {
-		var r ownedRec
-		if json.Unmarshal(e.Data, &r) != nil || ValidatePath(r.Path) != nil {
+		r, err := decodeOwnedRec(e.Data)
+		if err != nil {
+			continue
+		}
+		if r.Retired {
+			p.retired[r.Path] = r.Hash
 			continue
 		}
 		p.m.Files[r.Path] = r.Hash
+		if r.ClaimedDoc != "" {
+			p.claims[r.Path] = claimRec{doc: r.ClaimedDoc, written: r.NodeWritten}
+		}
 		if r.Ref != "" {
 			p.m.Tree[r.Path] = r.Ref
 		}
@@ -106,11 +181,25 @@ func (p *Project) loadOwned() error {
 // saveOwned writes the record of rel from the state in memory. The caller holds
 // p.mu or owns p exclusively.
 func (p *Project) saveOwned(rel string) error {
-	data, err := json.Marshal(ownedRec{Path: rel, Hash: p.m.Files[rel], Ref: p.m.Tree[rel], Claimed: p.claimed[rel], Point: p.points[rel]})
-	if err != nil {
-		return fmt.Errorf("project: encode a record: %w", err)
+	delete(p.retired, rel) // Go owns the path again, however it came to: the record is the owned one's
+	rec := ownedRec{Path: rel, Hash: p.m.Files[rel], Ref: p.m.Tree[rel], Claimed: p.claimed[rel], Point: p.points[rel]}
+	if c, ok := p.claims[rel]; ok {
+		rec.ClaimedDoc, rec.NodeWritten = c.doc, c.written
 	}
-	if err := p.records.Save(ownedKey(rel), data); err != nil {
+	return p.saveRec(rec)
+}
+
+// saveRetired writes the record of a retired path. The caller holds p.mu.
+func (p *Project) saveRetired(rel string) error {
+	return p.saveRec(ownedRec{Path: rel, Hash: p.retired[rel], Retired: true})
+}
+
+func (p *Project) saveRec(rec ownedRec) error {
+	data, err := encodeOwnedRec(rec)
+	if err != nil {
+		return err
+	}
+	if err := p.records.Save(ownedKey(rec.Path), data); err != nil {
 		return fmt.Errorf("project: save a record: %w", err)
 	}
 	return nil
@@ -119,6 +208,10 @@ func (p *Project) saveOwned(rel string) error {
 // forgetOwned deletes the record of rel.
 func (p *Project) forgetOwned(rel string) error {
 	delete(p.points, rel)
+	delete(p.claims, rel)
+	if _, retired := p.retired[rel]; retired {
+		return nil // the record is the retired path's now
+	}
 	if err := p.records.Remove(ownedKey(rel)); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("project: remove a record: %w", err)
 	}

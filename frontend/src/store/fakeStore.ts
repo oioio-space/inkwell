@@ -56,6 +56,11 @@ export class FakeGoStore {
     for (const s of this.#sockets) s.deliver(0, Status.External, textEncoder.encode(name));
   }
 
+  /** Pushes Go's `Listed` notice (FD-12): the list of files changed, a pass is due. No name, no content. */
+  pushListed(): void {
+    for (const s of this.#sockets) s.deliver(0, Status.Listed, new Uint8Array());
+  }
+
   /** Tells every open connection a newer page replaced it, then closes it, as Go's Serve does (RT1 rule C-1). */
   supersede(): void {
     for (const s of this.#sockets) s.deliver(0, Status.Superseded, new Uint8Array());
