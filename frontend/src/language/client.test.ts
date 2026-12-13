@@ -67,16 +67,19 @@ describe("LSP-STALE", () => {
     expect(await result).toBeUndefined();
     client.stop();
   });
-  it("discards replies when Automerge heads change even if text is identical", async () => {
+  it("N29f-1: a pending reply survives new heads that keep the text", async () => {
+    // Each Automerge change event reaches the client, also one that leaves the text as it was (new heads only).
     const { client, socket, sent } = setup();
-    client.change("main.typ", "#text()", "heads-A");
     const result = client.request("textDocument/hover", "main.typ", { line: 0, character: 2 });
     const id = sent.at(-1)?.id;
-    client.change("main.typ", "#text()", "heads-B");
+    const before = sent.length;
+    client.open("main.typ", "#text()");
+    client.change("main.typ", "#text()");
+    expect(sent.slice(before)).toEqual([]);
     socket.onmessage?.(
-      new MessageEvent("message", { data: JSON.stringify({ id, result: { contents: "stale" } }) }),
+      new MessageEvent("message", { data: JSON.stringify({ id, result: { contents: "fresh" } }) }),
     );
-    expect(await result).toBeUndefined();
+    expect(await result).toEqual({ contents: "fresh" });
     client.stop();
   });
   it("discards a main reply when an imported open document changes", async () => {

@@ -2,7 +2,7 @@ import type { SocketLike } from "../net/WailsNetworkAdapter";
 import { afterPaint } from "../ui/afterPaint";
 import { incrementalChange, type Position } from "./positions";
 
-type Document = { text: string; version: number; revision?: string };
+type Document = { text: string; version: number };
 type Pending = {
   resolve: (value: unknown) => void;
   file: string;
@@ -201,14 +201,14 @@ export class LanguageClient {
       },
     });
   }
-  open(file: string, text: string, revision?: string) {
+  open(file: string, text: string) {
     if (this.#documents.has(file)) {
-      this.change(file, text, revision);
+      this.change(file, text);
       return;
     }
     this.#workspaceRevision++;
     this.#cancelPending();
-    const doc: Document = { text, version: 1, ...(revision !== undefined ? { revision } : {}) };
+    const doc: Document = { text, version: 1 };
     this.#documents.set(file, doc);
     if (this.#ready) this.#didOpen(file, doc);
   }
@@ -218,16 +218,16 @@ export class LanguageClient {
   version(file: string) {
     return this.#documents.get(file)?.version ?? 0;
   }
-  change(file: string, text: string, revision?: string) {
+  change(file: string, text: string) {
     const doc = this.#documents.get(file);
     if (!doc) {
-      this.open(file, text, revision);
+      this.open(file, text);
       return;
     }
-    if (doc.text === text && (revision === undefined || doc.revision === revision)) return;
+    // The service only sees text: new Automerge heads that keep it change nothing it computed on (N29f).
+    if (doc.text === text) return;
     this.#workspaceRevision++;
     this.#cancelPending();
-    if (revision !== undefined) doc.revision = revision;
     const old = doc.text;
     doc.text = text;
     doc.version++;

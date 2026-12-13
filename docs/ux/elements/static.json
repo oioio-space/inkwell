@@ -3,7 +3,7 @@
     {
       "id": "main||#1",
       "file": "frontend/src/App.svelte",
-      "line": 759,
+      "line": 758,
       "tag": "main",
       "role": "",
       "el": "shell.main",
@@ -13,7 +13,7 @@
     {
       "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 813,
+      "line": 812,
       "tag": "div",
       "role": "status",
       "el": "shell.file-loading",

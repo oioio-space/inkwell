@@ -421,8 +421,7 @@ $effect(() => {
         if (!doc) return;
         profileNativeStage("preview-noteEdit", () => preview.noteEdit(lastChangeSeconds(doc)));
         const text = profileNativeStage("automerge-doc-text", () => doc.text);
-        const heads = profileNativeStage("automerge-getHeads", () => A.getHeads(doc).join(","));
-        profileNativeStage("language-didChange", () => language.open(entryPath(), text, heads));
+        profileNativeStage("language-didChange", () => language.open(entryPath(), text));
         profileNativeStage("problems-edit", () => problems.edit(text));
       });
       return;
@@ -430,7 +429,7 @@ $effect(() => {
     const doc = handle.doc();
     if (doc) preview.noteEdit(lastChangeSeconds(doc));
     if (doc) {
-      language.open(entryPath(), doc.text, A.getHeads(doc).join(","));
+      language.open(entryPath(), doc.text);
       problems.edit(doc.text);
     }
   };
@@ -452,7 +451,7 @@ $effect(() => {
   }
   const note = () => {
     const doc = handle.doc();
-    if (doc) language.open(path, doc.text, A.getHeads(doc).join(","));
+    if (doc) language.open(path, doc.text);
   };
   untrack(note);
   handle.on("change", note);
@@ -466,7 +465,7 @@ $effect(() => {
     problems.reset();
     language.reset();
     const doc = workspace.handle?.doc();
-    if (doc) language.open(entryPath(), doc.text, A.getHeads(doc).join(","));
+    if (doc) language.open(entryPath(), doc.text);
   });
   return () => language.stop();
 });
