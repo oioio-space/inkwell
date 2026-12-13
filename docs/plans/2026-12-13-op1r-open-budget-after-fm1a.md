@@ -68,3 +68,39 @@ OP1-E1's slow opens are this: `ex0:read` at 551 ms instead of ~15 when the click
 WebKit: `e2e:webkit` runs in a shared slot (a container), so its numbers are reported, not judged; recorded in
 `gates/OP1r/SIMPLIFY.md` after the fix. A gate that judges these budgets where they can regress (CI does not) stays
 FM1a4 plan §5's point, carried here as the `perf` criterion.
+
+## 5. C2 redesigned (gate OP1r2, 2026-12-13)
+
+The first design of C2 (§3) listed the stored keys at every start (`loadKeys([])`) and read every stored document
+neither admitted nor held. OP1r's gate run failed on OP1-T5 (`files.op1.test.ts`), which pins OP1's rule that a start
+lists the store once per device (the orphan purge), and the review of that failure found two costs the design hid:
+`KV.Keys` walks the whole store under the KV mutex (`internal/store/kv.go`), and every stored document that is not a
+file genesis (a version's copy, `history/versions.ts`) would be read in full at every start to learn it has no
+`origin`. Listing is the wrong query: what a start needs is the set of copies a crash may have left, which is known
+when each copy is first stored.
+
+**Design: a write-ahead mark per unpublished file copy.** Before this device lets a file genesis that G does not admit
+reach its storage, it saves a mark under the prefix `["inkwell-op1r-held"]` (key `[prefix, id]`, value empty): in the
+three places such a copy is made (the open of an unpublished file, `#holdGenesis`, `#storeTyped`), once per id and
+session, awaited before the copy can be saved (the write-ahead rule of ARIES and of FM1a's own « node written » mark).
+`#dropDoc` removes it after the copy's chunks. At start, `loadRange(["inkwell-op1r-held"])` (a read of that prefix,
+never a listing of the store) gives the marked ids: a mark whose copy is admitted, held by the repo or no longer
+stored is removed; a stored one is read from its chunks, and its `origin`, when owned or opted out, is recovered as
+before (the genesis of the disk's bytes must still have its id). Cost at a clean start: one prefix read, no file read,
+no genesis.
+
+**Copies stored before the marks existed** (a crash under an older build): the old scan of every owned or opted-out
+file runs once per device, then the key `["inkwell-op1r-scanned"]` is saved, as OP1's purge does with
+`ORPHANS_PURGED`.
+
+**Set aside:** a stored index of origins (a second truth for what each copy says); computing genesis ids in a worker
+(the same O(project bytes) work at every start, only moved); a content-hash cache of genesis ids (still reads every
+file at every start). **Deliberate difference:** a document G admitted and later removed (FM1c's removal) is not a
+crash's copy and gets no mark; the old scan wrote such a document back only by accident of its key, and FM1c owns
+what a removal does to the file.
+
+Review of OP1r2 (Gemini, ACCEPT): the session's set of ids already marked forgets an id when `#dropDoc` removes its
+mark, so a copy made again later in the session is marked again (applied). A marked copy that cannot go back to its
+file (the disk changed since, so the genesis of its bytes has another id; or its path is no longer owned nor opted
+out) keeps its mark and its chunks: they hold her keystrokes, which the old scan kept too; dropping them was proposed
+and set aside (no keystroke is ever deleted to save a read at start).

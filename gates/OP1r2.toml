@@ -1,0 +1,182 @@
+# Frozen acceptance for block OP1r, superseding gates/OP1r.toml (frozen at 328df30, kept). OP1r's gate run of
+# 2026-12-13 passed unit, code-mutants, perf, inventory and simplify-report, and failed fe-check on OP1-T5
+# (frontend/src/workspace/files.op1.test.ts): C2's first design listed the store at every start, against OP1's rule
+# that a start lists it once per device, and its review found the listing's other costs (KV.Keys under the store's
+# mutex; every stored non-file document read in full at each start). C2 is redesigned (plan §5): a write-ahead mark
+# per unpublished file copy, read at start by prefix, and the old scan once per device for copies stored before the
+# marks. C1 and every threshold are OP1r's, unchanged. Changes: OP1-T5 joins the unit set (the rule is now this gate's
+# too); OP1r-R1 is scoped to a device past its once-per-device scan, OP1r-R3 (the mark is written before the copy's
+# first chunk and removed with it) and OP1r-R4 (an unmarked copy of an older build is recovered once, by the one scan)
+# are added; the catalogue gains `nomark` and `once`.
+#
+# Original header (OP1r):
+# Frozen acceptance for block OP1r (standard), written before its code: the 1 MiB open budgets of PERF-EXT-VIEWER-CSV
+# (200 ms at p95, judged in an exclusive slot) fail on main bb38f70 since db45ba9 (FM1a, bisected).
+# Plan: docs/plans/2026-12-13-op1r-open-budget-after-fm1a.md.
+#   OP1r-1 (C1)  the check « does this document hold these heads » never decodes a change: one helper, holdsHeads
+#                (frontend/src/store/heads.ts), on Automerge's change graph, with A.hasHeads's answers; no other
+#                caller of hasHeads in frontend/src;
+#   OP1r-2 (C2)  FD-4's start recovery reads only the copies a write-ahead mark names (plan §5), never lists the store
+#                nor reads every owned or opted-out file, except once per device for copies older than the marks.
+# Red on main for the right reason: unit (OP1r-H*, OP1r-R* absent; hasHeads called from four files), code-mutants
+# (catalogue absent), perf (EX0-E2 p95 335-880 ms, OP1-E2 297-1359 ms on main).
+# Measured on main bb38f70 (2026-12-13): the three perf tests in Chromium, exclusive, about 20 s each (9 runs
+# ~180 s, plus the e2e build ~60 s); the unit vitest set ~40 s; a code-mutant run ~40 s (FM1a's 31 s per run).
+# Caps: unit (300 + 20) + code-mutants 600 + perf (300 + 1200 + 20) + fe-check 900 + inventory 60 + simplify 30
+#       = 3450 s <= 3480 s (max_minutes 58, rule G-1).
+raw_results = ["gates/OP1r2/*", "docs/plans/2026-12-13-op1r-open-budget-after-fm1a.md"]
+max_minutes = 58
+
+[[criteria]]
+# OP1r-1 and OP1r-2 in vitest, with the suites that call the check or the start recovery: the named tests pass, no test
+# of those files fails, and no source file under frontend/src other than store/heads.ts calls hasHeads.
+id = "unit"
+command = '''set -eu
+mkdir -p .task/op1r2
+rm -f .task/op1r2/unit.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/store/heads.test.ts src/workspace/files.discover.test.ts src/workspace/files.op1.test.ts src/net/syncIndicator.test.ts src/net/syncIndicator.cost.test.ts src/net/syncIndicator.model.test.ts src/editor/amSync.test.ts src/history/normalize.test.ts src/history/normalize.rules.test.ts src/ui/history --reporter=json --outputFile=../.task/op1r2/unit.json) > .task/op1r2/unit.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/op1r2/unit.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+# Every assertion is judged, not only the last of a title shared across files (review round 1, finding 3).
+bad = [f"{a['title']}: {a['status']}" for t in r["testResults"] for a in t["assertionResults"]
+       if a["status"] not in ("passed", "skipped", "pending", "todo")]
+for name in ("OP1r-H1", "OP1r-H2", "OP1r-H3", "OP1r-H4", "OP1r-R1", "OP1r-R2", "OP1r-R3", "OP1r-R4", "FM1a-T4", "FM1a-T5", "OP1-T5"):
+    got = [s for t, s in res.items() if t.startswith(name + " ")]
+    if not got or any(s != "passed" for s in got):
+        bad.append(f"{name}: {got or 'absent'}")
+callers = []
+for f in pathlib.Path("frontend/src").rglob("*"):
+    if f.suffix not in (".ts", ".svelte") or ".test." in f.name or f.as_posix().endswith("src/store/heads.ts"):
+        continue
+    if re.search(r"\bhasHeads\s*\(", f.read_text()):
+        callers.append(f.as_posix())
+if callers:
+    bad.append(f"hasHeads still called from {sorted(callers)}")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"OP1r unit (exit {sys.argv[1]}): {bad or 'no report'}")
+print(f"OP1r unit: {len(res)} tests, named ones passed, hasHeads only behind holdsHeads")
+PY
+'''
+
+[[criteria]]
+# Each guard of OP1r is held by a named test: the catalogue frontend/src/workspace/op1r.mutants.toml has exactly these
+# ids, each anchor found once; the control copy is green with every killing test present, each mutant makes its
+# killers fail. Runner: FM1a's code-mutants (gates/FM1a.toml), unchanged but for the catalogue and the test files.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/op1r2
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"decodes": ["OP1r-H4"],          # C1: holdsHeads asks A.hasHeads again (decodes each change)
+             "staged": ["OP1r-H3"],           # C1: a staged head (received, not applied) read as held
+             "scanall": ["OP1r-R1"],          # C2: the old scan of every owned or opted-out file runs at every start
+             "origin": ["OP1r-R2"],           # C2: a marked copy's origin is not matched to its file
+             "nomark": ["OP1r-R3", "OP1r-R2"],  # C2: an unpublished copy is stored with no mark
+             "once": ["OP1r-R4"]}             # C2: the once-per-device scan of copies older than the marks never runs
+catp = pathlib.Path("frontend/src/workspace/op1r.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def named(title, prefixes):
+    return any(title.startswith(p + " ") for p in prefixes)
+def run(change):
+    with tempfile.TemporaryDirectory(dir=".task/op1r2") as d:
+        root = pathlib.Path(d).resolve() / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = root.parent / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "100", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/store/heads.test.ts",
+                             "src/workspace/files.discover.test.ts", "-t", "OP1r-", "--reporter=json",
+                             f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+rc, status = run(None)
+killers = sorted({p for ps in need_kill.values() for p in ps})
+missing = [p for p in killers if not any(named(t, [p]) and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"OP1r code-mutants: the control run of the unmutated copy is not green (exit {rc}, not passed {missing})")
+print(f"control: exit 0, killing tests present: {killers}", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if m.get("id") not in need_kill or not str(f).startswith("frontend/src/") or not f.is_file() or ".test." in f.name:
+        bad.append(f"{m.get('id')}: file {f} not a source file under frontend/src")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and named(k, need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"OP1r code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The budgets themselves: EX0-E2, OP1-E1 and OP1-E2 in Chromium (the browser of OP1's gate), three times each, no retry,
+# in an exclusive slot, where judgeBudget judges p95 <= 200 ms (INKWELL_HEAVY_SLOT=all). Nine results, all passed, and
+# none carries a « perf-unjudged » annotation (a shared slot would only report).
+id = "perf"
+command = '''set -eu
+mkdir -p .task/op1r2
+rm -f .task/op1r2/perf.json
+timeout -k 10 300 mise run e2e:build > .task/op1r2/perf-build.log 2>&1
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/../.task/op1r2/perf.json" INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 1200 ./node_modules/.bin/playwright test 'e2e/ex0\.spec\.ts$' -g 'EX0-E2 |OP1-E1 |OP1-E2 ' --repeat-each=3 --workers=1 --retries=0 --reporter=line,json) > .task/op1r2/perf.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/op1r2/perf.json")
+out = []
+def walk(s):
+    for spec in s.get("specs", []):
+        for t in spec["tests"]:
+            for r in t["results"]:
+                out.append((spec["title"], r["status"], [a.get("type") for a in t.get("annotations", [])]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad = []
+for w in ("EX0-E2 ", "OP1-E1 ", "OP1-E2 "):
+    got = [st for t, st, _ in out if t.startswith(w)]
+    if got != ["passed"] * 3:
+        bad.append(f"{w.strip()}: {got or 'absent'}")
+unjudged = sorted({t for t, _, a in out if "perf-unjudged" in a})
+if unjudged:
+    bad.append(f"not judged (shared slot): {unjudged}")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"OP1r perf (exit {sys.argv[1]}): {bad}")
+print("OP1r perf: EX0-E2, OP1-E1, OP1-E2 within 200 ms at p95, 3/3 each, judged in an exclusive slot")
+PY
+'''
+
+[[criteria]]
+id = "fe-check"
+command = "timeout -k 10 900 mise run fe:check"
+
+[[criteria]]
+id = "inventory"
+command = "timeout -k 10 60 mise run inventory"
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 30 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/OP1r/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"OP1r simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("OP1r simplify-report: present")
+PY'''
