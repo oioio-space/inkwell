@@ -172,7 +172,8 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
 - run 49081596062 (`main` rouge : e2e WebKit des tiroirs 2 et 4 après FM1a ; le tiroir 4, pages figées par l'indicateur, est corrigé par SI2, le tiroir 2 par FM1a2) → FM1a2
-- `FM1a2` (worktree `inkwell-FM1a2`, à rebaser sur SI2 puis porte reprise) → FM1a2
+- run 49108085649 (`main` rouge après SI2 seul : tiroir 2, et tiroir 4 où OP1-E3 est un défaut de FM1a2 ; EX0b1-E1, FM1a-E2E-6, LINK-01, PRS-33, PRS-37 à revoir sur le candidat FM1a2 rebasé) → FM1a2
+- `FM1a2` (worktree `inkwell-FM1a2`, rebasé sur SI2, porte FM1a2r) → FM1a2
 - branch `worktree-agent-a8b133d4e69426085` (empty, 0 commits ahead of `main`; its worktree was removed on 2026-11-25 after its diff was archived in `~/inkwell-archive/2026-11-25/stale-agent-a8b133d4e69426085.patch`) → PR1 (port the patch, then delete the branch)
 - `fix-main-ci` (local), `fix-flaky`, `fix-sav03-join3` (former `origin` work) → E2E1 (take up or delete in E2E1)
 - `t11-b4b-files` (`origin`) and `worktree-agent-aa9d45d9e82d80d76` (same head `748bbcf`: project index, file manager, modular types, ADR 0027) → FM1
