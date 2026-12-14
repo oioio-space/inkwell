@@ -3844,6 +3844,11 @@
       "id": "7c8970017199c7b21fd553fc94aed965796bcc0e51ced92b32bfa688f56bda09",
       "reason": "scripts/wc1_native_check_test.py: gate dependency changed: block E2E4b turns the tests of the FM1 excuse into tests of the plain rule and adds test_sheet_mu_01b_failure_is_refused",
       "decision": "docs/plans/2026-12-12-ci5-desktop-ci.md"
+    },
+    {
+      "id": "26fc9c24bbecfa1039081eaddbf5759cd35dc0ef355200602381a328369eafd4",
+      "reason": "scripts/tla-check.sh: gate dependency changed: block FM1b-0 registers the BlobArrival model (spec §4.10.2): three sound runs, sixteen mutants each caught by its README property, five witnesses, shard 6/6; no other model's run changes",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     }
   ]
 }

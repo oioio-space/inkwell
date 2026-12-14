@@ -3,7 +3,7 @@
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
 # ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode,
-# LinkEligibility, AskReason, AskMutual, AskName, SessionMove).
+# LinkEligibility, AskReason, AskMutual, AskName, SessionMove, BlobArrival).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -108,7 +108,7 @@ shard_of() {
     InboundLifecycle*|SP1*|BridgeOutbox*) printf '3/6' ;;
     AdmissionHold*|DirectUpgrade*|HP1c[!S]*) printf '4/6' ;;
     HP1cSupersede*|PU1d*|LinkProbe*|PeerUpAck*|HP1r*) printf '5/6' ;;
-    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*|SessionMove*) printf '6/6' ;;
+    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*|SessionMove*|BlobArrival*) printf '6/6' ;;
     *) die "no shard assigned to '$1'" ;;
   esac
 }
@@ -1018,6 +1018,40 @@ ReleaseUnwritten UserFileKept
 WitnessHidden NoHidden
 NoRecover Converges
 SwapInFlight AsideOptedOut
+MUTANTS
+
+# BlobArrival (README "BlobArrival", block FM1b-0, plan 2026-12-14-fm1b-blobs-on-join.md §3, spec §4.10.2 BN-5, BN-7
+# to BN-10): a joiner brings in a blob node's bytes from its writer first, then the other holders, resumes from another
+# holder, counts a forged size against the node, and writes the visible copy once per path, only from verified bytes,
+# never over an outside edit or the person's own file. Byz: the writer is Byzantine and sizes may be forged.
+run BlobArrival BlobArrival.cfg BlobArrival sound
+run BlobArrivalByz BlobArrivalByz.cfg BlobArrival sound
+run BlobArrivalByzHolder BlobArrivalByzHolder.cfg BlobArrival sound
+# BlobArrival mutants and witnesses: each must be caught by the property its README row names.
+while read -r m prop; do
+  run "BlobArrival$m" "mutants/BlobArrival$m.cfg" mutants/BlobArrivalMutants mutant "$prop"
+done <<'MUTANTS'
+AnyFirst AuthorFirst
+KeepBad OnlyVerifiedKept
+SizeUnchecked ForgedSizeIsFault
+StoredSizeUnchecked ForgedSizeIsFault
+BlameHolder ForgedSizeIsFault
+TrustClaim NoFalseSizeFault
+RestartOnLeave ResumesFromOtherHolder
+WaitForHolder HolderYields
+NoRetry HolderYields
+WriteEarly VisibleOnlyVerified
+RewriteSame WrittenOncePerPath
+OverwriteOutside NeverOverOutsideEdit
+ReplaceHers NeverOverOutsideEdit
+NoRecheck NeverOverOutsideEdit
+PlainRename OutsideEditNeverLost
+HeldLatches HolderYields
+WitnessVisible NoVisible
+WitnessHeld NoHeld
+WitnessResume NoResume
+WitnessSizeFault NoSizeFault
+WitnessWindowKept NoWindowKept
 MUTANTS
 
 exit "$fail"

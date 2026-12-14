@@ -1,0 +1,703 @@
+{
+  "spec": "inkwell protocol",
+  "spec_version": "2.0.0-draft.11",
+  "generator": "DRAFT (block FM1b-0, spec §4.10.2): hashes and node ids computed twice, with lukechampine.com/blake3 v1.5.3 (Go) and @noble/hashes 2.4.0 (Node), equal; FM1b-1 writes the generator (protocol/cmd/repo-vectors/blobnode.mjs) and the decoders blob_content and blob_node_id in Go and TypeScript, then moves this file to protocol/vectors/ with the same ids, verdicts and expectations",
+  "vectors": [
+    {
+      "id": "blob-content-abc",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-1 : « abc », 3 octets ; empreinte BLAKE3-256 en hexadécimal minuscule, taille décimale.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3"
+      },
+      "verdict": "accept",
+      "expect": {
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3
+      }
+    },
+    {
+      "id": "blob-content-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-1 : le fichier vide, seule empreinte admise avec la taille 0.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262:0"
+      },
+      "verdict": "accept",
+      "expect": {
+        "hash_hex": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+        "size": 0
+      }
+    },
+    {
+      "id": "blob-content-100k",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-1 : 102 400 octets, octet i = i mod 251 (motif des vecteurs BLAKE3), sept groupes Bao de 16 Kio.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085:102400"
+      },
+      "verdict": "accept",
+      "expect": {
+        "hash_hex": "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085",
+        "size": 102400
+      }
+    },
+    {
+      "id": "blob-content-max-safe",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-1, BN-4 : taille 2^53 − 1, le plus grand entier du profil (§16.2) : bien formé ; au-delà de la borne de fichier (100 Mio, impl.), jamais demandé, listé « trop gros ». (Taille forgée pour ces octets, mais seul le réseau le prouve, BN-9.)",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:9007199254740991"
+      },
+      "verdict": "accept",
+      "expect": {
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 9007199254740991,
+        "over_file_limit": true
+      }
+    },
+    {
+      "id": "blob-content-file-limit",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : taille 100 Mio exactement, la borne de fichier (impl. `blob.DefaultMaxFile`) : demandable.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:104857600"
+      },
+      "verdict": "accept",
+      "expect": {
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 104857600,
+        "over_file_limit": false
+      }
+    },
+    {
+      "id": "blob-content-file-limit-plus-one",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : 100 Mio + 1 : bien formé, jamais demandé, listé « trop gros ».",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:104857601"
+      },
+      "verdict": "accept",
+      "expect": {
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 104857601,
+        "over_file_limit": true
+      }
+    },
+    {
+      "id": "blob-content-upper-hex",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : chiffres hexadécimaux majuscules.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437B3AC38465133FFB63B75273A8DB548C558465D79DB03FD359C6CD5BD9D85:3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-hash"
+      }
+    },
+    {
+      "id": "blob-content-prefix-case",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : préfixe en majuscules.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "BLAKE3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-prefix"
+      }
+    },
+    {
+      "id": "blob-content-prefix-other",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : autre algorithme.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "sha256:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-prefix"
+      }
+    },
+    {
+      "id": "blob-content-no-prefix",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : préfixe absent.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-prefix"
+      }
+    },
+    {
+      "id": "blob-content-hash-63",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : 63 chiffres hexadécimaux.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d8:3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-hash"
+      }
+    },
+    {
+      "id": "blob-content-hash-65",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : 65 chiffres hexadécimaux.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850:3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-hash"
+      }
+    },
+    {
+      "id": "blob-content-hash-nonhex",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : un chiffre non hexadécimal (`g`).",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d8g:3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-hash"
+      }
+    },
+    {
+      "id": "blob-content-no-size",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : taille absente (pas de second `:`).",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-form"
+      }
+    },
+    {
+      "id": "blob-content-empty-size",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : taille vide.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-extra-field",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : un troisième `:`.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3:x"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-form"
+      }
+    },
+    {
+      "id": "blob-content-leading-zero",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : zéro de tête.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:03"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-plus",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : signe `+`.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:+3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-minus",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : taille négative.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:-1"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-space",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : espace avant la taille.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85: 3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-trailing-space",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : espace après la taille.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3 "
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-decimal-point",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : point décimal.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3.0"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-exponent",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : exposant.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3e0"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-fullwidth-digit",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : chiffre non ASCII (U+FF13, « ３ »).",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:３"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-2p53",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : 2^53, au-delà du plafond des entiers du profil.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:9007199254740992"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-17-digits",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : 17 chiffres.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:10000000000000000"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-size"
+      }
+    },
+    {
+      "id": "blob-content-empty-string",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : chaîne vide.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": ""
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-prefix"
+      }
+    },
+    {
+      "id": "blob-content-number",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : un nombre au lieu d'une chaîne.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": 3
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-type"
+      }
+    },
+    {
+      "id": "blob-content-null",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : `null`.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": null
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-type"
+      }
+    },
+    {
+      "id": "blob-content-absent",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : clé `content` absente (un nœud blob ne s'écrit jamais sans elle, BN-3).",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "absent"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-type"
+      }
+    },
+    {
+      "id": "blob-content-text-object",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4 : un texte Automerge (objet `Text`) aux mêmes caractères, au lieu d'un scalaire : refusé.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "text",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-content-type"
+      }
+    },
+    {
+      "id": "blob-content-empty-hash-nonzero",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4, BN-9 : empreinte du fichier vide avec une taille non nulle : décodé (bien formé, le nœud garde son chemin), taille forgée sans réseau : faute du nœud (BN-9), rien n'est demandé ni écrit.",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262:1"
+      },
+      "verdict": "accept",
+      "expect": {
+        "hash_hex": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+        "size": 1,
+        "fault": "node",
+        "reason": "#blob-content-forged-size"
+      }
+    },
+    {
+      "id": "blob-content-zero-size-nonempty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-4, BN-9 : taille 0 avec une autre empreinte que celle du fichier vide : décodé, taille forgée sans réseau : faute du nœud (BN-9).",
+      "decoder": "blob_content",
+      "context": {
+        "kind": "scalar",
+        "content": "blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:0"
+      },
+      "verdict": "accept",
+      "expect": {
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 0,
+        "fault": "node",
+        "reason": "#blob-content-forged-size"
+      }
+    },
+    {
+      "id": "blob-node-id-1",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : BLAKE3(\"inkwell/blob-node/v1\" ‖ ProjectID ‖ empreinte ‖ taille u64 gros-boutiste ‖ chemin UTF-8)[:16].",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3,
+        "path": "images/logo.png"
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "a92384fa53e27cca52c05d71b2ad300c"
+      }
+    },
+    {
+      "id": "blob-node-id-other-path",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : mêmes octets, autre chemin : autre nœud.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3,
+        "path": "images/logo2.png"
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "43ba98974c620db47610e0a99f11951c"
+      }
+    },
+    {
+      "id": "blob-node-id-other-size",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : même empreinte, autre taille : autre nœud.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 4,
+        "path": "images/logo.png"
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "59d2da45e138869d20e719b2a0edf9a5"
+      }
+    },
+    {
+      "id": "blob-node-id-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : le fichier vide.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+        "size": 0,
+        "path": "empty.bin"
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "50159fe86737ec8f16fb0432c71874e7"
+      }
+    },
+    {
+      "id": "blob-node-id-utf8",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : chemin non ASCII, encodé en UTF-8 tel quel, sans normalisation.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085",
+        "size": 102400,
+        "path": "données/tableau.bin"
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "67f110db56ece18a67d85849cceb3b16"
+      }
+    },
+    {
+      "id": "blob-node-id-hash-63",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : empreinte de 63 chiffres hexadécimaux : pas d'identifiant (les entrées sont celles d'un `content` décodé, BN-4).",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d8",
+        "size": 3,
+        "path": "images/logo.png"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-node-id-hash"
+      }
+    },
+    {
+      "id": "blob-node-id-hash-upper",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : empreinte en majuscules, que BN-4 refuse : pas d'identifiant.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437B3AC38465133FFB63B75273A8DB548C558465D79DB03FD359C6CD5BD9D85",
+        "size": 3,
+        "path": "images/logo.png"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-node-id-hash"
+      }
+    },
+    {
+      "id": "blob-node-id-size-2p53",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : taille 2^53, hors de la plage de BN-1 : pas d'identifiant.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 9007199254740992,
+        "path": "images/logo.png"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-node-id-size"
+      }
+    },
+    {
+      "id": "blob-node-id-size-negative",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : taille négative : pas d'identifiant (le u64 gros-boutiste n'est jamais un complément à deux).",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": -1,
+        "path": "images/logo.png"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-node-id-size"
+      }
+    },
+    {
+      "id": "blob-node-id-project-31",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : ProjectID de 31 octets : pas d'identifiant (les 32 octets sont lus sans longueur).",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3,
+        "path": "images/logo.png"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-node-id-project"
+      }
+    },
+    {
+      "id": "blob-node-id-path-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "BN-2 : chemin vide, que les règles de nom de Go refusent (`pathRefusal`) : pas d'identifiant.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3,
+        "path": ""
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-node-id-path"
+      }
+    }
+  ]
+}

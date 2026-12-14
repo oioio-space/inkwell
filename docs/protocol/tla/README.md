@@ -3079,3 +3079,88 @@ model, anchor = the override line in the config; the sound module is never edite
 
 Ten runs (`INKWELL_TLA_ONLY='^SessionMove' ./scripts/tla-check.sh`): 1 sound, 1 safety, 8 mutants, 29 s in all
 (2026-12-14, through `heavy.sh`, 2 workers; TLA shard 6/6).
+
+## BlobArrival (block FM1b-0, spec §4.10.2 rules BN-5, BN-7 to BN-10: a joiner brings in a blob node's bytes and writes its visible copy)
+
+Plan: `docs/plans/2026-12-14-fm1b-blobs-on-join.md` §2 and §3. `BlobArrival.tla` models one device R and one blob node
+of G as R reads it: a path, a content (the blob's hash), whether its declared size is forged (BN-1: one scalar
+`blake3:<hex>:<size>`, so hash and size never come from two writers), and the writer of that content (BN-7). Two other
+devices (holders) connect and leave, replace the content (concurrent replacements resolve by last-writer-wins, so R sees
+one or the other), and move the node. Any writer may forge a size (full Byzantine writers, §4.10.1 « Sécurité »):
+`Byz` names the holders that misbehave on the bulk lane (forged slices, a false length, `missing` while holding the
+bytes, silence), not the writers, so an honest holder may serve the bytes of a node whose size its own writer forged.
+The person edits files outside Inkwell (another process: at any step, during a publication too) and answers the ED-14
+banner: « Garder le mien » republishes her own replacement that lost, « Prendre la leur » sets her file aside (her
+replacement, or a file she changed outside Inkwell) and makes the copy due again. A blob is `NG` groups (16 KiB in
+bulk/2.0.0), each `absent`, `good` (verified by Bao) or `bad` (kept only by a mutant); verified groups only go from
+absent to present (iroh-blobs DESIGN.md), so a download resumes from any holder. The size is authenticated only by the
+slice that reaches the end of the blob (Bao; §8.1, ADR 0023): R settles a disagreement by asking for that last group,
+which an honest holder proves (the node lied) and a liar cannot (the holder's fault); this exchange is one step. The
+copy is published in three steps with edits allowed between them (BN-10): `WriteStart` (checks, then streams to a
+temporary file), `Recheck` (compares the file at the path again; changed: nothing is published), `Publish` (an
+exchange that keeps the replaced file when it is not Inkwell's: `renameat2(RENAME_EXCHANGE)`, `renamex_np(RENAME_SWAP)`,
+`ReplaceFileW` with a backup name). Safety properties that judge a write are invariants over a ghost set `viol`, set
+from the ground truth `Edited(p)` (never a rule, so no mutant blinds it); `kept` and `seenAt` are ghosts too.
+Fairness (Lamport, *Specifying Systems* ch. 8; `WF` suffices because each action is continuously enabled once the
+environment, bounded, has stopped): weak fairness on G reaching R, on every step of R, and on the honest holders'
+answers; none on the person, the Byzantine holders or the rest of the environment.
+
+Not covered, and how `NeverOverOutsideEdit` relates to FileDocs' `NoClobber` and `UserFileKept`: the model's header
+(`BlobArrival.tla`), the one place it is written.
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `VisibleOnlyVerified` | BN-10 | every visible copy Inkwell wrote holds a stored, verified, whole blob of a node with a true size |
+| `OnlyVerifiedKept` | BN-8, BN-10 | the partial store keeps only verified groups (a resumed download trusts them) |
+| `NeverOverOutsideEdit` | BN-10, BN-5 (ED-14) | no copy is published over the person's file (changed outside Inkwell, created by her at a path only G reserved, or her own replacement that lost) present when the publication is rechecked |
+| `OutsideEditNeverLost` | BN-10 | bytes the person wrote are never destroyed, even by an edit in the last window before the exchange: the replaced file is kept |
+| `WrittenOncePerPath` | BN-10 | a path is written once per node version, never over the bytes it already holds (a file that has them is adopted) |
+| `ForgedSizeIsFault` | BN-9 | a node with a forged size is never stored as arrived nor made visible, and no honest holder is blamed |
+| `NoFalseSizeFault` | BN-9 | only a proven mismatch makes a size fault: a lying holder cannot fault an honest node |
+| `ResumesFromOtherHolder` | BN-8 | a verified group stays verified whoever leaves: the fetch resumes elsewhere, never restarts |
+| `AuthorFirst` | BN-7 | each round of a fetch asks the writer of the content first when it can be asked |
+| `HolderYields` (liveness) | BN-8 | `<>[]Supplied => <>[](Visible \/ Held)`: once G is read, the size is true and an honest holder of the bytes stays connected (or R stores them), the visible copy ends at the node's path, unless the person's own file or an outside edit holds that path (the ED-14 banner); after « Prendre la leur » it is due again |
+
+| Configuration | Result |
+|---|---|
+| `BlobArrival.cfg`: honest holders `h1` (writer) and `h2`, contents `ca` `cb`, paths `p` `q`, `NG` 2, true sizes, `OwnRepl` {FALSE, TRUE}, 1 replacement, 1 move, 2 flaps, 1 outside edit | **exhaustive, no error**: 969 570 states, 300 204 distinct, depth 30, liveness included, 8 s |
+| `BlobArrivalByz.cfg`: the writer `h1` is Byzantine, sizes may be forged (at the start and in the replacement), no move, no outside edit | **exhaustive, no error**: 141 078 states, 50 344 distinct, depth 26, liveness included, 2 s |
+| `BlobArrivalByzHolder.cfg`: the writer `h1` honest, `h2` Byzantine, true sizes (forged ones are `BlobArrivalByz`), her own replacement, 1 move, 1 outside edit | **exhaustive, no error**: 1 968 204 states, 608 500 distinct, depth 31, liveness included, 16 s |
+
+Mutants (`mutants/BlobArrivalMutants.tla`; each config overrides one rule of the sound model, anchor = the override
+line in the config; the sound module is never edited). Each runs on the smallest constants its counterexample needs:
+one honest holder `h1` (the writer), contents `ca` `cb`, path `p`, `NG` 1, true sizes, nothing else, plus what the
+« Constants » column adds:
+
+| Mutant | Anchor (config line) | Constants | Broken rule | Caught by |
+|---|---|---|---|---|
+| `BlobArrivalAnyFirst` | `AuthorRule <- AnyFirst` | `h2` | any holder is asked first, not the writer of the content (today's `Service.pick`; TLC's trace: R asks `h2` first while the writer is connected) | `AuthorFirst` |
+| `BlobArrivalKeepBad` | `BadSliceKept <- KeepBad` | `h1` Byzantine | a slice is kept without its Bao check | `OnlyVerifiedKept` |
+| `BlobArrivalSizeUnchecked` | `SizeChecked <- NoSizeCheck` | forged at the start | a slice's length is not compared with the declared size | `ForgedSizeIsFault` |
+| `BlobArrivalStoredSizeUnchecked` | `StoredSizeChecked <- NoSizeCheck` | 1 replacement, forged | a blob already in the store is taken whatever the declared size (today `Service.Fetch` returns at once on `Has`; TLC's trace: R fetches `ca`, the writer replaces the content with `ca` at a forged size, R takes its stored copy) | `ForgedSizeIsFault` |
+| `BlobArrivalBlameHolder` | `SizeBlame <- Blame` | forged at the start | the honest holder that proves a size mismatch is blamed for it | `ForgedSizeIsFault` |
+| `BlobArrivalTrustClaim` | `ClaimProves <- Proves` | `h1` Byzantine | a holder's unproven length claim is taken as proof against the node | `NoFalseSizeFault` |
+| `BlobArrivalRestartOnLeave` | `OnLeave <- DropAll` | 1 flap | a holder leaving mid-transfer discards the verified groups | `ResumesFromOtherHolder` |
+| `BlobArrivalWaitForHolder` | `LeaveFrees <- NoFree` | `h2`, 1 flap | a fetch whose holder left waits for that holder only (TLC's trace: the writer leaves after it was asked, `h2` holds the bytes and stays) | `HolderYields` |
+| `BlobArrivalNoRetry` | `RetryNoPeer <- NoRetry` | 2 flaps | a fetch that found no holder never starts again (TLC's trace: the only holder leaves, then comes back) | `HolderYields` |
+| `BlobArrivalWriteEarly` | `WriteReady <- Early` | `NG` 2 | the visible copy is written as groups arrive, before the whole blob is verified | `VisibleOnlyVerified` |
+| `BlobArrivalRewriteSame` | `Fresh <- AnyFresh` | none | a path is written again for the same version, over the bytes it holds | `WrittenOncePerPath` |
+| `BlobArrivalOverwriteOutside` | `Unchanged <- AnyDisk` | 1 outside edit | the file at the path is never compared with what Inkwell last wrote (TLC's trace: an edit before the fetch is overwritten) | `NeverOverOutsideEdit` |
+| `BlobArrivalReplaceHers` | `NotHers <- AnyOwner` | her own replacement | the winning content replaces the person's own replacement that lost (ED-14) | `NeverOverOutsideEdit` |
+| `BlobArrivalNoRecheck` | `DoRecheck <- NoRecheckRule` | 1 outside edit | no comparison after the bytes are streamed (today's `WriteBlob`; TLC's trace: an edit lands while the bytes stream) | `NeverOverOutsideEdit` |
+| `BlobArrivalPlainRename` | `KeepReplaced <- Discard` | 1 outside edit | the publication is a plain rename (today's `store.Write`): an edit after the recheck is destroyed | `OutsideEditNeverLost` |
+| `BlobArrivalHeldLatches` | `DueAgain <- KeepDone` | 1 outside edit | the path stays settled after « Prendre la leur » (today `done[h]` in `internal/app/files.go`; TLC's trace: the copy is written, edited outside, she takes theirs, nothing is written again) | `HolderYields` |
+
+Witnesses (the sound model with its constants, no override; each must violate its reachability invariant, so the
+configurations reach what the properties are about):
+
+| Witness | Constants | Invariant violated | Reached |
+|---|---|---|---|
+| `BlobArrivalWitnessVisible` | sound | `NoVisible` | a visible copy is written |
+| `BlobArrivalWitnessHeld` | sound | `NoHeld` | a stored blob waits on the person's own file or an outside edit |
+| `BlobArrivalWitnessResume` | sound | `NoResume` | a fetch whose holder left goes on with verified groups kept |
+| `BlobArrivalWitnessSizeFault` | Byz | `NoSizeFault` | a forged size is proven and counted against the node |
+| `BlobArrivalWitnessWindowKept` | sound | `NoWindowKept` | an edit lands after the recheck, before the exchange (the exchange keeps it) |
+
+Twenty-four runs (`INKWELL_TLA_ONLY='^BlobArrival'`): 3 sound, 16 mutants (14 to 1 068 states each), 5 witnesses,
+43 s without the cache through `heavy.sh`, 2 workers (2026-12-14, `/simplify` pass; TLA shard 6/6).

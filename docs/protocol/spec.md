@@ -620,6 +620,19 @@ d'un fichier à venir).
   3. la modification du document est attestée puis envoyée.
   - Une revendication qui échoue ne publie rien.
   - Un lecteur ne publie jamais (ED-11).
+- **Bandeau d'ED-14, quelle que soit la sorte du nœud.** Un nœud (texte ou blob, §4.10.2) dont la projection écraserait
+  un fichier qu'Inkwell ne possède pas, ou plus (son fichier jamais adopté, son fichier revendiqué, un fichier modifié
+  hors d'Inkwell que la projection ne peut pas fusionner), **NE DOIT PAS** l'écraser : le fichier garde le chemin et un
+  **bandeau** (jamais un toast) demande lequel garder :
+  - **« Garder le mien »** : entre deux nœuds (homonymes), le bandeau se ferme et rien ne bouge ; pour un **nœud
+    unique** (un blob dont son remplacement a perdu, BN-5, ou qu'elle a modifié hors d'Inkwell), ses octets sont
+    republiés comme une nouvelle version du nœud (un remplacement, BN-3), écrite après la gagnante, donc gagnante
+    partout : rien ne bouge ne garderait ici deux appareils en désaccord sans que personne le voie ;
+  - **« Prendre la leur »** ne publie jamais ses octets : son fichier quitte le chemin pour un nom suffixé, sous le
+    contrôle d'empreinte (FD-7 dit ce qui en reste partagé ; pour un blob, il est mis de côté, local et exclu), puis
+    la projection gagnante est écrite au chemin (§14, point 8).
+
+  Aucun octet n'est perdu dans l'une ou l'autre branche (plan ED1, ED-14).
 - **Fichiers trouvés dans le dossier (bloc FM1a, [ADR 0050] ; plan `docs/plans/2026-12-12-fm1a-discovered-files.md`
   §4, §10).** Un fichier du dossier du projet est partagé dès qu'il est trouvé, sauf exclusion sur cet appareil
   (décision de l'utilisatrice, 2026-12-12). L'exclusion est la couche personnelle de la règle « non synchronisé »
@@ -635,13 +648,16 @@ d'un fichier à venir).
     3. ce n'est pas le document principal (`entryPath()`) ;
     4. il n'est pas exclu sur `d` : le prédicat unique `excluded` de Go (FD-6) ne le couvre pas ;
     5. son nom passe les règles de Go (`pathRefusal`, mêmes vecteurs `names.json`, `collision.json`, `tree.json`) ;
-    6. son type au registre des extensions n'est pas `storage: "blob"` (les blobs sont FM1b) ;
+    6. si son type au registre des extensions est `storage: "blob"`, il est découvrable lui aussi et se publie comme un
+       blob (BN-6, §4.10.2 ; **FM1b-1**) : les conditions 7 et 8 ne s'appliquent pas, BN-6 les remplace (taille au
+       plus la borne de fichier, quota du projet). Jusqu'à FM1b-1, un tel fichier n'est pas partagé (raison « blob ») ;
     7. Go le décode comme texte (ADR 0027, règle 6) ;
     8. il compte au plus `MAX_EDITABLE_CHARS` caractères (2 Mi) ;
     9. après pliage de casse (`CollisionKey`), il n'est le chemin nominal (avant tout suffixe d'homonyme) d'aucun nœud
-       texte du G de `d`, qu'il soit admis, au-delà du plafond ou refusé (`materialize`), et sa genèse (ED-1, ses
-       octets) n'est celle d'aucun nœud que G a retiré (son historique) : un fichier qu'un retrait laisse aux octets de
-       la genèse n'est jamais redécouvert, des octets différents en font un nouveau fichier (FD-4, « Retrait »).
+       texte ou blob (BN-4 : bien formé, faute de taille comprise) du G de `d`, qu'il soit admis, au-delà du plafond ou
+       refusé (`materialize`), et sa genèse (ED-1, ses octets) n'est celle d'aucun nœud que G a retiré (son
+       historique) : un fichier qu'un retrait laisse aux octets de la genèse n'est jamais redécouvert, des octets
+       différents en font un nouveau fichier (FD-4, « Retrait »). Pour un blob, la genèse est son contenu (BN-1).
   - **FD-2 Qui.** Un appareil **NE DOIT** découvrir que s'il peut écrire (`locked()` faux, ED-11) : jamais dans l'un
     des états qui verrouillent tout le projet (`frontend/src/workspace/readOnly.ts`, `LOCKING`) : `rightsUnknown`,
     `removed`, `notNamed`, `suspended`, `reader`, `sealed`. Aucun appareil n'est élu : deux appareils qui
@@ -789,8 +805,8 @@ d'un fichier à venir).
   - **FD-8 Bornes, dites.** L'ordre de `Project.List` (dossiers d'abord, ordre naturel) choisit ce que **cet
     appareil** publie, jusqu'aux bornes d'ED-13 : 256 nœuds texte, ou 8 Mi caractères chargés. Aucune part n'est
     réservée aux publications par première modification. L'admission entre appareils reste celle d'ED-4, par
-    identifiant de nœud. Un fichier n'est pas partagé s'il est au-delà d'une borne, trop gros, pas du texte ou d'un
-    type blob, sous un nom que Go refuse, ou exclu ; un nœud n'a aucun fichier ici quand une règle de dossier couvre
+    identifiant de nœud. Un fichier n'est pas partagé s'il est au-delà d'une borne, trop gros, pas du texte (ou d'un
+    type blob, jusqu'à FM1b-1 ; ensuite BN-6), sous un nom que Go refuse, ou exclu ; un nœud n'a aucun fichier ici quand une règle de dossier couvre
     tous ses noms (FD-6, « Aucun nom libre »). Un bandeau d'information unique de l'hôte des bandeaux (K6) le dit,
     selon ce que voit cet appareil : « N fichiers du dossier ne sont pas partagés », avec chaque fichier et sa raison.
     Seul un fichier exclu porte une marque de ligne (`cloud-off`, FD-6) ; un fichier écarté pour une borne, sa
@@ -854,6 +870,182 @@ d'un fichier à venir).
     `OptOutWaits`, et `Converges`) : 11 configurations, 28 mutants, 13 témoins ; tests nommés FM1a-T1 à T12 et
     FM1a-P1, porte `gates/FM1a.toml` (plan FM1a §5 à §7).
 - **À l'étape 8**, l'exception G12 de la genèse de fichier (ADR 0047 §4) s'ajoute à celles de G et de `past(L_d)`.
+
+#### 4.10.2 Nœud blob de G et arrivée des fichiers binaires (bloc FM1b, [ADR 0023])
+
+Un fichier binaire du projet (image, PDF, CSV gardé en octets : `storage: "blob"` au registre des extensions) n'a pas
+de document : G le nomme par un **nœud blob** qui porte son empreinte et sa taille, et ses octets voyagent par
+`/inkwell/bulk/2.0.0` (§8.1). Plan : [2026-12-14-fm1b-blobs-on-join.md](../plans/2026-12-14-fm1b-blobs-on-join.md)
+(décisions §2). Ce paragraphe amende ADR 0023 sur un point : ses clés séparées `hash?` et `size?` deviennent la seule
+clé `content` (BN-1). **FM1b-1** implémente BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à
+BN-10 (arrivée). Le reste (fil, magasin, vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
+
+- **BN-1 Forme.** Un nœud blob est `{type: "blob", name, parent, content}`, plus les clés facultatives d'ADR 0023
+  (`trashed`, `by`, `at`), inchangées. `content` est un **scalaire chaîne** Automerge (comme `type`, `name` et
+  `url`, écrits en `ImmutableString`), de grammaire (ABNF, [RFC 5234]) :
+
+  ```
+  content = "blake3:" empreinte ":" taille
+  empreinte = 64HEXMIN                       ; BLAKE3-256 du fichier entier (§3.4), hexadécimal minuscule
+  taille  = "0" / (%x31-39 0*15CHIFFRE)        ; longueur en octets, décimal ASCII, sans zéro de tête
+  HEXMIN  = %x30-39 / %x61-66
+  CHIFFRE = %x30-39
+  ```
+
+  avec `taille ≤ 2^53 − 1` (le plafond des entiers du profil, §16.2 : un lecteur TypeScript la lit exactement).
+  L'empreinte est la racine Bao du fichier (groupes de 16 Kio, §8.1), donc ce que `want` et `slice` nomment.
+  **Une seule clé** porte empreinte et taille : Automerge résout deux écritures concurrentes clé par clé (la valeur
+  au plus grand opId gagne, les autres restent dans les conflits), si bien que deux clés pourraient apparier
+  l'empreinte de A et la taille de B, une fausse faute de taille permanente (BN-9) que personne n'a commise.
+- **BN-2 Identifiant.** Le nœud blob d'un fichier trouvé ou ajouté au chemin `chemin` a pour identifiant
+  `BLAKE3("inkwell/blob-node/v1" ‖ ProjectID ‖ empreinte (32 octets) ‖ taille (u64 gros-boutiste) ‖ chemin
+  (UTF-8, octets tels quels, sans normalisation))[:16]`, en hexadécimal comme tout nœud (vecteurs `blob_node_id`).
+  Deux appareils qui découvrent les mêmes octets au même chemin écrivent donc le même nœud, qui fusionne (FD-2) ; des
+  octets différents au même chemin font deux nœuds, homonymes d'ED-14. Un remplacement garde le nœud et son
+  identifiant (PRJ-13, BN-3). Le préfixe `…/v1` est l'identifiant versionné de cette forme (comme ceux d'ED-1).
+  L'identifiant sert la **convergence** de créations concurrentes, pas l'authenticité : un lecteur **NE DOIT PAS** le
+  recalculer ni refuser un nœud dont l'identifiant ne correspond pas à son `content` ou à son chemin, car un
+  remplacement ou un déplacement les change sans changer l'identifiant, et un nœud créé autrement (ADR 0023 : 128 bits
+  aléatoires) est valide. L'autorité vient de l'écrivain qui l'a écrit (T10), comme pour tout nœud.
+- **BN-3 Qui écrit, et comment.** Seul un appareil qui peut écrire (`locked()` faux, ED-11 ; T10) écrit un nœud
+  blob ; un lecteur ne publie jamais. Deux écritures seulement :
+  - **création** : **une** modification de G pose ensemble `type`, `name`, `parent` et `content` du nouveau nœud
+    (jamais un nœud blob sans `content`, même un instant) ;
+  - **remplacement** (« une image remplacée garde son nœud », ADR 0023) : une modification qui récrit `content`, et
+    rien d'autre ; `type` n'est jamais récrit.
+
+  La séquence de publication (**FM1b-1**) suit FD-4, dans cet ordre : (1) `PutBlob` (Stream `store`) range le fichier
+  dans le magasin, le revendique et le rend servable aussitôt (référencé pendant 1 h, `recentFor`) ; (2) le nœud est
+  écrit dans G ; (3) la webview envoie à Go les empreintes que G référence (`SetReferenced`, dérivé de G : nœuds blob,
+  corbeille, paquets). Un `PutBlob` qui échoue (trop gros, quota, fichier changé pendant la lecture) ne publie rien.
+  La revendication de l'étape (1) est la **revendication libre** de FD-4, pour un fichier ajouté par la personne comme
+  pour un fichier trouvé (BN-6) ; une revendication en attente est reprise par l'identifiant de son nœud (BN-2), là
+  où FD-4 reprend un texte par `claimedDoc`.
+- **BN-4 Décodage strict.** Tout lecteur de G décode le `content` d'un nœud de type `blob` par cette seule
+  grammaire, octet pour octet. Est **mal formé** : une valeur absente, `null`, un nombre, des octets, un texte
+  Automerge (objet `Text`) au lieu d'un scalaire ; un autre préfixe (`BLAKE3:`, `sha256:`) ; des chiffres
+  hexadécimaux majuscules ; une empreinte de longueur autre que 64 ; une taille absente, vide, signée, à zéro de
+  tête, avec espace, point, exposant ou chiffre non ASCII, de plus de 16 chiffres ou au-delà de `2^53 − 1` ; un
+  troisième `:`. Un nœud blob mal formé est **ignoré**, comme un nœud texte à l'`url` invalide (ED-4) : il n'a aucun
+  chemin, rien n'est demandé, une ligne de journal le dit. Une clé que ce paragraphe ne nomme pas est ignorée
+  (§1.4.2) ; les clés `hash` et `size` d'ADR 0023 ne remplacent pas `content`. Vecteurs : `blobnode.json` (brouillon,
+  voir « Preuves »).
+  - **Taille trop grande pour cet appareil.** Un `content` bien formé dont la taille dépasse la borne de fichier
+    (100 Mio, impl. : `blob.DefaultMaxFile`) est un nœud valide que cet appareil ne demande jamais : son chemin est
+    réservé, le fichier est listé « trop gros » (`BlobStatus.Refused`).
+  - Une taille fausse mais bien formée est décodée : c'est une faute du nœud (BN-9), jamais un refus de décodage.
+- **BN-5 Deux remplacements concurrents (ED-14).** Deux appareils qui remplacent le même fichier en même temps
+  écrivent tous deux `content` du même nœud : la valeur gagnante est la même partout (BN-1). Sur l'appareil dont le
+  remplacement perd, le fichier au chemin porte ses propres octets, revendiqués par `PutBlob` : BN-10 ne l'écrase
+  jamais, et c'est le bandeau d'ED-14 pour un nœud unique (§4.10.1) : « Garder le mien » republie ses octets (ils
+  sont dans son magasin), « Prendre la leur » met de côté son fichier revendiqué (contrôle par l'empreinte consignée,
+  sans décodage ; la propriété du chemin passe au nœud), puis la copie gagnante est écrite (BN-10).
+
+  La valeur perdante reste dans les conflits et l'historique de G ; son blob, plus référencé, suit le ménage de
+  30 jours (ADR 0023). Modèle : `BlobArrival`, actions `KeepMine`, `TakeTheirs`, propriété `NeverOverOutsideEdit`.
+- **BN-6 Publication d'un blob trouvé (FD-1, condition 6 ; FM1b-1).** Un fichier découvrable (FD-1, conditions 1 à
+  5 et 9) dont le type est `storage: "blob"` est publié par la séquence de BN-3, dans la passe de FD-3, avec ses
+  règles (une passe à la fois, revendication libre de FD-4 ; l'exclusion de FD-6 couvre les blobs : un fichier exclu
+  n'atteint jamais `PutBlob`). Le type du nœud dans G fait autorité : le registre local des extensions ne décide
+  qu'à la publication (plan FM1b §2, décision 4), si bien que des registres différents d'un appareil à l'autre ne
+  changent pas ce qu'un fichier publié est. Il n'est pas partagé, et le bandeau de FD-8 le dit, s'il dépasse la
+  borne de fichier (« trop gros ») ou si le quota du projet refuse le `PutBlob` (« au-delà du quota du projet »).
+  ED-13 ne compte que les nœuds texte ; une passe écrit ses nœuds blob dans des modifications de G d'au plus
+  **1024 nœuds** chacune (5 opérations par nœud, loin des 65 536 de la garde, §16.2). `discover.ts` cesse alors de
+  rendre la raison « blob ».
+- **BN-7 Détenteurs (FM1b-2).** Pour la version courante d'un nœud (son `content`), l'appareil demande les tranches :
+  1. d'abord à l'**auteur** du `content` : l'appareil de l'acteur de l'opération gagnante, que la revendication
+     d'acteur de l'historique rattache à son appareil (`authorActor`, `DeviceClaim`), s'il est connecté, membre actif
+     non suspendu, et pas écarté pour fautes (§8.1) ; un auteur inconnu saute cette étape ;
+  2. ensuite aux autres pairs connectés qui y ont droit, chacun une fois par tour (moins de fautes, puis moins de
+     demandes sans réponse, puis PeerID ; au plus 64 par tour) ; un pair qui répond `missing` ne l'est plus pour ce
+     tirage. Échecs, fautes et pair muet suivent §8.1.
+
+  Aucune annonce de détention (HAVE) n'est envoyée. Modèle : `AuthorFirst`.
+- **BN-8 Arrivée : machine à états, par nœud et par version de `content` (FM1b-2).**
+
+  | État | Sortie | Vers |
+  |---|---|---|
+  | **vu** (nœud blob bien formé lu dans G) | blob déjà dans le magasin | contrôle de taille (BN-9), puis **vérifié** ou **faute de taille** |
+  | | taille au-delà de la borne de fichier | **trop gros** (définitif pour cette version) |
+  | | sinon | **voulu** |
+  | **voulu** | un détenteur peut être demandé (BN-7) ; au plus 4 transferts à la fois, les plus petits d'abord, les textes avant (ADR 0023) | **en cours** |
+  | | quota du projet dépassé | **confirmation** (PRJ-11), puis **voulu** |
+  | **en cours** (détenteur `d`) | tranche vérifiée (Bao) | reste **en cours** ; le groupe passe d'absent à présent, jamais l'inverse |
+  | | `d` part, se tait, répond `missing`, ou faute de `d` | **en cours** chez le détenteur suivant (BN-7), **à partir des groupes déjà vérifiés** ; sans détenteur : **en attente d'un détenteur** |
+  | | taille contredite et prouvée (BN-9) | **faute de taille** |
+  | | tous les groupes présents, empreinte du fichier entier vérifiée | **vérifié** (dans le magasin) |
+  | **en attente d'un détenteur** | un pair se connecte, ou 30 s (`retryNoPeer`) | **voulu** |
+  | **vérifié** | chemin libre ou à Inkwell (BN-10) | **visible** (copie écrite une fois) |
+  | | le fichier au chemin a déjà ces octets | **visible** (adopté, rien d'écrit) |
+  | | fichier modifié hors d'Inkwell, ou le sien (BN-5) | **tenu** : bandeau d'ED-14 (§4.10.1), la personne tranche |
+  | **tenu** | « Prendre la leur » : son fichier mis de côté | **vérifié** : la copie est due de nouveau |
+  | | « Garder le mien » | **vu** (nouvelle version) |
+  | **visible** | fichier modifié hors d'Inkwell | **tenu** |
+  | **visible**, **faute de taille**, **trop gros** | nouvelle version de `content`, ou nouveau chemin | **vu** |
+
+  **Tenu n'est pas fait.** Un chemin tenu n'est jamais compté comme une copie faite : la décision de la personne rend
+  la copie due de nouveau (modèle : `DueAgain`).
+
+  Un tirage reprend après un redémarrage, ou chez un autre détenteur, depuis la carte des groupes vérifiés
+  (`internal/blob/partial.go`), sans limite de durée ; un groupe vérifié n'est jamais redemandé, et les tranches de
+  plusieurs détenteurs commutent (iroh-blobs, DESIGN.md). Une nouvelle version laisse le tirage partiel de
+  l'ancienne au ménage. **Vivacité** (modèle, `HolderYields`) : si G est lu, la taille vraie, et qu'un détenteur
+  honnête des octets reste connecté (ou que l'appareil les a), la copie visible finit écrite au chemin du nœud, sauf
+  si le fichier de la personne (modifié hors d'Inkwell, ou son remplacement perdant) tient ce chemin. Les groupes
+  vérifiés survivent au départ d'un détenteur (`ResumesFromOtherHolder`).
+- **BN-9 Taille forgée : une faute du nœud.** La taille de `content` est comparée à la longueur réelle :
+  - sans réseau, dès le décodage : l'empreinte du fichier vide (`af1349b9…3262`) avec une taille non nulle, ou la
+    taille 0 avec une autre empreinte (vecteurs : verdict `accept`, `fault: "node"`) ;
+  - sans réseau, pour un blob **déjà dans le magasin** : à la longueur qu'il y a ;
+  - avant toute allocation et à chaque tranche (§8.1, `bulk.json#slice-size-mismatch`) : une tranche dont l'en-tête
+    Bao annonce une autre longueur fait demander le dernier groupe à la longueur annoncée ; s'il se vérifie
+    (**prouvée**), la taille du nœud est forgée ; s'il ne se vérifie pas (**réfutée**), c'est une faute du
+    détenteur (§8.1) ; sans réponse utile, personne n'est blâmé et le détenteur suivant est demandé.
+
+  Une taille forgée prouvée est une **faute du nœud**, imputée à l'auteur de son `content` (BN-7) : ligne de journal
+  de sécurité, état **faute de taille** listé par le bandeau de FD-8 (« fichier endommagé chez son auteur »), tirage
+  partiel jeté, version jamais redemandée ni rendue visible. Elle ne compte **jamais** contre le détenteur qui l'a
+  prouvée, et une affirmation non prouvée d'un détenteur ne fait jamais d'un nœud honnête un nœud fautif. Modèle :
+  `ForgedSizeIsFault`, `NoFalseSizeFault`.
+- **BN-10 Copie visible.** Go écrit la copie visible (`WriteBlob`) d'un nœud blob au chemin que `materialize(G)` lui
+  donne :
+  - **seulement depuis le magasin**, d'un blob entier dont l'empreinte est vérifiée (BN-8), par une écriture
+    atomique qui revérifie l'empreinte au passage (`WriteAtomicFrom`) ; jamais pendant le tirage, jamais par un lien
+    vers le magasin (`VisibleOnlyVerified` ; `OnlyVerifiedKept` : une tranche qui ne se vérifie pas n'est jamais
+    gardée, puisque la reprise fait confiance aux groupes gardés) ;
+  - **une fois par chemin et par version** : un chemin dont la copie est faite n'est pas réécrit, et un fichier qui a
+    déjà ces octets est adopté sans écriture (`WrittenOncePerPath`) ;
+  - **jamais par-dessus** un fichier qu'Inkwell ne possède pas : un fichier modifié hors d'Inkwell depuis sa dernière
+    écriture (empreinte du disque autre que celle consignée), un fichier créé par la personne à un chemin que seul G
+    réservait, ou son propre fichier revendiqué (son remplacement perdant, BN-5). Un blob ne se fusionne pas : ces
+    fichiers sont **tenus**, sous le bandeau d'ED-14 (§4.10.1) ;
+  - par l'écriture de projection du §14, point 8 (nouveau contrôle, puis échange qui garde le fichier remplacé),
+    si bien qu'une modification arrivée pendant l'écriture est tenue elle aussi (`NeverOverOutsideEdit`,
+    `OutsideEditNeverLost`).
+
+  Un fichier absent du disque (supprimé hors d'Inkwell) est réécrit : rien n'y est écrasé, et la suppression
+  répliquée est à FM1c. Un nœud déplacé suit `ApplyTree`, qui déplace la copie inchangée.
+- **Interopérabilité.** Aucun message ne change, `/inkwell/bulk/2.0.0` non plus ; rien ne se négocie. Un appareil sans
+  FM1b garde un nœud blob dans l'arborescence sans le demander ni le servir (son `#tree()` n'envoie que les textes) et
+  ignore `content` ; il ne publie pas ses binaires. Une clé `content` sur un nœud texte ou dossier est ignorée.
+- **Sécurité** (écrivains pleinement byzantins). Un écrivain hostile peut : forger une taille (faute du nœud sur
+  chaque appareil honnête, rien d'écrit, BN-9) ; nommer une empreinte que personne n'a (le nœud reste « en attente
+  d'un détenteur », sans coût au-delà des demandes bornées de §8.1) ; annoncer une taille énorme (refusée par la borne
+  de fichier, ou soumise à la confirmation du quota) ; écrire beaucoup de nœuds (quota du projet, garde de G). Un
+  détenteur hostile peut envoyer de fausses tranches ou une fausse longueur (fautes, §8.1), mentir par `missing` ou
+  se taire (détenteur suivant). **Confidentialité** : un blob n'est servi qu'à un membre actif non suspendu et que
+  s'il est référencé (§8.1, « Service ») ; l'empreinte dans G révèle aux seuls membres que deux fichiers sont égaux ;
+  un fichier exclu, caché ou mis de côté n'atteint jamais `PutBlob` (FD-6, FD-11). Une copie visible n'écrase jamais
+  ce que la personne a écrit (BN-10).
+- **Preuves :**
+  - modèle [tla/BlobArrival.tla](tla/BlobArrival.tla), section « BlobArrival » de [tla/README.md](tla/README.md) :
+    3 configurations, 16 mutants, 5 témoins ; propriétés `VisibleOnlyVerified`, `OnlyVerifiedKept`,
+    `NeverOverOutsideEdit`, `OutsideEditNeverLost`, `WrittenOncePerPath`, `ForgedSizeIsFault`, `NoFalseSizeFault`,
+    `ResumesFromOtherHolder`, `AuthorFirst`, et la vivacité `HolderYields` sous équité faible ;
+  - vecteurs `blobnode.json` (décodeurs `blob_content`, `blob_node_id`), brouillon dans
+    `docs/plans/drafts/fm1b/blobnode.json` jusqu'à leurs décodeurs Go et TypeScript (FM1b-1), qui les déplace dans
+    `protocol/vectors/` ; vecteurs de fil existants `bulk.json` (§8.1).
 
 ### 4.11 Liste des membres hybride, version 3 (*proposé*, bloc PQ1c, [ADR 0048])
 
@@ -4131,6 +4323,23 @@ courtoisie : le récepteur **NE DOIT PAS** en dépendre.
    redémarrages et sans limite de durée, retirée seulement quand la modification est obtenue ou
    n'est plus voulue, ou, au plafond global de 1 Gio, si elle est inactive (§8.1) ; ces règles priment le point 6. Une reprise après plus de 24 h est
    testée (porte P-BORNES).
+8. **Écriture d'une projection dans le dossier du projet** (fichier texte, ED-7, ou copie visible d'un blob,
+   BN-10 ; **FM1b-2**, une seule primitive pour les deux). L'éditeur de la personne est un autre processus : `p.mu` ne
+   l'arrête pas, et aucun système de fichiers ne compare un contenu au moment d'un renommage. Le remplacement du
+   point 1 se fait donc en trois temps :
+   1. contrôle de l'empreinte du fichier au chemin, puis copie des octets dans un fichier temporaire du même dossier,
+      `fsync` ;
+   2. **nouveau contrôle** de l'empreinte au chemin, juste avant la publication : si le fichier n'est plus celui
+      qu'Inkwell a écrit (ou absent), rien n'est publié, le temporaire est retiré, et l'écriture suit la règle de son
+      type (fusion d'ED-7 pour un texte, fichier tenu de BN-10 pour un blob) ;
+   3. publication par un **échange qui garde le fichier remplacé** : `renameat2(RENAME_EXCHANGE)` (Linux),
+      `renamex_np(RENAME_SWAP)` (macOS), `ReplaceFileW` avec un nom de sauvegarde (Windows), ailleurs un renommage de
+      l'ancien fichier sous un nom temporaire puis du nouveau ; `fsync` du dossier. Le fichier remplacé est comparé
+      à l'empreinte consignée : égal, il est supprimé ; différent (modification arrivée entre 2 et 3, ou écrite dans
+      l'ancien fichier encore ouvert), ce n'est pas le fichier d'Inkwell : il est gardé sous un nom suffixé local,
+      exclu (FD-7), et le bandeau d'ED-14 le dit.
+
+   Aucun octet de la personne n'est ainsi détruit par une projection.
 
 ## 15. Propriété (informatif : organisation retenue par inkwell)
 
@@ -4599,6 +4808,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [RFC 6763]: https://www.rfc-editor.org/rfc/rfc6763
 [RFC 8882]: https://www.rfc-editor.org/rfc/rfc8882.html
 [RFC 4648]: https://www.rfc-editor.org/rfc/rfc4648
+[RFC 5234]: https://www.rfc-editor.org/rfc/rfc5234
 [RFC 7301]: https://www.rfc-editor.org/rfc/rfc7301
 [RFC 9113]: https://www.rfc-editor.org/rfc/rfc9113
 [RFC 9113 §5.2.1]: https://www.rfc-editor.org/rfc/rfc9113#section-5.2.1

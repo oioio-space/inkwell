@@ -489,3 +489,19 @@ des seuls tests unitaires.
 | 2026-12-13 | OP1r | `gates/OP1r2.toml` supersedes `gates/OP1r.toml` (frozen): FD-4's start recovery finds a crash's copies by a write-ahead mark per unpublished file copy (read by prefix), and scans every owned or opted-out file once per device for copies older than the marks; OP1-T5 joins the unit set | OP1r's run failed only OP1-T5: the first design listed the whole store at every start (`KV.Keys` under the store's mutex) and read every stored non-file document in full, against OP1's rule of one listing per device; the copies a crash may leave are known when each is first stored (Gemini: ACCEPT) | list at every start only when owned or opted-out files exist (passes OP1-T5 by its scenario, keeps both costs); genesis ids in a worker or a content-hash cache (still O(project bytes) or a read of every file at each start); a stored index of origins (a second truth) |
 | 2026-12-14 | PC1f | Retrait de `gates/PC1f.toml` (figée à 730e877, remplacée par `gates/PC1f2.toml`), **décidé par l'utilisatrice** le 2026-12-14 : la règle G-3 de `gate.py` l'a refusée avant tout critère et `gate_pkgs_rule_test.py` exige que toute porte commitée la respecte (liste d'exceptions close). Elle reste dans l'historique ; PC1f2 la reprend mot pour mot à une ligne près. | Une porte jamais exécutable ne prouve rien et bloquait le push de `main`. | Réécrire l'historique non poussé ; ajouter PC1f à la liste close (déconseillé).
 | 2026-12-14 | NI5 | New rule H-21 (spec §8.6): a relayed session with an open direct connection retries its move after every abandoned move, the move to the direct connection and the H-15 move to the kept circuit alike, after 1 s · 2^(k−1) (cap 30 s, ± 25 %). k resets on a new direct connection or a new session stream. One move at a time, no DCUtR token, and every abandon is logged. | Red run 49176054304, reproduced in simulation: with two circuits nobody calls DCUtR, `resolveDuplicate` defers to the direct connection, and the move used to start only from one-shot events, so one abandoned or skipped move left both sessions relayed until the relay died (PeerDown/PeerUp, rule L). Prior art: the DCUtR spec (long-lived streams must be recreated), iroh (keeps retrying the direct path with backoff). | Retry only after a DCUtR call (today's behaviour: spends the 12/h punch budget, stops when the app is idle); a fixed-period recheck (no backoff, unbounded cost with a hostile peer); have `resolveDuplicate` start the direct move (covers the two-circuit case only). |
+
+## 2026-12-14 — FM1b: scope, node schema and the deleted-file case
+
+- **Choice:** split FM1b into FM1b-0 to FM1b-4. FM1b-0 to FM1b-2 are « complet », FM1b-3 and FM1b-4 « standard »
+  (plan `docs/plans/2026-12-14-fm1b-blobs-on-join.md`). A blob node of G carries hash and size as one scalar
+  (`blake3:<hex>:<size>`). The transfer stays on `bulk/2.0.0`. « Published, then deleted by another program » moves to
+  FM1c.
+- **Reason:**
+  - Automerge resolves concurrent writes per key, so separate hash and size keys could pair two writers' values into a
+    false, permanent fault.
+  - `bulk/2.0.0` already uses iroh-blobs' 16 KiB Bao grouping.
+  - The deleted-file case is a replicated deletion, which is U13's (FM1a4 plan §3).
+- **Alternatives:**
+  - separate `hash` and `size` keys (ADR 0023's sketch), rejected for the reason above;
+  - Bitswap, rejected: it names DAG blocks, not the file's hash;
+  - HAVE announcements for finding holders, deferred: probing at most 64 peers is cheap.
