@@ -3851,8 +3851,8 @@
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     },
     {
-      "id": "2f2da1e984ff42ce3384fb64205b5600954f36b427d64aef7d3f35a0de4fbbb5",
-      "reason": "frontend/vite.config.ts: gate dependency changed: block FM1b-1 resolves @noble/hashes to the protocol package's own copy (the only copy, 2.4.0; the frontend has no direct dependency on it), so the package's files resolve it when the gate's code-mutants run tests a copy of packages/protocol; production resolution is unchanged",
+      "id": "037a650a61c4588c02594585e3f38380722a86742541e7221c35d9196b8be2d8",
+      "reason": "frontend/vite.config.ts: gate dependency changed: under Vitest only, @noble/hashes resolves to the protocol package's copy, so FM1b-1's code-mutants can test a copy of packages/protocol (no node_modules of its own); never in a build, where bs58check imports subpaths that copy lacks (FM1b-1 had it unconditional and broke vite build, found while designing FM1b-2)",
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     }
   ]
