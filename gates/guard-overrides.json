@@ -3829,6 +3829,21 @@
       "id": "eae0703cf693e29a76a6fa4a9f4481a915e98b19bcbb6fbf4b28b6134f32a4c0",
       "reason": "scripts/tla-check.sh: gate dependency changed: block NI5 registers the SessionMove model (rule H-21): sound and safety runs, eight mutants each caught by its README property, shard 6/6; no other model's run changes",
       "decision": "docs/plans/2026-12-14-ni5-session-move-liveness.md"
+    },
+    {
+      "id": "f5a9e59a15f808c2d66ada6574cea72f9314a48d5b1c44e4f7c8bc43b0a59cdb",
+      "reason": "frontend/e2e/sheet.spec.ts: the SHEET-MU convergence poll (15 s, unchanged) moves into the shared same() helper, which reads both texts in parallel; block E2E4b splits SHEET-MU-02 and shares one pair, no timeout raised",
+      "decision": "docs/plans/2026-12-12-fm1a-discovered-files.md"
+    },
+    {
+      "id": "8e6f3bbf43fe4a8d23314e1a783280f147f9f0a8676b1c3eebcccc69d237eaae",
+      "reason": "scripts/wc1_native_check.py: gate dependency changed: block E2E4b removes the FM1 excuse (FM1a landed, the native SHEET-MU-01b passes), so SHEET-MU-01b is required like every case; the verdict is stricter, never looser",
+      "decision": "docs/plans/2026-12-12-ci5-desktop-ci.md"
+    },
+    {
+      "id": "7c8970017199c7b21fd553fc94aed965796bcc0e51ced92b32bfa688f56bda09",
+      "reason": "scripts/wc1_native_check_test.py: gate dependency changed: block E2E4b turns the tests of the FM1 excuse into tests of the plain rule and adds test_sheet_mu_01b_failure_is_refused",
+      "decision": "docs/plans/2026-12-12-ci5-desktop-ci.md"
     }
   ]
 }
