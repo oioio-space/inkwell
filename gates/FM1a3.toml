@@ -1,0 +1,172 @@
+# Frozen acceptance for FM1a3 (plan docs/plans/2026-12-14-fm1a3-removedoc-heads.md), written before the fix.
+# Standard tier: a pnpm patch of automerge-repo 2.5.6 and one app call site; no protocol, no bytes from a peer.
+# Defect (plan §1): StorageSubsystem keeps a removed document's last saved heads, so a re-import with the same heads is
+#   never saved (FM1a3-1), a re-import with more changes past 1 KiB is saved as an increment on a missing base
+#   (FM1a3-2), a compaction ending after the removal marks an empty storage saved (FM1a3-3), an empty document is
+#   never saved again (FM1a3-4), and compaction counts a removed snapshot (FM1a3-5). In the app (FM1a3-A1): a large
+#   file opened, opted out, resynchronised and typed in is stored as an increment on a removed genesis, and a fresh
+#   session loads nothing.
+# Fix (plan §2): removeDoc leaves a heads floor (SavedHeads.reset: no heads, fresh sequence) and forgets the chunk
+#   list; FileDocs.#dropDoc removes through removeDoc.
+# Red before the fix, on main 7772194: `unit` fails (FM1a3-1..5 and FM1a3-A1 fail; #removeStored absent),
+#   `patch` finds no patch, the mutants find no anchor, `simplify-report` finds no report.
+# Measured (2026-12-14, this machine): pregate ~20 s (it runs the inventory); removeDoc tests 0.6 s; src/store +
+#   src/workspace 76 s; each mutant ~10 s; fe:check 307 s.
+# Caps (rule G-1): pregate 90 + patch 20 + unit 240 + mutants 500 + fe 700 + report 10 = 1560 s <= 1800 s.
+# Review (Gemini, 2026-12-14, round 1 REJECT, gates/FM1a3/REVIEW.md): a [] floor skips an empty document (floor is
+#   now null heads, FM1a3-4, M3); the stale chunk list delays compaction (forgotten again, FM1a3-5, M4); the app
+#   path is shown not to reach the defect (plan §2); the reload fails fast; inventory left to pregate. Round 2 REJECT:
+#   the app path does reach it (#dropDoc flushes the genesis first) — FM1a3-A1 and mutant M5 added; FM1a3-4 checks
+#   the removal empties storage.
+raw_results = ["gates/FM1a3/*", "docs/plans/2026-12-14-fm1a3-removedoc-heads.md"]
+max_minutes = 30
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The patch exists, is wired for exactly automerge-repo 2.5.6, and the lock pins it by its hash.
+id = "patch"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import hashlib, re, sys
+from pathlib import Path
+p = Path("frontend/patches/@automerge__automerge-repo@2.5.6.patch")
+if not p.exists():
+    sys.exit("FM1a3 patch: no patch file")
+digest = hashlib.sha256(p.read_bytes()).hexdigest()
+ws = Path("frontend/pnpm-workspace.yaml").read_text()
+lock = Path("frontend/pnpm-lock.yaml").read_text()
+bad = []
+if not re.search(r"^  '@automerge/automerge-repo@2\.5\.6': patches/@automerge__automerge-repo@2\.5\.6\.patch$", ws, re.M):
+    bad.append("pnpm-workspace.yaml does not wire the patch")
+if f"'@automerge/automerge-repo@2.5.6': {digest}" not in lock:
+    bad.append("pnpm-lock.yaml does not pin the patch's hash")
+text = p.read_text()
+for needle in ("this.#storedHeads.reset(documentId);", "this.#chunkInfos.delete(documentId);",
+               "{ heads: null, seq: ++this.#seq }"):
+    if needle not in text:
+        bad.append(f"the patch lacks {needle}")
+sys.exit(f"FM1a3 patch: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# FM1a3-1..5 and FM1a3-A1 pass, the store and workspace suites pass with no failed test, and #dropDoc removes stored chunks only
+# through #removeStored, which goes through the repo's removeDoc.
+id = "unit"
+command = '''set -eu
+mkdir -p .task/fm1a3
+rm -f .task/fm1a3/unit.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 220 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/store src/workspace --reporter=json --outputFile=../.task/fm1a3/unit.json) > .task/fm1a3/unit.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1a3/unit.json")
+if not p.exists():
+    sys.exit(f"FM1a3 unit: no vitest report (exit {sys.argv[1]})")
+r = json.loads(p.read_text())
+tests = {a["fullName"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+need = [
+    "FM1a3 FM1a3-1: a document removed then imported again with the same heads is saved again",
+    "FM1a3 FM1a3-2: a document removed then imported again with more changes is saved whole",
+    "FM1a3 FM1a3-3: a compaction that ends after the removal cannot mark the document saved",
+    "FM1a3 FM1a3-4: an empty document removed then saved again is stored",
+    "FM1a3 FM1a3-5: after a removal, compaction counts only what storage holds",
+    "FM1a3-A1 FD-6 a large file opened, opted out, resynchronised and typed in is stored whole",
+]
+bad = [f"{t}: {tests.get(t, 'absent')}" for t in need if tests.get(t) != "passed"]
+bad += [f"{t}: {s}" for t, s in tests.items() if s == "failed"]
+src = pathlib.Path("frontend/src/workspace/files.svelte.ts").read_text()
+m = re.search(r"\n  async #dropDoc\(id: DocumentId\): Promise<void> \{\n(.*?)\n  \}\n", src, re.S)
+if not m:
+    bad.append("files.svelte.ts: #dropDoc not found")
+else:
+    body = m.group(1)
+    if "removeRange" in body or body.count("await this.#removeStored(id);") != 2:
+        bad.append("#dropDoc does not remove only through #removeStored, twice")
+h = re.search(r"\n  async #removeStored\(id: DocumentId\): Promise<void> \{\n(.*?)\n  \}\n", src, re.S)
+if not h or "storageSubsystem" not in h.group(1) or "removeDoc(id)" not in h.group(1):
+    bad.append("#removeStored does not go through the repo's removeDoc")
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1a3 unit (exit {sys.argv[1]}): {bad}")
+print(f"FM1a3 unit: {len(tests)} tests, none failed")
+PY'''
+
+[[criteria]]
+# Four mutants of the installed, patched automerge-repo and one of the app. Each file is replaced (unlink, then
+# write), never written through a hard link to the pnpm store, and restored the same way, checked by SHA-256.
+# M1 drops the heads floor from removeDoc: FM1a3-1 must fail. M2 makes the floor a delete: FM1a3-3 must fail.
+# M3 makes the floor [] heads: FM1a3-4 must fail. M4 keeps the chunk list: FM1a3-5 must fail.
+# M5 makes #removeStored the raw removal again: FM1a3-A1 must fail.
+id = "mutants"
+command = '''set -u
+mkdir -p .task/fm1a3
+timeout -k 10 500 python3 -I - <<'PY'
+import hashlib, json, os, signal, subprocess, sys
+from pathlib import Path
+signal.signal(signal.SIGTERM, lambda *_: sys.exit("FM1a3 mutants: terminated"))
+lib = Path(os.path.realpath("frontend/node_modules/@automerge/automerge-repo/dist/storage"))
+store, app = "src/store/removeDoc.test.ts", "src/workspace/files.discover.test.ts"
+cases = [
+    ("M1", lib / "StorageSubsystem.js", "        this.#storedHeads.reset(documentId);\n", "",
+     store, "FM1a3 FM1a3-1: a document removed then imported again with the same heads is saved again"),
+    ("M2", lib / "SavedHeads.js", "this.#data.set(documentId, { heads: null, seq: ++this.#seq });",
+     "this.#data.delete(documentId);",
+     store, "FM1a3 FM1a3-3: a compaction that ends after the removal cannot mark the document saved"),
+    ("M3", lib / "SavedHeads.js", "{ heads: null, seq: ++this.#seq }", "{ heads: [], seq: ++this.#seq }",
+     store, "FM1a3 FM1a3-4: an empty document removed then saved again is stored"),
+    ("M4", lib / "StorageSubsystem.js", "        this.#chunkInfos.delete(documentId);\n", "",
+     store, "FM1a3 FM1a3-5: after a removal, compaction counts only what storage holds"),
+    ("M5", Path("frontend/src/workspace/files.svelte.ts"),
+     "await (subsystem ? subsystem.removeDoc(id) : this.#o.storage?.removeRange([id]))?.catch(() => {});",
+     "void subsystem;\n    await this.#o.storage?.removeRange([id]).catch(() => {});",
+     app, "FM1a3-A1 FD-6 a large file opened, opted out, resynchronised and typed in is stored whole"),
+]
+def put(f, text):
+    os.unlink(f)
+    f.write_text(text)
+failures = []
+for mid, f, anchor, replacement, suite, killer in cases:
+    name = f.name
+    text = f.read_text()
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    if text.count(anchor) != 1:
+        sys.exit(f"FM1a3 {mid}: anchor found {text.count(anchor)} times in {name}")
+    out = Path(f".task/fm1a3/{mid}.json")
+    out.unlink(missing_ok=True)
+    try:
+        put(f, text.replace(anchor, replacement))
+        with open(f".task/fm1a3/{mid}.log", "w") as log:
+            rc = subprocess.run(["../scripts/heavy.sh", "--timeout", "-k", "10", "80", "pnpm",
+                                 "--config.verifyDepsBeforeRun=false", "exec", "vitest", "run", "--configLoader",
+                                 "runner", suite, "--reporter=json",
+                                 f"--outputFile=../{out}"], cwd="frontend", stdout=log,
+                                stderr=subprocess.STDOUT).returncode
+    finally:
+        put(f, text)
+    if hashlib.sha256(f.read_text().encode()).hexdigest() != digest:
+        sys.exit(f"FM1a3 {mid}: {name} was not restored")
+    status = {a["fullName"]: a["status"] for t in json.loads(out.read_text())["testResults"]
+              for a in t["assertionResults"]} if out.exists() else {}
+    if status.get(killer) != "failed":
+        failures.append(f"{mid} not killed (exit {rc}): {status}")
+    else:
+        print(f"FM1a3 {mid} killed by {killer}")
+sys.exit(f"FM1a3 mutants: {failures}" if failures else 0)
+PY'''
+
+[[criteria]]
+# Biome, svelte-check and Vitest.
+id = "fe"
+command = '''timeout -k 10 700 mise run fe:check'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 10 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+p = Path("gates/FM1a3/SIMPLIFY.md")
+s = p.read_text() if p.exists() else ""
+miss = [h for h in ("Reviewer:", "## Applied", "## Set aside", "## Verified") if h not in s]
+sys.exit(f"FM1a3 simplify-report: {p} missing {miss}" if miss else 0)
+PY'''
