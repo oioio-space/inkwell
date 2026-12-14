@@ -1,5 +1,5 @@
 import { next as A } from "@automerge/automerge";
-import { type PeerId, Repo } from "@automerge/automerge-repo";
+import { type DocumentId, type PeerId, Repo } from "@automerge/automerge-repo";
 import { afterEach, expect, it, vi } from "vitest";
 import { rng } from "../net/simnet";
 import { admittedUrls, entryPath, writeTextNode } from "../store/fileIndex";
@@ -17,7 +17,7 @@ import {
   until,
 } from "./ed1kit";
 import { HELD_MARK, LEFTOVERS_SCANNED } from "./files.svelte";
-import { MemoryStorage } from "./memoryStorage";
+import { incompressible, MemoryStorage, reloaded } from "./memoryStorage";
 import { optOutScope } from "./optoutScope";
 import { usedByEntry } from "./usedByEntry";
 
@@ -232,6 +232,24 @@ it("FM1a-T4 FD-4 a claim that fails publishes nothing and leaves no document; th
   a.disk.emitListed();
   await until(net, all, () => at(b, "c.md"), "v2\n");
   expect(nodesOf(a)).toBe(1);
+});
+
+it("FM1a3-A1 FD-6 a large file opened, opted out, resynchronised and typed in is stored whole", async () => {
+  const storage = new MemoryStorage();
+  const { net, all } = await project(["a", "b"], { discover: true, storage: alone(storage) });
+  const [a, b] = all as [Device, Device];
+  await quiet(net, all);
+  const text = `${incompressible(4096)}\n`;
+  a.disk.files.set("g.md", text);
+  // Opening saves the genesis (#dropDoc flushes it before the opt-out removes it): heads the repo then remembers.
+  await a.docs.open("g.md");
+  await a.docs.optOut("g.md");
+  await a.docs.resync("g.md");
+  await until(net, all, () => at(b, "g.md"), text);
+  type(a, "g.md", "x");
+  await a.repo.flush();
+  const id = fileGenesis(PROJECT, "g.md", text).documentId as DocumentId;
+  expect(await reloaded(storage, id)).toBe(`x${text}`);
 });
 
 it("FM1a-T4a FD-4 a crash between the claim and the node: the next start finds the claim pending, writes the node and attests, by the claimed document", async () => {

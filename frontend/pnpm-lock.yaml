@@ -8,6 +8,7 @@ overrides:
   uuid: ^14.0.3
 
 patchedDependencies:
+  '@automerge/automerge-repo@2.5.6': 17811456ee34f43fb5f790af3ccfbadf893c0a320816c661f4cb39493539d8ba
   '@lezer/common@1.5.4': ab97bf3952785af9b3e76154c7f7eeaa85f8dea9251288d463bb24ad2285c667
   '@lezer/markdown@1.8.1': 372651f51bdb538cd23893718effef95b74550334b3e8a8a262e0c46b2a4e3f2
   codemirror-lang-typst@0.6.0: 684f1ef45ae1658e70524572afb1f60dc84c5929e3a2e8bc22a67773ed1004d3
@@ -24,7 +25,7 @@ importers:
         version: 0.2.0
       '@automerge/automerge-repo':
         specifier: 2.5.6
-        version: 2.5.6
+        version: 2.5.6(patch_hash=17811456ee34f43fb5f790af3ccfbadf893c0a320816c661f4cb39493539d8ba)
       '@codemirror/autocomplete':
         specifier: 6.20.4
         version: 6.20.4
@@ -971,7 +972,7 @@ snapshots:
       '@codemirror/view': 6.43.15
       codemirror: 6.0.2
 
-  '@automerge/automerge-repo@2.5.6':
+  '@automerge/automerge-repo@2.5.6(patch_hash=17811456ee34f43fb5f790af3ccfbadf893c0a320816c661f4cb39493539d8ba)':
     dependencies:
       '@automerge/automerge': 3.5.0
       bs58check: 3.0.1

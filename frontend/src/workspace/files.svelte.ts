@@ -511,7 +511,10 @@ export class FileDocs {
           interpretAsDocumentId(
             fileDocumentId(this.#o.projectId, fromHex(heads[0] as string)) as BinaryDocumentId,
           ) === id;
-        if (own && this.#unheld(id)) await storage.removeRange([id]);
+        if (!own || !this.#unheld(id)) continue;
+        await this.#removeStored(id as DocumentId);
+        // #removeStored swallows a failure: a copy left behind fails the pass, which the next start retries.
+        if ((await storage.loadRange([id])).length > 0) throw new Error("a copy was not removed");
       }
       await storage.save(ORPHANS_PURGED, new Uint8Array([1]));
     } catch (err) {
@@ -1134,13 +1137,20 @@ export class FileDocs {
     const storage = this.#o.storage;
     await this.#o.repo.flush([id]).catch(() => {});
     await this.#o.repo.removeFromCache(id).catch(() => {});
-    await storage?.removeRange([id]).catch(() => {});
+    await this.#removeStored(id);
     if (!storage) return;
     await new Promise((r) => setTimeout(r, SAVE_WINDOW_MS));
     if (this.#o.admitted.has(id)) return;
-    await storage.removeRange([id]).catch(() => {});
+    await this.#removeStored(id);
     // After the copy's chunks: a crash in between leaves a mark the next start finds with nothing stored.
     await this.#unmark(id);
+  }
+
+  /** Removes the stored chunks of `id` through automerge-repo, so it also forgets their heads (FM1a3). */
+  async #removeStored(id: DocumentId): Promise<void> {
+    const subsystem = this.#o.repo.storageSubsystem;
+    // biome-ignore format: one line, the anchor of gates/FM1a3.toml's mutant M5.
+    await (subsystem ? subsystem.removeDoc(id) : this.#o.storage?.removeRange([id]))?.catch(() => {});
   }
 
   /** A first edit Go refused: her keystrokes go back to her file, the document and the view leave. */

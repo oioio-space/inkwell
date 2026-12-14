@@ -41,8 +41,13 @@ Set aside:
 - waiting for saves in flight, and the `FinalizationRegistry`: need main's generations; a write that lands after the
   removal is already removed again by `#dropDoc` after `SAVE_WINDOW_MS` (FD-4), and the floor keeps it from
   marking anything saved;
-- a save in flight during a removal (paused on removing an old chunk) writes its chunk list back afterwards; the
-  heads floor holds (no data loss), only compaction comes later, as in FM1a3-5 → **UP1** with the item below;
+- a compaction in flight during a removal (paused on removing an old chunk) writes its chunk list back afterwards,
+  so compaction comes later (as in FM1a3-5); and if the document is meanwhile saved again at the heads of the old
+  snapshot it still holds to remove (the same key, e.g. a file genesis re-imported), it deletes that new snapshot
+  while the save has recorded its heads: storage empty, marked saved (found by the blind Opus review). Not a
+  regression (2.5.6 does the same), unlikely in the app (`#dropDoc` flushes first and removes again after
+  `SAVE_WINDOW_MS`); upstream #772 stops a compaction's removals once a removal has run → **UP1** with the item
+  below;
 - a re-import flushed *during* a removal: its save may be erased by the removal's later `removeRange`, and the floor
   makes the next change save whole, but an unchanged document stays unstored until then. Not reached by the app
   (`#dropDoc` drops a document nobody re-imports in that window); upstream #772 waits for saves in flight → **UP1**
@@ -56,8 +61,9 @@ remembered, just before its removal. **FM1a3-A1** (`files.discover.test.ts`): a 
 resynchronised (FD-6) and typed in; without the fix the keystroke is stored as an increment on the removed genesis
 and a fresh session loads nothing (data loss after a restart); with it, the document is stored whole. Two earlier
 probes passed for the wrong reason: a failed claim imports nothing, and a 5-byte file is always compacted whole.
-The orphan purge at start-up (`#purgeOrphans`, `storage.removeRange([id])`) stays raw: it reads chunks without the
-repo, which never recorded heads for them.
+The orphan purge at start-up (`#purgeOrphans`) also removes through `#removeStored`: it reads chunks without the
+repo, but a file opened then released (`removeFromCache`) during the purge would keep its recorded heads (blind
+Opus review).
 
 ## 3. Gate (`gates/FM1a3.toml`)
 

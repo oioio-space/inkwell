@@ -1,4 +1,10 @@
-import type { Chunk, StorageAdapterInterface, StorageKey } from "@automerge/automerge-repo";
+import {
+  type Chunk,
+  type DocumentId,
+  Repo,
+  type StorageAdapterInterface,
+  type StorageKey,
+} from "@automerge/automerge-repo";
 
 /** A storage in memory (tests): what a page that stores its documents keeps across a restart. */
 export class MemoryStorage implements StorageAdapterInterface {
@@ -31,4 +37,31 @@ export class MemoryStorage implements StorageAdapterInterface {
       [...this.data.keys()].filter((k) => k.includes("/")).map((k) => k.split("/")[0] as string),
     );
   }
+}
+
+/**
+ * The text a fresh session on `storage` loads for `id`, through automerge-repo's storage layer: an increment whose
+ * base storage lost loads no text at once, where `repo.find` would wait for a document never ready (FM1a3).
+ */
+export async function reloaded(
+  storage: StorageAdapterInterface,
+  id: DocumentId,
+): Promise<string | undefined> {
+  const repo = new Repo({ storage });
+  try {
+    return (await repo.storageSubsystem?.loadDoc<{ text?: string }>(id))?.text;
+  } catch {
+    return undefined;
+  } finally {
+    await repo.shutdown();
+  }
+}
+
+/** `n` letters from a fixed linear congruential sequence: text automerge does not compress below 1 KiB (FM1a3). */
+export function incompressible(n: number): string {
+  let x = 1;
+  return Array.from({ length: n }, () => {
+    x = (x * 1103515245 + 12345) % 2 ** 31;
+    return String.fromCharCode(97 + (x % 26));
+  }).join("");
 }

@@ -1,0 +1,48 @@
+diff --git a/dist/storage/SavedHeads.d.ts b/dist/storage/SavedHeads.d.ts
+index 00dfa144ec400a6b9a930593e72116c351a771cd..095281c7f84d897450168e66126f003b85ab3f30 100644
+--- a/dist/storage/SavedHeads.d.ts
++++ b/dist/storage/SavedHeads.d.ts
+@@ -18,6 +18,8 @@ export declare class SavedHeads {
+      * Get the last saved heads for a document
+      */
+     lastSavedHeads(documentId: DocumentId): HeadsHandle;
++    /** Record that storage holds nothing for a document: a sequence floor (inkwell FM1a3). */
++    reset(documentId: DocumentId): void;
+ }
+ export declare class HeadsHandle {
+     #private;
+diff --git a/dist/storage/SavedHeads.js b/dist/storage/SavedHeads.js
+index ac61d204b95f21736c6fa9d131f32c81e997af23..85d9edea129ffabfff4c6109bdf59f425ce2ec10 100644
+--- a/dist/storage/SavedHeads.js
++++ b/dist/storage/SavedHeads.js
+@@ -21,6 +21,14 @@ export class SavedHeads {
+     lastSavedHeads(documentId) {
+         return new HeadsHandle(documentId, ++this.#seq, this.#data);
+     }
++    /**
++     * Record that storage holds nothing for a document (inkwell FM1a3, after upstream PR #772): no saved heads, as
++     * for a document never saved (even an empty one is saved next), at a sequence floor, so a save that began
++     * earlier and ends later cannot record heads storage no longer holds.
++     */
++    reset(documentId) {
++        this.#data.set(documentId, { heads: null, seq: ++this.#seq });
++    }
+ }
+ // Helpr class to manage applying heads updates in the correct order when there
+ // are concurrent saves
+diff --git a/dist/storage/StorageSubsystem.js b/dist/storage/StorageSubsystem.js
+index f78489da37d4ee47d37c69ed0572b29683a24bf3..23426dea3993b4856ff34dafff07bfa24133a984 100644
+--- a/dist/storage/StorageSubsystem.js
++++ b/dist/storage/StorageSubsystem.js
+@@ -169,6 +169,11 @@ export class StorageSubsystem extends EventEmitter {
+         await this.#storageAdapter.removeRange([documentId, "snapshot"]);
+         await this.#storageAdapter.removeRange([documentId, "incremental"]);
+         await this.#storageAdapter.removeRange([documentId, "sync-state"]);
++        // inkwell FM1a3 (after upstream PR #772): storage holds nothing for the document now. Its chunk list goes (a
++        // stale one would count a removed snapshot when deciding to compact), and a heads floor makes the next save
++        // whole, while an older save ending later cannot mark it saved.
++        this.#chunkInfos.delete(documentId);
++        this.#storedHeads.reset(documentId);
+     }
+     /**
+      * Saves just the incremental changes since the last save.
