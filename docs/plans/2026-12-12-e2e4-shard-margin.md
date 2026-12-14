@@ -112,3 +112,54 @@ took 10.1 s, SHEET-MU-02 (three scenarios) 23.8 s, that is 79 % of its budget ev
 under `test.slow()`) 36.3 s, SHEET-MU-03 11.0 s. The group passes in the full suite only because earlier tests of
 the file already made `sheet.csv` reach Bob: that is FM1's defect (PROGRESS, FM1). The shared pair of R1 is a first
 join, so R1 waits for FM1. R2 keeps each file's order and does not.
+
+## E2E4b — the shared pair, now that FM1a has landed (2026-12-14)
+
+FM1a (2026-12-13) makes a first join receive `sheet.csv`, so R1 can start. Local WebKit baseline of the group on `main`
+5864770, three repetitions (`gates/E2E4b.toml` header; report archived in `~/inkwell-archive/2026-12-14/`). SHEET-MU-01
+took 17.1 s on the first repetition, which starts the instances, then 6.9 and 6.7 s. The three-scenario SHEET-MU-02
+took 15.1 to 15.4 s, half its budget. The four-scenario one took 22.6 to 23.5 s under `test.slow()`, which alone keeps
+it inside its budget. On GitHub's slow hosts (× 1.27 to 1.45) it would pass 30 s without that.
+
+What the block does, in `frontend/e2e/sheet.spec.ts` and `frontend/e2e/fixtures.ts`:
+- a worker-scoped `pair` fixture (`test.extend`, `{ scope: "worker" }`) opens Alice and Bob, pairs them, and waits
+  for Bob to have the table. A `beforeEach` of the group sets Alice's sheet to the seed and waits until Bob shows it;
+- the pair's setup has its own budget (`timeout` on the fixture, at most 60 s): Playwright runs a worker fixture with
+  its own timeout in its own slot, outside the first test's duration
+  ([fixture timeout](https://playwright.dev/docs/test-fixtures#fixture-timeout)). A failing test restarts the worker
+  ([parallelism](https://playwright.dev/docs/test-parallel)), so the next test sets up a fresh pair;
+- the pair escapes `fixtures.ts`'s `closeContexts`. That auto fixture patches `browser.newContext` for each test and
+  closes every context opened during it. Playwright sets up auto fixtures first, so a pair opened under the first test
+  would be closed when that test ends. The pair takes the unpatched `newContext`, which `fixtures.ts` exposes for
+  worker-scoped fixtures only, and closes its own contexts on teardown. The per-test closing stays for every other test;
+- each shared test adds a `pair` annotation naming the pair it ran on: an id drawn once when the pair is set up. Because
+  of it, the gate can see that the pair is really shared. Three repetitions use three pairs, not one per test;
+- SHEET-MU-01, SHEET-MU-02a to 02g and SHEET-MU-03 use it, one scenario per test:
+  - 02a: same row, different cells;
+  - 02b: same cell;
+  - 02c: insert a row vs an edit below;
+  - 02d: delete a column vs an edit in it;
+  - 02e: paste vs typing;
+  - 02f: sort vs edit;
+  - 02g: fill vs edit;
+- SHEET-MU-01b closes Alice, so it keeps its own `both()` in a second `describe`. The extended `test` gives the shared
+  tests their own worker, so SHEET-MU-01b and the CSV tests never meet the pair;
+- `test.slow()` goes, and no timeout is raised.
+
+The CSV tests in the same `describe` (CSV-DIALECT, CSV-14, CSV-16/17) stay as they are. They open their own pages.
+
+`scripts/wc1_native_check.py` stops excusing `TestWC1NativeClose/SHEET-MU-01b` (FM1). FM1a made it pass in the native
+walk (PROGRESS, FM1a), so it joins the required cases. A new named test proves that a failing SHEET-MU-01b is refused like any other case. The tests
+that described the excuse become tests of the plain rule.
+
+Proof: `gates/E2E4b.toml`, which runs these checks:
+
+| Criterion | What it checks |
+|---|---|
+| `static` | the shape of the test file, and that the pair's setup budget is at most 60 s |
+| `wc1` | the verdict script, on walks written by the gate: green passes; SHEET-MU-01b failing, or never run, is refused |
+| `sheet-mu` | three repetitions, each attempt ≤ half its budget, no retry |
+| `alone` | each test that joins first passes alone |
+| `github` | the first candidate CI run on this tree, every job green including `desktop-walk`. In the shards' Playwright reports: no flaky or failed test, and each SHEET-MU test once, ≤ half its budget |
+
+It also runs lint, pregate and fe.

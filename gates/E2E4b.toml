@@ -1,0 +1,271 @@
+# Frozen acceptance for E2E4b (the SHEET-MU tests share one pair and split their scenarios), written before the code.
+# Standard tier: e2e tests and a CI verdict script, no product code, no peer bytes.
+# Plan: docs/plans/2026-12-12-e2e4-shard-margin.md (R1, « Depends on FM1 »), and its section « E2E4b » (2026-12-14).
+# Cause (measured, run 48932884967 and the plan): each SHEET-MU test pays the whole two-person setup (`both()`: two
+#   windows, pairing, seeding the sheet) inside its own 30 s budget, then runs up to four scenarios in what is left.
+#   Local WebKit baseline on main 5864770 (2026-12-14, three repetitions, .task/e2e4b/baseline.json, archived):
+#   SHEET-MU-01 17.1 / 6.9 / 6.7 s (the first one starts the instances), SHEET-MU-01b 5.4 / 7.1 / 6.9 s,
+#   SHEET-MU-02 (three scenarios) 11.5 / 15.4 / 15.1 s, past half its budget, SHEET-MU-02 (four scenarios, under
+#   `test.slow()`, 90 s) 16.8 / 22.6 / 23.5 s, past its 30 s once slowed by GitHub's 1.27-1.45 host spread
+#   (gates/E2E4a2/MEASURE.md), SHEET-MU-03 6.0 / 7.7 / 8.0 s.
+# Fix (plan R1): the SHEET-MU tests that keep both people present share one pair through a worker-scoped fixture,
+#   brought to a known sheet before each test; a failing test discards the worker, so the next one starts clean.
+#   SHEET-MU-01b, which closes Alice, keeps its own pair. Each scenario becomes its own test (SHEET-MU-02a to 02g), with
+#   the whole budget. No timeout is raised and `test.slow()` goes. Since FM1a (2026-12-13) a first join receives
+#   sheet.csv, so the native walk's SHEET-MU-01b passes; scripts/wc1_native_check.py stops excusing it.
+# Red on main: `static` (test.slow, no worker fixture, no SHEET-MU-02a..g), `wc1` (the FM1 excuse is still there; the
+#   new named test does not exist), `sheet-mu` (SHEET-MU-02a..g absent; the four-scenario test takes > 15 s), `github`
+#   (no gates/E2E4b/GITHUB.md).
+# Measured (2026-12-14, main): one `alone` run (SHEET-MU-01 by itself, build cached) 28 s; lint 11 s; pregate 32 s;
+#   fe:check 307 s; the baseline above 225 s for 27 tests
+#   (three repetitions of nine) including the build and the WebKit container.
+# Caps (rule G-1): lint 60 + pregate 90 + fe 700 + static 10 + wc1 70 + sheet-mu 600 + alone 450 + github 300
+#   = 2280 s = 38 min <= 45.
+raw_results = ["gates/E2E4b/*"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''./scripts/heavy.sh --timeout -k 10 60 mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# Biome, svelte-check and Vitest.
+id = "fe"
+command = '''timeout -k 10 700 mise run fe:check'''
+
+[[criteria]]
+# The test file's shape (plan R1), from the SHEET-MU describe on: one worker-scoped pair with its own setup budget
+# (<= 60 s), no slowed test, no test timeout set, no other timeout past the region's existing 20 s, fixtures.ts's per-test closing kept, and the SHEET-MU
+# tests named one scenario each.
+id = "static"
+command = '''timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("frontend/e2e/sheet.spec.ts").read_text()
+start = src.index('test.describe("two people on one sheet (SHEET-MU)"')
+region = src[start:]
+bad = []
+if re.search(r"\.slow\(", region):
+    bad.append("the SHEET-MU region still slows a test")
+if re.search(r"\b(test|testInfo|test\.info\(\))\.setTimeout\(", region):
+    bad.append("the SHEET-MU region sets a test timeout")
+# The worker fixture's own setup timeout is the pair's budget (it runs in its own slot, outside the test's duration):
+# one, inside the region, at most 60 s; every other timeout of the region stays at most the existing 20 s.
+FX = r'\{\s*(?:scope:\s*"worker"\s*,\s*timeout:\s*([\d_]+)|timeout:\s*([\d_]+)\s*,\s*scope:\s*"worker")\s*,?\s*\}'
+worker = ["".join(m) for m in re.findall(FX, src)]
+if len(worker) != 1 or int(worker[0].replace("_", "")) > 60_000 or not re.search(r'scope:\s*"worker"', region):
+    bad.append(f"want one worker-scoped fixture in the SHEET-MU region with its own timeout <= 60 s, got {worker}")
+rest = re.sub(FX, "", region)
+big = [int(v.replace("_", "")) for v in re.findall(r"timeout:\s*([\d_]+)", rest)]
+if any(v > 20_000 for v in big):
+    bad.append(f"a timeout above 20 s in the SHEET-MU region: {big}")
+# The shared pair escapes fixtures.ts's per-test context closing and closes its own contexts on teardown.
+fx = pathlib.Path("frontend/e2e/fixtures.ts").read_text()
+if "closeContexts" not in fx or "auto: true" not in fx:
+    bad.append("fixtures.ts lost its per-test context closing")
+titles = re.findall(r'test\(\s*"(SHEET-MU-[0-9]{2}[a-z]?) ', region)
+want = ["SHEET-MU-01", "SHEET-MU-01b"] + [f"SHEET-MU-02{c}" for c in "abcdefg"] + ["SHEET-MU-03"]
+if sorted(titles) != sorted(want):
+    bad.append(f"SHEET-MU tests {sorted(titles)}, want {want}")
+sys.exit("E2E4b static: " + "; ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# The native walk's verdict no longer excuses SHEET-MU-01b: the script names no FM1 exception, its tests pass, and the
+# new test proves that a failing SHEET-MU-01b is refused like any other case.
+id = "wc1"
+command = '''set -euo pipefail
+mkdir -p .task/e2e4b
+if grep -n "FM1" scripts/wc1_native_check.py .github/workflows/ci.yml; then echo "wc1_native_check.py or ci.yml still names FM1"; exit 1; fi
+(cd scripts && ./heavy.sh --timeout -k 10 50 python3 -m unittest -v wc1_native_check_test) > .task/e2e4b/wc1.log 2>&1 || { tail -30 .task/e2e4b/wc1.log; exit 1; }
+grep -A1 -E "^test_sheet_mu_01b_failure_is_refused \(" .task/e2e4b/wc1.log | grep -qE "\.\.\. ok$" || { echo "missing pass: test_sheet_mu_01b_failure_is_refused"; tail -20 .task/e2e4b/wc1.log; exit 1; }
+# The verdict itself, on walks written here: green passes; SHEET-MU-01b failing, or never run, is refused.
+timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys, tempfile
+def ev(test, action):
+    return json.dumps({"Action": action, "Test": test})
+close = [f"TestWC1NativeClose/{c}" for c in ("SAV-03b", "PC1b-join", "Quit", "SIGTERM", "GNOMELogout")]
+green = [ev(t, "pass") for t in close] + [ev("TestWC1NativeRecovery/crash", "pass"), ev("TestWC1NativeRecovery", "pass")]
+cases = {
+    "green": (green + [ev("TestWC1NativeClose/SHEET-MU-01b", "pass"), ev("TestWC1NativeClose", "pass")], 0),
+    "01b fails": (green + [ev("TestWC1NativeClose/SHEET-MU-01b", "fail"), ev("TestWC1NativeClose", "fail")], 1),
+    "01b never ran": (green + [ev("TestWC1NativeClose", "pass")], 1),
+}
+bad = []
+for name, (lines, want) in cases.items():
+    with tempfile.TemporaryDirectory(dir=".task/e2e4b") as d:
+        pathlib.Path(d, "native.jsonl").write_text("\n".join(lines) + "\n")
+        rc = subprocess.run([sys.executable, "-I", "scripts/wc1_native_check.py", d], capture_output=True).returncode
+    if rc != want:
+        bad.append(f"{name}: exit {rc}, want {want}")
+sys.exit("E2E4b wc1: " + "; ".join(bad) if bad else 0)
+PY
+tail -3 .task/e2e4b/wc1.log'''
+
+[[criteria]]
+# The SHEET-MU group under WebKit, three times in a row (plan R1): each of the ten tests passes on its first attempt
+# every time, and each attempt takes at most half its budget (Playwright's JSON report: `duration` against `timeout`);
+# the shared tests name, in a « pair » annotation, the pair they ran on: three pairs in all, one per repetition.
+id = "sheet-mu"
+command = '''set -euo pipefail
+mkdir -p .task/e2e4b gates/E2E4b
+rm -f .task/e2e4b/sheet-mu.json
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/.task/e2e4b/sheet-mu.json timeout -k 10 600 mise run e2e:webkit -- e2e/sheet.spec.ts -g 'SHEET-MU-' --repeat-each 3 --reporter=list,json > gates/E2E4b/sheet-mu.log 2>&1 || { tail -40 gates/E2E4b/sheet-mu.log; exit 1; }
+timeout -k 5 10 python3 -I - <<'PY'
+import json, re, sys
+d = json.load(open(".task/e2e4b/sheet-mu.json"))
+runs, pairs_of = {}, {}
+def walk(s):
+    for sp in s.get("specs", []):
+        m = re.match(r"(SHEET-MU-[0-9]{2}[a-z]?) ", sp["title"])
+        if not m:
+            continue
+        for t in sp["tests"]:
+            runs.setdefault(m.group(1), []).append((t.get("timeout"), t["results"]))
+            anns = list(t.get("annotations", [])) + [a for r in t["results"] for a in r.get("annotations", [])]
+            pairs_of.setdefault(m.group(1), []).append({a.get("description") for a in anns if a.get("type") == "pair"})
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+want = ["SHEET-MU-01", "SHEET-MU-01b"] + [f"SHEET-MU-02{c}" for c in "abcdefg"] + ["SHEET-MU-03"]
+bad = []
+for k in want:
+    got = runs.get(k, [])
+    if len(got) != 3:
+        bad.append(f"{k}: {len(got)} runs, want 3")
+    for budget, results in got:
+        if [r["status"] for r in results] != ["passed"]:
+            bad.append(f"{k}: {[r['status'] for r in results]}, want one passed attempt")
+        elif budget is None or budget > 30_000 or results[0]["duration"] > budget / 2:
+            bad.append(f"{k}: {results[0]['duration']} ms of a {budget} ms budget, want <= half of <= 30 s")
+extra = sorted(set(runs) - set(want))
+if extra:
+    bad.append(f"unexpected SHEET-MU tests {extra}")
+# The pair is really shared: each shared test carries a « pair » annotation naming the pair it ran on, and the three
+# repetitions use three pairs in all (one per worker), none rebuilt per test.
+shared = [k for k in want if k != "SHEET-MU-01b"]
+pairs = set()
+for k in shared:
+    for got in pairs_of.get(k, []):
+        if len(got) != 1:
+            bad.append(f"{k}: {len(got)} « pair » annotations, want 1")
+        pairs.update(got)
+if len(pairs) != 3:
+    bad.append(f"the shared tests ran on {len(pairs)} pairs, want 3 (one per repetition)")
+worst = max((r[0]["duration"] for g in runs.values() for _, r in g if r), default=0)
+print(f"E2E4b sheet-mu: {sum(len(g) for g in runs.values())} runs, slowest {worst} ms")
+sys.exit("E2E4b sheet-mu: " + "; ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# Order independence: the tests that join first pass when run alone (FM1's symptom was a first join without sheet.csv),
+# each its own WebKit run.
+id = "alone"
+command = '''set -euo pipefail
+mkdir -p gates/E2E4b
+for t in 'SHEET-MU-01 ' 'SHEET-MU-01b ' 'SHEET-MU-02a ' 'SHEET-MU-03 '; do
+  log="gates/E2E4b/alone-${t% }.log"
+  timeout -k 10 110 mise run e2e:webkit -- e2e/sheet.spec.ts -g "$t" --reporter=list > "$log" 2>&1 || { echo "E2E4b alone: $t failed"; tail -30 "$log"; exit 1; }
+  grep -qE '^\s*\[e2e:webkit\]\s+1 passed' "$log" || { echo "E2E4b alone: $t did not run exactly one passing test"; tail -10 "$log"; exit 1; }
+done
+echo "E2E4b alone: four first joins pass alone"'''
+
+[[criteria]]
+# The measure that counts (plan R1): one GitHub CI run of the candidate. gates/E2E4b/GITHUB.md names « run: <id> », the
+# first completed, not cancelled, ci.yml run on a candidate/e2e4b* branch whose head equals this tree in the files of
+# the block (by creation: no run can be picked, an earlier run on other code does not count). Its first attempt; every
+# job succeeds or is skipped, `desktop-walk` (the native walk, no SHEET-MU-01b excuse any more) succeeds. From the four
+# shards' Playwright JSON reports (artifacts e2e-report-K-1): every SHEET-MU test of the file ran exactly once, passed
+# on its first attempt, within half a budget of at most 30 s, as locally; no test of any shard is flaky or failed.
+id = "github"
+command = '''set -euo pipefail
+mkdir -p .task/e2e4b
+rm -rf .task/e2e4b/gh
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/E2E4b/GITHUB.md")
+ids = re.findall(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else []
+if len(ids) != 1:
+    sys.exit(f"E2E4b github: gates/E2E4b/GITHUB.md names {ids}, not one « run: <id> »")
+run_id = ids[0]
+repo = "oioio-space/inkwell"
+base = f"repos/{repo}/actions"
+FILES = ["frontend/e2e", "frontend/playwright.config.ts", "scripts/wc1_native_check.py", ".github/workflows/ci.yml"]
+def api(path, raw=False):
+    out = subprocess.run(["gh", "api", *(["--allow-escape-sequences"] if raw else []), path], check=True,
+                         capture_output=True, text=True).stdout
+    return out if raw else json.loads(out)
+def same_tree(sha):
+    subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+    return subprocess.run(["git", "diff", "--quiet", sha, "--", *FILES], capture_output=True).returncode == 0
+bad = []
+# Every completed ci.yml run of the last 500, filtered by branch prefix: a deleted candidate branch still counts.
+seen = []
+for page in range(1, 6):
+    batch = api(f"{base}/workflows/ci.yml/runs?status=completed&per_page=100&page={page}")["workflow_runs"]
+    seen += [x for x in batch if str(x.get("head_branch") or "").startswith("candidate/e2e4b")
+             and x.get("conclusion") != "cancelled"]
+    if len(batch) < 100:
+        break
+matching = [str(x["id"]) for x in sorted(seen, key=lambda x: x["created_at"]) if same_tree(x["head_sha"])]
+if matching[:1] != [run_id]:
+    bad.append(f"run {run_id} is not the first completed candidate/e2e4b run on this tree {matching[:1]}")
+r = api(f"{base}/runs/{run_id}")
+if r.get("run_attempt") != 1:
+    bad.append(f"attempt {r.get('run_attempt')}: the first attempt counts")
+if not same_tree(str(r.get("head_sha") or "")):
+    bad.append(f"the run's head differs from this tree in {FILES}")
+jobs = api(f"{base}/runs/{run_id}/jobs?per_page=100")["jobs"]
+for j in jobs:
+    if j.get("conclusion") not in ("success", "skipped"):
+        bad.append(f"job {j['name']}: {j.get('conclusion')!r}")
+walk = [j for j in jobs if j["name"] == "desktop-walk"]
+if [j.get("conclusion") for j in walk] != ["success"]:
+    bad.append(f"desktop-walk (the native walk, judged by wc1_native_check.py): {[j.get('conclusion') for j in walk]}")
+runs, unstable, total = {}, [], 0
+for k in (1, 2, 3, 4):
+    d = pathlib.Path(f".task/e2e4b/gh/{k}")
+    got = subprocess.run(["gh", "run", "download", run_id, "-R", repo, "-n", f"e2e-report-{k}-1", "-D", str(d)],
+                         capture_output=True, text=True)
+    f = d / "e2e-report.json"
+    if got.returncode != 0 or not f.is_file():
+        bad.append(f"no Playwright report for shard {k}: {got.stderr.strip()[:120]}")
+        continue
+    def walk_suite(s, path):
+        global total
+        for sp in s.get("specs", []):
+            for t in sp["tests"]:
+                total += 1
+                if t.get("status") not in ("expected", "skipped"):
+                    unstable.append(f"{t.get('status')} {sp['title'][:60]}")
+                m = re.match(r"(SHEET-MU-[0-9]{2}[a-z]?) ", sp["title"])
+                if m and sp.get("file", "").endswith("sheet.spec.ts"):
+                    runs.setdefault(m.group(1), []).append((t.get("timeout"), t["results"]))
+        for c in s.get("suites", []):
+            walk_suite(c, path)
+    for s in json.loads(f.read_text())["suites"]:
+        walk_suite(s, "")
+if unstable:
+    bad.append(f"flaky or failed tests in the run: {unstable[:5]}")
+want = ["SHEET-MU-01", "SHEET-MU-01b"] + [f"SHEET-MU-02{c}" for c in "abcdefg"] + ["SHEET-MU-03"]
+for k in want:
+    got = runs.get(k, [])
+    if len(got) != 1:
+        bad.append(f"{k}: ran {len(got)} times in the shards, want once")
+        continue
+    budget, results = got[0]
+    if [x["status"] for x in results] != ["passed"]:
+        bad.append(f"{k}: {[x['status'] for x in results]}, want one passed attempt")
+    elif budget is None or budget > 30_000 or results[0]["duration"] > budget / 2:
+        bad.append(f"{k}: {results[0]['duration']} ms of a {budget} ms budget on CI, want <= half of <= 30 s")
+extra = sorted(set(runs) - set(want))
+if extra:
+    bad.append(f"unexpected SHEET-MU tests {extra}")
+worst = max((r[0]["duration"] for g in runs.values() for _, r in g if r), default=0)
+print(f"E2E4b github: run {run_id}, {len(jobs)} jobs, {total} e2e tests, slowest SHEET-MU {worst} ms")
+sys.exit("E2E4b github: " + "; ".join(bad) if bad else 0)
+PY'''
