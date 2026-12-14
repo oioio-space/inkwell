@@ -6,7 +6,7 @@
       "command": "timeout -k 10 90 ./scripts/heavy.sh mise run lint",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 4.340436861966737,
+      "duration_seconds": 4.353515062015504,
       "log": "gates/NI5/lint.log"
     },
     {
@@ -14,7 +14,7 @@
       "command": "timeout -k 10 90 mise run pregate",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 22.484021621057764,
+      "duration_seconds": 18.18323803099338,
       "log": "gates/NI5/pregate.log"
     },
     {
@@ -22,7 +22,7 @@
       "command": "timeout -k 5 20 python3 -I - <<'PY'\nimport pathlib, re, sys\nnorm = lambda s: re.sub(r\"\\s+\", \" \", s)\nspec = norm(pathlib.Path(\"docs/protocol/spec.md\").read_text())\nneed = [\n \"**Session sur la connexion directe (r\u00e8gle H-21, bloc NI5).**\",\n \"le n\u0153ud DOIT tenter d'y d\u00e9placer la session (passage au direct, \u00a78.7.4)\",\n \"\u00e0 l'arriv\u00e9e d'une connexion directe, \u00e0 la fin d'une ouverture ou d'un retrait\",\n \"(vers une connexion directe, ou vers le circuit gard\u00e9 de H-15, pendant lequel une arriv\u00e9e de connexion directe n'a pu lancer le sien)\",\n \"le k-i\u00e8me passage abandonn\u00e9 depuis la derni\u00e8re remise \u00e0 z\u00e9ro est suivi d'un essai apr\u00e8s 1 s \u00b7 2^(k\u22121) (plafond 30 s, \u00b1 25 %)\",\n \"jusqu'\u00e0 ce que la session soit directe ou qu'aucune connexion directe \u00e0 ce pair ne reste ouverte ; un pair oubli\u00e9 ou un n\u0153ud ferm\u00e9 n'arme plus d'essai.\",\n \"ce plafond borne aussi un pair qui commet une violation \u00e0 chaque passage (refus, adh\u00e9sion invalide) : pass\u00e9 les cinq premiers essais (1, 2, 4, 8 et 16 s), il n'obtient du n\u0153ud qu'un flux toutes les 30 s.\",\n \"Il tient au plus un passage en cours par pair.\",\n \"Le compte k revient \u00e0 z\u00e9ro quand une nouvelle connexion directe arrive, que la session devient directe ou qu'elle change de flux.\",\n \"Un passage n'est pas un appel DCUtR (H-4 \u00e0 H-11) : il ne prend aucun jeton.\",\n \"Le n\u0153ud consigne chaque passage abandonn\u00e9 avec sa classe\",\n \"connexion directe (\u00a78.7.4, P-6), puis selon H-21, et classe l'appel comme n'ayant rien envoy\u00e9.\",\n \"session reste o\u00f9 elle est, sans \u00e9v\u00e9nement ; un passage abandonn\u00e9 est retent\u00e9 selon H-21 (\u00a78.6).\",\n \"| Ouverture, Attente | \u00e9chec, refus, violation, 15 s | abandon : flux r\u00e9initialis\u00e9, session inchang\u00e9e, aucun \u00e9v\u00e9nement ; nouveau passage selon H-21 |\",\n]\nbad = [f\"spec lacks {s!r}\" for s in need if norm(s) not in spec]\nchanges = pathlib.Path(\"docs/protocol/CHANGES.md\").read_text()\nif \"# Bloc NI5 :\" not in changes:\n    bad.append(\"CHANGES.md lacks the NI5 entry\")\nif \"## SessionMove\" not in pathlib.Path(\"docs/protocol/tla/README.md\").read_text():\n    bad.append(\"tla README has no SessionMove section\")\nsys.exit(f\"NI5 spec: {bad}\" if bad else 0)\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.04898709000553936,
+      "duration_seconds": 0.0490692590828985,
       "log": "gates/NI5/spec.log"
     },
     {
@@ -30,7 +30,7 @@
       "command": "set -eu -o pipefail\nmkdir -p gates/NI5\nINKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^SessionMove' INKWELL_TLA_WORKERS=4 timeout -k 10 60 ./scripts/heavy.sh ./scripts/tla-check.sh 2>&1 | tee gates/NI5/tla.log\ntimeout -k 5 10 python3 -I - <<'PY'\nimport pathlib, sys\nlog = pathlib.Path(\"gates/NI5/tla.log\").read_text().splitlines()\nwant = {\"\u2713 SessionMove: no error (exhaustive, liveness checked)\",\n        \"\u2713 SessionMoveAnyFail: no error (exhaustive, invariants)\"}\nfor m, p in ((\"OneShot\", \"EventuallyDirect\"), (\"NoBackoff\", \"Paced\"), (\"NoReset\", \"ResetOnNewDirect\"),\n             (\"TwoMoves\", \"OneMove\"), (\"MoveEvent\", \"MoveSilent\"), (\"RetryWithoutDirect\", \"NoMoveWithoutDirect\"),\n             (\"CircuitNoRetry\", \"EventuallyDirect\"), (\"NoRetireTrigger\", \"EventuallyDirect\")):\n    want.add(f\"\u2713 SessionMove{m}: violation detected ({p})\")\ngot = [l for l in log if l.startswith((\"\u2713\", \"\u2717\"))]\nbad = sorted(want - set(got)) + [l for l in got if l not in want] + sorted(l for l in want if got.count(l) > 1)\nsys.exit(f\"NI5 tla: {bad}\" if bad else 0)\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 25.40574331895914,
+      "duration_seconds": 24.03514831699431,
       "log": "gates/NI5/tla.log"
     },
     {
@@ -38,7 +38,7 @@
       "command": "timeout -k 10 240 python3 -I - <<'PY'\nimport json, subprocess, sys\ntests = [\"TestMoveRetriesUntilDirect\", \"TestMovePaced\", \"TestMoveResetOnNewDirect\", \"TestMoveRetryAfterAbandon\",\n         \"TestMoveRelayDiesAfterRetries\", \"TestUpgradeStaleDirectSettles\", \"TestUpgradeCrossedExchanges\", \"TestUpgradeCloseDuringAttempt\"]\nout = subprocess.run([\"./scripts/heavy.sh\", \"go\", \"test\", \"-json\", \"-race\", \"-count=1\", \"-timeout=220s\", \"-run\",\n                      \"^(\" + \"|\".join(tests) + \")$\", \"./internal/transport/p2p\"], capture_output=True, text=True)\nev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith(\"{\")]\nbad = []\nfor t in tests:\n    acts = [e[\"Action\"] for e in ev if e.get(\"Test\") == t and e.get(\"Action\") in (\"pass\", \"fail\", \"skip\")]\n    if acts != [\"pass\"]:\n        bad.append(f\"{t}: {acts or 'absent'}\")\nif out.returncode != 0 or bad:\n    sys.exit(f\"NI5 go-named (exit {out.returncode}): {bad}\\n\" + out.stdout[-2000:] + out.stderr[-1000:])\nprint(\"NI5 named tests pass\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 52.625018720980734,
+      "duration_seconds": 52.15710745297838,
       "log": "gates/NI5/go-named.log"
     },
     {
@@ -46,7 +46,7 @@
       "command": "set -u\nmkdir -p gates/NI5\ntimeout -k 10 300 python3 -I - <<'PY'\nimport hashlib, json, os, signal, subprocess, sys\nfrom pathlib import Path\nsignal.signal(signal.SIGTERM, lambda *_: sys.exit(\"NI5 mutants: terminated\"))\nf = Path(\"internal/transport/p2p/stream.go\")\ncases = [\n    (\"G1\", \"\\t\\t\\tn.retryMoveLocked(ps)\\n\", \"\",\n     [\"TestMoveRetriesUntilDirect\", \"TestMoveRetryAfterAbandon\", \"TestMoveRelayDiesAfterRetries\"]),\n    (\"G2\", \"wait := jitter(min(time.Second<<min(ps.moveFails-1, 5), moveRetryCap))\", \"wait := jitter(time.Second)\",\n     [\"TestMovePaced\"]),\n    (\"G3\", \"\\t\\t\\tn.resetMoveLocked(ps) // H-21: a new direct connection starts the schedule over\\n\", \"\",\n     [\"TestMoveResetOnNewDirect\"]),\n    (\"G4\", \"\\t\\t\\tn.retryMoveLocked(ps)\\n\", \"\\t\\t\\tif c == nil {\\n\\t\\t\\t\\tn.retryMoveLocked(ps)\\n\\t\\t\\t}\\n\",\n     [\"TestMoveRetryAfterAbandon\"]),\n]\ntext = f.read_text()\ndigest = hashlib.sha256(text.encode()).hexdigest()\nfailures = []\nfor mid, anchor, replacement, killers in cases:\n    if text.count(anchor) != 1:\n        sys.exit(f\"NI5 {mid}: anchor found {text.count(anchor)} times in {f}\")\n    try:\n        f.write_text(text.replace(anchor, replacement))\n        out = subprocess.run([\"./scripts/heavy.sh\", \"timeout\", \"-k\", \"10\", \"80\", \"go\", \"test\", \"-json\", \"-count=1\",\n                              \"-run\", \"^(\" + \"|\".join(killers) + \")$\", \"./internal/transport/p2p\"],\n                             capture_output=True, text=True)\n    finally:\n        f.write_text(text)\n    if hashlib.sha256(f.read_text().encode()).hexdigest() != digest:\n        sys.exit(f\"NI5 {mid}: {f} was not restored\")\n    Path(f\"gates/NI5/{mid}.log\").write_text(out.stdout[-20000:] + out.stderr[-5000:])\n    ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith(\"{\")]\n    for k in killers:\n        acts = [e[\"Action\"] for e in ev if e.get(\"Test\") == k and e.get(\"Action\") in (\"pass\", \"fail\", \"skip\")]\n        if acts != [\"fail\"]:\n            failures.append(f\"{mid} not killed by {k}: {acts or 'absent'} (exit {out.returncode})\")\n        else:\n            print(f\"NI5 {mid} killed by {k}\", flush=True)\nsys.exit(f\"NI5 mutants: {failures}\" if failures else 0)\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 7.171366447932087,
+      "duration_seconds": 13.337780548026785,
       "log": "gates/NI5/go-mutants.log"
     },
     {
@@ -54,7 +54,7 @@
       "command": "set -eu\nmkdir -p gates/NI5\npython3 -I scripts/gate_pkgs.py --owners --module . > gates/NI5/owners.txt\ntimeout -k 10 60 go vet -tags server ./internal/app\ntimeout -k 10 300 ./scripts/heavy.sh go test -count=1 $(cat gates/NI5/owners.txt)",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 118.97637498797849,
+      "duration_seconds": 120.9733669620473,
       "log": "gates/NI5/owners-regression.log"
     },
     {
@@ -62,7 +62,7 @@
       "command": "cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test ./... -count=1",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 33.7183898818912,
+      "duration_seconds": 32.929542268044315,
       "log": "gates/NI5/protocol-tests.log"
     },
     {
@@ -70,7 +70,7 @@
       "command": "NETSIM_EXPECT=strict NETSIM_SCENARIOS=8 NETSIM_VARIANTS='editor reader' NETSIM_SEEDS='20800 20801' timeout -k 30 1200 mise run e2e:netsim:impaired",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 550.8984448550036,
+      "duration_seconds": 548.8825732890982,
       "log": "gates/NI5/netsim.log"
     },
     {
@@ -78,7 +78,7 @@
       "command": "test -s gates/NI5/SIMPLIFY.md",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.0012692130403593183,
+      "duration_seconds": 0.0014058930100873113,
       "log": "gates/NI5/simplify-report.log"
     }
   ],
@@ -95,31 +95,31 @@
   },
   "sha256": {
     "docs/plans/2026-12-14-ni5-session-move-liveness.md": "899a022b7686dc26b3445a06b42f00d922d842cafd99e1c0d6048ccc193219dd",
-    "gates/NI5/G1.log": "243a1062d8266fc61fdedf0596b9aaa1fc4851c78b8bb833acdea8229b95cc5d",
-    "gates/NI5/G2.log": "5d776224583e5930f97dfb8f24792ddea738ae112295c404913ab63f32a362ed",
-    "gates/NI5/G3.log": "a299b7b1d9ecd9446b66d7f950a8061bef75f753e061dd24caa642c0ec534b53",
-    "gates/NI5/G4.log": "8f2b0a6cc50518c6c373daa2700aecb5878d9e367498a35c5f2059dd034f89ea",
-    "gates/NI5/REVIEW.md": "51d715657a0ccc2874849c17b312636479636b7925aea9195b0381cafe25b583",
+    "gates/NI5/G1.log": "cad25e744c0c3e6101a634cf74aaa52638495e80dd9814f71efc587783f0908f",
+    "gates/NI5/G2.log": "0d9f79fc599937db537f2ed89346a5dcf02fd5470318bca314b820308eed8756",
+    "gates/NI5/G3.log": "e6740d93b15a64c818f7ee7e452e44740f806dd701aa73b5d63edfd7cfafbe9b",
+    "gates/NI5/G4.log": "40088b35c9e281562620837d73713a01abeed988a3f2ee439b208e1a2b8b84a5",
+    "gates/NI5/REVIEW.md": "5eb59e59cd86162d187fa42fc8b3c1637261eedff6f3eac5c3c1de1110dcc2f4",
     "gates/NI5/SIMPLIFY.md": "99de4d44b57311ed7cadf6f06a199ed9d11308b3a1130c529cc2654cc3335e82",
     "gates/NI5/base-guard.log": "ce8bcda590879b56966764ed4a9e95997701f453844b1495c5b9485f9a583eb8",
     "gates/NI5/go-mutants.log": "7a22b7e5c387e3d8d46abd1e406c6578edb90d534ba6f388ac3f70575630c155",
     "gates/NI5/go-named.log": "86c8e15af9665e99817d68f3742dd31b81263e867d7f97822be67c25c8793a52",
-    "gates/NI5/lint.log": "90bed30d4e4d662ebd10719262ad8672db23a0b90437030ad5e94d8615211238",
-    "gates/NI5/netsim.log": "c686116fc715b987afd331f840caeb523e8f31d5e5b45a121f0a46c056efa1f4",
-    "gates/NI5/owners-regression.log": "f71f77519adc25d2cbf9a8733361edec7687e921e33fe1f1a6c76561661fa2b0",
+    "gates/NI5/lint.log": "815f1798052a2ea8cbcb5c068aff17329c13a545d8c30d5e204cb388273bd19f",
+    "gates/NI5/netsim.log": "7a810896292e2cf8aeb659c56f05cd0d7c707f3091dce54579b3a200f517448d",
+    "gates/NI5/owners-regression.log": "8d4ffe6772f38c6336e111298111abee01a0d8ebd9abc353a2727b454826b2c4",
     "gates/NI5/owners.txt": "48d27084b6bf5a08d944a57fea79f72371b70cb09c360599dae2f48549a71f34",
-    "gates/NI5/pregate.log": "f6748729733425d86d1582a8eba8df377b1a5eb3131c4bbf9c70c4d6cac51a66",
-    "gates/NI5/protocol-tests.log": "a83b6dc8389dba5f383a498cf7091dfb171e42b7248d81ccff607b40e61caa49",
-    "gates/NI5/resume/go-mutants.json": "fff36b816ac7fc68736895d02e912160d13945186621c2e39b4b2d7d9dff2613",
-    "gates/NI5/resume/go-named.json": "f3218f0c803d13e0077ad6e2083f499c33b9c8b781c70a2290c138c34a4b2c6c",
-    "gates/NI5/resume/lint.json": "a485775c8af948d1756a0c0d3f89a34585045e4558aaeffed7160b0cda1d7d16",
-    "gates/NI5/resume/netsim.json": "5bc7986aeca87d3d3f875c76526c7e65fb25811af13d7e1439b46e9c98b7961a",
-    "gates/NI5/resume/owners-regression.json": "1e049e40b92e781b646718ebdded581fbfc06f758d73b461551c87f1cea9b8c7",
-    "gates/NI5/resume/pregate.json": "59a2000766c289d0d64f153335e34f2d275e1a97d5ba37f41817a9027f9cb7d4",
-    "gates/NI5/resume/protocol-tests.json": "61d2a879f29bfadce2254d8f743a162e5e113d082e7f3bc054cead70fdb3136a",
-    "gates/NI5/resume/simplify-report.json": "c19723cff3aef2a4c3a8eb56243d1b88f66ea39f6ef83cf9bc16c26fb7f568d1",
-    "gates/NI5/resume/spec.json": "16f9cffb12913b6e5e9938d52a3cf8f2417752d2e11ca9d302cf0c9f2d7b9da5",
-    "gates/NI5/resume/tla.json": "bb857201ad98067d4499c56fe2f80226ac07ee8f9a8577ac68e52c2a43f3c10d",
+    "gates/NI5/pregate.log": "a5fd9996c70355d6934d6e112de2e4cfaf330450af5f644c46e7b03f6eb0c7c3",
+    "gates/NI5/protocol-tests.log": "adfd99b34436523ea26d37886f691183c66fb8447c6c106a8a9d86afe27d7208",
+    "gates/NI5/resume/go-mutants.json": "373cef140d1f62a1ad965b069a04da5a3d1d1b4b928041f7afcd58db8bd17292",
+    "gates/NI5/resume/go-named.json": "35fc9b87ff5c3416dc783a7cf61bce3606b663fffabb3ec07a58ea050632d0c3",
+    "gates/NI5/resume/lint.json": "df8d7f274673dc76138a645abb30666a08f4f7358e6891929d0922734038e7b3",
+    "gates/NI5/resume/netsim.json": "58b2aae6a0248b445c6dafadca8e6e802fc2510466e003cbcf1081466bf2e973",
+    "gates/NI5/resume/owners-regression.json": "144adab72daecfc8358413c40d3623eb7d1ec3d59f0b25b6589b10c2605dd4ec",
+    "gates/NI5/resume/pregate.json": "60d05ff3dda96ed65ef7f841a71f7d4bd02d43091f5c036ae709b3f626676531",
+    "gates/NI5/resume/protocol-tests.json": "dbfd2a1114f901214098caff1521e6b0280f9eee890dce12078b75e0d02bb0ea",
+    "gates/NI5/resume/simplify-report.json": "45a43f4d2e0240850cafbe36e58bb8a45acff35b3366b31f2d6e7f8bb1682a30",
+    "gates/NI5/resume/spec.json": "e61aaf2506a5f86e83a8372bee1b5b1833e0cfa9acfb415c008a9294189d5369",
+    "gates/NI5/resume/tla.json": "c50f4046cb063f9bbd2054aac93d908b13ee6516eac8e30619e52ae552e62a5a",
     "gates/NI5/simplify-report.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "gates/NI5/spec.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "gates/NI5/tla.log": "741cf19d662fee1d962d7228c831d5931b47d563ea315efe276268f171f9b091"
