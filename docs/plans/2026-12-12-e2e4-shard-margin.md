@@ -130,8 +130,9 @@ What the block does, in `frontend/e2e/sheet.spec.ts` and `frontend/e2e/fixtures.
   ([parallelism](https://playwright.dev/docs/test-parallel)), so the next test sets up a fresh pair;
 - the pair escapes `fixtures.ts`'s `closeContexts`. That auto fixture patches `browser.newContext` for each test and
   closes every context opened during it. Playwright sets up auto fixtures first, so a pair opened under the first test
-  would be closed when that test ends. The pair takes the unpatched `newContext`, which `fixtures.ts` exposes for
-  worker-scoped fixtures only, and closes its own contexts on teardown. The per-test closing stays for every other test;
+  would be closed when that test ends. The pair marks its contexts with `fixtures.ts`'s `keepForWorker`, and
+  `closeContexts` skips them. The pair closes them itself, in an `afterAll` of its block, before the file's `afterAll`
+  empties the document, and again at teardown. The per-test closing stays for every other test;
 - each shared test adds a `pair` annotation naming the pair it ran on: an id drawn once when the pair is set up. Because
   of it, the gate can see that the pair is really shared. Three repetitions use three pairs, not one per test;
 - SHEET-MU-01, SHEET-MU-02a to 02g and SHEET-MU-03 use it, one scenario per test:
@@ -143,7 +144,8 @@ What the block does, in `frontend/e2e/sheet.spec.ts` and `frontend/e2e/fixtures.
   - 02f: sort vs edit;
   - 02g: fill vs edit;
 - SHEET-MU-01b closes Alice, so it keeps its own `both()` in a second `describe`. The extended `test` gives the shared
-  tests their own worker, so SHEET-MU-01b and the CSV tests never meet the pair;
+  tests their own worker, so SHEET-MU-01b and the CSV tests never meet the pair. With one worker, Playwright then runs
+  the file's base tests first and the shared-pair tests after them, out of file order; no test depends on that order;
 - `test.slow()` goes, and no timeout is raised.
 
 The CSV tests in the same `describe` (CSV-DIALECT, CSV-14, CSV-16/17) stay as they are. They open their own pages.

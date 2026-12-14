@@ -29,3 +29,14 @@ All nine findings were confirmed fixed. The new minor findings were all applied 
 | 3 | Listing runs by live branch hides a deleted candidate branch's run | Fixed: the last 500 completed ci.yml runs are paged and filtered by branch prefix. |
 | 4 | The plan says « sheet.spec.ts only », but fixtures.ts changes too | Fixed. |
 | Strongest objection | Nothing shows the pair is really shared (a pair rebuilt per test still passes, since setup runs outside `duration`) | Fixed: each shared test carries a `pair` annotation, and `sheet-mu` requires three pairs in all across the three repetitions. |
+
+## Code review — Opus (blind, checklist), REJECT, then fixed
+
+| # | Finding | Triage |
+|---|---|---|
+| 1 | Major: the file's `afterAll` empties the document while the shared pair is still open. The pair's Alice can take the store stream and write her text back. | Confirmed: the root `afterAll` opens Alice and calls `setText("")`, and the pair was closed only at worker teardown. Fixed: an `afterAll` in the shared block closes the pair first (`closePair`). Inner hooks run before the root one. |
+| 2 | Minor: the shared tests now run after the file's base tests, out of file order | Recorded in the plan; no test depends on the order. |
+| 3 | Minor: `seed()` resets text, not view state (a failed sort-apply could leak a view sort) | Set aside: the old combined test had the same exposure, and 02f clears the view when its apply succeeds, which it asserts through `converged`. Not an open item: no leak was observed in 30 runs. |
+| 4 | Minor: duplicated comment line | Fixed. |
+| 5 | Minor: the plan's sentence about the unpatched `newContext` is stale | Fixed: the plan describes `keepForWorker`. |
+| 6 | Minor: `desktop-walk` still ignores `wc1-webkit.sh`'s exit status, which was tolerated only for FM1 | Fixed: the step fails when the walk exits non-zero although every case passed. |

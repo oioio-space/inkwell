@@ -774,8 +774,8 @@ jobs:
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # scripts/wc1-webkit.sh builds the instrumented frontend, then runs the GTK walk under a private D-Bus and a headless
-      # mutter. It exits non-zero while SHEET-MU-01b is red (FM1): the verdict is scripts/wc1_native_check.py, the one
-      # judgement of the walk, which accepts that case and nothing else.
+      # mutter. The verdict is scripts/wc1_native_check.py, the one judgement of the walk: every case passes, or the job
+      # fails.
       - name: Walk the GTK app (headless mutter)
         timeout-minutes: 20
         run: |
@@ -786,6 +786,7 @@ jobs:
           echo "wc1-webkit.sh --native-only exited ${rc}; the last lines of its log:"
           tail -n 25 "$out/walk.log"
           python3 -I scripts/wc1_native_check.py "$out"
+          [ "$rc" = 0 ] || { echo "wc1-webkit.sh exited ${rc} although every case passed"; exit 1; }
       - name: Keep the walk's logs on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

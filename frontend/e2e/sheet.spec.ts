@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { docsRoot, mainTypIn, readDisk } from "./disk";
-import { expect, test } from "./fixtures";
+import { expect, keepForWorker, test } from "./fixtures";
 import { clear, editor, open, pair, prepareDeparture } from "./helpers";
 import { startInstance, stopInstance } from "./instance";
 import { ALICE_PORT, ALICE_URL, BOB_URL, SPARE_PORT, SPARE_URL } from "./ports";
@@ -889,16 +889,65 @@ test.describe("two people on one sheet (SHEET-MU)", () => {
     await setText(alice, "");
     await pair(alice, bob);
     await tableAfterJoin(bob);
-    await setText(alice, SEED);
-    await expect(cell(bob, 1, 3)).toContainText("8");
+    await seed(alice, bob);
     return { alice, bob };
   }
 
+  /** Alice's sheet back to the seed, and Bob showing exactly the same text. */
+  async function seed(alice: Page, bob: Page) {
+    await setText(alice, SEED);
+    await same(alice, bob);
+  }
+
+  async function same(alice: Page, bob: Page) {
+    await expect
+      .poll(
+        async () => {
+          const [a, b] = await Promise.all([readText(alice), readText(bob)]);
+          return a === b;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+  }
+
+  /** Types `v` into the cell at (r, c) and commits it. */
+  async function typeAt(p: Page, r: number, c: number, v: string) {
+    await pick(p, r, c);
+    await p.keyboard.type(v);
+    await p.keyboard.press("Enter");
+  }
+
+  /** Alice and Bob, paired and showing the seed, for the whole worker; `id` names the pair in the report. */
+  type People = { alice: Page; bob: Page; id: string };
+
+  // The pair is made once per worker (its own budget, outside the first test's), kept open across the worker's tests
+  // (fixtures.ts closes every other context at the end of its test), and closed by its own teardown.
+  const closePair = (people: People) =>
+    Promise.all(
+      [people.alice, people.bob].map((p) =>
+        p
+          .context()
+          .close()
+          .catch(() => {}),
+      ),
+    );
+
+  const pairTest = test.extend<object, { pair: People }>({
+    pair: [
+      async ({ browser }, use) => {
+        const people = { ...(await both(browser)), id: Math.random().toString(36).slice(2, 10) };
+        for (const p of [people.alice, people.bob]) keepForWorker(p.context());
+        await use(people);
+        await closePair(people);
+      },
+      { scope: "worker", timeout: 60_000 },
+    ],
+  });
+
   /** Both texts equal, and every record has the same number of cells. */
   async function converged(alice: Page, bob: Page, width: number) {
-    await expect
-      .poll(async () => (await readText(alice)) === (await readText(bob)), { timeout: 15_000 })
-      .toBe(true);
+    await same(alice, bob);
     const text = await readText(alice);
     for (const line of text.split("\n").filter(Boolean)) {
       // A cell with a quoted separator would split wrongly here: the seed has none.
@@ -908,139 +957,146 @@ test.describe("two people on one sheet (SHEET-MU)", () => {
     return text;
   }
 
-  test("SHEET-MU-01 presence: each one sees the other's cell as a coloured rectangle with a name", async ({
-    browser,
-  }) => {
-    const { alice, bob } = await both(browser);
-    await range(alice, 1, 1, 2, 2);
-    const rect = bob.locator(".cell.rem");
-    await expect(rect.first()).toBeVisible({ timeout: 10_000 });
-    await expect(rect).toHaveCount(4);
-    await expect(bob.locator(".tag", { hasText: "Alice" })).toBeVisible();
-    await bob.screenshot({ path: `${SHOTS}/sheet-presence-bob.png` });
-    await range(bob, 0, 0, 0, 0);
-    await expect(alice.locator(".tag", { hasText: "Bob" })).toBeVisible({ timeout: 10_000 });
-  });
+  pairTest.describe("on the shared pair", () => {
+    // In this block, `test` is the one with the shared pair.
+    const test = pairTest;
 
-  test("SHEET-MU-01b presence: the rectangle goes when its person leaves", async ({
-    browser,
-    browserName,
-  }) => {
-    const { alice, bob } = await both(browser);
-    await range(alice, 1, 1, 2, 2);
-    await expect(bob.locator(".cell.rem").first()).toBeVisible({ timeout: 10_000 });
-    if (browserName === "webkit") await prepareDeparture(alice);
-    await alice.close();
-    expect(alice.isClosed()).toBe(true);
-    await expect(bob.locator(".cell.rem")).toHaveCount(0, { timeout: 20_000 });
-  });
-
-  test("SHEET-MU-02 same row, different cells; same cell; insert row vs edit below", async ({
-    browser,
-  }) => {
-    const { alice, bob } = await both(browser);
-    const type = async (p: Page, r: number, c: number, v: string) => {
-      await pick(p, r, c);
-      await p.keyboard.type(v);
-      await p.keyboard.press("Enter");
-    };
-    await Promise.all([type(alice, 1, 1, "B3"), type(bob, 1, 3, "D3")]);
-    let text = await converged(alice, bob, 4);
-    expect(text).toContain("B3");
-    expect(text).toContain("D3");
-
-    await Promise.all([type(alice, 0, 0, "from,alice"), type(bob, 0, 0, 'from "bob"')]);
-    text = await converged(alice, bob, 4);
-    expect(text.split("\n")[1]?.split(";").length).toBeGreaterThanOrEqual(1);
-
-    await cell(alice, 0, 0).click({ button: "right" });
-    await Promise.all([
-      alice.getByRole("menuitem", { name: "Insérer une ligne au-dessus" }).click(),
-      type(bob, 2, 2, "below"),
-    ]);
-    text = await converged(alice, bob, 4);
-    expect(text).toContain("below");
-  });
-
-  test("SHEET-MU-02 delete a column vs an edit in it; paste vs typing; sort vs edit; fill vs edit", async ({
-    browser,
-  }) => {
-    test.slow(); // four scenarios on two instances: more than the 30 s default under WebKit
-    const { alice, bob } = await both(browser);
-    const type = async (p: Page, r: number, c: number, v: string) => {
-      await pick(p, r, c);
-      await p.keyboard.type(v);
-      await p.keyboard.press("Enter");
-    };
-    // Delete column B while Bob edits inside it.
-    await head(alice, 1).click();
-    await Promise.all([alice.keyboard.press("ControlOrMeta+Minus"), type(bob, 1, 1, "lost")]);
-    await converged(alice, bob, 3);
-    await undo(alice).catch(() => {});
-
-    // Paste a range while Bob types in it.
-    await setText(alice, SEED);
-    await expect(cell(bob, 1, 3)).toContainText("8");
-    await alice
-      .context()
-      .grantPermissions(["clipboard-read", "clipboard-write"])
-      .catch(() => {});
-    await pick(alice, 0, 0);
-    await alice.evaluate(() => {
-      const dt = new DataTransfer();
-      dt.setData("text/plain", "p1\tp2\np3\tp4");
-      document
-        .querySelector('[role="grid"]')
-        ?.dispatchEvent(
-          new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
-        );
+    // The pair goes before the file's afterAll empties the document: a page left open would take the store stream
+    // from that reset and write its own text back (fixtures.ts). Closing it again at teardown is harmless.
+    test.afterAll(async ({ pair }) => {
+      await closePair(pair);
     });
-    await type(bob, 1, 1, "typing");
-    await converged(alice, bob, 4);
 
-    // Sort applied to the file vs an edit.
-    await setText(alice, SEED);
-    await expect(cell(bob, 1, 3)).toContainText("8");
-    await head(alice, 0).hover();
-    await head(alice, 0)
-      .getByRole("button", { name: /Filtrer la colonne/ })
-      .click();
-    await alice
-      .getByRole("dialog", { name: /Filtrer la colonne/ })
-      .getByRole("button", { name: "Trier de Z à A" })
-      .click();
-    await Promise.all([
-      alice.getByRole("button", { name: "Appliquer le tri au fichier" }).click(),
-      type(bob, 0, 3, "edited"),
-    ]);
-    await converged(alice, bob, 4);
+    // Each test starts from the seed, whatever the one before did to the sheet.
+    test.beforeEach(async ({ pair }) => {
+      // The report names the pair each test ran on (gates/E2E4b.toml: one pair per worker, not one per test).
+      test.info().annotations.push({ type: "pair", description: pair.id });
+      await seed(pair.alice, pair.bob);
+    });
 
-    // Fill handle vs an edit.
-    await setText(alice, SEED);
-    await expect(cell(bob, 1, 3)).toContainText("8");
-    await range(alice, 0, 0, 1, 0);
-    await Promise.all([
-      drag(alice, alice.locator("[data-fill]"), cell(alice, 2, 0)),
-      type(bob, 2, 3, "z"),
-    ]);
-    await converged(alice, bob, 4);
+    test("SHEET-MU-01 presence: each one sees the other's cell as a coloured rectangle with a name", async ({
+      pair: { alice, bob },
+    }) => {
+      await range(alice, 1, 1, 2, 2);
+      const rect = bob.locator(".cell.rem");
+      await expect(rect.first()).toBeVisible({ timeout: 10_000 });
+      await expect(rect).toHaveCount(4);
+      await expect(bob.locator(".tag", { hasText: "Alice" })).toBeVisible();
+      await bob.screenshot({ path: `${SHOTS}/sheet-presence-bob.png` });
+      await range(bob, 0, 0, 0, 0);
+      await expect(alice.locator(".tag", { hasText: "Bob" })).toBeVisible({ timeout: 10_000 });
+    });
+
+    test("SHEET-MU-02a same row, different cells", async ({ pair: { alice, bob } }) => {
+      await Promise.all([typeAt(alice, 1, 1, "B3"), typeAt(bob, 1, 3, "D3")]);
+      const text = await converged(alice, bob, 4);
+      expect(text).toContain("B3");
+      expect(text).toContain("D3");
+    });
+
+    test("SHEET-MU-02b same cell", async ({ pair: { alice, bob } }) => {
+      await Promise.all([typeAt(alice, 0, 0, "from,alice"), typeAt(bob, 0, 0, 'from "bob"')]);
+      const text = await converged(alice, bob, 4);
+      expect(text.split("\n")[1]?.split(";").length).toBeGreaterThanOrEqual(1);
+    });
+
+    test("SHEET-MU-02c insert row vs edit below", async ({ pair: { alice, bob } }) => {
+      await cell(alice, 0, 0).click({ button: "right" });
+      await Promise.all([
+        alice.getByRole("menuitem", { name: "Insérer une ligne au-dessus" }).click(),
+        typeAt(bob, 2, 2, "below"),
+      ]);
+      const text = await converged(alice, bob, 4);
+      expect(text).toContain("below");
+    });
+
+    test("SHEET-MU-02d delete a column vs an edit in it", async ({ pair: { alice, bob } }) => {
+      // Delete column B while Bob edits inside it.
+      await head(alice, 1).click();
+      await Promise.all([alice.keyboard.press("ControlOrMeta+Minus"), typeAt(bob, 1, 1, "lost")]);
+      await converged(alice, bob, 3);
+      await undo(alice).catch(() => {});
+    });
+
+    test("SHEET-MU-02e paste vs typing", async ({ pair: { alice, bob } }) => {
+      // Paste a range while Bob types in it.
+      await alice
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"])
+        .catch(() => {});
+      await pick(alice, 0, 0);
+      await alice.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", "p1\tp2\np3\tp4");
+        document
+          .querySelector('[role="grid"]')
+          ?.dispatchEvent(
+            new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+          );
+      });
+      await typeAt(bob, 1, 1, "typing");
+      await converged(alice, bob, 4);
+    });
+
+    test("SHEET-MU-02f sort vs edit", async ({ pair: { alice, bob } }) => {
+      // Sort applied to the file vs an edit.
+      await head(alice, 0).hover();
+      await head(alice, 0)
+        .getByRole("button", { name: /Filtrer la colonne/ })
+        .click();
+      await alice
+        .getByRole("dialog", { name: /Filtrer la colonne/ })
+        .getByRole("button", { name: "Trier de Z à A" })
+        .click();
+      await Promise.all([
+        alice.getByRole("button", { name: "Appliquer le tri au fichier" }).click(),
+        typeAt(bob, 0, 3, "edited"),
+      ]);
+      await converged(alice, bob, 4);
+    });
+
+    test("SHEET-MU-02g fill vs edit", async ({ pair: { alice, bob } }) => {
+      // Fill handle vs an edit.
+      await range(alice, 0, 0, 1, 0);
+      await Promise.all([
+        drag(alice, alice.locator("[data-fill]"), cell(alice, 2, 0)),
+        typeAt(bob, 2, 3, "z"),
+      ]);
+      await converged(alice, bob, 4);
+    });
+
+    test("SHEET-MU-03 undo is per person: Ctrl+Z only undoes my own action", async ({
+      pair: { alice, bob },
+    }) => {
+      await pick(alice, 0, 0);
+      await alice.keyboard.type("AAA");
+      await alice.keyboard.press("Enter");
+      await pick(bob, 2, 2);
+      await bob.keyboard.type("BBB");
+      await bob.keyboard.press("Enter");
+      await expect(cell(alice, 2, 2)).toContainText("BBB");
+      await grid(alice).focus();
+      await alice.keyboard.press("ControlOrMeta+z");
+      await expect(cell(alice, 0, 0)).toContainText("1");
+      await expect(cell(alice, 2, 2)).toContainText("BBB");
+      await expect(cell(bob, 0, 0)).toContainText("1");
+      await expect(cell(bob, 2, 2)).toContainText("BBB");
+    });
   });
 
-  test("SHEET-MU-03 undo is per person: Ctrl+Z only undoes my own action", async ({ browser }) => {
-    const { alice, bob } = await both(browser);
-    await pick(alice, 0, 0);
-    await alice.keyboard.type("AAA");
-    await alice.keyboard.press("Enter");
-    await pick(bob, 2, 2);
-    await bob.keyboard.type("BBB");
-    await bob.keyboard.press("Enter");
-    await expect(cell(alice, 2, 2)).toContainText("BBB");
-    await grid(alice).focus();
-    await alice.keyboard.press("ControlOrMeta+z");
-    await expect(cell(alice, 0, 0)).toContainText("1");
-    await expect(cell(alice, 2, 2)).toContainText("BBB");
-    await expect(cell(bob, 0, 0)).toContainText("1");
-    await expect(cell(bob, 2, 2)).toContainText("BBB");
+  test.describe("on its own pair", () => {
+    test("SHEET-MU-01b presence: the rectangle goes when its person leaves", async ({
+      browser,
+      browserName,
+    }) => {
+      const { alice, bob } = await both(browser);
+      await range(alice, 1, 1, 2, 2);
+      await expect(bob.locator(".cell.rem").first()).toBeVisible({ timeout: 10_000 });
+      if (browserName === "webkit") await prepareDeparture(alice);
+      await alice.close();
+      expect(alice.isClosed()).toBe(true);
+      await expect(bob.locator(".cell.rem")).toHaveCount(0, { timeout: 20_000 });
+    });
   });
 
   // Block SH1, after LK1 (PROGRESS.md, « Cap à long terme »).
