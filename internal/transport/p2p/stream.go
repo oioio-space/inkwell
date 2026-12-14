@@ -941,8 +941,6 @@ func connLabel(c network.Conn) string {
 // the opening and ACK budget, a capacity or membership refusal, any other refusal by the peer, or a lost connection.
 func abandonClass(ctx context.Context, err error) string {
 	switch {
-	case ctx.Err() != nil:
-		return "timeout"
 	case isBusy(err):
 		return "capacity"
 	case isNotMember(err):
@@ -950,6 +948,9 @@ func abandonClass(ctx context.Context, err error) string {
 	}
 	if se, ok := errors.AsType[*network.StreamError](err); ok && se.Remote {
 		return "refusal"
+	}
+	if ctx.Err() != nil {
+		return "timeout"
 	}
 	return "connection lost"
 }

@@ -95,8 +95,9 @@ Two rounds, method v2 rule 3: the specification, model and gate are frozen as re
 
 ## Code review (after the smoke) — blind Opus (2026-12-14)
 
-ACCEPT, five minor findings. A Gemini code review was attempted at the same time; `gemini-3.6-flash` answered 503
-("high demand"), and its result goes below once it arrives.
+ACCEPT, five minor findings. A Gemini code review was attempted at the same time, but `gemini-3.6-flash` answered 503
+("high demand") on six tries spread over 20 minutes. The review by another family was therefore done by DeepSeek
+(`opencode/deepseek-v4.1-flash-free`, through `scripts/opencode-free.sh`), on the same bundle (below).
 
 | # | Finding | Decision | Done |
 |---|---|---|---|
@@ -107,3 +108,33 @@ ACCEPT, five minor findings. A Gemini code review was attempted at the same time
 | 5 | G2 (a fixed 1 s) does not cover a missing 30 s cap | accepted in the test, not in the frozen gate | `TestMovePaced` now also asserts that no gap between attempts, or after the last one, exceeds 37.5 s (30 s · 1.25). Checked by hand: a mutant without the cap (`time.Second << min(k-1, 5)`, up to 32 s) fails it on 3 of 20 seeds, and one with no bound (`<< min(k-1, 10)`) fails its count on every seed. The frozen gate keeps G1 to G4 and is not edited. |
 
 After these fixes: `go vet` and `golangci-lint` clean, `go-named` passes (55 s), G1 to G4 are killed (13 s).
+
+## Code review (after the smoke) — DeepSeek `deepseek-v4.1-flash-free` (2026-12-14), verdict and findings verbatim
+
+## Strongest objection
+The gate only mutates the `onConn` reset (G3). Three of the four reset sites H-21 names ("devient directe ou change de flux", "pair oublié") — `openOut`, `swapOut`, `settleLocked` — could be deleted or broken and the entire Go gate would stay green. This is a coverage gap, not a live defect; acceptable to merge only if a mutant or unit assertion is added promptly.
+
+## Verdict
+ACCEPT
+
+1. minor — `moveOut` (stream.go): a `swapOut` returning false is logged with `reason="swap"`, not one of H-21's five classes (`délai, refus, capacité, adhésion, connexion perdue`). Fix: map that branch to `"connection lost"` or classify it explicitly.
+2. minor — `abandonClass` (stream.go): `ctx.Err()` is checked first, so a capacity/membership refusal that exhausted the open budget logs `timeout`. Fix: test `isBusy`/`isNotMember` before `ctx.Err()`.
+3. minor — reset sites `openOut:181`, `swapOut:908`, `settleLocked:484` and the "change de flux" reset carry no test and no gate mutant. Fix: add a unit assertion per site, or extend the gate with a mutant removing each `resetMoveLocked` call.
+4. minor — `TestMoveRetriesUntilDirect`: no assertion that ≥4 direct attempts ran after the direct connection. Fix: `if n := len(la.since(direct)); n < 4 { t.Fatalf(...) }`.
+5. minor — `TestMoveResetOnNewDirect`: a `t.Fatalf` before `timer.Stop()` leaves a 1-hour `AfterFunc` running on failure. Fix: `t.Cleanup(timer.Stop)`.
+
+The full review, one section per check (retry and reset sites, locking, races, timer and goroutine leaks, guards, logs,
+tests, style), found nothing wrong in those sections. It is kept with this block's archived logs.
+
+## Code review — DeepSeek triage
+
+| # | Finding | Decision | Done |
+|---|---|---|---|
+| 1 | `reason = "swap"` is not one of H-21's classes | set aside | `swapOut` returns false when the session has already changed stream or the peer is gone. The move was not abandoned on the network; the session moved on. The log names that case exactly. |
+| 2 | `abandonClass` checks `ctx.Err()` first, so a refusal that ended the budget logs `timeout` | accepted | The peer's refusal codes (capacity, membership, other) are read first, and `timeout` only after them. |
+| 3 | The resets in `openOut`, `swapOut` and `settleLocked` have no test and no mutant | accepted for `settleLocked`, set aside for the two others | New `TestMoveResetOnForget` (internal test of `settleLocked`). Checked by hand: removing that reset fails it. Without the reset in `openOut` or `swapOut`, k stays high until the next direct connection arrives (reset in `onConn`, G3). The retries go on, at most 37.5 s apart under the cap, so pacing slows but the session still reaches the direct connection (`EventuallyDirect` holds in the model, which resets on the stream change). The frozen gate's mutants are not edited. |
+| 4 | `TestMoveRetriesUntilDirect` does not check that at least four moves ran | accepted | It now asserts at least four direct moves on `a`, counted from its first one: `a`'s first move can start as soon as its own direct connection arrives, before both sides hold one. |
+| 5 | A failing `TestMoveResetOnNewDirect` would leave a one-hour timer running | accepted | `t.Cleanup` stops it. |
+
+After these changes: `go vet` and `golangci-lint` clean, every `TestMove*` test passes with `-race`. The gate runs again on
+this candidate.

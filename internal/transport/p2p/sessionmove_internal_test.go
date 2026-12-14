@@ -31,23 +31,22 @@ func TestMoveResetOnNewDirect(t *testing.T) {
 		{"circuit", "/ip4/1.2.0.1/udp/8000/quic-v1/p2p/12D3KooWPjceQrSwdWXPyLLeABRXmuqt69Rg3sBYbU1Nft9HyQ6X/p2p-circuit", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ps := &peerState{id: p, moveFails: 5, moveTimer: time.AfterFunc(time.Hour, func() {})}
+			timer := time.AfterFunc(time.Hour, func() {})
+			t.Cleanup(func() { timer.Stop() })
+			ps := &peerState{id: p, moveFails: 5, moveTimer: timer}
 			n := &Node{
 				ctx: t.Context(), proofs: newProofSet(), chg: make(chan struct{}), log: discard,
 				h: lifecycleHost{nw: &lifecycleNetwork{}}, peers: map[peer.ID]*peerState{p: ps},
 			}
 			n.onConn(peerConn{&lifecycleConn{addr: ma.StringCast(tc.addr)}, p})
 			n.mu.Lock()
-			fails, timer := ps.moveFails, ps.moveTimer
+			fails, armed := ps.moveFails, ps.moveTimer
 			n.mu.Unlock()
-			if tc.reset && (fails != 0 || timer != nil) {
-				t.Fatalf("H-21: after a new direct connection moveFails=%d timer=%v, want 0 and none", fails, timer != nil)
+			if tc.reset && (fails != 0 || armed != nil) {
+				t.Fatalf("H-21: after a new direct connection moveFails=%d timer=%v, want 0 and none", fails, armed != nil)
 			}
 			if !tc.reset && fails != 5 {
 				t.Fatalf("H-21: a new circuit changed moveFails to %d, want 5", fails)
-			}
-			if timer != nil {
-				timer.Stop()
 			}
 		})
 	}
@@ -94,5 +93,25 @@ func TestMoveRetryAfterAbandon(t *testing.T) {
 				t.Fatalf("H-21: moveFails=%d timer=%v, want nothing armed", fails, timer != nil)
 			}
 		})
+	}
+}
+
+// H-21 (NI5): a forgotten peer arms nothing more: settleLocked, which forgets a peer with no stream and no connection,
+// resets its schedule and stops its timer.
+func TestMoveResetOnForget(t *testing.T) {
+	const p = peer.ID("peer")
+	timer := time.AfterFunc(time.Hour, func() {})
+	t.Cleanup(func() { timer.Stop() })
+	ps := &peerState{id: p, moveFails: 4, moveTimer: timer}
+	n := &Node{ctx: t.Context(), log: discard, chg: make(chan struct{}), peers: map[peer.ID]*peerState{p: ps}}
+	n.mu.Lock()
+	n.settleLocked(ps)
+	fails, armed, kept := ps.moveFails, ps.moveTimer, n.peers[p]
+	n.mu.Unlock()
+	if kept != nil {
+		t.Fatal("precondition: settleLocked kept the peer")
+	}
+	if fails != 0 || armed != nil {
+		t.Fatalf("H-21: a forgotten peer kept moveFails=%d timer=%v, want 0 and none", fails, armed != nil)
 	}
 }

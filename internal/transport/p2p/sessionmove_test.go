@@ -131,6 +131,9 @@ func TestMoveRetriesUntilDirect(t *testing.T) {
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
+		if moves := len(la.since(time.Time{})); moves < 4 {
+			t.Fatalf("H-21: %d direct moves on a, want at least 4 (three abandoned, then the one kept)", moves)
+		}
 		time.Sleep(2 * time.Second) // the frames in flight land
 		if k := ea.kinds(); len(k) > 0 {
 			t.Errorf("H-21: a saw %v during the moves, want no event", k)
