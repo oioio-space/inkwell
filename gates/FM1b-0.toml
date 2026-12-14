@@ -1,0 +1,124 @@
+# Frozen acceptance for block FM1b-0 « the G blob node and the arrival of binary files, specified and modelled »
+# (spec §4.10.2 rules BN-1 to BN-10, FD-1 condition 6). Complete tier: an automatic write by the application on several
+# devices (docs/engineering-principles.md § 0). Plan: docs/plans/2026-12-14-fm1b-blobs-on-join.md. Model:
+# docs/protocol/tla/BlobArrival.tla (README « BlobArrival »).
+#
+# This block writes the specification and the model only; FM1b-1 (publication) and FM1b-2 (arrival) implement them,
+# each with its own gate. The vectors stay a draft (docs/plans/drafts/fm1b/blobnode.json) until FM1b-1 writes the Go and
+# TS decoders that run them (rule of the « freeze keeps main green » practice: vectors come back at the port).
+#
+# Red today, for the right reasons: no §4.10.2 and no BN rules in the spec, no BlobArrival model, no mutants, no draft
+# vectors, no CHANGES entry.
+#
+# Measured (2026-12-14, this worktree, after the review and /simplify): the BlobArrival runs without the verdict cache
+# take 43 s with 2 workers (three sound configurations, 300 204 / 50 344 / 608 500 distinct states, exhaustive with
+# liveness; 16 mutants, 5 witnesses); the full `mise run formal` 77 s;
+# lint 11 s; pregate 40 s.
+# Caps (rule G-1): lint 90 + pregate 90 + spec 20 + tla 240 + vectors 10 + protocol-tests 120 + simplify-report 5
+#   = 575 s = 9.6 min <= 15. protocol module tests: 43 s on main (NI5 header).
+raw_results = ["gates/FM1b-0/*", "docs/plans/2026-12-14-fm1b-blobs-on-join.md"]
+max_minutes = 15
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 90 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The rules and their pointers, whitespace-normalised so that a reflow is no failure.
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+norm = lambda s: re.sub(r"\s+", " ", s)
+spec = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+need = [
+ "#### 4.10.2 Nœud blob de G et arrivée des fichiers binaires (bloc FM1b,",
+ "**BN-1 Forme.**", "**BN-2 Identifiant.**", "**BN-3 Qui écrit, et comment.**", "**BN-4 Décodage strict.**",
+ "**BN-5 Deux remplacements concurrents (ED-14).**", "**BN-6 Publication d'un blob trouvé (FD-1, condition 6 ; FM1b-1).**",
+ "**BN-7 Détenteurs (FM1b-2).**", "**BN-8 Arrivée : machine à états, par nœud et par version de `content`",
+ "**BN-9 Taille forgée : une faute du nœud.**", "**BN-10 Copie visible.**",
+ "blob (BN-6, §4.10.2 ; **FM1b-1**)",
+]
+bad = [f"spec lacks {s!r}" for s in need if norm(s) not in spec]
+if "(les blobs sont FM1b)" in spec:
+    bad.append("FD-1 condition 6 still defers blobs to FM1b")
+changes = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+if "# Bloc FM1b :" not in changes:
+    bad.append("CHANGES.md lacks the FM1b entry")
+if "## BlobArrival" not in pathlib.Path("docs/protocol/tla/README.md").read_text():
+    bad.append("tla README has no BlobArrival section")
+sys.exit(f"FM1b-0 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The BlobArrival model without the verdict cache: the three sound configurations pass (exhaustive, liveness checked),
+# each mutant fails on its own property, each witness reaches its case. Exactly these 24 verdict lines.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/FM1b-0
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^BlobArrival' INKWELL_TLA_WORKERS=4 timeout -k 10 240 ./scripts/heavy.sh ./scripts/tla-check.sh 2>&1 | tee gates/FM1b-0/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, sys
+log = [l for l in pathlib.Path("gates/FM1b-0/tla.log").read_text().splitlines() if l.startswith(("✓", "✗"))]
+ok = "no error (exhaustive, liveness checked)"
+want = [f"✓ {m}: {ok}" for m in ("BlobArrival", "BlobArrivalByz", "BlobArrivalByzHolder")]
+want += [f"✓ BlobArrival{m}: violation detected ({p})" for m, p in [
+    ("AnyFirst", "AuthorFirst"), ("KeepBad", "OnlyVerifiedKept"), ("SizeUnchecked", "ForgedSizeIsFault"),
+    ("StoredSizeUnchecked", "ForgedSizeIsFault"), ("BlameHolder", "ForgedSizeIsFault"),
+    ("TrustClaim", "NoFalseSizeFault"), ("RestartOnLeave", "ResumesFromOtherHolder"),
+    ("WaitForHolder", "HolderYields"), ("NoRetry", "HolderYields"), ("WriteEarly", "VisibleOnlyVerified"),
+    ("RewriteSame", "WrittenOncePerPath"), ("OverwriteOutside", "NeverOverOutsideEdit"),
+    ("ReplaceHers", "NeverOverOutsideEdit"), ("NoRecheck", "NeverOverOutsideEdit"),
+    ("PlainRename", "OutsideEditNeverLost"), ("HeldLatches", "HolderYields"),
+    ("WitnessWindowKept", "NoWindowKept"), ("WitnessVisible", "NoVisible"), ("WitnessHeld", "NoHeld"),
+    ("WitnessResume", "NoResume"), ("WitnessSizeFault", "NoSizeFault")]]
+if sorted(log) != sorted(want):
+    sys.exit(f"FM1b-0 tla: verdicts {sorted(set(log) ^ set(want))} differ from the 24 expected")
+print("FM1b-0 tla: 3 sound, 16 mutants caught, 5 witnesses")
+PY'''
+
+[[criteria]]
+# The draft vectors: well-formed, at least one valid and one malformed case per decoder, each with its rule cited; the
+# forged sizes decode and are a fault of the node (BN-4, BN-9).
+id = "vectors"
+command = '''timeout -k 5 10 python3 -I - <<'PY'
+import json, pathlib, re, sys
+d = json.loads(pathlib.Path("docs/plans/drafts/fm1b/blobnode.json").read_text())
+vs = d.get("vectors", [])
+bad = []
+ids = [v.get("id") for v in vs]
+if len(ids) != len(set(ids)):
+    bad.append("duplicate vector ids")
+by = {}
+for v in vs:
+    for k in ("id", "decoder", "description", "context", "expect", "verdict"):
+        if k not in v:
+            bad.append(f"{v.get('id')}: no {k}")
+    if not re.search(r"\bBN-\d+\b", v.get("description", "")):
+        bad.append(f"{v.get('id')}: cites no BN rule")
+    by.setdefault(v.get("decoder"), []).append(v)
+for dec in ("blob_content", "blob_node_id"):
+    if not by.get(dec):
+        bad.append(f"no {dec} vectors")
+for dec in ("blob_content", "blob_node_id"):
+    if {v.get("verdict") for v in by.get(dec, [])} != {"accept", "reject"}:
+        bad.append(f"{dec} needs both valid and malformed cases")
+# A forged size decodes, and is a fault of the node (BN-4, BN-9), never a decoding reject.
+forged = [v for v in by.get("blob_content", []) if v.get("verdict") == "accept" and (v.get("expect") or {}).get("fault") == "node"]
+if len(forged) < 2:
+    bad.append(f"want >= 2 blob_content forged-size cases accepted with fault « node », got {len(forged)}")
+print(f"FM1b-0 vectors: {len(vs)} cases, decoders {sorted(by)}")
+sys.exit(f"FM1b-0 vectors: {bad[:8]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The spec changed: the protocol module's own tests, TestLimitsMatchSpecification among them (rule G-2).
+id = "protocol-tests"
+command = '''cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test ./... -count=1'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''test -s gates/FM1b-0/SIMPLIFY.md && grep -q "^## Applied" gates/FM1b-0/SIMPLIFY.md && grep -q "^## Set aside" gates/FM1b-0/SIMPLIFY.md'''
