@@ -476,6 +476,9 @@ func SetLocalReady(o *Options, f func() bool) { o.localReady = f }
 // SetFailUpgrade makes a move of the session to a direct connection fail at once while f is true.
 func SetFailUpgrade(o *Options, f func() bool) { o.failUpgrade = f }
 
+// SetFailCircuitMove makes each move of the session onto the circuit H-15 keeps fail at once while f returns true.
+func SetFailCircuitMove(o *Options, f func() bool) { o.failCircuitMove = f }
+
 // RealPunch calls the host's own hole-punch service, as the upgrader does without SetPuncher.
 func (n *Node) RealPunch(ctx context.Context, to transport.PeerID) error {
 	p, ok := parseID(to)

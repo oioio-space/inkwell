@@ -23,6 +23,9 @@ func withLinkStepLog(ctx context.Context, o *p2p.Options) {
 	// libp2p numbers connections from 1 in each process: the process id keeps a connection of a
 	// restarted process apart from its predecessor's in one log, so the replay never mixes them.
 	proc := strconv.Itoa(os.Getpid()) + "/"
+	if o.Log == nil { // the node's own lines (abandoned moves among them) in the netsim logs
+		o.Log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
 	o.OnLinkStep = func(s p2p.LinkStep) {
 		if s.Conn != "" {
 			s.Conn = proc + s.Conn

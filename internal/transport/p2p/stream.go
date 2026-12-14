@@ -178,6 +178,8 @@ func (n *Node) openOut(ps *peerState, preferCircuit bool, named network.Conn, ge
 	}
 	ps.opening = false
 	ps.out = s
+	n.resetMoveLocked(ps) // H-21: a session on a new stream
+
 	if ps.resyncOwed { // a resync was asked while no stream was open (rule OB-5)
 		ps.resyncOwed = false
 		n.announceDownLocked(ps, true)
@@ -479,6 +481,7 @@ func (n *Node) settleLocked(ps *peerState) {
 	if ps.out != nil || ps.opening || ps.connected {
 		return
 	}
+	n.resetMoveLocked(ps) // nothing left to move
 	if n.peers[ps.id] == ps {
 		delete(n.peers, ps.id)
 		n.forgetPaceLocked(ps.id) // nothing left to resync
@@ -661,6 +664,9 @@ func (n *Node) onConn(c network.Conn) {
 	ps := n.peers[p]
 	if ps != nil {
 		n.rearmLocked(ps, c)
+		if !isCircuit(c.RemoteMultiaddr()) {
+			n.resetMoveLocked(ps) // H-21: a new direct connection starts the schedule over
+		}
 	}
 	n.mu.Unlock()
 	if ps != nil && !isCircuit(c.RemoteMultiaddr()) {
@@ -704,29 +710,78 @@ func (n *Node) maybeUpgrade(ps *peerState) {
 // a direct connection if c is nil. The move shares PU1's opening and ACK
 // budget. On failure the old session keeps its stream (P-6, P-8).
 func (n *Node) moveOut(ps *peerState, old network.Stream, c network.Conn) {
-	var moved bool
+	var (
+		moved  bool
+		reason string       // the abandon's class, logged (H-21)
+		on     network.Conn // the connection the attempt used, if any
+	)
+	direct := c == nil
+	start := time.Now()
 	defer func() {
 		if !moved {
+			n.log.Info("p2p: move abandoned", "peer", ps.id, "direct", direct, "after",
+				time.Since(start).Round(time.Millisecond), "reason", reason, "conn", connLabel(on))
 			n.mu.Lock()
 			ps.upgrading = false
+			n.retryMoveLocked(ps)
 			n.mu.Unlock()
 		}
 	}()
 	ctx, cancel := context.WithTimeout(n.ctx, openTimeout)
 	defer cancel()
-	direct := c == nil
 	var route func() network.Conn
 	if !direct {
 		route = func() network.Conn { return c } // H-15 names the circuit to retain
 	}
-	if direct && n.opts.failUpgrade != nil && n.opts.failUpgrade() {
+	if (direct && n.opts.failUpgrade != nil && n.opts.failUpgrade()) ||
+		(!direct && n.opts.failCircuitMove != nil && n.opts.failCircuitMove()) {
+		reason = "injected"
 		return
 	}
-	s, _, err := n.openAcked(ctx, ps.id, ProtocolSync, syncack.RoleMove, direct, route)
+	s, conn, err := n.openAcked(ctx, ps.id, ProtocolSync, syncack.RoleMove, direct, route)
+	on = conn
 	if err != nil {
+		reason = abandonClass(ctx, err) + ": " + err.Error()
 		return
 	}
 	moved = n.swapOut(ps, old, s)
+	reason = "swap"
+}
+
+// moveRetryCap bounds the wait before the session tries again to leave a circuit (spec §8.6, rule H-21).
+const moveRetryCap = 30 * time.Second
+
+// retryMoveLocked arms the next move of ps's session after an abandoned one (rule H-21): the k-th abandon since the
+// schedule last started over waits 1 s · 2^(k-1), at most moveRetryCap, spread by a quarter either way. The timer only
+// calls maybeUpgrade, so nothing starts unless the session is still on a circuit while a direct connection is open,
+// and never a second move at once. Before H-21 a move was tried only at one-shot events: one abandon left the session
+// on its circuit until the circuit died (block NI5).
+func (n *Node) retryMoveLocked(ps *peerState) {
+	if n.closed || !ps.connected {
+		return // closed, or the peer is gone: nothing left to move
+	}
+	ps.moveFails++
+	wait := jitter(min(time.Second<<min(ps.moveFails-1, 5), moveRetryCap))
+	if ps.moveTimer != nil {
+		ps.moveTimer.Stop()
+	}
+	ps.moveTimer = time.AfterFunc(wait, func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		if !n.closed { // Close waits for the attempt (n.wg)
+			n.wg.Go(func() { n.maybeUpgrade(ps) })
+		}
+	})
+}
+
+// resetMoveLocked starts the schedule of rule H-21 over: a new direct connection, the session on a new stream, or the
+// peer forgotten.
+func (n *Node) resetMoveLocked(ps *peerState) {
+	ps.moveFails = 0
+	if ps.moveTimer != nil {
+		ps.moveTimer.Stop()
+		ps.moveTimer = nil
+	}
 }
 
 // openProven opens a stream of the /inkwell/* protocol proto to p once the link proof of its connection verified
@@ -850,6 +905,7 @@ func (n *Node) swapOut(ps *peerState, old, s network.Stream) bool {
 		return false
 	}
 	ps.out = s
+	n.resetMoveLocked(ps) // H-21: a session on a new stream
 	ps.retire(old)
 	// The watcher can finish retirement as soon as the write side closes.
 	ps.upgrading = false
@@ -867,4 +923,33 @@ func (n *Node) swapOut(ps *peerState, old, s network.Stream) bool {
 	_ = old.SetWriteDeadline(time.Now().Add(writeTimeout))
 	_ = old.CloseWrite()
 	return true
+}
+
+// connLabel names a connection in a diagnostic line: its kind and remote address, or "none".
+func connLabel(c network.Conn) string {
+	if c == nil {
+		return "none"
+	}
+	kind := "direct"
+	if isCircuit(c.RemoteMultiaddr()) {
+		kind = "circuit"
+	}
+	return kind + " " + c.ID()
+}
+
+// abandonClass names the class of an abandoned move's error, as rule H-21 logs it (spec §8.6, §8.7.4): a timeout of
+// the opening and ACK budget, a capacity or membership refusal, any other refusal by the peer, or a lost connection.
+func abandonClass(ctx context.Context, err error) string {
+	switch {
+	case ctx.Err() != nil:
+		return "timeout"
+	case isBusy(err):
+		return "capacity"
+	case isNotMember(err):
+		return "membership"
+	}
+	if se, ok := errors.AsType[*network.StreamError](err); ok && se.Remote {
+		return "refusal"
+	}
+	return "connection lost"
 }

@@ -222,13 +222,15 @@ type Options struct {
 	// upgrade; directDial, if not nil, replaces its direct dial; localReady,
 	// if not nil, replaces the check of our /libp2p/dcutr handler;
 	// failUpgrade, if not nil and true, makes a move of the session to a
-	// direct connection fail at once; onCall is told of each call the
+	// direct connection fail at once, and failCircuitMove one to the circuit
+	// H-15 keeps; onCall is told of each call the
 	// upgrader starts. Tests use them (blocks HP1, P2PT1).
-	punch       func(context.Context, peer.ID) error
-	directDial  func(context.Context, peer.ID) error
-	onCall      func(peer.ID, directup.Action)
-	localReady  func() bool
-	failUpgrade func() bool
+	punch           func(context.Context, peer.ID) error
+	directDial      func(context.Context, peer.ID) error
+	onCall          func(peer.ID, directup.Action)
+	localReady      func() bool
+	failUpgrade     func() bool
+	failCircuitMove func() bool
 	// onRound, if not nil, is told of the connection each DCUtR round the node initiates opens on (rule
 	// H-20), and onProof of each liveness proof of rule P-15 that ends, with whether the peer answered.
 	// Tests use them (block HP1c).
@@ -337,6 +339,10 @@ type peerState struct {
 	// upgrading: a goroutine is moving the outbound stream to a direct
 	// connection (or off a duplicate circuit, rule H-15).
 	upgrading bool
+	// moveFails counts the moves abandoned since the schedule of rule H-21 last started over, and
+	// moveTimer brings the next one (spec §8.6, H-21).
+	moveFails int
+	moveTimer *time.Timer
 	// retiring holds the outbound streams that were replaced and are being drained: the one a move
 	// replaced (the next move waits for its reset or the end of the sync ordering window, P-9, so
 	// the peer holds at most two of our sync streams) and those a resync closed. A stream in it is
@@ -1304,6 +1310,9 @@ func (n *Node) Close() error {
 		}
 		for id := range n.paced {
 			n.forgetPaceLocked(id)
+		}
+		for _, ps := range n.peers {
+			n.resetMoveLocked(ps) // no move after Close (H-21)
 		}
 		n.queue = nil
 		if n.bulk != nil {

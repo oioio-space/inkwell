@@ -92,3 +92,18 @@ ACCEPT, no finding. Its strongest objection is one retry timer per peer, and it 
 is stopped before it is replaced and cleared at every reset. Two slips in its text change nothing. `resolveDuplicate`
 is not at `upgrade.go:88`, and it counts eight named tests where there are seven (it adds the three H-13/H-15 tests).
 Two rounds, method v2 rule 3: the specification, model and gate are frozen as reviewed.
+
+## Code review (after the smoke) — blind Opus (2026-12-14)
+
+ACCEPT, five minor findings. A Gemini code review was attempted at the same time; `gemini-3.6-flash` answered 503
+("high demand"), and its result goes below once it arrives.
+
+| # | Finding | Decision | Done |
+|---|---|---|---|
+| 1 | The abandon log does not give the spec's class: a local timeout or a lost connection is printed as a refusal | accepted | `abandonClass` maps the error to `timeout`, `capacity`, `membership`, `refusal` or `connection lost` (spec §8.6, §8.7.4), followed by the error text, and reuses `isBusy` and `isNotMember`. |
+| 2 | `connLabel` logs the peer's IP address at Info | accepted | It logs the connection kind and the connection ID (`c.ID()`), as the link steps name connections. |
+| 3 | The timer callback runs outside `n.wg`, so `Close` does not wait for it | accepted | Under `n.mu`, when the node is not closed, the callback starts the attempt with `n.wg.Go`. `Close` sets `closed` under the same lock before `wg.Wait`. |
+| 4 | The `n.peers[ps.id] != ps` clause of `retryMoveLocked` is never tested and cannot be reached | accepted | Removed. `settleLocked` forgets a peer only when it is not connected and resets its schedule first, and the `connected` check, covered by the `forgotten` case, already returns. |
+| 5 | G2 (a fixed 1 s) does not cover a missing 30 s cap | accepted in the test, not in the frozen gate | `TestMovePaced` now also asserts that no gap between attempts, or after the last one, exceeds 37.5 s (30 s · 1.25). Checked by hand: a mutant without the cap (`time.Second << min(k-1, 5)`, up to 32 s) fails it on 3 of 20 seeds, and one with no bound (`<< min(k-1, 10)`) fails its count on every seed. The frozen gate keeps G1 to G4 and is not edited. |
+
+After these fixes: `go vet` and `golangci-lint` clean, `go-named` passes (55 s), G1 to G4 are killed (13 s).
