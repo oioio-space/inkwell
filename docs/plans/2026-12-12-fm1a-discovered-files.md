@@ -535,7 +535,7 @@ design spec §4.42). Reasons and alternatives: `docs/autonomous-decisions.md`, r
   https://lists.linaro.org/archives/list/linux-stable-mirror@lists.linaro.org/message/3OHWVTFFJDT2JEXSJVT4LCYQNF4J7HZ7
 - fsnotify v1.10.1 `ErrEventOverflow` (`fsnotify.go:262-270`, module cache).
 
-**Follow-up E2E4b (2026-12-14).** With a first join now receiving `sheet.csv`, the SHEET-MU group shares one pair per
+**E2E4b (2026-12-14) [E2E4b].** With a first join now receiving `sheet.csv`, the SHEET-MU group shares one pair per
 worker and SHEET-MU-02 is split into one scenario per test (02a to 02g), with no timeout raised. The 15 s convergence
 poll moves unchanged into a shared helper. Decision and proof: `docs/plans/2026-12-12-e2e4-shard-margin.md`, section
 « E2E4b », and `gates/E2E4b.toml`.
