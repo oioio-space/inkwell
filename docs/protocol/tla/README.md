@@ -3021,3 +3021,61 @@ fixed:
    device wrote the node; `UserFileKept` now excuses only nodes its `G` held (`FileDocsReleaseUnwritten`).
 
 Ninety-four runs (`INKWELL_TLA_ONLY='^FileDocs'`): 20 sound, 1 safety, 47 mutants, 26 witnesses (FM1a: 11 sound, 28 mutants, 13 witnesses), 12 min 16 s here without the cache inside `timeout 900 mise run formal` (2026-12-12, review round 2, through `heavy.sh`, default 2 workers; every other model's verdict reused; TLA shard 2/6), `FileDocsHomonymThree` alone 5 min 38 s (15 235 217 states, 3 015 185 distinct, depth 42: « Prendre la leur » now waits for the claim to settle). The configuration and mutant rows above are from that run.
+
+## SessionMove (block NI5, spec §8.6 rule H-21, §8.7.4-§8.7.5: a relayed session moves to an open direct connection, however many moves are abandoned)
+
+Rule and cause: `docs/plans/2026-12-14-ni5-session-move-liveness.md` §2 and §4. `SessionMove.tla` models one side of
+one peer pair, with the direct connections (`nd`), two circuits named by their H-15 role (`cK` kept, `cD` duplicate)
+and where the session's stream runs (`sess`: `keep`, `dup`, `direct`, `none`) kept apart, which `DirectUpgrade.tla`
+merges. The environment opens and closes direct connections, kills circuits and opens new ones, picks where an
+opening lands (P-17), and makes each move (« passage au direct ») succeed or fail:
+every abandon class of §8.7.4 (refusal, capacity, membership, 15 s without an ACK, lost connection) is one failure.
+With `FailFinite`, only `MaxFails` moves that could succeed fail; without it any number do. Time is a set of
+countdown timers (Lamport, [« Real Time is Really Simple »](https://lamport.azurewebsites.net/pubs/charme2005.pdf);
+TLA+ FAQ, [modeling time](https://docs.tlapl.us/_export/raw/learning:faq:modeling_time)): `due` is the move timer
+(Tick waits while a move is due, so an immediate trigger takes no time), `age` the time of the move in flight (Tick
+waits at `Budget`, the open and ACK budget). Scale: `Base` = 1 s, `CapT` = 30 s cap, `Budget` = 15 s. Two kinds of
+move share the one in-flight slot: a direct move (`maybeUpgrade`) and the H-15 move off the duplicate onto the kept
+circuit (`resolveDuplicate`), which starts only while no direct connection is open; a direct connection arriving
+while either is in flight, or while the old stream of a successful move is retired, cannot start its own move (its
+trigger is dropped). Triggers of a direct move, all through one entry point with the same guards: a new direct
+connection, the end of an opening, the end of a retirement, and the retry timer. The k-th abandon since a reset,
+of either kind, arms `Base · 2^(k-1)`, capped, ± 25 % (integer bounds `ceil(0.75 B)..floor(1.25 B)`).
+Safety properties are invariants over a ghost set `viol` that records, on each step, an observation that failed (a
+history variable never read by the rules), so every one is a state invariant TLC names.
+
+Not covered: the other side (its moves are the environment's successes and failures; its own H-15 move and the
+closing of the duplicate are DirectUpgrade's), how long a retirement takes (Tick waits for its end, so
+`ResetOnNewDirect`'s bound assumes the old stream closes at once), H-15's 1 s recheck (weakly fair, untimed), which
+direct connection a move uses when several are open, DCUtR (DirectUpgrade), the logged abandon class (Go tests).
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `OneMove` (S1) | H-21 « au plus un passage en cours par pair » | never two moves in flight, direct or H-15 |
+| `MoveSilent` (S2) | §8.7.4, §8.7.5 « session inchangée, aucun événement » | a move, abandoned or not, changes no announcement (no PeerDown, no PeerUp) |
+| `Paced` (S3) | H-21 backoff | a direct attempt with no reset since the last abandon (of either kind) starts at least `ceil(0.75 · Base · 2^(k-1))` (capped) after it |
+| `NoMoveWithoutDirect` (S4) | H-21 « jusqu'à ce que … aucune connexion directe à ce pair ne reste ouverte » | an attempt starts only with the session on a circuit and a direct connection open |
+| `ResetOnNewDirect` | H-21 reset of k | after a new direct connection with the session on a circuit, an attempt starts within `Budget + floor(1.25 · Base)` (the move in flight, direct or H-15, ends, then the first backoff or the end of the retirement), unless the session leaves the circuits or no direct connection is left |
+| `EventuallyDirect` (L1; weak fairness on Tick, starting or dropping a due move, a move's end, an opening's end) | H-21 | under `FailFinite`, `<>[](nd > 0) => <>[](sess = "direct")`: the circuits may live or die |
+
+| Configuration | Result |
+|---|---|
+| `SessionMove.cfg`: `FailFinite`, MaxFails 3, InitDirect {0, 1}, InitDup {FALSE, TRUE}, MaxDirect 2, MaxArrivals 2, MaxCloses 2, MaxCircDeaths 1, MaxCircOpens 1, Base 4, CapT 16, Budget 2 | **exhaustive, no error**: 2 003 854 states, 343 950 distinct, liveness included, 9 s |
+| `SessionMoveAnyFail.cfg`: the same without `FailFinite` (moves fail without end), invariants only | **exhaustive, no error**: 956 148 states, 144 986 distinct, 1 s |
+
+Mutants (`mutants/SessionMoveMutants.tla`, constants of `SessionMove.cfg`, each config overrides one rule of the sound
+model, anchor = the override line in the config; the sound module is never edited):
+
+| Mutant | Anchor (config line) | Broken rule | Caught by |
+|---|---|---|---|
+| `SessionMoveOneShot` | `RearmOnAbandon <- NoRearm` | no attempt after an abandoned move (the code before NI5) | `EventuallyDirect` |
+| `SessionMoveNoBackoff` | `RetryDelays <- AtOnce` | an abandoned move is retried at once | `Paced` |
+| `SessionMoveNoReset` | `ArrivalReset <- KeepM` | a new direct connection does not reset k (it arrives while a move is in flight; the next wait is the capped one) | `ResetOnNewDirect` |
+| `SessionMoveTwoMoves` | `OneInFlight <- AnyInFlight` | no in-flight guard | `OneMove` |
+| `SessionMoveMoveEvent` | `AbandonEmitsDown <- EmitDown` | an abandon emits PeerDown | `MoveSilent` |
+| `SessionMoveRetryWithoutDirect` | `TimerRecheck <- NoRecheck` | the retry timer fires after the direct connection closed and still opens | `NoMoveWithoutDirect` |
+| `SessionMoveCircuitNoRetry` | `RearmOnCircuitAbandon <- NoCircuitRearm` | an abandoned H-15 move arms no timer: a direct connection that arrived during it is never used (TLC's trace: arrival during the H-15 move, then its abandon) | `EventuallyDirect` |
+| `SessionMoveNoRetireTrigger` | `RetireKick <- NoRetireKick` | the end of a retirement triggers no direct move: a trigger dropped during the retirement is lost, and the stream change before it stopped the timer, so the timer does not mask it (TLC's trace: the session's direct connection closes during the retirement after a direct move, the session reopens on a circuit) | `EventuallyDirect` |
+
+Ten runs (`INKWELL_TLA_ONLY='^SessionMove' ./scripts/tla-check.sh`): 1 sound, 1 safety, 8 mutants, 29 s in all
+(2026-12-14, through `heavy.sh`, 2 workers; TLA shard 6/6).

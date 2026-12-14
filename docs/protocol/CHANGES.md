@@ -964,3 +964,18 @@ chez l'autre personne (UX-1-1, UX-4-1) : ED1 ne publie un fichier qu'à sa premi
 
 Résolutions de l'intégratrice (2026-12-12) des points relevés à l'étape 1 : lignes FM1a de
 `docs/autonomous-decisions.md`. Reste ouvert (→ FM1a) : la valeur de `MaxWatchedDirs`, mesurée à l'étape de la porte.
+
+# Bloc NI5 : une session relayée rejoint la connexion directe ouverte, quel que soit le nombre de passages abandonnés (2026-12-14, proposé)
+
+Trouvé sur l'exécution rouge 49176054304 de `main` (scénario netsim 8, variante lecteur) : la connexion directe
+d'Alice et Carol existait, mais aucune des deux sessions n'y passait, pendant 140 s, jusqu'à la panne du relais. Plan :
+[2026-12-14-ni5-session-move-liveness.md](../plans/2026-12-14-ni5-session-move-liveness.md). **Aucun octet du fil ne
+change** : un passage reste l'ouverture d'un flux `/inkwell/sync/2.0.0` accusé ; seul son rythme change.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Avec deux circuits vers le pair, personne n'appelle DCUtR (H-3, H-15) et la résolution du doublon laisse le passage au direct à l'arrivée de la connexion directe, évènement unique : un passage abandonné ou écarté (un passage vers le circuit gardé en cours) laissait les deux sessions sur leurs circuits jusqu'à leur mort, puis un redémarrage (règle L) | H-21 : tant que la session passe par un circuit et qu'une connexion directe au pair est ouverte, le nœud retente le passage après chaque abandon (vers le direct ou vers le circuit gardé de H-15), 1 s · 2^(k−1) après le k-ième, plafond 30 s, ± 25 % ; remise à zéro à une nouvelle connexion directe ou un nouveau flux de session ; un passage à la fois ; aucun jeton DCUtR | §8.6 (H-21), §8.7.4, §8.7.5 |
+| Avec un seul circuit, le passage n'était retenté qu'après un appel DCUtR réussi (relance unique de H-13), donc aux dépens du budget d'appels (12 par heure) et de l'activité de l'application (H-17) | H-13 renvoie à H-21 après sa relance immédiate | §8.6 |
+| L'erreur d'un passage abandonné n'était consignée nulle part | le nœud consigne chaque passage abandonné avec sa classe | §8.6 (H-21) |
+| Un nœud fermé ou un pair oublié pouvait garder un essai armé ; un pair qui commet une violation à chaque passage obtenait un flux à chaque relance | H-21 : plus d'essai armé pour un nœud fermé ou un pair oublié ; le plafond de 30 s borne aussi un tel pair | §8.6 (H-21) |
+| Preuves | modèle `SessionMove` (deux configurations, huit mutants, dont le passage H-15 sans relance et la fin de retrait sans passage) ; tests Go `TestMoveRetriesUntilDirect`, `TestMovePaced`, `TestMoveRelayDiesAfterRetries` (20 graines de latence chacun), `TestMoveResetOnNewDirect`, `TestMoveRetryAfterAbandon` (tests internes), mutants G1 à G4 ; porte `gates/NI5.toml` | `tla/SessionMove.tla`, `tla/README.md` |

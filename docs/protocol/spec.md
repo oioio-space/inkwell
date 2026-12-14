@@ -2721,6 +2721,23 @@ attendrait tout ce temps, en tenant l'unique appel en cours vers le pair (H-4).
 **Connexion tardive (règle H-19).** Un nœud NE DOIT PAS garder une connexion directe qu'il a lui-même ouverte vers un pair si, au moment où elle s'enregistre, il ne tient aucun circuit vers ce pair, ne cherche pas à le joindre et n'a aucune connexion demandée en cours vers lui : il la ferme avant d'y accepter le moindre flux (le pair ne peut donc pas recevoir l'accusé nécessaire à `PeerUp`, §8.7.3–8.7.4) ; une connexion enregistrée
 pendant qu'un circuit était tenu est la montée de ce circuit et reste quand il se ferme.
 
+**Session sur la connexion directe (règle H-21, bloc NI5).** Tant que le flux de la session vers un pair passe par un
+circuit alors qu'une connexion directe à ce pair est ouverte, le nœud DOIT tenter d'y déplacer la session (passage au
+direct, §8.7.4) : à l'arrivée d'une connexion directe, à la fin d'une ouverture ou d'un retrait, et, après chaque
+passage abandonné (vers une connexion directe, ou vers le circuit gardé de H-15, pendant lequel une arrivée de
+connexion directe n'a pu lancer le sien), de nouveau : le k-ième passage abandonné depuis la dernière remise à zéro
+est suivi d'un essai après 1 s · 2^(k−1) (plafond 30 s, ± 25 %), jusqu'à ce que la session soit directe ou
+qu'aucune connexion directe à ce pair ne reste ouverte ; un pair oublié ou un nœud fermé n'arme plus d'essai. Il
+tient au plus un passage en cours par pair. Le compte k revient à zéro quand une nouvelle connexion directe arrive,
+que la session devient directe ou qu'elle change de flux. Un passage n'est pas un appel DCUtR (H-4 à H-11) : il ne
+prend aucun jeton. Le nœud consigne chaque passage abandonné avec sa classe (délai, refus, capacité, adhésion,
+connexion perdue). Raison : libp2p ne déplace aucun flux (spécification DCUtR : les flux durables sont à recréer) ;
+un passage perdu laissait la session sur le circuit jusqu'à sa mort (environ 30 s sans trafic, puis le redémarrage de
+la règle L), rien ne le relançant avec deux circuits (H-15) ni après l'unique relance de H-13 (bloc NI5, exécution
+49176054304). Coût borné : au pire un flux ouvert et réinitialisé toutes les 30 s par pair, sur une connexion déjà
+ouverte ; ce plafond borne aussi un pair qui commet une violation à chaque passage (refus, adhésion invalide) :
+passé les cinq premiers essais (1, 2, 4, 8 et 16 s), il n'obtient du nœud qu'un flux toutes les 30 s.
+
 **Rythme (règles H-4, H-6 à H-11, H-13, H-17).** Un nœud conforme :
 
 - NE DOIT PAS avoir plus d'un seul appel en cours vers un même pair ; un appel annulé compte jusqu'à son
@@ -2739,7 +2756,7 @@ pendant qu'un circuit était tenu est la montée de ce circuit et reste quand il
 - n'appelle sur échelle que si l'application est active (une saisie depuis moins de 5 min) ; les appels
   dus à un événement partent aussitôt ;
 - si un appel réussit sans que la session devienne directe en 15 s, tente une fois de la déplacer vers la
-  connexion directe (§8.7.4, P-6) et classe l'appel comme n'ayant rien envoyé.
+  connexion directe (§8.7.4, P-6), puis selon H-21, et classe l'appel comme n'ayant rien envoyé.
 
 La classe d'un appel se décide par ce qui a été observé, jamais par le texte d'une erreur : réussite (une
 connexion directe existe après l'appel), occupé, dépensé (au moins une ronde admise ou une numérotation
@@ -3003,7 +3020,7 @@ annoncé (règle L, perte d'écriture) attend aussi son accusé avant de porter 
 nouvel événement. Le passage du relais au direct (remplacement du flux relayé par un flux sur
 une connexion directe, sans événement) ne remplace le flux de la session par celui de la connexion
 directe qu'après l'accusé de ce dernier ; sans accusé, le nouveau flux est réinitialisé et la
-session reste où elle est, sans événement. Toute règle qui dit « la session a quitté le circuit »
+session reste où elle est, sans événement ; un passage abandonné est retenté selon H-21 (§8.6). Toute règle qui dit « la session a quitté le circuit »
 s'entend donc après ce remplacement.
 
 **8.7.5 Machines à états.**
@@ -3024,7 +3041,7 @@ s'entend donc après ce remplacement.
 
 | Ouvreur, flux d'un passage au direct | Entrée | Sortie, action |
 |---|---|---|
-| Ouverture, Attente | échec, refus, violation, 15 s | abandon : flux réinitialisé, session inchangée, aucun événement |
+| Ouverture, Attente | échec, refus, violation, 15 s | abandon : flux réinitialisé, session inchangée, aucun événement ; nouveau passage selon H-21 |
 | Attente | réinitialisation `0x1002` (capacité) | nouvel essai après l'attente, dans les 15 s, sinon abandon |
 | Attente | réinitialisation `0x494B0001` (adhésion) | abandon, sans rien fermer |
 | Attente | `0x01` | remplacement du flux de la session (sans événement, ordre des trames gardé) |

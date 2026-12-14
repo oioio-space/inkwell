@@ -3,7 +3,7 @@
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
 # ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode,
-# LinkEligibility, AskReason, AskMutual, AskName).
+# LinkEligibility, AskReason, AskMutual, AskName, SessionMove).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -108,7 +108,7 @@ shard_of() {
     InboundLifecycle*|SP1*|BridgeOutbox*) printf '3/6' ;;
     AdmissionHold*|DirectUpgrade*|HP1c[!S]*) printf '4/6' ;;
     HP1cSupersede*|PU1d*|LinkProbe*|PeerUpAck*|HP1r*) printf '5/6' ;;
-    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*) printf '6/6' ;;
+    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*|SessionMove*) printf '6/6' ;;
     *) die "no shard assigned to '$1'" ;;
   esac
 }
@@ -337,6 +337,26 @@ WitnessJoinAnnounced NoJoinAnnounced
 WitnessCrashAfterInstall NoCrashAfterInstall
 WitnessFailedWrite NoFailedNotice
 WitnessWriteRefused NoRefusedWrite
+MUTANTS
+
+# SessionMove (README "SessionMove", block NI5, plan 2026-12-14-ni5-session-move-liveness.md §5, rule H-21): a session on
+# a circuit while a direct connection is open keeps moving onto it (after a direct or an H-15 move is abandoned too),
+# paced, one move at a time, silently. AnyFail lets moves fail without end: invariants only (its liveness needs
+# FailFinite, the sound config).
+run SessionMove SessionMove.cfg SessionMove sound
+run SessionMoveAnyFail SessionMoveAnyFail.cfg SessionMove safety
+# SessionMove mutants: each must be caught by the property its README row names.
+while read -r m prop; do
+  run "SessionMove$m" "mutants/SessionMove$m.cfg" mutants/SessionMoveMutants mutant "$prop"
+done <<'MUTANTS'
+OneShot EventuallyDirect
+NoBackoff Paced
+NoReset ResetOnNewDirect
+TwoMoves OneMove
+MoveEvent MoveSilent
+RetryWithoutDirect NoMoveWithoutDirect
+CircuitNoRetry EventuallyDirect
+NoRetireTrigger EventuallyDirect
 MUTANTS
 
 # DirectUpgrade (README "DirectUpgrade", block HP1, plan 2026-11-16-hp1-direct-upgrade.md §6): a relayed link

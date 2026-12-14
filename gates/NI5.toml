@@ -1,0 +1,190 @@
+# Frozen acceptance for block NI5 « a relayed session moves to an open direct connection, however many moves are
+# abandoned » (spec §8.6 rule H-21, §8.7.4, §8.7.5). Complete tier: a rule of the protocol between peers. Found on
+# 2026-12-14 from red main run 49176054304 (netsim scenario 8 reader, seed 20800: alice<->carol `conn=""` for 140 s).
+# Plan: docs/plans/2026-12-14-ni5-session-move-liveness.md. Model: docs/protocol/tla/SessionMove.tla (README
+# « SessionMove »).
+#
+# Cause (plan §2, proven by code reading and by a deterministic simulation): with two circuits to the peer,
+# resolveDuplicate leaves the move to the direct connection to maybeUpgrade, which only runs at one-shot events, and
+# nobody calls DCUtR (H-3, H-15), so no H-13 nudge either. One abandoned or skipped move left both sessions on their
+# circuits until the relay died. H-21: after every abandoned move (direct, or the H-15 move off a duplicate), try again
+# after 1 s · 2^(k-1) (cap 30 s, ± 25 %), reset by a new direct connection or a session on a new stream.
+#
+# Method v2 rule 16: the rule's liveness and pacing are proven in the model (mutants) and in Go simulations over 20
+# latency seeds each (natNet, synctest: controlled time, the real Node); netsim scenario 8 checks the environment
+# assumptions on the real stack.
+#
+# Red today, for the right reasons: no H-21 in the spec, no SessionMove model, no mutant anchor, and the named tests
+# do not build on main (their test hooks and the schedule's fields come with the block). The red of main's behaviour is
+# shown by mutant G1, which removes the retry and so restores it: TestMoveRetriesUntilDirect and TestMovePaced see no
+# move after an abandon, TestMoveRetryAfterAbandon no schedule armed, TestMoveRelayDiesAfterRetries PeerDown then PeerUp
+# on both sides and half the frames lost.
+#
+# Caps (rule G-1): lint 90 + pregate 90 + spec 20 + tla 60 + go-named 240 + go-mutants 300 + owners-regression
+# (60 + 300) + protocol-tests 120 + netsim 1200 + simplify-report 5 = 2485 s = 41.4 min <= 45. Measured on the
+# candidate tree on 2026-12-14: go-named (race, once) about 120 s, internal/app 117 s and internal/transport/p2p 116 s
+# (one go test, in parallel), protocol module 43 s, netsim scenario 8 2.4 min per run (4 runs).
+raw_results = ["gates/NI5/*", "docs/plans/2026-12-14-ni5-session-move-liveness.md"]
+max_minutes = 45
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 90 ./scripts/heavy.sh mise run lint'''
+
+[[criteria]]
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The rule and its pointers, whitespace-normalised so that a reflow is no failure.
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+norm = lambda s: re.sub(r"\s+", " ", s)
+spec = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+need = [
+ "**Session sur la connexion directe (règle H-21, bloc NI5).**",
+ "le nœud DOIT tenter d'y déplacer la session (passage au direct, §8.7.4)",
+ "à l'arrivée d'une connexion directe, à la fin d'une ouverture ou d'un retrait",
+ "(vers une connexion directe, ou vers le circuit gardé de H-15, pendant lequel une arrivée de connexion directe n'a pu lancer le sien)",
+ "le k-ième passage abandonné depuis la dernière remise à zéro est suivi d'un essai après 1 s · 2^(k−1) (plafond 30 s, ± 25 %)",
+ "jusqu'à ce que la session soit directe ou qu'aucune connexion directe à ce pair ne reste ouverte ; un pair oublié ou un nœud fermé n'arme plus d'essai.",
+ "ce plafond borne aussi un pair qui commet une violation à chaque passage (refus, adhésion invalide) : passé les cinq premiers essais (1, 2, 4, 8 et 16 s), il n'obtient du nœud qu'un flux toutes les 30 s.",
+ "Il tient au plus un passage en cours par pair.",
+ "Le compte k revient à zéro quand une nouvelle connexion directe arrive, que la session devient directe ou qu'elle change de flux.",
+ "Un passage n'est pas un appel DCUtR (H-4 à H-11) : il ne prend aucun jeton.",
+ "Le nœud consigne chaque passage abandonné avec sa classe",
+ "connexion directe (§8.7.4, P-6), puis selon H-21, et classe l'appel comme n'ayant rien envoyé.",
+ "session reste où elle est, sans événement ; un passage abandonné est retenté selon H-21 (§8.6).",
+ "| Ouverture, Attente | échec, refus, violation, 15 s | abandon : flux réinitialisé, session inchangée, aucun événement ; nouveau passage selon H-21 |",
+]
+bad = [f"spec lacks {s!r}" for s in need if norm(s) not in spec]
+changes = pathlib.Path("docs/protocol/CHANGES.md").read_text()
+if "# Bloc NI5 :" not in changes:
+    bad.append("CHANGES.md lacks the NI5 entry")
+if "## SessionMove" not in pathlib.Path("docs/protocol/tla/README.md").read_text():
+    bad.append("tla README has no SessionMove section")
+sys.exit(f"NI5 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The SessionMove model without the verdict cache: both sound configurations pass (finite failures with liveness;
+# failures without end, safety only), and each mutant fails on its own property. Exactly these 10 verdict lines.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/NI5
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^SessionMove' INKWELL_TLA_WORKERS=4 timeout -k 10 60 ./scripts/heavy.sh ./scripts/tla-check.sh 2>&1 | tee gates/NI5/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, sys
+log = pathlib.Path("gates/NI5/tla.log").read_text().splitlines()
+want = {"✓ SessionMove: no error (exhaustive, liveness checked)",
+        "✓ SessionMoveAnyFail: no error (exhaustive, invariants)"}
+for m, p in (("OneShot", "EventuallyDirect"), ("NoBackoff", "Paced"), ("NoReset", "ResetOnNewDirect"),
+             ("TwoMoves", "OneMove"), ("MoveEvent", "MoveSilent"), ("RetryWithoutDirect", "NoMoveWithoutDirect"),
+             ("CircuitNoRetry", "EventuallyDirect"), ("NoRetireTrigger", "EventuallyDirect")):
+    want.add(f"✓ SessionMove{m}: violation detected ({p})")
+got = [l for l in log if l.startswith(("✓", "✗"))]
+bad = sorted(want - set(got)) + [l for l in got if l not in want] + sorted(l for l in want if got.count(l) > 1)
+sys.exit(f"NI5 tla: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named tests of plan §7 (the simulations run 20 latency seeds each, the real Node in natNet under synctest;
+# TestMoveResetOnNewDirect and TestMoveRetryAfterAbandon are internal tests of onConn and moveOut), with the race
+# detector, and
+# the H-13 and H-15 tests whose paths H-21 shares. A test absent, skipped or failed is a failure.
+id = "go-named"
+command = '''timeout -k 10 240 python3 -I - <<'PY'
+import json, subprocess, sys
+tests = ["TestMoveRetriesUntilDirect", "TestMovePaced", "TestMoveResetOnNewDirect", "TestMoveRetryAfterAbandon",
+         "TestMoveRelayDiesAfterRetries", "TestUpgradeStaleDirectSettles", "TestUpgradeCrossedExchanges", "TestUpgradeCloseDuringAttempt"]
+out = subprocess.run(["./scripts/heavy.sh", "go", "test", "-json", "-race", "-count=1", "-timeout=220s", "-run",
+                      "^(" + "|".join(tests) + ")$", "./internal/transport/p2p"], capture_output=True, text=True)
+ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+bad = []
+for t in tests:
+    acts = [e["Action"] for e in ev if e.get("Test") == t and e.get("Action") in ("pass", "fail", "skip")]
+    if acts != ["pass"]:
+        bad.append(f"{t}: {acts or 'absent'}")
+if out.returncode != 0 or bad:
+    sys.exit(f"NI5 go-named (exit {out.returncode}): {bad}\n" + out.stdout[-2000:] + out.stderr[-1000:])
+print("NI5 named tests pass")
+PY'''
+
+[[criteria]]
+# Code mutants, each applied in place to internal/transport/p2p/stream.go (restored and checked by digest), each must
+# make its killer test fail:
+#   G1 no retry after an abandoned move (main's code) -> TestMoveRetriesUntilDirect, TestMoveRetryAfterAbandon,
+#      TestMoveRelayDiesAfterRetries;
+#   G2 no exponential backoff (a fixed 1 s, ± 25 %) -> TestMovePaced;
+#   G3 a new direct connection does not reset the schedule -> TestMoveResetOnNewDirect;
+#   G4 only a move to the direct connection is retried, not the H-15 move -> TestMoveRetryAfterAbandon.
+id = "go-mutants"
+command = '''set -u
+mkdir -p gates/NI5
+timeout -k 10 300 python3 -I - <<'PY'
+import hashlib, json, os, signal, subprocess, sys
+from pathlib import Path
+signal.signal(signal.SIGTERM, lambda *_: sys.exit("NI5 mutants: terminated"))
+f = Path("internal/transport/p2p/stream.go")
+cases = [
+    ("G1", "\t\t\tn.retryMoveLocked(ps)\n", "",
+     ["TestMoveRetriesUntilDirect", "TestMoveRetryAfterAbandon", "TestMoveRelayDiesAfterRetries"]),
+    ("G2", "wait := jitter(min(time.Second<<min(ps.moveFails-1, 5), moveRetryCap))", "wait := jitter(time.Second)",
+     ["TestMovePaced"]),
+    ("G3", "\t\t\tn.resetMoveLocked(ps) // H-21: a new direct connection starts the schedule over\n", "",
+     ["TestMoveResetOnNewDirect"]),
+    ("G4", "\t\t\tn.retryMoveLocked(ps)\n", "\t\t\tif c == nil {\n\t\t\t\tn.retryMoveLocked(ps)\n\t\t\t}\n",
+     ["TestMoveRetryAfterAbandon"]),
+]
+text = f.read_text()
+digest = hashlib.sha256(text.encode()).hexdigest()
+failures = []
+for mid, anchor, replacement, killers in cases:
+    if text.count(anchor) != 1:
+        sys.exit(f"NI5 {mid}: anchor found {text.count(anchor)} times in {f}")
+    try:
+        f.write_text(text.replace(anchor, replacement))
+        out = subprocess.run(["./scripts/heavy.sh", "timeout", "-k", "10", "80", "go", "test", "-json", "-count=1",
+                              "-run", "^(" + "|".join(killers) + ")$", "./internal/transport/p2p"],
+                             capture_output=True, text=True)
+    finally:
+        f.write_text(text)
+    if hashlib.sha256(f.read_text().encode()).hexdigest() != digest:
+        sys.exit(f"NI5 {mid}: {f} was not restored")
+    Path(f"gates/NI5/{mid}.log").write_text(out.stdout[-20000:] + out.stderr[-5000:])
+    ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+    for k in killers:
+        acts = [e["Action"] for e in ev if e.get("Test") == k and e.get("Action") in ("pass", "fail", "skip")]
+        if acts != ["fail"]:
+            failures.append(f"{mid} not killed by {k}: {acts or 'absent'} (exit {out.returncode})")
+        else:
+            print(f"NI5 {mid} killed by {k}", flush=True)
+sys.exit(f"NI5 mutants: {failures}" if failures else 0)
+PY'''
+
+[[criteria]]
+# Unchanged behaviour of the packages that own a changed file (scripts/gate_pkgs.py --owners, rule G-3: today
+# internal/transport/p2p and internal/app), and the server build that routes the node's log to the netsim logs.
+id = "owners-regression"
+command = '''set -eu
+mkdir -p gates/NI5
+python3 -I scripts/gate_pkgs.py --owners --module . > gates/NI5/owners.txt
+timeout -k 10 60 go vet -tags server ./internal/app
+timeout -k 10 300 ./scripts/heavy.sh go test -count=1 $(cat gates/NI5/owners.txt)'''
+
+[[criteria]]
+# The protocol module's tests (rule G-2: the block changes docs/protocol/spec.md).
+id = "protocol-tests"
+command = '''cd protocol && timeout -k 10 120 ../scripts/heavy.sh go test ./... -count=1'''
+
+[[criteria]]
+# Netsim scenario 8 on the real stack (CLAUDE.md: a block touching synchronisation carries its scenario), both variants,
+# seeds 20800 (the red run's) and 20801, every clause strict.
+id = "netsim"
+command = '''NETSIM_EXPECT=strict NETSIM_SCENARIOS=8 NETSIM_VARIANTS='editor reader' NETSIM_SEEDS='20800 20801' timeout -k 30 1200 mise run e2e:netsim:impaired'''
+
+[[criteria]]
+# The /simplify report of the block's diff (CLAUDE.md, definition of done, step 3).
+id = "simplify-report"
+command = '''test -s gates/NI5/SIMPLIFY.md'''
