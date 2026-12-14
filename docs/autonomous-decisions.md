@@ -505,3 +505,23 @@ des seuls tests unitaires.
   - separate `hash` and `size` keys (ADR 0023's sketch), rejected for the reason above;
   - Bitswap, rejected: it names DAG blocks, not the file's hash;
   - HAVE announcements for finding holders, deferred: probing at most 64 peers is cheap.
+
+## 2026-12-14 — FM1b-1: claim identity, and merging with FM1b-2
+
+- **Choice 1:** a blob claim's identity is its node id, kept with its `content` in the existing `claimedDoc` field:
+  `<node id>|blake3:<hex>:<size>`, at most 121 bytes. A pending claim resumes by that node id, looked up in G, never by
+  the path. The `content` only checks the bytes. Go computes the identity with the project's id. A node with that id in
+  G settles the claim whatever its `content` (a peer replaced it).
+  - **Reason:** a replacement keeps the node id and changes `content`, and a move changes the path, so an id derived
+    again from them would miss the node (review round 1 of the gate, 2026-12-14). The text claims' field and the
+    whole FD-4 machinery (mark, settle, resume) are reused, with no new record.
+  - **Alternatives:** the `content` alone as the identity, with the id derived from it and the path, rejected: it
+    breaks under replacement and move (that was this entry's first choice). A separate record field, rejected: a
+    second place for one claim's identity.
+- **Choice 2:** FM1b-1 is committed on branch FM1b and merged to main together with FM1b-2, not alone.
+  - **Reason:** FM1b-1 makes blob nodes travel, and arrival then runs with the code gaps G2 to G6 still open (plan
+    §3.1). G5 can hold a joiner's copy for good after « Prendre la leur ». No bytes are lost, but main would ship a
+    known liveness hole.
+  - **Alternative:** merge FM1b-1 with blob entries switched off, rejected: a dead switch, and its tests would prove
+    an unused path.
+  - The new banner reason « au-delà du quota du projet » goes through the ux-walkthrough before that merge.
