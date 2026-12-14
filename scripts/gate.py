@@ -396,16 +396,22 @@ def spec_tests_problem(lot, config, root):
 # scripts/gate_pkgs.py or from `./...`, never from a list written by hand: a hand-kept list goes stale silently (NC1's
 # fix was in internal/transport/p2p, and the architecture test of internal/transport that parses it ran only on the push
 # CI). A criterion that names its test with `-run` keeps its package, since the test it names lives there. The gates
-# written before the rule are listed, and the list is closed.
+# written before the rule are listed, and the list is closed. A `go test -c` only compiles (FM1b-2a's cross-platform
+# check): it runs no test, so a command whose every `go test` has `-c` is no suite.
 LEGACY_GATE_PKGS = "gates/legacy-no-gate-pkgs.txt"
 GO_TEST = re.compile(r"\bgo\s+(?:-C\s+\S+\s+)?test\b")
 NAMED_TEST = re.compile(r"\s-{1,2}(?:test\.)?run[\s=]")
+COMPILE_ONLY = re.compile(r"\s-c(?=\s|$)")
 DERIVED_PACKAGES = re.compile(r"\./\.\.\.|\bgate_pkgs\.py\b")
 
 
 def hand_named_suite(command):
-    """True when the command is a `go test` suite (no `-run`) that neither derives nor wildcards its packages."""
-    return bool(GO_TEST.search(command) and not NAMED_TEST.search(command) and not DERIVED_PACKAGES.search(command))
+    """True when the command runs a `go test` suite (no `-run`, not compile-only) that neither derives nor wildcards
+    its packages."""
+    if not GO_TEST.search(command) or NAMED_TEST.search(command) or DERIVED_PACKAGES.search(command):
+        return False
+    starts = [m.start() for m in GO_TEST.finditer(command)] + [len(command)]
+    return not all(COMPILE_ONLY.search(command[a:b]) for a, b in zip(starts, starts[1:]))
 
 
 def gate_pkgs_problem(lot, config, root):

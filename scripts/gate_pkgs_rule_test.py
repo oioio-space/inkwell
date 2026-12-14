@@ -36,12 +36,14 @@ ACCEPTED = ["scripts/heavy.sh go test ./...",
             "scripts/heavy.sh go test -run 'TestA|TestB' ./internal/app",
             "scripts/heavy.sh go test -count=1 -run=TestA ./internal/app",
             "scripts/heavy.sh go test -test.run TestA ./internal/app",
+            "for p in a b; do GOOS=windows go test -count=1 -c -o /dev/null ./internal/$p || exit 1; done",
             "mise run lint", "python3 scripts/x.py"]
 REFUSED = ["scripts/heavy.sh go test ./internal/app ./internal/blob",
            "scripts/heavy.sh --timeout 300 go test -count=1 ./internal/transport/...",
            "cd protocol && ../scripts/heavy.sh go test ./trust",
            "go -C protocol test ./admit",
-           "scripts/heavy.sh go test -bench . ./a && scripts/heavy.sh go test -count=1 ./b"]
+           "scripts/heavy.sh go test -bench . ./a && scripts/heavy.sh go test -count=1 ./b",
+           "go test -c -o /dev/null ./a && go test -count=1 ./b"]
 
 
 def git(root, *args):

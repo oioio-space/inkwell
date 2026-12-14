@@ -3849,6 +3849,26 @@
       "id": "26fc9c24bbecfa1039081eaddbf5759cd35dc0ef355200602381a328369eafd4",
       "reason": "scripts/tla-check.sh: gate dependency changed: block FM1b-0 registers the BlobArrival model (spec §4.10.2): three sound runs, sixteen mutants each caught by its README property, five witnesses, shard 6/6; no other model's run changes",
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "d69bf348af3571a3c447d238d7394e7daafde688fa89bf18044c05fc1dc93a8f",
+      "reason": "scripts/gate.py: gate dependency changed: rule G-3 false positive: a `go test -c` only compiles (FM1b-2a's frozen `cross` criterion builds the test binaries for windows and darwin, runs none), yet was refused as a hand-named suite, so the frozen gate could not start; a command whose every `go test` has `-c` is now no suite, all other shapes judged as before (unit cases added, every committed gate still passes or is listed)",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "871e7d6ae19872629d561c47043cf5ec7a2869eb7e2f29f7ae9d71b310e2406e",
+      "reason": "scripts/gate.py: gate machinery changed: rule G-3 false positive: a `go test -c` only compiles (FM1b-2a's frozen `cross` criterion builds the test binaries for windows and darwin, runs none), yet was refused as a hand-named suite, so the frozen gate could not start; a command whose every `go test` has `-c` is now no suite, all other shapes judged as before (unit cases added, every committed gate still passes or is listed)",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "658ba83e81b600472c227efe06e583f30b096abd38595cb5f0ff8eb70da691c2",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate dependency changed: rule G-3 false positive: a `go test -c` only compiles (FM1b-2a's frozen `cross` criterion builds the test binaries for windows and darwin, runs none), yet was refused as a hand-named suite, so the frozen gate could not start; a command whose every `go test` has `-c` is now no suite, all other shapes judged as before (unit cases added, every committed gate still passes or is listed)",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "8e5d52e6d270559ac405a9e28599431c4145c698a97d2f6a071396617aee26a2",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate machinery changed: rule G-3 false positive: a `go test -c` only compiles (FM1b-2a's frozen `cross` criterion builds the test binaries for windows and darwin, runs none), yet was refused as a hand-named suite, so the frozen gate could not start; a command whose every `go test` has `-c` is now no suite, all other shapes judged as before (unit cases added, every committed gate still passes or is listed)",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     }
   ]
 }
