@@ -1,0 +1,749 @@
+# DRAFT acceptance for block FM1b-2a « one projection write for text and blobs » (spec §14 point 8, BN-10, ED-7; plan
+# docs/plans/2026-12-14-fm1b-blobs-on-join.md §3.1 G4 and §8.2). Complete tier: an automatic write by the application
+# on several devices (docs/engineering-principles.md § 0). Not frozen. Review rounds 1 to 3 (blind Opus, DeepSeek:
+# REJECT) answered in this version, rounds 2 and 3 as design decisions (plan §8.2, « Review round 1 » to « 3 »).
+# FM1b-2 is split in three gates (plan §8.1): this one (the primitive), gates/FM1b-2b.toml (arrival),
+# gates/FM1b-2c.toml (end to end); FM1b-1 and FM1b-2 merge to main together, after FM1b-2c and a green candidate run
+# (CLAUDE.md pitfall SB2a1).
+#
+# What it proves: Project.WriteProjectionAt, Project.WriteBack and Project.WriteBlob reach the disk through one
+# primitive, in a project only one process holds (the project lease, .inkwell/lease, taken before any record is read)
+# (check; temporary in .inkwell/swap/; exchange mark in the path's record,
+# synced before the exchange; recheck; exchange; judge the displaced file without following links; keep hers at a
+# visible name, a fallback name when no suffixed one fits; then the record and the mark cleared). An edit made while
+# the bytes stream is never overwritten (model mutant NoRecheck); an edit made after the recheck is kept under a
+# suffixed, opted-out name and reported through one push to the webview, which raises the existing « moved » banner,
+# for a text and for a blob (PlainRename); a crash at
+# any step is settled at the next open or the next write of the path, never losing her bytes and never recording them
+# as Inkwell's, her bytes never left in the swap folder (model ProjectionWrite: NoMark, NoSettle, BlindRollForward,
+# SettleRemovesHers, ClearMarkBeforeKept, ExchangeBeforeMarkDurable); a second process opening the same project folder
+# is refused with ErrProjectBusy before it reads or settles anything (Open and Create alike, the lease taken before
+# any record is read or written, its locked file checked to be the one at .inkwell/lease), the lease is held for the
+# project's life, a holder whose lease file was replaced stops writing (ErrLeaseLost), and the start-up exits without
+# retrying, with one log line and exit code for a busy folder and another for a folder that cannot be locked, so the
+# model's single writer is enforced on local file systems (on NFS, SMB and local-only lock mounts: PL1); the fallback
+# publishes
+# only through a no-replace rename or a link, never a check-then-rename, and puts the old file back or judges it on any
+# failure after its first rename; no replacing rename exists in internal/project or internal/store outside the store's
+# own folders; the Windows outcomes, codes 2 and 3 included, never delete an unjudged file, and ReplaceFileW never runs
+# without a backup name; Windows and macOS compile.
+#
+# Platforms: Linux natively (and on the candidate run's ext4, gates/FM1b-2c.toml « github »); macOS and Windows by
+# compilation (criterion « cross »), by the pure tests of exchangeErr, replaceRecovery and the recovery executor on
+# Linux, and by the fallback the Linux tests force through the hook. What stays unproven until PL1's native runs is
+# listed in plan §8.2, « Platform proof » (→ PL1).
+#
+# Red on caebf20 (branch FM1b: FM1b-1 and the coordinator's fix of its vite alias), 2026-12-14, each criterion's
+# command run (pregate, build, protocol, types, old-anchors and old-mutants pass there, as guards):
+#   build         green (7 s): the alias « @noble/hashes » now applies only under VITEST, so vite build passes; kept as
+#                 a guard, since this block changes the frontend the app embeds;
+#   spec          the §14 point 8 sentences of plan §8.6 absent, the replaced ones still there, no CHANGES entry, no
+#                 ProjectionWrite section in the TLA+ README;
+#   protocol      green (rule G-2 runs it because the block changes spec.md: a guard);
+#   tla           green: ProjectionWrite.tla is written before the freeze, like FM1b-0's model (2 sound
+#                 configurations, 12 mutants, 5 witnesses; a guard of the specification);
+#   go-named      the 32 new tests, the two new vectors and the swap-mark vector of owned.json absent, and
+#                 internal/filelock does not exist; the 26 guards pass with -race;
+#   go-suite      ./internal/store not derived: the owners are FM1b's diff against main (FM1b-1's packages), and
+#                 internal/store is FM1b-2a's;
+#   cross         the five system files absent, safe.go still renames with replacement (its last resort), claims.go,
+#                 project.go and tree.go hand p.root to a store writer, cmd/inkwell does not use
+#                 storeServer.WatchOptions, internal/filelock/lock_windows.go and its TestLockErrorWindows absent
+#                 (the compilation itself would pass);
+#   go-mutants    internal/project/fm1b2a.mutants.toml absent;
+#   vitest        every FM1b2a- title and the two wire vectors absent;
+#   code-mutants  frontend/src/workspace/fm1b2a.mutants.toml and the two FM1b2a test files absent;
+#   old-anchors   green: 301 anchors of 28 catalogues found once;
+#   old-mutants   green: the 15 earlier mutants on store/atomic.go, project/tree.go and project/claims.go killed;
+#   simplify-report  gates/FM1b-2a/SIMPLIFY.md absent.
+#
+# Not in this gate, and why: the full `mise run formal` (`done` step 4; this gate runs the one new model); the full
+# fe:check (`done` step 4 and CI; its static half is `types`, its Vitest half on the touched folders is `vitest`);
+# gremlins (no protocol/ package touched); the netsim scenario and the two-instance e2e (gates/FM1b-2c.toml: a
+# projection write is local, and the arrival that drives blob writes is FM1b-2b's).
+#
+# Measured (this worktree, machine otherwise idle, through heavy.sh): pregate 14 s; e2e:build 7 s after the alias fix;
+# go test -race of all of internal/project 93 s, of internal/app, internal/blob, internal/bridge and internal/store
+# together 176 s; the go-named guards cold, 22 s, by
+#   GOCACHE=$PWD/.task/fm1b2a/gocache-cold (emptied) ./scripts/heavy.sh --timeout -k 10 180 go test -json -count=1
+#   -race -run '^(<the 21 guards and TestStoreVectors>)$' ./internal/project ./internal/store ./internal/bridge
+#   ./internal/app; with internal/instance and cmd/inkwell added (eight guards of the six packages), cold, 33 s;
+# the reverse closure of the owners 132 s; GOOS=windows and GOOS=darwin vet and test -c of internal/project and
+# internal/store, empty GOCACHE, 33 s; the 15 old mutants through go_mutants.py 28 s (about 2 s each); vitest over
+# src/store src/workspace src/ui/banners packages/protocol 61 s; protocol module tests 33 s (FM1b-1); the BlobArrival
+# model, three sound configurations, 16 mutants and 5 witnesses, 43 s with 2 workers (FM1b-0), so ProjectionWrite
+# (two configurations, about 8 mutants, 4 witnesses) is estimated under 60 s.
+# Estimated until the first candidate: go-named <= 90 s (crash tests re-execute the test binary); 43 Go mutants
+# ~3 s each; 3 code-mutants runs and the control ~15 s each. A time above half its cap splits the block; a cap is
+# never raised.
+# Caps (rule G-1): pregate 90 + build 240 + spec 20 + protocol (120 + 10) + tla (170 + 10) + go-named (240 + 10)
+#   + go-suite (60 + 300) + cross (10 + 120 + 5) + go-mutants 300 + vitest (240 + 20) + code-mutants 180 + types 120
+#   + old-anchors 20 + old-mutants 120 + simplify-report 20 = 2425 s <= 2700 s (max_minutes 45), a margin of 275 s.
+raw_results = ["gates/FM1b-2a/*", "docs/plans/2026-12-14-fm1b-blobs-on-join.md"]
+max_minutes = 45
+
+[[criteria]]
+# The cheap checks: lint (Go, with the build), lint:env, lint:claude-md, lint:mutants, inventory, arch, deadcode, the
+# base guard.
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The product's frontend and the e2e binaries build (vite build, bin/inkwell-server, bin/inkwell-relay): what the app
+# embeds, and what gates/FM1b-2c.toml runs. A guard: this block changes GoStorageAdapter.ts and files.svelte.ts.
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 240 mise run e2e:build'''
+
+[[criteria]]
+# The spec carries the §14 point 8 sentences of plan §8.6 (whitespace-normalised; the wording is settled with the spec
+# before the freeze) and no longer the sentences they replace; CHANGES has its entry; the TLA+ README describes the
+# new model.
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+norm = lambda s: re.sub(r"\s+", " ", s)
+spec = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+need = [
+ "copie des octets dans un fichier temporaire du dossier de travail d'Inkwell (`.inkwell/swap/`, sur le système de fichiers du projet, jamais dans un dossier de la personne), `fsync` ;",
+ "une **marque d'échange** (les noms du dossier de travail, l'empreinte des nouveaux octets, leur point de synchronisation) est consignée dans l'enregistrement du chemin, `fsync` compris, avant toute publication ;",
+ '`ReplaceFileW` avec un nom de sauvegarde, jamais vide (Windows).',
+ "si le second échoue, quelle qu'en soit la raison, l'ancien fichier est remis au chemin sans remplacement, ou, si un fichier y est apparu, jugé comme au temps 4.",
+ "Un renommage sans remplacement est natif (`RENAME_NOREPLACE`, `RENAME_EXCL`, `MoveFileEx` sans `MOVEFILE_REPLACE_EXISTING`) ou un lien suivi d'un retrait ; sans l'un ni l'autre, rien n'est publié et l'écriture échoue, le fichier en place.",
+ "`ReplaceFileW` n'est pas atomique : chacun de ses échecs documentés laisse l'ancien fichier sous son nom ou sous le nom de sauvegarde, qu'Inkwell remet au chemin sans remplacement ou juge comme au temps 4.",
+ 'Un fichier supprimé depuis le nouveau contrôle est publié sans remplacement.',
+ '`fsync` du dossier du chemin et du dossier de travail ;',
+ '**jugement** du fichier remplacé, lu sans suivre de lien :',
+ "n'est pas le fichier d'Inkwell : il est gardé sous un nom suffixé local, exclu (FD-7), et le bandeau « déplacé » le dit (§4.10.1).",
+ "Si aucun nom suffixé n'est libre ou ne tient, il est gardé dans le même dossier sous `inkwell-kept-` suivi de huit caractères aléatoires, et de l'extension quand elle tient. Il ne reste jamais dans le dossier de travail : la marque n'est effacée qu'une fois le fichier sous un nom visible. Aucun fichier n'est supprimé avant d'avoir été comparé.",
+ "**Reprise après une panne.** À l'ouverture du projet, et avant toute écriture d'un chemin marqué, chaque marque d'échange est soldée :",
+ "Un chemin que la personne a vidé après l'échange reçoit donc l'ancien fichier : sa suppression est défaite, aucun octet n'est perdu.",
+ "Un temporaire qu'aucune marque ne nomme ne porte que des octets d'Inkwell et est supprimé.",
+ "**Un seul processus par projet.** Les enregistrements, leurs marques et le dossier de travail n'ont qu'un écrivain : à l'ouverture, avant de rien lire ni écrire, Inkwell prend un verrou noyau exclusif sur `.inkwell/lease` (`flock`, `LockFileEx`) et vérifie que le fichier verrouillé est celui du chemin ; le verrou est gardé jusqu'à la fermeture, une panne le libère.",
+ "Un second processus (un autre profil) est refusé sans rien lire ni écrire, et un système de fichiers qui refuse les verrous refuse l'ouverture.",
+ "Si `.inkwell/lease` est remplacé pendant que le projet est ouvert, Inkwell n'y écrit plus rien.",
+]
+gone = ["ailleurs un renommage de l'ancien fichier sous un nom temporaire puis du nouveau ;",
+        "et le bandeau d'ED-14 le dit.",
+        "copie des octets dans un fichier temporaire du même dossier"]
+bad = [f"spec lacks {s[:70]!r}…" for s in need if norm(s) not in spec]
+bad += [f"spec still has {s[:70]!r}" for s in gone if norm(s) in spec]
+if "# Bloc FM1b-2a :" not in pathlib.Path("docs/protocol/CHANGES.md").read_text():
+    bad.append("CHANGES.md lacks the FM1b-2a entry")
+if "## ProjectionWrite" not in pathlib.Path("docs/protocol/tla/README.md").read_text():
+    bad.append("tla README has no ProjectionWrite section")
+sys.exit(f"FM1b-2a spec: {bad}" if bad else print("FM1b-2a spec: §14 point 8 amended"))
+PY'''
+
+[[criteria]]
+# Rule G-2 (the spec changes): the protocol module's tests, once, at the step the vectors are enforced from
+# (INKWELL_PROTOCOL_STEP=3, pinned); nothing fails.
+id = "protocol"
+command = '''set -eu
+mkdir -p .task/fm1b2a
+rc=0
+(cd protocol && INKWELL_PROTOCOL_STEP=3 ../scripts/heavy.sh --timeout -k 10 120 go test ./... -count=1 -json) > .task/fm1b2a/protocol.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b2a/protocol.json").read_text().splitlines() if l.startswith("{")]
+failed = sorted({e["Test"] for e in ev if e.get("Test") and e.get("Action") == "fail"})
+passed = sum(1 for e in ev if e.get("Test") and e.get("Action") == "pass")
+if int(sys.argv[1]) or failed or not passed:
+    sys.exit(f"FM1b-2a protocol (exit {sys.argv[1]}): failed {failed[:6]}, {passed} passed")
+print(f"FM1b-2a protocol: {passed} tests passed")
+PY'''
+
+[[criteria]]
+# The new model (plan §8.2, « Model »): docs/protocol/tla/ProjectionWrite.tla, the person's editor writing at any
+# instant and the application crashing at any step, restarted with the settlement. Its two configurations hold
+# (exhaustive, liveness checked); each mutant breaks the property it names; each witness is reached. Run alone, without
+# the verdict cache.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p gates/FM1b-2a
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^ProjectionWrite' INKWELL_TLA_WORKERS=4 timeout -k 10 170 ./scripts/heavy.sh ./scripts/tla-check.sh 2>&1 | tee gates/FM1b-2a/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, sys
+log = [l for l in pathlib.Path("gates/FM1b-2a/tla.log").read_text().splitlines() if l.startswith(("✓", "✗"))]
+ok = "no error (exhaustive, liveness checked)"
+want = [f"✓ {m}: {ok}" for m in ("ProjectionWrite", "ProjectionWriteWin")]
+want += [f"✓ ProjectionWrite{m}: violation detected ({p})" for m, p in [
+    ("NoRecheck", "OutsideEditNeverLost"), ("PlainRename", "OutsideEditNeverLost"),
+    ("RemoveUnjudged", "OutsideEditNeverLost"), ("ReplacingFallback", "OutsideEditNeverLost"),
+    ("JudgeOnExistOnly", "OutsideEditNeverLost"), ("NoMark", "OutsideEditNeverLost"),
+    ("SettleRemovesHers", "OutsideEditNeverLost"), ("BlindRollForward", "RecordIsInkwells"),
+    ("NoSettle", "SettledAfterOpen"), ("Win1177NothingMoved", "OutsideEditNeverLost"),
+    ("ClearMarkBeforeKept", "OutsideEditNeverLost"), ("ExchangeBeforeMarkDurable", "OutsideEditNeverLost"),
+    ("WitnessCrashAfterExchange", "NoCrashAfterExchange"), ("WitnessKeptByJudge", "NoKeptByJudge"),
+    ("WitnessKeptBySettle", "NoKeptBySettle"), ("WitnessPutBack", "NoPutBack"),
+    ("WitnessCrashAfterAbsentPublish", "NoCrashAfterAbsentPublish")]]
+if sorted(log) != sorted(want):
+    sys.exit(f"FM1b-2a tla: verdicts {sorted(set(log) ^ set(want))} differ from the {len(want)} expected")
+print(f"FM1b-2a tla: 2 sound, 12 mutants caught, 5 witnesses")
+PY'''
+
+[[criteria]]
+# The named Go tests (plan §8.2, « Tests »), with the race detector, by name in their packages: 32 new ones, two new
+# vectors of TestStoreVectors, and 26 guards. Absent, skipped or failed is a failure; each listed subtest must pass.
+# « The hook » is projHooks (nil in production): afterPrepare, afterMark, beforePublish, exchange, rename, link,
+# leaseOpened (between the lease file's open and its lock), beforeLease, beforeLoad, at each of which a test acts as
+# the person's editor or another process, forces a system answer, or kills the process.
+# Two Project values in one process stand for two processes because flock and LockFileEx lock an open file (open file
+# description), which holds on local file systems and on Windows. flock over NFS and over SMB (Linux >= 5.5) is
+# emulated with per-process fcntl byte-range locks, under which two opens in one process do not conflict: there the
+# stand-in proves nothing, and the native two-process runs are PL1's (plan §8.2, « Platform proof »).
+#   internal/project
+#     TestProjectionRecheckRefusesEditDuringWrite (text, writeback, blob): an edit after the temporary is synced:
+#       ErrExternalEdit, her bytes at the path, .inkwell/swap/ empty, the record and its mark unchanged;
+#     TestProjectionExchangeKeepsReplacedFile (text, writeback, blob): an edit after the recheck: the new bytes at the
+#       path, hers at SuffixedName(rel, keptTag, 1), opted out, reported once through OnDisplaced (rel, kept), the
+#       record the new hash without a mark;
+#     TestProjectionReplacedEqualRemoved: no edit: nothing kept, nothing reported, .inkwell/swap/ empty;
+#     TestProjectionAbsentPublishedWithoutReplace: absent at the recheck, created before the publication:
+#       ErrExternalEdit, her file intact;
+#     TestProjectionDeletedBeforeExchange: deleted after the recheck: published without replacement (BN-10);
+#     TestProjectionFallbackWithoutExchange: the exchange forced to errNoNative: no edit, an edit after the recheck, a
+#       file created in the gap between the two renames; never a byte lost;
+#     TestProjectionFallbackSecondRenameFails (eacces, eio, putback-fails): the second rename fails: the old file is
+#       back at the path; when the put-back fails too, it stays in .inkwell/swap/ under the mark, never removed, and
+#       the error names it;
+#     TestProjectionNoSafeRenameLeavesFile: the native no-replace rename and the link both refused: ErrNoSafeReplace,
+#       her file in place, .inkwell/swap/ empty, the record unchanged; never a check-then-rename;
+#     TestProjectionJudgeRefusesNonRegular (symlink, fifo, hardlink): planted at the path by beforePublish, the
+#       symbolic link pointing at a file holding the recorded bytes: each kept and reported, the link's target and the
+#       other name untouched, the fifo never opened;
+#     TestProjectionUsesNativeExchange (Linux): the exchange ran, not the fallback, and the kept file is the displaced
+#       inode;
+#     TestProjectionKeptNamesTaken: the 99 suffixed names taken: kept under the random-labelled name, reported, never
+#       a bare error;
+#     TestKeptNameFallbackWhenNoneFits (long-ext, deep-folder, collision): no suffixed name fits (an extension of 250
+#       bytes; a folder path of 1010 bytes): kept in the path's folder as « inkwell-kept-<8 random><ext if it fits> »,
+#       a taken one retried, opted out, reported; never left in the swap folder;
+#     TestSettleKeepsHersWhenPathTaken: a swap file holding her bytes, the path holding other bytes, the project
+#       opened: hers at a visible kept name, opted out, reported, the mark cleared after; nothing removed;
+#     TestProjectLeaseRefusesSecondOpener (open, create, replaced-before-lock, concurrent-create, held-for-life):
+#       open, create: a second Open or Create of a folder another Project holds fails with ErrProjectBusy before any
+#       record is read or written (the hook beforeLoad never runs): .inkwell/ unchanged, names, sizes and bytes, the
+#       first's mark and swap files included; replaced-before-lock: leaseOpened renames a fresh file over
+#       .inkwell/lease after the opener opened it and before it locks, nobody holding either: the locked file is no
+#       longer the one at the path (os.SameFile of its Stat and the path's Lstat: device and inode, or volume and file
+#       index), so ErrProjectBusy, the file closed, and a later opener succeeds; concurrent-create: two Creates on an
+#       empty folder, the second held at beforeLease until the first returns, then 20 rounds released together by a
+#       barrier: exactly one succeeds each time, the other gets ErrProjectBusy, and .inkwell/ is byte-identical to a
+#       lone Create's; held-for-life: after Open, 200 projection writes with runtime.GC() between batches of 20, then a
+#       re-executed test binary's filelock.TryLock of .inkwell/lease gets ErrHeld (no early close, no finalizer);
+#     TestProjectLeaseLostStopsWrites: a fresh file renamed over .inkwell/lease while A holds it (POSIX lets it; a
+#       second opener then locks the fresh file, which no opener-side check can see, as SQLite's « file moved »): A's
+#       next projection write and next settlement answer ErrLeaseLost before any mark or swap file (.inkwell/ and the
+#       path unchanged), checked under p.mu by os.SameFile of the held file and the path; on Windows (PL1) the rename
+#       over the held file is refused (Go opens without FILE_SHARE_DELETE), which the test asserts instead;
+#     TestProjectLeaseReleased (close, process-death, not-inherited): the lease is free once the holder closes the
+#       project, once its process is killed (a re-executed test binary), and while a child it started still runs (the
+#       lease's descriptor is close-on-exec, like ADR 0037's F12);
+#     TestProjectLeaseUnsupportedRefusesOpen: the lock refused by the file system (ENOLCK, EOPNOTSUPP, injected):
+#       Open fails with filelock.ErrNoLock, nothing read or written (fail closed, as R18 for the profile);
+#     TestProjectionKilledMidWrite (before-mark, after-mark, after-exchange, after-exchange-then-edited,
+#       after-exchange-then-deleted, after-fallback-first-rename, before-kept-move, after-publish-absent,
+#       replacefile-1177): the test binary re-executed, killed by os.Exit in the hook, the project opened again: her
+#       bytes at the path or at a reported kept name, Inkwell's bytes recorded only if they are at the path and equal
+#       the mark's hash, no mark left, the swap folder empty. after-exchange-then-deleted: her deletion is
+#       undone, the old bytes back at the path. after-publish-absent (no mark: the path was absent): Inkwell's bytes at
+#       the path, unrecorded; the next write of the path answers ErrExternalEdit, and the writer's rule applies;
+#     TestProjectionSettlesMarkBeforeWrite: a mark left by a failed put-back is settled by the next write of that
+#       path, without reopening;
+#     TestDisplacedReportedOutsideLock: the settlements of Open reach OnDisplaced once WatchWith starts; a write's
+#       report is delivered after p.mu is released (the sink calls back into the project);
+#     TestProjectionSyncsFileThenDirectory: through store.ActiveSyncer and beforePublish: the temporary synced, then
+#       the mark's record synced, then beforePublish (the exchange comes after it), then the path's folder and the swap
+#       folder synced, then the record saved;
+#     TestExchangeErrClassification: EINVAL, ENOSYS, ENOTSUP, EOPNOTSUPP → errNoNative; ENOENT → fs.ErrNotExist;
+#       EXDEV → ErrNoSafeReplace; EACCES, EIO returned;
+#     TestReplaceFileRecoveryTable: outcomes 0, 1175, 1176, 1177, 2, 3, 1, 50, 32, 5: where each file is and what is
+#       done; no case removes an unjudged file;
+#     TestReplaceFileRecoveryExecutor (putback-ok, putback-taken, putback-fails, absent-2, absent-3, present-2): the
+#       executor over a fake file system: 1177 then the put-back succeeding, finding the path taken (judged), failing
+#       (left under the mark, nothing removed); 2 and 3 with the path absent → published without replacement, with
+#       the path present → nothing moved;
+#     TestOwnedRecordSwapMark: a record with the mark Go writes decodes and encodes back to its bytes; names that are
+#       not 26 base32 characters, two equal names, a bad hash are refused (vectors in testdata/owned.json);
+#     TestReplaceFileArgsNeedBackup: replaceArgs refuses an empty backup name and encodes the three names as UTF-16
+#       (ReplaceFileW is never called without a backup: with NULL, 1176 deletes the replaced file);
+#   internal/store    TestPrepareLeavesNameUntouched (Prepare writes only the temporary; a failed check removes it);
+#   internal/filelock TestTryLockHeldAndReleased (a second open file of the same lock gets ErrHeld; closing the first,
+#                     or killing its process, frees it; a file system without locks fails closed);
+#   cmd/inkwell       TestStartupProjectBusyNotRetried (busy, nolock: openProject answering ErrProjectBusy, then
+#                     filelock.ErrNoLock: each its own log line and its own exit code, the two codes distinct and
+#                     distinct from the generic failure's; nothing else opened, never retried; the person's message
+#                     is OI3's);
+#   internal/bridge   TestStoreServerDisplacedPendingUntilAck (NotifyDisplaced pushes StatusDisplaced, sends it again
+#                     to a new connection until OpAckDisplaced), TestWatchOptionsCarryDisplaced (the options
+#                     StoreServer gives the watcher carry OnDisplaced), TestStoreServerNoSafeReplaceNotEditedOutside
+#                     (ErrNoSafeReplace and ErrLeaseLost answer StatusError, never StatusEditedOutside, which would
+#                     loop the merge),
+#                     TestStoreVectors (vectors « displaced notice » and « acknowledge a displaced file »);
+#   guards            TestWriteProjection, TestProjectionNeverClobbersUnseenEdit, TestProjectionKeepsTheFileFormat,
+#                     TestWriteProjectionSkipsAnUnchangedFile, TestProjectionSymlinkEscape, TestWriteBlob,
+#                     TestWriteBlobLarge, TestWriteBlobChecksTheContent, TestSetAsideOptsOut, TestFlushHashCheckRetries,
+#                     TestProjectionIgnoresOwnWrites, TestOwnedRecordVectors, FuzzDecodeOwnedRecord (its seeds),
+#                     TestWriteAtomicReplaces, TestWriteCheckFailurePublishesNothing, TestWriteSyncsFileThenDirectory,
+#                     TestKillDuringWrite, TestWriteNoReplaceKeepsTheExistingFile, TestMaterializeStreams,
+#                     TestMaterializeRefusesARottenBlob, TestFM1aWireVectors, and internal/instance's lock, now on
+#                     internal/filelock: TestClaimFirstIsPrimary, TestClaimSecondIsNotPrimary, TestClaimReleasedByCrash,
+#                     TestClaimNoLock; cmd/inkwell's TestSecondLaunchTouchesNothing.
+id = "go-named"
+command = '''set -eu
+mkdir -p .task/fm1b2a
+rc=0
+./scripts/heavy.sh --timeout -k 10 240 go test -json -count=1 -race -run '^(TestProjectionRecheckRefusesEditDuringWrite|TestProjectionExchangeKeepsReplacedFile|TestProjectionReplacedEqualRemoved|TestProjectionAbsentPublishedWithoutReplace|TestProjectionDeletedBeforeExchange|TestProjectionFallbackWithoutExchange|TestProjectionFallbackSecondRenameFails|TestProjectionNoSafeRenameLeavesFile|TestProjectionJudgeRefusesNonRegular|TestProjectionUsesNativeExchange|TestProjectionKeptNamesTaken|TestKeptNameFallbackWhenNoneFits|TestSettleKeepsHersWhenPathTaken|TestProjectLeaseRefusesSecondOpener|TestProjectLeaseLostStopsWrites|TestProjectLeaseReleased|TestProjectLeaseUnsupportedRefusesOpen|TestStartupProjectBusyNotRetried|TestProjectionKilledMidWrite|TestProjectionSettlesMarkBeforeWrite|TestDisplacedReportedOutsideLock|TestProjectionSyncsFileThenDirectory|TestExchangeErrClassification|TestReplaceFileRecoveryTable|TestReplaceFileRecoveryExecutor|TestOwnedRecordSwapMark|TestReplaceFileArgsNeedBackup|TestPrepareLeavesNameUntouched|TestTryLockHeldAndReleased|TestStoreServerDisplacedPendingUntilAck|TestWatchOptionsCarryDisplaced|TestStoreServerNoSafeReplaceNotEditedOutside|TestStoreVectors|TestWriteProjection|TestProjectionNeverClobbersUnseenEdit|TestProjectionKeepsTheFileFormat|TestWriteProjectionSkipsAnUnchangedFile|TestProjectionSymlinkEscape|TestWriteBlob|TestWriteBlobLarge|TestWriteBlobChecksTheContent|TestSetAsideOptsOut|TestFlushHashCheckRetries|TestProjectionIgnoresOwnWrites|TestOwnedRecordVectors|FuzzDecodeOwnedRecord|TestWriteAtomicReplaces|TestWriteCheckFailurePublishesNothing|TestWriteSyncsFileThenDirectory|TestKillDuringWrite|TestWriteNoReplaceKeepsTheExistingFile|TestMaterializeStreams|TestMaterializeRefusesARottenBlob|TestFM1aWireVectors|TestClaimFirstIsPrimary|TestClaimSecondIsNotPrimary|TestClaimReleasedByCrash|TestClaimNoLock|TestSecondLaunchTouchesNothing)$' ./internal/project ./internal/store ./internal/filelock ./internal/instance ./internal/bridge ./internal/app ./cmd/inkwell > .task/fm1b2a/go-named.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b2a/go-named.json").read_text().splitlines() if l.startswith("{")]
+acts = {}
+for e in ev:
+    if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+        acts.setdefault(e["Test"], []).append(e["Action"])
+subs = {"TestProjectionRecheckRefusesEditDuringWrite": ["text", "writeback", "blob"],
+        "TestProjectionExchangeKeepsReplacedFile": ["text", "writeback", "blob"],
+        "TestProjectionFallbackSecondRenameFails": ["eacces", "eio", "putback-fails"],
+        "TestProjectionJudgeRefusesNonRegular": ["symlink", "fifo", "hardlink"],
+        "TestProjectionKilledMidWrite": ["before-mark", "after-mark", "after-exchange", "after-exchange-then-edited",
+                                         "after-exchange-then-deleted", "after-fallback-first-rename",
+                                         "before-kept-move", "after-publish-absent", "replacefile-1177"],
+        "TestKeptNameFallbackWhenNoneFits": ["long-ext", "deep-folder", "collision"],
+        "TestProjectLeaseRefusesSecondOpener": ["open", "create", "replaced-before-lock", "concurrent-create",
+                                                "held-for-life"],
+        "TestProjectLeaseReleased": ["close", "process-death", "not-inherited"],
+        "TestStartupProjectBusyNotRetried": ["busy", "nolock"],
+        "TestReplaceFileRecoveryExecutor": ["putback-ok", "putback-taken", "putback-fails", "absent-2", "absent-3",
+                                            "present-2"],
+        "TestStoreVectors": ["displaced_notice", "acknowledge_a_displaced_file"]}
+new = ["TestProjectionRecheckRefusesEditDuringWrite", "TestProjectionExchangeKeepsReplacedFile",
+       "TestProjectionReplacedEqualRemoved", "TestProjectionAbsentPublishedWithoutReplace",
+       "TestProjectionDeletedBeforeExchange", "TestProjectionFallbackWithoutExchange",
+       "TestProjectionFallbackSecondRenameFails", "TestProjectionNoSafeRenameLeavesFile",
+       "TestProjectionJudgeRefusesNonRegular", "TestProjectionUsesNativeExchange", "TestProjectionKeptNamesTaken",
+       "TestKeptNameFallbackWhenNoneFits", "TestSettleKeepsHersWhenPathTaken", "TestProjectLeaseRefusesSecondOpener",
+       "TestProjectLeaseLostStopsWrites", "TestProjectLeaseReleased", "TestProjectLeaseUnsupportedRefusesOpen",
+       "TestStartupProjectBusyNotRetried",
+       "TestProjectionKilledMidWrite", "TestProjectionSettlesMarkBeforeWrite", "TestDisplacedReportedOutsideLock",
+       "TestProjectionSyncsFileThenDirectory", "TestExchangeErrClassification", "TestReplaceFileRecoveryTable",
+       "TestReplaceFileRecoveryExecutor", "TestOwnedRecordSwapMark", "TestReplaceFileArgsNeedBackup",
+       "TestPrepareLeavesNameUntouched", "TestTryLockHeldAndReleased",
+       "TestStoreServerDisplacedPendingUntilAck", "TestWatchOptionsCarryDisplaced",
+       "TestStoreServerNoSafeReplaceNotEditedOutside", "TestStoreVectors"]
+guards = ["TestWriteProjection", "TestProjectionNeverClobbersUnseenEdit", "TestProjectionKeepsTheFileFormat",
+          "TestWriteProjectionSkipsAnUnchangedFile", "TestProjectionSymlinkEscape", "TestWriteBlob", "TestWriteBlobLarge",
+          "TestWriteBlobChecksTheContent", "TestSetAsideOptsOut", "TestFlushHashCheckRetries",
+          "TestProjectionIgnoresOwnWrites", "TestOwnedRecordVectors", "FuzzDecodeOwnedRecord", "TestWriteAtomicReplaces",
+          "TestWriteCheckFailurePublishesNothing", "TestWriteSyncsFileThenDirectory", "TestKillDuringWrite",
+          "TestWriteNoReplaceKeepsTheExistingFile", "TestMaterializeStreams", "TestMaterializeRefusesARottenBlob",
+          "TestFM1aWireVectors", "TestClaimFirstIsPrimary", "TestClaimSecondIsNotPrimary", "TestClaimReleasedByCrash",
+          "TestClaimNoLock", "TestSecondLaunchTouchesNothing"]
+bad = [f"{t}: {acts.get(t) or 'absent'}" for t in new + guards if acts.get(t) != ["pass"]]
+bad += [f"{t}/{s}: {acts.get(t + '/' + s) or 'absent'}" for t, ss in subs.items() for s in ss
+        if acts.get(f"{t}/{s}") != ["pass"]]
+if '"swap"' not in pathlib.Path("internal/project/testdata/owned.json").read_text():
+    bad.append("internal/project/testdata/owned.json has no swap-mark vector")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"FM1b-2a go-named (exit {sys.argv[1]}): {bad[:8]}{' …' if len(bad) > 8 else ''} ({len(bad)} faults)")
+print(f"FM1b-2a go-named: {len(new) - 1} new tests, two new store vectors and {len(guards)} guards passed with -race")
+PY'''
+
+[[criteria]]
+# Unchanged behaviour where the change can reach, without the race detector: the packages that own a changed file
+# (scripts/gate_pkgs.py --owners, rule G-3, in both modules), then, derived from `go list` (never written by hand), every
+# root-module package importing one of them in its code or tests (the reverse closure) and the guard packages whose
+# tests load Go source. internal/project, internal/store, internal/bridge, internal/app and cmd/inkwell must be derived:
+# an empty or short list is a derivation fault, not a pass.
+id = "go-suite"
+command = '''set -eu
+mkdir -p .task/fm1b2a
+python3 -I scripts/gate_pkgs.py --owners --module . > .task/fm1b2a/owners.txt
+(cd protocol && python3 -I ../scripts/gate_pkgs.py --owners --module protocol) > .task/fm1b2a/owners-protocol.txt
+timeout -k 5 60 python3 -I - <<'PY'
+import collections, pathlib, subprocess
+M = "github.com/oioio-space/inkwell"
+seeds = {M + "/" + p.removeprefix("./") for p in pathlib.Path(".task/fm1b2a/owners.txt").read_text().split()}
+seeds |= {M + "/protocol/" + p.removeprefix("./") for p in pathlib.Path(".task/fm1b2a/owners-protocol.txt").read_text().split()}
+out = subprocess.run(["go", "list", "-f", '{{.ImportPath}}|{{join .Imports " "}}|{{join .TestImports " "}}|{{join .XTestImports " "}}', "./..."],
+                     capture_output=True, text=True, check=True).stdout
+code, tests, rev = {}, {}, collections.defaultdict(set)
+for line in out.splitlines():
+    pkg, imp, timp, ximp = line.split("|")
+    code[pkg] = set(imp.split())
+    tests[pkg] = set(timp.split()) | set(ximp.split())
+    for d in code[pkg] | tests[pkg]:
+        rev[d].add(pkg)
+sel, todo = {s for s in seeds if s in code}, list(seeds)
+while todo:
+    for q in rev.get(todo.pop(), ()):
+        if q not in sel:
+            sel.add(q)
+            todo.append(q)
+guard = {"go/parser", "go/ast", "go/build", "golang.org/x/tools/go/packages"}
+if seeds:
+    sel |= {p for p, t in tests.items() if t & guard}
+pathlib.Path(".task/fm1b2a/pkgs.txt").write_text("".join("." + p.removeprefix(M) + "\n" for p in sorted(sel)))
+PY
+for p in ./internal/project ./internal/store ./internal/bridge ./internal/app ./cmd/inkwell; do
+  grep -qx "$p" .task/fm1b2a/pkgs.txt || { echo "FM1b-2a go-suite: $p not derived"; exit 1; }
+done
+xargs -r -a .task/fm1b2a/pkgs.txt ./scripts/heavy.sh --timeout -k 10 300 go test -count=1'''
+
+[[criteria]]
+# Static shape, and macOS and Windows. On the Go code with its comments removed (a comment naming a call is not the
+# call; text matched with whitespace collapsed): the primitive's system files exist and make the calls §14
+# point 8 names at their call sites (Renameat2 with RENAME_EXCHANGE; RenameatxNp with RENAME_SWAP; ReplaceFileW bound
+# from kernel32.dll by NewLazySystemDLL and NewProc, called with the names replaceArgs built (never without a backup
+# name), its outcome read through replaceRecovery). No replacing rename in the non-test files of internal/project and
+# internal/store: no Rename( of os, os.Root or syscall, no unix.Renameat( or syscall.Renameat(, no Renameat2 with flags
+# 0, no MOVEFILE_REPLACE_EXISTING; internal/store's publish and quarantine, which only write inside Inkwell's own
+# folders, are the two allowed bodies; internal/project never hands the person's folder (p.root) to a store writer, so
+# every write there goes through the primitive. replacefile.go builds everywhere (its table, executor and argument
+# builder are tested on Linux); cmd/inkwell gives the watcher the store server's options (storeServer.WatchOptions),
+# the one road of a kept name to the webview. internal/filelock's Windows lock maps ERROR_INVALID_FUNCTION (a file
+# system without byte-range locks, as WSL's 9P share) and ERROR_NOT_SUPPORTED to ErrNoLock, never to ErrHeld, its
+# TestLockErrorWindows compiled here and run at PL1. Then internal/project, internal/store, internal/filelock and
+# internal/instance vet and compile their tests for windows and darwin (CGO_ENABLED=0: none needs cgo). The run of
+# those tests is PL1's.
+id = "cross"
+command = '''set -eu
+timeout -k 2 10 python3 -I - <<'PY'
+import pathlib, re, sys
+def code(path):
+    """Go source without its comments (string literals kept: NewProc("ReplaceFileW") must match), whitespace collapsed."""
+    s, out, i = path.read_text(), [], 0
+    while i < len(s):
+        c = s[i]
+        if s.startswith("//", i):
+            i = s.find("\n", i); i = len(s) if i < 0 else i
+        elif s.startswith("/*", i):
+            j = s.find("*/", i + 2); i = len(s) if j < 0 else j + 2; out.append(" ")
+        elif c in "\"'`":
+            j = i + 1
+            while j < len(s) and s[j] != c:
+                j += 2 if (s[j] == "\\" and c != "`") else 1
+            out.append(s[i:j + 1]); i = j + 1
+        else:
+            out.append(c); i += 1
+    return re.sub(r"\s+", " ", "".join(out))
+P = pathlib.Path("internal/project")
+need = {
+    "exchange_linux.go": [r"unix\.Renameat2\([^;{}]*unix\.RENAME_EXCHANGE"],
+    "exchange_darwin.go": [r"unix\.RenameatxNp\([^;{}]*unix\.RENAME_SWAP"],
+    "exchange_windows.go": [r'windows\.NewLazySystemDLL\("kernel32\.dll"\)', r'\.NewProc\("ReplaceFileW"\)',
+                            r"\.Call\(", r"replaceRecovery\(", r"replaceArgs\("],
+    "exchange_other.go": [r"errNoNative"],
+    "replacefile.go": [r"func replaceRecovery\(", r"func recoverReplace\(", r"func replaceArgs\("],
+}
+BAN = [r"\.Rename\(", r"\bRenameat\(", r"Renameat2\([^;{}]*,\s*0\s*\)", r"MOVEFILE_REPLACE_EXISTING"]
+ALLOWED = {"internal/store": ("publish", "quarantine")}
+def without(c, funcs):
+    """c without the bodies of the named functions or methods (brace matching on comment-free code)."""
+    for f in funcs:
+        m = re.search(r"func (?:\([^)]*\) )?" + f + r"\(", c)
+        if m:
+            i = c.index("{", m.end()); d = 0
+            for j in range(i, len(c)):
+                d += {"{": 1, "}": -1}.get(c[j], 0)
+                if d == 0:
+                    c = c[:m.start()] + c[j + 1:]; break
+    return c
+bad = []
+for f, pats in need.items():
+    p = P / f
+    if not p.is_file():
+        bad.append(f"{p} absent"); continue
+    c = code(p)
+    bad += [f"{p}: no call matching {x!r}" for x in pats if not re.search(x, c)]
+rf = P / "replacefile.go"
+if rf.is_file() and re.search(r"^//go:build", rf.read_text(), re.M):
+    bad.append(f"{rf} has a build constraint: its table and executor must be tested on Linux")
+for d in ("internal/project", "internal/store"):
+    for p in sorted(pathlib.Path(d).glob("*.go")):
+        if p.name.endswith("_test.go"):
+            continue
+        c = without(code(p), ALLOWED.get(d, ()))
+        bad += [f"{p}: replacing rename ({x})" for x in BAN if re.search(x, c)]
+        if d == "internal/project" and re.search(r"store\.Write\w*\(\s*p\.root\b", c):
+            bad.append(f"{p}: a store writer on the person's folder (p.root), not the primitive")
+lw = pathlib.Path("internal/filelock/lock_windows.go")
+lwc = code(lw) if lw.is_file() else ""
+for e in ("ERROR_INVALID_FUNCTION", "ERROR_NOT_SUPPORTED"):
+    if not re.search(r"case [^:]*windows\." + e + r"\b[^:]*:\s*return (?:(?!\bcase |\bdefault:)[^;}])*ErrNoLock", lwc):
+        bad.append(f"{lw}: windows.{e} not mapped to ErrNoLock")
+lt = pathlib.Path("internal/filelock/lock_windows_test.go")
+if not (lt.is_file() and "func TestLockErrorWindows(" in lt.read_text()):
+    bad.append(f"{lt}: no TestLockErrorWindows")
+if not re.search(r"storeServer\.WatchOptions\(", code(pathlib.Path("cmd/inkwell/main.go"))):
+    bad.append("cmd/inkwell/main.go does not give the watcher storeServer.WatchOptions(...)")
+sys.exit(f"FM1b-2a cross: {bad}" if bad else 0)
+PY
+./scripts/heavy.sh --timeout -k 10 120 bash -c 'for os in windows darwin; do GOOS=$os CGO_ENABLED=0 go vet ./internal/project ./internal/store ./internal/filelock ./internal/instance || exit 1; for p in project store filelock instance; do GOOS=$os CGO_ENABLED=0 go test -count=1 -c -o /dev/null ./internal/$p || exit 1; done; done'
+timeout -k 2 5 echo "FM1b-2a cross: call sites found; windows and darwin vet and compile"'''
+
+[[criteria]]
+# Go mutants from internal/project/fm1b2a.mutants.toml through scripts/go_mutants.py (Go's build overlay: the tree is
+# never written), the ids exactly these, each anchor found once, each file in the package of its killing test, each
+# killed by its named test failing in its own events (a build failure or a timeout is no catch). P1, P2, P3, P5, P14,
+# P15, P17, P18, P26, P27 and P28 mirror the model mutants NoRecheck, PlainRename, RemoveUnjudged, ReplacingFallback,
+# NoSettle, JudgeOnExistOnly, NoMark, BlindRollForward, ExchangeBeforeMarkDurable, SettleRemovesHers and
+# ClearMarkBeforeKept.
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 300 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+P, B, S = "./internal/project", "./internal/bridge", "./internal/store"
+tests = {
+    "P1": (P, ["TestProjectionRecheckRefusesEditDuringWrite"]),  # step 2 (NoRecheck): no recheck
+    "P2": (P, ["TestProjectionExchangeKeepsReplacedFile", "TestProjectionUsesNativeExchange"]),  # step 3 (PlainRename): a rename over the path
+    "P3": (P, ["TestProjectionExchangeKeepsReplacedFile"]),     # step 4 (RemoveUnjudged): the displaced file removed unjudged
+    "P4": (P, ["TestProjectionExchangeKeepsReplacedFile"]),     # FD-7: the kept file not opted out
+    "P5": (P, ["TestProjectionFallbackWithoutExchange"]),       # step 3 (ReplacingFallback): the fallback publishes by a replacing rename
+    "P6": (P, ["TestProjectionDeletedBeforeExchange"]),         # BN-10: ENOENT at the exchange is a failure, not « absent »
+    "P7": (P, ["TestExchangeErrClassification"]),               # EINVAL is a hard error: no fallback
+    "P8": (P, ["TestReplaceFileRecoveryTable"]),                # Windows 1177 read as « nothing moved »: the backup left unjudged
+    "P9": (P, ["TestProjectionKeptNamesTaken"]),                # the 99 names taken: the random-labelled name skipped, straight to the fallback
+    "P10": (P, ["TestProjectionRecheckRefusesEditDuringWrite"]),  # WriteProjectionAt still on store.WriteAtomic
+    "P11": (P, ["TestProjectionRecheckRefusesEditDuringWrite"]),  # WriteBack still on store.WriteAtomic
+    "P12": (P, ["TestProjectionRecheckRefusesEditDuringWrite"]),  # WriteBlob still on store.WriteAtomicFrom
+    "P13": (P, ["TestProjectionNoSafeRenameLeavesFile"]),       # renameNoReplace's check-then-rename restored
+    "P14": (P, ["TestProjectionKilledMidWrite"]),               # NoSettle: Open does not settle the marks
+    "P15": (P, ["TestProjectionFallbackSecondRenameFails"]),    # JudgeOnExistOnly: the old file judged only on ErrExist
+    "P16": (P, ["TestProjectionJudgeRefusesNonRegular"]),       # the judge follows links (Stat and Open, not Lstat and O_NOFOLLOW)
+    "P17": (P, ["TestProjectionKilledMidWrite"]),               # NoMark: the mark saved after the exchange
+    "P18": (P, ["TestProjectionKilledMidWrite"]),               # BlindRollForward: the path's bytes recorded without the mark's hash
+    "P19": (P, ["TestProjectionExchangeKeepsReplacedFile"]),    # the blob writer drops its kept report
+    "P20": (P, ["TestDisplacedReportedOutsideLock"]),           # the report delivered under p.mu
+    "P21": (P, ["TestReplaceFileRecoveryExecutor"]),            # the executor removes the backup when the put-back fails
+    "P22": (P, ["TestReplaceFileRecoveryTable"]),               # codes 2 and 3 read as hard failures, not « absent »
+    "P23": (P, ["TestProjectionSyncsFileThenDirectory"]),       # the path's folder not synced
+    "P24": (P, ["TestProjectionSettlesMarkBeforeWrite"]),       # a marked path written without settling its mark
+    "P25": (P, ["TestOwnedRecordSwapMark"]),                    # the record decoder accepts two equal swap names
+    "P26": (P, ["TestProjectionSyncsFileThenDirectory"]),       # ExchangeBeforeMarkDurable: the mark's record not synced before the exchange
+    "P27": (P, ["TestSettleKeepsHersWhenPathTaken"]),           # SettleRemovesHers: a swap file of hers removed when the path is taken
+    "P28": (P, ["TestProjectionKilledMidWrite"]),               # ClearMarkBeforeKept: the mark cleared before her file is at its kept name
+    "P29": (P, ["TestKeptNameFallbackWhenNoneFits"]),           # no fallback name: her file left in the swap folder
+    "P30": (P, ["TestReplaceFileArgsNeedBackup"]),              # replaceArgs accepts an empty backup name
+    "P31": (P, ["TestProjectLeaseRefusesSecondOpener"]),        # Open reads the records without the lease (lease skipped)
+    "P31b": (P, ["TestProjectLeaseRefusesSecondOpener"]),       # Open takes the lease after the records load (beforeLoad runs)
+    "P31c": (P, ["TestProjectLeaseRefusesSecondOpener"]),       # Create writes its records before locking (concurrent-create)
+    "P32": (P, ["TestProjectLeaseUnsupportedRefusesOpen"]),     # a file system without locks opens unleased
+    "P33": (P, ["TestProjectLeaseRefusesSecondOpener"]),        # no identity recheck: a locked file that left the path kept
+    "P34": (P, ["TestProjectLeaseLostStopsWrites"]),            # the holder never rechecks its lease file before a mark
+    "P35": (P, ["TestProjectLeaseRefusesSecondOpener"]),        # the lease file closed at the end of Open (held-for-life)
+    "C1": ("./cmd/inkwell", ["TestStartupProjectBusyNotRetried"]),  # ErrProjectBusy handled as any error: no own code
+    "C2": ("./cmd/inkwell", ["TestStartupProjectBusyNotRetried"]),  # filelock.ErrNoLock handled as ErrProjectBusy: one code
+    "S1": (S, ["TestPrepareLeavesNameUntouched"]),              # Prepare publishes at the name
+    "R1": (B, ["TestStoreServerDisplacedPendingUntilAck"]),     # a displaced notice not kept for the next connection
+    "R2": (B, ["TestWatchOptionsCarryDisplaced"]),              # the watcher's options without OnDisplaced
+    "R3": (B, ["TestStoreServerNoSafeReplaceNotEditedOutside"]),  # ErrNoSafeReplace answered as an outside edit
+}
+want = {k: [{"pkg": pkg, "tests": ts, "cap": 60}] for k, (pkg, ts) in tests.items()}
+catp = pathlib.Path("internal/project/fm1b2a.mutants.toml")
+bad = [] if catp.is_file() else [f"{catp} absent"]
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+if catp.is_file() and sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+bad += [f"{m.get('id')}: file {m.get('file')} not in the package of its killing test" for m in cat
+        if m.get("id") in tests and not str(m.get("file", "")).startswith(tests[m["id"]][0].removeprefix("./") + "/")]
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"FM1b-2a go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Vitest on the folders the block touches, every test, then the named ones. FM1b2a-<X> titles start with their id and
+# name their rule; the least passed per id:
+#   FM1b2a-T1  §14.8  a displaced notice raises the « moved » banner with the kept name, for a text and for a blob; a
+#                     notice sent again after a reload raises it once (2);
+#   FM1b2a-T2  §14.8  GoStorageAdapter decodes the StatusDisplaced push into (path, kept); a malformed payload (no
+#                     separator, two, an empty name) is dropped and logged, never a banner (2);
+#   FM1b2a-T3  §14.8  the banner stays while the kept file is listed; once it is gone, the webview sends
+#                     OpAckDisplaced once (1);
+#   wire vectors      « displaced notice » and « acknowledge a displaced file » pass in protocol.test.ts.
+# Nothing is skipped, pending or todo outside the three tests listed in ALLOWED (two benchmarks that run under their
+# own task, and EXT-09, which waits for the rename plumbing of the file manager), so a named test cannot pass by being
+# skipped, and no new skip enters unnoticed.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b2a
+rm -f .task/fm1b2a/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/store src/workspace packages/protocol src/ui/banners --reporter=json --outputFile=../.task/fm1b2a/vitest.json) > .task/fm1b2a/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b2a/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+ALLOWED = ("EXT-09 a file renamed outside: offer to follow the new name",
+           "ED1-B1 ED-13 PERF-MEM 256 text nodes and 8 Mi characters",
+           "FM1a-B1 FD-8 256 files of 8 KiB found in the folder")
+bad = [f"{t}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "pending", "todo") and t.startswith(ALLOWED))]
+named = {"FM1b2a-T1": ("§14.8", 2), "FM1b2a-T2": ("§14.8", 2), "FM1b2a-T3": ("§14.8", 1)}
+for k, (rule, least) in named.items():
+    mine = [(t, s) for t, s in res if re.match(rf"{re.escape(k)}[a-z]? ", t)]
+    if any(rule not in t for t, _ in mine):
+        bad.append(f"{k}: a title does not name {rule}")
+    if sum(s == "passed" for _, s in mine) < least:
+        bad.append(f"{k}: {sum(s == 'passed' for _, s in mine)} passed, at least {least} wanted")
+for v in ("displaced notice", "acknowledge a displaced file"):
+    if (v, "passed") not in res:
+        bad.append(f"wire vector « {v} »: not passed in protocol.test.ts")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"FM1b-2a vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"FM1b-2a vitest: {len(res)} tests, named ones passed, nothing skipped outside the allowlist")
+PY'''
+
+[[criteria]]
+# TS mutants from frontend/src/workspace/fm1b2a.mutants.toml ([[mutant]]: id, file, anchor, replacement), the ids
+# exactly these, each file a source file under frontend/src, each anchor found once with a real replacement. Runner:
+# FM1b-1's code-mutants (a copy of frontend/ beside links to protocol/ and internal/, frontend/node_modules and
+# packages/protocol/node_modules linked, only the FM1b2a test files of the killing tests run). The control copy must be
+# green with every killing test passed; a mutant is killed only if its run exits non-zero and one of its named tests
+# fails.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b2a
+timeout -k 10 180 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"nodisplaced": ["FM1b2a-T2"],  # §14.8: the adapter ignores StatusDisplaced
+             "nomoved": ["FM1b2a-T1"],      # §14.8: files.svelte.ts ignores the notice: no « moved » banner
+             "noack": ["FM1b2a-T3"]}        # §14.8: the kept file gone, no acknowledgement: Go re-sends forever
+FILES = {"FM1b2a-T2": "src/store/GoStorageAdapter.fm1b2a.test.ts", "FM1b2a-T1": "src/workspace/files.kept.test.ts",
+         "FM1b2a-T3": "src/workspace/files.kept.test.ts"}
+ALL = sorted(set(FILES.values()))
+catp = pathlib.Path("frontend/src/workspace/fm1b2a.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{f} absent" for f in ALL if not pathlib.Path("frontend", f).is_file()]
+if bad:
+    sys.exit(f"FM1b-2a code-mutants: {bad}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def named(title, prefixes):
+    return any(title.startswith(p + " ") or (title.startswith(p) and title[len(p):len(p) + 1].isalpha()) for p in prefixes)
+def run(change, files):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b2a") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "40", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *files, "-t", "FM1b2a-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+rc, status = run(None, ALL)
+killers = sorted({p for ps in need_kill.values() for p in ps})
+missing = [p for p in killers if not any(named(t, [p]) and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"FM1b-2a code-mutants: the control run of the unmutated copy is not green (exit {rc}, not passed {missing})")
+print(f"control: exit 0, killing tests present: {killers}", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/src/") or not f.is_file() or ".test." in f.name:
+        bad.append(f"{m.get('id')}: file {f} not a source file under frontend/src")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    files = sorted({FILES[k] for k in need_kill[m["id"]]})
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])), files)
+    hit = [k for k, v in status.items() if v == "failed" and named(k, need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"FM1b-2a code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# fe:check's static half on the whole frontend: Biome, then svelte-check.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# Every earlier mutant catalogue (internal/**, frontend/src/**) stays replayable: each anchor found exactly once on
+# 4059053 is still found exactly once (the primitive rewrites project.go, claims.go, tree.go, safe.go, owned.go and
+# store/atomic.go). old-mutants then replays those on the rewritten files.
+id = "old-anchors"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, subprocess, sys, tomllib
+cats = sorted(str(p) for root in ("internal", "frontend/src") for p in pathlib.Path(root).rglob("*.mutants.toml")
+              if "fm1b2" not in p.name)
+def at(rev, f):
+    r = subprocess.run(["git", "show", f"{rev}:{f}"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
+bad, n = [], 0
+for c in cats:
+    if not at("4059053", c):
+        continue
+    for m in tomllib.loads(pathlib.Path(c).read_text()).get("mutant", []):
+        f, a = m.get("file", ""), m.get("anchor", "")
+        if not f or not a or at("4059053", f).count(a) != 1:
+            continue
+        n += 1
+        now = pathlib.Path(f).read_text().count(a) if pathlib.Path(f).is_file() else 0
+        if now != 1:
+            bad.append(f"{c} {m.get('id')}: anchor found {now} times in {f}")
+sys.exit(f"FM1b-2a old-anchors: {bad}" if bad else print(f"FM1b-2a old-anchors: {n} anchors in {len(cats)} catalogues still found once"))
+PY'''
+
+[[criteria]]
+# The earlier mutants on the files this block rewrites still die: every mutant of the frozen catalogues on
+# internal/store/atomic.go (COH1a3: W1, W2, W3, W5), internal/project/tree.go and claims.go (ED1: G2, G3; FM1a: F1,
+# O1, T1, N1, R1, U1, S1, A1, H1), replayed by go_mutants.py against the killing test its frozen gate names
+# (gates/COH1a3.toml, gates/ED1t.toml, gates/FM1ar2.toml). ED1's G1 is out: its anchor is found twice in tree.go on
+# 4059053 already, which old-anchors also skips. old-anchors proves the anchors still match; this proves the tests
+# still catch them.
+id = "old-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b2a
+timeout -k 10 120 python3 -I - <<'PY'
+import json, pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+P, S = "./internal/project", "./internal/store"
+old = {
+ "internal/store/coh1a3.mutants.toml": {"W1": (S, "TestWriteSyncsFileThenDirectory"), "W2": (S, "TestWriteSyncsFileThenDirectory"),
+                                        "W3": (S, "TestWriteNoReplaceKeepsTheExistingFile"), "W5": (S, "TestWriteCheckFailurePublishesNothing")},
+ "internal/project/ed1.mutants.toml": {"G2": (P, "TestApplyTreeOwnsClaimedTextOnly"), "G3": (P, "TestMoveRenamedNeedsRecordedHash")},
+ "internal/project/fm1a.mutants.toml": {"F1": (P, "TestClaimTextFreeRefusesOwned"), "O1": (P, "TestClaimTextRefusesOptedOut"),
+                                        "T1": (P, "TestApplyTreeAvoidsOptOut"), "N1": (P, "TestApplyTreeNoFreeName"),
+                                        "R1": (P, "TestRetiredNotReclaimed"), "U1": (P, "TestRetireUnwrittenKeepsFile"),
+                                        "S1": (P, "TestSwapWaitsForClaim"), "A1": (P, "TestSetAsideOptsOut"),
+                                        "H1": (P, "TestRetireWithoutRecordedBytesSurvivesRestart")},
+}
+bad = []
+for cat, ids in old.items():
+    ms = [m for m in tomllib.loads(pathlib.Path(cat).read_text())["mutant"] if m.get("id") in ids]
+    if sorted(m["id"] for m in ms) != sorted(ids):
+        bad.append(f"{cat}: ids {sorted(m['id'] for m in ms)}, expected {sorted(ids)}")
+        continue
+    sub = pathlib.Path(".task/fm1b2a", "old-" + pathlib.Path(cat).name)
+    sub.write_text("".join("[[mutant]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in m.items()) + "\n" for m in ms))
+    bad += go_mutants.run(sub.resolve(), {i: [{"pkg": p, "tests": [t], "cap": 60}] for i, (p, t) in ids.items()})
+sys.exit(f"FM1b-2a old-mutants: {bad}" if bad else print("FM1b-2a old-mutants: the 15 earlier mutants on the rewritten files still killed"))
+PY'''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-2a/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-2a simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-2a simplify-report: present")
+PY'''

@@ -544,3 +544,184 @@ des seuls tests unitaires.
     time (ctime, which no one can set by hand) is compared as well where the system gives it, so `cp -p`, `touch -r`
     or a restore that puts the old time back on other bytes is seen. Sources: https://git-scm.com/docs/racy-git,
     https://docs.syncthing.net/v1.0.0/users/syncing.html (Syncthing's index also compares stat before re-hashing).
+
+## 2026-12-14 — FM1b-2: three gates, one projection write, and the arrival's open choices
+
+Plan `docs/plans/2026-12-14-fm1b-blobs-on-join.md` §8 (sources in §8.7). Drafts; FM1b-2a's review round 1 (blind
+Opus and DeepSeek, REJECT) answered in choices 2, 4, 6 and 14 to 17; round 2 (REJECT, the last round) settled as a
+design decision in choices 16, 18 and 19; round 3 (REJECT on choice 19) in choice 20, which supersedes 19.
+
+- **Choice 1:** FM1b-2 splits into FM1b-2a (the projection write, G4), FM1b-2b (arrival, G2, G3, G5, G6, the banner for
+  one blob node) and FM1b-2c (two instances, netsim, the candidate run), each with its own gate under 45 minutes
+  (2425 s, 2320 s and 2340 s of caps).
+  - **Reason:** one gate would need about 100 minutes of measured caps, past method v2's 45. The primitive changes
+    every text write, so it is proven alone before arrival relies on it.
+  - **Alternatives:** one 100-minute gate (FM1a-e2e took 78 with an exception), rejected: no invariant needs it; two
+    gates (logic, then e2e), rejected: the logic half alone sums past 45 minutes.
+- **Choice 2:** where the file system cannot exchange (`EINVAL`, `ENOTSUP`: NFS, exFAT, SMB, some FUSE), the old file
+  is renamed into `.inkwell/swap/` without replacing, then the new one is published without replacing. If the second
+  rename fails, for any reason, the old file is put back without replacing, or judged by its hash if the path was
+  taken. A rename without replacement is native or a link; with neither, nothing is published. Nothing is deleted
+  unjudged.
+  - **Reason:** it fails closed: the only cost is a short window where the path is absent. Review round 1 found the
+    first version judged the old file only on `ErrExist`, and ended in a check-then-rename when links were missing.
+  - **Alternatives:** a hard link as backup, then a replacing rename, rejected: an editor's atomic save between the
+    two is replaced and lost; a plain rename (today's), rejected: model mutant `PlainRename`; refusing to write on
+    such file systems, rejected: a project on a USB stick (exFAT) would never receive a file.
+- **Choice 3:** Windows publishes with `ReplaceFileW` and a backup name (flags ignore ACL and merge errors), read
+  through a pure recovery table of its documented outcomes; no POSIX-semantics rename.
+  - **Reason:** `ReplaceFileW` is not atomic, but each documented failure says where the replaced file is, so it is
+    never lost. A `FileRenameInfoEx` POSIX rename is atomic but destroys the replaced file.
+  - **Alternatives:** `MoveFileEx(MOVEFILE_REPLACE_EXISTING)` (Go's `os.Rename`), rejected for the same reason.
+- **Choice 4:** a displaced file kept aside is reported by one push from Go (`StatusDisplaced`, kept until the webview
+  acknowledges it) and shown with the existing « moved » banner; the project calls the store server's sink
+  (`WatchOptions.OnDisplaced`) after releasing its lock, for a text, a blob and a crash settled at open alike.
+  - **Reason:** the banner already says « her file is now at X », which is exactly the fact. A push reaches the
+    webview from every writer, a blob's arrival and a settlement at open included, where a write's answer reached it
+    only for the texts the webview writes (review round 1: a blob's kept name never reached the banner).
+  - **Alternatives:** a new banner kind, rejected: a second wording for one fact (UI coherence rule); the kept name in
+    the write's answer, rejected for the reason above.
+- **Choice 5:** macOS and Windows are proven by compilation (`go vet`, `go test -c`), by pure tests of the error
+  classification and of the `ReplaceFileW` table on Linux, and by the fallback the Linux tests force. Their native
+  run goes to PL1, as WC1's did (2026-11-21).
+  - **Reason:** CI has no macOS or Windows runner, and R1 ships Linux only.
+  - **Alternatives:** adding macOS and Windows CI runners in this block, rejected: that is PL1's whole scope (native
+    builds, cgo, Wails), not a projection write's.
+- **Choice 6:** FM1b-2a's gate keeps `e2e:build` as a guard criterion, now green (7 s). Its first run found FM1b-1's
+  vite alias `"@noble/hashes"` breaking the product's build (`bs58check@3.0.1`'s `require("@noble/hashes/sha256")`
+  sent to @noble/hashes 2.4.0, which has no `./sha256` export). The coordinator fixed it on branch FM1b, as a fix of
+  FM1b-1: the alias applies only under `process.env.VITEST`, which is all FM1b-1's frozen code-mutants copy needs. The
+  FM1b-2 mutant runners also link `packages/protocol/node_modules` into their copy, so they do not rely on the alias.
+  - **Reason:** FM1b-1's gate built no frontend, so nothing caught it; FM1b-2a changes the frontend the app embeds.
+  - **Alternatives:** removing the alias outright, rejected: FM1b-1's frozen code-mutants copy has no
+    `packages/protocol/node_modules` and would turn red.
+- **Choice 7:** one fetch per hash, so BN-7 asks first the writers of every node carrying that hash (spec draft,
+  plan §8.6).
+  - **Reason:** two nodes with the same bytes share one download; each writer holds the bytes.
+  - **Alternatives:** one fetch per node, rejected: duplicate downloads of the same bytes.
+- **Choice 8:** a size fault and the arrival quota are kept in Go (`BlobStatus.SizeFaults`, never asked again, one
+  security log line) in FM1b-2b; their display goes to FM1c, with the arrival progress, where `BlobStatus` first reaches
+  the webview.
+  - **Reason:** no part of the webview reads `BlobStatus` today; a display for one state would be a bolted-on piece
+    of the progress display FM1c builds.
+  - **Alternatives:** an FD-8 banner line in FM1b-2b, rejected for that reason.
+- **Choice 9:** the end-to-end test keeps the csv, as a text: the registry gives `.csv` `storage: "text"` (`tables`),
+  so it travels as a document; the spec's « CSV gardé en octets » is corrected (draft, plan §8.6).
+  - **Reason:** the exit criterion names csv; checking it byte-identical (LF, UTF-8 without BOM) also proves that
+    texts and blobs arrive together.
+  - **Alternatives:** registering csv as a blob, rejected: it would lose editing and SHEET-MU.
+- **Choice 10:** « a forged slice is refused » is proven in Go with real services over memnet
+  (`TestForgedSliceFromAuthorRefused`: the writer, asked first, forges), not in the two-instance e2e.
+  - **Reason:** an instance can forge only through a test hook in the product, which the e2e rules forbid.
+  - **Alternatives:** a forging build of inkwell-server for the e2e, rejected: a second product binary to maintain
+    for one assertion the Go test already makes on the real code path.
+- **Choice 11:** a held blob path reaches the webview through the existing outside-edit push (`NotifyExternal`) and a
+  new store op `BlobState`; « Prendre la leur » sends the SHA-256 of the bytes Go showed as held; « Garder le mien »
+  is a replacement claim (`PutBlob` with `replace`), accepted only for a held path, then a change of `content` alone.
+  `Files` keeps written and held state per path and version, not per hash.
+  - **Reason:** one push for « this file is not Inkwell's », whatever its kind; the same check as a text's set-aside
+    (what she was shown); BN-3's replacement keeps the node; per-path state is the model's `DueAgain`.
+  - **Alternatives:** a held flag in the folder listing, rejected: it would hash every blob at every listing; a
+    set-aside without a check, rejected: it would differ from the text rule for no reason.
+- **Choice 12:** the impaired-network proof is scenario 8 with a new variant `blobs` (Alice-Bob cut, Carol the only
+  path), two seeds, strict; no netsim mutant.
+  - **Reason:** it is the scenario where the writer is unreachable, so BN-7's second step runs on a real impaired
+    network; the arrival's logic is killed by the Go and TS mutants at a fraction of the cost.
+  - **Alternatives:** a new scenario 10, rejected: scenario 8 already builds the three-device topology.
+- **Choice 13:** WebKit is proven by the candidate run's e2e shards (CI's browser), not locally.
+  - **Reason:** the candidate run is required anyway (SB2a1); a local WebKit run (podman) would repeat it.
+  - **Alternatives:** an `e2e-webkit` criterion as in FM1a-e2e, rejected: about 15 minutes for a proof the
+    candidate run already gives on the same tree.
+- **Choice 14:** every temporary and every displaced file of a projection write lives in `.inkwell/swap/`, under a
+  write-ahead **swap mark** in the path's owned record (the two swap names, the new bytes' SHA-256, the sync point),
+  saved before the exchange and cleared with the final record. A mark is settled at open and before the next write of
+  its path: only bytes equal to the mark's hash are recorded as Inkwell's; her file is put back at an empty path, else
+  kept under a suffixed name and reported; Inkwell's bytes are removed. An unmarked swap file is a temporary, removed.
+  - **Reason:** review round 1: a crash between the exchange and the judgement left her file at a `.tmp` name, never
+    listed nor recovered. The mark makes every displaced file reachable from the records alone, which open loads anyway
+    (no walk of her folders); her folders never hold an Inkwell temporary; a name's length no longer depends on hers.
+    It is the `nodeWritten` pattern (FD-4) the records already use.
+  - **Alternatives:** a recognisable name beside the file (`<name>.inkwell-displaced-<rand>`) and a sweep of the
+    folders at open, rejected: a walk at every open, a visible name a listing must learn to skip, and, without the new
+    bytes' hash, no way to tell Inkwell's new bytes at the path from her edit after the exchange (the model mutant
+    `BlindRollForward`); a separate journal file, rejected: a second store for what one record field holds.
+- **Choice 15:** `renameNoReplace` becomes strict for every caller: a native no-replace rename, else a link then an
+  unlink, else `ErrNoSafeReplace`; its last resort, `Lstat` then `Rename`, is removed.
+  - **Reason:** that last resort is a check-then-rename, the very race the primitive closes; fixing it in one place
+    fixes FD-7's set-aside and the claims' moves too (root cause, not instance).
+  - **Alternatives:** a strict variant for the projection write only, rejected: two renames with two guarantees.
+- **Choice 16:** with neither a native no-replace rename nor a link (a macOS exFAT or MS-DOS volume, a mount point
+  inside the project), a projection write fails with `ErrNoSafeReplace`, her file in place, answered `StatusError`,
+  never `StatusEditedOutside`. FM1b-2a answers `CodeInternal`, logged; FM1b-2b gives it its own code and a banner on
+  the file (gates/FM1b-2b.toml).
+  - **Reason:** the writers answer `ErrExternalEdit` by reading, merging and writing again; on such a file system that
+    would loop forever. Linux reaches the error through a mount point inside the project (`EXDEV` between the swap
+    folder and the path), so the message is testable now (review round 2), not only in PL1.
+  - **Alternatives:** `ErrExternalEdit`, as review round 1 proposed, set aside for that reason; the message in PL1,
+    as first drafted, rejected by review round 2 for the reason above.
+- **Choice 17:** FM1b-2a adds a model, `ProjectionWrite.tla` (crashes, the editor at any instant, failing renames,
+  `ReplaceFileW`'s outcomes), and runs it in its gate (`tla`).
+  - **Reason:** the settlement is a new state machine on an automatic write (complete tier); `BlobArrival` models the
+    write in three atomic steps, without crashes.
+  - **Alternatives:** Go kill tests only, rejected: they check six crash points, the model checks every interleaving.
+- **Choice 18 (the coordinator's decision, review round 2):** no branch ever leaves her bytes in `.inkwell/swap/`. When
+  no suffixed kept name is free or fits the name-length limit, her displaced file is kept in the path's folder under a
+  short fallback name that always fits, `inkwell-kept-<8 random characters><extension if it fits>`, drawn again on a
+  collision; the mark is cleared only once her file is at a visible kept name (plan §8.2 steps 4 and 5, spec draft
+  §8.6).
+  - **Reason:** round 2 found that a file left « in the swap folder under the mark » was lost as soon as the mark was
+    cleared (step 5 cleared it unconditionally, and the settlement removes unmarked swap files), and that the branch is
+    reachable (`SuffixedName` gives "" when the extension leaves no room). A swap folder is Inkwell's, out of her
+    sight: her bytes belong where she can see them. The model's `ClearMarkBeforeKept` and the Go mutant P28 hold the
+    order.
+  - **Alternatives:** keeping her file in the swap folder under a live mark until a name frees up, rejected: invisible
+    to her, and one ordering slip from a loss; truncating the stem further, rejected: `SuffixedName` already does, and
+    the extension alone can exceed the limit.
+- **Choice 19 (superseded by choice 20, review round 3):** each process that opens a project writes its temporaries in
+  its own swap folder,
+  `.inkwell/swap/<owner>/`, under a kernel lock it holds while the project is open (`flock` on Linux and macOS,
+  `LockFileEx` on Windows); a mark is settled only by the holder of its owner's lock, its own or a dead owner's. The
+  lock calls move from `internal/instance` to a new `internal/filelock`, which both use.
+  - **Reason:** review round 2: two profiles can open one project folder, and a settlement at open would remove the
+    other's in-flight temporaries and settle marks it is still writing. A per-owner lock tells a dead owner from a
+    live one without a time-out, and a crash releases it. `internal/instance` already has these two calls for
+    ADR 0037; a second copy would be two locks with two behaviours.
+  - **Alternatives:** one lock on `.inkwell/swap/` held by the first opener, rejected: the second opener could not
+    write, or would write unlocked; a lock taken only during the settlement, rejected: the first instance's writes
+    stay in flight after it; a heartbeat file with a time-out, rejected: a guess where the kernel knows.
+- **Choice 20 (the coordinator's decision, review round 3; supersedes choice 19):** FM1b-2a takes the minimal project
+  lease: an exclusive, non-blocking kernel lock on `.inkwell/lease` (`flock`, `LockFileEx`, through the new
+  `internal/filelock` shared with `internal/instance`), taken by `project.Open` and `project.Create` before any record
+  is read or written (`Create` locks before it writes, `Open` before the records load), held by the `Project` until
+  `Project.Close`. After the lock, the opener checks that the locked file is the one at the path (`os.SameFile`:
+  device and inode, or volume and file index); if not, it closes it and answers `ErrProjectBusy`. The holder checks
+  the same before each mark and each settlement and, if its lease file was replaced, answers `ErrLeaseLost` and
+  writes nothing more (an opener cannot see a holder whose file was replaced; SQLite's Unix VFS does the same,
+  `SQLITE_READONLY_DBMOVED`). A second opener gets `ErrProjectBusy` and touches nothing; the start-up logs it and
+  exits with its own code, never retrying. A file system that refuses locks (`ENOLCK`, `EOPNOTSUPP`; on Windows
+  `ERROR_NOT_SUPPORTED` and `ERROR_INVALID_FUNCTION`) refuses the open (`filelock.ErrNoLock`), logged on its own
+  line with its own exit code. Back to one `.inkwell/swap/`, marks without an owner. A restart that spawns a new
+  process (macOS and Windows, R-8 of the PC1 plan) closes the project before it spawns; Linux's restart executes in
+  place, and the lease's descriptor is close-on-exec.
+  OI3 keeps the rest of the lease's story: the person's message « ce dossier est déjà ouvert » and F15 (a pre-OI
+  Inkwell still running).
+  - **Reason:** round 3 found per-owner swap folders unsafe: the marks live in the owned records, which each process
+    rewrites from its own memory, so a second process could erase the first's mark and the settlement would then
+    remove her bytes; a foreign mark held stale would make every write answer `ErrExternalEdit`, a merge loop. The
+    root cause is that all per-project state (records, marks, swap folder, store) assumes one writer process, and
+    nothing enforced it (ADR 0037 residual F16, → OI3). The swap design depends on it, so the lease comes now, and it
+    is what makes the single-process `ProjectionWrite` model true of the product on local file systems and on
+    Windows. It does not on every network mount: `flock` over NFS and over SMB (Linux >= 5.5) is emulated with
+    per-process `fcntl` locks, and mounts with local-only locks (CIFS `nobrl`, some FUSE servers) let two machines
+    both hold it; those are a named PL1 residual, not a claim of this block. A program that replaces
+    `.inkwell/lease` between the holder's check and its exchange, while a second Inkwell opens, gives two writers for
+    that one write: plan §8.7 (k), accepted (local files are the person's and the system's). Refusing the open on a lockless
+    file system follows R18 for the profile: opening without projection writes would still leave the store and the
+    records with two writers.
+  - **Alternatives:** per-owner swap folders (choice 19), rejected for the reason above; owner fields in every record
+    with a merge of records across processes, rejected: a multi-writer store for a case the product refuses anyway;
+    the whole OI3 lease (message, F15) in FM1b-2a, rejected: its interface and upgrade case are not this block's;
+    opening read-only on a lockless file system, rejected above; locking the `.inkwell/` folder itself (a non-empty
+    folder cannot be renamed over), rejected: `flock` over NFS needs a file opened for writing and `LockFileEx` takes no
+    folder, so it would refuse projects on NFS and on Windows; a retry loop when the locked file left the path,
+    rejected: the coordinator's rule is never to retry, and the case needs a foreign program.

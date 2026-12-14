@@ -3164,3 +3164,70 @@ configurations reach what the properties are about):
 
 Twenty-four runs (`INKWELL_TLA_ONLY='^BlobArrival'`): 3 sound, 16 mutants (14 to 1 068 states each), 5 witnesses,
 43 s without the cache through `heavy.sh`, 2 workers (2026-12-14, `/simplify` pass; TLA shard 6/6).
+
+## ProjectionWrite (block FM1b-2a, spec §14 point 8, BN-10, ED-7: one primitive writes every projection while her editor writes the path and the application may crash)
+
+Plan: `docs/plans/2026-12-14-fm1b-blobs-on-join.md` §8.2 (« Order of operations », « Settlement of a mark », « Model »)
+and the spec draft of §8.6. `ProjectionWrite.tla` models one path `rel`, two names in Inkwell's swap folder
+(`.inkwell/swap/`: `T`, the temporary and, after an exchange, the displaced file; `A`, the fallback's displaced file and
+`ReplaceFileW`'s backup), the files kept at visible names beside `rel`, and `rel`'s owned record with its swap mark.
+The model has one Inkwell process per project folder; the project lease enforces it (FM1b-2a, `.inkwell/lease`): a
+second opener is refused before reading any record or settling any mark.
+Every file is a version: Inkwell's bytes of its k-th write, or her bytes (each edit makes new ones). The write is
+check (then the temporary), mark (only when `rel` exists; atomic, fsynced), recheck, publish (an absent `rel`: a
+rename without replacement; a present one: the exchange, the fallback through `A`, `ReplaceFileW`'s documented
+outcomes on Windows, or `ErrNoSafeReplace` with nothing moved), judge, record. A displaced file of hers is always kept
+at a visible name (a suffixed one, else a short fallback name that always fits, retried on collision: review round 2's
+rule), and the mark is cleared only once no swap file is left; an I/O error leaves it under the mark, settled at the
+next open or before the next write of `rel`. Her editor (bounded, unfair) writes `rel`, deletes it, or writes in place
+into a displaced file she still holds open; the application crashes at any step (bounded) and is opened again; a rename
+may fail with an I/O error (bounded); `ErrExist` comes only from her editor taking the path. Bytes at `rel` that neither
+the record nor a mark names after a crash (a publish to an absent path, which has no mark, before its record write)
+are hers from then on: refused by the next write as an outside edit, never lost. Fairness (Lamport, *Specifying
+Systems* ch. 8): weak fairness on the application's steps, the reopening after a crash included; none on a write being
+asked, on her editor, on crashes. Abstractions and what is not covered: the model's header, the one place it is
+written.
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `OutsideEditNeverLost` | §14 point 8 (« Aucun octet de la personne n'est ainsi détruit »), BN-10, ED-7 | every version of hers that her own editor did not overwrite is at `rel`, at a visible kept name, or in the swap folder under a mark (reachable from the records alone after a crash) |
+| `RecordIsInkwells` | §14 point 8, « Reprise après une panne » (« et aucun autre ») | the record only ever holds Inkwell's bytes: a settlement rolls forward only to the mark's hash |
+| `SettledAfterOpen` (liveness) | §14 point 8, « Reprise après une panne » | `(pc = "open") ~> (pc = "idle" /\ (Settled \/ stuck))`: every open ends with no mark and an empty swap folder, unless a rename that very settlement attempted failed (`stuck`). Not vacuous: `stuck` is set only by the failure branch of an attempted put-back or keep, consumes the bounded failure budget, and is reset at each open; a settlement that attempts nothing (`NoSettle`) never sets it |
+
+| Configuration | Result |
+|---|---|
+| `ProjectionWrite.cfg`: Linux and macOS, the exchange present or not, the no-replace rename present or not (the exchange implies it), `rel` present or absent at the start, 3 writes, 3 crashes, 3 edits, 2 failing renames | **exhaustive, no error**: 440 212 states, 197 177 distinct, depth 40, liveness included, < 1 s of search |
+| `ProjectionWriteWin.cfg`: Windows, `ReplaceFileW` (success; nothing moved for 1175, 1176, 32, 5, other codes, and 2 or 3 with `rel` present; 1177; the fallback for 1 and 50), `MoveFileEx` without replacement, same bounds | **exhaustive, no error**: 338 121 states, 142 250 distinct, depth 37, liveness included, < 1 s of search |
+
+Mutants (`mutants/ProjectionWriteMutants.tla`; each config overrides one rule of the sound model, anchor = the
+override line in the config; the sound module is never edited). Each runs on the smallest constants its counterexample
+needs: Linux with the exchange, `rel` present, one write, one edit, no crash, no failing rename, plus what the
+« Constants » column adds:
+
+| Mutant | Anchor (config line) | Constants | Broken rule | Caught by |
+|---|---|---|---|---|
+| `ProjectionWriteNoRecheck` | `RecheckOK <- NoRecheckRule` | `rel` absent | no recheck (TLC's trace: `rel` absent at the check, so no mark; she creates it; the exchange puts her file in the swap folder under no mark) | `OutsideEditNeverLost` |
+| `ProjectionWritePlainRename` | `KeepReplaced <- Discard` | none | the publication is a plain rename: her edit after the recheck is unlinked | `OutsideEditNeverLost` |
+| `ProjectionWriteRemoveUnjudged` | `IsInkwells <- Unjudged` | none | the displaced file is removed without being judged | `OutsideEditNeverLost` |
+| `ProjectionWriteReplacingFallback` | `FallbackNoReplace <- Replacing` | no exchange | the fallback's second rename replaces `rel`: her file created after the first rename is unlinked | `OutsideEditNeverLost` |
+| `ProjectionWriteJudgeOnExistOnly` | `RecoverOn <- ExistOnly` | no exchange, 1 failing rename | only `ErrExist` on the fallback's second rename recovers the old file: an I/O error leaves her file in the swap folder and clears the mark | `OutsideEditNeverLost` |
+| `ProjectionWriteNoMark` | `MarkFirst <- MarkAfter` | none | the mark is saved after the exchange: her displaced file sits in the swap folder under no mark | `OutsideEditNeverLost` |
+| `ProjectionWriteExchangeBeforeMarkDurable` | `MarkDurable <- MarkVolatile` | 1 crash | the mark is fsynced only after the exchange (TLC's trace: her edit after the recheck, the exchange, a crash loses the mark) | `OutsideEditNeverLost` |
+| `ProjectionWriteSettleRemovesHers` | `SettleKeepsHers <- RemoveHers` | 1 crash | the settlement takes every swap file for Inkwell's (TLC's trace: a crash after the exchange, her write into the displaced file she holds open, the open removes it) | `OutsideEditNeverLost` |
+| `ProjectionWriteBlindRollForward` | `RollForward <- Blind` | 1 crash | the settlement records whatever bytes `rel` holds (TLC's trace: her edit, a crash after the mark, the open records her bytes) | `RecordIsInkwells` |
+| `ProjectionWriteNoSettle` | `SettleAtOpen <- NoSettleRule` | 1 crash, no edit | open does not settle the marks (TLC's trace: a crash after the mark; the open ends idle with the mark and the temporary, forever) | `SettledAfterOpen` |
+| `ProjectionWriteWin1177NothingMoved` | `Recover1177 <- NothingMoved` | Windows | 1177 read as « nothing moved »: her file at the backup name, the temporary removed, the mark cleared | `OutsideEditNeverLost` |
+| `ProjectionWriteClearMarkBeforeKept` | `MarkClearable <- AlwaysClear` | 1 failing rename | the mark is cleared while her displaced file is still in the swap folder (its keep failed): the loss review round 2 found | `OutsideEditNeverLost` |
+
+Witnesses (the sound model with its constants, no override; each must violate its reachability invariant):
+
+| Witness | Constants | Invariant violated | Reached |
+|---|---|---|---|
+| `ProjectionWriteWitnessCrashAfterExchange` | sound | `NoCrashAfterExchange` | a crash after the exchange, before the judge |
+| `ProjectionWriteWitnessKeptByJudge` | sound | `NoKeptByJudge` | the judge keeps her displaced file at a visible name |
+| `ProjectionWriteWitnessKeptBySettle` | sound | `NoKeptBySettle` | the settlement at open keeps her displaced file at a visible name |
+| `ProjectionWriteWitnessPutBack` | sound | `NoPutBack` | a displaced file is put back at an empty `rel` (the fallback's recovery or a settlement) |
+| `ProjectionWriteWitnessCrashAfterAbsentPublish` | sound | `NoCrashAfterAbsentPublish` | a crash after a publish to an absent path, before the record write (the bytes become hers, never lost) |
+
+Nineteen runs (`INKWELL_TLA_ONLY='^ProjectionWrite'`): 2 sound, 12 mutants (21 to 254 states each), 5 witnesses,
+18 s without the cache through `heavy.sh`, 4 workers (2026-12-14; TLA shard 6/6).

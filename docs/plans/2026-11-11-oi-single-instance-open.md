@@ -554,7 +554,7 @@ safety) and `OISingleInstanceReconnectLive.cfg` (two launches, `MaxGen = 2`, liv
 | F13 | the `*Primary` collected by the GC | kept alive by `run` | TestPrimaryHeldUntilExit |
 | F14 | old primary, new second (upgrade while running) | `unsupported` → R17 | TestRequestVectors (version byte), TestHandoffOtherVersion |
 | F15 | a pre-OI Inkwell (no lock) still running when the new one starts | the new one becomes primary: two processes once, during that upgrade only | residual, §10 → OI3 |
-| F16 | a different profile with the same Docs folder (`INKWELL_HOME` only) | two identities on one project folder: out of this block (project lease, OI3) | residual, §10 → OI3 |
+| F16 | a different profile with the same Docs folder (`INKWELL_HOME` only) | two identities on one project folder: lease taken in FM1b-2a (`.inkwell/lease`, the second opener gets `ErrProjectBusy`); OI3: its message | TestProjectLeaseRefusesSecondOpener (FM1b-2a); message → OI3 |
 | F17 | Wayland focus-stealing prevention | the forwarded activation token is applied before present | TestSecondLaunchForwardsArgsAndCwd (token forwarded); ux-walkthrough on GNOME |
 | F18 | profile on NFS without lockd | R18, fail closed | TestClaimNoLock (injected `ENOLCK`) |
 

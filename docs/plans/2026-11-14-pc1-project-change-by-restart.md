@@ -73,7 +73,7 @@ Residuals: R-6 of W58 (the live join) is closed by this block. **R-7** between t
 launch can become the primary; the restarted one then hands its request over and exits (OI rule R10): the document is
 taken over on disk and opens at the next launch. **R-8** the restart is specified for Linux; elsewhere
 `restart_other.go` reports « unsupported » and the take-over is not offered (macOS and Windows: with their ports, which
-implement the model's `spawn` restart, N35). A join there writes as on Linux, then Inkwell closes and asks to be opened
+implement the model's `spawn` restart, N35). Since FM1b-2a's project lease (`.inkwell/lease`), a `spawn` restart must close the project, releasing the lease, before it spawns: the new process refuses a held lease with `ErrProjectBusy` and never retries (Linux's restart executes in place, and the lease's descriptor is close-on-exec). A join there writes as on Linux, then Inkwell closes and asks to be opened
 again (the person is the restart; the model's `Launch`): no platform keeps a live join. **R-9** after a failed execution the next manual launch opens the most recent project, which may
 be another folder; the taken-over one opens normally when chosen. **R-10** a joined project whose members all stay away waits
 (J-2): leaving it belongs to the Projects screen (R-4). **R-11** (rewritten after Codex's round 1) a join never writes the current

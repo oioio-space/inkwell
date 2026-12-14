@@ -3,7 +3,7 @@
 # (tla2tools.jar SHA-256 checked, never committed) and model-check the models
 # (RepoGen, ConnCredit, SyncIndicator, WriteBudget, SendPath, LinkProbe, OISingleInstance, SandboxScope,
 # ProjectChange, DirectUpgrade, PeerUpAck, Supersede, CloseScope, SyncOrder, InboundLifecycle, RelayFanout, Invitation, InvitationCode,
-# LinkEligibility, AskReason, AskMutual, AskName, SessionMove, BlobArrival).
+# LinkEligibility, AskReason, AskMutual, AskName, SessionMove, BlobArrival, ProjectionWrite).
 #
 # Sound models must finish with no error; every mutant listed in the README must be
 # detected (a violation). The task fails if a sound model violates a property OR if a
@@ -108,7 +108,7 @@ shard_of() {
     InboundLifecycle*|SP1*|BridgeOutbox*) printf '3/6' ;;
     AdmissionHold*|DirectUpgrade*|HP1c[!S]*) printf '4/6' ;;
     HP1cSupersede*|PU1d*|LinkProbe*|PeerUpAck*|HP1r*) printf '5/6' ;;
-    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*|SessionMove*|BlobArrival*) printf '6/6' ;;
+    OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*|SessionMove*|BlobArrival*|ProjectionWrite*) printf '6/6' ;;
     *) die "no shard assigned to '$1'" ;;
   esac
 }
@@ -1052,6 +1052,34 @@ WitnessHeld NoHeld
 WitnessResume NoResume
 WitnessSizeFault NoSizeFault
 WitnessWindowKept NoWindowKept
+MUTANTS
+
+# ProjectionWrite (README "ProjectionWrite", block FM1b-2a, plan 2026-12-14-fm1b-blobs-on-join.md §8.2, spec §14 point
+# 8): one primitive writes every projection while her editor writes the path at any instant and the application
+# crashes at any step; nothing of hers is lost, the record holds only Inkwell's bytes, every open settles the marks.
+run ProjectionWrite ProjectionWrite.cfg ProjectionWrite sound
+run ProjectionWriteWin ProjectionWriteWin.cfg ProjectionWrite sound
+# ProjectionWrite mutants and witnesses: each must be caught by the property its README row names.
+while read -r m prop; do
+  run "ProjectionWrite$m" "mutants/ProjectionWrite$m.cfg" mutants/ProjectionWriteMutants mutant "$prop"
+done <<'MUTANTS'
+NoRecheck OutsideEditNeverLost
+PlainRename OutsideEditNeverLost
+RemoveUnjudged OutsideEditNeverLost
+ReplacingFallback OutsideEditNeverLost
+JudgeOnExistOnly OutsideEditNeverLost
+NoMark OutsideEditNeverLost
+ExchangeBeforeMarkDurable OutsideEditNeverLost
+SettleRemovesHers OutsideEditNeverLost
+BlindRollForward RecordIsInkwells
+NoSettle SettledAfterOpen
+Win1177NothingMoved OutsideEditNeverLost
+ClearMarkBeforeKept OutsideEditNeverLost
+WitnessCrashAfterExchange NoCrashAfterExchange
+WitnessKeptByJudge NoKeptByJudge
+WitnessKeptBySettle NoKeptBySettle
+WitnessPutBack NoPutBack
+WitnessCrashAfterAbsentPublish NoCrashAfterAbsentPublish
 MUTANTS
 
 exit "$fail"
