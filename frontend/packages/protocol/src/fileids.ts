@@ -10,7 +10,7 @@ import { blake3 } from "@noble/hashes/blake3.js";
 const utf8 = new TextEncoder();
 
 /** BLAKE3(domain ‖ parts…)[:16]. */
-function derive(domain: string, ...parts: Uint8Array[]): Uint8Array {
+export function derive(domain: string, ...parts: Uint8Array[]): Uint8Array {
   const h = blake3.create({ dkLen: 16 });
   h.update(utf8.encode(domain));
   for (const p of parts) h.update(p);

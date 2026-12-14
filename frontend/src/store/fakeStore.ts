@@ -12,6 +12,7 @@ import {
   Status,
   validComponent,
 } from "./protocol";
+import { decodeReferenced } from "./tree";
 
 const textEncoder = new TextEncoder();
 
@@ -36,6 +37,10 @@ export class FakeGoStore {
   readonly binary = new Set<string>();
   /** Files with invalid UTF-8, by 1-based line of the first bad byte. */
   readonly invalidText = new Map<string, number>();
+  /** What PutBlob answers for a file, by path (FM1b BN-3): a status and its payload. Absent: NotFound. */
+  readonly blobAnswers = new Map<string, [Status, Uint8Array]>();
+  /** The hashes of the last Referenced request (FM1b BN-3). */
+  referenced: Uint8Array[] = [];
   /** True once the session is leaving: every request is refused with that reason (rule N-16). */
   leaving = false;
   /** True while requests are read but not answered, as when Go's drain ends the stream first. */
@@ -88,7 +93,11 @@ export class FakeGoStore {
     const path = req.key.join("/");
     this.log.push([req.op, path]);
     if (this.leaving) return [Status.Error, textEncoder.encode(REASON_LEAVING)];
-    const keyless = req.op === Op.LoadRange || req.op === Op.LoadKeys || req.op === Op.ListFiles;
+    const keyless =
+      req.op === Op.LoadRange ||
+      req.op === Op.LoadKeys ||
+      req.op === Op.ListFiles ||
+      req.op === Op.Referenced;
     if (!req.key.every(validComponent) || (req.key.length === 0 && !keyless)) {
       return [Status.Error, textEncoder.encode("invalid key")];
     }
@@ -149,6 +158,11 @@ export class FakeGoStore {
         );
       case Op.ListFiles:
         return [Status.OK, encodeFileList(this.#list())];
+      case Op.PutBlob:
+        return this.blobAnswers.get(path) ?? [Status.NotFound];
+      case Op.Referenced:
+        this.referenced = decodeReferenced(req.data);
+        return [Status.OK];
       case Op.Acknowledge:
         this.acknowledged.push(path);
         if (req.data.length > 0) this.points.set(path, req.data.slice());

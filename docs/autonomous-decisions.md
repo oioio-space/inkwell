@@ -525,3 +525,22 @@ des seuls tests unitaires.
   - **Alternative:** merge FM1b-1 with blob entries switched off, rejected: a dead switch, and its tests would prove
     an unused path.
   - The new banner reason « au-delà du quota du projet » goes through the ux-walkthrough before that merge.
+- **Choice 3 (implementation, 2026-12-14):** a retired blob path is not read again while its size and modification
+  time stay those Go last verified. Go keeps that stat in memory once it has checked the retired bytes. `PutBlob`
+  then refuses with no read and no store, and the listing marks the path `retired`, so the pass makes no `putBlob`
+  (the gate's FM1b1-T9 « no putBlob at the next pass »).
+  - **Reason:** the first implementation hashed and stored up to 100 MiB per retired file at every pass before Go
+    refused it. That is a cost per pass, against W111 (a pass must stay unnoticed). Size plus modification time is
+    the usual cheap « unchanged » test (git's index, rsync's quick check), and the hash still decides as soon as
+    either changes.
+  - **Alternatives:**
+    - size alone, rejected: a same-size edit would stay unpublished;
+    - persisting the stat in the owned record (« our own small base », asked by the owner on 2026-12-14), rejected for
+      now: a record format change and a second truth about the disk, for a saving of one hash per retired file per
+      launch; a persisted stat can also lie after a folder copy or a restore. Revisit if ML1's measures show the first
+      pass after a launch is noticeable (W111).
+  - **Hardening (same day, after the owner's question):** git's racy-git traps apply to any stat cache. A stat whose
+    modification time is within 2 s of the check is not cached (FAT, exFAT and coarse network shares), and the change
+    time (ctime, which no one can set by hand) is compared as well where the system gives it, so `cp -p`, `touch -r`
+    or a restore that puts the old time back on other bytes is seen. Sources: https://git-scm.com/docs/racy-git,
+    https://docs.syncthing.net/v1.0.0/users/syncing.html (Syncthing's index also compares stat before re-hashing).

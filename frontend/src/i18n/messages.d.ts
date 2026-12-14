@@ -948,7 +948,7 @@ interface InkwellMessageArgs {
   "files.notShared.chars": { name: string | number };
   "files.notShared.tooBig": { name: string | number };
   "files.notShared.notText": { name: string | number };
-  "files.notShared.blob": { name: string | number };
+  "files.notShared.quota": { name: string | number };
   "files.notShared.name": { name: string | number };
   "files.notShared.retired": { name: string | number };
   "files.notShared.folder": { name: string | number };

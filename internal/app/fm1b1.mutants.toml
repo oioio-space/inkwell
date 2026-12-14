@@ -1,0 +1,149 @@
+# FM1b-1 Go mutants (gates/FM1b-1.toml, criterion « go-mutants »): each breaks one guard that a rule of
+# docs/plans/2026-12-14-fm1b-blobs-on-join.md §7 (BN-1 to BN-4, BN-6, FD-4, FD-6) names. The gate applies it through
+# `go test -overlay` (anchor found exactly once in its file, replacement different) and requires its named test to
+# fail in its own `go test -json` events. The ids and their killing tests are the gate's.
+
+[[mutant]]
+id = "B1"
+rule = "BN-4: upper-case hexadecimal digits are accepted in a content's hash"
+file = "protocol/blob/content.go"
+anchor = "digits != strings.ToLower(digits)"
+replacement = "false"
+
+[[mutant]]
+id = "B2"
+rule = "BN-1: a size past 2^53 - 1 is accepted"
+file = "protocol/blob/content.go"
+anchor = "return n, n <= MaxContentSize"
+replacement = "return n, true"
+
+[[mutant]]
+id = "B3"
+rule = "BN-4: a size with a leading zero is accepted"
+file = "protocol/blob/content.go"
+anchor = "len(s) > maxSizeDigits || s[0] == '0'"
+replacement = "len(s) > maxSizeDigits"
+
+[[mutant]]
+id = "B4"
+rule = "BN-2: the size is left out of the node id"
+file = "protocol/blob/content.go"
+anchor = "_, _ = h.Write(binary.BigEndian.AppendUint64(nil, uint64(c.Size)))"
+replacement = "_ = binary.BigEndian.AppendUint64(nil, uint64(c.Size))"
+
+[[mutant]]
+id = "B5"
+rule = "BN-9: the empty file's hash with a non-zero size is no fault"
+file = "protocol/blob/content.go"
+anchor = "return (c.Hash == emptyHash) != (c.Size == 0)"
+replacement = "return c.Hash != emptyHash && c.Size == 0"
+
+[[mutant]]
+id = "C1"
+rule = "FD-4: ClaimBlob takes a path Go owns"
+file = "internal/project/claimblob.go"
+anchor = "if _, owned := p.m.Files[rel]; owned && !pending {"
+replacement = "if _, owned := p.m.Files[rel]; owned && !pending && false {"
+
+[[mutant]]
+id = "C2"
+rule = "FD-4, FD-6: ClaimBlob skips the opt-out check"
+file = "internal/project/claimblob.go"
+anchor = "if p.excluded(rel) {"
+replacement = "if p.excluded(rel) && false {"
+
+[[mutant]]
+id = "C3"
+rule = "FD-4: a retired path whose bytes are unchanged is claimed again"
+file = "internal/project/claimblob.go"
+anchor = "if kept == current {"
+replacement = "if kept == current && false {"
+
+[[mutant]]
+id = "C4"
+rule = "FD-4, BN-3: the claim is not recorded as pending"
+file = "internal/project/claimblob.go"
+anchor = "p.claims[rel] = claimRec{doc: identity}"
+replacement = "_ = identity"
+
+[[mutant]]
+id = "C5"
+rule = "BN-3: a malformed blob identity is kept in the owned record"
+file = "internal/project/owned.go"
+anchor = "(strings.Contains(r.ClaimedDoc, blobIDSep) && !validBlobIdentity(r.ClaimedDoc))"
+replacement = "false"
+
+[[mutant]]
+id = "C6"
+rule = "FD-4: owned is tested before the pending identity, so a resumption is refused"
+file = "internal/project/claimblob.go"
+anchor = "owned && !pending {"
+replacement = "owned {"
+
+[[mutant]]
+id = "C7"
+rule = "FD-4: a claim of another identity is accepted over a pending one"
+file = "internal/project/claimblob.go"
+anchor = "if pending && c.doc != identity {"
+replacement = "if pending && c.doc != identity && false {"
+
+[[mutant]]
+id = "C8"
+rule = "FD-4: bytes other than the sum the caller read are claimed"
+file = "internal/project/claimblob.go"
+anchor = "case current != sum:"
+replacement = "case current != sum && false:"
+
+[[mutant]]
+id = "C9"
+rule = "FD-4: an absent file is not refused as absent"
+file = "internal/project/claimblob.go"
+anchor = "case !exists:"
+replacement = "case !exists && false:"
+
+[[mutant]]
+id = "A1"
+rule = "BN-6, FD-6: no pre-check, an opted-out file is read and stored"
+file = "internal/app/files.go"
+anchor = "if f.OptedOut(rel) {"
+replacement = "if f.OptedOut(rel) && false {"
+
+[[mutant]]
+id = "A2"
+rule = "BN-3: the bytes are servable before the claim stands"
+file = "internal/app/files.go"
+anchor = "h, err := f.blobs.Put(io.TeeReader(file, sum), info.Size())"
+replacement = """h, err := f.blobs.Put(io.TeeReader(file, sum), info.Size())
+	if err == nil {
+		f.mu.Lock()
+		f.recent[h] = f.now().Add(recentFor)
+		f.mu.Unlock()
+	}"""
+
+[[mutant]]
+id = "A3"
+rule = "BN-3: a claim settled with no node leaves its bytes servable"
+file = "internal/app/files.go"
+anchor = "ok && outcome != project.SettleAttested {"
+replacement = "ok && false {"
+
+[[mutant]]
+id = "A4"
+rule = "BN-3: what Referenced lists is not kept past the first hour"
+file = "internal/app/files.go"
+anchor = "f.refs, f.known = refs, true"
+replacement = "f.refs, f.known = map[blob.Hash]struct{}{}, true"
+
+[[mutant]]
+id = "A5"
+rule = "BN-2: the identity's node id is not derived from the project's id"
+file = "internal/app/files.go"
+anchor = "pblob.NodeID(f.project, content, rel)"
+replacement = "pblob.NodeID(trust.ProjectID{}, content, rel)"
+
+[[mutant]]
+id = "R1"
+rule = "BN-6: a project over its quota is not told apart"
+file = "internal/bridge/storestream.go"
+anchor = "case errors.Is(err, ErrProjectQuota):"
+replacement = "case errors.Is(err, ErrProjectQuota) && false:"

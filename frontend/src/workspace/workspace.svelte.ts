@@ -1106,6 +1106,8 @@ class Workspace {
       markNodeWritten: (name, doc) => storage.markNodeWritten(name, doc),
       settleClaim: (name, doc, outcome) => storage.settleClaim(name, doc, outcome),
       pendingClaims: () => storage.pendingClaims(),
+      putBlob: (path) => storage.putBlob(path),
+      setReferenced: (hashes) => storage.setReferenced(hashes),
       writeBack: (name, sum, text) => storage.writeBack(name, sum, text),
       setOptOut: (name, set, folder) => storage.setOptOut(name, set, folder),
       listFiles: () => storage.listFiles(),
@@ -1133,7 +1135,7 @@ class Workspace {
       },
       root,
       disk,
-      // FM1b keeps the files whose type is bytes; discovery leaves them out (FD-1, condition 6).
+      // The files whose type is bytes are published as blob nodes (BN-6).
       usedByEntry: (path) => usedByEntry(textOf(this.handle?.doc()) ?? "", path),
       isBlob: (path) =>
         !registry.needsContent(path, { choice: viewChoice.typeFor(this.project, path) }),

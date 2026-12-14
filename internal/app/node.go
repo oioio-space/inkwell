@@ -238,6 +238,7 @@ func Start(ctx context.Context, home *os.Root, o Options) (*Runtime, error) {
 		Allowed: w.isActive, // an active member: connected, admitted, and not suspended
 		Drop:    w.drop,
 		Log:     log,
+		Project: list.Project(),
 	})
 	if err != nil {
 		return nil, errors.Join(err, w.Close(), store.close(), closeBook())

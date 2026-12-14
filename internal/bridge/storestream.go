@@ -222,6 +222,9 @@ const (
 	// RefusedNoClaim: a mark or a settlement with no pending claim of that document
 	// ([project.ErrNoClaim]).
 	RefusedNoClaim RefusedReason = 6
+	// RefusedQuota: a blob whose storing would take the project over its size limit
+	// ([ErrProjectQuota], FM1b BN-6).
+	RefusedQuota RefusedReason = 7
 )
 
 // StoreRequest is one decoded request of the store stream.
@@ -450,8 +453,10 @@ type Tree interface {
 	SetTree(entries []project.TreeEntry) (rejected []project.Rejection, err error)
 	// SetReferenced records the blobs the project refers to.
 	SetReferenced(hashes [][HashSize]byte) error
-	// PutBlob stores the project file rel in the blob store. It returns a
-	// [*TooLargeError] for a file over the limit of a blob.
+	// PutBlob stores the project file rel in the blob store and claims it for the project (FD-4,
+	// BN-3). It returns a [*TooLargeError] for a file over the limit of a blob, an error wrapping
+	// [ErrProjectQuota] when the project would go over its quota, and the refusals of a claim
+	// ([project.ErrOwned], [project.ErrOptedOut], [project.ErrRetired], [project.ErrClaimInFlight]).
 	PutBlob(rel string) (hash [HashSize]byte, size int64, err error)
 	// ClaimText takes the text file rel into the project (see
 	// [project.Project.ClaimText]).
@@ -1147,6 +1152,8 @@ func refusedReason(err error) RefusedReason {
 		return RefusedShared
 	case errors.Is(err, project.ErrNoClaim):
 		return RefusedNoClaim
+	case errors.Is(err, ErrProjectQuota):
+		return RefusedQuota
 	}
 	return 0
 }

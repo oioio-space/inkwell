@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"log/slog"
 	"maps"
@@ -19,6 +20,8 @@ import (
 	"github.com/oioio-space/inkwell/internal/bridge"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/transport"
+	"github.com/oioio-space/inkwell/internal/trust"
+	pblob "github.com/oioio-space/inkwell/protocol/blob"
 )
 
 const (
@@ -59,6 +62,9 @@ type FilesOptions struct {
 	// Timeout bounds the wait for a peer's answer to one request; zero means
 	// the blob service's default, 30 s.
 	Timeout time.Duration
+	// Project is the id of the open project (its trust genesis, spec §6.1): the blob node id of a file
+	// published by [Files.PutBlob] derives from it (BN-2), and so does the identity of its claim.
+	Project trust.ProjectID
 }
 
 // Files is the multi-file side of the open project (ADR 0023): the
@@ -81,6 +87,7 @@ type Files struct {
 	blobsRoot *os.Root
 	svc       *blob.Service
 	log       *slog.Logger
+	project   trust.ProjectID // the open project's id, for the identity of a blob claim (BN-2)
 
 	mu      sync.Mutex
 	refs    map[blob.Hash]struct{}  // what the index refers to, trash and packages included
@@ -131,7 +138,7 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 		return nil, err
 	}
 	f := &Files{
-		Project: p, blobs: store, blobsRoot: root, log: log,
+		Project: p, blobs: store, blobsRoot: root, log: log, project: o.Project,
 		refs:    map[blob.Hash]struct{}{},
 		recent:  map[blob.Hash]time.Time{},
 		wanted:  map[blob.Hash]blob.Ref{},
@@ -280,34 +287,118 @@ func (f *Files) SetReferenced(hashes [][bridge.HashSize]byte) error {
 	return nil
 }
 
-// PutBlob stores the project file rel in the blob store and returns its hash
-// and size. The file is then referenced at once, so that the members can ask
-// for it before the index reaches them. It returns a [*bridge.TooLargeError]
-// for a file over the size limit.
+// PutBlob stores the project file rel in the blob store, claims it for the project with the free claim
+// of FD-4 and returns its hash and size (FD-4, BN-3, BN-6). The claim is pending under the identity
+// `<node id>|<content>` (see [project.Project.ClaimBlob]) until the webview settles it; the blob is
+// served at once, referenced for an hour, so that the members can ask for it before the index reaches
+// them. A path that is opted out is refused before the file is read, so that the store never holds its
+// bytes. It returns a [*bridge.TooLargeError] for a file over the size limit, an error wrapping
+// [bridge.ErrProjectQuota] when the project would go over its quota, and the refusals of a claim (the
+// path is owned, opted out, retired, or another claim of it is pending). A retired path whose size and
+// modification time are those of its last refusal is refused without being read (see
+// [project.Project.RetiredUnchanged]). A refused claim leaves the
+// stored bytes unreferenced, and never served, until the garbage collection.
 func (f *Files) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) {
+	if f.OptedOut(rel) {
+		return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %q", project.ErrOptedOut, rel)
+	}
 	file, info, err := f.OpenFile(rel)
 	if err != nil {
 		return [bridge.HashSize]byte{}, 0, err
 	}
 	defer func() { _ = file.Close() }() // read-only handle
+	if f.RetiredUnchanged(rel, info) {  // refused before, and neither the size nor the time moved: no read
+		return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %q", project.ErrRetired, rel)
+	}
 	sum := sha256.New()
 	h, err := f.blobs.Put(io.TeeReader(file, sum), info.Size())
-	if errors.Is(err, blob.ErrTooLarge) {
+	switch {
+	case errors.Is(err, blob.ErrTooLarge):
 		limit, _ := f.blobs.Limits()
 		return [bridge.HashSize]byte{}, 0, &bridge.TooLargeError{Limit: limit}
+	case errors.Is(err, blob.ErrProjectQuota):
+		// A resume after a crash finds its bytes stored already: nothing is added, so the quota
+		// (checked before the read, on the size alone) does not apply. Only a pending claim of rel for a file
+		// of this size can be one; any other file over the quota is refused with no read, so that a pass does
+		// not read it in full again.
+		if !f.resumes(rel, info.Size()) {
+			return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %w", bridge.ErrProjectQuota, err)
+		}
+		stored, serr := f.storedAlready(file, info.Size(), sum)
+		if serr != nil {
+			return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %w", bridge.ErrProjectQuota, err)
+		}
+		h = stored
+	case err != nil:
+		return [bridge.HashSize]byte{}, 0, err
 	}
+	identity, err := f.claimIdentity(rel, h, info.Size())
 	if err != nil {
 		return [bridge.HashSize]byte{}, 0, err
 	}
-	// The user asked for this file to join the project: it is Inkwell's from now
-	// on, so that the tree, which a peer writes, may list it.
-	if err := f.Claim(rel, hex.EncodeToString(sum.Sum(nil))); err != nil {
+	if err := f.ClaimBlob(rel, hex.EncodeToString(sum.Sum(nil)), identity, info); err != nil {
 		return [bridge.HashSize]byte{}, 0, err
 	}
 	f.mu.Lock()
 	f.recent[h] = f.now().Add(recentFor)
 	f.mu.Unlock()
 	return h, info.Size(), nil
+}
+
+// resumes reports whether a claim of rel is pending for a file of size bytes: the interrupted publication of
+// this very file, which a put may resume.
+func (f *Files) resumes(rel string, size int64) bool {
+	for _, c := range f.PendingClaims() {
+		if c.Path != rel {
+			continue
+		}
+		_, content, ok := pblob.SplitClaimIdentity(c.Doc)
+		return ok && content.Size == size
+	}
+	return false
+}
+
+// storedAlready reads the file again, from its start, into sum and returns its hash if the store holds that
+// blob. The error is the reason it does not (the file read wrong, or its blob not stored).
+func (f *Files) storedAlready(file *os.File, size int64, sum hash.Hash) (blob.Hash, error) {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return blob.Hash{}, err
+	}
+	sum.Reset()
+	h, err := blob.HashReader(io.TeeReader(file, sum), size)
+	if err != nil {
+		return blob.Hash{}, err
+	}
+	if !f.blobs.Has(h) {
+		return blob.Hash{}, blob.ErrNotFound
+	}
+	return h, nil
+}
+
+// claimIdentity is the identity of the claim of the file rel with the hash h and the size: the id of its
+// blob node, then its `content` (BN-2, BN-3).
+func (f *Files) claimIdentity(rel string, h blob.Hash, size int64) (string, error) {
+	content := pblob.Content{Hash: h, Size: size}
+	id, err := pblob.NodeID(f.project, content, rel)
+	if err != nil {
+		return "", fmt.Errorf("blob node id of %q: %w", rel, err)
+	}
+	return pblob.ClaimIdentity(id, content), nil
+}
+
+// SettleClaim ends the claim of rel on doc (see [project.Project.SettleClaim]). The claim of a blob that
+// ends with no node (retired or released: the node was refused, or never reached G) stops serving the
+// bytes it made servable: only G's Referenced keeps a blob that no node names.
+func (f *Files) SettleClaim(rel, doc string, outcome project.SettleOutcome) error {
+	if err := f.Project.SettleClaim(rel, doc, outcome); err != nil {
+		return err
+	}
+	if _, c, ok := pblob.SplitClaimIdentity(doc); ok && outcome != project.SettleAttested {
+		f.mu.Lock()
+		delete(f.recent, c.Hash)
+		f.mu.Unlock()
+	}
+	return nil
 }
 
 // BlobStatus is the progress of the blobs of the project, for the sidebar:

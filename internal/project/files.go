@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -27,6 +28,17 @@ type File struct {
 	// IG-4's built-ins, covers it (FD-6), and Go does not own it (a file shared before the rule stays
 	// shared). The file is listed all the same, with its mark.
 	OptOut bool
+	// Retired is true when Go retired the path and the file still has the size and modification time it had when
+	// its bytes were last verified to be the ones Go kept: a claim of it would be refused with [ErrRetired], so the
+	// interface does not offer it again, and no byte of it is read (FD-1 condition 9, see
+	// [Project.RetiredUnchanged]). False after a restart, until a claim has verified it once.
+	Retired bool
+}
+
+// listed is a [File] with the modification time its listing saw, which decides [File.Retired].
+type listed struct {
+	File
+	info fs.FileInfo // the stat the listing took, for [Project.retiredUnchangedLocked]
 }
 
 const (
@@ -45,16 +57,28 @@ const (
 // Listing reads no file content: an entry is its path, its size, whether it is the main
 // document, whether Go owns it and whether this device does not share it. What a file is, is the interface's to decide.
 func (p *Project) List() ([]File, error) {
-	var out []File
-	if err := p.listDir(p.root, "", 0, &out); err != nil {
+	var all []listed
+	if err := p.listDir(p.root, "", 0, &all); err != nil {
 		return nil, fmt.Errorf("project: list: %w", err)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for i := range out {
-		_, out[i].Owned = p.m.Files[out[i].Path]
-		out[i].OptOut = !out[i].Owned && p.excluded(out[i].Path)
+	var seen map[string]bool // the retired paths with a cached stat that are still listed
+	out := make([]File, len(all))
+	for i := range all {
+		f := &out[i]
+		*f = all[i].File
+		_, f.Owned = p.m.Files[f.Path]
+		f.OptOut = !f.Owned && p.excluded(f.Path)
+		if _, cached := p.retiredStats[f.Path]; cached { // few: only the verified retired paths
+			if seen == nil {
+				seen = map[string]bool{}
+			}
+			seen[f.Path] = true
+			f.Retired = p.retiredUnchangedLocked(f.Path, all[i].info)
+		}
 	}
+	maps.DeleteFunc(p.retiredStats, func(rel string, _ retiredStat) bool { return !seen[rel] })
 	return out, nil
 }
 
@@ -62,7 +86,7 @@ func (p *Project) List() ([]File, error) {
 // from the project folder is prefix ("" for the project folder itself).
 // Looking up each entry from its own folder keeps every path lookup to one
 // component, which is what makes a 10000-file project list quickly.
-func (p *Project) listDir(dir *os.Root, prefix string, depth int, out *[]File) error {
+func (p *Project) listDir(dir *os.Root, prefix string, depth int, out *[]listed) error {
 	if depth > maxListDepth {
 		return nil
 	}
@@ -79,7 +103,7 @@ func (p *Project) listDir(dir *os.Root, prefix string, depth int, out *[]File) e
 		}
 		return 0
 	})
-	var files []File
+	var files []listed
 	for _, e := range entries {
 		name := e.Name()
 		if !listedName(name) {
@@ -98,7 +122,7 @@ func (p *Project) listDir(dir *os.Root, prefix string, depth int, out *[]File) e
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		files = append(files, File{Path: rel, Size: info.Size(), Main: rel == MainFile})
+		files = append(files, listed{File{Path: rel, Size: info.Size(), Main: rel == MainFile}, info})
 	}
 	*out = append(*out, files...)
 	return nil
@@ -166,7 +190,7 @@ func (p *Project) Version(rel string) (string, error) {
 }
 
 // listSub lists the folder name of dir.
-func (p *Project) listSub(dir *os.Root, name, prefix string, depth int, out *[]File) error {
+func (p *Project) listSub(dir *os.Root, name, prefix string, depth int, out *[]listed) error {
 	sub, err := dir.OpenRoot(name)
 	if err != nil {
 		return err

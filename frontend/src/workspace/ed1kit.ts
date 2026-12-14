@@ -13,7 +13,7 @@ import { shareAdmitted } from "../net/sharing";
 import { SimNet } from "../net/simnet";
 import { WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
 import type { Notice } from "../store/externalSync";
-import { admittedUrls } from "../store/fileIndex";
+import { admittedUrls, nodesOf as nodesFrom } from "../store/fileIndex";
 import { Followers } from "../store/follow";
 import { fileGenesis, type IndexDoc, indexGenesis, openGenesis } from "../store/genesis";
 import type { Idle } from "../store/pendingText";
@@ -129,6 +129,7 @@ export async function devices(
     set.refresh(undefined);
     const index = await openGenesis<IndexDoc>(repo, g, storage);
     const disk = new FakeDisk();
+    disk.project = PROJECT;
     const followers = new Followers();
     const device: Device = {
       id,
@@ -296,7 +297,12 @@ export async function until<T>(
   return rounds;
 }
 
-export const nodesOf = (d: Device) => admittedUrls(d.index.doc(), undefined).length - 1; // the root's node
+/** The files G names: its text nodes (the root's excluded) and its blob nodes. */
+export const nodesOf = (d: Device) =>
+  admittedUrls(d.index.doc(), undefined).length - 1 + blobNodesOf(d).length;
+
+/** The well-formed blob nodes of G (BN-1). */
+export const blobNodesOf = (d: Device) => nodesFrom(d.index.doc()).filter((n) => n.type === "blob");
 
 /** `a` publishes `path` holding `text`, then types `typed` at its start. */
 export async function publish(

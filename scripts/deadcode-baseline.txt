@@ -53,3 +53,6 @@ github.com/oioio-space/inkwell/protocol/linkproof.Scope.Probe
 github.com/oioio-space/inkwell/protocol/linkproof.Scope.ProofEnd
 github.com/oioio-space/inkwell/protocol/linkproof.Scope.Serve
 github.com/oioio-space/inkwell/protocol/linkproof.ScopeVerdict.String
+# FM1b-1: public protocol API (ADR 0034). SizeFault is BN-9's offline size rule, used by protocol/conformance
+# (decoder blob_content) and the corpus tests; the app uses it for the size-fault arrival (→ FM1b-2), which removes it here.
+github.com/oioio-space/inkwell/protocol/blob.Content.SizeFault

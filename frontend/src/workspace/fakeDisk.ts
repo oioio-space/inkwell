@@ -1,9 +1,15 @@
+import { blobClaimIdentity, blobContentString, blobNodeId, toHex } from "@inkwell/protocol";
 import { suffixedName } from "../store/fileIndex";
 import type { ProjectFile } from "../store/files";
-import { ExternalEditError, RefusedError, StoreError } from "../store/GoStorageAdapter";
+import {
+  ExternalEditError,
+  type PutBlobResult,
+  RefusedError,
+  StoreError,
+} from "../store/GoStorageAdapter";
 import { checkTree, fold } from "../store/names";
 import type { AsideOutcome, PendingClaim, Settle } from "../store/protocol";
-import type { Refusal, TreeEntry } from "../store/tree";
+import { NodeType, type Refusal, type TreeEntry } from "../store/tree";
 import type { FileDisk, ReadResult } from "./files.svelte";
 
 const utf8 = new TextEncoder();
@@ -46,19 +52,42 @@ export class FakeDisk implements FileDisk {
   readonly claims = new Map<string, { doc: string; written: boolean }>();
   /** Paths Go retired, by path: the bytes it kept (FD-4). */
   readonly retired = new Map<string, string>();
+  /**
+   * Go's stat cache of the retired paths (internal/project RetiredUnchanged): the bytes a putBlob was
+   * refused « retired » for. While the file still holds them, no putBlob reads it and the listing says `retired`.
+   */
+  readonly retiredSeen = new Map<string, Uint8Array>();
   /** This device's « Ne pas synchroniser » rules (FD-6): a file, or a folder and what is under it. */
   readonly rules: { path: string; folder: boolean }[] = [];
   /** Files whose bytes are not text (Go's decoder says so). */
   readonly binary = new Set<string>();
   /** Files Go reads as too big for a document (its read answers « large »). */
   readonly large = new Set<string>();
+  /** Files that are bytes, not text (a blob file's content): by path. */
+  readonly blobs = new Map<string, Uint8Array>();
+  /** Go's blob store: the files PutBlob took, by hash (hex). It hashes with SHA-256: only equality matters here. */
+  readonly stored = new Map<string, Uint8Array>();
+  /** The project's id, which Go derives a blob claim's identity from (set by the test kit). */
+  project: Uint8Array | undefined;
+  /** The size over which PutBlob answers « too big » (BN-4); 100 MiB as Go's. */
+  blobLimit = 100 * 1024 * 1024;
+  /** The bytes of storage left to the project: PutBlob refuses past them (BN-6); unlimited by default. */
+  quota = Number.POSITIVE_INFINITY;
+  /** The last hashes SetReferenced gave (hex, sorted). */
+  referenced: string[] = [];
+  /** The blob entries of the last tree: path → hash (hex) and size, what BN-6 sends. */
+  blobTree = new Map<string, { hash: string; size: number }>();
+  /** Called when PutBlob arrives, before Go answers (a removal that comes in during the pass). */
+  onPut: ((path: string) => void) | undefined;
+  /** Called once PutBlob stored and claimed the file, before Go answers: throw to stop there (a crash). */
+  afterPut: ((path: string) => void) | undefined;
   #listed = new Set<() => void>();
 
   async readText(path: string): Promise<string | undefined> {
     return this.files.get(path);
   }
   async listPaths(): Promise<string[]> {
-    return [...this.files.keys()];
+    return [...this.files.keys(), ...this.blobs.keys()];
   }
   async readProjection(name: string): Promise<string | undefined> {
     if (!this.records.has(name)) throw new Error(`not owned: ${name}`);
@@ -155,6 +184,67 @@ export class FakeDisk implements FileDisk {
   async pendingClaims(): Promise<PendingClaim[]> {
     return [...this.claims].map(([path, c]) => ({ path, doc: c.doc, written: c.written }));
   }
+  /** Whether the bytes at `path` are the ones Go retired the path for (their size and bytes unchanged since). */
+  #retiredUnchanged(path: string): boolean {
+    const seen = this.retiredSeen.get(path);
+    const now = this.#bytes(path);
+    if (seen === undefined || now === undefined || !this.retired.has(path)) return false;
+    if (seen.length === now.length && seen.every((b, i) => b === now[i])) return true;
+    this.retiredSeen.delete(path); // other bytes: hashed again
+    return false;
+  }
+  /** The bytes of the file at `path`: a blob's, or a text's as UTF-8. */
+  #bytes(path: string): Uint8Array | undefined {
+    const text = this.files.get(path);
+    return this.blobs.get(path) ?? (text === undefined ? undefined : utf8.encode(text));
+  }
+  /**
+   * PutBlob as Go does it (BN-3, FD-4; internal/project ClaimBlob): an opted-out file is never stored;
+   * the file is stored under its hash, then claimed: a path Go owns is refused unless the same claim is
+   * pending (the resume), another pending claim is in flight, bytes Go retired are refused. The claim's
+   * identity is `<node id>|<content>`.
+   */
+  async putBlob(path: string): Promise<PutBlobResult> {
+    this.log.push(["putBlob", path]);
+    this.onPut?.(path);
+    if (this.excluded(path)) return { ok: false, reason: "optedOut" };
+    const bytes = this.#bytes(path);
+    if (bytes === undefined) return { ok: false, reason: "absent" };
+    if (this.#retiredUnchanged(path)) return { ok: false, reason: "retired" }; // refused without a read
+    if (bytes.length > this.blobLimit)
+      return { ok: false, reason: "tooBig", limit: this.blobLimit };
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+    const key = toHex(hash);
+    if (!this.stored.has(key)) {
+      const used = [...this.stored.values()].reduce((n, b) => n + b.length, 0);
+      if (used + bytes.length > this.quota) return { ok: false, reason: "quota" };
+      this.stored.set(key, bytes.slice());
+    }
+    const content = blobContentString({ hash: key, size: bytes.length });
+    const identity = blobClaimIdentity(
+      blobNodeId(this.project as Uint8Array, key, bytes.length, path),
+      content,
+    );
+    const pending = this.claims.get(path);
+    if (pending && pending.doc !== identity) return { ok: false, reason: "inFlight" };
+    if (!pending && this.records.has(path)) return { ok: false, reason: "owned" };
+    const kept = this.retired.get(path);
+    if (kept !== undefined) {
+      if (kept === `blob:${key}`) {
+        this.retiredSeen.set(path, bytes.slice());
+        return { ok: false, reason: "retired" };
+      }
+      this.retired.delete(path);
+    }
+    if (!pending) this.claims.set(path, { doc: identity, written: false });
+    this.records.set(path, { recorded: `blob:${key}`, point: undefined });
+    this.afterPut?.(path);
+    return { ok: true, hash, size: bytes.length };
+  }
+  async setReferenced(hashes: Uint8Array[]): Promise<void> {
+    this.log.push(["referenced", String(hashes.length)]);
+    this.referenced = hashes.map(toHex).sort();
+  }
   async writeBack(path: string, readSum: Uint8Array | undefined, text: string): Promise<void> {
     this.log.push(["writeBack", path]);
     const here = this.files.get(path);
@@ -179,7 +269,11 @@ export class FakeDisk implements FileDisk {
   }
   /** The files the listing shows: not hidden, in Go's natural order folders first. */
   async listFiles(): Promise<ProjectFile[]> {
-    const visible = [...this.files].filter(([p]) => !p.split("/").some((c) => c.startsWith(".")));
+    const sizes = new Map<string, number>([
+      ...[...this.files].map(([p, t]) => [p, utf8.encode(t).length] as const),
+      ...[...this.blobs].map(([p, b]) => [p, b.length] as const),
+    ]);
+    const visible = [...sizes].filter(([p]) => !p.split("/").some((c) => c.startsWith(".")));
     const parts = (p: string) => p.split("/");
     visible.sort(([a], [b]) => {
       const x = parts(a);
@@ -192,16 +286,17 @@ export class FakeDisk implements FileDisk {
       }
       return x.length - y.length;
     });
-    return visible.map(([path, text]) => ({
+    return visible.map(([path, size]) => ({
       path,
-      size: utf8.encode(text).length,
+      size,
       main: path === "main.typ",
       owned: this.records.has(path),
       optOut: !this.records.has(path) && this.excluded(path),
+      retired: !this.records.has(path) && this.#retiredUnchanged(path),
     }));
   }
   async read(path: string): Promise<ReadResult> {
-    if (this.binary.has(path)) return "binary";
+    if (this.binary.has(path) || this.blobs.has(path)) return "binary";
     if (this.large.has(path)) return "large";
     const text = this.files.get(path);
     return text === undefined ? undefined : { text };
@@ -269,7 +364,15 @@ export class FakeDisk implements FileDisk {
       checked.splice(i, 1);
       out.push({ path, reason: "name" });
     }
-    const next = new Map(checked.map((e) => [e.path, e.url ?? ""]));
+    // A blob entry names bytes Go fetches (arrival is FM1b-2): kept apart, it moves and claims no file here.
+    this.blobTree = new Map(
+      checked
+        .filter((e) => e.type === NodeType.blob)
+        .map((e) => [e.path, { hash: toHex(e.hash as Uint8Array), size: e.size }]),
+    );
+    const next = new Map(
+      checked.filter((e) => e.type !== NodeType.blob).map((e) => [e.path, e.url ?? ""]),
+    );
     const oldBy = new Map([...this.tree].map(([p, u]) => [u, p]));
     for (const [path, url] of next) {
       const from = oldBy.get(url);

@@ -14,26 +14,27 @@ import (
 const (
 	// fileListVersion is 2: version 1 carried a kind byte per entry, dropped
 	// when the interface took over classifying file names. FM1a added the Owned and OptOut flag
-	// bits to an entry: the layout is the same, so the version is (ADR 0027 rule 10).
+	// bits, FM1b the Retired one to an entry: the layout is the same, so the version is (ADR 0027 rule 10).
 	fileListVersion = 2
 	fileInfoVersion = 1
 )
 
 // Flags of a file list entry and of a file info payload.
 const (
-	flagMain       = 1 << 0 // list entry: the project's main document
-	flagListOwned  = 1 << 1 // list entry: Go owns the file
-	flagListOptOut = 1 << 2 // list entry: this device does not share the file (FD-6)
-	flagBOM        = 1 << 0 // info: the file starts with a byte order mark
-	flagMixed      = 1 << 1 // info: the file mixed line endings
-	flagOwned      = 1 << 2 // info: Go owns the file (Inkwell wrote it, or the person claimed it)
+	flagMain        = 1 << 0 // list entry: the project's main document
+	flagListOwned   = 1 << 1 // list entry: Go owns the file
+	flagListOptOut  = 1 << 2 // list entry: this device does not share the file (FD-6)
+	flagListRetired = 1 << 3 // list entry: Go retired the file and its bytes are unchanged (FD-1 condition 9)
+	flagBOM         = 1 << 0 // info: the file starts with a byte order mark
+	flagMixed       = 1 << 1 // info: the file mixed line endings
+	flagOwned       = 1 << 2 // info: Go owns the file (Inkwell wrote it, or the person claimed it)
 )
 
 // EncodeFileList serializes files as the payload of an OpListFiles response:
 //
 //	version u8 | count u32 | count × (flags u8 | size u64 | len u16 | path)
 //
-// flags bit 0 is Main, bit 1 Owned, bit 2 OptOut. It returns an error wrapping [ErrMalformed] if a file
+// flags bit 0 is Main, bit 1 Owned, bit 2 OptOut, bit 3 Retired. It returns an error wrapping [ErrMalformed] if a file
 // is invalid or the result would not fit a frame.
 func EncodeFileList(files []project.File) ([]byte, error) {
 	size := 1 + 4
@@ -59,6 +60,9 @@ func EncodeFileList(files []project.File) ([]byte, error) {
 		}
 		if f.OptOut {
 			flags |= flagListOptOut
+		}
+		if f.Retired {
+			flags |= flagListRetired
 		}
 		b = append(b, flags)
 		b = binary.BigEndian.AppendUint64(b, uint64(f.Size))      // #nosec G115 -- checked ≥ 0.

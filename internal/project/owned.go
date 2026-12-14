@@ -33,7 +33,7 @@ type ownedRec struct {
 	// [TreeEntry]), to recognize a file that moved; empty if the tree no
 	// longer lists it.
 	Ref string `json:"ref,omitempty"`
-	// Claimed is true when the user brought the file in ([Project.Claim]) and
+	// Claimed is true when the user brought the file in ([Project.ClaimBlob]) and
 	// no blob of the tree has been written there since: Inkwell does not
 	// replace it with a version a peer announces.
 	Claimed bool `json:"claimed,omitempty"`
@@ -61,7 +61,8 @@ const MaxClaimedDoc = 128
 var errOwnedRecord = errors.New("project: invalid owned record")
 
 // decodeOwnedRec parses one record and refuses what Go never writes: a path [ValidatePath] refuses,
-// a hash that is not hex SHA-256, a mark without a claim, a retired record that holds more than its
+// a hash that is not hex SHA-256, a mark without a claim, a claimed document holding `|` that is not the identity of
+// a blob claim (`<node id>|<content>`, BN-3), a retired record that holds more than its
 // path and hash, an oversized identity. A sync point that is not valid is dropped, the record kept. Every record it accepts encodes back to the
 // bytes [encodeOwnedRec] gives.
 func decodeOwnedRec(data []byte) (ownedRec, error) {
@@ -74,7 +75,8 @@ func decodeOwnedRec(data []byte) (ownedRec, error) {
 		return ownedRec{}, fmt.Errorf("%w: path", errOwnedRecord)
 	case r.Hash != "" && !validHash(r.Hash):
 		return ownedRec{}, fmt.Errorf("%w: hash", errOwnedRecord)
-	case len(r.ClaimedDoc) > MaxClaimedDoc || !utf8.ValidString(r.ClaimedDoc) || (r.NodeWritten && r.ClaimedDoc == ""):
+	case len(r.ClaimedDoc) > MaxClaimedDoc || !utf8.ValidString(r.ClaimedDoc) || (r.NodeWritten && r.ClaimedDoc == "") ||
+		(strings.Contains(r.ClaimedDoc, blobIDSep) && !validBlobIdentity(r.ClaimedDoc)):
 		return ownedRec{}, fmt.Errorf("%w: claim", errOwnedRecord)
 	case r.Retired && (r.Hash == "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0):
 		return ownedRec{}, fmt.Errorf("%w: retired", errOwnedRecord)
@@ -181,7 +183,7 @@ func (p *Project) loadOwned() error {
 // saveOwned writes the record of rel from the state in memory. The caller holds
 // p.mu or owns p exclusively.
 func (p *Project) saveOwned(rel string) error {
-	delete(p.retired, rel) // Go owns the path again, however it came to: the record is the owned one's
+	p.unretireLocked(rel) // Go owns the path again, however it came to: the record is the owned one's
 	rec := ownedRec{Path: rel, Hash: p.m.Files[rel], Ref: p.m.Tree[rel], Claimed: p.claimed[rel], Point: p.points[rel]}
 	if c, ok := p.claims[rel]; ok {
 		rec.ClaimedDoc, rec.NodeWritten = c.doc, c.written

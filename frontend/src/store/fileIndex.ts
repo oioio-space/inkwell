@@ -1,6 +1,13 @@
 import { next as A } from "@automerge/automerge";
 import { type AutomergeUrl, type DocHandle, parseAutomergeUrl } from "@automerge/automerge-repo";
-import { dirNodeId, fileNodeId, toHex } from "@inkwell/protocol";
+import {
+  type BlobContent,
+  dirNodeId,
+  fileNodeId,
+  fromHex,
+  toHex,
+  tryParseBlobContent,
+} from "@inkwell/protocol";
 import { authorActor, type DeviceClaim } from "../history/log";
 import { actionMessage } from "../history/types";
 import { documentIdOf } from "../net/scope";
@@ -19,7 +26,10 @@ export interface Node {
   type: "dir" | "text" | "blob";
   name: string;
   parent: string | null;
+  /** A text node's document url; a blob node's `blob:<node id>` key, never an `automerge:` url. */
   url?: string;
+  /** A blob node's decoded `content` (BN-1, BN-4). */
+  blob?: BlobContent;
 }
 
 const NODE_ID = /^[0-9a-f]{32}$/;
@@ -27,6 +37,28 @@ const TYPES = new Set(["dir", "text", "blob"]);
 
 const scalar = (v: unknown): string | undefined =>
   typeof v === "string" ? v : v instanceof A.ImmutableString ? v.toString() : undefined;
+
+/**
+ * A blob node's `content` (BN-1, BN-4): decoded by the one grammar, and only from a scalar string.
+ * In Automerge 3 a plain JS string is collaborative text, which BN-4 refuses, so a value that is not
+ * an `ImmutableString` has none. Undefined for a malformed one.
+ */
+export function blobContentOf(node: { content?: unknown }): BlobContent | undefined {
+  const v = node.content;
+  if (!(v instanceof A.ImmutableString)) return undefined;
+  return tryParseBlobContent(v.toString());
+}
+
+/** The blob nodes already reported as malformed: one log line each, whatever the reads (bounded). */
+const reported = new Set<string>();
+function warnMalformed(id: string): void {
+  if (reported.has(id) || reported.size >= 1024) return;
+  reported.add(id);
+  console.warn(`index: blob node ${id} ignored: malformed content (BN-4)`);
+}
+
+/** The key a blob node is placed under in the text nodes' namespace: never an `automerge:` url. */
+export const blobKey = (id: string): string => `blob:${id}`;
 
 /** The well-formed nodes of G, in node-id order (a malformed one is left out). */
 export function nodesOf(doc: IndexDoc | undefined): Node[] {
@@ -38,6 +70,13 @@ export function nodesOf(doc: IndexDoc | undefined): Node[] {
     const name = scalar(n.name);
     const parent = n.parent === null ? null : scalar(n.parent);
     if (!type || !TYPES.has(type) || !name || parent === undefined) continue;
+    if (type === "blob") {
+      // BN-4: a blob node whose content is malformed has no path and asks for nothing.
+      const blob = blobContentOf(n);
+      if (blob) out.push({ id, type: "blob", name, parent, url: blobKey(id), blob });
+      else warnMalformed(id);
+      continue;
+    }
     // A node's url names its document by the one id parser (K5): `#heads` is no part of it.
     const written = scalar(n.url);
     const named = documentIdOf(written);
@@ -135,7 +174,7 @@ export function entryPath(): string {
   return MAIN_PATH;
 }
 
-/** A text node as it materializes: its plain path, and the name it takes as a homonym. */
+/** A text or blob node as it materializes: its plain path, and the name it takes as a homonym. */
 export interface Placed {
   node: Node;
   url: string;
@@ -171,7 +210,7 @@ export interface Keep {
 export const MAX_COUNTER = 16;
 
 /**
- * Materializes G's text nodes (ADR 0023), the only code that gives a node its path: each node's
+ * Materializes G's text and blob nodes (ADR 0023), the only code that gives a node its path: each node's
  * path through its parent folders (a missing parent or a cycle attaches it at the root). The node
  * of `root` is at {@link MAIN_PATH}, which no other node takes, nor a folder of that name. Homonyms
  * are case-folded ({@link fold}, as Go's CollisionKey): among them the smallest id keeps the name
@@ -206,7 +245,9 @@ export function materialize(doc: IndexDoc | undefined, root?: string, keep: Keep
   const out: Placed[] = [];
   let main: Placed | undefined;
   for (const node of nodes) {
-    if (node.type !== "text" || !node.url) continue;
+    // A blob node is placed in the text nodes' namespace (one homonym rule, ADR 0023, BN-6), under its
+    // `blob:<node id>` key.
+    if ((node.type !== "text" && node.type !== "blob") || !node.url) continue;
     const isMain = main === undefined && node.url === root;
     const { path: plain, deep } = isMain ? { path: MAIN_PATH, deep: false } : pathOf(node);
     const key = fold(plain);
@@ -282,6 +323,17 @@ export function createdByMine(
   return creator !== undefined && mine.has(creator);
 }
 
+/**
+ * The hashes G refers to (BN-3): those of its well-formed blob nodes, a size fault and the trash
+ * included (a node in the trash keeps its blob until the trash is emptied), in hash order, each once.
+ * What Go is told with SetReferenced, so its collector never takes a blob a node still names.
+ */
+export function referencedOf(doc: IndexDoc | undefined): Uint8Array[] {
+  const hashes = new Set<string>();
+  for (const n of nodesOf(doc)) if (n.blob) hashes.add(n.blob.hash);
+  return [...hashes].sort().map(fromHex);
+}
+
 /** A text node to write: its path, its id (32 hex) and the url of its document. */
 export interface NewTextNode {
   path: string;
@@ -289,49 +341,183 @@ export interface NewTextNode {
   url: string;
 }
 
+/** A blob node to write: its path, its id (32 hex, BN-2) and its `content` string (BN-1). */
+export interface NewBlobNode {
+  path: string;
+  nodeId: string;
+  content: string;
+}
+
+/** The most blob nodes one change of G carries (BN-6). */
+export const BLOBS_PER_CHANGE = 1024;
+
 /**
- * ED-3 step 2: writes the text nodes `nodes` into G in one change (a discovery pass writes all of
- * its nodes at once: one sync message and one reconciliation on each peer, MF2), with the folders
- * above each (their ids derive from their paths, so two devices write the same ones). A node
- * already there is left as it is (R-nodes: a node is made once). The change carries the device's
+ * The most operations one change of G carries, folders included (BN-6), far under the 65 536 of the guard
+ * (spec §16.2, G1): a peer refuses a change past it, hence all of G's changes.
+ */
+export const OPS_PER_CHANGE = 16_384;
+
+/** Operations a new node costs: its entry in `nodes`, then `type`, `name`, `parent`, `url` or `content`, `at`. */
+const OPS_PER_NODE = 6;
+/** Operations a new folder node costs: its entry in `nodes`, then `type`, `name`, `parent`. */
+const OPS_PER_DIR = 4;
+
+/**
+ * How many nodes writing a node at `path` would add to G, itself and the folders above it that neither G
+ * nor `made` (the folder paths an earlier node of the same pass makes) holds; the folders are added to
+ * `made`. Discovery uses it to stop at the tree's bound (ADR 0023).
+ */
+export function newNodesAt(
+  doc: IndexDoc | undefined,
+  projectId: Uint8Array,
+  path: string,
+  made: Set<string>,
+): number {
+  let n = 1;
+  for (const dir of dirsAbove(path)) {
+    if (made.has(dir)) continue;
+    made.add(dir);
+    if (!doc?.nodes[toHex(dirNodeId(projectId, dir))]) n++;
+  }
+  return n;
+}
+
+/** The folder paths above `path`, outermost first. */
+function dirsAbove(path: string): string[] {
+  const parts = path.split("/");
+  const out: string[] = [];
+  for (let i = 0; i < parts.length - 1; i++) out.push(parts.slice(0, i + 1).join("/"));
+  return out;
+}
+
+/**
+ * Makes the folders above `path` in `d` once (their ids derive from their paths; `dirs` memoizes them
+ * for one change): the file's name and its parent's id.
+ */
+function parentOf(
+  d: IndexDoc,
+  projectId: Uint8Array,
+  dirs: Map<string, string>,
+  path: string,
+): { name: string; parent: string | null } {
+  const parts = path.split("/");
+  let parent: string | null = null;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const dir = parts.slice(0, i + 1).join("/");
+    let id = dirs.get(dir);
+    if (id === undefined) {
+      id = toHex(dirNodeId(projectId, dir));
+      dirs.set(dir, id);
+    }
+    if (!d.nodes[id])
+      d.nodes[id] = {
+        type: new A.ImmutableString("dir"),
+        name: new A.ImmutableString(parts[i] as string),
+        parent: parent === null ? null : new A.ImmutableString(parent),
+      };
+    parent = id;
+  }
+  return { name: parts.at(-1) as string, parent };
+}
+
+/**
+ * ED-3 step 2: writes the nodes `texts` and `blobs` into G (a discovery pass writes all of its nodes
+ * together: one sync message and one reconciliation on each peer, MF2), with the folders above each
+ * (their ids derive from their paths, so two devices write the same ones). The text nodes go in one
+ * change, with the blob nodes that fit; the other blob nodes follow in changes of at most
+ * {@link BLOBS_PER_CHANGE} nodes and {@link OPS_PER_CHANGE} operations, folders counted (BN-6). A node's keys are all written in the change that creates it, a blob
+ * node's `content` an `ImmutableString` scalar (BN-1, BN-3: never a blob node without it). A node
+ * already there is left as it is (R-nodes: a node is made once). Each change carries the device's
  * claim (who it is, the name it uses: `claim`) in its message, as every history claim (X-20): the
  * history's « ajouté par » reads the node's creator and that actor's claim.
  */
+export function writeNodes(
+  index: DocHandle<IndexDoc>,
+  projectId: Uint8Array,
+  texts: readonly NewTextNode[],
+  blobs: readonly NewBlobNode[],
+  claim: DeviceClaim,
+): void {
+  const message = actionMessage("claim", JSON.stringify({ name: claim.name, peer: claim.peer }));
+  const write = (t: readonly NewTextNode[], b: readonly NewBlobNode[]) =>
+    index.change(
+      (d) => {
+        const dirs = new Map<string, string>();
+        // A node of `type` at `path`: its folders first (made once), then itself unless it is there.
+        const put = (
+          path: string,
+          nodeId: string,
+          type: string,
+          keys: Pick<IndexNode, "url" | "content">,
+        ) => {
+          const { name, parent } = parentOf(d, projectId, dirs, path);
+          if (d.nodes[nodeId]) return;
+          d.nodes[nodeId] = {
+            type: new A.ImmutableString(type),
+            name: new A.ImmutableString(name),
+            parent: parent === null ? null : new A.ImmutableString(parent),
+            ...keys,
+            at: Date.now(),
+          };
+        };
+        for (const { path, nodeId, url } of t)
+          put(path, nodeId, "text", { url: new A.ImmutableString(url) });
+        for (const { path, nodeId, content } of b)
+          put(path, nodeId, "blob", {
+            content: new A.ImmutableString(content),
+          });
+      },
+      { message },
+    );
+  // The blob nodes of one group of changes: the first change carries the first BLOBS_PER_CHANGE, the
+  // others follow in changes of at most that many (BN-6); `texts` ride with the first change.
+  const writeCounted = (texts: readonly NewTextNode[], blobs: readonly NewBlobNode[]) => {
+    write(texts, blobs.slice(0, BLOBS_PER_CHANGE));
+    for (let at = BLOBS_PER_CHANGE; at < blobs.length; at += BLOBS_PER_CHANGE)
+      write([], blobs.slice(at, at + BLOBS_PER_CHANGE));
+  };
+  // The groups are bounded by the operations counted (folders included, each made once), so that a change
+  // stays far under the guard (OPS_PER_CHANGE). The text nodes stay together in the first change (FD-3),
+  // whatever they cost: if they alone fill it, the first group is empty.
+  const doc = index.doc();
+  const made = new Set<string>(); // folder paths an earlier node of this pass makes, or G holds already
+  const cost = (path: string, nodeId: string): number => {
+    let ops = doc.nodes[nodeId] ? 0 : OPS_PER_NODE;
+    for (const dir of dirsAbove(path))
+      if (!made.has(dir) && !doc.nodes[toHex(dirNodeId(projectId, dir))]) ops += OPS_PER_DIR;
+    return ops;
+  };
+  const take = (path: string, nodeId: string): number => {
+    const ops = cost(path, nodeId);
+    for (const dir of dirsAbove(path)) made.add(dir);
+    return ops;
+  };
+  let ops = 0;
+  for (const t of texts) ops += take(t.path, t.nodeId);
+  const groups: NewBlobNode[][] = [[]];
+  for (const b of blobs) {
+    let group = groups.at(-1) as NewBlobNode[];
+    if (ops > 0 && ops + cost(b.path, b.nodeId) > OPS_PER_CHANGE) {
+      group = [];
+      groups.push(group);
+      ops = 0;
+    }
+    ops += take(b.path, b.nodeId);
+    group.push(b);
+  }
+  groups.forEach((group, i) => {
+    writeCounted(i === 0 ? texts : [], group);
+  });
+}
+
+/** ED-3 step 2 for text nodes alone: {@link writeNodes} with no blob. */
 export function writeTextNodes(
   index: DocHandle<IndexDoc>,
   projectId: Uint8Array,
   nodes: readonly NewTextNode[],
   claim: DeviceClaim,
 ): void {
-  const message = actionMessage("claim", JSON.stringify({ name: claim.name, peer: claim.peer }));
-  index.change(
-    (d) => {
-      for (const { path, nodeId, url } of nodes) {
-        const parts = path.split("/");
-        let parent: string | null = null;
-        for (let i = 0; i < parts.length - 1; i++) {
-          const dir = parts.slice(0, i + 1).join("/");
-          const id = toHex(dirNodeId(projectId, dir));
-          if (!d.nodes[id])
-            d.nodes[id] = {
-              type: new A.ImmutableString("dir"),
-              name: new A.ImmutableString(parts[i] as string),
-              parent: parent === null ? null : new A.ImmutableString(parent),
-            };
-          parent = id;
-        }
-        if (d.nodes[nodeId]) continue;
-        d.nodes[nodeId] = {
-          type: new A.ImmutableString("text"),
-          name: new A.ImmutableString(parts.at(-1) as string),
-          parent: parent === null ? null : new A.ImmutableString(parent),
-          url: new A.ImmutableString(url),
-          at: Date.now(),
-        };
-      }
-    },
-    { message },
-  );
+  writeNodes(index, projectId, nodes, [], claim);
 }
 
 /** ED-3 step 2 for one node: {@link writeTextNodes} of one. */

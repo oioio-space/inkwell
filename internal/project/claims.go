@@ -183,6 +183,7 @@ func (p *Project) retireLocked(rel string) error {
 		return p.forgetOwned(rel)
 	}
 	p.retired[rel] = kept
+	delete(p.retiredStats, rel)
 	return p.saveRetired(rel)
 }
 

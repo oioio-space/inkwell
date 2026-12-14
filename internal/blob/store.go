@@ -389,6 +389,24 @@ func (s *Store) PutBytes(data []byte) (Hash, error) {
 	return s.Put(bytes.NewReader(data), int64(len(data)))
 }
 
+// discardAt is a [io.WriterAt] that keeps nothing.
+type discardAt struct{}
+
+func (discardAt) WriteAt(p []byte, _ int64) (int, error) { return len(p), nil }
+
+// HashReader returns the hash of the size bytes of r without storing them (nothing is written, the store's
+// limits do not apply). It is how a caller asks whether a file is stored already ([Store.Has]).
+func HashReader(r io.Reader, size int64) (Hash, error) {
+	if size < 0 {
+		return Hash{}, fmt.Errorf("%w: size %d", ErrSizeMismatch, size)
+	}
+	h, err := bao.Encode(discardAt{}, io.LimitReader(r, size), size, groupLog, true)
+	if err != nil {
+		return Hash{}, fmt.Errorf("blob: hash: %w", err)
+	}
+	return h, nil
+}
+
 // Put reads exactly size bytes from r, stores them and returns their hash. A
 // blob already stored is not written again. It returns [ErrTooLarge] for a
 // size over the per-file limit, [ErrSizeMismatch] if r holds more or less

@@ -668,7 +668,8 @@ d'un fichier à venir).
       par levée du verrou d'écriture, par exclusion levée (« Resynchroniser »), quand un nœud quitte G (son chemin
       nominal se libère) et au redémarrage de la webview ;
     - les passes s'exécutent une à la fois, dans la file de FileDocs ; les revendications d'une passe précèdent ses
-      nœuds, et tous ses nœuds s'écrivent dans **une** modification de G ;
+      nœuds ; ses nœuds texte s'écrivent dans **une** modification de G, ses nœuds blob dans des modifications d'au
+      plus 1024 nœuds (BN-6), la première portant aussi les nœuds texte ;
     - un fichier vide apparu depuis la passe de départ est retenu un anti-rebond de plus, celui des événements de la
       surveillance (WR-2 : un éditeur tronque, puis écrit) ; un fichier vide présent à la passe de départ est publié
       aussitôt.
@@ -919,8 +920,17 @@ BN-10 (arrivée). Le reste (fil, magasin, vérification par tranche, reprise) ex
   écrit dans G ; (3) la webview envoie à Go les empreintes que G référence (`SetReferenced`, dérivé de G : nœuds blob,
   corbeille, paquets). Un `PutBlob` qui échoue (trop gros, quota, fichier changé pendant la lecture) ne publie rien.
   La revendication de l'étape (1) est la **revendication libre** de FD-4, pour un fichier ajouté par la personne comme
-  pour un fichier trouvé (BN-6) ; une revendication en attente est reprise par l'identifiant de son nœud (BN-2), là
-  où FD-4 reprend un texte par `claimedDoc`.
+  pour un fichier trouvé (BN-6). Elle reste en attente jusqu'à ce que la webview la règle (`SettleClaim`, après
+  `SetReferenced`).
+
+  Go garde comme identité de la revendication d'un blob l'identifiant de son nœud, avec son `content` :
+  `<identifiant>|<content>` dans le champ `claimedDoc` de l'enregistrement (au plus 121 octets) ; la reprise cherche
+  cet identifiant dans G, jamais le chemin, qu'un déplacement change, ni un identifiant recalculé du `content`, qu'un
+  remplacement change ; le `content` ne sert qu'à vérifier les octets. Un `claimedDoc` qui contient `|` et n'est pas de
+  la forme `<32 chiffres hexadécimaux minuscules>|<content de BN-1>` n'est jamais écrit par Go : un enregistrement qui
+  en porte un est refusé. Un nœud de cet identifiant présent dans G règle la revendication (attestée) quel que soit son
+  `content` : un pair qui l'a remplacé l'a publié, et le fichier de la personne, revendiqué, n'est jamais écrasé
+  (BN-5, BN-10).
 - **BN-4 Décodage strict.** Tout lecteur de G décode le `content` d'un nœud de type `blob` par cette seule
   grammaire, octet pour octet. Est **mal formé** : une valeur absente, `null`, un nombre, des octets, un texte
   Automerge (objet `Text`) au lieu d'un scalaire ; un autre préfixe (`BLAKE3:`, `sha256:`) ; des chiffres
@@ -928,8 +938,8 @@ BN-10 (arrivée). Le reste (fil, magasin, vérification par tranche, reprise) ex
   tête, avec espace, point, exposant ou chiffre non ASCII, de plus de 16 chiffres ou au-delà de `2^53 − 1` ; un
   troisième `:`. Un nœud blob mal formé est **ignoré**, comme un nœud texte à l'`url` invalide (ED-4) : il n'a aucun
   chemin, rien n'est demandé, une ligne de journal le dit. Une clé que ce paragraphe ne nomme pas est ignorée
-  (§1.4.2) ; les clés `hash` et `size` d'ADR 0023 ne remplacent pas `content`. Vecteurs : `blobnode.json` (brouillon,
-  voir « Preuves »).
+  (§1.4.2) ; les clés `hash` et `size` d'ADR 0023 ne remplacent pas `content`. Vecteurs : `blobnode.json` (voir
+  « Preuves »).
   - **Taille trop grande pour cet appareil.** Un `content` bien formé dont la taille dépasse la borne de fichier
     (100 Mio, impl. : `blob.DefaultMaxFile`) est un nœud valide que cet appareil ne demande jamais : son chemin est
     réservé, le fichier est listé « trop gros » (`BlobStatus.Refused`).
@@ -951,7 +961,8 @@ BN-10 (arrivée). Le reste (fil, magasin, vérification par tranche, reprise) ex
   changent pas ce qu'un fichier publié est. Il n'est pas partagé, et le bandeau de FD-8 le dit, s'il dépasse la
   borne de fichier (« trop gros ») ou si le quota du projet refuse le `PutBlob` (« au-delà du quota du projet »).
   ED-13 ne compte que les nœuds texte ; une passe écrit ses nœuds blob dans des modifications de G d'au plus
-  **1024 nœuds** chacune (5 opérations par nœud, loin des 65 536 de la garde, §16.2). `discover.ts` cesse alors de
+  **1024 nœuds** chacune, et d'au plus 16 384 opérations, dossiers compris (un nœud en coûte 6, chaque dossier créé 4 :
+  des chemins profonds dépasseraient sinon les 65 536 de la garde, §16.2). `discover.ts` cesse alors de
   rendre la raison « blob ».
 - **BN-7 Détenteurs (FM1b-2).** Pour la version courante d'un nœud (son `content`), l'appareil demande les tranches :
   1. d'abord à l'**auteur** du `content` : l'appareil de l'acteur de l'opération gagnante, que la revendication
@@ -1043,9 +1054,9 @@ BN-10 (arrivée). Le reste (fil, magasin, vérification par tranche, reprise) ex
     3 configurations, 16 mutants, 5 témoins ; propriétés `VisibleOnlyVerified`, `OnlyVerifiedKept`,
     `NeverOverOutsideEdit`, `OutsideEditNeverLost`, `WrittenOncePerPath`, `ForgedSizeIsFault`, `NoFalseSizeFault`,
     `ResumesFromOtherHolder`, `AuthorFirst`, et la vivacité `HolderYields` sous équité faible ;
-  - vecteurs `blobnode.json` (décodeurs `blob_content`, `blob_node_id`), brouillon dans
-    `docs/plans/drafts/fm1b/blobnode.json` jusqu'à leurs décodeurs Go et TypeScript (FM1b-1), qui les déplace dans
-    `protocol/vectors/` ; vecteurs de fil existants `bulk.json` (§8.1).
+  - vecteurs [`blobnode.json`](../../protocol/vectors/blobnode.json) (décodeurs `blob_content`, `blob_node_id`),
+    exécutés en Go (`protocol/blob`, `protocol/conformance`) et en TypeScript (`@inkwell/protocol`) ; vecteurs de fil
+    existants `bulk.json` (§8.1).
 
 ### 4.11 Liste des membres hybride, version 3 (*proposé*, bloc PQ1c, [ADR 0048])
 

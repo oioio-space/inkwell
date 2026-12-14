@@ -33,7 +33,15 @@ import {
   type Settle,
   Status,
 } from "./protocol";
-import { decodeTreeResult, encodeTree, type Refusal, type TreeEntry } from "./tree";
+import {
+  decodeBlobInfo,
+  decodeTooLarge,
+  decodeTreeResult,
+  encodeReferenced,
+  encodeTree,
+  type Refusal,
+  type TreeEntry,
+} from "./tree";
 
 /** A storage request that Go refused or could not carry out. */
 export class StoreError extends Error {
@@ -102,6 +110,35 @@ export class RefusedError extends StoreError {
   }
 }
 
+/** Why Go did not take a blob file (FM1b BN-3, BN-6, FD-4, FD-8): no node is written for it. */
+export type BlobRefusal =
+  /** Go owns the path, or this device opted it out, or Go retired it (these bytes), or another claim of it is pending. */
+  | "owned"
+  | "optedOut"
+  | "retired"
+  | "inFlight"
+  /** The project's storage quota (BN-6). */
+  | "quota"
+  /** Over the file limit of a blob (BN-4): the limit is `limit`. */
+  | "tooBig"
+  /** The file is gone. */
+  | "absent"
+  /** The file changed while Go read it. */
+  | "changed";
+
+/** What PutBlob answers: the stored file's hash and size, or why it was not taken. */
+export type PutBlobResult =
+  | { ok: true; hash: Uint8Array; size: number }
+  | { ok: false; reason: BlobRefusal; limit?: number };
+
+const BLOB_REFUSALS: ReadonlySet<Refused> = new Set([
+  "owned",
+  "optedOut",
+  "retired",
+  "inFlight",
+  "quota",
+]);
+
 interface Pending {
   resolve: (r: Response) => void;
   reject: (e: Error) => void;
@@ -121,6 +158,7 @@ const WRITES: ReadonlySet<Op> = new Set([
   Op.ClaimText,
   Op.SetAside,
   Op.Tree,
+  Op.Referenced,
   Op.SetOptOut,
   Op.MarkNodeWritten,
   Op.SettleClaim,
@@ -297,6 +335,34 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   /** Ends the pending claim of `name` on `doc`: the document attested, or no node (released, retired). */
   async settleClaim(name: string, doc: string, outcome: Settle): Promise<void> {
     expectOk(await this.#call(Op.SettleClaim, pathKey(name), encodeSettle(outcome, doc)));
+  }
+
+  /**
+   * PutBlob (BN-3, FD-4): stores the project file `name` in the blob store, claims it (the free claim
+   * of a discovery, or the resumed claim of the same node) and makes it servable at once. Resolves with
+   * its hash and size, or with why Go did not take it: a refusal publishes nothing. Anything else
+   * rejects.
+   */
+  async putBlob(name: string): Promise<PutBlobResult> {
+    const r = await this.#call(Op.PutBlob, pathKey(name));
+    if (r.status === Status.OK) return { ok: true, ...decodeBlobInfo(r.payload) };
+    if (r.status === Status.TooLarge)
+      return { ok: false, reason: "tooBig", limit: decodeTooLarge(r.payload) };
+    if (r.status === Status.NotFound) return { ok: false, reason: "absent" };
+    if (r.status === Status.EditedOutside) return { ok: false, reason: "changed" };
+    if (r.status === Status.Refused) {
+      const reason = decodeRefused(r.payload);
+      if (BLOB_REFUSALS.has(reason)) return { ok: false, reason: reason as BlobRefusal };
+    }
+    throw failure(r);
+  }
+
+  /**
+   * SetReferenced (BN-3): the hashes G refers to, derived from G by the webview; Go's collector keeps
+   * every blob in the list. The list replaces the last one.
+   */
+  async setReferenced(hashes: Uint8Array[]): Promise<void> {
+    expectOk(await this.#call(Op.Referenced, [], encodeReferenced(hashes)));
   }
 
   /** The claims no settlement ended: what a restart resumes (FD-4). */

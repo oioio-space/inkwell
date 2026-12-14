@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import vectors from "../../../internal/bridge/testdata/storestream.json";
-import { decodeFileInfo, decodeFileList, Eol, encodeFileInfo } from "./files";
+import { decodeFileInfo, decodeFileList, Eol, encodeFileInfo, encodeFileList } from "./files";
 import { decodeBlobInfo, decodeReferenced, decodeTree, decodeTreeResult } from "./tree";
 
 const unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => Number.parseInt(b, 16));
@@ -9,6 +9,15 @@ const all = vectors as Vector[];
 const of = (type: string) => all.filter((v) => v.type === type);
 
 describe("file list v2", () => {
+  it("FM1b-1 FD-1 the retired flag (bit 3) round-trips and is absent from an entry that has it clear", () => {
+    const files = [
+      { path: "a.png", size: 3, main: false, owned: false, optOut: false, retired: true },
+      { path: "b.png", size: 4, main: false, owned: false, optOut: false },
+    ];
+    const back = decodeFileList(encodeFileList(files));
+    expect(back[0]?.retired).toBe(true);
+    expect(back[1]).not.toHaveProperty("retired");
+  });
   it("EX0 R-9 the file list v2 decodes the shared vectors", () => {
     const lists = of("filelist");
     expect(lists.length).toBeGreaterThan(0);

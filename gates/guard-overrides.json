@@ -3849,6 +3849,11 @@
       "id": "26fc9c24bbecfa1039081eaddbf5759cd35dc0ef355200602381a328369eafd4",
       "reason": "scripts/tla-check.sh: gate dependency changed: block FM1b-0 registers the BlobArrival model (spec §4.10.2): three sound runs, sixteen mutants each caught by its README property, five witnesses, shard 6/6; no other model's run changes",
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "2f2da1e984ff42ce3384fb64205b5600954f36b427d64aef7d3f35a0de4fbbb5",
+      "reason": "frontend/vite.config.ts: gate dependency changed: block FM1b-1 resolves @noble/hashes to the protocol package's own copy (the only copy, 2.4.0; the frontend has no direct dependency on it), so the package's files resolve it when the gate's code-mutants run tests a copy of packages/protocol; production resolution is unchanged",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     }
   ]
 }

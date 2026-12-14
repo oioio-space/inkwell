@@ -6463,7 +6463,7 @@ clause = "FM1a2-T1"
 why = "the node of a discovered file is written before its document is durable"
 [[mutant.edit]]
 file = "frontend/src/workspace/files.svelte.ts"
-before = "    await this.#o.repo.flush(claimed.map((it) => it.genesis.documentId as DocumentId));\n"
+before = "    await this.#o.repo.flush(texts.map((it) => it.genesis.documentId as DocumentId));\n"
 after = ""
 
 [[mutant]]

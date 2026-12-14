@@ -5,7 +5,7 @@
  * different ages fail cleanly instead of misreading each other. The file list carries no kind:
  * what a file is comes from its name, in the webview's registry (ADR 0027).
  *
- *   file list (version 2): version u8 | count u32 | count × (flags u8 (bit 0 main, 1 owned, 2 opt-out) | size u64 | len u16 | path)
+ *   file list (version 2): version u8 | count u32 | count × (flags u8 (bit 0 main, 1 owned, 2 opt-out, 3 retired) | size u64 | len u16 | path)
  *   file info (version 1): version u8 | flags u8 | eol u8 | len u8 | encoding
  */
 import { ProtocolError } from "./protocol";
@@ -29,6 +29,8 @@ export interface ProjectFile {
   owned?: boolean;
   /** This device does not share the file (« Ne pas synchroniser », or a built-in exclusion). */
   optOut?: boolean;
+  /** Go retired the file and its bytes are unchanged: it is not offered again (FD-1 condition 9). */
+  retired?: boolean;
 }
 
 /** Line endings Go writes back. */
@@ -69,7 +71,7 @@ export function encodeFileList(files: ProjectFile[]): Uint8Array {
     if (path.length === 0 || path.length > MAX_PATH) throw new ProtocolError("bad file path");
     const head = new Uint8Array(ENTRY_HEAD);
     const view = new DataView(head.buffer);
-    head[0] = (f.main ? 1 : 0) | (f.owned ? 2 : 0) | (f.optOut ? 4 : 0);
+    head[0] = (f.main ? 1 : 0) | (f.owned ? 2 : 0) | (f.optOut ? 4 : 0) | (f.retired ? 8 : 0);
     view.setBigUint64(1, BigInt(f.size));
     view.setUint16(9, path.length);
     pieces.push(head, path);
@@ -90,7 +92,7 @@ export function decodeFileList(b: Uint8Array): ProjectFile[] {
     const size = view.getBigUint64(1);
     const n = view.getUint16(9);
     at += ENTRY_HEAD;
-    if (flags > 7 || size > BigInt(Number.MAX_SAFE_INTEGER) || n === 0 || at + n > b.length) {
+    if (flags > 15 || size > BigInt(Number.MAX_SAFE_INTEGER) || n === 0 || at + n > b.length) {
       throw new ProtocolError("bad file entry");
     }
     out.push({
@@ -99,6 +101,7 @@ export function decodeFileList(b: Uint8Array): ProjectFile[] {
       main: (flags & 1) !== 0,
       owned: (flags & 2) !== 0,
       optOut: (flags & 4) !== 0,
+      ...((flags & 8) !== 0 && { retired: true }), // absent unless set: most entries are not
     });
     at += n;
   }

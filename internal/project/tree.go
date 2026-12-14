@@ -439,29 +439,6 @@ func (p *Project) WriteBlob(rel string, hash [32]byte, src io.Reader) error {
 	return p.record(rel, hex.EncodeToString(sha.Sum(nil)), nil)
 }
 
-// Claim records the file rel as written by Inkwell, with the hex SHA-256 sum
-// that the caller has just computed from reading it: the user asked for this
-// file to join the project (see [Project.OpenFile]). A tree that lists the path
-// afterwards finds it owned, where a path the user already had is otherwise
-// refused. It fails if the file is not a plain file with that content, so that
-// a file changed since the read is not taken over.
-func (p *Project) Claim(rel, sum string) error {
-	if err := ValidatePath(rel); err != nil {
-		return fmt.Errorf("%w: %w", ErrNotOwned, err)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	current, exists, err := p.diskHash(rel)
-	switch {
-	case err != nil:
-		return err
-	case !exists || current != sum:
-		return fmt.Errorf("project: %q changed while it was read", rel)
-	}
-	p.claimed[rel] = true
-	return p.record(rel, sum, nil)
-}
-
 // ClaimText takes the text file rel into the project, for a document of its own
 // (ED1 rule ED-3, FM1a FD-4): the user changed it in Inkwell, or the pass found it, so its
 // genesis is about to be published. sum is the SHA-256 of the text the genesis holds, as
@@ -476,7 +453,7 @@ func (p *Project) Claim(rel, sum string) error {
 // with [ErrClaimInFlight] if another document's claim of the path is not settled. With free (a
 // discovery) it also fails with [ErrOwned] for a path Go owns: every check is made under p.mu, the
 // lock the projections record under, so a projected file read before its record is never published
-// a second time, and the opt-out check and the claim are one operation. Unlike [Project.Claim],
+// a second time, and the opt-out check and the claim are one operation. Unlike [Project.ClaimBlob],
 // the file is not marked as the user's: from now on its content is the document's, which the tree
 // names, so a tree may move it under the hash check (ED-14, « Prendre la leur »).
 func (p *Project) ClaimText(rel string, sum [32]byte, point []byte, doc string, free bool) error {
@@ -499,8 +476,8 @@ func checkClaimArgs(point []byte, doc string) error {
 	if err := checkSyncPoint(point); err != nil {
 		return err
 	}
-	if doc == "" || len(doc) > MaxClaimedDoc || !utf8.ValidString(doc) {
-		return fmt.Errorf("%w: %d bytes", ErrClaimDoc, len(doc))
+	if doc == "" || len(doc) > MaxClaimedDoc || !utf8.ValidString(doc) || strings.Contains(doc, blobIDSep) {
+		return fmt.Errorf("%w: %d bytes", ErrClaimDoc, len(doc)) // `|` belongs to a blob claim's identity
 	}
 	return nil
 }
@@ -546,6 +523,8 @@ func (p *Project) claimLocked(rel string, sum [32]byte, point []byte, doc string
 	} else if !exists {
 		return fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
 	}
+	statTime := p.now() // before the stat (see StatAt)
+	before := p.statOf(rel)
 	raw, err := readText(p.root, rel, store.MaxValue)
 	if err != nil {
 		return err
@@ -557,11 +536,13 @@ func (p *Project) claimLocked(rel string, sum [32]byte, point []byte, doc string
 	if sha256.Sum256([]byte(t.Body)) != sum {
 		return fmt.Errorf("%w: %q changed since it was read", ErrExternalEdit, rel)
 	}
+	// Inline rather than checkRetiredLocked: FM1a's mutant R1 targets this line.
 	if kept, retired := p.retired[rel]; retired {
 		if kept == hashOf(raw) {
+			p.rememberRetired(rel, before, statTime)
 			return fmt.Errorf("%w: %q", ErrRetired, rel)
 		}
-		delete(p.retired, rel) // other bytes: a new file
+		p.unretireLocked(rel) // other bytes: a new file
 	}
 	if _, inFlight := p.claims[rel]; !inFlight {
 		p.claims[rel] = claimRec{doc: doc}
@@ -699,7 +680,7 @@ func (p *Project) BlobPaths(hash [32]byte) []string {
 
 // OpenFile opens the file rel of the project folder for reading, after
 // checking the path with [ValidatePath]. The file must be a regular file with
-// one name, reached through no symbolic link; the caller closes it. It is how
+// one name, reached through no symbolic link; the caller closes it. The stat is tagged with the time before it was taken (see [StatAt]). It is how
 // a file added from outside is read to be stored as a blob.
 func (p *Project) OpenFile(rel string) (*os.File, fs.FileInfo, error) {
 	if err := ValidatePath(rel); err != nil {
@@ -714,6 +695,7 @@ func (p *Project) OpenFile(rel string) (*os.File, fs.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	at := p.now() // before the stat: the racy margin is measured from it
 	info, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
@@ -723,7 +705,7 @@ func (p *Project) OpenFile(rel string) (*os.File, fs.FileInfo, error) {
 		_ = f.Close()
 		return nil, nil, fmt.Errorf("%w: %q", ErrNotRegular, rel)
 	}
-	return f, info, nil
+	return f, StatAt(info, at), nil
 }
 
 // diskHash returns the hex SHA-256 of rel on disk without reading it into

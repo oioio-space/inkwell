@@ -16,12 +16,12 @@ export type NotSharedReason =
   /** ED-13: 256 text nodes, or 8 Mi loaded characters. */
   | "nodes"
   | "chars"
-  /** More characters than a document holds (ADR 0028). */
+  /** More characters than a document holds (ADR 0028), or more bytes than a blob (BN-6). */
   | "tooBig"
   /** Its bytes are not text (ADR 0027 rule 6). */
   | "notText"
-  /** Its type is kept as bytes (FM1b). */
-  | "blob"
+  /** The project's storage quota refuses its bytes (BN-6, « au-delà du quota du projet »). */
+  | "quota"
   /** A name Go refuses. */
   | "name"
   /** Go published it once and it was removed; its bytes are unchanged (FD-4). */
@@ -41,7 +41,7 @@ export interface DiscoverContext {
   entry: string;
   /** The folded plain path of every text node of G, admitted, over the bound or refused (FD-1, FD-9). */
   taken: ReadonlySet<string>;
-  /** Whether the registry keeps the type of `path` as bytes (`storage: "blob"`). */
+  /** Whether the registry keeps the type of `path` as bytes (`storage: "blob"`): a blob node, no document (BN-6). */
   isBlob: (path: string) => boolean;
 }
 
@@ -61,13 +61,24 @@ export function discoverable(
     if (f.owned || f.path === ctx.entry) continue;
     if (f.optOut) notShared.push({ path: f.path, reason: "optedOut" });
     else if (pathRefusal(f.path)) notShared.push({ path: f.path, reason: "name" });
-    else if (ctx.isBlob(f.path)) notShared.push({ path: f.path, reason: "blob" });
     else if (ctx.taken.has(fold(f.path))) continue;
+    // Go retired it and its bytes are unchanged (FD-1 condition 9): a claim would be refused, so none is made.
+    else if (f.retired) notShared.push({ path: f.path, reason: "retired" });
+    // A blob-type file is published as a blob node (BN-6): the text bounds do not apply to it, Go's
+    // PutBlob answers « trop gros » and « quota » (FD-8).
+    else if (ctx.isBlob(f.path)) publish.push(f);
     else if (f.size > MAX_EDITABLE_BYTES) notShared.push({ path: f.path, reason: "tooBig" });
     else publish.push(f);
   }
   return { publish, notShared };
 }
+
+/**
+ * The most entries a project tree has (Go's `project.MaxNodes`, ADR 0023: a tree over it is refused whole) and
+ * the most nodes this device lets G hold when it publishes a blob: past it a file is left out with the
+ * reason « nodes » of ED-13's bound.
+ */
+export const MAX_TREE_NODES = 10_000;
 
 /**
  * FD-8: the room left under ED-13's two bounds, spent file by file in listing order until a bound is

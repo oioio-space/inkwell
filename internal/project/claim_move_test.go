@@ -2,28 +2,27 @@ package project
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"testing"
 )
 
-// A squatter pre-lists P with its own hash Ha; the user creates P and
-// claims it; the squatter then lists Ha at Q: the user's claimed file is moved
-// to Q because moveRenamed trusts the tree's ref, not the disk content.
+// The user creates P and it is claimed (a free claim refuses a path a tree already lists, FD-4); a squatter then
+// lists P with its own hash Ha, then Ha at Q: the user's claimed file is moved to Q if moveRenamed trusts the
+// tree's ref, not the disk content.
 func TestMoveRenamedSparesClaimedFile(t *testing.T) {
 	base := newBase(t)
 	p := create(t, base, "p")
+	mine := []byte("user's real plot")
+	writeUser(t, base, "figs/plot.png", string(mine))
+	sum, id := blobClaim(t, "figs/plot.png", mine)
+	if err := p.ClaimBlob("figs/plot.png", sum, id, nil); err != nil {
+		t.Fatalf("ClaimBlob: %v", err)
+	}
+	if err := p.SettleClaim("figs/plot.png", id, SettleAttested); err != nil { // settled: no claim in flight shields the file
+		t.Fatal(err)
+	}
 	sq := blobEntry("figs/plot.png", []byte("attacker"))
 	if _, err := p.ApplyTree([]TreeEntry{sq}); err != nil {
 		t.Fatal(err)
-	}
-	mine := []byte("user's real plot")
-	if err := base.WriteFile("p/figs/plot.png", mine, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(mine)
-	if err := p.Claim("figs/plot.png", hex.EncodeToString(sum[:])); err != nil {
-		t.Fatalf("Claim: %v", err)
 	}
 	if err := p.WriteBlob(sq.Path, sq.Hash, bytes.NewReader([]byte("attacker"))); err == nil {
 		t.Fatal("claimed file overwritten")

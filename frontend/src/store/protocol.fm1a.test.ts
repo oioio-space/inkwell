@@ -117,7 +117,7 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
   it("a frame of Go's own statuses past Refused is refused, a Refused payload must be one known byte", () => {
     expect(() => decodeResponse(Uint8Array.of(0, 0, 0, 1, 12))).toThrow(ProtocolError);
     expect(() => decodeRefused(Uint8Array.of())).toThrow(ProtocolError);
-    expect(() => decodeRefused(Uint8Array.of(7))).toThrow(ProtocolError);
+    expect(() => decodeRefused(Uint8Array.of(8))).toThrow(ProtocolError);
     expect(() => decodePendingClaims(Uint8Array.of(0, 0, 0, 1))).toThrow(ProtocolError);
     expect(() => encodeClaimedDoc("")).toThrow(ProtocolError);
     expect(() => encodeClaimedDoc("x".repeat(129))).toThrow(ProtocolError);
@@ -139,4 +139,5 @@ const reasons: Record<number, Refused> = {
   4: "inFlight",
   5: "shared",
   6: "noClaim",
+  7: "quota",
 };

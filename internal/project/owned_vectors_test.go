@@ -3,6 +3,7 @@ package project
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -66,10 +67,16 @@ func FuzzDecodeOwnedRecord(f *testing.F) {
 	for _, c := range v.Cases {
 		f.Add([]byte(c.Record))
 	}
+	_, id := blobClaim(f, "a.png", []byte("png"))
+	f.Add([]byte(`{"path":"a.png","hash":"` + hashOf([]byte("png")) + `","claimed":true,"claimedDoc":"` + id + `"}`))
+	f.Add([]byte(`{"path":"a.png","claimedDoc":"abc|blake3:00:3"}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		rec, err := decodeOwnedRec(data)
 		if err != nil {
 			return
+		}
+		if strings.Contains(rec.ClaimedDoc, blobIDSep) && !validBlobIdentity(rec.ClaimedDoc) { // BN-3
+			t.Fatalf("decodeOwnedRec accepted the claim identity %q", rec.ClaimedDoc)
 		}
 		if ValidatePath(rec.Path) != nil || (rec.NodeWritten && rec.ClaimedDoc == "") || (rec.Retired && rec.ClaimedDoc != "") {
 			t.Fatalf("decodeOwnedRec accepted %+v", rec)

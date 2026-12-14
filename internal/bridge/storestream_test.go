@@ -313,6 +313,7 @@ type fakeStorage struct {
 	calls         []string
 	pendingClaims []project.PendingClaim
 	claimErr      error
+	putErr        error // what PutBlob returns for the path "refused.bin"
 	mu            sync.Mutex
 }
 
@@ -433,6 +434,8 @@ func (s *fakeStorage) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) 
 		return [bridge.HashSize]byte{}, 0, fmt.Errorf("put: %w", &bridge.TooLargeError{Limit: 100 << 20})
 	case "missing.bin":
 		return [bridge.HashSize]byte{}, 0, &fs.PathError{Op: "open", Path: rel, Err: fs.ErrNotExist}
+	case "refused.bin":
+		return [bridge.HashSize]byte{}, 0, s.putErr
 	}
 	return sha256.Sum256([]byte(rel)), int64(len(rel)), nil
 }

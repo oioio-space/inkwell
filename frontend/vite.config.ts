@@ -20,6 +20,11 @@ const devCsp = (): Plugin => ({
       .replace("style-src 'self' 'nonce-__CSP_NONCE__'", "style-src 'self' 'unsafe-inline'"),
 });
 
+// The workspace package where pnpm linked it, which is also where its own dependencies are installed.
+const protocolDir = realpathSync(
+  fileURLToPath(new URL("./node_modules/@inkwell/protocol", import.meta.url)),
+);
+
 export default defineConfig({
   server: {
     host: "127.0.0.1",
@@ -53,10 +58,10 @@ export default defineConfig({
       // The workspace package where pnpm linked it, which is also where its own dependencies
       // (@noble/hashes) are installed: through the link, even from a copy of frontend/ that has
       // no nested node_modules (the gate's mutant copies link only frontend/node_modules).
-      "@inkwell/protocol": join(
-        realpathSync(fileURLToPath(new URL("./node_modules/@inkwell/protocol", import.meta.url))),
-        "src/index.ts",
-      ),
+      "@inkwell/protocol": join(protocolDir, "src/index.ts"),
+      // Its hashes, for the package's own files too when a copy of the package is tested (the gate's
+      // mutants of packages/protocol/src: the copy has no node_modules of its own).
+      "@noble/hashes": join(protocolDir, "node_modules/@noble/hashes"),
     },
     ...(process.env.VITEST ? { conditions: ["browser"] } : {}),
   },

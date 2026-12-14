@@ -42,13 +42,13 @@ func DecodeFileList(b []byte) ([]project.File, error) {
 		size := binary.BigEndian.Uint64(b[1:])
 		n := int(binary.BigEndian.Uint16(b[9:]))
 		b = b[11:]
-		if flags&^(flagMain|flagListOwned|flagListOptOut) != 0 || size > math.MaxInt64 ||
+		if flags&^(flagMain|flagListOwned|flagListOptOut|flagListRetired) != 0 || size > math.MaxInt64 ||
 			n == 0 || len(b) < n || !utf8.Valid(b[:n]) {
 			return nil, fmt.Errorf("%w: bad file entry", ErrMalformed)
 		}
 		out = append(out, project.File{
 			Path: string(b[:n]), Size: int64(size), Main: flags&flagMain != 0, // #nosec G115 -- checked.
-			Owned: flags&flagListOwned != 0, OptOut: flags&flagListOptOut != 0,
+			Owned: flags&flagListOwned != 0, OptOut: flags&flagListOptOut != 0, Retired: flags&flagListRetired != 0,
 		})
 		b = b[n:]
 	}

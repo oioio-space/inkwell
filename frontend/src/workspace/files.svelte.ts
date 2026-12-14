@@ -7,7 +7,18 @@ import {
   interpretAsDocumentId,
   type Repo,
 } from "@automerge/automerge-repo";
-import { fileActor, fileDocumentId, fromHex, toHex } from "@inkwell/protocol";
+import {
+  type BlobContent,
+  blobClaimIdentity,
+  blobContentString,
+  blobNodeId,
+  blobSizeFault,
+  fileActor,
+  fileDocumentId,
+  fromHex,
+  splitBlobClaimIdentity,
+  toHex,
+} from "@inkwell/protocol";
 import { authorActor, claimsOf, type DeviceClaim, stepsOf } from "../history/log";
 import { headingWatch } from "../history/normalize";
 import type { HDoc } from "../history/types";
@@ -30,14 +41,22 @@ import {
   type Keep,
   MAIN_PATH,
   materialize,
+  type NewBlobNode,
   type NewTextNode,
+  newNodesAt,
   nodesOf,
   type Placed,
-  writeTextNodes,
+  referencedOf,
+  writeNodes,
 } from "../store/fileIndex";
 import type { ProjectFile } from "../store/files";
 import { type Follower, Followers } from "../store/follow";
-import { ExternalEditError, RefusedError, StoreError } from "../store/GoStorageAdapter";
+import {
+  ExternalEditError,
+  type PutBlobResult,
+  RefusedError,
+  StoreError,
+} from "../store/GoStorageAdapter";
 import {
   type ChangeHead,
   type FileDoc,
@@ -60,7 +79,14 @@ import type { ExternalPolicy } from "../store/settings.svelte";
 import { encodeSyncPoint } from "../store/syncPoint";
 import { NodeType, type Refusal, type TreeEntry } from "../store/tree";
 import { mineInMemory } from "../store/visit";
-import { Budget, boundOf, discoverable, type NotShared, type NotSharedReason } from "./discover";
+import {
+  Budget,
+  boundOf,
+  discoverable,
+  MAX_TREE_NODES,
+  type NotShared,
+  type NotSharedReason,
+} from "./discover";
 import { covers as ruleCovers } from "./optoutScope";
 import { UrlHistory } from "./urlHistory";
 
@@ -114,6 +140,14 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   settleClaim(path: string, doc: string, outcome: Settle): Promise<void>;
   /** The claims no settlement ended: what a restart resumes (FD-4). */
   pendingClaims(): Promise<PendingClaim[]>;
+  /**
+   * PutBlob (BN-3, FD-4): Go stores the blob file `path`, claims it (a discovery's free claim, or the
+   * resumed claim of the same node) and serves it at once; resolves with its hash and size, or with why
+   * it did not take it (a refusal publishes nothing).
+   */
+  putBlob(path: string): Promise<PutBlobResult>;
+  /** SetReferenced (BN-3): the hashes G refers to, so Go's collector keeps their blobs. */
+  setReferenced(hashes: Uint8Array[]): Promise<void>;
   /**
    * WriteBack (FD-4, « Retour au fichier »): writes `text` to her file under ED-7's hash check;
    * `readSum` is the SHA-256 of the text the caller read (undefined: the file was absent). Rejects
@@ -278,7 +312,7 @@ export interface FileDocsOptions {
   discover?: boolean;
   /** IG-4: whether the compile entry uses the project file `path`: such a file is never opted out. */
   usedByEntry?: (path: string) => boolean;
-  /** Whether the registry keeps the type of `path` as bytes (FM1b: such a file is not discovered). */
+  /** Whether the registry keeps the type of `path` as bytes (FM1b: such a file is published as a blob node, BN-6). */
   isBlob?: (path: string) => boolean;
   /** Runs `run` after `ms`, returns its cancel (a timer by default; tests give a clock, FD-3's hold). */
   later?: (run: () => void, ms: number) => () => void;
@@ -316,9 +350,16 @@ interface Opened {
   off: () => void;
 }
 
-/** What a publication takes of one file (a first edit's or a discovery's). */
-interface PubItem {
+/** What every publication holds: the file's path, and whether its claim is Go's already. */
+interface PubBase {
   path: string;
+  /** The claim is Go's already (a resumed publication). */
+  claimed?: boolean;
+}
+
+/** What a publication takes of one text file (a first edit's or a discovery's). */
+interface TextPub extends PubBase {
+  kind: "text";
   /** The text the file held when read, and the sync point the document agrees with it at. */
   read: string;
   point: string;
@@ -329,10 +370,41 @@ interface PubItem {
   opened?: Opened;
   /** A first edit: a file changed since it was read is merged in and the claim asked again. */
   merge?: boolean;
-  /** The claim is Go's already (a resumed publication). */
-  claimed?: boolean;
   /** What Go's refusal of the path leaves of the document: her keystrokes go back to her file. */
   abandon?: () => Promise<void>;
+}
+
+/** What PutBlob answered, and what the node and the claim are made of (BN-2, BN-3). */
+interface BlobInfo {
+  content: BlobContent;
+  /** The node's id: `blobNodeId` of the file's hash, size and path. */
+  nodeId: string;
+  /** The claim's identity, `<node id>|<content>` (the claimed « doc » of Go's pending claim). */
+  identity: string;
+}
+
+/** What a publication takes of one blob file: a discovery's, claimed by PutBlob (BN-3, BN-6). */
+interface BlobPub extends PubBase {
+  kind: "blob";
+  /** Set once Go took the file (a resumed publication called PutBlob itself). */
+  info?: BlobInfo;
+}
+
+type PubItem = TextPub | BlobPub;
+
+/** What Go's refusal of a blob file tells the banner (FD-8); a path Go owns is no pass's business. */
+const REPORTED: ReadonlySet<string> = new Set(["optedOut", "retired", "tooBig", "quota"]);
+const isReported = (reason: string): reason is NotSharedReason => REPORTED.has(reason);
+
+/** The claimed « doc » of a publication: the document's id, or a blob's identity. */
+const claimDoc = (it: PubItem): string =>
+  it.kind === "blob" ? (it.info as BlobInfo).identity : it.genesis.documentId;
+
+/** BN-2, BN-3: the node and the claim of the file `path` that PutBlob stored (`hash`, `size`). */
+function blobInfoOf(projectId: Uint8Array, path: string, hash: Uint8Array, size: number): BlobInfo {
+  const content = { hash: toHex(hash), size };
+  const nodeId = blobNodeId(projectId, content.hash, size, path);
+  return { content, nodeId, identity: blobClaimIdentity(nodeId, blobContentString(content)) };
 }
 
 /** The document of `genesis` with its text replaced by `typed`: a detached copy, in memory only. */
@@ -401,6 +473,13 @@ export class FileDocs {
   #over = new Set<string>();
   /** Where the last reconciliation placed each published document: path → url. */
   #placed = new Map<string, string>();
+  /** The blob nodes the last reconciliation placed (BN-6): their paths, as the tree sends them. */
+  #blobs: Placed[] = [];
+  /** What Go was told G refers to (BN-3): G's heads then and the hashes (hex, in order); sent only when they change. */
+  #referenced: { heads: string | undefined; hashes: string | undefined } = {
+    heads: undefined,
+    hashes: undefined,
+  };
   #bounds = new Map<string, "nodes" | "chars">();
   #chain: Promise<void> = Promise.resolve();
   #started: () => void = () => {};
@@ -649,6 +728,7 @@ export class FileDocs {
     const past: NotShared[] = [];
     for (const b of this.#bound.values())
       if (this.#over.has(b.url) && b.path) past.push({ path: b.path, reason: "nodes" });
+    for (const path of this.#blobsOver()) past.push({ path, reason: "nodes" });
     const left = [...this.#notShared, ...this.#folded, ...past];
     if (left.length > 0) out.push({ kind: "notShared", path: "", files: left });
     return out;
@@ -931,6 +1011,7 @@ export class FileDocs {
     await this.#publishFile(
       [
         {
+          kind: "text",
           path: o.path,
           read: o.read,
           point: o.point,
@@ -948,13 +1029,15 @@ export class FileDocs {
   }
 
   /**
-   * FD-4: the one publication path, a first edit's and a discovery's. Each file's claim comes first
-   * (Go, under its lock: `free` also refuses a path it owns, and any path this device opted out);
-   * then the write-ahead mark; then every node in one change of G (one sync message and one
-   * reconciliation on each peer, MF2); then each document is bound and, once admitted, settled. A
-   * claim that fails publishes nothing and leaves nothing in the repo: a first edit's document goes
-   * back to her file (`abandon`) when Go refuses the path, and is merged and claimed again when the
-   * file changed; a discovery is tried again by the next `Listed`, which its cause fires.
+   * FD-4: the one publication path, a first edit's and a discovery's, of text and of blob files. Each
+   * file's claim comes first (Go, under its lock: `free` also refuses a path it owns, and any path this
+   * device opted out; a blob's claim is PutBlob itself); then the write-ahead mark; then every node in
+   * one change of G, the blob nodes in changes of at most 1024 (BN-6; one sync message and one
+   * reconciliation on each peer, MF2); then each text document is bound; then Go is told what G
+   * refers to (BN-3) and the claim is settled, in that order. A claim that fails publishes nothing and
+   * leaves nothing in the repo: a first edit's document goes back to her file (`abandon`) when Go
+   * refuses the path, and is merged and claimed again when the file changed; a discovery is tried
+   * again by the next `Listed`, which its cause fires.
    */
   async #publishFile(items: PubItem[], free: boolean, notShared: NotShared[]): Promise<void> {
     const disk = this.#o.disk;
@@ -965,29 +1048,35 @@ export class FileDocs {
       if (r.ok) claimed.push(it);
       else if (r.refused) {
         if (r.reason) notShared.push({ path: it.path, reason: r.reason });
-        await it.abandon?.();
+        if (it.kind === "text") await it.abandon?.();
       }
     }
     if (claimed.length === 0) return;
-    for (const it of claimed) it.handle ??= await this.#holdGenesis(it.genesis);
+    const texts = claimed.filter((it): it is TextPub => it.kind === "text");
+    for (const it of texts) it.handle ??= await this.#holdGenesis(it.genesis);
     // A node is never written before its document is durable: automerge-repo's import (the genesis a
     // discovery seeds) saves nothing until a later change, so a page closed after the node would leave
     // a node whose document nobody holds (every peer then waits on it, FM1a2).
-    await this.#o.repo.flush(claimed.map((it) => it.genesis.documentId as DocumentId));
-    for (const it of claimed) await disk.markNodeWritten(it.path, it.genesis.documentId);
+    await this.#o.repo.flush(texts.map((it) => it.genesis.documentId as DocumentId));
+    for (const it of claimed) await disk.markNodeWritten(it.path, claimDoc(it));
     // Never a node G shows removed (FD-4): the claim ends with no node, its path retired.
-    const gone = this.#removedIds(this.#index?.doc());
-    const live = claimed.filter((it) => !gone.has(it.genesis.documentId));
+    const gone = this.#removed(this.#index?.doc());
+    const isGone = (it: PubItem) =>
+      it.kind === "blob"
+        ? gone.blobs.has((it.info as BlobInfo).nodeId)
+        : gone.ids.has(it.genesis.documentId);
+    const live = claimed.filter((it) => !isGone(it));
     for (const it of claimed)
-      if (gone.has(it.genesis.documentId)) {
+      if (isGone(it)) {
         notShared.push({ path: it.path, reason: "retired" });
-        await this.#settle(it.path, it.genesis.documentId, "retired");
+        await this.#settle(it.path, claimDoc(it), "retired");
         await this.#giveBack(it);
       }
     if (live.length === 0) return;
-    for (const it of live) if (it.opened) it.opened.stage = "node";
+    for (const it of live) if (it.kind === "text" && it.opened) it.opened.stage = "node";
     this.#writeNodes(live);
     for (const it of live) {
+      if (it.kind !== "text") continue;
       if (it.opened) {
         it.opened.stage = "idle";
         if (this.#opened === it.opened) this.#close(true);
@@ -995,7 +1084,7 @@ export class FileDocs {
       this.#bind(it.genesis.url, it.path, it.handle as DocHandle<FileDoc>, it.genesis.nodeId);
     }
     await this.#reconcile();
-    for (const it of live) await this.#settle(it.path, it.genesis.documentId, "attested");
+    for (const it of live) await this.#settle(it.path, claimDoc(it), "attested");
   }
 
   /**
@@ -1003,13 +1092,32 @@ export class FileDocs {
    * back to her file (`abandon`, or the open view's), and a genesis only a discovery seeded leaves the repo.
    */
   async #giveBack(it: PubItem): Promise<void> {
+    if (it.kind === "blob") return; // no document: nothing of hers is held
     if (it.abandon) await it.abandon();
     else if (it.opened) await this.#abandon(it.opened);
     else await this.#dropDoc(it.genesis.documentId as DocumentId);
   }
 
+  /**
+   * BN-3 step 1 for a blob file: PutBlob stores it and claims it (always free: a blob is found, or
+   * added, never typed). What Go refuses publishes nothing: an opt-out, a path retired with these
+   * bytes, a file over the limit and a project over its quota are told in the banner (FD-8); a path Go
+   * owns is no pass's business; a claim of other bytes pending, a file gone or changed meanwhile wait
+   * for the next `Listed`.
+   */
+  async #claimBlob(it: BlobPub): Promise<ClaimResult> {
+    const r = await this.#o.disk.putBlob(it.path);
+    if (!r.ok) {
+      if (isReported(r.reason)) return { ok: false, refused: true, reason: r.reason };
+      return r.reason === "owned" ? { ok: false, refused: true } : { ok: false };
+    }
+    it.info = blobInfoOf(this.#o.projectId, it.path, r.hash, r.size);
+    return { ok: true };
+  }
+
   /** ED-3 step 1, with the re-read of a file changed since it was read (model `Claim`). */
   async #claim(it: PubItem, free: boolean): Promise<ClaimResult> {
+    if (it.kind === "blob") return this.#claimBlob(it);
     for (let attempt = 0; attempt < (it.merge ? 3 : 1); attempt++) {
       try {
         await this.#o.disk.claimText(
@@ -1054,12 +1162,17 @@ export class FileDocs {
     if (!this.#index) throw new Error("no index");
     const doc = this.#index.doc();
     if (doc) this.#actors.add(A.getActorId(doc));
-    const nodes: NewTextNode[] = items.map((it) => ({
-      path: it.path,
-      nodeId: it.genesis.nodeId,
-      url: it.genesis.url,
-    }));
-    writeTextNodes(this.#index, this.#o.projectId, nodes, {
+    const texts: NewTextNode[] = [];
+    const blobs: NewBlobNode[] = [];
+    for (const it of items) {
+      if (it.kind === "text")
+        texts.push({ path: it.path, nodeId: it.genesis.nodeId, url: it.genesis.url });
+      else {
+        const { nodeId, content } = it.info as BlobInfo;
+        blobs.push({ path: it.path, nodeId, content: blobContentString(content) });
+      }
+    }
+    writeNodes(this.#index, this.#o.projectId, texts, blobs, {
       peer: this.#o.me,
       name: this.#o.name?.() ?? "",
     });
@@ -1318,11 +1431,21 @@ export class FileDocs {
     return this.#discoverSoon();
   }
 
-  /** The documents some node of G named and none names now, with the actor that named each. */
-  #removedIds(doc: IndexDoc | undefined): Map<string, string> {
-    if (!doc) return new Map();
+  /**
+   * What G's history shows removed (FD-1 conditions 7 and 9, FD-4), read once for a pass: the documents
+   * some node named and none names now, with the actor that named each, and the blob nodes some change
+   * made and none holds now, by node id, with the actor that made each.
+   */
+  #removed(doc: IndexDoc | undefined): {
+    ids: Map<string, string>;
+    blobs: Map<string, string>;
+  } {
+    if (!doc) return { ids: new Map(), blobs: new Map() };
     this.#urls.update(doc as A.Doc<IndexDoc>);
-    return this.#urls.removed(documentIdsOf(doc));
+    return {
+      ids: this.#urls.removed(documentIdsOf(doc)),
+      blobs: this.#urls.removedBlobs(new Set(Object.keys(doc.nodes ?? {}))),
+    };
   }
 
   /** Whether this device stored a document under `id` that the repo does not hold yet (a crash left it, FD-4). */
@@ -1351,12 +1474,13 @@ export class FileDocs {
     const listing = await this.#listOptOuts();
     const g = index.doc();
     const all = this.#materialize(g);
+    const isBlob = this.#o.isBlob ?? (() => false);
     const { publish, notShared } = discoverable(listing, {
       entry: entryPath(),
       taken: new Set(all.map((p) => p.key)),
-      isBlob: this.#o.isBlob ?? (() => false),
+      isBlob,
     });
-    const removed = this.#removedIds(g);
+    const removed = this.#removed(g).ids;
     const budget = new Budget(
       this.#fileUrls(g, derivedFileIds(g)).length,
       this.#loadedChars(),
@@ -1364,8 +1488,27 @@ export class FileDocs {
     );
     const items: PubItem[] = [];
     let held = false;
+    // The nodes G holds, then the pass adds: a tree over MAX_TREE_NODES is refused whole (ADR 0023), so a
+    // blob file that would pass it is left out as ED-13's bound leaves out a text (« nodes »).
+    let nodes = Object.keys(g?.nodes ?? {}).length;
+    const made = new Set<string>();
     for (const f of publish) {
       if (this.#stopped) return;
+      if (isBlob(f.path)) {
+        // BN-6: a blob file is published without a document, and ED-13's bounds do not count it. Its
+        // hash, hence its node id, is Go's to compute: FD-1's condition 9 (a node G removed) is judged
+        // once PutBlob answered, in #publishFile.
+        const would = new Set(made);
+        const add = newNodesAt(g, this.#o.projectId, f.path, would);
+        if (nodes + add > MAX_TREE_NODES) {
+          notShared.push({ path: f.path, reason: "nodes" });
+          continue;
+        }
+        nodes += add;
+        for (const d of would) made.add(d);
+        items.push({ kind: "blob", path: f.path });
+        continue;
+      }
       const o = this.#opened?.path === f.path ? this.#opened : undefined;
       const p = this.#pending?.path === f.path ? this.#pending : undefined;
       // A first edit is under way: its publication is the file's (FD-5).
@@ -1396,7 +1539,10 @@ export class FileDocs {
           continue;
         }
         const item = await this.#itemOf(f.path, text, genesis, o, pass === 1);
-        if (item) items.push(item);
+        if (item) {
+          items.push(item);
+          nodes += newNodesAt(g, this.#o.projectId, f.path, made);
+        }
       }
     }
     this.#seenPaths = new Set(listing.map((f) => f.path));
@@ -1421,14 +1567,23 @@ export class FileDocs {
     genesis: FileGenesis,
     o: Opened | undefined,
     restart: boolean,
-  ): Promise<PubItem> {
+  ): Promise<TextPub> {
     if (o)
-      return { path, read: text, point: o.point, genesis: o.genesis, handle: o.handle, opened: o };
+      return {
+        kind: "text",
+        path,
+        read: text,
+        point: o.point,
+        genesis: o.genesis,
+        handle: o.handle,
+        opened: o,
+      };
     if (restart && (await this.#hasStored(genesis.documentId))) {
       const handle = await this.#holdGenesis(genesis);
       const heads = A.getHeads(handle.doc() as A.Doc<FileDoc>);
       if (!(heads.length === 1 && heads[0] === genesis.hash))
         return {
+          kind: "text",
           path,
           read: text,
           point: encodeSyncPoint(heads, text),
@@ -1446,7 +1601,13 @@ export class FileDocs {
           },
         };
     }
-    return { path, read: text, point: encodeSyncPoint([genesis.hash], text), genesis };
+    return {
+      kind: "text",
+      path,
+      read: text,
+      point: encodeSyncPoint([genesis.hash], text),
+      genesis,
+    };
   }
 
   /**
@@ -1475,7 +1636,8 @@ export class FileDocs {
    * (never by its path), without reading G's history for it: its node in G, it only attests; never
    * marked written, it writes the node; marked and absent, it is never written again and the claim
    * settles with no node (released when this device wrote the node and then saw it removed, retired
-   * otherwise, so a file whose node this device never wrote is never deleted).
+   * otherwise, so a file whose node this device never wrote is never deleted). A blob's claim is
+   * resumed by its node id ({@link #resumeBlob}).
    */
   async #resume(): Promise<void> {
     const claims = await this.#o.disk.pendingClaims();
@@ -1483,9 +1645,14 @@ export class FileDocs {
     const index = this.#index;
     const g = index?.doc();
     const inG = documentIdsOf(g);
-    const removed = this.#removedIds(g);
+    const { ids: removed, blobs: removedBlobs } = this.#removed(g);
     const items: PubItem[] = [];
     for (const c of claims) {
+      const blob = splitBlobClaimIdentity(c.doc);
+      if (blob) {
+        await this.#resumeBlob(c, blob.nodeId, g, removedBlobs, items);
+        continue;
+      }
       const read = await this.#o.disk.read(c.path);
       const text = read && typeof read === "object" ? read.text : undefined;
       const genesis = text === undefined ? undefined : fileGenesis(this.#o.projectId, c.path, text);
@@ -1495,6 +1662,7 @@ export class FileDocs {
         await this.#settle(c.path, c.doc, "attested");
       } else if (!c.written && mine && !removed.has(c.doc)) {
         items.push({
+          kind: "text",
           path: c.path,
           read: mine.text,
           point: encodeSyncPoint([mine.hash], mine.text),
@@ -1509,6 +1677,46 @@ export class FileDocs {
       }
     }
     await this.#publishFile(items, true, []);
+  }
+
+  /**
+   * FD-4 for a blob claim `c`, whose identity names the node `nodeId` (BN-2): resumed by that id and
+   * never by the path, which a move changes, nor by a recomputed id, which a replacement changes. The
+   * node in G, whatever its `content` and path now: a peer that replaced or moved it published it, so
+   * the claim only attests (BN-3). Marked and absent: never written again, released when this device
+   * wrote it and then saw it removed, retired otherwise. Not marked and absent: Go takes the file
+   * again, and accepts the same identity only for the same bytes; a file gone, changed or refused
+   * settles the claim retired and deletes nothing (other bytes are a new file for the next pass); a refusal for room
+   * (quota) leaves it pending; a file now over the size limit is other bytes, so the claim retires and the file is listed tooBig.
+   */
+  async #resumeBlob(
+    c: PendingClaim,
+    nodeId: string,
+    g: IndexDoc | undefined,
+    removedBlobs: ReadonlyMap<string, string>,
+    items: PubItem[],
+  ): Promise<void> {
+    if (Object.hasOwn(g?.nodes ?? {}, nodeId)) {
+      await this.#settle(c.path, c.doc, "attested");
+      return;
+    }
+    const removedBy = removedBlobs.get(nodeId);
+    if (c.written) {
+      const wroteIt = removedBy !== undefined && this.#actors.has(authorActor(removedBy));
+      await this.#settle(c.path, c.doc, wroteIt ? "released" : "retired");
+      return;
+    }
+    const r = removedBy ? undefined : await this.#o.disk.putBlob(c.path);
+    // Room or size refused it now: the file is still hers and unpublished, so the claim stays pending and
+    // the next pass asks again. Only a real mismatch (the file gone, other bytes, a path Go owns) retires it.
+    if (r && !r.ok && r.reason === "quota") return;
+    if (!r?.ok) {
+      await this.#settle(c.path, c.doc, "retired");
+      return;
+    }
+    const info = blobInfoOf(this.#o.projectId, c.path, r.hash, r.size);
+    if (info.identity !== c.doc) await this.#settle(c.path, c.doc, "retired");
+    else items.push({ kind: "blob", path: c.path, info, claimed: true });
   }
 
   /**
@@ -1641,8 +1849,9 @@ export class FileDocs {
     if (freed) void this.#discoverSoon();
     const placed = all.filter((p) => files.has(p.url) && this.#o.admitted.has(idOf(p.url)));
     this.#over = new Set(placed.filter((p) => !target.has(p.url)).map((p) => p.url));
-    const { want, unnamed } = await this.#place(placed, disk);
+    const { want, unnamed, blobs } = await this.#place(placed, disk, all);
     this.#unnamed = unnamed;
+    this.#blobs = blobs;
     const invalid = new Set<string>();
     /** The documents still followed until bound (K10): loading, or ready but not a file document. */
     const awaited = new Set<string>();
@@ -1674,8 +1883,37 @@ export class FileDocs {
     this.#invalid = invalid;
     this.#invalidIds = invalidIds;
     this.#placed = new Map([...want].map(([url, path]) => [path, url]));
+    // BN-3: Go learns what G refers to before it learns the tree, and on every start (a restart finds its
+    // blobs unreferenced until then).
+    await this.#sendReferenced(doc);
     await this.#sendTree();
     this.#o.onChange?.();
+  }
+
+  /**
+   * BN-3: tells Go the hashes G refers to, when they changed since the last time. The first
+   * reconciliation of a start sends them whatever the passes do: Go forgets them with its process.
+   */
+  async #sendReferenced(doc: IndexDoc | undefined): Promise<void> {
+    // The set is a function of G: the same heads, the same set. At a start both are undefined, so the first
+    // reconciliation always sends, an empty set included: Go's GC runs only once it knows the set.
+    const heads = doc ? A.getHeads(doc as A.Doc<IndexDoc>).join(",") : "";
+    if (heads === this.#referenced.heads) return;
+    const hashes = referencedOf(doc);
+    const key = hashes.map(toHex).join(",");
+    if (key === this.#referenced.hashes) {
+      this.#referenced.heads = heads;
+      return;
+    }
+    try {
+      await this.#o.disk.setReferenced(hashes);
+    } catch (err) {
+      // Not sent: the next reconciliation sends it again.
+      if (!(err instanceof StoreError)) throw err;
+      console.warn("files: referenced:", err.message);
+      return;
+    }
+    this.#referenced = { heads, hashes: key };
   }
 
   /** `b` has no path on this device: nothing projects it nor merges into it. */
@@ -1768,7 +2006,8 @@ export class FileDocs {
   async #place(
     placed: Placed[],
     disk: Set<string>,
-  ): Promise<{ want: Map<string, string>; unnamed: string[] }> {
+    all: Placed[],
+  ): Promise<{ want: Map<string, string>; unnamed: string[]; blobs: Placed[] }> {
     /** Her published documents that keep their plain path: url → that path. */
     const want = new Map<string, string>();
     /** Paths her files hold that no document holds, and those where Go found something of hers. */
@@ -1822,7 +2061,7 @@ export class FileDocs {
     }
     const final =
       want.size + local.size === 0
-        ? placed
+        ? all
         : this.#materialize(this.#index?.doc(), { urls: new Set(want.keys()), paths: local });
     const at = new Map(final.map((p) => [p.url, p]));
     const out = new Map<string, string>();
@@ -1842,7 +2081,9 @@ export class FileDocs {
     }
     this.#homonyms = homonyms;
     for (const path of this.#asides.keys()) if (!homonyms.has(path)) this.#asides.delete(path);
-    return { want: out, unnamed };
+    // The blob nodes at the paths this placement leaves them: what the tree carries for them (BN-6).
+    const blobs = final.filter((p) => p.node.type === "blob" && !p.refused);
+    return { want: out, unnamed, blobs };
   }
 
   /** Starts projecting a published document to `path`, with its own outside-edit merge (MF-12). */
@@ -2026,7 +2267,44 @@ export class FileDocs {
         .map((b) => ({ url: b.url, path: at(b) }))
         .filter((b) => b.path !== "")
         .map((b) => text(b.path, b.url)),
+      ...this.#blobEntries(),
     ];
+  }
+
+  /**
+   * The tree entries of the placed blob nodes (BN-6): their hash and size, at their path, in path order. A
+   * node whose size cannot be its hash's (BN-9) keeps its path and is not sent: it asks for nothing. Go
+   * refuses a tree of more than MAX_TREE_NODES entries whole (ADR 0023), so after the text entries (ED-13)
+   * only the blob nodes that fit are sent ({@link #blobsOver} lists the others).
+   */
+  #blobEntries(): TreeEntry[] {
+    return this.#blobSplit().sent;
+  }
+
+  /** The paths of the blob nodes the tree leaves out at its bound, reported as ED-13's bound reports a text node past it (« nodes »). */
+  #blobsOver(): string[] {
+    return this.#blobSplit().over;
+  }
+
+  /** The placed blob nodes that fit in the tree after its text entries (main.typ included), and the paths of the others. */
+  #blobSplit(): { sent: TreeEntry[]; over: string[] } {
+    const fit: Placed[] = [];
+    for (const p of this.#blobs) if (p.node.blob && !blobSizeFault(p.node.blob)) fit.push(p);
+    fit.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const texts = 1 + [...this.#bound.values()].filter((b) => b.path !== "").length;
+    const room = Math.max(0, MAX_TREE_NODES - texts);
+    const sent: TreeEntry[] = [];
+    for (const p of fit.slice(0, room)) {
+      const blob = p.node.blob as NonNullable<typeof p.node.blob>;
+      sent.push({
+        path: p.path,
+        type: NodeType.blob,
+        hash: fromHex(blob.hash),
+        size: blob.size,
+        main: false,
+      });
+    }
+    return { sent, over: fit.slice(room).map((p) => p.path) };
   }
 
   /**

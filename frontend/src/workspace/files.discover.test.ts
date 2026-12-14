@@ -77,18 +77,16 @@ it("FM1a-T1 FD-1 a file found in the folder is published on its own: Bob gets it
   startAll(all);
   await until(net, all, () => at(b, "a.md"), "# a\n");
   await until(net, all, () => at(b, "dir/b.typ"), "#b\n");
-  // Only the two files were published: the entry, the blob, the bad name, the binary and the big one were not.
-  expect(nodesOf(a)).toBe(2);
-  expect(nodesOf(b)).toBe(2);
+  await until(net, all, () => b.disk.blobTree.has("logo.png"), true);
+  // Three files were published (BN-6: the png is a blob node, FM1b-1): the entry, the bad name, the binary
+  // and the big one were not. Bob's tree carries the png.
+  expect(nodesOf(a)).toBe(3);
+  expect(nodesOf(b)).toBe(3);
   expect([...b.disk.files.keys()].sort()).toEqual(["a.md", "dir/b.typ"]);
+  expect([...b.disk.blobTree.keys()]).toEqual(["logo.png"]);
   // The same genesis on both: one document per (path, bytes).
   expect(a.docs.nodeAt("a.md")).toBe(b.docs.nodeAt("a.md"));
-  expect(notShared(a)).toEqual([
-    "bad:name.md: name",
-    "data.bin: notText",
-    "huge.txt: tooBig",
-    "logo.png: blob",
-  ]);
+  expect(notShared(a)).toEqual(["bad:name.md: name", "data.bin: notText", "huge.txt: tooBig"]);
 });
 
 it("FM1a-T1a FD-1 FD-4 a file Go already owns is never discovered: its claim is free, so Go refuses it, and nothing is published twice", async () => {

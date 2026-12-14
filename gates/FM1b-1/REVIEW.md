@@ -44,3 +44,35 @@ Both are local fixes to the gate, with no design change, so they are applied wit
 rule 3: a third round is only for a major that calls for a design decision). Rerun on main after the fixes:
 `vectors` red (« blobnode.mjs absent », replayed by the integrator), `vitest` red (19 faults, T4 0 of 9),
 `code-mutants` red (catalogue and test files absent).
+
+# FM1b-1 — cross-family review of the code, after the smoke
+
+Same reviewers: DeepSeek v4.1 Flash (free, opencode, read-only in the worktree) and a blind Opus review, both given
+the non-test diffs and asked for correctness and security bugs with a concrete failure scenario each. Raw outputs in
+`~/inkwell-archive/2026-12-14/FM1b-1/`.
+
+## Round 1 — Opus REJECT, DeepSeek REJECT
+
+| # | Finding | Fix (each with a test seen failing without it) |
+|---|---|---|
+| O1 | Major: G with no blob node never tells Go « nothing referenced », so the GC never runs and refused bytes fill the quota | `#referenced` starts undefined: the first reconciliation of a start always sends (FM1b1-T12b). |
+| O2 | Major: a quota refusal on resume retires a never-published file for good | Go accepts a file whose hash is already stored (`TestPutBlobResumeNotChargedAgain`); the webview leaves the claim pending on `quota` (FM1b1-T4j). |
+| O3, D2 | Minor: `ClaimBlob` trusts `PutBlob`'s read on a racy stat, or where ctime is unknown (Windows) | Shortcut only with a known ctime and a modification time older than the racy margin, else hash under the lock (`TestReadStatTrusted*`, `TestClaimBlobHashesARacyRead`). |
+| O4 | Minor: the per-change bound counts nodes, not operations; deep paths can pass the G1 guard (65 536) and peers refuse G | `writeNodes` plans by counted operations, folders included, under 16 384, still ≤ 1024 blob nodes (FM1b1-T6b); BN-6 amended. |
+| D1 | Major: a tree over `MaxNodes` (10 000) is refused whole, so a peer or a big project stops every projection | The tree sends texts first, then blobs in path order up to the bound, the rest reported « nodes » as ED-13 does; discovery stops at the bound (FM1b1-T13a, T13b). |
+| D3 | Minor: the TS claim-identity grammar was laxer than BN-4 | `splitBlobClaimIdentity` parses the content with BN-4's grammar (FM1b1-V1b). |
+| D4 | Minor: are packages or trashed blobs under-reported to the GC? | Checked, no: only `PutBlob` and the fetch of tree entries write the blob store. |
+
+## Round 2 — DeepSeek ACCEPT, Opus REJECT
+
+DeepSeek confirmed every round-1 fix. Opus confirmed O1, O2, O4, D1 and D3, and found three defects the fixes
+introduced, all local (no design change), so they are fixed without a third round (method v2, rule 3):
+
+| # | Finding | Fix |
+|---|---|---|
+| N1 | Major: the racy margin was measured from the claim, not from the stat (git's racy rule), so on FAT a file rewritten during a slow read could be published torn | Each trusted stat carries the time taken just before it (`project.StatAt`); trusted only if its modification time is older than that time minus the margin, else hashed under the lock (`TestClaimBlobMarginIsFromTheStatNotTheClaim`, `TestRetiredStatMarginIsFromTheStat`). |
+| N2 | Major: every pass re-hashed each over-quota file to check « already stored » | Only a resume reads again: a pending claim of the path whose identity has this size (`Files.resumes`); otherwise the quota refuses with no read (`TestPutBlobOverQuotaWithoutPendingClaimIsNotRead`). |
+| N3 | Minor: a `tooBig` answer on resume left the claim pending for ever, though it proves the bytes changed | Only `quota` keeps the claim pending; `tooBig` settles it retired and the next pass reports « tooBig » (FM1b1-T4k). |
+
+Each fix was seen failing by a manual mutation; the gate's go-named, go-mutants, vitest, code-mutants and old-anchors
+commands, `mise run lint` and `GOOS=windows go vet ./internal/...` pass after them. The full gate is the final proof.

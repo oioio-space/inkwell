@@ -6,6 +6,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { bytesToNumberLE, concatBytes } from "@noble/curves/utils.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { blobReference } from "./blobnode.reference";
 import type { Vector } from "./src/conformance";
 import { decodeEnvelope, decodeLinks, decodeWant, encodeEnvelope, Kind } from "./src/envelope";
 import { decodeRepoMessage, type RepoContext, type RepoMessage } from "./src/repo";
@@ -437,6 +438,10 @@ export function reference(v: Vector) {
     e = v.expect ?? {};
   if (v.decoder === "repo_message") {
     repoReference(v, b);
+    return;
+  }
+  if (v.decoder === "blob_content" || v.decoder === "blob_node_id") {
+    blobReference(v);
     return;
   }
   const id = hex(String((v.context as { project_hex?: string } | undefined)?.project_hex ?? ""));

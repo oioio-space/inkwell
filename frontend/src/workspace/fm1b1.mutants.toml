@@ -1,0 +1,156 @@
+# FM1b-1 code mutants (gates/FM1b-1.toml, criterion code-mutants): one per guard that a rule of BN-1 to BN-6, FD-1 or FD-4 names.
+# Each replaces `anchor` (found once in `file`) with `replacement`; the tests named by the gate must then fail.
+
+# BN-6: a blob-type file is left out again (« blob » in the banner's old reason, here any)
+[[mutant]]
+id = "blobreason"
+file = "frontend/src/workspace/discover.ts"
+anchor = "else if (ctx.isBlob(f.path)) publish.push(f);"
+replacement = "else if (ctx.isBlob(f.path)) notShared.push({ path: f.path, reason: \"name\" });"
+
+# BN-3: `content` does not come with the node's creation (a blob node without it, even for an instant)
+[[mutant]]
+id = "twochanges"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "content: new A.ImmutableString(content),"
+replacement = ""
+
+# BN-1: `content` written as collaborative text, not as an ImmutableString scalar
+[[mutant]]
+id = "textcontent"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "content: new A.ImmutableString(content),"
+replacement = "content,"
+
+# BN-3: the claim is settled before Referenced is sent
+[[mutant]]
+id = "settlefirst"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await this.#reconcile();\n    for (const it of live) await this.#settle(it.path, claimDoc(it), \"attested\");"
+replacement = "    for (const it of live) await this.#settle(it.path, claimDoc(it), \"attested\");\n    await this.#reconcile();"
+
+# BN-4: blobContentOf takes a JS string (Automerge text) for a scalar
+[[mutant]]
+id = "lenient"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "if (!(v instanceof A.ImmutableString)) return undefined;"
+replacement = "if (typeof v !== \"string\" && !(v instanceof A.ImmutableString)) return undefined;"
+
+# BN-4: the TS grammar accepts upper-case hexadecimal digits
+[[mutant]]
+id = "tsupper"
+file = "frontend/packages/protocol/src/blobnode.ts"
+anchor = "(c >= 0x61 && c <= 0x66)"
+replacement = "(c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)"
+
+# BN-1: the TS grammar accepts a size past 2^53 - 1
+[[mutant]]
+id = "tssize"
+file = "frontend/packages/protocol/src/blobnode.ts"
+anchor = "if (BigInt(s) > MAX_SAFE) return refuse(\"size\");"
+replacement = "if (false) return refuse(\"size\");"
+
+# BN-4: the TS grammar accepts a size with a leading zero
+[[mutant]]
+id = "tszero"
+file = "frontend/packages/protocol/src/blobnode.ts"
+anchor = "if (s.length > 1 && s.charCodeAt(0) === 0x30) return refuse(\"size\");"
+replacement = "if (false) return refuse(\"size\");"
+
+# BN-2: the TS node id leaves the size out
+[[mutant]]
+id = "tsid"
+file = "frontend/packages/protocol/src/blobnode.ts"
+anchor = "fromHex(hash), sizeBytes, utf8.encode(path)"
+replacement = "fromHex(hash), utf8.encode(path)"
+
+# BN-6: #tree() sends no blob entry
+[[mutant]]
+id = "notree"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "...this.#blobEntries(),"
+replacement = ""
+
+# ADR 0023, ED-14: blob nodes are left out of the homonym pass (no blob node is placed with the text nodes)
+[[mutant]]
+id = "namespace"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "if ((node.type !== \"text\" && node.type !== \"blob\") || !node.url) continue;"
+replacement = "if (node.type !== \"text\" || !node.url) continue;"
+
+# BN-3: Referenced is not sent after the node's change
+[[mutant]]
+id = "noref"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await this.#sendReferenced(doc);\n    await this.#sendTree();"
+replacement = "    await this.#sendTree();"
+
+# FD-4: a blob claim is not marked before its node is written
+[[mutant]]
+id = "nomark"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "for (const it of claimed) await disk.markNodeWritten(it.path, claimDoc(it));"
+replacement = "for (const it of claimed) if (it.kind !== \"blob\") await disk.markNodeWritten(it.path, claimDoc(it));"
+
+# FD-4: a pending blob claim is resumed by its path, not by its node id
+[[mutant]]
+id = "resumepath"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "Object.hasOwn(g?.nodes ?? {}, nodeId)"
+replacement = "this.#materialize(g).some((p) => p.node.type === \"blob\" && p.plain === c.path)"
+
+# FD-4: a node in G whose `content` a peer replaced reads as absent
+[[mutant]]
+id = "resumecontent"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "Object.hasOwn(g?.nodes ?? {}, nodeId)"
+replacement = "nodesOf(g).some((n) => n.id === nodeId && n.blob !== undefined && c.doc.endsWith(blobContentString(n.blob)))"
+
+# FD-4: on resume, PutBlob's « absent » (the file is gone) is not settled retired
+[[mutant]]
+id = "absentfile"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (!r?.ok) {"
+replacement = "if (!r?.ok && r?.reason !== \"absent\") {"
+
+# BN-6: every blob node of a pass goes in one change
+[[mutant]]
+id = "chunk"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "write(texts, blobs.slice(0, BLOBS_PER_CHANGE));"
+replacement = "write(texts, blobs);"
+
+# FD-1 condition 9: the history records no blob node
+[[mutant]]
+id = "history"
+file = "frontend/src/workspace/urlHistory.ts"
+anchor = "if (node !== undefined && content && !this.#blobs.has(node))"
+replacement = "if (false)"
+
+# FD-4 step 4: a blob node G removed during the pass is written all the same
+[[mutant]]
+id = "gone"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const live = claimed.filter((it) => !isGone(it));"
+replacement = "const live = claimed.filter((it) => it.kind === \"blob\" || !isGone(it));"
+
+# ED-4: admittedUrls lets a `blob:` key through
+[[mutant]]
+id = "urlkey"
+file = "frontend/src/store/fileIndex.ts"
+anchor = ".filter((n) => n.type === \"text\" && n.url && n.url !== root)"
+replacement = ".filter((n) => n.url && n.url !== root)"
+
+# ED-13: blob nodes are counted in the 256-node bound
+[[mutant]]
+id = "ed13"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "this.#fileUrls(g, derivedFileIds(g)).length,"
+replacement = "this.#fileUrls(g, derivedFileIds(g)).length + nodesOf(g).filter((n) => n.type === \"blob\").length,"
+
+# BN-3: Referenced is sent only after a publication pass, not when G is read
+[[mutant]]
+id = "refload"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await this.#sendReferenced(doc);\n    await this.#sendTree();"
+replacement = "    if (this.#passes > 0) await this.#sendReferenced(doc);\n    await this.#sendTree();"

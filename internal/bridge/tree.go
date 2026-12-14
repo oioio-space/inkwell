@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"unicode/utf8"
@@ -19,6 +20,10 @@ type TooLargeError struct {
 func (e *TooLargeError) Error() string {
 	return fmt.Sprintf("file over the limit of %d bytes", e.Limit)
 }
+
+// ErrProjectQuota is returned (wrapped) by [Tree.PutBlob] when storing the file would take the project
+// over its size limit. The store stream answers it with [StatusRefused] and [RefusedQuota].
+var ErrProjectQuota = errors.New("project over its size limit")
 
 // Version, flags and sizes of the tree payload and of the payloads that go
 // with it (referenced list, blob info).

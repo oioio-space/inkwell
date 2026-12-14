@@ -173,7 +173,7 @@ describe("file payload decoders reject what Go would", () => {
     ["version 1, with its kind byte", "0100000000"],
     ["unknown version", "0300000000"],
     ["count without entry", "0200000001"],
-    ["bad flags", one("08", zero, "0001", "61")],
+    ["bad flags", one("10", zero, "0001", "61")],
     ["empty path", one("00", zero, "0000", "")],
     ["path past the end", one("00", zero, "0005", "61")],
     ["size over 2^53", one("00", "0020000000000001", "0001", "61")],

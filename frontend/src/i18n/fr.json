@@ -946,7 +946,7 @@
   "files.notShared.chars": "{$name} (au-delà de la taille totale)",
   "files.notShared.tooBig": "{$name} (trop gros)",
   "files.notShared.notText": "{$name} (pas du texte)",
-  "files.notShared.blob": "{$name} (type pas encore partagé)",
+  "files.notShared.quota": "{$name} (au-delà du quota du projet)",
   "files.notShared.name": "{$name} (nom refusé)",
   "files.notShared.retired": "{$name} (retiré du projet)",
   "files.notShared.folder": "{$name} (dans un dossier non synchronisé)",

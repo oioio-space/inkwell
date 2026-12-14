@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+export * from "./blobnode";
 export * from "./cbor";
 export * from "./conformance";
 export * from "./entry";

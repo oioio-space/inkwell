@@ -284,6 +284,8 @@ export const Refused = {
   shared: 5,
   /** A mark or a settlement with no pending claim of that document. */
   noClaim: 6,
+  /** A PutBlob the project's storage quota refuses (FM1b BN-6). */
+  quota: 7,
 } as const;
 export type Refused = keyof typeof Refused;
 const REFUSED = Object.fromEntries(Object.entries(Refused).map(([k, v]) => [v, k])) as Record<

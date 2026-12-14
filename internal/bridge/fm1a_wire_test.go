@@ -3,9 +3,12 @@ package bridge_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"slices"
 	"testing"
@@ -70,7 +73,15 @@ func mustHex(t testing.TB, s string) []byte {
 	return b
 }
 
-// FM1a (plan §3.4, FD-4, FD-6, FD-12): the frames of the claim with its document and free flag, of
+// refusedByName is the reason each « refused: … » vector fixes.
+var refusedByName = map[string]bridge.RefusedReason{
+	"refused: owned": bridge.RefusedOwned, "refused: optedOut": bridge.RefusedOptedOut, "refused: retired": bridge.RefusedRetired,
+	"refused: inFlight": bridge.RefusedInFlight, "refused: shared": bridge.RefusedShared, "refused: noClaim": bridge.RefusedNoClaim,
+	"refused: quota": bridge.RefusedQuota,
+}
+
+// FM1a (plan §3.4, FD-4, FD-6, FD-12; FM1b-1: a blob identity in the mark, the settlement and the pending claims, and
+// the quota refusal): the frames of the claim with its document and free flag, of
 // the claim's mark and settlement, of the opt-out, of the write-back and of the pending claims are
 // the bytes testdata/storestream_fm1a.json fixes, and what they decode to is what the vector says.
 func TestFM1aWireVectors(t *testing.T) {
@@ -100,6 +111,11 @@ func TestFM1aWireVectors(t *testing.T) {
 				dec, err := bridge.DecodeStoreResponse(wire)
 				if err != nil || dec.ID != resp.ID || dec.Status != resp.Status || !bytes.Equal(dec.Payload, resp.Payload) {
 					t.Fatalf("DecodeStoreResponse = %+v, %v; want %+v", dec, err, resp)
+				}
+				if v.Status == "Refused" {
+					if want, ok := refusedByName[v.Name]; !ok || len(resp.Payload) != 1 || resp.Payload[0] != byte(want) || v.Decoded.Reason != uint8(want) {
+						t.Errorf("Refused vector %q: payload %x, reason %d, want reason %d", v.Name, resp.Payload, v.Decoded.Reason, want)
+					}
 				}
 				if v.Status == "OK" {
 					got, err := bridge.DecodePendingClaims(dec.Payload)
@@ -416,6 +432,7 @@ func TestRefusedReasons(t *testing.T) {
 		{project.ErrClaimInFlight, bridge.RefusedInFlight},
 		{project.ErrShared, bridge.RefusedShared},
 		{project.ErrNoClaim, bridge.RefusedNoClaim},
+		{fmt.Errorf("blob: %w", bridge.ErrProjectQuota), bridge.RefusedQuota},
 	} {
 		fake, _ := newFakeStorage(t)
 		fake.claimErr = tc.err
@@ -426,5 +443,45 @@ func TestRefusedReasons(t *testing.T) {
 			t.Errorf("%v: status %d %q, want Refused(%d)", tc.err, r.Status, r.Payload, tc.want)
 		}
 		stop()
+	}
+}
+
+// BN-3, BN-6, FD-4: every refusal of OpPutBlob is the status the webview acts on: a claim's refusal and a quota are
+// Refused with their reason, a file over the limit is TooLarge with the limit, an absent file NotFound.
+func TestStoreServerPutBlobRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status bridge.StoreStatus
+		reason bridge.RefusedReason
+	}{
+		{"owned", project.ErrOwned, bridge.StatusRefused, bridge.RefusedOwned},
+		{"opted out", fmt.Errorf("claim: %w", project.ErrOptedOut), bridge.StatusRefused, bridge.RefusedOptedOut},
+		{"retired", project.ErrRetired, bridge.StatusRefused, bridge.RefusedRetired},
+		{"in flight", project.ErrClaimInFlight, bridge.StatusRefused, bridge.RefusedInFlight},
+		{"quota", fmt.Errorf("put: %w", bridge.ErrProjectQuota), bridge.StatusRefused, bridge.RefusedQuota},
+		{"too large", &bridge.TooLargeError{Limit: 100 << 20}, bridge.StatusTooLarge, 0},
+		{"absent", fs.ErrNotExist, bridge.StatusNotFound, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake, _ := newFakeStorage(t)
+			fake.putErr = tc.err
+			_, c, stop := startStore(t, fake)
+			defer stop()
+			r := c.call(bridge.OpPutBlob, []string{"refused.bin"}, "")
+			if r.Status != tc.status {
+				t.Fatalf("PutBlob status = %d %q, want %d", r.Status, r.Payload, tc.status)
+			}
+			switch tc.status {
+			case bridge.StatusRefused:
+				if !bytes.Equal(r.Payload, []byte{byte(tc.reason)}) {
+					t.Errorf("PutBlob reason = %x, want %d", r.Payload, tc.reason)
+				}
+			case bridge.StatusTooLarge:
+				if want := binary.BigEndian.AppendUint64(nil, 100<<20); !bytes.Equal(r.Payload, want) {
+					t.Errorf("PutBlob limit = %x, want %x", r.Payload, want)
+				}
+			}
+		})
 	}
 }

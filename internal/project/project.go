@@ -34,6 +34,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -144,6 +145,10 @@ type Project struct {
 	// [Project.ClaimText]). retired holds the retired paths and the hash of the bytes Go kept.
 	claims  map[string]claimRec
 	retired map[string]string
+	// retiredStats caches the stat of the retired paths whose bytes were verified (see [Project.RetiredUnchanged]).
+	retiredStats map[string]retiredStat
+	// now is the clock the stat cache dates a check with (see [Project.rememberRetired]); tests set it.
+	now func() time.Time
 	// optout holds the rules of this device (FD-6); optoutKV and optoutRoot are its store.
 	optout     *optOutSet
 	optoutKV   *store.KV
@@ -194,7 +199,7 @@ func newProject(dir string, root *os.Root) *Project {
 	return &Project{
 		dir: dir, root: root, notified: map[string]string{}, treeChanged: make(chan struct{}, 1),
 		claimed: map[string]bool{}, points: map[string]json.RawMessage{},
-		claims: map[string]claimRec{}, retired: map[string]string{},
+		claims: map[string]claimRec{}, retired: map[string]string{}, retiredStats: map[string]retiredStat{}, now: time.Now,
 		optout:         &optOutSet{lines: map[string]string{}},
 		listingChanged: make(chan struct{}, 1),
 	}

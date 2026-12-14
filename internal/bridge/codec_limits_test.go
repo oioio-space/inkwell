@@ -46,7 +46,7 @@ func slicesContain(s []int, n int) bool {
 func sampleFiles() []project.File {
 	return []project.File{
 		{Path: "main.typ", Size: 12, Main: true},
-		{Path: "sub/é.png", Size: math.MaxInt64, Owned: true, OptOut: true},
+		{Path: "sub/é.png", Size: math.MaxInt64, Owned: true, OptOut: true, Retired: true},
 		{Path: "z", Size: 0},
 	}
 }
@@ -86,7 +86,8 @@ func TestFileListStrictness(t *testing.T) {
 		{"main flag", entry(1, 5, "a"), true},
 		{"owned flag", entry(2, 5, "a"), true},
 		{"opt-out flag", entry(4, 5, "a"), true},
-		{"unknown flag", entry(8, 5, "a"), false},
+		{"retired flag", entry(8, 5, "a"), true},
+		{"unknown flag", entry(16, 5, "a"), false},
 		{"largest size", entry(0, math.MaxInt64, "a"), true},
 		{"size over int64", entry(0, math.MaxInt64+1, "a"), false},
 		{"empty path", entry(0, 5, ""), false},

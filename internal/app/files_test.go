@@ -119,7 +119,20 @@ func (p *filesPeer) addBlob(t *testing.T, rel string, content []byte) project.Tr
 	if err != nil || size != int64(len(content)) || h != sha256Blake(content) {
 		t.Fatalf("PutBlob(%q) = %x, %d, %v", rel, h, size, err)
 	}
+	p.settle(t, rel, h, size) // the webview's part: the node is in G
 	return project.TreeEntry{Path: rel, Type: project.NodeBlob, Hash: h, Size: size}
+}
+
+// settle ends the pending claim of rel that PutBlob made, as the webview does once the node is in G.
+func (p *filesPeer) settle(t *testing.T, rel string, h [bridge.HashSize]byte, size int64) {
+	t.Helper()
+	id, err := p.files.claimIdentity(rel, blob.Hash(h), size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.files.SettleClaim(rel, id, project.SettleAttested); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func sha256Blake(b []byte) [32]byte { return blob.HashOf(b) }
@@ -383,21 +396,24 @@ func runReplacedImagePropagates(t *testing.T) {
 		if err := a.base.WriteFile(a.proj.Dir()+"/img/logo.png", replacement, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		v2h, v2size, err := a.files.PutBlob("img/logo.png")
-		if err != nil || v2h == v1.Hash || v2size != int64(len(replacement)) {
-			t.Fatalf("PutBlob of the replacement = %x, %d, %v; want a new hash", v2h, v2size, err)
+		// PutBlob's free claim refuses a path Go owns (FD-4): the republication of a replaced file is
+		// FM1b-2's (BN-3, BN-5), so the replacement is stored as PutBlob does, without the claim.
+		v2, err := a.files.Blobs().Put(bytes.NewReader(replacement), int64(len(replacement)))
+		v2h, v2size := [bridge.HashSize]byte(v2), int64(len(replacement))
+		if err != nil || v2h == v1.Hash {
+			t.Fatalf("Put of the replacement = %x, %v; want a new hash", v2h, err)
 		}
-		v2 := project.TreeEntry{Path: "img/logo.png", Type: project.NodeBlob, Hash: v2h, Size: v2size}
-		_, _ = a.files.SetTree([]project.TreeEntry{v2})
-		_ = a.files.SetReferenced([][bridge.HashSize]byte{v1.Hash, v2.Hash}) // the old version is in the history
-		_, _ = b.files.SetTree([]project.TreeEntry{v2})
-		_ = b.files.SetReferenced([][bridge.HashSize]byte{v1.Hash, v2.Hash})
+		v2e := project.TreeEntry{Path: "img/logo.png", Type: project.NodeBlob, Hash: v2h, Size: v2size}
+		_, _ = a.files.SetTree([]project.TreeEntry{v2e})
+		_ = a.files.SetReferenced([][bridge.HashSize]byte{v1.Hash, v2e.Hash}) // the old version is in the history
+		_, _ = b.files.SetTree([]project.TreeEntry{v2e})
+		_ = b.files.SetReferenced([][bridge.HashSize]byte{v1.Hash, v2e.Hash})
 		synctest.Wait()
 
 		if got, err := b.read(t, "img/logo.png"); err != nil || !bytes.Equal(got, replacement) {
 			t.Errorf("replaced image at B = %d bytes, %v; want the replacement", len(got), err)
 		}
-		if !b.files.Blobs().Has(blob.Hash(v1.Hash)) || !b.files.Blobs().Has(blob.Hash(v2.Hash)) {
+		if !b.files.Blobs().Has(blob.Hash(v1.Hash)) || !b.files.Blobs().Has(blob.Hash(v2e.Hash)) {
 			t.Error("a version of the image is missing from B's store")
 		}
 	})

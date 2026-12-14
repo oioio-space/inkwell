@@ -52,6 +52,8 @@ export type IndexNode = {
   name: A.ImmutableString;
   parent: A.ImmutableString | null;
   url?: A.ImmutableString;
+  /** A blob node's one `content` scalar (spec §4.10.2 BN-1). */
+  content?: A.ImmutableString;
   at?: number;
 };
 /** The index G: its schema, its nodes by id (32 hex), the packages. */

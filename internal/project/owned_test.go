@@ -162,7 +162,7 @@ func TestOwnedRecordsSurviveRestart(t *testing.T) {
 	if err := base.WriteFile("p/mine.png", []byte("mine"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Claim("mine.png", hashOf([]byte("mine"))); err != nil {
+	if err := claimBlobFile(t, p, "mine.png", []byte("mine")); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Close(); err != nil {
@@ -202,16 +202,20 @@ func TestPreClaimedPathNeverOverwritesTheUsersFile(t *testing.T) {
 	t.Run("blob", func(t *testing.T) {
 		base := newBase(t)
 		p := create(t, base, "p")
-		evil := []byte("the writer's picture")
-		e := blobEntry("pic.png", evil)
-		if _, err := p.ApplyTree([]TreeEntry{e}); err != nil { // the peer's claim, nothing on disk
-			t.Fatal(err)
-		}
 		mine := []byte("my own picture")
 		if err := base.WriteFile("p/pic.png", mine, 0o600); err != nil { // the user creates it...
 			t.Fatal(err)
 		}
-		if err := p.Claim("pic.png", hashOf(mine)); err != nil { // ...and adds it to the project
+		sum, id := blobClaim(t, "pic.png", mine)
+		if err := p.ClaimBlob("pic.png", sum, id, nil); err != nil { // ...and adds it to the project
+			t.Fatal(err)
+		}
+		if err := p.SettleClaim("pic.png", id, SettleAttested); err != nil {
+			t.Fatal(err)
+		}
+		evil := []byte("the writer's picture")
+		e := blobEntry("pic.png", evil)
+		if _, err := p.ApplyTree([]TreeEntry{e}); err != nil { // the peer's claim of the same path
 			t.Fatal(err)
 		}
 		if err := p.WriteBlob(e.Path, e.Hash, bytes.NewReader(evil)); !errors.Is(err, ErrExternalEdit) {
