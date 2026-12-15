@@ -216,7 +216,7 @@ func TestJoinByTicketText(t *testing.T) {
 	if err := b.Close(); err != nil {
 		t.Fatal(err)
 	}
-	again, err := Start(t.Context(), bDirs.home, Options{Project: openFolder(t, joined), RendezvousURL: NoCodes})
+	again, err := Start(t.Context(), bDirs.home, Options{Project: relaunch(t, b.Session.proj, joined), RendezvousURL: NoCodes})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,305 @@
+# FM1b-2a Go mutants (gates/FM1b-2a.toml, criterion « go-mutants »), run by scripts/go_mutants.py through Go's
+# build overlay: each breaks one rule of spec §14 point 8 (plan docs/plans/2026-12-14-fm1b-blobs-on-join.md §8.2);
+# its anchor is found exactly once in its file, and the test the gate names for it must fail. P1, P2, P3, P5, P14,
+# P15, P17, P18, P26, P27 and P28 mirror the model mutants of docs/protocol/tla/ProjectionWrite.tla.
+
+[[mutant]]
+id = "P1"
+rule = "step 2 (NoRecheck): no recheck before the publication"
+file = "internal/project/projection.go"
+anchor = "\t// 2. Check again, just before the publication.\n\tif err := p.matchLocked(rel, want); err != nil {"
+replacement = "\t// 2. Check again, just before the publication.\n\tif err := error(nil); err != nil {"
+
+[[mutant]]
+id = "P2"
+rule = "step 3 (PlainRename): a rename over the path instead of the exchange"
+file = "internal/project/projection.go"
+anchor = "err := p.sys.exchange(names.tmp, rel)"
+replacement = "err := p.root.Rename(names.tmp, rel)"
+
+[[mutant]]
+id = "P3"
+rule = "step 4 (RemoveUnjudged): the displaced file removed unjudged"
+file = "internal/project/projection.go"
+anchor = "\tcase classOld:\n\t\tif err := p.swap.Remove(base); err != nil {"
+replacement = "\tcase classOld, classHers:\n\t\tif err := p.swap.Remove(base); err != nil {"
+
+[[mutant]]
+id = "P4"
+rule = "FD-7: the kept file not opted out"
+file = "internal/project/tree.go"
+anchor = "\tif err := p.addRuleLocked(line); err != nil {\n\t\treturn false, err\n\t}\n\terr = p.renameNoReplace(rel, dst)"
+replacement = "\tif err := error(nil); err != nil {\n\t\treturn false, err\n\t}\n\terr = p.renameNoReplace(rel, dst)"
+
+[[mutant]]
+id = "P5"
+rule = "step 3 (ReplacingFallback): the fallback publishes by a replacing rename"
+file = "internal/project/projection.go"
+anchor = "if err := p.renameNoReplace(n.tmp, n.rel); err != nil {\n\t\treturn recoverReplace(recPutBack, ops, n, err)"
+replacement = "if err := p.root.Rename(n.tmp, n.rel); err != nil {\n\t\treturn recoverReplace(recPutBack, ops, n, err)"
+
+[[mutant]]
+id = "P6"
+rule = "BN-10: ENOENT at the exchange is a failure, not « absent »"
+file = "internal/project/projection.go"
+anchor = "case errors.Is(err, fs.ErrNotExist): // deleted since the recheck (BN-10)"
+replacement = "case errors.Is(err, fs.ErrNotExist) && false: // deleted since the recheck (BN-10)"
+
+[[mutant]]
+id = "P7"
+rule = "EINVAL is a hard error: no fallback"
+file = "internal/project/exchange_unix.go"
+anchor = "case errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENOSYS),"
+replacement = "case errors.Is(err, unix.ENOSYS),"
+
+[[mutant]]
+id = "P8"
+rule = "Windows 1177 read as « nothing moved »: the backup left unjudged"
+file = "internal/project/replacefile.go"
+anchor = "case codeUnableToMoveTwice:\n\t\treturn recPutBack"
+replacement = "case codeUnableToMoveTwice:\n\t\treturn recNothingMoved"
+
+[[mutant]]
+id = "P9"
+rule = "the 99 names taken: the random-labelled name skipped, straight to the fallback"
+file = "internal/project/projection.go"
+anchor = "if !yield(SuffixedName(rel, keptTag+\" \"+p.keptLabel(), 1)) {"
+replacement = "if !yield(\"\") {"
+
+[[mutant]]
+id = "P10"
+rule = "WriteProjectionAt still on store.WriteAtomic"
+file = "internal/project/project.go"
+anchor = "return &projectionWrite{src: bytes.NewReader(out), want: wantFile{absent: !exists, sum: recorded}, point: point}, nil"
+replacement = "if err := store.WriteAtomic(p.root, rel, out, 0o600); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn nil, p.record(rel, hashOf(out), point)"
+
+[[mutant]]
+id = "P11"
+rule = "WriteBack still writes the path directly, not through the primitive (claims.go does not import store)"
+file = "internal/project/claims.go"
+anchor = "return &projectionWrite{src: bytes.NewReader(Encode(format)), want: want}, nil"
+replacement = "_ = want\n\t\treturn nil, p.root.WriteFile(rel, bytes.Clone(Encode(format)), 0o600)"
+
+[[mutant]]
+id = "P12"
+rule = "WriteBlob still on a store writer (store.Write)"
+file = "internal/project/tree.go"
+anchor = "return &projectionWrite{src: io.TeeReader(src, b3), want: wantFile{absent: !exists, sum: current}, check: check}, nil"
+replacement = "if err := store.Write(p.root, rel, io.TeeReader(src, b3), store.WriteOptions{Perm: 0o600, Check: check}); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn nil, p.record(rel, current, nil)"
+
+[[mutant]]
+id = "P13"
+rule = "renameNoReplace's check-then-rename restored"
+file = "internal/project/safe.go"
+anchor = "\t\treturn err\n\t}\n\treturn fmt.Errorf(\"%w: move %q: %w\", ErrNoSafeReplace, src, err)"
+replacement = "\t\treturn err\n\t}\n\tif _, lerr := p.root.Lstat(dst); lerr == nil {\n\t\treturn fs.ErrExist\n\t}\n\treturn p.root.Rename(src, dst)"
+
+[[mutant]]
+id = "P14"
+rule = "NoSettle: Open does not settle the marks"
+file = "internal/project/project.go"
+anchor = "_ = p.settleAllLocked()"
+replacement = "_ = error(nil)"
+
+[[mutant]]
+id = "P15"
+rule = "JudgeOnExistOnly: the old file judged only on ErrExist, discarded on any other error"
+file = "internal/project/projection.go"
+anchor = "if err := p.renameNoReplace(n.tmp, n.rel); err != nil {\n\t\treturn recoverReplace(recPutBack, ops, n, err)\n\t}"
+replacement = "if err := p.renameNoReplace(n.tmp, n.rel); errors.Is(err, fs.ErrExist) {\n\t\treturn recoverReplace(recPutBack, ops, n, err)\n\t} else if err != nil {\n\t\t_ = ops.remove(n.aside)\n\t\treturn \"\", err\n\t}"
+
+[[mutant]]
+id = "P16"
+rule = "the judge follows links (Stat and Open, not Lstat and O_NOFOLLOW)"
+file = "internal/project/projection.go"
+anchor = "info, err := p.swap.Lstat(name)"
+replacement = "info, err := p.swap.Stat(name)"
+
+[[mutant]]
+id = "P17"
+rule = "NoMark: the mark saved after the exchange"
+file = "internal/project/projection.go"
+anchor = "\tif err := p.markLocked(rel, m); err != nil {\n\t\t_ = p.swap.Remove(m.Temp)\n\t\treturn err\n\t}"
+replacement = "\tp.swaps[rel] = m\n\tdefer func() { _ = p.saveMarkLocked(rel) }()"
+
+[[mutant]]
+id = "P18"
+rule = "BlindRollForward: the path's bytes recorded without the mark's hash"
+file = "internal/project/projection.go"
+anchor = "rollForward := at == classNext"
+replacement = "rollForward := at != classAbsent"
+
+[[mutant]]
+id = "P19"
+rule = "the writers drop their kept report"
+file = "internal/project/projection.go"
+anchor = "defer p.deliverDisplaced() // after p.mu is released: the sink may call back"
+replacement = "// no delivery"
+
+[[mutant]]
+id = "P20"
+rule = "the report delivered under p.mu"
+file = "internal/project/projection.go"
+anchor = "\tp.displaced = append(p.displaced, displaced{rel, kept})\n\tp.dispMu.Unlock()"
+replacement = "\tp.displaced = append(p.displaced, displaced{rel, kept})\n\tp.dispMu.Unlock()\n\tp.deliverDisplaced()"
+
+[[mutant]]
+id = "P21"
+rule = "the executor removes the backup when the put-back fails"
+file = "internal/project/replacefile.go"
+anchor = "return \"\", fmt.Errorf(\"project: publish %s: %w; the replaced file stays at %s: %w\", n.rel, cause, n.aside, err)"
+replacement = "return \"\", errors.Join(fmt.Errorf(\"project: publish %s: %w; the replaced file stays at %s: %w\", n.rel, cause, n.aside, err), ops.remove(n.aside))"
+
+[[mutant]]
+id = "P22"
+rule = "codes 2 and 3 read as hard failures, not « absent »"
+file = "internal/project/replacefile.go"
+anchor = "case codeFileNotFound, codePathNotFound:\n\t\treturn recAbsent"
+replacement = "case codeFileNotFound, codePathNotFound:\n\t\treturn recNothingMoved"
+
+[[mutant]]
+id = "P23"
+rule = "the path's folder not synced"
+file = "internal/project/projection.go"
+anchor = "if err := store.ActiveSyncer.SyncDir(p.root, path.Dir(rel)); err != nil {"
+replacement = "if err := error(nil); err != nil {"
+
+[[mutant]]
+id = "P24"
+rule = "a marked path written without settling its mark"
+file = "internal/project/projection.go"
+anchor = "if err := p.settleSwapLocked(rel, p.recordedLocked(rel)); err != nil {"
+replacement = "if err := error(nil); err != nil {"
+
+[[mutant]]
+id = "P25"
+rule = "the record decoder accepts two equal swap names"
+file = "internal/project/owned.go"
+anchor = "m.Temp != m.Aside"
+replacement = "true"
+
+[[mutant]]
+id = "P26"
+rule = "ExchangeBeforeMarkDurable: the mark's record not written and synced before the exchange"
+file = "internal/project/projection.go"
+anchor = "\tp.swaps[rel] = m\n\tif err := p.saveMarkLocked(rel); err != nil {"
+replacement = "\tp.swaps[rel] = m\n\tif err := error(nil); err != nil {"
+
+[[mutant]]
+id = "P27"
+rule = "SettleRemovesHers: a swap file of hers removed when the path is taken"
+file = "internal/project/projection.go"
+anchor = "\t\tdefault:\n\t\t\terrs = append(errs, p.disposeLocked(swapName(name), rel, old))"
+replacement = "\t\tdefault:\n\t\t\terrs = append(errs, p.swap.Remove(name))"
+
+[[mutant]]
+id = "P28"
+rule = "ClearMarkBeforeKept: the mark cleared before her file is at its kept name"
+file = "internal/project/projection.go"
+anchor = "\tif displaced != \"\" {\n\t\tif err := p.disposeLocked(displaced, rel, old); err != nil {\n\t\t\treturn err // her file stays in the swap folder, under the mark: the next settlement keeps it\n\t\t}\n\t}\n\t// 5. Only then the record takes the new bytes, and the mark is cleared, in one record write.\n\treturn p.finishLocked(rel, m)"
+replacement = "\tif err := p.finishLocked(rel, m); err != nil {\n\t\treturn err\n\t}\n\tif displaced != \"\" {\n\t\treturn p.disposeLocked(displaced, rel, old)\n\t}\n\treturn nil"
+
+[[mutant]]
+id = "P29"
+rule = "no fallback name: her file left in the swap folder"
+file = "internal/project/projection.go"
+anchor = "if !yield(keptFallbackName(rel, p.keptLabel())) {"
+replacement = "if !yield(\"\") {"
+
+[[mutant]]
+id = "P30"
+rule = "replaceArgs accepts an empty backup name"
+file = "internal/project/replacefile.go"
+anchor = "if backup == \"\" {\n\t\treturn out, errNoBackup"
+replacement = "if false {\n\t\treturn out, errNoBackup"
+
+[[mutant]]
+id = "P31"
+rule = "Open reads the records without the lease (lease skipped)"
+file = "internal/project/project.go"
+anchor = "if p.lease, err = takeLease(ink, p.hooks, p.sys.lock); err != nil {"
+replacement = "if p.lease, err = ink.OpenFile(leaseFile, os.O_RDWR|os.O_CREATE, 0o600); err != nil {"
+
+[[mutant]]
+id = "P31b"
+rule = "Open takes the lease after the records load (beforeLoad runs)"
+file = "internal/project/project.go"
+anchor = "\tif p.lease, err = takeLease(ink, p.hooks, p.sys.lock); err != nil {\n\t\t_ = ink.Close()\n\t\treturn err\n\t}\n\tp.hooks.run(func(h *projHooks) func() { return h.beforeLoad })"
+replacement = "\tp.hooks.run(func(h *projHooks) func() { return h.beforeLoad })\n\tif p.lease, err = takeLease(ink, p.hooks, p.sys.lock); err != nil {\n\t\t_ = ink.Close()\n\t\treturn err\n\t}"
+
+[[mutant]]
+id = "P31c"
+rule = "Create writes its records before locking (concurrent-create)"
+file = "internal/project/project.go"
+anchor = "\tp.inkwell = ink\n\tif p.lease, err = takeLease(ink, p.hooks, p.sys.lock); err != nil {"
+replacement = "\tp.inkwell = ink\n\tif create {\n\t\t_ = p.saveLocked()\n\t}\n\tif p.lease, err = takeLease(ink, p.hooks, p.sys.lock); err != nil {"
+
+[[mutant]]
+id = "P32"
+rule = "a file system without locks opens unleased"
+file = "internal/project/lease.go"
+anchor = "\terr = lock(f)\n\tif err == nil {"
+replacement = "\terr = lock(f)\n\tif errors.Is(err, filelock.ErrNoLock) {\n\t\terr = nil\n\t}\n\tif err == nil {"
+
+[[mutant]]
+id = "P33"
+rule = "no identity recheck: a locked file that left the path kept"
+file = "internal/project/lease.go"
+anchor = "err = sameLease(ink, f)"
+replacement = "err = nil"
+
+[[mutant]]
+id = "P34"
+rule = "the holder never rechecks its lease file before a mark"
+file = "internal/project/lease.go"
+anchor = "if !p.leaseLost && sameLease(p.inkwell, p.lease) != nil {"
+replacement = "if false {"
+
+[[mutant]]
+id = "P35"
+rule = "the lease file closed at the end of Open (held-for-life)"
+file = "internal/project/project.go"
+anchor = "\tif err != nil {\n\t\treturn errors.Join(err, p.closeInit())\n\t}\n\treturn nil\n}"
+replacement = "\tif err != nil {\n\t\treturn errors.Join(err, p.closeInit())\n\t}\n\treturn p.lease.Close()\n}"
+
+[[mutant]]
+id = "C1"
+rule = "ErrProjectBusy handled as any error: no own code"
+file = "cmd/inkwell/startup.go"
+anchor = "\tcase errors.Is(err, project.ErrProjectBusy):\n\t\tlog.Error(\"the project folder is open in another Inkwell\", \"err\", err)"
+replacement = "\tcase errors.Is(err, project.ErrProjectBusy) && false:\n\t\tlog.Error(\"the project folder is open in another Inkwell\", \"err\", err)"
+
+[[mutant]]
+id = "C2"
+rule = "filelock.ErrNoLock handled as ErrProjectBusy: one code"
+file = "cmd/inkwell/startup.go"
+anchor = "case errors.Is(err, project.ErrProjectBusy):"
+replacement = "case errors.Is(err, project.ErrProjectBusy), errors.Is(err, filelock.ErrNoLock):"
+
+[[mutant]]
+id = "S1"
+rule = "Prepare publishes at the name"
+file = "internal/store/atomic.go"
+anchor = "\t\t_ = r.Remove(tmp) // the error that matters is the write's\n\t\treturn err\n\t}\n\treturn nil\n}"
+replacement = "\t\t_ = r.Remove(tmp) // the error that matters is the write's\n\t\treturn err\n\t}\n\treturn publish(r, tmp, \"name\", o)\n}"
+
+[[mutant]]
+id = "R1"
+rule = "a displaced notice not kept for the next connection"
+file = "internal/bridge/storestream.go"
+anchor = "s.displaced[rel] = kept"
+replacement = "_ = kept"
+
+[[mutant]]
+id = "R2"
+rule = "the watcher's options without OnDisplaced"
+file = "internal/bridge/storestream.go"
+anchor = "OnDisplaced: s.NotifyDisplaced, "
+replacement = ""
+
+[[mutant]]
+id = "R3"
+rule = "ErrNoSafeReplace answered as an outside edit"
+file = "internal/bridge/storestream.go"
+anchor = "\tcase errors.Is(err, project.ErrNoSafeReplace), errors.Is(err, project.ErrLeaseLost):"
+replacement = "\tcase errors.Is(err, project.ErrNoSafeReplace):\n\t\treturn StoreResponse{ID: req.ID, Status: StatusEditedOutside}\n\tcase errors.Is(err, project.ErrLeaseLost):"

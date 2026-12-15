@@ -450,7 +450,7 @@ func TestLegacyInjectionChangesNothingEndToEnd(t *testing.T) {
 		t.Errorf("the host holds %d attestations", n)
 	}
 	_ = host.Close()
-	re := startIn(t, hd.home, openFolder(t, hd.proj.Path()), false)
+	re := startIn(t, hd.home, relaunch(t, hd.proj, hd.proj.Path()), false)
 	if l := re.inv.currentList(); l.Len() != liveOps {
 		t.Errorf("after the restart the host's list holds %d ops, want %d", l.Len(), liveOps)
 	}

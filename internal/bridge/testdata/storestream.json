@@ -326,5 +326,25 @@
     "hash": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
     "size": 70000,
     "wireHex": "01cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd0000000000011170"
+  },
+  {
+    "name": "displaced notice",
+    "type": "response",
+    "id": 0,
+    "status": "Displaced",
+    "payloadHex": "696d672f612e706e6700696d672f6120286d612076657273696f6e292e706e67",
+    "wireHex": "000000000c696d672f612e706e6700696d672f6120286d612076657273696f6e292e706e67"
+  },
+  {
+    "name": "acknowledge a displaced file",
+    "type": "request",
+    "id": 7,
+    "op": "AckDisplaced",
+    "key": [
+      "img",
+      "a.png"
+    ],
+    "dataHex": "",
+    "wireHex": "000000071a0203696d6705612e706e67"
   }
 ]

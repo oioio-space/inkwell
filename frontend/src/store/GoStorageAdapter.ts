@@ -10,6 +10,7 @@ import {
 import {
   type AsideOutcome,
   decodeAside,
+  decodeDisplaced,
   decodeKeys,
   decodePendingClaims,
   decodeRange,
@@ -189,6 +190,7 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   #leaving = new Set<() => void>();
   #superseded = new Set<() => void>();
   #listed = new Set<() => void>();
+  #displaced = new Set<(path: string, kept: string) => void>();
   /** Set once Go said a newer page took the store: every request fails from then on (rule C-2). */
   #gone = false;
   #nextId = 0;
@@ -489,6 +491,21 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     return () => this.#listed.delete(cb);
   }
 
+  /**
+   * Calls `cb` with each file of hers Go moved off a path it wrote, and the name it kept her bytes
+   * under (§14.8). Go sends a notice again at each connection until {@link ackDisplaced}: the same
+   * pair may come more than once. Returns an unsubscribe.
+   */
+  onDisplaced(cb: (path: string, kept: string) => void): () => void {
+    this.#displaced.add(cb);
+    return () => this.#displaced.delete(cb);
+  }
+
+  /** Tells Go the notice for `path` was dealt with (its kept file is gone): Go stops sending it. */
+  async ackDisplaced(path: string): Promise<void> {
+    expectOk(await this.#call(Op.AckDisplaced, pathKey(path)));
+  }
+
   /** Closes the stream; requests still waiting fail. */
   close(): void {
     const conn = this.#conn;
@@ -535,6 +552,8 @@ export class GoStorageAdapter implements StorageAdapterInterface {
         for (const cb of this.#external) cb(name);
       } else if (r.status === Status.Listed) {
         for (const cb of this.#listed) cb();
+      } else if (r.status === Status.Displaced) {
+        this.#onDisplaced(r.payload);
       } else if (r.status === Status.Superseded && !this.#gone) {
         this.#gone = true;
         this.#failAll(new StoreSupersededError());
@@ -549,6 +568,20 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     this.#pending.delete(r.id);
     if (isLeaving(r)) for (const cb of this.#leaving) cb();
     pending.resolve(r);
+  }
+
+  #onDisplaced(payload: Uint8Array): void {
+    let d: { path: string; kept: string };
+    try {
+      d = decodeDisplaced(payload);
+    } catch (err) {
+      console.warn(
+        "store: dropped a displaced notice:",
+        err instanceof ProtocolError ? err.message : "undecodable",
+      );
+      return;
+    }
+    for (const cb of this.#displaced) cb(d.path, d.kept);
   }
 
   #failAll(err: Error): void {

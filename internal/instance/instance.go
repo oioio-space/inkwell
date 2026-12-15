@@ -33,6 +33,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/oioio-space/inkwell/internal/filelock"
 )
 
 var (
@@ -42,11 +44,11 @@ var (
 	// ErrOtherVersion means that the holder speaks another version of the hand-off (R17).
 	ErrOtherVersion = errors.New("instance: another version of Inkwell is running")
 	// ErrNoLock means that the profile folder cannot be locked (ENOLCK, EOPNOTSUPP): Inkwell must not start,
-	// or two processes could share one identity (R18).
-	ErrNoLock = errors.New("instance: the profile folder cannot be locked")
+	// or two processes could share one identity (R18). It is [filelock.ErrNoLock].
+	ErrNoLock = filelock.ErrNoLock
 
 	// errHeld is a lock held by another process.
-	errHeld = errors.New("instance: lock held")
+	errHeld = filelock.ErrHeld
 	// errPeer is a socket whose other end runs as another user.
 	errPeer = errors.New("instance: the socket belongs to another user")
 	// errRefused is a request the primary called malformed: a bug, not retried.
@@ -84,7 +86,7 @@ type Options struct {
 	// ReadTimeout bounds one connection on the primary's side (DefaultReadTimeout).
 	ReadTimeout time.Duration
 
-	// lock and peer replace tryLock and peerUID in tests.
+	// lock and peer replace filelock.TryLock and peerUID in tests.
 	lock func(*os.File) error
 	peer func(*net.UnixConn) (int, error)
 }
@@ -100,7 +102,7 @@ func (o Options) withDefaults() Options {
 		o.ReadTimeout = DefaultReadTimeout
 	}
 	if o.lock == nil {
-		o.lock = tryLock
+		o.lock = filelock.TryLock
 	}
 	if o.peer == nil {
 		o.peer = peerUID

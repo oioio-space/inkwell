@@ -39,14 +39,10 @@ type WriteOptions struct {
 // harmless, and [Open] removes it.
 func Write(r *os.Root, name string, src io.Reader, o WriteOptions) error {
 	tmp := name + "." + rand.Text() + tmpSuffix
-	f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, o.Perm)
-	if err != nil {
-		return fmt.Errorf("store: create %s: %w", tmp, err)
+	if err := Prepare(r, tmp, src, o); err != nil {
+		return err
 	}
-	err = fill(f, tmp, src, o)
-	if err == nil {
-		err = publish(r, tmp, name, o)
-	}
+	err := publish(r, tmp, name, o)
 	if err != nil || o.NoReplace {
 		// Failed, or published by link(2): the temporary name is spare. Once
 		// name is published, a temporary left behind is harmless and no
@@ -60,6 +56,23 @@ func Write(r *os.Root, name string, src io.Reader, o WriteOptions) error {
 		}
 	}
 	return err
+}
+
+// Prepare writes src into the new file tmp of r (O_EXCL: it fails with an
+// error wrapping [fs.ErrExist] if tmp exists), runs o.Check, syncs the file
+// (unless o.NoSync) and closes it. It never publishes tmp under another name:
+// [Write] does, and so does a caller that publishes by its own rules (the
+// projection write of package project). tmp is removed on every error.
+func Prepare(r *os.Root, tmp string, src io.Reader, o WriteOptions) error {
+	f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, o.Perm)
+	if err != nil {
+		return fmt.Errorf("store: create %s: %w", tmp, err)
+	}
+	if err := fill(f, tmp, src, o); err != nil {
+		_ = r.Remove(tmp) // the error that matters is the write's
+		return err
+	}
+	return nil
 }
 
 // fill streams src into the temporary file f, checks it, syncs it and closes

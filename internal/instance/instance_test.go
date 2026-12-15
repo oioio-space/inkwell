@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/oioio-space/inkwell/internal/filelock"
 )
 
 // childEnv selects the helper process mode of the test binary (TestMain).
@@ -343,7 +345,7 @@ func TestClaimNoLock(t *testing.T) {
 	for _, errno := range []error{unix.ENOLCK, unix.EOPNOTSUPP} {
 		dir := profile(t)
 		o := fast
-		o.lock = func(*os.File) error { return lockError(errno) }
+		o.lock = func(*os.File) error { return fmt.Errorf("%w: %w", filelock.ErrNoLock, errno) }
 		p, err := Start(t.Context(), dir, request(), o)
 		if p != nil || !errors.Is(err, ErrNoLock) {
 			t.Errorf("Start with %v = %v, %v; want ErrNoLock", errno, p, err)
@@ -357,25 +359,13 @@ func TestClaimNoLock(t *testing.T) {
 			_ = q.Close()
 		}
 	}
-	tests := []struct {
-		in   error
-		want error
-	}{
-		{nil, nil},
-		{unix.EWOULDBLOCK, errHeld},
-		{unix.ENOLCK, ErrNoLock},
-		{unix.EOPNOTSUPP, ErrNoLock},
-	}
-	for _, tt := range tests {
-		if got := lockError(tt.in); !errors.Is(got, tt.want) || (tt.want == nil) != (got == nil) {
-			t.Errorf("lockError(%v) = %v, want %v", tt.in, got, tt.want)
-		}
-	}
-	if got := lockError(unix.EIO); got == nil || errors.Is(got, ErrNoLock) || errors.Is(got, errHeld) {
-		t.Errorf("lockError(EIO) = %v, want another error", got)
+	// The mapping of flock's answers is filelock's (TestTryLockHeldAndReleased); the claim reads
+	// filelock's errors.
+	if !errors.Is(ErrNoLock, filelock.ErrNoLock) || !errors.Is(errHeld, filelock.ErrHeld) {
+		t.Errorf("ErrNoLock, errHeld = %v, %v; want filelock's", ErrNoLock, errHeld)
 	}
 	o := fast
-	o.lock = func(*os.File) error { return lockError(unix.EIO) }
+	o.lock = func(*os.File) error { return fmt.Errorf("filelock: %w", unix.EIO) }
 	if p, err := Start(t.Context(), profile(t), request(), o); p != nil || !errors.Is(err, unix.EIO) {
 		t.Errorf("Start with EIO = %v, %v", p, err)
 	}
@@ -410,7 +400,7 @@ func TestHandoffBeforeListen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tryLock(f); err != nil {
+	if err := filelock.TryLock(f); err != nil {
 		t.Fatal(err)
 	}
 	type result struct {
@@ -541,7 +531,7 @@ func holdLock(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = f.Close() })
-	if err := tryLock(f); err != nil {
+	if err := filelock.TryLock(f); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -702,7 +692,7 @@ func TestHandoffAcrossTakeover(t *testing.T) {
 	o.lock = func(f *os.File) error {
 		select {
 		case <-gate:
-			return tryLock(f)
+			return filelock.TryLock(f)
 		default:
 			return errHeld
 		}
@@ -754,7 +744,7 @@ func TestHandoffFallbackCreatedLate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tryLock(f); err != nil {
+	if err := filelock.TryLock(f); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)

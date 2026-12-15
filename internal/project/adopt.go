@@ -40,7 +40,7 @@ func (p *Project) AdoptInPlace(rel string, sum [32]byte, point []byte, doc, asid
 		return err
 	}
 	if exists {
-		if _, err := p.checkTextSum(aside, asideSum); err != nil {
+		if _, _, err := p.checkTextSum(aside, asideSum); err != nil {
 			return err
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"maps"
 	"os"
 	"path"
@@ -383,8 +384,8 @@ var ErrBlobMismatch = errors.New("project: content does not match the blob hash"
 
 // WriteBlob writes the visible copy of a blob: the file rel of the project
 // folder, which the current tree must list as the blob with this hash. The
-// copy is streamed from src with [store.WriteAtomicFrom] and checked against
-// hash on the way, so a 100 MB file is never held in memory and a wrong
+// copy is streamed from src through the projection write (spec §14 point 8) and
+// checked against hash on the way, so a 100 MB file is never held in memory and a wrong
 // content never appears in the folder. It is never linked to the blob store, so
 // that an edit made outside Inkwell cannot damage the store.
 //
@@ -396,47 +397,44 @@ var ErrBlobMismatch = errors.New("project: content does not match the blob hash"
 // wrong content, and [ErrLink] or [ErrHardLink] for a path that is not a plain
 // file.
 func (p *Project) WriteBlob(rel string, hash [32]byte, src io.Reader) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	recorded, err := p.owned(rel)
-	if err != nil {
-		return err
-	}
-	if p.m.Tree[rel] != (TreeEntry{Type: NodeBlob, Hash: hash}).ref() {
-		return fmt.Errorf("%w: %q", ErrBlobMoved, rel)
-	}
-	current, onDisk, exists, err := p.hashDisk(rel)
-	switch {
-	case err != nil:
-		return err
-	case exists && onDisk == hash:
-		// The file is that version already: from here on it follows the tree.
-		if current != recorded || p.claimed[rel] {
-			delete(p.claimed, rel)
-			return p.record(rel, current, nil)
+	return p.writeEntry(rel, func() (*projectionWrite, error) {
+		recorded, err := p.owned(rel) // after the settlement, which may have recorded the last write's bytes
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	case exists && (current != recorded || p.claimed[rel]):
-		// Changed outside Inkwell, or brought in by the user and not the version
-		// the tree lists: the user decides, a peer's file never replaces it.
-		return fmt.Errorf("%w: %q", ErrExternalEdit, rel)
-	}
-	if err := p.mkdir(path.Dir(rel)); err != nil {
-		return err
-	}
-	b3, sha := blake3.New(32, nil), sha256.New()
-	check := func() error {
-		var got [32]byte
-		b3.Sum(got[:0])
-		if got != hash {
-			return ErrBlobMismatch
+		if p.m.Tree[rel] != (TreeEntry{Type: NodeBlob, Hash: hash}).ref() {
+			return nil, fmt.Errorf("%w: %q", ErrBlobMoved, rel)
 		}
-		return nil
-	}
-	if err := store.WriteAtomicFrom(p.root, rel, io.TeeReader(src, io.MultiWriter(b3, sha)), 0o600, check); err != nil {
-		return fmt.Errorf("project: write %s: %w", rel, err)
-	}
-	return p.record(rel, hex.EncodeToString(sha.Sum(nil)), nil)
+		var onDisk [32]byte
+		b3Disk := blake3.New(32, nil)
+		current, exists, err := p.hashDisk(rel, b3Disk)
+		b3Disk.Sum(onDisk[:0])
+		switch {
+		case err != nil:
+			return nil, err
+		case exists && onDisk == hash:
+			// The file is that version already: from here on it follows the tree.
+			if current != recorded || p.claimed[rel] {
+				delete(p.claimed, rel)
+				return nil, p.record(rel, current, nil)
+			}
+			return nil, nil
+		case exists && (current != recorded || p.claimed[rel]):
+			// Changed outside Inkwell, or brought in by the user and not the version
+			// the tree lists: the user decides, a peer's file never replaces it.
+			return nil, fmt.Errorf("%w: %q", ErrExternalEdit, rel)
+		}
+		b3 := blake3.New(32, nil)
+		check := func(int64) error {
+			var got [32]byte
+			b3.Sum(got[:0])
+			if got != hash {
+				return ErrBlobMismatch
+			}
+			return nil
+		}
+		return &projectionWrite{src: io.TeeReader(src, b3), want: wantFile{absent: !exists, sum: current}, check: check}, nil
+	})
 }
 
 // ClaimText takes the text file rel into the project, for a document of its own
@@ -495,16 +493,17 @@ func listedValid(rel string) error {
 }
 
 // checkTextSum reads the text file rel and checks that its SHA-256 is sum, else [ErrExternalEdit]
-// (ED-7: it changed since it was read). It returns the text read. The caller holds p.mu.
-func (p *Project) checkTextSum(rel string, sum [32]byte) (Text, error) {
-	t, err := p.readTextLocked(rel)
+// (ED-7: it changed since it was read). It returns the text read and the hex SHA-256 of the bytes
+// it was decoded from, what a projection write may replace. The caller holds p.mu.
+func (p *Project) checkTextSum(rel string, sum [32]byte) (Text, string, error) {
+	t, raw, err := p.readTextRawLocked(rel)
 	if err != nil {
-		return Text{}, err
+		return Text{}, "", err
 	}
 	if sha256.Sum256([]byte(t.Body)) != sum {
-		return Text{}, fmt.Errorf("%w: %q changed since it was read", ErrExternalEdit, rel)
+		return Text{}, "", fmt.Errorf("%w: %q changed since it was read", ErrExternalEdit, rel)
 	}
-	return t, nil
+	return t, hashOf(raw), nil
 }
 
 // claimLocked is [Project.ClaimText] once its arguments are checked. The caller holds p.mu.
@@ -596,10 +595,6 @@ func (p *Project) SetAside(rel, tag string, sum [32]byte) (AsideOutcome, string,
 	if ownsRel {
 		return AsideNotHers, first, nil // Inkwell's file: the tree moves it, under the hash check
 	}
-	ownedKeys := make(map[string]struct{}, len(p.m.Files))
-	for f := range p.m.Files {
-		ownedKeys[CollisionKey(f)] = struct{}{}
-	}
 	if exists, err := p.regular(rel); err != nil {
 		return 0, first, err
 	} else if !exists {
@@ -616,26 +611,70 @@ func (p *Project) SetAside(rel, tag string, sum [32]byte) (AsideOutcome, string,
 	if got := sha256.Sum256([]byte(t.Body)); got != sum {
 		return AsideChanged, first, nil // changed since it was read: it stays where it is
 	}
-	for n := 1; n <= maxAsideNames; n++ {
-		dst := SuffixedName(rel, tag, n)
-		if dst == "" {
-			break
-		}
-		if _, owned := ownedKeys[CollisionKey(dst)]; owned {
-			continue // Inkwell's file is never replaced, nor is its name taken
-		}
-		if ValidatePath(dst) != nil || !listedPath(dst) {
-			continue // not a name the project can hold or list: never used
-		}
-		moved, err := p.moveAsideLocked(rel, dst)
-		switch {
-		case moved:
-			return AsideMoved, dst, err // the file moved, whatever the rule's bookkeeping says
-		case err != nil:
-			return 0, dst, err
-		}
+	dst, moved, err := p.moveToFirstFreeAsideLocked(rel, asideNames(rel, tag))
+	switch {
+	case moved:
+		return AsideMoved, dst, err // the file moved, whatever the rule's bookkeeping says
+	case err != nil:
+		return 0, dst, err
 	}
 	return AsideTaken, first, nil
+}
+
+// asideNames are SuffixedName(rel, tag, n) for n = 1 to [maxAsideNames], drawn lazily.
+func asideNames(rel, tag string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for n := 1; n <= maxAsideNames; n++ {
+			if !yield(SuffixedName(rel, tag, n)) {
+				return
+			}
+		}
+	}
+}
+
+// moveToFirstFreeAsideLocked moves the file src to the first of names that is a valid listed path,
+// that Go does not own (compared by [CollisionKey]: Inkwell's file is never replaced, nor is its
+// name taken) and that is free, opted out ([Project.moveAsideLocked]); an empty name is skipped, and
+// so is a name whose folder is missing (deleted by her: taken, like a used name). It returns the
+// name it stopped at and whether the file moved there; moved may come with an error of the rule's
+// bookkeeping. The caller holds p.mu.
+func (p *Project) moveToFirstFreeAsideLocked(src string, names iter.Seq[string]) (dst string, moved bool, err error) {
+	gone := map[string]bool{} // folders found missing
+	for dst := range names {
+		if dst == "" || gone[path.Dir(dst)] || ValidatePath(dst) != nil || !listedPath(dst) || p.ownsCollisionKey(dst) {
+			continue
+		}
+		moved, err := p.moveAsideLocked(src, dst)
+		if errors.Is(err, fs.ErrNotExist) && !p.isFolder(path.Dir(dst)) {
+			// moveAsideLocked gave the rule back; at worst a rule on a name that cannot exist stays.
+			gone[path.Dir(dst)] = true
+			continue
+		}
+		if moved || err != nil {
+			return dst, moved, err
+		}
+	}
+	return "", false, nil
+}
+
+// isFolder reports whether dir is a folder of the project, reached through no link.
+func (p *Project) isFolder(dir string) bool {
+	if dir == "." {
+		return true
+	}
+	info, err := p.lstatPath(dir)
+	return err == nil && info.IsDir()
+}
+
+// ownsCollisionKey reports whether Go owns a path [CollisionKey] makes the same as rel.
+func (p *Project) ownsCollisionKey(rel string) bool {
+	k := CollisionKey(rel)
+	for f := range p.m.Files {
+		if CollisionKey(f) == k {
+			return true
+		}
+	}
+	return false
 }
 
 // moveAsideLocked moves the file rel to dst, opted out (FD-7). The rule is stored before the move,
@@ -713,28 +752,29 @@ func (p *Project) OpenFile(rel string) (*os.File, fs.FileInfo, error) {
 // is absent. The path must be a regular file with one name, through no
 // symbolic link. The caller holds p.mu.
 func (p *Project) diskHash(rel string) (hash string, exists bool, err error) {
-	hash, _, exists, err = p.hashDisk(rel)
-	return hash, exists, err
+	return p.hashDisk(rel, nil)
 }
 
-// hashDisk is [Project.diskHash] that also returns the BLAKE3 hash of the file,
-// the name of a blob, from the same pass.
-func (p *Project) hashDisk(rel string) (sum string, b3 [32]byte, exists bool, err error) {
-	if exists, err = p.regular(rel); err != nil || !exists {
-		return "", b3, false, err
+// hashDisk is [Project.diskHash] that also streams the file into also, if not nil
+// (a blob's BLAKE3), in the same pass.
+func (p *Project) hashDisk(rel string, also io.Writer) (sum string, exists bool, err error) {
+	info, err := p.regularInfo(rel)
+	if info == nil || err != nil {
+		return "", false, err
 	}
-	f, err := openFile(p.root, rel)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", b3, false, nil
+	sha := sha256.New()
+	w := io.Writer(sha)
+	if also != nil {
+		w = io.MultiWriter(sha, also)
 	}
-	if err != nil {
-		return "", b3, false, fmt.Errorf("project: read %s: %w", rel, err)
+	same, err := hashRegular(p.root, rel, info, w)
+	switch {
+	case !same && errors.Is(err, fs.ErrNotExist):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("project: read %s: %w", rel, err)
+	case !same: // swapped since the check
+		return "", false, fmt.Errorf("%w: %q", ErrNotRegular, rel)
 	}
-	defer func() { _ = f.Close() }() // read-only handle
-	sha, hasher := sha256.New(), blake3.New(32, nil)
-	if _, err := io.Copy(io.MultiWriter(sha, hasher), f); err != nil {
-		return "", b3, false, fmt.Errorf("project: read %s: %w", rel, err)
-	}
-	hasher.Sum(b3[:0])
-	return hex.EncodeToString(sha.Sum(nil)), b3, true, nil
+	return hex.EncodeToString(sha.Sum(nil)), true, nil
 }

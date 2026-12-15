@@ -22,15 +22,18 @@ func storeChunk(t *testing.T, p *Project, url string) {
 	}
 }
 
-// recorded reopens the project folder of p in base and returns the root its project.json holds.
-func recorded(t *testing.T, base *os.Root, p *Project) string {
+// recorded closes p and opens its folder in base again, as the next launch would (p holds the
+// folder's lease, so a second Open beside it is refused), and returns the reopened project and the
+// root its project.json holds.
+func recorded(t *testing.T, base *os.Root, p *Project) (*Project, string) {
 	t.Helper()
+	_ = p.Close()
 	q, err := Open(base, p.Dir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = q.Close() }()
-	return q.Meta().RootURL
+	t.Cleanup(func() { _ = q.Close() })
+	return q, q.Meta().RootURL
 }
 
 func TestRT1B1SetRootURLNeverReplaces(t *testing.T) {
@@ -54,7 +57,8 @@ func TestRT1B1SetRootURLNeverReplaces(t *testing.T) {
 		if err := p.SetRootURL(rootB); !errors.Is(err, ErrRootRecorded) {
 			t.Errorf("B-1 another root (stored %v): SetRootURL = %v, want ErrRootRecorded", stored, err)
 		}
-		if got := recorded(t, base, p); got != rootA {
+		var got string
+		if p, got = recorded(t, base, p); got != rootA {
 			t.Errorf("B-1 project.json root = %q after a refused SetRootURL, want %q", got, rootA)
 		}
 	}
@@ -75,7 +79,7 @@ func TestRT1B2ReplaceMissingRootOnlyWhenAbsent(t *testing.T) {
 	if err := p.ReplaceMissingRoot("automerge:other", rootB); !errors.Is(err, ErrRootNotMissing) {
 		t.Errorf("B-2 another old root: ReplaceMissingRoot = %v, want ErrRootNotMissing", err)
 	}
-	if got := recorded(t, base, p); got != rootA {
+	if _, got := recorded(t, base, p); got != rootA {
 		t.Fatalf("B-2 project.json root = %q after refusals, want %q", got, rootA)
 	}
 
@@ -87,7 +91,7 @@ func TestRT1B2ReplaceMissingRootOnlyWhenAbsent(t *testing.T) {
 	if err := q.ReplaceMissingRoot(rootA, rootB); err != nil {
 		t.Fatalf("B-2 absent root: ReplaceMissingRoot = %v", err)
 	}
-	if got := recorded(t, base, q); got != rootB {
+	if _, got := recorded(t, base, q); got != rootB {
 		t.Errorf("B-2 project.json root = %q after the replacement, want %q", got, rootB)
 	}
 
@@ -165,7 +169,7 @@ func TestRT1B3QuarantinedRootIsNeverAbsent(t *testing.T) {
 	if err := p.ReplaceMissingRoot(rootA, rootB); !errors.Is(err, ErrRootNotMissing) {
 		t.Errorf("B-3 ReplaceMissingRoot over a quarantined root = %v, want ErrRootNotMissing", err)
 	}
-	if got := recorded(t, base, p); got != rootA {
+	if _, got := recorded(t, base, p); got != rootA {
 		t.Errorf("B-3 project.json root = %q, want %q", got, rootA)
 	}
 }

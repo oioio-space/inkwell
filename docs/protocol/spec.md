@@ -4334,21 +4334,55 @@ courtoisie : le récepteur **NE DOIT PAS** en dépendre.
    redémarrages et sans limite de durée, retirée seulement quand la modification est obtenue ou
    n'est plus voulue, ou, au plafond global de 1 Gio, si elle est inactive (§8.1) ; ces règles priment le point 6. Une reprise après plus de 24 h est
    testée (porte P-BORNES).
-8. **Écriture d'une projection dans le dossier du projet** (fichier texte, ED-7, ou copie visible d'un blob,
-   BN-10 ; **FM1b-2**, une seule primitive pour les deux). L'éditeur de la personne est un autre processus : `p.mu` ne
+8. **Écriture d'une projection dans le dossier du projet** (fichier texte, ED-7, ou copie visible d'un blob, BN-10 ;
+   **FM1b-2**, une seule primitive pour les deux). L'éditeur de la personne est un autre processus : `p.mu` ne
    l'arrête pas, et aucun système de fichiers ne compare un contenu au moment d'un renommage. Le remplacement du
-   point 1 se fait donc en trois temps :
-   1. contrôle de l'empreinte du fichier au chemin, puis copie des octets dans un fichier temporaire du même dossier,
-      `fsync` ;
+   point 1 se fait donc en quatre temps, et une panne à n'importe quel instant se solde à la réouverture :
+   1. contrôle de l'empreinte du fichier au chemin, puis copie des octets dans un fichier temporaire du dossier de
+      travail d'Inkwell (`.inkwell/swap/`, sur le système de fichiers du projet, jamais dans un dossier de la
+      personne), `fsync` ; si le chemin existe, une **marque
+      d'échange** (les noms du dossier de travail, l'empreinte des nouveaux octets, leur point de synchronisation)
+      est consignée dans l'enregistrement du chemin, `fsync` compris, avant toute publication ;
    2. **nouveau contrôle** de l'empreinte au chemin, juste avant la publication : si le fichier n'est plus celui
-      qu'Inkwell a écrit (ou absent), rien n'est publié, le temporaire est retiré, et l'écriture suit la règle de son
-      type (fusion d'ED-7 pour un texte, fichier tenu de BN-10 pour un blob) ;
+      qu'Inkwell a écrit (ou absent), rien n'est publié, le temporaire est retiré, la marque effacée, et l'écriture
+      suit la règle de son type (fusion d'ED-7 pour un texte, fichier tenu de BN-10 pour un blob) ;
    3. publication par un **échange qui garde le fichier remplacé** : `renameat2(RENAME_EXCHANGE)` (Linux),
-      `renamex_np(RENAME_SWAP)` (macOS), `ReplaceFileW` avec un nom de sauvegarde (Windows), ailleurs un renommage de
-      l'ancien fichier sous un nom temporaire puis du nouveau ; `fsync` du dossier. Le fichier remplacé est comparé
-      à l'empreinte consignée : égal, il est supprimé ; différent (modification arrivée entre 2 et 3, ou écrite dans
-      l'ancien fichier encore ouvert), ce n'est pas le fichier d'Inkwell : il est gardé sous un nom suffixé local,
-      exclu (FD-7), et le bandeau d'ED-14 le dit.
+      `renameatx_np(RENAME_SWAP)` (macOS), `ReplaceFileW` avec un nom de sauvegarde, jamais vide (Windows).
+      Ailleurs, ou quand le système de fichiers ne sait pas échanger (`EINVAL`, `ENOTSUP` : NFS, exFAT, SMB, un FUSE
+      sans `rename2`), un renommage **sans remplacement** de l'ancien fichier vers le dossier de travail, puis du
+      nouveau au chemin ; si le second échoue, quelle qu'en soit la raison, l'ancien fichier est remis au chemin
+      sans remplacement, ou, si un fichier y est apparu, jugé comme au temps 4. Un renommage sans remplacement est
+      natif (`RENAME_NOREPLACE`, `RENAME_EXCL`, `MoveFileEx` sans `MOVEFILE_REPLACE_EXISTING`) ou un lien suivi d'un
+      retrait ; sans l'un ni l'autre, rien n'est publié et l'écriture échoue, le fichier en place. `ReplaceFileW`
+      n'est pas atomique : chacun de ses échecs documentés laisse l'ancien fichier sous son nom ou sous le nom de
+      sauvegarde, qu'Inkwell remet au chemin sans remplacement ou juge comme au temps 4. Un fichier supprimé depuis
+      le nouveau contrôle est publié sans remplacement. `fsync` du dossier du chemin et du dossier de travail ;
+   4. **jugement** du fichier remplacé, lu sans suivre de lien : un fichier ordinaire à un seul nom dont l'empreinte
+      est celle consignée est supprimé ; tout autre chose (contenu différent, modification arrivée entre 2 et 3 ou
+      écrite dans l'ancien fichier encore ouvert, lien symbolique, tube, fichier à plusieurs noms) n'est pas le
+      fichier d'Inkwell : il est gardé sous un nom suffixé local, exclu (FD-7), et le bandeau « déplacé » le dit
+      (§4.10.1). Si aucun nom suffixé n'est libre ou ne tient, il est gardé dans le même dossier sous `inkwell-kept-`
+      suivi de huit caractères aléatoires, et de l'extension quand elle tient. Il ne reste jamais dans le dossier de
+      travail : la marque n'est effacée qu'une fois le fichier sous un nom visible. Aucun fichier n'est supprimé
+      avant d'avoir été comparé. Un nom `inkwell-kept-` qui passerait dans ce dossier la longueur maximale d'un
+      chemin est pris dans le dossier parent le plus proche où il tient (la racine du projet au pis) : un nom gardé
+      est toujours un chemin valide et listé. L'enregistrement prend alors la nouvelle empreinte, et la marque est
+      effacée.
+
+   **Reprise après une panne.** À l'ouverture du projet, et avant toute écriture d'un chemin marqué, chaque marque
+   d'échange est soldée : des octets au chemin égaux à l'empreinte de la marque sont consignés comme ceux d'Inkwell,
+   et aucun autre ; dans le dossier de travail, les nouveaux octets sont supprimés, et tout autre fichier est remis
+   au chemin sans remplacement si le chemin est vide, sinon supprimé s'il est l'ancien fichier d'Inkwell, et gardé
+   sous un nom visible et signalé dans tout autre cas ; la marque est effacée en dernier. Un chemin que la personne a
+   vidé après l'échange reçoit donc l'ancien fichier : sa suppression est défaite, aucun octet n'est perdu. Un
+   temporaire qu'aucune marque ne nomme ne porte que des octets d'Inkwell et est supprimé.
+
+   **Un seul processus par projet.** Les enregistrements, leurs marques et le dossier de travail n'ont qu'un
+   écrivain : à l'ouverture, avant de rien lire ni écrire, Inkwell prend un verrou noyau exclusif sur
+   `.inkwell/lease` (`flock`, `LockFileEx`) et vérifie que le fichier verrouillé est celui du chemin ; le verrou est
+   gardé jusqu'à la fermeture, une panne le libère. Un second processus (un autre profil) est refusé sans rien lire
+   ni écrire, et un système de fichiers qui refuse les verrous refuse l'ouverture. Si `.inkwell/lease` est remplacé
+   pendant que le projet est ouvert, Inkwell n'y écrit plus rien.
 
    Aucun octet de la personne n'est ainsi détruit par une projection.
 

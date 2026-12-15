@@ -82,6 +82,9 @@ export class FakeDisk implements FileDisk {
   /** Called once PutBlob stored and claimed the file, before Go answers: throw to stop there (a crash). */
   afterPut: ((path: string) => void) | undefined;
   #listed = new Set<() => void>();
+  #displaced = new Set<(path: string, kept: string) => void>();
+  /** The paths whose Displaced notice the webview acknowledged, in order (§14.8). */
+  readonly ackedDisplaced: string[] = [];
 
   async readText(path: string): Promise<string | undefined> {
     return this.files.get(path);
@@ -308,6 +311,18 @@ export class FakeDisk implements FileDisk {
   /** Go's `Listed` push: the listing changed, a pass is due (FD-12). */
   emitListed(): void {
     for (const cb of this.#listed) cb();
+  }
+  onDisplaced(cb: (path: string, kept: string) => void): () => void {
+    this.#displaced.add(cb);
+    return () => this.#displaced.delete(cb);
+  }
+  /** Go's `Displaced` push (§14.8): her file at `path` was kept as `kept`. */
+  emitDisplaced(path: string, kept: string): void {
+    for (const cb of this.#displaced) cb(path, kept);
+  }
+  async ackDisplaced(path: string): Promise<void> {
+    this.log.push(["ackDisplaced", path]);
+    this.ackedDisplaced.push(path);
   }
   async writeProjection(name: string, text: string, point?: string): Promise<void> {
     const own = this.records.get(name);

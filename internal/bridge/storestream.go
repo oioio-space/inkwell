@@ -146,13 +146,17 @@ const (
 	// check. Data is decoded by [DecodeAdoptInPlace]. Refused as a claim is ([StatusRefused]);
 	// [StatusEditedOutside] when her file or the copy changed since it was read.
 	OpAdoptInPlace
+	// OpAckDisplaced acknowledges the [StatusDisplaced] notice of the file Key: the webview's « moved »
+	// banner ended (the kept file left the listing), so Go stops sending it to a new connection. It
+	// takes no data (spec §14 point 8).
+	OpAckDisplaced
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
 func isPathOp(op StoreOp) bool {
 	switch op {
 	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace:
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced:
 		return true
 	}
 	return false
@@ -197,10 +201,15 @@ const (
 	// StatusRefused means a request was refused for a reason the webview acts on; the payload is
 	// one byte, a [RefusedReason].
 	StatusRefused
+	// StatusDisplaced is pushed with id 0: a projection write or a settlement displaced a file of
+	// hers and kept it at a visible name (spec §14 point 8). The payload is the path written, a 0
+	// byte, then the name her file is now at. It is kept, and sent again to every new connection,
+	// until the webview acknowledges it ([OpAckDisplaced]).
+	StatusDisplaced
 )
 
 // maxStatus is the last status a frame may carry.
-const maxStatus = StatusRefused
+const maxStatus = StatusDisplaced
 
 // RefusedReason says why a request got [StatusRefused]. The values cross the bridge: they are
 // stable.
@@ -262,7 +271,7 @@ func (r StoreRequest) validate() error {
 			err = fmt.Errorf("%d components, want 0", len(r.Key))
 		}
 	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace:
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced:
 		err = validPathKey(r.Key)
 	default:
 		err = fmt.Errorf("op %d", r.Op)
@@ -490,6 +499,7 @@ type StoreServer struct {
 	mu         sync.Mutex
 	cur        *storeSession
 	pending    map[string]struct{} // external edits the webview has not acknowledged
+	displaced  map[string]string   // displaced files the webview has not acknowledged: path -> kept name
 	drain      *Drain
 }
 
@@ -517,7 +527,7 @@ const supersedeWait = time.Second
 // NewStoreServer returns a server over the three storage consumers.
 // Document bytes are never logged.
 func NewStoreServer(kv KV, projection Projection, tree Tree, log *slog.Logger) *StoreServer {
-	return &StoreServer{kv: kv, projection: projection, tree: tree, log: log, pending: map[string]struct{}{}}
+	return &StoreServer{kv: kv, projection: projection, tree: tree, log: log, pending: map[string]struct{}{}, displaced: map[string]string{}}
 }
 
 // UseDrain makes d end this server's streams before a project change (see [Drain]). It is called
@@ -536,6 +546,33 @@ func (s *StoreServer) NotifyExternal(rel string) {
 	if cur != nil {
 		s.send(cur, StoreResponse{Status: StatusExternal, Payload: []byte(rel)})
 	}
+}
+
+// NotifyDisplaced tells the webview that a projection write or a settlement displaced a file of
+// hers from rel and kept it at kept (spec §14 point 8), which its « moved » banner says. The notice
+// is kept, and sent again to every new connection, until the webview acknowledges it
+// ([OpAckDisplaced]). It is safe to call from any goroutine and matches
+// [project.WatchOptions.OnDisplaced].
+func (s *StoreServer) NotifyDisplaced(rel, kept string) {
+	s.mu.Lock()
+	s.displaced[rel] = kept
+	cur := s.cur
+	s.mu.Unlock()
+	if cur != nil {
+		s.send(cur, displacedNotice(rel, kept))
+	}
+}
+
+// displacedNotice is the push of a displaced file: rel, a 0 byte, kept.
+func displacedNotice(rel, kept string) StoreResponse {
+	return StoreResponse{Status: StatusDisplaced, Payload: []byte(rel + "\x00" + kept)}
+}
+
+// WatchOptions are the options the project's watcher needs to reach the webview through this
+// server: the listing notices and the displaced files, with log. The one road of a kept name to
+// the webview, for a text and for a blob alike.
+func (s *StoreServer) WatchOptions(log *slog.Logger) project.WatchOptions {
+	return project.WatchOptions{OnListed: s.NotifyListed, OnDisplaced: s.NotifyDisplaced, Log: log}
 }
 
 // NotifyListed tells the webview that the project folder's listing changed and a full listing
@@ -643,9 +680,16 @@ func (s *StoreServer) Serve(c Conn) {
 	for rel := range s.pending {
 		notices = append(notices, rel)
 	}
+	displaced := make([]StoreResponse, 0, len(s.displaced))
+	for rel, kept := range s.displaced {
+		displaced = append(displaced, displacedNotice(rel, kept))
+	}
 	s.mu.Unlock()
 	for _, rel := range notices {
 		s.sendLocked(cur, StoreResponse{Status: StatusExternal, Payload: []byte(rel)})
+	}
+	for _, r := range displaced {
+		s.sendLocked(cur, r)
 	}
 	cur.unlock()
 
@@ -680,6 +724,10 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 		payload, err = s.handleKV(req)
 	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace:
 		payload, err = s.handleTree(req)
+	case OpAckDisplaced:
+		s.mu.Lock()
+		delete(s.displaced, strings.Join(req.Key, "/"))
+		s.mu.Unlock()
 	default:
 		payload, err = s.handleProjection(req)
 	}
@@ -1163,6 +1211,11 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 	switch {
 	case err == nil:
 		return StoreResponse{ID: req.ID, Status: StatusOK, Payload: payload}
+	case errors.Is(err, project.ErrNoSafeReplace), errors.Is(err, project.ErrLeaseLost):
+		// Never an outside edit: the webview would read, merge and write again, forever (FM1b-2b gives
+		// ErrNoSafeReplace its own code and banner, OI3 ErrLeaseLost its message).
+		s.log.Error("store stream: the project folder refused a projection write", "op", req.Op, "key", req.Key, "err", err)
+		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeInternal)}
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, fs.ErrNotExist):
 		return StoreResponse{ID: req.ID, Status: StatusNotFound}
 	case errors.Is(err, store.ErrCorrupt):

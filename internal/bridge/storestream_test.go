@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/oioio-space/inkwell/internal/bridge"
 	"github.com/oioio-space/inkwell/internal/project"
@@ -63,6 +64,7 @@ var storeOps = map[string]bridge.StoreOp{
 	"SetAside": bridge.OpSetAside, "LoadKeys": bridge.OpLoadKeys,
 	"SetOptOut": bridge.OpSetOptOut, "MarkNodeWritten": bridge.OpMarkNodeWritten, "SettleClaim": bridge.OpSettleClaim,
 	"WriteBack": bridge.OpWriteBack, "PendingClaims": bridge.OpPendingClaims, "AdoptInPlace": bridge.OpAdoptInPlace,
+	"AckDisplaced": bridge.OpAckDisplaced,
 }
 
 var eols = map[string]project.EOL{"LF": project.LF, "CRLF": project.CRLF, "CR": project.CR}
@@ -73,6 +75,7 @@ var storeStatuses = map[string]bridge.StoreStatus{
 	"Binary": bridge.StatusBinary, "InvalidText": bridge.StatusInvalidText,
 	"EditedOutside": bridge.StatusEditedOutside, "TooLarge": bridge.StatusTooLarge,
 	"Superseded": bridge.StatusSuperseded, "Listed": bridge.StatusListed, "Refused": bridge.StatusRefused,
+	"Displaced": bridge.StatusDisplaced,
 }
 
 func unhex(t *testing.T, s string) []byte {
@@ -178,7 +181,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "short header", wire: []byte{0, 0, 0, 1, 1}},
 		{name: "id zero", wire: []byte{0, 0, 0, 0, 1, 1, 1, 'a'}},
 		{name: "unknown op 0", wire: []byte{0, 0, 0, 5, 0, 1, 1, 'a'}, id: 5},
-		{name: "unknown op 26", wire: []byte{0, 0, 0, 5, 26, 1, 1, 'a'}, id: 5},
+		{name: "unknown op 27", wire: []byte{0, 0, 0, 5, 27, 1, 1, 'a'}, id: 5},
 		{name: "list files with a key", wire: []byte{0, 0, 0, 5, 9, 1, 1, 'a'}, id: 5},
 		{name: "data on list files", wire: []byte{0, 0, 0, 5, 9, 0, 1}, id: 5},
 		{name: "file info without name", wire: []byte{0, 0, 0, 5, 10, 0}, id: 5},
@@ -334,8 +337,13 @@ func newFakeStorage(t *testing.T) (*fakeStorage, *os.Root) {
 func (s *fakeStorage) WriteProjection(rel string, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if rel == "locked.typ" {
+	switch rel {
+	case "locked.typ":
 		return fmt.Errorf("project: %s: %w", rel, project.ErrExternalEdit)
+	case "nosafe.typ":
+		return fmt.Errorf("project: publish %s: %w", rel, project.ErrNoSafeReplace)
+	case "leaselost.typ":
+		return project.ErrLeaseLost
 	}
 	s.files[rel] = bytes.Clone(data)
 	return nil
@@ -466,13 +474,24 @@ func (c *storeClient) send(op bridge.StoreOp, key []string, data string) uint32 
 	return c.next
 }
 
+// recvWait bounds the wait for a response or a pushed notice: one that never comes fails the test
+// instead of hanging it until the package's timeout.
+const recvWait = 10 * time.Second
+
+// recv returns the next message the server sent: a response or a push.
 func (c *storeClient) recv() bridge.StoreResponse {
 	c.t.Helper()
-	resp, err := bridge.DecodeStoreResponse(<-c.conn.sent)
-	if err != nil {
-		c.t.Fatal(err)
+	select {
+	case b := <-c.conn.sent:
+		resp, err := bridge.DecodeStoreResponse(b)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		return resp
+	case <-time.After(recvWait):
+		c.t.Fatalf("nothing sent within %v", recvWait)
+		return bridge.StoreResponse{}
 	}
-	return resp
 }
 
 // call sends a request and returns its response.

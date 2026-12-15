@@ -1,0 +1,23 @@
+# FM1b-2a code mutants (gates/FM1b-2a.toml, criterion code-mutants): one per guard of §14 point 8 on the webview side.
+# Each replaces `anchor` (found once in `file`) with `replacement`; the tests named by the gate must then fail.
+
+# the adapter ignores StatusDisplaced: no notice reaches the page
+[[mutant]]
+id = "nodisplaced"
+file = "frontend/src/store/GoStorageAdapter.ts"
+anchor = "this.#onDisplaced(r.payload);"
+replacement = "void r.payload;"
+
+# the page ignores the notice: no « moved » banner
+[[mutant]]
+id = "nomoved"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "this.#moved.set(path, kept);"
+replacement = "void kept;"
+
+# the kept file gone, no acknowledgement: Go sends the notice again forever
+[[mutant]]
+id = "noack"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "this.#o.disk.ackDisplaced(path).catch("
+replacement = "Promise.resolve(path).catch("

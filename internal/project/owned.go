@@ -52,6 +52,47 @@ type ownedRec struct {
 	// described it (see [Project.WriteProjectionAt]). It lives in the record
 	// of the hash it goes with, so a crash cannot separate them.
 	Point json.RawMessage `json:"point,omitzero"`
+	// Swap is the write-ahead mark of a projection write in flight (spec §14 point 8): saved, and
+	// synced, before the publication, cleared with the record of the new bytes. A record that
+	// carries one is settled at open and before the next write of its path ([Project.settleSwapLocked]).
+	Swap *swapMark `json:"swap,omitzero"`
+	// Unowned marks a record that only holds the swap mark of a path Go does not own (a write back
+	// of a file of hers, [Project.WriteBack]); it holds nothing else.
+	Unowned bool `json:"unowned,omitempty"`
+}
+
+// swapMark names what a projection write has in flight: the two names it uses in .inkwell/swap/
+// (the temporary holding the new bytes, and the name the displaced file takes in the fallback or
+// on Windows), the hex SHA-256 of the new bytes, and their sync point.
+type swapMark struct {
+	Temp  string          `json:"temp"`
+	Aside string          `json:"aside"`
+	Next  string          `json:"next"`
+	Point json.RawMessage `json:"point,omitzero"`
+}
+
+// swapNameLen is the length of a swap name: [rand.Text]'s 26 base32 characters.
+const swapNameLen = 26
+
+// validSwapName reports whether s is a name [rand.Text] gives: 26 characters of the base32
+// alphabet (A to Z, 2 to 7), so that it never names a path.
+func validSwapName(s string) bool {
+	if len(s) != swapNameLen {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < 'A' || c > 'Z') && (c < '2' || c > '7') {
+			return false
+		}
+	}
+	return true
+}
+
+// valid reports whether m holds what Go writes: two distinct swap names, the hash of the new
+// bytes, and a valid sync point if any.
+func (m *swapMark) valid() bool {
+	return validSwapName(m.Temp) && validSwapName(m.Aside) && m.Temp != m.Aside && validHash(m.Next) &&
+		(len(m.Point) == 0 || checkSyncPoint(m.Point) == nil)
 }
 
 // MaxClaimedDoc is the longest identity of a claimed document, in bytes.
@@ -63,7 +104,9 @@ var errOwnedRecord = errors.New("project: invalid owned record")
 // decodeOwnedRec parses one record and refuses what Go never writes: a path [ValidatePath] refuses,
 // a hash that is not hex SHA-256, a mark without a claim, a claimed document holding `|` that is not the identity of
 // a blob claim (`<node id>|<content>`, BN-3), a retired record that holds more than its
-// path and hash, an oversized identity. A sync point that is not valid is dropped, the record kept. Every record it accepts encodes back to the
+// path, hash and swap mark, a swap mark Go never writes (names that are not two distinct swap
+// names, a bad hash, a bad sync point), an unowned record that holds more than its path and mark,
+// an oversized identity. A sync point that is not valid is dropped, the record kept. Every record it accepts encodes back to the
 // bytes [encodeOwnedRec] gives.
 func decodeOwnedRec(data []byte) (ownedRec, error) {
 	var r ownedRec
@@ -78,8 +121,12 @@ func decodeOwnedRec(data []byte) (ownedRec, error) {
 	case len(r.ClaimedDoc) > MaxClaimedDoc || !utf8.ValidString(r.ClaimedDoc) || (r.NodeWritten && r.ClaimedDoc == "") ||
 		(strings.Contains(r.ClaimedDoc, blobIDSep) && !validBlobIdentity(r.ClaimedDoc)):
 		return ownedRec{}, fmt.Errorf("%w: claim", errOwnedRecord)
-	case r.Retired && (r.Hash == "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0):
+	case r.Retired && (r.Hash == "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0 || r.Unowned):
 		return ownedRec{}, fmt.Errorf("%w: retired", errOwnedRecord)
+	case r.Swap != nil && !r.Swap.valid():
+		return ownedRec{}, fmt.Errorf("%w: swap mark", errOwnedRecord)
+	case r.Unowned && (r.Swap == nil || r.Hash != "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0):
+		return ownedRec{}, fmt.Errorf("%w: unowned", errOwnedRecord)
 	}
 	if len(r.Point) > 0 && checkSyncPoint(r.Point) != nil {
 		r.Point = nil // the record stays, without a point that cannot be trusted
@@ -148,15 +195,24 @@ func (p *Project) openOwned() error {
 }
 
 // loadOwned reads every record into memory. A record that cannot be read is
-// left out: its file is then not owned, which is the safe side.
+// left out: its file is then not owned, which is the safe side; recordsSkipped
+// says so, since its swap mark is lost with it.
 func (p *Project) loadOwned() error {
 	entries, err := p.records.LoadRange([]string{ownedPrefix})
 	if err != nil && !errors.Is(err, store.ErrCorrupt) {
 		return fmt.Errorf("project: read the owned files: %w", err)
 	}
+	p.recordsSkipped = err != nil
 	for _, e := range entries {
 		r, err := decodeOwnedRec(e.Data)
 		if err != nil {
+			p.recordsSkipped = true
+			continue
+		}
+		if r.Swap != nil {
+			p.swaps[r.Path] = *r.Swap // settled once every record is loaded
+		}
+		if r.Unowned {
 			continue
 		}
 		if r.Retired {
@@ -188,12 +244,21 @@ func (p *Project) saveOwned(rel string) error {
 	if c, ok := p.claims[rel]; ok {
 		rec.ClaimedDoc, rec.NodeWritten = c.doc, c.written
 	}
+	rec.Swap = p.swapOf(rel)
 	return p.saveRec(rec)
 }
 
 // saveRetired writes the record of a retired path. The caller holds p.mu.
 func (p *Project) saveRetired(rel string) error {
-	return p.saveRec(ownedRec{Path: rel, Hash: p.retired[rel], Retired: true})
+	return p.saveRec(ownedRec{Path: rel, Hash: p.retired[rel], Retired: true, Swap: p.swapOf(rel)})
+}
+
+// swapOf is the swap mark of rel for its record, nil without one.
+func (p *Project) swapOf(rel string) *swapMark {
+	if m, ok := p.swaps[rel]; ok {
+		return &m
+	}
+	return nil
 }
 
 func (p *Project) saveRec(rec ownedRec) error {

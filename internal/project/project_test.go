@@ -12,7 +12,12 @@ import (
 	"go.uber.org/goleak"
 )
 
-func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
+func TestMain(m *testing.M) {
+	if mode := os.Getenv(childModeEnv); mode != "" {
+		os.Exit(runChild(mode)) // a re-executed test binary (fm1b2a_child_test.go)
+	}
+	goleak.VerifyTestMain(m)
+}
 
 // newBase returns a root standing for <Documents>/Inkwell.
 func newBase(t testing.TB) *os.Root {
@@ -180,6 +185,9 @@ func TestReplaceMissingRootPersists(t *testing.T) {
 	base := newBase(t)
 	p := create(t, base, "p")
 	if err := p.ReplaceMissingRoot("automerge:abc", "automerge:other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Close(); err != nil { // the lease: one open project per folder
 		t.Fatal(err)
 	}
 	q, err := Open(base, "p")

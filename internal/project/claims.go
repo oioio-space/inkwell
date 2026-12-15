@@ -1,15 +1,13 @@
 package project
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/oioio-space/inkwell/internal/store"
 )
 
 // The claim of a path is a sequence the webview runs and Go keeps the state of (FD-4, ED-3):
@@ -211,33 +209,25 @@ func (p *Project) WriteBack(rel string, readSum [32]byte, text []byte) error {
 	if !utf8.Valid(text) {
 		return fmt.Errorf("project: %s: %w", rel, ErrInvalidUTF8)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	exists, err := p.regular(rel)
-	if err != nil {
-		return err
-	}
-	format := Text{Encoding: EncodingUTF8, EOL: SystemEOL()}
-	switch {
-	case !exists && readSum != [32]byte{}:
-		return fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
-	case exists:
-		t, err := p.checkTextSum(rel, readSum)
+	return p.writeEntry(rel, func() (*projectionWrite, error) {
+		exists, err := p.regular(rel)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		format = t
-	}
-	format.Body = string(text)
-	out := Encode(format)
-	if err := p.mkdir(path.Dir(rel)); err != nil {
-		return err
-	}
-	if err := store.WriteAtomic(p.root, rel, out, 0o600); err != nil {
-		return fmt.Errorf("project: write %s: %w", rel, err)
-	}
-	if _, owned := p.m.Files[rel]; owned {
-		return p.record(rel, hashOf(out), nil)
-	}
-	return nil
+		format := Text{Encoding: EncodingUTF8, EOL: SystemEOL()}
+		want := wantFile{absent: true}
+		switch {
+		case !exists && readSum != [32]byte{}:
+			return nil, fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
+		case exists:
+			t, sum, err := p.checkTextSum(rel, readSum)
+			if err != nil {
+				return nil, err
+			}
+			format, want = t, wantFile{sum: sum}
+		}
+		format.Body = string(text)
+		// The record of a file Go owns takes the new bytes in the same operation (point nil).
+		return &projectionWrite{src: bytes.NewReader(Encode(format)), want: want}, nil
+	})
 }

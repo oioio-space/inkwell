@@ -30,7 +30,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,6 +37,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/oioio-space/inkwell/internal/filelock"
 	"github.com/oioio-space/inkwell/internal/store"
 )
 
@@ -157,6 +157,27 @@ type Project struct {
 	listingChanged chan struct{}
 	// watchHooks observes [Project.Watch] in tests; nil in production.
 	watchHooks *watchHooks
+	// lease is .inkwell/lease, locked for the project's life (see takeLease); leaseLost is set once
+	// it is no longer the file at its path.
+	lease     *os.File
+	leaseLost bool
+	// swap is .inkwell/swap, the projection writes' own folder; swaps holds the swap marks, by
+	// path (spec §14 point 8).
+	swap  *os.Root
+	swaps map[string]swapMark
+	// recordsSkipped is set when a record could not be read at open: a mark may be lost with it,
+	// so no swap file is removed unnamed ([Project.settleAllLocked]).
+	recordsSkipped bool
+	// hooks are the test points of the projection write and of the lease; nil in production.
+	hooks *projHooks
+	// sys are the system calls of the projection write and of the lease, native unless a test
+	// stands in for one.
+	sys sysCalls
+	// dispMu guards displaced, the reports of kept files not delivered yet, and onDisplaced, their
+	// sink ([WatchOptions.OnDisplaced]).
+	dispMu      sync.Mutex
+	displaced   []displaced
+	onDisplaced func(rel, kept string)
 }
 
 // Create makes a new project folder named after title (made unique and safe
@@ -172,16 +193,17 @@ func Create(base *os.Root, title, rootURL string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	return createIn(base, dir, title, rootURL)
+	return createIn(base, dir, title, rootURL, nil)
 }
 
-// createIn makes the project titled title in the new, empty folder dir of base.
-func createIn(base *os.Root, dir, title, rootURL string) (*Project, error) {
+// createIn makes the project titled title in the new, empty folder dir of base; setup, if not nil,
+// sets a test's hooks and system calls before anything is opened (nil in production).
+func createIn(base *os.Root, dir, title, rootURL string, setup func(*Project)) (*Project, error) {
 	root, err := base.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("project: open %s: %w", dir, err)
 	}
-	p := newProject(dir, root)
+	p := newProject(dir, root, setup)
 	p.m = manifest{
 		ID: rand.Text(), Title: title, RootURL: rootURL,
 		Files: map[string]string{MainFile: ""},
@@ -194,24 +216,41 @@ func createIn(base *os.Root, dir, title, rootURL string) (*Project, error) {
 	return p, nil
 }
 
-// newProject returns a project over the folder root, with its state empty.
-func newProject(dir string, root *os.Root) *Project {
-	return &Project{
+// newProject returns a project over the folder root, with its state empty and the native system
+// calls, then runs setup (a test's, nil in production).
+func newProject(dir string, root *os.Root, setup func(*Project)) *Project {
+	p := &Project{
 		dir: dir, root: root, notified: map[string]string{}, treeChanged: make(chan struct{}, 1),
 		claimed: map[string]bool{}, points: map[string]json.RawMessage{},
 		claims: map[string]claimRec{}, retired: map[string]string{}, retiredStats: map[string]retiredStat{}, now: time.Now,
+		swaps:          map[string]swapMark{},
 		optout:         &optOutSet{lines: map[string]string{}},
 		listingChanged: make(chan struct{}, 1),
 	}
+	p.sys = sysCalls{
+		exchange: p.exchangeNative, rename: p.renameNative, link: root.Link,
+		replaceFile: p.replaceNative, lock: filelock.TryLock,
+	}
+	if setup != nil {
+		setup(p)
+	}
+	return p
 }
 
-// Open opens the existing project in folder dir of base.
-func Open(base *os.Root, dir string) (*Project, error) {
+// Open opens the existing project in folder dir of base. It takes the folder's lease first, and
+// fails with [ErrProjectBusy] while another open project holds it, or with an error wrapping
+// [filelock.ErrNoLock] where the file system refuses locks, before it reads anything. Then it
+// settles every swap mark a crash left (spec §14 point 8); their reports wait for
+// [Project.WatchWith].
+func Open(base *os.Root, dir string) (*Project, error) { return openWith(base, dir, nil) }
+
+// openWith is [Open] with a test's setup (nil in production): see [newProject].
+func openWith(base *os.Root, dir string, setup func(*Project)) (*Project, error) {
 	root, err := base.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("project: open %s: %w", dir, err)
 	}
-	p := newProject(dir, root)
+	p := newProject(dir, root, setup)
 	if err := p.initInkwell(false); err != nil {
 		_ = root.Close()
 		return nil, err
@@ -220,10 +259,12 @@ func Open(base *os.Root, dir string) (*Project, error) {
 }
 
 // initInkwell opens .inkwell/ (creating it, and project.json from p.m, if
-// create) and loads or writes the manifest and the store.
+// create), takes the project's lease before anything is read or written, and
+// loads or writes the manifest and the store.
 func (p *Project) initInkwell(create bool) error {
 	if create {
-		if err := p.root.Mkdir(inkwellDir, 0o700); err != nil {
+		// Two creators of one folder both get here: the lease decides, before either writes.
+		if err := p.root.Mkdir(inkwellDir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("project: create %s: %w", inkwellDir, err)
 		}
 	}
@@ -232,10 +273,24 @@ func (p *Project) initInkwell(create bool) error {
 		return fmt.Errorf("project: open %s: %w", inkwellDir, err)
 	}
 	p.inkwell = ink
-	var legacyFiles, legacyTree map[string]string
+	if p.lease, err = takeLease(ink, p.hooks, p.sys.lock); err != nil {
+		_ = ink.Close()
+		return err
+	}
+	p.hooks.run(func(h *projHooks) func() { return h.beforeLoad })
 	if create {
+		if _, err := ink.Lstat(manifestFile); err == nil {
+			err = fmt.Errorf("project: %s: %w", manifestFile, fs.ErrExist)
+			return errors.Join(err, p.closeInit())
+		}
+	}
+	err = p.openSwap()
+	var legacyFiles, legacyTree map[string]string
+	switch {
+	case err != nil:
+	case create:
 		err = p.saveLocked()
-	} else {
+	default:
 		legacyFiles, legacyTree, err = p.load()
 	}
 	if err == nil {
@@ -255,15 +310,39 @@ func (p *Project) initInkwell(create bool) error {
 		if err = p.loadOwned(); err == nil {
 			err = p.migrateLegacy(legacyFiles, legacyTree)
 		}
+		if err == nil {
+			// A mark a rename keeps refusing stays, settled again before the next write of its path.
+			_ = p.settleAllLocked()
+		}
 	}
 	if err != nil {
-		if p.ownedRoot != nil {
-			_ = p.ownedRoot.Close()
-		}
-		_ = p.closeOptOut()
-		_ = ink.Close()
-		return err
+		return errors.Join(err, p.closeInit())
 	}
+	return nil
+}
+
+// closeInit closes what [Project.initInkwell] opened, the lease last: on its failure, and from
+// [Project.Close].
+func (p *Project) closeInit() error {
+	errs := []error{p.closeOptOut()}
+	for _, r := range []*os.Root{p.ownedRoot, p.swap, p.inkwell} {
+		if r != nil {
+			errs = append(errs, r.Close())
+		}
+	}
+	return errors.Join(append(errs, p.lease.Close())...)
+}
+
+// openSwap creates and opens .inkwell/swap, the projection writes' own folder.
+func (p *Project) openSwap() error {
+	if err := p.inkwell.Mkdir(swapDir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("project: create %s: %w", swapPath, err)
+	}
+	r, err := p.inkwell.OpenRoot(swapDir)
+	if err != nil {
+		return fmt.Errorf("project: open %s: %w", swapPath, err)
+	}
+	p.swap = r
 	return nil
 }
 
@@ -431,9 +510,13 @@ func (p *Project) OpenDir(name string) (*os.Root, error) {
 	return r, nil
 }
 
-// Close releases the project folder. Stop [Project.Watch] first.
+// Close releases the project folder, and its lease last. Stop [Project.Watch] first. It waits
+// for a write in flight, and any write after it answers [ErrLeaseLost]: none runs unleased.
 func (p *Project) Close() error {
-	return errors.Join(p.ownedRoot.Close(), p.closeOptOut(), p.inkwell.Close(), p.root.Close())
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.leaseLost = true
+	return errors.Join(p.root.Close(), p.closeInit())
 }
 
 // owned returns the recorded hash of rel, or ErrNotOwned. A path that is not
@@ -488,20 +571,26 @@ func (p *Project) ReadProjectText(rel string) (Text, error) {
 }
 
 func (p *Project) readTextLocked(rel string) (Text, error) {
+	t, _, err := p.readTextRawLocked(rel)
+	return t, err
+}
+
+// readTextRawLocked is readTextLocked that also returns the bytes the text was decoded from.
+func (p *Project) readTextRawLocked(rel string) (Text, []byte, error) {
 	if exists, err := p.regular(rel); err != nil {
-		return Text{}, err
+		return Text{}, nil, err
 	} else if !exists {
-		return Text{}, fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
+		return Text{}, nil, fmt.Errorf("project: %s: %w", rel, fs.ErrNotExist)
 	}
 	raw, err := readText(p.root, rel, store.MaxValue)
 	if err != nil {
-		return Text{}, err
+		return Text{}, nil, err
 	}
 	t, err := Decode(raw)
 	if err != nil {
-		return Text{}, fmt.Errorf("project: %s: %w", rel, err)
+		return Text{}, nil, fmt.Errorf("project: %s: %w", rel, err)
 	}
-	return t, nil
+	return t, raw, nil
 }
 
 // WriteProjection atomically replaces the owned file rel with the text data
@@ -525,41 +614,35 @@ func (p *Project) WriteProjectionAt(rel string, data, point []byte) error {
 	if err := checkSyncPoint(point); err != nil {
 		return err
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	recorded, err := p.owned(rel)
-	if err != nil {
-		return err
-	}
-	old, exists, err := p.readDisk(rel)
-	if err != nil {
-		return err
-	}
-	if exists && hashOf(old) != recorded {
-		return fmt.Errorf("%w: %q", ErrExternalEdit, rel)
-	}
-	format := Text{Encoding: EncodingUTF8, EOL: SystemEOL()}
-	if exists {
-		if prev, err := Decode(old); err == nil {
-			format = prev
+	return p.writeEntry(rel, func() (*projectionWrite, error) {
+		recorded, err := p.owned(rel) // after the settlement, which may have recorded the last write's bytes
+		if err != nil {
+			return nil, err
 		}
-	}
-	format.Body = string(data)
-	out := Encode(format)
-	if exists && hashOf(out) == recorded {
-		// Already what the file holds: no rewrite, so no window to clobber a concurrent edit.
-		if bytes.Equal(p.points[rel], point) {
-			return nil
+		old, exists, err := p.readDisk(rel)
+		if err != nil {
+			return nil, err
 		}
-		return p.record(rel, recorded, point)
-	}
-	if err := p.mkdir(path.Dir(rel)); err != nil {
-		return err
-	}
-	if err := store.WriteAtomic(p.root, rel, out, 0o600); err != nil {
-		return fmt.Errorf("project: write %s: %w", rel, err)
-	}
-	return p.record(rel, hashOf(out), point)
+		if exists && hashOf(old) != recorded {
+			return nil, fmt.Errorf("%w: %q", ErrExternalEdit, rel)
+		}
+		format := Text{Encoding: EncodingUTF8, EOL: SystemEOL()}
+		if exists {
+			if prev, err := Decode(old); err == nil {
+				format = prev
+			}
+		}
+		format.Body = string(data)
+		out := Encode(format)
+		if exists && hashOf(out) == recorded {
+			// Already what the file holds: no rewrite, so no window to clobber a concurrent edit.
+			if bytes.Equal(p.points[rel], point) {
+				return nil, nil
+			}
+			return nil, p.record(rel, recorded, point)
+		}
+		return &projectionWrite{src: bytes.NewReader(out), want: wantFile{absent: !exists, sum: recorded}, point: point}, nil
+	})
 }
 
 // Acknowledge records the current content of the owned file rel as seen, so
@@ -790,11 +873,37 @@ func trimPartialRune(b []byte) []byte {
 // atomic pointer, so a test that sets it races with no other test's reads.
 var openHook atomic.Pointer[func(name string)]
 
-// openFile opens the file name of r for reading, the one place a project file
-// is opened, so openHook sees every content read.
-func openFile(r *os.Root, name string) (*os.File, error) {
+// openFile opens the file name of r for reading; see [openRead].
+func openFile(r *os.Root, name string) (*os.File, error) { return openRead(r, name, 0) }
+
+// openRead opens the file name of r for reading, with flag added (oNoFollow), the
+// one place a project file is opened, so openHook sees every content read. The open
+// never blocks (oNonBlock): a regular file swapped for a fifo since the caller's
+// Lstat would otherwise wait for a writer, with p.mu held.
+func openRead(r *os.Root, name string, flag int) (*os.File, error) {
 	if hook := openHook.Load(); hook != nil {
 		(*hook)(name)
 	}
-	return r.Open(name)
+	return r.OpenFile(name, os.O_RDONLY|oNonBlock|flag, 0)
+}
+
+// hashRegular streams into w the file name of r that info, its Lstat, describes, if
+// that is a regular file with one name: opened through [openRead] without following
+// a link, and checked to be that very file. same is false when it is not, with
+// nothing read (a fifo is never opened, a link never followed, a file swapped since
+// the Lstat never read), along with the open's error if the open failed.
+func hashRegular(r *os.Root, name string, info fs.FileInfo, w io.Writer) (same bool, err error) {
+	if !info.Mode().IsRegular() || hardLinks(info) > 1 {
+		return false, nil
+	}
+	f, err := openRead(r, name, oNoFollow)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }() // read-only handle
+	if got, err := f.Stat(); err != nil || !os.SameFile(got, info) {
+		return false, err
+	}
+	_, err = io.Copy(w, f)
+	return true, err
 }

@@ -26,8 +26,9 @@ func newProjectFolder(t *testing.T) (*project.Project, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	folder := filepath.Join(dir, p.Dir())
 	t.Cleanup(func() { _ = p.Close() })
-	return p, filepath.Join(dir, p.Dir())
+	return p, folder
 }
 
 func TestOpenTrustCreatesOnceAndReloads(t *testing.T) {

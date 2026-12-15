@@ -1120,6 +1120,8 @@ class Workspace {
             : undefined;
       },
       onListed: (cb) => storage.onListed(cb),
+      onDisplaced: (cb) => storage.onDisplaced(cb),
+      ackDisplaced: (path) => storage.ackDisplaced(path),
       sendTree: (entries) => storage.sendTree(entries),
       setAside: (name, to, sum) => storage.setAside(name, to, sum),
       owned: async (path) => (await storage.fileInfo(path).catch(() => undefined))?.owned === true,

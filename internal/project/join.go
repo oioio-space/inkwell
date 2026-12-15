@@ -56,7 +56,7 @@ func CreateStaging(base *os.Root, id, title string) (*Project, error) {
 	if err := base.Mkdir(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("project: create folder %q: %w", dir, err)
 	}
-	return createIn(base, dir, title, "")
+	return createIn(base, dir, title, "", nil)
 }
 
 // SetPendingJoin writes rec as the record of the join this project waits for, atomically.

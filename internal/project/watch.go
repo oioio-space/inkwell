@@ -74,6 +74,12 @@ type WatchOptions struct {
 	// not block for long. With it, the watcher subscribes to every listed folder, not only to those
 	// of owned files.
 	OnListed func()
+	// OnDisplaced, when set, receives each file of hers a projection write or a settlement
+	// displaced and kept at a visible name (spec §14 point 8): rel is the path written, kept the
+	// name her file is now at. It is called outside every lock of the project, so it may call back
+	// into it; the reports made before WatchWith starts (the settlements of [Open]) are delivered
+	// when it does.
+	OnDisplaced func(rel, kept string)
 	// Log records the overflow and the bound; nil discards.
 	Log *slog.Logger
 }
@@ -87,6 +93,10 @@ func (p *Project) WatchWith(ctx context.Context, onExternal func(rel string), op
 		return fmt.Errorf("project: watch: %w", err)
 	}
 	defer func() { _ = w.Close() }()
+	if opts.OnDisplaced != nil {
+		p.setDisplacedSink(opts.OnDisplaced)
+		defer p.setDisplacedSink(nil)
+	}
 
 	log := opts.Log
 	if log == nil {

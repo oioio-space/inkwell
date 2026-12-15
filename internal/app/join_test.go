@@ -31,9 +31,15 @@ import (
 // notInkwell skips the private directory of a project folder in [treeFiles].
 func notInkwell(rel string) bool { return rel == ".inkwell" || strings.HasPrefix(rel, ".inkwell/") }
 
-// openFolder opens the project folder at path.
-func openFolder(t *testing.T, path string) *project.Project {
+// relaunch opens the project folder at path as the next launch of it. A folder has one open
+// project at a time (its lease, spec §14 point 8), so prev, the project the previous launch held
+// there (nil for none), is closed first, as that process's exit would close it. The project
+// returned is closed at the end of the test.
+func relaunch(t *testing.T, prev *project.Project, path string) *project.Project {
 	t.Helper()
+	if prev != nil {
+		_ = prev.Close() // the previous launch ended, whatever its Close says
+	}
 	base, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +97,7 @@ type joinCase struct {
 	h              *heldJoin
 	oldID, newID   trust.ProjectID
 	text           map[string]string // the previous folder without .inkwell, before the join
+	proj           *project.Project  // the project open on folder
 }
 
 const oldRoot = "automerge:oldRoot1"
@@ -104,7 +111,7 @@ func newJoinCase(t *testing.T, title, root string) *joinCase {
 	if err := os.WriteFile(filepath.Join(folder, "main.typ"), []byte("= Mon livre\nmon texte\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c := &joinCase{parent: filepath.Dir(folder), folder: folder, home: newHome(t), host: newDevice(t)}
+	c := &joinCase{parent: filepath.Dir(folder), folder: folder, home: newHome(t), host: newDevice(t), proj: proj}
 	var err error
 	if c.joiner, err = identity.LoadOrCreate(c.home); err != nil {
 		t.Fatal(err)
@@ -147,7 +154,7 @@ func (c *joinCase) finish() (string, error) {
 func (c *joinCase) nextStart(t *testing.T, tag, what, parent string) []string {
 	t.Helper()
 	prev := filepath.Join(parent, filepath.Base(c.folder))
-	p := openFolder(t, prev)
+	p := relaunch(t, nil, prev) // a copy: nothing open there
 	if _, err := recoverJoin(p); err != nil {
 		t.Fatalf("%s: %s: recovering the previous folder: %v", tag, what, err)
 	}
@@ -183,7 +190,7 @@ func (c *joinCase) nextStart(t *testing.T, tag, what, parent string) []string {
 			continue
 		}
 		dir := filepath.Join(parent, e.Name())
-		j := openFolder(t, dir)
+		j := relaunch(t, nil, dir)
 		jl, jst, err := openTrust(j, c.joiner)
 		if err != nil {
 			t.Fatalf("%s: %s: the joined member list does not open: %v", tag, what, err)
@@ -238,7 +245,7 @@ func TestJoinWritesRecordBeforeTheList(t *testing.T) {
 	if !slices.Equal(steps, want) {
 		t.Errorf("J-1 the steps of a join = %v, want %v", steps, want)
 	}
-	rec, ok := openFolder(t, joined).PendingJoin()
+	rec, ok := relaunch(t, nil, joined).PendingJoin()
 	if !ok || rec.V != 1 || len(rec.ID) != 32 || rec.Project != c.newID.String() || rec.Inviter != string(c.joined.Host) || len(rec.Addrs) != 1 || rec.Root != "" {
 		t.Errorf("J-1 the record of the joined folder = %+v, %v; want v 1, a 128-bit id, the project, the inviter and its addresses, no root", rec, ok)
 	}
@@ -270,7 +277,7 @@ func TestJoinCrashAtEachStep(t *testing.T) {
 	}
 	c.st.step = nil
 	snaps = append(snaps, snap{"installed", c.crashCopyOf(t)})
-	if err := openFolder(t, joined).CompleteJoin("automerge:joinedRoot1"); err != nil {
+	if err := relaunch(t, nil, joined).CompleteJoin("automerge:joinedRoot1"); err != nil {
 		t.Fatal(err)
 	}
 	snaps = append(snaps, snap{"after the consuming rewrite", c.crashCopyOf(t)})
@@ -351,7 +358,7 @@ func TestJoinCrashDuringInstall(t *testing.T) {
 			if err := os.WriteFile(marker, b, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if failed, err := recoverJoin(openFolder(t, cc.folder)); err != nil || failed {
+			if failed, err := recoverJoin(relaunch(t, cc.proj, cc.folder)); err != nil || failed {
 				t.Errorf("J-6 a marker naming a missing folder (id %q) is removed alone: recoverJoin = %v, %v", id, failed, err)
 			}
 			if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
@@ -479,7 +486,7 @@ func TestJoinFolderCollisionGetsSuffix(t *testing.T) {
 			if kind == "folder" && len(readDirNames(t, taken)) != 0 {
 				t.Errorf("J-6 never replaces: the folder that held the name received %v", readDirNames(t, taken))
 			}
-			if _, ok := openFolder(t, joined).PendingJoin(); !ok {
+			if _, ok := relaunch(t, nil, joined).PendingJoin(); !ok {
 				t.Error("J-6 the folder installed under the next name is not the joined one")
 			}
 		})
@@ -500,7 +507,7 @@ func TestJoinFolderCollisionGetsSuffix(t *testing.T) {
 		if err == nil || joined != "" {
 			t.Fatalf("J-6 past (99) the join fails: installed %q, %v", joined, err)
 		}
-		if failed, err := recoverJoin(openFolder(t, c.folder)); err != nil || !failed {
+		if failed, err := recoverJoin(relaunch(t, c.proj, c.folder)); err != nil || !failed {
 			t.Errorf("J-4 the next start says the join failed: recoverJoin = %v, %v", failed, err)
 		}
 		if got := readDirNames(t, c.parent); !sameNames(got, names) || markerOf(t, c.folder) != "" {
@@ -547,7 +554,7 @@ func restartAfterJoin(t *testing.T, guest *Runtime, home *os.Root, prev *project
 	}
 	proj := prev
 	if dir := guest.RestartFolder(); dir != "" {
-		proj = openFolder(t, dir)
+		proj = relaunch(t, nil, dir) // a folder the join made: nothing open there
 	}
 	return startIn(t, home, proj, true)
 }
@@ -902,7 +909,7 @@ func newCompleteCase(t *testing.T, root string) *completeCase {
 	if err := c.st.close(); err != nil {
 		t.Fatal(err)
 	}
-	p := openFolder(t, joined)
+	p := relaunch(t, nil, joined)
 	return &completeCase{joinCase: c, rt: startIn(t, c.home, p, true), proj: p, folder: joined}
 }
 
@@ -946,7 +953,7 @@ func TestCompleteJoinConsumesOnce(t *testing.T) {
 	if err := c.rt.Close(); err != nil {
 		t.Fatal(err)
 	}
-	again := startIn(t, c.home, openFolder(t, c.folder), false)
+	again := startIn(t, c.home, relaunch(t, c.proj, c.folder), false)
 	if again.Session.PendingJoin().Waiting || again.Session.StartupNotice() != "" {
 		t.Error("J-1 consumed once: the next start still waits, or says something")
 	}
@@ -1196,7 +1203,7 @@ func TestStorageWriteBeforeFinishJoinLandsOrIsRefused(t *testing.T) {
 			landed := inRepo(d.proj)
 			r, answered := replies[write]
 			switch {
-			case inRepo(openFolder(t, joined)):
+			case inRepo(relaunch(t, nil, joined)): // a folder the join made: nothing open there
 				t.Errorf("N-16 no lost write: the write %q is under the joined project", key)
 			case landed && (!answered || r.Status != bridge.StatusOK):
 				t.Errorf("N-16 no lost write: %q landed without its reply (%+v, %v)", key, r, answered)
@@ -1291,13 +1298,13 @@ func TestReturnToPreviousSurvivesARelaunch(t *testing.T) {
 	if latest, err := project.Latest(base); err != nil || latest != filepath.Base(prev) {
 		t.Errorf("J-2 a return to the previous document survives a relaunch: the next launch opens %q (%v), want %q", latest, err, filepath.Base(prev))
 	}
-	if rec, ok := openFolder(t, joined).PendingJoin(); !ok || rec.Previous != filepath.Base(prev) {
+	if rec, ok := relaunch(t, waiting.Session.proj, joined).PendingJoin(); !ok || rec.Previous != filepath.Base(prev) {
 		t.Errorf("J-2 the join still waits in its folder after the return: record %+v, %v", rec, ok)
 	}
 	if diff := changed(text, treeFiles(t, prev, notInkwell)); len(diff) > 0 {
 		t.Errorf("J-6 previous folder unchanged: after the return: %v", diff)
 	}
-	back := startIn(t, d.home, openFolder(t, prev), true)
+	back := startIn(t, d.home, relaunch(t, d.proj, prev), true)
 	if p, notice := back.Session.PendingJoin(), back.Session.StartupNotice(); p.Waiting || p.CanReturn || notice != "" {
 		t.Errorf("J-2 back in the previous document nothing waits and nothing is said: pending %+v, notice %q", p, notice)
 	}
@@ -1305,7 +1312,7 @@ func TestReturnToPreviousSurvivesARelaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A later start of that folder, after a take-over for instance, says its sentence again.
-	if again := startIn(t, d.home, openFolder(t, prev), true); again.Session.StartupNotice() == "" {
+	if again := startIn(t, d.home, relaunch(t, back.Session.proj, prev), true); again.Session.StartupNotice() == "" {
 		t.Error("J-2 the silence of a return holds for one start: the next change says nothing either")
 	}
 }
@@ -1331,7 +1338,7 @@ func TestReturnAfterTheJoin(t *testing.T) {
 	if err := waiting.Close(); err != nil {
 		t.Fatal(err)
 	}
-	again := startIn(t, d.home, openFolder(t, joined), true)
+	again := startIn(t, d.home, relaunch(t, waiting.Session.proj, joined), true)
 	if p := again.Session.PendingJoin(); p.Waiting || !p.CanReturn {
 		t.Errorf("J-9 the way back after a join survives a relaunch: PendingJoin = %+v", p)
 	}
@@ -1347,20 +1354,18 @@ func TestReturnAfterTheJoin(t *testing.T) {
 	if again.RestartChange() == "" || again.RestartFolder() != prev {
 		t.Errorf("J-9 the return restarts on the previous folder: restart %v on %q, want %q", (again.RestartChange() != ""), again.RestartFolder(), prev)
 	}
-	back := startIn(t, d.home, openFolder(t, prev), true)
+	back := startIn(t, d.home, relaunch(t, d.proj, prev), true)
 	if p := back.Session.PendingJoin(); p.CanReturn {
 		t.Errorf("J-9 back in the previous folder no way back is offered: %+v", p)
 	}
 	if err := back.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.proj.Close(); err != nil {
-		t.Fatal(err)
-	}
+	_ = back.Session.proj.Close() // the last launch on the previous folder ended
 	if err := os.RemoveAll(prev); err != nil {
 		t.Fatal(err)
 	}
-	gone := startIn(t, d.home, openFolder(t, joined), true)
+	gone := startIn(t, d.home, relaunch(t, again.Session.proj, joined), true)
 	if p := gone.Session.PendingJoin(); p.CanReturn {
 		t.Errorf("J-9 no return is offered once the previous folder is gone: %+v", p)
 	}

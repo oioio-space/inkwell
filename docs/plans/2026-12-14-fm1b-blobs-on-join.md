@@ -343,8 +343,11 @@ the mark names what is in flight, so a restart settles it from the record alone,
    then, when none fits or is free (`SuffixedName` gives "" when the extension leaves no room under `MaxNameLen` or
    the folder's path under `MaxPathLen`), the **fallback name** `inkwell-kept-<8 random base32><ext>`, the extension
    kept only if the name still fits, drawn again on a collision (decision of 2026-12-14, choice 18). The fallback is
-   at most 21 bytes plus the extension, so it fits any folder that holds `rel` within the system's limits; it is
-   opted out, so `MaxPathLen`, a node path's limit, does not apply to it. `(rel, kept)` is queued for `OnDisplaced`.
+   at most 21 bytes plus the extension; where it would pass `MaxPathLen` in `rel`'s folder, it is taken in the
+   nearest folder above where it fits (the project folder always does: /simplify of FM1b-2a). Every candidate,
+   the fallback included, goes through the same checks (`ValidatePath`, listed, not a name Go owns), so a kept name
+   is always a valid listed path and its opt-out rule stays within `maxRuleLine`. `(rel, kept)` is queued for
+   `OnDisplaced`.
    Her bytes never stay in the swap folder by design: only an I/O error on every attempt leaves them there, under the
    mark, and the error is returned; the next settlement tries again;
 5. only once her file is at its visible name and that folder is synced, the record takes `next` and `point`, and the
@@ -578,7 +581,10 @@ d'ED-14 le dit. » and « copie des octets dans un fichier temporaire du même d
 >       (§4.10.1). Si aucun nom suffixé n'est libre ou ne tient, il est gardé dans le même dossier sous `inkwell-kept-`
 >       suivi de huit caractères aléatoires, et de l'extension quand elle tient. Il ne reste jamais dans le dossier de
 >       travail : la marque n'est effacée qu'une fois le fichier sous un nom visible. Aucun fichier n'est supprimé
->       avant d'avoir été comparé. L'enregistrement prend alors la nouvelle empreinte, et la marque est effacée.
+>       avant d'avoir été comparé. Un nom `inkwell-kept-` qui passerait dans ce dossier la longueur maximale d'un
+>       chemin est pris dans le dossier parent le plus proche où il tient (la racine du projet au pis) : un nom gardé
+>       est toujours un chemin valide et listé. L'enregistrement prend alors la nouvelle empreinte, et la marque est
+>       effacée.
 >
 >    **Reprise après une panne.** À l'ouverture du projet, et avant toute écriture d'un chemin marqué, chaque marque
 >    d'échange est soldée : des octets au chemin égaux à l'empreinte de la marque sont consignés comme ceux d'Inkwell,

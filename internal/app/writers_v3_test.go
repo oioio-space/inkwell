@@ -289,7 +289,7 @@ func TestHybridProjectEndToEnd(t *testing.T) {
 			requireV3(t, fmt.Sprintf("%s stored op of kind %d", who, o.Kind), o)
 		}
 	}
-	re := startIn(t, hd.home, openFolder(t, hostFolder), false)
+	re := startIn(t, hd.home, relaunch(t, hd.proj, hostFolder), false)
 	if l := re.inv.currentList(); l.Len() != live {
 		t.Errorf("after the restart the host's list holds %d ops, want %d", l.Len(), live)
 	}

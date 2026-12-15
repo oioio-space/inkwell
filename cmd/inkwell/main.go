@@ -260,7 +260,8 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 			rt.Preview.Changed(rel)
 		}
 		// Listed: the folder's listing changed, so the webview runs a discovery pass (FM1a FD-12).
-		if err := proj.WatchWith(ctx, onExternal, project.WatchOptions{OnListed: storeServer.NotifyListed, Log: log}); err != nil {
+		// Displaced: a file of hers a projection write kept aside, for the « moved » banner (§14.8).
+		if err := proj.WatchWith(ctx, onExternal, storeServer.WatchOptions(log)); err != nil {
 			log.Error("watching project files", "err", err)
 		}
 	})

@@ -249,16 +249,8 @@ func crashCopy(t *testing.T, folder string) string {
 // in it.
 func (c *takeOverCase) opens(t *testing.T, what, dir string) (*trust.List, *identity.Device) {
 	t.Helper()
-	base, err := os.OpenRoot(filepath.Dir(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = base.Close() })
-	p, err := project.Open(base, filepath.Base(dir))
-	if err != nil {
-		t.Fatalf("N-7 %s: the folder does not open: %v", what, err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	p := relaunch(t, nil, dir)       // a copy: nothing open there
+	defer func() { _ = p.Close() }() // the launch ends once its list is read
 	list, st, err := openTrust(p, c.taker)
 	if err != nil {
 		t.Fatalf("N-7 %s: the member list does not open: %v", what, err)
@@ -345,16 +337,7 @@ func TestTakeOverCrashAtEachStep(t *testing.T) {
 			// The next save, in the folder the crash left.
 			cc := *c
 			cc.folder = s.dir
-			base, err := os.OpenRoot(filepath.Dir(s.dir))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = base.Close() })
-			p, err := project.Open(base, filepath.Base(s.dir))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = p.Close() })
+			p := relaunch(t, nil, s.dir) // the launch c.opens modelled ended
 			_, st, err := openTrust(p, c.taker)
 			if err != nil {
 				t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oioio-space/inkwell/internal/app"
+	"github.com/oioio-space/inkwell/internal/filelock"
 	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/instance"
 	"github.com/oioio-space/inkwell/internal/language"
@@ -30,6 +31,12 @@ const (
 	exitNoAnswer = 3
 	// exitNoLock: the profile folder cannot be locked, so Inkwell does not start (R18).
 	exitNoLock = 4
+	// exitProjectBusy: the project folder is open in another Inkwell (another profile): this one
+	// does not start, and does not retry (spec §14 point 8; OI3 gives the person's message).
+	exitProjectBusy = 5
+	// exitProjectNoLock: the project folder's file system cannot lock its lease, so this Inkwell
+	// does not open it (spec §14 point 8, as R18 for the profile).
+	exitProjectNoLock = 6
 )
 
 // afterTakeOverEnv is set to "1" in the environment of the image a project change restarts
@@ -207,9 +214,8 @@ func runPrimary(ctx context.Context, d deps, own instance.Request, queue *openQu
 	}
 	proj, err := d.openProject(own)
 	if err != nil {
-		d.log.Error("opening project", "err", err)
 		_ = home.Close()
-		return exitError, "", ""
+		return projectExit(d.log, err), "", ""
 	}
 	// A change on this folder whose restart failed is told like one that restarted (rule N-12).
 	if takeRestartMark(profile, proj.Path()) {
@@ -233,6 +239,21 @@ func runPrimary(ctx context.Context, d deps, own instance.Request, queue *openQu
 	}
 	// A join restarts on the folder of the joined document, a take-over on the same folder.
 	return code, change, cmp.Or(d.restartFolder(rt), proj.Path())
+}
+
+// projectExit logs why the project did not open and returns the launch's exit code: its own for a
+// folder another Inkwell holds and for one whose file system cannot lock, each never retried.
+func projectExit(log *slog.Logger, err error) int {
+	switch {
+	case errors.Is(err, project.ErrProjectBusy):
+		log.Error("the project folder is open in another Inkwell", "err", err)
+		return exitProjectBusy
+	case errors.Is(err, filelock.ErrNoLock):
+		log.Error("the project folder cannot be locked", "err", err)
+		return exitProjectNoLock
+	}
+	log.Error("opening project", "err", err)
+	return exitError
 }
 
 // stopAll is the shutdown of the primary, in this order: answer « closing » to any new launch, so

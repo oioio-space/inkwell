@@ -18,6 +18,7 @@ func TestOwnedRecordVectors(t *testing.T) {
 	var v struct {
 		Cases []struct {
 			Name      string `json:"name"`
+			Group     string `json:"group"`
 			Record    string `json:"record"`
 			Valid     bool   `json:"valid"`
 			Canonical string `json:"canonical"`
@@ -28,6 +29,22 @@ func TestOwnedRecordVectors(t *testing.T) {
 	}
 	if len(v.Cases) == 0 {
 		t.Fatal("no vectors")
+	}
+	// Each group of vectors ("" for the record's own fields) shows both sides of the decoder.
+	sides := map[string][2]int{}
+	for _, c := range v.Cases {
+		n := sides[c.Group]
+		if c.Valid {
+			n[0]++
+		} else {
+			n[1]++
+		}
+		sides[c.Group] = n
+	}
+	for g, n := range sides {
+		if n[0] == 0 || n[1] == 0 {
+			t.Errorf("group %q: %d valid and %d refused vectors, want at least one of each", g, n[0], n[1])
+		}
 	}
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {

@@ -162,6 +162,13 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   read(path: string): Promise<ReadResult>;
   /** Go pushes `Listed` when the folder's listing changed (FD-12): a pass is due. */
   onListed(cb: () => void): () => void;
+  /**
+   * Go pushes `Displaced` when a write moved her file off `path` to the kept name `kept` (§14.8), again at each
+   * connection until {@link ackDisplaced}.
+   */
+  onDisplaced(cb: (path: string, kept: string) => void): () => void;
+  /** AckDisplaced (§14.8): the notice for `path` was dealt with, its kept file is gone; Go stops sending it. */
+  ackDisplaced(path: string): Promise<void>;
   /** The materialized tree (ADR 0023); resolves with the entries Go refused, each with its reason. */
   sendTree(entries: TreeEntry[]): Promise<Refusal[]>;
   /**
@@ -457,6 +464,8 @@ export class FileDocs {
   #asides = new Map<string, { outcome: Exclude<AsideOutcome, "moved"> | "failed"; name: string }>();
   /** K7: where Go moved her file aside, by her path, while that file is there. */
   #moved = new Map<string, string>();
+  /** §14.8: the paths of {@link #moved} that came from Go's Displaced notice, acknowledged when their banner ends. */
+  #notices = new Set<string>();
   /** ED-17: a reader's outside edit at a path, and whether it is kept unshared. */
   #diverged = new Map<string, { kept: boolean; canShare: boolean }>();
   /** ED-14: a path her own file keeps, the winner's suffixed path, and her file's text then. */
@@ -493,6 +502,7 @@ export class FileDocs {
   #stopped = false;
   #offIndex: (() => void) | undefined;
   #offListed: (() => void) | undefined;
+  #offDisplaced: (() => void) | undefined;
   /** FD-3: the passes that ran; the first is the start pass (an empty file there is published at once). */
   #passes = 0;
   /** The paths of the last listing: a new empty file is one this has not seen (FD-3's hold). */
@@ -528,6 +538,14 @@ export class FileDocs {
     void this.ready.then(() => this.#purgeOrphans());
     // FD-3: a pass when G has been read once, and on each push of Go's `Listed`.
     this.#offListed = this.#o.disk.onListed(() => void this.#discoverSoon());
+    // §14.8: Go kept her file under another name; the banner says where, until that file leaves the listing
+    // (each pass, so each `Listed`, ends the banners whose kept file is gone).
+    this.#offDisplaced = this.#o.disk.onDisplaced((path, kept) => {
+      this.#moved.set(path, kept);
+      this.#notices.add(path);
+      this.#o.onChange?.();
+      void this.#enqueue(() => this.#pruneMoved());
+    });
     // FD-4, the restart: first what a crash left (whatever the discovery setting or the lock), then the pass.
     void this.ready.then(() => {
       void this.#enqueue(() => this.#recoverAtStart());
@@ -643,6 +661,7 @@ export class FileDocs {
     this.#stopped = true;
     this.#offIndex?.();
     this.#offListed?.();
+    this.#offDisplaced?.();
     this.#cancelHold?.();
     this.#opened?.off();
     this.#leavePending();
@@ -1465,13 +1484,14 @@ export class FileDocs {
     if (!index || this.#stopped) return;
     if (this.#o.discover === false || this.#o.locked()) {
       // FD-2: nothing is published; the opt-outs are read all the same (FD-6: a view never binds one).
-      await this.#listOptOuts();
+      this.#dropMoved(new Set((await this.#listOptOuts()).map((f) => f.path)));
       return;
     }
     const disk = this.#o.disk;
     const pass = ++this.#passes;
     await this.#resume();
     const listing = await this.#listOptOuts();
+    this.#dropMoved(new Set(listing.map((f) => f.path)));
     const g = index.doc();
     const all = this.#materialize(g);
     const isBlob = this.#o.isBlob ?? (() => false);
@@ -1807,6 +1827,31 @@ export class FileDocs {
     );
   }
 
+  /** Ends the « moved » banners whose kept file left the listing (BN-2, §14.8). */
+  async #pruneMoved(): Promise<void> {
+    if (this.#moved.size === 0 || this.#stopped) return;
+    this.#dropMoved(new Set(await this.#o.disk.listPaths()));
+  }
+
+  /**
+   * The banner of a file moved aside stays while her file is there under its aside name (BN-2); one that
+   * came from Go's Displaced notice is then acknowledged, once, so Go stops sending it (§14.8).
+   */
+  #dropMoved(disk: ReadonlySet<string>): void {
+    let changed = false;
+    for (const [path, aside] of this.#moved) {
+      if (disk.has(aside)) continue;
+      this.#moved.delete(path);
+      changed = true;
+      if (this.#notices.delete(path))
+        this.#o.disk.ackDisplaced(path).catch((err: unknown) => {
+          // Go sends the notice again at the next connection, and it is acknowledged then.
+          console.warn("files: the displaced notice was not acknowledged:", path, err);
+        });
+    }
+    if (changed) this.#o.onChange?.();
+  }
+
   async #reconcile(): Promise<void> {
     const index = this.#index;
     if (!index || this.#stopped) return;
@@ -1826,8 +1871,7 @@ export class FileDocs {
       pullAdmitted(this.#o.repo, added, this.#o.ensure ?? ((id) => this.#find(id)));
     const files = new Set(urls);
     const disk = new Set(await this.#o.disk.listPaths());
-    // The banner of a file moved aside stays while her file is there under its aside name (BN-2).
-    for (const [path, aside] of this.#moved) if (!disk.has(aside)) this.#moved.delete(path);
+    this.#dropMoved(disk);
     // Go's refusals hold while their node keeps its plain path, and a « taken » one while the thing
     // in the way is still on the disk (or was never listed: a folder).
     const onDisk = new Set([...disk].map(fold));

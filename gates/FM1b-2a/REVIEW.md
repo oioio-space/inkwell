@@ -49,3 +49,18 @@ project's private state, ADR 0037's residual F16 — and makes the single-proces
 | 6 | The macOS/Windows spawn restart would start while the old process holds the lease | Recorded for R-8 / OI3: release before spawning |
 
 Both reviewers accept the lease's answer to the two majors; with the six minors applied, the gate is frozen.
+
+## Code review — Opus ACCEPT with minors, Nemotron ACCEPT
+
+Blind Opus and Nemotron reviewed the code after the smoke; DeepSeek and Gemini were out of free quota. Both accept. Opus's
+minors 1 to 6 are fixed, each by a test that failed on the reviewed code first:
+
+| # | Finding | Fix and test |
+|---|---|---|
+| 1 | Her file under the mark when she deletes the path's folder: the put-back and every kept name fail on ENOENT, forever | A missing destination folder counts as a taken name and the kept names reach the folders above, up to the project's; the settlement keeps her file instead of putting it back; a deleted folder is not synced. `TestSettleKeepsHersWhenFolderDeleted` |
+| 2 | An unreadable record (skipped by `loadOwned`) may hold the mark of a swap file of hers, which the settlement then removed as unnamed | When a record was skipped, every unnamed swap file is kept at a fallback name, opted out, never removed. `TestSettleKeepsUnnamedSwapFilesWhenARecordIsUnreadable` |
+| 3 | A long `Prepare` sits between the write's lease check and its mark | `markLocked` checks the lease first. `TestProjectLeaseLostBeforeMark` |
+| 4 | `Close` released the lease under a write in flight | `Close` takes `p.mu` and sets `leaseLost` before releasing. `TestCloseWaitsForWriteInFlight` |
+| 5 | A regular file swapped for a fifo between Lstat and open blocks with `p.mu` held | Every content open (`openRead`, the one place) is non-blocking. `TestJudgeNeverBlocksOnFIFO` |
+| 6 | `openDir` followed a link inside the project: a folder swapped for one sent the bytes to another folder | Folders opened component by component with `O_NOFOLLOW` and `O_DIRECTORY`. `TestProjectionFolderSwappedForLinkFails` |
+| 7 | `StoreServer.displaced`, keyed by path, drops a first notice when a path is displaced twice before the acknowledgement | Not fixed here → FM1b-2b (the arrival's notices) |

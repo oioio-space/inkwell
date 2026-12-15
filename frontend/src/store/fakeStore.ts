@@ -66,6 +66,16 @@ export class FakeGoStore {
     for (const s of this.#sockets) s.deliver(0, Status.Listed, new Uint8Array());
   }
 
+  /** Pushes a frame with id 0 of any status and payload to every open connection, as Go's pushes are. */
+  push(status: Status, payload: Uint8Array): void {
+    for (const s of this.#sockets) s.deliver(0, status, payload);
+  }
+
+  /** Pushes Go's `Displaced` notice (§14.8): her file at `path` was kept as `kept`. */
+  pushDisplaced(path: string, kept: string): void {
+    this.push(Status.Displaced, textEncoder.encode(`${path}\0${kept}`));
+  }
+
   /** Tells every open connection a newer page replaced it, then closes it, as Go's Serve does (RT1 rule C-1). */
   supersede(): void {
     for (const s of this.#sockets) s.deliver(0, Status.Superseded, new Uint8Array());
@@ -162,6 +172,8 @@ export class FakeGoStore {
         return this.blobAnswers.get(path) ?? [Status.NotFound];
       case Op.Referenced:
         this.referenced = decodeReferenced(req.data);
+        return [Status.OK];
+      case Op.AckDisplaced:
         return [Status.OK];
       case Op.Acknowledge:
         this.acknowledged.push(path);

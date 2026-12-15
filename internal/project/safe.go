@@ -49,18 +49,24 @@ func (p *Project) lstatPath(rel string) (fs.FileInfo, error) {
 // regular checks that rel is a regular file with one name only, reached through
 // no link. exists is false, with no error, when the file or a folder above it is missing.
 func (p *Project) regular(rel string) (exists bool, err error) {
+	info, err := p.regularInfo(rel)
+	return info != nil, err
+}
+
+// regularInfo is [Project.regular] that returns the Lstat of rel, nil when it is missing.
+func (p *Project) regularInfo(rel string) (fs.FileInfo, error) {
 	info, err := p.lstatPath(rel)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
+		return nil, nil
 	case err != nil:
-		return false, err
+		return nil, err
 	case !info.Mode().IsRegular():
-		return true, fmt.Errorf("%w: %q", ErrNotRegular, rel)
+		return info, fmt.Errorf("%w: %q", ErrNotRegular, rel)
 	case hardLinks(info) > 1:
-		return true, fmt.Errorf("%w: %q", ErrHardLink, rel)
+		return info, fmt.Errorf("%w: %q", ErrHardLink, rel)
 	}
-	return true, nil
+	return info, nil
 }
 
 // mkdir creates the folder dir and those above it, one at a time, refusing a
@@ -94,11 +100,14 @@ func (p *Project) mkdir(dir string) error {
 var errNoNative = errors.New("project: no native no-replace rename")
 
 // renameNoReplace moves the file src to dst, which must not exist, without ever
-// replacing something that appears there meanwhile. It asks the system for a
-// rename that fails if dst exists (renameat2 on Linux, renameatx_np on macOS,
-// MoveFileEx on Windows) and, where that is not available, links and unlinks.
+// replacing something that appears there meanwhile: an error wrapping
+// [fs.ErrExist] if dst exists. It asks the system for a rename that fails if
+// dst exists (renameat2 on Linux, renameatx_np on macOS, MoveFileEx on Windows)
+// and, where that is not available, links and unlinks; with neither it moves
+// nothing and returns [ErrNoSafeReplace]. It never checks then renames: that is
+// the race a projection write exists to close (spec §14 point 8).
 func (p *Project) renameNoReplace(src, dst string) error {
-	err := p.renameNative(src, dst)
+	err := p.sys.rename(src, dst)
 	if !errors.Is(err, errNoNative) {
 		return err
 	}
@@ -107,10 +116,11 @@ func (p *Project) renameNoReplace(src, dst string) error {
 
 // linkThenUnlink links dst to src, which fails if dst exists, then removes src.
 // If src cannot be removed, dst is removed again, so that the file is not left
-// with two names, which every later write would refuse. Where links are not
-// supported it falls back to a check followed by a rename.
+// with two names, which every later write would refuse. Where links fail for
+// another reason than an existing dst or a missing src, nothing is moved and
+// [ErrNoSafeReplace] is returned.
 func (p *Project) linkThenUnlink(src, dst string) error {
-	err := p.root.Link(src, dst)
+	err := p.sys.link(src, dst)
 	switch {
 	case err == nil:
 		if rerr := p.root.Remove(src); rerr != nil {
@@ -120,11 +130,8 @@ func (p *Project) linkThenUnlink(src, dst string) error {
 			return fmt.Errorf("project: move %q: %w", src, rerr)
 		}
 		return nil
-	case errors.Is(err, fs.ErrExist):
+	case errors.Is(err, fs.ErrExist), errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	if _, serr := p.root.Lstat(dst); serr == nil {
-		return fs.ErrExist
-	}
-	return p.root.Rename(src, dst)
+	return fmt.Errorf("%w: move %q: %w", ErrNoSafeReplace, src, err)
 }

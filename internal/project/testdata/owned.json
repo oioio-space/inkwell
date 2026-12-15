@@ -1,5 +1,5 @@
 {
-  "comment": "FM1a FD-4 vectors of the owned record (internal/project/owned.go): `valid` says whether decodeOwnedRec accepts the record, `canonical` the bytes encodeOwnedRec gives back for it. claimedDoc and nodeWritten are the pending claim; retired is a path Go stopped owning and keeps the bytes of.",
+  "comment": "FM1a FD-4 vectors of the owned record (internal/project/owned.go): `valid` says whether decodeOwnedRec accepts the record, `canonical` the bytes encodeOwnedRec gives back for it. claimedDoc and nodeWritten are the pending claim; retired is a path Go stopped owning and keeps the bytes of. swap is the write-ahead mark of a projection write (FM1b-2a, spec §14 point 8): the two names in .inkwell/swap/ (26 base32 characters, rand.Text), the SHA-256 of the new bytes (next) and their sync point; unowned marks a record that only holds the mark of a path Go does not own. group, when present, names the part of the record a vector exercises (\"swap\": the mark).",
   "cases": [
     {
       "name": "plain owned file",
@@ -120,6 +120,107 @@
     {
       "name": "empty",
       "record": "",
+      "valid": false
+    },
+    {
+      "name": "swap mark of an owned file",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}",
+      "valid": true,
+      "canonical": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}"
+    },
+    {
+      "name": "swap mark with its sync point",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"point\":[\"h0\"],\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\",\"point\":[\"h1\"]}}",
+      "valid": true,
+      "canonical": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"point\":[\"h0\"],\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\",\"point\":[\"h1\"]}}"
+    },
+    {
+      "name": "swap mark, fields in another order",
+      "group": "swap",
+      "record": "{\"swap\":{\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\"},\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"path\":\"a.md\"}",
+      "valid": true,
+      "canonical": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}"
+    },
+    {
+      "name": "swap mark of a path Go does not own",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"unowned\":true}",
+      "valid": true,
+      "canonical": "{\"path\":\"a.md\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"unowned\":true}"
+    },
+    {
+      "name": "swap mark of a retired path",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"retired\":true,\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}",
+      "valid": true,
+      "canonical": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"retired\":true,\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}"
+    },
+    {
+      "name": "swap mark refused: a name of 25 characters",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXY\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}",
+      "valid": false
+    },
+    {
+      "name": "swap mark refused: a name of 27 characters",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRSTA\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}",
+      "valid": false
+    },
+    {
+      "name": "swap mark refused: a lower-case name",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"abcdefghijklmnopqrstuvwxyz\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}",
+      "valid": false
+    },
+    {
+      "name": "swap mark refused: a name that is a path",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"../BCDEFGHIJKLMNOPQRSTUVWX\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}",
+      "valid": false
+    },
+    {
+      "name": "swap mark refused: two equal names",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}",
+      "valid": false
+    },
+    {
+      "name": "swap mark refused: a bad hash",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0\"}}",
+      "valid": false
+    },
+    {
+      "name": "swap mark refused: an upper-case hash",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08\"}}",
+      "valid": false
+    },
+    {
+      "name": "unowned refused without a swap mark",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"unowned\":true}",
+      "valid": false
+    },
+    {
+      "name": "unowned refused with a hash",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"unowned\":true,\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}}",
+      "valid": false
+    },
+    {
+      "name": "swap mark refused: a sync point that is not JSON",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\",\"next\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\",\"point\":x}}",
+      "valid": false
+    },
+    {
+      "name": "swap mark refused: no new hash",
+      "group": "swap",
+      "record": "{\"path\":\"a.md\",\"hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"swap\":{\"temp\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"aside\":\"234567ABCDEFGHIJKLMNOPQRST\"}}",
       "valid": false
     }
   ]

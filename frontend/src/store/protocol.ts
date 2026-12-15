@@ -65,6 +65,8 @@ export const Op = {
   WriteBack: 23,
   PendingClaims: 24,
   AdoptInPlace: 25,
+  /** The webview saw the kept file of a {@link Status.Displaced} notice gone: Go forgets it (§14.8). */
+  AckDisplaced: 26,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -97,6 +99,12 @@ export const Status = {
   Listed: 10,
   /** Refused for a reason the webview acts on: the payload is one byte, a {@link Refused}. */
   Refused: 11,
+  /**
+   * Pushed with id 0: Go moved a file of hers off a path it wrote to a kept name (spec §14.8); the
+   * payload is the path, a NUL, the kept name (see {@link decodeDisplaced}). Go sends it again at each
+   * (re)connection until {@link Op.AckDisplaced}.
+   */
+  Displaced: 12,
 } as const;
 export type Status = (typeof Status)[keyof typeof Status];
 
@@ -141,6 +149,7 @@ const PATH_OPS: ReadonlySet<number> = new Set([
   Op.SettleClaim,
   Op.WriteBack,
   Op.AdoptInPlace,
+  Op.AckDisplaced,
 ]);
 const MAX_PATH_DEPTH = 32;
 const MAX_PATH_COMPONENT = 255;
@@ -300,6 +309,21 @@ export function decodeRefused(payload: Uint8Array): Refused {
   return reason;
 }
 
+/** A {@link Status.Displaced} notice: the path Go wrote, and the name her file was kept under. */
+export interface Displaced {
+  path: string;
+  kept: string;
+}
+
+/** The payload of a {@link Status.Displaced} push: path, one NUL, kept name, neither empty. */
+export function decodeDisplaced(payload: Uint8Array): Displaced {
+  const parts = textDecoder.decode(payload).split("\0");
+  const [path, kept] = parts;
+  if (parts.length !== 2 || !path || !kept)
+    throw new ProtocolError(`displaced payload of ${parts.length} parts`);
+  return { path, kept };
+}
+
 /** How a claim ended, as Go's SettleClaim takes it (internal/project `SettleOutcome`). */
 export const Settle = { attested: 1, released: 2, retired: 3 } as const;
 export type Settle = keyof typeof Settle;
@@ -438,7 +462,7 @@ export function encodeResponse(r: Response): Uint8Array {
 export function decodeResponse(b: Uint8Array): Response {
   if (b.length < 5) throw new ProtocolError("short response");
   const status = b[4] as number;
-  if (status > Status.Refused) throw new ProtocolError(`unknown status ${status}`);
+  if (status > Status.Displaced) throw new ProtocolError(`unknown status ${status}`);
   return { id: readU32(b, 0), status: status as Status, payload: b.subarray(5) };
 }
 

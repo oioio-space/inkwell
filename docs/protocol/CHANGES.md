@@ -1012,3 +1012,17 @@ Première moitié de FM1b (publication ; l'arrivée est FM1b-2, avec laquelle ce
 | Un blob servable restait référencé une heure même sans nœud | `SettleClaim` d'un blob sans nœud (retiré, libéré) retire le service ; seul `Referenced`, dérivé de G, garde ensuite | §4.10.2 (BN-3) |
 | Un projet au-delà de son quota n'avait aucun statut propre sur le flux `store` | `RefusedQuota` (octet 7) ; quatre vecteurs de fil (`storestream_fm1a.json`) : le refus de quota, et une identité de blob dans `MarkNodeWritten`, `SettleClaim` et `PendingClaims` | `internal/bridge/storestream.go` |
 | FD-3 : « tous ses nœuds dans **une** modification de G » ne tient pas pour des centaines de blobs | les nœuds texte dans une modification, les nœuds blob dans des modifications d'au plus 1024 nœuds, la première portant aussi les nœuds texte | §4.10.1 (FD-3), §4.10.2 (BN-6) |
+
+# Bloc FM1b-2a : une seule écriture de projection, qui ne détruit aucun octet de la personne (2026-12-14, proposé)
+
+Première partie de FM1b-2 (l'arrivée des binaires est FM1b-2b). Gate : `gates/FM1b-2a.toml` ; plan :
+[2026-12-14-fm1b-blobs-on-join.md](../plans/2026-12-14-fm1b-blobs-on-join.md) §8.2 ; modèle :
+`tla/ProjectionWrite.tla`.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Le point 8 contrôlait l'empreinte, puis renommait par-dessus : une modification de la personne arrivée entre les deux était écrasée ; « ailleurs, un renommage sous un nom temporaire » vérifiait puis renommait, la même course | une seule primitive pour `WriteProjectionAt`, `WriteBack` et `WriteBlob` : temporaire dans `.inkwell/swap/`, marque d'échange consignée avant la publication, nouveau contrôle, échange qui garde le fichier remplacé (`RENAME_EXCHANGE`, `RENAME_SWAP`, `ReplaceFileW` avec un nom de sauvegarde) ou deux renommages sans remplacement ; sans renommage sûr, rien n'est publié (`ErrNoSafeReplace`, jamais une modification extérieure) | §14 (point 8) |
+| Le fichier remplacé était comparé en suivant les liens | jugé sans suivre de lien (`Lstat`, `O_NOFOLLOW`, même fichier) ; tout ce qui n'est pas l'ancien fichier d'Inkwell est gardé sous un nom suffixé, à défaut `inkwell-kept-<8 aléatoires><extension>`, exclu (FD-7), signalé | §14 (point 8) |
+| Une panne au milieu d'une écriture n'était pas soldée | reprise à l'ouverture et avant toute écriture d'un chemin marqué ; la marque est effacée en dernier, une fois chaque fichier remis, supprimé ou gardé sous un nom visible | §14 (point 8), « Reprise après une panne » |
+| Deux processus (deux profils) pouvaient ouvrir un même projet et écrire ses enregistrements | bail `.inkwell/lease` sous verrou noyau exclusif, vérifié comme le fichier du chemin, gardé jusqu'à la fermeture ; un second ouvreur est refusé sans rien lire ni écrire (`ErrProjectBusy`), un système de fichiers sans verrous refuse l'ouverture ; un bail remplacé arrête toute écriture (`ErrLeaseLost`) | §14 (point 8), « Un seul processus par projet » |
+| Le fichier gardé n'avait pas de chemin jusqu'à la page | `StatusDisplaced` (statut 12, poussé avec l'identifiant 0 : chemin, un octet nul, nom gardé), renvoyé à chaque connexion jusqu'à `OpAckDisplaced` (opération 26) ; la page lève le bandeau « déplacé » et accuse réception quand le fichier gardé quitte la liste ; deux vecteurs de fil (`storestream.json`) | `internal/bridge/storestream.go`, §4.10.1 |

@@ -4,9 +4,11 @@ package project
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -17,6 +19,13 @@ import (
 // through the project root, which keeps them inside it. It returns
 // [errNoNative] where the file system cannot do it.
 func (p *Project) renameNative(src, dst string) error {
+	return noReplaceErr(p.betweenDirs(src, dst, noReplace))
+}
+
+// betweenDirs runs call, a system call on two names each relative to a folder descriptor, for src
+// and dst (relative to the project folder), with descriptors of their folders opened through the
+// project root.
+func (p *Project) betweenDirs(src, dst string, call func(sfd int, src string, dfd int, dst string) error) error {
 	sd, err := p.openDir(path.Dir(src))
 	if err != nil {
 		return err
@@ -26,8 +35,8 @@ func (p *Project) renameNative(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = dd.Close() }()                                                          // read-only handle
-	return noReplaceErr(noReplace(int(sd.Fd()), path.Base(src), int(dd.Fd()), path.Base(dst))) // #nosec G115 -- a file descriptor fits an int.
+	defer func() { _ = dd.Close() }()                                       // read-only handle
+	return call(int(sd.Fd()), path.Base(src), int(dd.Fd()), path.Base(dst)) // #nosec G115 -- a file descriptor fits an int.
 }
 
 // noReplaceErr names the outcome of [noReplace]: [fs.ErrExist] when the destination exists,
@@ -38,7 +47,7 @@ func noReplaceErr(err error) error {
 		return nil
 	case errors.Is(err, unix.EEXIST):
 		return fs.ErrExist
-	case errors.Is(err, unix.ENOSYS), errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENOTSUP):
+	case unsupported(err):
 		return errNoNative
 	}
 	return err
@@ -56,16 +65,29 @@ func renameChild(base *os.Root, src, dst string) error {
 	return noReplaceErr(noReplace(fd, src, fd, dst))
 }
 
-// openDir opens the folder dir of the project for use as a file descriptor.
+// openDir opens the folder dir of the project for use as a file descriptor, one component at a
+// time with O_NOFOLLOW and O_DIRECTORY: [os.Root] follows a link that stays inside the project, so
+// a folder swapped for one since the recheck would send the bytes to another folder. A link on
+// the way is [ErrLink]; a missing folder wraps [fs.ErrNotExist].
 func (p *Project) openDir(dir string) (*os.File, error) {
-	f, err := p.root.Open(dir)
-	if err != nil {
-		return nil, err
+	f, err := p.root.Open(".")
+	if err != nil || dir == "." {
+		return f, err
 	}
-	info, err := f.Stat()
-	if err != nil || !info.IsDir() {
-		_ = f.Close()
-		return nil, errors.Join(err, errNoNative)
+	for part := range strings.SplitSeq(dir, "/") {
+		if part == "" || part == "." || part == ".." {
+			_ = f.Close()
+			return nil, fmt.Errorf("project: open the folder %q: not a project path", dir)
+		}
+		fd, err := unix.Openat(int(f.Fd()), part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0) // #nosec G115 -- a file descriptor fits an int.
+		_ = f.Close()                                                                                               // read-only handle
+		switch {
+		case errors.Is(err, unix.ELOOP):
+			return nil, fmt.Errorf("%w: %q", ErrLink, dir)
+		case err != nil:
+			return nil, &fs.PathError{Op: "openat", Path: dir, Err: err}
+		}
+		f = os.NewFile(uintptr(fd), part) // #nosec G115 -- a file descriptor is not negative.
 	}
 	return f, nil
 }
