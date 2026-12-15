@@ -10,7 +10,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const { listSites, lint, pendingOf, shrinkProblems } = await import(pathToFileURL(join(root, "frontend/src/ux/static.ts")).href);
+const { isElementSource, listSites, lint, pendingOf, shrinkProblems } = await import(pathToFileURL(join(root, "frontend/src/ux/static.ts")).href);
 const ELEMENTS = join(root, "docs/ux/elements");
 const STATIC = join(ELEMENTS, "static.json");
 const PENDING = join(ELEMENTS, "pending.json");
@@ -27,7 +27,7 @@ function sources() {
     for (const name of readdirSync(dir).sort()) {
       const p = join(dir, name);
       if (statSync(p).isDirectory()) walk(p);
-      else if (name.endsWith(".svelte")) out[relative(root, p)] = readFileSync(p, "utf8");
+      else if (isElementSource(name)) out[relative(root, p)] = readFileSync(p, "utf8");
     }
   };
   walk(join(root, "frontend/src"));

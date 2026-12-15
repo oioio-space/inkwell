@@ -779,3 +779,20 @@ design decision in choices 16, 18 and 19; round 3 (REJECT on choice 19) in choic
   - **Alternatives:** fix before the merge (rejected: a history screen for binaries is a feature of its own, with
     its spec and gate); reword BN-11 to drop « the history is the way back » (rejected: that withdraws a promised
     guarantee, the owner's decision).
+- **Choice 26 (2026-12-15, main's push after FM1b):** Vitest runs at most 8 workers (`maxWorkers` in
+  frontend/vite.config.ts), and the static walk of interface elements skips in-test mutant copies
+  (`isElementSource` in frontend/src/ux/static.ts, used by scripts/ux_elements.mjs).
+  - **Why:** the push's `fe:check` was killed by the kernel OOM killer at heavy.sh's 8 GB cap (journal: scope
+    `inkwell-heavy-2488165`, « oom-kill », 8 G peak); Vitest's default is one worker per core but one (19 here), each
+    with happy-dom and its module graph, and the peak had grown from 5.8–6.9 GB (2026-12-14/15) to 7.3–8 GB. Measured
+    on the full suite: 12 workers 5.8 GB, 8 workers 4.1 GB in 359 s, against 383 s by default; `fe:check` with the
+    cap: 3.9 GB, 364 s. The 12-worker run also failed CI3e: the walk read `AskJoin.mutant-D1-….svelte`, which
+    src/mutant.ts writes beside the original while a mutant test runs (« the one pattern the source-scanning tests
+    exclude »; ui/external.test.ts already excludes it), so its `data-el` names were seen twice — a race with the
+    parallel mutant tests, now closed (test « H-1 the walk reads the sources, never an in-test mutant copy », red
+    first). Sources: Vitest's parallelism guide (more workers, more memory; the right number depends on the machine:
+    https://main.vitest.dev/guide/parallelism), CircleCI on ENOMEM (cap the workers:
+    https://support.circleci.com/hc/en-us/articles/360038192673).
+  - **Alternatives:** raise heavy.sh's cap (rejected: the cap protects the session, rule « Mémoire »); `vmMemoryLimit`
+    (only for the vm pools, which this suite does not use); a percentage of cores (rejected: memory, not cores, is
+    the bound, and the CI runners have fewer cores than 8 anyway).

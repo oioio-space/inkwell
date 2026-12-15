@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lint, listSites, pendingOf, shrinkProblems } from "./static";
+import { isElementSource, lint, listSites, pendingOf, shrinkProblems } from "./static";
 
 const FORWARDER = `<script lang="ts">
 let { id, ...rest }: { id: string; [key: \`data-\${string}\`]: string | undefined } = $props();
@@ -129,5 +129,14 @@ describe("UX1-0a static list (H-1, H-2)", () => {
     expect(one("data-el={`format.${command.id}.tip`}")).toEqual([]);
     expect(one("data-el={pick(location)}")[0]).toMatch(/not a literal template/);
     expect(one("data-el={`${a ? b : c}.x`}")[0]).toMatch(/not a literal template/);
+  });
+});
+
+describe("H-1 the walk reads the sources, never an in-test mutant copy", () => {
+  it("H-1 a .svelte file is a source; a mutant copy (src/mutant.ts names it .mutant-<tag>-<hash>) is not", () => {
+    expect(isElementSource("AskJoin.svelte")).toBe(true);
+    expect(isElementSource("AskJoin.mutant-D1-fc631a87.svelte")).toBe(false);
+    expect(isElementSource("files.svelte.ts")).toBe(false);
+    expect(isElementSource("static.ts")).toBe(false);
   });
 });

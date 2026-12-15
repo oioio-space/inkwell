@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -70,6 +71,10 @@ export default defineConfig({
     // Never in a build: other dependencies (bs58check) import @noble/hashes subpaths this copy lacks.
     alias: { "@noble/hashes": join(protocolDir, "node_modules/@noble/hashes") },
     execArgv: ["--expose-gc"],
+    // At most 8 workers: each loads happy-dom and its own module graph, so memory grows with them. The default
+    // (one per core but one, 19 here) peaked at 8 GB and was killed by heavy.sh's 8 GB cap (2026-12-15, the FM1b
+    // push); measured on the full suite: 12 workers 5.8 GB, 8 workers 4.1 GB in 359 s against 383 s by default.
+    maxWorkers: Math.max(1, Math.min(availableParallelism() - 1, 8)),
     // Worktrees may share node_modules, but cached transforms contain absolute binding paths.
     // Keep them local so mocks and imports resolve to the same worktree's modules.
     fsModuleCachePath: fileURLToPath(new URL("./test-results/.vitest-cache", import.meta.url)),

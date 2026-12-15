@@ -26,6 +26,15 @@ export interface Site {
 }
 
 /** A `data-el` literal: `surface.name`, lower case (H-1). */
+/**
+ * Whether a file name is a component the walk reads: a `.svelte` file, but never an in-test mutant copy
+ * (`src/mutant.ts` writes `<name>.mutant-<tag>-<hash>.svelte` beside the original while a test runs, and its
+ * `data-el` names would then be seen twice).
+ */
+export function isElementSource(name: string): boolean {
+  return name.endsWith(".svelte") && !name.includes(".mutant-");
+}
+
 export const LITERAL = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/;
 
 /**

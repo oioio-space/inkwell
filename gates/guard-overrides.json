@@ -3904,6 +3904,16 @@
       "id": "6a6f2ccaa85799dba31c0481c1681cdc25e588326ac9d9f2bec7b579af76bbcd",
       "reason": "internal/project/fm1b2d_test.go: the subtest save-fails needs a folder that refuses writes (chmod 0500), which root and Windows ignore; it skips there only, as internal/project/security_test.go does for the same reason, and runs on Linux and macOS as a normal user, where the gates and CI run",
       "decision": "docs/plans/2026-12-15-fm1b2d-outside-replace.md"
+    },
+    {
+      "id": "b5713b4b6707227989957db5c0bedf9d21af706065de3c656b6d78d3284c17ab",
+      "reason": "frontend/vite.config.ts: gate dependency changed: Vitest's maxWorkers capped at 8 (the default, 19 workers here, was OOM-killed at heavy.sh's 8 GB cap in the FM1b push); tests, includes and aliases unchanged; proved by a vite build and a full fe:check (2149 passed, 3.9 GB peak, 364 s)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "a1d61a3f5361a4d963b47cf2deb6216998bf0f92c66146c244b02995942ed00c",
+      "reason": "scripts/ux_elements.mjs: gate dependency changed: the walk keeps .svelte files through isElementSource, which skips the in-test mutant copies (.mutant-) src/mutant.ts writes beside the original; no other file is read or skipped (static.json unchanged, --check ok)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }
