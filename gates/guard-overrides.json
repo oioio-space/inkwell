@@ -3889,6 +3889,11 @@
       "id": "e019acd9729866897c5c6ba510b18f376913af62d890f002cb5692d054dd3971",
       "reason": "frontend/vite.config.ts: gate dependency changed: FM1b-1's @noble/hashes alias moves from resolve.alias under process.env.VITEST to test.alias, which Vitest merges for tests only; a vite build run from a test (distPlaceholder, PF1) carried VITEST and got the alias, so bs58check's @noble/hashes/sha256 failed to load (found by the FM1b-2c candidate push); proved by distPlaceholder, a vite build, fe:check and FM1b-1's code-mutants, all green",
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "e4bb6be87d29595fb2511260d480ba4c745a6b50635756039402d46e17d289ab",
+      "reason": "frontend/e2e/persistence.spec.ts: no timeout increased. The poll `expect.poll(onDisk, { timeout: 10_000 })` became `expect.poll(() => onDisk(docs), { timeout: 10_000 })` because the test now runs its own instance (FM1b-2a's lease gives a folder to one process at a time); the value 10_000 is unchanged, the guard sees the old line removed.",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     }
   ]
 }

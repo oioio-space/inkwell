@@ -577,6 +577,10 @@ the network mounts named a PL1 residual (→ PL1); the spawn restart's release o
   `TestProjectionFallbackWithoutExchange`, `TestProjectionKilledMidWrite` and `TestForgedSliceFromAuthorRefused` passed
   on the runner's file system, and its WebKit e2e shards must show FM1b2-E2E-1 to 3 passed once each (WebKit is CI's
   e2e browser).
+- First candidate run (49467281147, 2026-12-15): red on `persistence.spec.ts` only. That test started a second
+  process over a folder whose instance still ran, which FM1b-2a's lease now refuses (exit 5, by design). The test now
+  runs its own instance, asserts the refusal, then restarts once the first is gone (commit 9982c84). The base guard
+  read the moved poll as a raised timeout; it is unchanged (10 s), recorded in `gates/guard-overrides.json`.
 
 ### 8.5 Not a gate criterion
 
