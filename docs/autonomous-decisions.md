@@ -770,3 +770,12 @@ design decision in choices 16, 18 and 19; round 3 (REJECT on choice 19) in choic
     resume would then write over it); refuse a replace claim on a held file (rejected: « Garder le mien » is exactly
     that); give « Garder le mien » the shown version as its expected hash too (sound, but changes BN-5's explicit
     choice into a conditional one, a behaviour change outside this block).
+- **Choice 25 (2026-12-15, FM1b merge):** FM1b merges with the walkthrough's major UX-FM1b2d-1 (no screen brings back
+  a binary file's earlier version) filed as block FM1b-5, next after the merge and blocking R1, rather than before
+  the merge.
+  - **Why:** the gap predates FM1b-2d (every received version already replaced a binary file); the bytes are kept in
+    G's history and the store, so nothing is lost, only its screen is missing; FM1b is green on six gates, reviewed,
+    and keeping a four-sub-block branch open holds the work in progress (method v2, rule 1).
+  - **Alternatives:** fix before the merge (rejected: a history screen for binaries is a feature of its own, with
+    its spec and gate); reword BN-11 to drop « the history is the way back » (rejected: that withdraws a promised
+    guarantee, the owner's decision).
