@@ -1,10 +1,11 @@
 ------------------------- MODULE BlobArrivalMutants -------------------------
 (* MUTANTS (README.md, BlobArrival): broken versions of rules BN-5 and BN-7  *)
 (* to BN-10 (spec §4.10.2) of plan docs/plans/2026-12-14-fm1b-blobs-on-      *)
-(* join.md that the model must reject. Each mutant config overrides exactly  *)
-(* one rule of BlobArrival ("Rule <- Mutant") with the constants of its      *)
-(* sound config; the sound module is never edited. The witness configs       *)
-(* override nothing.                                                          *)
+(* join.md, and of BN-11 and ED-14 amended (plan 2026-12-15-fm1b2d-outside-  *)
+(* replace.md, block FM1b-2d), that the model must reject. Each mutant       *)
+(* config overrides exactly one rule of BlobArrival ("Rule <- Mutant") with  *)
+(* the constants its counterexample needs; the sound module is never edited. *)
+(* The witness configs override nothing.                                      *)
 EXTENDS BlobArrival
 
 \* AnyFirst (BN-7): any holder is asked first.
@@ -37,4 +38,24 @@ Discard == FALSE
 NoRecheckRule == FALSE
 \* HeldLatches (BN-8, BN-10): the path stays settled after « Prendre la leur » (files.go: done[h] kept).
 KeepDone(p) == done
+\* PublishOnDivergence (BN-11): a found replacement is published whatever version came since the base.
+AnyBase(p) == TRUE
+\* HoldWithoutDivergence (BN-11; today's judgeBlobLocked): every file changed outside Inkwell is held.
+NeverPublish(p) == FALSE
+\* BaseNotUpdated (BN-11): the base is not recorded when a copy is written or adopted.
+BaseKept(p) == base
+\* BaseEarly (BN-11): the base is recorded when the bytes start streaming, before they land.
+BaseStreamed(p) == [base EXCEPT ![p] = hash]
+\* UndoDrop (BN-11): « Annuler » removes her edited file without setting it aside.
+DropAside(p) == aside
+\* ReaderPublishes (ED-11, BN-3): a reader's found file is published.
+AnyRole == TRUE
+\* PutOnly (BN-3, BN-11): the pass puts her bytes in the store and never writes the node.
+NoNodeWrite == FALSE
+\* UndoOverOther (BN-11): « Annuler » republishes the base over a version that came after hers.
+UndoAnyTime == TRUE
+\* KeepHeld (BN-11): a held file stays under the banner whatever version comes.
+KeepHeld == asked
+\* BaseLeftBehind (BN-11): ApplyTree renames the copy and its record, not its base.
+BaseLeft(o, p) == base
 =============================================================================

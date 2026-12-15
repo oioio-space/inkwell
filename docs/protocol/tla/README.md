@@ -3080,9 +3080,10 @@ model, anchor = the override line in the config; the sound module is never edite
 Ten runs (`INKWELL_TLA_ONLY='^SessionMove' ./scripts/tla-check.sh`): 1 sound, 1 safety, 8 mutants, 29 s in all
 (2026-12-14, through `heavy.sh`, 2 workers; TLA shard 6/6).
 
-## BlobArrival (block FM1b-0, spec §4.10.2 rules BN-5, BN-7 to BN-10: a joiner brings in a blob node's bytes and writes its visible copy)
+## BlobArrival (block FM1b-0, spec §4.10.2 rules BN-5, BN-7 to BN-10: a joiner brings in a blob node's bytes and writes its visible copy; block FM1b-2d, BN-11 and ED-14 amended: a binary file replaced outside Inkwell)
 
-Plan: `docs/plans/2026-12-14-fm1b-blobs-on-join.md` §2 and §3. `BlobArrival.tla` models one device R and one blob node
+Plan: `docs/plans/2026-12-14-fm1b-blobs-on-join.md` §2 and §3; FM1b-2d: `docs/plans/2026-12-15-fm1b2d-outside-replace.md`
+§2 and §3. `BlobArrival.tla` models one device R and one blob node
 of G as R reads it: a path, a content (the blob's hash), whether its declared size is forged (BN-1: one scalar
 `blake3:<hex>:<size>`, so hash and size never come from two writers), and the writer of that content (BN-7). Two other
 devices (holders) connect and leave, replace the content (concurrent replacements resolve by last-writer-wins, so R sees
@@ -3105,6 +3106,24 @@ Fairness (Lamport, *Specifying Systems* ch. 8; `WF` suffices because each action
 environment, bounded, has stopped): weak fairness on G reaching R, on every step of R, and on the honest holders'
 answers; none on the person, the Byzantine holders or the rest of the environment.
 
+FM1b-2d (BN-11) extends the same module rather than adding a sibling: the rule changes the outcome of steps the module
+already has (the outside edit, the ED-14 answers, the writes that record `rec`), so a sibling would have to override
+most of them. R either writes or only reads (`canWrite`, ED-11, fixed at the start). `base[p]` is the content R last
+wrote or adopted at `p`, recorded in the same step as `rec` (`Publish`, `Adopt`); a publication from the path becomes
+the base when its bytes are adopted (the claim's settle, the one write that also records the SHA-256); setting a file
+aside clears both. Her outside bytes, once in the store, are the content `EditHash`, which no peer writes. The FD-3
+pass (`Found`) judges a file changed outside Inkwell at the node's path: a writer whose node content is still the base
+puts the bytes in the store (`PutBlob`, a free claim); otherwise the file is held and the banner asks (`asked`). The
+webview then writes the node (`WriteNode`) only if the content is still the base at that instant: the check and the
+write of G are one step of the webview, and a version that arrived between `PutBlob` and that write leaves her claimed
+file held (BN-5). A new version clears `asked` (`Rejudge`), so a held file is judged again: if the content came back
+to her base, the question goes and her file is published. A move applies ApplyTree: Inkwell's unchanged copy is
+renamed to the free new path with its record and its base (`BaseOnRename`), and « Annuler » follows it. « Annuler » (`Undo`) republishes the
+base while her version is still the node's content and sets her file aside (`aside`). The ground truth of a
+divergence is the ghost `orig[p]`: the version her file at `p` stems from (the file her edit replaced, `None` if she
+created it, or the content she published from there), independent of `base`, so a mutant that corrupts `base` is
+judged against it. One edit is one content, so the configurations that publish keep `MaxOutside` at 1.
+
 Not covered, and how `NeverOverOutsideEdit` relates to FileDocs' `NoClobber` and `UserFileKept`: the model's header
 (`BlobArrival.tla`), the one place it is written.
 
@@ -3120,17 +3139,23 @@ Not covered, and how `NeverOverOutsideEdit` relates to FileDocs' `NoClobber` and
 | `ResumesFromOtherHolder` | BN-8 | a verified group stays verified whoever leaves: the fetch resumes elsewhere, never restarts |
 | `AuthorFirst` | BN-7 | each round of a fetch asks the writer of the content first when it can be asked |
 | `HolderYields` (liveness) | BN-8 | `<>[]Supplied => <>[](Visible \/ Held)`: once G is read, the size is true and an honest holder of the bytes stays connected (or R stores them), the visible copy ends at the node's path, unless the person's own file or an outside edit holds that path (the ED-14 banner); after « Prendre la leur » it is due again |
+| `QuestionOnlyOnDivergence` | BN-11, ED-14 amended | the banner asks a writer only on a divergence: the node's content is not the version her file stems from (`orig`); her claimed file whose replacement lost (BN-5) is one by construction |
+| `PublishOnlyUnmoved` | BN-11 | a file changed outside Inkwell is published only while the node's content is still the version it replaced, and « Annuler » never republishes the base over a version that came after hers |
+| `ReaderNeverPublishes` | ED-11, BN-3, BN-11 | a reader never publishes: no found file, no « Garder le mien », no undo |
+| `UndoLosesNothing` | BN-11 | after « Annuler », her edited bytes are set aside (or still in a file) |
+| `EditReachesAll` (liveness) | BN-11 | `EditOnUnmoved(p) ~> (hash = EditHash \/ path # p \/ orig[p] # hash)`: a writer's edit outside Inkwell on an unmoved node becomes the node's content in G (the one every device projects), unless another version comes first (then the banner) or the node moves away from her file |
 
 | Configuration | Result |
 |---|---|
-| `BlobArrival.cfg`: honest holders `h1` (writer) and `h2`, contents `ca` `cb`, paths `p` `q`, `NG` 2, true sizes, `OwnRepl` {FALSE, TRUE}, 1 replacement, 1 move, 2 flaps, 1 outside edit | **exhaustive, no error**: 969 570 states, 300 204 distinct, depth 30, liveness included, 8 s |
-| `BlobArrivalByz.cfg`: the writer `h1` is Byzantine, sizes may be forged (at the start and in the replacement), no move, no outside edit | **exhaustive, no error**: 141 078 states, 50 344 distinct, depth 26, liveness included, 2 s |
-| `BlobArrivalByzHolder.cfg`: the writer `h1` honest, `h2` Byzantine, true sizes (forged ones are `BlobArrivalByz`), her own replacement, 1 move, 1 outside edit | **exhaustive, no error**: 1 968 204 states, 608 500 distinct, depth 31, liveness included, 16 s |
+| `BlobArrival.cfg`: honest holders `h1` (writer) and `h2`, contents `ca` `cb` `ce` (`EditHash`), paths `p` `q`, `NG` 2, true sizes, R a writer, `OwnRepl` {FALSE, TRUE}, 1 replacement, 1 move, 2 flaps, 1 outside edit | **exhaustive, no error**: 2 704 737 states, 953 337 distinct, depth 34, liveness included, 1 min 30 s (FM1b-0: 969 570 states, 8 s) |
+| `BlobArrivalByz.cfg`: the writer `h1` is Byzantine, sizes may be forged (at the start and in the replacement), R a writer, no move, no outside edit | **exhaustive, no error**: 141 078 states, 50 344 distinct, depth 26, liveness included, 5 s |
+| `BlobArrivalByzHolder.cfg`: the writer `h1` honest, `h2` Byzantine, true sizes (forged ones are `BlobArrivalByz`), R a writer, her own replacement, 1 replacement, 1 move, 1 outside edit | **exhaustive, no error**: 5 362 571 states, 1 891 380 distinct, depth 35, liveness included, 2 min 53 s (FM1b-0: 1 968 204 states, 16 s); TLA shard 4/6 since FM1b-2d |
+| `BlobArrivalReader.cfg` (FM1b-2d): `BlobArrival.cfg` with R a reader, no own replacement | **exhaustive, no error**: 415 168 states, 146 419 distinct, depth 32, liveness included, 16 s |
 
 Mutants (`mutants/BlobArrivalMutants.tla`; each config overrides one rule of the sound model, anchor = the override
 line in the config; the sound module is never edited). Each runs on the smallest constants its counterexample needs:
-one honest holder `h1` (the writer), contents `ca` `cb`, path `p`, `NG` 1, true sizes, nothing else, plus what the
-« Constants » column adds:
+one honest holder `h1` (the writer), contents `ca` `cb` `ce` (`EditHash` = `ce`), path `p`, `NG` 1, true sizes, R a
+writer, nothing else, plus what the « Constants » column adds:
 
 | Mutant | Anchor (config line) | Constants | Broken rule | Caught by |
 |---|---|---|---|---|
@@ -3149,7 +3174,17 @@ one honest holder `h1` (the writer), contents `ca` `cb`, path `p`, `NG` 1, true 
 | `BlobArrivalReplaceHers` | `NotHers <- AnyOwner` | her own replacement | the winning content replaces the person's own replacement that lost (ED-14) | `NeverOverOutsideEdit` |
 | `BlobArrivalNoRecheck` | `DoRecheck <- NoRecheckRule` | 1 outside edit | no comparison after the bytes are streamed (today's `WriteBlob`; TLC's trace: an edit lands while the bytes stream) | `NeverOverOutsideEdit` |
 | `BlobArrivalPlainRename` | `KeepReplaced <- Discard` | 1 outside edit | the publication is a plain rename (today's `store.Write`): an edit after the recheck is destroyed | `OutsideEditNeverLost` |
-| `BlobArrivalHeldLatches` | `DueAgain <- KeepDone` | 1 outside edit | the path stays settled after « Prendre la leur » (today `done[h]` in `internal/app/files.go`; TLC's trace: the copy is written, edited outside, she takes theirs, nothing is written again) | `HolderYields` |
+| `BlobArrivalHeldLatches` | `DueAgain <- KeepDone` | 1 outside edit, R a reader (since FM1b-2d a writer's edit of a written copy is published) | the path stays settled after « Prendre la leur » (today `done[h]` in `internal/app/files.go`; TLC's trace: the copy is written, the reader edits it outside, it is held, she takes the project's version, nothing is written again) | `HolderYields` |
+| `BlobArrivalPublishOnDivergence` | `StillBase <- AnyBase` | 1 replacement, 1 outside edit | a file changed outside Inkwell is published whatever version came since the base (TLC's trace: she creates the file before any copy lands, it is published over `ca`, which she never had) | `PublishOnlyUnmoved` |
+| `BlobArrivalHoldWithoutDivergence` | `PublishFound <- NeverPublish` | 1 outside edit | every file changed outside Inkwell is held and the banner asks (today's `judgeBlobLocked`; TLC's trace: the copy is written, she edits it, the banner asks) | `QuestionOnlyOnDivergence` |
+| `BlobArrivalBaseNotUpdated` | `BaseOnWrite <- BaseKept` | 1 outside edit | the base is not recorded when the copy is written (TLC's trace: her edit of the written copy is taken for a divergence and asked) | `QuestionOnlyOnDivergence` |
+| `BlobArrivalBaseEarly` | `BaseAtStream <- BaseStreamed` | 1 outside edit | the base is recorded when the bytes start streaming (TLC's trace: she creates the file while they stream, the write is dropped at the recheck, her file is published over a version she never had) | `PublishOnlyUnmoved` |
+| `BlobArrivalUndoDrop` | `UndoAside <- DropAside` | 1 outside edit | « Annuler » removes her edited file without setting it aside | `UndoLosesNothing` |
+| `BlobArrivalReaderPublishes` | `CanPublish <- AnyRole` | 1 outside edit, R a reader | a reader publishes (TLC's trace: her file is held, « Garder le mien » is offered and taken) | `ReaderNeverPublishes` |
+| `BlobArrivalPutOnly` | `WritesNode <- NoNodeWrite` | 1 outside edit | the pass puts her bytes in the store and never writes the node | `EditReachesAll` |
+| `BlobArrivalKeepHeld` | `Rejudge <- KeepHeld` | her own replacement, 1 replacement, 1 outside edit | a held file stays under the banner whatever version comes (TLC's trace: her lost replacement `cb`, edited outside, is held; `h1` writes `cb`; the question stays though nothing diverges) | `QuestionOnlyOnDivergence` |
+| `BlobArrivalBaseLeftBehind` | `BaseOnRename <- BaseLeft` | paths `p` `q`, 1 move, 1 outside edit | ApplyTree renames the copy and its record, not its base (TLC's trace: the copy is written, the node moves, the copy is renamed, her edit of it is asked) | `QuestionOnlyOnDivergence` |
+| `BlobArrivalUndoOverOther` | `UndoReady <- UndoAnyTime` | 1 replacement, 1 outside edit | « Annuler » acts after another version came (TLC's trace: her edit is published, `h1` writes `cb`, « Annuler » republishes `ca` over it) | `PublishOnlyUnmoved` |
 
 Witnesses (the sound model with its constants, no override; each must violate its reachability invariant, so the
 configurations reach what the properties are about):
@@ -3161,9 +3196,18 @@ configurations reach what the properties are about):
 | `BlobArrivalWitnessResume` | sound | `NoResume` | a fetch whose holder left goes on with verified groups kept |
 | `BlobArrivalWitnessSizeFault` | Byz | `NoSizeFault` | a forged size is proven and counted against the node |
 | `BlobArrivalWitnessWindowKept` | sound | `NoWindowKept` | an edit lands after the recheck, before the exchange (the exchange keeps it) |
+| `BlobArrivalWitnessFoundPublished` | sound | `NoFoundPublished` | a writer's edit outside Inkwell on an unmoved node is published (BN-11) |
+| `BlobArrivalWitnessUndo` | sound | `NoUndo` | « Annuler » republishes the base and sets her file aside |
+| `BlobArrivalWitnessQuestion` | sound | `NoWriterQuestion` | a writer's edit outside Inkwell after another version came is held and asked |
+| `BlobArrivalWitnessLostRace` | sound | `NoLostRace` | a version arrives between `PutBlob` and the node write: the write is not done, her claimed file is held (BN-5) |
+| `BlobArrivalWitnessReaderHeld` | Reader | `NoReaderHeld` | a reader's edit outside Inkwell is held |
+| `BlobArrivalWitnessRename` | sound | `NoRename` | ApplyTree renames the copy of a moved node with its record and base |
 
-Twenty-four runs (`INKWELL_TLA_ONLY='^BlobArrival'`): 3 sound, 16 mutants (14 to 1 068 states each), 5 witnesses,
-43 s without the cache through `heavy.sh`, 2 workers (2026-12-14, `/simplify` pass; TLA shard 6/6).
+Forty-one runs (`INKWELL_TLA_ONLY='^BlobArrival'`) since FM1b-2d: 4 sound, 26 mutants (14 to 732 states each),
+11 witnesses (up to 73 848 states), 327 s without the cache through `heavy.sh`, 2 workers (2026-12-15): `BlobArrivalByzHolder`
+2 min 53 s, `BlobArrival` 1 min 30 s, `BlobArrivalReader` 16 s, `BlobArrivalByz` 5 s, the 37 others about 40 s.
+`BlobArrivalByzHolder` runs in TLA shard 4/6, the others in 6/6 (`shard_of()` in `scripts/tla-check.sh`). FM1b-0's 24
+runs took 43 s.
 
 ## ProjectionWrite (block FM1b-2a, spec §14 point 8, BN-10, ED-7: one primitive writes every projection while her editor writes the path and the application may crash)
 

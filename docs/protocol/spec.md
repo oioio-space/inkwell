@@ -623,7 +623,10 @@ d'un fichier à venir).
 - **Bandeau d'ED-14, quelle que soit la sorte du nœud.** Un nœud (texte ou blob, §4.10.2) dont la projection écraserait
   un fichier qu'Inkwell ne possède pas, ou plus (son fichier jamais adopté, son fichier revendiqué, un fichier modifié
   hors d'Inkwell que la projection ne peut pas fusionner), **NE DOIT PAS** l'écraser : le fichier garde le chemin et un
-  **bandeau** (jamais un toast) demande lequel garder :
+  **bandeau** (jamais un toast) demande lequel garder. Un blob modifié hors d'Inkwell n'y vient que s'il y a
+  divergence : une autre version est arrivée depuis sa base, ou l'appareil ne peut pas écrire ; sinon c'est un
+  remplacement, publié sans question (BN-11, bloc FM1b-2d). Les boutons disent ce qu'ils font, aucun n'a le style
+  principal :
   - **« Garder le mien »** : entre deux nœuds (homonymes), le bandeau se ferme et rien ne bouge ; pour un **nœud
     unique** (un blob dont son remplacement a perdu, BN-5, ou qu'elle a modifié hors d'Inkwell), ses octets sont
     republiés comme une nouvelle version du nœud (un remplacement, BN-3), écrite après la gagnante, donc gagnante
@@ -879,7 +882,7 @@ Un fichier binaire du projet (image, PDF : `storage: "blob"` au registre des ext
 octets voyagent par `/inkwell/bulk/2.0.0` (§8.1). Plan :
 [2026-12-14-fm1b-blobs-on-join.md](../plans/2026-12-14-fm1b-blobs-on-join.md) (décisions §2). Ce paragraphe amende ADR
 0023 sur un point : ses clés séparées `hash?` et `size?` deviennent la seule clé `content` (BN-1). **FM1b-1** implémente
-BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à BN-10 (arrivée) ; l'affichage des états
+BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à BN-10 (arrivée), **FM1b-2d** BN-11 ; l'affichage des états
 « faute de taille » et « confirmation » vient avec la progression des binaires (FM1c). Le reste (fil, magasin,
 vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
 
@@ -993,10 +996,11 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   | **en attente d'un détenteur** | un pair se connecte, ou 30 s (`retryNoPeer`) | **voulu** |
   | **vérifié** | chemin libre ou à Inkwell (BN-10) | **visible** (copie écrite une fois) |
   | | le fichier au chemin a déjà ces octets | **visible** (adopté, rien d'écrit) |
-  | | fichier modifié hors d'Inkwell, ou le sien (BN-5) | **tenu** : bandeau d'ED-14 (§4.10.1), la personne tranche |
+  | | fichier modifié hors d'Inkwell depuis une autre base, ou le sien (BN-5) | **tenu** : bandeau d'ED-14 (§4.10.1), la personne tranche |
   | **tenu** | « Prendre la leur » : son fichier mis de côté | **vérifié** : la copie est due de nouveau |
   | | « Garder le mien » | **vu** (nouvelle version) |
-  | **visible** | fichier modifié hors d'Inkwell | **tenu** |
+  | **visible** | fichier modifié hors d'Inkwell, `content` égal à la base, appareil qui peut écrire | remplacement publié (BN-11) : **vu** (nouvelle version) |
+  | | fichier modifié hors d'Inkwell, lecteur | **tenu** (BN-11) |
   | **visible**, **faute de taille**, **trop gros** | nouvelle version de `content`, ou nouveau chemin | **vu** |
 
   **Tenu n'est pas fait.** Un chemin tenu n'est jamais compté comme une copie faite : la décision de la personne rend
@@ -1041,6 +1045,40 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
 
   Un fichier absent du disque (supprimé hors d'Inkwell) est réécrit : rien n'y est écrasé, et la suppression
   répliquée est à FM1c. Un nœud déplacé suit `ApplyTree`, qui déplace la copie inchangée.
+- **BN-11 Remplacement trouvé sur le disque (FM1b-2d ; plan
+  [2026-12-15-fm1b2d-outside-replace.md](../plans/2026-12-15-fm1b2d-outside-replace.md)).** La **base** d'un chemin
+  blob sur un appareil est le `content` que cet appareil y a écrit en dernier (BN-10, copie écrite ou adoptée) ou
+  qu'il a publié depuis ce chemin (BN-3, BN-6) ; elle est consignée avec l'empreinte SHA-256 de l'enregistrement, dans
+  la même écriture que lui : à l'écriture ou à l'adoption de la copie, et pour une publication au règlement de la
+  revendication (`SettleClaim`), jamais à l'écriture de G ; elle survit donc à un redémarrage comme l'enregistrement. Un fichier au chemin d'un nœud blob bien formé dont les octets diffèrent du nœud et de
+  l'enregistrement (modifié hors d'Inkwell) est :
+  - sur un appareil qui peut écrire (ED-11), si le `content` du nœud est encore la base : **publié** comme un
+    remplacement (BN-3), dans la passe de FD-3 et avec ses règles (une passe à la fois, exclusion de FD-6, borne et
+    quota de BN-6 : un `PutBlob` refusé laisse le fichier tenu, avec le bandeau de FD-8). La personne le voit par un
+    toast (« logo.png mis à jour pour tout le monde ») qui offre **« Annuler »** pendant 10 s : la base est republiée
+    comme un nouveau remplacement (ses octets sont dans le magasin : c'était la projection) et son fichier modifié est
+    mis de côté comme par « Prendre la leur » (local, exclu) ; aucun octet n'est perdu. Après le toast, l'historique
+    (ADR 0023) reste le chemin du retour ;
+  - si le `content` n'est plus la base (une autre version est arrivée) : **tenu**, sous le bandeau d'ED-14 (BN-5) ;
+  - sur un appareil qui ne peut pas écrire : **tenu**, jamais publié ; le bandeau n'a qu'une action, « Reprendre la
+    version du projet » (la branche « Prendre la leur »), et dit pourquoi : la personne ne peut que lire ce projet.
+
+  Précisions (modèle `BlobArrival`) :
+  - **contrôle refait à l'écriture de G** : « le `content` est encore la base » est jugé de nouveau dans la même étape
+    que l'écriture du nœud ; une version arrivée entre `PutBlob` et cette écriture rend le fichier **tenu**, jamais
+    écrasé dans G (témoin `LostRace`, propriété `PublishOnlyUnmoved`) ;
+  - **« Annuler »** n'agit que tant que sa version est encore le `content` du nœud ; une autre version arrivée entre-
+    temps retire l'action du toast (sinon ce serait écraser la version d'un autre ; mutant `UndoOverOther`) ;
+  - **un fichier tenu est jugé de nouveau** à chaque nouvelle version : si le `content` redevient sa base, il n'y a
+    plus rien à choisir et la règle ci-dessus s'applique (publication) ;
+  - **base et enregistrement vont ensemble** : « Prendre la leur » et « Annuler » effacent la base avec
+    l'enregistrement du fichier mis de côté ; une publication depuis le chemin consigne sa base au règlement de la
+    revendication (`SettleClaim`), pas à l'écriture de G ; un déplacement (`ApplyTree`) déplace la base avec
+    l'enregistrement.
+
+  Deux appareils qui modifient le même fichier avant d'avoir vu l'autre font deux remplacements concurrents : BN-5,
+  inchangé (le perdant a la question, désormais vraie). Un appareil sans FM1b-2d ne fait que tenir son fichier : il
+  n'écrit rien de plus, et ce qu'il reçoit reste conforme.
 - **Interopérabilité.** Aucun message ne change, `/inkwell/bulk/2.0.0` non plus ; rien ne se négocie. Un appareil sans
   FM1b garde un nœud blob dans l'arborescence sans le demander ni le servir (son `#tree()` n'envoie que les textes) et
   ignore `content` ; il ne publie pas ses binaires. Une clé `content` sur un nœud texte ou dossier est ignorée.
@@ -1055,9 +1093,11 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   ce que la personne a écrit (BN-10).
 - **Preuves :**
   - modèle [tla/BlobArrival.tla](tla/BlobArrival.tla), section « BlobArrival » de [tla/README.md](tla/README.md) :
-    3 configurations, 16 mutants, 5 témoins ; propriétés `VisibleOnlyVerified`, `OnlyVerifiedKept`,
+    4 configurations, 26 mutants, 11 témoins (FM1b-2d) ; propriétés `VisibleOnlyVerified`, `OnlyVerifiedKept`,
     `NeverOverOutsideEdit`, `OutsideEditNeverLost`, `WrittenOncePerPath`, `ForgedSizeIsFault`, `NoFalseSizeFault`,
-    `ResumesFromOtherHolder`, `AuthorFirst`, et la vivacité `HolderYields` sous équité faible ;
+    `ResumesFromOtherHolder`, `AuthorFirst`, `QuestionOnlyOnDivergence`, `PublishOnlyUnmoved`,
+    `ReaderNeverPublishes`, `UndoLosesNothing`, et les vivacités `HolderYields` et `EditReachesAll` sous équité
+    faible ;
   - vecteurs [`blobnode.json`](../../protocol/vectors/blobnode.json) (décodeurs `blob_content`, `blob_node_id`),
     exécutés en Go (`protocol/blob`, `protocol/conformance`) et en TypeScript (`@inkwell/protocol`) ; vecteurs de fil
     existants `bulk.json` (§8.1).

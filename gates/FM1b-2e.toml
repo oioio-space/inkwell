@@ -1,0 +1,320 @@
+# DRAFT acceptance for block FM1b-2e « a binary file replaced outside Inkwell, end to end » (spec §4.10.2 BN-11,
+# §4.10.1 « Bandeau d'ED-14 » amended; plan docs/plans/2026-12-15-fm1b2d-outside-replace.md §4). Complete tier. Not
+# frozen, not reviewed. Second of the two gates the plan's §4 outline was split into (about 91 min of caps, past the
+# 45-min ceiling of rule G-1): gates/FM1b-2d.toml proves the spec, the model, the Go and the webview code with their
+# mutants; this one proves the product: two real instances joined by invitation, the impaired network (CLAUDE.md
+# pitfall PC1b) and the candidate GitHub run (pitfall SB2a1: the block depends on the file system). It starts once
+# FM1b-2d is committed on branch FM1b. Plan §4: FM1b-2c's gate (gates/FM1b-2c2.toml, which supersedes gates/FM1b-2c.toml) ran first on its own tree (its manifest records it);
+# this block rewrites FM1b2-E2E-2 and E2E-3, which proved the behaviour BN-11 removes, and that gate is not run
+# again after that.
+#
+# What it proves: on Chromium here and WebKit in the candidate run, Bob's three files equal Alice's (E2E-1, unchanged);
+# Alice replacing her own logo is published with no banner on either side and Bob's file takes her bytes (E2E-2); a
+# real divergence asks the question, with buttons that say what they do (E2E-3); « Annuler » restores the base on
+# both disks and keeps her edited bytes beside it, on her disk alone (E2E-4); a reader's outside edit is held, with one
+# action, and nothing of it is published (E2E-5); scenario 8 `blobs` under netem is unchanged (a regression); the
+# candidate run is green, its Go tests passed the native exchange on the runner's file system, and its WebKit shards
+# passed FM1b2-E2E-1 to 5.
+#
+# Platforms: Linux amd64 here and in CI; Windows and macOS have no runner (plan 2026-12-14 §8.2 « Platform proof », PL1).
+#
+# Red on ea584c9 (branch FM1b-2d, FM1b-2c2 committed; worktree inkwell-FM1b-2d with FM1b-2d's step-1 files
+# uncommitted), for the right reasons, each command run on 2026-12-15:
+#   build         green (a guard);
+#   protocol      green (rule G-2: the branch changes spec.md; a guard; measured with gates/FM1b-2d.toml's identical
+#                 criterion);
+#   e2e           the static check fails before Playwright: FM1b2-E2E-4 and E2E-5 absent, E2E-2 still calls keepMine
+#                 (« Garder ma version ») and waits for no toast, E2E-3 clicks « Garder la version du projet », not
+#                 « Garder celui reçu (le mien est mis de côté) »;
+#   netsim        green (a guard: scenario 8 `blobs` drops new files, which BN-11 does not change), both seeds;
+#   github        gates/FM1b-2e/GITHUB.md absent (no candidate run);
+#   simplify-report  gates/FM1b-2e/SIMPLIFY.md absent.
+#
+# Measures (through heavy.sh, the machine otherwise idle): build 7 s (e2e:build, incremental); protocol 47 s; today's
+# fm1b.spec.ts (FM1b2-E2E-1 to 3) on Chromium with the criterion's Playwright command 12 s wall, 11.4 s of Playwright
+# time; the netsim criterion 146 s (build, scenario 8 `blobs`, two seeds, exclusive).
+# Estimated: fm1b.spec.ts with five tests (E2E-3 stops and restarts Bob, E2E-5 changes his role) <= 60 s; the github
+# criterion (API calls and six artifact downloads) <= 60 s. e2e is measured again once the five tests exist; a time
+# above half its cap re-splits, a cap is never raised.
+# Caps (rule G-1): build 240 + protocol (120 + 10) + e2e (20 + 600 + 20) + netsim (240 + 900) + github 300
+#   + simplify-report 20 = 2470 s <= 2700 s (max_minutes 45), a margin of 230 s.
+raw_results = ["gates/FM1b-2e/*", "docs/plans/2026-12-15-fm1b2d-outside-replace.md"]
+max_minutes = 45
+
+[[criteria]]
+# What the e2e and netsim run: the frontend (vite build), bin/inkwell-server, bin/inkwell-relay, the browser.
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 240 mise run e2e:build'''
+
+[[criteria]]
+# Rule G-2 (the branch changes spec.md): the protocol module's tests, once, at INKWELL_PROTOCOL_STEP=3; nothing fails.
+id = "protocol"
+command = '''set -eu
+mkdir -p .task/fm1b2e
+rc=0
+(cd protocol && INKWELL_PROTOCOL_STEP=3 ../scripts/heavy.sh --timeout -k 10 120 go test ./... -count=1 -json) > .task/fm1b2e/protocol.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b2e/protocol.json").read_text().splitlines() if l.startswith("{")]
+failed = sorted({e["Test"] for e in ev if e.get("Test") and e.get("Action") == "fail"})
+passed = sum(1 for e in ev if e.get("Test") and e.get("Action") == "pass")
+if int(sys.argv[1]) or failed or not passed:
+    sys.exit(f"FM1b-2e protocol (exit {sys.argv[1]}): failed {failed[:6]}, {passed} passed")
+print(f"FM1b-2e protocol: {passed} tests passed")
+PY'''
+
+[[criteria]]
+# Chromium, retries 0, one worker. A static check of fm1b.spec.ts first: no test hook (no __inkwell), no fixed wait (no
+# setTimeout, no waitForTimeout, in the lines the branch adds under frontend/e2e), no .skip/.only/.fixme/.fail; each
+# FM1b2-E2E-<n> exists, 1 to 5; E2E-1 reads both disks and compares SHA-256 and BLAKE3 for logo.png, report.pdf and
+# data.csv (unchanged); E2E-2 clicks no « Garder … » button and waits for the toast « … mis à jour pour tout le
+# monde »; E2E-3 clicks « Garder celui reçu (le mien est mis de côté) »; E2E-4 clicks « Annuler » and reads both disks;
+# E2E-5 makes Bob a reader (« Rôle de Bob ») and clicks « Reprendre la version du projet ». Then FM1b2-E2E-1 to 5
+# pass, read from the JSON report (absent = fail):
+#   E2E-1  BN-8, BN-10   Bob joins: his three rows show, « Synchronisé », his three files equal Alice's;
+#   E2E-2  BN-11, BN-3   Alice replaces her own logo.png outside Inkwell while Bob is connected: no banner on either
+#                        side, Alice's toast; still one node; Bob's file takes her bytes;
+#   E2E-3  BN-5, ED-14   a real divergence: Bob, stopped (or cut off), has his logo.png changed on his disk while Alice
+#                        replaces hers; when they meet, the device whose file is not the node's content (either one:
+#                        concurrent replacements resolve by last-writer-wins) is asked, the other is not; its
+#                        « Garder celui reçu (le mien est mis de côté) » keeps its bytes at the suffixed name, and both
+#                        disks hold the same logo.png;
+#   E2E-4  BN-11         Alice replaces logo.png, then « Annuler » on the toast: both disks hold the base again at
+#                        logo.png; her edited bytes are at « logo (ma version).png » on her disk alone;
+#   E2E-5  BN-11, ED-11  Bob a reader edits his logo.png outside Inkwell: one banner with the single action « Reprendre
+#                        la version du projet » and no « Garder le mien … »; Alice's logo.png is unchanged and she has
+#                        no kept copy; his action puts his bytes at the suffixed name and the project's at logo.png.
+id = "e2e"
+command = '''set -eu
+mkdir -p .task/fm1b2e
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+e2e = pathlib.Path("frontend/e2e")
+p = e2e / "fm1b.spec.ts"
+spec = p.read_text() if p.is_file() else ""
+if not spec:
+    sys.exit("FM1b-2e e2e: frontend/e2e/fm1b.spec.ts absent")
+bad = []
+base = subprocess.run(["git", "merge-base", "main", "HEAD"], capture_output=True, text=True).stdout.strip()
+added = subprocess.run(["git", "diff", "-U0", base, "--", "frontend/e2e"], capture_output=True, text=True).stdout
+added = [l[1:] for l in added.splitlines() if l.startswith("+") and not l.startswith("+++")]
+for f in subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "frontend/e2e"], capture_output=True,
+                        text=True).stdout.split():
+    added += pathlib.Path(f).read_text().splitlines()
+if not base or any(re.search(r"\bsetTimeout\b|waitForTimeout|node:timers/promises|\bsleep\(|\bdelay\(", l) for l in added):
+    bad.append("a fixed wait in a line this branch adds under frontend/e2e" if base else "no merge base with main")
+if "__inkwell" in spec:
+    bad.append("fm1b.spec.ts uses a test hook (__inkwell)")
+if re.search(r"\btest\.(?:skip|only|fixme|fail)\b", spec):
+    bad.append("fm1b.spec.ts uses .skip/.only/.fixme/.fail")
+for n in (1, 2, 3, 4, 5):
+    if not re.search(rf'test\("FM1b2-E2E-{n} ', spec):
+        bad.append(f"FM1b2-E2E-{n} absent")
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", spec, flags=re.S)
+def body(n):
+    m = re.search(rf'test\("FM1b2-E2E-{n} .*?(?=\btest\(|\Z)', code, re.S)
+    return m.group(0) if m else ""
+b1 = body(1)
+for need in ("logo.png", "report.pdf", "data.csv"):
+    if need not in b1:
+        bad.append(f"FM1b2-E2E-1 does not mention {need}")
+for h in ("sha256", "blake3"):
+    if not re.search(rf"expect\([^;]*{h}[^;]*\.(?:toBe|toEqual|toStrictEqual)\(", b1, re.I):
+        bad.append(f"FM1b2-E2E-1 asserts no {h} equality")
+b2 = body(2)
+if re.search(r"keepMine\(|Garder[^;]*\.click\(", b2):
+    bad.append("FM1b2-E2E-2 clicks a « Garder » button: her own replacement must be published without a question")
+if "mis à jour pour tout le monde" not in b2:
+    bad.append("FM1b2-E2E-2 does not wait for the toast « … mis à jour pour tout le monde »")
+def clicks(text, b):
+    return re.search(re.escape(text) + r"[^;]*\)\s*\.click\(", b) is not None
+def asserts(helper, b):
+    return re.search(rf"expect(?:\.poll)?\([^;]*\b{helper}\(", b) is not None
+if not clicks("Garder celui reçu (le mien est mis de côté)", body(3)):
+    bad.append("FM1b2-E2E-3 does not click « Garder celui reçu (le mien est mis de côté) »")
+b4 = body(4)
+if not clicks("Annuler", b4) or not asserts("aliceFile", b4) or not asserts("bobFile", b4) or "ma version" not in b4:
+    bad.append("FM1b2-E2E-4 does not click « Annuler », assert both disks and her set-aside copy (« ma version »)")
+b5 = body(5)
+if "Rôle de Bob" not in b5 or not clicks("Reprendre la version du projet", b5) or not asserts("aliceFile", b5) \
+        or not asserts("bobFile", b5):
+    bad.append("FM1b2-E2E-5 does not make Bob a reader, click « Reprendre la version du projet » and assert both "
+               "disks (Alice's unchanged)")
+sys.exit(f"FM1b-2e e2e: {bad}" if bad else print("FM1b-2e e2e: fm1b.spec.ts well formed"))
+PY
+rm -f .task/fm1b2e/e2e.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/fm1b2e/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --timeout -k 10 600 ./node_modules/.bin/playwright test e2e/fm1b.spec.ts --retries=0 --workers=1 --reporter=json) > .task/fm1b2e/e2e.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b2e/e2e.json")
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+got = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        m = re.match(r"(FM1b2-E2E-\d) ", sp["title"])
+        if m:
+            got.setdefault(m.group(1), []).extend(r.get("status") for t in sp["tests"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{k}: {got.get(k) or 'absent'}" for k in (f"FM1b2-E2E-{n}" for n in range(1, 6)) if got.get(k) != ["passed"]]
+if int(sys.argv[1]) or bad:
+    sys.exit(f"FM1b-2e e2e (exit {sys.argv[1]}): {bad}")
+print("FM1b-2e e2e: FM1b2-E2E-1 to 5 passed on Chromium")
+PY'''
+
+[[criteria]]
+# Unchanged, a regression (copied from gates/FM1b-2c.toml). The impaired-network scenario of the arrival (PC1b): scenario 8, variant `blobs` (Carol hosts, Alice and Bob join;
+# mesh mode makes nat-a and nat-b symmetric, so Alice and Bob reach each other only through the relay; `topology.sh
+# relay-down` cuts it, then Alice drops a png and a 4 MiB pdf in her folder), two seeds, strict, the machine to itself.
+# Clauses, each « pass »: B1 (Bob's and Carol's copies equal Alice's, BLAKE3 and SHA-256); B2 (after the cut, the
+# pass waits until Bob's links no longer show Alice, within C2's bound of 60 s, and only then Alice publishes; Bob
+# holds both within 120 s of the publication, and his links, read every second from the publication until he holds
+# both, never show Alice, a relayed link counting as a link: the writer is unreachable, so the bytes came from Carol,
+# BN-7 step 2); B3 (no instance's log holds
+# `blob: peer misbehaved` or `blob: peer dropped`, internal/blob's security events: 0 on every device). Each result
+# file also carries the measures themselves, which the gate reads: `blobs.relayDownBeforePublish` true,
+# `blobs.aliceGoneMs` (from the cut to Bob's last link to Alice gone) <= 60000 and below `blobs.publishMs` (from the cut
+# to Alice's publication), `blobs.aliceLinkSamples` 0 with `blobs.samples` >= 1 (Bob's link readings from the
+# publication to his arrival), and `blobs.securityEvents` 0.
+id = "netsim"
+exclusive = true
+command = '''rm -f .task/netsim/results/8-blobs-s2077[12]-r1.json && ./scripts/heavy.sh --timeout -k 10 240 mise run e2e:build && { NETSIM_SCENARIOS=8 NETSIM_VARIANTS=blobs NETSIM_SEEDS="20771 20772" NETSIM_REPEAT=1 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium ./scripts/heavy.sh --exclusive --timeout -k 10 900 ./scripts/netsim/run.sh; rc=$?; python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+rc, bad = int(sys.argv[1]), []
+for seed in (20771, 20772):
+    p = pathlib.Path(f".task/netsim/results/8-blobs-s{seed}-r1.json")
+    if not p.exists():
+        bad.append(f"{p.name} missing")
+        continue
+    r = json.loads(p.read_text())
+    ids = {c["id"] for c in r["clauses"]}
+    red = [f'{c["id"]} {c["status"]}: {c.get("measured", "")}' for c in r["clauses"] if c["status"] != "pass"]
+    b = r.get("blobs") or {}
+    if r.get("expect") != "strict" or not {"B1", "B2", "B3"} <= ids or red:
+        bad.append(f"{p.name}: expect {r.get('expect')}, clauses {sorted(ids)}, red {red}")
+    num = lambda k: isinstance(b.get(k), int) and not isinstance(b.get(k), bool)
+    if not (b.get("relayDownBeforePublish") is True and num("aliceGoneMs") and num("publishMs")
+            and 0 <= b["aliceGoneMs"] <= 60000 and b["aliceGoneMs"] < b["publishMs"]
+            and b.get("aliceLinkSamples") == 0 and num("samples") and b["samples"] >= 1
+            and b.get("securityEvents") == 0):
+        bad.append(f"{p.name}: blobs measures {b}")
+if rc or bad:
+    sys.exit(f"FM1b-2e netsim: exit {rc}, {bad}")
+print("FM1b-2e netsim: scenario 8 blobs, two seeds, B1-B3 pass")
+PY
+}'''
+
+[[criteria]]
+# The candidate run (SB2a1), dispatched by `scripts/candidate.sh fm1b-2e` (any case: the prefix is compared in
+# lower case). gates/FM1b-2e/GITHUB.md names « run: <id> »: the first completed, not cancelled, ci.yml run on a
+# candidate/fm1b-2e* branch whose head equals this tree outside gates/, docs/ and PROGRESS.md (by creation: an earlier
+# run on other code does not count), with no change outside those left uncommitted here. Its first attempt; every job
+# succeeds or is skipped; each WebKit shard's report names the project « webkit » alone. From its Go test reports
+# (go-test-json-checks, the container's packages; go-test-json-tier-n, INKWELL_HOST_TESTS, where internal/app runs),
+# keyed by package: internal/project's TestProjectionUsesNativeExchange, TestProjectionFallbackWithoutExchange and
+# TestProjectionKilledMidWrite, internal/app's TestForgedSliceFromAuthorRefused, each passed once (a skip fails: the
+# native exchange must run on the runner's file system). The four WebKit e2e shards' reports (e2e-report-K-1) hold
+# FM1b2-E2E-1 to 5, each run once and passed on its first attempt, and no test of any shard flaky or failed.
+id = "github"
+command = '''set -euo pipefail
+mkdir -p .task/fm1b2e
+rm -rf .task/fm1b2e/gh
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/FM1b-2e/GITHUB.md")
+ids = re.findall(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else []
+if len(ids) != 1:
+    sys.exit(f"FM1b-2e github: gates/FM1b-2e/GITHUB.md names {ids}, not one « run: <id> »")
+run_id = ids[0]
+repo = "oioio-space/inkwell"
+base = f"repos/{repo}/actions"
+OUT = [".", ":!gates", ":!docs", ":!PROGRESS.md"]
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+def same_tree(sha):
+    subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+    return subprocess.run(["git", "diff", "--quiet", sha, "--", *OUT], capture_output=True).returncode == 0
+bad, seen = [], []
+loose = subprocess.run(["git", "status", "--porcelain", "--", *OUT], capture_output=True, text=True).stdout.strip()
+if loose:
+    bad.append(f"the tree has changes outside gates/ and docs/ no commit holds: {loose.splitlines()[:5]}")
+for page in range(1, 6):
+    batch = api(f"{base}/workflows/ci.yml/runs?status=completed&per_page=100&page={page}")["workflow_runs"]
+    seen += [x for x in batch if str(x.get("head_branch") or "").lower().startswith("candidate/fm1b-2e")
+             and x.get("conclusion") != "cancelled"]
+    if len(batch) < 100:
+        break
+matching = [str(x["id"]) for x in sorted(seen, key=lambda x: x["created_at"]) if same_tree(x["head_sha"])]
+if matching[:1] != [run_id]:
+    bad.append(f"run {run_id} is not the first completed candidate/fm1b-2e run on this tree {matching[:1]}")
+r = api(f"{base}/runs/{run_id}")
+if r.get("run_attempt") != 1:
+    bad.append(f"attempt {r.get('run_attempt')}: the first attempt counts")
+for j in api(f"{base}/runs/{run_id}/jobs?per_page=100")["jobs"]:
+    if j.get("conclusion") not in ("success", "skipped"):
+        bad.append(f"job {j['name']}: {j.get('conclusion')!r}")
+def fetch(name):
+    d = pathlib.Path(f".task/fm1b2e/gh/{name}")
+    got = subprocess.run(["gh", "run", "download", run_id, "-R", repo, "-n", name, "-D", str(d)], capture_output=True, text=True)
+    return d if got.returncode == 0 else None
+acts, files = {}, []
+for name in ("go-test-json-checks", "go-test-json-tier-n"):
+    d = fetch(name)
+    if not d:
+        bad.append(f"artifact {name} absent")
+    files += list(d.rglob("*.json")) if d else []
+for f in files:
+    for line in f.read_text().splitlines():
+        if line.startswith("{"):
+            e = json.loads(line)
+            if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+                acts.setdefault((e.get("Package"), e["Test"]), []).append(e["Action"])
+M = "github.com/oioio-space/inkwell/internal/"
+for t in ((M + "project", "TestProjectionUsesNativeExchange"), (M + "project", "TestProjectionFallbackWithoutExchange"),
+          (M + "project", "TestProjectionKilledMidWrite"), (M + "app", "TestForgedSliceFromAuthorRefused")):
+    if acts.get(t) != ["pass"]:
+        bad.append(f"{t} in the Go test reports: {acts.get(t) or 'absent'}")
+runs, unstable = {}, []
+for k in (1, 2, 3, 4):
+    d = fetch(f"e2e-report-{k}-1")
+    f = d / "e2e-report.json" if d else None
+    if not f or not f.is_file():
+        bad.append(f"no Playwright report for shard {k}")
+        continue
+    def walk(s):
+        for sp in s.get("specs", []):
+            for t in sp["tests"]:
+                if t.get("status") not in ("expected", "skipped"):
+                    unstable.append(f"{t.get('status')} {sp['title'][:60]}")
+                m = re.match(r"(FM1b2-E2E-\d) ", sp["title"])
+                if m:
+                    runs.setdefault(m.group(1), []).append([x.get("status") for x in t["results"]])
+        for c in s.get("suites", []):
+            walk(c)
+    rep = json.loads(f.read_text())
+    names = [p.get("name") for p in rep.get("config", {}).get("projects", [])]
+    if names != ["webkit"]:
+        bad.append(f"shard {k} ran projects {names}, not webkit alone")
+    for s in rep["suites"]:
+        walk(s)
+if unstable:
+    bad.append(f"flaky or failed tests in the run: {unstable[:5]}")
+for k in (f"FM1b2-E2E-{n}" for n in range(1, 6)):
+    if runs.get(k) != [["passed"]]:
+        bad.append(f"{k} on WebKit: {runs.get(k) or 'absent'}")
+sys.exit(f"FM1b-2e github: {bad}" if bad else print(f"FM1b-2e github: run {run_id} green, native exchange and WebKit e2e passed"))
+PY'''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-2e/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-2e simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-2e simplify-report: present")
+PY'''

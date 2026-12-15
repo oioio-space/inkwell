@@ -106,7 +106,8 @@ shard_of() {
     NoSilentLossSym*|RepoGen*|ConnCredit*|WriteBudget*|RFR*) printf '1/6' ;;
     NoSilentLoss*|FileDocs*|IV1*) printf '2/6' ;;
     InboundLifecycle*|SP1*|BridgeOutbox*) printf '3/6' ;;
-    AdmissionHold*|DirectUpgrade*|HP1c[!S]*) printf '4/6' ;;
+    # BlobArrivalByzHolder: about 3 min alone since FM1b-2d (2 workers, local), moved from 6/6 to the cheapest shard.
+    AdmissionHold*|DirectUpgrade*|HP1c[!S]*|BlobArrivalByzHolder*) printf '4/6' ;;
     HP1cSupersede*|PU1d*|LinkProbe*|PeerUpAck*|HP1r*) printf '5/6' ;;
     OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*|SessionMove*|BlobArrival*|ProjectionWrite*) printf '6/6' ;;
     *) die "no shard assigned to '$1'" ;;
@@ -1023,10 +1024,13 @@ MUTANTS
 # BlobArrival (README "BlobArrival", block FM1b-0, plan 2026-12-14-fm1b-blobs-on-join.md §3, spec §4.10.2 BN-5, BN-7
 # to BN-10): a joiner brings in a blob node's bytes from its writer first, then the other holders, resumes from another
 # holder, counts a forged size against the node, and writes the visible copy once per path, only from verified bytes,
-# never over an outside edit or the person's own file. Byz: the writer is Byzantine and sizes may be forged.
+# never over an outside edit or the person's own file. Byz: the writer is Byzantine and sizes may be forged. Block
+# FM1b-2d (plan 2026-12-15-fm1b2d-outside-replace.md §3, BN-11): a file changed outside Inkwell is published when the
+# node is still its base, held otherwise or on a reader (Reader), and « Annuler » loses nothing.
 run BlobArrival BlobArrival.cfg BlobArrival sound
 run BlobArrivalByz BlobArrivalByz.cfg BlobArrival sound
 run BlobArrivalByzHolder BlobArrivalByzHolder.cfg BlobArrival sound
+run BlobArrivalReader BlobArrivalReader.cfg BlobArrival sound
 # BlobArrival mutants and witnesses: each must be caught by the property its README row names.
 while read -r m prop; do
   run "BlobArrival$m" "mutants/BlobArrival$m.cfg" mutants/BlobArrivalMutants mutant "$prop"
@@ -1047,11 +1051,27 @@ ReplaceHers NeverOverOutsideEdit
 NoRecheck NeverOverOutsideEdit
 PlainRename OutsideEditNeverLost
 HeldLatches HolderYields
+PublishOnDivergence PublishOnlyUnmoved
+HoldWithoutDivergence QuestionOnlyOnDivergence
+BaseNotUpdated QuestionOnlyOnDivergence
+BaseEarly PublishOnlyUnmoved
+UndoDrop UndoLosesNothing
+ReaderPublishes ReaderNeverPublishes
+PutOnly EditReachesAll
+UndoOverOther PublishOnlyUnmoved
+KeepHeld QuestionOnlyOnDivergence
+BaseLeftBehind QuestionOnlyOnDivergence
 WitnessVisible NoVisible
 WitnessHeld NoHeld
 WitnessResume NoResume
 WitnessSizeFault NoSizeFault
 WitnessWindowKept NoWindowKept
+WitnessFoundPublished NoFoundPublished
+WitnessUndo NoUndo
+WitnessQuestion NoWriterQuestion
+WitnessLostRace NoLostRace
+WitnessReaderHeld NoReaderHeld
+WitnessRename NoRename
 MUTANTS
 
 # ProjectionWrite (README "ProjectionWrite", block FM1b-2a, plan 2026-12-14-fm1b-blobs-on-join.md §8.2, spec §14 point

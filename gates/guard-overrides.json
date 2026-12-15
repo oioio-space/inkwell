@@ -3894,6 +3894,11 @@
       "id": "e4bb6be87d29595fb2511260d480ba4c745a6b50635756039402d46e17d289ab",
       "reason": "frontend/e2e/persistence.spec.ts: no timeout increased. The poll `expect.poll(onDisk, { timeout: 10_000 })` became `expect.poll(() => onDisk(docs), { timeout: 10_000 })` because the test now runs its own instance (FM1b-2a's lease gives a folder to one process at a time); the value 10_000 is unchanged, the guard sees the old line removed.",
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "4d9c43f5062bb3b7079f55f1754314d4e598fffa0ac87e61fabf4f05ca58c120",
+      "reason": "scripts/tla-check.sh: gate dependency changed: additive only, FM1b-2d registers the BlobArrivalReader configuration, 10 BN-11 mutants and 6 witnesses of BlobArrival, each with the property that must catch it; BlobArrivalByzHolder moves from TLA shard 6/6 to 4/6 (about 3 min since FM1b-2d), no run removed or loosened",
+      "decision": "docs/plans/2026-12-15-fm1b2d-outside-replace.md"
     }
   ]
 }

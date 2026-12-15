@@ -1041,3 +1041,17 @@ modèle : `tla/BlobArrival.tla`.
 | Le bandeau d'ED-14 n'existait pas pour un nœud blob | opération `BlobState` (27) : état (aucun, absent, visible, tenu, dangereux) et SHA-256 des octets ; « Prendre la leur » met de côté sans décodage contre cette empreinte (la propriété du chemin passe au nœud) ; « Garder le mien » : `PutBlob` avec remplacement (drapeau 1 puis l'identifiant du nœud), revendication de remplacement gardée dans l'enregistrement (reprise après redémarrage), puis `content` seul, `Referenced`, règlement ; quatre vecteurs de fil | §4.10.2 (BN-5), `internal/bridge/storestream.go` |
 | `ErrNoSafeReplace` répondait `CodeInternal` à la page, et l'arrivée le réessayait toutes les cinq minutes | code `unsafe-folder` (catalogue fr et en) et bandeau du fichier ; à l'arrivée, le chemin est dangereux pour sa version (`BlobState` le dit), annoncé une fois, jamais réessayé avant une nouvelle version, un nouveau chemin ou un redémarrage | §14 (point 8) |
 | Deux avis « déplacé » d'un même chemin avant l'accusé : le second remplaçait le premier, et un accusé tardif pouvait finir un avis neuf au même nom gardé | chaque avis porte un numéro (u32, jamais 0) avant le chemin ; `OpAckDisplaced` porte ce numéro dans Data (4 octets) ; la page tient un bandeau par nom gardé et accuse chacun par son numéro | §14 (point 8), `internal/bridge/storestream.go` |
+
+# Bloc FM1b-2d : un binaire remplacé hors d'Inkwell est publié, sauf divergence (2026-12-15, proposé)
+
+Revue d'interface du 2026-12-15 (`docs/ux/walkthrough-2026-12-15-fm1b-blobs.md`, défauts majeurs UX-FM1b-1, 2 et 6).
+Gate : `gates/FM1b-2d.toml` ; plan : [2026-12-15-fm1b2d-outside-replace.md](../plans/2026-12-15-fm1b2d-outside-replace.md) ;
+modèle : `tla/BlobArrival.tla`.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un binaire modifié hors d'Inkwell était toujours tenu, si bien que la personne qui seule l'avait changé recevait une question sans rien à choisir (le texte, lui, est fusionné sans question) | **base** d'un chemin blob (le `content` que l'appareil y a écrit ou publié en dernier), consignée avec l'enregistrement ; un fichier modifié dont le nœud est encore à la base est publié comme un remplacement (BN-3), avec un toast « Annuler » ; tenu seulement s'il y a divergence ou sur un appareil qui ne peut pas écrire | §4.10.2 BN-11, §4.10.1 (bandeau d'ED-14), BN-8 |
+| Une version arrivée entre `PutBlob` et l'écriture de G serait écrasée sans que personne le voie (modèle, témoin `LostRace`) | le contrôle « encore à la base » est refait dans la même étape que l'écriture du nœud | BN-11 |
+| « Annuler » après la version d'un autre écraserait celle-ci (mutant `UndoOverOther`) | l'action n'existe que tant que sa version est le `content` | BN-11 |
+| Un fichier tenu dont le nœud revient à sa base gardait une question devenue fausse (mutant `KeepHeld`) | un fichier tenu est jugé de nouveau à chaque nouvelle version | BN-11 |
+| Le libellé de la question ne disait pas qu'un clic partage le fichier avec tous | « Garder le mien (le partager avec tout le monde) », « Garder celui reçu (le mien est mis de côté) », aucun en style principal ; un lecteur n'a qu'une action | §4.10.1 |
