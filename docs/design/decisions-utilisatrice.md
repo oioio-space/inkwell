@@ -397,3 +397,9 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   cachés et ceux marqués « Ne pas synchroniser » restent sur l'appareil, et une bannière dit ce qui n'est pas partagé.
   Choix recommandé, retenu par l'utilisatrice ; détail et suites : `docs/plans/2026-12-12-fm1a-discovered-files.md`
   § 10, lignes FM1a de `docs/autonomous-decisions.md`.
+- **2026-12-15, 07:44 — FM1b-2c2 remplace la porte FM1b-2c.** La porte figée `gates/FM1b-2c.toml` (1df3f74) ne
+  pouvait pas démarrer : la règle G-2 de `scripts/gate.py` exige un critère des tests du module `protocol` dès que la
+  branche modifie `docs/protocol/spec.md`, ce que font FM1b-1, FM1b-2a et FM1b-2b sur la branche FM1b ; le gel n'avait
+  pas passé la porte par les règles statiques de `gate.py`. `gates/FM1b-2c2.toml` reprend chaque critère à l'identique
+  et ajoute `protocol` (celui de FM1b-2b) : strictement plus forte. Choix recommandé, retenu par l'utilisatrice ;
+  écartés : corriger G-2 pour qu'elle compare au gel de la porte (bloc d'outillage), attendre.

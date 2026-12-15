@@ -738,3 +738,15 @@ design decision in choices 16, 18 and 19; round 3 (REJECT on choice 19) in choic
   - **Alternatives:** the kept name as identity (first draft, rejected by round 1 minor 4); a list of kept names per
     path acknowledged by the path (one acknowledgement still ends both); accepting the loss as a recorded residual
     (the review preferred the test, and the fix costs four bytes).
+- **Choice 22 (FM1b, after the UX walkthrough of 2026-12-15):** the three major defects of
+  `docs/ux/walkthrough-2026-12-15-fm1b-blobs.md` (UX-FM1b-1, 2, 6) block the merge of FM1b and become **FM1b-2d**,
+  complete tier, before the merge. Their common cause is the specification: ED-14/BN-5/BN-8 count any outside
+  replacement of a binary file as held, so the person who alone changed it is asked to choose between her file and a
+  version she just replaced. FM1b-2d amends them: a replacement with no newer project version since the last one this
+  device wrote is published directly, with an « Annuler » toast; the two-choice question stays for real divergence; a
+  reader's case is decided in the spec. The minor defects go to FM1c.
+  - **Why:** severity 3 blocks a merge (skill `ux-walkthrough`), and W111 asks that every gesture stay convenient; the
+    text files already behave this way (merged silently), so binaries diverge from them for no reason.
+  - **Alternatives:** merge FM1b now and fix after (rejected: ships a known severity 3 to `main`); reword the banner
+    only (rejected: the question itself is wrong when there is nothing to choose); drop the question altogether
+    (rejected: a real divergence must not overwrite someone's bytes silently).
