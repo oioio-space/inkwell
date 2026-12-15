@@ -66,3 +66,18 @@ frontend/e2e/netsim.spec.ts, the unused `nodesOf` import of files.svelte.ts, a r
   image a connected peer got a second later goes against W111. Options to weigh, with a measure: a growing wait
   (1, 2, 4… up to 30 s) in place of the fixed one, local and without a protocol change; or a holder announcement
   like Bitswap's HAVE, which BN-7 excludes today.
+
+## Candidate run 49467281147: red on persistence.spec.ts
+
+Shard e2e-3 (WebKit) failed « what is typed lands in main.typ and survives a fresh browser and a second process »,
+twice (retry), and it failed on Chromium here too; `main` is green on it. Bisected (FM1b-1 caebf20 green, FM1b-2a
+41ebbf7 red): the test started a second process over the folder of Alice's instance while she still ran. FM1b-2a's
+lease (spec §14 point 8, choice 20) makes that second process exit at once with `exitProjectBusy` (5), so
+`startInstance` waited its 30 s for a `/health` that never came. The product is right; the test relied on two
+processes sharing one folder. Fix, test only: the test runs its own instance, checks that a concurrent second process
+is refused with code 5 (`launchAgain`, the lease end to end), stops it, then starts the second process over the same
+folder and reads the text back. No assertion dropped: every one of the old test stays, and the refusal is new (a
+build without the lease would start the second process, `launchAgain` would kill it after 10 s, code null: red).
+Review of the change (reuse: `launchAgain` and `startInstance` of instance.ts; `mainTyp`/`onDisk` take the docs folder
+with Alice's as default, so the RT1 test is unchanged): nothing else to simplify. persistence.spec.ts: 2 passed on
+Chromium (27.9 s).

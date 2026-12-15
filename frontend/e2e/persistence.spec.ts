@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { startInstance, stopInstance } from "./instance";
-import { ALICE_PORT, SPARE_PORT, SPARE_URL } from "./ports";
+import { launchAgain, startInstance, stopInstance } from "./instance";
+import { ALICE_PORT, DAVE_PORT, SPARE_PORT, SPARE_URL } from "./ports";
 
 // Alice's instance keeps its projects in <INKWELL_E2E_DOCS>/<ALICE_PORT> (see playwright.config.ts).
 const PORT = ALICE_PORT;
@@ -15,16 +16,15 @@ const docText = (p: Page) =>
   // biome-ignore lint/performance/useDomNodeTextContent: the assertion is about the text as rendered (innerText), not the raw DOM text
   editor(p).evaluate((el) => el.innerText.replace(/ /g, " ").replace(/[​⁠\n]/g, ""));
 
-/** The project folder the instance created, and its main.typ. */
-function mainTyp(): string {
-  const dirs = readdirSync(instanceDocs).filter((d) =>
-    existsSync(join(instanceDocs, d, ".inkwell")),
-  );
+/** The project folder the instance over `docs` created, and its main.typ. */
+function mainTyp(docs = instanceDocs): string {
+  const dirs = readdirSync(docs).filter((d) => existsSync(join(docs, d, ".inkwell")));
   expect(dirs, "one project folder").toHaveLength(1);
-  return join(instanceDocs, dirs[0] as string, "main.typ");
+  return join(docs, dirs[0] as string, "main.typ");
 }
 
-const onDisk = () => (existsSync(mainTyp()) ? readFileSync(mainTyp(), "utf8") : undefined);
+const onDisk = (docs = instanceDocs) =>
+  existsSync(mainTyp(docs)) ? readFileSync(mainTyp(docs), "utf8") : undefined;
 
 /** What the page says once a fresher page took the store (RT1 rule C-2), as the catalogue words it. */
 const openElsewhere: string = JSON.parse(
@@ -46,23 +46,37 @@ async function type(p: Page, text: string) {
 test("what is typed lands in main.typ and survives a fresh browser and a second process", async ({
   browser,
 }) => {
+  // Its own instance: the second process must start after the first is gone, since a project folder belongs to one
+  // process at a time (spec §14 point 8, the lease of FM1b-2a), and Alice's instance lives as long as the suite.
+  const docs = mkdtempSync(join(tmpdir(), "inkwell-e2e-persist-"));
   const text = `= Titre persistant ${Date.now()}`;
-  const page = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await page.goto(`http://127.0.0.1:${PORT}/`);
-  await expect(editor(page)).toBeVisible();
-  await type(page, text);
+  const first = await startInstance(SPARE_PORT, docs);
+  try {
+    const page = await (await browser.newContext({ locale: "fr-FR" })).newPage();
+    await page.goto(SPARE_URL);
+    await expect(editor(page)).toBeVisible();
+    await type(page, text);
 
-  // The projection follows the text, one pause after the last keystroke.
-  await expect.poll(onDisk, { timeout: 10_000 }).toBe(text);
+    // The projection follows the text, one pause after the last keystroke.
+    await expect.poll(() => onDisk(docs), { timeout: 10_000 }).toBe(text);
 
-  // A browser with no storage of its own gets the document back from Go, not from the browser.
-  const fresh = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await fresh.goto(`http://127.0.0.1:${PORT}/`);
-  await expect(editor(fresh)).toBeVisible();
-  await expect.poll(() => docText(fresh), { timeout: 10_000 }).toBe(text);
+    // A browser with no storage of its own gets the document back from Go, not from the browser.
+    const fresh = await (await browser.newContext({ locale: "fr-FR" })).newPage();
+    await fresh.goto(SPARE_URL);
+    await expect(editor(fresh)).toBeVisible();
+    await expect.poll(() => docText(fresh), { timeout: 10_000 }).toBe(text);
 
-  // A second process over the same project folder: what the first persisted is all it has.
-  const restarted = await startInstance(SPARE_PORT, instanceDocs);
+    // While it runs, a second process over the same folder is refused: it ends with exitProjectBusy (5).
+    const busy = await launchAgain(DAVE_PORT, docs, {
+      home: mkdtempSync(join(tmpdir(), "inkwell-e2e-home-")),
+    });
+    expect(busy.code, `a second process on a held folder: ${busy.stderr}`).toBe(5);
+  } finally {
+    await stopInstance(first);
+  }
+
+  // A second process over the same project folder, once the first is gone: what it persisted is all it has.
+  const restarted = await startInstance(SPARE_PORT, docs);
   try {
     const again = await (await browser.newContext({ locale: "fr-FR" })).newPage();
     await again.goto(SPARE_URL);
