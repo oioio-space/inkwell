@@ -126,3 +126,24 @@ func TestTryLockHeldAndReleased(t *testing.T) {
 		t.Errorf("lockError(EIO) = %v, want another error", got)
 	}
 }
+
+// An invalid file never yields a lock: neither a nil file nor a closed one is « locked », and the
+// error is neither ErrHeld nor ErrNoLock, so a caller cannot mistake it for a contended or an
+// unlockable file system.
+func TestTryLockInvalidFile(t *testing.T) {
+	closed := open(t, filepath.Join(t.TempDir(), "lease"))
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		f    *os.File
+	}{{"nil", nil}, {"closed", closed}} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := TryLock(tc.f)
+			if err == nil || errors.Is(err, ErrHeld) || errors.Is(err, ErrNoLock) {
+				t.Errorf("TryLock(%s file) = %v, want another error", tc.name, err)
+			}
+		})
+	}
+}
