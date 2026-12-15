@@ -500,7 +500,7 @@ the network mounts named a PL1 residual (→ PL1); the spawn restart's release o
   the hash of the bytes Go showed as held; the file moves aside under the FD-7 rule; Go drops its record and the claimed
   mark: the path passes to the node, and `Files.SetAside` releases it, so the copy is written (model `DueAgain`). A file
   that already holds the node's bytes answers `AsideNotHers` (adopted, nothing moved).
-- **The banner.** New store op `BlobState(rel)` → `{state: held | visible | absent | none, sum, claimed}`, computed under
+- **The banner.** New store op `BlobState(rel)` → `{state: held | visible | absent | none | unsafe, sum, claimed}`, computed under
   `p.mu` from one read (BLAKE3 against the node, SHA-256 against the record). On `NotifyExternal` for a blob node's path
   the webview asks it and, if held, raises ED-14's banner for one node (`FileBanner` kind `held`, the `TwoVersions`
   component, the same two actions as homonyms): « Prendre la leur » → `setAside(path, ASIDE_TAG, sum)` → the « moved »
@@ -517,6 +517,43 @@ the network mounts named a PL1 residual (→ PL1); the spawn restart's release o
   slice; the slice is refused, the fault is the author's, the bytes come from the other holder, and the copy equals the
   source by BLAKE3 and SHA-256. This is the exit criterion's « forged slice refused » on the arrival path; the e2e
   cannot forge without a test hook in the product.
+- **A path displaced twice before the acknowledgement** (FM1b-2a code review, note 7; gate review round 1, minor 4).
+  `StoreServer.displaced` (Go) and `#moved` / `#notices` (webview) are keyed by the path, so a second `StatusDisplaced`
+  for one path replaces the first: its banner is lost and the acknowledgement of one ends both. Keying by the kept
+  name is not enough either: a kept name can serve again (her kept file gone, the acknowledgement in flight, a new
+  displacement to the same name), and the late acknowledgement would end the new notice. So each notice carries a
+  sequence number Go assigns (u32, per `StoreServer`, never 0): the payload of `StatusDisplaced` (12) becomes the
+  number (big-endian), the path, a 0 byte, the kept name; `OpAckDisplaced` (26) keeps the path as its Key and carries
+  the number as its Data (4 bytes; anything else is malformed; an unknown number ends nothing). Go keeps the notices
+  by number and sends them all again to a new connection; the webview keys its « moved » banners by the kept name (a
+  SetAside banner, K7, too) and remembers each notice's number for its acknowledgement. The two wire vectors change
+  accordingly; FM1b-2a's `TestStoreServerDisplacedPendingUntilAck` and FM1b2a-T2 acknowledge by number, and FM1b-2a's
+  mutant R1 is replayed against the edited test (gate criterion `old-mutants`). `TestStoreServerDisplacedTwiceBeforeAck`
+  (`same-path`, `kept-name-reused`), FM1b2b-T9, FM1b2b-T10; mutants R3, R4, `movedbypath`, `ackseq`.
+- **ErrNoSafeReplace on the arrival** (gate review round 1, major 1). Today `Files.materialize` returns the error and
+  `Files.fetch` puts the hash in `failed` for `retryBroken` (5 min): the write is retried for ever and nothing tells
+  her. `materialize` treats it as it treats a held path: the path is `unsafe` for that version (`Files.unsafe
+  map[string]blob.Ref`), never retried until a new version or path, announced once through `NotifyExternal`; the
+  store's `BlobState` answers « unsafe » for it (`Files.BlobState` over the project's), and the webview raises the
+  file's « unsafe » banner, the one of a text write (FM1b2b-T8). Tests reach the error through a `Files.writeBlob`
+  seam (the project's `WriteBlob` in production, like `Files.now`). The mark lives in memory: a restart tries the write
+  once again. `Files.BlobState` overrides the `Project.BlobState` that `Files` embeds (the project knows nothing of
+  « unsafe »), and the store server reaches it through the `Tree` interface `cmd/inkwell` wires to `Files`; the state
+  is pinned on the wire by the vector « blob state: unsafe » (gate review round 2, major).
+  `TestArrivalUnsafeFolderNotRetried` (`not-retried`, `new-version`, `restart`), `TestStoreServerBlobStateThroughFiles`,
+  `TestStoreServerBlobState`, FM1b2b-T11; mutants A8, A9, R5, `unsafeblob`.
+- **« Garder le mien » across a restart** (gate review round 1, major 2). The sequence is `putBlob` with replace
+  (Go's pending claim, with the node it replaces, in the owned record), the change of `content` in G, `Referenced`,
+  then the settlement. A restart after the claim: `PendingClaims` returns it with the replacement, the path stays
+  held, and the arrival never writes it; the webview resumes from there (FD-4). A restart after the change of
+  `content`, before the settlement: the copy due at the path is her bytes, which `WriteBlob` adopts with no write;
+  the claim stays pending until the settlement. `TestKeepMineResumesAfterRestart` (`after-putblob`,
+  `after-content-change`); mutant P8 (the replacement not saved with the pending claim).
+- **Not in FM1b-2b: the shared acknowledged-notice helper** (FM1b-2a `/simplify`, reuse 8, set aside « until the next
+  notice type lands »). FM1b-2b adds no notice type: a held or unsafe path rides the existing `NotifyExternal` push,
+  its state read by `OpBlobState`, and note 7 renumbers an existing notice. The helper moves on to FM1c, where `BlobStatus` first reaches the webview (→ FM1c).
+- **Op numbers.** `OpBlobState` is 27, right after `OpAckDisplaced` (26); no new status (a held path is announced by
+  `StatusExternal`, its state read by the op).
 
 ### 8.4 FM1b-2c — end to end
 
@@ -619,6 +656,9 @@ FM1b-2b:
 - §14 point 8, step 3, after « sans l'un ni l'autre, rien n'est publié et l'écriture échoue, le fichier en place. »
   (FM1b-2a): « Un bandeau du fichier le dit : le dossier ne permet pas d'y écrire sans risquer une modification de la
   personne, et le fichier n'a pas changé. »
+- §14 point 8, after « et le bandeau « déplacé » le dit (§4.10.1). »: « Chaque fichier gardé a son propre bandeau
+  « déplacé », même quand un chemin est déplacé deux fois avant que la page l'ait vu ou qu'un nom gardé sert de
+  nouveau : chaque avis porte un numéro, et la page accuse réception de chacun par ce numéro. »
 
 FM1b-2c: none. Each sub-block adds its `CHANGES.md` entry (« # Bloc FM1b-2a : », « # Bloc FM1b-2b : »).
 

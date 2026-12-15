@@ -84,7 +84,7 @@ TypeScript, `files.svelte.ts`:
   needs the racy-timestamp rules (FM1b-1's retired stat cache) applied to the judge. → FM1b-4.
 - Reuse 8: a generic acknowledged-notice set and subscribe helper shared by `NotifyExternal` and `NotifyDisplaced`
   (Go) and their webview listeners. Set aside until the next notice type lands, where the second use shows the
-  shape. → FM1b-2b.
+  shape. FM1b-2b adds none (plan §8.3): → FM1c.
 - `rand.Text()` per write for the two swap names: two 26-character draws per projection write, negligible beside the
   write itself; kept.
 

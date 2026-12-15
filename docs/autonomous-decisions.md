@@ -725,3 +725,16 @@ design decision in choices 16, 18 and 19; round 3 (REJECT on choice 19) in choic
     folder cannot be renamed over), rejected: `flock` over NFS needs a file opened for writing and `LockFileEx` takes no
     folder, so it would refuse projects on NFS and on Windows; a retry loop when the locked file left the path,
     rejected: the coordinator's rule is never to retry, and the case needs a foreign program.
+- **Choice 21 (FM1b-2b, FM1b-2a's code review note 7; revised after the gate's review round 1, minor 4):** a
+  displaced-file notice is identified by a sequence number Go assigns (u32 per `StoreServer`, never 0), carried first
+  in the `StatusDisplaced` payload and echoed as the 4-byte data of `OpAckDisplaced` (Key still the path); the webview
+  keys its « moved » banners by the kept name and acknowledges each notice by its number. The shared
+  acknowledged-notice helper (FM1b-2a `/simplify`, reuse 8) is not built in FM1b-2b, which adds no notice type; it
+  moves to FM1c.
+  - **Reason:** keyed by path, a second displacement of one path before the acknowledgement replaced the first notice
+    (its banner lost, one acknowledgement ending both); keyed by the kept name, a name that serves again while an
+    acknowledgement is in flight loses the new notice. Only an identity Go never reuses closes both, and Go sends
+    every pending notice with its number to a new connection, so a reload rebuilds nothing.
+  - **Alternatives:** the kept name as identity (first draft, rejected by round 1 minor 4); a list of kept names per
+    path acknowledged by the path (one acknowledgement still ends both); accepting the loss as a recorded residual
+    (the review preferred the test, and the fix costs four bytes).
