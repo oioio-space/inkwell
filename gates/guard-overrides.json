@@ -3896,8 +3896,13 @@
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     },
     {
-      "id": "4d9c43f5062bb3b7079f55f1754314d4e598fffa0ac87e61fabf4f05ca58c120",
-      "reason": "scripts/tla-check.sh: gate dependency changed: additive only, FM1b-2d registers the BlobArrivalReader configuration, 10 BN-11 mutants and 6 witnesses of BlobArrival, each with the property that must catch it; BlobArrivalByzHolder moves from TLA shard 6/6 to 4/6 (about 3 min since FM1b-2d), no run removed or loosened",
+      "id": "830389d0f0776495ed3d454a7c0131f8de0fe7aa39daefb5f2d6f6fed6b18190",
+      "reason": "scripts/tla-check.sh: gate dependency changed: additive only, FM1b-2d registers the BlobArrivalReader configuration, the BN-11 mutants and witnesses of BlobArrival, and BN-5a's mutants SettledIsOwned and AskOnSequential and witnesses ConcurrentLoss and SequentialOverwrite (45 runs), each with the property that must catch it; BlobArrivalByzHolder moves from TLA shard 6/6 to 4/6; no run removed or loosened",
+      "decision": "docs/plans/2026-12-15-fm1b2d-outside-replace.md"
+    },
+    {
+      "id": "6a6f2ccaa85799dba31c0481c1681cdc25e588326ac9d9f2bec7b579af76bbcd",
+      "reason": "internal/project/fm1b2d_test.go: the subtest save-fails needs a folder that refuses writes (chmod 0500), which root and Windows ignore; it skips there only, as internal/project/security_test.go does for the same reason, and runs on Linux and macOS as a normal user, where the gates and CI run",
       "decision": "docs/plans/2026-12-15-fm1b2d-outside-replace.md"
     }
   ]

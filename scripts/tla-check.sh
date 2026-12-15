@@ -106,7 +106,8 @@ shard_of() {
     NoSilentLossSym*|RepoGen*|ConnCredit*|WriteBudget*|RFR*) printf '1/6' ;;
     NoSilentLoss*|FileDocs*|IV1*) printf '2/6' ;;
     InboundLifecycle*|SP1*|BridgeOutbox*) printf '3/6' ;;
-    # BlobArrivalByzHolder: about 3 min alone since FM1b-2d (2 workers, local), moved from 6/6 to the cheapest shard.
+    # BlobArrivalByzHolder: about 3 min alone since FM1b-2d (2 workers, local), moved from 6/6 to the cheapest shard;
+    # about 7 min since BN-5's causal conflicts (FM1b-2d), 4/6 then about 28.5 min of 45 (CI3n table + 7).
     AdmissionHold*|DirectUpgrade*|HP1c[!S]*|BlobArrivalByzHolder*) printf '4/6' ;;
     HP1cSupersede*|PU1d*|LinkProbe*|PeerUpAck*|HP1r*) printf '5/6' ;;
     OISingleInstance*|NI2a*|NI2b*|RF1*|ProjectChange*|SandboxScope*|SyncIndicator*|SendPath*|SyncOrder*|AskReason*|AskMutual*|AskName*|SessionMove*|BlobArrival*|ProjectionWrite*) printf '6/6' ;;
@@ -1027,6 +1028,8 @@ MUTANTS
 # never over an outside edit or the person's own file. Byz: the writer is Byzantine and sizes may be forged. Block
 # FM1b-2d (plan 2026-12-15-fm1b2d-outside-replace.md §3, BN-11): a file changed outside Inkwell is published when the
 # node is still its base, held otherwise or on a reader (Reader), and « Annuler » loses nothing.
+# Block FM1b-2d, BN-5: a published version that lost to a concurrent replacement (Automerge's conflicts of `content`)
+# is kept and asked; one superseded by a version that saw it is overwritten.
 run BlobArrival BlobArrival.cfg BlobArrival sound
 run BlobArrivalByz BlobArrivalByz.cfg BlobArrival sound
 run BlobArrivalByzHolder BlobArrivalByzHolder.cfg BlobArrival sound
@@ -1061,6 +1064,8 @@ PutOnly EditReachesAll
 UndoOverOther PublishOnlyUnmoved
 KeepHeld QuestionOnlyOnDivergence
 BaseLeftBehind QuestionOnlyOnDivergence
+SettledIsOwned ConcurrentLoserAsked
+AskOnSequential QuestionOnlyOnDivergence
 WitnessVisible NoVisible
 WitnessHeld NoHeld
 WitnessResume NoResume
@@ -1072,6 +1077,8 @@ WitnessQuestion NoWriterQuestion
 WitnessLostRace NoLostRace
 WitnessReaderHeld NoReaderHeld
 WitnessRename NoRename
+WitnessConcurrentLoss NoConcurrentLoss
+WitnessSequentialOverwrite NoSequentialOverwrite
 MUTANTS
 
 # ProjectionWrite (README "ProjectionWrite", block FM1b-2a, plan 2026-12-14-fm1b-blobs-on-join.md §8.2, spec §14 point

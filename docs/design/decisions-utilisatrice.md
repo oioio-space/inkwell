@@ -403,3 +403,12 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   pas passé la porte par les règles statiques de `gate.py`. `gates/FM1b-2c2.toml` reprend chaque critère à l'identique
   et ajoute `protocol` (celui de FM1b-2b) : strictement plus forte. Choix recommandé, retenu par l'utilisatrice ;
   écartés : corriger G-2 pour qu'elle compare au gel de la porte (bloc d'outillage), attendre.
+- **2026-12-15, 09:55 — FM1b-2d2 remplace la porte FM1b-2d.** En codant FM1b-2d, un trou réel : de deux
+  remplacements concurrents d'un même fichier, le perdant voyait son fichier écrasé sans question une fois sa
+  revendication réglée, contre BN-5. Le modèle `BlobArrival` l'attrape désormais (mutant `SettledIsOwned`, propriété
+  `ConcurrentLoserAsked`, 45 vérifications au lieu de 41) ; la porte figée `gates/FM1b-2d.toml` exige exactement 41
+  verdicts et ne couvre pas ce cas. `gates/FM1b-2d2.toml` reprend chacun de ses critères et ajoute les vérifications
+  du modèle et des tests Go et Vitest nommés, avec mutants, de la règle BN-5a ; relue par une autre famille avant le
+  gel ; découpée en deux portes, `gates/FM1b-2d2.toml` (spécification, modèle, Go) et `gates/FM1b-2d3.toml`
+  (interface), pour tenir l'échéance de 45 min (règle G-1). Choix recommandé, retenu par l'utilisatrice ; écartés : un bloc séparé après FM1b (FM1b fusionnerait avec un
+  défaut connu, et le test e2e 3 de FM1b-2e ne pourrait pas passer), attendre.

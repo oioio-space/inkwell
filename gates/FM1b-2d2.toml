@@ -1,0 +1,547 @@
+# Supersedes gates/FM1b-2d.toml (frozen at b292971), by the owner's decision of 2026-12-15, 09:55
+# (docs/design/decisions-utilisatrice.md, last entry). Coding FM1b-2d found a real gap: of two concurrent replacements
+# of one file, the loser's file was overwritten without a question once its claim had settled, against BN-5. The model
+# now catches it (mutant SettledIsOwned, property ConcurrentLoserAsked: 45 runs instead of 41), so FM1b-2d's frozen tla
+# criterion (exactly 41 verdicts, cap 480 s; the 45 runs take 480 s) cannot pass, and its criteria do not cover the case.
+# Its criteria are taken byte for byte, split over two gates because the whole no longer fits the 45-min ceiling of
+# rule G-1 (FM1b-2d's 2620 s, the tla cap doubled for 45 runs, and BN-5a's four criteria: about 3970 s); a cap is never
+# raised to fit. gates/FM1b-2d2.toml: the spec, the model and the Go code; gates/FM1b-2d3.toml: the webview. Both
+# together are strictly stronger than FM1b-2d. Their evidence stays where FM1b-2d's criteria put it (.task/fm1b2d,
+# gates/FM1b-2d/SIMPLIFY.md); the new criteria write to .task/fm1b2d2. Reviewed by another family before the freeze
+# (owner's decision; gates/FM1b-2d2/REVIEW.md: ACCEPT, no major).
+#
+# This gate: FM1b-2d's pregate, spec, protocol, go-named, go-suite, go-mutants, old-mutants, old-anchors and
+# simplify-report, byte for byte; its tla replaced by the 45-verdict run (cap 1000 s); BN-5a's Go tests and Go mutants
+# added (bn5a-go-named, bn5a-go-mutants).
+#
+# BN-5a, the concurrency rule (spec §4.10.2; CHANGES « Bloc FM1b-2d », last row; model BlobArrival: property
+# ConcurrentLoserAsked, QuestionOnlyOnDivergence strengthened, mutants SettledIsOwned and AskOnSequential, witnesses
+# ConcurrentLoss and SequentialOverwrite). Design: the webview reads all the values of a blob node's `content` key
+# (Automerge's backend getAll, as frontend/src/store/fileIndex.ts contentAuthorOf does), keeps the losing ones whose
+# op's actor this device claimed (DeviceClaim in G's history), and sends Go their BLAKE3 hashes in the node's TreeEntry
+# (internal/project/tree.go; the OpTree payload of internal/bridge, flags bit 2: a count, then the hashes, after the
+# reference and the writer). Go's judge holds a file whose bytes are one of them, pending or settled, whatever its
+# record (never « Inkwell's copy »); with none of this device's values left (a later write saw hers), the new version is
+# written over her unchanged file and nothing is asked. A claim's settle records the base only when the node's
+# `content` is then her version.
+#
+# Run on b292971 (FM1b-2d and FM1b-2e frozen) with FM1b-2d's code implemented and BN-5a's spec, CHANGES row and model
+# uncommitted (worktree inkwell-FM1b-2d), each criterion's own command through heavy.sh, the machine otherwise idle,
+# 2026-12-15.
+# Red for the right reasons:
+#   pregate          was red on the base guard (scripts/tla-check.sh changed for the 45 runs; a root/Windows skip in
+#                    internal/project/fm1b2d_test.go); both entries are added to gates/guard-overrides.json with the
+#                    freeze, so it is green (24.9 s);
+#   bn5a-go-named    TestJudgeOwnLostValueHeld, TestSettleBaseOnlyIfCurrent, TestTreeLostValuesRoundTrip,
+#                    TestConcurrentLoserKeptAndAsked, the vector « tree entry lost values » and the subtests absent
+#                    (2.2 s, build cache warm);
+#   bn5a-go-mutants  internal/project/fm1b2d2.mutants.toml absent;
+#   simplify-report  gates/FM1b-2d/SIMPLIFY.md absent.
+# Already green (FM1b-2d's code): spec < 1 s; protocol 35 s; tla 480 s (45 verdicts, 4 workers, no cache);
+#   go-named 3 s (13 new, 1 edited, 19 guards with -race); go-suite 146 s; go-mutants 19 s (17 killed); old-mutants 55 s
+#   (53 killed); old-anchors 1 s (6 anchors moved, each replayed).
+# Estimated: bn5a-go-named <= 30 s with an empty GOCACHE; bn5a-go-mutants 8 mutants, about 20 s. The tla run (480 s of
+# its 1000 s) is the one past a third of its cap; a time above half re-splits, a cap is never raised.
+# Caps (rule G-1): pregate 90 + spec 20 + protocol (100 + 10) + tla (1000 + 10) + go-named (120 + 10) + go-suite
+#   (30 + 30 + 60 + 300) + go-mutants 120 + old-mutants 150 + bn5a-go-named (120 + 10) + bn5a-go-mutants 120
+#   + old-anchors 20 + simplify-report 20 = 2340 s <= 2700 s (max_minutes 45), a margin of 360 s.
+raw_results = ["gates/FM1b-2d2/*", "gates/FM1b-2d/*", "docs/plans/2026-12-15-fm1b2d-outside-replace.md"]
+max_minutes = 45
+
+[[criteria]]
+# The cheap checks: lint (Go, with the build), lint:env, lint:claude-md, lint:mutants, inventory, arch, deadcode, the
+# base guard.
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The spec carries BN-11 with its precisions, the amended ED-14 banner and the state table rows (whitespace-normalised;
+# settled with the spec before the freeze), no longer the sentences they replace; CHANGES has its entry; the tla README
+# names the five new properties.
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+norm = lambda s: re.sub(r"\s+", " ", s)
+spec = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+need = [
+ "**BN-11 Remplacement trouvé sur le disque (FM1b-2d ; plan",
+ "La **base** d'un chemin blob sur un appareil est le `content` que cet appareil y a écrit en dernier (BN-10, copie écrite ou adoptée) ou qu'il a publié depuis ce chemin (BN-3, BN-6) ; elle est consignée avec l'empreinte SHA-256 de l'enregistrement, dans la même écriture que lui : à l'écriture ou à l'adoption de la copie, et pour une publication au règlement de la revendication (`SettleClaim`), jamais à l'écriture de G ; elle survit donc à un redémarrage comme l'enregistrement.",
+ "sur un appareil qui peut écrire (ED-11), si le `content` du nœud est encore la base : **publié** comme un remplacement (BN-3), dans la passe de FD-3 et avec ses règles",
+ "un `PutBlob` refusé laisse le fichier tenu, avec le bandeau de FD-8",
+ "toast (« logo.png mis à jour pour tout le monde ») qui offre **« Annuler »** pendant 10 s",
+ "si le `content` n'est plus la base (une autre version est arrivée) : **tenu**, sous le bandeau d'ED-14 (BN-5)",
+ "sur un appareil qui ne peut pas écrire : **tenu**, jamais publié ; le bandeau n'a qu'une action, « Reprendre la version du projet »",
+ "**contrôle refait à l'écriture de G** : « le `content` est encore la base » est jugé de nouveau dans la même étape que l'écriture du nœud",
+ "**« Annuler »** n'agit que tant que sa version est encore le `content` du nœud",
+ "**un fichier tenu est jugé de nouveau** à chaque nouvelle version",
+ "**base et enregistrement vont ensemble** : « Prendre la leur » et « Annuler » effacent la base avec l'enregistrement du fichier mis de côté ; une publication depuis le chemin consigne sa base au règlement de la revendication (`SettleClaim`), pas à l'écriture de G ; un déplacement (`ApplyTree`) déplace la base avec l'enregistrement.",
+ "Un blob modifié hors d'Inkwell n'y vient que s'il y a divergence : une autre version est arrivée depuis sa base, ou l'appareil ne peut pas écrire ; sinon c'est un remplacement, publié sans question (BN-11, bloc FM1b-2d). Les boutons disent ce qu'ils font, aucun n'a le style principal",
+ "| **visible** | fichier modifié hors d'Inkwell, `content` égal à la base, appareil qui peut écrire | remplacement publié (BN-11) : **vu** (nouvelle version) |",
+ "| | fichier modifié hors d'Inkwell, lecteur | **tenu** (BN-11) |",
+ "**FM1b-2d** BN-11",
+]
+gone = ["| **visible** | fichier modifié hors d'Inkwell | **tenu** |",
+        "**bandeau** (jamais un toast) demande lequel garder :",
+        "| | fichier modifié hors d'Inkwell, ou le sien (BN-5) |"]
+bad = [f"spec lacks {s[:70]!r}…" for s in need if norm(s) not in spec]
+bad += [f"spec still has {s[:70]!r}" for s in gone if norm(s) in spec]
+if "# Bloc FM1b-2d :" not in pathlib.Path("docs/protocol/CHANGES.md").read_text():
+    bad.append("CHANGES.md lacks the FM1b-2d entry")
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+for p in ("QuestionOnlyOnDivergence", "PublishOnlyUnmoved", "ReaderNeverPublishes", "UndoLosesNothing", "EditReachesAll"):
+    if not re.search(rf"^\| `{p}`( \(liveness\))? \| [^|]*BN-11", readme, re.M):
+        bad.append(f"tla README: no property row {p} citing BN-11")
+sys.exit(f"FM1b-2d spec: {bad}" if bad else print("FM1b-2d spec: BN-11, ED-14 amended, CHANGES and the model's properties"))
+PY'''
+
+[[criteria]]
+# Rule G-2 (the spec changes): the protocol module's tests, once, at the step the vectors are enforced from
+# (INKWELL_PROTOCOL_STEP=3, pinned as in FM1b-2b); nothing fails.
+id = "protocol"
+command = '''set -eu
+mkdir -p .task/fm1b2d
+rc=0
+(cd protocol && INKWELL_PROTOCOL_STEP=3 ../scripts/heavy.sh --timeout -k 10 100 go test ./... -count=1 -json) > .task/fm1b2d/protocol.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b2d/protocol.json").read_text().splitlines() if l.startswith("{")]
+failed = sorted({e["Test"] for e in ev if e.get("Test") and e.get("Action") == "fail"})
+passed = sum(1 for e in ev if e.get("Test") and e.get("Action") == "pass")
+if int(sys.argv[1]) or failed or not passed:
+    sys.exit(f"FM1b-2d protocol (exit {sys.argv[1]}): failed {failed[:6]}, {passed} passed")
+print(f"FM1b-2d protocol: {passed} tests passed")
+PY'''
+
+[[criteria]]
+# Replaces FM1b-2d's criterion of the same id (41 verdicts, cap 480 s): the BlobArrival model without the verdict cache
+# (the gate sets INKWELL_FORMAL_NO_CACHE; written here too): the four sound configurations pass (exhaustive, liveness
+# checked; the strengthened QuestionOnlyOnDivergence and the new ConcurrentLoserAsked among their properties), each of
+# the 28 mutants fails on its own property (FM1b-2d's 26 and BN-5a's SettledIsOwned and AskOnSequential), each of the
+# 13 witnesses reaches its case (FM1b-2d's 11 and BN-5a's ConcurrentLoss and SequentialOverwrite). Exactly these 45
+# verdict lines, as README « BlobArrival » and scripts/tla-check.sh list them (2026-12-15).
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p .task/fm1b2d2
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^BlobArrival' INKWELL_TLA_WORKERS=4 ./scripts/heavy.sh --timeout -k 10 1000 ./scripts/tla-check.sh 2>&1 | tee .task/fm1b2d2/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, sys
+log = [l for l in pathlib.Path(".task/fm1b2d2/tla.log").read_text().splitlines() if l.startswith(("✓", "✗"))]
+ok = "no error (exhaustive, liveness checked)"
+want = [f"✓ {m}: {ok}" for m in ("BlobArrival", "BlobArrivalByz", "BlobArrivalByzHolder", "BlobArrivalReader")]
+want += [f"✓ BlobArrival{m}: violation detected ({p})" for m, p in [
+    ("AnyFirst", "AuthorFirst"), ("KeepBad", "OnlyVerifiedKept"), ("SizeUnchecked", "ForgedSizeIsFault"),
+    ("StoredSizeUnchecked", "ForgedSizeIsFault"), ("BlameHolder", "ForgedSizeIsFault"),
+    ("TrustClaim", "NoFalseSizeFault"), ("RestartOnLeave", "ResumesFromOtherHolder"),
+    ("WaitForHolder", "HolderYields"), ("NoRetry", "HolderYields"), ("WriteEarly", "VisibleOnlyVerified"),
+    ("RewriteSame", "WrittenOncePerPath"), ("OverwriteOutside", "NeverOverOutsideEdit"),
+    ("ReplaceHers", "NeverOverOutsideEdit"), ("NoRecheck", "NeverOverOutsideEdit"),
+    ("PlainRename", "OutsideEditNeverLost"), ("HeldLatches", "HolderYields"),
+    ("PublishOnDivergence", "PublishOnlyUnmoved"), ("HoldWithoutDivergence", "QuestionOnlyOnDivergence"),
+    ("BaseNotUpdated", "QuestionOnlyOnDivergence"), ("BaseEarly", "PublishOnlyUnmoved"),
+    ("UndoDrop", "UndoLosesNothing"), ("ReaderPublishes", "ReaderNeverPublishes"), ("PutOnly", "EditReachesAll"),
+    ("UndoOverOther", "PublishOnlyUnmoved"), ("KeepHeld", "QuestionOnlyOnDivergence"),
+    ("BaseLeftBehind", "QuestionOnlyOnDivergence"), ("SettledIsOwned", "ConcurrentLoserAsked"),
+    ("AskOnSequential", "QuestionOnlyOnDivergence"),
+    ("WitnessVisible", "NoVisible"), ("WitnessHeld", "NoHeld"), ("WitnessResume", "NoResume"),
+    ("WitnessSizeFault", "NoSizeFault"), ("WitnessWindowKept", "NoWindowKept"),
+    ("WitnessFoundPublished", "NoFoundPublished"), ("WitnessUndo", "NoUndo"), ("WitnessQuestion", "NoWriterQuestion"),
+    ("WitnessLostRace", "NoLostRace"), ("WitnessReaderHeld", "NoReaderHeld"), ("WitnessRename", "NoRename"),
+    ("WitnessConcurrentLoss", "NoConcurrentLoss"), ("WitnessSequentialOverwrite", "NoSequentialOverwrite")]]
+if sorted(log) != sorted(want):
+    sys.exit(f"FM1b-2d2 tla: verdicts {sorted(set(log) ^ set(want))} differ from the {len(want)} expected")
+print("FM1b-2d2 tla: 4 sound, 28 mutants caught, 13 witnesses reached")
+PY'''
+
+[[criteria]]
+# The named Go tests (plan §4), with the race detector, by name in their packages: thirteen new ones, one test of
+# FM1b-2b the block edits, and guards. Absent, skipped or failed is a failure; each listed subtest must pass. « Base »
+# is the content this device last wrote, adopted or published at the path (BN-11); `BlobEdited` (5) is the new state.
+#   internal/project  TestBlobBaseRecordedWithWrite (written: WriteBlob of a verified copy records the node's content
+#                     as the base in the same manifest write as the SHA-256 record; adopted: a file that already holds
+#                     the bytes is adopted and the base recorded, no write; refused-at-recheck: an edit landing during
+#                     the write (the recheck seam of TestProjectionRecheckRefusesEditDuringWrite) leaves the base and
+#                     the record as they were, BaseEarly; reopened: a Project opened again over the same folder reads
+#                     the base back),
+#                     TestJudgeOutsideEditOnBase (a visible copy changed outside while the node's content is its base:
+#                     BlobState answers BlobEdited, her bytes' SHA-256 and the base; WriteBlob of that version answers
+#                     ErrExternalEdit and leaves her bytes, no temporary left),
+#                     TestJudgeOutsideEditAfterNewVersion (edited-then-new-version, new-version-then-edited: the node's
+#                     content differs from the base: BlobHeld; her-claimed-file: her claimed file whose replacement
+#                     lost stays BlobHeld; an unchanged file at a new version is BlobVisible and written, BN-10),
+#                     TestBaseSetAtSettle (discovered: a file found and published (PutBlob, settle) gets its content as
+#                     base at SettleClaim; replaced: an edited path's publication gets her content as base at
+#                     SettleClaim; cut-before-settle: after the claim and before SettleClaim the base is still the old
+#                     one, also after a reopen),
+#                     TestBaseMovesWithRecord (ApplyTree moving the node from p to q moves the base with the record: an
+#                     outside edit at q is judged against it, p has none),
+#                     TestSetAsideClearsBase (SetAside of an edited and of a held file clears the base with the record;
+#                     the copy written next records the node's content as base);
+#   internal/app      TestOutsideReplacePublished (memnet: the arrival writes the copy, she edits it outside: BlobState
+#                     edited, pushed once through NotifyExternal, never written over at the next wake-ups; the
+#                     webview's publication of the path (PutBlob, BN-3's sequence) is accepted: her bytes stored,
+#                     served, a pending claim `<node id>|<her content>`; the tree with her content adopts the file with
+#                     no write; after SettleClaim, BlobState visible and her content the base),
+#                     TestOutsideReplaceRecheckAtWrite (the publication's PutBlob done, a tree with another version
+#                     arrives before the webview writes G: BlobState held, her file never written over, the base
+#                     unchanged, her bytes still stored; LostRace's Go half),
+#                     TestOutsideReplaceRefusedStaysHeld (bound, quota: the publication's PutBlob refused by BN-6's
+#                     bound or the project's quota: the refusal's error, nothing stored nor claimed, the path still
+#                     edited and never written over),
+#                     TestReaderOutsideEditHeld (an edited path nobody publishes, a reader's: never written over at its
+#                     version nor at the next one (then held), not tried again at each wake-up, pushed once; SetAside,
+#                     « Reprendre la version du projet », moves her bytes aside, opted out, and the copy is written once),
+#                     TestUndoRepublishesBase (after her publication settled, « Annuler »: SetAside of her edited file
+#                     with its sum (her bytes at the aside name, opted out, base cleared), then the tree's content back
+#                     to the base: the base's bytes, still in the store (referenced while the undo is offered), are
+#                     written at the path once),
+#                     TestHeldRejudgedOnNewVersion (her file held after another version came; a new version whose
+#                     content is her base again: BlobState edited, pushed again once; a third version: held again);
+#   internal/bridge   TestStoreServerBlobStateEdited (state 5 encoded with her sum and the base, from what the server's
+#                     tree answers; its notice is not ended by the read, like held: it comes back after a reload);
+#   edited            FM1b-2b's TestBlobState, which now wants BlobEdited for an outside edit of a visible copy on its
+#                     base; FM1b-2b's mutant P7 must still die by it (criterion old-mutants);
+#   wire              the vector « blob state: edited » (storestream_fm1a.json): status OK, payload 0x05, her SHA-256,
+#                     then the base (32 bytes), and its wireHex is its id, status 0 and that payload;
+#   guards            FM1b-2b's TestHeldPathNotRetried, TestTakeTheirsWritesTheCopy, TestKeepMineRepublishes,
+#                     TestHeldNotifiesWebview, TestStoreServerBlobStateThroughFiles, TestSetAsideClaimedBlob,
+#                     TestSetAsideBlobChangedSinceShown, TestClaimBlobReplaceOnlyWhenHeld, TestWriteBlobHoldsClaimedFile,
+#                     TestWriteBlobHoldsOutsideEdit, TestKeepMineResumesAfterRestart, TestStoreServerBlobState,
+#                     TestStoreServerPutBlobReplace, FM1b-1's TestClaimBlobFreeRefusesOwned, TestPutBlobFreeClaim,
+#                     TestPutBlobOptedOutNeverStored, FM1b-2a's TestProjectionRecheckRefusesEditDuringWrite, and the
+#                     vector suites TestFM1aWireVectors, TestStoreVectors.
+id = "go-named"
+command = '''set -eu
+mkdir -p .task/fm1b2d
+rc=0
+./scripts/heavy.sh --timeout -k 10 120 go test -json -count=1 -race -run '^(TestBlobBaseRecordedWithWrite|TestJudgeOutsideEditOnBase|TestJudgeOutsideEditAfterNewVersion|TestBaseSetAtSettle|TestBaseMovesWithRecord|TestSetAsideClearsBase|TestOutsideReplacePublished|TestOutsideReplaceRecheckAtWrite|TestOutsideReplaceRefusedStaysHeld|TestReaderOutsideEditHeld|TestUndoRepublishesBase|TestHeldRejudgedOnNewVersion|TestStoreServerBlobStateEdited|TestBlobState|TestHeldPathNotRetried|TestTakeTheirsWritesTheCopy|TestKeepMineRepublishes|TestHeldNotifiesWebview|TestStoreServerBlobStateThroughFiles|TestSetAsideClaimedBlob|TestSetAsideBlobChangedSinceShown|TestClaimBlobReplaceOnlyWhenHeld|TestWriteBlobHoldsClaimedFile|TestWriteBlobHoldsOutsideEdit|TestKeepMineResumesAfterRestart|TestStoreServerBlobState|TestStoreServerPutBlobReplace|TestClaimBlobFreeRefusesOwned|TestPutBlobFreeClaim|TestPutBlobOptedOutNeverStored|TestProjectionRecheckRefusesEditDuringWrite|TestFM1aWireVectors|TestStoreVectors)$' ./internal/project ./internal/app ./internal/bridge > .task/fm1b2d/go-named.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b2d/go-named.json").read_text().splitlines() if l.startswith("{")]
+acts = {}
+for e in ev:
+    if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+        acts.setdefault(e["Test"], []).append(e["Action"])
+new = ["TestBlobBaseRecordedWithWrite", "TestJudgeOutsideEditOnBase", "TestJudgeOutsideEditAfterNewVersion",
+       "TestBaseSetAtSettle", "TestBaseMovesWithRecord", "TestSetAsideClearsBase", "TestOutsideReplacePublished",
+       "TestOutsideReplaceRecheckAtWrite", "TestOutsideReplaceRefusedStaysHeld", "TestReaderOutsideEditHeld",
+       "TestUndoRepublishesBase", "TestHeldRejudgedOnNewVersion", "TestStoreServerBlobStateEdited"]
+subs = {"TestBlobBaseRecordedWithWrite": ["written", "adopted", "refused-at-recheck", "reopened"],
+        "TestJudgeOutsideEditAfterNewVersion": ["edited-then-new-version", "new-version-then-edited", "her-claimed-file"],
+        "TestBaseSetAtSettle": ["discovered", "replaced", "cut-before-settle"],
+        "TestOutsideReplaceRefusedStaysHeld": ["bound", "quota"]}
+edited = ["TestBlobState"]
+guards = ["TestHeldPathNotRetried", "TestTakeTheirsWritesTheCopy", "TestKeepMineRepublishes", "TestHeldNotifiesWebview",
+          "TestStoreServerBlobStateThroughFiles", "TestSetAsideClaimedBlob", "TestSetAsideBlobChangedSinceShown",
+          "TestClaimBlobReplaceOnlyWhenHeld", "TestWriteBlobHoldsClaimedFile", "TestWriteBlobHoldsOutsideEdit",
+          "TestKeepMineResumesAfterRestart", "TestStoreServerBlobState", "TestStoreServerPutBlobReplace",
+          "TestClaimBlobFreeRefusesOwned", "TestPutBlobFreeClaim", "TestPutBlobOptedOutNeverStored",
+          "TestProjectionRecheckRefusesEditDuringWrite", "TestFM1aWireVectors", "TestStoreVectors"]
+bad = [f"{t}: {acts.get(t) or 'absent'}" for t in new + edited + guards if acts.get(t) != ["pass"]]
+bad += [f"{t}/{x}: {acts.get(t + '/' + x) or 'absent'}" for t, xs in subs.items() for x in xs
+        if acts.get(f"{t}/{x}") != ["pass"]]
+if acts.get("TestFM1aWireVectors/blob_state:_edited") != ["pass"]:
+    bad.append(f"TestFM1aWireVectors/blob_state:_edited: {acts.get('TestFM1aWireVectors/blob_state:_edited') or 'absent'}")
+vec = {v.get("name"): v for v in json.loads(pathlib.Path("internal/bridge/testdata/storestream_fm1a.json").read_text())["vectors"]}
+v = vec.get("blob state: edited", {})
+pay = bytes.fromhex(v.get("payloadHex", ""))
+if (v.get("op") != "BlobState" or v.get("status") != "OK" or len(pay) != 65 or pay[0] != 5
+        or pay[1:33] == bytes(32) or pay[33:] == bytes(32)
+        or v.get("wireHex") != int(v.get("id", 0)).to_bytes(4, "big").hex() + "00" + v.get("payloadHex", "-")):
+    bad.append("vector « blob state: edited »: not status OK, state 5, a SHA-256, a base, and its wire frame")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"FM1b-2d go-named (exit {sys.argv[1]}): {bad[:8]}{' …' if len(bad) > 8 else ''} ({len(bad)} faults)")
+print(f"FM1b-2d go-named: {len(new)} new tests, {len(edited)} edited and {len(guards)} guards passed with -race")
+PY'''
+
+[[criteria]]
+# Unchanged behaviour where the change can reach, without the race detector: the packages that own a changed file
+# (scripts/gate_pkgs.py --owners, rule G-3, in both modules), then, derived from `go list` (never written by hand), every
+# root-module package importing one of them in its code or tests (the reverse closure) and the guard packages whose
+# tests load Go source. internal/project, internal/bridge, internal/app and cmd/inkwell must be derived: an empty or
+# short list is a derivation fault, not a pass.
+id = "go-suite"
+command = '''set -eu
+mkdir -p .task/fm1b2d
+timeout -k 5 30 python3 -I scripts/gate_pkgs.py --owners --module . > .task/fm1b2d/owners.txt
+(cd protocol && timeout -k 5 30 python3 -I ../scripts/gate_pkgs.py --owners --module protocol) > .task/fm1b2d/owners-protocol.txt
+timeout -k 5 60 python3 -I - <<'PY'
+import collections, pathlib, subprocess
+M = "github.com/oioio-space/inkwell"
+seeds = {M + "/" + p.removeprefix("./") for p in pathlib.Path(".task/fm1b2d/owners.txt").read_text().split()}
+seeds |= {M + "/protocol/" + p.removeprefix("./") for p in pathlib.Path(".task/fm1b2d/owners-protocol.txt").read_text().split()}
+out = subprocess.run(["go", "list", "-f", '{{.ImportPath}}|{{join .Imports " "}}|{{join .TestImports " "}}|{{join .XTestImports " "}}', "./..."],
+                     capture_output=True, text=True, check=True).stdout
+code, tests, rev = {}, {}, collections.defaultdict(set)
+for line in out.splitlines():
+    pkg, imp, timp, ximp = line.split("|")
+    code[pkg] = set(imp.split())
+    tests[pkg] = set(timp.split()) | set(ximp.split())
+    for d in code[pkg] | tests[pkg]:
+        rev[d].add(pkg)
+sel, todo = {s for s in seeds if s in code}, list(seeds)
+while todo:
+    for q in rev.get(todo.pop(), ()):
+        if q not in sel:
+            sel.add(q)
+            todo.append(q)
+guard = {"go/parser", "go/ast", "go/build", "golang.org/x/tools/go/packages"}
+if seeds:
+    sel |= {p for p, t in tests.items() if t & guard}
+pathlib.Path(".task/fm1b2d/pkgs.txt").write_text("".join("." + p.removeprefix(M) + "\n" for p in sorted(sel)))
+PY
+for p in ./internal/project ./internal/bridge ./internal/app ./cmd/inkwell; do
+  grep -qx "$p" .task/fm1b2d/pkgs.txt || { echo "FM1b-2d go-suite: $p not derived"; exit 1; }
+done
+xargs -r -a .task/fm1b2d/pkgs.txt ./scripts/heavy.sh --timeout -k 10 300 go test -count=1'''
+
+[[criteria]]
+# Go mutants from internal/app/fm1b2d.mutants.toml through scripts/go_mutants.py (overlay, tree never written), the ids
+# exactly these, each anchor found once, each file in the package of its killing test, each killed by its named test
+# failing in its own events. P1 to P4, P8 and A4 mirror the model mutants HoldWithoutDivergence, PublishOnDivergence,
+# BaseNotUpdated, BaseEarly, BaseLeftBehind and KeepHeld on the Go line their rule lives in; A1 is PutOnly's Go half
+# (the publication refused).
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 120 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+tests = {
+    "P1": ("./internal/project", ["TestJudgeOutsideEditOnBase"]),           # BN-11 (HoldWithoutDivergence): the judge ignores the base: an edit on its base is held
+    "P2": ("./internal/project", ["TestJudgeOutsideEditAfterNewVersion"]),  # BN-11 (PublishOnDivergence): the judge ignores the node: every edit is « edited »
+    "P3": ("./internal/project", ["TestBlobBaseRecordedWithWrite"]),        # BN-11 (BaseNotUpdated): WriteBlob does not record the base
+    "P4": ("./internal/project", ["TestBlobBaseRecordedWithWrite"]),        # BN-11 (BaseEarly): the base recorded before the recheck
+    "P5": ("./internal/project", ["TestBlobBaseRecordedWithWrite"]),        # BN-11: the base not saved with the manifest (lost at a reopen)
+    "P6": ("./internal/project", ["TestBaseSetAtSettle"]),                  # BN-11: SettleClaim does not record the published content as base
+    "P7": ("./internal/project", ["TestBaseSetAtSettle"]),                  # BN-11: the base recorded at the claim, not at its settle
+    "P8": ("./internal/project", ["TestBaseMovesWithRecord"]),              # BN-11: ApplyTree moves the record and leaves the base behind
+    "P9": ("./internal/project", ["TestSetAsideClearsBase"]),               # BN-11: SetAside keeps the base of the path it frees
+    "A1": ("./internal/app", ["TestOutsideReplacePublished"]),              # BN-11 (PutOnly): the publication of an edited path refused (only held taken)
+    "A2": ("./internal/app", ["TestOutsideReplacePublished"]),              # BN-11: an edited path is not pushed to the webview
+    "A3": ("./internal/app", ["TestReaderOutsideEditHeld"]),                # BN-10, BN-11: an edited path counted written: retried or written over
+    "A4": ("./internal/app", ["TestHeldRejudgedOnNewVersion"]),             # BN-11: a held path not announced again at a new version
+    "A5": ("./internal/app", ["TestOutsideReplaceRefusedStaysHeld"]),       # BN-6, BN-11: a refused publication releases the path to the arrival
+    "A6": ("./internal/app", ["TestUndoRepublishesBase"]),                  # BN-11: the base unreferenced at the publication: no bytes to undo with
+    "R1": ("./internal/bridge", ["TestStoreServerBlobStateEdited"]),        # BN-11: the encoder drops the base
+    "R2": ("./internal/bridge", ["TestStoreServerBlobStateEdited"]),        # BN-11: the read of an edited path ends its notice
+}
+want = {k: [{"pkg": pkg, "tests": ts, "cap": 60}] for k, (pkg, ts) in tests.items()}
+catp = pathlib.Path("internal/app/fm1b2d.mutants.toml")
+bad = [] if catp.is_file() else [f"{catp} absent"]
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+if catp.is_file() and sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+bad += [f"{m.get('id')}: file {m.get('file')} not in the package of its killing test" for m in cat
+        if m.get("id") in tests and not str(m.get("file", "")).startswith(tests[m["id"]][0].removeprefix("./") + "/")]
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"FM1b-2d go-mutants: {bad}" if bad else print(f"FM1b-2d go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+# The earlier mutants on the files this block rewrites still die (CLAUDE.md « Pièges connus », E2E3g: a test the block
+# edits must keep its check): FM1b-2b's whole Go catalogue (internal/blob untouched, replayed whole for one rule), and
+# the catalogues FM1b-2b replayed (FM1b-2a, FM1b-1, ED1, FM1a on storestream.go, tree.go, claimblob.go, files.go),
+# each against the killing test its gate names. An anchor the block moves is moved in its catalogue with the code.
+id = "old-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b2d
+timeout -k 10 150 python3 -I - <<'PY'
+import json, pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+A, B, P, L = "./internal/app", "./internal/bridge", "./internal/project", "./internal/blob"
+old = {
+ "internal/app/fm1b2b.mutants.toml": {"B1": (L, "TestPickAuthorFirst"), "B2": (L, "TestPickAuthorIneligible"),
+                                      "B3": (L, "TestFetchStoredSizeMismatch"), "A1": (A, "TestArrivalAsksAuthorFirst"),
+                                      "A2": (A, "TestTakeTheirsWritesTheCopy"), "A3": (A, "TestHeldPathNotRetried"),
+                                      "A4": (A, "TestTakeTheirsWritesTheCopy"), "A5": (A, "TestSizeFaultNeverRequestedAgain"),
+                                      "A6": (A, "TestHeldNotifiesWebview"), "A7": (A, "TestForgedSliceFromAuthorRefused"),
+                                      "A8": (A, "TestArrivalUnsafeFolderNotRetried"), "A9": (A, "TestStoreServerBlobStateThroughFiles"),
+                                      "P1": (P, "TestWriteBlobHoldsClaimedFile"), "P2": (P, "TestWriteBlobHoldsOutsideEdit"),
+                                      "P3": (P, "TestSetAsideClaimedBlob"), "P4": (P, "TestSetAsideClaimedBlob"),
+                                      "P5": (P, "TestSetAsideBlobChangedSinceShown"), "P6": (P, "TestClaimBlobReplaceOnlyWhenHeld"),
+                                      "P7": (P, "TestBlobState"), "P8": (P, "TestKeepMineResumesAfterRestart"),
+                                      "R1": (B, "TestTreeAuthorRoundTrip"), "R2": (B, "TestStoreServerNoSafeReplaceCode"),
+                                      "R3": (B, "TestStoreServerDisplacedTwiceBeforeAck"), "R4": (B, "TestStoreServerDisplacedTwiceBeforeAck"),
+                                      "R5": (B, "TestStoreServerBlobState")},
+ "internal/project/fm1b2a.mutants.toml": {"R1": (B, "TestStoreServerDisplacedPendingUntilAck"),
+                                          "R2": (B, "TestWatchOptionsCarryDisplaced"),
+                                          "R3": (B, "TestStoreServerNoSafeReplaceNotEditedOutside"),
+                                          "P4": (P, "TestProjectionExchangeKeepsReplacedFile"),
+                                          "P12": (P, "TestProjectionRecheckRefusesEditDuringWrite")},
+ "internal/app/fm1b1.mutants.toml": {"C1": (P, "TestClaimBlobFreeRefusesOwned"), "C2": (P, "TestClaimBlobRefusesOptedOut"),
+                                     "C3": (P, "TestClaimBlobRefusesRetired"), "C4": (P, "TestClaimBlobPendingUntilSettled"),
+                                     "C6": (P, "TestClaimBlobResumesSameIdentity"), "C7": (P, "TestClaimBlobResumesSameIdentity"),
+                                     "C8": (P, "TestClaimBlobRefusesChangedFile"), "C9": (P, "TestClaimBlobRefusesAbsentFile"),
+                                     "A1": (A, "TestPutBlobOptedOutNeverStored"), "A2": (A, "TestPutBlobFreeClaim"),
+                                     "A3": (A, "TestSettleWithoutNodeUnreferences"), "A4": (A, "TestReferencedAfterDiscovery"),
+                                     "A5": (A, "TestPutBlobIdentity"), "R1": (B, "TestStoreServerPutBlobRefusals")},
+ "internal/project/ed1.mutants.toml": {"G2": (P, "TestApplyTreeOwnsClaimedTextOnly"), "G3": (P, "TestMoveRenamedNeedsRecordedHash")},
+ "internal/project/fm1a.mutants.toml": {"F1": (P, "TestClaimTextFreeRefusesOwned"), "O1": (P, "TestClaimTextRefusesOptedOut"),
+                                        "T1": (P, "TestApplyTreeAvoidsOptOut"), "N1": (P, "TestApplyTreeNoFreeName"),
+                                        "R1": (P, "TestRetiredNotReclaimed"), "S1": (P, "TestSwapWaitsForClaim"),
+                                        "A1": (P, "TestSetAsideOptsOut")},
+}
+bad = []
+for cat, ids in old.items():
+    ms = [m for m in tomllib.loads(pathlib.Path(cat).read_text())["mutant"] if m.get("id") in ids]
+    if sorted(m["id"] for m in ms) != sorted(ids):
+        bad.append(f"{cat}: ids {sorted(m['id'] for m in ms)}, expected {sorted(ids)}")
+        continue
+    sub = pathlib.Path(".task/fm1b2d", "old-" + pathlib.Path(cat).name)
+    sub.write_text("".join("[[mutant]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in m.items()) + "\n" for m in ms))
+    bad += go_mutants.run(sub.resolve(), {i: [{"pkg": p, "tests": [t], "cap": 60}] for i, (p, t) in ids.items()})
+n = sum(map(len, old.values()))
+sys.exit(f"FM1b-2d old-mutants: {bad}" if bad else print(f"FM1b-2d old-mutants: the {n} earlier mutants on the rewritten files still killed"))
+PY'''
+
+[[criteria]]
+# BN-5a's named Go tests, with the race detector, by name in their packages. « Lost values » are the BLAKE3 hashes of
+# this device's own losing values of a blob node's `content`, which the webview sends in the node's TreeEntry (OpTree,
+# flags bit 2). Absent, skipped or failed is a failure; each listed subtest must pass.
+#   internal/project  TestJudgeOwnLostValueHeld (pending: her replacement claimed and not settled, the tree's winner is
+#                     another version and lists hers among the lost values: BlobHeld; settled: the same after
+#                     SettleClaim, her bytes now the record: still BlobHeld, and WriteBlob of the winner answers
+#                     ErrExternalEdit with her bytes untouched (SettledIsOwned); sequential-overwrite: the same file
+#                     and record, the tree lists no lost value (a later write saw hers): BlobVisible, the winner
+#                     written over her unchanged file, nothing asked (AskOnSequential); take-theirs: after SetAside of
+#                     her file, the winner's copy is written and becomes record and base, and the lost value still
+#                     listed asks nothing (BlobVisible)),
+#                     TestSettleBaseOnlyIfCurrent (current: SettleClaim records her content as base when the node's
+#                     content is her version; moved: the node's content is another version at the settle: the base
+#                     stays as it was, and the settle never makes her file Inkwell's alone);
+#   internal/bridge   TestTreeLostValuesRoundTrip (a blob entry with one and with several lost values, with and without
+#                     a writer, round-trips through EncodeTree and DecodeTree; a count of 0, a count past the decoder's
+#                     bound, a short hash, lost values on a text or folder entry: ErrMalformed),
+#                     and the vector « tree entry lost values » of testdata/storestream.json (TestStoreVectors): a
+#                     `tree` vector whose blob entry carries `lost`, one or more 32-byte hashes, each in its wireHex;
+#   internal/app      TestConcurrentLoserKeptAndAsked (memnet: her outside edit published and its claim settled, then a
+#                     concurrent winner arrives with her hash among the lost values: her file never written over at the
+#                     next wake-ups, pushed once through NotifyExternal, BlobState held; « Prendre la leur » (SetAside)
+#                     writes the winner once; « Garder le mien » (ReplaceBlob) is accepted for that held path).
+id = "bn5a-go-named"
+command = '''set -eu
+mkdir -p .task/fm1b2d2
+rc=0
+./scripts/heavy.sh --timeout -k 10 120 go test -json -count=1 -race -run '^(TestJudgeOwnLostValueHeld|TestSettleBaseOnlyIfCurrent|TestTreeLostValuesRoundTrip|TestStoreVectors|TestConcurrentLoserKeptAndAsked)$' ./internal/project ./internal/bridge ./internal/app > .task/fm1b2d2/bn5a-go-named.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b2d2/bn5a-go-named.json").read_text().splitlines() if l.startswith("{")]
+acts = {}
+for e in ev:
+    if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+        acts.setdefault(e["Test"], []).append(e["Action"])
+tests = ["TestJudgeOwnLostValueHeld", "TestSettleBaseOnlyIfCurrent", "TestTreeLostValuesRoundTrip", "TestStoreVectors",
+         "TestConcurrentLoserKeptAndAsked", "TestStoreVectors/tree_entry_lost_values"]
+subs = {"TestJudgeOwnLostValueHeld": ["pending", "settled", "sequential-overwrite", "take-theirs"],
+        "TestSettleBaseOnlyIfCurrent": ["current", "moved"]}
+bad = [f"{t}: {acts.get(t) or 'absent'}" for t in tests if acts.get(t) != ["pass"]]
+bad += [f"{t}/{x}: {acts.get(t + '/' + x) or 'absent'}" for t, xs in subs.items() for x in xs
+        if acts.get(f"{t}/{x}") != ["pass"]]
+vec = {v.get("name"): v for v in json.loads(pathlib.Path("internal/bridge/testdata/storestream.json").read_text())}
+v = vec.get("tree entry lost values", {})
+lost = [h for e in v.get("entries", []) if e.get("type") == "blob" for h in e.get("lost", [])]
+if (v.get("type") != "tree" or not lost or any(not re.fullmatch(r"[0-9a-f]{64}", h) for h in lost)
+        or any(h not in v.get("wireHex", "") for h in lost)):
+    bad.append("vector « tree entry lost values »: not a tree whose blob entry carries 32-byte lost hashes in its wire")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"FM1b-2d2 bn5a-go-named (exit {sys.argv[1]}): {bad[:8]} ({len(bad)} faults)")
+print("FM1b-2d2 bn5a-go-named: BN-5a's Go tests and the vector passed with -race")
+PY'''
+
+[[criteria]]
+# BN-5a's Go mutants from internal/project/fm1b2d2.mutants.toml through scripts/go_mutants.py (overlay, tree never
+# written), the ids exactly these, each anchor found once, each file in the package of its killing test, each killed by
+# its named test failing in its own events. J1 and J2 mirror the model mutants SettledIsOwned and AskOnSequential.
+id = "bn5a-go-mutants"
+command = '''set -eu
+timeout -k 10 120 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+tests = {
+    "J1": ("./internal/project", ["TestJudgeOwnLostValueHeld"]),       # BN-5a (SettledIsOwned): a settled file equal to its record is Inkwell's: the lost values ignored
+    "J2": ("./internal/project", ["TestJudgeOwnLostValueHeld"]),       # BN-5a (AskOnSequential): every version she published held, lost or superseded
+    "J3": ("./internal/project", ["TestJudgeOwnLostValueHeld"]),       # BN-5a: ApplyTree does not keep an entry's lost values for the judge
+    "S1": ("./internal/project", ["TestSettleBaseOnlyIfCurrent"]),     # BN-5a: the settle records the base though the content moved
+    "R1": ("./internal/bridge", ["TestTreeLostValuesRoundTrip"]),      # BN-5a: the codec drops the lost values
+    "R2": ("./internal/bridge", ["TestTreeLostValuesRoundTrip"]),      # BN-5a: the decoder takes a count of 0 or past its bound
+    "A1": ("./internal/app", ["TestConcurrentLoserKeptAndAsked"]),     # BN-5a: the arrival writes the winner over her settled losing file
+    "A2": ("./internal/app", ["TestConcurrentLoserKeptAndAsked"]),     # BN-5a, ED-14: her held losing file is not pushed to the webview
+}
+want = {k: [{"pkg": pkg, "tests": ts, "cap": 60}] for k, (pkg, ts) in tests.items()}
+catp = pathlib.Path("internal/project/fm1b2d2.mutants.toml")
+bad = [] if catp.is_file() else [f"{catp} absent"]
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+if catp.is_file() and sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+bad += [f"{m.get('id')}: file {m.get('file')} not in the package of its killing test" for m in cat
+        if m.get("id") in tests and not str(m.get("file", "")).startswith(tests[m["id"]][0].removeprefix("./") + "/")]
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"FM1b-2d2 bn5a-go-mutants: {bad}" if bad else print(f"FM1b-2d2 bn5a-go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+# Every earlier mutant catalogue (internal/**, frontend/src/**) stays replayable. For each mutant of a catalogue as it
+# was on BASE whose anchor was found exactly once there: the mutant is still in its catalogue, and either its file and
+# anchor are unchanged and still found exactly once, or they moved with the code and the mutant is one this gate
+# replays (criterion old-mutants for Go, code-mutants for FM1b-2b's frontend mutants), its new anchor found exactly
+# once. A moved anchor that nothing replays, or a mutant dropped, is a failure.
+id = "old-anchors"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, subprocess, sys, tomllib
+BASE = "ea584c9"  # branch FM1b-2d with FM1b-2c2 committed, the base of this block
+REPLAYED = {
+    "internal/app/fm1b2b.mutants.toml": {"B1", "B2", "B3", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "P1", "P2",
+                                         "P3", "P4", "P5", "P6", "P7", "P8", "R1", "R2", "R3", "R4", "R5"},
+    "internal/project/fm1b2a.mutants.toml": {"R1", "R2", "R3", "P4", "P12"},
+    "internal/app/fm1b1.mutants.toml": {"C1", "C2", "C3", "C4", "C6", "C7", "C8", "C9", "A1", "A2", "A3", "A4", "A5", "R1"},
+    "internal/project/ed1.mutants.toml": {"G2", "G3"},
+    "internal/project/fm1a.mutants.toml": {"F1", "O1", "T1", "N1", "R1", "S1", "A1"},
+    "frontend/src/workspace/fm1b2b.mutants.toml": {"winner", "creator", "noauthor", "heldtext", "takesum", "keeptype",
+                                                   "keepnew", "keepsettle", "changed", "statedrop", "unsafe",
+                                                   "movedbypath", "ackseq", "unsafeblob"},
+}
+def at(rev, f):
+    r = subprocess.run(["git", "show", f"{rev}:{f}"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
+cats = sorted(str(p) for root in ("internal", "frontend/src") for p in pathlib.Path(root).rglob("*.mutants.toml")
+              if "fm1b2d" not in p.name)
+bad, n, moved = [], 0, 0
+for c in cats:
+    then = at(BASE, c)
+    if not then:
+        continue
+    now = {str(m.get("id")): m for m in tomllib.loads(pathlib.Path(c).read_text()).get("mutant", [])}
+    for m in tomllib.loads(then).get("mutant", []):
+        i, f, a = str(m.get("id")), m.get("file", ""), m.get("anchor", "")
+        if not f or not a or at(BASE, f).count(a) != 1:
+            continue
+        n += 1
+        k = now.get(i)
+        if k is None:
+            bad.append(f"{c} {i}: dropped from its catalogue")
+            continue
+        f2, a2 = k.get("file", ""), k.get("anchor", "")
+        found = pathlib.Path(f2).read_text().count(a2) if f2 and a2 and pathlib.Path(f2).is_file() else 0
+        if (f2, a2) != (f, a):
+            moved += 1
+            if i not in REPLAYED.get(c, set()):
+                bad.append(f"{c} {i}: anchor moved, but no criterion of this gate replays it")
+        if found != 1:
+            bad.append(f"{c} {i}: anchor found {found} times in {f2}")
+sys.exit(f"FM1b-2d old-anchors: {bad}" if bad else print(f"FM1b-2d old-anchors: {n} anchors in {len(cats)} catalogues found once, {moved} moved and replayed"))
+PY'''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-2d/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-2d simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-2d simplify-report: present")
+PY'''

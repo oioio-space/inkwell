@@ -1076,8 +1076,23 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
     revendication (`SettleClaim`), pas à l'écriture de G ; un déplacement (`ApplyTree`) déplace la base avec
     l'enregistrement.
 
-  Deux appareils qui modifient le même fichier avant d'avoir vu l'autre font deux remplacements concurrents : BN-5,
-  inchangé (le perdant a la question, désormais vraie). Un appareil sans FM1b-2d ne fait que tenir son fichier : il
+  Deux appareils qui modifient le même fichier avant d'avoir vu l'autre font deux remplacements concurrents : BN-5
+  (le perdant a la question, désormais vraie), avec la règle de concurrence ci-dessous.
+- **BN-5a Remplacement perdu en concurrence (FM1b-2d ; modèle `BlobArrival`, propriété `ConcurrentLoserAsked`).**
+  Un appareil sait qu'un remplacement a été concurrent du sien par G seul : la clé `content` du nœud, lue avec toutes
+  ses valeurs (Automerge garde les valeurs concurrentes en conflit jusqu'à une écriture qui les a vues), tient, à côté
+  de la valeur gagnante, une valeur dont l'identifiant d'opération (`compteur@acteur`) porte un acteur que cet
+  appareil a revendiqué (`DeviceClaim`). La page envoie à Go, avec l'entrée de l'arborescence (`TreeEntry`), les
+  empreintes de ces versions perdues de cet appareil. Si le fichier au chemin porte l'une d'elles, que sa
+  revendication soit en attente ou réglée (enregistrement et base égaux à elle), Inkwell ne l'écrase jamais : il est
+  **tenu**, et le bandeau d'ED-14 demande. « Garder le mien » écrit de nouveau `content`, ce qui remplace le conflit ;
+  « Prendre la leur » met son fichier de côté et écrit la copie gagnante, dont l'enregistrement et la base deviennent
+  ceux de la gagnante, si bien que le conflit qui reste ne demande plus rien. Si aucune valeur de cet appareil ne
+  reste parmi celles de la clé, une écriture plus récente a vu la sienne : la nouvelle version est écrite sur son
+  fichier inchangé, sans question (témoin `SequentialOverwrite`). Le règlement d'une revendication ne consigne la base
+  que si le `content` du nœud est alors sa version ; il ne décide jamais seul que le fichier est à Inkwell. Une valeur qu'un pair
+  byzantin forgerait au nom d'un acteur de cet appareil ne peut que faire poser la question : rien n'est écrasé ni
+  publié sans son geste. Un appareil sans FM1b-2d ne fait que tenir son fichier : il
   n'écrit rien de plus, et ce qu'il reçoit reste conforme.
 - **Interopérabilité.** Aucun message ne change, `/inkwell/bulk/2.0.0` non plus ; rien ne se négocie. Un appareil sans
   FM1b garde un nœud blob dans l'arborescence sans le demander ni le servir (son `#tree()` n'envoie que les textes) et

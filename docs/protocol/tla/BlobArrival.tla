@@ -12,11 +12,10 @@
 (* "blake3:<hex>:<size>", so a hash and a size never come from two writers;  *)
 (* "forged" stands for any size other than the blob's length), and the       *)
 (* writer of that content (BN-7: the device whose change wrote it). Peers    *)
-(* (Holders) connect and leave, replace the content (a concurrent            *)
-(* replacement is Automerge's last-writer-wins, so R sees one replacement or *)
-(* the other), and move the node. A Byzantine holder sends forged slices,    *)
-(* lies about the size in a slice's header, says it has nothing, or stays    *)
-(* silent. Any writer, honest holder or not, may write a forged size (full  *)
+(* (Holders) connect and leave, replace the content (after R's own write or *)
+(* concurrently with it: BN-5 amended, below), and move the node. A         *)
+(* Byzantine holder sends forged slices, lies about the size in a slice's    *)
+(* header, says it has nothing, or stays silent. Any writer, honest holder or not, may write a forged size (full  *)
 (* Byzantine writers, spec §4.10.1 « Sécurité »): Byz names the holders that *)
 (* misbehave on the bulk lane, not the writers. The person edits files       *)
 (* outside Inkwell (another process: at any step, during a publication too)  *)
@@ -75,6 +74,21 @@
 (* base while her version is still the node's content and sets her file      *)
 (* aside. One edit outside Inkwell is one content, so configurations that    *)
 (* publish use MaxOutside = 1.                                                *)
+(*                                                                            *)
+(* BN-5 amended (FM1b-2d): concurrency is causal, never inferred from local  *)
+(* state. G's "content" key holds, as Automerge does, every value written    *)
+(* concurrently until a later write that saw them supersedes them (the       *)
+(* losing ones are getConflicts' other entries, keyed by "counter@actor"),   *)
+(* and its winner is the same everywhere. ownVal is the value of R's last    *)
+(* write of "content" (WriteNode, KeepMine, Undo); ownLive, whether that     *)
+(* write is still one of the key's values. A peer's replacement either saw   *)
+(* R's write (sequential: it supersedes it, ownLive goes) or did not         *)
+(* (concurrent with R's write, then the current winner: it wins here, and R's *)
+(* value stays a losing conflict). A concurrent replacement that loses to R's *)
+(* changes nothing R projects (the peer's own BN-5) and is not modelled. The  *)
+(* claim of a published version settles (Settle: rec and base become her     *)
+(* version, the file Inkwell's) whatever version came since, as SettleClaim  *)
+(* does; her file is then judged by OwnLoss, not by the claim.               *)
 (*                                                                            *)
 (* Ghost variables, read by no rule: viol, the safety observations that     *)
 (* failed on some step (empty in the sound model); seenAt, whether the      *)
@@ -154,10 +168,14 @@ VARIABLES
   undoTo,    \* the base that « Annuler » republishes, or None
   aside,     \* bytes set aside under a local, excluded name (« Prendre la leur », « Annuler »)
   orig,      \* ghost: [Paths -> Contents \cup {None}], the version her file at the path stems from
-  undone     \* ghost: she pressed « Annuler »
+  undone,    \* ghost: she pressed « Annuler »
+  ownVal,    \* the value of R's last write of the node's content in G, or None (BN-5)
+  ownLive    \* R's last write is still a value of content: the winner or a losing conflict (BN-5)
 
+\* R's own write of content in G, as Automerge's conflicts of the key show it (BN-5).
+ownW == <<ownVal, ownLive>>
 \* The FM1b-2d variables, unchanged by the steps that do not name them.
-bn == <<canWrite, base, asked, pending, undoAt, undoTo, aside, orig, undone>>
+bn == <<canWrite, base, asked, pending, undoAt, undoTo, aside, orig, undone, ownW>>
 
 vars == <<seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
           disk, rec, claimed, done, wr, seenAt, repls, moves, flaps, outs, kept, viol, bn>>
@@ -172,6 +190,12 @@ Askable == Up \ missing
 \* Ground truth for the ghosts (never a rule, so no mutant changes it): the file at p is the person's,
 \* changed outside Inkwell since its last write, created there by her, or her own replacement.
 Edited(p) == disk[p] = Outside \/ claimed[p] \/ (disk[p] # None /\ disk[p] # rec[p])
+\* Ground truth of BN-5, from G's causal state, never a rule: the file at p holds R's own write of content,
+\* which lost to a concurrent one and is still among the key's values.
+ConcLoss(p) == ownLive /\ ownVal # hash /\ disk[p] = ownVal
+\* Her file at p is her own published version (orig, ghost), superseded by a version that saw it:
+\* sequential, not a divergence (Inkwell's copy of a peer's equal value is not her file).
+Superseded(p) == ownVal # None /\ ~ownLive /\ disk[p] = ownVal /\ orig[p] = ownVal
 \* The group a request asks for: the first absent one (partial.go next()).
 NextGroup(c) == CHOOSE k \in Groups : st[c][k] = "absent" /\ \A j \in 1..(k - 1) : st[c][j] # "absent"
 
@@ -203,8 +227,11 @@ Fresh(p) == p \notin done /\ disk[p] # hash
 Unchanged(p) == disk[p] = None \/ disk[p] = rec[p]
 \* BN-10, BN-5: never over the person's own file (her replacement that lost, ED-14).
 NotHers(p) == ~claimed[p]
+\* BN-5: her settled file at p holds R's own write of content, which lost to a concurrent one: it is still
+\* in the key's conflicts (ownLive) and is not the winner. A version that saw hers superseded it instead.
+OwnLoss(p) == ~claimed[p] /\ ownLive /\ ownVal # hash /\ disk[p] = ownVal /\ rec[p] = ownVal
 \* The path is Inkwell's to write: unchanged since its last write, and not the person's own file.
-Free(p) == Unchanged(p) /\ NotHers(p)
+Free(p) == Unchanged(p) /\ NotHers(p) /\ ~OwnLoss(p)
 \* BN-10: after the bytes are streamed, the file is compared again just before the publication.
 DoRecheck == TRUE
 \* BN-10: the publication exchanges the files and keeps the one it replaced when it was not Inkwell's.
@@ -267,6 +294,9 @@ Init ==
        /\ rec = disk
        /\ base = disk
        /\ claimed = [p \in Paths |-> own /\ p = InitPath]
+       \* her replacement is a losing conflict of the content at the start
+       /\ ownVal = (IF own THEN mine ELSE None)
+       /\ ownLive = own
 
 \* A new node version: the fetch starts over (its store stays).
 Reset == /\ phase' = "idle" /\ from' = None /\ tried' = {} /\ missing' = {} /\ done' = {}
@@ -292,15 +322,19 @@ Leave(h) == /\ conn[h] /\ flaps < MaxFlaps
                            disk, rec, claimed, done, repls, moves, outs, kept, viol>>
             /\ UNCHANGED bn
 
-\* A peer replaces the content (the winner of concurrent replacements, BN-5): it holds its bytes. A held
-\* file is judged again against the new version (BN-11: the FD-3 pass judges each version).
-Replace(h, c, f) ==
+\* A peer replaces the content: it holds its bytes. A held file is judged again against the new version
+\* (BN-11: the FD-3 pass judges each version). Sequential (conc FALSE): the peer saw the current values,
+\* R's write included, and supersedes them all. Concurrent (conc TRUE): the peer did not see R's last write,
+\* the winner now, and its value wins (BN-5); R's stays a losing conflict of the key.
+Replace(h, c, f, conc) ==
   /\ seen /\ wr = None /\ repls < MaxRepl /\ <<c, f>> # <<hash, forged>> /\ f \in ReplForged
+  /\ conc => (ownLive /\ hash = ownVal)
   /\ hash' = c /\ forged' = f /\ writer' = h /\ repls' = repls + 1
   /\ has' = [has EXCEPT ![h] = @ \cup {c}]
+  /\ ownLive' = (conc /\ ownLive)
   /\ Reset /\ asked' = Rejudge
   /\ UNCHANGED <<wr, seenAt, seen, path, conn, st, faults, disk, rec, claimed, moves, flaps, outs, kept, viol>>
-  /\ UNCHANGED <<canWrite, base, pending, undoAt, undoTo, aside, orig, undone>>
+  /\ UNCHANGED <<canWrite, base, pending, undoAt, undoTo, aside, orig, undone, ownVal>>
 
 \* ApplyTree renames the copy of a moved node when it is Inkwell's (unchanged since its last write, not
 \* her claimed file) and the new path is free; otherwise the file at the old path stays.
@@ -321,7 +355,7 @@ Move(p) ==
      ELSE UNCHANGED <<disk, rec, base, orig, undoAt>>
   /\ UNCHANGED <<wr, seenAt, seen, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  claimed, repls, flaps, outs, kept, viol>>
-  /\ UNCHANGED <<canWrite, asked, pending, undoTo, aside, undone>>
+  /\ UNCHANGED <<canWrite, asked, pending, undoTo, aside, undone, ownW>>
 
 \* The person writes the file at p outside Inkwell.
 EditOutside(p) ==
@@ -330,12 +364,17 @@ EditOutside(p) ==
   /\ orig' = [orig EXCEPT ![p] = disk[p]]
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  rec, claimed, done, repls, moves, flaps, kept, viol>>
-  /\ UNCHANGED <<canWrite, base, asked, pending, undoAt, undoTo, aside, undone>>
+  /\ UNCHANGED <<canWrite, base, asked, pending, undoAt, undoTo, aside, undone, ownW>>
 
-\* The ED-14 banner is up at p: a file changed outside Inkwell held there (asked), or her own claimed
-\* file whose content is not the node's (her replacement that lost, BN-5) and no node write is due. Her
-\* claimed file changed outside Inkwell again is a found file: the FD-3 pass judges it (Found).
-Question(p) == p \in asked \/ (claimed[p] /\ disk[p] \in Contents /\ pending # p /\ disk[p] # hash)
+\* The ED-14 banner is up at p: a file changed outside Inkwell held there (asked); her own claimed file
+\* whose content is not the node's and no node write is due, unless it is R's write that a later version
+\* superseded (BN-5: her replacement that lost, or bytes whose node write never happened); or her settled
+\* file whose version lost to a concurrent one (OwnLoss, BN-5). Her claimed file changed outside Inkwell
+\* again is a found file: the FD-3 pass judges it (Found).
+Question(p) == \/ p \in asked
+               \/ /\ claimed[p] /\ disk[p] \in Contents /\ pending # p /\ disk[p] # hash
+                  /\ (disk[p] # ownVal \/ ownLive)
+               \/ OwnLoss(p)
 
 \* ED-14 banner, « Garder le mien » (a writer's banner only): her bytes (her replacement that lost, or a
 \* file changed outside Inkwell, put in the store first) are republished, a new change after the
@@ -348,6 +387,8 @@ KeepMine ==
      /\ disk' = [disk EXCEPT ![path] = mine] /\ claimed' = [claimed EXCEPT ![path] = TRUE]
      /\ st' = [st EXCEPT ![mine] = Full] /\ kept' = [kept EXCEPT ![mine] = Groups]
      /\ orig' = [orig EXCEPT ![path] = mine]
+     \* a write that saw both values: it supersedes the conflict (BN-5)
+     /\ ownVal' = mine /\ ownLive' = TRUE
   /\ asked' = asked \ {path}
   /\ viol' = IF ~canWrite THEN viol \cup {"ReaderNeverPublishes"} ELSE viol
   /\ Reset
@@ -365,7 +406,7 @@ TakeTheirs ==
   /\ aside' = aside \cup ({disk[path]} \ {None})
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  repls, moves, flaps, outs, kept, viol>>
-  /\ UNCHANGED <<canWrite, pending, undoAt, undoTo, orig, undone>>
+  /\ UNCHANGED <<canWrite, pending, undoAt, undoTo, orig, undone, ownW>>
 
 \* « Annuler » (the toast after her outside edit was published, BN-11): the base is republished as a new
 \* replacement (its bytes are in the store: they were the projection) and her file is set aside.
@@ -377,6 +418,7 @@ Undo ==
      /\ disk' = [disk EXCEPT ![p] = None] /\ rec' = [rec EXCEPT ![p] = None]
      /\ base' = [base EXCEPT ![p] = None] /\ claimed' = [claimed EXCEPT ![p] = FALSE]
   /\ undoAt' = None /\ undoTo' = None /\ undone' = TRUE
+  /\ ownVal' = undoTo /\ ownLive' = TRUE
   \* Over a version that came after hers (not hers, not the base she undoes to): a lost update.
   /\ viol' = viol \cup (IF hash \notin {EditHash, undoTo} THEN {"PublishOnlyUnmoved"} ELSE {})
                   \cup (IF ~canWrite THEN {"ReaderNeverPublishes"} ELSE {})
@@ -519,7 +561,7 @@ WriteStart ==
              \cup (IF p \in done \/ disk[p] = hash THEN {"WrittenOncePerPath"} ELSE {})
   /\ UNCHANGED <<seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing,
                  faults, disk, rec, claimed, done, repls, moves, flaps, outs, kept>>
-  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone>>
+  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW>>
 
 \* The streamed bytes are checked (WriteAtomicFrom); the file at the path is compared again: changed
 \* meanwhile, the publication is dropped and nothing is written.
@@ -544,9 +586,10 @@ Publish ==
   /\ viol' = viol
              \cup (IF seenAt THEN {"NeverOverOutsideEdit"} ELSE {})
              \cup (IF Edited(p) /\ ~KeepReplaced THEN {"OutsideEditNeverLost"} ELSE {})
+             \cup (IF ConcLoss(p) THEN {"ConcurrentLoserAsked"} ELSE {})
   /\ UNCHANGED <<seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing,
                  faults, repls, moves, flaps, outs, kept>>
-  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone>>
+  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW>>
 
 \* The file at the path holds these bytes already: recorded, never rewritten; from here on it follows
 \* the tree (WriteBlob: "the file is that version already").
@@ -557,7 +600,19 @@ Adopt ==
   /\ claimed' = [claimed EXCEPT ![p] = FALSE] /\ done' = done \cup {p}
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  disk, repls, moves, flaps, outs, kept, viol>>
-  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone>>
+  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW>>
+
+\* The claim of her published version settles (SettleClaim, after SetReferenced): Go records her version
+\* as the path's record and base, and the file follows the tree from here on, whatever version came
+\* since (BN-3). Only a version R wrote in G settles; bytes whose node write never happened stay claimed.
+Settle ==
+  \E p \in Paths :
+    /\ claimed[p] /\ ownVal # None /\ disk[p] = ownVal /\ pending # p
+    /\ rec' = [rec EXCEPT ![p] = disk[p]] /\ base' = [base EXCEPT ![p] = disk[p]]
+    /\ claimed' = [claimed EXCEPT ![p] = FALSE]
+    /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
+                   disk, done, repls, moves, flaps, outs, kept, viol>>
+    /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW>>
 
 \* The FD-3 pass finds the file at the node's path changed outside Inkwell (its bytes differ from the
 \* node and from the record, BN-11). A writer whose node content is still the base puts the bytes in
@@ -574,7 +629,7 @@ Found ==
           /\ UNCHANGED <<disk, claimed, st, kept, pending>>
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, phase, from, tried, missing, faults,
                  rec, done, repls, moves, flaps, outs, viol>>
-  /\ UNCHANGED <<canWrite, base, undoAt, undoTo, aside, orig, undone>>
+  /\ UNCHANGED <<canWrite, base, undoAt, undoTo, aside, orig, undone, ownW>>
 
 \* The webview writes the node (BN-3 replacement: content only), in one step with the check that the
 \* content is still the base: a version that arrived since PutBlob leaves her claimed file at the path,
@@ -587,23 +642,24 @@ WriteNode ==
      THEN /\ hash' = EditHash /\ forged' = FALSE /\ writer' = Self
           /\ Reset
           /\ undoAt' = p /\ undoTo' = hash /\ orig' = [orig EXCEPT ![p] = EditHash]
+          /\ ownVal' = EditHash /\ ownLive' = TRUE
           /\ viol' = viol \cup (IF orig[p] # hash THEN {"PublishOnlyUnmoved"} ELSE {})
                           \cup (IF ~canWrite THEN {"ReaderNeverPublishes"} ELSE {})
-     ELSE UNCHANGED <<hash, forged, writer, phase, from, tried, missing, done, undoAt, undoTo, orig, viol>>
+     ELSE UNCHANGED <<hash, forged, writer, phase, from, tried, missing, done, undoAt, undoTo, orig, viol, ownW>>
   /\ UNCHANGED <<wr, seenAt, seen, path, conn, has, st, faults, disk, rec, claimed, repls, moves, flaps, outs, kept>>
   /\ UNCHANGED <<canWrite, base, asked, aside, undone>>
 
 -----------------------------------------------------------------------------
 Env == \/ Seen
        \/ \E h \in Holders : Join(h) \/ Leave(h)
-       \/ \E h \in Holders, c \in PeerContents, f \in BOOLEAN : Replace(h, c, f)
+       \/ \E h \in Holders, c \in PeerContents, f, k \in BOOLEAN : Replace(h, c, f, k)
        \/ \E p \in Paths : Move(p) \/ EditOutside(p)
        \/ KeepMine \/ TakeTheirs \/ Undo
 
 Byzantine == \E h \in Byz : Missing(h) \/ BadSlice(h) \/ LieSize(h) \/ Slice(h)
 
 R == HaveIt \/ Want \/ (\E h \in Holders : Ask(h)) \/ NewRound \/ NoPeer \/ Timeout \/ Lost \/ Finish
-     \/ WriteStart \/ Recheck \/ Publish \/ Adopt \/ Found \/ WriteNode
+     \/ WriteStart \/ Recheck \/ Publish \/ Adopt \/ Found \/ WriteNode \/ Settle
 
 Honest == \E h \in Holders \ Byz : Slice(h) \/ Missing(h)
 
@@ -616,7 +672,7 @@ Fairness ==
   /\ WF_vars(HaveIt) /\ WF_vars(Want) /\ WF_vars(\E h \in Holders : Ask(h)) /\ WF_vars(NewRound)
   /\ WF_vars(NoPeer) /\ WF_vars(Timeout) /\ WF_vars(Lost) /\ WF_vars(Finish)
   /\ WF_vars(WriteStart) /\ WF_vars(Recheck) /\ WF_vars(Publish) /\ WF_vars(Adopt)
-  /\ WF_vars(Found) /\ WF_vars(WriteNode)
+  /\ WF_vars(Found) /\ WF_vars(WriteNode) /\ WF_vars(Settle)
   /\ \A h \in Holders \ Byz : WF_vars(Slice(h)) /\ WF_vars(Missing(h))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
@@ -638,6 +694,7 @@ TypeOK ==
   /\ canWrite \in BOOLEAN /\ base \in [Paths -> Contents \cup {None}] /\ asked \subseteq Paths
   /\ pending \in Paths \cup {None} /\ undoAt \in Paths \cup {None} /\ undoTo \in Contents \cup {None}
   /\ aside \subseteq Contents \cup {Outside} /\ orig \in [Paths -> Contents \cup {None}] /\ undone \in BOOLEAN
+  /\ ownVal \in Contents \cup {None} /\ ownLive \in BOOLEAN
 
 \* BN-10: every visible copy Inkwell wrote holds a verified, whole blob of a node with a true size.
 VisibleOnlyVerified ==
@@ -679,13 +736,22 @@ AuthorFirst == "AuthorFirst" \notin viol
 Supplied == /\ seen /\ ~forged
             /\ (Stored(hash) \/ \E h \in Holders \ Byz : conn[h] /\ hash \in has[h])
 Visible == path \in done /\ disk[path] = hash
-Held == disk[path] = Outside \/ claimed[path]
+Held == disk[path] = Outside \/ claimed[path] \/ ConcLoss(path)
 HolderYields == <>[]Supplied => <>[](Visible \/ Held)
 
 \* BN-11, ED-14 amended: the banner asks a writer only on a divergence: the node's content is not the
 \* version her file replaced (orig, ground truth: another version came, or she created the file where
-\* no copy was). Her claimed file whose replacement lost (BN-5) is a divergence by construction.
-QuestionOnlyOnDivergence == \A p \in Paths : Question(p) /\ canWrite => orig[p] # hash
+\* no copy was). Her claimed file whose replacement lost (BN-5) is a divergence by construction; her own
+\* published version that a later version superseded (it saw hers: sequential, BN-5) is not one. The banner
+\* is the node's path's (KeepMine and TakeTheirs act there): her file left at a path the node moved away
+\* from is ApplyTree's (not covered, header), so it is not judged here.
+QuestionOnlyOnDivergence == Question(path) /\ canWrite => orig[path] # hash /\ ~Superseded(path)
+
+\* BN-5 (ED-14): when R's own published version lost to a concurrent replacement, her file holding it is
+\* never overwritten and, at the node's path, the banner asks; « Garder le mien » supersedes the conflict,
+\* « Prendre la leur » sets her file aside and the winner's copy lands (HolderYields).
+ConcurrentLoserAsked == /\ "ConcurrentLoserAsked" \notin viol
+                        /\ ConcLoss(path) => Question(path)
 
 \* BN-11: a file changed outside Inkwell is published (and « Annuler » republishes the base) only while
 \* the node's content is still the version it replaced: never over a version she has not had.
@@ -718,6 +784,11 @@ NoUndo == ~undone
 NoWriterQuestion == ~(canWrite /\ asked # {})
 NoReaderHeld == ~(~canWrite /\ asked # {})
 \* The node write found another version (her bytes stored and claimed, never published: orig is not hers).
+\* Her published outside edit lost to a concurrent replacement after its claim settled: held, asked.
+NoConcurrentLoss == ~(ownVal = EditHash /\ ~claimed[path] /\ ConcLoss(path) /\ Question(path))
+\* Her published outside edit superseded by a version that saw it: overwritten by its copy, nothing asked.
+NoSequentialOverwrite == ~(ownVal = EditHash /\ ~ownLive /\ hash # EditHash /\ moves = 0 /\ aside = {} /\ Visible
+                           /\ ~Question(path))
 NoLostRace == ~(pending = None /\ \E p \in Paths : claimed[p] /\ disk[p] = EditHash /\ hash # EditHash
                                                   /\ orig[p] # EditHash)
 =============================================================================

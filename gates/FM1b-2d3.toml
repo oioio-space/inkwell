@@ -1,0 +1,417 @@
+# Supersedes gates/FM1b-2d.toml (frozen at b292971), by the owner's decision of 2026-12-15, 09:55
+# (docs/design/decisions-utilisatrice.md, last entry). Coding FM1b-2d found a real gap: of two concurrent replacements
+# of one file, the loser's file was overwritten without a question once its claim had settled, against BN-5. The model
+# now catches it (mutant SettledIsOwned, property ConcurrentLoserAsked: 45 runs instead of 41), so FM1b-2d's frozen tla
+# criterion (exactly 41 verdicts, cap 480 s; the 45 runs take 480 s) cannot pass, and its criteria do not cover the case.
+# Its criteria are taken byte for byte, split over two gates because the whole no longer fits the 45-min ceiling of
+# rule G-1 (FM1b-2d's 2620 s, the tla cap doubled for 45 runs, and BN-5a's four criteria: about 3970 s); a cap is never
+# raised to fit. gates/FM1b-2d2.toml: the spec, the model and the Go code; gates/FM1b-2d3.toml: the webview. Both
+# together are strictly stronger than FM1b-2d. Their evidence stays where FM1b-2d's criteria put it (.task/fm1b2d,
+# gates/FM1b-2d/SIMPLIFY.md); the new criteria write to .task/fm1b2d2 and .task/fm1b2d3. Reviewed by another family before the freeze
+# (owner's decision; gates/FM1b-2d2/REVIEW.md: ACCEPT, no major).
+#
+# This gate: FM1b-2d's protocol (rule G-2: the branch changes spec.md), vitest, old-code-mutants, code-mutants, types
+# and simplify-report, byte for byte; BN-5a's Vitest tests and TS mutants added (bn5a-vitest, bn5a-code-mutants). It
+# runs once FM1b-2d2's gate is green on the same candidate.
+#
+# BN-5a, the concurrency rule (spec §4.10.2; CHANGES « Bloc FM1b-2d », last row; model BlobArrival: property
+# ConcurrentLoserAsked, QuestionOnlyOnDivergence strengthened, mutants SettledIsOwned and AskOnSequential, witnesses
+# ConcurrentLoss and SequentialOverwrite). Design: the webview reads all the values of a blob node's `content` key
+# (Automerge's backend getAll, as frontend/src/store/fileIndex.ts contentAuthorOf does), keeps the losing ones whose
+# op's actor this device claimed (DeviceClaim in G's history), and sends Go their BLAKE3 hashes in the node's TreeEntry
+# (internal/project/tree.go; the OpTree payload of internal/bridge, flags bit 2: a count, then the hashes, after the
+# reference and the writer). Go's judge holds a file whose bytes are one of them, pending or settled, whatever its
+# record (never « Inkwell's copy »); with none of this device's values left (a later write saw hers), the new version is
+# written over her unchanged file and nothing is asked. A claim's settle records the base only when the node's
+# `content` is then her version.
+#
+# Run on b292971 (FM1b-2d and FM1b-2e frozen) with FM1b-2d's code implemented and BN-5a's spec, CHANGES row and model
+# uncommitted (worktree inkwell-FM1b-2d), each criterion's own command through heavy.sh, the machine otherwise idle,
+# 2026-12-15.
+# Red for the right reasons:
+#   bn5a-vitest        no FM1b2d2- test and no « tree entry lost values » vector test (3 s: no test matched);
+#   bn5a-code-mutants  frontend/src/workspace/fm1b2d2.mutants.toml and the three BN-5a test files absent;
+#   simplify-report    gates/FM1b-2d/SIMPLIFY.md absent.
+# Already green (FM1b-2d's code): protocol 35 s (FM1b-2d2's run of the same command); vitest 61 s (644 tests);
+#   old-code-mutants 185 s (FM1b-2b's 14 killed); code-mutants 88 s (12 killed); types 6 s.
+# Estimated: bn5a-vitest about 60 s once its tests exist (the full collection of src/store and src/workspace);
+# bn5a-code-mutants 7 runs at 12.4 s, about 90 s. old-code-mutants (185 s of 400) is the closest to half its cap; a time
+# above half re-splits, a cap is never raised.
+# Caps (rule G-1): protocol (100 + 10) + vitest (180 + 20) + old-code-mutants 400 + code-mutants 360 + types 90
+#   + bn5a-vitest (120 + 20) + bn5a-code-mutants 240 + simplify-report 20 = 1560 s <= 2700 s (max_minutes 45), a
+#   margin of 1140 s.
+raw_results = ["gates/FM1b-2d3/*", "gates/FM1b-2d/*", "docs/plans/2026-12-15-fm1b2d-outside-replace.md"]
+max_minutes = 45
+
+[[criteria]]
+# Rule G-2 (the spec changes): the protocol module's tests, once, at the step the vectors are enforced from
+# (INKWELL_PROTOCOL_STEP=3, pinned as in FM1b-2b); nothing fails.
+id = "protocol"
+command = '''set -eu
+mkdir -p .task/fm1b2d
+rc=0
+(cd protocol && INKWELL_PROTOCOL_STEP=3 ../scripts/heavy.sh --timeout -k 10 100 go test ./... -count=1 -json) > .task/fm1b2d/protocol.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b2d/protocol.json").read_text().splitlines() if l.startswith("{")]
+failed = sorted({e["Test"] for e in ev if e.get("Test") and e.get("Action") == "fail"})
+passed = sum(1 for e in ev if e.get("Test") and e.get("Action") == "pass")
+if int(sys.argv[1]) or failed or not passed:
+    sys.exit(f"FM1b-2d protocol (exit {sys.argv[1]}): failed {failed[:6]}, {passed} passed")
+print(f"FM1b-2d protocol: {passed} tests passed")
+PY'''
+
+[[criteria]]
+# Vitest on the folders the block touches, every test, then the named ones. FM1b2d-<X> titles start with their id and
+# name their rule; the least passed per id:
+#   FM1b2d-T1 BN-11  a writer: Go's notice for a blob path whose BlobState is « edited » (node's content = the base):
+#                    putBlob for the path, then one change of G writing `content` alone on the same node (type, name,
+#                    parent unchanged, no new node), Referenced after it, the settle after Referenced; no banner; a
+#                    toast naming the file, « … mis à jour pour tout le monde », with « Annuler » (PutOnly) (1);
+#   FM1b2d-T2 BN-11  the recheck at the write of G: a version arriving after putBlob and before the change: the change
+#                    writes nothing (the comparison of the node's `content` with the base is made inside the change
+#                    that would write it), no toast, the held banner with its two choices (LostRace) (1);
+#   FM1b2d-T3 BN-11  a reader (ED-11): the « edited » notice publishes nothing (no putBlob, no change of G); the banner
+#                    has one action, « Reprendre la version du projet », and the sentence « Vous ne pouvez que lire ce
+#                    projet : votre modification de logo.png n'est pas partagée. »; no « Garder le mien » button; the
+#                    action calls setAside(path, ASIDE_TAG, her sum) (ReaderPublishes) (2);
+#   FM1b2d-T4 ED-14  the blob question of a real divergence: two buttons, « Garder le mien (le partager avec tout le
+#                    monde) » and « Garder celui reçu (le mien est mis de côté) », neither `suggested` (1);
+#   FM1b2d-T5 BN-11  « Annuler » within the toast's 10 s: setAside(path, ASIDE_TAG, her sum), then one change of G
+#                    writing the base back as `content` on the same node, Referenced keeping the base; her bytes are
+#                    never dropped (UndoDrop) (1);
+#   FM1b2d-T6 BN-11  another version arriving before « Annuler »: the action is withdrawn; clicking where it was writes
+#                    no change and calls no setAside (UndoOverOther) (1);
+#   FM1b2d-T7 BN-11  the toast's « Annuler » is offered for 10 s (fake timers: present at 9.9 s, gone at 10 s) (1);
+#   FM1b2d-T8 BN-6   the publication's putBlob refused (too big, quota): no change of G, no toast, the file's FD-8 « not
+#                    shared » banner with its reason (1);
+#   FM1b2d-T9 BN-11  GoStorageAdapter decodes « edited » (state 5), her sum and the base (1);
+#   FM1b2d-T10 BN-11 a held file is judged again at a new version: its content back to her base: the banner closes and
+#                    T1's publication runs (1);
+#   wire vector      « blob state: edited » (protocol.fm1a.test.ts).
+# The fr catalogue holds the five texts (an argument may stand for the file's name). Nothing skipped outside FM1b-2b's
+# allowlist (one todo, two benchmarks); no file holding an FM1b2d- test uses .fails, .only, .skip, .todo or .skipIf.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b2d
+rm -f .task/fm1b2d/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 180 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/store src/workspace packages/protocol src/ui/banners --reporter=json --outputFile=../.task/fm1b2d/vitest.json) > .task/fm1b2d/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b2d/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+ALLOWED = ("EXT-09 a file renamed outside: offer to follow the new name",
+           "ED1-B1 ED-13 PERF-MEM 256 text nodes and 8 Mi characters",
+           "FM1a-B1 FD-8 256 files of 8 KiB found in the folder")
+bad = [f"{t}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "pending", "todo") and t.startswith(ALLOWED))]
+named = {"FM1b2d-T1": ("BN-11", 1), "FM1b2d-T2": ("BN-11", 1), "FM1b2d-T3": ("BN-11", 2), "FM1b2d-T4": ("ED-14", 1),
+         "FM1b2d-T5": ("BN-11", 1), "FM1b2d-T6": ("BN-11", 1), "FM1b2d-T7": ("BN-11", 1), "FM1b2d-T8": ("BN-6", 1),
+         "FM1b2d-T9": ("BN-11", 1), "FM1b2d-T10": ("BN-11", 1)}
+for k, (rule, least) in named.items():
+    mine = [(t, s) for t, s in res if re.match(rf"{re.escape(k)}[a-z]? ", t)]
+    if any(not re.search(rf"(?<![\w§.-]){re.escape(rule)}(?![\w.-])", t) for t, _ in mine):
+        bad.append(f"{k}: a title does not name {rule}")
+    if sum(s == "passed" for _, s in mine) < least:
+        bad.append(f"{k}: {sum(s == 'passed' for _, s in mine)} passed, at least {least} wanted")
+if ("blob state: edited", "passed") not in res:
+    bad.append("wire vector « blob state: edited »: not passed")
+fr = json.loads(pathlib.Path("frontend/src/i18n/fr.json").read_text()).values()
+for text in (r"Garder le mien \(le partager avec tout le monde\)", r"Garder celui reçu \(le mien est mis de côté\)",
+             r"Reprendre la version du projet",
+             r"Vous ne pouvez que lire ce projet : votre modification de \{\$\w+\} n'est pas partagée\.",
+             r"\{\$\w+\} mis à jour pour tout le monde"):
+    if not any(re.fullmatch(text, v) for v in fr):
+        bad.append(f"fr.json has no text {text!r}")
+for f in pathlib.Path("frontend").rglob("*.test.ts"):
+    if "node_modules" in f.parts:
+        continue
+    text = f.read_text()
+    if "FM1b2d-" in text and re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an FM1b2d test file")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"FM1b-2d vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"FM1b-2d vitest: {len(res)} tests, named ones passed")
+PY'''
+
+[[criteria]]
+# FM1b-2b's fourteen frontend mutants (frontend/src/workspace/fm1b2b.mutants.toml, on files.svelte.ts, fileIndex.ts,
+# protocol.ts and GoStorageAdapter.ts, which this block rewrites or reuses for the publication) still die, replayed by
+# FM1b-2b's runner (a copy of frontend/ beside links to protocol/ and internal/, only the test files of the killing
+# tests run) against the killing tests gates/FM1b-2b.toml names, after a green control of those tests; their anchors
+# may move with the code, in their catalogue (CLAUDE.md « Pièges connus », E2E3g).
+id = "old-code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b2d
+timeout -k 10 400 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def named(title, prefixes):
+    return any(title.startswith(p + " ") or (title.startswith(p) and title[len(p):len(p) + 1].isalpha()) for p in prefixes)
+def run(change, files, prefix="FM1b2d-"):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b2d") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *files, "-t", prefix,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+OLD = {"winner": ["FM1b2b-T1"], "creator": ["FM1b2b-T1"], "noauthor": ["FM1b2b-T2"], "heldtext": ["FM1b2b-T3"],
+       "takesum": ["FM1b2b-T4"], "keeptype": ["FM1b2b-T5"], "keepnew": ["FM1b2b-T5"], "keepsettle": ["FM1b2b-T5"],
+       "changed": ["FM1b2b-T6"], "statedrop": ["FM1b2b-T7"], "unsafe": ["FM1b2b-T8"], "movedbypath": ["FM1b2b-T9"],
+       "ackseq": ["FM1b2b-T10"], "unsafeblob": ["FM1b2b-T11"]}
+OLD_FILES = {"FM1b2b-T1": "src/store/fileIndex.author.test.ts", "FM1b2b-T7": "src/store/GoStorageAdapter.fm1b2b.test.ts",
+             "FM1b2b-T10": "src/store/GoStorageAdapter.fm1b2b.test.ts"}
+OLD_DOCS = "src/workspace/files.held.test.ts"
+oldfile = lambda k: OLD_FILES.get(k, OLD_DOCS)
+oldcat = tomllib.loads(pathlib.Path("frontend/src/workspace/fm1b2b.mutants.toml").read_text()).get("mutant", [])
+if sorted(str(m.get("id")) for m in oldcat) != sorted(OLD):
+    bad.append(f"fm1b2b.mutants.toml ids {sorted(str(m.get('id')) for m in oldcat)}, expected {sorted(OLD)}")
+else:
+    old_killers = sorted({p for ps in OLD.values() for p in ps})
+    rc, status = run(None, sorted({oldfile(k) for k in old_killers}), "FM1b2b-")
+    if rc != 0 or any(not any(named(t, [p]) and s == "passed" for t, s in status.items()) for p in old_killers):
+        bad.append(f"the control run of FM1b-2b's killing tests is not green (exit {rc})")
+    for m in oldcat:
+        f = pathlib.Path(str(m["file"]))
+        text = f.read_text() if f.is_file() else ""
+        if text.count(m.get("anchor") or "\0") != 1:
+            bad.append(f"FM1b-2b {m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times in {f}")
+            continue
+        rc, status = run((f, text.replace(m["anchor"], m["replacement"])), sorted({oldfile(k) for k in OLD[m["id"]]}), "FM1b2b-")
+        hit = [k for k, v in status.items() if v == "failed" and named(k, OLD[m["id"]])]
+        if rc == 0 or not hit:
+            bad.append(f"FM1b-2b {m['id']} survived (exit {rc})")
+        else:
+            print(f"FM1b-2b {m['id']} killed by {hit}", flush=True)
+sys.exit(f"FM1b-2d old-code-mutants: {bad}" if bad else print(f"FM1b-2d old-code-mutants: FM1b-2b's {len(OLD)} frontend mutants still killed"))
+PY'''
+
+[[criteria]]
+# TS mutants from frontend/src/workspace/fm1b2d.mutants.toml ([[mutant]]: id, file, anchor, replacement), the ids
+# exactly these, each file a source file under frontend/src, each anchor found once with a real replacement. Runner:
+# FM1b-2b's (a copy of frontend/ beside links to protocol/ and internal/, only the test files of the killing tests run).
+# The control copy must be green with every killing test passed; a mutant is killed only if its run exits non-zero
+# and one of its named tests fails (FM1b-2b's mutants: criterion old-code-mutants). askonbase, putonly, norecheck, readerpublishes, undodrop and undoother mirror the model mutants
+# HoldWithoutDivergence, PutOnly, LostRace's PublishOnlyUnmoved, ReaderPublishes, UndoDrop and UndoOverOther;
+# norejudge is KeepHeld's webview half.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b2d
+timeout -k 10 360 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"askonbase": ["FM1b2d-T1"],       # BN-11 (HoldWithoutDivergence): « edited » raises the question
+             "putonly": ["FM1b2d-T1"],         # BN-11 (PutOnly): putBlob, never the change of `content`
+             "norecheck": ["FM1b2d-T2"],       # BN-11 (PublishOnlyUnmoved, LostRace): `content` written without the base compared in the change
+             "readerpublishes": ["FM1b2d-T3"], # ED-11, BN-11 (ReaderPublishes): a reader's edit published
+             "readertwo": ["FM1b2d-T3"],       # BN-11: a reader offered the two-choice question
+             "primary": ["FM1b2d-T4"],         # ED-14 amended: a button of the blob question in the primary style
+             "undodrop": ["FM1b2d-T5"],        # BN-11 (UndoDrop): « Annuler » republishes without setting her file aside
+             "undoother": ["FM1b2d-T6"],       # BN-11 (UndoOverOther): « Annuler » after another version
+             "undolong": ["FM1b2d-T7"],        # BN-11: « Annuler » offered past 10 s
+             "refusedquiet": ["FM1b2d-T8"],    # BN-6, FD-8: a refused publication raises no banner
+             "basedrop": ["FM1b2d-T9"],        # BN-11: the adapter drops the base
+             "norejudge": ["FM1b2d-T10"]}      # BN-11: a held file not judged again at a new version
+FILES = {"FM1b2d-T9": "src/store/GoStorageAdapter.fm1b2d.test.ts"}
+DOCS = "src/workspace/files.outside.test.ts"  # every other FM1b2d test
+ALL = sorted(set(FILES.values()) | {DOCS})
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def named(title, prefixes):
+    return any(title.startswith(p + " ") or (title.startswith(p) and title[len(p):len(p) + 1].isalpha()) for p in prefixes)
+def run(change, files, prefix="FM1b2d-"):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b2d") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *files, "-t", prefix,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/workspace/fm1b2d.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{f} absent" for f in ALL if not pathlib.Path("frontend", f).is_file()]
+if bad:
+    sys.exit(f"FM1b-2d code-mutants: {bad}")
+rc, status = run(None, ALL)
+killers = sorted({p for ps in need_kill.values() for p in ps})
+missing = [p for p in killers if not any(named(t, [p]) and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"FM1b-2d code-mutants: the control run of the unmutated copy is not green (exit {rc}, not passed {missing})")
+print(f"control: exit 0, killing tests present: {killers}", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/src/") or not f.is_file() or ".test." in f.name:
+        bad.append(f"{m.get('id')}: file {f} not a source file under frontend/src")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    files = sorted({FILES.get(k, DOCS) for k in need_kill[m["id"]]})
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])), files)
+    hit = [k for k, v in status.items() if v == "failed" and named(k, need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"FM1b-2d code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# fe:check's static half on the whole frontend: Biome, then svelte-check.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# BN-5a's named Vitest tests, only those (the full suite of the touched folders is criterion vitest). FM1b2d2-<X>
+# titles start with their id and name BN-5a; the least passed per id:
+#   FM1b2d2-T1 BN-5a  ownLostContents (the webview's reading of a blob node's `content`): all its values read with the
+#                     backend's getAll, the winner (greatest op id) left out, each other value kept only when its op's
+#                     actor (authorActor) is claimed by this device in G's history (DeviceClaim); two concurrent
+#                     replacements: this device's losing value → its hash; this device's winning value → none;
+#                     another device's losing value → none; never the node's creator nor the winner's author (3);
+#   FM1b2d2-T2 BN-5a  a later write that saw hers supersedes the conflict: getAll holds one value, none is lost (1);
+#   FM1b2d2-T3 BN-5a  #tree() sends each blob entry's own lost values (none on a text, none without a conflict) (1);
+#   FM1b2d2-T4 BN-5a  the tree encoder writes flags bit 2, the count and the hashes after the reference and the writer,
+#                     and no flag without lost values (1);
+#   wire vector       « tree entry lost values » (protocol.test.ts, from internal/bridge/testdata/storestream.json).
+# No file holding an FM1b2d2- test uses .fails, .only, .skip, .todo or .skipIf.
+id = "bn5a-vitest"
+command = '''set -eu
+mkdir -p .task/fm1b2d3
+rm -f .task/fm1b2d3/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/store src/workspace -t 'FM1b2d2-|tree entry lost values' --reporter=json --outputFile=../.task/fm1b2d3/vitest.json) > .task/fm1b2d3/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b2d3/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]
+       if a["title"].startswith("FM1b2d2-") or a["title"] == "tree entry lost values"]
+bad = [f"{t}: {s}" for t, s in res if s != "passed"]
+for k, least in {"FM1b2d2-T1": 3, "FM1b2d2-T2": 1, "FM1b2d2-T3": 1, "FM1b2d2-T4": 1}.items():
+    mine = [(t, s) for t, s in res if re.match(rf"{re.escape(k)}[a-z]? ", t)]
+    if any(not re.search(r"(?<![\w§.-])BN-5a(?![\w.-])", t) for t, _ in mine):
+        bad.append(f"{k}: a title does not name BN-5a")
+    if sum(s == "passed" for _, s in mine) < least:
+        bad.append(f"{k}: {sum(s == 'passed' for _, s in mine)} passed, at least {least} wanted")
+if ("tree entry lost values", "passed") not in res:
+    bad.append("wire vector « tree entry lost values »: not passed")
+for f in pathlib.Path("frontend").rglob("*.test.ts"):
+    if "node_modules" in f.parts:
+        continue
+    text = f.read_text()
+    if "FM1b2d2-" in text and re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an FM1b2d2 test file")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"FM1b-2d3 bn5a-vitest (exit {sys.argv[1]}): {bad[:6]} ({len(bad)} faults)")
+print(f"FM1b-2d3 bn5a-vitest: {len(res)} named tests passed")
+PY'''
+
+[[criteria]]
+# BN-5a's TS mutants from frontend/src/workspace/fm1b2d2.mutants.toml, FM1b-2b's runner (a copy of frontend/ beside
+# links to protocol/ and internal/, only the killing tests' files run): the ids exactly these, each file a source file
+# under frontend/src, each anchor found once with a real replacement; the control copy green with every killing test
+# passed; a mutant killed only if its run exits non-zero and one of its named tests fails. lostwinner and lostsuperseded
+# are the webview halves of the model mutants SettledIsOwned and AskOnSequential.
+id = "bn5a-code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b2d3
+timeout -k 10 240 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"lostwinner": ["FM1b2d2-T1"],      # BN-5a: the winning value counted as lost
+             "lostany": ["FM1b2d2-T1"],         # BN-5a: another device's losing value counted as this device's
+             "lostauthor": ["FM1b2d2-T1"],      # BN-5a: the device read from the creator or the winner's author, not the value's op
+             "lostsuperseded": ["FM1b2d2-T2"],  # BN-5a (AskOnSequential): a value a later write saw still reported (history, not getAll)
+             "lostnotsent": ["FM1b2d2-T3"],     # BN-5a: #tree() drops the lost values
+             "lostencode": ["FM1b2d2-T4"]}      # BN-5a: the encoder drops flags bit 2 and the hashes
+FILES = {"FM1b2d2-T1": "src/store/fileIndex.lost.test.ts", "FM1b2d2-T2": "src/store/fileIndex.lost.test.ts",
+         "FM1b2d2-T3": "src/workspace/files.lost.test.ts", "FM1b2d2-T4": "src/store/protocol.fm1b2d2.test.ts"}
+ALL = sorted(set(FILES.values()))
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def named(title, prefixes):
+    return any(title.startswith(p + " ") or (title.startswith(p) and title[len(p):len(p) + 1].isalpha()) for p in prefixes)
+def run(change, files, prefix="FM1b2d2-"):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b2d3") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *files, "-t", prefix,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+catp = pathlib.Path("frontend/src/workspace/fm1b2d2.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{f} absent" for f in ALL if not pathlib.Path("frontend", f).is_file()]
+if bad:
+    sys.exit(f"FM1b-2d3 bn5a-code-mutants: {bad}")
+rc, status = run(None, ALL)
+killers = sorted({p for ps in need_kill.values() for p in ps})
+missing = [p for p in killers if not any(named(t, [p]) and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"FM1b-2d3 bn5a-code-mutants: the control run of the unmutated copy is not green (exit {rc}, not passed {missing})")
+print(f"control: exit 0, killing tests present: {killers}", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/src/") or not f.is_file() or ".test." in f.name:
+        bad.append(f"{m.get('id')}: file {f} not a source file under frontend/src")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    files = sorted({FILES[k] for k in need_kill[m["id"]]})
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])), files)
+    hit = [k for k, v in status.items() if v == "failed" and named(k, need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"FM1b-2d3 bn5a-code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-2d/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-2d simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-2d simplify-report: present")
+PY'''

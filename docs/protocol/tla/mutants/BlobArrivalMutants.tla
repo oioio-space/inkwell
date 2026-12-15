@@ -58,4 +58,10 @@ UndoAnyTime == TRUE
 KeepHeld == asked
 \* BaseLeftBehind (BN-11): ApplyTree renames the copy and its record, not its base.
 BaseLeft(o, p) == base
+\* SettledIsOwned (BN-5; today's judgeBlobLocked): once her claim settles, her file is Inkwell's copy, so a
+\* concurrent winner that arrives later overwrites it.
+NoOwnLoss(p) == FALSE
+\* AskOnSequential (BN-5): every version R published is hers, so the banner asks even when a later version
+\* saw hers and superseded it (the « always ask » fix).
+AnyOwnLoss(p) == ~claimed[p] /\ ownVal \notin {None, hash} /\ disk[p] = ownVal /\ rec[p] = ownVal
 =============================================================================
