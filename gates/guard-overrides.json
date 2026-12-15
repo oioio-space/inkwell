@@ -3884,6 +3884,11 @@
       "id": "9a713e04c2f4dd91f135904ab65cee60e7a906ecade75692dabc91b694c42998",
       "reason": "scripts/netsim/run.sh: gate dependency changed: comment only, the NETSIM_VARIANTS line names scenario 8's new variant `blobs` (FM1b-2c); no command or default changed",
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "e019acd9729866897c5c6ba510b18f376913af62d890f002cb5692d054dd3971",
+      "reason": "frontend/vite.config.ts: gate dependency changed: FM1b-1's @noble/hashes alias moves from resolve.alias under process.env.VITEST to test.alias, which Vitest merges for tests only; a vite build run from a test (distPlaceholder, PF1) carried VITEST and got the alias, so bs58check's @noble/hashes/sha256 failed to load (found by the FM1b-2c candidate push); proved by distPlaceholder, a vite build, fe:check and FM1b-1's code-mutants, all green",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     }
   ]
 }

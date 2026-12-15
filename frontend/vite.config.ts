@@ -59,17 +59,16 @@ export default defineConfig({
       // (@noble/hashes) are installed: through the link, even from a copy of frontend/ that has
       // no nested node_modules (the gate's mutant copies link only frontend/node_modules).
       "@inkwell/protocol": join(protocolDir, "src/index.ts"),
-      // Under Vitest only: its hashes, for the package's own files too when a copy of the package is
-      // tested (FM1b-1's mutants of packages/protocol/src: the copy has no node_modules of its own).
-      // Never in a build: other dependencies (bs58check) import @noble/hashes subpaths this copy lacks.
-      ...(process.env.VITEST
-        ? { "@noble/hashes": join(protocolDir, "node_modules/@noble/hashes") }
-        : {}),
     },
     ...(process.env.VITEST ? { conditions: ["browser"] } : {}),
   },
   cacheDir: "./test-results/.vite",
   test: {
+    // Tests only (Vitest merges it into resolve.alias; a build, even one a test runs, never sees it):
+    // the protocol package's hashes, for the package's own files too when a copy of the package is
+    // tested (FM1b-1's mutants of packages/protocol/src: the copy has no node_modules of its own).
+    // Never in a build: other dependencies (bs58check) import @noble/hashes subpaths this copy lacks.
+    alias: { "@noble/hashes": join(protocolDir, "node_modules/@noble/hashes") },
     execArgv: ["--expose-gc"],
     // Worktrees may share node_modules, but cached transforms contain absolute binding paths.
     // Keep them local so mocks and imports resolve to the same worktree's modules.
