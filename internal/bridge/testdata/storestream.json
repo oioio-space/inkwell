@@ -297,6 +297,26 @@
     "wireHex": "010000000400000000000000000000000863686170746572730001000000000000000000001063686170746572732f6368312e7479700d6175746f6d657267653a3341620101000000000000000000086d61696e2e7479700d6175746f6d657267653a335879020000000000000004d2000d696d672f636166c3a92e706e6720abababababababababababababababababababababababababababababababab"
   },
   {
+    "name": "tree payload with an author",
+    "type": "tree",
+    "entries": [
+      {
+        "path": "img/logo.png",
+        "type": "blob",
+        "hash": "3598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d",
+        "size": 4,
+        "author": "12D3KooWAlice"
+      },
+      {
+        "path": "img/old.png",
+        "type": "blob",
+        "hash": "3598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d",
+        "size": 4
+      }
+    ],
+    "wireHex": "010000000202020000000000000004000c696d672f6c6f676f2e706e67203598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d0d313244334b6f6f57416c69636502000000000000000004000b696d672f6f6c642e706e67203598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d"
+  },
+  {
     "name": "tree result payload",
     "type": "treeresult",
     "rejected": [
@@ -332,8 +352,8 @@
     "type": "response",
     "id": 0,
     "status": "Displaced",
-    "payloadHex": "696d672f612e706e6700696d672f6120286d612076657273696f6e292e706e67",
-    "wireHex": "000000000c696d672f612e706e6700696d672f6120286d612076657273696f6e292e706e67"
+    "payloadHex": "00000001696d672f612e706e6700696d672f6120286d612076657273696f6e292e706e67",
+    "wireHex": "000000000c00000001696d672f612e706e6700696d672f6120286d612076657273696f6e292e706e67"
   },
   {
     "name": "acknowledge a displaced file",
@@ -344,7 +364,7 @@
       "img",
       "a.png"
     ],
-    "dataHex": "",
-    "wireHex": "000000071a0203696d6705612e706e67"
+    "dataHex": "00000001",
+    "wireHex": "000000071a0203696d6705612e706e6700000001"
   }
 ]

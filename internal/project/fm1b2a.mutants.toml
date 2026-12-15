@@ -287,8 +287,8 @@ replacement = "\t\t_ = r.Remove(tmp) // the error that matters is the write's\n\
 id = "R1"
 rule = "a displaced notice not kept for the next connection"
 file = "internal/bridge/storestream.go"
-anchor = "s.displaced[rel] = kept"
-replacement = "_ = kept"
+anchor = "s.displaced[n.seq] = n"
+replacement = "_ = n"
 
 [[mutant]]
 id = "R2"
@@ -301,5 +301,5 @@ replacement = ""
 id = "R3"
 rule = "ErrNoSafeReplace answered as an outside edit"
 file = "internal/bridge/storestream.go"
-anchor = "\tcase errors.Is(err, project.ErrNoSafeReplace), errors.Is(err, project.ErrLeaseLost):"
-replacement = "\tcase errors.Is(err, project.ErrNoSafeReplace):\n\t\treturn StoreResponse{ID: req.ID, Status: StatusEditedOutside}\n\tcase errors.Is(err, project.ErrLeaseLost):"
+anchor = "\tcase errors.Is(err, project.ErrNoSafeReplace):"
+replacement = "\tcase errors.Is(err, project.ErrNoSafeReplace):\n\t\treturn StoreResponse{ID: req.ID, Status: StatusEditedOutside}\n\tcase false:"

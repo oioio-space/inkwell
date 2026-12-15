@@ -912,6 +912,7 @@ interface InkwellMessageArgs {
   "error.ask-unreachable": undefined;
   "error.ask-failed": undefined;
   "error.host-update": undefined;
+  "error.unsafe-folder": undefined;
   "error.join-invalid": undefined;
   "error.request-gone": undefined;
   "desktop.name": undefined;
@@ -931,6 +932,8 @@ interface InkwellMessageArgs {
   "files.kept": { name: string | number };
   "files.invalid": { name: string | number };
   "files.unnamed": { name: string | number };
+  "files.held": { name: string | number };
+  "files.unsafe": { name: string | number };
   "versions.keepMine": undefined;
   "versions.keepProject": undefined;
   "versions.share": undefined;

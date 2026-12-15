@@ -173,6 +173,8 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 	}
 	storeServer := bridge.NewStoreServer(kv, rt.Files, rt.Files, log)
 	storeServer.UseDrain(rt.Bridge)
+	// A held or unsafe blob path: the webview reads its BlobState.
+	rt.Files.SetOnHeld(storeServer.NotifyBlob)
 	windows := newWindowHost() // nil without native windows (the server build)
 	var winService app.Windows
 	var closer *closeCoordinator

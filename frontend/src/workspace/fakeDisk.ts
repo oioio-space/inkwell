@@ -8,7 +8,7 @@ import {
   StoreError,
 } from "../store/GoStorageAdapter";
 import { checkTree, fold } from "../store/names";
-import type { AsideOutcome, PendingClaim, Settle } from "../store/protocol";
+import type { AsideOutcome, BlobState, PendingClaim, Settle } from "../store/protocol";
 import { NodeType, type Refusal, type TreeEntry } from "../store/tree";
 import type { FileDisk, ReadResult } from "./files.svelte";
 
@@ -49,7 +49,7 @@ export class FakeDisk implements FileDisk {
   /** Called when the mark « node written » is recorded, before Go answers. */
   afterMark: ((path: string) => void) | undefined;
   /** Go's pending claims, by path (FD-4): the claimed document and the write-ahead mark. */
-  readonly claims = new Map<string, { doc: string; written: boolean }>();
+  readonly claims = new Map<string, { doc: string; written: boolean; replace?: true }>();
   /** Paths Go retired, by path: the bytes it kept (FD-4). */
   readonly retired = new Map<string, string>();
   /**
@@ -77,14 +77,27 @@ export class FakeDisk implements FileDisk {
   referenced: string[] = [];
   /** The blob entries of the last tree: path → hash (hex) and size, what BN-6 sends. */
   blobTree = new Map<string, { hash: string; size: number }>();
+  /** The writers the last tree named (BN-7): path → peer id, for the blob entries that have one. */
+  blobAuthors = new Map<string, string>();
+  /** Each PutBlob: its path and the node it replaces (« Garder le mien »), in order. */
+  readonly puts: [string, string | undefined][] = [];
+  /** Blob paths the arrival found the folder unable to write safely (§14.8): their BlobState is « unsafe ». */
+  readonly unsafeBlobs = new Set<string>();
+  /** Writes Go answers with an error, by path (a folder that cannot take the write safely: « unsafe-folder »). */
+  readonly writeFails = new Map<string, Error>();
   /** Called when PutBlob arrives, before Go answers (a removal that comes in during the pass). */
   onPut: ((path: string) => void) | undefined;
   /** Called once PutBlob stored and claimed the file, before Go answers: throw to stop there (a crash). */
   afterPut: ((path: string) => void) | undefined;
   #listed = new Set<() => void>();
-  #displaced = new Set<(path: string, kept: string) => void>();
+  #displaced = new Set<(path: string, kept: string, seq: number) => void>();
   /** The paths whose Displaced notice the webview acknowledged, in order (§14.8). */
   readonly ackedDisplaced: string[] = [];
+  /** Each acknowledgement: the path and the notice's number, in order. */
+  readonly acks: [string, number][] = [];
+  /** Go's notices not acknowledged, by number: what it sends again at each connection. */
+  readonly notices = new Map<number, { path: string; kept: string }>();
+  #seq = 0;
 
   async readText(path: string): Promise<string | undefined> {
     return this.files.get(path);
@@ -177,6 +190,9 @@ export class FakeDisk implements FileDisk {
     if (!c || c.doc !== doc) throw new RefusedError("noClaim");
     this.claims.delete(path);
     if (outcome === "attested") return;
+    // A replacement retired while the tree still gives the path its blob node ends alone: her file holds it (BN-5;
+    // internal/project SettleClaim).
+    if (c.replace && this.blobTree.has(path) && (outcome === "retired" || !c.written)) return;
     const own = this.records.get(path);
     if (outcome === "retired") this.retired.set(path, own?.recorded ?? "");
     else if (own && this.files.get(path) === own.recorded) this.files.delete(path);
@@ -185,7 +201,30 @@ export class FakeDisk implements FileDisk {
     this.emitListed();
   }
   async pendingClaims(): Promise<PendingClaim[]> {
-    return [...this.claims].map(([path, c]) => ({ path, doc: c.doc, written: c.written }));
+    return [...this.claims].map(([path, c]) => ({
+      path,
+      doc: c.doc,
+      written: c.written,
+      ...(c.replace ? { replace: true as const } : {}),
+    }));
+  }
+  /**
+   * BlobState as Go answers it (BN-5, BN-10; internal/app Files.BlobState): none off a blob path of the tree,
+   * absent with no file, visible for the node's bytes, unsafe for a path the arrival could not write, held for any
+   * other bytes (her claimed file, an outside edit); the SHA-256 of the bytes there.
+   */
+  async blobState(path: string): Promise<{ state: BlobState; sum: Uint8Array }> {
+    this.log.push(["blobState", path]);
+    const node = this.blobTree.get(path);
+    const bytes = this.#bytes(path);
+    const sum =
+      bytes === undefined
+        ? new Uint8Array(32)
+        : new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+    if (!node) return { state: "none", sum };
+    if (bytes === undefined) return { state: "absent", sum };
+    if (this.unsafeBlobs.has(path)) return { state: "unsafe", sum };
+    return { state: toHex(sum) === node.hash ? "visible" : "held", sum };
   }
   /** Whether the bytes at `path` are the ones Go retired the path for (their size and bytes unchanged since). */
   #retiredUnchanged(path: string): boolean {
@@ -207,9 +246,13 @@ export class FakeDisk implements FileDisk {
    * pending (the resume), another pending claim is in flight, bytes Go retired are refused. The claim's
    * identity is `<node id>|<content>`.
    */
-  async putBlob(path: string): Promise<PutBlobResult> {
+  async putBlob(path: string, replace?: string): Promise<PutBlobResult> {
     this.log.push(["putBlob", path]);
+    this.puts.push([path, replace]);
     this.onPut?.(path);
+    // « Garder le mien » (BN-5): Go takes a replacement claim only for a held path.
+    if (replace !== undefined && (await this.blobState(path)).state !== "held")
+      return { ok: false, reason: "owned" };
     if (this.excluded(path)) return { ok: false, reason: "optedOut" };
     const bytes = this.#bytes(path);
     if (bytes === undefined) return { ok: false, reason: "absent" };
@@ -225,12 +268,13 @@ export class FakeDisk implements FileDisk {
     }
     const content = blobContentString({ hash: key, size: bytes.length });
     const identity = blobClaimIdentity(
-      blobNodeId(this.project as Uint8Array, key, bytes.length, path),
+      replace ?? blobNodeId(this.project as Uint8Array, key, bytes.length, path),
       content,
     );
     const pending = this.claims.get(path);
     if (pending && pending.doc !== identity) return { ok: false, reason: "inFlight" };
-    if (!pending && this.records.has(path)) return { ok: false, reason: "owned" };
+    if (!pending && replace === undefined && this.records.has(path))
+      return { ok: false, reason: "owned" };
     const kept = this.retired.get(path);
     if (kept !== undefined) {
       if (kept === `blob:${key}`) {
@@ -239,7 +283,12 @@ export class FakeDisk implements FileDisk {
       }
       this.retired.delete(path);
     }
-    if (!pending) this.claims.set(path, { doc: identity, written: false });
+    if (!pending)
+      this.claims.set(path, {
+        doc: identity,
+        written: false,
+        ...(replace === undefined ? {} : { replace: true as const }),
+      });
     this.records.set(path, { recorded: `blob:${key}`, point: undefined });
     this.afterPut?.(path);
     return { ok: true, hash, size: bytes.length };
@@ -312,21 +361,38 @@ export class FakeDisk implements FileDisk {
   emitListed(): void {
     for (const cb of this.#listed) cb();
   }
-  onDisplaced(cb: (path: string, kept: string) => void): () => void {
+  onDisplaced(cb: (path: string, kept: string, seq: number) => void): () => void {
     this.#displaced.add(cb);
     return () => this.#displaced.delete(cb);
   }
-  /** Go's `Displaced` push (§14.8): her file at `path` was kept as `kept`. */
-  emitDisplaced(path: string, kept: string): void {
-    for (const cb of this.#displaced) cb(path, kept);
+  /**
+   * Go's `Displaced` push (§14.8): her file at `path` was kept as `kept`. As Go, a notice not acknowledged yet is
+   * sent again under its own number; a new one (another kept name, or one acknowledged) takes the next number.
+   * Returns the number.
+   */
+  emitDisplaced(path: string, kept: string): number {
+    let seq = [...this.notices].find(([, n]) => n.path === path && n.kept === kept)?.[0];
+    if (seq === undefined) {
+      seq = ++this.#seq;
+      this.notices.set(seq, { path, kept });
+    }
+    for (const cb of this.#displaced) cb(path, kept, seq);
+    return seq;
   }
-  async ackDisplaced(path: string): Promise<void> {
+  async ackDisplaced(path: string, seq: number): Promise<void> {
     this.log.push(["ackDisplaced", path]);
     this.ackedDisplaced.push(path);
+    this.acks.push([path, seq]);
+    if (this.notices.get(seq)?.path === path) this.notices.delete(seq);
   }
   async writeProjection(name: string, text: string, point?: string): Promise<void> {
     const own = this.records.get(name);
     if (!own) throw new Error(`not owned: ${name}`);
+    const fail = this.writeFails.get(name);
+    if (fail) {
+      this.log.push(["writeFailed", name]);
+      throw fail;
+    }
     const disk = this.files.get(name);
     if (disk !== undefined && disk !== own.recorded) throw new ExternalEditError();
     this.log.push(["write", name]);
@@ -385,6 +451,11 @@ export class FakeDisk implements FileDisk {
         .filter((e) => e.type === NodeType.blob)
         .map((e) => [e.path, { hash: toHex(e.hash as Uint8Array), size: e.size }]),
     );
+    this.blobAuthors = new Map(
+      checked.flatMap((e) =>
+        e.type === NodeType.blob && e.author !== undefined ? [[e.path, e.author] as const] : [],
+      ),
+    );
     const next = new Map(
       checked.filter((e) => e.type !== NodeType.blob).map((e) => [e.path, e.url ?? ""]),
     );
@@ -425,6 +496,25 @@ export class FakeDisk implements FileDisk {
   ): Promise<{ outcome: AsideOutcome; name: string }> {
     this.log.push(["aside", path]);
     const first = suffixedName(path, tag, 1);
+    const blob = this.blobs.get(path);
+    if (blob !== undefined && this.blobTree.has(path)) {
+      // G6, BN-5: her held file at a blob path moves aside without decoding, if its SHA-256 is still `sum`;
+      // the path passes to the node (Go drops its record).
+      const state = await this.blobState(path);
+      if (state.state !== "held") return { outcome: "notHers", name: first };
+      if (toHex(state.sum) !== hex(sum.slice().buffer)) return { outcome: "changed", name: first };
+      for (let n = 1; n <= 99; n++) {
+        const name = suffixedName(path, tag, n);
+        if (this.blobs.has(name) || this.files.has(name)) continue;
+        this.rules.push({ path: name, folder: false });
+        this.blobs.set(name, blob);
+        this.blobs.delete(path);
+        this.records.delete(path);
+        if (this.claims.get(path)?.replace) this.claims.delete(path); // « Garder le mien » retired with it
+        return { outcome: "moved", name };
+      }
+      return { outcome: "taken", name: first };
+    }
     const text = this.files.get(path);
     if (text === undefined) throw new Error("absent");
     if (this.records.has(path)) return { outcome: "notHers", name: first };

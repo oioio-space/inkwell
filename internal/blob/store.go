@@ -272,7 +272,8 @@ type Ref struct {
 	// Hash names the blob.
 	Hash Hash
 	// Size is the length in bytes announced by the index. It is checked
-	// against the first slice that arrives, never trusted.
+	// against the first slice that arrives, or against the stored blob, never
+	// trusted.
 	Size int64
 }
 

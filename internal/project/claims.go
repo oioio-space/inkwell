@@ -60,6 +60,9 @@ type PendingClaim struct {
 	Doc string
 	// NodeWritten is the write-ahead mark ([Project.MarkNodeWritten]): the node may be in G.
 	NodeWritten bool
+	// Replace marks a blob claim that replaces the `content` of the node its identity names
+	// ([Project.ClaimBlobReplace]): the resumption writes that `content`, never a new node.
+	Replace bool
 }
 
 // PendingClaims returns the claims in flight, by path: what a restart resumes, one claimed document
@@ -69,7 +72,7 @@ func (p *Project) PendingClaims() []PendingClaim {
 	defer p.mu.Unlock()
 	out := make([]PendingClaim, 0, len(p.claims))
 	for rel, c := range p.claims {
-		out = append(out, PendingClaim{Path: rel, Doc: c.doc, NodeWritten: c.written})
+		out = append(out, PendingClaim{Path: rel, Doc: c.doc, NodeWritten: c.written, Replace: c.replace})
 	}
 	slices.SortFunc(out, func(a, b PendingClaim) int { return strings.Compare(a.Path, b.Path) })
 	return out
@@ -88,7 +91,7 @@ func (p *Project) MarkNodeWritten(rel, doc string) error {
 	if c.written {
 		return nil
 	}
-	p.claims[rel] = claimRec{doc: doc, written: true}
+	p.claims[rel] = claimRec{doc: doc, written: true, replace: c.replace}
 	if err := p.saveOwned(rel); err != nil {
 		p.claims[rel] = c
 		return err
@@ -98,7 +101,10 @@ func (p *Project) MarkNodeWritten(rel, doc string) error {
 
 // SettleClaim ends the claim of rel on doc, as outcome says (FD-4). It returns [ErrNoClaim] unless
 // rel has a pending claim of doc. A release of a claim whose node was never marked written
-// ([Project.MarkNodeWritten]) is a retirement: the file may hold the only copy of the text.
+// ([Project.MarkNodeWritten]) is a retirement: the file may hold the only copy of the text. A
+// replacement claim (« Garder le mien », BN-5) retired while the tree still gives rel its blob node
+// ends alone: the path stays the node's and her file, kept with its record and claimed mark, holds
+// it, so that the arrival never writes over it until she chooses again.
 func (p *Project) SettleClaim(rel, doc string, outcome SettleOutcome) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -108,21 +114,30 @@ func (p *Project) SettleClaim(rel, doc string, outcome SettleOutcome) error {
 	}
 	switch outcome {
 	case SettleAttested:
-		delete(p.claims, rel)
-		if err := p.saveOwned(rel); err != nil {
-			p.claims[rel] = c
-			return err
-		}
-		return nil
+		return p.endClaimLocked(rel, c)
 	case SettleReleased:
 		if c.written {
 			return p.releaseLocked(rel)
 		}
 		fallthrough // the node may never have been written: nothing else holds the text
 	case SettleRetired:
+		if _, isBlob := blobRef(p.m.Tree[rel]); c.replace && isBlob {
+			return p.endClaimLocked(rel, c)
+		}
 		return p.retireLocked(rel)
 	}
 	return fmt.Errorf("project: settle outcome %d", outcome)
+}
+
+// endClaimLocked ends the pending claim c of rel and nothing else: Go keeps owning rel, its record unchanged. The
+// caller holds p.mu.
+func (p *Project) endClaimLocked(rel string, c claimRec) error {
+	delete(p.claims, rel)
+	if err := p.saveOwned(rel); err != nil {
+		p.claims[rel] = c
+		return err
+	}
+	return nil
 }
 
 // dropOwnedLocked forgets that Go owns rel, in memory only. The caller holds p.mu.

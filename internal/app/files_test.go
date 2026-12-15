@@ -627,7 +627,10 @@ func (p *filesPeer) settled(t *testing.T, h blob.Hash) {
 	t.Helper()
 	for range 500 {
 		p.files.mu.Lock()
-		done := p.files.done[h]
+		done := true
+		for v := range p.files.wanted {
+			done = done && (v.Hash != h || !p.files.dueLocked(v))
+		}
 		p.files.mu.Unlock()
 		if done {
 			return
@@ -677,7 +680,7 @@ func TestMaterializeStreams(t *testing.T) {
 			}
 		}
 	}()
-	err := a.files.materialize(blob.Hash(e.Hash))
+	err := a.files.materialize(blob.Ref{Hash: e.Hash, Size: e.Size})
 	close(stop)
 	<-done
 	if err != nil {
@@ -711,7 +714,7 @@ func TestMaterializeRefusesARottenBlob(t *testing.T) {
 	if err := a.base.WriteFile(blobFile, data(50_000, 5), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.files.materialize(blob.Hash(e.Hash)); !errors.Is(err, blob.ErrCorrupt) {
+	if err := a.files.materialize(blob.Ref{Hash: e.Hash, Size: e.Size}); !errors.Is(err, blob.ErrCorrupt) {
 		t.Errorf("materialize of a rotten blob = %v, want ErrCorrupt", err)
 	}
 	if _, err := a.read(t, "x.bin"); err == nil {

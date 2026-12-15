@@ -1,6 +1,7 @@
 package project
 
 import (
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"time"
@@ -39,7 +40,15 @@ func validBlobIdentity(id string) bool {
 // under the lock.
 //
 // The file is marked hers (claimed): a version a peer announces never replaces it (BN-5).
+//
+// [Project.ClaimBlobReplace] takes the same steps, with [ErrNotHeld] in place of [ErrOwned]: a replacement claims a
+// path Go owns, but only while her file holds it ([BlobHeld]), judged from the bytes read when read is trusted.
 func (p *Project) ClaimBlob(rel, sum, identity string, read fs.FileInfo) error {
+	return p.claimBlob(rel, sum, identity, read, false)
+}
+
+// claimBlob is [Project.ClaimBlob], or with replace [Project.ClaimBlobReplace].
+func (p *Project) claimBlob(rel, sum, identity string, read fs.FileInfo, replace bool) error {
 	if !validBlobIdentity(identity) {
 		return fmt.Errorf("%w: %d bytes", ErrClaimDoc, len(identity))
 	}
@@ -55,13 +64,21 @@ func (p *Project) ClaimBlob(rel, sum, identity string, read fs.FileInfo) error {
 	if pending && c.doc != identity {
 		return fmt.Errorf("%w: %q", ErrClaimInFlight, rel)
 	}
-	if _, owned := p.m.Files[rel]; owned && !pending {
-		return fmt.Errorf("%w: %q", ErrOwned, rel)
-	}
 	statTime := p.now() // before the stat: the margin is measured from the stat, not from this claim
 	before := p.statOf(rel)
+	trusted := readStatTrusted(before, read, statTimeOf(read))
 	current, exists, err := sum, true, error(nil) // the bytes read, when the file is as it was then
-	if !readStatTrusted(before, read, statTimeOf(read)) {
+	if replace && !pending {
+		st, shown, err := p.replaceStateLocked(rel, sum, identity, trusted)
+		if err != nil {
+			return err
+		} else if st != BlobHeld {
+			return fmt.Errorf("%w: %q", ErrNotHeld, rel)
+		}
+		current = hex.EncodeToString(shown[:]) // what the judge saw: the bytes read, or read again
+	} else if _, owned := p.m.Files[rel]; owned && !pending {
+		return fmt.Errorf("%w: %q", ErrOwned, rel)
+	} else if !trusted {
 		current, exists, err = p.diskHash(rel)
 	}
 	switch {
@@ -76,7 +93,7 @@ func (p *Project) ClaimBlob(rel, sum, identity string, read fs.FileInfo) error {
 		return err
 	}
 	if !pending {
-		p.claims[rel] = claimRec{doc: identity}
+		p.claims[rel] = claimRec{doc: identity, replace: replace}
 	}
 	p.claimed[rel] = true
 	return p.record(rel, current, nil)

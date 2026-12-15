@@ -64,7 +64,7 @@ var storeOps = map[string]bridge.StoreOp{
 	"SetAside": bridge.OpSetAside, "LoadKeys": bridge.OpLoadKeys,
 	"SetOptOut": bridge.OpSetOptOut, "MarkNodeWritten": bridge.OpMarkNodeWritten, "SettleClaim": bridge.OpSettleClaim,
 	"WriteBack": bridge.OpWriteBack, "PendingClaims": bridge.OpPendingClaims, "AdoptInPlace": bridge.OpAdoptInPlace,
-	"AckDisplaced": bridge.OpAckDisplaced,
+	"AckDisplaced": bridge.OpAckDisplaced, "BlobState": bridge.OpBlobState,
 }
 
 var eols = map[string]project.EOL{"LF": project.LF, "CRLF": project.CRLF, "CR": project.CR}
@@ -181,7 +181,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "short header", wire: []byte{0, 0, 0, 1, 1}},
 		{name: "id zero", wire: []byte{0, 0, 0, 0, 1, 1, 1, 'a'}},
 		{name: "unknown op 0", wire: []byte{0, 0, 0, 5, 0, 1, 1, 'a'}, id: 5},
-		{name: "unknown op 27", wire: []byte{0, 0, 0, 5, 27, 1, 1, 'a'}, id: 5},
+		{name: "unknown op 28", wire: []byte{0, 0, 0, 5, 28, 1, 1, 'a'}, id: 5},
 		{name: "list files with a key", wire: []byte{0, 0, 0, 5, 9, 1, 1, 'a'}, id: 5},
 		{name: "data on list files", wire: []byte{0, 0, 0, 5, 9, 0, 1}, id: 5},
 		{name: "file info without name", wire: []byte{0, 0, 0, 5, 10, 0}, id: 5},
@@ -203,7 +203,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "put blob without a path", wire: []byte{0, 0, 0, 5, 13, 0}, id: 5},
 		{name: "tree with a key", wire: []byte{0, 0, 0, 5, 11, 1, 1, 'a'}, id: 5},
 		{name: "referenced with a key", wire: []byte{0, 0, 0, 5, 12, 1, 1, 'a'}, id: 5},
-		{name: "data on put blob", wire: []byte{0, 0, 0, 5, 13, 1, 1, 'a', 9}, id: 5},
+		{name: "data on blob state", wire: []byte{0, 0, 0, 5, 27, 1, 1, 'a', 9}, id: 5}, // PutBlob takes a replacement since FM1b-2b
 		{name: "projection without name", wire: []byte{0, 0, 0, 5, 7, 0}, id: 5},
 		{name: "oversized", wire: append([]byte{0, 0, 0, 5, 2, 1, 1, 'a'}, make([]byte, store.MaxValue+1)...), id: 5},
 	}

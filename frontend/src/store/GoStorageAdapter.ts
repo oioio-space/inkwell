@@ -9,16 +9,21 @@ import {
 } from "./files";
 import {
   type AsideOutcome,
+  type BlobState,
+  type Displaced,
   decodeAside,
+  decodeBlobState,
   decodeDisplaced,
   decodeKeys,
   decodePendingClaims,
   decodeRange,
   decodeRefused,
   decodeResponse,
+  encodeAckDisplaced,
   encodeAdoptInPlace,
   encodeClaimedDoc,
   encodeClaimText,
+  encodePutBlob,
   encodeRequest,
   encodeSetAside,
   encodeSetOptOut,
@@ -96,6 +101,17 @@ export class ExternalEditError extends StoreError {
     super("file edited outside Inkwell");
   }
 }
+
+/**
+ * The code of Go's answer to a projection write the folder cannot make safely (spec §14.8: no exchange, no
+ * rename without replacement, no link): nothing was written, the file did not change. It reads as
+ * `error.unsafe-folder` in the catalogue, and the write is not tried again until the document changes.
+ */
+export const UNSAFE_FOLDER = "unsafe-folder";
+
+/** Whether `err` is Go's {@link UNSAFE_FOLDER} answer. */
+export const isUnsafeFolder = (err: unknown): boolean =>
+  err instanceof StoreError && err.message === UNSAFE_FOLDER;
 
 /** Why Go refused a request: the reasons of {@link Refused}, as a union. */
 export type RefusedReason = Refused;
@@ -190,7 +206,7 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   #leaving = new Set<() => void>();
   #superseded = new Set<() => void>();
   #listed = new Set<() => void>();
-  #displaced = new Set<(path: string, kept: string) => void>();
+  #displaced = new Set<(path: string, kept: string, seq: number) => void>();
   /** Set once Go said a newer page took the store: every request fails from then on (rule C-2). */
   #gone = false;
   #nextId = 0;
@@ -341,12 +357,13 @@ export class GoStorageAdapter implements StorageAdapterInterface {
 
   /**
    * PutBlob (BN-3, FD-4): stores the project file `name` in the blob store, claims it (the free claim
-   * of a discovery, or the resumed claim of the same node) and makes it servable at once. Resolves with
-   * its hash and size, or with why Go did not take it: a refusal publishes nothing. Anything else
-   * rejects.
+   * of a discovery, or the resumed claim of the same node) and makes it servable at once. With `replace`,
+   * the id of a blob node, it is « Garder le mien » (BN-5): her held file replaces that node's `content`, a
+   * claim Go takes only for a held path. Resolves with its hash and size, or with why Go did not take it: a
+   * refusal publishes nothing. Anything else rejects.
    */
-  async putBlob(name: string): Promise<PutBlobResult> {
-    const r = await this.#call(Op.PutBlob, pathKey(name));
+  async putBlob(name: string, replace?: string): Promise<PutBlobResult> {
+    const r = await this.#call(Op.PutBlob, pathKey(name), encodePutBlob(replace));
     if (r.status === Status.OK) return { ok: true, ...decodeBlobInfo(r.payload) };
     if (r.status === Status.TooLarge)
       return { ok: false, reason: "tooBig", limit: decodeTooLarge(r.payload) };
@@ -357,6 +374,16 @@ export class GoStorageAdapter implements StorageAdapterInterface {
       if (BLOB_REFUSALS.has(reason)) return { ok: false, reason: reason as BlobRefusal };
     }
     throw failure(r);
+  }
+
+  /**
+   * What the file at the blob path `name` is, and the SHA-256 of its bytes (BN-5, BN-10): the sum « Prendre la
+   * leur » sends back to {@link setAside}.
+   */
+  async blobState(name: string): Promise<{ state: BlobState; sum: Uint8Array }> {
+    const r = await this.#call(Op.BlobState, pathKey(name));
+    expectOk(r);
+    return decodeBlobState(r.payload);
   }
 
   /**
@@ -492,18 +519,18 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   }
 
   /**
-   * Calls `cb` with each file of hers Go moved off a path it wrote, and the name it kept her bytes
-   * under (§14.8). Go sends a notice again at each connection until {@link ackDisplaced}: the same
-   * pair may come more than once. Returns an unsubscribe.
+   * Calls `cb` with each file of hers Go moved off a path it wrote, the name it kept her bytes under, and the
+   * notice's number (§14.8). Go sends a notice again at each connection until {@link ackDisplaced} names its
+   * number: the same notice may come more than once. Returns an unsubscribe.
    */
-  onDisplaced(cb: (path: string, kept: string) => void): () => void {
+  onDisplaced(cb: (path: string, kept: string, seq: number) => void): () => void {
     this.#displaced.add(cb);
     return () => this.#displaced.delete(cb);
   }
 
-  /** Tells Go the notice for `path` was dealt with (its kept file is gone): Go stops sending it. */
-  async ackDisplaced(path: string): Promise<void> {
-    expectOk(await this.#call(Op.AckDisplaced, pathKey(path)));
+  /** Tells Go the notice `seq` for `path` was dealt with (its kept file is gone): Go stops sending it. */
+  async ackDisplaced(path: string, seq: number): Promise<void> {
+    expectOk(await this.#call(Op.AckDisplaced, pathKey(path), encodeAckDisplaced(seq)));
   }
 
   /** Closes the stream; requests still waiting fail. */
@@ -571,7 +598,7 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   }
 
   #onDisplaced(payload: Uint8Array): void {
-    let d: { path: string; kept: string };
+    let d: Displaced;
     try {
       d = decodeDisplaced(payload);
     } catch (err) {
@@ -581,7 +608,7 @@ export class GoStorageAdapter implements StorageAdapterInterface {
       );
       return;
     }
-    for (const cb of this.#displaced) cb(d.path, d.kept);
+    for (const cb of this.#displaced) cb(d.path, d.kept, d.seq);
   }
 
   #failAll(err: Error): void {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import vectors from "../../../internal/bridge/testdata/storestream_fm1a.json";
 import {
+  decodeBlobState,
   decodePendingClaims,
   decodeRefused,
   decodeRequest,
@@ -8,6 +9,7 @@ import {
   encodeAdoptInPlace,
   encodeClaimedDoc,
   encodeClaimText,
+  encodePutBlob,
   encodeRequest,
   encodeResponse,
   encodeSetOptOut,
@@ -86,6 +88,8 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
               ),
             ),
           ).toBe(v.dataHex);
+        else if (v.op === "PutBlob" && "node" in d)
+          expect(hex(encodePutBlob(d.node as string))).toBe(v.dataHex);
         else if (v.op === "SetOptOut")
           expect(hex(encodeSetOptOut(d.set as boolean, d.folder as boolean))).toBe(v.dataHex);
         else if (v.op === "WriteBack")
@@ -110,6 +114,11 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
           expect(decodeRefused(resp.payload)).toBe(reasons[d.reason as number]);
         if (v.decoded && "claims" in v.decoded)
           expect(decodePendingClaims(resp.payload)).toEqual(d.claims);
+        if (v.op === "BlobState" && v.status === "OK")
+          expect(decodeBlobState(resp.payload)).toEqual({
+            state: (["none", "absent", "visible", "held", "unsafe"] as const)[d.state as number],
+            sum: unhex(d.sumHex as string),
+          });
       }
     });
   }

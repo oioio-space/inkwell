@@ -801,7 +801,10 @@ class Workspace {
       this.sealed = true;
     });
     const storage = new GoStorageAdapter(() => Stream("store") as unknown as SocketLike);
-    storage.onExternal((name) => this.#followers.notify(name));
+    // A blob path's notice is FileDocs' (its state is asked, BN-8, §14.8); any other is its follower's.
+    storage.onExternal((name) =>
+      this.#fileDocs ? this.#fileDocs.notify(name) : this.#followers.notify(name),
+    );
     // Go took a project change while this page still wrote: the write is refused, never lost in
     // silence (PC1, rule N-16).
     storage.onLeaving(() => notice.showLive(() => t("change.flushFailed"), "alert"));
@@ -1106,7 +1109,8 @@ class Workspace {
       markNodeWritten: (name, doc) => storage.markNodeWritten(name, doc),
       settleClaim: (name, doc, outcome) => storage.settleClaim(name, doc, outcome),
       pendingClaims: () => storage.pendingClaims(),
-      putBlob: (path) => storage.putBlob(path),
+      putBlob: (path, replace) => storage.putBlob(path, replace),
+      blobState: (path) => storage.blobState(path),
       setReferenced: (hashes) => storage.setReferenced(hashes),
       writeBack: (name, sum, text) => storage.writeBack(name, sum, text),
       setOptOut: (name, set, folder) => storage.setOptOut(name, set, folder),
@@ -1121,7 +1125,7 @@ class Workspace {
       },
       onListed: (cb) => storage.onListed(cb),
       onDisplaced: (cb) => storage.onDisplaced(cb),
-      ackDisplaced: (path) => storage.ackDisplaced(path),
+      ackDisplaced: (path, seq) => storage.ackDisplaced(path, seq),
       sendTree: (entries) => storage.sendTree(entries),
       setAside: (name, to, sum) => storage.setAside(name, to, sum),
       owned: async (path) => (await storage.fileInfo(path).catch(() => undefined))?.owned === true,
@@ -1168,8 +1172,8 @@ class Workspace {
   }
 
   /** ED-14 « Garder le mien ». */
-  keepMine(path: string): void {
-    this.#fileDocs?.keepMine(path);
+  keepMine(path: string): Promise<void> {
+    return this.#fileDocs?.keepMine(path) ?? Promise.resolve();
   }
   /** ED-14 « Prendre la leur ». */
   takeTheirs(path: string): Promise<void> {

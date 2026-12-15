@@ -73,9 +73,12 @@ export function authorActor(actor: string): string {
   return actor;
 }
 
-/** The steps of a document, cheap: only the metadata of each change is read. */
-export function stepsOf(doc: A.Doc<unknown>): Step[] {
-  const meta = A.getChangesMetaSince(doc, []);
+/**
+ * The steps of a document, cheap: only the metadata of each change is read. With `since`, only the steps not in the
+ * past of those heads.
+ */
+export function stepsOf(doc: A.Doc<unknown>, since: Heads = []): Step[] {
+  const meta = A.getChangesMetaSince(doc, since);
   const steps: Step[] = new Array(meta.length);
   for (let i = 0; i < meta.length; i++) {
     const c = meta[i] as A.ChangeMetadata;

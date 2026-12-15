@@ -1,6 +1,6 @@
 <script lang="ts">
 import { t } from "../i18n";
-import type { FileBanner } from "../workspace/files.svelte";
+import type { AsideAnswer, FileBanner } from "../workspace/files.svelte";
 import { readOnlyText } from "../workspace/readOnly";
 import { workspace } from "../workspace/workspace.svelte";
 import { type Posted, useBanners } from "./banners/banners.svelte";
@@ -24,13 +24,44 @@ async function run(action: () => Promise<void> | void) {
 useBanners(() =>
   // The banner about the file shown comes first in its class (UX-3-2).
   workspace.fileBanners.map((banner) => ({
-    ...post(`file:${banner.kind}:${banner.path}`, banner.path, banner),
+    // A « moved » banner is one per kept file (§14.8): a path moved twice has two.
+    ...post(
+      `file:${banner.kind}:${banner.kind === "moved" ? banner.aside : banner.path}`,
+      banner.path,
+      banner,
+    ),
     here:
       banner.kind === "notShared"
         ? banner.files.some((f) => f.path === workspace.current)
         : banner.path === workspace.current,
   })),
 );
+
+/**
+ * ED-14's question on her file at `path`, « Garder le mien » or « Prendre la leur », with Go's answer to an earlier
+ * « Prendre la leur » that left it there (never only a log: ED1 round 4, F5).
+ */
+function question(id: string, path: string, text: string, aside: AsideAnswer | undefined): Posted {
+  const answer = !aside
+    ? ""
+    : aside.outcome === "taken"
+      ? t("files.aside.taken", { aside: aside.name })
+      : t(`files.aside.${aside.outcome}`, { name: path });
+  return {
+    id,
+    cls: "question",
+    banner: {
+      two: {
+        source: "homonym",
+        name: path,
+        text: [text, answer].filter(Boolean).join(" "),
+        busy,
+        onMine: () => run(() => workspace.keepMine(path)),
+        onProject: () => run(() => workspace.takeTheirs(path)),
+      },
+    },
+  };
+}
 
 function post(id: string, path: string, banner: FileBanner): Posted {
   switch (banner.kind) {
@@ -43,30 +74,23 @@ function post(id: string, path: string, banner: FileBanner): Posted {
           text: readOnlyText(banner.bound === "nodes" ? "boundNodes" : "boundChars", path),
         },
       };
-    case "homonym": {
-      const aside = banner.aside
-        ? // Go's answer to « Garder la version du projet », never only a log (ED1 round 4, F5).
-          banner.aside.outcome === "taken"
-          ? t("files.aside.taken", { aside: banner.aside.name })
-          : t(`files.aside.${banner.aside.outcome}`, { name: path })
-        : "";
+    case "homonym":
+      return question(
+        id,
+        path,
+        t("files.homonym", { name: path, theirs: banner.theirs }),
+        banner.aside,
+      );
+    case "held":
+      // ED-14 for one blob node (BN-5): her file holds the path; the two choices of a homonym.
+      return question(id, path, t("files.held", { name: path }), banner.aside);
+    case "unsafe":
+      // §14.8: nothing was written, the file did not change; the next change of the document tries again.
       return {
         id,
-        cls: "question",
-        banner: {
-          two: {
-            source: "homonym",
-            name: path,
-            text: [t("files.homonym", { name: path, theirs: banner.theirs }), aside]
-              .filter(Boolean)
-              .join(" "),
-            busy,
-            onMine: () => workspace.keepMine(path),
-            onProject: () => run(() => workspace.takeTheirs(path)),
-          },
-        },
+        cls: "information",
+        banner: { text: t("files.unsafe", { name: path }), tone: "warning" },
       };
-    }
     case "notShared": {
       // FD-8: one information banner for every file of the folder this device does not share, each
       // with its reason. Only the file shown can be synced again from here (the rows of Fichiers do

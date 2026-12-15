@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/oioio-space/inkwell/protocol/vectors"
@@ -252,6 +253,43 @@ func TestClaimIdentity(t *testing.T) {
 	} {
 		if _, _, ok := SplitClaimIdentity(bad); ok {
 			t.Errorf("SplitClaimIdentity(%q) accepted", bad)
+		}
+	}
+}
+
+// BN-2: a node identifier is 2×NodeIDSize lower-case hexadecimal digits, each digit at its bounds, and nothing else.
+func TestValidNodeID(t *testing.T) {
+	base := strings.Repeat("7", 2*NodeIDSize)
+	for _, c := range "09af" {
+		if id := string(c) + base[1:]; !ValidNodeID(id) {
+			t.Errorf("ValidNodeID(%q) = false, want true", id)
+		}
+	}
+	for _, c := range "/:`gAF" {
+		if id := base[1:] + string(c); ValidNodeID(id) {
+			t.Errorf("ValidNodeID(%q) = true, want false", id)
+		}
+	}
+	for _, id := range []string{"", base[1:], base + "7"} {
+		if ValidNodeID(id) {
+			t.Errorf("ValidNodeID of %d digits = true, want false", len(id))
+		}
+	}
+}
+
+// Spec BN-2: a size in 0 to MaxContentSize has an identifier, any other size has none.
+func TestNodeIDSizeBounds(t *testing.T) {
+	var project [32]byte
+	for _, tc := range []struct {
+		size int64
+		ok   bool
+	}{{size: -1}, {size: 0, ok: true}, {size: MaxContentSize, ok: true}, {size: MaxContentSize + 1}} {
+		_, err := NodeID(project, Content{Size: tc.size}, "a")
+		if tc.ok && err != nil {
+			t.Errorf("NodeID(size %d) = %v, want success", tc.size, err)
+		}
+		if !tc.ok && !errors.Is(err, ErrNodeIDSize) {
+			t.Errorf("NodeID(size %d) = %v, want ErrNodeIDSize", tc.size, err)
 		}
 	}
 }

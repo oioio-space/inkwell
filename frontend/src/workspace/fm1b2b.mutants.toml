@@ -1,0 +1,102 @@
+# FM1b-2b code mutants (gates/FM1b-2b.toml, criterion code-mutants): one per guard of BN-3, BN-5, BN-7, ED-14 and
+# §14.8 on the webview side. Each replaces `anchor` (found once in `file`) with `replacement`; the tests named by the
+# gate must then fail.
+
+# BN-7: the writer read from the first value listed, not the greatest op id
+[[mutant]]
+id = "winner"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "      op.counter > best.counter ||\n      (op.counter === best.counter && op.actor > best.actor)"
+replacement = "      false"
+
+# BN-7: the writer taken as the node's creator
+[[mutant]]
+id = "creator"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "  let best: { counter: number; actor: string } | undefined;"
+replacement = "  let best: { counter: number; actor: string } | undefined = { counter: Number.POSITIVE_INFINITY, actor: creatorOf(doc, id) ?? \"\" };"
+
+# BN-7: #tree() drops the writer
+[[mutant]]
+id = "noauthor"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "...(author && validPeer(author) ? { author } : {})"
+replacement = "...{}"
+
+# ED-14: Go's notice for a text path read as a blob's
+[[mutant]]
+id = "heldtext"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (this.#blobs.some((p) => p.path === path))"
+replacement = "if (path !== \"\")"
+
+# BN-5: « Prendre la leur » sends a zero sum, not the bytes shown
+[[mutant]]
+id = "takesum"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = ".setAside(path, ASIDE_TAG, held)"
+replacement = ".setAside(path, ASIDE_TAG, new Uint8Array(32))"
+
+# BN-3: « Garder le mien » rewrites `type` with `content` (the node's keys written again as a new map: Automerge
+# drops a set of an equal value, so a plain `n.type = <same>` would change nothing and be an equivalent mutant)
+[[mutant]]
+id = "keeptype"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "if (n) n.content = new A.ImmutableString(content);"
+replacement = "if (n) d.nodes[nodeId] = { type: new A.ImmutableString(String(n.type)), name: new A.ImmutableString(String(n.name)), parent: n.parent === null ? null : new A.ImmutableString(String(n.parent)), content: new A.ImmutableString(content) };"
+
+# BN-3: « Garder le mien » creates a new node instead of replacing the content of this one
+[[mutant]]
+id = "keepnew"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "writeContent(index, nodeId, content, { peer: this.#o.me, name: this.#o.name?.() ?? \"\" });"
+replacement = "writeNodes(index, this.#o.projectId, [], [{ path, nodeId: nodeId.split(\"\").reverse().join(\"\"), content }], { peer: this.#o.me, name: this.#o.name?.() ?? \"\" });"
+
+# BN-3: the replacement settled before Referenced
+[[mutant]]
+id = "keepsettle"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await this.#reconcile();\n    await this.#settle(path, identity, \"attested\");"
+replacement = "    await this.#settle(path, identity, \"attested\");\n    await this.#reconcile();"
+
+# BN-5: « changed » closes the banner
+[[mutant]]
+id = "changed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (done.outcome === \"changed\") await this.#readBlobState(path);"
+replacement = "this.#held.delete(path);"
+
+# BN-5: the adapter drops the held sum
+[[mutant]]
+id = "statedrop"
+file = "frontend/src/store/protocol.ts"
+anchor = "return { state, sum: payload.slice(1) };"
+replacement = "return { state, sum: new Uint8Array(32) };"
+
+# §14.8: « unsafe-folder » read as a generic error: no banner
+[[mutant]]
+id = "unsafe"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const unsafe = err !== undefined && isUnsafeFolder(err);"
+replacement = "const unsafe = err !== undefined && false;"
+
+# §14.8: the « moved » banners keyed by path: the second replaces the first
+[[mutant]]
+id = "movedbypath"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "this.#moved.set(kept, { path, seqs: [seq] });"
+replacement = "for (const [k, m] of this.#moved) if (m.path === path) this.#moved.delete(k); this.#moved.set(kept, { path, seqs: [seq] });"
+
+# §14.8: ackDisplaced sends no number (the path alone)
+[[mutant]]
+id = "ackseq"
+file = "frontend/src/store/GoStorageAdapter.ts"
+anchor = "pathKey(path), encodeAckDisplaced(seq)"
+replacement = "pathKey(path), new Uint8Array()"
+
+# §14.8: an « unsafe » BlobState read as « held »
+[[mutant]]
+id = "unsafeblob"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (state === \"held\")"
+replacement = "if (state === \"held\" || state === \"unsafe\")"

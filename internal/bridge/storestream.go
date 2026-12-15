@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -17,6 +19,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/store"
+	"github.com/oioio-space/inkwell/protocol/blob"
 )
 
 // StoreStreamName is the name of the second Wails stream, which carries the
@@ -92,7 +95,11 @@ const (
 	OpReferenced
 	// OpPutBlob stores the project file named by the Key in the blob store
 	// and returns its hash and size, as a payload decoded by [DecodeBlobInfo]:
-	// how a file added from outside, or replaced on disk, gets a hash.
+	// how a file added from outside, or replaced on disk, gets a hash. Without
+	// Data the claim is the free claim of FD-4; Data built by [EncodePutBlob]
+	// (the replacement flag, then a node's id) makes it a replacement of that
+	// node's `content` (BN-3, « Garder le mien »), refused ([StatusRefused],
+	// [RefusedOwned]) unless her file holds the path.
 	OpPutBlob
 	// OpWriteProjectionAt is OpWriteProjection that also records a sync point
 	// with the hash it writes. Data is built by [EncodeWriteAt].
@@ -147,16 +154,21 @@ const (
 	// [StatusEditedOutside] when her file or the copy changed since it was read.
 	OpAdoptInPlace
 	// OpAckDisplaced acknowledges the [StatusDisplaced] notice of the file Key: the webview's « moved »
-	// banner ended (the kept file left the listing), so Go stops sending it to a new connection. It
-	// takes no data (spec §14 point 8).
+	// banner ended (the kept file left the listing), so Go stops sending it to a new connection. Data is
+	// the notice's number (u32, 4 bytes): a number Go does not keep for that path ends nothing (spec §14
+	// point 8).
 	OpAckDisplaced
+	// OpBlobState returns what the file at the blob path Key is, for the banner of a held file (BN-5,
+	// BN-10, ED-14): a payload built by [EncodeBlobState], the [project.BlobState] byte then the SHA-256 of
+	// the file (zero without one). It takes no data.
+	OpBlobState
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
 func isPathOp(op StoreOp) bool {
 	switch op {
 	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced:
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced, OpBlobState:
 		return true
 	}
 	return false
@@ -202,9 +214,10 @@ const (
 	// one byte, a [RefusedReason].
 	StatusRefused
 	// StatusDisplaced is pushed with id 0: a projection write or a settlement displaced a file of
-	// hers and kept it at a visible name (spec §14 point 8). The payload is the path written, a 0
-	// byte, then the name her file is now at. It is kept, and sent again to every new connection,
-	// until the webview acknowledges it ([OpAckDisplaced]).
+	// hers and kept it at a visible name (spec §14 point 8). The payload is the notice's number (u32,
+	// never 0, assigned by Go and never reused by this server), the path written, a 0 byte, then the
+	// name her file is now at. It is kept, and sent again to every new connection, until the webview
+	// acknowledges that number ([OpAckDisplaced]): a path displaced twice has two notices.
 	StatusDisplaced
 )
 
@@ -270,11 +283,11 @@ func (r StoreRequest) validate() error {
 		if len(r.Key) != 0 {
 			err = fmt.Errorf("%d components, want 0", len(r.Key))
 		}
-	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced:
-		err = validPathKey(r.Key)
 	default:
 		err = fmt.Errorf("op %d", r.Op)
+		if isPathOp(r.Op) {
+			err = validPathKey(r.Key)
+		}
 	}
 	switch {
 	case err != nil:
@@ -293,7 +306,7 @@ func (r StoreRequest) validate() error {
 func (op StoreOp) hasData() bool {
 	switch op {
 	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace:
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpPutBlob, OpAckDisplaced:
 		return true
 	}
 	return false
@@ -467,6 +480,13 @@ type Tree interface {
 	// [ErrProjectQuota] when the project would go over its quota, and the refusals of a claim
 	// ([project.ErrOwned], [project.ErrOptedOut], [project.ErrRetired], [project.ErrClaimInFlight]).
 	PutBlob(rel string) (hash [HashSize]byte, size int64, err error)
+	// ReplaceBlob is PutBlob for « Garder le mien » (BN-3, BN-5): her held file rel replaces the
+	// `content` of the blob node node (see [project.Project.ClaimBlobReplace]); refused with
+	// [project.ErrNotHeld] unless her file holds the path.
+	ReplaceBlob(rel, node string) (hash [HashSize]byte, size int64, err error)
+	// BlobState says what the file at the blob path rel is, and the SHA-256 of its bytes (see
+	// [project.Project.BlobState]); the arrival also knows a path it found unsafe ([project.BlobUnsafe]).
+	BlobState(rel string) (project.BlobState, [sha256.Size]byte, error)
 	// ClaimText takes the text file rel into the project (see
 	// [project.Project.ClaimText]).
 	ClaimText(rel string, sum [sha256.Size]byte, point []byte, doc string, free bool) error
@@ -499,7 +519,9 @@ type StoreServer struct {
 	mu         sync.Mutex
 	cur        *storeSession
 	pending    map[string]struct{} // external edits the webview has not acknowledged
-	displaced  map[string]string   // displaced files the webview has not acknowledged: path -> kept name
+	blobs      map[string]struct{} // those of pending that are the arrival's notices of a blob path (NotifyBlob)
+	displaced  map[uint32]notice   // displaced files the webview has not acknowledged, by number
+	seq        uint32              // the number of the last displaced notice
 	drain      *Drain
 }
 
@@ -527,7 +549,7 @@ const supersedeWait = time.Second
 // NewStoreServer returns a server over the three storage consumers.
 // Document bytes are never logged.
 func NewStoreServer(kv KV, projection Projection, tree Tree, log *slog.Logger) *StoreServer {
-	return &StoreServer{kv: kv, projection: projection, tree: tree, log: log, pending: map[string]struct{}{}, displaced: map[string]string{}}
+	return &StoreServer{kv: kv, projection: projection, tree: tree, log: log, pending: map[string]struct{}{}, blobs: map[string]struct{}{}, displaced: map[uint32]notice{}}
 }
 
 // UseDrain makes d end this server's streams before a project change (see [Drain]). It is called
@@ -538,9 +560,23 @@ func (s *StoreServer) UseDrain(d *Drain) { s.drain = d }
 // outside Inkwell. The notice is kept, and sent again to every new connection
 // (a page reload), until the webview acknowledges it. It is safe to call from
 // any goroutine and matches the callback of [project.Project.Watch].
-func (s *StoreServer) NotifyExternal(rel string) {
+func (s *StoreServer) NotifyExternal(rel string) { s.notify(rel, false) }
+
+// NotifyBlob tells the webview that the arrival found the blob path rel held or unsafe (BN-8, §14 point 8), which
+// it learns by reading the path's state ([OpBlobState]). The notice is sent again to every new connection, as
+// [StoreServer.NotifyExternal]'s, until the webview reads a state that needs no banner: absent or visible, or none,
+// the path's node gone. It matches the callback of app.Files.SetOnHeld.
+func (s *StoreServer) NotifyBlob(rel string) { s.notify(rel, true) }
+
+// notify keeps the notice of rel, an arrival's notice of a blob path when blob is true, and pushes it. An outside
+// edit of a path the arrival announced (her held file, edited) leaves it the arrival's notice: the blob state ends it,
+// « none » included once the node left the tree; an acknowledgement ends either.
+func (s *StoreServer) notify(rel string, blob bool) {
 	s.mu.Lock()
 	s.pending[rel] = struct{}{}
+	if blob {
+		s.blobs[rel] = struct{}{}
+	}
 	cur := s.cur
 	s.mu.Unlock()
 	if cur != nil {
@@ -555,17 +591,45 @@ func (s *StoreServer) NotifyExternal(rel string) {
 // [project.WatchOptions.OnDisplaced].
 func (s *StoreServer) NotifyDisplaced(rel, kept string) {
 	s.mu.Lock()
-	s.displaced[rel] = kept
+	if s.seq++; s.seq == 0 { // never 0, whatever the count: 0 is no number
+		s.seq++
+	}
+	n := notice{seq: s.seq, rel: rel, kept: kept}
+	s.displaced[n.seq] = n
 	cur := s.cur
 	s.mu.Unlock()
 	if cur != nil {
-		s.send(cur, displacedNotice(rel, kept))
+		s.send(cur, n.response())
 	}
 }
 
-// displacedNotice is the push of a displaced file: rel, a 0 byte, kept.
-func displacedNotice(rel, kept string) StoreResponse {
-	return StoreResponse{Status: StatusDisplaced, Payload: []byte(rel + "\x00" + kept)}
+// notice is a displaced file the webview has not acknowledged: its number, the path written and the
+// name her file is kept at.
+type notice struct {
+	seq       uint32
+	rel, kept string
+}
+
+// response is the push of the notice: its number, rel, a 0 byte, kept.
+func (n notice) response() StoreResponse {
+	b := binary.BigEndian.AppendUint32(make([]byte, 0, 4+len(n.rel)+1+len(n.kept)), n.seq)
+	b = append(append(append(b, n.rel...), 0), n.kept...)
+	return StoreResponse{Status: StatusDisplaced, Payload: b}
+}
+
+// ackDisplaced ends the notice seq of rel, if Go keeps it ([OpAckDisplaced]); any other number ends
+// nothing. data is the number, 4 bytes.
+func (s *StoreServer) ackDisplaced(rel string, data []byte) error {
+	if len(data) != 4 {
+		return fmt.Errorf("%w: acknowledgement of %d bytes", ErrMalformed, len(data))
+	}
+	seq := binary.BigEndian.Uint32(data)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n, ok := s.displaced[seq]; ok && n.rel == rel {
+		delete(s.displaced, seq)
+	}
+	return nil
 }
 
 // WatchOptions are the options the project's watcher needs to reach the webview through this
@@ -681,8 +745,8 @@ func (s *StoreServer) Serve(c Conn) {
 		notices = append(notices, rel)
 	}
 	displaced := make([]StoreResponse, 0, len(s.displaced))
-	for rel, kept := range s.displaced {
-		displaced = append(displaced, displacedNotice(rel, kept))
+	for _, seq := range slices.Sorted(maps.Keys(s.displaced)) {
+		displaced = append(displaced, s.displaced[seq].response())
 	}
 	s.mu.Unlock()
 	for _, rel := range notices {
@@ -722,12 +786,11 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 	switch req.Op {
 	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange, OpLoadKeys:
 		payload, err = s.handleKV(req)
-	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace:
+	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace,
+		OpBlobState:
 		payload, err = s.handleTree(req)
 	case OpAckDisplaced:
-		s.mu.Lock()
-		delete(s.displaced, strings.Join(req.Key, "/"))
-		s.mu.Unlock()
+		err = s.ackDisplaced(strings.Join(req.Key, "/"), req.Data)
 	default:
 		payload, err = s.handleProjection(req)
 	}
@@ -787,6 +850,7 @@ func (s *StoreServer) handleProjection(req StoreRequest) ([]byte, error) {
 		if err == nil {
 			s.mu.Lock()
 			delete(s.pending, rel)
+			delete(s.blobs, rel)
 			s.mu.Unlock()
 		}
 	}
@@ -857,15 +921,82 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 			}
 		}
 	case OpPutBlob:
+		payload, err = s.putBlob(rel, req.Data)
+	case OpBlobState:
 		var (
-			hash [HashSize]byte
-			size int64
+			state project.BlobState
+			sum   [sha256.Size]byte
 		)
-		if hash, size, err = s.tree.PutBlob(rel); err == nil {
-			payload = EncodeBlobInfo(hash, size)
+		if state, sum, err = s.tree.BlobState(rel); err == nil {
+			payload = EncodeBlobState(state, sum)
+			s.endBlobNotice(rel, state)
 		}
 	}
 	return payload, err
+}
+
+// endBlobNotice ends the external notice of the blob path rel once the webview read it in a state that needs no
+// banner (absent or visible: nothing of hers is there; or none for the arrival's notice, the path's node gone). The
+// notice of a held or unsafe path, which the arrival pushes through [StoreServer.NotifyBlob], stays for the next
+// connection, so that its banner comes back after a reload; it is not an edit to acknowledge with [OpAcknowledge],
+// which would record her file as Inkwell's. A text path's outside edit, which reads « none » too, is its follower's.
+func (s *StoreServer) endBlobNotice(rel string, state project.BlobState) {
+	if state == project.BlobHeld || state == project.BlobUnsafe {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, blob := s.blobs[rel]; state == project.BlobNone && !blob {
+		return
+	}
+	delete(s.pending, rel)
+	delete(s.blobs, rel)
+}
+
+// putBlob runs OpPutBlob: the free claim, or with a node's id in data the replacement of its `content`.
+func (s *StoreServer) putBlob(rel string, data []byte) ([]byte, error) {
+	node, err := DecodePutBlob(data)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		hash [HashSize]byte
+		size int64
+	)
+	if node == "" {
+		hash, size, err = s.tree.PutBlob(rel)
+	} else {
+		hash, size, err = s.tree.ReplaceBlob(rel, node)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return EncodeBlobInfo(hash, size), nil
+}
+
+// putBlobReplace is bit 0 of the flags byte of an OpPutBlob request: the claim replaces a node's `content`.
+const putBlobReplace = 1 << 0
+
+// DecodePutBlob parses the Data of OpPutBlob: empty for the free claim, or
+//
+//	flags u8 (bit 0, replace; every other bit zero) | node id (32 lower-case hex digits)
+//
+// for a replacement of that node's `content`. It returns the node id ("" for the free claim), or an error
+// wrapping [ErrMalformed] for anything else: the id names a node the webview read from G, a peer's word.
+func DecodePutBlob(data []byte) (node string, err error) {
+	if len(data) == 0 {
+		return "", nil
+	}
+	if node = string(data[1:]); data[0] != putBlobReplace || !blob.ValidNodeID(node) {
+		return "", fmt.Errorf("%w: put blob of %d bytes, flags %#x", ErrMalformed, len(data), data[0])
+	}
+	return node, nil
+}
+
+// EncodeBlobState builds the payload of an OpBlobState response: the state byte, then the 32 bytes of
+// the SHA-256 of the file.
+func EncodeBlobState(state project.BlobState, sum [sha256.Size]byte) []byte {
+	return append([]byte{byte(state)}, sum[:]...)
 }
 
 // writeAt runs OpWriteProjectionAt.
@@ -1063,12 +1194,19 @@ func DecodeWriteBack(data []byte) (readSum [sha256.Size]byte, text []byte, err e
 	return readSum, data[sha256.Size:], nil
 }
 
+// The flag bits of a claim in an OpPendingClaims response.
+const (
+	pendingWritten = 1 << 0 // the « node written » mark
+	pendingReplace = 1 << 1 // a replacement of a blob node's `content`
+)
+
 // EncodePendingClaims serializes claims as the payload of an OpPendingClaims response:
 //
 //	count u32 | count × (flags u8 | len(doc) u8 | doc | len(path) u16 | path)
 //
-// flags bit 0 is the « node written » mark. It returns an error wrapping [ErrMalformed] if a claim is
-// invalid or the result would not fit a frame.
+// flags bit 0 is the « node written » mark ([pendingWritten]), bit 1 a replacement of a blob node's `content`
+// ([pendingReplace]). It returns an error wrapping [ErrMalformed] if a claim is invalid or the result would not fit a
+// frame.
 func EncodePendingClaims(claims []project.PendingClaim) ([]byte, error) {
 	size := 4
 	for _, c := range claims {
@@ -1085,7 +1223,10 @@ func EncodePendingClaims(claims []project.PendingClaim) ([]byte, error) {
 	for _, c := range claims {
 		var flags byte
 		if c.NodeWritten {
-			flags |= 1
+			flags |= pendingWritten
+		}
+		if c.Replace {
+			flags |= pendingReplace
 		}
 		b = append(b, flags, byte(len(c.Doc))) // #nosec G115 -- checked ≤ MaxClaimedDoc.
 		b = append(b, c.Doc...)
@@ -1188,7 +1329,7 @@ func (s *StoreServer) loadRange(prefix []string) ([]byte, error) {
 // refusedReason says which [RefusedReason] err is, or 0.
 func refusedReason(err error) RefusedReason {
 	switch {
-	case errors.Is(err, project.ErrOwned):
+	case errors.Is(err, project.ErrOwned), errors.Is(err, project.ErrNotHeld):
 		return RefusedOwned
 	case errors.Is(err, project.ErrOptedOut):
 		return RefusedOptedOut
@@ -1211,9 +1352,13 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 	switch {
 	case err == nil:
 		return StoreResponse{ID: req.ID, Status: StatusOK, Payload: payload}
-	case errors.Is(err, project.ErrNoSafeReplace), errors.Is(err, project.ErrLeaseLost):
-		// Never an outside edit: the webview would read, merge and write again, forever (FM1b-2b gives
-		// ErrNoSafeReplace its own code and banner, OI3 ErrLeaseLost its message).
+	case errors.Is(err, project.ErrNoSafeReplace):
+		// Never an outside edit: the webview would read, merge and write again, forever. Its own code
+		// raises the file's banner, and the webview does not write it again until the document changes.
+		s.log.Warn("store stream: the project folder cannot take a write safely", "op", req.Op, "key", req.Key, "err", err)
+		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeUnsafeFolder)}
+	case errors.Is(err, project.ErrLeaseLost):
+		// Never an outside edit either (OI3 gives it its message).
 		s.log.Error("store stream: the project folder refused a projection write", "op", req.Op, "key", req.Key, "err", err)
 		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeInternal)}
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, fs.ErrNotExist):

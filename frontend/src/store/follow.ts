@@ -1,7 +1,7 @@
 import type { DocHandle } from "@automerge/automerge-repo";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { ExternalSync, type Notice, type SyncStorage } from "./externalSync";
-import { ExternalEditError, NotTextError } from "./GoStorageAdapter";
+import { ExternalEditError, isUnsafeFolder, NotTextError } from "./GoStorageAdapter";
 import { type Projection, type ProjectionSink, startProjection } from "./projection";
 import type { ExternalPolicy } from "./settings.svelte";
 
@@ -71,7 +71,9 @@ function start(o: FollowOptions): Follower {
       if (!(err instanceof ExternalEditError)) o.onFailed(err);
     },
     onWritten: () => o.onFailed(undefined),
-    retryable: (err) => !(err instanceof ExternalEditError),
+    // Neither an outside edit nor a folder that cannot take the write safely (§14.8) is tried again by
+    // itself: the next change of the document writes again.
+    retryable: (err) => !(err instanceof ExternalEditError) && !isUnsafeFolder(err),
   });
   const p = projection;
   return {
@@ -110,6 +112,14 @@ export class Followers {
     const f = this.#by.get(name)?.f;
     if (f) f.external();
     else this.#pending.add(name);
+  }
+
+  /**
+   * Takes back the report kept for `name`, which no follower took: whether there was one. A blob path's report is
+   * not a follower's: FileDocs takes it once the tree places the path (BN-8, §14.8).
+   */
+  takePending(name: string): boolean {
+    return this.#pending.delete(name);
   }
 
   /** Follows a file (replacing who followed that path); a report already received is acted on. */

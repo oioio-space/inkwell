@@ -3,13 +3,15 @@
  * internal/bridge/tree.go; both are checked against internal/bridge/testdata/storestream.json).
  * Integers are big-endian. Each starts with a version byte, as the file payloads do.
  *
- *   tree:       version u8 | count u32 | count × (type u8 | flags u8 | size u64 | len u16 | path | rlen u8 | ref)
+ *   tree:       version u8 | count u32 | count × (type u8 | flags u8 | size u64 | len u16 | path | rlen u8 | ref
+ *               [| alen u8 | author])
  *   tree result: version u8 | rejected u32
  *   referenced: version u8 | count u32 | count × hash (32 bytes)
  *   blob info:  version u8 | hash (32 bytes) | size u64
  *
  * A tree entry's type is 0 for a folder, 1 for a text file and 2 for a blob; flags bit 0 is "main
- * document"; ref is the document URL of a text file, the 32 bytes of the hash of a blob, and empty
+ * document", bit 1 says a blob's writer follows its ref (FM1b BN-7: its peer id, 1 to 64 printable ASCII
+ * bytes, asked first for the blob); ref is the document URL of a text file, the 32 bytes of the hash of a blob, and empty
  * for a folder. Go checks every path with its own validator before it touches the disk and counts
  * the entries it refuses in the tree result.
  */
@@ -23,6 +25,8 @@ export const MAX_NODES = 10000;
 /** The longest project path, in UTF-8 bytes. */
 export const MAX_PATH_BYTES = 1024;
 const MAX_URL = 255;
+const FLAG_MAIN = 1 << 0;
+const FLAG_AUTHOR = 1 << 1;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -44,7 +48,12 @@ export interface TreeEntry {
   size: number;
   /** The project's main document. */
   main: boolean;
+  /** A blob's writer: the peer id of the device that wrote the winning `content` (BN-7), asked first. */
+  author?: string;
 }
+
+/** Whether `id` is a peer id Go takes (protocol.ValidPeerID): 1 to 64 bytes of printable ASCII, no space. */
+export const validPeer = (id: string): boolean => /^[!-~]{1,64}$/.test(id);
 
 function concat(pieces: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
@@ -91,13 +100,19 @@ export function encodeTree(entries: TreeEntry[]): Uint8Array {
     if (path.length === 0 || path.length > MAX_PATH_BYTES) throw new ProtocolError("bad tree path");
     if (!Number.isSafeInteger(e.size) || e.size < 0) throw new ProtocolError("bad tree size");
     const ref = reference(e);
+    if (e.author !== undefined && (e.type !== NodeType.blob || !validPeer(e.author)))
+      throw new ProtocolError("bad tree entry writer");
     const head = new Uint8Array(ENTRY_HEAD);
     const view = new DataView(head.buffer);
     head[0] = e.type;
-    head[1] = e.main ? 1 : 0;
+    head[1] = (e.main ? FLAG_MAIN : 0) | (e.author !== undefined ? FLAG_AUTHOR : 0);
     view.setBigUint64(2, BigInt(e.size));
     view.setUint16(10, path.length);
     pieces.push(head, path, Uint8Array.of(ref.length), ref);
+    if (e.author !== undefined) {
+      const author = textEncoder.encode(e.author);
+      pieces.push(Uint8Array.of(author.length), author);
+    }
   }
   return concat(pieces);
 }
@@ -119,7 +134,7 @@ export function decodeTree(b: Uint8Array): TreeEntry[] {
     at += ENTRY_HEAD;
     if (
       type > NodeType.blob ||
-      flags > 1 ||
+      (flags & ~(FLAG_MAIN | FLAG_AUTHOR)) !== 0 ||
       size > BigInt(Number.MAX_SAFE_INTEGER) ||
       n === 0 ||
       n > MAX_PATH_BYTES ||
@@ -137,12 +152,21 @@ export function decodeTree(b: Uint8Array): TreeEntry[] {
       path,
       type: type as NodeType,
       size: Number(size),
-      main: flags === 1,
+      main: (flags & FLAG_MAIN) !== 0,
     };
     if (type === NodeType.text && rlen > 0) entry.url = decodeUtf8(ref);
     else if (type === NodeType.blob && rlen === HASH_LEN) entry.hash = ref.slice();
     else if (!(type === NodeType.dir && rlen === 0)) {
       throw new ProtocolError("bad tree reference");
+    }
+    if (flags & FLAG_AUTHOR) {
+      const alen = at < b.length ? (b[at] as number) : 0;
+      const author =
+        alen > 0 && at + 1 + alen <= b.length ? decodeUtf8(b.subarray(at + 1, at + 1 + alen)) : "";
+      if (type !== NodeType.blob || !validPeer(author))
+        throw new ProtocolError("bad tree entry writer");
+      entry.author = author;
+      at += 1 + alen;
     }
     out.push(entry);
   }

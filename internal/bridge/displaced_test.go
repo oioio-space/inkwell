@@ -7,13 +7,13 @@ import (
 )
 
 // TestStoreServerDisplacedPendingUntilAck (spec §14 point 8, choice 4): NotifyDisplaced pushes
-// StatusDisplaced (path, 0, kept name), keeps it, and sends it again to a new connection until the
-// webview acknowledges it with OpAckDisplaced.
+// StatusDisplaced (its number, path, 0, kept name), keeps it, and sends it again to a new connection
+// until the webview acknowledges that number with OpAckDisplaced (FM1b-2b, choice 21).
 func TestStoreServerDisplacedPendingUntilAck(t *testing.T) {
 	st, _ := newFakeStorage(t)
 	srv := bridge.NewStoreServer(st, st, st, quietLogger())
 	srv.NotifyDisplaced("img/a.png", "img/a (ma version).png") // no webview yet: remembered
-	const want = "img/a.png\x00img/a (ma version).png"
+	const want = "\x00\x00\x00\x01img/a.png\x00img/a (ma version).png"
 
 	conn := newFakeConn(t)
 	c := &storeClient{t: t, conn: conn}
@@ -22,7 +22,7 @@ func TestStoreServerDisplacedPendingUntilAck(t *testing.T) {
 		t.Fatalf("pending notice on attach = %+v", got)
 	}
 	srv.NotifyDisplaced("main.typ", "main (ma version).typ") // live push
-	if got := c.recv(); got.Status != bridge.StatusDisplaced || string(got.Payload) != "main.typ\x00main (ma version).typ" {
+	if got := c.recv(); got.Status != bridge.StatusDisplaced || string(got.Payload) != "\x00\x00\x00\x02main.typ\x00main (ma version).typ" {
 		t.Fatalf("live notice = %+v", got)
 	}
 	conn.close()
@@ -43,7 +43,7 @@ func TestStoreServerDisplacedPendingUntilAck(t *testing.T) {
 	if !seen[want] || len(seen) != 2 {
 		t.Fatalf("notices after reload %v", seen)
 	}
-	if got := c2.call(bridge.OpAckDisplaced, []string{"img", "a.png"}, ""); got.Status != bridge.StatusOK {
+	if got := c2.call(bridge.OpAckDisplaced, []string{"img", "a.png"}, "\x00\x00\x00\x01"); got.Status != bridge.StatusOK {
 		t.Fatalf("OpAckDisplaced = %+v", got)
 	}
 	conn2.close()
@@ -52,7 +52,7 @@ func TestStoreServerDisplacedPendingUntilAck(t *testing.T) {
 	conn3 := newFakeConn(t)
 	c3 := &storeClient{t: t, conn: conn3}
 	done3 := wait(func() { srv.Serve(conn3) })
-	if got := c3.recv(); got.Status != bridge.StatusDisplaced || string(got.Payload) != "main.typ\x00main (ma version).typ" {
+	if got := c3.recv(); got.Status != bridge.StatusDisplaced || string(got.Payload) != "\x00\x00\x00\x02main.typ\x00main (ma version).typ" {
 		t.Errorf("after the acknowledgement, notice = %+v; want only the one not acknowledged", got)
 	}
 	if got := c3.call(bridge.OpLoad, []string{"x"}, ""); got.Status != bridge.StatusNotFound {
@@ -75,7 +75,7 @@ func TestWatchOptionsCarryDisplaced(t *testing.T) {
 	conn := newFakeConn(t)
 	c := &storeClient{t: t, conn: conn}
 	done := wait(func() { srv.Serve(conn) })
-	if got := c.recv(); got.Status != bridge.StatusDisplaced || string(got.Payload) != "a.md\x00a (ma version).md" {
+	if got := c.recv(); got.Status != bridge.StatusDisplaced || string(got.Payload) != "\x00\x00\x00\x01a.md\x00a (ma version).md" {
 		t.Errorf("OnDisplaced reached the webview as %+v", got)
 	}
 	conn.close()

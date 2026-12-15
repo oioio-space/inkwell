@@ -40,6 +40,14 @@ const (
 	gcEvery = 24 * time.Hour
 )
 
+// placed sorts the paths of one version that [Files.materialize] tried.
+type placed struct {
+	written  []string // the visible copy is there
+	held     []string // her file is there (claimed, or edited outside Inkwell): not written (BN-8)
+	unsafe   []string // the folder cannot take the write without risking her change (§14 point 8)
+	outdated []string // the project's tree no longer gives the blob there (ErrBlobMoved): until the next tree
+}
+
 // failure says until when a blob is left alone after a failed attempt, and
 // whether it failed only for lack of a peer that has it.
 type failure struct {
@@ -89,22 +97,35 @@ type Files struct {
 	log       *slog.Logger
 	project   trust.ProjectID // the open project's id, for the identity of a blob claim (BN-2)
 
-	mu      sync.Mutex
-	refs    map[blob.Hash]struct{}  // what the index refers to, trash and packages included
-	wanted  map[blob.Hash]blob.Ref  // the blobs of the tree
-	paths   map[blob.Hash][]string  // where the tree puts each
-	done    map[blob.Hash]bool      // visible copies written for the current paths
-	failed  map[blob.Hash]failure   // blobs not to ask for yet
-	refused map[blob.Hash]struct{}  // blobs over the size limit: never asked for
-	flying  map[blob.Hash]struct{}  // asked for now
-	paused  bool                    // the project is over its quota, waiting for the user
-	recent  map[blob.Hash]time.Time // blobs stored here, referenced until the index says so
-	known   bool                    // the webview has said what it refers to
-	nextGC  time.Time               // when the unreferenced blobs are looked for next
-	onWrite func(rel string)        // told when a project file was written, see SetOnWrite
-	wake    chan struct{}           // capacity 1: "something changed"
-	now     func() time.Time
-	closing sync.Once
+	// writeBlob writes a visible copy: the project's WriteBlob, replaced by tests to reach its failures.
+	writeBlob func(rel string, hash [32]byte, src io.Reader) error
+
+	// mu guards the fields below. The blobs of the tree go by version, a hash and a size: two nodes of one hash with
+	// different sizes are two versions, each fetched and judged on its own, so that a forged size is the fault of its
+	// version alone (BN-9).
+	mu         sync.Mutex
+	refs       map[blob.Hash]struct{}          // what the index refers to, trash and packages included
+	wanted     map[blob.Ref][]string           // the versions of the tree, each with the paths it puts it at
+	inTree     map[blob.Hash]struct{}          // the hashes of wanted: referenced while the tree names them
+	authors    map[blob.Ref][]transport.PeerID // the writers of each version's nodes, asked first (BN-7)
+	written    map[string]blob.Ref             // paths whose visible copy of that version is written
+	held       map[string]blob.Ref             // paths whose file is hers: not written until released (BN-8)
+	unsafe     map[string]blob.Ref             // paths the folder cannot write safely: not retried (§14 point 8)
+	outdated   map[string]blob.Ref             // paths whose version the project's tree did not give (ErrBlobMoved): until the next tree
+	trees      uint64                          // trees set so far: an ErrBlobMoved from before the last marks nothing
+	sizeFaults map[blob.Ref]struct{}           // versions whose size is not the blob's: never asked for again (BN-9)
+	failed     map[blob.Ref]failure            // versions not to ask for yet
+	refused    map[blob.Ref]struct{}           // versions over the size limit: never asked for
+	flying     map[blob.Ref]struct{}           // asked for now
+	paused     bool                            // the project is over its quota, waiting for the user
+	recent     map[blob.Hash]time.Time         // blobs stored here, referenced until the index says so
+	known      bool                            // the webview has said what it refers to
+	nextGC     time.Time                       // when the unreferenced blobs are looked for next
+	onWrite    func(rel string)                // told when a project file was written, see SetOnWrite
+	onHeld     func(rel string)                // told when a path is found held or unsafe, see SetOnHeld
+	wake       chan struct{}                   // capacity 1: "something changed"
+	now        func() time.Time
+	closing    sync.Once
 }
 
 var (
@@ -139,16 +160,21 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 	}
 	f := &Files{
 		Project: p, blobs: store, blobsRoot: root, log: log, project: o.Project,
-		refs:    map[blob.Hash]struct{}{},
-		recent:  map[blob.Hash]time.Time{},
-		wanted:  map[blob.Hash]blob.Ref{},
-		paths:   map[blob.Hash][]string{},
-		done:    map[blob.Hash]bool{},
-		failed:  map[blob.Hash]failure{},
-		refused: map[blob.Hash]struct{}{},
-		flying:  map[blob.Hash]struct{}{},
-		wake:    make(chan struct{}, 1),
-		now:     o.Blob.Now,
+		writeBlob:  p.WriteBlob,
+		refs:       map[blob.Hash]struct{}{},
+		recent:     map[blob.Hash]time.Time{},
+		wanted:     map[blob.Ref][]string{},
+		inTree:     map[blob.Hash]struct{}{},
+		written:    map[string]blob.Ref{},
+		held:       map[string]blob.Ref{},
+		unsafe:     map[string]blob.Ref{},
+		outdated:   map[string]blob.Ref{},
+		sizeFaults: map[blob.Ref]struct{}{},
+		failed:     map[blob.Ref]failure{},
+		refused:    map[blob.Ref]struct{}{},
+		flying:     map[blob.Ref]struct{}{},
+		wake:       make(chan struct{}, 1),
+		now:        o.Blob.Now,
 	}
 	if f.now == nil {
 		f.now = time.Now
@@ -173,6 +199,16 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 func (f *Files) SetOnWrite(fn func(rel string)) {
 	f.mu.Lock()
 	f.onWrite = fn
+	f.mu.Unlock()
+}
+
+// SetOnHeld sets fn to be called, once, when the arrival finds the file at a blob path hers (held: her claimed
+// file, or a visible copy she edited outside Inkwell, BN-8) or the folder unable to take its write safely (unsafe,
+// §14 point 8): the store stream's [bridge.StoreServer.NotifyBlob], after which the webview reads the path's
+// [Files.BlobState]. fn runs on a fetch's goroutine and must not block.
+func (f *Files) SetOnHeld(fn func(rel string)) {
+	f.mu.Lock()
+	f.onHeld = fn
 	f.mu.Unlock()
 }
 
@@ -224,7 +260,7 @@ func (f *Files) referenced(h blob.Hash) bool {
 	if _, ok := f.refs[h]; ok {
 		return true
 	}
-	if _, ok := f.wanted[h]; ok {
+	if _, ok := f.inTree[h]; ok {
 		return true
 	}
 	until, ok := f.recent[h]
@@ -248,21 +284,38 @@ func (f *Files) SetTree(entries []project.TreeEntry) ([]project.Rejection, error
 	for _, rej := range res.Rejected {
 		f.log.Warn("tree entry refused", "event", "security", "path", rej.Path, "why", rej.Err)
 	}
-	f.mu.Lock()
-	wanted := make(map[blob.Hash]blob.Ref, len(res.Blobs))
-	paths := make(map[blob.Hash][]string, len(res.Blobs))
+	wanted := make(map[blob.Ref][]string, len(res.Blobs))
+	inTree := make(map[blob.Hash]struct{}, len(res.Blobs))
+	authors := map[blob.Ref][]transport.PeerID{}
+	current := make(map[string]blob.Ref, len(res.Blobs))
 	for _, e := range res.Blobs {
-		h := blob.Hash(e.Hash)
-		wanted[h] = blob.Ref{Hash: h, Size: e.Size}
-		paths[h] = append(paths[h], e.Path)
-	}
-	for h, ps := range paths {
-		slices.Sort(ps)
-		if !slices.Equal(ps, f.paths[h]) {
-			delete(f.done, h) // a new place for the file: its visible copy is due
+		v := blob.Ref{Hash: blob.Hash(e.Hash), Size: e.Size}
+		wanted[v] = append(wanted[v], e.Path)
+		inTree[v.Hash] = struct{}{}
+		current[e.Path] = v
+		// The writers of every node of the version are asked first (BN-7): one fetch per version.
+		if a := transport.PeerID(e.Author); a != "" && !slices.Contains(authors[v], a) {
+			authors[v] = append(authors[v], a)
 		}
 	}
-	f.wanted, f.paths = wanted, paths
+	for _, ps := range wanted {
+		slices.Sort(ps)
+	}
+	// A new version or a new path releases what was learnt of the old one: its copy is due again.
+	stale := func(rel string, v blob.Ref) bool { return current[rel] != v }
+	f.mu.Lock()
+	maps.DeleteFunc(f.written, stale)
+	maps.DeleteFunc(f.held, stale)
+	maps.DeleteFunc(f.unsafe, stale)
+	// A path the project's tree did not give its version (ErrBlobMoved) waited for this tree.
+	clear(f.outdated)
+	f.trees++
+	// A size fault is the fault of a version: one the tree no longer names is forgotten (BN-9).
+	maps.DeleteFunc(f.sizeFaults, func(v blob.Ref, _ struct{}) bool {
+		_, named := wanted[v]
+		return !named
+	})
+	f.wanted, f.inTree, f.authors = wanted, inTree, authors
 	f.mu.Unlock()
 	f.poke()
 	f.wrote("")
@@ -298,9 +351,29 @@ func (f *Files) SetReferenced(hashes [][bridge.HashSize]byte) error {
 // modification time are those of its last refusal is refused without being read (see
 // [project.Project.RetiredUnchanged]). A refused claim leaves the
 // stored bytes unreferenced, and never served, until the garbage collection.
-func (f *Files) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) {
+func (f *Files) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) { return f.put(rel, "") }
+
+// ReplaceBlob is « Garder le mien » (BN-3, BN-5): it stores her held file rel as [Files.PutBlob] does and claims it
+// as the replacement of the `content` of the blob node node (see [project.Project.ClaimBlobReplace]), under the
+// identity `<node>|<content>`, pending until the webview settles it. It is refused with [project.ErrNotHeld] unless
+// the file is held. The path stays held until the tree gives it her bytes, which the arrival then adopts with no
+// write.
+func (f *Files) ReplaceBlob(rel, node string) ([bridge.HashSize]byte, int64, error) {
+	return f.put(rel, node)
+}
+
+// put stores the file rel and claims it: with the free claim when node is "", else as the replacement of the
+// `content` of node.
+func (f *Files) put(rel, node string) ([bridge.HashSize]byte, int64, error) {
 	if f.OptedOut(rel) {
 		return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %q", project.ErrOptedOut, rel)
+	}
+	// A replacement is for her held file alone: anything else is refused before its bytes are stored. The judge
+	// reads the file only if its stat moved since the banner's BlobState read it; the claim judges again.
+	if node != "" {
+		if st, _, err := f.Project.BlobState(rel); err != nil || st != project.BlobHeld {
+			return [bridge.HashSize]byte{}, 0, cmp.Or(err, fmt.Errorf("%w: %q", project.ErrNotHeld, rel))
+		}
 	}
 	file, info, err := f.OpenFile(rel)
 	if err != nil {
@@ -332,11 +405,16 @@ func (f *Files) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) {
 	case err != nil:
 		return [bridge.HashSize]byte{}, 0, err
 	}
-	identity, err := f.claimIdentity(rel, h, info.Size())
+	claim, identity := f.ClaimBlob, ""
+	if node == "" {
+		identity, err = f.claimIdentity(rel, h, info.Size())
+	} else {
+		claim, identity = f.ClaimBlobReplace, pblob.ClaimIdentity(node, pblob.Content{Hash: h, Size: info.Size()})
+	}
 	if err != nil {
 		return [bridge.HashSize]byte{}, 0, err
 	}
-	if err := f.ClaimBlob(rel, hex.EncodeToString(sum.Sum(nil)), identity, info); err != nil {
+	if err := claim(rel, hex.EncodeToString(sum.Sum(nil)), identity, info); err != nil {
 		return [bridge.HashSize]byte{}, 0, err
 	}
 	f.mu.Lock()
@@ -401,15 +479,68 @@ func (f *Files) SettleClaim(rel, doc string, outcome project.SettleOutcome) erro
 	return nil
 }
 
+// SetAside is « Prendre la leur » (see [project.Project.SetAside]): once her held file is moved aside, the path
+// is the node's again, released, and its visible copy is due (G6, BN-5). A pending « Garder le mien » of the path is
+// retired with it, and her bytes it stored are no longer served.
+func (f *Files) SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error) {
+	var kept blob.Hash // the bytes of the pending replacement of rel (one claim per path), retired if her file moves
+	replacing := false
+	for _, c := range f.PendingClaims() {
+		if _, content, ok := pblob.SplitClaimIdentity(c.Doc); ok && c.Path == rel && c.Replace {
+			kept, replacing = content.Hash, true
+		}
+	}
+	outcome, name, err := f.Project.SetAside(rel, tag, sum)
+	if err == nil && outcome == project.AsideMoved {
+		f.mu.Lock()
+		if replacing {
+			delete(f.recent, kept)
+		}
+		delete(f.held, rel)
+		f.mu.Unlock()
+		f.poke()
+	}
+	return outcome, name, err
+}
+
+// BlobState is [project.Project.BlobState], which it overrides: a path whose write the arrival found the folder
+// unable to make safely is [project.BlobUnsafe] for its version, which the project cannot know (§14 point 8). A held
+// path that the project finds absent or visible has nothing of hers left (she removed her file or put the node's
+// bytes back, or « Prendre la leur » moved it aside as the arrival marked it): it is released, its copy due (BN-8).
+// An unsafe path stays unsafe whatever its file: the folder, not the file, refused the write, an absent one included.
+func (f *Files) BlobState(rel string) (project.BlobState, [sha256.Size]byte, error) {
+	st, sum, err := f.Project.BlobState(rel)
+	if err != nil {
+		return st, sum, err
+	}
+	f.mu.Lock()
+	_, held := f.held[rel]
+	release := held && (st == project.BlobAbsent || st == project.BlobVisible)
+	if release {
+		delete(f.held, rel)
+	}
+	if _, found := f.unsafe[rel]; found {
+		st = project.BlobUnsafe
+	}
+	f.mu.Unlock()
+	if release {
+		f.poke()
+	}
+	return st, sum, nil
+}
+
 // BlobStatus is the progress of the blobs of the project, for the sidebar:
 // "12 of 40 files, 3.2 MB".
 type BlobStatus struct {
 	// Refused lists the paths of the blobs over the size limit, which are not
 	// brought in.
 	Refused []string
-	// Files is the number of blobs the tree lists.
+	// SizeFaults lists the paths of the blobs whose node gives a size that is not
+	// the file's (BN-9): never brought in, until a new version.
+	SizeFaults []string
+	// Files is the number of blobs the tree lists: its versions, a hash and a size each.
 	Files int
-	// Stored is how many of them are in the store.
+	// Stored is how many of them are in the store, at their size.
 	Stored int
 	// Bytes is their total size, and StoredBytes that of the stored ones.
 	Bytes, StoredBytes int64
@@ -427,18 +558,22 @@ func (f *Files) Status() BlobStatus {
 	defer f.mu.Unlock()
 	st := BlobStatus{NeedsConfirmation: f.paused}
 	_, st.Limit = f.blobs.Limits()
-	for h, ref := range f.wanted {
+	for ref, paths := range f.wanted {
 		st.Files++
 		st.Bytes += ref.Size
-		if f.blobs.Has(h) {
+		if size, err := f.blobs.Size(ref.Hash); err == nil && size == ref.Size {
 			st.Stored++
 			st.StoredBytes += ref.Size
 		}
-		if _, refused := f.refused[h]; refused {
-			st.Refused = append(st.Refused, f.paths[h]...)
+		if _, refused := f.refused[ref]; refused {
+			st.Refused = append(st.Refused, paths...)
+		}
+		if _, fault := f.sizeFaults[ref]; fault {
+			st.SizeFaults = append(st.SizeFaults, paths...)
 		}
 	}
 	slices.Sort(st.Refused)
+	slices.Sort(st.SizeFaults)
 	return st
 }
 
@@ -487,11 +622,11 @@ func (f *Files) Run(ctx context.Context) error {
 func (f *Files) retryNoPeer() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	maps.DeleteFunc(f.failed, func(_ blob.Hash, fl failure) bool { return fl.noPeer })
+	maps.DeleteFunc(f.failed, func(_ blob.Ref, fl failure) bool { return fl.noPeer })
 }
 
-// pump starts the fetches that are due: blobs of the tree whose visible copy is
-// not written, the smallest first, a few at a time.
+// pump starts the fetches that are due: blobs of the tree with a path whose
+// visible copy is due, the smallest first, a few at a time.
 func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -500,10 +635,10 @@ func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	now := f.now()
 	var due []blob.Ref
-	for h, ref := range f.wanted {
-		_, refused := f.refused[h]
-		_, flying := f.flying[h]
-		if !f.done[h] && !refused && !flying && now.After(f.failed[h].until) {
+	for ref := range f.wanted {
+		_, refused := f.refused[ref]
+		_, flying := f.flying[ref]
+		if f.dueLocked(ref) && !refused && !flying && now.After(f.failed[ref].until) {
 			due = append(due, ref)
 		}
 	}
@@ -514,53 +649,114 @@ func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) {
 		if len(f.flying) >= maxFetching {
 			break
 		}
-		f.flying[ref.Hash] = struct{}{}
-		wg.Go(func() { f.fetch(ctx, ref) })
+		f.flying[ref] = struct{}{}
+		authors := f.authors[ref]
+		wg.Go(func() { f.fetch(ctx, ref, authors) })
 	}
 }
 
-// fetch brings in one blob and writes its visible copies.
-func (f *Files) fetch(ctx context.Context, ref blob.Ref) {
-	err := f.svc.Fetch(ctx, ref)
+// dueLocked reports whether a path of the version ref is due: neither written for it nor waiting. A version
+// whose size is a fault is never due (BN-9).
+func (f *Files) dueLocked(ref blob.Ref) bool {
+	if _, fault := f.sizeFaults[ref]; fault {
+		return false
+	}
+	return slices.ContainsFunc(f.wanted[ref], func(rel string) bool {
+		return f.written[rel] != ref && !f.waitingLocked(rel, ref)
+	})
+}
+
+// waitingLocked reports whether the path rel waits, for v, for a release or a new version: held, or unsafe; or for
+// the next tree: outdated. It is never retried at a wake-up (BN-8).
+func (f *Files) waitingLocked(rel string, v blob.Ref) bool {
+	return f.held[rel] == v || f.unsafe[rel] == v || f.outdated[rel] == v
+}
+
+// fetch brings in one blob, asking authors first, and writes its visible copies.
+func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.PeerID) {
+	err := f.svc.Fetch(ctx, ref, authors...)
 	if err == nil {
-		err = f.materialize(ref.Hash)
+		err = f.materialize(ref)
 	}
 	f.mu.Lock()
-	delete(f.flying, ref.Hash)
+	delete(f.flying, ref)
 	switch {
-	case err == nil:
-		f.done[ref.Hash] = true
-	case ctx.Err() != nil:
+	case err == nil, ctx.Err() != nil: // done, or stopped
 	case errors.Is(err, blob.ErrNoPeer):
-		f.failed[ref.Hash] = failure{until: f.now().Add(retryNoPeer), noPeer: true}
+		f.failed[ref] = failure{until: f.now().Add(retryNoPeer), noPeer: true}
 	case errors.Is(err, blob.ErrProjectQuota):
 		f.paused = true
 	case errors.Is(err, blob.ErrTooLarge):
-		f.refused[ref.Hash] = struct{}{}
+		f.refused[ref] = struct{}{}
 		f.log.Warn("blob over the size limit not brought in", "hash", ref.Hash, "size", ref.Size)
+	case errors.Is(err, blob.ErrSizeMismatch):
+		// The node's fault, not the holders' (BN-9): its writers gave a size that is not the file's.
+		f.sizeFaults[ref] = struct{}{}
+		f.log.Warn("blob node with a wrong size not brought in", "event", "security", "authors", authors,
+			"hash", ref.Hash, "size", ref.Size)
 	default:
-		f.failed[ref.Hash] = failure{until: f.now().Add(retryBroken)}
+		f.failed[ref] = failure{until: f.now().Add(retryBroken)}
 		f.log.Warn("bringing in a blob failed", "hash", ref.Hash, "err", err)
 	}
 	f.mu.Unlock()
 	f.poke()
 }
 
-// materialize writes the visible copy of the stored blob h at every path the
-// tree gives it. A path whose file was edited outside Inkwell is left alone
-// and logged: the user decides.
-func (f *Files) materialize(h blob.Hash) error {
+// materialize writes the visible copy of the stored version v at every path the
+// tree gives it, and records where it did. A path whose file is hers (claimed,
+// or edited outside Inkwell) is left alone: held until she chooses (BN-8). A
+// path the folder cannot write safely is left alone too: unsafe (§14 point 8).
+// Neither is tried again before a new version or path, and each is announced
+// once to the listener of [Files.SetOnHeld].
+func (f *Files) materialize(v blob.Ref) error {
+	f.mu.Lock()
+	trees := f.trees
+	due := slices.DeleteFunc(slices.Clone(f.wanted[v]), func(rel string) bool { return f.waitingLocked(rel, v) })
+	f.mu.Unlock()
+	var at placed
 	var errs []error
-	for _, rel := range f.BlobPaths(h) {
-		switch err := f.writeCopy(rel, h); {
-		case err == nil, errors.Is(err, project.ErrBlobMoved):
+	for _, rel := range due {
+		switch err := f.writeCopy(rel, v.Hash); {
+		case err == nil:
+			at.written = append(at.written, rel)
+		case errors.Is(err, project.ErrBlobMoved):
+			at.outdated = append(at.outdated, rel)
 		case errors.Is(err, project.ErrExternalEdit):
-			f.log.Warn("file edited outside Inkwell, not replaced", "path", rel)
+			f.log.Warn("file of hers at a blob path, not replaced", "path", rel)
+			at.held = append(at.held, rel)
+		case errors.Is(err, project.ErrNoSafeReplace):
+			f.log.Warn("the project folder cannot take the file's write safely", "path", rel, "err", err)
+			at.unsafe = append(at.unsafe, rel)
 		case errors.Is(err, project.ErrBlobMismatch):
-			_ = f.blobs.Remove(h) // rotten on disk: let it be fetched again
+			_ = f.blobs.Remove(v.Hash) // rotten on disk: let it be fetched again
 			errs = append(errs, blob.ErrCorrupt)
 		default:
 			errs = append(errs, err)
+		}
+	}
+	f.mu.Lock()
+	// Only what still stands: the tree may have moved on while the copies were written.
+	mark := func(m map[string]blob.Ref, paths []string) (fresh []string) {
+		for _, rel := range paths {
+			if slices.Contains(f.wanted[v], rel) && m[rel] != v {
+				m[rel] = v
+				fresh = append(fresh, rel)
+			}
+		}
+		return fresh
+	}
+	mark(f.written, at.written)
+	// The project's tree no longer gives v at the path: retried at the next tree, not at each wake-up. A tree set
+	// since the write was tried may give it again: then the path is due at once.
+	if trees == f.trees {
+		mark(f.outdated, at.outdated)
+	}
+	announce := slices.Concat(mark(f.held, at.held), mark(f.unsafe, at.unsafe))
+	onHeld := f.onHeld
+	f.mu.Unlock()
+	if onHeld != nil {
+		for _, rel := range announce {
+			onHeld(rel)
 		}
 	}
 	return errors.Join(errs...)
@@ -574,7 +770,7 @@ func (f *Files) writeCopy(rel string, h blob.Hash) error {
 		return err
 	}
 	defer func() { _ = src.Close() }() // read-only handle
-	return f.WriteBlob(rel, h, src)
+	return f.writeBlob(rel, h, src)
 }
 
 // collect removes the blobs that nothing has referenced for 30 days, once a day,
@@ -602,10 +798,11 @@ func (f *Files) pending() []blob.Hash {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []blob.Hash
-	for _, h := range slices.SortedFunc(maps.Keys(f.wanted), func(a, b blob.Hash) int { return slices.Compare(a[:], b[:]) }) {
+	for h := range f.inTree {
 		if !f.blobs.Has(h) {
 			out = append(out, h)
 		}
 	}
+	slices.SortFunc(out, func(a, b blob.Hash) int { return slices.Compare(a[:], b[:]) })
 	return out
 }

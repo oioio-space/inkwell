@@ -127,6 +127,20 @@ func NodeID(project [32]byte, c Content, path string) (string, error) {
 // NodeIDSize is the length of a node identifier in bytes (BN-2); its text is twice as long, in hexadecimal.
 const NodeIDSize = 16
 
+// ValidNodeID reports whether s is the text of a node identifier (BN-2): 2×[NodeIDSize] lower-case hexadecimal
+// digits.
+func ValidNodeID(s string) bool {
+	if len(s) != 2*NodeIDSize {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // ClaimIdentitySep separates the node id from the content in the identity of a blob claim.
 const ClaimIdentitySep = "|"
 
@@ -140,10 +154,7 @@ func ClaimIdentity(nodeID string, c Content) string {
 // [NodeIDSize] bytes>|<content>` with a content [ParseContent] accepts.
 func SplitClaimIdentity(s string) (nodeID string, c Content, ok bool) {
 	nodeID, content, found := strings.Cut(s, ClaimIdentitySep)
-	if !found || len(nodeID) != 2*NodeIDSize || nodeID != strings.ToLower(nodeID) {
-		return "", Content{}, false
-	}
-	if _, err := hex.DecodeString(nodeID); err != nil {
+	if !found || !ValidNodeID(nodeID) {
 		return "", Content{}, false
 	}
 	c, err := ParseContent(content)

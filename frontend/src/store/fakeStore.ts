@@ -47,6 +47,11 @@ export class FakeGoStore {
   held = false;
   /** Every request received, in order: [op, key joined by "/"]. */
   readonly log: [number, string][] = [];
+  /** The data of every request received, in the order of {@link log}. */
+  readonly data: Uint8Array[] = [];
+  /** What BlobState answers, by path (FM1b BN-5): the payload, state byte then SHA-256. Absent: NotFound. */
+  readonly blobStates = new Map<string, Uint8Array>();
+  #seq = 0;
   #sockets = new Set<FakeSocket>();
 
   /** Opens a connection, like `Stream("store")`. */
@@ -71,9 +76,17 @@ export class FakeGoStore {
     for (const s of this.#sockets) s.deliver(0, status, payload);
   }
 
-  /** Pushes Go's `Displaced` notice (§14.8): her file at `path` was kept as `kept`. */
-  pushDisplaced(path: string, kept: string): void {
-    this.push(Status.Displaced, textEncoder.encode(`${path}\0${kept}`));
+  /**
+   * Pushes Go's `Displaced` notice (§14.8): her file at `path` was kept as `kept`, under the number `seq` (the
+   * next one by default). Returns the number.
+   */
+  pushDisplaced(path: string, kept: string, seq = ++this.#seq): number {
+    const text = textEncoder.encode(`${path}\0${kept}`);
+    const payload = new Uint8Array(4 + text.length);
+    new DataView(payload.buffer).setUint32(0, seq);
+    payload.set(text, 4);
+    this.push(Status.Displaced, payload);
+    return seq;
   }
 
   /** Tells every open connection a newer page replaced it, then closes it, as Go's Serve does (RT1 rule C-1). */
@@ -102,6 +115,7 @@ export class FakeGoStore {
     const req = decodeRequest(frame);
     const path = req.key.join("/");
     this.log.push([req.op, path]);
+    this.data.push(req.data.slice());
     if (this.leaving) return [Status.Error, textEncoder.encode(REASON_LEAVING)];
     const keyless =
       req.op === Op.LoadRange ||
@@ -175,6 +189,10 @@ export class FakeGoStore {
         return [Status.OK];
       case Op.AckDisplaced:
         return [Status.OK];
+      case Op.BlobState: {
+        const state = this.blobStates.get(path);
+        return state ? [Status.OK, state] : [Status.NotFound];
+      }
       case Op.Acknowledge:
         this.acknowledged.push(path);
         if (req.data.length > 0) this.points.set(path, req.data.slice());

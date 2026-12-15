@@ -209,17 +209,17 @@ func DecodePendingClaims(b []byte) ([]project.PendingClaim, error) {
 	b = b[4:]
 	var out []project.PendingClaim
 	for range count {
-		if len(b) < 2 || len(b[2:]) < int(b[1])+2 || b[0]&^1 != 0 || b[1] == 0 {
+		if len(b) < 2 || len(b[2:]) < int(b[1])+2 || b[0]&^3 != 0 || b[1] == 0 {
 			return nil, fmt.Errorf("%w: bad pending claim", ErrMalformed)
 		}
-		written, n := b[0]&1 != 0, int(b[1])
+		written, replace, n := b[0]&1 != 0, b[0]&2 != 0, int(b[1])
 		doc := string(b[2 : 2+n])
 		b = b[2+n:]
 		pn := int(binary.BigEndian.Uint16(b))
 		if pn == 0 || len(b) < 2+pn || !utf8.Valid(b[2:2+pn]) || !utf8.ValidString(doc) {
 			return nil, fmt.Errorf("%w: bad pending claim", ErrMalformed)
 		}
-		out = append(out, project.PendingClaim{Path: string(b[2 : 2+pn]), Doc: doc, NodeWritten: written})
+		out = append(out, project.PendingClaim{Path: string(b[2 : 2+pn]), Doc: doc, NodeWritten: written, Replace: replace})
 		b = b[2+pn:]
 	}
 	if len(b) != 0 {
@@ -263,11 +263,11 @@ func EncodeReferenced(hashes [][hashLen]byte) ([]byte, error) {
 
 // EncodeTree serializes entries as the data of an OpTree request:
 //
-//	version u8 | count u32 | count × (type u8 | flags u8 | size u64 | len u16 | path | rlen u8 | ref)
+//	version u8 | count u32 | count × (type u8 | flags u8 | size u64 | len u16 | path | rlen u8 | ref [| alen u8 | author])
 //
 // type is 0 for a folder, 1 for a text file and 2 for a blob; flags bit 0 is
-// Main; ref is the document URL of a text file, the 32 bytes of the hash of a
-// blob, and empty for a folder. It returns an error wrapping [ErrMalformed] if
+// Main, bit 1 a blob's Author, which then follows the ref; ref is the document URL of a text file, the 32 bytes
+// of the hash of a blob, and empty for a folder. It returns an error wrapping [ErrMalformed] if
 // an entry cannot be encoded or the result would not fit a frame. The webview
 // has its own encoder; this one serves tests and Go clients.
 func EncodeTree(entries []project.TreeEntry) ([]byte, error) {
@@ -277,6 +277,9 @@ func EncodeTree(entries []project.TreeEntry) ([]byte, error) {
 			return nil, err
 		}
 		size += treeHead + len(e.Path) + 1 + refLen(e)
+		if e.Author != "" {
+			size += 1 + len(e.Author)
+		}
 	}
 	if size > store.MaxValue {
 		return nil, fmt.Errorf("%w: tree of %d bytes", ErrMalformed, size)
@@ -289,6 +292,9 @@ func EncodeTree(entries []project.TreeEntry) ([]byte, error) {
 		if e.Main {
 			flags |= flagTreeMain
 		}
+		if e.Author != "" {
+			flags |= flagTreeAuthor
+		}
 		b = append(b, byte(e.Type), flags)
 		b = binary.BigEndian.AppendUint64(b, uint64(e.Size))      // #nosec G115 -- checked ≥ 0.
 		b = binary.BigEndian.AppendUint16(b, uint16(len(e.Path))) // #nosec G115 -- checked ≤ MaxPathLen.
@@ -300,8 +306,32 @@ func EncodeTree(entries []project.TreeEntry) ([]byte, error) {
 		case project.NodeBlob:
 			b = append(b, e.Hash[:]...)
 		}
+		if e.Author != "" {
+			b = append(b, byte(len(e.Author))) // #nosec G115 -- checked ≤ 64.
+			b = append(b, e.Author...)
+		}
 	}
 	return b, nil
+}
+
+// EncodePutBlob builds the Data of an OpPutBlob request that replaces the `content` of the node node: the
+// replacement flag, then its id. It returns an error wrapping [ErrMalformed] for an id [DecodePutBlob] refuses.
+func EncodePutBlob(node string) ([]byte, error) {
+	b := append([]byte{putBlobReplace}, node...)
+	if got, err := DecodePutBlob(b); err != nil || got != node {
+		return nil, fmt.Errorf("%w: put blob node id %q", ErrMalformed, node)
+	}
+	return b, nil
+}
+
+// DecodeBlobState parses the payload built by [EncodeBlobState]: a known state, then 32 bytes.
+func DecodeBlobState(b []byte) (project.BlobState, [sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+	if len(b) != 1+sha256.Size || b[0] > byte(project.BlobUnsafe) {
+		return 0, sum, fmt.Errorf("%w: blob state of %d bytes", ErrMalformed, len(b))
+	}
+	copy(sum[:], b[1:])
+	return project.BlobState(b[0]), sum, nil
 }
 
 // LinkEntryOf and LinkEntries expose the conversion of the Links notification.

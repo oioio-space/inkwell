@@ -22,12 +22,13 @@ type treeVector struct {
 	Type    string `json:"type"`
 	Hash    string `json:"hash"`
 	Entries []struct {
-		Path string `json:"path"`
-		Type string `json:"type"`
-		URL  string `json:"url"`
-		Hash string `json:"hash"`
-		Size int64  `json:"size"`
-		Main bool   `json:"main"`
+		Path   string `json:"path"`
+		Type   string `json:"type"`
+		URL    string `json:"url"`
+		Hash   string `json:"hash"`
+		Size   int64  `json:"size"`
+		Main   bool   `json:"main"`
+		Author string `json:"author"`
 	} `json:"entries"`
 	Hashes   []string `json:"hashes"`
 	Size     int64    `json:"size"`
@@ -68,7 +69,7 @@ func checkTreeVector(t *testing.T, raw []byte, v storeVector, wire []byte) {
 	case "tree":
 		var entries []project.TreeEntry
 		for _, e := range tv.Entries {
-			te := project.TreeEntry{Path: e.Path, Type: nodeTypes[e.Type], URL: e.URL, Size: e.Size, Main: e.Main}
+			te := project.TreeEntry{Path: e.Path, Type: nodeTypes[e.Type], URL: e.URL, Size: e.Size, Main: e.Main, Author: e.Author}
 			if e.Hash != "" {
 				te.Hash = hashFromHex(t, e.Hash)
 			}
@@ -237,6 +238,13 @@ func FuzzDecodeTree(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(good)
+	authored := goodTree()
+	authored[2].Author = "12D3KooWAlice" // BN-7: a blob's writer
+	withAuthor, err := bridge.EncodeTree(authored)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(withAuthor)
 	f.Add([]byte{1, 0, 0, 0, 0})
 	f.Add([]byte{1, 0xff, 0xff, 0xff, 0xff})
 	f.Add([]byte{})

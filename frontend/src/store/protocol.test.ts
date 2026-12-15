@@ -88,6 +88,7 @@ describe("store protocol golden vectors (shared with Go)", () => {
             hash?: string;
             size?: number;
             main?: boolean;
+            author?: string;
           }[]
         ).map((e) => ({
           path: e.path,
@@ -96,6 +97,7 @@ describe("store protocol golden vectors (shared with Go)", () => {
           ...(e.hash === undefined ? {} : { hash: unhex(e.hash) }),
           size: e.size ?? 0,
           main: e.main ?? false,
+          ...(e.author === undefined ? {} : { author: e.author }),
         }));
         expect(hex(encodeTree(entries))).toBe(v.wireHex);
         expect(decodeTree(unhex(v.wireHex))).toEqual(entries);

@@ -41,6 +41,8 @@ type fm1aVector struct {
 		Folder   bool   `json:"folder"`
 		Text     string `json:"text"`
 		Reason   uint8  `json:"reason"`
+		State    uint8  `json:"state"`
+		Node     string `json:"node"`
 		Claims   []struct {
 			Path    string `json:"path"`
 			Doc     string `json:"doc"`
@@ -117,7 +119,15 @@ func TestFM1aWireVectors(t *testing.T) {
 						t.Errorf("Refused vector %q: payload %x, reason %d, want reason %d", v.Name, resp.Payload, v.Decoded.Reason, want)
 					}
 				}
-				if v.Status == "OK" {
+				if v.Status == "OK" && v.Op == "BlobState" { // FM1b-2b: the state byte, then the SHA-256
+					state, sum, err := bridge.DecodeBlobState(dec.Payload)
+					if err != nil || uint8(state) != v.Decoded.State || hex.EncodeToString(sum[:]) != v.Decoded.SumHex {
+						t.Errorf("DecodeBlobState = %d, %x, %v; want %d, %s", state, sum, err, v.Decoded.State, v.Decoded.SumHex)
+					}
+					if got := bridge.EncodeBlobState(state, sum); !bytes.Equal(got, dec.Payload) {
+						t.Errorf("EncodeBlobState = %x, want %x", got, dec.Payload)
+					}
+				} else if v.Status == "OK" {
 					got, err := bridge.DecodePendingClaims(dec.Payload)
 					if err != nil || len(got) != len(v.Decoded.Claims) {
 						t.Fatalf("DecodePendingClaims = %+v, %v", got, err)
@@ -180,9 +190,17 @@ func checkFM1aData(t *testing.T, v fm1aVector, data []byte) {
 		if err != nil || hex.EncodeToString(sum[:]) != d.SumHex || string(text) != d.Text {
 			t.Errorf("DecodeWriteBack = %x, %q, %v; want %s, %q", sum, text, err, d.SumHex, d.Text)
 		}
-	case "PendingClaims":
+	case "PutBlob": // FM1b-2b: the replacement of a node's `content`
+		node, err := bridge.DecodePutBlob(data)
+		if err != nil || node != d.Node {
+			t.Errorf("DecodePutBlob = %q, %v; want %q", node, err, d.Node)
+		}
+		if got, err := bridge.EncodePutBlob(node); err != nil || !bytes.Equal(got, data) {
+			t.Errorf("EncodePutBlob = %x, %v; want %x", got, err, data)
+		}
+	case "BlobState", "PendingClaims":
 		if len(data) != 0 {
-			t.Errorf("PendingClaims carries %d bytes of data", len(data))
+			t.Errorf("%s carries %d bytes of data", v.Op, len(data))
 		}
 	}
 }

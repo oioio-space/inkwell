@@ -12,12 +12,12 @@ replacement = "void r.payload;"
 [[mutant]]
 id = "nomoved"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "this.#moved.set(path, kept);"
-replacement = "void kept;"
+anchor = "this.#moved.set(kept, { path, seqs: [seq] });"
+replacement = "void seq;"
 
 # the kept file gone, no acknowledgement: Go sends the notice again forever
 [[mutant]]
 id = "noack"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "this.#o.disk.ackDisplaced(path).catch("
+anchor = "this.#o.disk.ackDisplaced(path, seq).catch("
 replacement = "Promise.resolve(path).catch("

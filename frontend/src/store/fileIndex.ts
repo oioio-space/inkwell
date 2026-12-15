@@ -13,6 +13,7 @@ import { actionMessage } from "../history/types";
 import { documentIdOf } from "../net/scope";
 import type { IndexDoc, IndexNode } from "./genesis";
 import { checkTree, fold, MAX_DEPTH, pathRefusal } from "./names";
+import { NODE_ID } from "./protocol";
 
 /**
  * Reading and writing the index G (ADR 0023, ADR 0030 §3) for ED1: its text nodes, the paths they
@@ -32,7 +33,6 @@ export interface Node {
   blob?: BlobContent;
 }
 
-const NODE_ID = /^[0-9a-f]{32}$/;
 const TYPES = new Set(["dir", "text", "blob"]);
 
 const scalar = (v: unknown): string | undefined =>
@@ -313,6 +313,41 @@ export function creatorOf(doc: IndexDoc | undefined, id: string): string | undef
   return objId && at > 0 ? authorActor(objId.slice(at + 1)) : undefined;
 }
 
+/**
+ * The device that wrote the winning `content` of blob node `id` (BN-7), asked first for its bytes: the actor of the
+ * winning value (the greatest op id, `counter@actor`, of the values Automerge keeps for the key: the one every peer
+ * reads), mapped back to its author ({@link authorActor}: a change at older heads carries a derived actor) and to
+ * that actor's device by its claim in G's history (`claims`, {@link claimsOf}). Never the node's creator: a device
+ * that replaced `content` is its writer. Undefined when G does not hold the node or the actor made no claim.
+ */
+export function contentAuthorOf(
+  doc: IndexDoc | undefined,
+  id: string,
+  claims: Readonly<Record<string, DeviceClaim>>,
+): string | undefined {
+  const node = doc && Object.hasOwn(doc.nodes ?? {}, id) ? doc.nodes[id] : undefined;
+  const objId = typeof node === "object" && node !== null ? A.getObjectId(node) : null;
+  if (!doc || !objId) return undefined;
+  let best: { counter: number; actor: string } | undefined;
+  for (const [, , opId] of A.getBackend(doc as A.Doc<IndexDoc>).getAll(objId, "content") as [
+    string,
+    unknown,
+    string,
+  ][]) {
+    const at = opId.indexOf("@");
+    const op = { counter: Number(opId.slice(0, at)), actor: opId.slice(at + 1) };
+    if (
+      !best ||
+      op.counter > best.counter ||
+      (op.counter === best.counter && op.actor > best.actor)
+    )
+      best = op;
+  }
+  return best && Object.hasOwn(claims, authorActor(best.actor))
+    ? claims[authorActor(best.actor)]?.peer
+    : undefined;
+}
+
 /** Whether node `id` of G was created by one of my actors (ED-14): its creator, as `mine` (store/visit) judges it. */
 export function createdByMine(
   doc: IndexDoc | undefined,
@@ -438,7 +473,7 @@ export function writeNodes(
   blobs: readonly NewBlobNode[],
   claim: DeviceClaim,
 ): void {
-  const message = actionMessage("claim", JSON.stringify({ name: claim.name, peer: claim.peer }));
+  const message = claimMessage(claim);
   const write = (t: readonly NewTextNode[], b: readonly NewBlobNode[]) =>
     index.change(
       (d) => {
@@ -530,4 +565,29 @@ export function writeTextNode(
   claim: DeviceClaim,
 ): void {
   writeTextNodes(index, projectId, [{ path, nodeId, url }], claim);
+}
+
+/** The message of a change of G that carries the device's claim (X-20): who it is, and the name it writes under. */
+const claimMessage = (claim: DeviceClaim): string =>
+  actionMessage("claim", JSON.stringify({ name: claim.name, peer: claim.peer }));
+
+/**
+ * BN-3's replacement (« Garder le mien », BN-5): one change of G writes the `content` of blob node `nodeId` alone,
+ * an `ImmutableString` scalar; `type`, `name` and `parent` are never written again, and no node is made. The change
+ * carries the device's claim, as every change of G that names a writer (X-20): BN-7 reads the writer of `content`
+ * from it. A node G no longer holds is left alone.
+ */
+export function writeContent(
+  index: DocHandle<IndexDoc>,
+  nodeId: string,
+  content: string,
+  claim: DeviceClaim,
+): void {
+  index.change(
+    (d) => {
+      const n = Object.hasOwn(d.nodes, nodeId) ? d.nodes[nodeId] : undefined;
+      if (n) n.content = new A.ImmutableString(content);
+    },
+    { message: claimMessage(claim) },
+  );
 }

@@ -147,6 +147,9 @@ type Project struct {
 	retired map[string]string
 	// retiredStats caches the stat of the retired paths whose bytes were verified (see [Project.RetiredUnchanged]).
 	retiredStats map[string]retiredStat
+	// blobSums caches the hashes of the files at blob paths read by [Project.BlobState], by path, with the stat they
+	// stand for (see [Project.blobSumLocked]).
+	blobSums map[string]blobSum
 	// now is the clock the stat cache dates a check with (see [Project.rememberRetired]); tests set it.
 	now func() time.Time
 	// optout holds the rules of this device (FD-6); optoutKV and optoutRoot are its store.
@@ -222,7 +225,7 @@ func newProject(dir string, root *os.Root, setup func(*Project)) *Project {
 	p := &Project{
 		dir: dir, root: root, notified: map[string]string{}, treeChanged: make(chan struct{}, 1),
 		claimed: map[string]bool{}, points: map[string]json.RawMessage{},
-		claims: map[string]claimRec{}, retired: map[string]string{}, retiredStats: map[string]retiredStat{}, now: time.Now,
+		claims: map[string]claimRec{}, retired: map[string]string{}, retiredStats: map[string]retiredStat{}, blobSums: map[string]blobSum{}, now: time.Now,
 		swaps:          map[string]swapMark{},
 		optout:         &optOutSet{lines: map[string]string{}},
 		listingChanged: make(chan struct{}, 1),

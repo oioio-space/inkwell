@@ -35,7 +35,7 @@ it("FM1b2a-T2 §14.8 the StatusDisplaced push decodes into (path, kept) for each
   go.pushDisplaced("img/a.png", "img/a (ma version).png");
   await until(() => seen.length === 1);
   expect(seen).toEqual([["img/a.png", "img/a (ma version).png"]]);
-  await a.ackDisplaced("img/a.png");
+  await a.ackDisplaced("img/a.png", 1);
   expect(go.log.at(-1)).toEqual([Op.AckDisplaced, "img/a.png"]);
 });
 

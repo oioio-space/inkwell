@@ -33,6 +33,8 @@ import {
 } from "../store/externalSync";
 import {
   admittedUrls,
+  blobContentOf,
+  contentAuthorOf,
   createdByMine,
   creatorOf,
   derivedFileIds,
@@ -47,12 +49,14 @@ import {
   nodesOf,
   type Placed,
   referencedOf,
+  writeContent,
   writeNodes,
 } from "../store/fileIndex";
 import type { ProjectFile } from "../store/files";
 import { type Follower, Followers } from "../store/follow";
 import {
   ExternalEditError,
+  isUnsafeFolder,
   type PutBlobResult,
   RefusedError,
   StoreError,
@@ -74,10 +78,10 @@ import { MAX_EDITABLE_CHARS } from "../store/limits";
 import { fold } from "../store/names";
 import { afterPaintIdle, type Idle, type MakeDoc, PendingText } from "../store/pendingText";
 import type { ProjectionSink } from "../store/projection";
-import type { AsideOutcome, PendingClaim, Settle } from "../store/protocol";
+import type { AsideOutcome, BlobState, PendingClaim, Settle } from "../store/protocol";
 import type { ExternalPolicy } from "../store/settings.svelte";
 import { encodeSyncPoint } from "../store/syncPoint";
-import { NodeType, type Refusal, type TreeEntry } from "../store/tree";
+import { NodeType, type Refusal, type TreeEntry, validPeer } from "../store/tree";
 import { mineInMemory } from "../store/visit";
 import {
   Budget,
@@ -143,9 +147,12 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   /**
    * PutBlob (BN-3, FD-4): Go stores the blob file `path`, claims it (a discovery's free claim, or the
    * resumed claim of the same node) and serves it at once; resolves with its hash and size, or with why
-   * it did not take it (a refusal publishes nothing).
+   * it did not take it (a refusal publishes nothing). With `replace`, a blob node's id, her held file is
+   * claimed as the replacement of that node's `content` (« Garder le mien », BN-5).
    */
-  putBlob(path: string): Promise<PutBlobResult>;
+  putBlob(path: string, replace?: string): Promise<PutBlobResult>;
+  /** BlobState (BN-5, BN-10): what the file at the blob path `path` is, and the SHA-256 of its bytes. */
+  blobState(path: string): Promise<{ state: BlobState; sum: Uint8Array }>;
   /** SetReferenced (BN-3): the hashes G refers to, so Go's collector keeps their blobs. */
   setReferenced(hashes: Uint8Array[]): Promise<void>;
   /**
@@ -163,12 +170,12 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   /** Go pushes `Listed` when the folder's listing changed (FD-12): a pass is due. */
   onListed(cb: () => void): () => void;
   /**
-   * Go pushes `Displaced` when a write moved her file off `path` to the kept name `kept` (§14.8), again at each
-   * connection until {@link ackDisplaced}.
+   * Go pushes `Displaced` when a write moved her file off `path` to the kept name `kept` (§14.8), notice number
+   * `seq`, again at each connection until {@link ackDisplaced} names that number.
    */
-  onDisplaced(cb: (path: string, kept: string) => void): () => void;
-  /** AckDisplaced (§14.8): the notice for `path` was dealt with, its kept file is gone; Go stops sending it. */
-  ackDisplaced(path: string): Promise<void>;
+  onDisplaced(cb: (path: string, kept: string, seq: number) => void): () => void;
+  /** AckDisplaced (§14.8): the notice `seq` for `path` was dealt with, its kept file is gone; Go stops sending it. */
+  ackDisplaced(path: string, seq: number): Promise<void>;
   /** The materialized tree (ADR 0023); resolves with the entries Go refused, each with its reason. */
   sendTree(entries: TreeEntry[]): Promise<Refusal[]>;
   /**
@@ -223,6 +230,9 @@ const SAVE_WINDOW_MS = 150;
 /** ED-13: the most characters loaded file documents hold together. */
 export const MAX_FILE_CHARS = 8 * 1024 * 1024;
 
+/** Why « Prendre la leur » did not move her file aside (`failed`: an error), and the name Go answered. */
+export type AsideAnswer = { outcome: Exclude<AsideOutcome, "moved"> | "failed"; name: string };
+
 /** What the person is told about one file, as a banner (never a toast: ED-14, ED-17). */
 export type FileBanner =
   /** ED-13: a file not yet published opens read-only at a bound. */
@@ -235,10 +245,20 @@ export type FileBanner =
       kind: "homonym";
       path: string;
       theirs: string;
-      aside?: { outcome: Exclude<AsideOutcome, "moved"> | "failed"; name: string };
+      aside?: AsideAnswer;
     }
-  /** K7: her file never adopted was moved aside by Go, unshared, under the free name `aside`. */
+  /**
+   * K7, §14.8: her file was moved off `path` by Go, unshared, to the name `aside`: one banner per kept file,
+   * while that file is there.
+   */
   | { kind: "moved"; path: string; aside: string }
+  /**
+   * ED-14 for one blob node (BN-5, BN-8): her file holds the blob path `path`, the node's version is not
+   * written over it. `aside` says why « Prendre la leur » moved nothing, as for a homonym.
+   */
+  | { kind: "held"; path: string; aside?: AsideAnswer }
+  /** §14.8: the folder cannot take the write of `path` without risking her change; the file did not change. */
+  | { kind: "unsafe"; path: string }
   /** ED-17: a reader edited the file outside the app; `kept` once « Garder ma version » was chosen. */
   | { kind: "diverged"; path: string; kept: boolean; canShare: boolean }
   /** A node of G names a document that is not a file document (`{text: string}`): never projected. */
@@ -460,12 +480,17 @@ export class FileDocs {
     string,
     { plain: string; paths: Map<string, Refusal["reason"]>; listed: Set<string> }
   >();
-  /** Why « Prendre la leur » did not move her file aside, by her path: Go's answer, shown. */
-  #asides = new Map<string, { outcome: Exclude<AsideOutcome, "moved"> | "failed"; name: string }>();
-  /** K7: where Go moved her file aside, by her path, while that file is there. */
-  #moved = new Map<string, string>();
-  /** §14.8: the paths of {@link #moved} that came from Go's Displaced notice, acknowledged when their banner ends. */
-  #notices = new Set<string>();
+  /** Why « Prendre la leur » did not move her file aside, by her path (a homonym's, or a held blob's): Go's answer, shown. */
+  #asides = new Map<string, AsideAnswer>();
+  /**
+   * K7, §14.8: her files Go moved aside, by the name each is kept under, while that file is there: the path it
+   * left, and the numbers of Go's Displaced notices for it, each acknowledged when the banner ends.
+   */
+  #moved = new Map<string, { path: string; seqs: number[] }>();
+  /** ED-14 for a blob node (BN-5): her held file at a blob path, and the SHA-256 of the bytes Go showed. */
+  #held = new Map<string, Uint8Array>();
+  /** §14.8: the paths whose write the folder cannot make safely, until a write or a new state says otherwise. */
+  #unsafe = new Set<string>();
   /** ED-17: a reader's outside edit at a path, and whether it is kept unshared. */
   #diverged = new Map<string, { kept: boolean; canShare: boolean }>();
   /** ED-14: a path her own file keeps, the winner's suffixed path, and her file's text then. */
@@ -540,9 +565,15 @@ export class FileDocs {
     this.#offListed = this.#o.disk.onListed(() => void this.#discoverSoon());
     // §14.8: Go kept her file under another name; the banner says where, until that file leaves the listing
     // (each pass, so each `Listed`, ends the banners whose kept file is gone).
-    this.#offDisplaced = this.#o.disk.onDisplaced((path, kept) => {
-      this.#moved.set(path, kept);
-      this.#notices.add(path);
+    this.#offDisplaced = this.#o.disk.onDisplaced((path, kept, seq) => {
+      const known = this.#moved.get(kept);
+      if (known?.path === path) {
+        if (!known.seqs.includes(seq)) known.seqs.push(seq); // the same file, told again
+      } else {
+        // A kept name used again: the file the earlier notice named is gone, so is its banner.
+        if (known) for (const n of known.seqs) this.#ack(known.path, n);
+        this.#moved.set(kept, { path, seqs: [seq] });
+      }
       this.#o.onChange?.();
       void this.#enqueue(() => this.#pruneMoved());
     });
@@ -735,11 +766,11 @@ export class FileDocs {
     for (const b of this.#bound.values())
       if (this.#over.has(b.url) && b.path)
         out.push({ kind: "bound", path: b.path, bound: "nodes" });
-    for (const [path, h] of this.#homonyms) {
-      const aside = this.#asides.get(path);
-      out.push({ kind: "homonym", path, theirs: h.theirs, ...(aside ? { aside } : {}) });
-    }
-    for (const [path, aside] of this.#moved) out.push({ kind: "moved", path, aside });
+    for (const [path, h] of this.#homonyms)
+      out.push({ kind: "homonym", path, theirs: h.theirs, ...this.#asideOf(path) });
+    for (const [aside, m] of this.#moved) out.push({ kind: "moved", path: m.path, aside });
+    for (const path of this.#held.keys()) out.push({ kind: "held", path, ...this.#asideOf(path) });
+    for (const path of this.#unsafe) out.push({ kind: "unsafe", path });
     for (const [path, d] of this.#diverged) out.push({ kind: "diverged", path, ...d });
     for (const path of this.#invalid) out.push({ kind: "invalid", path });
     for (const path of this.#unnamed) out.push({ kind: "unnamed", path });
@@ -1716,6 +1747,10 @@ export class FileDocs {
     removedBlobs: ReadonlyMap<string, string>,
     items: PubItem[],
   ): Promise<void> {
+    if (c.replace) {
+      await this.#resumeReplace(c, nodeId, g);
+      return;
+    }
     if (Object.hasOwn(g?.nodes ?? {}, nodeId)) {
       await this.#settle(c.path, c.doc, "attested");
       return;
@@ -1737,6 +1772,36 @@ export class FileDocs {
     const info = blobInfoOf(this.#o.projectId, c.path, r.hash, r.size);
     if (info.identity !== c.doc) await this.#settle(c.path, c.doc, "retired");
     else items.push({ kind: "blob", path: c.path, info, claimed: true });
+  }
+
+  /**
+   * FD-4 for « Garder le mien » cut by a restart (BN-3, BN-5): the claim replaces the `content` of node `nodeId`.
+   * The node gone, the claim retires; its `content` already hers, the claim only attests; otherwise Go judges her
+   * file again (PutBlob as the replacement, which takes only the same bytes under the pending claim), and the
+   * replacement resumes from the mark, her file held (never written over) until then. A file that no longer holds
+   * the bytes she kept retires the claim: `content` stays the node's and Go keeps the path held, so the node never
+   * gets a third version; a refusal for room leaves the claim pending for the next pass.
+   */
+  async #resumeReplace(c: PendingClaim, nodeId: string, g: IndexDoc | undefined): Promise<void> {
+    const node = g && Object.hasOwn(g.nodes ?? {}, nodeId) ? g.nodes[nodeId] : undefined;
+    const content = splitBlobClaimIdentity(c.doc)?.content;
+    if (!node || content === undefined) {
+      await this.#settle(c.path, c.doc, "retired");
+      return;
+    }
+    const now = blobContentOf(node);
+    if (now && blobContentString(now) === content) {
+      await this.#settle(c.path, c.doc, "attested");
+      return;
+    }
+    const r = await this.#o.disk.putBlob(c.path, nodeId);
+    if (!r.ok && r.reason === "quota") return;
+    if (!r.ok || blobContentString({ hash: toHex(r.hash), size: r.size }) !== content) {
+      await this.#settle(c.path, c.doc, "retired");
+      return;
+    }
+    if (!c.written) await this.#o.disk.markNodeWritten(c.path, c.doc);
+    await this.#replaceContent(c.path, nodeId, content, c.doc);
   }
 
   /**
@@ -1839,17 +1904,21 @@ export class FileDocs {
    */
   #dropMoved(disk: ReadonlySet<string>): void {
     let changed = false;
-    for (const [path, aside] of this.#moved) {
-      if (disk.has(aside)) continue;
-      this.#moved.delete(path);
+    for (const [kept, m] of this.#moved) {
+      if (disk.has(kept)) continue;
+      this.#moved.delete(kept);
       changed = true;
-      if (this.#notices.delete(path))
-        this.#o.disk.ackDisplaced(path).catch((err: unknown) => {
-          // Go sends the notice again at the next connection, and it is acknowledged then.
-          console.warn("files: the displaced notice was not acknowledged:", path, err);
-        });
+      for (const seq of m.seqs) this.#ack(m.path, seq);
     }
     if (changed) this.#o.onChange?.();
+  }
+
+  /** Acknowledges Go's Displaced notice `seq` for `path`, once its banner ended (§14.8). */
+  #ack(path: string, seq: number): void {
+    this.#o.disk.ackDisplaced(path, seq).catch((err: unknown) => {
+      // Go sends the notice again at the next connection, and it is acknowledged then.
+      console.warn("files: the displaced notice was not acknowledged:", path, err);
+    });
   }
 
   async #reconcile(): Promise<void> {
@@ -1896,6 +1965,20 @@ export class FileDocs {
     const { want, unnamed, blobs } = await this.#place(placed, disk, all);
     this.#unnamed = unnamed;
     this.#blobs = blobs;
+    // Go's notice of a blob path that came before the tree placed it (a reload: Go sends its pending notices as the
+    // stream opens) waited with the followers: the path's state is read now, its banner raised (BN-8, §14.8).
+    for (const p of blobs)
+      if (this.#followers.takePending(p.path))
+        void this.#enqueue(() => this.#readBlobState(p.path));
+    // A blob node that left the tree ends its held or unsafe banner. Its state is read once more, after the tree
+    // below reached Go, so that Go reads « none » and ends its notice (BN-8, §14.8).
+    const blobPaths = new Set(blobs.map((p) => p.path));
+    for (const path of new Set([...this.#held.keys(), ...this.#unsafe]))
+      if (!blobPaths.has(path)) {
+        this.#dropHeld(path);
+        this.#unsafe.delete(path);
+        void this.#enqueue(() => this.#readBlobState(path));
+      }
     const invalid = new Set<string>();
     /** The documents still followed until bound (K10): loading, or ready but not a file document. */
     const awaited = new Set<string>();
@@ -2124,7 +2207,8 @@ export class FileDocs {
       if (theirs) homonyms.set(path, text === undefined ? { theirs } : { theirs, text });
     }
     this.#homonyms = homonyms;
-    for (const path of this.#asides.keys()) if (!homonyms.has(path)) this.#asides.delete(path);
+    for (const path of this.#asides.keys())
+      if (!homonyms.has(path) && !this.#held.has(path)) this.#asides.delete(path);
     // The blob nodes at the paths this placement leaves them: what the tree carries for them (BN-6).
     const blobs = final.filter((p) => p.node.type === "blob" && !p.refused);
     return { want: out, unnamed, blobs };
@@ -2218,7 +2302,10 @@ export class FileDocs {
         if (notice?.kind === "merged") void this.#reconcileSoon();
       },
       onDirty: () => o.onChange?.(), // per file, in the followers (K2: unsavedOf)
-      onFailed: (err) => o.onFailed?.(path, err),
+      onFailed: (err) => {
+        this.#writeFailed(path, err);
+        o.onFailed?.(path, err);
+      },
       onBig: (text) => o.onBig?.(path, text),
       external: (sync) => this.#external(path, sync),
     });
@@ -2322,7 +2409,27 @@ export class FileDocs {
    * only the blob nodes that fit are sent ({@link #blobsOver} lists the others).
    */
   #blobEntries(): TreeEntry[] {
-    return this.#blobSplit().sent;
+    return this.#blobSplit(true).sent;
+  }
+
+  /**
+   * BN-7: the device claims of G's history ({@link claimsOf}), read on from the heads last seen instead of from the
+   * start at each tree: one actor's changes form a line, so the newest claim of each actor is the same.
+   */
+  #claims: {
+    index: DocHandle<IndexDoc> | undefined;
+    heads: A.Heads;
+    byActor: Record<string, DeviceClaim>;
+  } = { index: undefined, heads: [], byActor: {} };
+
+  /** The device claims of `g`, the document of the index (see {@link #claims}). */
+  #claimsOf(g: IndexDoc): Readonly<Record<string, DeviceClaim>> {
+    if (this.#claims.index !== this.#index)
+      this.#claims = { index: this.#index, heads: [], byActor: {} };
+    const c = this.#claims;
+    Object.assign(c.byActor, claimsOf(stepsOf(g, c.heads)));
+    c.heads = A.getHeads(g);
+    return c.byActor;
   }
 
   /** The paths of the blob nodes the tree leaves out at its bound, reported as ED-13's bound reports a text node past it (« nodes »). */
@@ -2330,8 +2437,14 @@ export class FileDocs {
     return this.#blobSplit().over;
   }
 
-  /** The placed blob nodes that fit in the tree after its text entries (main.typ included), and the paths of the others. */
-  #blobSplit(): { sent: TreeEntry[]; over: string[] } {
+  /**
+   * The placed blob nodes that fit in the tree after its text entries (main.typ included), and the paths of the
+   * others. With `authors`, each entry names the device that wrote its winning `content` (BN-7), when G's history
+   * knows it: Go asks it first.
+   */
+  #blobSplit(authors = false): { sent: TreeEntry[]; over: string[] } {
+    const g = authors ? this.#index?.doc() : undefined;
+    const claims = g ? this.#claimsOf(g) : {};
     const fit: Placed[] = [];
     for (const p of this.#blobs) if (p.node.blob && !blobSizeFault(p.node.blob)) fit.push(p);
     fit.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -2340,12 +2453,14 @@ export class FileDocs {
     const sent: TreeEntry[] = [];
     for (const p of fit.slice(0, room)) {
       const blob = p.node.blob as NonNullable<typeof p.node.blob>;
+      const author = g && contentAuthorOf(g, p.node.id, claims);
       sent.push({
         path: p.path,
         type: NodeType.blob,
         hash: fromHex(blob.hash),
         size: blob.size,
         main: false,
+        ...(author && validPeer(author) ? { author } : {}),
       });
     }
     return { sent, over: fit.slice(room).map((p) => p.path) };
@@ -2354,9 +2469,37 @@ export class FileDocs {
   /**
    * Go reported an outside edit of `path` (ED-8): merged from its sync point whether the file is
    * open or not. A reader's is never merged nor overwritten: the file is marked as diverged (ED-17).
+   * At a blob node's path, Go tells that the arrival found her file there or could not write it (BN-8,
+   * §14.8): its state is asked, and the banner follows it.
    */
   notify(path: string): void {
-    this.#followers.notify(path);
+    if (this.#blobs.some((p) => p.path === path))
+      void this.#enqueue(() => this.#readBlobState(path));
+    else this.#followers.notify(path);
+  }
+
+  /**
+   * ED-14 for one blob node (BN-5, BN-10), §14.8: what Go's BlobState says of the blob path `path`, the banner
+   * says: her held file (the two choices, on the bytes Go showed), or a folder that cannot take the write; any
+   * other state ends them.
+   */
+  async #readBlobState(path: string): Promise<void> {
+    if (this.#stopped) return;
+    const { state, sum } = await this.#o.disk.blobState(path);
+    this.#unsafe.delete(path);
+    if (state === "held") this.#held.set(path, sum);
+    else this.#dropHeld(path);
+    if (state === "unsafe") this.#unsafe.add(path);
+    this.#o.onChange?.();
+  }
+
+  /** §14.8: a write the folder could not make safely raises the file's banner; the next write ends it. */
+  #writeFailed(path: string, err: unknown): void {
+    const unsafe = err !== undefined && isUnsafeFolder(err);
+    if (unsafe === this.#unsafe.has(path)) return;
+    if (unsafe) this.#unsafe.add(path);
+    else this.#unsafe.delete(path);
+    this.#o.onChange?.();
   }
 
   /**
@@ -2418,10 +2561,93 @@ export class FileDocs {
     this.#o.onChange?.();
   }
 
-  /** ED-14 « Garder le mien »: the banner goes, nothing moves. */
-  keepMine(path: string): void {
+  /**
+   * ED-14 « Garder le mien »: the banner goes, nothing moves. For her held file at a blob path (BN-5), her
+   * bytes replace the node's `content` ({@link #keepMineBlob}).
+   */
+  keepMine(path: string): Promise<void> {
+    if (this.#held.has(path)) return this.#enqueue(() => this.#keepMineBlob(path));
     this.#homonyms.delete(path);
     this.#o.onChange?.();
+    return Promise.resolve();
+  }
+
+  /**
+   * « Garder le mien » on her held file at the blob path `path` (BN-3's replacement, BN-5): Go stores it and claims
+   * it as the replacement of the node's `content` (a claim Go takes only for a held path, kept with the claim so a
+   * restart resumes it); then the write-ahead mark, one change of G writing `content` alone on the same node, the
+   * Referenced that follows it, and the settlement. A refusal changes nothing: the banner stays.
+   */
+  async #keepMineBlob(path: string): Promise<void> {
+    const index = this.#index;
+    const node = this.#blobs.find((p) => p.path === path)?.node;
+    if (!index || !node || this.#stopped) return;
+    const r = await this.#o.disk.putBlob(path, node.id);
+    if (!r.ok) {
+      console.warn("files: her file was not taken for the node:", path, r.reason);
+      return;
+    }
+    const content = blobContentString({ hash: toHex(r.hash), size: r.size });
+    const identity = blobClaimIdentity(node.id, content);
+    await this.#o.disk.markNodeWritten(path, identity);
+    await this.#replaceContent(path, node.id, content, identity);
+    this.#dropHeld(path);
+    this.#o.onChange?.();
+  }
+
+  /** BN-3's replacement, from the mark on: `content` alone in G, then Referenced (by the reconciliation), then the settlement. */
+  async #replaceContent(
+    path: string,
+    nodeId: string,
+    content: string,
+    identity: string,
+  ): Promise<void> {
+    const index = this.#index;
+    if (!index) return;
+    const doc = index.doc();
+    if (doc) this.#actors.add(A.getActorId(doc));
+    writeContent(index, nodeId, content, { peer: this.#o.me, name: this.#o.name?.() ?? "" });
+    await this.#reconcile();
+    await this.#settle(path, identity, "attested");
+  }
+
+  /**
+   * « Prendre la leur » on her held file at the blob path `path` (BN-5, G6): Go moves it aside, unshared, if its
+   * bytes are still the ones it showed (their SHA-256), then the path is the node's and Go writes its copy. A file
+   * that changed meanwhile keeps the banner, which says so and now shows its new bytes.
+   */
+  async #takeTheirsBlob(path: string): Promise<void> {
+    const held = this.#held.get(path);
+    if (!held) return;
+    const done = await this.#o.disk
+      .setAside(path, ASIDE_TAG, held)
+      .catch(() => ({ outcome: "failed" as const, name: "" }));
+    if (done.outcome === "moved") {
+      this.#dropHeld(path);
+      this.#markMoved(done.name, path);
+    } else {
+      // Go did not move it: the banner stays and says why; a file that changed shows its new bytes.
+      this.#asides.set(path, { outcome: done.outcome, name: done.name });
+      if (done.outcome === "changed") await this.#readBlobState(path);
+    }
+    this.#o.onChange?.();
+  }
+
+  /** Her held file no longer holds `path` (BN-5): its banner ends, and Go's answer to a set-aside with it. */
+  #dropHeld(path: string): void {
+    this.#held.delete(path);
+    this.#asides.delete(path);
+  }
+
+  /** The aside answer shown on the banner of `path`, if « Prendre la leur » left her file there. */
+  #asideOf(path: string): { aside?: AsideAnswer } {
+    const aside = this.#asides.get(path);
+    return aside ? { aside } : {};
+  }
+
+  /** K7: Go moved her file off `path` to `kept`; the « moved » banner says where it is now. */
+  #markMoved(kept: string, path: string): void {
+    this.#moved.set(kept, { path, seqs: [] });
   }
 
   /**
@@ -2431,6 +2657,7 @@ export class FileDocs {
    * B4): a file Go did not move stays, and so does the banner.
    */
   takeTheirs(path: string): Promise<void> {
+    if (this.#held.has(path)) return this.#enqueue(() => this.#takeTheirsBlob(path));
     return this.#enqueue(async () => {
       const told = this.#homonyms.get(path);
       if (told === undefined) return;
@@ -2476,7 +2703,7 @@ export class FileDocs {
         }
         // Her view of it closes with the move: no keystroke into it can start a publication.
         if (o && this.#opened === o) this.#close();
-        this.#moved.set(path, done.name); // the banner says where her file is now
+        this.#markMoved(done.name, path);
       }
       this.#asides.delete(path);
       this.#homonyms.delete(path);

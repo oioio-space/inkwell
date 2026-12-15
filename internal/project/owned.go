@@ -41,6 +41,10 @@ type ownedRec struct {
 	// in flight: pending until [Project.SettleClaim] clears it (FD-4). It is a field of its own,
 	// never the sync point, which every projection rewrites; empty once the claim settled.
 	ClaimedDoc string `json:"claimedDoc,omitempty"`
+	// Replace marks a pending blob claim that replaces the `content` of the node its identity names
+	// ([Project.ClaimBlobReplace], « Garder le mien »), so that a restart resumes the replacement (FD-4, BN-3).
+	// Only meaningful with a blob claim's ClaimedDoc.
+	Replace bool `json:"replace,omitempty"`
 	// NodeWritten is the write-ahead mark: the webview is about to write, or wrote, the node of the
 	// claimed document into G ([Project.MarkNodeWritten]). Only meaningful with ClaimedDoc.
 	NodeWritten bool `json:"nodeWritten,omitempty"`
@@ -118,8 +122,7 @@ func decodeOwnedRec(data []byte) (ownedRec, error) {
 		return ownedRec{}, fmt.Errorf("%w: path", errOwnedRecord)
 	case r.Hash != "" && !validHash(r.Hash):
 		return ownedRec{}, fmt.Errorf("%w: hash", errOwnedRecord)
-	case len(r.ClaimedDoc) > MaxClaimedDoc || !utf8.ValidString(r.ClaimedDoc) || (r.NodeWritten && r.ClaimedDoc == "") ||
-		(strings.Contains(r.ClaimedDoc, blobIDSep) && !validBlobIdentity(r.ClaimedDoc)):
+	case badClaim(r):
 		return ownedRec{}, fmt.Errorf("%w: claim", errOwnedRecord)
 	case r.Retired && (r.Hash == "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0 || r.Unowned):
 		return ownedRec{}, fmt.Errorf("%w: retired", errOwnedRecord)
@@ -132,6 +135,14 @@ func decodeOwnedRec(data []byte) (ownedRec, error) {
 		r.Point = nil // the record stays, without a point that cannot be trusted
 	}
 	return r, nil
+}
+
+// badClaim reports whether the claim of r is one Go never writes: an oversized or non-UTF-8 identity, a mark
+// without a claim, an identity holding `|` that is not a blob claim's, a replacement that is not a blob claim.
+func badClaim(r ownedRec) bool {
+	return len(r.ClaimedDoc) > MaxClaimedDoc || !utf8.ValidString(r.ClaimedDoc) || (r.NodeWritten && r.ClaimedDoc == "") ||
+		(strings.Contains(r.ClaimedDoc, blobIDSep) && !validBlobIdentity(r.ClaimedDoc)) ||
+		(r.Replace && !validBlobIdentity(r.ClaimedDoc))
 }
 
 // encodeOwnedRec is the bytes of a record.
@@ -152,10 +163,12 @@ func validHash(h string) bool {
 	return err == nil && h == strings.ToLower(h)
 }
 
-// claimRec is a claim in flight (FD-4): the document it published and whether the node is marked.
+// claimRec is a claim in flight (FD-4): the document it published, whether the node is marked, and whether it
+// replaces the `content` of an existing blob node (BN-3, « Garder le mien »).
 type claimRec struct {
 	doc     string
 	written bool
+	replace bool
 }
 
 // MaxSyncPoint is the largest sync point, in bytes.
@@ -221,7 +234,7 @@ func (p *Project) loadOwned() error {
 		}
 		p.m.Files[r.Path] = r.Hash
 		if r.ClaimedDoc != "" {
-			p.claims[r.Path] = claimRec{doc: r.ClaimedDoc, written: r.NodeWritten}
+			p.claims[r.Path] = claimRec{doc: r.ClaimedDoc, written: r.NodeWritten, replace: r.Replace}
 		}
 		if r.Ref != "" {
 			p.m.Tree[r.Path] = r.Ref
@@ -243,6 +256,7 @@ func (p *Project) saveOwned(rel string) error {
 	rec := ownedRec{Path: rel, Hash: p.m.Files[rel], Ref: p.m.Tree[rel], Claimed: p.claimed[rel], Point: p.points[rel]}
 	if c, ok := p.claims[rel]; ok {
 		rec.ClaimedDoc, rec.NodeWritten = c.doc, c.written
+		rec.Replace = c.replace
 	}
 	rec.Swap = p.swapOf(rel)
 	return p.saveRec(rec)

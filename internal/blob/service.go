@@ -129,6 +129,7 @@ type result struct {
 
 // call is a download in progress, which other callers wait for.
 type call struct {
+	ref  Ref // the version asked for: its answer is another version's only through the store
 	done chan struct{}
 	err  error
 }
@@ -430,11 +431,12 @@ func (p *pending) next(ctx context.Context) (Message, error) {
 	}
 }
 
-// pick returns the peers to ask for h, best first: those that are up, allowed,
-// not banned and not in skip, with the fewest faults, then the fewest
-// unanswered requests, then the fewest failures on this request (tried), then
-// by name.
-func (v *Service) pick(skip map[transport.PeerID]bool, tried map[transport.PeerID]int) []transport.PeerID {
+// pick returns the peers to ask for a blob, best first: those that are up,
+// allowed, not banned and not in skip; first the authors of the blob's nodes
+// that have not failed on this request (BN-7), then by the fewest faults, the
+// fewest unanswered requests, the fewest failures on this request (tried),
+// then by name.
+func (v *Service) pick(authors []transport.PeerID, skip map[transport.PeerID]bool, tried map[transport.PeerID]int) []transport.PeerID {
 	v.mu.Lock()
 	peers := slices.Collect(maps.Keys(v.up))
 	faults := maps.Clone(v.faults)
@@ -446,9 +448,15 @@ func (v *Service) pick(skip map[transport.PeerID]bool, tried map[transport.PeerI
 		until, isBanned := banned[p]
 		return skip[p] || (isBanned && now.Before(until)) || !v.opt.Allowed(p)
 	})
+	later := func(p transport.PeerID) int { // 0 for an author this request has not tried: asked first
+		if tried[p] == 0 && slices.Contains(authors, p) {
+			return 0
+		}
+		return 1
+	}
 	slices.SortFunc(peers, func(a, b transport.PeerID) int {
-		return cmp.Or(cmp.Compare(faults[a], faults[b]), cmp.Compare(strikes[a], strikes[b]),
-			cmp.Compare(tried[a], tried[b]), cmp.Compare(a, b))
+		return cmp.Or(cmp.Compare(later(a), later(b)), cmp.Compare(faults[a], faults[b]),
+			cmp.Compare(strikes[a], strikes[b]), cmp.Compare(tried[a], tried[b]), cmp.Compare(a, b))
 	})
 	return peers
 }
@@ -460,18 +468,28 @@ func (v *Service) pick(skip map[transport.PeerID]bool, tried map[transport.PeerI
 //
 // It returns [ErrTooLarge], [*QuotaError] (see [Store.Confirm]) or
 // [ErrNoSpace] before asking anyone, [ErrNoPeer] when nobody can be asked,
-// [ErrSizeMismatch] when the size of ref is not the file's, and ctx's error.
+// [ErrSizeMismatch] when the size of ref is not the file's (the stored blob's
+// length when it is stored, BN-9: then nobody is asked), and ctx's error.
+// authors are the devices that wrote the `content` of the nodes naming ref
+// (BN-7): asked first, when they may be.
 // A failed Fetch keeps what it verified. At most [MaxTransfers] blobs download
-// at once; the others wait. Concurrent calls for one blob share one download.
-func (v *Service) Fetch(ctx context.Context, ref Ref) error {
+// at once; the others wait. Concurrent calls for one blob share one download,
+// and its answer when they ask for the same size; a call for another size
+// waits for it, then judges that size against the store on its own (BN-9).
+func (v *Service) Fetch(ctx context.Context, ref Ref, authors ...transport.PeerID) error {
 	for {
-		if v.store.Has(ref.Hash) {
+		switch size, err := v.store.Size(ref.Hash); {
+		case err == nil && size != ref.Size:
+			return fmt.Errorf("%w: the stored file has %d bytes, the index said %d", ErrSizeMismatch, size, ref.Size)
+		case err == nil:
 			return nil
+		case !errors.Is(err, ErrNotFound):
+			return err
 		}
 		v.mu.Lock()
 		c, running := v.calls[ref.Hash]
 		if !running {
-			c = &call{done: make(chan struct{})}
+			c = &call{ref: ref, done: make(chan struct{})}
 			v.calls[ref.Hash] = c
 		}
 		v.mu.Unlock()
@@ -481,12 +499,15 @@ func (v *Service) Fetch(ctx context.Context, ref Ref) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-			if c.err == nil || ctx.Err() != nil || !isContextErr(c.err) {
+			if c.ref == ref && (ctx.Err() != nil || !isContextErr(c.err)) {
 				return c.err
 			}
-			continue // the leader was canceled, not us: take over
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			continue // the leader was canceled, not us, or asked for another size: judge ref again
 		}
-		c.err = v.fetch(ctx, ref)
+		c.err = v.fetch(ctx, ref, authors)
 		v.mu.Lock()
 		delete(v.calls, ref.Hash)
 		v.mu.Unlock()
@@ -499,8 +520,8 @@ func isContextErr(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// fetch downloads ref.
-func (v *Service) fetch(ctx context.Context, ref Ref) (err error) {
+// fetch downloads ref, asking authors first.
+func (v *Service) fetch(ctx context.Context, ref Ref, authors []transport.PeerID) (err error) {
 	if (ref.Size == 0) != (ref.Hash == emptyHash) {
 		return fmt.Errorf("%w: %d bytes announced for %v", ErrSizeMismatch, ref.Size, ref.Hash)
 	}
@@ -526,7 +547,7 @@ func (v *Service) fetch(ctx context.Context, ref Ref) (err error) {
 			}
 		}
 	}()
-	st := &fetchState{missing: map[transport.PeerID]bool{}}
+	st := &fetchState{missing: map[transport.PeerID]bool{}, authors: authors}
 	for !d.complete() {
 		offset, length, _ := d.next()
 		if err := v.pull(ctx, d, st, offset, length); err != nil {
@@ -544,6 +565,7 @@ func (v *Service) fetch(ctx context.Context, ref Ref) (err error) {
 // fetchState is what a download learns about the peers.
 type fetchState struct {
 	missing map[transport.PeerID]bool // peers that said they do not have the blob
+	authors []transport.PeerID        // the writers of the blob's nodes, asked first (BN-7)
 }
 
 // errBadSlice marks a slice that does not verify, which is the peer's fault.
@@ -571,7 +593,7 @@ func (v *Service) pull(ctx context.Context, d *download, st *fetchState, offset 
 	tried := map[transport.PeerID]int{}
 	busy := 0
 	for attempt := 0; attempt < maxAttempts; attempt++ {
-		peers := v.pick(st.missing, tried)
+		peers := v.pick(st.authors, st.missing, tried)
 		if len(peers) == 0 {
 			return ErrNoPeer
 		}

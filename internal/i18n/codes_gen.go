@@ -23,6 +23,7 @@ const (
 	CodeAskUnreachable    Code = "ask-unreachable"
 	CodeAskFailed         Code = "ask-failed"
 	CodeHostUpdate        Code = "host-update"
+	CodeUnsafeFolder      Code = "unsafe-folder"
 	CodeJoinInvalid       Code = "join-invalid"
 	CodeRequestGone       Code = "request-gone"
 )
@@ -47,6 +48,7 @@ var Codes = []Code{
 	CodeAskUnreachable,
 	CodeAskFailed,
 	CodeHostUpdate,
+	CodeUnsafeFolder,
 	CodeJoinInvalid,
 	CodeRequestGone,
 }

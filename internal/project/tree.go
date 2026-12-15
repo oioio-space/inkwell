@@ -67,6 +67,9 @@ type TreeEntry struct {
 	Type NodeType
 	// Main marks the project's main document.
 	Main bool
+	// Author is the device (its transport.PeerID) that wrote a blob's `content`, as the webview read it from G's
+	// history (BN-7): asked first for the bytes. Empty when unknown, and for a text or a folder.
+	Author string
 }
 
 // ref is what identifies the content behind a file path, so that a renamed
@@ -79,6 +82,16 @@ func (e TreeEntry) ref() string {
 		return "blob:" + hex.EncodeToString(e.Hash[:])
 	}
 	return ""
+}
+
+// blobRef is the hash a tree ref names, if it is a blob's: the inverse of [TreeEntry.ref] on a blob.
+func blobRef(ref string) (hash [32]byte, ok bool) {
+	h, isBlob := strings.CutPrefix(ref, "blob:")
+	if !isBlob || len(h) != hex.EncodedLen(len(hash)) {
+		return hash, false
+	}
+	_, err := hex.Decode(hash[:], []byte(h))
+	return hash, err == nil
 }
 
 // Rejection says why an entry of a tree was not applied.
@@ -574,7 +587,10 @@ const (
 // [CollisionKey]) and that is a valid listed path, if rel still decodes to the text
 // whose SHA-256 is sum (ED1 rule ED-14, « Prendre la leur » on a file of hers
 // that no document holds). Go owns neither path, before or after: the file
-// stays the user's, unshared, under its new name. It returns what it did and
+// stays the user's, unshared, under its new name. On a path the tree lists as a
+// blob, the file is her held file ([BlobHeld]), never decoded, sum is the SHA-256
+// of its bytes [Project.BlobState] showed, and the path then passes to the node
+// (G6, BN-5). It returns what it did and
 // the name it used (the first candidate when none is free), the only facts the
 // webview acts on; nothing changed unless the outcome is [AsideMoved]. It
 // fails for an invalid or unlisted path or tag, an absent file, or a failure
@@ -591,6 +607,9 @@ func (p *Project) SetAside(rel, tag string, sum [32]byte) (AsideOutcome, string,
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if _, isBlob := blobRef(p.m.Tree[rel]); isBlob {
+		return p.setAsideBlobLocked(rel, tag, first, sum) // never decoded: a blob is not text (G6)
+	}
 	_, ownsRel := p.m.Files[rel]
 	if ownsRel {
 		return AsideNotHers, first, nil // Inkwell's file: the tree moves it, under the hash check

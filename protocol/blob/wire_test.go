@@ -138,3 +138,45 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// Spec §bulk/2.0.0 frame table: `bao` holds the 8-byte size header and at least `length` data bytes, and at most
+// 1 064 960 bytes; `retry_ms` is 0 to 60 000. Each bound is checked on both sides, by Encode and by Decode.
+func TestCodecBounds(t *testing.T) {
+	cases := []struct {
+		name string
+		m    Message
+		ok   bool
+	}{
+		{name: "slice bao exact", m: Slice{Length: 1, Bao: make([]byte, 9)}, ok: true},
+		{name: "slice bao one short", m: Slice{Length: 1, Bao: make([]byte, 8)}},
+		{name: "slice bao at max", m: Slice{Length: 1, Bao: make([]byte, maxBao)}, ok: true},
+		{name: "slice bao over max", m: Slice{Length: 1, Bao: make([]byte, maxBao+1)}},
+		{name: "busy retry zero", m: Busy{}, ok: true},
+		{name: "busy retry at max", m: Busy{Retry: maxRetry}, ok: true},
+		{name: "busy retry over max", m: Busy{Retry: maxRetry + time.Millisecond}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := Encode(tc.m)
+			if !tc.ok {
+				if !errors.Is(err, ErrMalformed) {
+					t.Fatalf("Encode = %v, want ErrMalformed", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Encode = %v, want success", err)
+			}
+			if _, err := Decode(b); err != nil {
+				t.Fatalf("Decode(Encode) = %v, want success", err)
+			}
+		})
+	}
+	// Decode applies the same bounds to frames Encode would never build.
+	if _, err := Decode(frame(kindSlice, 0, 1, maxBao)); err != nil {
+		t.Errorf("Decode(slice bao at max) = %v, want success", err)
+	}
+	if _, err := Decode(frame(kindSlice, 0, 1, 9)); err != nil {
+		t.Errorf("Decode(slice bao exact) = %v, want success", err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/oioio-space/inkwell/internal/project"
+	"github.com/oioio-space/inkwell/protocol"
 )
 
 // TooLargeError is returned by [Tree.PutBlob] for a file over the size
@@ -29,8 +30,9 @@ var ErrProjectQuota = errors.New("project over its size limit")
 // with it (referenced list, blob info).
 const (
 	// treeVersion is the first byte of those payloads.
-	treeVersion  = 1
-	flagTreeMain = 1 << 0 // entry: the project's main document
+	treeVersion    = 1
+	flagTreeMain   = 1 << 0 // entry: the project's main document
+	flagTreeAuthor = 1 << 1 // entry: a blob's writer follows its reference (BN-7)
 	// treeHead is the fixed part of an entry: type, flags, size, path length.
 	treeHead = 1 + 1 + 8 + 2
 	// maxURL bounds the document URL of a text entry.
@@ -62,13 +64,17 @@ func checkTreeEntry(e project.TreeEntry) error {
 		return fmt.Errorf("%w: tree entry URL of %d bytes", ErrMalformed, len(e.URL))
 	case e.Type != project.NodeBlob && e.Hash != [hashLen]byte{}:
 		return fmt.Errorf("%w: tree entry with a hash but no blob", ErrMalformed)
+	case e.Author != "" && (e.Type != project.NodeBlob || !protocol.ValidPeerID(protocol.PeerID(e.Author))):
+		return fmt.Errorf("%w: tree entry writer of %d bytes", ErrMalformed, len(e.Author))
 	}
 	return nil
 }
 
 // DecodeTree parses the data built by [EncodeTree]. It returns an error
 // wrapping [ErrMalformed] on an unknown version, a list over [project.MaxNodes],
-// or any inconsistency. It checks the shape of the entries, not their names:
+// or any inconsistency, a writer included (flags bit 1: after a blob's
+// reference, a length-prefixed peer id that [protocol.ValidPeerID] accepts;
+// BN-7). It checks the shape of the entries, not their names:
 // a path that is not portable comes through, for [project.Project.ApplyTree] to
 // refuse and report.
 func DecodeTree(b []byte) ([]project.TreeEntry, error) {
@@ -93,8 +99,8 @@ func DecodeTree(b []byte) ([]project.TreeEntry, error) {
 		n := int(binary.BigEndian.Uint16(b[10:]))
 		flags := b[1]
 		b = b[treeHead:]
-		if e.Type > project.NodeBlob || flags&^flagTreeMain != 0 || size > math.MaxInt64 ||
-			n == 0 || n > project.MaxPathLen || len(b) < n+1 || !utf8.Valid(b[:n]) {
+		if e.Type > project.NodeBlob || flags&^(flagTreeMain|flagTreeAuthor) != 0 || size > math.MaxInt64 ||
+			(flags&flagTreeAuthor != 0 && e.Type != project.NodeBlob) || n == 0 || n > project.MaxPathLen || len(b) < n+1 || !utf8.Valid(b[:n]) {
 			return nil, fmt.Errorf("%w: bad tree entry", ErrMalformed)
 		}
 		e.Size, e.Path = int64(size), string(b[:n]) // #nosec G115 -- checked.
@@ -114,12 +120,32 @@ func DecodeTree(b []byte) ([]project.TreeEntry, error) {
 		default:
 			return nil, fmt.Errorf("%w: tree reference of %d bytes for a %v", ErrMalformed, rlen, e.Type)
 		}
+		if flags&flagTreeAuthor != 0 {
+			var err error
+			if e.Author, b, err = decodeAuthor(b); err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, e)
 	}
 	if len(b) != 0 {
 		return nil, fmt.Errorf("%w: %d trailing bytes", ErrMalformed, len(b))
 	}
 	return out, nil
+}
+
+// decodeAuthor reads a writer from the front of b: a length (u8), then a peer id that
+// [protocol.ValidPeerID] accepts.
+func decodeAuthor(b []byte) (author string, rest []byte, err error) {
+	if len(b) < 1 || len(b) < 1+int(b[0]) {
+		return "", nil, fmt.Errorf("%w: tree entry writer", ErrMalformed)
+	}
+	end := 1 + int(b[0]) // an int: 1+b[0] in bytes wraps at 255
+	id := protocol.PeerID(b[1:end])
+	if !protocol.ValidPeerID(id) {
+		return "", nil, fmt.Errorf("%w: tree entry writer of %d bytes", ErrMalformed, len(id))
+	}
+	return string(id), b[end:], nil
 }
 
 // EncodeTreeResult serializes the payload of an OpTree response:

@@ -1,0 +1,180 @@
+# FM1b-2b Go mutants (gates/FM1b-2b.toml, criterion « go-mutants »): each breaks one guard that a rule of
+# docs/plans/2026-12-14-fm1b-blobs-on-join.md §8.3 (BN-3, BN-5, BN-7 to BN-10, ED-14, §14 point 8) names. The gate
+# applies it through `go test -overlay` (anchor found exactly once in its file, replacement different) and requires
+# its named test to fail in its own `go test -json` events. The ids and their killing tests are the gate's; each file
+# is in the package of its killing test.
+
+[[mutant]]
+id = "B1"
+rule = "BN-7 (AnyFirst): pick ignores Ref.Authors"
+file = "internal/blob/service.go"
+anchor = "if tried[p] == 0 && slices.Contains(authors, p) {"
+replacement = "if false {"
+
+[[mutant]]
+id = "B2"
+rule = "BN-7: an ineligible writer (down, not allowed, banned, missing, skipped) is still asked first"
+file = "internal/blob/service.go"
+anchor = "return skip[p] || (isBanned && now.Before(until)) || !v.opt.Allowed(p)"
+replacement = "return !slices.Contains(authors, p) && (skip[p] || (isBanned && now.Before(until)) || !v.opt.Allowed(p))"
+
+[[mutant]]
+id = "B3"
+rule = "BN-9 (StoredSizeUnchecked): Fetch returns on a stored blob without comparing its length"
+file = "internal/blob/service.go"
+anchor = "case err == nil && size != ref.Size:"
+replacement = "case false:"
+
+[[mutant]]
+id = "A1"
+rule = "BN-7: Ref.Authors not filled from the tree"
+file = "internal/app/files.go"
+anchor = "authors[v] = append(authors[v], a)"
+replacement = "_ = a"
+
+[[mutant]]
+id = "A2"
+rule = "BN-8 (HeldLatches): a held path counted written"
+file = "internal/app/files.go"
+anchor = "mark(f.held, at.held)"
+replacement = "mark(f.written, at.held)"
+
+[[mutant]]
+id = "A3"
+rule = "BN-8: a held path retried at each wake-up"
+file = "internal/app/files.go"
+anchor = "return f.held[rel] == v || f.unsafe[rel] == v"
+replacement = "return f.unsafe[rel] == v"
+
+[[mutant]]
+id = "A4"
+rule = "BN-5: Files.SetAside does not release the path"
+file = "internal/app/files.go"
+anchor = "\t\tdelete(f.held, rel)\n\t\tf.mu.Unlock()\n\t\tf.poke()"
+replacement = "\t\t_ = rel\n\t\tf.mu.Unlock()\n\t\tf.poke()"
+
+[[mutant]]
+id = "A5"
+rule = "BN-9: a size fault goes to retryBroken"
+file = "internal/app/files.go"
+anchor = "f.sizeFaults[ref] = struct{}{}"
+replacement = "f.failed[ref] = failure{until: f.now().Add(retryBroken)}"
+
+[[mutant]]
+id = "A6"
+rule = "ED-14: a held path is not pushed"
+file = "internal/app/files.go"
+anchor = "announce := slices.Concat(mark(f.held, at.held), mark(f.unsafe, at.unsafe))"
+replacement = "announce := slices.Concat(func() []string { mark(f.held, at.held); return nil }(), mark(f.unsafe, at.unsafe))"
+
+[[mutant]]
+id = "A7"
+rule = "BN-9, §8.1: the writer's forged slice not counted against it (the service's security events lost)"
+file = "internal/app/files.go"
+anchor = "Log:        log,"
+replacement = "Log:        slog.New(slog.DiscardHandler),"
+
+[[mutant]]
+id = "A8"
+rule = "§14.8 (round 1, major 1): ErrNoSafeReplace goes to retryBroken"
+file = "internal/app/files.go"
+anchor = "at.unsafe = append(at.unsafe, rel)"
+replacement = "errs = append(errs, err)"
+
+[[mutant]]
+id = "A9"
+rule = "round 2, major: Files.BlobState not overriding: never « unsafe »"
+file = "internal/app/files.go"
+anchor = "st = project.BlobUnsafe"
+replacement = "_ = project.BlobUnsafe"
+
+[[mutant]]
+id = "P1"
+rule = "BN-5 (ReplaceHers): WriteBlob ignores the claimed mark"
+file = "internal/project/tree.go"
+anchor = "case exists && (current != recorded || p.claimed[rel]):"
+replacement = "case exists && current != recorded:"
+
+[[mutant]]
+id = "P2"
+rule = "BN-10 (OverwriteOutside): WriteBlob does not compare the record"
+file = "internal/project/tree.go"
+anchor = "case exists && (current != recorded || p.claimed[rel]):"
+replacement = "case exists && p.claimed[rel]:"
+
+[[mutant]]
+id = "P3"
+rule = "G6: SetAside decodes a blob as text"
+file = "internal/project/tree.go"
+anchor = "if _, isBlob := blobRef(p.m.Tree[rel]); isBlob {"
+replacement = "if _, isBlob := blobRef(p.m.Tree[rel]); isBlob && false {"
+
+[[mutant]]
+id = "P4"
+rule = "G6: the record kept: the path never passes to the node"
+file = "internal/project/blobstate.go"
+anchor = "p.m.Files[rel] = \"\""
+replacement = "_ = rel"
+
+[[mutant]]
+id = "P5"
+rule = "BN-5: SetAside does not compare `sum`"
+file = "internal/project/blobstate.go"
+anchor = "case shown != sum:"
+replacement = "case shown != sum && false:"
+
+[[mutant]]
+id = "P6"
+rule = "BN-5: a replacement claim of a path that is not held"
+file = "internal/project/claimblob.go"
+anchor = "} else if st != BlobHeld {"
+replacement = "} else if st != BlobHeld && false {"
+
+[[mutant]]
+id = "P7"
+rule = "BN-10: BlobState ignores the claimed mark"
+file = "internal/project/blobstate.go"
+anchor = "(current != p.m.Files[rel] || p.claimed[rel])"
+replacement = "(current != p.m.Files[rel])"
+
+[[mutant]]
+id = "P8"
+rule = "BN-3 (round 1, major 2): the replacement not saved with the pending claim"
+file = "internal/project/owned.go"
+anchor = "rec.Replace = c.replace"
+replacement = "_ = c.replace"
+
+[[mutant]]
+id = "R1"
+rule = "BN-7: DecodeTree drops the writer"
+file = "internal/bridge/tree.go"
+anchor = "if e.Author, b, err = decodeAuthor(b); err != nil {"
+replacement = "if _, b, err = decodeAuthor(b); err != nil {"
+
+[[mutant]]
+id = "R2"
+rule = "§14.8: ErrNoSafeReplace answered CodeInternal"
+file = "internal/bridge/storestream.go"
+anchor = "Payload: []byte(i18n.CodeUnsafeFolder)"
+replacement = "Payload: []byte(i18n.CodeInternal)"
+
+[[mutant]]
+id = "R3"
+rule = "note 7: the displaced notices keyed by path: the second replaces the first"
+file = "internal/bridge/storestream.go"
+anchor = "n := notice{seq: s.seq, rel: rel, kept: kept}"
+replacement = "n := notice{seq: s.seq, rel: rel, kept: kept}\n\tmaps.DeleteFunc(s.displaced, func(_ uint32, o notice) bool { return o.rel == rel })"
+
+[[mutant]]
+id = "R4"
+rule = "minor 4: the acknowledgement matched by path and kept name, not by number"
+file = "internal/bridge/storestream.go"
+anchor = "\t\tdelete(s.displaced, seq)"
+replacement = "\t\tmaps.DeleteFunc(s.displaced, func(_ uint32, o notice) bool { return o.rel == rel && o.kept == n.kept })"
+
+[[mutant]]
+id = "R5"
+rule = "round 2, major: the encoder never answers « unsafe »"
+file = "internal/bridge/storestream.go"
+anchor = "return append([]byte{byte(state)}, sum[:]...)"
+replacement = "return append([]byte{byte(min(state, project.BlobHeld))}, sum[:]...)"

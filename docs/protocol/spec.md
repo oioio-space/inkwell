@@ -874,12 +874,14 @@ d'un fichier à venir).
 
 #### 4.10.2 Nœud blob de G et arrivée des fichiers binaires (bloc FM1b, [ADR 0023])
 
-Un fichier binaire du projet (image, PDF, CSV gardé en octets : `storage: "blob"` au registre des extensions) n'a pas
-de document : G le nomme par un **nœud blob** qui porte son empreinte et sa taille, et ses octets voyagent par
-`/inkwell/bulk/2.0.0` (§8.1). Plan : [2026-12-14-fm1b-blobs-on-join.md](../plans/2026-12-14-fm1b-blobs-on-join.md)
-(décisions §2). Ce paragraphe amende ADR 0023 sur un point : ses clés séparées `hash?` et `size?` deviennent la seule
-clé `content` (BN-1). **FM1b-1** implémente BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à
-BN-10 (arrivée). Le reste (fil, magasin, vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
+Un fichier binaire du projet (image, PDF : `storage: "blob"` au registre des extensions ; un CSV est du texte,
+`storage: "text"`) n'a pas de document : G le nomme par un **nœud blob** qui porte son empreinte et sa taille, et ses
+octets voyagent par `/inkwell/bulk/2.0.0` (§8.1). Plan :
+[2026-12-14-fm1b-blobs-on-join.md](../plans/2026-12-14-fm1b-blobs-on-join.md) (décisions §2). Ce paragraphe amende ADR
+0023 sur un point : ses clés séparées `hash?` et `size?` deviennent la seule clé `content` (BN-1). **FM1b-1** implémente
+BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à BN-10 (arrivée) ; l'affichage des états
+« faute de taille » et « confirmation » vient avec la progression des binaires (FM1c). Le reste (fil, magasin,
+vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
 
 - **BN-1 Forme.** Un nœud blob est `{type: "blob", name, parent, content}`, plus les clés facultatives d'ADR 0023
   (`trashed`, `by`, `at`), inchangées. `content` est un **scalaire chaîne** Automerge (comme `type`, `name` et
@@ -948,8 +950,9 @@ BN-10 (arrivée). Le reste (fil, magasin, vérification par tranche, reprise) ex
   écrivent tous deux `content` du même nœud : la valeur gagnante est la même partout (BN-1). Sur l'appareil dont le
   remplacement perd, le fichier au chemin porte ses propres octets, revendiqués par `PutBlob` : BN-10 ne l'écrase
   jamais, et c'est le bandeau d'ED-14 pour un nœud unique (§4.10.1) : « Garder le mien » republie ses octets (ils
-  sont dans son magasin), « Prendre la leur » met de côté son fichier revendiqué (contrôle par l'empreinte consignée,
-  sans décodage ; la propriété du chemin passe au nœud), puis la copie gagnante est écrite (BN-10).
+  sont dans son magasin), « Prendre la leur » met de côté son fichier revendiqué (contrôle par l'empreinte SHA-256 des
+  octets que Go a montrés tenus, `BlobState`, sans décodage ; la propriété du chemin passe au nœud), puis la copie
+  gagnante est écrite (BN-10).
 
   La valeur perdante reste dans les conflits et l'historique de G ; son blob, plus référencé, suit le ménage de
   30 jours (ADR 0023). Modèle : `BlobArrival`, actions `KeepMine`, `TakeTheirs`, propriété `NeverOverOutsideEdit`.
@@ -965,9 +968,10 @@ BN-10 (arrivée). Le reste (fil, magasin, vérification par tranche, reprise) ex
   des chemins profonds dépasseraient sinon les 65 536 de la garde, §16.2). `discover.ts` cesse alors de
   rendre la raison « blob ».
 - **BN-7 Détenteurs (FM1b-2).** Pour la version courante d'un nœud (son `content`), l'appareil demande les tranches :
-  1. d'abord à l'**auteur** du `content` : l'appareil de l'acteur de l'opération gagnante, que la revendication
-     d'acteur de l'historique rattache à son appareil (`authorActor`, `DeviceClaim`), s'il est connecté, membre actif
-     non suspendu, et pas écarté pour fautes (§8.1) ; un auteur inconnu saute cette étape ;
+  1. d'abord aux **auteurs** du `content` des nœuds de cette empreinte (un tirage par empreinte) : pour chacun,
+     l'appareil de l'acteur de l'opération gagnante, que la revendication d'acteur de l'historique rattache à son
+     appareil (`authorActor`, `DeviceClaim`), s'il est connecté, membre actif non suspendu, et pas écarté pour fautes
+     (§8.1) ; un auteur inconnu saute cette étape ;
   2. ensuite aux autres pairs connectés qui y ont droit, chacun une fois par tour (moins de fautes, puis moins de
      demandes sans réponse, puis PeerID ; au plus 64 par tour) ; un pair qui répond `missing` ne l'est plus pour ce
      tirage. Échecs, fautes et pair muet suivent §8.1.
@@ -4353,21 +4357,24 @@ courtoisie : le récepteur **NE DOIT PAS** en dépendre.
       nouveau au chemin ; si le second échoue, quelle qu'en soit la raison, l'ancien fichier est remis au chemin
       sans remplacement, ou, si un fichier y est apparu, jugé comme au temps 4. Un renommage sans remplacement est
       natif (`RENAME_NOREPLACE`, `RENAME_EXCL`, `MoveFileEx` sans `MOVEFILE_REPLACE_EXISTING`) ou un lien suivi d'un
-      retrait ; sans l'un ni l'autre, rien n'est publié et l'écriture échoue, le fichier en place. `ReplaceFileW`
-      n'est pas atomique : chacun de ses échecs documentés laisse l'ancien fichier sous son nom ou sous le nom de
-      sauvegarde, qu'Inkwell remet au chemin sans remplacement ou juge comme au temps 4. Un fichier supprimé depuis
-      le nouveau contrôle est publié sans remplacement. `fsync` du dossier du chemin et du dossier de travail ;
+      retrait ; sans l'un ni l'autre, rien n'est publié et l'écriture échoue, le fichier en place. Un bandeau du fichier
+      le dit : le dossier ne permet pas d'y écrire sans risquer une modification de la personne, et le fichier n'a pas
+      changé. `ReplaceFileW` n'est pas atomique : chacun de ses échecs documentés laisse l'ancien fichier sous son nom
+      ou sous le nom de sauvegarde, qu'Inkwell remet au chemin sans remplacement ou juge comme au temps 4. Un fichier
+      supprimé depuis le nouveau contrôle est publié sans remplacement. `fsync` du dossier du chemin et du dossier de
+      travail ;
    4. **jugement** du fichier remplacé, lu sans suivre de lien : un fichier ordinaire à un seul nom dont l'empreinte
       est celle consignée est supprimé ; tout autre chose (contenu différent, modification arrivée entre 2 et 3 ou
       écrite dans l'ancien fichier encore ouvert, lien symbolique, tube, fichier à plusieurs noms) n'est pas le
       fichier d'Inkwell : il est gardé sous un nom suffixé local, exclu (FD-7), et le bandeau « déplacé » le dit
-      (§4.10.1). Si aucun nom suffixé n'est libre ou ne tient, il est gardé dans le même dossier sous `inkwell-kept-`
-      suivi de huit caractères aléatoires, et de l'extension quand elle tient. Il ne reste jamais dans le dossier de
-      travail : la marque n'est effacée qu'une fois le fichier sous un nom visible. Aucun fichier n'est supprimé
-      avant d'avoir été comparé. Un nom `inkwell-kept-` qui passerait dans ce dossier la longueur maximale d'un
-      chemin est pris dans le dossier parent le plus proche où il tient (la racine du projet au pis) : un nom gardé
-      est toujours un chemin valide et listé. L'enregistrement prend alors la nouvelle empreinte, et la marque est
-      effacée.
+      (§4.10.1). Chaque fichier gardé a son propre bandeau « déplacé », même quand un chemin est déplacé deux fois avant
+      que la page l'ait vu ou qu'un nom gardé sert de nouveau : chaque avis porte un numéro, et la page accuse réception
+      de chacun par ce numéro. Si aucun nom suffixé n'est libre ou ne tient, il est gardé dans le même dossier sous
+      `inkwell-kept-` suivi de huit caractères aléatoires, et de l'extension quand elle tient. Il ne reste jamais dans
+      le dossier de travail : la marque n'est effacée qu'une fois le fichier sous un nom visible. Aucun fichier n'est
+      supprimé avant d'avoir été comparé. Un nom `inkwell-kept-` qui passerait dans ce dossier la longueur maximale d'un
+      chemin est pris dans le dossier parent le plus proche où il tient (la racine du projet au pis) : un nom gardé est
+      toujours un chemin valide et listé. L'enregistrement prend alors la nouvelle empreinte, et la marque est effacée.
 
    **Reprise après une panne.** À l'ouverture du projet, et avant toute écriture d'un chemin marqué, chaque marque
    d'échange est soldée : des octets au chemin égaux à l'empreinte de la marque sont consignés comme ceux d'Inkwell,

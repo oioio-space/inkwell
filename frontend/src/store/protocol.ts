@@ -65,8 +65,13 @@ export const Op = {
   WriteBack: 23,
   PendingClaims: 24,
   AdoptInPlace: 25,
-  /** The webview saw the kept file of a {@link Status.Displaced} notice gone: Go forgets it (§14.8). */
+  /**
+   * The webview saw the kept file of a {@link Status.Displaced} notice gone: Go forgets that notice, named by its
+   * number in the data (4 bytes, {@link encodeAckDisplaced}; §14.8).
+   */
   AckDisplaced: 26,
+  /** What the file at a blob path is, and the SHA-256 of its bytes (FM1b BN-5, BN-10; {@link decodeBlobState}). */
+  BlobState: 27,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -101,8 +106,8 @@ export const Status = {
   Refused: 11,
   /**
    * Pushed with id 0: Go moved a file of hers off a path it wrote to a kept name (spec §14.8); the
-   * payload is the path, a NUL, the kept name (see {@link decodeDisplaced}). Go sends it again at each
-   * (re)connection until {@link Op.AckDisplaced}.
+   * payload is the notice's number (u32, never 0), the path, a NUL, the kept name (see {@link decodeDisplaced}).
+   * Go sends it again at each (re)connection until {@link Op.AckDisplaced} names its number.
    */
   Displaced: 12,
 } as const;
@@ -150,6 +155,7 @@ const PATH_OPS: ReadonlySet<number> = new Set([
   Op.WriteBack,
   Op.AdoptInPlace,
   Op.AckDisplaced,
+  Op.BlobState,
 ]);
 const MAX_PATH_DEPTH = 32;
 const MAX_PATH_COMPONENT = 255;
@@ -309,19 +315,66 @@ export function decodeRefused(payload: Uint8Array): Refused {
   return reason;
 }
 
-/** A {@link Status.Displaced} notice: the path Go wrote, and the name her file was kept under. */
+/**
+ * A {@link Status.Displaced} notice: its number (Go's, per connection's server, never 0), the path Go wrote, and
+ * the name her file was kept under. The acknowledgement names the number, so a notice sent again, or a kept name
+ * used again, never ends another one.
+ */
 export interface Displaced {
+  seq: number;
   path: string;
   kept: string;
 }
 
-/** The payload of a {@link Status.Displaced} push: path, one NUL, kept name, neither empty. */
+/** The payload of a {@link Status.Displaced} push: the number (u32, not 0), path, one NUL, kept name, neither empty. */
 export function decodeDisplaced(payload: Uint8Array): Displaced {
-  const parts = textDecoder.decode(payload).split("\0");
+  if (payload.length < 4) throw new ProtocolError(`displaced payload of ${payload.length} bytes`);
+  const seq = new DataView(payload.buffer, payload.byteOffset, 4).getUint32(0);
+  const parts = textDecoder.decode(payload.subarray(4)).split("\0");
   const [path, kept] = parts;
-  if (parts.length !== 2 || !path || !kept)
+  if (seq === 0 || parts.length !== 2 || !path || !kept)
     throw new ProtocolError(`displaced payload of ${parts.length} parts`);
-  return { path, kept };
+  return { seq, path, kept };
+}
+
+/** The data of an AckDisplaced request: the notice's number, 4 bytes big-endian. */
+export function encodeAckDisplaced(seq: number): Uint8Array {
+  if (!Number.isInteger(seq) || seq <= 0 || seq > 0xffffffff)
+    throw new ProtocolError(`displaced notice number ${seq}`);
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, seq);
+  return out;
+}
+
+/**
+ * What the file at a blob path is (internal/project `BlobState`, FM1b BN-5, BN-10): no blob node there (`none`), no
+ * file (`absent`), the node's bytes or Inkwell's earlier copy (`visible`), her file (`held`: claimed, or edited
+ * outside Inkwell, never written over), or a path the folder cannot write without risking her change (`unsafe`).
+ */
+export type BlobState = "none" | "absent" | "visible" | "held" | "unsafe";
+const BLOB_STATES: readonly BlobState[] = ["none", "absent", "visible", "held", "unsafe"];
+
+/** The payload of a BlobState answer: the state byte, then the SHA-256 of the file's bytes (zeros: none). */
+export function decodeBlobState(payload: Uint8Array): { state: BlobState; sum: Uint8Array } {
+  const state = BLOB_STATES[payload[0] ?? 255];
+  if (!state || payload.length !== 33)
+    throw new ProtocolError(`blob state payload of ${payload.length} bytes`);
+  return { state, sum: payload.slice(1) };
+}
+
+/** The flag of a PutBlob request that names the node whose `content` her file replaces (« Garder le mien »). */
+const PUT_BLOB_REPLACE = 1;
+/** A node id of G (BN-2, ADR 0023): 32 lower-case hex digits. */
+export const NODE_ID = /^[0-9a-f]{32}$/;
+
+/**
+ * The data of a PutBlob request: empty for the free claim (FD-4, BN-3); for « Garder le mien », the flag byte 1
+ * then the id of the node whose `content` her held file replaces (32 lower-case hex digits, BN-2).
+ */
+export function encodePutBlob(replace?: string): Uint8Array {
+  if (replace === undefined) return new Uint8Array();
+  if (!NODE_ID.test(replace)) throw new ProtocolError("bad node id");
+  return Uint8Array.from([PUT_BLOB_REPLACE, ...textEncoder.encode(replace)]);
 }
 
 /** How a claim ended, as Go's SettleClaim takes it (internal/project `SettleOutcome`). */
@@ -362,9 +415,18 @@ export interface PendingClaim {
   doc: string;
   /** The write-ahead mark: the node may be in G. */
   written: boolean;
+  /** « Garder le mien »: the claim replaces the `content` of the node its identity names (BN-3, BN-5). */
+  replace?: true;
 }
 
-/** The payload of a PendingClaims answer: count u32 | count × (flags u8 | doc u8+bytes | path u16+bytes). */
+/** The flag bits of a claim in a PendingClaims answer: the write-ahead mark, and a replacement (BN-3, BN-5). */
+const CLAIM_WRITTEN = 1 << 0;
+const CLAIM_REPLACE = 1 << 1;
+
+/**
+ * The payload of a PendingClaims answer: count u32 | count × (flags u8 | doc u8+bytes | path u16+bytes); flags bit
+ * 0 is the write-ahead mark ({@link CLAIM_WRITTEN}), bit 1 a replacement ({@link CLAIM_REPLACE}).
+ */
 export function decodePendingClaims(b: Uint8Array): PendingClaim[] {
   if (b.length < 4) throw new ProtocolError("truncated pending claims");
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -375,13 +437,18 @@ export function decodePendingClaims(b: Uint8Array): PendingClaim[] {
     if (at + 2 > b.length) throw new ProtocolError("truncated pending claim");
     const flags = b[at] as number;
     const n = b[at + 1] as number;
-    if (flags > 1 || n === 0 || at + 2 + n + 2 > b.length)
+    if ((flags & ~(CLAIM_WRITTEN | CLAIM_REPLACE)) !== 0 || n === 0 || at + 2 + n + 2 > b.length)
       throw new ProtocolError("bad pending claim");
     const doc = textDecoder.decode(b.subarray(at + 2, at + 2 + n));
     const m = view.getUint16(at + 2 + n);
     at += 2 + n + 2;
     if (m === 0 || at + m > b.length) throw new ProtocolError("bad pending claim path");
-    out.push({ path: textDecoder.decode(b.subarray(at, at + m)), doc, written: flags === 1 });
+    out.push({
+      path: textDecoder.decode(b.subarray(at, at + m)),
+      doc,
+      written: (flags & CLAIM_WRITTEN) !== 0,
+      ...(flags & CLAIM_REPLACE ? { replace: true as const } : {}),
+    });
     at += m;
   }
   if (at !== b.length) throw new ProtocolError("trailing bytes in pending claims");
