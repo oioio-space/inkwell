@@ -62,3 +62,44 @@ its minors confirm the branch case and the kept duplicate build; the fixed-wait 
 
 Freeze: after round 2, with every round-2 finding applied; the quick criteria rerun red for their stated reasons and
 the netsim judge rerun on the 2026-12-15 result files (red: no B1-B3, `blobs` measures absent).
+
+# FM1b-2c — code review after the smoke
+
+Same reviewers (blind Opus, Nemotron Ultra), read-only, on the block diff from the freeze commit 1df3f74.
+
+## Round 1 (2026-12-15)
+
+Both REJECT, on the same major. Applied:
+1. Major (both). E2E-3 did not pin the order: Bob's own outside edit raises his two-choice banner before Alice's
+   version reaches him, so the click could set aside his file against E2E-2's version, Alice's then arriving as a
+   plain write: the case the test is named for (her version held on arrival, then « Prendre la leur ») never ran.
+   Now `startInstance` takes a `log` file (frontend/e2e/instance.ts), and E2E-3 waits for Bob's
+   `file of hers at a blob path, not replaced … path=logo.png` (internal/app/files.go, the held-on-arrival branch)
+   and checks his file still holds his bytes before clicking.
+2. Minor (Opus). « Nothing of his published » had no barrier: Bob now writes `after.txt` once the copies are settled,
+   and the check runs after it reached Alice's disk.
+3. Minor (Opus). « One node » was checked per path: no other `logo*` row on either side.
+4. Minor (Opus). A failed reading of Bob's links counted as « Alice absent »: failed readings are counted apart and
+   B2 requires none.
+5. Minor (both). `topo("relay-up")` outside a `finally`: the cut, the publication and the waits are in
+   `try { … } finally { topo("relay-up") }`.
+Set aside:
+- Opus 6, « staged `.fm1b-*` files left in Alice's docs root »: `renameSync` moves the staged file; nothing is left.
+- Nemotron 2, « E2E-1 compares against Alice's disk, not the written bytes »: `holdsBytes(bobFile(name), want)`
+  compares Bob's file with the constants first; the digest pair then compares the two disks.
+- Nemotron 4 (kept-name regex), 5 (BN-5's losing replacement: proved in FM1b-2b's Go tests, not this e2e), 6
+  (4 MiB reads: `holdsBytes` reads only once the size matches), 7 (the 30 s residual is filed under FM1b-4 in
+  PROGRESS.md, where its gate will be written).
+
+## Round 2 (2026-12-15)
+
+Both ACCEPT; the round-1 major and minors hold, and every round-1 set-aside is confirmed. Opus minors, set aside:
+- the held-on-arrival log line names the path, not the version (fix offered: log the hash); and B2 infers « the
+  bytes came from Carol » from sampled link absence (fix offered: a log line naming the serving peer). Both are
+  product log changes for a test: the order E2E-3 now waits on, the file still holding his bytes when it arrives,
+  and the topology (relay down, symmetric NATs, Alice gone from Bob's links before the publication) carry the proof;
+- the `after.txt` barrier orders document changes, not a later blob fetch on Alice's side: the final check reads
+  Alice's file after it, and a fetch of Bob's bytes would need his claim to win, which no step of his makes;
+- `publishMs` takes an epoch-sized value when the cut never ran: the gate then fails on `relayDownBeforePublish`.
+Opus also notes the arrival is bimodal (1.0 s or 31.2 s): filed with the 30 s residual under FM1b-4, to measure as
+a distribution. Nemotron's three minors need no change (its own words).

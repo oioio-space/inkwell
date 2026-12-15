@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { signalOwned, spawnOwned } from "./own";
@@ -19,6 +19,8 @@ export interface Launch {
   shell?: string;
   /** Extra environment of the launch (its language, for instance). */
   env?: Record<string, string>;
+  /** A file that receives the instance's output (its log), for a test that waits on a logged step. */
+  log?: string;
 }
 
 const env = (port: number, docs: string, home: string, extra?: Record<string, string>) => ({
@@ -37,11 +39,13 @@ export async function startInstance(
   launch: Launch = {},
 ): Promise<ChildProcess> {
   const home = launch.home ?? mkdtempSync(join(tmpdir(), "inkwell-e2e-home-"));
+  const out = launch.log === undefined ? undefined : openSync(launch.log, "a");
   const child = spawnOwned(server, launch.args ?? [], {
     env: env(port, docs, home, launch.env),
     cwd: launch.cwd,
-    stdio: "ignore",
+    stdio: out === undefined ? "ignore" : ["ignore", out, out],
   });
+  if (out !== undefined) closeSync(out); // the child holds its own copy
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     try {

@@ -1,9 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { Browser, Page } from "@playwright/test";
+import { digestsOf, holdsBytes, readBytes, seededBytes } from "./disk";
 import { expect, test } from "./fixtures";
 import { docText, joinAs, open, pair, pasteAtEnd, typeAtEnd } from "./helpers";
+import { projectDir } from "./sheetHelpers";
 
 // Driven by scripts/netsim/run.sh, which builds the network (two homes behind NATs and a
 // public relay, in network namespaces), starts the instances inside it and runs the
@@ -1351,6 +1354,153 @@ async function makeReader(admin: Page, host: Page, name: string) {
   });
 }
 
+/** Scenario 8, variant `blobs` (block FM1b-2c, plan 2026-12-14-fm1b-blobs-on-join section 8.4): the relay is down, then Alice publishes two binary files that only Carol can serve to Bob. */
+async function blobsPass(bob: Page, phase1: string, expected: string) {
+  const who = ["alice", "bob", "carol"] as const;
+  const dirs = await Promise.all(who.map((w) => projectDir("", join(out, "..", run, `${w}-docs`))));
+  const projects = { alice: dirs[0], bob: dirs[1], carol: dirs[2] };
+  let metricsMissing: MetricsMissing | undefined;
+  // Alice is the peer of Bob's relayed phase-1 link (symmetric NATs: Bob reaches her only through the relay);
+  // from then on she is known by her peer id, so a link to her counts whatever its path.
+  let alice: string | undefined;
+  const aliceLinked = async () => {
+    const now = await links(bob);
+    if (alice === undefined) {
+      const relayed = now.filter((l) => !isDirect(l));
+      if (relayed.length !== 1 || typeof relayed[0].peer !== "string")
+        throw new MetricsMissing(
+          `Bob's phase-1 links do not name Alice's peer: ${JSON.stringify(relayed)}`,
+        );
+      alice = relayed[0].peer;
+    }
+    return now.some((l) => l.peer === alice);
+  };
+
+  // Deterministic bytes, written beside the project folder and moved in whole.
+  const files = {
+    "logo.png": seededBytes(Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), 2_008, seed + 1),
+    "report.pdf": seededBytes(Buffer.from("%PDF-1.7\n", "latin1"), 4 * 1024 * 1024 + 9, seed + 2),
+  };
+  const equal = (dir: string) =>
+    Object.entries(files).every(([name, bytes]) => holdsBytes(join(dir, name), bytes));
+  let tDown = 0;
+  let aliceGoneMs: number | undefined;
+  let publishAt = 0;
+  let samples = 0;
+  let aliceLinkSamples = 0;
+  let readErrors = 0; // a reading of Bob's links that failed: never counted as « Alice absent »
+  let arrivedMs: number | undefined;
+  let carolArrivedMs: number | undefined;
+  try {
+    try {
+      await aliceLinked();
+      topo("relay-down");
+      tDown = Date.now();
+      if ((await until(async () => !(await aliceLinked()), 60_000)) !== undefined)
+        aliceGoneMs = Date.now() - tDown;
+    } catch (e) {
+      if (!(e instanceof MetricsMissing)) throw e;
+      metricsMissing = e;
+    }
+    for (const [name, bytes] of Object.entries(files)) {
+      const staged = join(dirname(projects.alice), `.fm1b-${name}`);
+      writeFileSync(staged, bytes);
+      renameSync(staged, join(projects.alice, name));
+    }
+    publishAt = Date.now(); // published: both files are in Alice's folder
+    if (!metricsMissing) {
+      arrivedMs = await until(async () => {
+        samples++;
+        try {
+          if (await aliceLinked()) aliceLinkSamples++;
+        } catch (e) {
+          if (e instanceof MetricsMissing) throw e;
+          readErrors++;
+        }
+        return equal(projects.bob);
+      }, 120_000).catch((e) => {
+        if (!(e instanceof MetricsMissing)) throw e;
+        metricsMissing = e;
+        return undefined;
+      });
+    }
+    carolArrivedMs = await until(async () => equal(projects.carol), 60_000);
+  } finally {
+    topo("relay-up");
+  }
+  // The cut happened before the publication, or not at all (link metrics missing).
+  const relayDownBeforePublish = tDown > 0;
+  const publishMs = publishAt - tDown;
+
+  const securityEvents = who.flatMap((w) => [
+    ...logOf(w).matchAll(/blob: peer (?:misbehaved|dropped)/g),
+  ]).length;
+
+  await clause(
+    "C1",
+    "phase 1 links: A-C and B-C direct, A-B relayed",
+    "paths direct+relayed / direct+relayed / direct+direct",
+    async () => ({ ok: phase1 === expected, measured: phase1 }),
+  );
+  await clause(
+    "B1",
+    "Bob's and Carol's copies of logo.png and report.pdf equal Alice's (SHA-256 and BLAKE3)",
+    "identical digests",
+    async () => {
+      const digest = (f: string) => {
+        const b = readBytes(f);
+        return b && { size: b.length, ...digestsOf(b) };
+      };
+      const rows: { line: string; same: boolean }[] = [];
+      for (const name of Object.keys(files)) {
+        const want = digest(join(projects.alice, name));
+        for (const w of ["bob", "carol"] as const) {
+          const got = digest(join(projects[w], name));
+          const same = want !== undefined && isDeepStrictEqual(got, want);
+          rows.push({
+            same,
+            line: `${w}/${name} ${same ? "equal" : "differs"} (${got?.size ?? "absent"} bytes)`,
+          });
+        }
+      }
+      return { ok: rows.every((r) => r.same), measured: rows.map((r) => r.line).join(", ") };
+    },
+  );
+  await clause(
+    "B2",
+    "Bob holds both files within 120 s of the publication, with no link to Alice from the publication on",
+    "<= 120 s, 0 readings with a link to Alice",
+    async () => {
+      if (metricsMissing) throw metricsMissing;
+      return {
+        ok:
+          aliceGoneMs !== undefined &&
+          arrivedMs !== undefined &&
+          aliceLinkSamples === 0 &&
+          readErrors === 0 &&
+          samples >= 1,
+        measured: `Alice gone from Bob's links ${secs(aliceGoneMs)} after relay-down, published ${secs(publishMs)} after it, Bob holds both ${secs(arrivedMs)} after the publication (Carol ${secs(carolArrivedMs)}); ${aliceLinkSamples} of ${samples} readings with a link to Alice, ${readErrors} failed (published at ${new Date(publishAt).toISOString()})`,
+      };
+    },
+  );
+  await clause(
+    "B3",
+    "no security event on any device: no peer blamed or dropped",
+    "0 `blob: peer misbehaved` or `blob: peer dropped`",
+    async () => ({ ok: securityEvents === 0, measured: `${securityEvents} events` }),
+  );
+  finish({
+    blobs: {
+      relayDownBeforePublish,
+      ...(aliceGoneMs === undefined ? {} : { aliceGoneMs }),
+      publishMs,
+      aliceLinkSamples,
+      samples,
+      securityEvents,
+    },
+  });
+}
+
 test("scenario 8: NI-4 three devices, alice-bob down (converge through carol, no amplification)", async ({
   browser,
 }) => {
@@ -1397,6 +1547,11 @@ test("scenario 8: NI-4 three devices, alice-bob down (converge through carol, no
   } catch (e) {
     if (!(e instanceof MetricsMissing)) throw e;
     metricsMissing = e;
+  }
+
+  if (variant === "blobs") {
+    await blobsPass(bob, seen1, expectedPhase1);
+    return;
   }
 
   const sync = async () => {

@@ -3879,6 +3879,11 @@
       "id": "8e5d52e6d270559ac405a9e28599431c4145c698a97d2f6a071396617aee26a2",
       "reason": "scripts/gate_pkgs_rule_test.py: gate machinery changed: rule G-3 false positive: a `go test -c` only compiles (FM1b-2a's frozen `cross` criterion builds the test binaries for windows and darwin, runs none), yet was refused as a hand-named suite, so the frozen gate could not start; a command whose every `go test` has `-c` is now no suite, all other shapes judged as before (unit cases added, every committed gate still passes or is listed)",
       "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
+    },
+    {
+      "id": "9a713e04c2f4dd91f135904ab65cee60e7a906ecade75692dabc91b694c42998",
+      "reason": "scripts/netsim/run.sh: gate dependency changed: comment only, the NETSIM_VARIANTS line names scenario 8's new variant `blobs` (FM1b-2c); no command or default changed",
+      "decision": "docs/plans/2026-12-14-fm1b-blobs-on-join.md"
     }
   ]
 }

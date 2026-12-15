@@ -40,6 +40,7 @@
     "@axe-core/playwright": "4.14.0",
     "@biomejs/biome": "2.6.3",
     "@lezer/common": "1.5.4",
+    "@noble/hashes": "2.4.0",
     "@playwright/test": "1.64.1",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tsconfig/svelte": "5.0.9",

@@ -46,7 +46,6 @@ import {
   type NewBlobNode,
   type NewTextNode,
   newNodesAt,
-  nodesOf,
   type Placed,
   referencedOf,
   writeContent,

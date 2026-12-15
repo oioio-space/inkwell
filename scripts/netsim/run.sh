@@ -25,7 +25,7 @@
 # <scenario>-s<seed>-r<k> with k = 1..K and results/<run>.json each; repeat k draws netem's chains
 # from seed + 100 (k - 1), so the repeats are independent; unset: once, no -r suffix), NETSIM_EXPECT (characterize, the default: the declared
 # known failures are reported, not blocking; strict: they block), NETSIM_BIN_DIR (binaries to run;
-# the mutant runner points it at a mutated build), NETSIM_VARIANTS (scenario 8: editor reader; scenario 9:
+# the mutant runner points it at a mutated build), NETSIM_VARIANTS (scenario 8: editor reader, blobs (opt-in, block FM1b-2c); scenario 9:
 # none by default, the graceful restart, or crash: SIGKILL and a new UDP port, block HP1n4).
 # NETSIM_FAULT (blocks NI2a and NI2b, scenario 6): the kind of the fault, which the scenario writes into the fault file
 # of bob's instance just before the paste: drop-first-attest discards bob's next attestation, resync-on-frame makes bob
