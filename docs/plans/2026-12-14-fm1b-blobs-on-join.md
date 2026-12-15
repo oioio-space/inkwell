@@ -564,14 +564,19 @@ the network mounts named a PL1 residual (→ PL1); the spawn restart's release o
   both disks); FM1b2-E2E-2, Alice replaces `logo.png` while Bob is connected: one node, Bob's file takes the new bytes;
   FM1b2-E2E-3, Bob changes his `logo.png` outside Inkwell, Alice replaces it: Bob sees the banner, « Prendre la leur »
   puts his bytes at the suffixed name and Alice's at `logo.png`.
-- Netsim (PC1b): scenario 8 gains the variant `blobs` (`NETSIM_VARIANTS=blobs`): Carol hosts, Alice and Bob join, the
-  Alice-Bob link is cut, Alice drops a png and a 4 MiB pdf in her folder. Clauses: B1, Bob's and Carol's copies equal
-  Alice's (BLAKE3 and SHA-256); B2, Bob holds both within 120 s of the publication, through Carol (the author is
-  unreachable: BN-7 step 2 on a real impaired network); B3, no device logs a fault against a holder. Two seeds,
-  strict.
-- The candidate run (SB2a1): `scripts/candidate.sh FM1b`; its CI must be green, its Go JSON (`go-test-json-checks`)
-  must show `TestProjectionUsesNativeExchange`, `TestProjectionFallbackWithoutExchange` and
-  `TestProjectionKilledMidWrite` passed on the runner's ext4, and its WebKit e2e shards must show FM1b2-E2E-1 to 3 passed once each (WebKit is CI's e2e browser).
+- Netsim (PC1b): scenario 8 gains the variant `blobs` (`NETSIM_VARIANTS=blobs`): Carol hosts, Alice and Bob join;
+  in mesh mode the relay is Alice and Bob's only path, so `topology.sh relay-down` cuts them; the pass waits until
+  Bob's links lose Alice (<= 60 s, clause C2's bound), then Alice drops a png and a 4 MiB pdf in her folder. Clauses:
+  B1, Bob's and Carol's copies equal Alice's (BLAKE3 and SHA-256); B2, Bob holds both within 120 s of the publication
+  and his links, read every second until then, never show Alice (the author is unreachable, so the bytes came from
+  Carol: BN-7 step 2 on a real impaired network); B3, no instance logs `blob: peer misbehaved` or `blob: peer
+  dropped`. The result file carries the measures (`blobs.relayDownBeforePublish`, `aliceGoneMs`, `publishMs`,
+  `aliceLinkSamples`, `samples`, `securityEvents`), read by the gate. Two seeds, strict (gate review, 2026-12-15).
+- The candidate run (SB2a1): `scripts/candidate.sh fm1b-2c`; its CI must be green, its Go JSON (`go-test-json-checks`
+  and `go-test-json-tier-n`, where internal/app runs) must show `TestProjectionUsesNativeExchange`,
+  `TestProjectionFallbackWithoutExchange`, `TestProjectionKilledMidWrite` and `TestForgedSliceFromAuthorRefused` passed
+  on the runner's file system, and its WebKit e2e shards must show FM1b2-E2E-1 to 3 passed once each (WebKit is CI's
+  e2e browser).
 
 ### 8.5 Not a gate criterion
 
