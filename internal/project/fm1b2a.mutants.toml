@@ -84,7 +84,7 @@ replacement = "_ = want\n\t\treturn nil, p.root.WriteFile(rel, bytes.Clone(Encod
 id = "P12"
 rule = "WriteBlob still on a store writer (store.Write)"
 file = "internal/project/tree.go"
-anchor = "return &projectionWrite{src: io.TeeReader(src, b3), want: wantFile{absent: !exists, sum: current}, check: check}, nil"
+anchor = "return &projectionWrite{src: io.TeeReader(src, b3), want: wantFile{absent: !exists, sum: current}, check: check, base: hex.EncodeToString(hash[:])}, nil"
 replacement = "if err := store.Write(p.root, rel, io.TeeReader(src, b3), store.WriteOptions{Perm: 0o600, Check: check}); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn nil, p.record(rel, current, nil)"
 
 [[mutant]]

@@ -61,7 +61,13 @@ import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
 import { flushCloseBuffers, pauseClosePresence, resumeClosePresence } from "./closePage";
 import { type CurrentFile, currentFile, type Shown, sameOrNext } from "./current";
-import { type FileBanner, type FileDisk, FileDocs, type OptOutResult } from "./files.svelte";
+import {
+  type FileBanner,
+  type FileDisk,
+  FileDocs,
+  type OptOutResult,
+  type Replaced,
+} from "./files.svelte";
 import { BootstrapLoader } from "./loader";
 import { NoticeBoard } from "./notices.svelte";
 import {
@@ -533,6 +539,8 @@ class Workspace {
   #fileDocs: FileDocs | undefined;
   /** The banners of the files (ED-13, ED-14, ED-17), for FileBanners. */
   fileBanners = $state.raw<FileBanner[]>([]);
+  /** BN-11: the replacement of a file published from her disk, which « Annuler » takes back (toast). */
+  replaced = $state.raw<Replaced | undefined>();
   /** Who added the file shown, for its history (ED1, decision 7); undefined for main.typ. */
   genesisAuthor = $state.raw<{ hash: string; claim: DeviceClaim | undefined } | undefined>();
   #admitted = new AdmittedSet();
@@ -1109,7 +1117,7 @@ class Workspace {
       markNodeWritten: (name, doc) => storage.markNodeWritten(name, doc),
       settleClaim: (name, doc, outcome) => storage.settleClaim(name, doc, outcome),
       pendingClaims: () => storage.pendingClaims(),
-      putBlob: (path, replace) => storage.putBlob(path, replace),
+      putBlob: (path, replace, ifBase) => storage.putBlob(path, replace, ifBase),
       blobState: (path) => storage.blobState(path),
       setReferenced: (hashes) => storage.setReferenced(hashes),
       writeBack: (name, sum, text) => storage.writeBack(name, sum, text),
@@ -1128,6 +1136,7 @@ class Workspace {
       ackDisplaced: (path, seq) => storage.ackDisplaced(path, seq),
       sendTree: (entries) => storage.sendTree(entries),
       setAside: (name, to, sum) => storage.setAside(name, to, sum),
+      undoAside: (name, to, sum) => storage.undoAside(name, to, sum),
       owned: async (path) => (await storage.fileInfo(path).catch(() => undefined))?.owned === true,
     };
     const docs = new FileDocs({
@@ -1168,9 +1177,14 @@ class Workspace {
   #refreshFiles(): void {
     const docs = this.#fileDocs;
     this.fileBanners = docs?.banners ?? [];
+    this.replaced = docs?.replaced;
     this.genesisAuthor = docs?.genesisAuthor(this.opened?.handle?.url);
   }
 
+  /** BN-11 « Annuler » on the toast of a replacement published from her disk. */
+  undoReplace(): Promise<void> {
+    return this.#fileDocs?.undoReplace() ?? Promise.resolve();
+  }
   /** ED-14 « Garder le mien ». */
   keepMine(path: string): Promise<void> {
     return this.#fileDocs?.keepMine(path) ?? Promise.resolve();

@@ -75,6 +75,7 @@ import ProjectionBanner from "./ui/ProjectionBanner.svelte";
 import AccessBanner from "./ui/people/AccessBanner.svelte";
 import PeopleDialog from "./ui/people/PeopleDialog.svelte";
 import Preferences from "./ui/prefs/Preferences.svelte";
+import ReplacedToast from "./ui/ReplacedToast.svelte";
 import SealedBanner from "./ui/SealedBanner.svelte";
 import ShareDialog from "./ui/ShareDialog.svelte";
 import HeaderBar from "./ui/shell/HeaderBar.svelte";
@@ -851,6 +852,7 @@ onMount(() => {
 <AboutDialog bind:open={about} info={buildInfo} opener={aboutOpener} />
 <CommandDialogs />
 <ExternalChangeToast />
+<ReplacedToast />
 
 <style>
  .projection { display: flex; flex-direction: column; }

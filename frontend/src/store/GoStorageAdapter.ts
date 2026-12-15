@@ -359,11 +359,12 @@ export class GoStorageAdapter implements StorageAdapterInterface {
    * PutBlob (BN-3, FD-4): stores the project file `name` in the blob store, claims it (the free claim
    * of a discovery, or the resumed claim of the same node) and makes it servable at once. With `replace`,
    * the id of a blob node, it is « Garder le mien » (BN-5): her held file replaces that node's `content`, a
-   * claim Go takes only for a held path. Resolves with its hash and size, or with why Go did not take it: a
+   * claim Go takes only for a held path; with `ifBase` too (hex), the publication of her file replaced outside
+   * Inkwell, only over that base (BN-11). Resolves with its hash and size, or with why Go did not take it: a
    * refusal publishes nothing. Anything else rejects.
    */
-  async putBlob(name: string, replace?: string): Promise<PutBlobResult> {
-    const r = await this.#call(Op.PutBlob, pathKey(name), encodePutBlob(replace));
+  async putBlob(name: string, replace?: string, ifBase?: string): Promise<PutBlobResult> {
+    const r = await this.#call(Op.PutBlob, pathKey(name), encodePutBlob(replace, ifBase));
     if (r.status === Status.OK) return { ok: true, ...decodeBlobInfo(r.payload) };
     if (r.status === Status.TooLarge)
       return { ok: false, reason: "tooBig", limit: decodeTooLarge(r.payload) };
@@ -378,9 +379,10 @@ export class GoStorageAdapter implements StorageAdapterInterface {
 
   /**
    * What the file at the blob path `name` is, and the SHA-256 of its bytes (BN-5, BN-10): the sum « Prendre la
-   * leur » sends back to {@link setAside}.
+   * leur » sends back to {@link setAside}; for `edited` (BN-11), the base of the path, the node's `content` hash this
+   * device last wrote there.
    */
-  async blobState(name: string): Promise<{ state: BlobState; sum: Uint8Array }> {
+  async blobState(name: string): Promise<{ state: BlobState; sum: Uint8Array; base?: Uint8Array }> {
     const r = await this.#call(Op.BlobState, pathKey(name));
     expectOk(r);
     return decodeBlobState(r.payload);
@@ -436,6 +438,21 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     sum: Uint8Array,
   ): Promise<{ outcome: AsideOutcome; name: string }> {
     const r = await this.#call(Op.SetAside, pathKey(name), encodeSetAside(tag, sum));
+    expectOk(r);
+    return decodeAside(r.payload);
+  }
+
+  /**
+   * « Annuler » (BN-11): moves her file `name`, published as the node's new version, aside under the name Go makes
+   * from `tag`, if it still is the bytes whose SHA-256 is `sum` and the version this device published from it. Rejects
+   * when Go refuses (another version came, her file changed): nothing moved.
+   */
+  async undoAside(
+    name: string,
+    tag: string,
+    sum: Uint8Array,
+  ): Promise<{ outcome: AsideOutcome; name: string }> {
+    const r = await this.#call(Op.UndoAside, pathKey(name), encodeSetAside(tag, sum));
     expectOk(r);
     return decodeAside(r.payload);
   }

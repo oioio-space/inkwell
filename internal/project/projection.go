@@ -116,6 +116,8 @@ type projectionWrite struct {
 	want  wantFile
 	check func(int64) error
 	point []byte
+	// base is the hex `content` a blob copy puts at the path (BN-11): the record takes it with the new bytes.
+	base string
 }
 
 // writeEntry runs a public writer of rel, the one road to the projection write: under p.mu, it
@@ -136,17 +138,18 @@ func (p *Project) writeEntry(rel string, plan func() (*projectionWrite, error)) 
 	if err != nil || w == nil {
 		return err
 	}
-	return p.writeProjectionLocked(rel, w.src, w.want, w.check, w.point)
+	return p.writeProjectionLocked(rel, w.src, w.want, w.check, w.point, w.base)
 }
 
 // writeProjectionLocked writes src to the file rel of the project folder (§14 point 8). want is
 // what rel must be for Inkwell to replace it, as the caller found it under p.mu (step 1's check);
 // check, if not nil, runs on the drained bytes before anything is published (a blob's own hash).
-// The record of rel takes the SHA-256 of the new bytes and point when Go owns rel. It returns
+// The record of rel takes the SHA-256 of the new bytes, point and base (a blob copy's `content`, BN-11, hex; "" for
+// none) when Go owns rel. It returns
 // [ErrExternalEdit] when rel is no longer what want says (nothing published) and
 // [ErrNoSafeReplace] when the file system cannot publish without risk. The caller,
 // [Project.writeEntry], holds p.mu, checked the lease and delivers the queued reports.
-func (p *Project) writeProjectionLocked(rel string, src io.Reader, want wantFile, check func(int64) error, point []byte) error {
+func (p *Project) writeProjectionLocked(rel string, src io.Reader, want wantFile, check func(int64) error, point []byte, base string) error {
 	// 0. A mark left on rel by an earlier write was settled by writeEntry, before the writer read rel.
 	if _, marked := p.swaps[rel]; marked {
 		return fmt.Errorf("project: write %s: %w", rel, errUnsettled)
@@ -155,7 +158,7 @@ func (p *Project) writeProjectionLocked(rel string, src io.Reader, want wantFile
 	if err := p.mkdir(path.Dir(rel)); err != nil {
 		return err
 	}
-	m := swapMark{Temp: rand.Text(), Aside: rand.Text(), Point: point}
+	m := swapMark{Temp: rand.Text(), Aside: rand.Text(), Point: point, Base: base}
 	sum := sha256.New()
 	if err := store.Prepare(p.swap, m.Temp, io.TeeReader(src, sum), store.WriteOptions{Perm: 0o600, Check: check}); err != nil {
 		return fmt.Errorf("project: write %s: %w", rel, err)
@@ -291,7 +294,7 @@ func (p *Project) finishLocked(rel string, m swapMark) error {
 	_, marked := p.swaps[rel]
 	delete(p.swaps, rel)
 	if _, owned := p.m.Files[rel]; owned {
-		return p.record(rel, m.Next, m.Point)
+		return p.recordWrittenLocked(rel, m)
 	}
 	if marked {
 		return p.saveMarkLocked(rel)
@@ -577,7 +580,7 @@ func (p *Project) settleSwapLocked(rel, old string) error {
 	}
 	delete(p.swaps, rel)
 	if _, owned := p.m.Files[rel]; owned && rollForward {
-		return p.record(rel, m.Next, m.Point)
+		return p.recordWrittenLocked(rel, m)
 	}
 	return p.saveMarkLocked(rel)
 }

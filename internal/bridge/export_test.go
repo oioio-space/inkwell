@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -209,18 +210,26 @@ func DecodePendingClaims(b []byte) ([]project.PendingClaim, error) {
 	b = b[4:]
 	var out []project.PendingClaim
 	for range count {
-		if len(b) < 2 || len(b[2:]) < int(b[1])+2 || b[0]&^3 != 0 || b[1] == 0 {
+		if len(b) < 2 || len(b[2:]) < int(b[1])+2 || b[0]&^7 != 0 || b[1] == 0 {
 			return nil, fmt.Errorf("%w: bad pending claim", ErrMalformed)
 		}
-		written, replace, n := b[0]&1 != 0, b[0]&2 != 0, int(b[1])
+		written, replace, ifBase, n := b[0]&1 != 0, b[0]&2 != 0, b[0]&4 != 0, int(b[1])
 		doc := string(b[2 : 2+n])
 		b = b[2+n:]
 		pn := int(binary.BigEndian.Uint16(b))
 		if pn == 0 || len(b) < 2+pn || !utf8.Valid(b[2:2+pn]) || !utf8.ValidString(doc) {
 			return nil, fmt.Errorf("%w: bad pending claim", ErrMalformed)
 		}
-		out = append(out, project.PendingClaim{Path: string(b[2 : 2+pn]), Doc: doc, NodeWritten: written, Replace: replace})
+		c := project.PendingClaim{Path: string(b[2 : 2+pn]), Doc: doc, NodeWritten: written, Replace: replace}
 		b = b[2+pn:]
+		if ifBase {
+			if len(b) < len(c.Base) {
+				return nil, fmt.Errorf("%w: pending claim base", ErrMalformed)
+			}
+			c.OnlyIfBase, c.Base = true, [32]byte(b[:len(c.Base)])
+			b = b[len(c.Base):]
+		}
+		out = append(out, c)
 	}
 	if len(b) != 0 {
 		return nil, fmt.Errorf("%w: %d trailing bytes", ErrMalformed, len(b))
@@ -263,10 +272,12 @@ func EncodeReferenced(hashes [][hashLen]byte) ([]byte, error) {
 
 // EncodeTree serializes entries as the data of an OpTree request:
 //
-//	version u8 | count u32 | count × (type u8 | flags u8 | size u64 | len u16 | path | rlen u8 | ref [| alen u8 | author])
+//	version u8 | count u32 | count × (type u8 | flags u8 | size u64 | len u16 | path | rlen u8 | ref [| alen u8 | author]
+//	  [| nlost u8 | nlost × hash])
 //
 // type is 0 for a folder, 1 for a text file and 2 for a blob; flags bit 0 is
-// Main, bit 1 a blob's Author, which then follows the ref; ref is the document URL of a text file, the 32 bytes
+// Main, bit 1 a blob's Author, which then follows the ref, bit 2 a blob's Lost values (BN-5a), which follow the ref
+// and the writer; ref is the document URL of a text file, the 32 bytes
 // of the hash of a blob, and empty for a folder. It returns an error wrapping [ErrMalformed] if
 // an entry cannot be encoded or the result would not fit a frame. The webview
 // has its own encoder; this one serves tests and Go clients.
@@ -279,6 +290,9 @@ func EncodeTree(entries []project.TreeEntry) ([]byte, error) {
 		size += treeHead + len(e.Path) + 1 + refLen(e)
 		if e.Author != "" {
 			size += 1 + len(e.Author)
+		}
+		if len(e.Lost) > 0 {
+			size += 1 + len(e.Lost)*hashLen
 		}
 	}
 	if size > store.MaxValue {
@@ -295,6 +309,9 @@ func EncodeTree(entries []project.TreeEntry) ([]byte, error) {
 		if e.Author != "" {
 			flags |= flagTreeAuthor
 		}
+		if len(e.Lost) > 0 {
+			flags |= flagTreeLost
+		}
 		b = append(b, byte(e.Type), flags)
 		b = binary.BigEndian.AppendUint64(b, uint64(e.Size))      // #nosec G115 -- checked ≥ 0.
 		b = binary.BigEndian.AppendUint16(b, uint16(len(e.Path))) // #nosec G115 -- checked ≤ MaxPathLen.
@@ -310,6 +327,12 @@ func EncodeTree(entries []project.TreeEntry) ([]byte, error) {
 			b = append(b, byte(len(e.Author))) // #nosec G115 -- checked ≤ 64.
 			b = append(b, e.Author...)
 		}
+		if len(e.Lost) > 0 {
+			b = append(b, byte(len(e.Lost))) // #nosec G115 -- checked ≤ MaxLost.
+			for _, h := range e.Lost {
+				b = append(b, h[:]...)
+			}
+		}
 	}
 	return b, nil
 }
@@ -318,20 +341,31 @@ func EncodeTree(entries []project.TreeEntry) ([]byte, error) {
 // replacement flag, then its id. It returns an error wrapping [ErrMalformed] for an id [DecodePutBlob] refuses.
 func EncodePutBlob(node string) ([]byte, error) {
 	b := append([]byte{putBlobReplace}, node...)
-	if got, err := DecodePutBlob(b); err != nil || got != node {
+	if got, _, err := DecodePutBlob(b); err != nil || got != node {
 		return nil, fmt.Errorf("%w: put blob node id %q", ErrMalformed, node)
 	}
 	return b, nil
 }
 
-// DecodeBlobState parses the payload built by [EncodeBlobState]: a known state, then 32 bytes.
-func DecodeBlobState(b []byte) (project.BlobState, [sha256.Size]byte, error) {
-	var sum [sha256.Size]byte
-	if len(b) != 1+sha256.Size || b[0] > byte(project.BlobUnsafe) {
-		return 0, sum, fmt.Errorf("%w: blob state of %d bytes", ErrMalformed, len(b))
+// EncodePutBlobBase builds the Data of an OpPutBlob request that publishes her file as the `content` of the node
+// node only over base (BN-11): the replacement and base flags, its id, then the base.
+func EncodePutBlobBase(node string, base [HashSize]byte) []byte {
+	return slices.Concat([]byte{putBlobReplace | putBlobIfBase}, []byte(node), base[:])
+}
+
+// DecodeBlobState parses the payload built by [EncodeBlobState]: a known state, 32 bytes, and for an edited file 32
+// more.
+func DecodeBlobState(b []byte) (state project.BlobState, sum, base [sha256.Size]byte, err error) {
+	want := 1 + sha256.Size
+	if len(b) > 0 && b[0] == byte(project.BlobEdited) {
+		want += sha256.Size
+	}
+	if len(b) != want || b[0] > byte(project.BlobEdited) {
+		return 0, sum, base, fmt.Errorf("%w: blob state of %d bytes", ErrMalformed, len(b))
 	}
 	copy(sum[:], b[1:])
-	return project.BlobState(b[0]), sum, nil
+	copy(base[:], b[1+sha256.Size:])
+	return project.BlobState(b[0]), sum, base, nil
 }
 
 // LinkEntryOf and LinkEntries expose the conversion of the Links notification.

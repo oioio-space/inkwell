@@ -51,6 +51,8 @@ export class FakeGoStore {
   readonly data: Uint8Array[] = [];
   /** What BlobState answers, by path (FM1b BN-5): the payload, state byte then SHA-256. Absent: NotFound. */
   readonly blobStates = new Map<string, Uint8Array>();
+  /** What UndoAside answers, by path (FM1b-2d BN-11): a status and its payload. Absent: an error, Go's refusal. */
+  readonly undoAnswers = new Map<string, [Status, Uint8Array]>();
   #seq = 0;
   #sockets = new Set<FakeSocket>();
 
@@ -189,6 +191,8 @@ export class FakeGoStore {
         return [Status.OK];
       case Op.AckDisplaced:
         return [Status.OK];
+      case Op.UndoAside:
+        return this.undoAnswers.get(path) ?? [Status.Error, textEncoder.encode("refused")];
       case Op.BlobState: {
         const state = this.blobStates.get(path);
         return state ? [Status.OK, state] : [Status.NotFound];

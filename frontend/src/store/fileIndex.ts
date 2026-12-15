@@ -313,39 +313,75 @@ export function creatorOf(doc: IndexDoc | undefined, id: string): string | undef
   return objId && at > 0 ? authorActor(objId.slice(at + 1)) : undefined;
 }
 
+/** A value Automerge keeps for the `content` of a blob node, with its op id (`counter@actor`). */
+interface ContentOp {
+  value: unknown;
+  counter: number;
+  actor: string;
+}
+
+/**
+ * The values Automerge keeps for the `content` of node `id` of G (a write that saw them supersedes them), each with
+ * its op's counter and actor, winner first: by Automerge's rule, the greatest op id (`counter@actor`, counter first,
+ * then actor), the one every peer reads. Empty when G does not hold the node.
+ */
+function contentOps(doc: IndexDoc | undefined, id: string): ContentOp[] {
+  const node = doc && Object.hasOwn(doc.nodes ?? {}, id) ? doc.nodes[id] : undefined;
+  const objId = typeof node === "object" && node !== null ? A.getObjectId(node) : null;
+  if (!doc || !objId) return [];
+  const backend = A.getBackend(doc as A.Doc<IndexDoc>);
+  const values = backend.getAll(objId, "content") as [string, unknown, string][];
+  return values
+    .map(([, value, opId]) => {
+      const at = opId.indexOf("@");
+      return { value, counter: Number(opId.slice(0, at)), actor: opId.slice(at + 1) };
+    })
+    .sort((x, y) => y.counter - x.counter || (y.actor > x.actor ? 1 : y.actor < x.actor ? -1 : 0));
+}
+
 /**
  * The device that wrote the winning `content` of blob node `id` (BN-7), asked first for its bytes: the actor of the
- * winning value (the greatest op id, `counter@actor`, of the values Automerge keeps for the key: the one every peer
- * reads), mapped back to its author ({@link authorActor}: a change at older heads carries a derived actor) and to
- * that actor's device by its claim in G's history (`claims`, {@link claimsOf}). Never the node's creator: a device
- * that replaced `content` is its writer. Undefined when G does not hold the node or the actor made no claim.
+ * winning value ({@link contentOps}), mapped back to its author ({@link authorActor}: a change at older heads carries
+ * a derived actor) and to that actor's device by its claim in G's history (`claims`, {@link claimsOf}). Never the
+ * node's creator: a device that replaced `content` is its writer. Undefined when G does not hold the node or the
+ * actor made no claim.
  */
 export function contentAuthorOf(
   doc: IndexDoc | undefined,
   id: string,
   claims: Readonly<Record<string, DeviceClaim>>,
 ): string | undefined {
-  const node = doc && Object.hasOwn(doc.nodes ?? {}, id) ? doc.nodes[id] : undefined;
-  const objId = typeof node === "object" && node !== null ? A.getObjectId(node) : null;
-  if (!doc || !objId) return undefined;
-  let best: { counter: number; actor: string } | undefined;
-  for (const [, , opId] of A.getBackend(doc as A.Doc<IndexDoc>).getAll(objId, "content") as [
-    string,
-    unknown,
-    string,
-  ][]) {
-    const at = opId.indexOf("@");
-    const op = { counter: Number(opId.slice(0, at)), actor: opId.slice(at + 1) };
-    if (
-      !best ||
-      op.counter > best.counter ||
-      (op.counter === best.counter && op.actor > best.actor)
-    )
-      best = op;
-  }
+  const best = contentOps(doc, id)[0];
   return best && Object.hasOwn(claims, authorActor(best.actor))
     ? claims[authorActor(best.actor)]?.peer
     : undefined;
+}
+
+/**
+ * This device's own losing values of the `content` of blob node `id` (BN-5a), as the hashes (lower-case hex) of their
+ * contents: of all the values Automerge keeps for the key ({@link contentOps}), the winner is left out, and each
+ * other value is kept when its op's actor, mapped back to its author ({@link authorActor}), is claimed in G's history
+ * (`claims`, {@link claimsOf}) by the device `me`. Never the node's creator nor the winner's author: the value's own
+ * op says who wrote it. Latest first; empty when G does not hold the node or nothing of `me` lost (at once with a
+ * single value, the common case).
+ */
+export function ownLostContents(
+  doc: IndexDoc | undefined,
+  id: string,
+  claims: Readonly<Record<string, DeviceClaim>>,
+  me: string,
+): string[] {
+  const ops = contentOps(doc, id);
+  if (ops.length < 2) return [];
+  const lost = new Set<string>();
+  for (const op of ops.slice(1)) {
+    const a = authorActor(op.actor);
+    const writer = Object.hasOwn(claims, a) ? claims[a] : undefined;
+    if (writer?.peer !== me) continue;
+    const c = tryParseBlobContent(op.value);
+    if (c) lost.add(c.hash);
+  }
+  return [...lost];
 }
 
 /** Whether node `id` of G was created by one of my actors (ED-14): its creator, as `mine` (store/visit) judges it. */
@@ -572,22 +608,29 @@ const claimMessage = (claim: DeviceClaim): string =>
   actionMessage("claim", JSON.stringify({ name: claim.name, peer: claim.peer }));
 
 /**
- * BN-3's replacement (« Garder le mien », BN-5): one change of G writes the `content` of blob node `nodeId` alone,
- * an `ImmutableString` scalar; `type`, `name` and `parent` are never written again, and no node is made. The change
- * carries the device's claim, as every change of G that names a writer (X-20): BN-7 reads the writer of `content`
- * from it. A node G no longer holds is left alone.
+ * BN-3's replacement (« Garder le mien », BN-5, BN-11): one change of G writes the `content` of blob node `nodeId`
+ * alone, an `ImmutableString` scalar; `type`, `name` and `parent` are never written again, and no node is made. The
+ * change carries the device's claim, as every change of G that names a writer (X-20): BN-7 reads the writer of
+ * `content` from it. A node G no longer holds is left alone. With `onlyIfHash`, the node's `content` is compared with
+ * that hash inside the same change (BN-11, `LostRace`): another version, arrived since, is never overwritten. Says
+ * whether the change wrote.
  */
 export function writeContent(
   index: DocHandle<IndexDoc>,
   nodeId: string,
   content: string,
   claim: DeviceClaim,
-): void {
+  onlyIfHash?: string,
+): boolean {
+  let wrote = false;
   index.change(
     (d) => {
       const n = Object.hasOwn(d.nodes, nodeId) ? d.nodes[nodeId] : undefined;
-      if (n) n.content = new A.ImmutableString(content);
+      if (!n || (onlyIfHash !== undefined && blobContentOf(n)?.hash !== onlyIfHash)) return;
+      n.content = new A.ImmutableString(content);
+      wrote = true;
     },
     { message: claimMessage(claim) },
   );
+  return wrote;
 }

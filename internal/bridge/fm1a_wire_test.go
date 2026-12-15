@@ -32,6 +32,8 @@ type fm1aVector struct {
 	Decoded    struct {
 		PointHex string `json:"pointHex"`
 		SumHex   string `json:"sumHex"`
+		Tag      string `json:"tag"`
+		BaseHex  string `json:"baseHex"`
 		AsideSum string `json:"asideSumHex"`
 		Aside    string `json:"aside"`
 		Doc      string `json:"doc"`
@@ -119,12 +121,15 @@ func TestFM1aWireVectors(t *testing.T) {
 						t.Errorf("Refused vector %q: payload %x, reason %d, want reason %d", v.Name, resp.Payload, v.Decoded.Reason, want)
 					}
 				}
-				if v.Status == "OK" && v.Op == "BlobState" { // FM1b-2b: the state byte, then the SHA-256
-					state, sum, err := bridge.DecodeBlobState(dec.Payload)
+				if v.Status == "OK" && v.Op == "BlobState" { // FM1b-2b: the state byte, then the SHA-256; BN-11: edited, then the base
+					state, sum, base, err := bridge.DecodeBlobState(dec.Payload)
 					if err != nil || uint8(state) != v.Decoded.State || hex.EncodeToString(sum[:]) != v.Decoded.SumHex {
 						t.Errorf("DecodeBlobState = %d, %x, %v; want %d, %s", state, sum, err, v.Decoded.State, v.Decoded.SumHex)
 					}
-					if got := bridge.EncodeBlobState(state, sum); !bytes.Equal(got, dec.Payload) {
+					if state == project.BlobEdited && hex.EncodeToString(base[:]) != v.Decoded.BaseHex {
+						t.Errorf("DecodeBlobState base = %x, want %s", base, v.Decoded.BaseHex)
+					}
+					if got := bridge.EncodeBlobState(state, sum, base); !bytes.Equal(got, dec.Payload) {
 						t.Errorf("EncodeBlobState = %x, want %x", got, dec.Payload)
 					}
 				} else if v.Status == "OK" {
@@ -190,13 +195,22 @@ func checkFM1aData(t *testing.T, v fm1aVector, data []byte) {
 		if err != nil || hex.EncodeToString(sum[:]) != d.SumHex || string(text) != d.Text {
 			t.Errorf("DecodeWriteBack = %x, %q, %v; want %s, %q", sum, text, err, d.SumHex, d.Text)
 		}
-	case "PutBlob": // FM1b-2b: the replacement of a node's `content`
-		node, err := bridge.DecodePutBlob(data)
-		if err != nil || node != d.Node {
-			t.Errorf("DecodePutBlob = %q, %v; want %q", node, err, d.Node)
+	case "PutBlob": // FM1b-2b: the replacement of a node's `content`; FM1b-2d: only over a base (BN-11)
+		node, base, err := bridge.DecodePutBlob(data)
+		if err != nil || node != d.Node || (base != nil) != (d.BaseHex != "") || base != nil && hex.EncodeToString(base[:]) != d.BaseHex {
+			t.Errorf("DecodePutBlob = %q, %v, %v; want %q, %q", node, base, err, d.Node, d.BaseHex)
 		}
-		if got, err := bridge.EncodePutBlob(node); err != nil || !bytes.Equal(got, data) {
+		got, err := bridge.EncodePutBlob(node)
+		if base != nil {
+			got = bridge.EncodePutBlobBase(node, *base)
+		}
+		if err != nil || !bytes.Equal(got, data) {
 			t.Errorf("EncodePutBlob = %x, %v; want %x", got, err, data)
+		}
+	case "UndoAside": // BN-11: SetAside's data
+		tag, sum, err := bridge.DecodeSetAside(data)
+		if err != nil || string(tag) != d.Tag || hex.EncodeToString(sum[:]) != d.SumHex {
+			t.Errorf("DecodeSetAside = %q, %x, %v; want %q, %s", tag, sum, err, d.Tag, d.SumHex)
 		}
 	case "BlobState", "PendingClaims":
 		if len(data) != 0 {
@@ -451,6 +465,7 @@ func TestRefusedReasons(t *testing.T) {
 		{project.ErrShared, bridge.RefusedShared},
 		{project.ErrNoClaim, bridge.RefusedNoClaim},
 		{fmt.Errorf("blob: %w", bridge.ErrProjectQuota), bridge.RefusedQuota},
+		{fmt.Errorf("undo: %w", project.ErrUndoRefused), bridge.RefusedUndo},
 	} {
 		fake, _ := newFakeStorage(t)
 		fake.claimErr = tc.err

@@ -750,3 +750,23 @@ design decision in choices 16, 18 and 19; round 3 (REJECT on choice 19) in choic
   - **Alternatives:** merge FM1b now and fix after (rejected: ships a known severity 3 to `main`); reword the banner
     only (rejected: the question itself is wrong when there is nothing to choose); drop the question altogether
     (rejected: a real divergence must not overwrite someone's bytes silently).
+- **Choice 23 (FM1b-2d, found by the Go implementation):** « Annuler » after her publication was adopted cannot use
+  SetAside: her file is then the node's own bytes (visible), and SetAside rightly refuses a file that is not hers
+  (`TestSetAsideBlobChangedSinceShown`). A dedicated operation sets her file aside for the undo only: it succeeds
+  when the file holds exactly the bytes she published, the node's content is still that version (her base), and the
+  path is not held; it renames her file to « … (ma version) » under the same fingerprint control, clears record and
+  base, then the webview republishes the old base and BN-10 writes it at the free path (BN-11, `UndoLosesNothing`).
+  - **Why:** the spec's undo keeps her bytes on her disk; loosening SetAside would weaken a guard that protects a
+    file someone else's version replaced.
+  - **Alternatives:** loosen SetAside for visible files (rejected: weakens its guard); undo without keeping her
+    bytes on disk, relying on G's history (rejected: BN-11 and the model promise them on her disk); no undo after
+    adoption (rejected: adoption follows within a second, the toast lasts 10 s).
+- **Choice 24 (FM1b-2d, found by the cross-family code review):** a BN-11 publication tells Go the base the webview
+  compared against: PutBlob flag 3 carries the 32-byte base after the node id, and Go records exactly that base with
+  the claim (`ClaimBlobPublish`); « Garder le mien » (flag 1) carries none and writes unconditionally, as BN-5 asks.
+  - **Why:** Go judged the claim's intent from its own state; a tree arriving between the webview's check and the
+    claim left a publication's claim without base, which a restart would resume over a newer version (LostRace).
+  - **Alternatives:** Go records the node hash it knows at claim time (rejected: that is the newer version, the
+    resume would then write over it); refuse a replace claim on a held file (rejected: « Garder le mien » is exactly
+    that); give « Garder le mien » the shown version as its expected hash too (sound, but changes BN-5's explicit
+    choice into a conditional one, a behaviour change outside this block).

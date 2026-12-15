@@ -9,6 +9,17 @@ import type { BannerAction, TwoVersions } from "./banners.svelte";
  * second button shares it.
  */
 export function twoActions(two: TwoVersions): BannerAction[] {
+  // ED-14 amended (BN-11): the question of a real divergence at a blob path says what each button does, and neither
+  // is the primary style: no default on a choice that sets her bytes or the project's aside.
+  if (two.source === "blob")
+    return [
+      {
+        label: t("versions.keepMineShare"),
+        run: two.onMine,
+        disabled: two.busy || two.mineDisabled,
+      },
+      { label: t("versions.keepReceived"), run: two.onProject, disabled: two.busy },
+    ];
   const mine: BannerAction = {
     label: t("versions.keepMine"),
     run: two.onMine,

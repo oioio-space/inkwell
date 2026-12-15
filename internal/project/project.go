@@ -147,6 +147,12 @@ type Project struct {
 	retired map[string]string
 	// retiredStats caches the stat of the retired paths whose bytes were verified (see [Project.RetiredUnchanged]).
 	retiredStats map[string]retiredStat
+	// bases holds, by blob path, the base of the path (BN-11): the node `content` this device last wrote, adopted or
+	// published there, saved with its record (see ownedRec).
+	bases map[string][32]byte
+	// lost holds, by blob path of the last tree, the hashes of this device's own losing values of the node's `content`
+	// (BN-5a, [TreeEntry.Lost]): a file holding one of them is hers. Memory only: each tree sends them again.
+	lost map[string][][32]byte
 	// blobSums caches the hashes of the files at blob paths read by [Project.BlobState], by path, with the stat they
 	// stand for (see [Project.blobSumLocked]).
 	blobSums map[string]blobSum
@@ -225,7 +231,7 @@ func newProject(dir string, root *os.Root, setup func(*Project)) *Project {
 	p := &Project{
 		dir: dir, root: root, notified: map[string]string{}, treeChanged: make(chan struct{}, 1),
 		claimed: map[string]bool{}, points: map[string]json.RawMessage{},
-		claims: map[string]claimRec{}, retired: map[string]string{}, retiredStats: map[string]retiredStat{}, blobSums: map[string]blobSum{}, now: time.Now,
+		claims: map[string]claimRec{}, retired: map[string]string{}, retiredStats: map[string]retiredStat{}, blobSums: map[string]blobSum{}, bases: map[string][32]byte{}, now: time.Now,
 		swaps:          map[string]swapMark{},
 		optout:         &optOutSet{lines: map[string]string{}},
 		listingChanged: make(chan struct{}, 1),
@@ -731,6 +737,17 @@ func (p *Project) record(rel, hash string, point []byte) error {
 	}
 	delete(p.notified, rel)
 	return p.saveOwned(rel)
+}
+
+// recordWrittenLocked records the bytes of the write m as what Go wrote at rel, with the base m carries (BN-11: a
+// blob copy's `content`; a write with none clears the base), in the one record write. The caller holds p.mu.
+func (p *Project) recordWrittenLocked(rel string, m swapMark) error {
+	if b, ok := hexHash32(m.Base); ok {
+		p.bases[rel] = b
+	} else {
+		delete(p.bases, rel)
+	}
+	return p.record(rel, m.Next, m.Point)
 }
 
 // emptyHash is the hash of an empty file.

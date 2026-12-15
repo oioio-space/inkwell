@@ -1,0 +1,83 @@
+# FM1b-2d extra Go mutants, beside internal/app/fm1b2d.mutants.toml: the guards of UndoAside and the lines of BN-11 that
+# the frozen gate's seventeen do not break. Not read by gates/FM1b-2d.toml; replayed with scripts/go_mutants.py (see
+# gates/FM1b-2d/SIMPLIFY.md). Each is killed by the test named in its comment, in its own `go test -json` events.
+
+# UndoAside: the file must be the node's own copy (killed by TestUndoAsideAfterAdoption: held, edited-again)
+[[mutant]]
+id = "UA1"
+rule = "BN-11 UndoAside: any state is undone, not only the node's own copy"
+file = "internal/project/blobstate.go"
+anchor = "case st != BlobVisible || pending:"
+replacement = "case pending:"
+
+# no claim pending (claim-pending)
+[[mutant]]
+id = "UA2"
+rule = "BN-11 UndoAside: a pending claim does not refuse"
+file = "internal/project/blobstate.go"
+anchor = "case st != BlobVisible || pending:"
+replacement = "case st != BlobVisible:"
+
+# the window before the adoption (before-adoption)
+[[mutant]]
+id = "UA3"
+rule = "BN-11 UndoAside: a file still marked claimed is refused (the quick « Annuler »)"
+file = "internal/project/blobstate.go"
+anchor = "case st != BlobVisible || pending:"
+replacement = "case st != BlobVisible || pending || p.claimed[rel]:"
+
+# the fingerprint (bytes-differ)
+[[mutant]]
+id = "UA4"
+rule = "BN-11 UndoAside: the sum is not compared"
+file = "internal/project/blobstate.go"
+anchor = "case sum != shown:"
+replacement = "case sum != shown && false:"
+
+# the base (another-version)
+[[mutant]]
+id = "UA5"
+rule = "BN-11 UndoAside: the base is not compared with the node"
+file = "internal/project/blobstate.go"
+anchor = "case p.bases[rel] != node:"
+replacement = "case p.bases[rel] != node && false:"
+
+# the adoption records the base of a file that already holds the version (TestBlobBaseUpgradeFromRecordWithoutBase)
+[[mutant]]
+id = "UB1"
+rule = "BN-11: the adoption of a file holding the version records no base when the record had none"
+file = "internal/project/tree.go"
+anchor = "p.claimed[rel] || p.bases[rel] != hash {"
+replacement = "p.claimed[rel] {"
+
+# a write with no base clears the base (TestBaseClearedByTextWrite)
+[[mutant]]
+id = "UB2"
+rule = "BN-11: a write that carries no base keeps the old one"
+file = "internal/project/project.go"
+anchor = "\t} else {\n\t\tdelete(p.bases, rel)\n\t}"
+replacement = "\t} else {\n\t\t_ = rel\n\t}"
+
+# the settle's rollback (TestBaseSetAtSettle/save-fails)
+[[mutant]]
+id = "UB3"
+rule = "BN-11: a settle whose record write fails leaves the new base in memory"
+file = "internal/project/claims.go"
+anchor = "\t\tif had {\n\t\t\tp.bases[rel] = prev\n\t\t} else {\n\t\t\tdelete(p.bases, rel)\n\t\t}"
+replacement = "\t\t_, _ = prev, had"
+
+# Files.SetAside makes the copy due again (TestReaderOutsideEditHeld)
+[[mutant]]
+id = "UB4"
+rule = "BN-11: « Reprendre la version du projet » on an edited copy leaves the written mark: the copy never comes back"
+file = "internal/app/files.go"
+anchor = "delete(f.written, rel) // her edited copy was Inkwell's written one: the path is free, its copy is due again"
+replacement = "_ = rel"
+
+# the wire reason of a refused undo (TestRefusedReasons)
+[[mutant]]
+id = "UB5"
+rule = "BN-11: a refused undo is an internal error, not RefusedUndo"
+file = "internal/bridge/storestream.go"
+anchor = "case errors.Is(err, project.ErrUndoRefused):\n\t\treturn RefusedUndo"
+replacement = "case false:\n\t\treturn RefusedUndo"

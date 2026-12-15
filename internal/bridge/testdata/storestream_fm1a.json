@@ -1,5 +1,5 @@
 {
-  "comment": "FM1a wire vectors of the store stream (docs/plans/2026-12-12-fm1a-discovered-files.md §3.4): the claim with its document and free flag, the mark and settlement of a claim, the opt-out, the write-back, the pending claims, and the Listed and Refused frames. Frames are as internal/bridge/storestream.go describes them; `decoded` is what the Data or payload holds. FM1b-2b: the blob state of a path (op 27) with its state byte and SHA-256, and PutBlob's replacement of a node's `content` (flag 1, then the node id).",
+  "comment": "FM1a wire vectors of the store stream (docs/plans/2026-12-12-fm1a-discovered-files.md §3.4): the claim with its document and free flag, the mark and settlement of a claim, the opt-out, the write-back, the pending claims, and the Listed and Refused frames. Frames are as internal/bridge/storestream.go describes them; `decoded` is what the Data or payload holds. FM1b-2b: the blob state of a path (op 27) with its state byte and SHA-256, and PutBlob's replacement of a node's `content` (flag 1, then the node id). FM1b-2d: PutBlob's publication of a file replaced outside Inkwell (flag 3, the node id, then the 32-byte base the webview saw, BN-11).",
   "vectors": [
     {
       "name": "claim text of a discovery (free)",
@@ -440,6 +440,36 @@
       }
     },
     {
+      "name": "blob state: edited",
+      "type": "response",
+      "id": 33,
+      "op": "BlobState",
+      "status": "OK",
+      "payloadHex": "058038e2bc4d9589249073ba33c45af562eb2e21ebfafe2a51fe22b817a796bd72a624a7af01bd6dcdf3a4ac36087f690b330916aede923c33174590e80c3471b9",
+      "wireHex": "0000002100058038e2bc4d9589249073ba33c45af562eb2e21ebfafe2a51fe22b817a796bd72a624a7af01bd6dcdf3a4ac36087f690b330916aede923c33174590e80c3471b9",
+      "decoded": {
+        "state": 5,
+        "sumHex": "8038e2bc4d9589249073ba33c45af562eb2e21ebfafe2a51fe22b817a796bd72",
+        "baseHex": "a624a7af01bd6dcdf3a4ac36087f690b330916aede923c33174590e80c3471b9"
+      }
+    },
+    {
+      "name": "undo aside",
+      "type": "request",
+      "id": 34,
+      "op": "UndoAside",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "000a6d612076657273696f6e2f92f4120515b11a0b0579715d2272d130ce22c66b3f942eef5f7d2901f5c8f6",
+      "wireHex": "000000221c0206696d61676573086c6f676f2e706e67000a6d612076657273696f6e2f92f4120515b11a0b0579715d2272d130ce22c66b3f942eef5f7d2901f5c8f6",
+      "decoded": {
+        "tag": "ma version",
+        "sumHex": "2f92f4120515b11a0b0579715d2272d130ce22c66b3f942eef5f7d2901f5c8f6"
+      }
+    },
+    {
       "name": "put blob: replace",
       "type": "request",
       "id": 32,
@@ -452,6 +482,22 @@
       "wireHex": "000000200d0206696d61676573086c6f676f2e706e67016139323338346661353365323763636135326330356437316232616433303063",
       "decoded": {
         "node": "a92384fa53e27cca52c05d71b2ad300c"
+      }
+    },
+    {
+      "name": "put blob: publish over a base",
+      "type": "request",
+      "id": 34,
+      "op": "PutBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "0361393233383466613533653237636361353263303564373162326164333030635d1bcf5e611c0ef68803ee3498c5ce7f9e18d78ac16b1b4cc3b15a63c5ba1d07",
+      "wireHex": "000000220d0206696d61676573086c6f676f2e706e670361393233383466613533653237636361353263303564373162326164333030635d1bcf5e611c0ef68803ee3498c5ce7f9e18d78ac16b1b4cc3b15a63c5ba1d07",
+      "decoded": {
+        "node": "a92384fa53e27cca52c05d71b2ad300c",
+        "baseHex": "5d1bcf5e611c0ef68803ee3498c5ce7f9e18d78ac16b1b4cc3b15a63c5ba1d07"
       }
     }
   ]

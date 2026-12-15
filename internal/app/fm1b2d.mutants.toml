@@ -1,0 +1,125 @@
+# FM1b-2d Go mutants (gates/FM1b-2d.toml, criterion « go-mutants »): each breaks one guard that BN-11 (spec §4.10.2) or
+# the amended ED-14 names, on the line the rule lives in. The gate applies it through `go test -overlay` (anchor found
+# exactly once in its file, replacement different) and requires its named test to fail in its own `go test -json`
+# events. The ids and their killing tests are the gate's; each file is in the package of its killing test. P1 to P4,
+# P8 and A4 mirror the model mutants HoldWithoutDivergence, PublishOnDivergence, BaseNotUpdated, BaseEarly,
+# BaseLeftBehind and KeepHeld; A1 is PutOnly's Go half.
+
+[[mutant]]
+id = "P1"
+rule = "BN-11 (HoldWithoutDivergence): the judge ignores the base: an edit on its base is held"
+file = "internal/project/blobstate.go"
+anchor = "if base, ok := p.bases[rel]; ok && base == node && !p.claimed[rel] {"
+replacement = "if false {"
+
+[[mutant]]
+id = "P2"
+rule = "BN-11 (PublishOnDivergence): the judge ignores the node: every edit of a path with a base is edited"
+file = "internal/project/blobstate.go"
+anchor = "if base, ok := p.bases[rel]; ok && base == node && !p.claimed[rel] {"
+replacement = "if _, ok := p.bases[rel]; ok && !p.claimed[rel] {"
+
+[[mutant]]
+id = "P3"
+rule = "BN-11 (BaseNotUpdated): WriteBlob does not record the base with the copy"
+file = "internal/project/tree.go"
+anchor = "check: check, base: hex.EncodeToString(hash[:])}, nil"
+replacement = "check: check}, nil"
+
+[[mutant]]
+id = "P4"
+rule = "BN-11 (BaseEarly): the base recorded before the recheck of the write"
+file = "internal/project/tree.go"
+anchor = "\t\tb3 := blake3.New(32, nil)\n\t\tcheck := func(int64) error {"
+replacement = "\t\tp.bases[rel] = hash\n\t\tb3 := blake3.New(32, nil)\n\t\tcheck := func(int64) error {"
+
+[[mutant]]
+id = "P5"
+rule = "BN-11: the base is not saved with the record (lost at a restart)"
+file = "internal/project/owned.go"
+anchor = "rec.Base = hex.EncodeToString(b[:])"
+replacement = "_ = b"
+
+[[mutant]]
+id = "P6"
+rule = "BN-11: SettleClaim does not record the published content as the base"
+file = "internal/project/claims.go"
+anchor = "p.bases[rel] = content.Hash"
+replacement = "_ = content"
+
+[[mutant]]
+id = "P7"
+rule = "BN-11: the base recorded at the claim, not at its settle"
+file = "internal/project/claimblob.go"
+anchor = "\tp.claimed[rel] = true\n\treturn p.record(rel, current, nil)"
+replacement = "\tp.claimed[rel] = true\n\tif _, c, ok := blob.SplitClaimIdentity(identity); ok {\n\t\tp.bases[rel] = c.Hash\n\t}\n\treturn p.record(rel, current, nil)"
+
+[[mutant]]
+id = "P8"
+rule = "BN-11 (BaseLeftBehind): ApplyTree moves the record and leaves the base behind"
+file = "internal/project/tree.go"
+anchor = "if b, ok := p.bases[src]; ok {"
+replacement = "if b, ok := p.bases[src]; ok && false {"
+
+[[mutant]]
+id = "P9"
+rule = "BN-11: SetAside keeps the base of the path it frees"
+file = "internal/project/blobstate.go"
+anchor = "p.m.Files[rel] = \"\"\n\t\tdelete(p.bases, rel)"
+replacement = "p.m.Files[rel] = \"\""
+
+[[mutant]]
+id = "A1"
+rule = "BN-11 (PutOnly): the publication of an edited path is refused (only a held path is taken)"
+file = "internal/app/files.go"
+anchor = "|| st != project.BlobHeld && st != project.BlobEdited {"
+replacement = "|| st != project.BlobHeld {"
+
+[[mutant]]
+id = "A2"
+rule = "BN-11: an edited path is not pushed to the webview (the path is latched, never announced)"
+file = "internal/app/files.go"
+anchor = "announce := slices.Concat(mark(f.held, at.held), mark(f.unsafe, at.unsafe))"
+replacement = "announce := slices.Concat(func() []string { mark(f.held, at.held); return nil }(), mark(f.unsafe, at.unsafe))"
+
+[[mutant]]
+id = "A3"
+rule = "BN-10, BN-11: the refused write of an edited path is counted written: never announced"
+file = "internal/app/files.go"
+anchor = "at.held = append(at.held, rel)"
+replacement = "at.written = append(at.written, rel)"
+
+[[mutant]]
+id = "A4"
+rule = "BN-11 (KeepHeld): a new version keeps the latch of an old one: a path she freed is never written again"
+file = "internal/app/files.go"
+anchor = "maps.DeleteFunc(f.held, stale)"
+replacement = "_ = stale"
+
+[[mutant]]
+id = "A5"
+rule = "BN-6, BN-11: the bound's refusal of a publication is swallowed: the file looks accepted"
+file = "internal/app/files.go"
+anchor = "&bridge.TooLargeError{Limit: limit}"
+replacement = "func() error { _ = limit; return nil }()"
+
+[[mutant]]
+id = "A6"
+rule = "BN-11: nothing the webview refers to is kept: the base's bytes are no longer referenced at the publication"
+file = "internal/app/files.go"
+anchor = "refs[blob.Hash(h)] = struct{}{}"
+replacement = "_ = h"
+
+[[mutant]]
+id = "R1"
+rule = "BN-11: the encoder of « edited » drops the base"
+file = "internal/bridge/storestream.go"
+anchor = "return slices.Concat([]byte{byte(state)}, sum[:], base[:])"
+replacement = "return slices.Concat([]byte{byte(state)}, sum[:])"
+
+[[mutant]]
+id = "R2"
+rule = "BN-11: the read of an edited path ends its notice"
+file = "internal/bridge/storestream.go"
+anchor = "state == project.BlobHeld || state == project.BlobEdited || state == project.BlobUnsafe"
+replacement = "state == project.BlobHeld || state == project.BlobUnsafe"

@@ -43,7 +43,7 @@ func TestBlobStateReadsUnchangedFileOnce(t *testing.T) {
 	}
 	reads := countReads(t, "pic.png")
 	for range 2 {
-		if st, sum, err := p.BlobState("pic.png"); err != nil || st != BlobVisible || sum != sha256.Sum256(data) {
+		if st, sum, _, err := p.BlobState("pic.png"); err != nil || st != BlobVisible || sum != sha256.Sum256(data) {
 			t.Fatalf("BlobState of the visible copy = %v, %x, %v; want visible", st, sum, err)
 		}
 	}
@@ -55,8 +55,8 @@ func TestBlobStateReadsUnchangedFileOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if st, sum, err := p.BlobState("pic.png"); err != nil || st != BlobHeld || sum != sha256.Sum256(edit) {
-			t.Fatalf("BlobState of her edit = %v, %x, %v; want held with her edit's SHA-256", st, sum, err)
+		if st, sum, _, err := p.BlobState("pic.png"); err != nil || st != BlobEdited || sum != sha256.Sum256(edit) {
+			t.Fatalf("BlobState of her edit = %v, %x, %v; want edited with her edit's SHA-256", st, sum, err)
 		}
 	}
 	if n := reads.Load(); n != want+2 {

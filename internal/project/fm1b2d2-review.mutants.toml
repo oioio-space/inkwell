@@ -1,0 +1,69 @@
+# FM1b-2d2 review mutants (Opus review, 2026-12-15): BN-11's base kept with a pending publication so that a restart
+# never writes `content` over a version that came meanwhile (LostRace), and the lost values reset at each tree (BN-5a).
+# Not read by a frozen gate (the gates want exact id lists); replayed by hand with scripts/go_mutants.py. Each is
+# killed by the test named in its comment, in its own `go test -json` events.
+
+# TestResumeReplaceChecksBase (published), TestPublishClaimKeepsWebviewBase
+[[mutant]]
+id = "RB1"
+rule = "BN-11: a publication from the path is claimed as an unconditional replacement"
+file = "internal/project/claimblob.go"
+anchor = "if base != nil { // its write"
+replacement = "if base != nil && false { // its write"
+
+# TestResumeReplaceChecksBase (published, after the restart)
+[[mutant]]
+id = "RB2"
+rule = "BN-11: the base of a pending publication is not saved in its record"
+file = "internal/project/owned.go"
+anchor = "rec.ReplaceBase = hex.EncodeToString(c.base[:])"
+replacement = "_ = c.base"
+
+# TestResumeReplaceChecksBase (published: the mark keeps it)
+[[mutant]]
+id = "RB3"
+rule = "BN-11: the write-ahead mark drops the base of the claim"
+file = "internal/project/claims.go"
+anchor = "marked := c"
+replacement = "marked := claimRec{doc: c.doc, replace: c.replace}"
+
+# TestPendingClaimsCarryBase
+[[mutant]]
+id = "RB4"
+rule = "BN-11: PendingClaims does not carry the base on the wire"
+file = "internal/bridge/storestream.go"
+anchor = "if c.OnlyIfBase {\n\t\t\tflags |= pendingIfBase"
+replacement = "if false {\n\t\t\tflags |= pendingIfBase"
+
+# TestJudgeOwnLostValueHeld (lost-reset)
+[[mutant]]
+id = "L1"
+rule = "BN-5a: lost values kept across trees instead of reset at each"
+file = "internal/project/tree.go"
+anchor = "p.lost = make(map[string][][32]byte, len(res.Blobs))"
+replacement = "if p.lost == nil {\n\t\tp.lost = map[string][][32]byte{}\n\t}"
+
+# Cross-family review (2026-12-15): the claim's base is the one the webview says it saw, never one Go infers.
+# TestPublishBlobKeepsWebviewBase
+[[mutant]]
+id = "RB5"
+rule = "BN-11: the claim keeps Go's own base of the path instead of the webview's"
+file = "internal/project/claimblob.go"
+anchor = "rec.onlyIfBase, rec.base = true, *base"
+replacement = "rec.onlyIfBase, rec.base = true, p.bases[rel]"
+
+# TestPutBlobPublishCarriesBase
+[[mutant]]
+id = "RB6"
+rule = "BN-11: the store stream drops the base of a publication (claimed as « Garder le mien »)"
+file = "internal/bridge/storestream.go"
+anchor = "case base != nil:"
+replacement = "case false:"
+
+# TestPublishBlobKeepsWebviewBase
+[[mutant]]
+id = "RB7"
+rule = "BN-11: the app claims a publication as « Garder le mien », with no base"
+file = "internal/app/files.go"
+anchor = "case base != nil:"
+replacement = "case false:"

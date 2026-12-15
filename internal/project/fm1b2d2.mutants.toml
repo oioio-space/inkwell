@@ -1,0 +1,68 @@
+# FM1b-2d2 Go mutants of BN-5a (spec §4.10.2; model BlobArrival, property ConcurrentLoserAsked), read by the criterion
+# bn5a-go-mutants of gates/FM1b-2d2.toml through scripts/go_mutants.py. Each is killed by the test the gate names for
+# its id, failing in its own `go test -json` events. J1 and J2 mirror the model mutants SettledIsOwned and
+# AskOnSequential.
+
+# killed by TestJudgeOwnLostValueHeld (settled)
+[[mutant]]
+id = "J1"
+rule = "BN-5a (SettledIsOwned): a settled file equal to its record is Inkwell's, the lost values ignored"
+file = "internal/project/blobstate.go"
+anchor = "if onDisk != node && p.ownLostLocked(rel, onDisk) {"
+replacement = "if onDisk != node && p.ownLostLocked(rel, onDisk) && current != p.m.Files[rel] {"
+
+# killed by TestJudgeOwnLostValueHeld (sequential-overwrite)
+[[mutant]]
+id = "J2"
+rule = "BN-5a (AskOnSequential): every version she published is held, lost or superseded"
+file = "internal/project/blobstate.go"
+anchor = "if onDisk != node && p.ownLostLocked(rel, onDisk) {"
+replacement = "if onDisk != node && (p.ownLostLocked(rel, onDisk) || p.bases[rel] == onDisk) {"
+
+# killed by TestJudgeOwnLostValueHeld (pending, settled)
+[[mutant]]
+id = "J3"
+rule = "BN-5a: ApplyTree does not keep an entry's lost values for the judge"
+file = "internal/project/tree.go"
+anchor = "p.lost[e.Path] = slices.Clone(e.Lost)"
+replacement = "_ = slices.Clone(e.Lost)"
+
+# killed by TestSettleBaseOnlyIfCurrent (moved)
+[[mutant]]
+id = "S1"
+rule = "BN-5a: the settle records the base though the node's content moved to another version"
+file = "internal/project/claims.go"
+anchor = "if !ok || p.contentMovedLocked(rel, content.Hash) {"
+replacement = "if !ok {"
+
+# killed by TestTreeLostValuesRoundTrip (round trip)
+[[mutant]]
+id = "R1"
+rule = "BN-5a: the decoder drops the lost values"
+file = "internal/bridge/tree.go"
+anchor = "if e.Lost, b, err = decodeLost(b); err != nil {"
+replacement = "if _, b, err = decodeLost(b); err != nil {"
+
+# killed by TestTreeLostValuesRoundTrip (count 0, count past bound)
+[[mutant]]
+id = "R2"
+rule = "BN-5a: the decoder takes a count of 0 or past its bound"
+file = "internal/bridge/tree.go"
+anchor = "if len(b) < 1 || b[0] == 0 || int(b[0]) > project.MaxLost || len(b) < 1+int(b[0])*hashLen {"
+replacement = "if len(b) < 1 || len(b) < 1+int(b[0])*hashLen {"
+
+# killed by TestConcurrentLoserKeptAndAsked (held)
+[[mutant]]
+id = "A1"
+rule = "BN-5a: the arrival writes the winner over her settled losing file (its tree loses the lost values)"
+file = "internal/app/files.go"
+anchor = "res, err := f.ApplyTree(entries)"
+replacement = "res, err := f.ApplyTree(func() []project.TreeEntry { for i := range entries { entries[i].Lost = nil }; return entries }())"
+
+# killed by TestConcurrentLoserKeptAndAsked (held)
+[[mutant]]
+id = "A2"
+rule = "BN-5a, ED-14: her held losing file is not pushed to the webview"
+file = "internal/app/files.go"
+anchor = "announce := slices.Concat(mark(f.held, at.held), mark(f.unsafe, at.unsafe))"
+replacement = "announce := slices.Concat(func() []string { mark(f.held, at.held); return nil }(), mark(f.unsafe, at.unsafe))"

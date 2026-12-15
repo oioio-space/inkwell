@@ -63,8 +63,8 @@ replacement = "if kept == current && false {"
 id = "C4"
 rule = "FD-4, BN-3: the claim is not recorded as pending"
 file = "internal/project/claimblob.go"
-anchor = "p.claims[rel] = claimRec{doc: identity, replace: replace}"
-replacement = "_ = identity"
+anchor = "p.claims[rel] = rec"
+replacement = "_ = rec"
 
 [[mutant]]
 id = "C5"

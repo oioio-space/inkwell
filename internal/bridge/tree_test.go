@@ -22,13 +22,14 @@ type treeVector struct {
 	Type    string `json:"type"`
 	Hash    string `json:"hash"`
 	Entries []struct {
-		Path   string `json:"path"`
-		Type   string `json:"type"`
-		URL    string `json:"url"`
-		Hash   string `json:"hash"`
-		Size   int64  `json:"size"`
-		Main   bool   `json:"main"`
-		Author string `json:"author"`
+		Path   string   `json:"path"`
+		Type   string   `json:"type"`
+		URL    string   `json:"url"`
+		Hash   string   `json:"hash"`
+		Size   int64    `json:"size"`
+		Main   bool     `json:"main"`
+		Author string   `json:"author"`
+		Lost   []string `json:"lost"`
 	} `json:"entries"`
 	Hashes   []string `json:"hashes"`
 	Size     int64    `json:"size"`
@@ -73,6 +74,9 @@ func checkTreeVector(t *testing.T, raw []byte, v storeVector, wire []byte) {
 			if e.Hash != "" {
 				te.Hash = hashFromHex(t, e.Hash)
 			}
+			for _, l := range e.Lost {
+				te.Lost = append(te.Lost, hashFromHex(t, l))
+			}
 			entries = append(entries, te)
 		}
 		got, err := bridge.EncodeTree(entries)
@@ -84,7 +88,7 @@ func checkTreeVector(t *testing.T, raw []byte, v storeVector, wire []byte) {
 			t.Fatalf("DecodeTree = %+v, %v; want %+v", dec, err, entries)
 		}
 		for i := range dec {
-			if dec[i] != entries[i] {
+			if !sameEntry(dec[i], entries[i]) {
 				t.Errorf("DecodeTree entry %d = %+v, want %+v", i, dec[i], entries[i])
 			}
 		}
@@ -245,6 +249,12 @@ func FuzzDecodeTree(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(withAuthor)
+	authored[2].Lost = [][32]byte{{1}, {2}} // BN-5a: this device's own losing values
+	withLost, err := bridge.EncodeTree(authored)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(withLost)
 	f.Add([]byte{1, 0, 0, 0, 0})
 	f.Add([]byte{1, 0xff, 0xff, 0xff, 0xff})
 	f.Add([]byte{})

@@ -39,6 +39,8 @@
  * from the index, and the hashes the index refers to. PutBlob answers with a blob info payload.
  */
 
+import { fromHex, toHex } from "@inkwell/protocol";
+
 export const Op = {
   Load: 1,
   Save: 2,
@@ -72,6 +74,11 @@ export const Op = {
   AckDisplaced: 26,
   /** What the file at a blob path is, and the SHA-256 of its bytes (FM1b BN-5, BN-10; {@link decodeBlobState}). */
   BlobState: 27,
+  /**
+   * « Annuler » after a file replaced outside Inkwell was published (BN-11): SetAside's data and answer, acting on the
+   * bytes that are by now the node's own and only while they are the version this device published from that file.
+   */
+  UndoAside: 28,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -301,6 +308,8 @@ export const Refused = {
   noClaim: 6,
   /** A PutBlob the project's storage quota refuses (FM1b BN-6). */
   quota: 7,
+  /** An UndoAside of a file that is not the version this device published (FM1b-2d BN-11). */
+  undo: 8,
 } as const;
 export type Refused = keyof typeof Refused;
 const REFUSED = Object.fromEntries(Object.entries(Refused).map(([k, v]) => [v, k])) as Record<
@@ -347,34 +356,59 @@ export function encodeAckDisplaced(seq: number): Uint8Array {
 }
 
 /**
- * What the file at a blob path is (internal/project `BlobState`, FM1b BN-5, BN-10): no blob node there (`none`), no
- * file (`absent`), the node's bytes or Inkwell's earlier copy (`visible`), her file (`held`: claimed, or edited
- * outside Inkwell, never written over), or a path the folder cannot write without risking her change (`unsafe`).
+ * What the file at a blob path is (internal/project `BlobState`, FM1b BN-5, BN-10, BN-11): no blob node there (`none`),
+ * no file (`absent`), the node's bytes or Inkwell's earlier copy (`visible`), her file (`held`: claimed, or edited
+ * outside Inkwell while another version came, never written over), her copy replaced outside Inkwell while the node's
+ * `content` is still the base of the path (`edited`, BN-11), or a path the folder cannot write without risking her
+ * change (`unsafe`).
  */
-export type BlobState = "none" | "absent" | "visible" | "held" | "unsafe";
-const BLOB_STATES: readonly BlobState[] = ["none", "absent", "visible", "held", "unsafe"];
+export type BlobState = "none" | "absent" | "visible" | "held" | "unsafe" | "edited";
+const BLOB_STATES: readonly BlobState[] = ["none", "absent", "visible", "held", "unsafe", "edited"];
 
-/** The payload of a BlobState answer: the state byte, then the SHA-256 of the file's bytes (zeros: none). */
-export function decodeBlobState(payload: Uint8Array): { state: BlobState; sum: Uint8Array } {
+/**
+ * The payload of a BlobState answer: the state byte, then the SHA-256 of the file's bytes (zeros: none); for `edited`,
+ * then the base of the path, the node's `content` hash this device last wrote, adopted or published there (32 bytes,
+ * BLAKE3).
+ */
+export function decodeBlobState(payload: Uint8Array): {
+  state: BlobState;
+  sum: Uint8Array;
+  base?: Uint8Array;
+} {
   const state = BLOB_STATES[payload[0] ?? 255];
-  if (!state || payload.length !== 33)
+  if (!state || payload.length !== (state === "edited" ? 65 : 33))
     throw new ProtocolError(`blob state payload of ${payload.length} bytes`);
-  return { state, sum: payload.slice(1) };
+  return state === "edited"
+    ? { state, sum: payload.slice(1, 33), base: payload.slice(33) }
+    : { state, sum: payload.slice(1) };
 }
 
 /** The flag of a PutBlob request that names the node whose `content` her file replaces (« Garder le mien »). */
 const PUT_BLOB_REPLACE = 1;
+/** With {@link PUT_BLOB_REPLACE}, the flag of a publication only over a base, sent after the node id (BN-11). */
+const PUT_BLOB_IF_BASE = 1 << 1;
+/** A BLAKE3 hash in lower-case hex. */
+const HASH_HEX = /^[0-9a-f]{64}$/;
 /** A node id of G (BN-2, ADR 0023): 32 lower-case hex digits. */
 export const NODE_ID = /^[0-9a-f]{32}$/;
 
 /**
  * The data of a PutBlob request: empty for the free claim (FD-4, BN-3); for « Garder le mien », the flag byte 1
- * then the id of the node whose `content` her held file replaces (32 lower-case hex digits, BN-2).
+ * then the id of the node whose `content` her held file replaces (32 lower-case hex digits, BN-2); for the
+ * publication of her file replaced outside Inkwell (BN-11), the flag byte 3, the id, then the 32 bytes of `ifBase`,
+ * the node's `content` hash the webview saw: Go's claim writes only over it.
  */
-export function encodePutBlob(replace?: string): Uint8Array {
+export function encodePutBlob(replace?: string, ifBase?: string): Uint8Array {
   if (replace === undefined) return new Uint8Array();
   if (!NODE_ID.test(replace)) throw new ProtocolError("bad node id");
-  return Uint8Array.from([PUT_BLOB_REPLACE, ...textEncoder.encode(replace)]);
+  if (ifBase === undefined)
+    return Uint8Array.from([PUT_BLOB_REPLACE, ...textEncoder.encode(replace)]);
+  if (!HASH_HEX.test(ifBase)) throw new ProtocolError("bad base");
+  return Uint8Array.from([
+    PUT_BLOB_REPLACE | PUT_BLOB_IF_BASE,
+    ...textEncoder.encode(replace),
+    ...fromHex(ifBase),
+  ]);
 }
 
 /** How a claim ended, as Go's SettleClaim takes it (internal/project `SettleOutcome`). */
@@ -417,15 +451,23 @@ export interface PendingClaim {
   written: boolean;
   /** « Garder le mien »: the claim replaces the `content` of the node its identity names (BN-3, BN-5). */
   replace?: true;
+  /**
+   * A replacement published from the path (BN-11): the hex BLAKE3 base it replaces. Its resumption writes `content`
+   * only while the node is still at that base (LostRace across a restart).
+   */
+  ifBase?: string;
 }
 
 /** The flag bits of a claim in a PendingClaims answer: the write-ahead mark, and a replacement (BN-3, BN-5). */
 const CLAIM_WRITTEN = 1 << 0;
 const CLAIM_REPLACE = 1 << 1;
+/** A replacement published from the path (BN-11): its 32-byte base follows the path. */
+const CLAIM_IF_BASE = 1 << 2;
 
 /**
  * The payload of a PendingClaims answer: count u32 | count × (flags u8 | doc u8+bytes | path u16+bytes); flags bit
- * 0 is the write-ahead mark ({@link CLAIM_WRITTEN}), bit 1 a replacement ({@link CLAIM_REPLACE}).
+ * 0 is the write-ahead mark ({@link CLAIM_WRITTEN}), bit 1 a replacement ({@link CLAIM_REPLACE}), bit 2 a base of 32
+ * bytes after the path ({@link CLAIM_IF_BASE}, BN-11).
  */
 export function decodePendingClaims(b: Uint8Array): PendingClaim[] {
   if (b.length < 4) throw new ProtocolError("truncated pending claims");
@@ -437,19 +479,29 @@ export function decodePendingClaims(b: Uint8Array): PendingClaim[] {
     if (at + 2 > b.length) throw new ProtocolError("truncated pending claim");
     const flags = b[at] as number;
     const n = b[at + 1] as number;
-    if ((flags & ~(CLAIM_WRITTEN | CLAIM_REPLACE)) !== 0 || n === 0 || at + 2 + n + 2 > b.length)
+    if (
+      (flags & ~(CLAIM_WRITTEN | CLAIM_REPLACE | CLAIM_IF_BASE)) !== 0 ||
+      n === 0 ||
+      at + 2 + n + 2 > b.length
+    )
       throw new ProtocolError("bad pending claim");
     const doc = textDecoder.decode(b.subarray(at + 2, at + 2 + n));
     const m = view.getUint16(at + 2 + n);
     at += 2 + n + 2;
-    if (m === 0 || at + m > b.length) throw new ProtocolError("bad pending claim path");
+    const base = flags & CLAIM_IF_BASE ? 32 : 0;
+    if (m === 0 || at + m + base > b.length) throw new ProtocolError("bad pending claim path");
     out.push({
       path: textDecoder.decode(b.subarray(at, at + m)),
       doc,
       written: (flags & CLAIM_WRITTEN) !== 0,
       ...(flags & CLAIM_REPLACE ? { replace: true as const } : {}),
+      ...(base
+        ? {
+            ifBase: toHex(b.subarray(at + m, at + m + base)),
+          }
+        : {}),
     });
-    at += m;
+    at += m + base;
   }
   if (at !== b.length) throw new ProtocolError("trailing bytes in pending claims");
   return out;

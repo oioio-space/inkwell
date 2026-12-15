@@ -89,7 +89,9 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
             ),
           ).toBe(v.dataHex);
         else if (v.op === "PutBlob" && "node" in d)
-          expect(hex(encodePutBlob(d.node as string))).toBe(v.dataHex);
+          expect(hex(encodePutBlob(d.node as string, d.baseHex as string | undefined))).toBe(
+            v.dataHex,
+          );
         else if (v.op === "SetOptOut")
           expect(hex(encodeSetOptOut(d.set as boolean, d.folder as boolean))).toBe(v.dataHex);
         else if (v.op === "WriteBack")
@@ -116,8 +118,11 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
           expect(decodePendingClaims(resp.payload)).toEqual(d.claims);
         if (v.op === "BlobState" && v.status === "OK")
           expect(decodeBlobState(resp.payload)).toEqual({
-            state: (["none", "absent", "visible", "held", "unsafe"] as const)[d.state as number],
+            state: (["none", "absent", "visible", "held", "unsafe", "edited"] as const)[
+              d.state as number
+            ],
             sum: unhex(d.sumHex as string),
+            ...(d.baseHex ? { base: unhex(d.baseHex as string) } : {}),
           });
       }
     });
@@ -126,7 +131,7 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
   it("a frame of Go's own statuses past Displaced is refused, a Refused payload must be one known byte", () => {
     expect(() => decodeResponse(Uint8Array.of(0, 0, 0, 1, 13))).toThrow(ProtocolError);
     expect(() => decodeRefused(Uint8Array.of())).toThrow(ProtocolError);
-    expect(() => decodeRefused(Uint8Array.of(8))).toThrow(ProtocolError);
+    expect(() => decodeRefused(Uint8Array.of(9))).toThrow(ProtocolError);
     expect(() => decodePendingClaims(Uint8Array.of(0, 0, 0, 1))).toThrow(ProtocolError);
     expect(() => encodeClaimedDoc("")).toThrow(ProtocolError);
     expect(() => encodeClaimedDoc("x".repeat(129))).toThrow(ProtocolError);
@@ -149,4 +154,5 @@ const reasons: Record<number, Refused> = {
   5: "shared",
   6: "noClaim",
   7: "quota",
+  8: "undo",
 };

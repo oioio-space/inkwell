@@ -17,22 +17,28 @@ import (
 )
 
 // fakeBlobStates is what the fake storage's BlobState answers, by path: every state, « unsafe » included, which in
-// the product only app.Files knows.
+// the product only app.Files knows; « edited » carries the base the fake makes of the path (fakeBlobBase).
 var fakeBlobStates = map[string]project.BlobState{
 	"held.png": project.BlobHeld, "visible.png": project.BlobVisible, "absent.png": project.BlobAbsent,
-	"unsafe.png": project.BlobUnsafe, "notes.typ": project.BlobNone, "gone.png": project.BlobNone,
+	"unsafe.png": project.BlobUnsafe, "edited.png": project.BlobEdited, "notes.typ": project.BlobNone, "gone.png": project.BlobNone,
 }
 
-// BlobState answers fakeBlobStates, with a sum made from the path (none for a state without a file).
-func (s *fakeStorage) BlobState(rel string) (project.BlobState, [sha256.Size]byte, error) {
+// fakeBlobBase is the base the fake storage gives the edited path rel.
+func fakeBlobBase(rel string) [sha256.Size]byte { return sha256.Sum256([]byte("base of " + rel)) }
+
+// BlobState answers fakeBlobStates, with a sum made from the path (none for a state without a file), and for an
+// edited path its base.
+func (s *fakeStorage) BlobState(rel string) (project.BlobState, [sha256.Size]byte, [sha256.Size]byte, error) {
 	st, ok := fakeBlobStates[rel]
-	if !ok {
-		return 0, [sha256.Size]byte{}, fmt.Errorf("project: %q: %w", rel, project.ErrNotOwned)
+	switch {
+	case !ok:
+		return 0, [sha256.Size]byte{}, [sha256.Size]byte{}, fmt.Errorf("project: %q: %w", rel, project.ErrNotOwned)
+	case st == project.BlobAbsent || st == project.BlobNone:
+		return st, [sha256.Size]byte{}, [sha256.Size]byte{}, nil
+	case st == project.BlobEdited:
+		return st, sha256.Sum256([]byte(rel)), fakeBlobBase(rel), nil
 	}
-	if st == project.BlobAbsent || st == project.BlobNone {
-		return st, [sha256.Size]byte{}, nil
-	}
-	return st, sha256.Sum256([]byte(rel)), nil
+	return st, sha256.Sum256([]byte(rel)), [sha256.Size]byte{}, nil
 }
 
 // ReplaceBlob records the replacement claim and answers as PutBlob does; « visible.png » is not held.
@@ -43,6 +49,14 @@ func (s *fakeStorage) ReplaceBlob(rel, node string) ([bridge.HashSize]byte, int6
 	if rel == "visible.png" {
 		return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %q", project.ErrNotHeld, rel)
 	}
+	return s.PutBlob(rel)
+}
+
+// PublishBlob records the publication's claim with the base the webview saw, and answers as ReplaceBlob does.
+func (s *fakeStorage) PublishBlob(rel, node string, base [bridge.HashSize]byte) ([bridge.HashSize]byte, int64, error) {
+	s.mu.Lock()
+	s.calls = append(s.calls, fmt.Sprintf("publish %s %s %x", rel, node, base))
+	s.mu.Unlock()
 	return s.PutBlob(rel)
 }
 
@@ -61,7 +75,7 @@ func TestTreeAuthorRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := bridge.DecodeTree(b)
-	if err != nil || !slices.Equal(got, entries) {
+	if err != nil || !slices.EqualFunc(got, entries, sameEntry) {
 		t.Fatalf("DecodeTree(EncodeTree) = %+v, %v; want %+v", got, err, entries)
 	}
 	// The flag is bit 1 of the first entry's flags byte (version, count, type, then flags).
@@ -126,11 +140,11 @@ func TestStoreServerBlobState(t *testing.T) {
 	want := map[string]byte{"notes.typ": 0, "absent.png": 1, "visible.png": 2, "held.png": 3, "unsafe.png": 4}
 	for rel, b := range want {
 		got := c.call(bridge.OpBlobState, strings.Split(rel, "/"), "")
-		_, sum, _ := st.BlobState(rel)
+		_, sum, _, _ := st.BlobState(rel)
 		if got.Status != bridge.StatusOK || !bytes.Equal(got.Payload, append([]byte{b}, sum[:]...)) {
 			t.Errorf("BlobState(%q) = %d %x, want OK %d then its sum", rel, got.Status, got.Payload, b)
 		}
-		state, dsum, err := bridge.DecodeBlobState(got.Payload)
+		state, dsum, _, err := bridge.DecodeBlobState(got.Payload)
 		if err != nil || byte(state) != b || dsum != sum {
 			t.Errorf("DecodeBlobState(%x) = %d, %x, %v", got.Payload, state, dsum, err)
 		}
@@ -141,6 +155,41 @@ func TestStoreServerBlobState(t *testing.T) {
 	c.conn.push([]byte{0, 0, 0, 99, byte(bridge.OpBlobState), 1, 8, 'h', 'e', 'l', 'd', '.', 'p', 'n', 'g', 'x'}) // data: malformed
 	if got := c.recv(); got.ID != 99 || got.Status != bridge.StatusError || string(got.Payload) != string(i18n.CodeMalformed) {
 		t.Errorf("BlobState with data = %+v, want malformed", got)
+	}
+}
+
+// BN-11: OpBlobState of an edited path answers state 5, her SHA-256 and the base of the path, what the server's tree
+// gave; no other state carries a base. The webview's recheck at the write of G compares the node's `content` with
+// it. The read does not end the path's notice, as for a held file: it comes back after a reload.
+func TestStoreServerBlobStateEdited(t *testing.T) {
+	st, _ := newFakeStorage(t)
+	srv, c, stop := startStore(t, st)
+	srv.NotifyExternal("edited.png")
+	if r := c.recv(); r.ID != 0 || r.Status != bridge.StatusExternal || string(r.Payload) != "edited.png" {
+		t.Fatalf("notice = %+v, want the external notice of edited.png", r)
+	}
+	got := c.call(bridge.OpBlobState, []string{"edited.png"}, "")
+	sum, base := sha256.Sum256([]byte("edited.png")), fakeBlobBase("edited.png")
+	want := slices.Concat([]byte{byte(project.BlobEdited)}, sum[:], base[:])
+	if got.Status != bridge.StatusOK || !bytes.Equal(got.Payload, want) {
+		t.Fatalf("BlobState(edited.png) = %d %x, want OK %x (state 5, her sum, the base)", got.Status, got.Payload, want)
+	}
+	if state, dsum, dbase, err := bridge.DecodeBlobState(got.Payload); err != nil || state != project.BlobEdited || dsum != sum || dbase != base {
+		t.Errorf("DecodeBlobState = %d, %x, %x, %v", state, dsum, dbase, err)
+	}
+	if got := c.call(bridge.OpBlobState, []string{"held.png"}, ""); len(got.Payload) != 1+sha256.Size {
+		t.Errorf("a held file's payload is %d bytes, want %d: only an edited one carries a base", len(got.Payload), 1+sha256.Size)
+	}
+	if _, _, _, err := bridge.DecodeBlobState(want[:1+sha256.Size]); err == nil {
+		t.Error("DecodeBlobState accepted state 5 without its base")
+	}
+	stop()
+	conn := newFakeConn(t)
+	c2 := &storeClient{t: t, conn: conn}
+	done := wait(func() { srv.Serve(conn) })
+	defer func() { conn.close(); <-done }()
+	if r := c2.recv(); r.ID != 0 || r.Status != bridge.StatusExternal || string(r.Payload) != "edited.png" {
+		t.Errorf("after the read, the next connection got %+v, want the notice of edited.png again (not ended by the read)", r)
 	}
 }
 
@@ -189,8 +238,9 @@ func FuzzDecodePutBlob(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte{1})
 	f.Add(append([]byte{3}, good[1:]...))
+	f.Add(bridge.EncodePutBlobBase("0123456789abcdef0123456789abcdef", [bridge.HashSize]byte{9}))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		node, err := bridge.DecodePutBlob(data)
+		node, base, err := bridge.DecodePutBlob(data)
 		if err != nil {
 			if !errors.Is(err, bridge.ErrMalformed) {
 				t.Fatalf("DecodePutBlob error %v does not wrap ErrMalformed", err)
@@ -198,6 +248,9 @@ func FuzzDecodePutBlob(f *testing.F) {
 			return
 		}
 		back, err := bridge.EncodePutBlob(node)
+		if base != nil {
+			back = bridge.EncodePutBlobBase(node, *base)
+		}
 		if node == "" {
 			back, err = nil, nil
 		}
@@ -349,4 +402,39 @@ func TestStoreServerDisplacedTwiceBeforeAck(t *testing.T) {
 // ReplaceBlob is not served by the real project's tree in these tests: the replacement claim is the app's.
 func (projectTree) ReplaceBlob(string, string) ([bridge.HashSize]byte, int64, error) {
 	return [bridge.HashSize]byte{}, 0, errors.ErrUnsupported
+}
+
+// PublishBlob, like ReplaceBlob, is the app's.
+func (projectTree) PublishBlob(string, string, [bridge.HashSize]byte) ([bridge.HashSize]byte, int64, error) {
+	return [bridge.HashSize]byte{}, 0, errors.ErrUnsupported
+}
+
+// UndoAside answers « moved » for edited.png and refuses any other path, as the project refuses what it did not publish.
+func (s *fakeStorage) UndoAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error) {
+	if rel != "edited.png" || sum != sha256.Sum256([]byte("edited.png")) {
+		return 0, "", fmt.Errorf("%w: %q", project.ErrUndoRefused, rel)
+	}
+	return project.AsideMoved, "edited (" + tag + ").png", nil
+}
+
+// BN-11: OpUndoAside carries OpSetAside's data and answers its outcome and name; a refusal is an error, never an
+// outcome of OpSetAside.
+func TestStoreServerUndoAside(t *testing.T) {
+	st, _ := newFakeStorage(t)
+	_, c, stop := startStore(t, st)
+	defer stop()
+	data, err := bridge.EncodeSetAside("ma version", sha256.Sum256([]byte("edited.png")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := c.call(bridge.OpUndoAside, []string{"edited.png"}, string(data))
+	if want := bridge.EncodeAside(project.AsideMoved, "edited (ma version).png"); got.Status != bridge.StatusOK || !bytes.Equal(got.Payload, want) {
+		t.Errorf("UndoAside = %d %q, want OK %q", got.Status, got.Payload, want)
+	}
+	if got := c.call(bridge.OpUndoAside, []string{"held.png"}, string(data)); got.Status != bridge.StatusRefused || !bytes.Equal(got.Payload, []byte{byte(bridge.RefusedUndo)}) {
+		t.Errorf("UndoAside of a path that is not hers to undo = %+v, want Refused(RefusedUndo)", got)
+	}
+	if got := c.call(bridge.OpUndoAside, []string{"edited.png"}, ""); got.Status != bridge.StatusError {
+		t.Errorf("UndoAside with no data = %+v, want StatusError", got)
+	}
 }

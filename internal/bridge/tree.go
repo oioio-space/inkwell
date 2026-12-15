@@ -33,6 +33,7 @@ const (
 	treeVersion    = 1
 	flagTreeMain   = 1 << 0 // entry: the project's main document
 	flagTreeAuthor = 1 << 1 // entry: a blob's writer follows its reference (BN-7)
+	flagTreeLost   = 1 << 2 // entry: a blob's lost values follow its reference and writer (BN-5a)
 	// treeHead is the fixed part of an entry: type, flags, size, path length.
 	treeHead = 1 + 1 + 8 + 2
 	// maxURL bounds the document URL of a text entry.
@@ -66,6 +67,8 @@ func checkTreeEntry(e project.TreeEntry) error {
 		return fmt.Errorf("%w: tree entry with a hash but no blob", ErrMalformed)
 	case e.Author != "" && (e.Type != project.NodeBlob || !protocol.ValidPeerID(protocol.PeerID(e.Author))):
 		return fmt.Errorf("%w: tree entry writer of %d bytes", ErrMalformed, len(e.Author))
+	case len(e.Lost) > project.MaxLost || (len(e.Lost) > 0 && e.Type != project.NodeBlob):
+		return fmt.Errorf("%w: %d lost values on a %v entry", ErrMalformed, len(e.Lost), e.Type)
 	}
 	return nil
 }
@@ -74,7 +77,8 @@ func checkTreeEntry(e project.TreeEntry) error {
 // wrapping [ErrMalformed] on an unknown version, a list over [project.MaxNodes],
 // or any inconsistency, a writer included (flags bit 1: after a blob's
 // reference, a length-prefixed peer id that [protocol.ValidPeerID] accepts;
-// BN-7). It checks the shape of the entries, not their names:
+// BN-7), and lost values (flags bit 2: after the reference and the writer, a
+// count u8 from 1 to [project.MaxLost], then that many 32-byte hashes; BN-5a). It checks the shape of the entries, not their names:
 // a path that is not portable comes through, for [project.Project.ApplyTree] to
 // refuse and report.
 func DecodeTree(b []byte) ([]project.TreeEntry, error) {
@@ -99,8 +103,8 @@ func DecodeTree(b []byte) ([]project.TreeEntry, error) {
 		n := int(binary.BigEndian.Uint16(b[10:]))
 		flags := b[1]
 		b = b[treeHead:]
-		if e.Type > project.NodeBlob || flags&^(flagTreeMain|flagTreeAuthor) != 0 || size > math.MaxInt64 ||
-			(flags&flagTreeAuthor != 0 && e.Type != project.NodeBlob) || n == 0 || n > project.MaxPathLen || len(b) < n+1 || !utf8.Valid(b[:n]) {
+		if e.Type > project.NodeBlob || flags&^(flagTreeMain|flagTreeAuthor|flagTreeLost) != 0 || size > math.MaxInt64 ||
+			(flags&(flagTreeAuthor|flagTreeLost) != 0 && e.Type != project.NodeBlob) || n == 0 || n > project.MaxPathLen || len(b) < n+1 || !utf8.Valid(b[:n]) {
 			return nil, fmt.Errorf("%w: bad tree entry", ErrMalformed)
 		}
 		e.Size, e.Path = int64(size), string(b[:n]) // #nosec G115 -- checked.
@@ -126,6 +130,12 @@ func DecodeTree(b []byte) ([]project.TreeEntry, error) {
 				return nil, err
 			}
 		}
+		if flags&flagTreeLost != 0 {
+			var err error
+			if e.Lost, b, err = decodeLost(b); err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, e)
 	}
 	if len(b) != 0 {
@@ -146,6 +156,19 @@ func decodeAuthor(b []byte) (author string, rest []byte, err error) {
 		return "", nil, fmt.Errorf("%w: tree entry writer of %d bytes", ErrMalformed, len(id))
 	}
 	return string(id), b[end:], nil
+}
+
+// decodeLost reads a blob entry's lost values from the front of b (BN-5a): a count u8 from 1 to [project.MaxLost],
+// then that many 32-byte hashes.
+func decodeLost(b []byte) (lost [][hashLen]byte, rest []byte, err error) {
+	if len(b) < 1 || b[0] == 0 || int(b[0]) > project.MaxLost || len(b) < 1+int(b[0])*hashLen {
+		return nil, nil, fmt.Errorf("%w: tree entry lost values", ErrMalformed)
+	}
+	lost = make([][hashLen]byte, b[0])
+	for i := range lost {
+		copy(lost[i][:], b[1+i*hashLen:])
+	}
+	return lost, b[1+len(lost)*hashLen:], nil
 }
 
 // EncodeTreeResult serializes the payload of an OpTree response:

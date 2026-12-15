@@ -937,6 +937,11 @@ interface InkwellMessageArgs {
   "versions.keepMine": undefined;
   "versions.keepProject": undefined;
   "versions.share": undefined;
+  "files.heldReader": { name: string | number };
+  "files.replaced": { name: string | number };
+  "versions.keepMineShare": undefined;
+  "versions.keepReceived": undefined;
+  "versions.takeProject": undefined;
   "banners.more.question": { count: number };
   "banners.more.other": { count: number };
   "banners.list": undefined;

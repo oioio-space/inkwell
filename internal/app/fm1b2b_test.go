@@ -279,7 +279,7 @@ func TestHeldPathNotRetried(t *testing.T) {
 		if got, err := a.read(t, "pic.png"); err != nil || !bytes.Equal(got, mine) {
 			t.Errorf("pic.png = %q, %v; want her bytes untouched", got, err)
 		}
-		if st, sum, err := a.files.BlobState("pic.png"); err != nil || st != project.BlobHeld || sum != sha256.Sum256(mine) {
+		if st, sum, _, err := a.files.BlobState("pic.png"); err != nil || st != project.BlobHeld || sum != sha256.Sum256(mine) {
 			t.Errorf("BlobState = %v, %x, %v; want held, her bytes' sum", st, sum, err)
 		}
 	}
@@ -334,6 +334,23 @@ func TestTakeTheirsWritesTheCopy(t *testing.T) {
 	if _, ok := w.count("pic.png"); ok != 1 {
 		t.Errorf("the copy written %d times, want once", ok)
 	}
+
+	// The held mark, not a written one, is what a read of the state releases (BN-8): she puts the node's bytes back
+	// in her file manager, the state reads « visible », the path is released and the arrival adopts the file.
+	b := newArrival(t, memnet.New(1, memnet.Faults{}), "c", FilesOptions{}, false)
+	wb := b.countWrites(nil)
+	b.hersClaimed(t)
+	b.pass(t)
+	if err := b.base.WriteFile(b.proj.Dir()+"/pic.png", theirPicture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _, err := b.files.BlobState("pic.png"); err != nil || st != project.BlobVisible {
+		t.Fatalf("BlobState after she put the node's bytes back = %v, %v; want visible", st, err)
+	}
+	b.pass(t)
+	if calls, ok := wb.count("pic.png"); calls != 2 || ok != 1 {
+		t.Errorf("after the release: %d calls, %d adopted; want the held attempt, then one adoption", calls, ok)
+	}
 }
 
 // BN-3, BN-5: « Garder le mien » on a held path: ReplaceBlob stores her bytes, claims them as the replacement of the
@@ -378,7 +395,7 @@ func TestKeepMineRepublishes(t *testing.T) {
 	if calls, ok := w.count("pic.png"); calls != 2 || ok != 1 {
 		t.Errorf("WriteBlob after the new content: %d calls, %d adopted; want one adoption", calls, ok)
 	}
-	if st, _, err := a.files.BlobState("pic.png"); err != nil || st != project.BlobVisible {
+	if st, _, _, err := a.files.BlobState("pic.png"); err != nil || st != project.BlobVisible {
 		t.Errorf("BlobState after the adoption = %v, %v; want visible", st, err)
 	}
 	other := newArrival(t, memnet.New(1, memnet.Faults{}), "c", FilesOptions{Project: pid}, false)
@@ -478,7 +495,7 @@ func TestArrivalUnsafeFolderNotRetried(t *testing.T) {
 		if got := h.got(); !slices.Equal(got, []string{"pic.png"}) {
 			t.Errorf("announced %q, want pic.png once", got)
 		}
-		if st, _, err := a.files.BlobState("pic.png"); err != nil || st != project.BlobUnsafe {
+		if st, _, _, err := a.files.BlobState("pic.png"); err != nil || st != project.BlobUnsafe {
 			t.Errorf("BlobState = %v, %v; want unsafe", st, err)
 		}
 		a.files.mu.Lock()
@@ -532,7 +549,7 @@ func TestStoreServerBlobStateThroughFiles(t *testing.T) {
 		if got := page.external(); !slices.Equal(got, []string{"pic.png"}) {
 			t.Errorf("pushed %q, want pic.png once", got)
 		}
-		if st, _, err := a.proj.BlobState("pic.png"); err != nil || st != project.BlobAbsent {
+		if st, _, _, err := a.proj.BlobState("pic.png"); err != nil || st != project.BlobAbsent {
 			t.Fatalf("the project's BlobState = %v, %v; want absent", st, err)
 		}
 		r := page.call(bridge.OpBlobState, []string{"pic.png"}, nil)
@@ -723,7 +740,7 @@ func TestHeldPathReleasedWhenHerFileLeaves(t *testing.T) {
 		if _, ok := w.count("pic.png"); ok != 0 {
 			t.Fatalf("pic.png written %d times while held, want none", ok)
 		}
-		if st, _, err := a.files.BlobState("pic.png"); err != nil || st != want {
+		if st, _, _, err := a.files.BlobState("pic.png"); err != nil || st != want {
 			t.Fatalf("BlobState = %v, %v; want %v", st, err, want)
 		}
 		for range 3 {

@@ -1089,8 +1089,12 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   « Prendre la leur » met son fichier de côté et écrit la copie gagnante, dont l'enregistrement et la base deviennent
   ceux de la gagnante, si bien que le conflit qui reste ne demande plus rien. Si aucune valeur de cet appareil ne
   reste parmi celles de la clé, une écriture plus récente a vu la sienne : la nouvelle version est écrite sur son
-  fichier inchangé, sans question (témoin `SequentialOverwrite`). Le règlement d'une revendication ne consigne la base
-  que si le `content` du nœud est alors sa version ; il ne décide jamais seul que le fichier est à Inkwell. Une valeur qu'un pair
+  fichier inchangé, sans question (témoin `SequentialOverwrite`). Le règlement d'une revendication consigne sa version
+  comme base, sauf si l'arborescence que Go connaît montre déjà au nœud une troisième version, ni la sienne ni
+  l'ancienne base ; il ne décide jamais seul que le fichier est à Inkwell : le chemin reste revendiqué, donc tenu dès
+  qu'il diverge, jusqu'à ce qu'une version écrite par Inkwell l'adopte. C'est plus prudent que le modèle, où le
+  règlement rend le fichier à Inkwell et où `OwnLoss` seul le protège : là où les deux diffèrent (une version plus
+  récente arrivée avant l'adoption), Inkwell pose la question au lieu d'écrire. Une valeur qu'un pair
   byzantin forgerait au nom d'un acteur de cet appareil ne peut que faire poser la question : rien n'est écrasé ni
   publié sans son geste. Un appareil sans FM1b-2d ne fait que tenir son fichier : il
   n'écrit rien de plus, et ce qu'il reçoit reste conforme.

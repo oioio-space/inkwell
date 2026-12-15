@@ -69,7 +69,7 @@ func TestSetAsideClaimedBlob(t *testing.T) {
 	if !owned || rec != "" || claimed {
 		t.Errorf("record of pic.png = %q (owned %v), claimed %v; want the path the node's, nothing recorded", rec, owned, claimed)
 	}
-	if st, _, err := p.BlobState("pic.png"); err != nil || st != BlobAbsent {
+	if st, _, _, err := p.BlobState("pic.png"); err != nil || st != BlobAbsent {
 		t.Errorf("BlobState after the set-aside = %v, %v; want absent", st, err)
 	}
 	// The copy is due: the node's bytes are written at the path.
@@ -78,7 +78,7 @@ func TestSetAsideClaimedBlob(t *testing.T) {
 	}
 	// The record survives a restart: the path stays the node's.
 	q := reopen(t, base, p)
-	if st, _, err := q.BlobState("pic.png"); err != nil || st != BlobVisible {
+	if st, _, _, err := q.BlobState("pic.png"); err != nil || st != BlobVisible {
 		t.Errorf("BlobState after a restart = %v, %v; want visible", st, err)
 	}
 }
@@ -97,7 +97,7 @@ func TestSetAsideBlobChangedSinceShown(t *testing.T) {
 	if _, err := base.Stat("p/pic (ma version).png"); err == nil {
 		t.Error("an aside file exists after AsideChanged")
 	}
-	if st, _, _ := p.BlobState("pic.png"); st != BlobHeld {
+	if st, _, _, _ := p.BlobState("pic.png"); st != BlobHeld {
 		t.Errorf("BlobState = %v, want still held", st)
 	}
 	_, q, data, _ := visibleCopy(t)
@@ -106,40 +106,40 @@ func TestSetAsideBlobChangedSinceShown(t *testing.T) {
 	}
 }
 
-// BN-10: BlobState is held for her claimed file and for an outside edit of a visible copy, visible for the node's
-// bytes, absent for no file, none for a text or an unlisted path; it never says « unsafe », which only Files knows.
+// BN-10, BN-11: BlobState is held for her claimed file, edited for an outside edit of a visible copy on its base,
+// visible for the node's bytes, absent for no file, none for a text or an unlisted path; it never says « unsafe », which only Files knows.
 func TestBlobState(t *testing.T) {
 	_, p, mine, _ := hersClaimed(t)
-	if st, sum, err := p.BlobState("pic.png"); err != nil || st != BlobHeld || sum != sha256.Sum256(mine) {
+	if st, sum, _, err := p.BlobState("pic.png"); err != nil || st != BlobHeld || sum != sha256.Sum256(mine) {
 		t.Errorf("BlobState of her claimed file = %v, %x, %v; want held with her bytes' SHA-256", st, sum, err)
 	}
 	base, q, data, _ := visibleCopy(t)
-	if st, sum, err := q.BlobState("pic.png"); err != nil || st != BlobVisible || sum != sha256.Sum256(data) {
+	if st, sum, _, err := q.BlobState("pic.png"); err != nil || st != BlobVisible || sum != sha256.Sum256(data) {
 		t.Errorf("BlobState of the visible copy = %v, %x, %v; want visible", st, sum, err)
 	}
 	edit := []byte("she drew on it")
 	if err := base.WriteFile("p/pic.png", edit, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if st, sum, err := q.BlobState("pic.png"); err != nil || st != BlobHeld || sum != sha256.Sum256(edit) {
-		t.Errorf("BlobState of an outside edit = %v, %x, %v; want held with her edit's SHA-256", st, sum, err)
+	if st, sum, _, err := q.BlobState("pic.png"); err != nil || st != BlobEdited || sum != sha256.Sum256(edit) {
+		t.Errorf("BlobState of an outside edit = %v, %x, %v; want edited with her edit's SHA-256", st, sum, err)
 	}
 	if err := base.Remove("p/pic.png"); err != nil {
 		t.Fatal(err)
 	}
-	if st, sum, err := q.BlobState("pic.png"); err != nil || st != BlobAbsent || sum != [32]byte{} {
+	if st, sum, _, err := q.BlobState("pic.png"); err != nil || st != BlobAbsent || sum != [32]byte{} {
 		t.Errorf("BlobState of no file = %v, %x, %v; want absent", st, sum, err)
 	}
 	if _, err := q.ApplyTree([]TreeEntry{text("notes.typ"), blobEntry("pic.png", data)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"notes.typ", "main.typ", "nothing.png"} {
-		if st, _, err := q.BlobState(rel); err != nil || st != BlobNone {
+		if st, _, _, err := q.BlobState(rel); err != nil || st != BlobNone {
 			t.Errorf("BlobState(%q) = %v, %v; want none", rel, st, err)
 		}
 	}
 	for _, rel := range []string{"pic.png", "notes.typ", "nothing.png"} {
-		if st, _, _ := q.BlobState(rel); st == BlobUnsafe {
+		if st, _, _, _ := q.BlobState(rel); st == BlobUnsafe {
 			t.Errorf("BlobState(%q) = unsafe: the project never says it", rel)
 		}
 	}
@@ -259,7 +259,7 @@ func TestKeepMineResumesAfterRestart(t *testing.T) {
 		if !ok || c.Doc != id || !c.Replace {
 			t.Fatalf("pending after a restart = %+v, want the replacement %q", c, id)
 		}
-		if st, _, err := q.BlobState("pic.png"); err != nil || st != BlobHeld {
+		if st, _, _, err := q.BlobState("pic.png"); err != nil || st != BlobHeld {
 			t.Errorf("BlobState after a restart = %v, %v; want held", st, err)
 		}
 		if err := q.WriteBlob(theirs.Path, theirs.Hash, bytes.NewReader([]byte("the node's picture"))); !errors.Is(err, ErrExternalEdit) {
@@ -296,7 +296,7 @@ func TestKeepMineResumesAfterRestart(t *testing.T) {
 		if got := pending(q); len(got) != 0 {
 			t.Errorf("pending after SettleClaim = %v", got)
 		}
-		if st, _, _ := q.BlobState("pic.png"); st != BlobVisible {
+		if st, _, _, _ := q.BlobState("pic.png"); st != BlobVisible {
 			t.Errorf("BlobState after the settlement = %v, want visible", st)
 		}
 	})
@@ -326,7 +326,7 @@ func TestTakeTheirsRetiresKeepMine(t *testing.T) {
 	if c, ok := pending(r)["pic.png"]; ok {
 		t.Errorf("pending after a restart = %+v, want the replacement retired", c)
 	}
-	if st, _, err := r.BlobState("pic.png"); err != nil || st != BlobAbsent {
+	if st, _, _, err := r.BlobState("pic.png"); err != nil || st != BlobAbsent {
 		t.Errorf("BlobState after a restart = %v, %v; want absent, the copy due", st, err)
 	}
 	if err := r.WriteBlob(theirs.Path, theirs.Hash, bytes.NewReader([]byte("the node's picture"))); err != nil {
@@ -354,7 +354,7 @@ func TestRetiredReplacementLeavesThePathHeld(t *testing.T) {
 		if c, ok := pending(q)["pic.png"]; ok {
 			t.Errorf("run %d: pending = %+v, want the replacement retired", i, c)
 		}
-		if st, sum, err := q.BlobState("pic.png"); err != nil || st != BlobHeld || sum != sha256.Sum256(changed) {
+		if st, sum, _, err := q.BlobState("pic.png"); err != nil || st != BlobHeld || sum != sha256.Sum256(changed) {
 			t.Errorf("run %d: BlobState = %v, %x, %v; want held by her changed file", i, st, sum, err)
 		}
 		if err := q.WriteBlob(theirs.Path, theirs.Hash, bytes.NewReader([]byte("the node's picture"))); !errors.Is(err, ErrExternalEdit) {

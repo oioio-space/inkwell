@@ -70,7 +70,15 @@ type TreeEntry struct {
 	// Author is the device (its transport.PeerID) that wrote a blob's `content`, as the webview read it from G's
 	// history (BN-7): asked first for the bytes. Empty when unknown, and for a text or a folder.
 	Author string
+	// Lost holds the BLAKE3 hashes of this device's own values of a blob's `content` that lost to a concurrent
+	// replacement and are still among the key's values (BN-5a), as the webview read them from G: a file holding one
+	// of them is hers, held under the ED-14 banner. At most [MaxLost]; none for a text or a folder.
+	Lost [][32]byte
 }
+
+// MaxLost bounds the lost values of one tree entry (BN-5a): a device has one losing value per concurrent write of
+// its own; more is a forgery, refused whole by the decoder.
+const MaxLost = 16
 
 // ref is what identifies the content behind a file path, so that a renamed
 // file is recognized: the document for a text, the hash for a blob.
@@ -87,11 +95,10 @@ func (e TreeEntry) ref() string {
 // blobRef is the hash a tree ref names, if it is a blob's: the inverse of [TreeEntry.ref] on a blob.
 func blobRef(ref string) (hash [32]byte, ok bool) {
 	h, isBlob := strings.CutPrefix(ref, "blob:")
-	if !isBlob || len(h) != hex.EncodedLen(len(hash)) {
+	if !isBlob {
 		return hash, false
 	}
-	_, err := hex.Decode(hash[:], []byte(h))
-	return hash, err == nil
+	return hexHash32(h)
 }
 
 // Rejection says why an entry of a tree was not applied.
@@ -288,10 +295,17 @@ func (p *Project) ApplyTree(entries []TreeEntry) (TreeResult, error) {
 		if _, listed := next[rel]; !listed && recorded == "" && rel != MainFile {
 			delete(p.m.Files, rel)
 			delete(p.claimed, rel)
+			delete(p.bases, rel)
 			delete(p.notified, rel)
 		}
 	}
 	p.m.Tree = next
+	p.lost = make(map[string][][32]byte, len(res.Blobs))
+	for _, e := range res.Blobs {
+		if len(e.Lost) > 0 {
+			p.lost[e.Path] = slices.Clone(e.Lost)
+		}
+	}
 	errs = append(errs, p.syncOwned(before))
 	select {
 	case p.treeChanged <- struct{}{}: // the watcher has new files to look at
@@ -373,8 +387,12 @@ func (p *Project) moveRenamed(next map[string]string) []error {
 		}
 		p.m.Files[dst] = p.m.Files[src]
 		p.claimed[dst] = p.claimed[src]
+		if b, ok := p.bases[src]; ok { // the base follows the record (BN-11)
+			p.bases[dst] = b
+		}
 		delete(p.m.Files, src)
 		delete(p.claimed, src)
+		delete(p.bases, src)
 		delete(p.notified, src)
 	}
 	return errs
@@ -426,12 +444,16 @@ func (p *Project) WriteBlob(rel string, hash [32]byte, src io.Reader) error {
 		case err != nil:
 			return nil, err
 		case exists && onDisk == hash:
-			// The file is that version already: from here on it follows the tree.
-			if current != recorded || p.claimed[rel] {
+			// The file is that version already: from here on it follows the tree, and the version is its base (BN-11).
+			if current != recorded || p.claimed[rel] || p.bases[rel] != hash {
 				delete(p.claimed, rel)
+				p.bases[rel] = hash
 				return nil, p.record(rel, current, nil)
 			}
 			return nil, nil
+		case exists && p.ownLostLocked(rel, onDisk):
+			// Her own version, which lost to a concurrent one (BN-5a): hers, whatever its record.
+			return nil, fmt.Errorf("%w: %q", ErrExternalEdit, rel)
 		case exists && (current != recorded || p.claimed[rel]):
 			// Changed outside Inkwell, or brought in by the user and not the version
 			// the tree lists: the user decides, a peer's file never replaces it.
@@ -446,7 +468,7 @@ func (p *Project) WriteBlob(rel string, hash [32]byte, src io.Reader) error {
 			}
 			return nil
 		}
-		return &projectionWrite{src: io.TeeReader(src, b3), want: wantFile{absent: !exists, sum: current}, check: check}, nil
+		return &projectionWrite{src: io.TeeReader(src, b3), want: wantFile{absent: !exists, sum: current}, check: check, base: hex.EncodeToString(hash[:])}, nil
 	})
 }
 

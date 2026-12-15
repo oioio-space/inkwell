@@ -1,4 +1,10 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import {
+  type Browser,
+  type BrowserContextOptions,
+  expect,
+  type Page,
+  test,
+} from "@playwright/test";
 
 export const editor = (p: Page) => p.locator(".cm-content");
 
@@ -45,13 +51,23 @@ export async function rename(p: Page, name: string) {
   await field.blur();
 }
 
-/** Opens one instance in a fresh browser context, French interface. */
-export async function open(browser: Browser, url: string, dark = false): Promise<Page> {
+/**
+ * Opens one instance in a fresh browser context, French interface. `state` is the web storage of an earlier
+ * context of the same instance (`context().storageState()`): a reopened page then remembers what the webview
+ * of a restarted app does, such as the person's name.
+ */
+export async function open(
+  browser: Browser,
+  url: string,
+  dark = false,
+  state?: BrowserContextOptions["storageState"],
+): Promise<Page> {
   const page = await (
     await browser.newContext({
       locale: "fr-FR",
       viewport: { width: 1100, height: 640 },
       colorScheme: dark ? "dark" : "light",
+      storageState: state,
     })
   ).newPage();
   // A page resource that fails to load (ERR_NETWORK_CHANGED, reset, ...) breaks the page: fail at once,

@@ -351,27 +351,36 @@ func (f *Files) SetReferenced(hashes [][bridge.HashSize]byte) error {
 // modification time are those of its last refusal is refused without being read (see
 // [project.Project.RetiredUnchanged]). A refused claim leaves the
 // stored bytes unreferenced, and never served, until the garbage collection.
-func (f *Files) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) { return f.put(rel, "") }
+func (f *Files) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) { return f.put(rel, "", nil) }
 
-// ReplaceBlob is « Garder le mien » (BN-3, BN-5): it stores her held file rel as [Files.PutBlob] does and claims it
-// as the replacement of the `content` of the blob node node (see [project.Project.ClaimBlobReplace]), under the
-// identity `<node>|<content>`, pending until the webview settles it. It is refused with [project.ErrNotHeld] unless
-// the file is held. The path stays held until the tree gives it her bytes, which the arrival then adopts with no
-// write.
+// ReplaceBlob is « Garder le mien » (BN-3, BN-5), and the publication of a file replaced outside Inkwell (BN-11): it
+// stores her held or edited file rel as [Files.PutBlob] does and claims it as the replacement of the `content` of
+// the blob node node (see [project.Project.ClaimBlobReplace]), under the identity `<node>|<content>`, pending until
+// the webview settles it. It is refused with [project.ErrNotHeld] unless the file is held or edited. The path stays
+// hers until the tree gives it her bytes, which the arrival then adopts with no write. A refusal of the store (the
+// bound of BN-6, the quota) leaves the file as it was, never written over.
 func (f *Files) ReplaceBlob(rel, node string) ([bridge.HashSize]byte, int64, error) {
-	return f.put(rel, node)
+	return f.put(rel, node, nil)
+}
+
+// PublishBlob is [Files.ReplaceBlob] for the publication of her file replaced outside Inkwell (BN-11): the claim
+// keeps base, the node's `content` hash the webview saw, and its write of `content` is only over it (see
+// [project.Project.ClaimBlobPublish]).
+func (f *Files) PublishBlob(rel, node string, base [bridge.HashSize]byte) ([bridge.HashSize]byte, int64, error) {
+	return f.put(rel, node, &base)
 }
 
 // put stores the file rel and claims it: with the free claim when node is "", else as the replacement of the
-// `content` of node.
-func (f *Files) put(rel, node string) ([bridge.HashSize]byte, int64, error) {
+// `content` of node, only over base when it is not nil.
+func (f *Files) put(rel, node string, base *[bridge.HashSize]byte) ([bridge.HashSize]byte, int64, error) {
 	if f.OptedOut(rel) {
 		return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %q", project.ErrOptedOut, rel)
 	}
-	// A replacement is for her held file alone: anything else is refused before its bytes are stored. The judge
-	// reads the file only if its stat moved since the banner's BlobState read it; the claim judges again.
+	// A replacement is for her held file (« Garder le mien ») or her edited one (BN-11) alone: anything else is
+	// refused before its bytes are stored. The judge reads the file only if its stat moved since the banner's
+	// BlobState read it; the claim judges again.
 	if node != "" {
-		if st, _, err := f.Project.BlobState(rel); err != nil || st != project.BlobHeld {
+		if st, _, _, err := f.Project.BlobState(rel); err != nil || st != project.BlobHeld && st != project.BlobEdited {
 			return [bridge.HashSize]byte{}, 0, cmp.Or(err, fmt.Errorf("%w: %q", project.ErrNotHeld, rel))
 		}
 	}
@@ -405,16 +414,25 @@ func (f *Files) put(rel, node string) ([bridge.HashSize]byte, int64, error) {
 	case err != nil:
 		return [bridge.HashSize]byte{}, 0, err
 	}
-	claim, identity := f.ClaimBlob, ""
+	identity := ""
 	if node == "" {
 		identity, err = f.claimIdentity(rel, h, info.Size())
 	} else {
-		claim, identity = f.ClaimBlobReplace, pblob.ClaimIdentity(node, pblob.Content{Hash: h, Size: info.Size()})
+		identity = pblob.ClaimIdentity(node, pblob.Content{Hash: h, Size: info.Size()})
 	}
 	if err != nil {
 		return [bridge.HashSize]byte{}, 0, err
 	}
-	if err := claim(rel, hex.EncodeToString(sum.Sum(nil)), identity, info); err != nil {
+	read := hex.EncodeToString(sum.Sum(nil))
+	switch {
+	case node == "":
+		err = f.ClaimBlob(rel, read, identity, info)
+	case base != nil:
+		err = f.ClaimBlobPublish(rel, read, identity, info, *base)
+	default:
+		err = f.ClaimBlobReplace(rel, read, identity, info)
+	}
+	if err != nil {
 		return [bridge.HashSize]byte{}, 0, err
 	}
 	f.mu.Lock()
@@ -480,7 +498,9 @@ func (f *Files) SettleClaim(rel, doc string, outcome project.SettleOutcome) erro
 }
 
 // SetAside is « Prendre la leur » (see [project.Project.SetAside]): once her held file is moved aside, the path
-// is the node's again, released, and its visible copy is due (G6, BN-5). A pending « Garder le mien » of the path is
+// is the node's again, released, and its visible copy is due (G6, BN-5). [project.Project.UndoAside], promoted as it
+// is, needs no such bookkeeping: the node is still her content, and the base returns with a new tree, which clears
+// the written mark of the version it replaces. A pending « Garder le mien » of the path is
 // retired with it, and her bytes it stored are no longer served.
 func (f *Files) SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error) {
 	var kept blob.Hash // the bytes of the pending replacement of rel (one claim per path), retired if her file moves
@@ -496,6 +516,7 @@ func (f *Files) SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideO
 		if replacing {
 			delete(f.recent, kept)
 		}
+		delete(f.written, rel) // her edited copy was Inkwell's written one: the path is free, its copy is due again
 		delete(f.held, rel)
 		f.mu.Unlock()
 		f.poke()
@@ -508,10 +529,10 @@ func (f *Files) SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideO
 // path that the project finds absent or visible has nothing of hers left (she removed her file or put the node's
 // bytes back, or « Prendre la leur » moved it aside as the arrival marked it): it is released, its copy due (BN-8).
 // An unsafe path stays unsafe whatever its file: the folder, not the file, refused the write, an absent one included.
-func (f *Files) BlobState(rel string) (project.BlobState, [sha256.Size]byte, error) {
-	st, sum, err := f.Project.BlobState(rel)
+func (f *Files) BlobState(rel string) (project.BlobState, [sha256.Size]byte, [sha256.Size]byte, error) {
+	st, sum, base, err := f.Project.BlobState(rel)
 	if err != nil {
-		return st, sum, err
+		return st, sum, base, err
 	}
 	f.mu.Lock()
 	_, held := f.held[rel]
@@ -526,7 +547,7 @@ func (f *Files) BlobState(rel string) (project.BlobState, [sha256.Size]byte, err
 	if release {
 		f.poke()
 	}
-	return st, sum, nil
+	return st, sum, base, nil
 }
 
 // BlobStatus is the progress of the blobs of the project, for the sidebar:

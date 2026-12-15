@@ -1,0 +1,45 @@
+# FM1b-2d2 code mutants of BN-5a on the webview side (gates/FM1b-2d3.toml, criterion bn5a-code-mutants): each replaces
+# `anchor` (found once in `file`) with `replacement`; the tests the gate names for its id must then fail. lostwinner and
+# lostsuperseded are the webview halves of the model mutants SettledIsOwned and AskOnSequential.
+
+# BN-5a: the winning value counted as lost (FM1b2d2-T1: this device's winning value → none)
+[[mutant]]
+id = "lostwinner"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "for (const op of ops.slice(1)) {"
+replacement = "for (const op of ops) {"
+
+# BN-5a: another device's losing value counted as this device's (FM1b2d2-T1: another device's losing value → none)
+[[mutant]]
+id = "lostany"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "if (writer?.peer !== me) continue;"
+replacement = "if (writer === undefined) continue;"
+
+# BN-5a: the device read from the winner's author, not from the value's own op (FM1b2d2-T1)
+[[mutant]]
+id = "lostauthor"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "const a = authorActor(op.actor);"
+replacement = "const a = authorActor((ops[0] ?? op).actor);"
+
+# BN-5a (AskOnSequential): a value a later write saw still reported: every value of the history, not getAll's (FM1b2d2-T2)
+[[mutant]]
+id = "lostsuperseded"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "const values = backend.getAll(objId, \"content\") as [string, unknown, string][];"
+replacement = "const values = A.getAllChanges(doc as A.Doc<IndexDoc>).flatMap((c) => { try { return backend.getAll(objId, \"content\", [A.decodeChange(c).hash as string]); } catch { return []; } }) as [string, unknown, string][];"
+
+# BN-5a: #tree() drops the lost values (FM1b2d2-T3)
+[[mutant]]
+id = "lostnotsent"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "...(lost.length > 0 ? { lost: lost.map(fromHex) } : {}),"
+replacement = "...{},"
+
+# BN-5a: the encoder drops flags bit 2 and the hashes (FM1b2d2-T4)
+[[mutant]]
+id = "lostencode"
+file = "frontend/src/store/tree.ts"
+anchor = "const lost = e.lost ?? [];"
+replacement = "const lost: Uint8Array[] = [];"

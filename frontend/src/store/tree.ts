@@ -4,14 +4,15 @@
  * Integers are big-endian. Each starts with a version byte, as the file payloads do.
  *
  *   tree:       version u8 | count u32 | count × (type u8 | flags u8 | size u64 | len u16 | path | rlen u8 | ref
- *               [| alen u8 | author])
+ *               [| alen u8 | author] [| nlost u8 | nlost × hash])
  *   tree result: version u8 | rejected u32
  *   referenced: version u8 | count u32 | count × hash (32 bytes)
  *   blob info:  version u8 | hash (32 bytes) | size u64
  *
  * A tree entry's type is 0 for a folder, 1 for a text file and 2 for a blob; flags bit 0 is "main
  * document", bit 1 says a blob's writer follows its ref (FM1b BN-7: its peer id, 1 to 64 printable ASCII
- * bytes, asked first for the blob); ref is the document URL of a text file, the 32 bytes of the hash of a blob, and empty
+ * bytes, asked first for the blob), bit 2 that a blob's lost values follow the ref and the writer (FM1b-2d BN-5a: the
+ * BLAKE3 hashes of this device's own losing values of the node's `content`, 1 to {@link MAX_LOST}); ref is the document URL of a text file, the 32 bytes of the hash of a blob, and empty
  * for a folder. Go checks every path with its own validator before it touches the disk and counts
  * the entries it refuses in the tree result.
  */
@@ -27,6 +28,9 @@ export const MAX_PATH_BYTES = 1024;
 const MAX_URL = 255;
 const FLAG_MAIN = 1 << 0;
 const FLAG_AUTHOR = 1 << 1;
+const FLAG_LOST = 1 << 2;
+/** The most lost values one tree entry carries (Go's project.MaxLost, BN-5a). */
+export const MAX_LOST = 16;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -50,6 +54,11 @@ export interface TreeEntry {
   main: boolean;
   /** A blob's writer: the peer id of the device that wrote the winning `content` (BN-7), asked first. */
   author?: string;
+  /**
+   * A blob's lost values (BN-5a): the BLAKE3 hashes (32 bytes each) of this device's own values of the node's
+   * `content` that lost to a concurrent replacement; Go holds a file that holds one of them. At most {@link MAX_LOST}.
+   */
+  lost?: Uint8Array[];
 }
 
 /** Whether `id` is a peer id Go takes (protocol.ValidPeerID): 1 to 64 bytes of printable ASCII, no space. */
@@ -102,10 +111,20 @@ export function encodeTree(entries: TreeEntry[]): Uint8Array {
     const ref = reference(e);
     if (e.author !== undefined && (e.type !== NodeType.blob || !validPeer(e.author)))
       throw new ProtocolError("bad tree entry writer");
+    const lost = e.lost ?? [];
+    if (
+      lost.length > MAX_LOST ||
+      (lost.length > 0 && e.type !== NodeType.blob) ||
+      lost.some((h) => h.length !== HASH_LEN)
+    )
+      throw new ProtocolError("bad tree entry lost values");
     const head = new Uint8Array(ENTRY_HEAD);
     const view = new DataView(head.buffer);
     head[0] = e.type;
-    head[1] = (e.main ? FLAG_MAIN : 0) | (e.author !== undefined ? FLAG_AUTHOR : 0);
+    head[1] =
+      (e.main ? FLAG_MAIN : 0) |
+      (e.author !== undefined ? FLAG_AUTHOR : 0) |
+      (lost.length > 0 ? FLAG_LOST : 0);
     view.setBigUint64(2, BigInt(e.size));
     view.setUint16(10, path.length);
     pieces.push(head, path, Uint8Array.of(ref.length), ref);
@@ -113,6 +132,7 @@ export function encodeTree(entries: TreeEntry[]): Uint8Array {
       const author = textEncoder.encode(e.author);
       pieces.push(Uint8Array.of(author.length), author);
     }
+    if (lost.length > 0) pieces.push(Uint8Array.of(lost.length), ...lost);
   }
   return concat(pieces);
 }
@@ -134,7 +154,7 @@ export function decodeTree(b: Uint8Array): TreeEntry[] {
     at += ENTRY_HEAD;
     if (
       type > NodeType.blob ||
-      (flags & ~(FLAG_MAIN | FLAG_AUTHOR)) !== 0 ||
+      (flags & ~(FLAG_MAIN | FLAG_AUTHOR | FLAG_LOST)) !== 0 ||
       size > BigInt(Number.MAX_SAFE_INTEGER) ||
       n === 0 ||
       n > MAX_PATH_BYTES ||
@@ -167,6 +187,15 @@ export function decodeTree(b: Uint8Array): TreeEntry[] {
         throw new ProtocolError("bad tree entry writer");
       entry.author = author;
       at += 1 + alen;
+    }
+    if (flags & FLAG_LOST) {
+      const n = at < b.length ? (b[at] as number) : 0;
+      if (type !== NodeType.blob || n === 0 || n > MAX_LOST || at + 1 + n * HASH_LEN > b.length)
+        throw new ProtocolError("bad tree entry lost values");
+      entry.lost = Array.from({ length: n }, (_, i) =>
+        b.slice(at + 1 + i * HASH_LEN, at + 1 + (i + 1) * HASH_LEN),
+      );
+      at += 1 + n * HASH_LEN;
     }
     out.push(entry);
   }

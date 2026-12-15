@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/oioio-space/inkwell/protocol/blob"
 )
 
 // The claim of a path is a sequence the webview runs and Go keeps the state of (FD-4, ED-3):
@@ -63,6 +65,12 @@ type PendingClaim struct {
 	// Replace marks a blob claim that replaces the `content` of the node its identity names
 	// ([Project.ClaimBlobReplace]): the resumption writes that `content`, never a new node.
 	Replace bool
+	// OnlyIfBase marks a replacement published from the path (BN-11: her file replaced its copy outside Inkwell while
+	// the node was at its base): the resumption writes `content` only while the node's `content` is still Base, else
+	// it settles the claim retired and her file stays held (LostRace across a restart). « Garder le mien » has none.
+	OnlyIfBase bool
+	// Base is the BLAKE3 `content` that publication replaces; zero without OnlyIfBase.
+	Base [32]byte
 }
 
 // PendingClaims returns the claims in flight, by path: what a restart resumes, one claimed document
@@ -72,7 +80,10 @@ func (p *Project) PendingClaims() []PendingClaim {
 	defer p.mu.Unlock()
 	out := make([]PendingClaim, 0, len(p.claims))
 	for rel, c := range p.claims {
-		out = append(out, PendingClaim{Path: rel, Doc: c.doc, NodeWritten: c.written, Replace: c.replace})
+		out = append(out, PendingClaim{
+			Path: rel, Doc: c.doc, NodeWritten: c.written, Replace: c.replace,
+			OnlyIfBase: c.onlyIfBase, Base: c.base,
+		})
 	}
 	slices.SortFunc(out, func(a, b PendingClaim) int { return strings.Compare(a.Path, b.Path) })
 	return out
@@ -91,7 +102,9 @@ func (p *Project) MarkNodeWritten(rel, doc string) error {
 	if c.written {
 		return nil
 	}
-	p.claims[rel] = claimRec{doc: doc, written: true, replace: c.replace}
+	marked := c
+	marked.written = true
+	p.claims[rel] = marked
 	if err := p.saveOwned(rel); err != nil {
 		p.claims[rel] = c
 		return err
@@ -114,7 +127,7 @@ func (p *Project) SettleClaim(rel, doc string, outcome SettleOutcome) error {
 	}
 	switch outcome {
 	case SettleAttested:
-		return p.endClaimLocked(rel, c)
+		return p.attestClaimLocked(rel, c)
 	case SettleReleased:
 		if c.written {
 			return p.releaseLocked(rel)
@@ -127,6 +140,39 @@ func (p *Project) SettleClaim(rel, doc string, outcome SettleOutcome) error {
 		return p.retireLocked(rel)
 	}
 	return fmt.Errorf("project: settle outcome %d", outcome)
+}
+
+// attestClaimLocked ends the claim c of rel, attested. A blob claim's `content` becomes the base of the path in the
+// same record write (BN-11: this device published it from the path, and only now is it in G), whatever the claim's
+// kind, a found file or a replacement, unless the node's `content` moved to another version meanwhile (BN-5a: her
+// version lost to a concurrent one; the base stays as it was and her file stays hers); a text claim has no base. The
+// caller holds p.mu.
+func (p *Project) attestClaimLocked(rel string, c claimRec) error {
+	_, content, ok := blob.SplitClaimIdentity(c.doc)
+	if !ok || p.contentMovedLocked(rel, content.Hash) {
+		return p.endClaimLocked(rel, c)
+	}
+	prev, had := p.bases[rel]
+	p.bases[rel] = content.Hash
+	if err := p.endClaimLocked(rel, c); err != nil {
+		if had {
+			p.bases[rel] = prev
+		} else {
+			delete(p.bases, rel)
+		}
+		return err
+	}
+	return nil
+}
+
+// contentMovedLocked reports whether the tree gives the blob path rel a version other than mine, the `content` a claim
+// published, and other than the base that version replaced (BN-5a): another version came concurrently. A tree that has
+// not yet caught up with her write (the node still at its base) or that gives no blob there has not moved. The caller
+// holds p.mu.
+func (p *Project) contentMovedLocked(rel string, mine [32]byte) bool {
+	node, isBlob := blobRef(p.m.Tree[rel])
+	base, hasBase := p.bases[rel]
+	return isBlob && node != mine && (!hasBase || node != base)
 }
 
 // endClaimLocked ends the pending claim c of rel and nothing else: Go keeps owning rel, its record unchanged. The
@@ -145,6 +191,7 @@ func (p *Project) dropOwnedLocked(rel string) {
 	delete(p.m.Files, rel)
 	delete(p.m.Tree, rel)
 	delete(p.claimed, rel)
+	delete(p.bases, rel)
 	delete(p.points, rel)
 	delete(p.claims, rel)
 	delete(p.notified, rel)

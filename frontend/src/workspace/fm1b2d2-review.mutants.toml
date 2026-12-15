@@ -1,0 +1,39 @@
+# FM1b-2d2 review mutants (Opus review, 2026-12-15) on the webview side: BN-11's publication resumed after a restart
+# writes `content` only over its base (LostRace). Not read by a frozen gate (bn5a-code-mutants wants an exact id list);
+# replayed by hand with the same runner as gates/FM1b-2d3.toml's bn5a-code-mutants.
+
+# FM1b2d2-T5 (files.resume.test.ts): the resume writes her content over a version that came meanwhile
+[[mutant]]
+id = "resumeany"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "c.doc, c.ifBase);"
+replacement = "c.doc, undefined);"
+
+# FM1b2d2-T5 (protocol.fm1b2d2.test.ts): the base after the path is not read
+[[mutant]]
+id = "nobase"
+file = "frontend/src/store/protocol.ts"
+anchor = "const base = flags & CLAIM_IF_BASE ? 32 : 0;"
+replacement = "const base = 0;"
+
+# Cross-family review (2026-12-15): the webview tells Go the base it saw, never left to Go's judgment.
+# FM1b2d2-T6 (files.resume.test.ts): the publication does not send its base
+[[mutant]]
+id = "notsent"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "putBlob(path, node.id, base)"
+replacement = "putBlob(path, node.id)"
+
+# FM1b2d2-T6 (GoStorageAdapter.fm1b2d2.test.ts): the adapter drops the base
+[[mutant]]
+id = "adapterdrop"
+file = "frontend/src/store/GoStorageAdapter.ts"
+anchor = "encodePutBlob(replace, ifBase)"
+replacement = "encodePutBlob(replace)"
+
+# FM1b2d2-T6 (GoStorageAdapter.fm1b2d2.test.ts): the encoder writes no base
+[[mutant]]
+id = "encodenobase"
+file = "frontend/src/store/protocol.ts"
+anchor = "if (ifBase === undefined)"
+replacement = "if (true)"

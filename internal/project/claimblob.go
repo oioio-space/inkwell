@@ -42,13 +42,15 @@ func validBlobIdentity(id string) bool {
 // The file is marked hers (claimed): a version a peer announces never replaces it (BN-5).
 //
 // [Project.ClaimBlobReplace] takes the same steps, with [ErrNotHeld] in place of [ErrOwned]: a replacement claims a
-// path Go owns, but only while her file holds it ([BlobHeld]), judged from the bytes read when read is trusted.
+// path Go owns, but only while her file holds it ([BlobHeld]) or replaces its copy ([BlobEdited], BN-11: both are
+// hers, see [Project.judgeReplaceLocked]), judged from the bytes read when read is trusted.
 func (p *Project) ClaimBlob(rel, sum, identity string, read fs.FileInfo) error {
-	return p.claimBlob(rel, sum, identity, read, false)
+	return p.claimBlob(rel, sum, identity, read, false, nil)
 }
 
-// claimBlob is [Project.ClaimBlob], or with replace [Project.ClaimBlobReplace].
-func (p *Project) claimBlob(rel, sum, identity string, read fs.FileInfo, replace bool) error {
+// claimBlob is [Project.ClaimBlob], or with replace [Project.ClaimBlobReplace], and with a base too
+// [Project.ClaimBlobPublish].
+func (p *Project) claimBlob(rel, sum, identity string, read fs.FileInfo, replace bool, base *[32]byte) error {
 	if !validBlobIdentity(identity) {
 		return fmt.Errorf("%w: %d bytes", ErrClaimDoc, len(identity))
 	}
@@ -69,7 +71,10 @@ func (p *Project) claimBlob(rel, sum, identity string, read fs.FileInfo, replace
 	trusted := readStatTrusted(before, read, statTimeOf(read))
 	current, exists, err := sum, true, error(nil) // the bytes read, when the file is as it was then
 	if replace && !pending {
-		st, shown, err := p.replaceStateLocked(rel, sum, identity, trusted)
+		st, shown, err := p.judgeReplaceLocked(rel, sum, identity, trusted)
+		if st == BlobEdited {
+			st = BlobHeld // a replacement takes her file whether another version came (BN-5) or not (BN-11)
+		}
 		if err != nil {
 			return err
 		} else if st != BlobHeld {
@@ -93,7 +98,11 @@ func (p *Project) claimBlob(rel, sum, identity string, read fs.FileInfo, replace
 		return err
 	}
 	if !pending {
-		p.claims[rel] = claimRec{doc: identity, replace: replace}
+		rec := claimRec{doc: identity, replace: replace}
+		if base != nil { // its write of `content` is only over the base, also when a restart resumes it (LostRace)
+			rec.onlyIfBase, rec.base = true, *base
+		}
+		p.claims[rel] = rec
 	}
 	p.claimed[rel] = true
 	return p.record(rel, current, nil)

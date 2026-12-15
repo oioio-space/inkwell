@@ -159,16 +159,21 @@ const (
 	// point 8).
 	OpAckDisplaced
 	// OpBlobState returns what the file at the blob path Key is, for the banner of a held file (BN-5,
-	// BN-10, ED-14): a payload built by [EncodeBlobState], the [project.BlobState] byte then the SHA-256 of
-	// the file (zero without one). It takes no data.
+	// BN-10, ED-14, BN-11): a payload built by [EncodeBlobState], the [project.BlobState] byte then the SHA-256 of
+	// the file (zero without one), and for [project.BlobEdited] the base of the path (BN-11). It takes no data.
 	OpBlobState
+	// OpUndoAside is « Annuler » after a file replaced outside Inkwell was published (BN-11): like OpSetAside it
+	// moves her file Key to the name Go picks from a tag, but it acts on the bytes that are by now the node's own,
+	// and only while they are the version this device published from that file ([project.Project.UndoAside]). Data
+	// and response are OpSetAside's ([DecodeSetAside], [EncodeAside]); anything else is refused ([StatusRefused], [RefusedUndo]).
+	OpUndoAside
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
 func isPathOp(op StoreOp) bool {
 	switch op {
 	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced, OpBlobState:
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced, OpBlobState, OpUndoAside:
 		return true
 	}
 	return false
@@ -247,6 +252,9 @@ const (
 	// RefusedQuota: a blob whose storing would take the project over its size limit
 	// ([ErrProjectQuota], FM1b BN-6).
 	RefusedQuota RefusedReason = 7
+	// RefusedUndo: an OpUndoAside of a file that is not the version this device published
+	// ([project.ErrUndoRefused], BN-11): not an I/O failure, the « Annuler » has nothing to undo.
+	RefusedUndo RefusedReason = 8
 )
 
 // StoreRequest is one decoded request of the store stream.
@@ -306,7 +314,7 @@ func (r StoreRequest) validate() error {
 func (op StoreOp) hasData() bool {
 	switch op {
 	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpPutBlob, OpAckDisplaced:
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpPutBlob, OpAckDisplaced, OpUndoAside:
 		return true
 	}
 	return false
@@ -484,9 +492,13 @@ type Tree interface {
 	// `content` of the blob node node (see [project.Project.ClaimBlobReplace]); refused with
 	// [project.ErrNotHeld] unless her file holds the path.
 	ReplaceBlob(rel, node string) (hash [HashSize]byte, size int64, err error)
+	// PublishBlob is ReplaceBlob for the publication of her file replaced outside Inkwell (BN-11): the claim's write
+	// of `content` is only over base, the node's `content` hash the webview saw (see
+	// [project.Project.ClaimBlobPublish]).
+	PublishBlob(rel, node string, base [HashSize]byte) (hash [HashSize]byte, size int64, err error)
 	// BlobState says what the file at the blob path rel is, and the SHA-256 of its bytes (see
 	// [project.Project.BlobState]); the arrival also knows a path it found unsafe ([project.BlobUnsafe]).
-	BlobState(rel string) (project.BlobState, [sha256.Size]byte, error)
+	BlobState(rel string) (state project.BlobState, sum, base [sha256.Size]byte, err error)
 	// ClaimText takes the text file rel into the project (see
 	// [project.Project.ClaimText]).
 	ClaimText(rel string, sum [sha256.Size]byte, point []byte, doc string, free bool) error
@@ -507,6 +519,9 @@ type Tree interface {
 	// SetAside moves the user's text file rel aside and reports what it did
 	// and where (see [project.Project.SetAside]).
 	SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error)
+	// UndoAside is SetAside for « Annuler » after a published replacement (BN-11, see
+	// [project.Project.UndoAside]): refused unless her file is the version this device published.
+	UndoAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error)
 }
 
 // StoreServer serves storage requests to the webview over the store stream.
@@ -787,7 +802,7 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange, OpLoadKeys:
 		payload, err = s.handleKV(req)
 	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace,
-		OpBlobState:
+		OpBlobState, OpUndoAside:
 		payload, err = s.handleTree(req)
 	case OpAckDisplaced:
 		err = s.ackDisplaced(strings.Join(req.Key, "/"), req.Data)
@@ -908,7 +923,11 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 		}
 	case OpPendingClaims:
 		payload, err = EncodePendingClaims(s.tree.PendingClaims())
-	case OpSetAside:
+	case OpSetAside, OpUndoAside:
+		aside := s.tree.SetAside
+		if req.Op == OpUndoAside {
+			aside = s.tree.UndoAside
+		}
 		var (
 			tag     []byte
 			sum     [sha256.Size]byte
@@ -916,7 +935,7 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 			name    string
 		)
 		if tag, sum, err = DecodeSetAside(req.Data); err == nil {
-			if outcome, name, err = s.tree.SetAside(rel, string(tag), sum); err == nil {
+			if outcome, name, err = aside(rel, string(tag), sum); err == nil {
 				payload = EncodeAside(outcome, name)
 			}
 		}
@@ -924,11 +943,11 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 		payload, err = s.putBlob(rel, req.Data)
 	case OpBlobState:
 		var (
-			state project.BlobState
-			sum   [sha256.Size]byte
+			state     project.BlobState
+			sum, base [sha256.Size]byte
 		)
-		if state, sum, err = s.tree.BlobState(rel); err == nil {
-			payload = EncodeBlobState(state, sum)
+		if state, sum, base, err = s.tree.BlobState(rel); err == nil {
+			payload = EncodeBlobState(state, sum, base)
 			s.endBlobNotice(rel, state)
 		}
 	}
@@ -937,11 +956,11 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 
 // endBlobNotice ends the external notice of the blob path rel once the webview read it in a state that needs no
 // banner (absent or visible: nothing of hers is there; or none for the arrival's notice, the path's node gone). The
-// notice of a held or unsafe path, which the arrival pushes through [StoreServer.NotifyBlob], stays for the next
+// notice of a held, edited or unsafe path, which the arrival pushes through [StoreServer.NotifyBlob], stays for the next
 // connection, so that its banner comes back after a reload; it is not an edit to acknowledge with [OpAcknowledge],
 // which would record her file as Inkwell's. A text path's outside edit, which reads « none » too, is its follower's.
 func (s *StoreServer) endBlobNotice(rel string, state project.BlobState) {
-	if state == project.BlobHeld || state == project.BlobUnsafe {
+	if state == project.BlobHeld || state == project.BlobEdited || state == project.BlobUnsafe {
 		return
 	}
 	s.mu.Lock()
@@ -953,9 +972,10 @@ func (s *StoreServer) endBlobNotice(rel string, state project.BlobState) {
 	delete(s.blobs, rel)
 }
 
-// putBlob runs OpPutBlob: the free claim, or with a node's id in data the replacement of its `content`.
+// putBlob runs OpPutBlob: the free claim, or with a node's id in data the replacement of its `content`, only over a
+// base when data gives one (BN-11).
 func (s *StoreServer) putBlob(rel string, data []byte) ([]byte, error) {
-	node, err := DecodePutBlob(data)
+	node, base, err := DecodePutBlob(data)
 	if err != nil {
 		return nil, err
 	}
@@ -963,9 +983,12 @@ func (s *StoreServer) putBlob(rel string, data []byte) ([]byte, error) {
 		hash [HashSize]byte
 		size int64
 	)
-	if node == "" {
+	switch {
+	case node == "":
 		hash, size, err = s.tree.PutBlob(rel)
-	} else {
+	case base != nil:
+		hash, size, err = s.tree.PublishBlob(rel, node, *base)
+	default:
 		hash, size, err = s.tree.ReplaceBlob(rel, node)
 	}
 	if err != nil {
@@ -974,28 +997,45 @@ func (s *StoreServer) putBlob(rel string, data []byte) ([]byte, error) {
 	return EncodeBlobInfo(hash, size), nil
 }
 
-// putBlobReplace is bit 0 of the flags byte of an OpPutBlob request: the claim replaces a node's `content`.
-const putBlobReplace = 1 << 0
+// The flags byte of an OpPutBlob request: putBlobReplace, the claim replaces a node's `content`; putBlobIfBase, with
+// it, only over a base (BN-11).
+const (
+	putBlobReplace = 1 << 0
+	putBlobIfBase  = 1 << 1
+)
 
 // DecodePutBlob parses the Data of OpPutBlob: empty for the free claim, or
 //
-//	flags u8 (bit 0, replace; every other bit zero) | node id (32 lower-case hex digits)
+//	flags u8 (bit 0, replace; bit 1, if base; every other bit zero) | node id (32 lower-case hex digits) |
+//	if bit 1: base (32 bytes)
 //
-// for a replacement of that node's `content`. It returns the node id ("" for the free claim), or an error
-// wrapping [ErrMalformed] for anything else: the id names a node the webview read from G, a peer's word.
-func DecodePutBlob(data []byte) (node string, err error) {
+// for a replacement of that node's `content` (« Garder le mien »: bit 0 alone), or with bit 1 the publication of her
+// file replaced outside Inkwell, only over base, the node's `content` hash the webview saw (BN-11). It returns the
+// node id ("" for the free claim) and the base (nil for none), or an error wrapping [ErrMalformed] for anything
+// else: the id names a node the webview read from G, a peer's word.
+func DecodePutBlob(data []byte) (node string, base *[HashSize]byte, err error) {
 	if len(data) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
-	if node = string(data[1:]); data[0] != putBlobReplace || !blob.ValidNodeID(node) {
-		return "", fmt.Errorf("%w: put blob of %d bytes, flags %#x", ErrMalformed, len(data), data[0])
+	ids := data[1:]
+	if data[0] == putBlobReplace|putBlobIfBase && len(ids) > HashSize {
+		base, ids = (*[HashSize]byte)(slices.Clone(ids[len(ids)-HashSize:])), ids[:len(ids)-HashSize]
+	} else if data[0] != putBlobReplace {
+		return "", nil, fmt.Errorf("%w: put blob of %d bytes, flags %#x", ErrMalformed, len(data), data[0])
 	}
-	return node, nil
+	if node = string(ids); !blob.ValidNodeID(node) {
+		return "", nil, fmt.Errorf("%w: put blob of %d bytes, flags %#x", ErrMalformed, len(data), data[0])
+	}
+	return node, base, nil
 }
 
 // EncodeBlobState builds the payload of an OpBlobState response: the state byte, then the 32 bytes of
-// the SHA-256 of the file.
-func EncodeBlobState(state project.BlobState, sum [sha256.Size]byte) []byte {
+// the SHA-256 of the file, and for [project.BlobEdited] the 32 bytes of the base of the path (BN-11), which the
+// webview compares with the node's `content` in the change of G that would publish her file.
+func EncodeBlobState(state project.BlobState, sum, base [sha256.Size]byte) []byte {
+	if state == project.BlobEdited {
+		return slices.Concat([]byte{byte(state)}, sum[:], base[:])
+	}
 	return append([]byte{byte(state)}, sum[:]...)
 }
 
@@ -1198,14 +1238,16 @@ func DecodeWriteBack(data []byte) (readSum [sha256.Size]byte, text []byte, err e
 const (
 	pendingWritten = 1 << 0 // the « node written » mark
 	pendingReplace = 1 << 1 // a replacement of a blob node's `content`
+	pendingIfBase  = 1 << 2 // the replacement writes `content` only over its base, which follows the path (BN-11)
 )
 
 // EncodePendingClaims serializes claims as the payload of an OpPendingClaims response:
 //
-//	count u32 | count × (flags u8 | len(doc) u8 | doc | len(path) u16 | path)
+//	count u32 | count × (flags u8 | len(doc) u8 | doc | len(path) u16 | path [| base 32 bytes])
 //
 // flags bit 0 is the « node written » mark ([pendingWritten]), bit 1 a replacement of a blob node's `content`
-// ([pendingReplace]). It returns an error wrapping [ErrMalformed] if a claim is invalid or the result would not fit a
+// ([pendingReplace]), bit 2 a replacement published from the path whose write of `content` is only over the base
+// that follows the path ([pendingIfBase], BN-11). It returns an error wrapping [ErrMalformed] if a claim is invalid or the result would not fit a
 // frame.
 func EncodePendingClaims(claims []project.PendingClaim) ([]byte, error) {
 	size := 4
@@ -1214,6 +1256,9 @@ func EncodePendingClaims(claims []project.PendingClaim) ([]byte, error) {
 			return nil, fmt.Errorf("%w: pending claim of %q", ErrMalformed, c.Path)
 		}
 		size += 1 + 1 + len(c.Doc) + 2 + len(c.Path)
+		if c.OnlyIfBase {
+			size += len(c.Base)
+		}
 	}
 	if size > maxStoreWire-respHeaderLen {
 		return nil, fmt.Errorf("%w: %d pending claims in %d bytes", ErrMalformed, len(claims), size)
@@ -1228,10 +1273,16 @@ func EncodePendingClaims(claims []project.PendingClaim) ([]byte, error) {
 		if c.Replace {
 			flags |= pendingReplace
 		}
+		if c.OnlyIfBase {
+			flags |= pendingIfBase
+		}
 		b = append(b, flags, byte(len(c.Doc))) // #nosec G115 -- checked ≤ MaxClaimedDoc.
 		b = append(b, c.Doc...)
 		b = binary.BigEndian.AppendUint16(b, uint16(len(c.Path))) // #nosec G115 -- checked ≤ MaxUint16.
 		b = append(b, c.Path...)
+		if c.OnlyIfBase {
+			b = append(b, c.Base[:]...)
+		}
 	}
 	return b, nil
 }
@@ -1343,6 +1394,8 @@ func refusedReason(err error) RefusedReason {
 		return RefusedNoClaim
 	case errors.Is(err, ErrProjectQuota):
 		return RefusedQuota
+	case errors.Is(err, project.ErrUndoRefused):
+		return RefusedUndo
 	}
 	return 0
 }

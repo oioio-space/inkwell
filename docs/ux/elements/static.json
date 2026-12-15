@@ -3,7 +3,7 @@
     {
       "id": "main||#1",
       "file": "frontend/src/App.svelte",
-      "line": 758,
+      "line": 759,
       "tag": "main",
       "role": "",
       "el": "shell.main",
@@ -13,7 +13,7 @@
     {
       "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 812,
+      "line": 813,
       "tag": "div",
       "role": "status",
       "el": "shell.file-loading",
@@ -2077,6 +2077,16 @@
       "tag": "select",
       "role": "",
       "el": "",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" onclick={() => workspace.undoReplace()} type=\"button\"#1",
+      "file": "frontend/src/ui/ReplacedToast.svelte",
+      "line": 17,
+      "tag": "button",
+      "role": "",
+      "el": "files.undo",
       "each": false,
       "forwards": false
     },

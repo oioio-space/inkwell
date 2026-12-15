@@ -29,6 +29,9 @@ type ownedRec struct {
 	// Hash is the hex SHA-256 of what Inkwell last wrote or was told to take
 	// as seen; empty if it wrote nothing yet.
 	Hash string `json:"hash,omitempty"`
+	// Base is the hex BLAKE3 `content` this device last wrote, adopted or published at a blob path (BN-11),
+	// saved in the same write as Hash; empty when none was.
+	Base string `json:"base,omitempty"`
 	// Ref is what identifies the content the last tree gave the path (see
 	// [TreeEntry]), to recognize a file that moved; empty if the tree no
 	// longer lists it.
@@ -45,6 +48,9 @@ type ownedRec struct {
 	// ([Project.ClaimBlobReplace], « Garder le mien »), so that a restart resumes the replacement (FD-4, BN-3).
 	// Only meaningful with a blob claim's ClaimedDoc.
 	Replace bool `json:"replace,omitempty"`
+	// ReplaceBase is the hex BLAKE3 base a replacement published from the path replaces (BN-11, [PendingClaim.Base]):
+	// the resumption writes `content` only while the node is still at it. Empty for « Garder le mien ».
+	ReplaceBase string `json:"replaceBase,omitempty"`
 	// NodeWritten is the write-ahead mark: the webview is about to write, or wrote, the node of the
 	// claimed document into G ([Project.MarkNodeWritten]). Only meaningful with ClaimedDoc.
 	NodeWritten bool `json:"nodeWritten,omitempty"`
@@ -69,6 +75,9 @@ type ownedRec struct {
 // (the temporary holding the new bytes, and the name the displaced file takes in the fallback or
 // on Windows), the hex SHA-256 of the new bytes, and their sync point.
 type swapMark struct {
+	// Base is the hex BLAKE3 `content` the write puts at a blob path (BN-11): the base the record takes with the new
+	// bytes; empty for any other write.
+	Base  string          `json:"base,omitempty"`
 	Temp  string          `json:"temp"`
 	Aside string          `json:"aside"`
 	Next  string          `json:"next"`
@@ -96,7 +105,7 @@ func validSwapName(s string) bool {
 // bytes, and a valid sync point if any.
 func (m *swapMark) valid() bool {
 	return validSwapName(m.Temp) && validSwapName(m.Aside) && m.Temp != m.Aside && validHash(m.Next) &&
-		(len(m.Point) == 0 || checkSyncPoint(m.Point) == nil)
+		(m.Base == "" || validHash(m.Base)) && (len(m.Point) == 0 || checkSyncPoint(m.Point) == nil)
 }
 
 // MaxClaimedDoc is the longest identity of a claimed document, in bytes.
@@ -122,13 +131,15 @@ func decodeOwnedRec(data []byte) (ownedRec, error) {
 		return ownedRec{}, fmt.Errorf("%w: path", errOwnedRecord)
 	case r.Hash != "" && !validHash(r.Hash):
 		return ownedRec{}, fmt.Errorf("%w: hash", errOwnedRecord)
+	case r.Base != "" && !validHash(r.Base):
+		return ownedRec{}, fmt.Errorf("%w: base", errOwnedRecord)
 	case badClaim(r):
 		return ownedRec{}, fmt.Errorf("%w: claim", errOwnedRecord)
-	case r.Retired && (r.Hash == "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0 || r.Unowned):
+	case r.Retired && (r.Hash == "" || r.Base != "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0 || r.Unowned):
 		return ownedRec{}, fmt.Errorf("%w: retired", errOwnedRecord)
 	case r.Swap != nil && !r.Swap.valid():
 		return ownedRec{}, fmt.Errorf("%w: swap mark", errOwnedRecord)
-	case r.Unowned && (r.Swap == nil || r.Hash != "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0):
+	case r.Unowned && (r.Swap == nil || r.Hash != "" || r.Base != "" || r.Ref != "" || r.Claimed || r.ClaimedDoc != "" || len(r.Point) > 0):
 		return ownedRec{}, fmt.Errorf("%w: unowned", errOwnedRecord)
 	}
 	if len(r.Point) > 0 && checkSyncPoint(r.Point) != nil {
@@ -142,7 +153,8 @@ func decodeOwnedRec(data []byte) (ownedRec, error) {
 func badClaim(r ownedRec) bool {
 	return len(r.ClaimedDoc) > MaxClaimedDoc || !utf8.ValidString(r.ClaimedDoc) || (r.NodeWritten && r.ClaimedDoc == "") ||
 		(strings.Contains(r.ClaimedDoc, blobIDSep) && !validBlobIdentity(r.ClaimedDoc)) ||
-		(r.Replace && !validBlobIdentity(r.ClaimedDoc))
+		(r.Replace && !validBlobIdentity(r.ClaimedDoc)) ||
+		(r.ReplaceBase != "" && (!r.Replace || !validHash(r.ReplaceBase)))
 }
 
 // encodeOwnedRec is the bytes of a record.
@@ -156,11 +168,18 @@ func encodeOwnedRec(r ownedRec) ([]byte, error) {
 
 // validHash reports whether h is a lower-case hex SHA-256.
 func validHash(h string) bool {
-	if len(h) != sha256.Size*2 {
-		return false
+	_, ok := hexHash32(h)
+	return ok
+}
+
+// hexHash32 reads a 32-byte hash from its lower-case hex form, the only one Inkwell writes: ok is false for anything
+// else, upper case included, and "" (none: a record or a swap mark without a base).
+func hexHash32(s string) (h [32]byte, ok bool) {
+	if len(s) != hex.EncodedLen(len(h)) || s != strings.ToLower(s) {
+		return h, false
 	}
-	_, err := hex.DecodeString(h)
-	return err == nil && h == strings.ToLower(h)
+	_, err := hex.Decode(h[:], []byte(s))
+	return h, err == nil
 }
 
 // claimRec is a claim in flight (FD-4): the document it published, whether the node is marked, and whether it
@@ -169,6 +188,9 @@ type claimRec struct {
 	doc     string
 	written bool
 	replace bool
+	// onlyIfBase and base: a replacement published from the path (BN-11) resumes only while the node is at base.
+	onlyIfBase bool
+	base       [32]byte
 }
 
 // MaxSyncPoint is the largest sync point, in bytes.
@@ -233,8 +255,13 @@ func (p *Project) loadOwned() error {
 			continue
 		}
 		p.m.Files[r.Path] = r.Hash
+		if b, ok := hexHash32(r.Base); ok {
+			p.bases[r.Path] = b
+		}
 		if r.ClaimedDoc != "" {
-			p.claims[r.Path] = claimRec{doc: r.ClaimedDoc, written: r.NodeWritten, replace: r.Replace}
+			c := claimRec{doc: r.ClaimedDoc, written: r.NodeWritten, replace: r.Replace}
+			c.base, c.onlyIfBase = hexHash32(r.ReplaceBase)
+			p.claims[r.Path] = c
 		}
 		if r.Ref != "" {
 			p.m.Tree[r.Path] = r.Ref
@@ -254,9 +281,15 @@ func (p *Project) loadOwned() error {
 func (p *Project) saveOwned(rel string) error {
 	p.unretireLocked(rel) // Go owns the path again, however it came to: the record is the owned one's
 	rec := ownedRec{Path: rel, Hash: p.m.Files[rel], Ref: p.m.Tree[rel], Claimed: p.claimed[rel], Point: p.points[rel]}
+	if b, ok := p.bases[rel]; ok {
+		rec.Base = hex.EncodeToString(b[:])
+	}
 	if c, ok := p.claims[rel]; ok {
 		rec.ClaimedDoc, rec.NodeWritten = c.doc, c.written
 		rec.Replace = c.replace
+		if c.onlyIfBase {
+			rec.ReplaceBase = hex.EncodeToString(c.base[:])
+		}
 	}
 	rec.Swap = p.swapOf(rel)
 	return p.saveRec(rec)
@@ -303,10 +336,11 @@ func (p *Project) forgetOwned(rel string) error {
 type ownedState struct {
 	files, tree map[string]string
 	claimed     map[string]bool
+	bases       map[string][32]byte
 }
 
 func (p *Project) snapshotOwned() ownedState {
-	return ownedState{files: maps.Clone(p.m.Files), tree: maps.Clone(p.m.Tree), claimed: maps.Clone(p.claimed)}
+	return ownedState{files: maps.Clone(p.m.Files), tree: maps.Clone(p.m.Tree), claimed: maps.Clone(p.claimed), bases: maps.Clone(p.bases)}
 }
 
 // syncOwned writes the records that differ from the state before, and deletes
@@ -315,7 +349,7 @@ func (p *Project) syncOwned(before ownedState) error {
 	var errs []error
 	for rel, hash := range p.m.Files {
 		old, was := before.files[rel]
-		if was && old == hash && before.tree[rel] == p.m.Tree[rel] && before.claimed[rel] == p.claimed[rel] {
+		if was && old == hash && before.tree[rel] == p.m.Tree[rel] && before.claimed[rel] == p.claimed[rel] && before.bases[rel] == p.bases[rel] {
 			continue
 		}
 		errs = append(errs, p.saveOwned(rel))

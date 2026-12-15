@@ -46,6 +46,7 @@ import {
   type NewBlobNode,
   type NewTextNode,
   newNodesAt,
+  ownLostContents,
   type Placed,
   referencedOf,
   writeContent,
@@ -80,7 +81,7 @@ import type { ProjectionSink } from "../store/projection";
 import type { AsideOutcome, BlobState, PendingClaim, Settle } from "../store/protocol";
 import type { ExternalPolicy } from "../store/settings.svelte";
 import { encodeSyncPoint } from "../store/syncPoint";
-import { NodeType, type Refusal, type TreeEntry, validPeer } from "../store/tree";
+import { MAX_LOST, NodeType, type Refusal, type TreeEntry, validPeer } from "../store/tree";
 import { mineInMemory } from "../store/visit";
 import {
   Budget,
@@ -147,11 +148,13 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
    * PutBlob (BN-3, FD-4): Go stores the blob file `path`, claims it (a discovery's free claim, or the
    * resumed claim of the same node) and serves it at once; resolves with its hash and size, or with why
    * it did not take it (a refusal publishes nothing). With `replace`, a blob node's id, her held file is
-   * claimed as the replacement of that node's `content` (« Garder le mien », BN-5).
+   * claimed as the replacement of that node's `content` (« Garder le mien », BN-5); with `ifBase` too (hex), the
+   * node's `content` hash the webview saw, it is the publication of her file replaced outside Inkwell (BN-11), whose
+   * claim writes `content` only over that base, also when a restart resumes it.
    */
-  putBlob(path: string, replace?: string): Promise<PutBlobResult>;
+  putBlob(path: string, replace?: string, ifBase?: string): Promise<PutBlobResult>;
   /** BlobState (BN-5, BN-10): what the file at the blob path `path` is, and the SHA-256 of its bytes. */
-  blobState(path: string): Promise<{ state: BlobState; sum: Uint8Array }>;
+  blobState(path: string): Promise<{ state: BlobState; sum: Uint8Array; base?: Uint8Array }>;
   /** SetReferenced (BN-3): the hashes G refers to, so Go's collector keeps their blobs. */
   setReferenced(hashes: Uint8Array[]): Promise<void>;
   /**
@@ -183,6 +186,15 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
    * what Go did and the aside name.
    */
   setAside(
+    path: string,
+    tag: string,
+    sum: Uint8Array,
+  ): Promise<{ outcome: AsideOutcome; name: string }>;
+  /**
+   * UndoAside (BN-11, « Annuler »): moves her file `path`, published as the node's new version and still the bytes
+   * whose SHA-256 is `sum`, aside under the name Go makes from `tag`. Rejects when Go refuses (nothing moved).
+   */
+  undoAside(
     path: string,
     tag: string,
     sum: Uint8Array,
@@ -253,9 +265,10 @@ export type FileBanner =
   | { kind: "moved"; path: string; aside: string }
   /**
    * ED-14 for one blob node (BN-5, BN-8): her file holds the blob path `path`, the node's version is not
-   * written over it. `aside` says why « Prendre la leur » moved nothing, as for a homonym.
+   * written over it. `aside` says why « Prendre la leur » moved nothing, as for a homonym. `reader`: she cannot
+   * write (ED-11), so her edit is held and never published (BN-11): one action, « Reprendre la version du projet ».
    */
-  | { kind: "held"; path: string; aside?: AsideAnswer }
+  | { kind: "held"; path: string; aside?: AsideAnswer; reader?: true }
   /** §14.8: the folder cannot take the write of `path` without risking her change; the file did not change. */
   | { kind: "unsafe"; path: string }
   /** ED-17: a reader edited the file outside the app; `kept` once « Garder ma version » was chosen. */
@@ -455,6 +468,25 @@ const idOf = (url: string): string => documentIdOf(url) ?? "";
 /** ED-14: the tag of the name Go gives her file set aside, « notes (ma version).md ». */
 const ASIDE_TAG = "ma version";
 
+/** BN-11: how long « Annuler » is offered after a replacement found on the disk was published. */
+const UNDO_MS = 10_000;
+
+/** BN-11: the replacement just published from her file, which « Annuler » takes back. */
+export interface Replaced {
+  path: string;
+}
+
+/** What {@link Replaced} needs to take it back: her version, the base it replaced, and her bytes' SHA-256. */
+interface Undo {
+  path: string;
+  /** The `content` hash of her version, the only version « Annuler » acts on. */
+  hash: string;
+  /** The `content` the node had, her base, republished by « Annuler ». */
+  base: string;
+  sum: Uint8Array;
+  off: () => void;
+}
+
 async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
 }
@@ -488,6 +520,14 @@ export class FileDocs {
   #moved = new Map<string, { path: string; seqs: number[] }>();
   /** ED-14 for a blob node (BN-5): her held file at a blob path, and the SHA-256 of the bytes Go showed. */
   #held = new Map<string, Uint8Array>();
+  /** ED-14, BN-11: the paths held for a reader, whose edit is never published (ED-11). */
+  #readerHeld = new Set<string>();
+  /** BN-11: the node's `content` hash a held path was judged at; a new version judges it again. */
+  #judged = new Map<string, string>();
+  /** BN-6, FD-8: her edited file Go refused to publish (too big, over the quota...), by path. */
+  #refusedEdits = new Map<string, NotSharedReason>();
+  /** BN-11: the replacement published last, offered back for {@link UNDO_MS}. */
+  #undo: Undo | undefined;
   /** §14.8: the paths whose write the folder cannot make safely, until a write or a new state says otherwise. */
   #unsafe = new Set<string>();
   /** ED-17: a reader's outside edit at a path, and whether it is kept unshared. */
@@ -689,6 +729,7 @@ export class FileDocs {
 
   stop(): void {
     this.#stopped = true;
+    this.#undo?.off();
     this.#offIndex?.();
     this.#offListed?.();
     this.#offDisplaced?.();
@@ -768,7 +809,13 @@ export class FileDocs {
     for (const [path, h] of this.#homonyms)
       out.push({ kind: "homonym", path, theirs: h.theirs, ...this.#asideOf(path) });
     for (const [aside, m] of this.#moved) out.push({ kind: "moved", path: m.path, aside });
-    for (const path of this.#held.keys()) out.push({ kind: "held", path, ...this.#asideOf(path) });
+    for (const path of this.#held.keys())
+      out.push({
+        kind: "held",
+        path,
+        ...(this.#readerHeld.has(path) ? { reader: true as const } : {}),
+        ...this.#asideOf(path),
+      });
     for (const path of this.#unsafe) out.push({ kind: "unsafe", path });
     for (const [path, d] of this.#diverged) out.push({ kind: "diverged", path, ...d });
     for (const path of this.#invalid) out.push({ kind: "invalid", path });
@@ -778,6 +825,7 @@ export class FileDocs {
     for (const b of this.#bound.values())
       if (this.#over.has(b.url) && b.path) past.push({ path: b.path, reason: "nodes" });
     for (const path of this.#blobsOver()) past.push({ path, reason: "nodes" });
+    for (const [path, reason] of this.#refusedEdits) past.push({ path, reason });
     const left = [...this.#notShared, ...this.#folded, ...past];
     if (left.length > 0) out.push({ kind: "notShared", path: "", files: left });
     return out;
@@ -1779,7 +1827,8 @@ export class FileDocs {
    * file again (PutBlob as the replacement, which takes only the same bytes under the pending claim), and the
    * replacement resumes from the mark, her file held (never written over) until then. A file that no longer holds
    * the bytes she kept retires the claim: `content` stays the node's and Go keeps the path held, so the node never
-   * gets a third version; a refusal for room leaves the claim pending for the next pass.
+   * gets a third version; a refusal for room leaves the claim pending for the next pass. A publication of her file
+   * replaced outside Inkwell (BN-11) resumes only while `content` is still the base it replaced (`ifBase`).
    */
   async #resumeReplace(c: PendingClaim, nodeId: string, g: IndexDoc | undefined): Promise<void> {
     const node = g && Object.hasOwn(g.nodes ?? {}, nodeId) ? g.nodes[nodeId] : undefined;
@@ -1793,14 +1842,16 @@ export class FileDocs {
       await this.#settle(c.path, c.doc, "attested");
       return;
     }
-    const r = await this.#o.disk.putBlob(c.path, nodeId);
+    const r = await this.#o.disk.putBlob(c.path, nodeId, c.ifBase);
     if (!r.ok && r.reason === "quota") return;
     if (!r.ok || blobContentString({ hash: toHex(r.hash), size: r.size }) !== content) {
       await this.#settle(c.path, c.doc, "retired");
       return;
     }
     if (!c.written) await this.#o.disk.markNodeWritten(c.path, c.doc);
-    await this.#replaceContent(c.path, nodeId, content, c.doc);
+    // BN-11 (LostRace): a publication from the path writes only over the base it replaced; a version that came
+    // meanwhile leaves her file held under the question. « Garder le mien » (no base) writes unconditionally.
+    await this.#replaceContent(c.path, nodeId, content, c.doc, c.ifBase);
   }
 
   /**
@@ -1977,6 +2028,14 @@ export class FileDocs {
         this.#dropHeld(path);
         this.#unsafe.delete(path);
         void this.#enqueue(() => this.#readBlobState(path));
+      }
+    // BN-11: a held file is judged again at each new version of its node (its `content` back to her base leaves
+    // nothing to choose); a replacement offered back is withdrawn once another version came.
+    if (this.#judged.size > 0)
+      for (const p of blobs) {
+        const at = this.#judged.get(p.path);
+        if (at !== undefined && at !== p.node.blob?.hash)
+          void this.#enqueue(() => this.#readBlobState(p.path));
       }
     const invalid = new Set<string>();
     /** The documents still followed until bound (K10): loading, or ready but not a file document. */
@@ -2439,7 +2498,7 @@ export class FileDocs {
   /**
    * The placed blob nodes that fit in the tree after its text entries (main.typ included), and the paths of the
    * others. With `authors`, each entry names the device that wrote its winning `content` (BN-7), when G's history
-   * knows it: Go asks it first.
+   * knows it: Go asks it first; and it lists this device's own losing values of `content` (BN-5a).
    */
   #blobSplit(authors = false): { sent: TreeEntry[]; over: string[] } {
     const g = authors ? this.#index?.doc() : undefined;
@@ -2453,6 +2512,8 @@ export class FileDocs {
     for (const p of fit.slice(0, room)) {
       const blob = p.node.blob as NonNullable<typeof p.node.blob>;
       const author = g && contentAuthorOf(g, p.node.id, claims);
+      // BN-5a: this device's own values of `content` that lost to a concurrent one: Go holds a file holding one.
+      const lost = g ? ownLostContents(g, p.node.id, claims, this.#o.me).slice(0, MAX_LOST) : [];
       sent.push({
         path: p.path,
         type: NodeType.blob,
@@ -2460,6 +2521,7 @@ export class FileDocs {
         size: blob.size,
         main: false,
         ...(author && validPeer(author) ? { author } : {}),
+        ...(lost.length > 0 ? { lost: lost.map(fromHex) } : {}),
       });
     }
     return { sent, over: fit.slice(room).map((p) => p.path) };
@@ -2478,18 +2540,116 @@ export class FileDocs {
   }
 
   /**
-   * ED-14 for one blob node (BN-5, BN-10), §14.8: what Go's BlobState says of the blob path `path`, the banner
-   * says: her held file (the two choices, on the bytes Go showed), or a folder that cannot take the write; any
-   * other state ends them.
+   * ED-14 for one blob node (BN-5, BN-10, BN-11), §14.8: what Go's BlobState says of the blob path `path`, the banner
+   * says: her held file (the two choices, on the bytes Go showed), a folder that cannot take the write, or her file
+   * replaced outside Inkwell while the node is still its base: published, unless she cannot write (held, one
+   * action); any other state ends them.
    */
   async #readBlobState(path: string): Promise<void> {
     if (this.#stopped) return;
-    const { state, sum } = await this.#o.disk.blobState(path);
+    const { state, sum, base } = await this.#o.disk.blobState(path);
     this.#unsafe.delete(path);
-    if (state === "held") this.#held.set(path, sum);
-    else this.#dropHeld(path);
+    this.#refusedEdits.delete(path);
+    this.#readerHeld.delete(path);
+    const at = this.#blobAt(path)?.node.blob?.hash;
+    if (state === "edited" && base && !this.#o.locked()) {
+      this.#dropHeld(path);
+      await this.#publishEdited(path, sum, toHex(base));
+      return;
+    }
+    if (state === "held" || state === "edited") {
+      this.#hold(path, sum, at);
+      if (this.#o.locked()) this.#readerHeld.add(path);
+    } else this.#dropHeld(path);
     if (state === "unsafe") this.#unsafe.add(path);
     this.#o.onChange?.();
+  }
+
+  /**
+   * BN-11: her file at the blob path `path` replaced its copy outside Inkwell while the node's `content` is still
+   * its base (`base`, hex): published as BN-3's replacement, through the « Garder le mien » path, no question. The
+   * comparison with the base is made again in the change of G that writes `content` (`LostRace`): a version arrived
+   * since leaves her file held, never written over. A refusal of PutBlob publishes nothing and says why (FD-8).
+   */
+  async #publishEdited(path: string, sum: Uint8Array, base: string): Promise<void> {
+    const index = this.#index;
+    const node = this.#blobAt(path)?.node;
+    if (!index || !node?.blob || this.#stopped) return;
+    if (node.blob.hash !== base) {
+      // G moved past Go's tree already: another version came, the file is held (BN-5); the next state says so.
+      this.#hold(path, sum, node.blob.hash);
+      this.#o.onChange?.();
+      return;
+    }
+    const was = blobContentString(node.blob);
+    const r = await this.#o.disk.putBlob(path, node.id, base);
+    if (!r.ok) {
+      if (isReported(r.reason)) this.#refusedEdits.set(path, r.reason);
+      else console.warn("files: her edited file was not taken for the node:", path, r.reason);
+      this.#o.onChange?.();
+      return;
+    }
+    const content = blobContentString({ hash: toHex(r.hash), size: r.size });
+    const identity = blobClaimIdentity(node.id, content);
+    await this.#o.disk.markNodeWritten(path, identity);
+    if (await this.#replaceContent(path, node.id, content, identity, base)) {
+      this.#offerUndo({ path, hash: toHex(r.hash), base: was, sum });
+    }
+    this.#o.onChange?.();
+  }
+
+  /** Her file at the blob path `path` held, on the bytes Go showed (`sum`), judged at the node's version `at`. */
+  #hold(path: string, sum: Uint8Array, at: string | undefined): void {
+    this.#held.set(path, sum);
+    if (at !== undefined) this.#judged.set(path, at);
+  }
+
+  /** The placed blob path `path`, if the tree has one. */
+  #blobAt(path: string): Placed | undefined {
+    return this.#blobs.find((p) => p.path === path);
+  }
+
+  /** BN-11: the replacement of `path` just published is offered back for {@link UNDO_MS}. */
+  #offerUndo(u: Omit<Undo, "off">): void {
+    this.#undo?.off();
+    const off = (this.#o.later ?? later)(() => {
+      this.#undo = undefined;
+      this.#o.onChange?.();
+    }, UNDO_MS);
+    this.#undo = { ...u, off };
+  }
+
+  /**
+   * The replacement « Annuler » can take back: only while her version is still the node's `content`; another
+   * version, arrived since, withdraws the action (`UndoOverOther`: never overwrite another's version).
+   */
+  get replaced(): Replaced | undefined {
+    const u = this.#undo;
+    if (!u) return undefined;
+    const now = this.#blobAt(u.path)?.node.blob?.hash;
+    return now === u.hash ? { path: u.path } : undefined;
+  }
+
+  /**
+   * BN-11 « Annuler »: her edited file moves aside (local, excluded, « … (ma version) »: no byte is lost), then the
+   * base is republished as a new replacement, in one change of G that compares `content` with her version. Go's
+   * refusal (another version, her file changed) writes nothing.
+   */
+  undoReplace(): Promise<void> {
+    return this.#enqueue(async () => {
+      const index = this.#index;
+      const u = this.#undo;
+      const node = u && this.replaced ? this.#blobAt(u.path)?.node : undefined;
+      if (!index || !u || !node || this.#stopped) return;
+      u.off();
+      this.#undo = undefined;
+      this.#o.onChange?.();
+      const done = await this.#o.disk.undoAside(u.path, ASIDE_TAG, u.sum).catch(() => undefined);
+      if (done?.outcome !== "moved") return;
+      this.#markMoved(done.name, u.path);
+      this.#writeContent(index, node.id, u.base, u.hash);
+      await this.#reconcile();
+    });
   }
 
   /** §14.8: a write the folder could not make safely raises the file's banner; the next write ends it. */
@@ -2547,6 +2707,8 @@ export class FileDocs {
     // FD-3: a device that may write now runs a pass (it ran none while locked).
     if (!this.#o.locked()) void this.#discoverSoon();
     for (const d of this.#diverged.values()) if (d.kept) d.canShare = !this.#o.locked();
+    // BN-11: a reader promoted publishes the edit she held, a writer demoted holds it.
+    for (const path of this.#readerHeld) void this.#enqueue(() => this.#readBlobState(path));
     this.#o.onChange?.();
   }
 
@@ -2579,7 +2741,7 @@ export class FileDocs {
    */
   async #keepMineBlob(path: string): Promise<void> {
     const index = this.#index;
-    const node = this.#blobs.find((p) => p.path === path)?.node;
+    const node = this.#blobAt(path)?.node;
     if (!index || !node || this.#stopped) return;
     const r = await this.#o.disk.putBlob(path, node.id);
     if (!r.ok) {
@@ -2594,20 +2756,44 @@ export class FileDocs {
     this.#o.onChange?.();
   }
 
-  /** BN-3's replacement, from the mark on: `content` alone in G, then Referenced (by the reconciliation), then the settlement. */
+  /**
+   * BN-3's replacement, from the mark on: `content` alone in G (with `onlyIfHash`, only while it still has that hash:
+   * BN-11), then Referenced (by the reconciliation), then the settlement (retired when nothing was written). A race
+   * lost to a version that came meanwhile (BN-11, `LostRace`) judges the path again: her file stays held under the
+   * question, nothing written.
+   */
   async #replaceContent(
     path: string,
     nodeId: string,
     content: string,
     identity: string,
-  ): Promise<void> {
+    onlyIfHash?: string,
+  ): Promise<boolean> {
     const index = this.#index;
-    if (!index) return;
+    if (!index) return false;
+    const wrote = this.#writeContent(index, nodeId, content, onlyIfHash);
+    await this.#reconcile();
+    await this.#settle(path, identity, wrote ? "attested" : "retired");
+    if (!wrote && onlyIfHash !== undefined) await this.#readBlobState(path);
+    return wrote;
+  }
+
+  /** `content` of node `nodeId` written by this device, under its claim (only while it has `onlyIfHash`, if given). */
+  #writeContent(
+    index: DocHandle<IndexDoc>,
+    nodeId: string,
+    content: string,
+    onlyIfHash?: string,
+  ): boolean {
     const doc = index.doc();
     if (doc) this.#actors.add(A.getActorId(doc));
-    writeContent(index, nodeId, content, { peer: this.#o.me, name: this.#o.name?.() ?? "" });
-    await this.#reconcile();
-    await this.#settle(path, identity, "attested");
+    return writeContent(
+      index,
+      nodeId,
+      content,
+      { peer: this.#o.me, name: this.#o.name?.() ?? "" },
+      onlyIfHash,
+    );
   }
 
   /**
@@ -2635,6 +2821,8 @@ export class FileDocs {
   /** Her held file no longer holds `path` (BN-5): its banner ends, and Go's answer to a set-aside with it. */
   #dropHeld(path: string): void {
     this.#held.delete(path);
+    this.#readerHeld.delete(path);
+    this.#judged.delete(path);
     this.#asides.delete(path);
   }
 

@@ -317,6 +317,39 @@
     "wireHex": "010000000202020000000000000004000c696d672f6c6f676f2e706e67203598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d0d313244334b6f6f57416c69636502000000000000000004000b696d672f6f6c642e706e67203598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d"
   },
   {
+    "name": "tree entry lost values",
+    "type": "tree",
+    "entries": [
+      {
+        "path": "img/logo.png",
+        "type": "blob",
+        "hash": "3598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d",
+        "size": 4,
+        "author": "12D3KooWAlice",
+        "lost": [
+          "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+        ]
+      },
+      {
+        "path": "img/old.png",
+        "type": "blob",
+        "hash": "3598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d",
+        "size": 4,
+        "lost": [
+          "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+        ]
+      },
+      {
+        "path": "main.typ",
+        "type": "text",
+        "url": "automerge:3Xy",
+        "main": true
+      }
+    ],
+    "wireHex": "010000000302060000000000000004000c696d672f6c6f676f2e706e67203598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d0d313244334b6f6f57416c69636502c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d202040000000000000004000b696d672f6f6c642e706e67203598ce6f965b2481fe26316c06b30950c46ac7f8e7229f104aa78f579997668d01c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c10101000000000000000000086d61696e2e7479700d6175746f6d657267653a335879"
+  },
+  {
     "name": "tree result payload",
     "type": "treeresult",
     "rejected": [

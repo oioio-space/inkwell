@@ -28,7 +28,7 @@ export interface TextBanner {
 
 /** What the « two versions » component needs; each source supplies its own callbacks. */
 export interface TwoVersions {
-  source: "outside" | "homonym" | "reader";
+  source: "outside" | "homonym" | "reader" | "blob";
   /** The file's name, for the sentence. */
   name: string;
   text: string;

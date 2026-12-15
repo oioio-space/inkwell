@@ -41,24 +41,55 @@ useBanners(() =>
  * ED-14's question on her file at `path`, « Garder le mien » or « Prendre la leur », with Go's answer to an earlier
  * « Prendre la leur » that left it there (never only a log: ED1 round 4, F5).
  */
-function question(id: string, path: string, text: string, aside: AsideAnswer | undefined): Posted {
-  const answer = !aside
-    ? ""
-    : aside.outcome === "taken"
-      ? t("files.aside.taken", { aside: aside.name })
-      : t(`files.aside.${aside.outcome}`, { name: path });
+/** Go's answer to an earlier « Prendre la leur » that left her file there, as a sentence ("" when none). */
+function asideText(path: string, aside: AsideAnswer | undefined): string {
+  if (!aside) return "";
+  return aside.outcome === "taken"
+    ? t("files.aside.taken", { aside: aside.name })
+    : t(`files.aside.${aside.outcome}`, { name: path });
+}
+
+function question(
+  id: string,
+  path: string,
+  text: string,
+  aside: AsideAnswer | undefined,
+  source: "homonym" | "blob" = "homonym",
+): Posted {
+  const answer = asideText(path, aside);
   return {
     id,
     cls: "question",
     banner: {
       two: {
-        source: "homonym",
+        source,
         name: path,
         text: [text, answer].filter(Boolean).join(" "),
         busy,
         onMine: () => run(() => workspace.keepMine(path)),
         onProject: () => run(() => workspace.takeTheirs(path)),
       },
+    },
+  };
+}
+
+/** BN-11: a reader's file replaced outside Inkwell: one sentence, one action (the take-theirs branch). */
+function reader(id: string, path: string, aside: AsideAnswer | undefined): Posted {
+  return {
+    id,
+    cls: "question",
+    banner: {
+      text: [t("files.heldReader", { name: path }), asideText(path, aside)]
+        .filter(Boolean)
+        .join(" "),
+      tone: "warning",
+      actions: [
+        {
+          label: t("versions.takeProject"),
+          run: () => run(() => workspace.takeTheirs(path)),
+          disabled: busy,
+        },
+      ],
     },
   };
 }
@@ -83,7 +114,11 @@ function post(id: string, path: string, banner: FileBanner): Posted {
       );
     case "held":
       // ED-14 for one blob node (BN-5): her file holds the path; the two choices of a homonym.
-      return question(id, path, t("files.held", { name: path }), banner.aside);
+      // A real divergence (another version came): the buttons say what they do (BN-11). A reader cannot write
+      // (ED-11): her edit is held, never published, and the one action takes the project's version.
+      return banner.reader
+        ? reader(id, path, banner.aside)
+        : question(id, path, t("files.held", { name: path }), banner.aside, "blob");
     case "unsafe":
       // §14.8: nothing was written, the file did not change; the next change of the document tries again.
       return {

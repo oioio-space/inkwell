@@ -1,4 +1,10 @@
-import { blobClaimIdentity, blobContentString, blobNodeId, toHex } from "@inkwell/protocol";
+import {
+  blobClaimIdentity,
+  blobContentString,
+  blobNodeId,
+  fromHex,
+  toHex,
+} from "@inkwell/protocol";
 import { suffixedName } from "../store/fileIndex";
 import type { ProjectFile } from "../store/files";
 import {
@@ -49,7 +55,10 @@ export class FakeDisk implements FileDisk {
   /** Called when the mark « node written » is recorded, before Go answers. */
   afterMark: ((path: string) => void) | undefined;
   /** Go's pending claims, by path (FD-4): the claimed document and the write-ahead mark. */
-  readonly claims = new Map<string, { doc: string; written: boolean; replace?: true }>();
+  readonly claims = new Map<
+    string,
+    { doc: string; written: boolean; replace?: true; ifBase?: string }
+  >();
   /** Paths Go retired, by path: the bytes it kept (FD-4). */
   readonly retired = new Map<string, string>();
   /**
@@ -79,8 +88,16 @@ export class FakeDisk implements FileDisk {
   blobTree = new Map<string, { hash: string; size: number }>();
   /** The writers the last tree named (BN-7): path → peer id, for the blob entries that have one. */
   blobAuthors = new Map<string, string>();
+  /**
+   * The base of each blob path (BN-11): the node's `content` hash (hex) this device last wrote or published there.
+   * Go's BlobState answers « edited » for other bytes while the node's `content` is still this base. Set by a test, or
+   * by the settlement of a publication.
+   */
+  readonly bases = new Map<string, string>();
   /** Each PutBlob: its path and the node it replaces (« Garder le mien »), in order. */
   readonly puts: [string, string | undefined][] = [];
+  /** Each PutBlob's base (BN-11, a publication from the path; undefined for none), in the order of {@link puts}. */
+  readonly putBases: (string | undefined)[] = [];
   /** Blob paths the arrival found the folder unable to write safely (§14.8): their BlobState is « unsafe ». */
   readonly unsafeBlobs = new Set<string>();
   /** Writes Go answers with an error, by path (a folder that cannot take the write safely: « unsafe-folder »). */
@@ -189,7 +206,12 @@ export class FakeDisk implements FileDisk {
     const c = this.claims.get(path);
     if (!c || c.doc !== doc) throw new RefusedError("noClaim");
     this.claims.delete(path);
-    if (outcome === "attested") return;
+    if (outcome === "attested") {
+      // BN-11: the base of a published path is consigned with the settlement, never at the write of G.
+      const node = this.blobTree.get(path);
+      if (c.replace && node) this.bases.set(path, node.hash);
+      return;
+    }
     // A replacement retired while the tree still gives the path its blob node ends alone: her file holds it (BN-5;
     // internal/project SettleClaim).
     if (c.replace && this.blobTree.has(path) && (outcome === "retired" || !c.written)) return;
@@ -206,6 +228,7 @@ export class FakeDisk implements FileDisk {
       doc: c.doc,
       written: c.written,
       ...(c.replace ? { replace: true as const } : {}),
+      ...(c.ifBase === undefined ? {} : { ifBase: c.ifBase }),
     }));
   }
   /**
@@ -213,7 +236,7 @@ export class FakeDisk implements FileDisk {
    * absent with no file, visible for the node's bytes, unsafe for a path the arrival could not write, held for any
    * other bytes (her claimed file, an outside edit); the SHA-256 of the bytes there.
    */
-  async blobState(path: string): Promise<{ state: BlobState; sum: Uint8Array }> {
+  async blobState(path: string): Promise<{ state: BlobState; sum: Uint8Array; base?: Uint8Array }> {
     this.log.push(["blobState", path]);
     const node = this.blobTree.get(path);
     const bytes = this.#bytes(path);
@@ -224,7 +247,11 @@ export class FakeDisk implements FileDisk {
     if (!node) return { state: "none", sum };
     if (bytes === undefined) return { state: "absent", sum };
     if (this.unsafeBlobs.has(path)) return { state: "unsafe", sum };
-    return { state: toHex(sum) === node.hash ? "visible" : "held", sum };
+    if (toHex(sum) === node.hash) return { state: "visible", sum };
+    const base = this.bases.get(path);
+    return base !== undefined && base === node.hash
+      ? { state: "edited", sum, base: fromHex(base) }
+      : { state: "held", sum };
   }
   /** Whether the bytes at `path` are the ones Go retired the path for (their size and bytes unchanged since). */
   #retiredUnchanged(path: string): boolean {
@@ -246,12 +273,14 @@ export class FakeDisk implements FileDisk {
    * pending (the resume), another pending claim is in flight, bytes Go retired are refused. The claim's
    * identity is `<node id>|<content>`.
    */
-  async putBlob(path: string, replace?: string): Promise<PutBlobResult> {
+  async putBlob(path: string, replace?: string, ifBase?: string): Promise<PutBlobResult> {
     this.log.push(["putBlob", path]);
     this.puts.push([path, replace]);
+    this.putBases.push(ifBase);
     this.onPut?.(path);
     // « Garder le mien » (BN-5): Go takes a replacement claim only for a held path.
-    if (replace !== undefined && (await this.blobState(path)).state !== "held")
+    const judged = replace === undefined ? undefined : (await this.blobState(path)).state;
+    if (judged !== undefined && judged !== "held" && judged !== "edited")
       return { ok: false, reason: "owned" };
     if (this.excluded(path)) return { ok: false, reason: "optedOut" };
     const bytes = this.#bytes(path);
@@ -288,6 +317,8 @@ export class FakeDisk implements FileDisk {
         doc: identity,
         written: false,
         ...(replace === undefined ? {} : { replace: true as const }),
+        // BN-11: a publication from the path writes `content` only over the base the webview saw (Go's claimRec).
+        ...(replace !== undefined && ifBase !== undefined ? { ifBase } : {}),
       });
     this.records.set(path, { recorded: `blob:${key}`, point: undefined });
     this.afterPut?.(path);
@@ -501,7 +532,8 @@ export class FakeDisk implements FileDisk {
       // G6, BN-5: her held file at a blob path moves aside without decoding, if its SHA-256 is still `sum`;
       // the path passes to the node (Go drops its record).
       const state = await this.blobState(path);
-      if (state.state !== "held") return { outcome: "notHers", name: first };
+      if (state.state !== "held" && state.state !== "edited")
+        return { outcome: "notHers", name: first };
       if (toHex(state.sum) !== hex(sum.slice().buffer)) return { outcome: "changed", name: first };
       for (let n = 1; n <= 99; n++) {
         const name = suffixedName(path, tag, n);
@@ -510,6 +542,7 @@ export class FakeDisk implements FileDisk {
         this.blobs.set(name, blob);
         this.blobs.delete(path);
         this.records.delete(path);
+        this.bases.delete(path);
         if (this.claims.get(path)?.replace) this.claims.delete(path); // « Garder le mien » retired with it
         return { outcome: "moved", name };
       }
@@ -533,6 +566,38 @@ export class FakeDisk implements FileDisk {
       return { outcome: "moved", name };
     }
     return { outcome: "taken", name: first };
+  }
+
+  /**
+   * UndoAside (BN-11, internal/project UndoAside): her file at a blob path, by now the node's own bytes, moves aside
+   * only while it is the version this device published (the base) and still the bytes shown; anything else rejects.
+   */
+  async undoAside(
+    path: string,
+    tag: string,
+    sum: Uint8Array,
+  ): Promise<{ outcome: AsideOutcome; name: string }> {
+    this.log.push(["undoAside", path]);
+    const state = await this.blobState(path);
+    const blob = this.blobs.get(path);
+    if (
+      blob === undefined ||
+      state.state !== "visible" ||
+      toHex(state.sum) !== hex(sum.slice().buffer) ||
+      this.bases.get(path) !== this.blobTree.get(path)?.hash
+    )
+      throw new StoreError("refused");
+    for (let n = 1; n <= 99; n++) {
+      const name = suffixedName(path, tag, n);
+      if (this.blobs.has(name) || this.files.has(name)) continue;
+      this.rules.push({ path: name, folder: false });
+      this.blobs.set(name, blob);
+      this.blobs.delete(path);
+      this.records.delete(path);
+      this.bases.delete(path);
+      return { outcome: "moved", name };
+    }
+    return { outcome: "taken", name: suffixedName(path, tag, 1) };
   }
 
   /** The person edits a file outside the app. */

@@ -1,0 +1,87 @@
+# FM1b-2d code mutants (gates/FM1b-2d.toml, criterion code-mutants): one per guard of BN-11 and ED-14 (amended) on the
+# webview side. Each replaces `anchor` (found once in `file`) with `replacement`; the tests named by the gate must
+# then fail.
+
+# BN-11 (HoldWithoutDivergence): an « edited » file is held under the question instead of being published
+[[mutant]]
+id = "askonbase"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (state === \"edited\" && base && !this.#o.locked()) {"
+replacement = "if (false) {"
+
+# BN-11 (PutOnly): PutBlob alone, the change of `content` never made
+[[mutant]]
+id = "putonly"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (await this.#replaceContent(path, node.id, content, identity, base)) {"
+replacement = "if (await Promise.resolve(true)) {"
+
+# BN-11 (PublishOnlyUnmoved, LostRace): `content` written without comparing it with the base in the change
+[[mutant]]
+id = "norecheck"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "if (!n || (onlyIfHash !== undefined && blobContentOf(n)?.hash !== onlyIfHash)) return;"
+replacement = "if (!n) return;"
+
+# ED-11, BN-11 (ReaderPublishes): a reader's edit published
+[[mutant]]
+id = "readerpublishes"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (state === \"edited\" && base && !this.#o.locked()) {"
+replacement = "if (state === \"edited\" && base) {"
+
+# BN-11: a reader offered the two-choice question
+[[mutant]]
+id = "readertwo"
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = "return banner.reader\n        ? reader(id, path, banner.aside)\n        : question("
+replacement = "return false\n        ? reader(id, path, banner.aside)\n        : question("
+
+# ED-14 amended: a button of the blob question in the primary style
+[[mutant]]
+id = "primary"
+file = "frontend/src/ui/banners/twoVersions.ts"
+anchor = "label: t(\"versions.keepMineShare\"),"
+replacement = "suggested: true,\n        label: t(\"versions.keepMineShare\"),"
+
+# BN-11 (UndoDrop): « Annuler » republishes the base without setting her file aside
+[[mutant]]
+id = "undodrop"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const done = await this.#o.disk.undoAside(u.path, ASIDE_TAG, u.sum).catch(() => undefined);"
+replacement = "const done = { outcome: \"moved\" as const, name: u.path };"
+
+# BN-11 (UndoOverOther): « Annuler » offered, and acted on, over another version
+[[mutant]]
+id = "undoother"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "return now === u.hash ? { path: u.path } : undefined;"
+replacement = "return { path: u.path };"
+
+# BN-11: « Annuler » offered past 10 s
+[[mutant]]
+id = "undolong"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const UNDO_MS = 10_000;"
+replacement = "const UNDO_MS = 60_000;"
+
+# BN-6, FD-8: a refused publication raises no banner
+[[mutant]]
+id = "refusedquiet"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (isReported(r.reason)) this.#refusedEdits.set(path, r.reason);"
+replacement = "if (isReported(r.reason)) void 0;"
+
+# BN-11: the adapter drops the base of an « edited » state
+[[mutant]]
+id = "basedrop"
+file = "frontend/src/store/protocol.ts"
+anchor = "? { state, sum: payload.slice(1, 33), base: payload.slice(33) }"
+replacement = "? { state, sum: payload.slice(1, 33) }"
+
+# BN-11 (KeepHeld, webview half): a held file is not judged again at a new version
+[[mutant]]
+id = "norejudge"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (at !== undefined && at !== p.node.blob?.hash)"
+replacement = "if (false)"

@@ -6,15 +6,15 @@
 [[mutant]]
 id = "winner"
 file = "frontend/src/store/fileIndex.ts"
-anchor = "      op.counter > best.counter ||\n      (op.counter === best.counter && op.actor > best.actor)"
-replacement = "      false"
+anchor = ".sort((x, y) => y.counter - x.counter || (y.actor > x.actor ? 1 : y.actor < x.actor ? -1 : 0));"
+replacement = ".sort(() => 0);"
 
 # BN-7: the writer taken as the node's creator
 [[mutant]]
 id = "creator"
 file = "frontend/src/store/fileIndex.ts"
-anchor = "  let best: { counter: number; actor: string } | undefined;"
-replacement = "  let best: { counter: number; actor: string } | undefined = { counter: Number.POSITIVE_INFINITY, actor: creatorOf(doc, id) ?? \"\" };"
+anchor = "  const best = contentOps(doc, id)[0];"
+replacement = "  const best = { counter: Number.POSITIVE_INFINITY, actor: creatorOf(doc, id) ?? \"\" };"
 
 # BN-7: #tree() drops the writer
 [[mutant]]
@@ -42,22 +42,22 @@ replacement = ".setAside(path, ASIDE_TAG, new Uint8Array(32))"
 [[mutant]]
 id = "keeptype"
 file = "frontend/src/store/fileIndex.ts"
-anchor = "if (n) n.content = new A.ImmutableString(content);"
-replacement = "if (n) d.nodes[nodeId] = { type: new A.ImmutableString(String(n.type)), name: new A.ImmutableString(String(n.name)), parent: n.parent === null ? null : new A.ImmutableString(String(n.parent)), content: new A.ImmutableString(content) };"
+anchor = "      n.content = new A.ImmutableString(content);"
+replacement = "      d.nodes[nodeId] = { type: new A.ImmutableString(String(n.type)), name: new A.ImmutableString(String(n.name)), parent: n.parent === null ? null : new A.ImmutableString(String(n.parent)), content: new A.ImmutableString(content) };"
 
 # BN-3: « Garder le mien » creates a new node instead of replacing the content of this one
 [[mutant]]
 id = "keepnew"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "writeContent(index, nodeId, content, { peer: this.#o.me, name: this.#o.name?.() ?? \"\" });"
-replacement = "writeNodes(index, this.#o.projectId, [], [{ path, nodeId: nodeId.split(\"\").reverse().join(\"\"), content }], { peer: this.#o.me, name: this.#o.name?.() ?? \"\" });"
+anchor = "    const wrote = this.#writeContent(index, nodeId, content, onlyIfHash);"
+replacement = "writeNodes(index, this.#o.projectId, [], [{ path, nodeId: nodeId.split(\"\").reverse().join(\"\"), content }], { peer: this.#o.me, name: this.#o.name?.() ?? \"\" });\n    const wrote = true;"
 
 # BN-3: the replacement settled before Referenced
 [[mutant]]
 id = "keepsettle"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "    await this.#reconcile();\n    await this.#settle(path, identity, \"attested\");"
-replacement = "    await this.#settle(path, identity, \"attested\");\n    await this.#reconcile();"
+anchor = "    await this.#reconcile();\n    await this.#settle(path, identity, wrote ? \"attested\" : \"retired\");"
+replacement = "    await this.#settle(path, identity, wrote ? \"attested\" : \"retired\");\n    await this.#reconcile();"
 
 # BN-5: « changed » closes the banner
 [[mutant]]
@@ -70,8 +70,8 @@ replacement = "this.#held.delete(path);"
 [[mutant]]
 id = "statedrop"
 file = "frontend/src/store/protocol.ts"
-anchor = "return { state, sum: payload.slice(1) };"
-replacement = "return { state, sum: new Uint8Array(32) };"
+anchor = ": { state, sum: payload.slice(1) };"
+replacement = ": { state, sum: new Uint8Array(32) };"
 
 # §14.8: « unsafe-folder » read as a generic error: no banner
 [[mutant]]
@@ -98,5 +98,5 @@ replacement = "pathKey(path), new Uint8Array()"
 [[mutant]]
 id = "unsafeblob"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "if (state === \"held\")"
-replacement = "if (state === \"held\" || state === \"unsafe\")"
+anchor = "if (state === \"held\" || state === \"edited\") {"
+replacement = "if (state === \"held\" || state === \"edited\" || state === \"unsafe\") {"
