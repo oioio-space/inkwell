@@ -879,3 +879,13 @@ answered in choice 2 and in the gate.
     without the trigger would break the root-cause rule.
   - **Alternatives:** fix the suspected mechanism and close the item (unproved); a change to `FileDocs.#reconcile`
     (no out-of-order read was observed).
+
+## 2026-12-16 — FM1b-6c
+
+- **Choice:** FM1b-6c closes without code (`docs/plans/2026-12-16-fm1b6c-history-readers.md`).
+  - **Why:** the four other readers of G's history that keep state each hold a reread (by hash, newest claim per
+    actor, or idempotent `applyChanges`, which a probe confirmed). `removedBlobs` reads a snapshot taken
+    synchronously with the history. A probe showed the replacement toast coming before the new bytes reach the disk,
+    and that is BN-14 as written (« à chaque mise à jour de G »).
+  - **Alternatives:** a shared « changes since a frontier » helper (a second record, no defect removed); holding the
+    toast until the tree reaches Go (stricter than BN-14, it would delay the notice of a large file).

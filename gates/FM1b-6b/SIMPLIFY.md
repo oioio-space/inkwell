@@ -31,9 +31,9 @@ the diff and replayed the checks below.
   → FM1c.
 - `FileDocs.#reconcile` reads the history and `removedBlobs` from the snapshot taken before an await; reading is now
   safe, but `removedBlobs` compares against an older `doc.nodes`, a possible false « removed » under FD-1 condition 9
-  → FM1b-6c.
+  → FM1b-6c [done: no false « removed », `docs/plans/2026-12-16-fm1b6c-history-readers.md` §3].
 - Other readers of G's changes (`analysis.ts`, `#claimsOf`, `normalize.ts`, `observe.ts`) and one shared « changes
-  since a frontier » helper → FM1b-6c, which checks each for the same shared-backend read.
+  since a frontier » helper → FM1b-6c [done: each holds a reread, helper set aside, `docs/plans/2026-12-16-fm1b6c-history-readers.md` §2].
 - The counter threaded through `FileDocs` → workspace → `BlobVersions`, and `#fileDocs` as `$state.raw`: the frozen
   gate pins the `blobsStored` getter's text; the three-layer path is the existing one for `blobsHeld`.
 - The duplicated `until`/`tick` helpers across the frontend tests: outside this diff (they predate it).
