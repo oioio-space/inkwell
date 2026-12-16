@@ -1,0 +1,37 @@
+# Mutants of the E2E4e claims observer (gates/E2E4e.toml, criterion code-mutants).
+
+[[mutant]]
+id = "noseed"
+file = "frontend/src/workspace/observe.ts"
+anchor = "record(handle.doc(), [], true)"
+replacement = "record(handle.doc(), A.getHeads(handle.doc()), true)"
+
+[[mutant]]
+id = "nodedupe"
+file = "frontend/src/workspace/observe.ts"
+anchor = "if (known.has(m.hash) || "
+replacement = "if ("
+
+[[mutant]]
+id = "noevent"
+file = "frontend/src/workspace/observe.ts"
+anchor = "record(after, A.getHeads(before), false)"
+replacement = "record(after, A.getHeads(after), false)"
+
+[[mutant]]
+id = "seedmine"
+file = "frontend/src/workspace/observe.ts"
+anchor = "if (atAttach && own) continue;"
+replacement = "if (atAttach && own && false) continue;"
+
+[[mutant]]
+id = "noready"
+file = "frontend/src/workspace/observe.ts"
+anchor = "else void handle.whenReady().then(seed, () => {});"
+replacement = "else void handle.whenReady();"
+
+[[mutant]]
+id = "afterstop"
+file = "frontend/src/workspace/observe.ts"
+anchor = "if (!stopped) record"
+replacement = "if (true) record"

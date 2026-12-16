@@ -336,7 +336,7 @@ async function claimsSeen(p: Page) {
   return p.evaluate(() => {
     const f = (globalThis as { __inkwellClaims?: () => unknown }).__inkwellClaims;
     return typeof f === "function"
-      ? (f() as { actor: string; mine: boolean; at: number }[])
+      ? (f() as { actor: string; mine: boolean; at: number; atAttach: boolean }[])
       : undefined;
   });
 }
@@ -1594,6 +1594,7 @@ test("scenario 8: NI-4 three devices, alice-bob down (converge through carol, no
           device,
           actor: c.actor,
           mine: c.mine,
+          atAttach: c.atAttach,
           fromBaselineMs: c.at - baselineAt,
         })),
       );

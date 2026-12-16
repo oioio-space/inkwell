@@ -106,8 +106,15 @@ export function observeSession(startupId: () => Promise<string>, view: () => Ses
 export interface ClaimSeen {
   actor: string;
   mine: boolean;
-  /** `Date.now()` when the change reached this page's document. */
+  /**
+   * `Date.now()` when this page saw it: when the change reached its document or, `atAttach`, when the page began
+   * following a document that held it already.
+   */
   at: number;
+  /** The change's hash: each claim change is recorded once, however often the page follows the document. */
+  hash: string;
+  /** Held by the document when the page began following it: written earlier, at a time this page does not know. */
+  atAttach: boolean;
 }
 
 /** The claims seen so far, by document: a page follows several in its life (its own untitled one, then a shared one). */
@@ -116,11 +123,10 @@ const claimsSeen = new Map<string, ClaimSeen[]>();
 let followed = "";
 
 /**
- * The claim changes that reach `handle`, written here or received, with the time each was seen: netsim
- * scenario 8 reads when every device wrote its claim against its quiescence baseline (CL1, rule C-4).
- * `window.__inkwellClaims()` gives those of the document followed now, the one the scenario measures:
- * a claim in a document left earlier (the creator of an untitled document is named too) is not its matter.
- * Returns what stops the watch.
+ * The claim changes of `handle`'s document, each with the time this page saw it: other people's claims the document
+ * holds when the watch starts (an earlier session's own claim is not this page's), then those its changes bring, each
+ * change once (E2E4e). `window.__inkwellClaims()` gives those of the document followed now; netsim scenario 8 reports
+ * them against its quiescence baseline (CL1, rule C-4). Returns what stops the watch.
  */
 export function observeClaims(handle: DocHandle<HDoc>): () => void {
   if (!observing()) return () => {};
@@ -129,17 +135,33 @@ export function observeClaims(handle: DocHandle<HDoc>): () => void {
   claimsSeen.set(followed, seen);
   (globalThis as typeof globalThis & { __inkwellClaims?: () => ClaimSeen[] }).__inkwellClaims =
     () => [...(claimsSeen.get(followed) ?? [])];
-  const onChange = ({ patchInfo: { before, after } }: DocHandleChangePayload<HDoc>) => {
+  const known = new Set(seen.map((c) => c.hash));
+  const record = (doc: A.Doc<HDoc>, since: A.Heads, atAttach: boolean) => {
     // Mine as the owner judges it (a claim under an actor derived from one of mine is mine), read once a claim comes.
     let mine: Mine | undefined;
-    for (const m of A.getChangesMetaSince(after, A.getHeads(before)))
-      if (parseAction(m.message)?.kind === "claim") {
-        mine ??= mineOf(handle.url);
-        seen.push({ actor: m.actor, mine: mine.has(m.actor), at: Date.now() });
-      }
+    for (const m of A.getChangesMetaSince(doc, since)) {
+      if (known.has(m.hash) || parseAction(m.message)?.kind !== "claim") continue;
+      mine ??= mineOf(handle.url);
+      const own = mine.has(m.actor);
+      if (atAttach && own) continue;
+      known.add(m.hash);
+      seen.push({ actor: m.actor, mine: own, at: Date.now(), hash: m.hash, atAttach });
+    }
   };
+  // What the document holds already, then what its changes bring; the history may attach before the load ends.
+  let stopped = false;
+  const seed = () => {
+    if (!stopped) record(handle.doc(), [], true);
+  };
+  if (handle.isReady()) seed();
+  else void handle.whenReady().then(seed, () => {});
+  const onChange = ({ patchInfo: { before, after } }: DocHandleChangePayload<HDoc>) =>
+    record(after, A.getHeads(before), false);
   handle.on("change", onChange);
-  return () => handle.off("change", onChange);
+  return () => {
+    stopped = true;
+    handle.off("change", onChange);
+  };
 }
 
 /**
