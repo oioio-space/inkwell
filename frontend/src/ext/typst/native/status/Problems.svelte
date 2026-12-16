@@ -49,8 +49,9 @@ $effect(() => {
     speech = said;
   });
 });
+// With no problem the counter binds no command (E2E4f2): a click then runs nothing, as the command itself did.
 const next = () => {
-  if (item.command) run(item.command);
+  if (count > 0 && item.command) run(item.command);
 };
 </script>
 
@@ -69,7 +70,7 @@ const next = () => {
 {#if bar.problemsNav}
   <!-- The problems are the compilation's: a Typst file takes part in it, a note or a picture does not (UX-L2-1). -->
   {#if preview.hasResult || problems.entries.length > 0}
-    <button data-el="status.problems" type="button" class="fb" title={counterHint(count)} aria-label={counterLabel(count, name)} data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}}>
+    <button data-el="status.problems" type="button" class="fb" title={counterHint(count)} aria-label={counterLabel(count, name)} data-cmd={count > 0 ? item.command : undefined} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}}>
       {@render counter()}
     </button>
   {/if}

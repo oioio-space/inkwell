@@ -91,9 +91,9 @@
       "forwards": false
     },
     {
-      "id": "button||aria-label={counterLabel(count, name)} class=\"fb\" data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}} title={counterHint(count)} type=\"button\"#1",
+      "id": "button||aria-label={counterLabel(count, name)} class=\"fb\" data-cmd={count > 0 ? item.command : undefined} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}} title={counterHint(count)} type=\"button\"#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 72,
+      "line": 73,
       "tag": "button",
       "role": "",
       "el": "status.problems",
@@ -103,7 +103,7 @@
     {
       "id": "MenuButton||align={item.side} bind:open label={t(\"problems.label\")} name={`${t(\"problems.label\")} : ${name}`} up width={460}#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 77,
+      "line": 78,
       "tag": "MenuButton",
       "role": "",
       "el": "status.problems-menu",
@@ -113,7 +113,7 @@
     {
       "id": "button|menuitem|class=\"mi two problem\" data-severity={d.severity} disabled={d.line === undefined} onclick={() => {\n            close(false);\n            bar.onProblem(d);\n          }} role=\"menuitem\" type=\"button\"#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 86,
+      "line": 87,
       "tag": "button",
       "role": "menuitem",
       "el": "status.problem",
@@ -123,7 +123,7 @@
     {
       "id": "span||aria-live=\"polite\" class=\"sr-only\" data-testid=\"problems-speech\"#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 112,
+      "line": 113,
       "tag": "span",
       "role": "",
       "el": "status.problems-speech",
@@ -3453,7 +3453,7 @@
     {
       "id": "footer||aria-label={t(\"status.bar\")} bind:clientWidth={width} bind:this={barEl} class=\"bot\"#1",
       "file": "frontend/src/ui/shell/StatusBar.svelte",
-      "line": 134,
+      "line": 144,
       "tag": "footer",
       "role": "",
       "el": "status.bar",

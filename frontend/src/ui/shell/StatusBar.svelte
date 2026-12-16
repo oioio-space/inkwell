@@ -109,7 +109,16 @@ $effect(() => {
   const style = getComputedStyle(el);
   const pad = Number.parseFloat(style.paddingRight) || 0;
   const gap = Number.parseFloat(style.columnGap) || 0;
-  const ro = new ResizeObserver(() => refit(el, pad, gap));
+  // The fit changes the bar's layout: done in the next frame, outside the observer's delivery, or the browser
+  // fires « ResizeObserver loop completed with undelivered notifications » (MDN, « Observation errors »; E2E4f2).
+  let frame = 0;
+  const ro = new ResizeObserver(() => {
+    if (frame === 0)
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        refit(el, pad, gap);
+      });
+  });
   // The bar and what has a box in it: a slot wrapper has none (`display: contents`), its children do.
   // Observed again whenever the bar's tree changes (an item comes or goes, a slot's content is replaced).
   const observe = () => {
@@ -125,6 +134,7 @@ $effect(() => {
   mo.observe(el, { childList: true, subtree: true });
   observe();
   return () => {
+    cancelAnimationFrame(frame);
     mo.disconnect();
     ro.disconnect();
   };
