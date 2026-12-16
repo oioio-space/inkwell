@@ -93,7 +93,7 @@
     {
       "id": "button||aria-label={`${t(\"problems.label\")} : ${t(\"problems.next\")}, ${name}`} class=\"fb\" data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}} title={t(\"problems.hint\")} type=\"button\"#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 38,
+      "line": 50,
       "tag": "button",
       "role": "",
       "el": "status.problems",
@@ -101,9 +101,9 @@
       "forwards": false
     },
     {
-      "id": "MenuButton||align=\"end\" bind:open label={t(\"problems.label\")} name={`${t(\"problems.label\")} : ${name}`} up width={460}#1",
+      "id": "MenuButton||align={item.side} bind:open label={t(\"problems.label\")} name={`${t(\"problems.label\")} : ${name}`} up width={460}#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 50,
+      "line": 55,
       "tag": "MenuButton",
       "role": "",
       "el": "status.problems-menu",
@@ -113,7 +113,7 @@
     {
       "id": "button|menuitem|class=\"mi two problem\" data-severity={d.severity} disabled={d.line === undefined} onclick={() => {\n            close(false);\n            bar.onProblem(d);\n          }} role=\"menuitem\" type=\"button\"#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 66,
+      "line": 64,
       "tag": "button",
       "role": "menuitem",
       "el": "status.problem",
@@ -3443,7 +3443,7 @@
     {
       "id": "footer||aria-label={t(\"status.bar\")} bind:clientWidth={width} class=\"bot\"#1",
       "file": "frontend/src/ui/shell/StatusBar.svelte",
-      "line": 54,
+      "line": 55,
       "tag": "footer",
       "role": "",
       "el": "status.bar",

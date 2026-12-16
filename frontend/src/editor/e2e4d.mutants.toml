@@ -1,0 +1,19 @@
+# Mutants of the E2E4d reconcile rule (gates/E2E4d.toml, criterion code-mutants).
+
+[[mutant]]
+id = "alwaysselect"
+file = "frontend/src/editor/amPatches.ts"
+anchor = "if (!selection.eq(view.state.selection)) {"
+replacement = "if (true) {"
+
+[[mutant]]
+id = "neverselect"
+file = "frontend/src/editor/amPatches.ts"
+anchor = "if (!selection.eq(view.state.selection)) {"
+replacement = "if (false) {"
+
+[[mutant]]
+id = "assocback"
+file = "frontend/src/editor/amPatches.ts"
+anchor = "selection = selection.map(changes, 1);"
+replacement = "selection = selection.map(changes, -1);"

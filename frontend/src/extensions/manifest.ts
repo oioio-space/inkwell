@@ -234,10 +234,14 @@ export interface StatusGroupSpec extends GroupSpec {
 
 /** The status bar's two sides and their groups, in their fixed order (plan EX0c §1). */
 export const STATUS = {
-  start: { groups: [{ id: "presence", ...locked }] },
-  end: {
+  start: {
     groups: [
       { id: "problems", narrow: "text" },
+      { id: "presence", ...locked },
+    ],
+  },
+  end: {
+    groups: [
       { id: "preview", narrow: "hide" },
       { id: "save", ...locked },
       { id: "caret" },

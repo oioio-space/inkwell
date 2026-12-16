@@ -11,8 +11,9 @@ import StatusSlot from "../command/StatusSlot.svelte";
 import { type StatusBarProps, statusLayout } from "../command/status.svelte";
 
 /**
- * The status bar: the `status` point of the registry (EX0c1). Who is here on the left; on the
- * right, by their groups' fixed order, the problems, the page of the preview, the unsaved text,
+ * The status bar: the `status` point of the registry (EX0c1). On the left the problems, then who
+ * is here (the problems come first so that nothing before them changes their x, E2E4d); on the
+ * right, by their groups' fixed order, the page of the preview, the unsaved text,
  * the caret, the words, the zoom, the encoding and the language, then the extensions' items
  * (3 at most, the rest in ⋯). What shows is each item's `when` on the live context.
  */
@@ -98,6 +99,10 @@ const layout = $derived(statusLayout(statusOf(), width <= 640));
   @media (max-width: 900px) {
     .bot :global([data-narrow="text"] .ptext) {
       display: none;
+    }
+    /* …and the width it reserves goes with them (ST-3 before ST-4: the tick alone is the narrow form). */
+    .bot :global([data-narrow="text"] [data-reserve]::after) {
+      content: none;
     }
   }
   /* Squeezed by the side panels, the bar keeps what matters: the rest would overlap. */

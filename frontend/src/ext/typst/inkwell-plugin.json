@@ -175,7 +175,7 @@
       {
         "id": "typst.problems",
         "label": "problems.label",
-        "side": "end",
+        "side": "start",
         "group": "problems",
         "order": 10,
         "when": "fileType == typst",

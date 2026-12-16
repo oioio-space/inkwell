@@ -31,7 +31,11 @@ export function applyAmPatchesToCm(view: EditorView, target: string[], patches: 
     selection = selection.map(changes, 1);
     view.dispatch({ changes, annotations: reconcileAnnotationType.of({}) });
   }
-  view.dispatch({ selection, annotations: reconcileAnnotationType.of({}) });
+  // Only when it moved: @codemirror/autocomplete resets on any non-typing transaction that sets a
+  // selection, which would abort a running query for a reconcile that changed nothing (E2E4d).
+  if (!selection.eq(view.state.selection)) {
+    view.dispatch({ selection, annotations: reconcileAnnotationType.of({}) });
+  }
 }
 
 function changeOf(patch: Patch, target: string[], state: EditorState): ChangeSpec | null {

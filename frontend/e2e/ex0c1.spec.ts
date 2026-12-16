@@ -158,8 +158,8 @@ test("EX0c1-E2 the status bar shows its items for main.typ, a note and a picture
     await expect(page.getByTestId("page-indicator")).toBeVisible();
     expect(await items()).toEqual(await resolved(page, "status"));
     expect(await items()).toEqual([
-      "app.presence",
       "typst.problems",
+      "app.presence",
       "typst.page",
       "app.unsaved",
       "app.position",

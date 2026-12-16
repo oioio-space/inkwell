@@ -32,31 +32,29 @@ const next = () => {
 };
 </script>
 
+<!-- The counter, the same in both places (errors and warnings follow problemsNav): its content and its reserved width (ST-4). -->
+{#snippet counter()}
+  <span class="problems" data-reserve={t("problems.none")} data-testid="problems" data-errors={errors} data-warnings={warnings}><span class="pc">
+    {#if errors + warnings === 0}
+      <Icon name="check" size={13} /><span class="ptext">{t("problems.none")}</span>
+    {:else}
+      {#if errors > 0}<span class="n err"><Icon name="fail" size={13} />{errors}</span>{/if}
+      {#if warnings > 0}<span class="n warn"><Icon name="warn" size={13} />{warnings}</span>{/if}
+    {/if}
+  </span></span>
+{/snippet}
+
 {#if bar.problemsNav}
   <!-- The problems are the compilation's: a Typst file takes part in it, a note or a picture does not (UX-L2-1). -->
   {#if preview.hasResult || problems.entries.length > 0}
     <button data-el="status.problems" type="button" class="fb" title={t("problems.hint")} aria-label={`${t("problems.label")} : ${t("problems.next")}, ${name}`} data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}}>
-      <span class="problems" data-testid="problems" data-errors={problems.errors} data-warnings={problems.warnings}>
-        {#if problems.errors + problems.warnings === 0}
-          <Icon name="check" size={13} /><span class="ptext">{t("problems.none")}</span>
-        {:else}
-          {#if problems.errors > 0}<span class="n err"><Icon name="fail" size={13} />{problems.errors}</span>{/if}
-          {#if problems.warnings > 0}<span class="n warn"><Icon name="warn" size={13} />{problems.warnings}</span>{/if}
-        {/if}
-      </span>
+      {@render counter()}
     </button>
   {/if}
 {:else if preview.hasResult}
-  <MenuButton data-el="status.problems-menu" bind:open up align="end" width={460} label={t("problems.label")} name={`${t("problems.label")} : ${name}`}>
+  <MenuButton data-el="status.problems-menu" bind:open up align={item.side} width={460} label={t("problems.label")} name={`${t("problems.label")} : ${name}`}>
     {#snippet trigger()}
-      <span class="problems" data-testid="problems" data-errors={preview.errors} data-warnings={preview.warnings}>
-        {#if preview.errors + preview.warnings === 0}
-          <Icon name="check" size={13} /><span class="ptext">{t("problems.none")}</span>
-        {:else}
-          {#if preview.errors > 0}<span class="n err"><Icon name="fail" size={13} />{preview.errors}</span>{/if}
-          {#if preview.warnings > 0}<span class="n warn"><Icon name="warn" size={13} />{preview.warnings}</span>{/if}
-        {/if}
-      </span>
+      {@render counter()}
     {/snippet}
     {#snippet children({ close })}
       {#if preview.diagnostics.length === 0}
@@ -89,11 +87,33 @@ const next = () => {
 {/if}
 
 <style>
+  /* One box for every state: the content and an invisible copy of « no problem » share one grid
+     cell, so the counter is never narrower than that sentence and nothing after it moves when a
+     compile ends (E2E4d). The copy is a pseudo-element: no hidden text in the DOM. */
   .problems {
+    /* The icon's size (Icon size={13}) and the gap after it, shared by the content and the reserve. */
+    --icon: 13px;
+    --gap: 10px;
+    display: inline-grid;
+    font-size: 12.5px;
+  }
+  .problems > .pc,
+  .problems::after {
+    grid-area: 1 / 1;
+  }
+  .problems::after {
+    content: attr(data-reserve);
+    visibility: hidden;
+    height: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    /* the check icon and the gap, as in the clean state */
+    padding-inline-start: calc(var(--icon) + var(--gap));
+  }
+  .problems > .pc {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    font-size: 12.5px;
+    gap: var(--gap);
   }
   .problems .n {
     display: inline-flex;

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
+import { openWith } from "../disk";
 import { expect, test } from "../fixtures";
-import { editor, open } from "../helpers";
+import { editor, open, typeAtEnd } from "../helpers";
 import { ALICE_URL } from "../ports";
 
 const _SHOT = "../gates/L3-setup/ux";
@@ -233,5 +234,79 @@ test("UX-L3-7: the problem counter tells how to reach the next problem and the l
     expect(hint).toMatch(/Maj/);
   } finally {
     await editor(page).fill("");
+  }
+});
+
+test("E2E4d-E1: the problem counter keeps one box in every state, and a click aimed at it opens the list", async ({
+  browser,
+}) => {
+  // Manual saving, so that « Non enregistré » comes and goes with the person's own Ctrl+S.
+  const page = await openWith(browser, ALICE_URL, { saveMode: "manual" });
+  const problems = page.getByTestId("problems");
+  const unsaved = page.getByTestId("unsaved");
+  type Box = { x: number; width: number };
+  const same = (a: Box | null, b: Box | null) => {
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(Math.abs((a?.x ?? 0) - (b?.x ?? 0))).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((a?.width ?? 0) - (b?.width ?? 0))).toBeLessThanOrEqual(0.5);
+  };
+  try {
+    // 1. No problem, saved.
+    await editor(page).fill("= Accueil\n\nBonjour.\n");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(problems).toContainText("Aucun problème", { timeout: 30_000 });
+    await expect(unsaved).toBeHidden();
+    const clean = await problems.boundingBox();
+
+    // 2. No problem, before Ctrl+S takes « Non enregistré » away; 3. and after.
+    await typeAtEnd(page, "Encore.");
+    await expect(unsaved).toHaveText("Non enregistré");
+    await expect(problems).toContainText("Aucun problème", { timeout: 30_000 });
+    const beforeSave = await problems.boundingBox();
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(unsaved).toBeHidden();
+    const afterSave = await problems.boundingBox();
+    same(clean, beforeSave);
+    same(clean, afterSave);
+
+    // 4. One error: the text no longer holds the clean sentence (no hidden copy in the DOM).
+    await editor(page).fill('= Accueil\n\nBonjour.\n\n#titreInconnu("x")\n');
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(problems).toHaveAttribute("data-errors", "1", { timeout: 30_000 });
+    await expect(problems).toHaveAttribute("data-warnings", "0");
+    await expect(problems).not.toContainText("Aucun problème");
+    const oneError = await problems.boundingBox();
+    same(clean, oneError);
+
+    // 5. One error and one warning.
+    await editor(page).fill('#set text(font: "PoliceInexistante")\n#titreInconnu("x")\n');
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(problems).toHaveAttribute("data-warnings", "1", { timeout: 30_000 });
+    await expect(problems).toHaveAttribute("data-errors", "1");
+    const both = await problems.boundingBox();
+    same(clean, both);
+
+    // 6. The word count changes with typing: the counter does not move.
+    const words = page.getByTestId("words");
+    const count = await words.textContent();
+    await typeAtEnd(page, "un deux trois quatre cinq six sept huit neuf dix");
+    await expect(words).not.toHaveText(count ?? "");
+    const typed = await problems.boundingBox();
+    same(clean, typed);
+
+    // A click aimed where the counter was in its first state (page coordinates, not its box now)
+    // still lands on it: Shift+click opens the list. Playwright clicks at that point and fails if
+    // the counter is not what receives it.
+    const now = await problems.boundingBox();
+    if (!clean || !now) throw new Error("the counter has no box");
+    await problems.click({
+      modifiers: ["Shift"],
+      position: { x: clean.x + clean.width / 2 - now.x, y: clean.y + clean.height / 2 - now.y },
+    });
+    await expect(page.getByRole("region", { name: "Problèmes" })).toBeVisible();
+  } finally {
+    await editor(page).fill("");
+    await page.context().close();
   }
 });

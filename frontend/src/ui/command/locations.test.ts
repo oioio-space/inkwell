@@ -245,8 +245,8 @@ describe("EX0c1 locations and the status point", () => {
       "extensions",
       "app",
     ]);
+    expect(STATUS.start.groups.map((g) => g.id)).toEqual(["problems", "presence"]);
     expect(STATUS.end.groups.map((g) => g.id)).toEqual([
-      "problems",
       "preview",
       "save",
       "caret",
@@ -334,10 +334,14 @@ describe("EX0c1 locations and the status point", () => {
     // The core's items are never put away; their groups say what a narrow bar hides.
     expect([...narrow.start, ...narrow.end]).toEqual(core);
     const rule = Object.fromEntries(
-      STATUS.end.groups.map((g) => [g.id, "narrow" in g ? g.narrow : undefined]),
+      [...STATUS.start.groups, ...STATUS.end.groups].map((g) => [
+        g.id,
+        "narrow" in g ? g.narrow : undefined,
+      ]),
     );
     expect(rule).toEqual({
       problems: "text",
+      presence: undefined,
       preview: "hide",
       save: undefined,
       caret: undefined,
@@ -447,9 +451,9 @@ describe("EX0c1 locations and the status point", () => {
         (el) => el.dataset.statusItem ?? (el.classList.contains("sp") ? "|" : "?"),
       );
     expect(order()).toEqual([
+      "typst.problems",
       "app.presence",
       "|",
-      "typst.problems",
       "typst.page",
       "app.unsaved",
       "app.position",
