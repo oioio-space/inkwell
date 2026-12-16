@@ -175,6 +175,7 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 	storeServer.UseDrain(rt.Bridge)
 	// A held or unsafe blob path: the webview reads its BlobState.
 	rt.Files.SetOnHeld(storeServer.NotifyBlob)
+	rt.Files.SetOnStored(storeServer.NotifyStored)
 	windows := newWindowHost() // nil without native windows (the server build)
 	var winService app.Windows
 	var closer *closeCoordinator

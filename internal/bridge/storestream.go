@@ -232,10 +232,14 @@ const (
 	// name her file is now at. It is kept, and sent again to every new connection, until the webview
 	// acknowledges that number ([OpAckDisplaced]): a path displaced twice has two notices.
 	StatusDisplaced
+	// StatusStored is pushed with id 0 and no payload: the store gained a blob; whoever shows what it
+	// holds asks again. It names no file and carries no content. Nothing is kept for a page that is
+	// not connected: a page asks when it starts.
+	StatusStored
 )
 
 // maxStatus is the last status a frame may carry.
-const maxStatus = StatusDisplaced
+const maxStatus = StatusStored
 
 // RefusedReason says why a request got [StatusRefused]. The values cross the bridge: they are
 // stable.
@@ -677,6 +681,18 @@ func (s *StoreServer) NotifyListed() {
 	s.mu.Unlock()
 	if cur != nil {
 		s.send(cur, StoreResponse{Status: StatusListed})
+	}
+}
+
+// NotifyStored tells the webview that the store gained a blob, so whoever shows what it holds asks
+// again. Nothing is kept for a page that is not connected. It is safe to call from any goroutine and
+// matches [Files.SetOnStored] of internal/app.
+func (s *StoreServer) NotifyStored() {
+	s.mu.Lock()
+	cur := s.cur
+	s.mu.Unlock()
+	if cur != nil {
+		s.send(cur, StoreResponse{Status: StatusStored})
 	}
 }
 

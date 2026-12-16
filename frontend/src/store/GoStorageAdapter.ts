@@ -210,6 +210,9 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   #leaving = new Set<() => void>();
   #superseded = new Set<() => void>();
   #listed = new Set<() => void>();
+  #stored = new Set<() => void>();
+  /** Set once a stream closed: the next one that opens may follow a lost {@link Status.Stored} push. */
+  #closedBefore = false;
   #displaced = new Set<(path: string, kept: string, seq: number) => void>();
   /** Set once Go said a newer page took the store: every request fails from then on (rule C-2). */
   #gone = false;
@@ -558,6 +561,15 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   }
 
   /**
+   * Calls `cb` each time Go says the store gained a blob (FM1b-6b), and once when a stream opens again after a close,
+   * since a push may have been lost in between. It names no blob. Returns an unsubscribe.
+   */
+  onStored(cb: () => void): () => void {
+    this.#stored.add(cb);
+    return () => this.#stored.delete(cb);
+  }
+
+  /**
    * Calls `cb` with each file of hers Go moved off a path it wrote, the name it kept her bytes under, and the
    * notice's number (§14.8). Go sends a notice again at each connection until {@link ackDisplaced} names its
    * number: the same notice may come more than once. Returns an unsubscribe.
@@ -586,8 +598,12 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     const socket = this.#open();
     socket.binaryType = "arraybuffer";
     const conn = new Promise<SocketLike>((resolve, reject) => {
-      socket.onopen = () => resolve(socket);
+      socket.onopen = () => {
+        resolve(socket);
+        if (this.#closedBefore) for (const cb of this.#stored) cb();
+      };
       socket.onclose = () => {
+        this.#closedBefore = true;
         if (this.#conn === conn) this.#conn = undefined; // the next request reconnects
         const lostWrite = [...this.#pending.values()].some((p) => p.write);
         const closed = new StreamClosedError();
@@ -618,6 +634,8 @@ export class GoStorageAdapter implements StorageAdapterInterface {
         for (const cb of this.#external) cb(name);
       } else if (r.status === Status.Listed) {
         for (const cb of this.#listed) cb();
+      } else if (r.status === Status.Stored) {
+        for (const cb of this.#stored) cb();
       } else if (r.status === Status.Displaced) {
         this.#onDisplaced(r.payload);
       } else if (r.status === Status.Superseded && !this.#gone) {

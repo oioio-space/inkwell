@@ -3,6 +3,7 @@ import { tryParseBlobContent } from "@inkwell/protocol";
 import { documentIdOf } from "../net/scope";
 import { newestOpFirst } from "../store/fileIndex";
 import type { IndexDoc } from "../store/genesis";
+import { holdsHeads } from "../store/heads";
 
 /** BN-12: the versions kept per blob node, the newest. */
 export const MAX_VERSIONS = 256;
@@ -26,7 +27,7 @@ export interface BlobVersionRecord {
   time: number;
 }
 
-/** What one {@link UrlHistory.update} did: nothing new, the changes G gained, or G read whole (first, or replaced). */
+/** What one {@link UrlHistory.update} did: nothing new, the changes G gained, or G read whole (first, concurrent or replaced). */
 export type HistoryRead = "unchanged" | "gained" | "whole";
 
 /**
@@ -41,6 +42,11 @@ export type HistoryRead = "unchanged" | "gained" | "whole";
  */
 export class UrlHistory {
   #seen: A.Doc<IndexDoc> | undefined;
+  /**
+   * The heads the last read reached: its backend's, not `#seen`'s own. The snapshots of one document share a backend
+   * changed in place, and a read of it runs to its end, past an older snapshot's heads; the next read starts there.
+   */
+  #reached: A.Heads = [];
   readonly #ever = new Map<string, string>();
   readonly #blobs = new Map<string, string>();
   /** The node each map of G is (its object id « counter@actor » → its key), for the `content` ops on it. */
@@ -48,21 +54,35 @@ export class UrlHistory {
   /** BN-12: the versions of each blob node, newest first, at most {@link MAX_VERSIONS}. */
   readonly #versions = new Map<string, BlobVersionRecord[]>();
 
-  /** Reads the changes G gained since the last call; says what it read. */
+  /**
+   * Reads the changes G gained since the last call, forward only; says what it read. An older doc than the one read
+   * reads nothing (`unchanged`), a concurrent or replaced one is read whole from cleared maps (`whole`).
+   */
   update(doc: A.Doc<IndexDoc>): HistoryRead {
     const seen = this.#seen;
-    if (seen === doc || (seen && sameHeads(A.getHeads(seen), A.getHeads(doc)))) return "unchanged";
+    // Taken in the same synchronous step as the read below: what this read reaches.
+    const backend = A.getBackend(doc);
+    const end = backend.getHeads();
+    if (seen && sameHeads(this.#reached, end)) return "unchanged";
     let changes: Uint8Array[];
-    let read: HistoryRead = seen === undefined ? "whole" : "gained";
-    try {
-      changes = seen ? A.getChanges(seen, doc) : A.getAllChanges(doc);
-    } catch {
-      // Not a descendant of what was read (a replaced G): read it whole.
+    let read: HistoryRead;
+    if (seen === undefined) {
+      changes = backend.getChanges([]);
+      read = "whole";
+    } else if (holdsHeads(doc, this.#reached)) {
+      // A descendant of what was read: only what it gained.
+      changes = backend.getChanges(this.#reached);
+      read = "gained";
+    } else if (holdsHeads(seen, A.getHeads(doc))) {
+      // An older doc than what was read: nothing new, and `#seen` stays at the newer one (a change is read once).
+      return "unchanged";
+    } else {
+      // Concurrent with what was read, or replaced: read it whole, from empty maps.
       this.#ever.clear();
       this.#blobs.clear();
       this.#nodeOf.clear();
       this.#versions.clear();
-      changes = A.getAllChanges(doc);
+      changes = backend.getChanges([]);
       read = "whole";
     }
     /** BN-12: the versions this read found, by node, merged into each node's list once, after the pass. */
@@ -105,6 +125,7 @@ export class UrlHistory {
     }
     for (const [node, records] of found) this.#keep(node, records);
     this.#seen = doc;
+    this.#reached = end;
     return read;
   }
 

@@ -865,7 +865,15 @@ answered in choice 2 and in the gate.
     §1).
   - **Alternatives:** a dedupe in `#keep` (it hides the double read); `getChangesAdded` (it diffs whole graphs on
     every call).
-- **Choice 3:** UX-FM1b6a-2 leaves FM1b-6b for FM1b-6c.
+- **Choice 2b (found during the code):** `UrlHistory` reads each change of G once, from the frontier its last read
+  really reached (the backend's heads, taken with the read).
+  - **Why:** snapshots share their document's backend, and `getChanges` reads to the backend's end. A snapshot read
+    after G moved on (`#reconcile` after an await) makes the next read take changes again. This is the duplicate key
+    of UX-FM1b6a-2, red in FM1b6b-1 before the fix (plan §1).
+  - **Alternatives:** a set of the hashes already read (same result, state as large as the history); bound the read
+    to the snapshot's heads (no such call in the pinned API); read the history only from the live doc (any future
+    caller holding a snapshot would break it again).
+- **Choice 3:** the confirmation of UX-FM1b6a-2 in the app leaves FM1b-6b for FM1b-6c.
   - **Why:** in 31 probed runs on main, at least 9 of them with Bob losing and the list opened from the menu, no change
     was read twice and no page error was raised (`gates/FM1b-6b/REDPROOF.md`). Claiming a fix
     without the trigger would break the root-cause rule.

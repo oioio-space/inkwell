@@ -1,0 +1,45 @@
+# FM1b-6b mutant catalogue (gate gates/FM1b-6b.toml, criterion code-mutants): each mutant is applied to a copy of the file,
+# and the named tests (-t FM1b6b-, or TestFM1b6b4 for the Go one) must fail. The anchor appears exactly once in its file.
+
+# FM1b6b-1: the older-doc branch is removed, so an older doc falls to the whole read.
+[[mutant]]
+id = "ancestry"
+file = "frontend/src/workspace/urlHistory.ts"
+anchor = '''    } else if (holdsHeads(seen, A.getHeads(doc))) {
+      // An older doc than what was read: nothing new, and `#seen` stays at the newer one (a change is read once).
+      return "unchanged";
+    } else {'''
+replacement = "    } else {"
+
+# FM1b6b-1: the concurrent branch does not clear the maps, so the whole read lands on what was read.
+[[mutant]]
+id = "forkwhole"
+file = "frontend/src/workspace/urlHistory.ts"
+anchor = '''      this.#ever.clear();
+      this.#blobs.clear();
+      this.#nodeOf.clear();
+      this.#versions.clear();
+'''
+replacement = ""
+
+# FM1b6b-3b: a Stored notice does not clear the hashes judged gone.
+[[mutant]]
+id = "keepgone"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''      this.#stored++;
+      this.#gone.clear();'''
+replacement = "      this.#stored++;"
+
+# FM1b6b-3a: the versions list does not read blobsStored, so a Stored notice does not ask Go again.
+[[mutant]]
+id = "noask"
+file = "frontend/src/ui/history/BlobVersions.svelte"
+anchor = "  void workspace.blobsStored; // a version landed in Go's store: ask again\n"
+replacement = ""
+
+# FM1b6b-4: fetch does not call the stored listener.
+[[mutant]]
+id = "nostored"
+file = "internal/app/files.go"
+anchor = "\t\tif onStored != nil {\n\t\t\tonStored()\n\t\t}\n"
+replacement = "\t\t_ = onStored // the mutant: never called, still compiled\n"

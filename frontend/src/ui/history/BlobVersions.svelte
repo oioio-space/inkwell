@@ -26,6 +26,7 @@ const why = $derived(history.readOnly ? t("history.readonly") : undefined);
 
 $effect(() => {
   const ask = asked === "" ? [] : asked.split(",");
+  void workspace.blobsStored; // a version landed in Go's store: ask again
   let live = true;
   void workspace.blobsHeld(ask).then((answer) => {
     if (live) held = new Map(ask.map((h, i) => [h, answer[i] === true]));

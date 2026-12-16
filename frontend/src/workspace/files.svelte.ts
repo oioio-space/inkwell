@@ -175,6 +175,8 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   read(path: string): Promise<ReadResult>;
   /** Go pushes `Listed` when the folder's listing changed (FD-12): a pass is due. */
   onListed(cb: () => void): () => void;
+  /** Go pushes `Stored` when its store gained a blob (FM1b-6b), and the adapter once after a reconnection. */
+  onStored(cb: () => void): () => void;
   /**
    * Go pushes `Displaced` when a write moved her file off `path` to the kept name `kept` (§14.8), notice number
    * `seq`, again at each connection until {@link ackDisplaced} names that number.
@@ -595,6 +597,8 @@ export class FileDocs {
   #undo: Undo | undefined;
   /** BN-13: the hashes Go's store answered it does not hold, this session. */
   #gone = new Set<string>();
+  /** FM1b-6b: the `Stored` notices heard, reactive: what the versions list shows of Go's store is asked again. */
+  #stored = $state(0);
   /** BN-14: the replacements by another device, newest first. */
   #activity: BlobActivity[] = [];
   /** BN-13, BN-14: the toast of a blob file, and its timer's cancel. */
@@ -641,6 +645,7 @@ export class FileDocs {
   #stopped = false;
   #offIndex: (() => void) | undefined;
   #offListed: (() => void) | undefined;
+  #offStored: (() => void) | undefined;
   #offDisplaced: (() => void) | undefined;
   /** FD-3: the passes that ran; the first is the start pass (an empty file there is published at once). */
   #passes = 0;
@@ -677,6 +682,12 @@ export class FileDocs {
     void this.ready.then(() => this.#purgeOrphans());
     // FD-3: a pass when G has been read once, and on each push of Go's `Listed`.
     this.#offListed = this.#o.disk.onListed(() => void this.#discoverSoon());
+    // FM1b-6b: the store gained a blob, so a version once judged gone is judged again by Go's answer.
+    this.#offStored = this.#o.disk.onStored(() => {
+      this.#stored++;
+      this.#gone.clear();
+      this.#o.onChange?.();
+    });
     // §14.8: Go kept her file under another name; the banner says where, until that file leaves the listing
     // (each pass, so each `Listed`, ends the banners whose kept file is gone).
     this.#offDisplaced = this.#o.disk.onDisplaced((path, kept, seq) => {
@@ -808,6 +819,7 @@ export class FileDocs {
     this.#toast?.life.end();
     this.#offIndex?.();
     this.#offListed?.();
+    this.#offStored?.();
     this.#offDisplaced?.();
     this.#cancelHold?.();
     this.#opened?.off();
@@ -1729,6 +1741,11 @@ export class FileDocs {
     return new Set(this.#blobByPath.keys());
   }
 
+  /** FM1b-6b: how many `Stored` notices were heard; it rises when the store gained a blob. */
+  get stored(): number {
+    return this.#stored;
+  }
+
   /** Whether `path` is a blob file of the project (its versions are BN-12's list). */
   isBlobPath(path: string): boolean {
     return this.#blobAt(path) !== undefined;
@@ -1739,6 +1756,7 @@ export class FileDocs {
    * with the device that wrote it; undefined when `path` is no blob file.
    */
   blobVersions(path: string): BlobVersion[] | undefined {
+    void this.#stored; // a `Stored` notice clears `#gone`: the flags are derived again
     const doc = this.#index?.doc();
     const node = this.#blobAt(path)?.node;
     if (!doc || !node) return undefined;

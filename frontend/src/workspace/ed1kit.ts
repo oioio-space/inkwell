@@ -7,7 +7,9 @@ import {
   Repo,
   type StorageAdapterInterface,
 } from "@automerge/automerge-repo";
+import { blobContentString, toHex } from "@inkwell/protocol";
 import { expect } from "vitest";
+import { actionMessage } from "../history/types";
 import { AdmittedSet } from "../net/scope";
 import { shareAdmitted } from "../net/sharing";
 import { SimNet } from "../net/simnet";
@@ -354,4 +356,29 @@ export function clock() {
         }
     },
   };
+}
+
+/** The bytes of a test blob file: `n` bytes of a pattern that depends on `seed`. */
+export const blobBytes = (seed: number, n = 8): Uint8Array =>
+  Uint8Array.from({ length: n }, (_, i) => (seed * 31 + i) % 251);
+
+/** The `content` of `b` as the fake Go stores it (SHA-256 stands for BLAKE3: only equality matters), with `size`. */
+export async function blobContentOf(b: Uint8Array, size = b.length) {
+  const hash = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(b))));
+  return { hash, content: blobContentString({ hash, size }) };
+}
+
+/** Bob's device (actor `bob`) writes `content` on the blob node `nodeId`, under his claim, and `a` merges it. */
+export function bobWrites(a: Device, nodeId: string, content: string, bob = "bb".repeat(16)): void {
+  a.index.update((doc) => {
+    const fork = A.change(
+      A.clone(doc, { actor: bob }),
+      { message: actionMessage("claim", JSON.stringify({ name: "Bob", peer: "b" })) },
+      (d) => {
+        (d.nodes[nodeId] as unknown as { content: A.ImmutableString }).content =
+          new A.ImmutableString(content);
+      },
+    );
+    return A.merge(doc, fork);
+  });
 }

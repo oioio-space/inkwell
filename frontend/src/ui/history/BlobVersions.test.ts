@@ -11,7 +11,7 @@ import { writeNodes } from "../../store/fileIndex";
 import { type Device, PROJECT, project, shutdownLive, until } from "../../workspace/ed1kit";
 import type { BlobActivity, BlobVersion } from "../../workspace/files.svelte";
 import { workspace } from "../../workspace/workspace.svelte";
-import { cleanup, click, press, render } from "../testkit.svelte";
+import { box, cleanup, click, press, render } from "../testkit.svelte";
 import ActivityPanel from "./ActivityPanel.svelte";
 import BlobVersions from "./BlobVersions.svelte";
 import { history, ROW_HEIGHT } from "./history.svelte";
@@ -220,4 +220,32 @@ it("FM1b5-16 BN-14 « Activité » lists the files another person replaced with 
   expect(items[0]).toBe("Bob a remplacé logo.png");
   expect(items[1]).toMatch(/a nommé la version « Relue »$/);
   expect(items[2]).toBe("Quelqu'un a remplacé fond.png");
+});
+
+it("FM1b6b-3a BN-12 a version Go does not hold yet reads « Pas sur cet appareil »; once Go holds it and blobsStored rises, the same row offers going back, with no remount", async () => {
+  const held = new Set([hash(1), hash(2)]);
+  const stored = box(0);
+  vi.spyOn(workspace, "blobsStored", "get").mockImplementation(() => stored.value);
+  const list = versions();
+  const { el, asked, restore } = await shown(list, held);
+  const row = rows(el)[2] as HTMLElement;
+  expect(row.textContent).toContain("Pas sur cet appareil");
+  click(row);
+  flushSync();
+  expect(revert(el)).toBeUndefined();
+  expect(asked).toHaveBeenCalledTimes(1);
+  // The bytes land in Go's store, and Go says so: the list asks again.
+  held.add(hash(3));
+  stored.value = 1;
+  flushSync();
+  await Promise.resolve();
+  await Promise.resolve();
+  flushSync();
+  expect(asked).toHaveBeenCalledTimes(2);
+  expect(rows(el)[2]).toBe(row);
+  expect(row.textContent).not.toContain("Pas sur cet appareil");
+  click(row);
+  flushSync();
+  click(revert(el) as Element);
+  expect(restore).toHaveBeenCalledWith(PATH, list[2]);
 });

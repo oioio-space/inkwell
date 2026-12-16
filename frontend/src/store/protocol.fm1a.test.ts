@@ -145,8 +145,8 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
     });
   }
 
-  it("a frame of Go's own statuses past Displaced is refused, a Refused payload must be one known byte", () => {
-    expect(() => decodeResponse(Uint8Array.of(0, 0, 0, 1, 13))).toThrow(ProtocolError);
+  it("a frame of Go's own statuses past Stored is refused, a Refused payload must be one known byte", () => {
+    expect(() => decodeResponse(Uint8Array.of(0, 0, 0, 1, 14))).toThrow(ProtocolError);
     expect(() => decodeRefused(Uint8Array.of())).toThrow(ProtocolError);
     expect(() => decodeRefused(Uint8Array.of(9))).toThrow(ProtocolError);
     expect(() => decodePendingClaims(Uint8Array.of(0, 0, 0, 1))).toThrow(ProtocolError);

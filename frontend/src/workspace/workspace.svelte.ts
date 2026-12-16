@@ -541,7 +541,7 @@ class Workspace {
 
   #rosterTicket = 0;
   /** ED1: the project's text files, each its own document; undefined before a root opens. */
-  #fileDocs: FileDocs | undefined;
+  #fileDocs = $state.raw<FileDocs | undefined>();
   /** The banners of the files (ED-13, ED-14, ED-17), for FileBanners. */
   fileBanners = $state.raw<FileBanner[]>([]);
   /** BN-11: the replacement of a file published from her disk, which « Annuler » takes back (toast). */
@@ -1149,6 +1149,7 @@ class Workspace {
             : undefined;
       },
       onListed: (cb) => storage.onListed(cb),
+      onStored: (cb) => storage.onStored(cb),
       onDisplaced: (cb) => storage.onDisplaced(cb),
       ackDisplaced: (path, seq) => storage.ackDisplaced(path, seq),
       sendTree: (entries) => storage.sendTree(entries),
@@ -1229,6 +1230,10 @@ class Workspace {
   async showVersions(path: string): Promise<void> {
     await this.openFile(path);
     openPanel(PANEL.history);
+  }
+  /** FM1b-6b: how many times Go's store said it gained a blob; the versions list asks `blobsHeld` again when it rises. */
+  get blobsStored(): number {
+    return this.#fileDocs?.stored ?? 0;
   }
   /** BN-12: which of these blobs (hex hashes, at most 256) this device's store holds, in one request. */
   blobsHeld(hashes: readonly string[]): Promise<boolean[]> {

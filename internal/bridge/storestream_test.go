@@ -76,7 +76,7 @@ var storeStatuses = map[string]bridge.StoreStatus{
 	"Binary": bridge.StatusBinary, "InvalidText": bridge.StatusInvalidText,
 	"EditedOutside": bridge.StatusEditedOutside, "TooLarge": bridge.StatusTooLarge,
 	"Superseded": bridge.StatusSuperseded, "Listed": bridge.StatusListed, "Refused": bridge.StatusRefused,
-	"Displaced": bridge.StatusDisplaced,
+	"Displaced": bridge.StatusDisplaced, "Stored": bridge.StatusStored,
 }
 
 func unhex(t *testing.T, s string) []byte {

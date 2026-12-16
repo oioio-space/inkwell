@@ -1,12 +1,21 @@
 import { next as A } from "@automerge/automerge";
-import { blobContentString, blobNodeId, toHex } from "@inkwell/protocol";
+import { blobContentString, blobNodeId } from "@inkwell/protocol";
 import { afterEach, expect, it, vi } from "vitest";
-import { actionMessage } from "../history/types";
 import { loadLocale } from "../i18n";
 import { writeNodes } from "../store/fileIndex";
 import ReplacedToast from "../ui/ReplacedToast.svelte";
 import { cleanup, render } from "../ui/testkit.svelte";
-import { clock, type Device, PROJECT, project, shutdownLive, until } from "./ed1kit";
+import {
+  blobBytes,
+  blobContentOf,
+  bobWrites,
+  clock,
+  type Device,
+  PROJECT,
+  project,
+  shutdownLive,
+  until,
+} from "./ed1kit";
 import type { FileBanner } from "./files.svelte";
 import { workspace } from "./workspace.svelte";
 
@@ -32,35 +41,8 @@ const isBlob = (p: string) => /\.png$/.test(p);
 const PATH = "img/a.png";
 const BOB = "bb".repeat(16);
 
-/** The bytes of a test file: `n` bytes of a pattern that depends on `seed`. */
-const bytes = (seed: number, n = 8) =>
-  Uint8Array.from({ length: n }, (_, i) => (seed * 31 + i) % 251);
-
-/** The fake Go's hash of `b` (SHA-256 stands for BLAKE3: only equality matters). */
-async function hashOf(b: Uint8Array): Promise<string> {
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(b))));
-}
-
-/** The `content` of `b`, with its size, or with `size` in its place (a forged one). */
-async function contentOf(b: Uint8Array, size = b.length) {
-  const hash = await hashOf(b);
-  return { hash, content: blobContentString({ hash, size }) };
-}
-
-/** Bob's device writes `content` on the node, under his claim, and `a` merges it. */
-function bobWrites(a: Device, nodeId: string, content: string) {
-  a.index.update((doc) => {
-    const fork = A.change(
-      A.clone(doc, { actor: BOB }),
-      { message: actionMessage("claim", JSON.stringify({ name: "Bob", peer: "b" })) },
-      (d) => {
-        (d.nodes[nodeId] as unknown as { content: A.ImmutableString }).content =
-          new A.ImmutableString(content);
-      },
-    );
-    return A.merge(doc, fork);
-  });
-}
+const bytes = blobBytes;
+const contentOf = blobContentOf;
 
 const winner = (a: Device, nodeId: string) =>
   String((a.index.doc().nodes[nodeId] as unknown as { content: unknown }).content);

@@ -123,6 +123,7 @@ type Files struct {
 	nextGC     time.Time                       // when the unreferenced blobs are looked for next
 	onWrite    func(rel string)                // told when a project file was written, see SetOnWrite
 	onHeld     func(rel string)                // told when a path is found held or unsafe, see SetOnHeld
+	onStored   func()                          // told when a fetch put a blob in the store, see SetOnStored
 	wake       chan struct{}                   // capacity 1: "something changed"
 	now        func() time.Time
 	closing    sync.Once
@@ -209,6 +210,14 @@ func (f *Files) SetOnWrite(fn func(rel string)) {
 func (f *Files) SetOnHeld(fn func(rel string)) {
 	f.mu.Lock()
 	f.onHeld = fn
+	f.mu.Unlock()
+}
+
+// SetOnStored sets fn to be called when a fetch has put a blob in the store, before its visible copies are
+// written: the store stream's [bridge.StoreServer.NotifyStored]. fn runs on a fetch's goroutine and must not block.
+func (f *Files) SetOnStored(fn func()) {
+	f.mu.Lock()
+	f.onStored = fn
 	f.mu.Unlock()
 }
 
@@ -727,6 +736,12 @@ func (f *Files) waitingLocked(rel string, v blob.Ref) bool {
 func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.PeerID) {
 	err := f.svc.Fetch(ctx, ref, authors...)
 	if err == nil {
+		f.mu.Lock()
+		onStored := f.onStored
+		f.mu.Unlock()
+		if onStored != nil {
+			onStored()
+		}
 		err = f.materialize(ref)
 	}
 	f.mu.Lock()

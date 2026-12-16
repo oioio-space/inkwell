@@ -128,6 +128,11 @@ export const Status = {
    * Go sends it again at each (re)connection until {@link Op.AckDisplaced} names its number.
    */
   Displaced: 12,
+  /**
+   * Pushed with id 0, no payload: the store gained a blob (a fetched version landed), so whoever shows what it holds
+   * asks again (FM1b-6b). It names nothing, as {@link Status.Listed}; nothing is kept for a page not connected.
+   */
+  Stored: 13,
 } as const;
 export type Status = (typeof Status)[keyof typeof Status];
 
@@ -608,7 +613,7 @@ export function encodeResponse(r: Response): Uint8Array {
 export function decodeResponse(b: Uint8Array): Response {
   if (b.length < 5) throw new ProtocolError("short response");
   const status = b[4] as number;
-  if (status > Status.Displaced) throw new ProtocolError(`unknown status ${status}`);
+  if (status > Status.Stored) throw new ProtocolError(`unknown status ${status}`);
   return { id: readU32(b, 0), status: status as Status, payload: b.subarray(5) };
 }
 

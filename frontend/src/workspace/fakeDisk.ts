@@ -123,6 +123,7 @@ export class FakeDisk implements FileDisk {
   /** Go's clock (ms), for the {@link #recent} marks. */
   now = (): number => Date.now();
   #listed = new Set<() => void>();
+  #stored = new Set<() => void>();
   #displaced = new Set<(path: string, kept: string, seq: number) => void>();
   /** The paths whose Displaced notice the webview acknowledged, in order (§14.8). */
   readonly ackedDisplaced: string[] = [];
@@ -441,6 +442,14 @@ export class FakeDisk implements FileDisk {
   /** Go's `Listed` push: the listing changed, a pass is due (FD-12). */
   emitListed(): void {
     for (const cb of this.#listed) cb();
+  }
+  onStored(cb: () => void): () => void {
+    this.#stored.add(cb);
+    return () => this.#stored.delete(cb);
+  }
+  /** Go's `Stored` push: its store gained a blob (FM1b-6b). */
+  pushStored(): void {
+    for (const cb of this.#stored) cb();
   }
   onDisplaced(cb: (path: string, kept: string, seq: number) => void): () => void {
     this.#displaced.add(cb);

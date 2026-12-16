@@ -78,6 +78,11 @@ export class FakeGoStore {
     for (const s of this.#sockets) s.deliver(0, Status.Listed, new Uint8Array());
   }
 
+  /** Pushes Go's `Stored` notice (FM1b-6b): the store gained a blob. No name, no content. */
+  pushStored(): void {
+    for (const s of this.#sockets) s.deliver(0, Status.Stored, new Uint8Array());
+  }
+
   /** Pushes a frame with id 0 of any status and payload to every open connection, as Go's pushes are. */
   push(status: Status, payload: Uint8Array): void {
     for (const s of this.#sockets) s.deliver(0, status, payload);

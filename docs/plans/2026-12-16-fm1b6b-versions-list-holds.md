@@ -2,14 +2,13 @@
 
 Block FM1b-6b, standard tier. Gate: `gates/FM1b-6b.toml`. It closes:
 - UX-FM1b5-2 (minor: « Pas sur cet appareil » until a reload, `docs/ux/walkthrough-2026-12-16-fm1b5.md`);
-- a false contract in `UrlHistory`, proved below; it is hardened. The walkthrough suspected it of UX-FM1b6a-2 (major:
-  « Versions précédentes » shows nothing, `docs/ux/walkthrough-2026-12-16-fm1b6a.md`), but the app cannot reach it
-  (§1).
+- the double read of G's history behind UX-FM1b6a-2 (major: « Versions précédentes » shows nothing,
+  `docs/ux/walkthrough-2026-12-16-fm1b6a.md`), proved in Vitest (§1).
 
-UX-FM1b6a-2 itself was **not reproduced** on main cd082d7f in 31 runs (`gates/FM1b-6b/REDPROOF.md`). It goes to
-FM1b-6c, which reproduces it on the walkthrough's harness with a build that names the list and the key, then fixes
-what it finds. The other keyed lists of the drawer come first there: « Activité » (`ActivityPanel.svelte`, keyed by
-the winning op's id) and the text history (`HistoryPanel.svelte`, `row.key`). This block's e2e FM1b6b-6 guards the person's path meanwhile.
+UX-FM1b6a-2 was **not reproduced** on main cd082d7f in 31 runs (`gates/FM1b-6b/REDPROOF.md`). During the code, its
+mechanism was found and proved in Vitest (§1, « The path the app does take »): a snapshot of G read after G moved on.
+FM1b-6c confirms on the walkthrough's harness that the list opens in the failing orientation. If it still fails there,
+FM1b-6c looks at the drawer's other keyed lists. This block's e2e FM1b6b-6 guards the person's path meanwhile.
 
 ## 1. Root causes (proved on main cd082d7f)
 
@@ -29,11 +28,21 @@ again at the next call, after `#seen` moved back. `#keep` appends what it reads,
 `BlobVersionRecord`s with one `counter@actor`. `BlobVersions.svelte` keys its rows by that id, and Svelte throws
 `each_key_duplicate`.
 
-The app cannot pass such a doc. Every caller of `update` runs in FileDocs' serial `#enqueue` chain (`#reconcile`,
-`#publishFile`, discovery, `#resume`), and all of them read one `DocHandle`, whose doc only grows. The 31 probed runs
-agree: no read went back, and none was concurrent (`gates/FM1b-6b/REDPROOF.md`). So this is hardening: the comment
-that says the case throws is false, and the next caller must not inherit a silent double read. It is not the cause of
-UX-FM1b6a-2.
+**The path the app does take (found during the code, 2026-12-16).** The snapshots of one Automerge document share
+its backend, which is changed in place. This holds for `A.change`, and for `A.applyChanges`, the way a DocHandle's doc
+advances. `A.getChanges(old, snapshot)` and `A.getAllChanges(snapshot)` read to the backend's end, past the snapshot's
+own heads. A probe on the pinned Automerge (`shared.mjs` in the integrator's archive) shows this:
+`getAllChanges(r1)` gives 3 changes when `r1` has 2.
+
+`FileDocs.#reconcile` takes G's doc, awaits `#place`, then reads the history from that doc. A change received during
+the await is then read past the snapshot, and the next read, from the snapshot's heads, reads it again. That is two
+records with one op id, and the duplicate key. The serial chain does not prevent it: the backend moves under the
+snapshot, not through another reader. The race needs a change of G during one pass's await, which explains why 31
+runs did not meet it. FM1b6b-1's last case reproduces it with a DocHandle-like doc, red before the fix (3 ids, 2
+distinct).
+
+The ancestry rule below stays as hardening of the contract, since the comment that says the case throws is false.
+With snapshots that share one backend, `holdsHeads` holds both ways, so it cannot by itself prevent the double read.
 
 **UX-FM1b5-2, no signal when bytes arrive.** `BlobVersions` asks Go which versions' bytes this device holds
 (`workspace.blobsHeld`) only when its list of hashes changes. When a fetched version lands in the store
@@ -50,9 +59,15 @@ arrival log. The existing tests rightly count one notice per held path (`fm1b2b_
   - `#seen` holds `doc`'s heads (an older doc): it returns « unchanged », and `#seen` stays where it is;
   - neither (a concurrent or replaced G): it reads the whole doc from cleared maps and returns « whole », as the
     `catch` meant to.
-The `try`/`catch` is removed, since it never caught this case. Records stay as they are read: with every change read
-once, no two records share an op, so no dedupe is layered on top. `FileDocs.#reconcile` is not changed: an older doc
-there is not shown to occur, and FM1b-6c decides with evidence.
+The `try`/`catch` is removed, since it never caught this case.
+
+**Each change read once: the frontier actually read.** `UrlHistory` records the heads its read really reached:
+`A.getBackend(doc).getHeads()`, taken in the same synchronous step as `backend.getChanges(...)`, and not the snapshot's
+`A.getHeads(doc)`. The next read starts from that frontier, so a change handed over again by a stale snapshot is never
+read twice. When the backend has not moved past it, the read is « unchanged » at once. This is the invariant itself
+(« every change of G is read once »), held where changes are read, with no per-change state and no dedupe after the
+fact. A hash set of read changes (the first draft) did the same at the cost of a set as large as G's history.
+`FileDocs.#reconcile` is left as is: reading from a snapshot is now safe.
 
 **A notice when bytes land, as `Listed` does.** A new store-stream status, `StatusStored`, is pushed with id 0 and no
 payload. It means « the store gained a blob; whoever shows what it holds asks again ». Like `StatusListed` (FD-12), it
@@ -84,7 +99,7 @@ Rejected:
 
 | Id | Layer | What |
 |---|---|---|
-| FM1b6b-1 | Vitest, `workspace/urlHistory.fm1b6b.test.ts` | Over one G, with real docs, each read's return value is asserted. A descendant gives « gained ». An older doc after a newer one gives « unchanged », and the records stay those of the newest doc read. Two concurrent forks in turn give « whole ». A fork, then the merge, gives « gained ». After each read, every `versions()` id is unique, and `versions()` and the keys of `removed()` and `removedBlobs()` equal a fresh whole read of the newest doc read (no id named concurrently by two devices, so the first actor is not compared). |
+| FM1b6b-1 | Vitest, `workspace/urlHistory.fm1b6b.test.ts` | A snapshot read after its document moved on (one shared backend, through `applyChanges`), then the document: no id twice, and the records equal a fresh whole read. Over one G, with real docs, each read's return value is asserted. A descendant gives « gained ». An older doc after a newer one gives « unchanged », and the records stay those of the newest doc read. Two concurrent forks in turn give « whole ». A fork, then the merge, gives « gained ». After each read, every `versions()` id is unique, and `versions()` and the keys of `removed()` and `removedBlobs()` equal a fresh whole read of the newest doc read (no id named concurrently by two devices, so the first actor is not compared). |
 | FM1b6b-2 | Vitest, `store/GoStorageAdapter.fm1b6b.test.ts` | A raw frame (status `Stored`, id 0, empty payload) through `FakeGoStore` reaches each `onStored` callback once, and none of `onExternal` or `onListed`. An unsubscribed callback is not called. A reconnection calls the callbacks once. |
 | FM1b6b-3 | Vitest, `ui/history/BlobVersions.test.ts` and `workspace/files.stored.test.ts` | (a) Mounted, with the workspace's answers stubbed as the file's other tests do, a version Go does not hold: the row says « Pas sur cet appareil ». Once Go holds it and `blobsStored` rises, the same row offers going back, without a remount. (b) FileDocs over an `ed1kit` device: `fakeDisk.pushStored()` raises `stored`; a version whose revive failed (`gone`) is no longer gone after it. |
 | FM1b6b-4 | Go, `internal/app/fm1b6b_test.go` | On the arrival rig (memnet), a fetched version calls the stored listener once, before its copy is written. A fetch that finds no peer does not call it. The held listener hears no written path. |
