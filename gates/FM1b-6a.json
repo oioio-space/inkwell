@@ -6,7 +6,7 @@
       "command": "set -eu\nmkdir -p .task/fm1b6a\nrm -f .task/fm1b6a/vitest.json\nrc=0\n(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/ui/toastLife.ts src/ui/Toast.svelte src/ui/notice.svelte.ts src/ui/ExternalChangeToast.svelte src/ui/ReplacedToast.svelte src/ui/NoticeToast.svelte src/ui/sheet/Sheet.svelte src/ui/sheet/sheet.svelte.ts src/workspace/workspace.svelte.ts src/ui/history/BlobVersions.svelte src/ui/search/SearchPanel.svelte src/workspace/files.svelte.ts src/ui/toastLife.test.ts src/ui/Toast.test.ts src/ui/toastOwners.test.ts src/theme/tokens.test.ts --reporter=json --outputFile=../.task/fm1b6a/vitest.json) > .task/fm1b6a/vitest.log 2>&1 || rc=$?\ntimeout -k 5 20 python3 -I - \"$rc\" <<'PY'\nimport json, pathlib, re, sys\np = pathlib.Path(\".task/fm1b6a/vitest.json\")\nr = json.loads(p.read_text()) if p.is_file() else {\"testResults\": []}\nres = [(a[\"title\"], a[\"status\"]) for t in r[\"testResults\"] for a in t[\"assertionResults\"]]\nbad = [f\"{t}: {s}\" for t, s in res if s != \"passed\" and not (s in (\"skipped\", \"pending\") and not t.startswith(\"FM1b6a-\"))]\nfor k in (\"FM1b6a-1\", \"FM1b6a-2\", \"FM1b6a-3\", \"FM1b6a-4\", \"FM1b6a-5\"):\n    if not any(re.match(rf\"{k} \", t) and s == \"passed\" for t, s in res):\n        bad.append(f\"{k}: not passed\")\nfor f in pathlib.Path(\"frontend/src\").rglob(\"*.test.ts\"):\n    text = f.read_text()\n    if \"FM1b6a-\" in text and re.search(r\"\\b(?:it|test|describe)\\.(?:fails|only|skip|todo|skipIf)\\b\", text):\n        bad.append(f\"{f}: .fails/.only/.skip/.todo/.skipIf in an FM1b6a test file\")\nif int(sys.argv[1]) or bad or not res:\n    sys.exit(f\"FM1b-6a vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}\")\nprint(f\"FM1b-6a vitest: {len(res)} tests, FM1b6a-1 to 5 passed\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 64.1623244190123,
+      "duration_seconds": 66.22286063700449,
       "log": "gates/FM1b-6a/vitest.log"
     },
     {
@@ -14,7 +14,7 @@
       "command": "set -eu\nmkdir -p .task/fm1b6a\ntimeout -k 10 540 python3 -I - <<'PY'\nimport json, pathlib, shutil, subprocess, sys, tempfile, tomllib\nneed_kill = {\"holdnoop\": [\"FM1b6a-1\"], \"resumeleft\": [\"FM1b6a-1\"], \"onecount\": [\"FM1b6a-1\"], \"actionms\": [\"FM1b6a-2\"],\n             \"noenter\": [\"FM1b6a-3\"], \"nofocus\": [\"FM1b6a-3\"], \"focusall\": [\"FM1b6a-3\"], \"undo5\": [\"FM1b6a-4\"]}\nfiles_of = {\"holdnoop\": \"toastLife.ts\", \"resumeleft\": \"toastLife.ts\", \"onecount\": \"toastLife.ts\",\n            \"actionms\": \"toastLife.ts\", \"noenter\": \"Toast.svelte\", \"nofocus\": \"Toast.svelte\", \"focusall\": \"Toast.svelte\", \"undo5\": \"files.svelte.ts\"}\nSRC = {\"toastLife.ts\": pathlib.Path(\"frontend/src/ui/toastLife.ts\"), \"Toast.svelte\": pathlib.Path(\"frontend/src/ui/Toast.svelte\"),\n       \"files.svelte.ts\": pathlib.Path(\"frontend/src/workspace/files.svelte.ts\")}\nTESTS = [\"src/ui/toastLife.test.ts\", \"src/ui/Toast.test.ts\", \"src/ui/toastOwners.test.ts\"]\nheavy = pathlib.Path(\"scripts/heavy.sh\").resolve()\ndef run(change):\n    with tempfile.TemporaryDirectory(dir=\".task/fm1b6a\") as d:\n        base = pathlib.Path(d).resolve()\n        root = base / \"frontend\"\n        shutil.copytree(\"frontend\", root, symlinks=True, ignore=shutil.ignore_patterns(\"node_modules\", \"dist\", \"test-results\", \"coverage\", \"playwright-report\", \"blob-report\", \"reports\"))\n        (root / \"node_modules\").symlink_to(pathlib.Path(\"frontend/node_modules\").resolve())\n        (root / \"packages/protocol/node_modules\").symlink_to(pathlib.Path(\"frontend/packages/protocol/node_modules\").resolve())\n        for x in (\"protocol\", \"internal\"):\n            (base / x).symlink_to(pathlib.Path(x).resolve())\n        if change:\n            (root / change[0].relative_to(\"frontend\")).write_text(change[1])\n        out = base / \"v.json\"\n        rc = subprocess.run([str(heavy), \"--timeout\", \"-k\", \"5\", \"50\", \"pnpm\", \"--config.verifyDepsBeforeRun=false\",\n                             \"exec\", \"vitest\", \"run\", \"--configLoader\", \"runner\", *TESTS, \"-t\", \"FM1b6a-\",\n                             \"--reporter=json\", f\"--outputFile={out}\"], cwd=root, capture_output=True).returncode\n        r = json.loads(out.read_text()) if out.is_file() else {\"testResults\": []}\n        return rc, {a[\"title\"]: a[\"status\"] for t in r[\"testResults\"] for a in t[\"assertionResults\"]}\nbad = []\ncatp = pathlib.Path(\"frontend/src/ui/fm1b6a.mutants.toml\")\ncat = tomllib.loads(catp.read_text()).get(\"mutant\", []) if catp.is_file() else []\nids = sorted(str(m.get(\"id\")) for m in cat)\nif ids != sorted(need_kill):\n    bad.append(f\"catalogue ids {ids}, expected {sorted(need_kill)}\")\nbad += [f\"frontend/{t} absent\" for t in TESTS if not pathlib.Path(\"frontend\", t).is_file()]\nif bad:\n    sys.exit(f\"FM1b-6a code-mutants: {bad}\")\nrc, status = run(None)\nnames = sorted({k for v in need_kill.values() for k in v})\nmissing = [k for k in names if not any(t.startswith(k + \" \") and s == \"passed\" for t, s in status.items())]\nif rc != 0 or missing:\n    sys.exit(f\"FM1b-6a code-mutants: the control run is not green (exit {rc}, not passed {missing})\")\nprint(\"control: exit 0, FM1b6a-1 to 4 passed\", flush=True)\nfor m in cat:\n    f = pathlib.Path(str(m.get(\"file\", \"\")))\n    want = SRC[files_of[m[\"id\"]]]\n    if f != want or not f.is_file():\n        bad.append(f\"{m.get('id')}: file {f} is not {want}\")\n        continue\n    text = f.read_text()\n    if text.count(m.get(\"anchor\") or \"\\0\") != 1 or m.get(\"replacement\") in (None, m[\"anchor\"]):\n        bad.append(f\"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement\")\n        continue\n    rc, status = run((f, text.replace(m[\"anchor\"], m[\"replacement\"])))\n    hit = [k for k, v in status.items() if v == \"failed\" and any(k.startswith(p + \" \") for p in need_kill[m[\"id\"]])]\n    if rc == 0 or not hit:\n        bad.append(f\"{m['id']} survived (exit {rc})\")\n    else:\n        print(f\"{m['id']} killed by {hit}\", flush=True)\nsys.exit(f\"FM1b-6a code-mutants: {bad}\" if bad else 0)\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 36.77741443191189,
+      "duration_seconds": 36.37384174996987,
       "log": "gates/FM1b-6a/code-mutants.log"
     },
     {
@@ -22,7 +22,7 @@
       "command": "./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 5.980171623989008,
+      "duration_seconds": 5.725289096008055,
       "log": "gates/FM1b-6a/build.log"
     },
     {
@@ -30,7 +30,7 @@
       "command": "set -eu\nmkdir -p .task/fm1b6a\ntimeout -k 5 20 python3 -I - <<'PY'\nimport pathlib, re, subprocess, sys\ne2e = pathlib.Path(\"frontend/e2e\")\np = e2e / \"fm1b6a.spec.ts\"\nspec = p.read_text() if p.is_file() else \"\"\nif not spec:\n    sys.exit(\"FM1b-6a e2e: frontend/e2e/fm1b6a.spec.ts absent\")\nbad = []\nif \"fm1bRig\" not in spec:\n    bad.append(\"fm1b6a.spec.ts does not use the shared rig fm1bRig\")\nif \"__inkwell\" in spec:\n    bad.append(\"fm1b6a.spec.ts uses a test hook (__inkwell)\")\nif re.search(r\"\\btest\\.(?:skip|only|fixme|fail)\\b\", spec):\n    bad.append(\"fm1b6a.spec.ts uses .skip/.only/.fixme/.fail\")\ncode = re.sub(r\"/\\*.*?\\*/|//[^\\n]*\", \"\", spec, flags=re.S)\ndef body(n):\n    m = re.search(rf'test\\(\"FM1b6a-{n} .*?(?=\\btest\\(|\\Z)', code, re.S)\n    return m.group(0) if m else \"\"\nb6, b7 = body(6), body(7)\nif not b6 or \"AxeBuilder\" not in b6 or \"color-contrast\" not in b6 or 'history-drawer' not in b6 or not re.search(r\"colorScheme:\\s*[\\\"']dark[\\\"']\", b6):\n    bad.append(\"FM1b6a-6 does not run axe color-contrast on the history drawer in both themes\")\nif not b7 or \".hover(\" not in b7 or not re.search(r\"holdMs\\s*=\\s*12_000\\b\", code) or not re.search(r\"leftMs\\s*=\\s*8_000\\b\", code):\n    bad.append(\"FM1b6a-7 does not hover the toast through holdMs and wait leftMs\")\nbase = subprocess.run([\"git\", \"merge-base\", \"main\", \"HEAD\"], capture_output=True, text=True).stdout.strip()\nadded = subprocess.run([\"git\", \"diff\", \"-U0\", base, \"--\", \"frontend/e2e\"], capture_output=True, text=True).stdout\nadded = [l[1:] for l in added.splitlines() if l.startswith(\"+\") and not l.startswith(\"+++\")]\nfor f in subprocess.run([\"git\", \"ls-files\", \"--others\", \"--exclude-standard\", \"frontend/e2e\"], capture_output=True,\n                        text=True).stdout.split():\n    added += pathlib.Path(f).read_text().splitlines()\nwaits = [l for l in added if re.search(r\"\\bsetTimeout\\b|waitForTimeout|node:timers/promises|\\bsleep\\(|\\bdelay\\(\", l)]\nif not base or len(waits) > 2 or any(not re.search(r\"\\b(?:holdMs|leftMs)\\b\", l) for l in waits):\n    bad.append(f\"fixed waits under frontend/e2e beyond holdMs and leftMs: {waits[:3]}\" if base else \"no merge base with main\")\nsys.exit(f\"FM1b-6a e2e: {bad}\") if bad else print(\"FM1b-6a e2e: spec shape ok\")\nPY\nrm -f .task/fm1b6a/e2e.json\nrc=0\n(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/fm1b6a/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 600 ./node_modules/.bin/playwright test e2e/fm1b6a.spec.ts e2e/fm1b5.spec.ts e2e/fm1b.spec.ts e2e/openWith.spec.ts e2e/project-change.spec.ts --retries=0 --workers=1 --reporter=json) > .task/fm1b6a/e2e.log 2>&1 || rc=$?\ntimeout -k 5 20 python3 -I - \"$rc\" <<'PY'\nimport json, pathlib, sys\np = pathlib.Path(\".task/fm1b6a/e2e.json\")\nd = json.loads(p.read_text()) if p.is_file() else {\"suites\": []}\nres = []\ndef walk(s):\n    for sp in s.get(\"specs\", []):\n        res.append((sp[\"title\"], [r.get(\"status\") for t in sp[\"tests\"] for r in t[\"results\"]]))\n    for c in s.get(\"suites\", []):\n        walk(c)\nfor s in d[\"suites\"]:\n    walk(s)\nbad = [f\"{t[:50]}: {st}\" for t, st in res if not st or any(s != \"passed\" for s in st)]\nfor k in (\"FM1b6a-6\", \"FM1b6a-7\", \"FM1b5-E2E-1\", \"FM1b5-E2E-2\", \"FM1b5-E2E-3\"):\n    if not any(t.startswith(k + \" \") and st == [\"passed\"] for t, st in res):\n        bad.append(f\"{k}: not passed\")\nif int(sys.argv[1]) or bad:\n    sys.exit(f\"FM1b-6a e2e (exit {sys.argv[1]}): {bad[:6]}\")\nprint(f\"FM1b-6a e2e: {len(res)} tests passed\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 201.61609129304998,
+      "duration_seconds": 206.91576214297675,
       "log": "gates/FM1b-6a/e2e.log",
       "exclusive": true,
       "exclusive_steps": [
@@ -39,14 +39,14 @@
           "exclusive": true,
           "slots": 2,
           "load_before": [
-            2.43,
-            1.23,
-            0.64
+            2.84,
+            3.62,
+            2.64
           ],
           "load_after": [
-            0.86,
-            1.11,
-            0.71
+            0.97,
+            2.22,
+            2.27
           ],
           "max_load": 5,
           "waited_seconds": 0,
@@ -59,7 +59,7 @@
       "command": "cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' ",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 6.608373596915044,
+      "duration_seconds": 6.312710177968256,
       "log": "gates/FM1b-6a/types.log"
     },
     {
@@ -67,7 +67,7 @@
       "command": "timeout -k 5 20 python3 -I - <<'PY'\nimport pathlib, sys\np = pathlib.Path(\"gates/FM1b-6a/SIMPLIFY.md\")\nt = p.read_text() if p.is_file() else \"\"\nmissing = [h for h in (\"Reviewer: \", \"## Applied\", \"## Set aside\", \"## Verified\") if h not in t]\nsys.exit(f\"FM1b-6a simplify-report: {p} {'absent' if not t else f'lacks {missing}'}\") if (not t or missing) else print(\"FM1b-6a simplify-report: present\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.032517131068743765,
+      "duration_seconds": 0.032786485040560365,
       "log": "gates/FM1b-6a/simplify-report.log"
     }
   ],
@@ -85,20 +85,20 @@
   "sha256": {
     "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md": "27d989185da9ec440992da0abb7229bb4a4f6e5ac1aad35cae1589a620146c5e",
     "gates/FM1b-6a/REVIEW.md": "8d8450ff647d766cc45747c9af3ed54c792544eff2ebb399a37eb8377993f854",
-    "gates/FM1b-6a/SIMPLIFY.md": "2c2a0b786ccd041921d8c3905768255a8936174d05265d5491fdad523a03e135",
-    "gates/FM1b-6a/base-guard.log": "5e682f3228660d896cbe69d0e0504ecdffd97c44451213921ddf0e0b556cd422",
-    "gates/FM1b-6a/build.log": "6bd52511f99e6dfda8f73bd37af6493f274aef07f8095cc9af9d28f79a9f9d05",
+    "gates/FM1b-6a/SIMPLIFY.md": "3334dc6ed18b628c018e91cc26b209139f536df3d06021623acd666deaf3728d",
+    "gates/FM1b-6a/base-guard.log": "4d6bf6524e2d6c13f1fc68b65c159f7e95fa78b4a6da2ee1f6f157a0011ee05d",
+    "gates/FM1b-6a/build.log": "c75631245aa8d80a7703e95782599786e74fb6f67abfc55011d27a33d62ebfb7",
     "gates/FM1b-6a/code-mutants.log": "e547478a453259ba81c8a7c5044f536e94d8c452aeb40cb14c859c98f7be67e3",
     "gates/FM1b-6a/e2e.log": "d068f5ddb3ee47b08700de077e8cc59e3209610fabc7505a08a6fb96573f18be",
-    "gates/FM1b-6a/exclusive.jsonl": "bb327fd1154b8a3a7a109f91699c6e953f1c452daae7b7b4a901aa5848369801",
-    "gates/FM1b-6a/resume/build.json": "2b41aeb0e96df906cc89b0d803eb849af9e29e269cbd861888438fc2eb5049ba",
-    "gates/FM1b-6a/resume/code-mutants.json": "92a9df9b35aabb546225232ab3ba68b15dc9032506f49da69211e876d71e5288",
-    "gates/FM1b-6a/resume/e2e.json": "6e1ad83f6393c5ddb2652daa55d29cd5f90d5ceae9e1d582b5241d95a2a2bbbd",
-    "gates/FM1b-6a/resume/simplify-report.json": "45749ea610bb03d051f3e15f9df70f69a2fcaa47fbfef287cfd84a8f1664d6f7",
-    "gates/FM1b-6a/resume/types.json": "9e03370dcf150b7d41ba1edf3fb9b8a8598081e9488d25561f2f880dda6c5256",
-    "gates/FM1b-6a/resume/vitest.json": "6ee551b628925e307733f31983104b47b74ef7c209db58c6c2a7272f2639821b",
+    "gates/FM1b-6a/exclusive.jsonl": "b536ec7c9a887e4a1eb8e6d5abdd8cbaf6a6f82aa2dfb2e1592cd2aed29c47fd",
+    "gates/FM1b-6a/resume/build.json": "c4b75e60848ab0f65599e9b62b012cccf3b1394063f8095b4b44601d4e6516b6",
+    "gates/FM1b-6a/resume/code-mutants.json": "0da603d8beb3e1a5a8932addfdea0aa6139df7ab45a13820e9c00d4a3598f29b",
+    "gates/FM1b-6a/resume/e2e.json": "7fe7cf52b6acc52de81a58129163ebe988eadefa9ae099381e50132002ff2d60",
+    "gates/FM1b-6a/resume/simplify-report.json": "9edb87db0f8bbcde087e42f59c0228abdeb0e069d3819eb6b7c0c05a0fb1666f",
+    "gates/FM1b-6a/resume/types.json": "b447f42e385d9251e782ccb3727c4404a67a3af16e5dd7cd3eeae8503fd1130b",
+    "gates/FM1b-6a/resume/vitest.json": "f9cd43a39fb209ec56718f0d10d81317979cb346ecb73618499215beb52ef778",
     "gates/FM1b-6a/simplify-report.log": "0ccfd37adbfb5a58372d6e82e69ebf2cce15ddfa588d1a9f433cdd33858b5979",
-    "gates/FM1b-6a/types.log": "7a3842c5efd6cccf9d7e9724221a30fb259f073178f78a8c2f037a97659db5eb",
+    "gates/FM1b-6a/types.log": "efbc653f7fae8393afddfa2b173151a6530e0acb3a478e8dc4127395e195e8cc",
     "gates/FM1b-6a/vitest.log": "84cab30d5c0f6b506f45bcaab993c30ca42719025c40bf2b1fc47027726c41c2"
   },
   "status": "pass",
@@ -107,14 +107,14 @@
   "deferred_obligations": [],
   "base_guard": {
     "ref": "main",
-    "base": "c3f36480eff789bf720b205390750824c00c06d3",
+    "base": "be4d9bc7dc050824eb32076a58dc49847d8ca09c",
     "source_sha256": "eeeb2be0e7285d7037fd385e3b96b1578ab6a7d471581f71360219baf1c3acaa",
     "exit_code": 0,
     "status": "pass",
     "log": "gates/FM1b-6a/base-guard.log"
   },
   "runner": {
-    "source": "base c3f36480eff789bf720b205390750824c00c06d3",
+    "source": "base be4d9bc7dc050824eb32076a58dc49847d8ca09c",
     "sha256": "abc870b760563e08e227f883bd0c6b887331e3f780d460ffaa746388f228eaa5"
   },
   "guard_overrides": [
