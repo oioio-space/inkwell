@@ -1,0 +1,224 @@
+# Acceptance for block E2E4g: the header and the side panels fit the window (spec §3.4 window states; UX-E2E4f-1 and
+# UX-E2E4f-4 of docs/ux/walkthrough-2026-12-16-e2e4f.md; plan docs/plans/2026-12-16-e2e4g-header-and-sides-fit.md).
+# Evidence in .task/e2e4g; the /simplify report is gates/E2E4g/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps each class (rule 16): the window states, the header's drop
+# order, the main menu's extras and the one-overlay rule as pure functions in Vitest, each with a mutant it must kill;
+# the real layout (hits, the window's edge, the drawer's place, the overlays' dismissal) in Chromium at the widths the
+# walkthrough measured.
+#
+# Code surface (grounded in main b923bffc):
+#   states   frontend/src/ui/shell/windowState.ts (new): windowState, headerOrder, headerExtras, openOverlay.
+#   header   frontend/src/ui/shell/HeaderBar.svelte applies fitStatus (E2E4f) under a ResizeObserver;
+#            frontend/src/ui/command/LocationMenu.svelte lists the hidden header commands.
+#   sides    frontend/src/App.svelte (the drawer inside <main>), frontend/src/ui/command/PanelSide.svelte (overlay form).
+#   e2e      frontend/e2e/ux/e2e4g.spec.ts (new).
+raw_results = ["gates/E2E4g/*", "docs/plans/2026-12-16-e2e4g-header-and-sides-fit.md"]
+max_minutes = 40
+
+[[criteria]]
+# Vitest: E2E4g-1u (window states), E2E4g-2u (header order, menu extras), E2E4g-3u (one overlay) pass, and the tests
+# related to the changed files stay green (a todo or skipped test outside E2E4g is tolerated, never in an E2E4g file).
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e4g
+rm -f .task/e2e4g/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/ui/shell/windowState.ts src/ui/shell/HeaderBar.svelte src/ui/command/LocationMenu.svelte src/ui/command/PanelSide.svelte src/App.svelte src/ui/shell/windowState.test.ts --reporter=json --outputFile=../.task/e2e4g/vitest.json) > .task/e2e4g/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/e2e4g/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "pending", "todo") and not t.startswith("E2E4g-"))]
+for k in ("E2E4g-1u", "E2E4g-2u", "E2E4g-3u"):
+    if not any(re.match(rf"{k} ", t) and s == "passed" for t, s in res):
+        bad.append(f"{k}: not passed")
+f = pathlib.Path("frontend/src/ui/shell/windowState.test.ts")
+text = f.read_text() if f.is_file() else ""
+if not text:
+    bad.append(f"{f} absent")
+elif re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+    bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf")
+hb = pathlib.Path("frontend/src/ui/shell/HeaderBar.svelte").read_text()
+if "fitStatus(" not in hb or "ResizeObserver" not in hb or "headerOrder(" not in hb:
+    bad.append("HeaderBar.svelte does not apply fitStatus to headerOrder under a ResizeObserver")
+app = pathlib.Path("frontend/src/App.svelte").read_text()
+main = re.search(r"<main\b.*?</main>", app, re.S)
+if not main or '<PanelSide side="end"' not in main.group(0) or "windowState(" not in app:
+    bad.append("App.svelte does not draw the drawer inside <main> or does not read windowState")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"E2E4g vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"E2E4g vitest: {len(res)} tests, E2E4g-1u, 2u, 3u passed")
+PY'''
+
+[[criteria]]
+# Code mutants: each is applied to a copy of its file and must fail its named Vitest test.
+#   wide      the wide bound off by one (1200 px is medium): E2E4g-1u
+#   narrow    the narrow bound off by one (900 px is narrow): E2E4g-1u
+#   tiny      the tiny bound off by one (560 px is tiny): E2E4g-1u
+#   order     the view group not read from its end (Preview hidden before Present): E2E4g-2u
+#   twice     a hidden command the main menu already lists is added again: E2E4g-2u
+#   both      opening one overlay leaves the other open: E2E4g-3u
+#   setting   a press on the files button below 900 px writes the per-project setting: E2E4g-3u
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/e2e4g
+timeout -k 10 540 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"wide": "E2E4g-1u", "narrow": "E2E4g-1u", "tiny": "E2E4g-1u", "order": "E2E4g-2u", "twice": "E2E4g-2u",
+             "both": "E2E4g-3u", "setting": "E2E4g-3u"}
+SRC = {k: "frontend/src/ui/shell/windowState.ts" for k in need_kill}
+TESTS = ["src/ui/shell/windowState.test.ts"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(change):
+    with tempfile.TemporaryDirectory(dir=".task/e2e4g") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "50", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", "E2E4g-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/ui/shell/e2e4g.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{t} absent" for t in TESTS if not pathlib.Path("frontend", t).is_file()]
+if bad:
+    sys.exit(f"E2E4g code-mutants: {bad}")
+rc, status = vitest(None)
+miss = [k for k in need_kill.values() if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+if rc != 0 or miss:
+    sys.exit(f"E2E4g code-mutants: the control run is not green (exit {rc}, not passed {miss})")
+print("control: vitest green", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != SRC[m["id"]] or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {SRC[m['id']]}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest((str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"E2E4g code-mutants: {bad}" if bad else 0)
+PY'''
+
+
+[[criteria]]
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build'''
+
+
+[[criteria]]
+# The person's path in Chromium: E2E4g-1 (every drawn header control inside the window and hit by its own point at
+# 1280, 1100, 900, 700, 560, 400 and 360 px, files side open, drawer open then closed; back at 1280 px all return),
+# E2E4g-2 (« Relire » and « Voir les personnes » in the main menu once at 400 px; « Relire » from the menu opens the
+# drawer), E2E4g-3 (the drawer in the work area: pushes at 1280, overlays and is hit at 1100 and 400, never over the
+# header or the status bar), E2E4g-4 (narrow: the files overlay starts closed, one overlay at a time, Escape gives the
+# focus to the files button, a press outside closes it, a press in the diff dialog opened from the drawer does not,
+# the stored setting back at 1100 px, the main menu above the files overlay's scrim); e2e4f, ex0c1, shell and l3 stay
+# green.
+id = "e2e"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/e2e4g
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+p = pathlib.Path("frontend/e2e/ux/e2e4g.spec.ts")
+spec = p.read_text() if p.is_file() else ""
+if not spec:
+    sys.exit("E2E4g e2e: frontend/e2e/ux/e2e4g.spec.ts absent")
+bad = []
+if "__inkwell" in spec:
+    bad.append("e2e4g.spec.ts uses a test hook (__inkwell)")
+if re.search(r"\btest\.(?:skip|only|fixme|fail)\b", spec) or "dispatchEvent" in spec:
+    bad.append("e2e4g.spec.ts uses .skip/.only/.fixme/.fail or a synthetic dispatchEvent")
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", spec, flags=re.S)
+def body(k):
+    m = re.search(rf'test\("{k} .*?(?=\btest\(|\Z)', code, re.S)
+    return m.group(0) if m else ""
+b1, b2, b3, b4 = (body(f"E2E4g-{i}") for i in range(1, 5))
+if not b1 or "elementFromPoint" not in b1 or not all(str(w) in b1 for w in (1280, 1100, 900, 700, 560, 400, 360)) \
+        or "innerWidth" not in b1 or "Partager" not in b1 or "Menu principal" not in b1:
+    bad.append("E2E4g-1 does not hit-test the header controls against the window at 1280, 1100, 900, 700, 560, 400 and 360 px")
+if not b2 or "Relire" not in b2 or "Voir les personnes" not in b2 or "toHaveCount(1)" not in b2 or "400" not in b2:
+    bad.append("E2E4g-2 does not find « Relire » and « Voir les personnes » once in the main menu at 400 px")
+if not b3 or not all(str(w) in b3 for w in (1280, 1100, 400)) or "header.bar" not in b3 \
+        or not ("footer" in b3 or "status.bar" in b3) or "elementFromPoint" not in b3:
+    bad.append("E2E4g-3 does not place and hit the drawer against the panes, the header and the status bar at 1280, 1100 and 400 px")
+if not b4 or "700" not in b4 or "1100" not in b4 or "Escape" not in b4 or "toBeFocused" not in b4 or "mouse" not in b4 \
+        or "Relire" not in b4 or "diff-view" not in b4 or "Menu principal" not in b4 or "elementFromPoint" not in b4:
+    bad.append("E2E4g-4 does not check the narrow files overlay (one at a time with « Relire », Escape with the focus back, a press outside, the diff dialog, the setting at 1100 px, the main menu hit above the scrim)")
+base = subprocess.run(["git", "merge-base", "main", "HEAD"], capture_output=True, text=True).stdout.strip()
+added = subprocess.run(["git", "diff", "-U0", base, "--", "frontend/e2e"], capture_output=True, text=True).stdout
+added = [l[1:] for l in added.splitlines() if l.startswith("+") and not l.startswith("+++")]
+for f in subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "frontend/e2e"], capture_output=True,
+                        text=True).stdout.split():
+    added += pathlib.Path(f).read_text().splitlines()
+waits = [l for l in added if re.search(r"\bsetTimeout\b|waitForTimeout|node:timers/promises|\bsleep\(|\bdelay\(", l)]
+if not base or waits:
+    bad.append(f"fixed waits under frontend/e2e: {waits[:3]}" if base else "no merge base with main")
+sys.exit(f"E2E4g e2e: {bad}") if bad else print("E2E4g e2e: spec shape ok")
+PY
+rm -f .task/e2e4g/e2e.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/e2e4g/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 720 ./node_modules/.bin/playwright test e2e/ux/e2e4g.spec.ts e2e/ux/e2e4f.spec.ts e2e/ex0c1.spec.ts e2e/shell.spec.ts e2e/ux/l3.spec.ts --retries=0 --workers=1 --reporter=json) > .task/e2e4g/e2e.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/e2e4g/e2e.json")
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:50]}: {st}" for t, st in res if any(s != "passed" for s in st)]
+for k in ("E2E4g-1", "E2E4g-2", "E2E4g-3", "E2E4g-4", "E2E4f-1", "E2E4f-2", "E2E4f-3"):
+    if not any(t.startswith(k + " ") and st == ["passed"] for t, st in res):
+        bad.append(f"{k}: not passed")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"E2E4g e2e (exit {sys.argv[1]}): {bad[:6]}")
+print(f"E2E4g e2e: {len(res)} tests, {sum(1 for _, st in res if st == ['passed'])} passed")
+PY'''
+
+[[criteria]]
+# The committed UI element inventory matches the sources (a moved line failed FM1b-6b's push).
+id = "elements"
+command = '''timeout -k 5 60 node scripts/ux_elements.mjs --check'''
+
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/E2E4g/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"E2E4g simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("E2E4g simplify-report: present")
+PY'''
+

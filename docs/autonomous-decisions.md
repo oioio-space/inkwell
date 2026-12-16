@@ -902,3 +902,25 @@ answered in choice 2 and in the gate.
   - **Why:** ST-4 keeps the counter's width across its states, a cost the spec accepts. A resting fill is not an
     Adwaita flat-button pattern.
   - **Alternatives:** a subtle resting fill; a narrower reserve (it breaks ST-4).
+
+## 2026-12-16 — E2E4g
+
+- **Choice 1:** the « Relire » drawer lives in the work area (`<main>`) at every width: it pushes the panes at 1200 px
+  and above and overlays them below; it never sits beside the header or the status bar.
+  - **Why:** spec §3.4 says the drawer pushes « le contenu » and, in medium windows, covers the preview; beside the
+    column it shrank the header to 258 px at 900 px and took the clicks of « Partager » and « Relire » (UX-E2E4f-1).
+  - **Alternatives:** keep it full height and overlay the header (the defect); full height only at 1200 px and above
+    (two places for one panel, a remount on each crossing).
+- **Choice 2:** below 900 px the files side and the drawer are overlays placed under the header, one at a time,
+  closed by Escape (focus inside) or a press outside; the files overlay starts closed on entering that state and does
+  not change the per-project setting.
+  - **Why:** `AdwOverlaySplitView` collapsed hides the sidebar and overlays it; placing it under the header keeps the
+    files button, its only toggle, reachable.
+  - **Alternatives:** a full-height overlay as libadwaita draws it (it would cover its own toggle: the sidebar has no
+    header bar of its own); keeping the setting's open state (an overlay covering the editor on every narrow start).
+- **Choice 3:** the header fits by priority with E2E4f's `fitStatus` (Present, Preview, People, Relire, then the status
+  text); what it hides goes to the top of the main menu unless the menu already lists it.
+  - **Why:** one measured fit for the bars (UX1's aim); a fixed 560 px threshold would miss long labels and languages;
+    the HIG puts what the header cannot hold in the header bar menu.
+  - **Alternatives:** a container-query threshold (§3.4's 560 px, brittle); a separate ⋯ button (a second menu in a
+    header that already has one).
