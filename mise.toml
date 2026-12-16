@@ -232,8 +232,12 @@ run = "./scripts/heavy.sh python3 scripts/alloy_check.py"
 
 [tasks.pregate]
 description = "Cheap checks (seconds, no test) to run before any gate, `done` or push: they failed 12 times inside long runs in one week (docs/reviews/2026-11-13-velocity-review.md)"
-depends = ["lint:lock", "lint:pinned", "lint:env", "lint:claude-md", "lint:mutants", "inventory", "arch", "deadcode", "lint", "lint:sh", "lint:yaml", "lint:actions"]
+depends = ["lint:lock", "lint:pinned", "lint:elements", "lint:env", "lint:claude-md", "lint:mutants", "inventory", "arch", "deadcode", "lint", "lint:sh", "lint:yaml", "lint:actions"]
 run = "python3 scripts/gate.py --base-guard"
+
+[tasks."lint:elements"]
+description = "The committed UI element inventory (docs/ux/elements/static.json, with source lines) matches the sources; a moved line failed the FM1b-6b push only inside the CI's fe:check (2026-12-16)"
+run = "node scripts/ux_elements.mjs --check"
 
 [tasks.inventory]
 description = "Every open item anywhere (requirement, residual, skipped test, proposed ADR, branch, worktree, red CI on main, overdue deferral) carries a block of PROGRESS.md « Cap à long terme » (block INV1); `-- --report` lists without failing"

@@ -1323,7 +1323,7 @@
     {
       "id": "div|listbox|aria-activedescendant={sel ? optionId(sel) : undefined} aria-label={t(\"history.blob.list\", { name: path })} class=\"list\" onkeydown={onKey} role=\"listbox\" tabindex=\"0\"#1",
       "file": "frontend/src/ui/history/BlobVersions.svelte",
-      "line": 71,
+      "line": 72,
       "tag": "div",
       "role": "listbox",
       "el": "history.blob-versions",
@@ -1333,7 +1333,7 @@
     {
       "id": "div|option|aria-selected={selected === v.id} class:selected={selected === v.id} class=\"row\" id={optionId(v)} onclick={() => (selected = v.id)} onkeydown={(e) => (e.key === \"Enter\" || e.key === \" \") && (selected = v.id)} role=\"option\" style:height=\"{ROW_HEIGHT}px\" tabindex=\"-1\"#1",
       "file": "frontend/src/ui/history/BlobVersions.svelte",
-      "line": 81,
+      "line": 82,
       "tag": "div",
       "role": "option",
       "el": "history.blob-version",
@@ -1343,7 +1343,7 @@
     {
       "id": "section||aria-label={t(\"history.actions\")} class=\"card actions\"#1",
       "file": "frontend/src/ui/history/BlobVersions.svelte",
-      "line": 106,
+      "line": 107,
       "tag": "section",
       "role": "",
       "el": "history.blob-actions",
@@ -1353,7 +1353,7 @@
     {
       "id": "button||class=\"sug\" disabled={history.readOnly} onclick={() => void workspace.restoreVersion(path, v)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/BlobVersions.svelte",
-      "line": 107,
+      "line": 108,
       "tag": "button",
       "role": "",
       "el": "history.blob-revert",
