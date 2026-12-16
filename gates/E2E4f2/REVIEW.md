@@ -21,3 +21,14 @@ Standard tier: blind Opus review with a checklist (Codex out until 2027-01-06, a
 | m3 | `before` could be read while a reshow is still one frame away | the test waits for the same hidden count across a frame first |
 | m4 | The `github` criterion checks job conclusions, not that E2E4f2-1 ran in a shard | note: the local `e2e-webkit` and `e2e-chromium` criteria run it by name |
 | m5 | `bind:clientWidth` (Svelte's own observer) flips `narrow` inside its delivery | recorded in `SIMPLIFY.md` with N1 |
+
+## After the first gate run (2026-12-16) — superseded by `gates/E2E4f2b.toml`
+
+- `e2e-webkit` could never pass: it carried `exclusive = true` while its command never runs under
+  `scripts/heavy.sh --exclusive`, so no exclusive record exists for it (`scripts/gate.py`); its tests passed (9 of 9).
+  Neither review round nor the G-1 to G-3 checks look at that flag. The owner chose a new gate, the same criteria
+  without the flag, run in full on a new candidate (`docs/design/decisions-utilisatrice.md`).
+- E2E4f2-1 failed under Chromium after the E2E4f tests: with the files side closed the bar is wide, the fit's first
+  drop is an extension's item, which moves to ⋯ instead of being marked hidden, and the test counted only marked
+  items. It now compares the ids of the drawn items and checks that the bar holds again; red on `main`'s code and
+  green with the fix, alone and after E2E4f, under both engines (`e2e4f2-redgreen7.log` in the block's archive: on `main`'s code seven of eight runs fail on the loop error, the eighth, after E2E4f under Chromium, on the reshow that never comes, the other face of the undelivered notifications).

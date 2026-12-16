@@ -419,3 +419,12 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   tests FM1b6b passaient. `gates/FM1b-6b2.toml` reprend ce critère mot pour mot et ajoute seulement « todo » aux statuts
   tolérés hors FM1b6b ; les sept autres critères verts de FM1b-6b restent la preuve (`gates/FM1b-6b/*.log`). Choix
   recommandé, retenu par l'utilisatrice ; écartée : une autre voie, le bloc restant en attente.
+- **2026-12-16, 19:40 — E2E4f2b remplace la porte E2E4f2.** La porte figée `gates/E2E4f2.toml` (de5788f7) ne pouvait
+  pas passer : son critère `e2e-webkit` portait `exclusive = true`, réservé à une mesure en temps réel prise sous
+  `scripts/heavy.sh --exclusive`, alors que sa commande (`mise run e2e:webkit`) ne prend jamais ce verrou ; il échouait
+  donc même avec ses tests WebKit verts (9 sur 9 sur la première exécution). Le test E2E4f2-1 échouait aussi sous
+  Chromium après les tests E2E4f (il ne voyait pas une extension partie dans ⋯), corrigé dans le code.
+  `gates/E2E4f2b.toml` reprend chaque critère mot pour mot, sans `exclusive = true` sur `e2e-webkit`, et se lance en
+  entier sur une nouvelle exécution candidate. Choix recommandé, retenu par l'utilisatrice ; écartés : une porte réduite
+  aux seuls critères à refaire (comme FM1b-6b2), garder le drapeau en enveloppant la commande dans
+  `heavy.sh --exclusive`.
