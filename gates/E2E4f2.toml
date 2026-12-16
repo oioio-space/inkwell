@@ -1,0 +1,155 @@
+# Acceptance for block E2E4f2: main's CI after E2E4f (run 49839300761, b923bffc) red under WebKit on UX1-0a-E2,
+# EX0b1-E2 and FM1b6b-6 (plan docs/plans/2026-12-16-e2e4f2-main-webkit.md). Evidence in .task/e2e4f2; the /simplify
+# report is gates/E2E4f2/SIMPLIFY.md; the GitHub run of the candidate is named in gates/E2E4f2/GITHUB.md.
+#
+# Tier: standard. The three failures are reproduced on main under the CI's WebKit (podman, pinned image) before any
+# change. Proof: the three tests under Chromium (UX1-0a-E1/E2 exact against the committed runtime.json) and, for
+# EX0b1-E2 and FM1b6b-6, under the local WebKit; then the whole CI (WebKit e2e shards) on the candidate, since the
+# local WebKit does not reproduce the CI's focus-indicator findings of UX1-0a-E1.
+raw_results = ["gates/E2E4f2/*", "docs/plans/2026-12-16-e2e4f2-main-webkit.md"]
+max_minutes = 45
+
+[[criteria]]
+# Vitest of the changed files' dependents; the fit deferred to a frame; the counter bound to its command on a count.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e4f2
+rm -f .task/e2e4f2/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/ui/shell/StatusBar.svelte src/ext/typst/native/status/Problems.svelte --reporter=json --outputFile=../.task/e2e4f2/vitest.json) > .task/e2e4f2/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/e2e4f2/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t}: {s}" for t, s in res if s not in ("passed", "skipped", "pending", "todo")]
+sb = pathlib.Path("frontend/src/ui/shell/StatusBar.svelte").read_text()
+m = re.search(r"new ResizeObserver\(\(\) => \{(.*?)\n  \}\);", sb, re.S)
+body = m.group(1) if m else ""
+raf = body.find("requestAnimationFrame(")
+# The fit runs once, inside the frame's callback: no call before the frame is requested.
+if raf < 0 or body.count("refit(") != 1 or body.find("refit(") < raf or "cancelAnimationFrame(" not in sb:
+    bad.append("StatusBar.svelte does not run its fit in a frame requested from the observer (and cancel it)")
+pr = pathlib.Path("frontend/src/ext/typst/native/status/Problems.svelte").read_text()
+if "data-cmd={count > 0 ? item.command : undefined}" not in pr:
+    bad.append("Problems.svelte does not bind the counter to its command only on a count")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"E2E4f2 vitest (exit {sys.argv[1]}): {bad[-4:] or 'no report'}")
+print(f"E2E4f2 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build'''
+
+[[criteria]]
+# Chromium: E2E4f2-1 (no ResizeObserver loop error when an item grows or shrinks past the free room), FM1b6b-6, EX0b1-E2, UX1-0a-E1 and
+# E2 (runtime.json exact), E2E4f-1 to 3.
+id = "e2e-chromium"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/e2e4f2
+rm -f .task/e2e4f2/chromium.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/e2e4f2/chromium.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 600 ./node_modules/.bin/playwright test e2e/ux/e2e4f2.spec.ts e2e/fm1b6b.spec.ts e2e/ex0b1.spec.ts e2e/ux/elements.spec.ts e2e/ux/e2e4f.spec.ts -g 'E2E4f2-1|FM1b6b-6|EX0b1-E2|UX1-0a|E2E4f-' --retries=0 --workers=1 --reporter=json) > .task/e2e4f2/chromium.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" .task/e2e4f2/chromium.json E2E4f2-1 FM1b6b-6 EX0b1-E2 UX1-0a-E1 UX1-0a-E2 E2E4f-1 E2E4f-2 E2E4f-3 <<'PY'
+import json, pathlib, sys
+rc, path, *need = sys.argv[1:]
+p = pathlib.Path(path)
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:50]}: {st}" for t, st in res if any(x != "passed" for x in st)]
+bad += [f"{k}: not passed" for k in need if not any(t.startswith(k + " ") and st == ["passed"] for t, st in res)]
+if int(rc) or bad:
+    sys.exit(f"E2E4f2 {path} (exit {rc}): {bad[:6]}")
+print(f"E2E4f2 {path}: {len(res)} passed")
+PY'''
+
+[[criteria]]
+# WebKit in the pinned CI image (podman): EX0b1-E2 once, E2E4f2-1 and FM1b6b-6 three times each (the loop error is a
+# timing; FM1b6b-6 failed on main b923bffc), every run passed.
+id = "e2e-webkit"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/e2e4f2
+rm -f .task/e2e4f2/webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/.task/e2e4f2/webkit.json timeout -k 10 900 mise run e2e:webkit -- e2e/ux/e2e4f2.spec.ts e2e/fm1b6b.spec.ts e2e/ex0b1.spec.ts -g 'E2E4f2-1|FM1b6b-6|EX0b1-E2' --repeat-each 3 --retries=0 --workers=1 --reporter=json > .task/e2e4f2/webkit.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/e2e4f2/webkit.json")
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:50]}: {st}" for t, st in res if not st or any(x != "passed" for x in st)]
+for k, n in (("E2E4f2-1", 3), ("FM1b6b-6", 3), ("EX0b1-E2", 1)):
+    runs = sum(len(st) for t, st in res if t.startswith(k + " ") and all(x == "passed" for x in st))
+    if runs < n:
+        bad.append(f"{k}: {runs} passed runs, need {n}")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"E2E4f2 webkit (exit {sys.argv[1]}): {bad}")
+print(f"E2E4f2 webkit: {len(res)} passed")
+PY'''
+
+[[criteria]]
+# The whole CI on the candidate (WebKit e2e shards included): a workflow_dispatch of ci.yml on candidate/e2e4f2*,
+# whose head equals this tree in the frontend and docs/ux.
+id = "github"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/E2E4f2/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("E2E4f2 github: gates/E2E4f2/GITHUB.md names no « run: <id> »")
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{m.group(1)}")
+bad = []
+if run.get("path", "").split("@")[0] != ".github/workflows/ci.yml" or run.get("event") != "workflow_dispatch":
+    bad.append("not a workflow_dispatch of ci.yml")
+if not str(run.get("head_branch") or "").startswith("candidate/e2e4f2"):
+    bad.append(f"branch {run.get('head_branch')!r} is not candidate/e2e4f2*")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+if subprocess.run(["git", "diff", "--quiet", sha, "--", "frontend", "docs/ux"], capture_output=True).returncode != 0:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in frontend or docs/ux")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = {j["name"]: j.get("conclusion") for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+for name in ("ci", "ci-frontend", "ci-e2e-1", "ci-e2e-2", "ci-e2e-3", "ci-e2e-4"):
+    if jobs.get(name) != "success":
+        bad.append(f"job {name}: {jobs.get(name)!r}")
+sys.exit(f"E2E4f2 github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "elements"
+command = '''timeout -k 5 60 node scripts/ux_elements.mjs --check'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/E2E4f2/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"E2E4f2 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("E2E4f2 simplify-report: present")
+PY'''
