@@ -1,10 +1,11 @@
 <script lang="ts">
 import { type Snippet, tick } from "svelte";
-import { session } from "../editorSession.svelte";
+import { focusBack } from "../shell/focusBack";
 
 /**
  * A button that opens an Adwaita popover (arrow, radius 12). Keyboard: Down/Up/Home/End move
- * between the items (`role="menuitem*"`), Escape closes and gives the editor its focus back,
+ * between the items (`role="menuitem*"`), Escape closes and gives the editor its focus back (its own button
+ * inside an overlay, E2E4g),
  * Tab leaves. The panel opens below the button, or above it (`up`) for the status bar.
  */
 let {
@@ -54,7 +55,11 @@ function close(refocus = true) {
   if (!open) return;
   open = false;
   onclose?.();
-  if (refocus) session.focus();
+  if (!refocus) return;
+  // In an overlay below 900 px the text is covered: the focus goes back to the button (APG menu button), so one
+  // Escape closes the menu alone and the overlay stays (E2E4g).
+  if (button?.closest("aside.overlay")) button.focus();
+  else focusBack();
 }
 
 const items = () =>

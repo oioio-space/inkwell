@@ -1190,6 +1190,23 @@ compare = "pending UX1-1"
 coherence = "pending UX1-1"
 verdict = "pending UX1-1"
 
+["shell.drawer-scrim"]
+surface = "shell"
+element = "shell.drawer-scrim"
+role = "presentation"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
 ["shell.file-loading"]
 surface = "shell"
 element = "shell.file-loading"
@@ -1214,6 +1231,23 @@ role = "main"
 states = ["shell.document/dark/640/chromium", "shell.document/light/1280/chromium", "shell.insert-menu/dark/640/chromium", "shell.insert-menu/light/1280/chromium", "shell.main-menu/dark/1280/chromium", "shell.main-menu/light/640/chromium"]
 themes = ["dark", "light"]
 keyboard = "none"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
+["shell.scrim"]
+surface = "shell"
+element = "shell.scrim"
+role = "presentation"
+states = []
+themes = []
+keyboard = "not seen"
 name = []
 task = "pending UX1-A"
 rules = ["9", "A-7"]

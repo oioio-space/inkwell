@@ -5796,8 +5796,8 @@ clause = "UX1-0a-E1"
 why = "LocationBar's data-el removed: the command buttons of the header and of every bar it draws carry none"
 [[mutant.edit]]
 file = "frontend/src/ui/command/LocationBar.svelte"
-before = "<CommandButton data-el={`${location}.${c.id}`} id={c.id} {target}><CommandIcon"
-after = "<CommandButton id={c.id} {target}><CommandIcon"
+before = "<CommandButton data-el={`${location}.${c.id}`} id={c.id} {target} data-fit={fit}><CommandIcon"
+after = "<CommandButton id={c.id} {target} data-fit={fit}><CommandIcon"
 
 [[mutant]]
 id = "UA13"

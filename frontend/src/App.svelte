@@ -3,6 +3,7 @@ import { next as A } from "@automerge/automerge";
 import { Presence } from "@automerge/automerge-repo";
 import { Events, Flags, Stream, WailsSocket } from "@wailsio/runtime";
 import { onMount, tick, untrack } from "svelte";
+import { innerWidth } from "svelte/reactivity/window";
 import { Session } from "../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import type { JoinRequest } from "../bindings/github.com/oioio-space/inkwell/internal/app/models";
 import { flushAllTyped, whenWritten } from "./editor/amSync";
@@ -21,6 +22,7 @@ import {
   installKeys,
   locationShows,
   menuOf,
+  onEscape,
   panelsOf,
   statusOf,
 } from "./extensions/commands";
@@ -80,6 +82,7 @@ import SealedBanner from "./ui/SealedBanner.svelte";
 import ShareDialog from "./ui/ShareDialog.svelte";
 import HeaderBar from "./ui/shell/HeaderBar.svelte";
 import StatusBar from "./ui/shell/StatusBar.svelte";
+import { openOverlay, overlaid, sidebarToggle, windowState } from "./ui/shell/windowState";
 import { showStartupNotice } from "./ui/startupNotice";
 import { ClosePage, closePublisher } from "./workspace/closePage";
 import { nativeCloseProbe } from "./workspace/nativeCloseProbe";
@@ -195,7 +198,24 @@ function showText(offset: number) {
  */
 const hasBar = $derived(locationShows("format", { formats: formatsOf(lang) }));
 const barVisible = $derived(hasBar && !workspace.big && settings.toolbarVisible(workspace.project));
-const sidebarOpen = $derived(settings.sidebarVisible(workspace.project));
+/** The window state (spec §3.4, E2E4g): below 900 px the files side and the drawer are overlays. */
+const wstate = $derived(windowState(innerWidth.current ?? 1280));
+const overlay = $derived(overlaid(wstate));
+/** The files overlay is a session state, closed on entering `narrow`; the person's setting is for 900 px and up. */
+let filesOverlay = $state(false);
+$effect(() => {
+  if (!overlay) filesOverlay = false;
+});
+/** Opening the drawer below 900 px closes the files overlay (one at a time). */
+$effect(() => {
+  if (history.open && overlay)
+    filesOverlay = openOverlay(
+      { files: untrack(() => filesOverlay), drawer: true },
+      "drawer",
+      untrack(() => wstate),
+    ).files;
+});
+const sidebarOpen = $derived(overlay ? filesOverlay : settings.sidebarVisible(workspace.project));
 const previewOpen = $derived(settings.previewVisible(workspace.project));
 /** The entry is presented, from any Typst file: its pages are the slides (Present is Typst's). */
 const canPresent = $derived(typst);
@@ -218,9 +238,84 @@ function toggleToolbar() {
   session.focus();
 }
 
-function toggleSidebar() {
-  settings.setSidebarVisible(workspace.project, !sidebarOpen);
+/** Opens the files side where the window state puts it: its setting, or the overlay that closes the drawer. */
+function openFiles() {
+  if (sidebarToggle(wstate) === "setting") {
+    settings.setSidebarVisible(workspace.project, true);
+    return;
+  }
+  const next = openOverlay({ files: filesOverlay, drawer: history.open }, "files", wstate);
+  filesOverlay = next.files;
+  history.open = next.drawer;
 }
+
+/** Closes the files side where the window state puts it: its setting, or the overlay. */
+function closeFiles() {
+  if (sidebarToggle(wstate) === "setting") settings.setSidebarVisible(workspace.project, false);
+  else filesOverlay = false;
+}
+
+function toggleSidebar() {
+  if (sidebarOpen) closeFiles();
+  else openFiles();
+}
+
+/** The header button that toggles an overlay: where the focus goes when Escape closes it (APG disclosure). */
+function toggleOf(which: "files" | "drawer"): HTMLElement | null {
+  const shown = (e: HTMLElement | null) => (e && e.getClientRects().length > 0 ? e : null);
+  const bar = document.querySelector("header.hb");
+  if (which === "files")
+    return shown(bar?.querySelector<HTMLElement>('[data-cmd="app.sidebar"]') ?? null);
+  return (
+    shown(bar?.querySelector<HTMLElement>('[data-cmd="app.review"]') ?? null) ??
+    bar?.querySelector<HTMLElement>('[data-el="menu.main"]') ??
+    null
+  );
+}
+
+// Escape closes the overlay that holds the focus (one Escape closes one thing: a menu inside it goes first).
+onMount(() =>
+  onEscape(() => {
+    // Below 900 px only: from 900 px the drawer overlays the panes but is no dismissable overlay (§3.4).
+    if (!overlay) return;
+    // From inside the overlay or from the header that toggles it (UX-E2E4g-1).
+    const holder = document.activeElement?.closest<HTMLElement>("aside.overlay, header.hb");
+    // The capture listener runs before a menu's own: an open menu closes first.
+    if (!holder || holder.querySelector('[aria-expanded="true"]')) return;
+    const which = holder.matches("aside")
+      ? holder.dataset.side === "start"
+        ? "files"
+        : "drawer"
+      : filesOverlay
+        ? "files"
+        : history.open
+          ? "drawer"
+          : undefined;
+    if (which === undefined) return;
+    if (which === "files") filesOverlay = false;
+    else history.open = false;
+    void tick().then(() => toggleOf(which)?.focus());
+  }),
+);
+
+// Below 900 px the focus moving to what an overlay covers closes it, as a collapsed `AdwOverlaySplitView` does when
+// the content takes the focus: a Tab past its end, or a problem chosen in the drawer that sends the focus to the text,
+// lands on what is then seen (UX-E2E4g-2). The header, the overlay itself and the top layer (dialogs, menus) keep it.
+onMount(() => {
+  const away = (e: FocusEvent) => {
+    if (!overlay || !(filesOverlay || history.open)) return;
+    const at = e.target instanceof Element ? e.target : null;
+    if (
+      !at ||
+      at.closest("aside.overlay, header.hb, dialog, [role=dialog], [role=menu], [popover]")
+    )
+      return;
+    filesOverlay = false;
+    history.open = false;
+  };
+  document.addEventListener("focusin", away);
+  return () => document.removeEventListener("focusin", away);
+});
 
 function togglePreview() {
   settings.setPreviewVisible(workspace.project, !previewOpen);
@@ -372,7 +467,7 @@ configure({
 // A side opens on a panel (`openPanel`): the files by their setting, the drawer as the counter's
 // Shift+click always opened it (no preview swap: that is the toggle's).
 configurePanels({
-  start: () => settings.setSidebarVisible(workspace.project, true),
+  start: () => openFiles(),
   end: () => (history.open = true),
 });
 
@@ -714,11 +809,12 @@ onMount(() => {
 
 <!-- A presentation covers the window: what is under it neither takes keys nor focus. -->
 <div class="window" inert={presenting}>
-  {#if sidebarOpen}
+  {#if sidebarOpen && !overlay}
     <PanelSide side="start" />
   {/if}
   <div class="column">
     <HeaderBar
+      windowState={wstate}
       title={t("app.title")}
       subtitle={workspace.current}
       {unsaved}
@@ -728,6 +824,11 @@ onMount(() => {
       {me}
       peers={workspace.peers}
     />
+    <!-- After the header in the order, so that Tab goes from its button into it (UX-E2E4g-2). -->
+    {#if sidebarOpen && overlay}
+      <div class="scrim files" data-el="shell.scrim" role="presentation" onpointerdown={() => (filesOverlay = false)}></div>
+      <PanelSide side="start" overlay takeFocus />
+    {/if}
     {#if barVisible && session.state && lang}
       <FormatBar
         {lang}
@@ -757,6 +858,9 @@ onMount(() => {
     <BannerHost />
     <HistoryBars />
     <main data-el="shell.main">
+      {#if history.open && overlay}
+        <div class="scrim" data-el="shell.drawer-scrim" role="presentation" onpointerdown={() => (history.open = false)}></div>
+      {/if}
       <div class="pane side-source" class:projection={!file.isEntry}>
         {#if workspace.waitingFor !== undefined && file.isEntry}
           <JoinWaiting />
@@ -827,6 +931,7 @@ onMount(() => {
           />
         </div>
       {/if}
+      {#if history.open}<PanelSide side="end" overlay={wstate !== "wide"} takeFocus={overlay} />{/if}
     </main>
     {#if !viewerStatus}
       <StatusBar
@@ -841,7 +946,6 @@ onMount(() => {
       />
     {/if}
   </div>
-  {#if history.open}<PanelSide side="end" />{/if}
   <HistoryDialogs />
 </div>
 <PresentHost onExit={leftPresentation} />
@@ -869,6 +973,15 @@ onMount(() => {
     min-width: 0;
     container-type: inline-size;
   }
+  /* A press outside an overlay: a transparent layer under it takes it alone (its dialogs are in the top layer). */
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+  }
+  .scrim.files {
+    inset-block-start: var(--hb-h);
+  }
   main {
     position: relative;
     display: flex;
@@ -879,6 +992,8 @@ onMount(() => {
   .pane {
     min-width: 0;
     min-height: 0;
+    /* What the panes stack inside (the find bar, the grid) stays under the drawer. */
+    isolation: isolate;
   }
   .side-source {
     flex: 1 1 0;

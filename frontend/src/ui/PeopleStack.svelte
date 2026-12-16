@@ -5,11 +5,20 @@ import { workspace } from "../workspace/workspace.svelte";
 import { personColor, personIndex } from "./people";
 
 /** The people of the project as a stack of initials: a button that opens « Personnes » (`app.people`). */
-let { me, peers }: { me: { id: string; name: string }; peers: string[] } = $props();
+let {
+  me,
+  peers,
+  hidden = false,
+}: {
+  me: { id: string; name: string };
+  peers: string[];
+  /** The header's fit hides it (E2E4g): its command is then in the main menu. */
+  hidden?: boolean;
+} = $props();
 const initial = (s: string) => s.trim().charAt(0).toUpperCase() || "?";
 </script>
 
-<button data-el="header.people" type="button" class="open" {...cmdAttrs("app.people")} data-testid="people-open" onclick={() => run("app.people")}>
+<button data-el="header.people" data-fit={hidden ? "hidden" : undefined} type="button" class="open" {...cmdAttrs("app.people")} data-testid="people-open" onclick={() => run("app.people")}>
 <ul class="stack" aria-label={t("people.label", { count: peers.length + 1 })}>
   {#each peers as peer (peer)}
     {@const name = workspace.names[peer] ?? ""}

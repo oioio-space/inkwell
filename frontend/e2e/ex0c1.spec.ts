@@ -105,8 +105,9 @@ test("EX0c1-E1 the header bar, the formatting bar and the preview's tools are th
   expect(wide[0]).toBe("fixed:heading");
   expect(wide.at(-1)).toBe("fixed:insert");
   expect(commandsOf(wide)).toEqual(await resolved(page, "format"));
-  // 800 px: what does not fit is in ⋯, in the same order, and nothing is lost.
-  await page.setViewportSize({ width: 800, height: 640 });
+  // 640 px: what does not fit is in ⋯, in the same order, and nothing is lost. (At 800 px the bar holds every
+  // button since E2E4g made the files side an overlay below 900 px: UI-05 checks that width.)
+  await page.setViewportSize({ width: 640, height: 640 });
   await expect(bar.getByRole("button", { name: "Plus d'actions" })).toBeVisible();
   const narrow = commandsOf(await controls(bar, fixedBar));
   await bar.getByRole("button", { name: "Plus d'actions" }).click();

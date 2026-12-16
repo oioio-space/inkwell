@@ -1,0 +1,51 @@
+# E2E4g code mutants (gates/E2E4g.toml, criterion code-mutants): each is applied to a copy of its file and must
+# fail its named Vitest test. `anchor` occurs exactly once in `file`.
+
+[[mutant]]
+# 1200 px is medium: the wide bound off by one
+id = "wide"
+file = "frontend/src/ui/shell/windowState.ts"
+anchor = "if (width >= 1200)"
+replacement = "if (width > 1200)"
+
+[[mutant]]
+# 900 px is narrow: the narrow bound off by one
+id = "narrow"
+file = "frontend/src/ui/shell/windowState.ts"
+anchor = "if (width >= 900)"
+replacement = "if (width > 900)"
+
+[[mutant]]
+# 560 px is tiny: the tiny bound off by one
+id = "tiny"
+file = "frontend/src/ui/shell/windowState.ts"
+anchor = "if (width >= 560)"
+replacement = "if (width > 560)"
+
+[[mutant]]
+# the view group not read from its end: Preview goes before Present
+id = "order"
+file = "frontend/src/ui/shell/windowState.ts"
+anchor = 'const view = fromEnd(items, "view");'
+replacement = 'const view = items.filter((i) => i.group === "view").map((i) => i.id);'
+
+[[mutant]]
+# a command the main menu already lists is added again
+id = "twice"
+file = "frontend/src/ui/shell/windowState.ts"
+anchor = 'id !== STATUS_TEXT && !mainIds.includes(id)'
+replacement = 'id !== STATUS_TEXT'
+
+[[mutant]]
+# opening one overlay leaves the other open
+id = "both"
+file = "frontend/src/ui/shell/windowState.ts"
+anchor = 'return which === "files" ? { files: true, drawer: false } : { files: false, drawer: true };'
+replacement = "return { ...open, [which]: true };"
+
+[[mutant]]
+# a press on the files button below 900 px writes the per-project setting
+id = "setting"
+file = "frontend/src/ui/shell/windowState.ts"
+anchor = 'return overlaid(state) ? "session" : "setting";'
+replacement = 'return overlaid(state) ? "setting" : "setting";'

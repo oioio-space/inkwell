@@ -1,7 +1,9 @@
 <script lang="ts">
+import { tick } from "svelte";
 import { panelsOf, returnTarget } from "../../extensions/commands";
 import { SIDES, type Side } from "../../extensions/manifest";
 import { type MessageKey, t } from "../../i18n";
+import { focusInto } from "../shell/focusBack";
 import { selectedOf, selection } from "./panelSelection.svelte";
 import { bodyOf, loadSide, panelFailed, sideReady } from "./panels.svelte";
 
@@ -13,7 +15,16 @@ import { bodyOf, loadSide, panelFailed, sideReady } from "./panels.svelte";
  * side draws nothing until its bodies are loaded. Opening it leaves the focus where it was; closing
  * it while it holds the focus gives the focus back to where the person was, never to the page.
  */
-let { side }: { side: Side } = $props();
+let {
+  side,
+  overlay = false,
+  takeFocus = false,
+}: {
+  side: Side;
+  overlay?: boolean;
+  /** Below 900 px an overlay takes the focus as it opens (UX-E2E4g-1, -2): its selected tab, or its first control. */
+  takeFocus?: boolean;
+} = $props();
 
 const shown = $derived(panelsOf(side));
 const ready = $derived(sideReady(side));
@@ -28,6 +39,15 @@ $effect(() => {
 let aside: HTMLElement | undefined = $state();
 let tabs: HTMLElement | undefined = $state();
 let holdsFocus = false;
+
+// Once, when the overlay has drawn its bodies: the focus goes in, where the keys then work.
+let focused = false;
+$effect(() => {
+  if (!takeFocus || focused || !ready || !aside) return;
+  focused = true;
+  const el = aside;
+  void tick().then(() => focusInto(el));
+});
 
 $effect(() => {
   return () => {
@@ -94,6 +114,7 @@ function reachable(node: HTMLElement) {
     aria-label={label}
     data-testid={side === "end" ? "history-drawer" : undefined}
     data-side={side}
+    class:overlay
     onfocusin={() => (holdsFocus = true)}
     onfocusout={(e) => (holdsFocus = !!aside && aside.contains(e.relatedTarget as Node | null))}
   >
@@ -151,6 +172,22 @@ function reachable(node: HTMLElement) {
     overflow: hidden;
     background: var(--sidebar-bg);
     box-shadow: -1px 0 var(--shade);
+  }
+  /* An overlay (E2E4g): the files side from the header's bottom edge, the drawer at the end of the work area. */
+  .overlay {
+    position: absolute;
+    z-index: 10;
+    inset-block: 0;
+    box-shadow: 0 0 12px rgb(0 0 6 / 30%);
+  }
+  .side.overlay {
+    inset-block-start: var(--hb-h);
+    inset-inline-start: 0;
+    max-width: 100%;
+  }
+  .drawer.overlay {
+    inset-inline-end: 0;
+    width: min(380px, 100%);
   }
   .tabs {
     align-self: center;

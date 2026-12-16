@@ -15,6 +15,7 @@ let {
   groups,
   target,
   labelClass = "fb lbl",
+  hidden,
 }: {
   location: string;
   groups?: readonly string[];
@@ -22,6 +23,8 @@ let {
   target?: Element | undefined;
   /** How a `label` item is drawn where it sits (the history strip's buttons are `btn`). */
   labelClass?: string;
+  /** Commands the header's fit hides (E2E4g): they carry `data-fit="hidden"`, the bar's style gives them no box. */
+  hidden?: ReadonlySet<string>;
 } = $props();
 
 const spec = $derived(locationOf(location));
@@ -33,10 +36,11 @@ const look = (group: string) => spec?.groups.find((g) => g.id === group)?.look ?
 
 {#each shown as g (g.group)}
   {#each g.items as c (c.id)}
+    {@const fit = hidden?.has(c.id) ? "hidden" : undefined}
     {#if look(g.group) === "icon"}
-      <CommandButton data-el={`${location}.${c.id}`} id={c.id} {target}><CommandIcon icon={c.icon} /></CommandButton>
+      <CommandButton data-el={`${location}.${c.id}`} id={c.id} {target} data-fit={fit}><CommandIcon icon={c.icon} /></CommandButton>
     {:else}
-      <CommandButton data-el={`${location}.${c.id}`} id={c.id} {target} class={look(g.group) === "suggested" ? "sug" : labelClass}>{labelOf(c)}</CommandButton>
+      <CommandButton data-el={`${location}.${c.id}`} id={c.id} {target} data-fit={fit} class={look(g.group) === "suggested" ? "sug" : labelClass}>{labelOf(c)}</CommandButton>
     {/if}
   {/each}
 {/each}

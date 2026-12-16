@@ -1,9 +1,19 @@
 {
   "sites": [
     {
+      "id": "div|presentation|class=\"scrim files\" onpointerdown={() => (filesOverlay = false)} role=\"presentation\"#1",
+      "file": "frontend/src/App.svelte",
+      "line": 829,
+      "tag": "div",
+      "role": "presentation",
+      "el": "shell.scrim",
+      "each": false,
+      "forwards": false
+    },
+    {
       "id": "main||#1",
       "file": "frontend/src/App.svelte",
-      "line": 759,
+      "line": 860,
       "tag": "main",
       "role": "",
       "el": "shell.main",
@@ -11,9 +21,19 @@
       "forwards": false
     },
     {
+      "id": "div|presentation|class=\"scrim\" onpointerdown={() => (history.open = false)} role=\"presentation\"#1",
+      "file": "frontend/src/App.svelte",
+      "line": 862,
+      "tag": "div",
+      "role": "presentation",
+      "el": "shell.drawer-scrim",
+      "each": false,
+      "forwards": false
+    },
+    {
       "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 813,
+      "line": 917,
       "tag": "div",
       "role": "status",
       "el": "shell.file-loading",
@@ -941,9 +961,9 @@
       "forwards": false
     },
     {
-      "id": "CommandButton||id={c.id} {target}#1",
+      "id": "CommandButton||data-fit={fit} id={c.id} {target}#1",
       "file": "frontend/src/ui/command/LocationBar.svelte",
-      "line": 37,
+      "line": 41,
       "tag": "CommandButton",
       "role": "",
       "el": "{`${location}.${c.id}`}",
@@ -951,9 +971,9 @@
       "forwards": false
     },
     {
-      "id": "CommandButton||class={look(g.group) === \"suggested\" ? \"sug\" : labelClass} id={c.id} {target}#1",
+      "id": "CommandButton||class={look(g.group) === \"suggested\" ? \"sug\" : labelClass} data-fit={fit} id={c.id} {target}#1",
       "file": "frontend/src/ui/command/LocationBar.svelte",
-      "line": 39,
+      "line": 43,
       "tag": "CommandButton",
       "role": "",
       "el": "{`${location}.${c.id}`}",
@@ -963,7 +983,7 @@
     {
       "id": "MenuButton||bind:open name={name ?? label} {align} {label} {trigger} {width}#1",
       "file": "frontend/src/ui/command/LocationMenu.svelte",
-      "line": 31,
+      "line": 34,
       "tag": "MenuButton",
       "role": "",
       "el": "{`menu.${location}`}",
@@ -971,9 +991,19 @@
       "forwards": false
     },
     {
+      "id": "CommandMenuItem||{close} {id}#1",
+      "file": "frontend/src/ui/command/LocationMenu.svelte",
+      "line": 37,
+      "tag": "CommandMenuItem",
+      "role": "",
+      "el": "{`${location}.${id}`}",
+      "each": true,
+      "forwards": false
+    },
+    {
       "id": "CommandMenuItem||id={c.id} {close}#1",
       "file": "frontend/src/ui/command/LocationMenu.svelte",
-      "line": 36,
+      "line": 43,
       "tag": "CommandMenuItem",
       "role": "",
       "el": "{`${location}.${c.id}`}",
@@ -1111,9 +1141,9 @@
       "forwards": false
     },
     {
-      "id": "aside||aria-label={label} bind:this={aside} class={side === \"end\" ? \"drawer\" : \"side\"} data-side={side} data-testid={side === \"end\" ? \"history-drawer\" : undefined} onfocusin={() => (holdsFocus = true)} onfocusout={(e) => (holdsFocus = !!aside && aside.contains(e.relatedTarget as Node | null))}#1",
+      "id": "aside||aria-label={label} bind:this={aside} class:overlay class={side === \"end\" ? \"drawer\" : \"side\"} data-side={side} data-testid={side === \"end\" ? \"history-drawer\" : undefined} onfocusin={() => (holdsFocus = true)} onfocusout={(e) => (holdsFocus = !!aside && aside.contains(e.relatedTarget as Node | null))}#1",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 91,
+      "line": 117,
       "tag": "aside",
       "role": "",
       "el": "{`panels.${side}`}",
@@ -1123,7 +1153,7 @@
     {
       "id": "p|status|class=\"failed\" role=\"status\"#1",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 102,
+      "line": 129,
       "tag": "p",
       "role": "status",
       "el": "{`panels.${side}.failed`}",
@@ -1133,7 +1163,7 @@
     {
       "id": "div|tablist|aria-label={label} bind:this={tabs} class=\"tg tabs\" role=\"tablist\"#1",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 104,
+      "line": 131,
       "tag": "div",
       "role": "tablist",
       "el": "{`panels.${side}.tabs`}",
@@ -1143,7 +1173,7 @@
     {
       "id": "button|tab|aria-controls={slug(p.id)} aria-selected={on} data-panel={p.id} id=\"tab-{slug(p.id)}\" onclick={() => choose(p.id, false)} onkeydown={keys} role=\"tab\" tabindex={on ? 0 : -1} type=\"button\"#1",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 107,
+      "line": 134,
       "tag": "button",
       "role": "tab",
       "el": "{`panels.${side}.${p.id}`}",
@@ -1153,7 +1183,7 @@
     {
       "id": "p|status|class=\"failed\" role=\"status\"#2",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 125,
+      "line": 152,
       "tag": "p",
       "role": "status",
       "el": "{`panels.${side}.${p.id}.failed`}",
@@ -1991,9 +2021,9 @@
       "forwards": false
     },
     {
-      "id": "button||class=\"open\" data-testid=\"people-open\" onclick={() => run(\"app.people\")} type=\"button\" {...cmdAttrs(\"app.people\")}#1",
+      "id": "button||class=\"open\" data-fit={hidden ? \"hidden\" : undefined} data-testid=\"people-open\" onclick={() => run(\"app.people\")} type=\"button\" {...cmdAttrs(\"app.people\")}#1",
       "file": "frontend/src/ui/PeopleStack.svelte",
-      "line": 12,
+      "line": 21,
       "tag": "button",
       "role": "",
       "el": "header.people",
@@ -2043,7 +2073,7 @@
     {
       "id": "button||aria-expanded={open} aria-haspopup={role} aria-label={name} bind:this={button} class:on={open} class={[\"fb\", \"lbl\", triggerClass]} onclick={(e) => {\n      byKeyboard = e.detail === 0;\n      if (open) close();\n      else open = true;\n    }} onkeydown={onTriggerKey} onmousedown={(e) => e.preventDefault()} type=\"button\" {...rest} {disabled}#1",
       "file": "frontend/src/ui/popover/MenuButton.svelte",
-      "line": 138,
+      "line": 143,
       "tag": "button",
       "role": "",
       "el": "{...rest}",
@@ -2053,7 +2083,7 @@
     {
       "id": "div||aria-label={label} bind:this={panel} class={[\"pop\", up ? \"above\" : \"below\", align]} onkeydown={onKey} style:--ax=\"{ax}px\" style:--shift=\"{shift}px\" style:width={width ? `${width}px` : undefined} tabindex=\"-1\" {role}#1",
       "file": "frontend/src/ui/popover/MenuButton.svelte",
-      "line": 162,
+      "line": 167,
       "tag": "div",
       "role": "",
       "el": "{`${rest[\"data-el\"]}.panel`}",
@@ -3361,9 +3391,9 @@
       "forwards": false
     },
     {
-      "id": "header||class=\"hb\"#1",
+      "id": "header||bind:this={bar} class=\"hb\"#1",
       "file": "frontend/src/ui/shell/HeaderBar.svelte",
-      "line": 41,
+      "line": 143,
       "tag": "header",
       "role": "",
       "el": "header.bar",
@@ -3371,9 +3401,9 @@
       "forwards": false
     },
     {
-      "id": "span|status|class=\"status\" data-status={status} role=\"status\"#1",
+      "id": "span|status|class=\"status\" data-fit={hidden.has(STATUS_TEXT) ? \"hidden\" : undefined} data-status={status} role=\"status\"#1",
       "file": "frontend/src/ui/shell/HeaderBar.svelte",
-      "line": 44,
+      "line": 146,
       "tag": "span",
       "role": "status",
       "el": "header.status",

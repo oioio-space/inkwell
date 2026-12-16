@@ -73,48 +73,55 @@ test("UI-04 Ctrl+Shift+T hides the bar, and the project remembers it", async ({ 
   await expect(toolbar(page)).toBeVisible();
 });
 
-test("UI-05 in an 800 px window the buttons that do not fit sit in the ⋯ menu", async ({
+test("UI-05 in an 800 px window no button is cut, and those that do not fit sit in the ⋯ menu", async ({
   browser,
 }) => {
   const page = await open(browser, URL);
   const more = page.getByRole("button", { name: "Plus d'actions" });
   await expect(more).toHaveCount(0);
 
-  await page.setViewportSize({ width: 800, height: 640 });
-  await expect(more).toBeVisible();
-  const onBar = await toolbar(page)
-    .locator("button[data-bar]")
-    .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar));
-  await more.click();
-  const inMenu = await page
-    .getByRole("menu", { name: "Plus d'actions" })
-    .locator("[data-bar]")
-    .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar));
-  expect(inMenu.length).toBeGreaterThan(0);
-  // Typst has twelve buttons: none is lost, none is shown twice.
-  expect([...onBar, ...inMenu].sort()).toEqual(
-    [
-      "bold",
-      "code",
-      "codeblock",
-      "formula",
-      "italic",
-      "link",
-      "ol",
-      "quote",
-      "strike",
-      "table",
-      "ul",
-      "underline",
-    ].sort(),
-  );
-  // And nothing sticks out of the bar.
-  const box = await toolbar(page).boundingBox();
-  for (const b of await toolbar(page).getByRole("button").all()) {
-    const r = await b.boundingBox();
-    if (r && box) expect(r.x + r.width).toBeLessThanOrEqual(box.x + box.width + 1);
+  // Since E2E4g the files side is an overlay below 900 px, so at 800 px the bar may hold every button; at
+  // 640 px it cannot, and the ⋯ menu must take the rest. At both widths: none lost, none twice, none cut.
+  for (const width of [800, 640]) {
+    await page.setViewportSize({ width, height: 640 });
+    if (width === 640) await expect(more, "640 px").toBeVisible();
+    const onBar = await toolbar(page)
+      .locator("button[data-bar]")
+      .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar));
+    let inMenu: string[] = [];
+    if (await more.isVisible()) {
+      await more.click();
+      inMenu = await page
+        .getByRole("menu", { name: "Plus d'actions" })
+        .locator("[data-bar]")
+        .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar ?? ""));
+    }
+    if (width === 640) expect(inMenu.length, "640 px").toBeGreaterThan(0);
+    // Typst has twelve buttons: none is lost, none is shown twice.
+    expect([...onBar, ...inMenu].sort(), `${width} px`).toEqual(
+      [
+        "bold",
+        "code",
+        "codeblock",
+        "formula",
+        "italic",
+        "link",
+        "ol",
+        "quote",
+        "strike",
+        "table",
+        "ul",
+        "underline",
+      ].sort(),
+    );
+    // And nothing sticks out of the bar.
+    const box = await toolbar(page).boundingBox();
+    for (const b of await toolbar(page).getByRole("button").all()) {
+      const r = await b.boundingBox();
+      if (r && box) expect(r.x + r.width, `${width} px`).toBeLessThanOrEqual(box.x + box.width + 1);
+    }
+    if (inMenu.length > 0) await page.keyboard.press("Escape");
   }
-  await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 1100, height: 640 });
   await expect(more).toHaveCount(0);

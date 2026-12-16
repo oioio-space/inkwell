@@ -1,8 +1,8 @@
 <script lang="ts">
 import { PreviewService } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import { type MessageKey, t } from "../i18n";
-import { session } from "./editorSession.svelte";
 import Icon from "./icons/Icon.svelte";
+import { focusBack } from "./shell/focusBack";
 
 /** What `inkwell --version` prints, as Go sends it (`Session.AppVersion`). */
 export type BuildInfo = { Version: string; Commit: string; Date: string };
@@ -72,7 +72,7 @@ const build = $derived.by(() => {
   onclose={() => {
     open = false;
     if (opener?.isConnected) opener.focus();
-    else session.focus();
+    else focusBack();
   }}
 >
   <header>

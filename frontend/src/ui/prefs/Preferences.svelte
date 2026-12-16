@@ -8,8 +8,8 @@ import {
   type SaveMode,
   settings,
 } from "../../store/settings.svelte";
-import { session } from "../editorSession.svelte";
 import Icon from "../icons/Icon.svelte";
+import { focusBack } from "../shell/focusBack";
 import { type LanguageState, languageOptions } from "./language";
 
 /**
@@ -65,7 +65,7 @@ function onChange(e: Event, set: (value: string) => void) {
   aria-labelledby="prefs-title"
   onclose={() => {
     open = false;
-    session.focus();
+    focusBack();
   }}
 >
   <header>

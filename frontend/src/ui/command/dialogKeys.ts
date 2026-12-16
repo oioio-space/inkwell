@@ -4,12 +4,12 @@
  */
 import { chordsOf, commandSystem, run } from "../../extensions/commands";
 import { eventChord } from "../../extensions/keys";
-import { session } from "../editorSession.svelte";
+import { focusBack } from "../shell/focusBack";
 
 /** Gives the focus back to a dialog's target, or to the editor when it left the page. */
 export function giveFocusBack(target: Element | undefined): void {
   if (target instanceof HTMLElement && target.isConnected) target.focus();
-  else session.focus();
+  else focusBack();
 }
 
 /** A dialog's count is said this long after the last keystroke. */

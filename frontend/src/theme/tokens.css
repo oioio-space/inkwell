@@ -33,6 +33,8 @@
   --window-bg: light-dark(var(--p-light-2), var(--p-dark-4));
   --view-bg: light-dark(var(--p-light-1), var(--p-dark-5));
   --headerbar-bg: light-dark(var(--p-light-1), var(--p-dark-3));
+  /* The header bar's height: the files overlay starts under it (E2E4g). */
+  --hb-h: 47px;
   --sidebar-bg: light-dark(var(--p-light-3), var(--p-dark-3));
   --side-bg-2: light-dark(var(--p-light-3b), var(--p-dark-3b));
   --card-bg: light-dark(var(--p-light-1), rgb(255 255 255 / 8%));
