@@ -1,0 +1,214 @@
+# Acceptance for block E2E4f: the status bar fits its room (Priority+), says its count across zero, and tells its
+# gestures (UX-E2E4d-1, -2, -4 of docs/ux/walkthrough-2026-12-16-e2e4d.md; plan
+# docs/plans/2026-12-16-e2e4f-status-bar-fit.md). Evidence in .task/e2e4f; the /simplify report is
+# gates/E2E4f/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps each class (rule 16): the drop order, the speech across zero
+# and the hint as pure functions in Vitest, each with a mutant it must kill; the real layout (widths, overlaps, the
+# window's edge), the live region and the title in Chromium, at the widths the walkthrough measured.
+#
+# Code surface (grounded in main aabe8c6c):
+#   fit      frontend/src/ui/command/status.svelte.ts: fitStatus(order, hidden, widths, deficit, slack) (new);
+#            frontend/src/ui/shell/StatusBar.svelte measures and applies it (ResizeObserver).
+#   counter  frontend/src/ext/typst/native/status/counter.ts (new): counterSpeech, counterHint;
+#            frontend/src/ext/typst/native/status/Problems.svelte: the polite region, the title.
+#   e2e      frontend/e2e/ux/e2e4f.spec.ts (new); statusOverlaps moves from e2e/ux/l3.spec.ts to e2e/helpers.ts.
+raw_results = ["gates/E2E4f/*", "docs/plans/2026-12-16-e2e4f-status-bar-fit.md"]
+max_minutes = 35
+
+[[criteria]]
+# Vitest: E2E4f-1u (fit), E2E4f-2u (speech), E2E4f-3u (hint) pass, and the tests related to the changed files stay
+# green (a todo or skipped test outside E2E4f is tolerated, never in an E2E4f file).
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e4f
+rm -f .task/e2e4f/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/ui/command/status.svelte.ts src/ui/shell/StatusBar.svelte src/ext/typst/native/status/Problems.svelte src/ext/typst/native/status/counter.ts src/ui/command/status.fit.test.ts src/ext/typst/native/status/counter.test.ts --reporter=json --outputFile=../.task/e2e4f/vitest.json) > .task/e2e4f/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/e2e4f/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "pending", "todo") and not t.startswith("E2E4f-"))]
+for k in ("E2E4f-1u", "E2E4f-2u", "E2E4f-3u"):
+    if not any(re.match(rf"{k} ", t) and s == "passed" for t, s in res):
+        bad.append(f"{k}: not passed")
+for f in ("frontend/src/ui/command/status.fit.test.ts", "frontend/src/ext/typst/native/status/counter.test.ts"):
+    text = pathlib.Path(f).read_text() if pathlib.Path(f).is_file() else ""
+    if not text:
+        bad.append(f"{f} absent")
+    elif re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf")
+sb = pathlib.Path("frontend/src/ui/shell/StatusBar.svelte").read_text()
+if "fitStatus(" not in sb or "ResizeObserver" not in sb:
+    bad.append("StatusBar.svelte does not apply fitStatus under a ResizeObserver")
+pr = pathlib.Path("frontend/src/ext/typst/native/status/Problems.svelte").read_text()
+if 'aria-live="polite"' not in pr or 'data-testid="problems-speech"' not in pr or "counterSpeech(" not in pr \
+        or "counterHint(" not in pr:
+    bad.append("Problems.svelte lacks its polite region (problems-speech), counterSpeech or counterHint")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"E2E4f vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"E2E4f vitest: {len(res)} tests, E2E4f-1u, 2u, 3u passed")
+PY'''
+
+[[criteria]]
+# Code mutants: each is applied to a copy of its file and must fail its named Vitest test.
+#   order     the drop order read from its end (position before language): E2E4f-1u
+#   short     one item fewer dropped than the deficit needs: E2E4f-1u
+#   noreshow  a hidden item never comes back when room returns: E2E4f-1u
+#   chatty    speech at every count change, not only across zero: E2E4f-2u
+#   samehint  the hint ignores the count: E2E4f-3u
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/e2e4f
+timeout -k 10 420 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"order": "E2E4f-1u", "short": "E2E4f-1u", "noreshow": "E2E4f-1u", "chatty": "E2E4f-2u", "samehint": "E2E4f-3u"}
+SRC = {"order": "frontend/src/ui/command/status.svelte.ts", "short": "frontend/src/ui/command/status.svelte.ts",
+       "noreshow": "frontend/src/ui/command/status.svelte.ts", "chatty": "frontend/src/ext/typst/native/status/counter.ts",
+       "samehint": "frontend/src/ext/typst/native/status/counter.ts"}
+TESTS = ["src/ui/command/status.fit.test.ts", "src/ext/typst/native/status/counter.test.ts"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(change):
+    with tempfile.TemporaryDirectory(dir=".task/e2e4f") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "50", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", "E2E4f-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/ui/command/e2e4f.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{t} absent" for t in TESTS if not pathlib.Path("frontend", t).is_file()]
+if bad:
+    sys.exit(f"E2E4f code-mutants: {bad}")
+rc, status = vitest(None)
+miss = [k for k in need_kill.values() if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+if rc != 0 or miss:
+    sys.exit(f"E2E4f code-mutants: the control run is not green (exit {rc}, not passed {miss})")
+print("control: vitest green", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != SRC[m["id"]] or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {SRC[m['id']]}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest((str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"E2E4f code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build'''
+
+[[criteria]]
+# The person's path in Chromium: E2E4f-1 (the bar at 900 px with « Problèmes » open, 600, 400, 360 px: no overlap,
+# nothing past the bar or the window, the counter visible, hiding in drop order), E2E4f-2 (the live region across
+# zero only), E2E4f-3 (the title in both states); and l3.spec.ts (UX-L3-2, UX-L3-7, E2E4d-E1) still green.
+id = "e2e"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/e2e4f
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+p = pathlib.Path("frontend/e2e/ux/e2e4f.spec.ts")
+spec = p.read_text() if p.is_file() else ""
+if not spec:
+    sys.exit("E2E4f e2e: frontend/e2e/ux/e2e4f.spec.ts absent")
+bad = []
+if "__inkwell" in spec:
+    bad.append("e2e4f.spec.ts uses a test hook (__inkwell)")
+if re.search(r"\btest\.(?:skip|only|fixme|fail)\b", spec):
+    bad.append("e2e4f.spec.ts uses .skip/.only/.fixme/.fail")
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", spec, flags=re.S)
+def body(k):
+    m = re.search(rf'test\("{k} .*?(?=\btest\(|\Z)', code, re.S)
+    return m.group(0) if m else ""
+b1, b2, b3 = body("E2E4f-1"), body("E2E4f-2"), body("E2E4f-3")
+if not b1 or "statusOverlaps" not in b1 or not all(str(w) in b1 for w in (900, 600, 400, 360, 1200)) \
+        or "data-fit" not in b1 or "status.problems" not in b1 or "toBeVisible" not in b1:
+    bad.append("E2E4f-1 does not check statusOverlaps, data-fit and the visible counter at 900, 600, 400, 360 and 1200 px")
+helpers = pathlib.Path("frontend/e2e/helpers.ts").read_text()
+if "export const statusOverlaps" not in helpers or "innerWidth" not in helpers or \
+        "const statusOverlaps" in pathlib.Path("frontend/e2e/ux/l3.spec.ts").read_text():
+    bad.append("statusOverlaps is not shared from e2e/helpers.ts")
+if not b2 or "problems-speech" not in b2 or "1 erreur" not in b2 or "Aucun problème" not in b2 \
+        or not re.search(r'data-errors"\s*,\s*"2"', b2):
+    bad.append("E2E4f-2 does not read problems-speech across 0→1, 1→2 (data-errors 2) and back to « Aucun problème »")
+if not b3 or "clic droit" not in b3 or "Problème suivant" not in b3 or "aria-label" not in b3:
+    bad.append("E2E4f-3 does not check the title and the aria-label in both states")
+base = subprocess.run(["git", "merge-base", "main", "HEAD"], capture_output=True, text=True).stdout.strip()
+added = subprocess.run(["git", "diff", "-U0", base, "--", "frontend/e2e"], capture_output=True, text=True).stdout
+added = [l[1:] for l in added.splitlines() if l.startswith("+") and not l.startswith("+++")]
+for f in subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "frontend/e2e"], capture_output=True,
+                        text=True).stdout.split():
+    added += pathlib.Path(f).read_text().splitlines()
+waits = [l for l in added if re.search(r"\bsetTimeout\b|waitForTimeout|node:timers/promises|\bsleep\(|\bdelay\(", l)]
+if not base or waits:
+    bad.append(f"fixed waits under frontend/e2e: {waits[:3]}" if base else "no merge base with main")
+sys.exit(f"E2E4f e2e: {bad}") if bad else print("E2E4f e2e: spec shape ok")
+PY
+rm -f .task/e2e4f/e2e.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/e2e4f/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 480 ./node_modules/.bin/playwright test e2e/ux/e2e4f.spec.ts e2e/ux/l3.spec.ts --retries=0 --workers=1 --reporter=json) > .task/e2e4f/e2e.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/e2e4f/e2e.json")
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:50]}: {st}" for t, st in res if not st or any(s != "passed" for s in st)]
+for k in ("E2E4f-1", "E2E4f-2", "E2E4f-3", "UX-L3-2:", "UX-L3-7:", "E2E4d-E1"):
+    if not any(t.startswith(k if k.endswith(":") else k + " ") and st == ["passed"] for t, st in res):
+        bad.append(f"{k}: not passed")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"E2E4f e2e (exit {sys.argv[1]}): {bad[:6]}")
+print(f"E2E4f e2e: {len(res)} tests passed")
+PY'''
+
+[[criteria]]
+# The committed UI element inventory matches the sources (a moved line failed FM1b-6b's push).
+id = "elements"
+command = '''timeout -k 5 60 node scripts/ux_elements.mjs --check'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/E2E4f/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"E2E4f simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("E2E4f simplify-report: present")
+PY'''

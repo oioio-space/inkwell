@@ -889,3 +889,16 @@ answered in choice 2 and in the gate.
     and that is BN-14 as written (« à chaque mise à jour de G »).
   - **Alternatives:** a shared « changes since a frontier » helper (a second record, no defect removed); holding the
     toast until the tree reaches Go (stricter than BN-14, it would delay the notice of a large file).
+
+## 2026-12-16 — E2E4f
+
+- **Choice 1:** the status bar fits its room by priority (Priority+): a pure `fitStatus` hides built-in items in a
+  fixed drop order (language, encoding and zoom, page, words, position, presence) and sends extension items to ⋯.
+  - **Why:** CSS cannot hide by priority yet (the `layout-priority` proposal is a draft), and container queries
+    hide at fixed widths, which variable texts defeat (UX-E2E4d-1).
+  - **Alternatives:** only more container-query thresholds (brittle against text widths); listing hidden built-ins
+    under ⋯ (dead labels without commands → UX1).
+- **Choice 2:** UX-E2E4d-5 (the space after « ⊗ 1 ») is left as is.
+  - **Why:** ST-4 keeps the counter's width across its states, a cost the spec accepts. A resting fill is not an
+    Adwaita flat-button pattern.
+  - **Alternatives:** a subtle resting fill; a narrower reserve (it breaks ST-4).
