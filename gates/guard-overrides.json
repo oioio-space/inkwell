@@ -3944,6 +3944,51 @@
       "id": "6926df194c8ca76c97ea7e9a732f00ce4fc7f168fd81e94407380e6b144b417c",
       "reason": "frontend/playwright.config.ts: gate dependency changed: testIgnore also ignores e2e/stress/ unless INKWELL_STRESS=1 (E2E4d's load spec, run only by its gate under busy loops); every spec earlier gates run is selected as before",
       "decision": "docs/plans/2026-12-16-e2e4d-gesture-races.md"
+    },
+    {
+      "id": "f1dfee14128cd7009996b4244ea23966f78856569e37feb05d4fdaf85addd5dc",
+      "reason": "frontend/src/ui/ExternalChangeToast.svelte: timeout removed: const timer = setTimeout(() => workspace.dismissNotice(), SHOW_MS);; the toast's own timer moves into frontend/src/ui/toastLife.ts (one lifetime per spec « Durées »/A-13: 5 s, or 10 s with an action, paused while hovered or focused, as AdwToast), built by every owner and held by Toast.svelte",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "3cec3ea372da4f5895ffd4585c1e197586bc367853fe4240c7d295d1482f9f02",
+      "reason": "frontend/src/ui/ExternalChangeToast.svelte: timeout removed: return () => clearTimeout(timer);; the toast's own timer moves into frontend/src/ui/toastLife.ts (one lifetime per spec « Durées »/A-13: 5 s, or 10 s with an action, paused while hovered or focused, as AdwToast), built by every owner and held by Toast.svelte",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "63066045cc1d8e53c8ccae402f9e4f239d4ad0d19336e3ea05b4a8ee496e23d7",
+      "reason": "frontend/src/ui/notice.svelte.ts: timeout removed: #timer: ReturnType<typeof setTimeout> | undefined;; the toast's own timer moves into frontend/src/ui/toastLife.ts (one lifetime per spec « Durées »/A-13: 5 s, or 10 s with an action, paused while hovered or focused, as AdwToast), built by every owner and held by Toast.svelte",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "05b41462dc85a6760d1aeefce16aa2a6ba5a46283741a9bd8a302110c16faf3b",
+      "reason": "frontend/src/ui/notice.svelte.ts: timeout removed: clearTimeout(this.#timer);; the toast's own timer moves into frontend/src/ui/toastLife.ts (one lifetime per spec « Durées »/A-13: 5 s, or 10 s with an action, paused while hovered or focused, as AdwToast), built by every owner and held by Toast.svelte",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "3f0330345186be7a7714c222ba4dac03a9e2e23001320f1f9914135e96dec007",
+      "reason": "frontend/src/ui/notice.svelte.ts: timeout removed: this.#timer = setTimeout(() => this.hide(), ms);; the toast's own timer moves into frontend/src/ui/toastLife.ts (one lifetime per spec « Durées »/A-13: 5 s, or 10 s with an action, paused while hovered or focused, as AdwToast), built by every owner and held by Toast.svelte",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "0e7c63bc7d893a6fbbc728abf62935bba260f0e7c1a99c6fe831c96b98e16a62",
+      "reason": "frontend/src/ui/sheet/Sheet.svelte: timeout increased: const timer = setTimeout(() => {; the toast's own timer moves into frontend/src/ui/toastLife.ts (one lifetime per spec « Durées »/A-13: 5 s, or 10 s with an action, paused while hovered or focused, as AdwToast), built by every owner and held by Toast.svelte",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "d1383a72e0ee6091e26300ef2f21e6c3fc421deb4ec25805228b47543d9bed6d",
+      "reason": "frontend/src/ui/sheet/Sheet.svelte: timeout increased: return () => clearTimeout(timer);; the toast's own timer moves into frontend/src/ui/toastLife.ts (one lifetime per spec « Durées »/A-13: 5 s, or 10 s with an action, paused while hovered or focused, as AdwToast), built by every owner and held by Toast.svelte",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "1e715e48b5e40b34f12d2dcaf8757766843edc721bc602400357c2ee41401315",
+      "reason": "frontend/src/workspace/files.svelte.ts: timeout expression removed or rewritten: const id = setTimeout(run, ms);; FileDocs' page timer `later` moves to toastLife.ts as `pageLater` (same setTimeout/clearTimeout), the toast and « Annuler » offer timers to toastLife",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "07aa9e71b61af1322329a4d91c4b92165219b6e5f38c18210c0ef15837c3d58e",
+      "reason": "frontend/src/workspace/files.svelte.ts: timeout expression removed or rewritten: return () => clearTimeout(id);; FileDocs' page timer `later` moves to toastLife.ts as `pageLater` (same setTimeout/clearTimeout), the toast and « Annuler » offer timers to toastLife",
+      "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
     }
   ]
 }
