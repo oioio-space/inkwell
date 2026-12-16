@@ -42,7 +42,7 @@ function activity() {
 </script>
 
 {#if message !== undefined}
-  <Toast role={told?.kind === "gone" ? "alert" : "status"} {...told ? { onclose: close } : {}}>
+  <Toast role={told?.kind === "gone" ? "alert" : "status"} life={replaced ? workspace.undoLife : workspace.toastLife} {...told ? { onclose: close } : {}}>
     {message}
     {#snippet actions()}
       {#if replaced}

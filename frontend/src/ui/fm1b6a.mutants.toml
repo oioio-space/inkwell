@@ -1,0 +1,58 @@
+# FM1b-6a mutant catalogue (gate gates/FM1b-6a.toml, criterion code-mutants): each mutant is applied to a copy of the file,
+# and the named Vitest tests (-t FM1b6a-) must fail. The anchor appears exactly once in its file.
+
+# FM1b6a-1: a hold does not stop the timer.
+[[mutant]]
+id = "holdnoop"
+file = "frontend/src/ui/toastLife.ts"
+anchor = "held++;\n      cancel?.();"
+replacement = "held++;"
+
+# FM1b6a-1: releasing to zero does not start the timer again.
+[[mutant]]
+id = "resumeleft"
+file = "frontend/src/ui/toastLife.ts"
+anchor = "if (--held === 0) start();"
+replacement = "--held;"
+
+# FM1b6a-1: holds are not counted (the first release frees them all).
+[[mutant]]
+id = "onecount"
+file = "frontend/src/ui/toastLife.ts"
+anchor = "held++;"
+replacement = "held = 1;"
+
+# FM1b6a-2: toastMs ignores the action.
+[[mutant]]
+id = "actionms"
+file = "frontend/src/ui/toastLife.ts"
+anchor = "action ? 10_000 : 5_000"
+replacement = "5_000"
+
+# FM1b6a-3: the toast does not hold on pointerenter.
+[[mutant]]
+id = "noenter"
+file = "frontend/src/ui/Toast.svelte"
+anchor = "onpointerenter={() => (hovered = true)}"
+replacement = "onpointerenter={() => {}}"
+
+# FM1b6a-3: the toast does not hold on focusin.
+[[mutant]]
+id = "nofocus"
+file = "frontend/src/ui/Toast.svelte"
+anchor = "if (leaves(e)) focused = true;"
+replacement = "if (leaves(e)) focused = false;"
+
+# FM1b6a-3: the toast lets go on every focusout, even one that stays inside it.
+[[mutant]]
+id = "focusall"
+file = "frontend/src/ui/Toast.svelte"
+anchor = "if (leaves(e)) focused = false;"
+replacement = "focused = false;"
+
+# FM1b6a-4: the « Annuler » offer lives as a toast without an action (5 s).
+[[mutant]]
+id = "undo5"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "toastMs(true)"
+replacement = "toastMs(false)"

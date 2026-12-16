@@ -254,17 +254,6 @@ $effect(() => {
   return () => clearTimeout(timer);
 });
 
-// A notice goes away by itself.
-$effect(() => {
-  const c = ctrl;
-  const n = c?.notice;
-  if (!c || !n) return;
-  const timer = setTimeout(() => {
-    if (c.notice === n) c.notice = undefined;
-  }, 9000);
-  return () => clearTimeout(timer);
-});
-
 // The external-change toast's « Voir » puts the caret on the document's changed cell.
 $effect(() => {
   if (!handle) return;
@@ -530,7 +519,7 @@ const totalRows = $derived.by(() => {
     {/if}
     {#if ctrl.notice}
       {@const n = ctrl.notice}
-      <Toast onclose={() => { if (ctrl) ctrl.notice = undefined; }}>
+      <Toast life={ctrl.noticeLife} onclose={() => { if (ctrl) ctrl.notice = undefined; }}>
         {n.text}
         {#snippet actions()}
           {#if n.action}

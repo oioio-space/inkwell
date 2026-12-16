@@ -86,6 +86,7 @@ import type { ExternalPolicy } from "../store/settings.svelte";
 import { encodeSyncPoint } from "../store/syncPoint";
 import { MAX_LOST, NodeType, type Refusal, type TreeEntry, validPeer } from "../store/tree";
 import { mineInMemory } from "../store/visit";
+import { type Later, pageLater, type ToastLife, toastLife, toastMs } from "../ui/toastLife";
 import {
   Budget,
   boundOf,
@@ -369,7 +370,7 @@ export interface FileDocsOptions {
   /** Whether the registry keeps the type of `path` as bytes (FM1b: such a file is published as a blob node, BN-6). */
   isBlob?: (path: string) => boolean;
   /** Runs `run` after `ms`, returns its cancel (a timer by default; tests give a clock, FD-3's hold). */
-  later?: (run: () => void, ms: number) => () => void;
+  later?: Later;
   /** A file's write failed (`err`), or succeeded again (undefined). */
   onFailed?: (path: string, err: unknown | undefined) => void;
   /** A file is too big to take in (ADR 0028), or small again (undefined). */
@@ -469,12 +470,6 @@ function typedFrom(genesis: FileGenesis, typed: string): A.Doc<FileDoc> {
 /** How a claim ended: made, tried again later, or refused by Go (`reason` for the banner). */
 type ClaimResult = { ok: true } | { ok: false; refused?: true; reason?: NotSharedReason };
 
-/** The page's timer (FD-3's hold). */
-const later = (run: () => void, ms: number): (() => void) => {
-  const id = setTimeout(run, ms);
-  return () => clearTimeout(id);
-};
-
 const utf8 = new TextEncoder();
 
 /** The document a node's url names ("" for none), by the one id parser (K5). */
@@ -482,9 +477,6 @@ const idOf = (url: string): string => documentIdOf(url) ?? "";
 
 /** ED-14: the tag of the name Go gives her file set aside, « notes (ma version).md ». */
 const ASIDE_TAG = "ma version";
-
-/** BN-11: how long « Annuler » is offered after a replacement found on the disk was published. */
-const UNDO_MS = 10_000;
 
 /**
  * BN-11: the replacement just published from her file, which « Annuler » takes back; with `restored`, BN-13: the
@@ -510,7 +502,7 @@ type UndoOffer =
       sum: Uint8Array;
     }
   | { kind: "restored"; path: string; content: string; back: string };
-type Undo = UndoOffer & { off: () => void };
+type Undo = UndoOffer & { life: ToastLife };
 
 /**
  * BN-12, BN-13: one version of a blob file, as « Historique » lists it: a well-formed `content` value of its node,
@@ -557,8 +549,6 @@ export type BlobToast =
   /** « Annuler » found the version it goes back to no longer in Go's store: nothing was written (BN-13). */
   | { kind: "gone"; path: string };
 
-/** BN-14: how long a replacement's toast stays. */
-const TOAST_MS = 7_000;
 /** BN-14: the lines of « Activité » kept, the newest. */
 const MAX_ACTIVITY = 256;
 
@@ -601,14 +591,14 @@ export class FileDocs {
   #judged = new Map<string, string>();
   /** BN-6, FD-8: her edited file Go refused to publish (too big, over the quota...), by path. */
   #refusedEdits = new Map<string, NotSharedReason>();
-  /** BN-11, BN-13: the replacement published last, or the version gone back to, offered back for {@link UNDO_MS}. */
+  /** BN-11, BN-13: the replacement published last, or the version gone back to, offered back as a toast with an action (10 s). */
   #undo: Undo | undefined;
   /** BN-13: the hashes Go's store answered it does not hold, this session. */
   #gone = new Set<string>();
   /** BN-14: the replacements by another device, newest first. */
   #activity: BlobActivity[] = [];
   /** BN-13, BN-14: the toast of a blob file, and its timer's cancel. */
-  #toast: { toast: BlobToast; off: () => void } | undefined;
+  #toast: { toast: BlobToast; life: ToastLife } | undefined;
   /** BN-14: the winning version of each placed blob node when last seen, the notice's reference. */
   #winners = new Map<string, BlobVersionRecord>();
   /** §14.8: the paths whose write the folder cannot make safely, until a write or a new state says otherwise. */
@@ -814,8 +804,8 @@ export class FileDocs {
 
   stop(): void {
     this.#stopped = true;
-    this.#undo?.off();
-    this.#toast?.off();
+    this.#undo?.life.end();
+    this.#toast?.life.end();
     this.#offIndex?.();
     this.#offListed?.();
     this.#offDisplaced?.();
@@ -1685,22 +1675,36 @@ export class FileDocs {
     else if (one) this.#showToast({ kind: "replacedBy", name: one.name, path: one.path });
   }
 
-  /** Runs `onExpire` after `ms` on FileDocs' clock, then tells the page; returns the cancel. */
-  #timed(ms: number, onExpire: () => void): () => void {
-    return (this.#o.later ?? later)(() => {
-      onExpire();
-      this.#o.onChange?.();
-    }, ms);
+  /** A life of `ms` on FileDocs' clock; once it expires, `onExpire` runs and the page is told. */
+  #life(ms: number, onExpire: () => void): ToastLife {
+    return toastLife(
+      ms,
+      () => {
+        onExpire();
+        this.#o.onChange?.();
+      },
+      this.#o.later,
+    );
   }
 
-  /** BN-13, BN-14: shows `toast` for {@link TOAST_MS}, in place of the one shown. */
+  /** BN-13, BN-14: shows `toast` in place of the one shown, 10 s with an action, else 5 s. */
   #showToast(toast: BlobToast): void {
-    this.#toast?.off();
-    const off = this.#timed(TOAST_MS, () => {
+    this.#toast?.life.end();
+    const life = this.#life(toastMs(toast.kind !== "gone"), () => {
       if (this.#toast?.toast === toast) this.#toast = undefined;
     });
-    this.#toast = { toast, off };
+    this.#toast = { toast, life };
     this.#o.onChange?.();
+  }
+
+  /** The life of the toast of a blob file; the toast holds it while the pointer or the focus is on it. */
+  get toastLife(): ToastLife | undefined {
+    return this.#toast?.life;
+  }
+
+  /** The life of the « Annuler » offer, held the same way (shown only while {@link replaced} is defined). */
+  get undoLife(): ToastLife | undefined {
+    return this.#undo?.life;
   }
 
   /** BN-13, BN-14: the toast of a blob file to show, if any. */
@@ -1710,7 +1714,7 @@ export class FileDocs {
 
   /** The toast of a blob file is closed. */
   closeToast(): void {
-    this.#toast?.off();
+    this.#toast?.life.end();
     this.#toast = undefined;
     this.#o.onChange?.();
   }
@@ -1863,7 +1867,7 @@ export class FileDocs {
     this.#seenPaths = new Set(listing.map((f) => f.path));
     if (held) {
       this.#cancelHold?.();
-      this.#cancelHold = (this.#o.later ?? later)(() => void this.#discoverSoon(), HOLD_MS);
+      this.#cancelHold = (this.#o.later ?? pageLater)(() => void this.#discoverSoon(), HOLD_MS);
     }
     await this.#publishFile(items, true, notShared);
     this.#notShared = notShared;
@@ -2813,7 +2817,7 @@ export class FileDocs {
     const identity = blobClaimIdentity(node.id, content);
     await this.#o.disk.markNodeWritten(path, identity);
     if (await this.#replaceContent(path, node.id, content, identity, base)) {
-      this.#offerUndo({ kind: "edited", path, hash: toHex(r.hash), base: was, sum }, UNDO_MS);
+      this.#offerUndo({ kind: "edited", path, hash: toHex(r.hash), base: was, sum });
     }
     this.#o.onChange?.();
   }
@@ -2833,12 +2837,12 @@ export class FileDocs {
    * BN-11, BN-13: what was just written at `u.path` is offered back for `ms`; any « Annuler » offered before ends (a
    * single toast, `RestoreKeepsUndo`).
    */
-  #offerUndo(u: UndoOffer, ms: number): void {
-    this.#undo?.off();
-    const off = this.#timed(ms, () => {
+  #offerUndo(u: UndoOffer): void {
+    this.#undo?.life.end();
+    const life = this.#life(toastMs(true), () => {
       this.#undo = undefined;
     });
-    this.#undo = { ...u, off };
+    this.#undo = { ...u, life };
   }
 
   /**
@@ -2874,7 +2878,7 @@ export class FileDocs {
       const u = this.#undo;
       const node = u && this.replaced ? this.#blobAt(u.path)?.node : undefined;
       if (!index || !u || !node || this.#stopped) return;
-      u.off();
+      u.life.end();
       this.#undo = undefined;
       this.#o.onChange?.();
       if (u.kind === "restored") {
@@ -2904,8 +2908,7 @@ export class FileDocs {
     await this.#enqueue(async () => {
       if (this.#o.locked() || this.#held.has(path)) return;
       const wrote = await this.#restoreTo(path, version.content, version.over);
-      if (wrote)
-        this.#offerUndo({ kind: "restored", path, content: wrote, back: version.over }, UNDO_MS);
+      if (wrote) this.#offerUndo({ kind: "restored", path, content: wrote, back: version.over });
       done = wrote !== undefined;
       this.#o.onChange?.();
     });

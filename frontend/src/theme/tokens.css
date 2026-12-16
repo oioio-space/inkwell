@@ -51,7 +51,7 @@
   --btn-bg: light-dark(rgb(0 0 6 / 10%), rgb(255 255 255 / 10%));
   --hover-bg: light-dark(rgb(0 0 6 / 7%), rgb(255 255 255 / 7%));
   --selected-bg: light-dark(rgb(0 0 6 / 10%), rgb(255 255 255 / 10%));
-  /* The fill of a suggested button, and the text colour of an accent on a plain surface. */
+  /* The fill of an accent. --accent is accent text on a plain surface; --accent-fg is text on an accent fill. */
   --accent-bg: var(--p-blue-3);
   /* White text on the suggested button must reach 4.5:1: the mockup's #3584e4 gives 3.9. */
   --suggested-bg: var(--p-blue-4);

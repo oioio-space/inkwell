@@ -4,5 +4,5 @@ import Toast from "./Toast.svelte";
 </script>
 
 {#if notice.text}
-  <Toast role={notice.role} onclose={() => notice.hide()}>{notice.text}</Toast>
+  <Toast role={notice.role} life={notice.life} onclose={() => notice.hide()}>{notice.text}</Toast>
 {/if}

@@ -12,7 +12,7 @@ describe("notice queue (AdwToastOverlay: one toast at a time)", () => {
     notice.queue("« absent.md » est introuvable.", "alert");
     notice.queue("« brouillon.md » n'est dans aucun projet.");
     expect([notice.text, notice.role]).toEqual(["« absent.md » est introuvable.", "alert"]);
-    vi.advanceTimersByTime(7000);
+    vi.advanceTimersByTime(5000);
     expect([notice.text, notice.role]).toEqual([
       "« brouillon.md » n'est dans aucun projet.",
       "status",

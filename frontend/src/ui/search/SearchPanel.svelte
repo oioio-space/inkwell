@@ -445,7 +445,7 @@ function keydown(e: KeyboardEvent) {
       <button type="button" class="btn flat" onclick={() => (showReplace = true)}>{t("search.showReplace")}</button>
     {/if}
     <button type="button" class="btn flat" aria-expanded={historyOpen} onclick={() => (historyOpen = !historyOpen)}>{t("search.history")}</button>
-    <button type="button" class="btn suggested" disabled={cannotSearch} onclick={() => void runSearch()}>{t("search.findAll")}</button>
+    <button type="button" class="btn sug" disabled={cannotSearch} onclick={() => void runSearch()}>{t("search.findAll")}</button>
   </div>
 
   {#if historyOpen}
@@ -478,7 +478,7 @@ function keydown(e: KeyboardEvent) {
       <div class="row">
         <span class="grow"></span>
         <button type="button" class="btn" onclick={() => (preview = null)}>{t("search.preview.cancel")}</button>
-        <button type="button" class="btn suggested" onclick={() => top && commit(top)}>{t("search.preview.confirm", { count: preview.total })}</button>
+        <button type="button" class="btn sug" onclick={() => top && commit(top)}>{t("search.preview.confirm", { count: preview.total })}</button>
       </div>
     </div>
   {/if}
@@ -600,10 +600,6 @@ function keydown(e: KeyboardEvent) {
   }
   .btn.flat:hover:not(:disabled) {
     background: color-mix(in srgb, var(--fg) 7%, transparent);
-  }
-  .btn.suggested {
-    background: var(--accent);
-    color: var(--accent-fg);
   }
   .seg {
     display: inline-flex;

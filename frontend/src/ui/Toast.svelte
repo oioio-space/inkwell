@@ -2,6 +2,7 @@
 import type { Snippet } from "svelte";
 import { t } from "../i18n";
 import Icon from "./icons/Icon.svelte";
+import type { ToastLife } from "./toastLife";
 
 /**
  * An AdwToast: a dark pill at the bottom of the window with one sentence and its actions.
@@ -12,16 +13,64 @@ let {
   children,
   actions,
   onclose,
+  life,
 }: {
   role?: "alert" | "status";
   children: Snippet;
   actions?: Snippet;
   /** Shows the close button when given. */
   onclose?: () => void;
+  /**
+   * How long the toast lives. While the pointer is on it or the focus is inside it, the toast holds this life, and
+   * lets go when both end (AdwToast: it cannot disappear while hovered or focused).
+   */
+  life?: ToastLife | undefined;
 } = $props();
+
+let root = $state<HTMLElement>();
+let hovered = $state(false);
+let focused = $state(false);
+const kept = $derived(hovered || focused);
+
+// One hold per life while kept; a new life under a kept toast is held, the old one released, and so is the last at unmount.
+$effect(() => {
+  const l = life;
+  if (!l || !kept) return;
+  l.hold();
+  return () => l.release();
+});
+
+// WebKit fires no focusout when the focused element is removed (MDN « blur »; WebKit bug 243749): a button that goes
+// while the toast stays (« Annuler » withdrawn) would keep the toast held for good. Any change inside it checks the focus.
+$effect(() => {
+  const el = root;
+  if (!el) return;
+  const watch = new MutationObserver(() => {
+    if (!el.contains(document.activeElement)) focused = false;
+  });
+  watch.observe(el, { childList: true, subtree: true });
+  return () => watch.disconnect();
+});
+
+/** Whether `e` moves the focus between the toast and the rest of the page (not from one of its buttons to another). */
+const leaves = (e: FocusEvent) =>
+  !(e.currentTarget as Element).contains(e.relatedTarget as Node | null);
 </script>
 
-<div class="toast" {role}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div
+  class="toast"
+  bind:this={root}
+  {role}
+  onpointerenter={() => (hovered = true)}
+  onpointerleave={() => (hovered = false)}
+  onfocusin={(e) => {
+    if (leaves(e)) focused = true;
+  }}
+  onfocusout={(e) => {
+    if (leaves(e)) focused = false;
+  }}
+>
   <span class="msg">{@render children()}</span>
   {#if actions}{@render actions()}{/if}
   {#if onclose}

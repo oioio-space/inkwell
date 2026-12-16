@@ -60,6 +60,7 @@ import { mineOf, rememberActor } from "../store/visit";
 import { openPanel, PANEL } from "../ui/command/panelSelection.svelte";
 import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
+import type { ToastLife } from "../ui/toastLife";
 import { flushCloseBuffers, pauseClosePresence, resumeClosePresence } from "./closePage";
 import { type CurrentFile, currentFile, type Shown, sameOrNext } from "./current";
 import {
@@ -547,6 +548,10 @@ class Workspace {
   replaced = $state.raw<Replaced | undefined>();
   /** BN-13, BN-14: what the toast of a blob file tells besides {@link replaced}. */
   blobToast = $state.raw<BlobToast | undefined>();
+  /** The life of {@link blobToast}: its toast holds it while hovered or focused. */
+  toastLife = $state.raw<ToastLife | undefined>();
+  /** The life of {@link replaced}'s « Annuler » offer, held the same way. */
+  undoLife = $state.raw<ToastLife | undefined>();
   /** BN-14: the blob files another device replaced, lines of « Activité », newest first. */
   blobActivity = $state.raw<readonly BlobActivity[]>([]);
   /** The paths of the project's blob files (BN-12), as FileDocs placed them. */
@@ -1198,6 +1203,8 @@ class Workspace {
     this.fileBanners = docs?.banners ?? [];
     this.replaced = docs?.replaced;
     this.blobToast = docs?.toast;
+    this.toastLife = docs?.toastLife;
+    this.undoLife = docs?.undoLife;
     this.blobActivity = docs?.activity.slice() ?? [];
     this.blobPaths = docs?.blobPaths ?? new Set();
     const list = docs?.blobVersions(this.current);

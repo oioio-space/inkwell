@@ -5,9 +5,7 @@ import { workspace } from "../workspace/workspace.svelte";
 import { useBanner, useBanners } from "./banners/banners.svelte";
 import { session } from "./editorSession.svelte";
 import Toast from "./Toast.svelte";
-
-/** How long the "taken in" toast stays: the lines remain marked, and Ctrl+Z still takes it back. */
-const SHOW_MS = 12_000;
+import { type ToastLife, toastLife, toastMs } from "./toastLife";
 
 let busy = $state(false);
 const notice = $derived(workspace.notice);
@@ -27,11 +25,17 @@ function view() {
   else if (session.view) revealExternal(session.view);
 }
 
-// The toast that reports a done thing goes away by itself; one that asks waits for an answer.
+// The toast that reports a done thing goes away by itself (the lines remain marked, and Ctrl+Z still takes it back):
+// 10 s when it offers « Voir », else 5 s, and never while the pointer or the focus is on it. One that asks waits for an answer.
+let life = $state.raw<ToastLife | undefined>();
 $effect(() => {
-  if (notice?.kind !== "merged") return;
-  const timer = setTimeout(() => workspace.dismissNotice(), SHOW_MS);
-  return () => clearTimeout(timer);
+  if (notice?.kind !== "merged") {
+    life = undefined;
+    return;
+  }
+  const own = toastLife(toastMs(notice.ranges.length > 0), () => workspace.dismissNotice());
+  life = own;
+  return () => own.end();
 });
 
 // A file changed outside in « Demander » mode is a question: the banner host asks which version stays.
@@ -76,7 +80,7 @@ useBanners(() =>
 </script>
 
 {#if notice?.kind === "merged"}
-  <Toast role="status" onclose={() => workspace.dismissNotice()}>
+  <Toast role="status" {life} onclose={() => workspace.dismissNotice()}>
     {notice.lines > 0 ? t("external.merged", { count: notice.lines }) : t("external.locked")}
     {#snippet actions()}
       {#if notice.ranges.length > 0}

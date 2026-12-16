@@ -8,7 +8,7 @@ import BannerHost from "../ui/banners/BannerHost.svelte";
 import FileBanners from "../ui/FileBanners.svelte";
 import ReplacedToast from "../ui/ReplacedToast.svelte";
 import { cleanup, click, render } from "../ui/testkit.svelte";
-import { blobNodesOf, type Device, PROJECT, project, shutdownLive, until } from "./ed1kit";
+import { blobNodesOf, clock, type Device, PROJECT, project, shutdownLive, until } from "./ed1kit";
 import type { FileBanner } from "./files.svelte";
 import { workspace } from "./workspace.svelte";
 
@@ -55,29 +55,6 @@ async function nodeFor(path: string, b: Uint8Array) {
 
 const banners = (d: Device, kind: FileBanner["kind"]) =>
   d.docs.banners.filter((b: FileBanner) => b.kind === kind);
-
-/** A controlled clock for FileDocs' timers: `tick(ms)` runs what falls due. */
-function clock() {
-  let now = 0;
-  const timers: { at: number; run: () => void; live: boolean }[] = [];
-  return {
-    later: (run: () => void, ms: number) => {
-      const t = { at: now + ms, run, live: true };
-      timers.push(t);
-      return () => {
-        t.live = false;
-      };
-    },
-    tick(ms: number) {
-      now += ms;
-      for (const t of timers)
-        if (t.live && t.at <= now) {
-          t.live = false;
-          t.run();
-        }
-    },
-  };
-}
 
 /** `a`'s G gains another device's version of the node: `content` rewritten by an actor of its own, merged in. */
 function otherVersion(a: Device, nodeId: string, content: string) {

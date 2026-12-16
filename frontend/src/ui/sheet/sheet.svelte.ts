@@ -32,6 +32,7 @@ import { compileQuery, type QuerySpec } from "../../editor/search/query";
 import { megabytesOf, t } from "../../i18n";
 import { MAX_GROWN_CHARS } from "../../store/limits";
 import { readOnlyText } from "../../workspace/readOnly";
+import { type ToastLife, toastLife, toastMs } from "../toastLife";
 
 /** A cell of the grid: `r` counts data rows as displayed (after sort and filter), `c` columns. */
 export interface Pos {
@@ -154,7 +155,18 @@ export class SheetController {
     return n;
   }
   set notice(n: Notice | undefined) {
+    this.#noticeLife?.end();
     this.#notice = n;
+    this.#noticeLife =
+      n &&
+      toastLife(toastMs(n.action !== undefined), () => {
+        if (this.#notice === n) this.notice = undefined;
+      });
+  }
+  #noticeLife = $state.raw<ToastLife | undefined>();
+  /** The life of the toast: it goes by itself, never while the pointer or the focus is on it. */
+  get noticeLife(): ToastLife | undefined {
+    return this.#noticeLife;
   }
   /** A paste waiting for the person's yes (more than 1 000 cells). */
   pending = $state.raw<{ rows: string[][]; at: Pos } | undefined>();

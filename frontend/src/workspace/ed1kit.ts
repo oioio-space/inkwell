@@ -332,3 +332,26 @@ export async function publish(
   await until(net, all, () => a.disk.files.get(path), (typed || "!") + text);
   return fileGenesis(PROJECT, path, text);
 }
+
+/** A controlled clock for FileDocs' timers (its `later` option): `tick(ms)` runs what falls due. */
+export function clock() {
+  let now = 0;
+  const timers: { at: number; run: () => void; live: boolean }[] = [];
+  return {
+    later: (run: () => void, ms: number) => {
+      const t = { at: now + ms, run, live: true };
+      timers.push(t);
+      return () => {
+        t.live = false;
+      };
+    },
+    tick(ms: number) {
+      now += ms;
+      for (const t of timers)
+        if (t.live && t.at <= now) {
+          t.live = false;
+          t.run();
+        }
+    },
+  };
+}

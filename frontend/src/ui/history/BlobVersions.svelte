@@ -146,7 +146,7 @@ const optionId = (v: BlobVersion) => `blob-version-${v.id.replace(/[^\w-]/g, "-"
     font-size: 12.5px;
   }
   .tag {
-    color: var(--accent-fg, var(--fg));
+    color: var(--accent);
     font-weight: 700;
   }
   .actions {

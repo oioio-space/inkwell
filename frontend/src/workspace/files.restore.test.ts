@@ -6,7 +6,7 @@ import { loadLocale } from "../i18n";
 import { writeNodes } from "../store/fileIndex";
 import ReplacedToast from "../ui/ReplacedToast.svelte";
 import { cleanup, render } from "../ui/testkit.svelte";
-import { type Device, PROJECT, project, shutdownLive, until } from "./ed1kit";
+import { clock, type Device, PROJECT, project, shutdownLive, until } from "./ed1kit";
 import type { FileBanner } from "./files.svelte";
 import { workspace } from "./workspace.svelte";
 
@@ -64,29 +64,6 @@ function bobWrites(a: Device, nodeId: string, content: string) {
 
 const winner = (a: Device, nodeId: string) =>
   String((a.index.doc().nodes[nodeId] as unknown as { content: unknown }).content);
-
-/** A controlled clock for FileDocs' timers: `tick(ms)` runs what falls due. */
-function clock() {
-  let now = 0;
-  const timers: { at: number; run: () => void; live: boolean }[] = [];
-  return {
-    later: (run: () => void, ms: number) => {
-      const t = { at: now + ms, run, live: true };
-      timers.push(t);
-      return () => {
-        t.live = false;
-      };
-    },
-    tick(ms: number) {
-      now += ms;
-      for (const t of timers)
-        if (t.live && t.at <= now) {
-          t.live = false;
-          t.run();
-        }
-    },
-  };
-}
 
 /**
  * Device `a` whose G holds the blob node at {@link PATH}: made by `a` with `one`, then replaced by Bob with `two` (and
