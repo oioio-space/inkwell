@@ -45,6 +45,10 @@ type fm1aVector struct {
 		Reason   uint8  `json:"reason"`
 		State    uint8  `json:"state"`
 		Node     string `json:"node"`
+		HashHex  string `json:"hashHex"`
+		Size     uint64 `json:"size"`
+		Count    int    `json:"count"`
+		Held     []bool `json:"held"`
 		Claims   []struct {
 			Path    string `json:"path"`
 			Doc     string `json:"doc"`
@@ -121,7 +125,10 @@ func TestFM1aWireVectors(t *testing.T) {
 						t.Errorf("Refused vector %q: payload %x, reason %d, want reason %d", v.Name, resp.Payload, v.Decoded.Reason, want)
 					}
 				}
-				if v.Status == "OK" && v.Op == "BlobState" { // FM1b-2b: the state byte, then the SHA-256; BN-11: edited, then the base
+				switch {
+				case v.Op == "ReviveBlob" || v.Op == "BlobsHeld": // FM1b-5: a size, a bitmap
+					checkFM1b5Response(t, v, dec)
+				case v.Status == "OK" && v.Op == "BlobState": // FM1b-2b: the state byte, then the SHA-256; BN-11: edited, then the base
 					state, sum, base, err := bridge.DecodeBlobState(dec.Payload)
 					if err != nil || uint8(state) != v.Decoded.State || hex.EncodeToString(sum[:]) != v.Decoded.SumHex {
 						t.Errorf("DecodeBlobState = %d, %x, %v; want %d, %s", state, sum, err, v.Decoded.State, v.Decoded.SumHex)
@@ -132,7 +139,7 @@ func TestFM1aWireVectors(t *testing.T) {
 					if got := bridge.EncodeBlobState(state, sum, base); !bytes.Equal(got, dec.Payload) {
 						t.Errorf("EncodeBlobState = %x, want %x", got, dec.Payload)
 					}
-				} else if v.Status == "OK" {
+				case v.Status == "OK":
 					got, err := bridge.DecodePendingClaims(dec.Payload)
 					if err != nil || len(got) != len(v.Decoded.Claims) {
 						t.Fatalf("DecodePendingClaims = %+v, %v", got, err)
@@ -211,6 +218,18 @@ func checkFM1aData(t *testing.T, v fm1aVector, data []byte) {
 		tag, sum, err := bridge.DecodeSetAside(data)
 		if err != nil || string(tag) != d.Tag || hex.EncodeToString(sum[:]) != d.SumHex {
 			t.Errorf("DecodeSetAside = %q, %x, %v; want %q, %s", tag, sum, err, d.Tag, d.SumHex)
+		}
+	case "ReviveBlob": // FM1b-5, BN-13: the 32-byte hash
+		if hex.EncodeToString(data) != v.Decoded.HashHex || len(data) != bridge.HashSize {
+			t.Errorf("ReviveBlob data = %x, want the hash %s", data, v.Decoded.HashHex)
+		}
+	case "BlobsHeld": // FM1b-5, BN-12
+		hashes, err := bridge.DecodeBlobsHeld(data)
+		if err != nil || len(hashes) != v.Decoded.Count {
+			t.Fatalf("DecodeBlobsHeld = %d hashes, %v; want %d", len(hashes), err, v.Decoded.Count)
+		}
+		if got, err := bridge.EncodeBlobsHeld(hashes); err != nil || !bytes.Equal(got, data) {
+			t.Errorf("EncodeBlobsHeld = %x, %v; want %x", got, err, data)
 		}
 	case "BlobState", "PendingClaims":
 		if len(data) != 0 {
@@ -516,5 +535,29 @@ func TestStoreServerPutBlobRefusals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// checkFM1b5Response checks the decoded payload of an OpReviveBlob or OpBlobsHeld response vector.
+func checkFM1b5Response(t *testing.T, v fm1aVector, dec bridge.StoreResponse) {
+	t.Helper()
+	switch {
+	case v.Op == "ReviveBlob" && v.Status == "OK":
+		if len(dec.Payload) != 8 || binary.BigEndian.Uint64(dec.Payload) != v.Decoded.Size {
+			t.Errorf("ReviveBlob payload = %x, want the u64 size %d", dec.Payload, v.Decoded.Size)
+		}
+	case v.Op == "ReviveBlob":
+		if len(dec.Payload) != 0 {
+			t.Errorf("ReviveBlob %s carries %x", v.Status, dec.Payload)
+		}
+	default:
+		if len(dec.Payload) != (len(v.Decoded.Held)+7)/8 {
+			t.Fatalf("BlobsHeld payload %x for %d hashes", dec.Payload, len(v.Decoded.Held))
+		}
+		for i, want := range v.Decoded.Held {
+			if got := dec.Payload[i>>3]&(1<<(i&7)) != 0; got != want {
+				t.Errorf("BlobsHeld bit %d = %t, want %t", i, got, want)
+			}
+		}
 	}
 }

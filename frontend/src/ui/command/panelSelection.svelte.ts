@@ -8,10 +8,15 @@ import { SIDES, type Side } from "../../extensions/manifest";
 import type { Panel } from "../../extensions/registry";
 
 /**
- * The panels the core opens by name: the problems list (a click on the counter) and the history
- * (a click on a coloured passage). Each is checked against the manifests by a test.
+ * The panels the core opens by name: the problems list (a click on the counter), the history
+ * (a click on a coloured passage, a binary file's « Versions précédentes ») and the activity (a
+ * toast's « Voir l'activité »). Each is checked against the manifests by a test.
  */
-export const PANEL = { problems: "app.problems", history: "app.history" } as const;
+export const PANEL = {
+  problems: "app.problems",
+  history: "app.history",
+  activity: "app.activity",
+} as const;
 
 /** The panel each side shows; the drawer opens on the history, as it always did. */
 export const selection: Record<Side, string | undefined> = $state({

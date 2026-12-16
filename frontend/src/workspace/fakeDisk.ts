@@ -27,6 +27,9 @@ const LITTER = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
 /** The SHA-256 of `text` (UTF-8), hex: what Go's hash checks compare. */
 const sumOf = async (text: string) => hex(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
 
+/** How long a blob PutBlob took or ReviveBlob confirmed stays kept without a reference (Go's `recentFor`, an hour). */
+const RECENT_MS = 60 * 60 * 1000;
+
 /**
  * A device's disk and Go's project, for the ED1 tests: what internal/project does with a file's
  * text, its ownership, its recorded content and its sync point (ClaimText, ApplyTree with its move
@@ -106,6 +109,19 @@ export class FakeDisk implements FileDisk {
   onPut: ((path: string) => void) | undefined;
   /** Called once PutBlob stored and claimed the file, before Go answers: throw to stop there (a crash). */
   afterPut: ((path: string) => void) | undefined;
+  /** Called when ReviveBlob arrives, before Go answers (a version that comes in meanwhile, BN-13). */
+  onRevive: ((hash: string) => void) | undefined;
+  /** Go's store besides {@link stored}: the blobs a tree named, which the arrival fetched (BN-10), with their size. */
+  readonly #arrived = new Map<string, number>();
+  /**
+   * Go's `recent` (internal/app Files): the blobs PutBlob took or ReviveBlob confirmed, kept until this time (ms) by
+   * the collector whatever SetReferenced says, until SetReferenced names them.
+   */
+  readonly #recent = new Map<string, number>();
+  /** Whether SetReferenced came: before it, nothing is known referenced and the collector does not run (Go's `known`). */
+  #known = false;
+  /** Go's clock (ms), for the {@link #recent} marks. */
+  now = (): number => Date.now();
   #listed = new Set<() => void>();
   #displaced = new Set<(path: string, kept: string, seq: number) => void>();
   /** The paths whose Displaced notice the webview acknowledged, in order (§14.8). */
@@ -321,12 +337,46 @@ export class FakeDisk implements FileDisk {
         ...(replace !== undefined && ifBase !== undefined ? { ifBase } : {}),
       });
     this.records.set(path, { recorded: `blob:${key}`, point: undefined });
+    this.#recent.set(key, this.now() + RECENT_MS); // claimed: kept until G refers to it (Go's markRecent)
     this.afterPut?.(path);
     return { ok: true, hash, size: bytes.length };
+  }
+  /**
+   * ReviveBlob (BN-13): the stored size of blob `hash` if Go's store holds it (a blob PutBlob took, or one a tree named,
+   * which the arrival fetched, BN-10, and no collection pass took since, {@link collect}), marked recent as Go does.
+   */
+  async reviveBlob(hash: string): Promise<number | undefined> {
+    this.log.push(["reviveBlob", hash]);
+    this.onRevive?.(hash);
+    const size = this.#storedSize(hash);
+    if (size !== undefined) this.#recent.set(hash, this.now() + RECENT_MS);
+    return size;
+  }
+  /** BlobsHeld (BN-12): for each hash, whether the store holds the blob. */
+  async blobsHeld(hashes: readonly string[]): Promise<boolean[]> {
+    this.log.push(["blobsHeld", String(hashes.length)]);
+    return hashes.map((h) => this.#storedSize(h) !== undefined);
+  }
+  #storedSize(hash: string): number | undefined {
+    return this.stored.get(hash)?.length ?? this.#arrived.get(hash);
   }
   async setReferenced(hashes: Uint8Array[]): Promise<void> {
     this.log.push(["referenced", String(hashes.length)]);
     this.referenced = hashes.map(toHex).sort();
+    this.#known = true;
+    for (const h of this.referenced) this.#recent.delete(h); // the index has caught up
+  }
+  /**
+   * A pass of Go's collector past its delay (internal/app Files.collect, the blob store's GC): every blob nothing
+   * refers to (SetReferenced's last list, the current tree, a recent put or revive) leaves the store. None runs before
+   * the first SetReferenced.
+   */
+  collect(): void {
+    if (!this.#known) return;
+    const kept = new Set([...this.referenced, ...[...this.blobTree.values()].map((e) => e.hash)]);
+    const live = (h: string) => kept.has(h) || (this.#recent.get(h) ?? 0) > this.now();
+    for (const h of [...this.stored.keys()]) if (!live(h)) this.stored.delete(h);
+    for (const h of [...this.#arrived.keys()]) if (!live(h)) this.#arrived.delete(h);
   }
   async writeBack(path: string, readSum: Uint8Array | undefined, text: string): Promise<void> {
     this.log.push(["writeBack", path]);
@@ -482,6 +532,9 @@ export class FakeDisk implements FileDisk {
         .filter((e) => e.type === NodeType.blob)
         .map((e) => [e.path, { hash: toHex(e.hash as Uint8Array), size: e.size }]),
     );
+    // The arrival fetches what the store lacks; the same hash is the same bytes, whatever size an entry states.
+    for (const { hash, size } of this.blobTree.values())
+      if (this.#storedSize(hash) === undefined) this.#arrived.set(hash, size);
     this.blobAuthors = new Map(
       checked.flatMap((e) =>
         e.type === NodeType.blob && e.author !== undefined ? [[e.path, e.author] as const] : [],

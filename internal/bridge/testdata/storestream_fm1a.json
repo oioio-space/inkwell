@@ -1,5 +1,5 @@
 {
-  "comment": "FM1a wire vectors of the store stream (docs/plans/2026-12-12-fm1a-discovered-files.md §3.4): the claim with its document and free flag, the mark and settlement of a claim, the opt-out, the write-back, the pending claims, and the Listed and Refused frames. Frames are as internal/bridge/storestream.go describes them; `decoded` is what the Data or payload holds. FM1b-2b: the blob state of a path (op 27) with its state byte and SHA-256, and PutBlob's replacement of a node's `content` (flag 1, then the node id). FM1b-2d: PutBlob's publication of a file replaced outside Inkwell (flag 3, the node id, then the 32-byte base the webview saw, BN-11).",
+  "comment": "FM1a wire vectors of the store stream (docs/plans/2026-12-12-fm1a-discovered-files.md §3.4): the claim with its document and free flag, the mark and settlement of a claim, the opt-out, the write-back, the pending claims, and the Listed and Refused frames. Frames are as internal/bridge/storestream.go describes them; `decoded` is what the Data or payload holds. FM1b-2b: the blob state of a path (op 27) with its state byte and SHA-256, and PutBlob's replacement of a node's `content` (flag 1, then the node id). FM1b-2d: PutBlob's publication of a file replaced outside Inkwell (flag 3, the node id, then the 32-byte base the webview saw, BN-11). FM1b-5: OpReviveBlob (29, no key, the 32-byte hash; the answer is the stored size u64 big-endian, or NotFound) and OpBlobsHeld (30, no key, count u16 then the hashes; the answer is the bitmap, bit i of byte i >> 3 at mask 1 << (i & 7), the spare bits zero), BN-12, BN-13.",
   "vectors": [
     {
       "name": "claim text of a discovery (free)",
@@ -498,6 +498,74 @@
       "decoded": {
         "node": "a92384fa53e27cca52c05d71b2ad300c",
         "baseHex": "5d1bcf5e611c0ef68803ee3498c5ce7f9e18d78ac16b1b4cc3b15a63c5ba1d07"
+      }
+    },
+    {
+      "name": "revive blob",
+      "type": "request",
+      "id": 42,
+      "op": "ReviveBlob",
+      "key": [],
+      "dataHex": "1487c8dcfd5c60ecbe31e6d0de1f6479f635be75520ab68df1eba75b0883e21a",
+      "wireHex": "0000002a1d001487c8dcfd5c60ecbe31e6d0de1f6479f635be75520ab68df1eba75b0883e21a",
+      "decoded": {
+        "hashHex": "1487c8dcfd5c60ecbe31e6d0de1f6479f635be75520ab68df1eba75b0883e21a"
+      }
+    },
+    {
+      "name": "revive blob: stored size",
+      "type": "response",
+      "id": 42,
+      "op": "ReviveBlob",
+      "status": "OK",
+      "payloadHex": "0000000102030405",
+      "wireHex": "0000002a000000000102030405",
+      "decoded": {
+        "size": 4328719365
+      }
+    },
+    {
+      "name": "revive blob: missing",
+      "type": "response",
+      "id": 43,
+      "op": "ReviveBlob",
+      "status": "NotFound",
+      "payloadHex": "",
+      "wireHex": "0000002b01"
+    },
+    {
+      "name": "blobs held",
+      "type": "request",
+      "id": 44,
+      "op": "BlobsHeld",
+      "key": [],
+      "dataHex": "000a70726dc134426d4f3f2ac4b55b848e387b5e4471f523df12bf73c58851f2d84e12ddae32c9fd0c6969e03269ae104247c6a2a7efb4d4b37586aac8a6c76ec625e600da3b270f05a4bd79b7c1f6b1acdd97bd9d6c0f78f2222f8a68b870cc95bff16fb750ae98412628f0ba5bca16606e2d8553d753fb7c249288a158fabde64e6d9632b265f45b0610e1ebda0d92b56c95bfd150c1f445a1ca53b97bbc4f1671a738af4c8092bbd2a08336427c86466ee52c64ce11cd49f73ff57a9b0dcfe8fe05aa6b92322aeacce9bf487a50ed1fc417c0072ca845c47bb7209b4d9afe7fb37e062aae306bbfff60e07b9ab605639f12dcd987e1499f03343ab5cb2e7e957844967a92b9a830c99bf7c5756238da5d046b6b292b26351c390d4636f1b4f470acbebd64ca0cbd663ff2d7b26380adef70ffbc25ea9c30d16df5cc0054b5c79c",
+      "wireHex": "0000002c1e00000a70726dc134426d4f3f2ac4b55b848e387b5e4471f523df12bf73c58851f2d84e12ddae32c9fd0c6969e03269ae104247c6a2a7efb4d4b37586aac8a6c76ec625e600da3b270f05a4bd79b7c1f6b1acdd97bd9d6c0f78f2222f8a68b870cc95bff16fb750ae98412628f0ba5bca16606e2d8553d753fb7c249288a158fabde64e6d9632b265f45b0610e1ebda0d92b56c95bfd150c1f445a1ca53b97bbc4f1671a738af4c8092bbd2a08336427c86466ee52c64ce11cd49f73ff57a9b0dcfe8fe05aa6b92322aeacce9bf487a50ed1fc417c0072ca845c47bb7209b4d9afe7fb37e062aae306bbfff60e07b9ab605639f12dcd987e1499f03343ab5cb2e7e957844967a92b9a830c99bf7c5756238da5d046b6b292b26351c390d4636f1b4f470acbebd64ca0cbd663ff2d7b26380adef70ffbc25ea9c30d16df5cc0054b5c79c",
+      "decoded": {
+        "count": 10
+      }
+    },
+    {
+      "name": "blobs held: bitmap",
+      "type": "response",
+      "id": 44,
+      "op": "BlobsHeld",
+      "status": "OK",
+      "payloadHex": "4d02",
+      "wireHex": "0000002c004d02",
+      "decoded": {
+        "held": [
+          true,
+          false,
+          true,
+          true,
+          false,
+          false,
+          true,
+          false,
+          false,
+          true
+        ]
       }
     }
   ]

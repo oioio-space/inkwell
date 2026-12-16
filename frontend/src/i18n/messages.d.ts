@@ -939,6 +939,17 @@ interface InkwellMessageArgs {
   "versions.share": undefined;
   "files.heldReader": { name: string | number };
   "files.replaced": { name: string | number };
+  "files.restored": { name: string | number };
+  "files.replacedBy": { file: string | number; name: string | number };
+  "files.replacedMany": { count: string | number };
+  "files.versionGone": { name: string | number };
+  "files.versions": undefined;
+  "files.seeActivity": undefined;
+  "files.act.replaced": { file: string | number; name: string | number };
+  "history.blob.list": { name: string | number };
+  "history.blob.current": undefined;
+  "history.blob.notHere": undefined;
+  "history.blob.empty": undefined;
   "versions.keepMineShare": undefined;
   "versions.keepReceived": undefined;
   "versions.takeProject": undefined;

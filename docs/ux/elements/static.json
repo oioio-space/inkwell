@@ -1321,6 +1321,46 @@
       "forwards": false
     },
     {
+      "id": "div|listbox|aria-activedescendant={sel ? optionId(sel) : undefined} aria-label={t(\"history.blob.list\", { name: path })} class=\"list\" onkeydown={onKey} role=\"listbox\" tabindex=\"0\"#1",
+      "file": "frontend/src/ui/history/BlobVersions.svelte",
+      "line": 71,
+      "tag": "div",
+      "role": "listbox",
+      "el": "history.blob-versions",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "div|option|aria-selected={selected === v.id} class:selected={selected === v.id} class=\"row\" id={optionId(v)} onclick={() => (selected = v.id)} onkeydown={(e) => (e.key === \"Enter\" || e.key === \" \") && (selected = v.id)} role=\"option\" style:height=\"{ROW_HEIGHT}px\" tabindex=\"-1\"#1",
+      "file": "frontend/src/ui/history/BlobVersions.svelte",
+      "line": 81,
+      "tag": "div",
+      "role": "option",
+      "el": "history.blob-version",
+      "each": true,
+      "forwards": false
+    },
+    {
+      "id": "section||aria-label={t(\"history.actions\")} class=\"card actions\"#1",
+      "file": "frontend/src/ui/history/BlobVersions.svelte",
+      "line": 106,
+      "tag": "section",
+      "role": "",
+      "el": "history.blob-actions",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"sug\" disabled={history.readOnly} onclick={() => void workspace.restoreVersion(path, v)} title={why} type=\"button\"#1",
+      "file": "frontend/src/ui/history/BlobVersions.svelte",
+      "line": 107,
+      "tag": "button",
+      "role": "",
+      "el": "history.blob-revert",
+      "each": false,
+      "forwards": false
+    },
+    {
       "id": "dialog||aria-labelledby=\"diff-title\" bind:this={dialog} data-testid=\"diff-view\" onclose={close} use:surface={{ kind: \"diff\", handlers: changeKeys, state: diffState }}#1",
       "file": "frontend/src/ui/history/DiffView.svelte",
       "line": 168,
@@ -1433,7 +1473,7 @@
     {
       "id": "select||aria-label={t(\"history.filter.person\")} onchange={(e) => (history.filters = { ...history.filters, person: e.currentTarget.value || undefined })} value={history.filters.person ?? \"\"}#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 47,
+      "line": 56,
       "tag": "select",
       "role": "",
       "el": "",
@@ -1443,7 +1483,7 @@
     {
       "id": "select||aria-label={t(\"history.filter.period\")} onchange={(e) => (history.filters = { ...history.filters, period: e.currentTarget.value as Period })} value={history.filters.period}#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 54,
+      "line": 63,
       "tag": "select",
       "role": "",
       "el": "",
@@ -1453,7 +1493,7 @@
     {
       "id": "select||aria-label={t(\"history.filter.section\")} onchange={(e) => (history.filters = { ...history.filters, section: e.currentTarget.value || undefined })} value={history.filters.section ?? \"\"}#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 60,
+      "line": 69,
       "tag": "select",
       "role": "",
       "el": "",
@@ -1463,7 +1503,7 @@
     {
       "id": "select||aria-label={t(\"history.filter.file\")} onchange={(e) => (history.filters = { ...history.filters, file: e.currentTarget.value || undefined })} value={history.filters.file ?? \"\"}#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 67,
+      "line": 76,
       "tag": "select",
       "role": "",
       "el": "",
@@ -1473,7 +1513,7 @@
     {
       "id": "input||bind:checked={history.showWho} disabled={history.analysis?.limited} type=\"checkbox\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 74,
+      "line": 83,
       "tag": "input",
       "role": "",
       "el": "",
@@ -1483,7 +1523,7 @@
     {
       "id": "input||bind:checked={history.showAbandoned} type=\"checkbox\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 75,
+      "line": 84,
       "tag": "input",
       "role": "",
       "el": "",
@@ -1493,7 +1533,7 @@
     {
       "id": "span|status|class=\"count\" data-testid=\"history-count\" role=\"status\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 76,
+      "line": 85,
       "tag": "span",
       "role": "status",
       "el": "",
@@ -1503,7 +1543,7 @@
     {
       "id": "p|status|class=\"note\" data-testid=\"history-notice\" role=\"status\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 92,
+      "line": 101,
       "tag": "p",
       "role": "status",
       "el": "",
@@ -1513,7 +1553,7 @@
     {
       "id": "p|alert|class=\"note\" data-testid=\"history-error\" role=\"alert\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 93,
+      "line": 102,
       "tag": "p",
       "role": "alert",
       "el": "",
@@ -1523,7 +1563,7 @@
     {
       "id": "div|listbox|aria-label={t(\"history.list\")} bind:clientHeight={height} bind:this={scroller} class=\"list\" onkeydown={onListKey} onscroll={(e) => (top = e.currentTarget.scrollTop)} role=\"listbox\" tabindex=\"0\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 94,
+      "line": 103,
       "tag": "div",
       "role": "listbox",
       "el": "",
@@ -1533,7 +1573,7 @@
     {
       "id": "section||aria-label={t(\"history.actions\")} class=\"card actions\" data-testid=\"history-actions\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 114,
+      "line": 123,
       "tag": "section",
       "role": "",
       "el": "",
@@ -1543,7 +1583,7 @@
     {
       "id": "form||onsubmit={(e) => { e.preventDefault(); history.confirmNaming(nameInput); }}#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 116,
+      "line": 125,
       "tag": "form",
       "role": "",
       "el": "",
@@ -1553,7 +1593,7 @@
     {
       "id": "input||bind:value={nameInput} maxlength=\"60\" required#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 119,
+      "line": 128,
       "tag": "input",
       "role": "",
       "el": "",
@@ -1563,7 +1603,7 @@
     {
       "id": "button||class=\"sug\" type=\"submit\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 121,
+      "line": 130,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1573,7 +1613,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => (history.naming = undefined)} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 122,
+      "line": 131,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1583,7 +1623,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => history.viewEntry(s)} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 130,
+      "line": 139,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1593,7 +1633,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => history.compareWithNow(heads, label)} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 133,
+      "line": 142,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1603,7 +1643,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => void history.compareVariant(v)} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 137,
+      "line": 146,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1613,7 +1653,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => void history.editVariant(v)} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 139,
+      "line": 148,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1623,7 +1663,7 @@
     {
       "id": "button||class=\"sug\" disabled={history.readOnly} onclick={() => history.merge(v)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 140,
+      "line": 149,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1633,7 +1673,7 @@
     {
       "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.abandon(v)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 141,
+      "line": 150,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1643,7 +1683,7 @@
     {
       "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.reopen(v)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 143,
+      "line": 152,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1653,7 +1693,7 @@
     {
       "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.startNaming(\"variant\", heads)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 146,
+      "line": 155,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1663,7 +1703,7 @@
     {
       "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.startNaming(\"version\", heads)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 148,
+      "line": 157,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1673,7 +1713,7 @@
     {
       "id": "button||class=\"sug\" disabled={history.readOnly} onclick={() => history.askRevert(heads, label)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
-      "line": 151,
+      "line": 160,
       "tag": "button",
       "role": "",
       "el": "",
@@ -2083,10 +2123,30 @@
     {
       "id": "button||class=\"fb lbl\" onclick={() => workspace.undoReplace()} type=\"button\"#1",
       "file": "frontend/src/ui/ReplacedToast.svelte",
-      "line": 17,
+      "line": 49,
       "tag": "button",
       "role": "",
       "el": "files.undo",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" onclick={() => versions(path)} type=\"button\"#1",
+      "file": "frontend/src/ui/ReplacedToast.svelte",
+      "line": 54,
+      "tag": "button",
+      "role": "",
+      "el": "files.versions-toast",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"fb lbl\" onclick={activity} type=\"button\"#1",
+      "file": "frontend/src/ui/ReplacedToast.svelte",
+      "line": 58,
+      "tag": "button",
+      "role": "",
+      "el": "files.activity",
       "each": false,
       "forwards": false
     },
@@ -3313,7 +3373,7 @@
     {
       "id": "MenuButton||align=\"end\" bind:open={() => menu[path] === true, (v) => (menu[path] = v)} label={t(\"sidebar.actions\", { name })} name={t(\"sidebar.actions\", { name })} triggerClass=\"more\" width={220}#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 64,
+      "line": 70,
       "tag": "MenuButton",
       "role": "",
       "el": "files.actions",
@@ -3323,7 +3383,7 @@
     {
       "id": "button|menuitem|class=\"mi\" onclick={() => { close(); onOptOut?.(path, folder); }} role=\"menuitem\" type=\"button\"#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 71,
+      "line": 77,
       "tag": "button",
       "role": "menuitem",
       "el": "files.optout",
@@ -3331,9 +3391,19 @@
       "forwards": false
     },
     {
+      "id": "button|menuitem|class=\"mi\" onclick={() => { close(); onVersions?.(path); }} role=\"menuitem\" type=\"button\"#1",
+      "file": "frontend/src/ui/shell/Sidebar.svelte",
+      "line": 82,
+      "tag": "button",
+      "role": "menuitem",
+      "el": "files.versions",
+      "each": false,
+      "forwards": false
+    },
+    {
       "id": "button|menuitem|class=\"mi\" onclick={() => { close(); onResync?.(path, folder); }} role=\"menuitem\" type=\"button\"#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 76,
+      "line": 87,
       "tag": "button",
       "role": "menuitem",
       "el": "files.resync",
@@ -3343,7 +3413,7 @@
     {
       "id": "nav||aria-label={t(\"sidebar.files\")}#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 85,
+      "line": 96,
       "tag": "nav",
       "role": "",
       "el": "files.nav",
@@ -3353,7 +3423,7 @@
     {
       "id": "button||aria-expanded={open} class:off class=\"row folder\" onclick={() => toggle(node.path)} oncontextmenu={(e) => context(e, node.path)} type=\"button\"#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 92,
+      "line": 103,
       "tag": "button",
       "role": "",
       "el": "files.folder",
@@ -3363,7 +3433,7 @@
     {
       "id": "button||aria-current={node.path === current ? \"page\" : undefined} class:off={node.file.optOut} class:sel={node.path === current} class=\"row\" data-path={node.path} onclick={() => onOpen(node.path)} oncontextmenu={(e) => context(e, node.path)} onkeydown={(e) => {\n                if (e.key !== \" \") return;\n                e.preventDefault();\n                onOpen(node.path, true);\n              }} onkeyup={(e) => {\n                if (e.key === \" \") e.preventDefault();\n              }} type=\"button\"#1",
       "file": "frontend/src/ui/shell/Sidebar.svelte",
-      "line": 102,
+      "line": 113,
       "tag": "button",
       "role": "",
       "el": "files.file",

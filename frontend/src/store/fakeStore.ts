@@ -1,3 +1,4 @@
+import { toHex } from "@inkwell/protocol";
 import type { SocketLike } from "../net/WailsNetworkAdapter";
 import { Eol, encodeFileInfo, encodeFileList, type FileInfo, type ProjectFile } from "./files";
 import {
@@ -53,6 +54,10 @@ export class FakeGoStore {
   readonly blobStates = new Map<string, Uint8Array>();
   /** What UndoAside answers, by path (FM1b-2d BN-11): a status and its payload. Absent: an error, Go's refusal. */
   readonly undoAnswers = new Map<string, [Status, Uint8Array]>();
+  /** What ReviveBlob answers, by hash (hex; FM1b-5 BN-13): the stored size. Absent: NotFound. */
+  readonly revived = new Map<string, number>();
+  /** The hashes (hex) BlobsHeld says the store holds (FM1b-5 BN-12). */
+  readonly heldBlobs = new Set<string>();
   #seq = 0;
   #sockets = new Set<FakeSocket>();
 
@@ -123,7 +128,9 @@ export class FakeGoStore {
       req.op === Op.LoadRange ||
       req.op === Op.LoadKeys ||
       req.op === Op.ListFiles ||
-      req.op === Op.Referenced;
+      req.op === Op.Referenced ||
+      req.op === Op.ReviveBlob ||
+      req.op === Op.BlobsHeld;
     if (!req.key.every(validComponent) || (req.key.length === 0 && !keyless)) {
       return [Status.Error, textEncoder.encode("invalid key")];
     }
@@ -193,6 +200,21 @@ export class FakeGoStore {
         return [Status.OK];
       case Op.UndoAside:
         return this.undoAnswers.get(path) ?? [Status.Error, textEncoder.encode("refused")];
+      case Op.ReviveBlob: {
+        const size = this.revived.get(toHex(req.data));
+        if (size === undefined) return [Status.NotFound];
+        const out = new Uint8Array(8);
+        new DataView(out.buffer).setBigUint64(0, BigInt(size));
+        return [Status.OK, out];
+      }
+      case Op.BlobsHeld: {
+        const n = new DataView(req.data.buffer, req.data.byteOffset).getUint16(0);
+        const out = new Uint8Array(Math.ceil(n / 8));
+        for (let i = 0; i < n; i++)
+          if (this.heldBlobs.has(toHex(req.data.subarray(2 + 32 * i, 34 + 32 * i))))
+            out[i >> 3] = (out[i >> 3] ?? 0) | (1 << (i & 7));
+        return [Status.OK, out];
+      }
       case Op.BlobState: {
         const state = this.blobStates.get(path);
         return state ? [Status.OK, state] : [Status.NotFound];

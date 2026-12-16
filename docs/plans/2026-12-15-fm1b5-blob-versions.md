@@ -107,7 +107,7 @@ Each has a twin in TS or Go, on the line where the rule lives.
   image opens today, and opens « Relire › Historique ».
 - **Historique panel.** When the current file is binary, the panel shows `BlobVersions.svelte` in place of the text
   frise. It is the same listbox pattern, keyboard and `ROW_HEIGHT`.
-  - Each row reads « Bob · 14 déc., 10:42 · 6 Ko ». The current version is marked « Actuelle », her own « Vous ».
+  - Each row reads « Bob · 14 déc., 10:42 · 6 ko » (the kilooctet symbol GNOME Files uses in French, from Intl). The current version is marked « Actuelle », her own « Vous ».
   - A version not held here reads « Pas sur cet appareil » and has no action.
   - The action reuses the text history's verb, « Revenir à cette version » (`history.revert`). For a reader it is
     disabled with `history.readonly`. There is no confirmation dialog: the act is undone by the toast and by the list.

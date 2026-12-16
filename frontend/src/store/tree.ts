@@ -16,7 +16,7 @@
  * for a folder. Go checks every path with its own validator before it touches the disk and counts
  * the entries it refuses in the tree result.
  */
-import { ProtocolError } from "./protocol";
+import { decodeU64, ProtocolError } from "./protocol";
 
 const VERSION = 1;
 const HASH_LEN = 32;
@@ -318,8 +318,5 @@ export function decodeBlobInfo(b: Uint8Array): BlobInfo {
 
 /** The size limit of a blob, in bytes, from the payload of a TooLarge response. */
 export function decodeTooLarge(payload: Uint8Array): number {
-  if (payload.length !== 8) throw new ProtocolError("bad too-large payload");
-  const limit = new DataView(payload.buffer, payload.byteOffset, 8).getBigUint64(0);
-  if (limit > BigInt(Number.MAX_SAFE_INTEGER)) throw new ProtocolError("bad too-large limit");
-  return Number(limit);
+  return decodeU64(payload, "too-large limit");
 }

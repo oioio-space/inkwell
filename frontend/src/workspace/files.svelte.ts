@@ -18,9 +18,11 @@ import {
   fromHex,
   splitBlobClaimIdentity,
   toHex,
+  tryParseBlobContent,
 } from "@inkwell/protocol";
 import { authorActor, claimsOf, type DeviceClaim, stepsOf } from "../history/log";
 import { headingWatch } from "../history/normalize";
+import { type Author, authorBook, type Directory } from "../history/people";
 import type { HDoc } from "../history/types";
 import { MAX_TEXT_NODES } from "../net/admission";
 import { type AdmittedSet, documentIdOf, pullAdmitted } from "../net/scope";
@@ -35,6 +37,7 @@ import {
   admittedUrls,
   blobContentOf,
   contentAuthorOf,
+  contentOf,
   createdByMine,
   creatorOf,
   derivedFileIds,
@@ -92,7 +95,7 @@ import {
   type NotSharedReason,
 } from "./discover";
 import { covers as ruleCovers } from "./optoutScope";
-import { UrlHistory } from "./urlHistory";
+import { type BlobVersionRecord, UrlHistory } from "./urlHistory";
 
 /**
  * ED1: every text file of the project is an Automerge document of its own (rules ED-1 to ED-17 of
@@ -201,6 +204,13 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   ): Promise<{ outcome: AsideOutcome; name: string }>;
   /** Whether Go owns `path`: Inkwell wrote it, or the person claimed it (FileInfo's flag). */
   owned(path: string): Promise<boolean>;
+  /**
+   * ReviveBlob (BN-13), the first step of going back to a version: Go confirms its store holds the blob `hash` (hex),
+   * keeps it referenced for an hour and resolves with its stored size; undefined when the store lacks it.
+   */
+  reviveBlob(hash: string): Promise<number | undefined>;
+  /** BlobsHeld (BN-12): for each hash (hex, 1 to 256), in order, whether Go's store holds the blob. */
+  blobsHeld(hashes: readonly string[]): Promise<boolean[]>;
 }
 
 /** What « Ne pas synchroniser » answers: done, refused for a shared file (IG-5) or for one the compilation uses (IG-4). */
@@ -312,6 +322,11 @@ export interface FileDocsOptions {
    * memory by this FileDocs when absent.
    */
   actors?: { has(actor: string): boolean; add(actor: string): void };
+  /**
+   * What the page knows of people besides G's claims (presence, the member list): the names of the authors of a blob
+   * file's versions and replacements (BN-12, BN-14), resolved as the text history's ({@link authorBook}).
+   */
+  people?: () => Omit<Directory, "mine" | "genesis">;
   root: AutomergeUrl;
   disk: FileDisk;
   admitted: AdmittedSet;
@@ -471,21 +486,81 @@ const ASIDE_TAG = "ma version";
 /** BN-11: how long « Annuler » is offered after a replacement found on the disk was published. */
 const UNDO_MS = 10_000;
 
-/** BN-11: the replacement just published from her file, which « Annuler » takes back. */
+/**
+ * BN-11: the replacement just published from her file, which « Annuler » takes back; with `restored`, BN-13: the
+ * version she went back to, which « Annuler » takes back the same way.
+ */
 export interface Replaced {
   path: string;
+  restored?: true;
 }
 
-/** What {@link Replaced} needs to take it back: her version, the base it replaced, and her bytes' SHA-256. */
-interface Undo {
-  path: string;
-  /** The `content` hash of her version, the only version « Annuler » acts on. */
+/**
+ * What {@link Replaced} needs to take it back. BN-11: her version, the base it replaced, and her bytes' SHA-256. BN-13:
+ * the value going back wrote, the only one « Annuler » writes over, and the value it replaced.
+ */
+type UndoOffer =
+  | {
+      kind: "edited";
+      path: string;
+      /** The `content` hash of her version, the only version « Annuler » acts on. */
+      hash: string;
+      /** The `content` the node had, her base, republished by « Annuler ». */
+      base: string;
+      sum: Uint8Array;
+    }
+  | { kind: "restored"; path: string; content: string; back: string };
+type Undo = UndoOffer & { off: () => void };
+
+/**
+ * BN-12, BN-13: one version of a blob file, as « Historique » lists it: a well-formed `content` value of its node,
+ * newest first.
+ */
+export interface BlobVersion {
+  /** Its op (« counter@actor »): the row's key. */
+  id: string;
+  /** The value, whole, and its hash and size as the history holds them (the size is shown, never written back). */
+  content: string;
   hash: string;
-  /** The `content` the node had, her base, republished by « Annuler ». */
-  base: string;
-  sum: Uint8Array;
-  off: () => void;
+  size: number;
+  /** When its author's device says it was written (ms): shown only. */
+  time: number;
+  /**
+   * Who wrote it: the author of its op's actor, by that actor's claim in G (never the node's creator), mine by this
+   * device's actors, never by a claim ({@link authorBook}).
+   */
+  by: Author;
+  /** The node's winning value now (« Actuelle »). */
+  current: boolean;
+  /** The winning value when the list was read: going back writes only over it (BN-13). */
+  over: string;
+  /** Go's store answered that it does not hold it (« Pas sur cet appareil »). */
+  gone: boolean;
 }
+
+/** BN-14: a blob file another device replaced, a line of « Activité ». */
+export interface BlobActivity {
+  key: string;
+  /** The writer, as {@link authorBook} names them (« quelqu'un » when nothing knows the actor). */
+  name: string;
+  path: string;
+  /** When its device says it wrote it (ms). */
+  when: number;
+}
+
+/** BN-13, BN-14: what the toast of a blob file tells, besides {@link Replaced}. */
+export type BlobToast =
+  /** Another device replaced her version of `path` (BN-14). */
+  | { kind: "replacedBy"; name: string; path: string }
+  /** Another device replaced `count` of her files in one update (BN-14). */
+  | { kind: "replacedMany"; count: number }
+  /** « Annuler » found the version it goes back to no longer in Go's store: nothing was written (BN-13). */
+  | { kind: "gone"; path: string };
+
+/** BN-14: how long a replacement's toast stays. */
+const TOAST_MS = 7_000;
+/** BN-14: the lines of « Activité » kept, the newest. */
+const MAX_ACTIVITY = 256;
 
 async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
@@ -526,8 +601,16 @@ export class FileDocs {
   #judged = new Map<string, string>();
   /** BN-6, FD-8: her edited file Go refused to publish (too big, over the quota...), by path. */
   #refusedEdits = new Map<string, NotSharedReason>();
-  /** BN-11: the replacement published last, offered back for {@link UNDO_MS}. */
+  /** BN-11, BN-13: the replacement published last, or the version gone back to, offered back for {@link UNDO_MS}. */
   #undo: Undo | undefined;
+  /** BN-13: the hashes Go's store answered it does not hold, this session. */
+  #gone = new Set<string>();
+  /** BN-14: the replacements by another device, newest first. */
+  #activity: BlobActivity[] = [];
+  /** BN-13, BN-14: the toast of a blob file, and its timer's cancel. */
+  #toast: { toast: BlobToast; off: () => void } | undefined;
+  /** BN-14: the winning version of each placed blob node when last seen, the notice's reference. */
+  #winners = new Map<string, BlobVersionRecord>();
   /** §14.8: the paths whose write the folder cannot make safely, until a write or a new state says otherwise. */
   #unsafe = new Set<string>();
   /** ED-17: a reader's outside edit at a path, and whether it is kept unshared. */
@@ -548,6 +631,8 @@ export class FileDocs {
   #placed = new Map<string, string>();
   /** The blob nodes the last reconciliation placed (BN-6): their paths, as the tree sends them. */
   #blobs: Placed[] = [];
+  /** {@link #blobs} by path. */
+  #blobByPath = new Map<string, Placed>();
   /** What Go was told G refers to (BN-3): G's heads then and the hashes (hex, in order); sent only when they change. */
   #referenced: { heads: string | undefined; hashes: string | undefined } = {
     heads: undefined,
@@ -730,6 +815,7 @@ export class FileDocs {
   stop(): void {
     this.#stopped = true;
     this.#undo?.off();
+    this.#toast?.off();
     this.#offIndex?.();
     this.#offListed?.();
     this.#offDisplaced?.();
@@ -1538,11 +1624,142 @@ export class FileDocs {
     blobs: Map<string, string>;
   } {
     if (!doc) return { ids: new Map(), blobs: new Map() };
-    this.#urls.update(doc as A.Doc<IndexDoc>);
+    this.#readHistory(doc);
     return {
       ids: this.#urls.removed(documentIdsOf(doc)),
       blobs: this.#urls.removedBlobs(new Set(Object.keys(doc.nodes ?? {}))),
     };
+  }
+
+  /**
+   * Reads what G's history gained ({@link UrlHistory}): the documents and blob nodes it named, and the versions of each
+   * blob node (BN-12). A G read whole (the first read, or a replaced G) is BN-14's new reference: nothing it holds is
+   * told ({@link #noticeReplaced}).
+   */
+  #readHistory(doc: IndexDoc): void {
+    const read = this.#urls.update(doc as A.Doc<IndexDoc>);
+    if (read === "unchanged") return;
+    if (read === "whole") this.#winners.clear();
+    this.#o.onChange?.();
+  }
+
+  /**
+   * Who wrote under `actor` in G: the shared resolver of the history ({@link authorBook}) over G's claims, the actor
+   * mapped back to its author ({@link authorActor}), mine by this device's actors only.
+   */
+  #authors(doc: IndexDoc): (actor: string) => Author {
+    const book = authorBook(this.#claimsOf(doc), { ...this.#o.people?.(), mine: this.#actors });
+    return (actor) => book(authorActor(actor));
+  }
+
+  /**
+   * BN-14, once the tree is placed: each placed blob node whose winning version is not the one last seen moved. When
+   * another device wrote the new winner, a line of « Activité »; and, when the winner it replaced was this device's
+   * and the path is not held (its banner tells her), a toast: one per update at most, naming the file, or counting
+   * them. A node seen for the first time (the first read, a G read whole, a node new here) is only noted.
+   */
+  #noticeReplaced(doc: IndexDoc): void {
+    const author = this.#authors(doc);
+    const hers: { path: string; name: string }[] = [];
+    for (const { path, node } of this.#blobs) {
+      const winner = this.#urls.versions(node.id)[0];
+      const last = this.#winners.get(node.id);
+      if (!winner || winner === last) continue;
+      this.#winners.set(node.id, winner);
+      if (last === undefined) continue;
+      const by = author(winner.actor);
+      if (by.mine) continue;
+      const mine = author(last.actor).mine;
+      // « Activité » always, hers or not, held or not.
+      this.#activity.unshift({
+        key: `${winner.counter}@${winner.actor}`,
+        name: by.name,
+        path,
+        when: winner.time,
+      });
+      if (mine && !this.#held.has(path)) hers.push({ path, name: by.name });
+    }
+    this.#activity.length = Math.min(this.#activity.length, MAX_ACTIVITY);
+    const [one] = hers;
+    if (one && hers.length > 1) this.#showToast({ kind: "replacedMany", count: hers.length });
+    else if (one) this.#showToast({ kind: "replacedBy", name: one.name, path: one.path });
+  }
+
+  /** Runs `onExpire` after `ms` on FileDocs' clock, then tells the page; returns the cancel. */
+  #timed(ms: number, onExpire: () => void): () => void {
+    return (this.#o.later ?? later)(() => {
+      onExpire();
+      this.#o.onChange?.();
+    }, ms);
+  }
+
+  /** BN-13, BN-14: shows `toast` for {@link TOAST_MS}, in place of the one shown. */
+  #showToast(toast: BlobToast): void {
+    this.#toast?.off();
+    const off = this.#timed(TOAST_MS, () => {
+      if (this.#toast?.toast === toast) this.#toast = undefined;
+    });
+    this.#toast = { toast, off };
+    this.#o.onChange?.();
+  }
+
+  /** BN-13, BN-14: the toast of a blob file to show, if any. */
+  get toast(): BlobToast | undefined {
+    return this.#toast?.toast;
+  }
+
+  /** The toast of a blob file is closed. */
+  closeToast(): void {
+    this.#toast?.off();
+    this.#toast = undefined;
+    this.#o.onChange?.();
+  }
+
+  /** BN-14: the lines of « Activité » for the blob files another device replaced, newest first. */
+  get activity(): readonly BlobActivity[] {
+    return this.#activity;
+  }
+
+  /** The paths of the placed blob files of the project (their versions are BN-12's list). */
+  get blobPaths(): ReadonlySet<string> {
+    return new Set(this.#blobByPath.keys());
+  }
+
+  /** Whether `path` is a blob file of the project (its versions are BN-12's list). */
+  isBlobPath(path: string): boolean {
+    return this.#blobAt(path) !== undefined;
+  }
+
+  /**
+   * BN-12: the versions of the blob file `path`, newest first by op order (counter, then actor), the last 256, each
+   * with the device that wrote it; undefined when `path` is no blob file.
+   */
+  blobVersions(path: string): BlobVersion[] | undefined {
+    const doc = this.#index?.doc();
+    const node = this.#blobAt(path)?.node;
+    if (!doc || !node) return undefined;
+    const author = this.#authors(doc);
+    const records = this.#urls.versions(node.id);
+    const over = records[0]?.content ?? "";
+    return records.map((r, i) => {
+      const by = author(r.actor);
+      return {
+        id: `${r.counter}@${r.actor}`,
+        content: r.content,
+        hash: r.hash,
+        size: r.size,
+        time: r.time,
+        by,
+        current: i === 0,
+        over,
+        gone: this.#gone.has(r.hash),
+      };
+    });
+  }
+
+  /** BN-12: for each hash (hex, at most 256), whether Go's store holds the blob: one BlobsHeld. */
+  blobsHeld(hashes: readonly string[]): Promise<boolean[]> {
+    return hashes.length === 0 ? Promise.resolve([]) : this.#o.disk.blobsHeld(hashes);
   }
 
   /** Whether this device stored a document under `id` that the repo does not hold yet (a crash left it, FD-4). */
@@ -2015,6 +2232,9 @@ export class FileDocs {
     const { want, unnamed, blobs } = await this.#place(placed, disk, all);
     this.#unnamed = unnamed;
     this.#blobs = blobs;
+    this.#blobByPath = new Map(blobs.map((p) => [p.path, p]));
+    this.#readHistory(doc);
+    this.#noticeReplaced(doc);
     // Go's notice of a blob path that came before the tree placed it (a reload: Go sends its pending notices as the
     // stream opens) waited with the followers: the path's state is read now, its banner raised (BN-8, §14.8).
     for (const p of blobs)
@@ -2593,7 +2813,7 @@ export class FileDocs {
     const identity = blobClaimIdentity(node.id, content);
     await this.#o.disk.markNodeWritten(path, identity);
     if (await this.#replaceContent(path, node.id, content, identity, base)) {
-      this.#offerUndo({ path, hash: toHex(r.hash), base: was, sum });
+      this.#offerUndo({ kind: "edited", path, hash: toHex(r.hash), base: was, sum }, UNDO_MS);
     }
     this.#o.onChange?.();
   }
@@ -2606,34 +2826,47 @@ export class FileDocs {
 
   /** The placed blob path `path`, if the tree has one. */
   #blobAt(path: string): Placed | undefined {
-    return this.#blobs.find((p) => p.path === path);
+    return this.#blobByPath.get(path);
   }
 
-  /** BN-11: the replacement of `path` just published is offered back for {@link UNDO_MS}. */
-  #offerUndo(u: Omit<Undo, "off">): void {
+  /**
+   * BN-11, BN-13: what was just written at `u.path` is offered back for `ms`; any « Annuler » offered before ends (a
+   * single toast, `RestoreKeepsUndo`).
+   */
+  #offerUndo(u: UndoOffer, ms: number): void {
     this.#undo?.off();
-    const off = (this.#o.later ?? later)(() => {
+    const off = this.#timed(ms, () => {
       this.#undo = undefined;
-      this.#o.onChange?.();
-    }, UNDO_MS);
+    });
     this.#undo = { ...u, off };
   }
 
   /**
    * The replacement « Annuler » can take back: only while her version is still the node's `content`; another
-   * version, arrived since, withdraws the action (`UndoOverOther`: never overwrite another's version).
+   * version, arrived since, withdraws the action (`UndoOverOther`: never overwrite another's version). For a version
+   * gone back to (BN-13), while it is still the whole winning value.
    */
   get replaced(): Replaced | undefined {
     const u = this.#undo;
     if (!u) return undefined;
+    if (u.kind === "restored")
+      return this.#winnerAt(u.path) === u.content ? { path: u.path, restored: true } : undefined;
     const now = this.#blobAt(u.path)?.node.blob?.hash;
     return now === u.hash ? { path: u.path } : undefined;
   }
 
+  /** The whole winning `content` of the blob node at `path`, as G holds it now. */
+  #winnerAt(path: string): string | undefined {
+    const id = this.#blobAt(path)?.node.id;
+    return id === undefined ? undefined : contentOf(this.#index?.doc(), id);
+  }
+
   /**
-   * BN-11 « Annuler »: her edited file moves aside (local, excluded, « … (ma version) »: no byte is lost), then the
-   * base is republished as a new replacement, in one change of G that compares `content` with her version. Go's
-   * refusal (another version, her file changed) writes nothing.
+   * BN-11 « Annuler »: Go revives the base first (its bytes must still be in the store: `UndoUnheld`, nothing is
+   * written otherwise and the toast says so); her edited file moves aside (local, excluded, « … (ma version) »: no
+   * byte is lost), then the base is republished as a new replacement, in one change of G that compares `content` with
+   * her version. Go's refusal (another version, her file changed) writes nothing. BN-13 « Annuler »: going back
+   * again, to the value just replaced, by the same rule and guard ({@link #restoreTo}).
    */
   undoReplace(): Promise<void> {
     return this.#enqueue(async () => {
@@ -2644,12 +2877,62 @@ export class FileDocs {
       u.off();
       this.#undo = undefined;
       this.#o.onChange?.();
+      if (u.kind === "restored") {
+        await this.#restoreTo(u.path, u.back, u.content);
+        return;
+      }
+      const base = tryParseBlobContent(u.base);
+      const size = base && (await this.#o.disk.reviveBlob(base.hash));
+      if (!base || size === undefined) {
+        this.#showToast({ kind: "gone", path: u.path });
+        return;
+      }
       const done = await this.#o.disk.undoAside(u.path, ASIDE_TAG, u.sum).catch(() => undefined);
       if (done?.outcome !== "moved") return;
       this.#markMoved(done.name, u.path);
-      this.#writeContent(index, node.id, u.base, u.hash);
+      this.#writeContent(index, node.id, blobContentString({ hash: base.hash, size }), u.hash);
       await this.#reconcile();
     });
+  }
+
+  /**
+   * BN-13: goes back to `version` of the blob file `path`, for a device that can write (ED-11) and a path not held
+   * under ED-14's question (it comes first). Says whether it wrote; then the toast offers « Annuler » for 10 s.
+   */
+  async restoreVersion(path: string, version: BlobVersion): Promise<boolean> {
+    let done = false;
+    await this.#enqueue(async () => {
+      if (this.#o.locked() || this.#held.has(path)) return;
+      const wrote = await this.#restoreTo(path, version.content, version.over);
+      if (wrote)
+        this.#offerUndo({ kind: "restored", path, content: wrote, back: version.over }, UNDO_MS);
+      done = wrote !== undefined;
+      this.#o.onChange?.();
+    });
+    return done;
+  }
+
+  /**
+   * BN-13 in BN-3's order, bytes first: Go revives the blob of `content` and answers its stored size (a blob it lacks
+   * writes nothing: « Pas sur cet appareil »); then one change of G writes `blake3:<hash>:<stored size>`, the size
+   * always the store's, only while the whole winning value is still `over`; the reconciliation sends Referenced and
+   * BN-10 writes the copy. Nothing else is written: Go is asked for no write. Resolves with the value written.
+   */
+  async #restoreTo(path: string, content: string, over: string): Promise<string | undefined> {
+    const index = this.#index;
+    const node = this.#blobAt(path)?.node;
+    const blob = tryParseBlobContent(content);
+    if (!index || !node || !blob || this.#stopped) return undefined;
+    const size = await this.#o.disk.reviveBlob(blob.hash);
+    if (size === undefined) {
+      this.#gone.add(blob.hash);
+      return undefined;
+    }
+    this.#gone.delete(blob.hash);
+    const value = blobContentString({ hash: blob.hash, size });
+    const wrote = this.#writeContent(index, node.id, value, undefined, over);
+    await this.#reconcile();
+    return wrote ? value : undefined;
   }
 
   /** §14.8: a write the folder could not make safely raises the file's banner; the next write ends it. */
@@ -2778,12 +3061,16 @@ export class FileDocs {
     return wrote;
   }
 
-  /** `content` of node `nodeId` written by this device, under its claim (only while it has `onlyIfHash`, if given). */
+  /**
+   * `content` of node `nodeId` written by this device, under its claim (only while it has `onlyIfHash`, or while its
+   * whole winning value is `onlyIfContent`, if given).
+   */
   #writeContent(
     index: DocHandle<IndexDoc>,
     nodeId: string,
     content: string,
     onlyIfHash?: string,
+    onlyIfContent?: string,
   ): boolean {
     const doc = index.doc();
     if (doc) this.#actors.add(A.getActorId(doc));
@@ -2793,6 +3080,7 @@ export class FileDocs {
       content,
       { peer: this.#o.me, name: this.#o.name?.() ?? "" },
       onlyIfHash,
+      onlyIfContent,
     );
   }
 

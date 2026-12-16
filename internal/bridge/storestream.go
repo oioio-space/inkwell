@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	iblob "github.com/oioio-space/inkwell/internal/blob"
 	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/store"
@@ -167,6 +168,13 @@ const (
 	// and only while they are the version this device published from that file ([project.Project.UndoAside]). Data
 	// and response are OpSetAside's ([DecodeSetAside], [EncodeAside]); anything else is refused ([StatusRefused], [RefusedUndo]).
 	OpUndoAside
+	// OpReviveBlob is the first step of a return to an earlier version of a blob node (BN-13): Go confirms the
+	// store holds the blob, keeps it referenced for an hour and answers its stored size (u64, big-endian), or
+	// [StatusNotFound] when the store lacks it. It takes no key; Data is the 32-byte BLAKE3 hash.
+	OpReviveBlob
+	// OpBlobsHeld asks which of up to [MaxBlobsHeld] blobs the store holds (BN-12), for the list of versions. It
+	// takes no key; Data is `count u16 | count × hash`, built by the webview; the answer is the bitmap [DecodeBlobsHeld] reads.
+	OpBlobsHeld
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
@@ -287,7 +295,7 @@ func (r StoreRequest) validate() error {
 		err = store.ValidKey(r.Key)
 	case OpLoadRange, OpLoadKeys:
 		err = store.ValidPrefix(r.Key)
-	case OpListFiles, OpTree, OpReferenced, OpPendingClaims:
+	case OpListFiles, OpTree, OpReferenced, OpPendingClaims, OpReviveBlob, OpBlobsHeld:
 		if len(r.Key) != 0 {
 			err = fmt.Errorf("%d components, want 0", len(r.Key))
 		}
@@ -314,7 +322,8 @@ func (r StoreRequest) validate() error {
 func (op StoreOp) hasData() bool {
 	switch op {
 	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpPutBlob, OpAckDisplaced, OpUndoAside:
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpPutBlob, OpAckDisplaced, OpUndoAside,
+		OpReviveBlob, OpBlobsHeld:
 		return true
 	}
 	return false
@@ -522,6 +531,11 @@ type Tree interface {
 	// UndoAside is SetAside for « Annuler » after a published replacement (BN-11, see
 	// [project.Project.UndoAside]): refused unless her file is the version this device published.
 	UndoAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error)
+	// ReviveBlob confirms the store holds the blob, keeps it referenced for an hour and returns its stored size
+	// (BN-13); an error wrapping [blob.ErrNotFound] when it does not.
+	ReviveBlob(hash [HashSize]byte) (size int64, err error)
+	// BlobsHeld says, for each hash in order, whether the store holds the blob (BN-12).
+	BlobsHeld(hashes [][HashSize]byte) ([]bool, error)
 }
 
 // StoreServer serves storage requests to the webview over the store stream.
@@ -802,7 +816,7 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange, OpLoadKeys:
 		payload, err = s.handleKV(req)
 	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace,
-		OpBlobState, OpUndoAside:
+		OpBlobState, OpUndoAside, OpReviveBlob, OpBlobsHeld:
 		payload, err = s.handleTree(req)
 	case OpAckDisplaced:
 		err = s.ackDisplaced(strings.Join(req.Key, "/"), req.Data)
@@ -941,6 +955,10 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 		}
 	case OpPutBlob:
 		payload, err = s.putBlob(rel, req.Data)
+	case OpReviveBlob:
+		payload, err = s.reviveBlob(req.Data)
+	case OpBlobsHeld:
+		payload, err = s.blobsHeld(req.Data)
 	case OpBlobState:
 		var (
 			state     project.BlobState
@@ -952,6 +970,34 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 		}
 	}
 	return payload, err
+}
+
+// reviveBlob runs OpReviveBlob: data is the hash; the payload is the stored size, u64 big-endian (BN-13).
+func (s *StoreServer) reviveBlob(data []byte) ([]byte, error) {
+	if len(data) != HashSize {
+		return nil, fmt.Errorf("%w: revive blob of %d bytes", ErrMalformed, len(data))
+	}
+	size, err := s.tree.ReviveBlob([HashSize]byte(data))
+	if err != nil {
+		return nil, err
+	}
+	return binary.BigEndian.AppendUint64(nil, uint64(max(size, 0))), nil // #nosec G115 -- clamped ≥ 0.
+}
+
+// blobsHeld runs OpBlobsHeld: the payload is the bitmap of the blobs the store holds (BN-12).
+func (s *StoreServer) blobsHeld(data []byte) ([]byte, error) {
+	hashes, err := DecodeBlobsHeld(data)
+	if err != nil {
+		return nil, err
+	}
+	held, err := s.tree.BlobsHeld(hashes)
+	switch {
+	case err != nil:
+		return nil, err
+	case len(held) != len(hashes):
+		return nil, fmt.Errorf("blobs held: %d answers for %d hashes", len(held), len(hashes))
+	}
+	return blobsHeldBitmap(held), nil
 }
 
 // endBlobNotice ends the external notice of the blob path rel once the webview read it in a state that needs no
@@ -1414,7 +1460,7 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 		// Never an outside edit either (OI3 gives it its message).
 		s.log.Error("store stream: the project folder refused a projection write", "op", req.Op, "key", req.Key, "err", err)
 		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeInternal)}
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, fs.ErrNotExist), errors.Is(err, iblob.ErrNotFound):
 		return StoreResponse{ID: req.ID, Status: StatusNotFound}
 	case errors.Is(err, store.ErrCorrupt):
 		s.log.Warn("store stream: corrupt value", "op", req.Op, "key", req.Key)

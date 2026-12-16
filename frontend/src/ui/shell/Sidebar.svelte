@@ -18,6 +18,8 @@ let {
   onOpen,
   onOptOut,
   onResync,
+  onVersions,
+  isBinary,
 }: {
   files: readonly ProjectFile[];
   current: string;
@@ -27,6 +29,10 @@ let {
   onOptOut?: (path: string, folder: boolean) => void;
   /** FD-6 « Resynchroniser »: lifts the rule of a file or a folder. */
   onResync?: (path: string, folder: boolean) => void;
+  /** BN-12 « Versions précédentes » of a binary file: it opens, with « Relire › Historique » on its versions. */
+  onVersions?: (path: string) => void;
+  /** Whether a file is a binary one of the project (the rows offer its versions). */
+  isBinary?: (path: string) => boolean;
 } = $props();
 
 /** FD-6: the rows offer « Ne pas synchroniser » and « Resynchroniser » when the workspace handles both. */
@@ -70,6 +76,11 @@ function toggle(path: string) {
       {#if !off || folder}
         <button data-el="files.optout" type="button" class="mi" role="menuitem" onclick={() => { close(); onOptOut?.(path, folder); }}>
           <span>{t("files.optOut")}</span>
+        </button>
+      {/if}
+      {#if !folder && onVersions && isBinary?.(path)}
+        <button data-el="files.versions" type="button" class="mi" role="menuitem" onclick={() => { close(); onVersions?.(path); }}>
+          <span>{t("files.versions")}</span>
         </button>
       {/if}
       {#if off}

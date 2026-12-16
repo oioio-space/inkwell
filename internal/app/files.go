@@ -435,10 +435,40 @@ func (f *Files) put(rel, node string, base *[bridge.HashSize]byte) ([bridge.Hash
 	if err != nil {
 		return [bridge.HashSize]byte{}, 0, err
 	}
+	f.markRecent(h)
+	return h, info.Size(), nil
+}
+
+// markRecent keeps the blob h referenced for [recentFor] from now, whatever SetReferenced says meanwhile: a blob just
+// put (BN-3) or revived (BN-13) whose node the webview has yet to write.
+func (f *Files) markRecent(h blob.Hash) {
 	f.mu.Lock()
 	f.recent[h] = f.now().Add(recentFor)
 	f.mu.Unlock()
-	return h, info.Size(), nil
+}
+
+// ReviveBlob is the first step of a return to an earlier version of a blob node (BN-13): the store must hold the
+// blob h, which is then referenced for an hour as after [Files.PutBlob], so that a collection pass cannot take it
+// before the webview writes the node. It returns the size the store holds, which the `content` the webview writes
+// states, never a size given by the caller or read from the history (BN-9). A blob the store lacks returns an error
+// wrapping [blob.ErrNotFound], and nothing is marked.
+func (f *Files) ReviveBlob(h [bridge.HashSize]byte) (int64, error) {
+	size, err := f.blobs.Size(blob.Hash(h))
+	if err != nil {
+		return 0, fmt.Errorf("revive blob %x: %w", h[:4], err)
+	}
+	f.markRecent(blob.Hash(h))
+	return size, nil
+}
+
+// BlobsHeld says, for each hash, in order, whether the store holds the blob (BN-12: the list of versions shows the
+// ones this device can return to). It reads no blob.
+func (f *Files) BlobsHeld(hashes [][bridge.HashSize]byte) ([]bool, error) {
+	held := make([]bool, len(hashes))
+	for i, h := range hashes {
+		held[i] = f.blobs.Has(blob.Hash(h))
+	}
+	return held, nil
 }
 
 // resumes reports whether a claim of rel is pending for a file of size bytes: the interrupted publication of

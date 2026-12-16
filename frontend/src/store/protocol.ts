@@ -79,6 +79,17 @@ export const Op = {
    * bytes that are by now the node's own and only while they are the version this device published from that file.
    */
   UndoAside: 28,
+  /**
+   * The first step of going back to an earlier version of a blob node (BN-13): no key, the data is the 32-byte hash
+   * ({@link encodeReviveBlob}); Go confirms its store holds the blob, keeps it referenced for an hour and answers its
+   * stored size ({@link decodeStoredSize}), or NotFound.
+   */
+  ReviveBlob: 29,
+  /**
+   * Which of up to {@link MAX_BLOBS_HELD} blobs the store holds (BN-12, the list of versions): no key, the data is
+   * {@link encodeBlobsHeld}'s, the answer the bitmap {@link decodeBlobsHeld} reads.
+   */
+  BlobsHeld: 30,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -163,6 +174,15 @@ const PATH_OPS: ReadonlySet<number> = new Set([
   Op.AdoptInPlace,
   Op.AckDisplaced,
   Op.BlobState,
+]);
+
+/** The operations that take no key: their key is the empty list, framed as such. */
+const KEYLESS_OPS: ReadonlySet<number> = new Set([
+  Op.Tree,
+  Op.Referenced,
+  Op.PendingClaims,
+  Op.ReviveBlob,
+  Op.BlobsHeld,
 ]);
 const MAX_PATH_DEPTH = 32;
 const MAX_PATH_COMPONENT = 255;
@@ -389,6 +409,12 @@ const PUT_BLOB_REPLACE = 1;
 const PUT_BLOB_IF_BASE = 1 << 1;
 /** A BLAKE3 hash in lower-case hex. */
 const HASH_HEX = /^[0-9a-f]{64}$/;
+
+/** The 32 bytes of a BLAKE3 hash from its lower-case hex; anything else is a {@link ProtocolError} naming `what`. */
+function hashBytes(hex: string, what: string): Uint8Array {
+  if (!HASH_HEX.test(hex)) throw new ProtocolError(`bad ${what}`);
+  return fromHex(hex);
+}
 /** A node id of G (BN-2, ADR 0023): 32 lower-case hex digits. */
 export const NODE_ID = /^[0-9a-f]{32}$/;
 
@@ -403,11 +429,10 @@ export function encodePutBlob(replace?: string, ifBase?: string): Uint8Array {
   if (!NODE_ID.test(replace)) throw new ProtocolError("bad node id");
   if (ifBase === undefined)
     return Uint8Array.from([PUT_BLOB_REPLACE, ...textEncoder.encode(replace)]);
-  if (!HASH_HEX.test(ifBase)) throw new ProtocolError("bad base");
   return Uint8Array.from([
     PUT_BLOB_REPLACE | PUT_BLOB_IF_BASE,
     ...textEncoder.encode(replace),
-    ...fromHex(ifBase),
+    ...hashBytes(ifBase, "base"),
   ]);
 }
 
@@ -544,9 +569,11 @@ export function encodeRequest(r: Request): Uint8Array {
   }
   const head: number[] = [...u32(r.id), r.op];
   if (PATH_OPS.has(r.op)) appendPathKey(head, r.key);
-  else if (r.op === Op.Tree || r.op === Op.Referenced || r.op === Op.PendingClaims) {
-    if (r.key.length !== 0)
-      throw new ProtocolError("Tree, Referenced and PendingClaims take no key");
+  else if (KEYLESS_OPS.has(r.op)) {
+    if (r.key.length !== 0) {
+      const name = Object.entries(Op).find(([, op]) => op === r.op)?.[0];
+      throw new ProtocolError(`${name} takes no key`);
+    }
     head.push(0);
   } else appendKey(head, r.key);
   const out = new Uint8Array(head.length + r.data.length);
@@ -583,6 +610,50 @@ export function decodeResponse(b: Uint8Array): Response {
   const status = b[4] as number;
   if (status > Status.Displaced) throw new ProtocolError(`unknown status ${status}`);
   return { id: readU32(b, 0), status: status as Status, payload: b.subarray(5) };
+}
+
+/** The data of a ReviveBlob request (BN-13): the blob's BLAKE3 hash, 32 bytes, from its lower-case hex. */
+export function encodeReviveBlob(hash: string): Uint8Array {
+  return hashBytes(hash, "hash");
+}
+
+/** The payload of a ReviveBlob answer (BN-13): the blob's stored size, a u64, big-endian. */
+export function decodeStoredSize(payload: Uint8Array): number {
+  return decodeU64(payload, "stored size");
+}
+
+/**
+ * A payload that is one u64, big-endian (a stored size, a limit), as a safe integer; anything else is a
+ * {@link ProtocolError} naming `what`.
+ */
+export function decodeU64(payload: Uint8Array, what: string): number {
+  if (payload.length !== 8) throw new ProtocolError(`bad ${what} payload`);
+  const n = new DataView(payload.buffer, payload.byteOffset, 8).getBigUint64(0);
+  if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw new ProtocolError(`bad ${what}`);
+  return Number(n);
+}
+
+/** The most hashes one BlobsHeld request asks for (BN-12: a node keeps 256 versions). */
+export const MAX_BLOBS_HELD = 256;
+
+/** The data of a BlobsHeld request (BN-12): the count (u16, big-endian, 1 to 256), then each 32-byte hash. */
+export function encodeBlobsHeld(hashes: readonly string[]): Uint8Array {
+  if (hashes.length === 0 || hashes.length > MAX_BLOBS_HELD)
+    throw new ProtocolError(`blobs held of ${hashes.length} hashes`);
+  const out = new Uint8Array(2 + 32 * hashes.length);
+  new DataView(out.buffer).setUint16(0, hashes.length);
+  for (const [i, h] of hashes.entries()) out.set(hashBytes(h, "hash"), 2 + 32 * i);
+  return out;
+}
+
+/**
+ * The payload of a BlobsHeld answer for `count` hashes (BN-12): a bitmap of ceil(count / 8) bytes, least significant
+ * bit first, whose bit i says whether the store holds the i-th hash.
+ */
+export function decodeBlobsHeld(payload: Uint8Array, count: number): boolean[] {
+  if (payload.length !== Math.ceil(count / 8))
+    throw new ProtocolError(`blobs held bitmap of ${payload.length} bytes for ${count}`);
+  return Array.from({ length: count }, (_, i) => ((payload[i >> 3] ?? 0) & (1 << (i & 7))) !== 0);
 }
 
 /** Encodes the payload of a LoadRange response. */

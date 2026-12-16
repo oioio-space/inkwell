@@ -1,0 +1,194 @@
+# FM1b-5 code mutants (gates/FM1b-5a2.toml, criterion code-mutants): one per rule line of BN-12, BN-13, BN-14 and BN-11's
+# « Annuler » on the webview side. Each replaces `anchor` (found once in `file`) with `replacement`; the tests the gate
+# names must then fail. restoreguard, restoreunrevived, restorereader, restoresize, restoredisk, undounheld and
+# restorekeepsundo are the webview twins of the model mutants RestoreOverOther, RestoreUnrevived, RestoreByReader,
+# RestoreHistoricSize, RestoreWritesDisk, UndoUnheld and RestoreKeepsUndo (docs/protocol/tla/BlobArrival.tla).
+
+# BN-12: versions ordered by the change's time, not by op order
+[[mutant]]
+id = "versionorder"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "y.counter - x.counter || (y.actor > x.actor ? 1 : y.actor < x.actor ? -1 : 0));"
+replacement = "y.time - x.time);"
+
+# BN-12: equal counters not ordered by actor
+[[mutant]]
+id = "versionactor"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "y.counter - x.counter || (y.actor > x.actor ? 1 : y.actor < x.actor ? -1 : 0));"
+replacement = "y.counter - x.counter);"
+
+# BN-12: no bound of 256 per node
+[[mutant]]
+id = "versionbound"
+file = "frontend/src/workspace/urlHistory.ts"
+anchor = "if (list.length > MAX_VERSIONS) list.length = MAX_VERSIONS;"
+replacement = "void MAX_VERSIONS;"
+
+# BN-12: a malformed `content` kept as a version (it takes a place in the bound)
+[[mutant]]
+id = "versionmalformed"
+file = "frontend/src/workspace/urlHistory.ts"
+anchor = "if (at === undefined || !content) return;"
+replacement = "if (at === undefined) return;"
+
+# BN-12: only winners listed: a value that lost a concurrent write (same pred as a newer one) dropped
+[[mutant]]
+id = "versionloser"
+file = "frontend/src/workspace/urlHistory.ts"
+anchor = "return this.#versions.get(node) ?? [];"
+replacement = "return (this.#versions.get(node) ?? []).filter((r, i, all) => !all.slice(0, i).some((w) => w.pred.join() === r.pred.join()));"
+
+# BN-12: the author read from the node's creator, not the op's actor
+[[mutant]]
+id = "versionauthor"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const by = author(r.actor);"
+replacement = "const by = author(creatorOf(doc, node.id) ?? \"\");"
+
+# BN-13 (RestoreOverOther): the write is guarded by the winner now, not by the one the list showed
+[[mutant]]
+id = "restoreguard"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const wrote = await this.#restoreTo(path, version.content, version.over);"
+replacement = "const wrote = await this.#restoreTo(path, version.content, this.#winnerAt(path) ?? version.over);"
+
+# BN-13: the guard compares the hash only, not the whole `content` value
+[[mutant]]
+id = "restoreguardhash"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "if (onlyIfContent !== undefined && contentOf(d, nodeId) !== onlyIfContent) return;"
+replacement = "if (onlyIfContent !== undefined && blobContentOf(n)?.hash !== tryParseBlobContent(onlyIfContent)?.hash) return;"
+
+# BN-13 (RestoreUnrevived): the change of G written before ReviveBlob answers
+[[mutant]]
+id = "restoreunrevived"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const size = await this.#o.disk.reviveBlob(blob.hash);"
+replacement = "const size = this.#writeContent(index, node.id, content, undefined, over) ? await this.#o.disk.reviveBlob(blob.hash) : undefined;"
+
+# BN-13: a NotFound revive still writes G
+[[mutant]]
+id = "restoremissing"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (size === undefined) {\n      this.#gone.add(blob.hash);"
+replacement = "if (false) {\n      this.#gone.add(blob.hash);"
+
+# BN-13 (RestoreHistoricSize): the size taken from the historical string
+[[mutant]]
+id = "restoresize"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const value = blobContentString({ hash: blob.hash, size });"
+replacement = "const value = blobContentString({ hash: blob.hash, size: blob.size });"
+
+# BN-13, ED-11 (RestoreByReader): a reader's restoreVersion writes
+[[mutant]]
+id = "restorereader"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (this.#o.locked() || this.#held.has(path)) return;"
+replacement = "if (this.#held.has(path)) return;"
+
+# ED-11: the action enabled for a reader
+[[mutant]]
+id = "readeraction"
+file = "frontend/src/ui/history/BlobVersions.svelte"
+anchor = "disabled={history.readOnly}"
+replacement = "disabled={false}"
+
+# BN-13, ED-14: a held path gone back to under its banner
+[[mutant]]
+id = "restoreheld"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (this.#o.locked() || this.#held.has(path)) return;"
+replacement = "if (this.#o.locked()) return;"
+
+# BN-13: « Annuler » writes without the guard (over whatever won since)
+[[mutant]]
+id = "undoguard"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "await this.#restoreTo(u.path, u.back, u.content);"
+replacement = "{ const b = tryParseBlobContent(u.back); const size = b && (await this.#o.disk.reviveBlob(b.hash)); if (b && size !== undefined) this.#writeContent(index, node.id, blobContentString({ hash: b.hash, size })); await this.#reconcile(); }"
+
+# BN-13: « Annuler » offered past 10 s
+[[mutant]]
+id = "undolong"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "back: version.over }, UNDO_MS);"
+replacement = "back: version.over }, 60_000);"
+
+# BN-13 (RestoreWritesDisk): going back asks Go to write
+[[mutant]]
+id = "restoredisk"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "this.#gone.delete(blob.hash);"
+replacement = "this.#gone.delete(blob.hash);\n    await this.#o.disk.putBlob(path, node.id).catch(() => undefined);"
+
+# BN-14: a toast at the first read of G
+[[mutant]]
+id = "noticefirst"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "      if (last === undefined) continue;\n      const by = author(winner.actor);\n      if (by.mine) continue;\n      const mine = author(last.actor).mine;"
+replacement = "      const by = author(winner.actor);\n      if (by.mine || (last === undefined && winner.pred.length === 0)) continue;\n      const mine = last === undefined || author(last.actor).mine;"
+
+# BN-14: a toast for a replaced winner another device wrote
+[[mutant]]
+id = "noticeother"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (mine && !this.#held.has(path)) hers.push({ path, name: by.name });"
+replacement = "if (!this.#held.has(path)) hers.push({ path, name: by.name });"
+
+# BN-14: a toast for a held path
+[[mutant]]
+id = "noticeheld"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (mine && !this.#held.has(path)) hers.push({ path, name: by.name });"
+replacement = "if (mine) hers.push({ path, name: by.name });"
+
+# BN-14: one toast per file, not per update
+[[mutant]]
+id = "noticebatch"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (one && hers.length > 1) this.#showToast({ kind: \"replacedMany\", count: hers.length });"
+replacement = "if (one && hers.length > 1) for (const h of hers) this.#showToast({ kind: \"replacedBy\", name: h.name, path: h.path });"
+
+# BN-14: no activity line unless the replaced winner was hers
+[[mutant]]
+id = "noticeactivity"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "this.#activity.unshift({"
+replacement = "if (mine) this.#activity.unshift({"
+
+# BN-13: the BlobsHeld bitmap decoded most significant bit first
+[[mutant]]
+id = "heldbitmap"
+file = "frontend/src/store/protocol.ts"
+anchor = "(1 << (i & 7))"
+replacement = "(0x80 >> (i & 7))"
+
+# BN-14: ActivityPanel leaves out G's lines
+[[mutant]]
+id = "panelactivity"
+file = "frontend/src/ui/history/ActivityPanel.svelte"
+anchor = "for (const r of workspace.blobActivity)"
+replacement = "for (const r of [] as typeof workspace.blobActivity)"
+
+# BN-11 under BN-13 (UndoUnheld): « Annuler » writes G without reviving the base first
+[[mutant]]
+id = "undounheld"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const size = base && (await this.#o.disk.reviveBlob(base.hash));"
+replacement = "const size = base?.size;"
+
+# BN-13 (RestoreKeepsUndo): going back leaves the pending « Annuler » in place
+[[mutant]]
+id = "restorekeepsundo"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (wrote)\n        this.#offerUndo("
+replacement = "if (wrote && !this.#undo)\n        this.#offerUndo("
+
+# BN-12, BN-13: a version not held offers the action
+[[mutant]]
+id = "versionsnotheld"
+file = "frontend/src/ui/history/BlobVersions.svelte"
+anchor = "{#if sel && !sel.current && here(sel)}"
+replacement = "{#if sel && !sel.current}"

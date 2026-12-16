@@ -97,6 +97,17 @@ export type RowKey = string;
 /** Height of one row of the history list (the list is virtual). */
 export const ROW_HEIGHT = 64;
 
+/**
+ * The listbox keyboard of the history's lists (the text entries, a binary file's versions): ↓ and ↑ give the row after
+ * or before the one at `at` (the first when none is selected, -1), clamped to the list, and take the key; any other
+ * key gives undefined and is left alone.
+ */
+export function arrowStep<T>(e: KeyboardEvent, rows: readonly T[], at: number): T | undefined {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return undefined;
+  e.preventDefault();
+  return rows[Math.min(rows.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))];
+}
+
 /** Past this many characters, a failed worker is not replaced by work on the page. */
 const INLINE_MAX_CHARS = 100_000;
 

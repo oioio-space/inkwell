@@ -313,11 +313,34 @@ export function creatorOf(doc: IndexDoc | undefined, id: string): string | undef
   return objId && at > 0 ? authorActor(objId.slice(at + 1)) : undefined;
 }
 
-/** A value Automerge keeps for the `content` of a blob node, with its op id (`counter@actor`). */
-interface ContentOp {
-  value: unknown;
+/** An op's id (`counter@actor`), split: what Automerge orders values by. */
+export interface OpId {
   counter: number;
   actor: string;
+}
+
+/**
+ * `ops` newest first, a sorted copy, in Automerge's winner order (BN-7, BN-12): the greater counter, then the greater
+ * actor; the first is the value every peer reads.
+ */
+export function newestOpFirst<T extends OpId>(ops: readonly T[]): T[] {
+  return ops
+    .slice()
+    .sort((x, y) => y.counter - x.counter || (y.actor > x.actor ? 1 : y.actor < x.actor ? -1 : 0));
+}
+
+/**
+ * The whole winning `content` of node `id` of G, as written (BN-13 compares it whole, hash and size); undefined when G
+ * does not hold the node or it has none.
+ */
+export function contentOf(doc: IndexDoc | undefined, id: string): string | undefined {
+  const content = doc && Object.hasOwn(doc.nodes ?? {}, id) ? doc.nodes[id]?.content : undefined;
+  return content === undefined ? undefined : String(content);
+}
+
+/** A value Automerge keeps for the `content` of a blob node, with its op id (`counter@actor`). */
+interface ContentOp extends OpId {
+  value: unknown;
 }
 
 /**
@@ -331,12 +354,12 @@ function contentOps(doc: IndexDoc | undefined, id: string): ContentOp[] {
   if (!doc || !objId) return [];
   const backend = A.getBackend(doc as A.Doc<IndexDoc>);
   const values = backend.getAll(objId, "content") as [string, unknown, string][];
-  return values
-    .map(([, value, opId]) => {
+  return newestOpFirst(
+    values.map(([, value, opId]) => {
       const at = opId.indexOf("@");
       return { value, counter: Number(opId.slice(0, at)), actor: opId.slice(at + 1) };
-    })
-    .sort((x, y) => y.counter - x.counter || (y.actor > x.actor ? 1 : y.actor < x.actor ? -1 : 0));
+    }),
+  );
 }
 
 /**
@@ -612,8 +635,9 @@ const claimMessage = (claim: DeviceClaim): string =>
  * alone, an `ImmutableString` scalar; `type`, `name` and `parent` are never written again, and no node is made. The
  * change carries the device's claim, as every change of G that names a writer (X-20): BN-7 reads the writer of
  * `content` from it. A node G no longer holds is left alone. With `onlyIfHash`, the node's `content` is compared with
- * that hash inside the same change (BN-11, `LostRace`): another version, arrived since, is never overwritten. Says
- * whether the change wrote.
+ * that hash inside the same change (BN-11, `LostRace`): another version, arrived since, is never overwritten. With
+ * `onlyIfContent`, the whole winning value is compared, hash and size (BN-13: going back writes only over the version
+ * the list showed; a size rewritten on the same hash is another version). Says whether the change wrote.
  */
 export function writeContent(
   index: DocHandle<IndexDoc>,
@@ -621,12 +645,14 @@ export function writeContent(
   content: string,
   claim: DeviceClaim,
   onlyIfHash?: string,
+  onlyIfContent?: string,
 ): boolean {
   let wrote = false;
   index.change(
     (d) => {
       const n = Object.hasOwn(d.nodes, nodeId) ? d.nodes[nodeId] : undefined;
       if (!n || (onlyIfHash !== undefined && blobContentOf(n)?.hash !== onlyIfHash)) return;
+      if (onlyIfContent !== undefined && contentOf(d, nodeId) !== onlyIfContent) return;
       n.content = new A.ImmutableString(content);
       wrote = true;
     },

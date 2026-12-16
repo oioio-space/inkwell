@@ -213,3 +213,35 @@ func EncodeBlobInfo(hash [hashLen]byte, size int64) []byte {
 	b := append([]byte{treeVersion}, hash[:]...)
 	return binary.BigEndian.AppendUint64(b, uint64(max(size, 0))) // #nosec G115 -- clamped ≥ 0.
 }
+
+// MaxBlobsHeld is the most hashes an OpBlobsHeld asks about: the versions the list of a blob node keeps (BN-12).
+const MaxBlobsHeld = 256
+
+// DecodeBlobsHeld parses the Data of an OpBlobsHeld (`count u16 | count × hash (32 bytes)`, built by the webview): the count must be 1 to [MaxBlobsHeld] and match the
+// bytes that follow.
+func DecodeBlobsHeld(b []byte) ([][hashLen]byte, error) {
+	if len(b) < 2 {
+		return nil, fmt.Errorf("%w: blobs held header", ErrMalformed)
+	}
+	count := int(binary.BigEndian.Uint16(b))
+	if count == 0 || count > MaxBlobsHeld || len(b)-2 != count*hashLen {
+		return nil, fmt.Errorf("%w: %d blobs held in %d bytes", ErrMalformed, count, len(b)-2)
+	}
+	out := make([][hashLen]byte, count)
+	for i := range out {
+		copy(out[i][:], b[2+i*hashLen:])
+	}
+	return out, nil
+}
+
+// blobsHeldBitmap is the payload of an OpBlobsHeld response: ceil(len(held) / 8) bytes, bit i (byte i >> 3, mask
+// 1 << (i & 7)) set when held[i]; the spare bits are zero.
+func blobsHeldBitmap(held []bool) []byte {
+	b := make([]byte, (len(held)+7)/8)
+	for i, h := range held {
+		if h {
+			b[i>>3] |= 1 << (i & 7)
+		}
+	}
+	return b
+}

@@ -65,6 +65,7 @@ var storeOps = map[string]bridge.StoreOp{
 	"SetOptOut": bridge.OpSetOptOut, "MarkNodeWritten": bridge.OpMarkNodeWritten, "SettleClaim": bridge.OpSettleClaim,
 	"WriteBack": bridge.OpWriteBack, "PendingClaims": bridge.OpPendingClaims, "AdoptInPlace": bridge.OpAdoptInPlace,
 	"AckDisplaced": bridge.OpAckDisplaced, "BlobState": bridge.OpBlobState, "UndoAside": bridge.OpUndoAside,
+	"ReviveBlob": bridge.OpReviveBlob, "BlobsHeld": bridge.OpBlobsHeld,
 }
 
 var eols = map[string]project.EOL{"LF": project.LF, "CRLF": project.CRLF, "CR": project.CR}
@@ -181,7 +182,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "short header", wire: []byte{0, 0, 0, 1, 1}},
 		{name: "id zero", wire: []byte{0, 0, 0, 0, 1, 1, 1, 'a'}},
 		{name: "unknown op 0", wire: []byte{0, 0, 0, 5, 0, 1, 1, 'a'}, id: 5},
-		{name: "unknown op 29", wire: []byte{0, 0, 0, 5, 29, 1, 1, 'a'}, id: 5}, // 28 is OpUndoAside since FM1b-2d
+		{name: "unknown op 31", wire: []byte{0, 0, 0, 5, 31, 1, 1, 'a'}, id: 5}, // 30 is OpBlobsHeld since FM1b-5
 		{name: "list files with a key", wire: []byte{0, 0, 0, 5, 9, 1, 1, 'a'}, id: 5},
 		{name: "data on list files", wire: []byte{0, 0, 0, 5, 9, 0, 1}, id: 5},
 		{name: "file info without name", wire: []byte{0, 0, 0, 5, 10, 0}, id: 5},

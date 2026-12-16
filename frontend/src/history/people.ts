@@ -10,7 +10,7 @@ import { actionMessage, type HDoc } from "./types";
 /** What the shell knows about people: the signed member list and who is present now. */
 export interface Directory {
   /** Which actors are mine (store/visit `mineOf`, kept on this device only): no claim makes an edit mine. */
-  mine?: Mine;
+  mine?: Pick<Mine, "has">;
   /** The name the member list gives to the person who owns this device, if it does. */
   nameOfPeer?: (peer: string) => string | undefined;
   /** Names announced by presence, by peer id. */

@@ -54,4 +54,6 @@ async function resync(path: string, folder: boolean) {
   onOpen={open}
   onOptOut={optOut}
   onResync={resync}
+  onVersions={(path) => void workspace.showVersions(path)}
+  isBinary={(path) => workspace.isBlobPath(path)}
 />

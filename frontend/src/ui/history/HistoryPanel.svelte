@@ -2,10 +2,14 @@
 import type { Period } from "../../history/filters";
 import { t } from "../../i18n";
 import { workspace } from "../../workspace/workspace.svelte";
+import BlobVersions from "./BlobVersions.svelte";
 import HistoryRow from "./HistoryRow.svelte";
-import { history, ROW_HEIGHT } from "./history.svelte";
+import { arrowStep, history, ROW_HEIGHT } from "./history.svelte";
 
-/** The drawer's panel `app.history` (EX0c2): the entries, their filters and their actions. */
+/**
+ * The drawer's panel `app.history` (EX0c2): the entries, their filters and their actions; for a binary file, its
+ * versions (BN-12) in the same list.
+ */
 let scroller: HTMLDivElement | undefined = $state();
 let top = $state(0);
 let height = $state(400);
@@ -17,6 +21,8 @@ const end = $derived(Math.min(rows.length, Math.ceil((top + height) / ROW_HEIGHT
 const selected = $derived(history.rowOf(history.selected));
 const why = $derived(history.readOnly ? t("history.readonly") : undefined);
 const periods: Period[] = ["all", "today", "week", "month"];
+/** The current file is a binary one: its versions take the text frise's place (BN-12). */
+const blob = $derived(workspace.isBlobPath(workspace.current) ? workspace.current : undefined);
 
 $effect(() => {
   if (history.naming) nameInput = "";
@@ -27,20 +33,23 @@ function pick(key: string) {
 }
 
 function onListKey(e: KeyboardEvent) {
-  const i = rows.findIndex((r) => r.key === history.selected);
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    const n = rows[Math.min(rows.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
-    if (n) {
-      history.selected = n.key;
-      const y = rows.indexOf(n) * ROW_HEIGHT;
-      if (scroller && (y < scroller.scrollTop || y + ROW_HEIGHT > scroller.scrollTop + height))
-        scroller.scrollTop = y - height / 2;
-    }
+  const n = arrowStep(
+    e,
+    rows,
+    rows.findIndex((r) => r.key === history.selected),
+  );
+  if (n) {
+    history.selected = n.key;
+    const y = rows.indexOf(n) * ROW_HEIGHT;
+    if (scroller && (y < scroller.scrollTop || y + ROW_HEIGHT > scroller.scrollTop + height))
+      scroller.scrollTop = y - height / 2;
   }
 }
 </script>
 
+{#if blob}
+  <BlobVersions path={blob} />
+{:else}
   <div class="filters">
     <label>
       <span class="vh">{t("history.filter.person")}</span>
@@ -156,6 +165,7 @@ function onListKey(e: KeyboardEvent) {
     </section>
   {/if}
   <p class="note">{t("history.note")}</p>
+{/if}
 
 <style>
   .filters {

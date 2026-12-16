@@ -39,7 +39,8 @@ func validBlobIdentity(id string) bool {
 // change time cannot see a restored modification time: both fail closed). Any other stat, or none, hashes the file
 // under the lock.
 //
-// The file is marked hers (claimed): a version a peer announces never replaces it (BN-5).
+// The file is marked hers (claimed): a version a peer announces never replaces it (BN-5). A publication from the path
+// ([Project.ClaimBlobPublish], BN-11) is not: her edit of the copy stays judged against the base (see [Project.claimBlob]).
 //
 // [Project.ClaimBlobReplace] takes the same steps, with [ErrNotHeld] in place of [ErrOwned]: a replacement claims a
 // path Go owns, but only while her file holds it ([BlobHeld]) or replaces its copy ([BlobEdited], BN-11: both are
@@ -103,6 +104,13 @@ func (p *Project) claimBlob(rel, sum, identity string, read fs.FileInfo, replace
 			rec.onlyIfBase, rec.base = true, *base
 		}
 		p.claims[rel] = rec
+	}
+	if c := p.claims[rel]; c.onlyIfBase {
+		// A publication from the path (BN-11) is her edit of the copy of the base, not a file she keeps: no claimed mark
+		// and the record stays the copy's, so her file is judged against the base as any edit is, edited while the node
+		// is at the base, held at another version (KeepUnwrittenAsked), and never overwritten; once the node carries her
+		// version, [Project.WriteBlob] records it.
+		return p.saveOwned(rel)
 	}
 	p.claimed[rel] = true
 	return p.record(rel, current, nil)

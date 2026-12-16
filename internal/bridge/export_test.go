@@ -390,3 +390,19 @@ func EncodeSetOptOut(a OptOutAction) []byte {
 	}
 	return []byte{b}
 }
+
+// EncodeBlobsHeld serializes, for tests (the webview builds this request), the Data of an OpBlobsHeld:
+//
+//	count u16 | count × hash (32 bytes)
+//
+// with 1 <= count <= [MaxBlobsHeld]; anything else is [ErrMalformed].
+func EncodeBlobsHeld(hashes [][hashLen]byte) ([]byte, error) {
+	if len(hashes) == 0 || len(hashes) > MaxBlobsHeld {
+		return nil, fmt.Errorf("%w: %d hashes, want 1 to %d", ErrMalformed, len(hashes), MaxBlobsHeld)
+	}
+	b := binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(hashes)*hashLen), uint16(len(hashes))) // #nosec G115 -- bounded above.
+	for _, h := range hashes {
+		b = append(b, h[:]...)
+	}
+	return b, nil
+}

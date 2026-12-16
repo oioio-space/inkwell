@@ -13,18 +13,22 @@ import {
   type Displaced,
   decodeAside,
   decodeBlobState,
+  decodeBlobsHeld,
   decodeDisplaced,
   decodeKeys,
   decodePendingClaims,
   decodeRange,
   decodeRefused,
   decodeResponse,
+  decodeStoredSize,
   encodeAckDisplaced,
   encodeAdoptInPlace,
+  encodeBlobsHeld,
   encodeClaimedDoc,
   encodeClaimText,
   encodePutBlob,
   encodeRequest,
+  encodeReviveBlob,
   encodeSetAside,
   encodeSetOptOut,
   encodeSettle,
@@ -386,6 +390,24 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     const r = await this.#call(Op.BlobState, pathKey(name));
     expectOk(r);
     return decodeBlobState(r.payload);
+  }
+
+  /**
+   * ReviveBlob (BN-13), the first step of going back to a version: Go confirms its store holds the blob `hash` (lower-
+   * case hex), keeps it referenced for an hour and resolves with its stored size; undefined when the store lacks it.
+   */
+  async reviveBlob(hash: string): Promise<number | undefined> {
+    const r = await this.#call(Op.ReviveBlob, [], encodeReviveBlob(hash));
+    if (r.status === Status.NotFound) return undefined;
+    expectOk(r);
+    return decodeStoredSize(r.payload);
+  }
+
+  /** BlobsHeld (BN-12): for each hash (lower-case hex, 1 to 256), in order, whether Go's store holds the blob. */
+  async blobsHeld(hashes: readonly string[]): Promise<boolean[]> {
+    const r = await this.#call(Op.BlobsHeld, [], encodeBlobsHeld(hashes));
+    expectOk(r);
+    return decodeBlobsHeld(r.payload, hashes.length);
   }
 
   /**

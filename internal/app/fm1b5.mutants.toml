@@ -1,0 +1,83 @@
+# FM1b-5 Go mutants (gates/FM1b-5a.toml, criterion « go-mutants »): each breaks one Go-side rule line of BN-13 or of the
+# two store ops BN-12/BN-13 add, on the line the rule lives in. The gate applies it through `go test -overlay` (anchor
+# found exactly once in its file, replacement different) and requires its named test to fail in its own `go test -json`
+# events. The ids and their killing tests are the gate's; each file is in the package of its killing test. V1 to V3
+# mirror the model mutants RestoreUnrevived and RestoreHistoricSize, J1 KeepUnwrittenAsked; V4 and A1 have no model
+# mutant of their own (the length of the revive mark; BN-10's second write of a version).
+
+[[mutant]]
+id = "V1"
+rule = "BN-13 step 1 (RestoreUnrevived): ReviveBlob does not mark the blob recent"
+file = "internal/app/files.go"
+anchor = "f.markRecent(blob.Hash(h))"
+replacement = "_ = recentFor"
+
+[[mutant]]
+id = "V2"
+rule = "BN-13 step 1 (RestoreUnrevived): a blob the store lacks is answered with a size, not blob.ErrNotFound"
+file = "internal/app/files.go"
+anchor = "if err != nil {\n\t\treturn 0, fmt.Errorf(\"revive blob %x: %w\", h[:4], err)"
+replacement = "if err != nil {\n\t\treturn 1, nil"
+
+[[mutant]]
+id = "V3"
+rule = "BN-13 step 2 (RestoreHistoricSize): the size answered is not the store's"
+file = "internal/app/files.go"
+anchor = "return size, nil"
+replacement = "_ = size\n\treturn int64(len(h)), nil"
+
+[[mutant]]
+id = "V4"
+rule = "BN-13 step 1: the revive mark ends at once (now, not now + one hour)"
+file = "internal/app/files.go"
+anchor = "f.recent[h] = f.now().Add(recentFor)"
+replacement = "f.recent[h] = f.now()"
+
+[[mutant]]
+id = "H1"
+rule = "BN-13: BlobsHeld answers held for a hash the store lacks"
+file = "internal/app/files.go"
+anchor = "held[i] = f.blobs.Has(blob.Hash(h))"
+replacement = "held[i] = blob.Hash(h) == blob.Hash(h)"
+
+[[mutant]]
+id = "J1"
+rule = "BN-11 (KeepUnwrittenAsked): a publication from the path is marked as her kept file, so her file whose node write lost stays held when the node is back at its base"
+file = "internal/project/claimblob.go"
+anchor = "if c := p.claims[rel]; c.onlyIfBase {"
+replacement = "if c := p.claims[rel]; c.onlyIfBase && false {"
+
+[[mutant]]
+id = "A1"
+rule = "BN-10, BN-13: a tree change marks the new version written without writing it (the copy of A not written again after B)"
+file = "internal/app/files.go"
+anchor = "maps.DeleteFunc(f.written, stale)"
+replacement = "for rel, v := range f.written {\n\t\tif stale(rel, v) {\n\t\t\tf.written[rel] = current[rel]\n\t\t}\n\t}"
+
+[[mutant]]
+id = "R1"
+rule = "BN-13 step 2 (RestoreHistoricSize): the size encoded on 4 bytes, not 8"
+file = "internal/bridge/storestream.go"
+anchor = "return binary.BigEndian.AppendUint64(nil, uint64(max(size, 0))), nil"
+replacement = "return binary.BigEndian.AppendUint32(nil, uint32(max(size, 0))), nil"
+
+[[mutant]]
+id = "R2"
+rule = "BN-13 step 1: a missing blob answered StatusOK"
+file = "internal/bridge/storestream.go"
+anchor = "\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn binary.BigEndian.AppendUint64"
+replacement = "\tif false {\n\t\treturn nil, err\n\t}\n\treturn binary.BigEndian.AppendUint64"
+
+[[mutant]]
+id = "R3"
+rule = "BN-12: the decoder takes more than 256 hashes"
+file = "internal/bridge/tree.go"
+anchor = "count == 0 || count > MaxBlobsHeld ||"
+replacement = "count == 0 || count > 4*MaxBlobsHeld ||"
+
+[[mutant]]
+id = "R4"
+rule = "BN-13: the bitmap's bit order reversed"
+file = "internal/bridge/tree.go"
+anchor = "b[i>>3] |= 1 << (i & 7)"
+replacement = "b[i>>3] |= 1 << (7 - i&7)"

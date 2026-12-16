@@ -1,14 +1,24 @@
 <script lang="ts">
 import { stamp } from "../../history/stamp";
 import { t } from "../../i18n";
+import { workspace } from "../../workspace/workspace.svelte";
 import { history } from "./history.svelte";
 
 /** The drawer's panel `app.activity` (EX0c2): what happened besides the text, newest first. */
-/** Events other than text changes, newest first: the feed of the « Activité » tab. */
+/**
+ * Events other than text changes, newest first: the feed of the « Activité » tab. The binary files another person
+ * replaced (BN-14) are the project's, listed whatever the file shown.
+ */
 const activity = $derived.by(() => {
-  const doc = history.doc;
-  if (!doc) return [];
   const out: { key: string; text: string; when: number }[] = [];
+  for (const r of workspace.blobActivity)
+    out.push({
+      key: `r${r.key}`,
+      text: t("files.act.replaced", { name: r.name, file: r.path }),
+      when: r.when,
+    });
+  const doc = history.doc;
+  if (!doc) return out.sort((a, b) => b.when - a.when);
   for (const v of doc.meta?.versions ?? []) {
     if (!v.auto)
       out.push({

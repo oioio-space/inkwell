@@ -57,11 +57,15 @@ import type { Projection } from "../store/projection";
 import { safeGet, safeSet } from "../store/safeStorage";
 import { settings } from "../store/settings.svelte";
 import { mineOf, rememberActor } from "../store/visit";
+import { openPanel, PANEL } from "../ui/command/panelSelection.svelte";
 import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
 import { flushCloseBuffers, pauseClosePresence, resumeClosePresence } from "./closePage";
 import { type CurrentFile, currentFile, type Shown, sameOrNext } from "./current";
 import {
+  type BlobActivity,
+  type BlobToast,
+  type BlobVersion,
   type FileBanner,
   type FileDisk,
   FileDocs,
@@ -541,6 +545,14 @@ class Workspace {
   fileBanners = $state.raw<FileBanner[]>([]);
   /** BN-11: the replacement of a file published from her disk, which « Annuler » takes back (toast). */
   replaced = $state.raw<Replaced | undefined>();
+  /** BN-13, BN-14: what the toast of a blob file tells besides {@link replaced}. */
+  blobToast = $state.raw<BlobToast | undefined>();
+  /** BN-14: the blob files another device replaced, lines of « Activité », newest first. */
+  blobActivity = $state.raw<readonly BlobActivity[]>([]);
+  /** The paths of the project's blob files (BN-12), as FileDocs placed them. */
+  blobPaths = $state.raw<ReadonlySet<string>>(new Set());
+  /** BN-12: the versions of the file shown when it is a blob file, newest first. */
+  #shownVersions = $state.raw<{ path: string; list: BlobVersion[] } | undefined>();
   /** Who added the file shown, for its history (ED1, decision 7); undefined for main.typ. */
   genesisAuthor = $state.raw<{ hash: string; claim: DeviceClaim | undefined } | undefined>();
   #admitted = new AdmittedSet();
@@ -1137,6 +1149,8 @@ class Workspace {
       sendTree: (entries) => storage.sendTree(entries),
       setAside: (name, to, sum) => storage.setAside(name, to, sum),
       undoAside: (name, to, sum) => storage.undoAside(name, to, sum),
+      reviveBlob: (hash) => storage.reviveBlob(hash),
+      blobsHeld: (hashes) => storage.blobsHeld(hashes),
       owned: async (path) => (await storage.fileInfo(path).catch(() => undefined))?.owned === true,
     };
     const docs = new FileDocs({
@@ -1148,6 +1162,11 @@ class Workspace {
         has: (actor) => mineOf(index.url).has(actor),
         add: (actor) => rememberActor(index.url, actor),
       },
+      people: () => ({
+        present: this.names,
+        nameOfPeer: (peer) =>
+          this.roster.find((m) => m.devices.some((d) => d.peer === peer))?.name || undefined,
+      }),
       root,
       disk,
       // The files whose type is bytes are published as blob nodes (BN-6).
@@ -1178,12 +1197,43 @@ class Workspace {
     const docs = this.#fileDocs;
     this.fileBanners = docs?.banners ?? [];
     this.replaced = docs?.replaced;
+    this.blobToast = docs?.toast;
+    this.blobActivity = docs?.activity.slice() ?? [];
+    this.blobPaths = docs?.blobPaths ?? new Set();
+    const list = docs?.blobVersions(this.current);
+    this.#shownVersions = list && { path: this.current, list };
     this.genesisAuthor = docs?.genesisAuthor(this.opened?.handle?.url);
   }
 
   /** BN-11 « Annuler » on the toast of a replacement published from her disk. */
   undoReplace(): Promise<void> {
     return this.#fileDocs?.undoReplace() ?? Promise.resolve();
+  }
+  /** Whether `path` is a blob file of the project, whose versions « Historique » lists (BN-12). */
+  isBlobPath(path: string | undefined): boolean {
+    return path !== undefined && this.blobPaths.has(path);
+  }
+  /** BN-12: the versions of the blob file `path` when it is the file shown, newest first; undefined otherwise. */
+  blobVersions(path: string | undefined): BlobVersion[] | undefined {
+    const shown = this.#shownVersions;
+    return shown?.path === path ? shown?.list : undefined;
+  }
+  /** BN-12 « Versions précédentes »: the blob file `path` opens, with « Relire › Historique » on its versions. */
+  async showVersions(path: string): Promise<void> {
+    await this.openFile(path);
+    openPanel(PANEL.history);
+  }
+  /** BN-12: which of these blobs (hex hashes, at most 256) this device's store holds, in one request. */
+  blobsHeld(hashes: readonly string[]): Promise<boolean[]> {
+    return this.#fileDocs?.blobsHeld(hashes) ?? Promise.resolve(hashes.map(() => false));
+  }
+  /** BN-13 « Revenir à cette version ». */
+  restoreVersion(path: string, version: BlobVersion): Promise<boolean> {
+    return this.#fileDocs?.restoreVersion(path, version) ?? Promise.resolve(false);
+  }
+  /** The toast of a blob file is closed (BN-13, BN-14). */
+  closeBlobToast(): void {
+    this.#fileDocs?.closeToast();
   }
   /** ED-14 « Garder le mien ». */
   keepMine(path: string): Promise<void> {

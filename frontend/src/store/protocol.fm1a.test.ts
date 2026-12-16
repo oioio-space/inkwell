@@ -2,16 +2,20 @@ import { describe, expect, it } from "vitest";
 import vectors from "../../../internal/bridge/testdata/storestream_fm1a.json";
 import {
   decodeBlobState,
+  decodeBlobsHeld,
   decodePendingClaims,
   decodeRefused,
   decodeRequest,
   decodeResponse,
+  decodeStoredSize,
   encodeAdoptInPlace,
+  encodeBlobsHeld,
   encodeClaimedDoc,
   encodeClaimText,
   encodePutBlob,
   encodeRequest,
   encodeResponse,
+  encodeReviveBlob,
   encodeSetOptOut,
   encodeSettle,
   encodeWriteBack,
@@ -94,7 +98,14 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
           );
         else if (v.op === "SetOptOut")
           expect(hex(encodeSetOptOut(d.set as boolean, d.folder as boolean))).toBe(v.dataHex);
-        else if (v.op === "WriteBack")
+        else if (v.op === "ReviveBlob")
+          expect(hex(encodeReviveBlob(d.hashHex as string))).toBe(v.dataHex);
+        else if (v.op === "BlobsHeld") {
+          const count = d.count as number;
+          const hashes = (v.dataHex as string).slice(4).match(/.{64}/g) ?? [];
+          expect(hashes).toHaveLength(count);
+          expect(hex(encodeBlobsHeld(hashes))).toBe(v.dataHex);
+        } else if (v.op === "WriteBack")
           expect(
             hex(
               encodeWriteBack(
@@ -116,6 +127,12 @@ describe("FM1a store protocol vectors (shared with Go)", () => {
           expect(decodeRefused(resp.payload)).toBe(reasons[d.reason as number]);
         if (v.decoded && "claims" in v.decoded)
           expect(decodePendingClaims(resp.payload)).toEqual(d.claims);
+        if (v.op === "ReviveBlob" && v.status === "OK")
+          expect(decodeStoredSize(resp.payload)).toBe(d.size);
+        if (v.op === "BlobsHeld" && v.status === "OK") {
+          const held = d.held as boolean[];
+          expect(decodeBlobsHeld(resp.payload, held.length)).toEqual(held);
+        }
         if (v.op === "BlobState" && v.status === "OK")
           expect(decodeBlobState(resp.payload)).toEqual({
             state: (["none", "absent", "visible", "held", "unsafe", "edited"] as const)[

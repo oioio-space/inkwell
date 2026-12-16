@@ -17,6 +17,7 @@ import { admittedUrls, nodesOf as nodesFrom } from "../store/fileIndex";
 import { Followers } from "../store/follow";
 import { fileGenesis, type IndexDoc, indexGenesis, openGenesis } from "../store/genesis";
 import type { Idle } from "../store/pendingText";
+import { type Mine, mineInMemory } from "../store/visit";
 import { FakeDisk } from "./fakeDisk";
 import { FileDocs, type FileView } from "./files.svelte";
 import { BootstrapLoader } from "./loader";
@@ -42,6 +43,11 @@ export interface Device {
   drops: Map<string, number>;
   /** G, imported from its genesis. */
   index: DocHandle<IndexDoc>;
+  /**
+   * The actors this device wrote G under, kept across {@link remake} as the workspace keeps them (store/visit): what
+   * FileDocs judges hers. A test that writes G on the device's handle itself adds its actor ({@link mineInG}).
+   */
+  mine: Mine & { add(actor: string): void };
   /** A new FileDocs over the same repo and disk, not started: a page reload. */
   remake: () => KitDocs;
 }
@@ -144,6 +150,7 @@ export async function devices(
       notices: [],
       drops,
       index,
+      mine: mineInMemory(),
       remake: () => {
         throw new Error("not ready");
       },
@@ -159,6 +166,7 @@ export async function devices(
           projectId: PROJECT,
           me: id,
           name: () => id.toUpperCase(),
+          actors: device.mine,
           root: top,
           disk,
           admitted: set,
@@ -186,6 +194,11 @@ export async function devices(
     all.push(device);
   }
   return { all, root: root as AutomergeUrl };
+}
+
+/** The writes a test makes on `d`'s handle of G are the device's own, as FileDocs' writes are (ED-14, BN-12, BN-14). */
+export function mineInG(d: Device): void {
+  d.mine.add(A.getActorId(d.index.doc()));
 }
 
 /**
