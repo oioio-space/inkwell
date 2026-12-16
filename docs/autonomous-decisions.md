@@ -828,3 +828,12 @@ answered in choice 2 and in the gate.
     group of its status bar.
   - **Alternatives:** every end item reserving its widest state (the word count changes on each keystroke, items come
     and go with their `when`); a fixed pixel width (breaks with the language).
+
+## 2026-12-16 — E2E4e
+
+- **Choice:** the e2e claims observer (`observeClaims`) records, when it starts, the claims of other people the document
+  already holds, and not the person's own claims of an earlier session. **Why:** PRV-108 waited for a claim Bob's
+  replica held but the observer had never seen arrive (plan `docs/plans/2026-12-16-e2e4e-claims-seen-at-attach.md` §1);
+  the readers wait for this session's own claim, which recording earlier own claims would fake (review round 1).
+  **Alternatives:** record all with a flag and narrow four specs (no gain); wait on equal heads alone in PRV-108 (drops
+  the claim check the export date depends on).

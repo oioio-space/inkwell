@@ -1,0 +1,230 @@
+# Acceptance for block E2E4e: the e2e claims observer is blind to a claim the document already holds when the page
+# starts following it, so PRV-108 waits 45 s for a claim Bob's replica holds (plan
+# docs/plans/2026-12-16-e2e4e-claims-seen-at-attach.md). Evidence in .task/e2e4e; the /simplify report is
+# gates/E2E4e/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps the defect class (rule 16): the observer's rule in Vitest on a
+# real automerge-repo DocHandle (no network), with six mutants; the observed failure itself, PRV-108 alone on three
+# fresh server pairs (the state that showed it), and the other specs that read the claims, in Chromium.
+#
+# Code surface (grounded in main 0942885):
+#   observer   frontend/src/workspace/observe.ts observeClaims: records the claim changes of other people the document
+#              holds when the watch starts (at once if the handle is ready, else when it is), then those its change
+#              events bring, each change once (by hash); ClaimSeen gains `hash` and `atAttach`; own claims held at
+#              attach (an earlier session's) are not recorded, so `mine` keeps meaning this session's (plan §2).
+#   tests      frontend/src/workspace/observe.claims.test.ts (E2E4e-1 to 5), frontend/src/workspace/e2e4e.mutants.toml.
+#   e2e        frontend/e2e/netsim.spec.ts: its claims report carries `atAttach` (its only change under frontend/e2e;
+#              the other specs are right, the observer they read was blind).
+#
+# Red for the right reasons (expected on the freeze candidate, each criterion's own command):
+#   vitest  no E2E4e- test;  code-mutants  the catalogue absent;  simplify-report  absent;
+#   e2e     the static check: netsim.spec.ts's report lacks atAttach. Measured before the freeze: PRV-108 failed on a
+#           fresh pair 3 times in 3 on main a865f17 (2026-12-16, Chromium, retries 0, its own 45 s wait), and in the
+#           whole preview spec run once (1 failed, 8 passed, 50 s).
+# Already green (guards): build, types.
+#
+# Caps (rule G-1), measured on main a865f17 in this worktree, the machine otherwise idle: the observe and claim test
+# files under 10 s; build 7 s (cached; 240 s cold in FM1b-5b); PRV-108 alone about 60 s red (its 45 s wait), about 15 s
+# green; the preview spec 50 s; E2E3j-E1, X04b-E1 and UX-X04b-1/2 together 48 s.
+#   Not measurable before the code: code-mutants (E2E4d's runner, a control and six mutants of one test file: about
+#   7 × 20 s; each run capped at 45 s inside the 330 s of the criterion).
+#   --exclusive waits for an idle machine are not counted (heavy.sh starts its --timeout after the wait).
+#   vitest (120 + 20) + code-mutants 330 + build 300 + e2e (20 + 3 × 120 + 300 + 20) + types 90 + simplify-report 20
+#   = 1580 s <= 1800 s (max_minutes 30). A time above half its cap re-splits; a cap is never raised.
+raw_results = ["gates/E2E4e/*", "docs/plans/2026-12-16-e2e4e-claims-seen-at-attach.md"]
+max_minutes = 30
+
+[[criteria]]
+# Vitest on observe.claims.test.ts, observe.test.ts and the history's claim tests (src/ui/history/claim.test.ts: the
+# history attaches the observer), every test, then the named ones (titles start with their id):
+#   E2E4e-1 another person's claim change the document holds when observeClaims starts is reported by
+#           __inkwellClaims: its actor, atAttach true, mine false (1);
+#   E2E4e-2 observeClaims called again on the same document (the history follows it several times) reports each claim
+#           change once: the hashes are unique and each is the change's (1);
+#   E2E4e-3 a claim change written after observeClaims starts is reported, atAttach false (the event path kept) (1);
+#   E2E4e-4 an own claim change of an earlier session (an actor mineOf counts as mine) held at attach is not
+#           reported (1);
+#   E2E4e-5 a handle not ready when observeClaims starts: once ready, the claim it holds is reported; a watch
+#           stopped before the handle is ready records nothing when it becomes ready (1).
+# Nothing skipped; no file holding an E2E4e- test uses .fails, .only, .skip, .todo or .skipIf.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e4e
+rm -f .task/e2e4e/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace/observe.claims.test.ts src/workspace/observe.test.ts src/ui/history/claim.test.ts --reporter=json --outputFile=../.task/e2e4e/vitest.json) > .task/e2e4e/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/e2e4e/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t}: {s}" for t, s in res if s != "passed"]
+for k in ("E2E4e-1", "E2E4e-2", "E2E4e-3", "E2E4e-4", "E2E4e-5"):
+    if not any(re.match(rf"{k} ", t) and s == "passed" for t, s in res):
+        bad.append(f"{k}: not passed")
+for f in pathlib.Path("frontend/src").rglob("*.test.ts"):
+    text = f.read_text()
+    if "E2E4e-" in text and re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an E2E4e test file")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"E2E4e vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"E2E4e vitest: {len(res)} tests, E2E4e-1 to 5 passed")
+PY'''
+
+[[criteria]]
+# Mutants of the observer's rule (frontend/src/workspace/e2e4e.mutants.toml), each applied to a copy of frontend/ and
+# run against observe.claims.test.ts (-t E2E4e-): the control passes; each mutant fails at least one of the tests named:
+#   noseed    the claims held at attach are not read                 → E2E4e-1;
+#   nodedupe  a change already recorded is recorded again             → E2E4e-2;
+#   noevent   the change event's claims are not read                  → E2E4e-3;
+#   seedmine  own claims held at attach are recorded too              → E2E4e-4;
+#   noready   a handle not ready at attach is never seeded            → E2E4e-5;
+#   afterstop a watch stopped before ready is seeded all the same     → E2E4e-5.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/e2e4e
+timeout -k 10 330 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"noseed": ["E2E4e-1"], "nodedupe": ["E2E4e-2"], "noevent": ["E2E4e-3"], "seedmine": ["E2E4e-4"],
+             "noready": ["E2E4e-5"], "afterstop": ["E2E4e-5"]}
+TEST = "src/workspace/observe.claims.test.ts"
+SRC = pathlib.Path("frontend/src/workspace/observe.ts")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def run(change):
+    with tempfile.TemporaryDirectory(dir=".task/e2e4e") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "45", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", TEST, "-t", "E2E4e-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/workspace/e2e4e.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+if not pathlib.Path("frontend", TEST).is_file():
+    bad.append(f"frontend/{TEST} absent")
+if bad:
+    sys.exit(f"E2E4e code-mutants: {bad}")
+rc, status = run(None)
+names = sorted({k for v in need_kill.values() for k in v})
+missing = [k for k in names if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"E2E4e code-mutants: the control run is not green (exit {rc}, not passed {missing})")
+print("control: exit 0, E2E4e-1 to 5 passed", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if f != SRC or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {SRC}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"E2E4e code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build'''
+
+[[criteria]]
+# Chromium, retries 0, one worker. A static check first: under frontend/e2e nothing is untracked, and no file differs
+# from main's merge base but netsim.spec.ts, whose difference is its claims report's `atAttach` alone (equal to the
+# base once `atAttach: boolean`, `atAttach: c.atAttach`, separators and whitespace are removed, and holding both). Then PRV-108
+# alone, three separate Playwright runs (each starts its own fresh server pair, the state that showed the failure),
+# each passed; then the whole preview spec and E2E3j-E1, X04b-E1 and UX-X04b-1/2 (the other specs that read
+# __inkwellClaims) in one run on shared servers, every test passed or skipped and the four named ones passed, read from
+# the JSON reports (absent = fail).
+id = "e2e"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/e2e4e
+timeout -k 5 20 python3 -I - <<'PY'
+import re, subprocess, sys
+def git(*a):
+    return subprocess.run(["git", *a], capture_output=True, text=True).stdout
+base = git("merge-base", "main", "HEAD").strip()
+if not base:
+    sys.exit("E2E4e e2e: no merge base with main")
+bad = [f"untracked {f}" for f in git("ls-files", "--others", "--exclude-standard", "frontend/e2e").split()]
+NET = "frontend/e2e/netsim.spec.ts"
+bad += [f"changed {f}" for f in git("diff", "--name-only", base, "--", "frontend/e2e").split() if f != NET]
+new = open(NET).read()
+strip = lambda t: re.sub(r"[\s,;]+", "", re.sub(r"atAttach:\s*(?:boolean|c\.atAttach)", "", t))
+if strip(new) != strip(git("show", f"{base}:{NET}")):
+    bad.append("netsim.spec.ts changes more than its report's atAttach")
+if not re.search(r"atAttach:\s*boolean", new) or not re.search(r"atAttach:\s*c\.atAttach", new):
+    bad.append("netsim.spec.ts's claims report lacks atAttach")
+sys.exit(f"E2E4e e2e: {bad}") if bad else print("E2E4e e2e: specs unchanged but netsim's report field")
+PY
+for i in 1 2 3; do
+  rm -f .task/e2e4e/prv108-$i.json
+  rc=0
+  (cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/e2e4e/prv108-$i.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 120 ./node_modules/.bin/playwright test e2e/preview.spec.ts -g 'PRV-108' --retries=0 --workers=1 --reporter=json) > .task/e2e4e/prv108-$i.log 2>&1 || rc=$?
+  echo "$rc" > .task/e2e4e/prv108-$i.rc
+done
+rm -f .task/e2e4e/claims.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/e2e4e/claims.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 300 ./node_modules/.bin/playwright test e2e/preview.spec.ts e2e/history.spec.ts e2e/offline.spec.ts e2e/ux/UX-X04b.spec.ts -g 'PRV-|E2E3j-E1|X04b-E1|UX-X04b-1/2' --retries=0 --workers=1 --reporter=json) > .task/e2e4e/claims.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+def results(name):
+    p = pathlib.Path(f".task/e2e4e/{name}.json")
+    d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+    out = []
+    def walk(s):
+        for sp in s.get("specs", []):
+            out.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+        for c in s.get("suites", []):
+            walk(c)
+    for s in d["suites"]:
+        walk(s)
+    return out
+bad = []
+for i in (1, 2, 3):
+    rc = pathlib.Path(f".task/e2e4e/prv108-{i}.rc").read_text().strip()
+    got = [st for t, st in results(f"prv108-{i}") if t.startswith("PRV-108 ")]
+    if rc != "0" or got != [["passed"]]:
+        bad.append(f"PRV-108 run {i}: exit {rc}, {got or 'absent'}")
+res = results("claims")
+bad += [f"{t[:50]}: {st}" for t, st in res if any(s not in ("passed", "skipped") for s in st)]
+for k in ("PRV-108", "E2E3j-E1", "X04b-E1", "UX-X04b-1/2"):
+    if not any(t.startswith(k + " ") and st == ["passed"] for t, st in res):
+        bad.append(f"{k}: not passed in the shared-server run")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"E2E4e e2e (exit {sys.argv[1]}): {bad[:6]}")
+print(f"E2E4e e2e: PRV-108 passed alone on three fresh pairs; {len(res)} tests of the preview spec and the claim readers passed")
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/E2E4e/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"E2E4e simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("E2E4e simplify-report: present")
+PY'''
