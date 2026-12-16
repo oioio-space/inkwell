@@ -85,3 +85,7 @@ agent; the integrating session re-read the diff and replayed the gate's criteria
 - FM1b6a-5's « at least N `--accent-fg` text rules » floor moved from 3 to 2. The scan must still find rules; SearchPanel
   no longer writes its own `--accent-fg` rule (it uses `sug`), so two remain: `adwaita.css .sug` and
   `BannerHost .suggested`.
+- [done] Fix after the push of main failed in `fe:check` (H-2, element inventory): the two `sug` buttons of SearchPanel
+  changed markup without a `data-el`. They now carry `search.findall` and `search.confirm`, and
+  `docs/ux/elements/{static,pending}.json` were regenerated (`--write`, `--pending`, `--check`: 346 sites, ok).
+  Attributes only, nothing to simplify. Full `mise run fe:check` exit 0 (234 test files passed).

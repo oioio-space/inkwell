@@ -277,7 +277,7 @@
     ]
   },
   "frontend/src/ui/search/SearchPanel.svelte": {
-    "count": 22,
+    "count": 20,
     "block": "UX1",
     "step": "UX1-2",
     "sites": [
@@ -291,8 +291,6 @@
       "button||class=\"btn flat\" onclick={() => (showReplace = true)} type=\"button\"#1",
       "button||class=\"btn flat\" onclick={() => void copyLines(run)} type=\"button\"#1",
       "button||class=\"btn flat\" onclick={() => { clearHistory(projectKey); history = []; }} type=\"button\"#1",
-      "button||class=\"btn suggested\" disabled={cannotSearch} onclick={() => void runSearch()} type=\"button\"#1",
-      "button||class=\"btn suggested\" onclick={() => top && commit(top)} type=\"button\"#1",
       "button||class=\"btn\" disabled={cannotSearch} onclick={() => void replaceEverything()} type=\"button\"#1",
       "button||class=\"btn\" disabled={cannotSearch} onclick={() => void replaceOne()} type=\"button\"#1",
       "button||class=\"btn\" onclick={() => (preview = null)} type=\"button\"#1",

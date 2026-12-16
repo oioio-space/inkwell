@@ -1253,7 +1253,7 @@
     {
       "id": "button||class=\"fb lbl\" onclick={view} type=\"button\"#1",
       "file": "frontend/src/ui/ExternalChangeToast.svelte",
-      "line": 83,
+      "line": 87,
       "tag": "button",
       "role": "",
       "el": "",
@@ -1263,7 +1263,7 @@
     {
       "id": "button||class=\"fb lbl\" onclick={() => workspace.undoExternal()} type=\"button\"#1",
       "file": "frontend/src/ui/ExternalChangeToast.svelte",
-      "line": 86,
+      "line": 90,
       "tag": "button",
       "role": "",
       "el": "external.undo",
@@ -2361,12 +2361,12 @@
       "forwards": false
     },
     {
-      "id": "button||class=\"btn suggested\" disabled={cannotSearch} onclick={() => void runSearch()} type=\"button\"#1",
+      "id": "button||class=\"sug\" disabled={cannotSearch} onclick={() => void runSearch()} type=\"button\"#1",
       "file": "frontend/src/ui/search/SearchPanel.svelte",
       "line": 448,
       "tag": "button",
       "role": "",
-      "el": "",
+      "el": "search.findall",
       "each": false,
       "forwards": false
     },
@@ -2421,12 +2421,12 @@
       "forwards": false
     },
     {
-      "id": "button||class=\"btn suggested\" onclick={() => top && commit(top)} type=\"button\"#1",
+      "id": "button||class=\"sug\" onclick={() => top && commit(top)} type=\"button\"#1",
       "file": "frontend/src/ui/search/SearchPanel.svelte",
       "line": 481,
       "tag": "button",
       "role": "",
-      "el": "",
+      "el": "search.confirm",
       "each": false,
       "forwards": false
     },
@@ -3073,7 +3073,7 @@
     {
       "id": "section||aria-label={t(\"sheet.region\")} bind:this={sheetEl} class=\"sheet\" use:surface={{ kind: \"grid\", handlers, state: gridState, ...(viewer ? { viewer } : {}) }}#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 414,
+      "line": 403,
       "tag": "section",
       "role": "",
       "el": "",
@@ -3083,7 +3083,7 @@
     {
       "id": "div|alert|class=\"banner err\" role=\"alert\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 416,
+      "line": 405,
       "tag": "div",
       "role": "alert",
       "el": "",
@@ -3093,7 +3093,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => onshowtext(0)} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 418,
+      "line": 407,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3103,7 +3103,7 @@
     {
       "id": "button||class=\"fb lbl\" data-fixed=\"show-text\" onclick={() => onshowtext(ctrl?.textOffset ?? 0)} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 436,
+      "line": 425,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3113,7 +3113,7 @@
     {
       "id": "input||aria-label={t(\"sheet.nameBox\")} class=\"namebox\" onblur={() => (nameDraft = undefined)} onfocus={(e) => e.currentTarget.select()} oninput={(e) => (nameDraft = e.currentTarget.value)} onkeydown={nameKey} value={nameDraft ?? ctrl.reference}#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 442,
+      "line": 431,
       "tag": "input",
       "role": "",
       "el": "",
@@ -3123,7 +3123,7 @@
     {
       "id": "input||aria-label={t(\"sheet.contentsBar\")} class=\"contents\" onblur={() => ctrl?.blurEdit(\"bar\")} onfocus={() => {\n          if (ctrl && !ctrl.editing && !ctrl.readOnly) ctrl.startEdit(undefined, \"bar\");\n        }} oninput={(e) => ctrl?.setEditValue(e.currentTarget.value)} onkeydown={barKey} readonly={ctrl.readOnly} value={bar}#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 452,
+      "line": 441,
       "tag": "input",
       "role": "",
       "el": "",
@@ -3133,7 +3133,7 @@
     {
       "id": "div||aria-live=\"polite\" class=\"banner\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 469,
+      "line": 458,
       "tag": "div",
       "role": "",
       "el": "",
@@ -3143,7 +3143,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => ctrl?.applyToFile()} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 476,
+      "line": 465,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3153,7 +3153,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => ctrl?.clearView()} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 478,
+      "line": 467,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3163,7 +3163,7 @@
     {
       "id": "div||aria-live=\"polite\" class=\"banner\" data-testid=\"detected\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 483,
+      "line": 472,
       "tag": "div",
       "role": "",
       "el": "",
@@ -3173,7 +3173,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"use-expected\" onclick={() => chooseDelimiter(c.expected)} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 486,
+      "line": 475,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3183,7 +3183,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"keep-found\" onclick={() => chooseDelimiter(c.found)} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 489,
+      "line": 478,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3193,7 +3193,7 @@
     {
       "id": "div||aria-live=\"polite\" class=\"banner\" data-testid=\"readonly\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 495,
+      "line": 484,
       "tag": "div",
       "role": "",
       "el": "",
@@ -3203,7 +3203,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => { n.action?.run(); if (ctrl) ctrl.notice = undefined; }} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 537,
+      "line": 526,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3453,7 +3453,7 @@
     {
       "id": "button||aria-label={t(\"toast.close\")} class=\"fb dismiss\" onclick={onclose} type=\"button\"#1",
       "file": "frontend/src/ui/Toast.svelte",
-      "line": 28,
+      "line": 77,
       "tag": "button",
       "role": "",
       "el": "",
