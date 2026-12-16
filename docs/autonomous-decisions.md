@@ -837,3 +837,16 @@ answered in choice 2 and in the gate.
   the readers wait for this session's own claim, which recording earlier own claims would fake (review round 1).
   **Alternatives:** record all with a flag and narrow four specs (no gain); wait on equal heads alone in PRV-108 (drops
   the claim check the export date depends on).
+
+## 2026-12-16 — FM1b-6a
+
+- **Choice:** one toast lifetime for the whole app (`frontend/src/ui/toastLife.ts`): 5 s, or 10 s with an action,
+  paused while the toast is hovered or holds focus and started again in full once the person leaves, exactly as
+  libadwaita's AdwToast does (`inhibit_hide` / `uninhibit_hide`); every toast owner builds its timer with it and hands
+  it to `Toast.svelte`. Accent-coloured text on a plain surface uses `--accent`, never `--accent-fg` (a static test).
+  FM1b-6 is split: FM1b-6a (these, frontend only), FM1b-6b (the « bytes landed » notice from Go, UX-FM1b5-2).
+  **Why:** the spec's « Durées » rule (5 s / 10 s, paused on hover and focus, A-13) had no home in the code; five
+  owners each picked a duration (7, 9, 10, 12 s) and none paused (plan
+  `docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md` §1). **Alternatives:** resume with the time left (not
+  what AdwToast does); the Toast component owning its timer (the files store's « Annuler » offer must end with its
+  toast, and its tests drive an injected clock); fixing only the replacement toast (leaves the class).

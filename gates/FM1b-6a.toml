@@ -1,0 +1,256 @@
+# Acceptance for block FM1b-6a: accent text that can be read and one toast lifetime that waits for the person
+# (UX-FM1b5-1 major, UX-FM1b5-3; plan docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md). Evidence in
+# .task/fm1b6a; the /simplify report is gates/FM1b-6a/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps the defect class (rule 16): the lifetime rule and the Toast's
+# hover and focus in Vitest (fake timers, the component mounted), the owners' durations in Vitest, the token rule as a
+# static test over every style of frontend/src; the two defects as the person met them, in Chromium on the FM1b rig.
+#
+# Code surface (grounded in main c3f3648):
+#   lifetime   frontend/src/ui/toastLife.ts (new): toastMs(action) 5 000 / 10 000; toastLife(ms, onExpire, later?) with
+#              hold / release / end, an inhibit count, release to zero restarting the full ms (AdwToast, plan §2).
+#   toast      frontend/src/ui/Toast.svelte: optional `life`; pointerenter/leave and focusin/out (leaving the toast) hold
+#              and release it; unmount releases what it holds.
+#   owners     frontend/src/ui/notice.svelte.ts (5 s default, `life`), frontend/src/workspace/files.svelte.ts (blob toast
+#              and « Annuler » offer through toastLife; `toastLife` getter), frontend/src/workspace/workspace.svelte.ts
+#              (mirrors it), frontend/src/ui/ExternalChangeToast.svelte, frontend/src/ui/ReplacedToast.svelte,
+#              frontend/src/ui/NoticeToast.svelte, frontend/src/ui/sheet/Sheet.svelte.
+#   tokens     frontend/src/ui/history/BlobVersions.svelte (.tag → var(--accent)), frontend/src/ui/search/SearchPanel.svelte
+#              (.btn.suggested → var(--suggested-bg)).
+#   tests      frontend/src/ui/toastLife.test.ts (FM1b6a-1, 2, 5), frontend/src/ui/Toast.test.ts (FM1b6a-3),
+#              frontend/src/ui/toastOwners.test.ts (FM1b6a-4), frontend/src/ui/fm1b6a.mutants.toml,
+#              frontend/e2e/fm1b6a.spec.ts (FM1b6a-6, 7); existing tests holding an old duration move to the spec's.
+#
+# Red for the right reasons (expected on the freeze candidate, each criterion's own command):
+#   vitest  no FM1b6a- test;  code-mutants  the catalogue absent;  e2e  fm1b6a.spec.ts absent;  simplify-report  absent.
+#   Measured before the freeze on main c3f3648 (walkthrough 2026-12-16): « Actuelle » 1.2:1, axe color-contrast
+#   serious; the replacement toast gone after about 7 s while hovered.
+# Already green (guards): build, types.
+#
+# Caps (rule G-1), measured on main c3f3648 in this worktree, the machine otherwise idle (2026-12-16):
+#   vitest related on the planned file list (98 files, 846 tests, 2 skipped by design) 66 s; build 7 s (cached; 240 s
+#   cold in FM1b-5b); fm1b5, fm1b, openWith and project-change specs 25 tests 175 s, fm1b6a.spec.ts estimated 60 s more
+#   (one rig, a 12 s hold and an 8 + 3 s wait, an axe pass per theme).
+#   Not measurable before the code: code-mutants (a control and eight mutants of three small test files, about
+#   9 × 20 s; each run capped at 50 s inside the 540 s of the criterion).
+#   vitest (240 + 20) + code-mutants 540 + build 300 + e2e (20 + 600 + 20) + types 90 + simplify-report 20
+#   = 1850 s <= 2100 s (max_minutes 35). A time above half its cap re-splits; a cap is never raised. --exclusive waits
+#   for an idle machine are not counted (heavy.sh starts its --timeout after the wait).
+raw_results = ["gates/FM1b-6a/*", "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"]
+max_minutes = 35
+
+[[criteria]]
+# Vitest, every test of the files that import what the block changes (vitest related, so a toast owner's own tests run
+# too), then the named ones (titles start with their id):
+#   FM1b6a-1 toastLife: expires after ms; a hold keeps it past ms; release restarts the full ms; two holds need two
+#            releases; a release with nothing held does nothing; end stops it and a later hold or release does nothing
+#            (1 or more);
+#   FM1b6a-2 toastMs(false) is 5 000 and toastMs(true) 10 000 (1);
+#   FM1b6a-3 Toast.svelte mounted with a life: pointerenter holds it past ms, pointerleave lets it expire after ms; focus
+#            on its button holds it, focus moving out lets it expire; focus moving from one button to the other keeps it
+#            past ms, and then leaving lets it expire after ms (held once, across the move); its life swapped while hovered: the new one is held and expires
+#            after ms once the pointer leaves; unmounted while hovered, the hold is released (1 or more);
+#   FM1b6a-4 owners: notice.show hides at 5 s and not before; a notice held and closed with a queued one behind: once
+#            released, the queued one lives its full 5 s; the files store's replacedBy toast lives 10 s, gone 5 s, its
+#            « Annuler » offer 10 s; ExternalChangeToast mounted lives 10 s with ranges, 5 s without;
+#            SheetController.notice 10 s with an action, 5 s without; each, held, survives past its ms (1 or more);
+#   FM1b6a-5 static: every <Toast in frontend/src passes life= or {life}; the owners (notice.svelte.ts, files.svelte.ts,
+#            ExternalChangeToast.svelte, Sheet.svelte, sheet.svelte.ts) hold no TOAST_MS, UNDO_MS or SHOW_MS and no
+#            duration literal (5, 7, 9, 10 or 12 thousand, with or without _; in sheet.svelte.ts only on lines naming ms
+#            or notice, its MAX_WIDTH = 5000 being a width); each calls toastMs(; notice.svelte.ts and
+#            ExternalChangeToast.svelte call no setTimeout;
+#            every CSS rule of frontend/src setting color var(--accent-fg also sets background var(--suggested-bg)
+#            (1 or more).
+# Every test passed, but those another block skips by design (2 on main c3f3648, outside FM1b6a); no file holding an
+# FM1b6a- test uses .fails, .only, .skip, .todo or .skipIf.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b6a
+rm -f .task/fm1b6a/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/ui/toastLife.ts src/ui/Toast.svelte src/ui/notice.svelte.ts src/ui/ExternalChangeToast.svelte src/ui/ReplacedToast.svelte src/ui/NoticeToast.svelte src/ui/sheet/Sheet.svelte src/ui/sheet/sheet.svelte.ts src/workspace/workspace.svelte.ts src/ui/history/BlobVersions.svelte src/ui/search/SearchPanel.svelte src/workspace/files.svelte.ts src/ui/toastLife.test.ts src/ui/Toast.test.ts src/ui/toastOwners.test.ts src/theme/tokens.test.ts --reporter=json --outputFile=../.task/fm1b6a/vitest.json) > .task/fm1b6a/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b6a/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "pending") and not t.startswith("FM1b6a-"))]
+for k in ("FM1b6a-1", "FM1b6a-2", "FM1b6a-3", "FM1b6a-4", "FM1b6a-5"):
+    if not any(re.match(rf"{k} ", t) and s == "passed" for t, s in res):
+        bad.append(f"{k}: not passed")
+for f in pathlib.Path("frontend/src").rglob("*.test.ts"):
+    text = f.read_text()
+    if "FM1b6a-" in text and re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an FM1b6a test file")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"FM1b-6a vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"FM1b-6a vitest: {len(res)} tests, FM1b6a-1 to 5 passed")
+PY'''
+
+[[criteria]]
+# Mutants (frontend/src/ui/fm1b6a.mutants.toml), each applied to a copy of frontend/ and run against the three FM1b6a
+# test files (-t FM1b6a-): the control passes; each mutant fails at least one of the tests named:
+#   holdnoop   hold does not stop the timer                         (src/ui/toastLife.ts)          → FM1b6a-1;
+#   resumeleft release to zero does not start the timer again       (src/ui/toastLife.ts)          → FM1b6a-1;
+#   onecount   holds are not counted (one release frees them all)   (src/ui/toastLife.ts)          → FM1b6a-1;
+#   actionms   toastMs ignores the action                           (src/ui/toastLife.ts)          → FM1b6a-2;
+#   noenter    Toast does not hold on pointerenter                  (src/ui/Toast.svelte)          → FM1b6a-3;
+#   nofocus    Toast does not hold on focusin                       (src/ui/Toast.svelte)          → FM1b6a-3;
+#   focusall   Toast lets go on every focusout, even inside it      (src/ui/Toast.svelte)          → FM1b6a-3;
+#   undo5      the « Annuler » offer lives as a toast without action (src/workspace/files.svelte.ts) → FM1b6a-4.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b6a
+timeout -k 10 540 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"holdnoop": ["FM1b6a-1"], "resumeleft": ["FM1b6a-1"], "onecount": ["FM1b6a-1"], "actionms": ["FM1b6a-2"],
+             "noenter": ["FM1b6a-3"], "nofocus": ["FM1b6a-3"], "focusall": ["FM1b6a-3"], "undo5": ["FM1b6a-4"]}
+files_of = {"holdnoop": "toastLife.ts", "resumeleft": "toastLife.ts", "onecount": "toastLife.ts",
+            "actionms": "toastLife.ts", "noenter": "Toast.svelte", "nofocus": "Toast.svelte", "focusall": "Toast.svelte", "undo5": "files.svelte.ts"}
+SRC = {"toastLife.ts": pathlib.Path("frontend/src/ui/toastLife.ts"), "Toast.svelte": pathlib.Path("frontend/src/ui/Toast.svelte"),
+       "files.svelte.ts": pathlib.Path("frontend/src/workspace/files.svelte.ts")}
+TESTS = ["src/ui/toastLife.test.ts", "src/ui/Toast.test.ts", "src/ui/toastOwners.test.ts"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def run(change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b6a") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "50", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", "FM1b6a-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/ui/fm1b6a.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{t} absent" for t in TESTS if not pathlib.Path("frontend", t).is_file()]
+if bad:
+    sys.exit(f"FM1b-6a code-mutants: {bad}")
+rc, status = run(None)
+names = sorted({k for v in need_kill.values() for k in v})
+missing = [k for k in names if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"FM1b-6a code-mutants: the control run is not green (exit {rc}, not passed {missing})")
+print("control: exit 0, FM1b6a-1 to 4 passed", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    want = SRC[files_of[m["id"]]]
+    if f != want or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {want}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"FM1b-6a code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build'''
+
+[[criteria]]
+# Chromium, retries 0, one worker. A static check first: frontend/e2e/fm1b6a.spec.ts exists and uses the shared rig
+# (fm1bRig), no test hook (__inkwell), no .skip/.only/.fixme/.fail; FM1b6a-6 runs axe (AxeBuilder) with the rule
+# color-contrast on [data-testid="history-drawer"] and colorScheme: "dark"; FM1b6a-7 hovers the toast and writes
+# holdMs = 12_000 and leftMs = 8_000; no fixed wait
+# (waitForTimeout, setTimeout, sleep) in the lines the branch adds under frontend/e2e but at most two, each naming holdMs
+# or leftMs: FM1b6a-7 holds the pointer 12 s and lets 8 s pass on the real clock (the app's network timers must run, so
+# page.clock is not installed).
+# Then fm1b6a.spec.ts, fm1b5.spec.ts and fm1b.spec.ts (the toasts and « Annuler » they click), openWith.spec.ts and
+# project-change.spec.ts (they wait for toasts to go or count them; a pointer resting on a toast now keeps it), every
+# test passed (none skipped), and
+# FM1b6a-6, FM1b6a-7 and FM1b5-E2E-1 to 3 passed, read from the JSON report (absent = fail).
+id = "e2e"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1b6a
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+e2e = pathlib.Path("frontend/e2e")
+p = e2e / "fm1b6a.spec.ts"
+spec = p.read_text() if p.is_file() else ""
+if not spec:
+    sys.exit("FM1b-6a e2e: frontend/e2e/fm1b6a.spec.ts absent")
+bad = []
+if "fm1bRig" not in spec:
+    bad.append("fm1b6a.spec.ts does not use the shared rig fm1bRig")
+if "__inkwell" in spec:
+    bad.append("fm1b6a.spec.ts uses a test hook (__inkwell)")
+if re.search(r"\btest\.(?:skip|only|fixme|fail)\b", spec):
+    bad.append("fm1b6a.spec.ts uses .skip/.only/.fixme/.fail")
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", spec, flags=re.S)
+def body(n):
+    m = re.search(rf'test\("FM1b6a-{n} .*?(?=\btest\(|\Z)', code, re.S)
+    return m.group(0) if m else ""
+b6, b7 = body(6), body(7)
+if not b6 or "AxeBuilder" not in b6 or "color-contrast" not in b6 or 'history-drawer' not in b6 or not re.search(r"colorScheme:\s*[\"']dark[\"']", b6):
+    bad.append("FM1b6a-6 does not run axe color-contrast on the history drawer in both themes")
+if not b7 or ".hover(" not in b7 or not re.search(r"holdMs\s*=\s*12_000\b", code) or not re.search(r"leftMs\s*=\s*8_000\b", code):
+    bad.append("FM1b6a-7 does not hover the toast through holdMs and wait leftMs")
+base = subprocess.run(["git", "merge-base", "main", "HEAD"], capture_output=True, text=True).stdout.strip()
+added = subprocess.run(["git", "diff", "-U0", base, "--", "frontend/e2e"], capture_output=True, text=True).stdout
+added = [l[1:] for l in added.splitlines() if l.startswith("+") and not l.startswith("+++")]
+for f in subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "frontend/e2e"], capture_output=True,
+                        text=True).stdout.split():
+    added += pathlib.Path(f).read_text().splitlines()
+waits = [l for l in added if re.search(r"\bsetTimeout\b|waitForTimeout|node:timers/promises|\bsleep\(|\bdelay\(", l)]
+if not base or len(waits) > 2 or any(not re.search(r"\b(?:holdMs|leftMs)\b", l) for l in waits):
+    bad.append(f"fixed waits under frontend/e2e beyond holdMs and leftMs: {waits[:3]}" if base else "no merge base with main")
+sys.exit(f"FM1b-6a e2e: {bad}") if bad else print("FM1b-6a e2e: spec shape ok")
+PY
+rm -f .task/fm1b6a/e2e.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/fm1b6a/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 600 ./node_modules/.bin/playwright test e2e/fm1b6a.spec.ts e2e/fm1b5.spec.ts e2e/fm1b.spec.ts e2e/openWith.spec.ts e2e/project-change.spec.ts --retries=0 --workers=1 --reporter=json) > .task/fm1b6a/e2e.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1b6a/e2e.json")
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:50]}: {st}" for t, st in res if not st or any(s != "passed" for s in st)]
+for k in ("FM1b6a-6", "FM1b6a-7", "FM1b5-E2E-1", "FM1b5-E2E-2", "FM1b5-E2E-3"):
+    if not any(t.startswith(k + " ") and st == ["passed"] for t, st in res):
+        bad.append(f"{k}: not passed")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"FM1b-6a e2e (exit {sys.argv[1]}): {bad[:6]}")
+print(f"FM1b-6a e2e: {len(res)} tests passed")
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-6a/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-6a simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-6a simplify-report: present")
+PY'''
