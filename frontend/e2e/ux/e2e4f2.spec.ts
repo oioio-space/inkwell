@@ -20,26 +20,33 @@ test("E2E4f2-1 an item of the status bar growing or shrinking, so that the fit h
   });
   const loops = () => page.evaluate(() => (window as unknown as { __roLoop: string[] }).__roLoop);
   const bar = page.locator("footer.bot");
-  const hiddenCount = () => bar.locator('[data-fit="hidden"]').count();
+  // The items drawn in the bar, by id: the fit hides a built-in in its slot and moves an extension's to ⋯ (which
+  // then shows), so a hide or a reshow changes this list whichever item the fit drops.
+  const drawn = () =>
+    bar.evaluate((b) =>
+      [...b.querySelectorAll<HTMLElement>(":scope > [data-status-item]")]
+        .filter((slot) => [...slot.children].some((x) => x.getBoundingClientRect().width > 0))
+        .map((slot) => slot.dataset.statusItem)
+        .join(" "),
+    );
+  const overflow = () => bar.evaluate((b) => b.scrollWidth - b.clientWidth);
   await page.setViewportSize({ width: 900, height: 640 });
-  await expect
-    .poll(() => bar.evaluate((b) => b.scrollWidth - b.clientWidth))
-    .toBeLessThanOrEqual(1);
+  await expect.poll(overflow).toBeLessThanOrEqual(1);
   await expect(page.getByTestId("problems")).toBeVisible();
-  // The fit has settled: the same count across a frame (a pending reshow lands one frame later).
+  // The fit has settled: the same drawn items across a frame (a pending reshow lands one frame later).
   const settled = async () => {
-    const first = await hiddenCount();
+    const first = await drawn();
     await page.evaluate(() => new Promise(requestAnimationFrame));
-    return first === (await hiddenCount());
+    return first === (await drawn());
   };
   await expect.poll(settled).toBe(true);
-  const before = await hiddenCount();
+  const before = await drawn();
   // An item's content changes width as the app runs (its text is replaced in place, which no MutationObserver
   // of the bar sees): only that item's box is delivered to the observer, the deepest depth, and the fit it
   // triggers hides or shows a sibling's box at that same depth. Here the problems counter, which the fit never
   // hides (its group has no drop rank), grows by more than the bar's free room, then shrinks back. Going back to
-  // `before` rests on the bar at 900 px keeping at least RESHOW_MARGIN (8 px) of free room, as it does (about
-  // 270 px): a bar that filled it would keep its last item hidden and fail here, not pass.
+  // `before` rests on the bar at 900 px keeping at least RESHOW_MARGIN (8 px) of free room, as it does with
+  // the files side open or closed: a bar that filled it would keep its last item hidden and fail here, not pass.
   for (let i = 0; i < 4; i++) {
     await bar.evaluate((b) => {
       const item = b.querySelector<HTMLElement>('[data-status-item="typst.problems"] > button');
@@ -48,7 +55,9 @@ test("E2E4f2-1 an item of the status bar growing or shrinking, so that the fit h
       item.dataset.e2e4f2 = "grown";
       item.style.paddingInlineEnd = `${Math.ceil(room) + 40}px`;
     });
-    await expect.poll(hiddenCount).toBeGreaterThan(before);
+    // The fit dropped an item and the bar holds again.
+    await expect.poll(drawn).not.toBe(before);
+    await expect.poll(overflow).toBeLessThanOrEqual(1);
     await bar.evaluate((b) => {
       const item = b.querySelector<HTMLElement>('[data-e2e4f2="grown"]');
       if (item) {
@@ -56,7 +65,7 @@ test("E2E4f2-1 an item of the status bar growing or shrinking, so that the fit h
         delete item.dataset.e2e4f2;
       }
     });
-    await expect.poll(hiddenCount).toBe(before);
+    await expect.poll(drawn).toBe(before);
   }
   expect(await loops()).toEqual([]);
 });

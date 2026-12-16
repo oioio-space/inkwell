@@ -31,5 +31,8 @@ Nothing beyond the review rounds' changes (`REVIEW.md`): the diff is the minimal
   the bar: deeper than the bar, so delivered again in the same frame by the specification's depth rule. No change.
 - **Efficiency.** At most one frame is pending (`frame === 0` guard): a burst of deliveries costs one fit, not one
   per entry. The frame is cancelled on teardown.
-- **Test.** E2E4f2-1 is red on `main`'s `StatusBar.svelte` (3 of 3 under Chromium and WebKit) and green with the
-  fix (3 of 3 each); it fails rather than passes if the precondition is lost (no counter, no hide, no reshow).
+- **Test.** E2E4f2-1 is red on `main`'s `StatusBar.svelte` and green with the fix, alone (3 of 3) and after the
+  E2E4f tests, under Chromium and WebKit; it fails rather than passes if the precondition is lost (no counter, no
+  drop, no reshow). After the first gate run it compares the ids of the drawn items (a dropped extension moves to
+  ⋯, which then shows) and checks that the bar holds again; one `drawn` helper serves the settling, the drop and the
+  reshow, and one `overflow` helper the two overflow checks.
