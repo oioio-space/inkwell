@@ -1,0 +1,44 @@
+# FM1b-6b2 — supersedes the `vitest` criterion of gates/FM1b-6b.toml (frozen 34cd6df1), on the owner's decision of
+# 2026-12-16 (docs/design/decisions-utilisatrice.md). That criterion refused the status « todo » of an unrelated older
+# test that `vitest related` reaches (EXT-09 in store/externalSync.test.ts, an `it.todo` for the file manager, B5),
+# where FM1b-2a, 2b and 2d3 accept it. This criterion is the same, word for word, except that « todo » joins « skipped »
+# and « pending » as tolerated for tests outside FM1b6b; an FM1b6b test still has to pass, and an FM1b6b test file
+# still may not carry .todo. The other criteria of gates/FM1b-6b.toml passed on the same candidate (b4da3eac) and stay
+# its proof (gates/FM1b-6b/*.log).
+raw_results = ["gates/FM1b-6b2/*"]
+max_minutes = 10
+
+[[criteria]]
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b6b2
+rm -f .task/fm1b6b2/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/workspace/urlHistory.ts src/store/GoStorageAdapter.ts src/store/protocol.ts src/store/fakeStore.ts src/workspace/fakeDisk.ts src/workspace/files.svelte.ts src/workspace/workspace.svelte.ts src/ui/history/BlobVersions.svelte src/workspace/urlHistory.fm1b6b.test.ts src/store/GoStorageAdapter.fm1b6b.test.ts src/ui/history/BlobVersions.test.ts src/workspace/files.stored.test.ts --reporter=json --outputFile=../.task/fm1b6b2/vitest.json) > .task/fm1b6b2/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b6b2/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "pending", "todo") and not t.startswith("FM1b6b-"))]
+for k in ("FM1b6b-1", "FM1b6b-2", "FM1b6b-3a", "FM1b6b-3b"):
+    if not any(re.match(rf"{k} ", t) and s == "passed" for t, s in res):
+        bad.append(f"{k}: not passed")
+for f in pathlib.Path("frontend/src").rglob("*.test.ts"):
+    text = f.read_text()
+    if "FM1b6b-" in text and re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an FM1b6b test file")
+fs = pathlib.Path("frontend/src/workspace/files.stored.test.ts")
+if not fs.is_file() or "pushStored(" not in fs.read_text():
+    bad.append("files.stored.test.ts absent, or it does not call pushStored(")
+if "SetOnStored(storeServer.NotifyStored)" not in pathlib.Path("cmd/inkwell/main.go").read_text():
+    bad.append("cmd/inkwell/main.go does not wire SetOnStored(storeServer.NotifyStored)")
+ws = pathlib.Path("frontend/src/workspace/workspace.svelte.ts").read_text()
+if "onStored: (cb) => storage.onStored(cb)" not in ws:
+    bad.append("workspace.svelte.ts does not wire onStored to the store stream")
+if not re.search(r"get blobsStored\(\)[^{]*\{\s*return this\.#fileDocs\?\.stored \?\? 0;\s*\}", ws):
+    bad.append("workspace.svelte.ts: the getter blobsStored does not return this.#fileDocs?.stored ?? 0")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"FM1b-6b vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"FM1b-6b vitest: {len(res)} tests, FM1b6b-1, 2, 3a, 3b passed")
+PY'''

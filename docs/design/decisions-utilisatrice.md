@@ -412,3 +412,10 @@ Constat : la première frappe acceptée jusqu'à 50 ms couvre forcément plus d'
   gel ; découpée en deux portes, `gates/FM1b-2d2.toml` (spécification, modèle, Go) et `gates/FM1b-2d3.toml`
   (interface), pour tenir l'échéance de 45 min (règle G-1). Choix recommandé, retenu par l'utilisatrice ; écartés : un bloc séparé après FM1b (FM1b fusionnerait avec un
   défaut connu, et le test e2e 3 de FM1b-2e ne pourrait pas passer), attendre.
+- **2026-12-16, 14:50 — FM1b-6b2 remplace le critère `vitest` de la porte FM1b-6b.** La porte figée
+  `gates/FM1b-6b.toml` (34cd6df1) a passé sept critères sur huit sur le candidat b4da3eac ; son critère `vitest`
+  refusait le statut « todo » d'un ancien test sans rapport que `vitest related` atteint (EXT-09,
+  `store/externalSync.test.ts`, prévu pour le gestionnaire de fichiers), que FM1b-2a, 2b et 2d3 tolèrent ; tous les
+  tests FM1b6b passaient. `gates/FM1b-6b2.toml` reprend ce critère mot pour mot et ajoute seulement « todo » aux statuts
+  tolérés hors FM1b6b ; les sept autres critères verts de FM1b-6b restent la preuve (`gates/FM1b-6b/*.log`). Choix
+  recommandé, retenu par l'utilisatrice ; écartée : une autre voie, le bloc restant en attente.
