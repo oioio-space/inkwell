@@ -45,3 +45,10 @@ Smoke on the final tree (2026-12-16), after the fixes above:
   PRV-108 failed, as it does on `main` on a first run (A/B replayed before this block) → E2E4e;
 - each mutant anchor in `frontend/src/editor/e2e4d.mutants.toml` matches `amPatches.ts` exactly once;
 - `docs/ux/elements/static.json` regenerated and `ux_elements.mjs --check` ok.
+
+[E2E4d] Fixed after the first candidate run (49731159494 red: UX-L3-2 on WebKit, the squeezed bar overlapping; cause and
+fix in the plan, § 2.2): `StatusBar.svelte`'s `@container` ≤ 640 px rule also applies the narrow form of `text`
+groups. Reviewed inline: the two rules repeat the `@media` ones because CSS cannot share one block between a media
+and a container condition (a shared custom property would not remove `::after` content); nothing else changed.
+Replayed: `e2e/ux/l3.spec.ts` whole on WebKit (`mise run e2e:webkit`) and Chromium, EX0c1 and N29 on WebKit, all
+passed; the squeezed counter measured 25 px (icon alone) against 127 px before.

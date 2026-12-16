@@ -105,10 +105,18 @@ const layout = $derived(statusLayout(statusOf(), width <= 640));
       content: none;
     }
   }
-  /* Squeezed by the side panels, the bar keeps what matters: the rest would overlap. */
+  /* Squeezed by the side panels, the bar keeps what matters: the rest would overlap. A squeezed bar
+     is as short of room as a narrow window's, so the narrow form above holds there too (E2E4d: the
+     problems counter's reserved width overlapped the caret and the words, panel open). */
   @container (max-width: 640px) {
     .bot :global([data-narrow="hide"] > *) {
       display: none;
+    }
+    .bot :global([data-narrow="text"] .ptext) {
+      display: none;
+    }
+    .bot :global([data-narrow="text"] [data-reserve]::after) {
+      content: none;
     }
   }
 </style>

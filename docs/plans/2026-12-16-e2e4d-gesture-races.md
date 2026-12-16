@@ -65,6 +65,13 @@ fix, which keeps the box still.
    The move is visible: `ux-walkthrough` before the merge, and a line on the R1 session list.
    Set aside: every end item reserving its widest state (the caret and word count change on each keystroke, an item
    appears and leaves with its `when`: no fixed width holds), and a fixed pixel width (breaks with the language).
+   Found by the first candidate run (49731159494, UX-L3-2 on WebKit, replayed locally with `mise run e2e:webkit`):
+   with the problems panel open the bar is 456 px in a 1100 px window, and the reserve (127 px against 45 px for
+   « 1 » with its icon) pushed the caret's text over the word count. The narrow form (text and reserve gone) was keyed
+   on the window alone (`@media` ≤ 900 px) while a bar squeezed by the side panels is as short of room; it now holds
+   under the bar's existing `@container` ≤ 640 px rule too, so the squeezed counter is the icon alone, still first at
+   the left edge (a click aimed at it stays inside). Set aside: shrinking the reserve to the error state's width
+   (« Aucun problème » would then move the presence item, the very shift ST-4 removes).
 
 ## 3. Proof (gate `gates/E2E4d.toml`)
 
