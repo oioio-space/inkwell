@@ -882,7 +882,7 @@ Un fichier binaire du projet (image, PDF : `storage: "blob"` au registre des ext
 octets voyagent par `/inkwell/bulk/2.0.0` (§8.1). Plan :
 [2026-12-14-fm1b-blobs-on-join.md](../plans/2026-12-14-fm1b-blobs-on-join.md) (décisions §2). Ce paragraphe amende ADR
 0023 sur un point : ses clés séparées `hash?` et `size?` deviennent la seule clé `content` (BN-1). **FM1b-1** implémente
-BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à BN-10 (arrivée), **FM1b-2d** BN-11 ; l'affichage des états
+BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à BN-10 (arrivée), **FM1b-2d** BN-11, **FM1b-5** BN-12 à BN-14 (versions, retour, avis) ; l'affichage des états
 « faute de taille » et « confirmation » vient avec la progression des binaires (FM1c). Le reste (fil, magasin,
 vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
 
@@ -1057,8 +1057,8 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
     quota de BN-6 : un `PutBlob` refusé laisse le fichier tenu, avec le bandeau de FD-8). La personne le voit par un
     toast (« logo.png mis à jour pour tout le monde ») qui offre **« Annuler »** pendant 10 s : la base est republiée
     comme un nouveau remplacement (ses octets sont dans le magasin : c'était la projection) et son fichier modifié est
-    mis de côté comme par « Prendre la leur » (local, exclu) ; aucun octet n'est perdu. Après le toast, l'historique
-    (ADR 0023) reste le chemin du retour ;
+    mis de côté comme par « Prendre la leur » (local, exclu) ; aucun octet n'est perdu. Après le toast, les versions
+    du fichier (BN-12, BN-13) restent le chemin du retour ;
   - si le `content` n'est plus la base (une autre version est arrivée) : **tenu**, sous le bandeau d'ED-14 (BN-5) ;
   - sur un appareil qui ne peut pas écrire : **tenu**, jamais publié ; le bandeau n'a qu'une action, « Reprendre la
     version du projet » (la branche « Prendre la leur »), et dit pourquoi : la personne ne peut que lire ce projet.
@@ -1070,7 +1070,9 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   - **« Annuler »** n'agit que tant que sa version est encore le `content` du nœud ; une autre version arrivée entre-
     temps retire l'action du toast (sinon ce serait écraser la version d'un autre ; mutant `UndoOverOther`) ;
   - **un fichier tenu est jugé de nouveau** à chaque nouvelle version : si le `content` redevient sa base, il n'y a
-    plus rien à choisir et la règle ci-dessus s'applique (publication) ;
+    plus rien à choisir et la règle ci-dessus s'applique (publication) ; de même pour les octets mis au magasin par une publication
+    dont l'écriture du nœud a perdu (`LostRace`) : publiés quand le `content` revient à leur base, jamais laissés en
+    question (propriété `QuestionOnlyOnDivergence`, mutant `KeepUnwrittenAsked`, FM1b-5) ;
   - **base et enregistrement vont ensemble** : « Prendre la leur » et « Annuler » effacent la base avec
     l'enregistrement du fichier mis de côté ; une publication depuis le chemin consigne sa base au règlement de la
     revendication (`SettleClaim`), pas à l'écriture de G ; un déplacement (`ApplyTree`) déplace la base avec
@@ -1098,6 +1100,42 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   byzantin forgerait au nom d'un acteur de cet appareil ne peut que faire poser la question : rien n'est écrasé ni
   publié sans son geste. Un appareil sans FM1b-2d ne fait que tenir son fichier : il
   n'écrit rien de plus, et ce qu'il reçoit reste conforme.
+- **BN-12 Versions d'un nœud blob (FM1b-5 ; plan
+  [2026-12-15-fm1b5-blob-versions.md](../plans/2026-12-15-fm1b5-blob-versions.md)).** Les versions d'un nœud blob
+  sont les valeurs bien formées (BN-4) de sa clé `content` dans l'historique de G : sa création, ses remplacements et
+  les valeurs perdues en concurrence. Elles sont rangées de la plus récente à la plus ancienne selon l'ordre des
+  opérations (compteur, puis acteur : l'ordre par lequel Automerge choisit la gagnante) ; l'heure du changement,
+  écrite par son auteur, n'est jamais un ordre, seulement une date affichée. L'auteur d'une version est l'appareil de
+  l'acteur de l'opération (`authorActor`, `DeviceClaim`), « quelqu'un » s'il est inconnu. Seules les 256 dernières
+  versions d'un nœud sont gardées ; une valeur mal formée est ignorée. La liste se dérive en lisant G par incréments,
+  chaque changement décodé une fois, par le lecteur d'historique de G qui existe déjà (aucun second décodeur).
+- **BN-13 Revenir à une version (FM1b-5 ; modèle `BlobArrival`, configuration `BlobArrivalRestore`).** Seul un
+  appareil qui peut écrire (ED-11) revient à une version, et seulement à une version dont son magasin a les octets ;
+  jamais pendant que le chemin est tenu sous le bandeau d'ED-14 (la question passe d'abord). Dans l'ordre de BN-3,
+  octets d'abord :
+  1. Go confirme que le blob est dans le magasin, le tient pour référencé pendant une heure (comme après `PutBlob`)
+     et rend sa taille stockée ; un blob absent n'écrit rien, et la version se lit « Pas sur cet appareil » ;
+  2. un seul changement de G écrit `content = blake3:<empreinte>:<taille stockée>`, **seulement si la valeur gagnante
+     de `content` est encore celle que la liste montrait** ; sinon rien n'est écrit et la liste se met à jour. La
+     taille vient toujours du magasin, jamais de la chaîne de l'historique (une taille forgée n'est jamais republiée
+     au nom de la personne, BN-9) ;
+  3. la référence suit G, comme pour toute version.
+
+  La copie visible est ensuite écrite par BN-10 (celle d'Inkwell est remplacée) et la version remplacée reste dans la
+  liste. Un toast offre « Annuler » pendant 10 s : la même règle, vers la version que l'on vient de remplacer, avec
+  le même contrôle. « Annuler » de BN-11 suit le même ordre : Go ranime d'abord la base, et rien n'est écrit si le
+  magasin ne la tient plus (mutant `UndoUnheld`). Revenir à une version met fin à tout « Annuler » encore offert pour
+  ce fichier ; son toast remplace le précédent (mutant `RestoreKeepsUndo`). Un remplacement concurrent relève de BN-5
+  et BN-5a, inchangées. Propriétés `OwnWriteHeld` (toute
+  valeur écrite est dans le magasin à son écriture) et `OwnWriteTrueSize` (jamais de taille forgée) ; mutants
+  `RestoreOverOther`, `RestoreUnrevived`, `RestoreByReader`, `RestoreHistoricSize`, `RestoreWritesDisk`, `UndoUnheld`,
+  `RestoreKeepsUndo`.
+- **BN-14 Avis de remplacement (FM1b-5).** À chaque mise à jour de G après sa première lecture (le G stocké, au
+  démarrage), pour chaque nœud blob dont la valeur gagnante passe à une version écrite par un autre appareil :
+  « Activité » reçoit toujours une ligne (« Bob a remplacé logo.png ») ; si la gagnante remplacée avait été écrite
+  par **cet** appareil et que le chemin n'est pas tenu, un toast le dit aussi (« Bob a remplacé votre version de
+  logo.png », action « Versions précédentes »). Au plus un toast par mise à jour : pour plusieurs fichiers, « 3 de vos
+  fichiers ont été remplacés », action « Voir l'activité ». Un chemin tenu a déjà son bandeau : pas de toast.
 - **Interopérabilité.** Aucun message ne change, `/inkwell/bulk/2.0.0` non plus ; rien ne se négocie. Un appareil sans
   FM1b garde un nœud blob dans l'arborescence sans le demander ni le servir (son `#tree()` n'envoie que les textes) et
   ignore `content` ; il ne publie pas ses binaires. Une clé `content` sur un nœud texte ou dossier est ignorée.
@@ -1112,10 +1150,10 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   ce que la personne a écrit (BN-10).
 - **Preuves :**
   - modèle [tla/BlobArrival.tla](tla/BlobArrival.tla), section « BlobArrival » de [tla/README.md](tla/README.md) :
-    4 configurations, 26 mutants, 11 témoins (FM1b-2d) ; propriétés `VisibleOnlyVerified`, `OnlyVerifiedKept`,
+    5 configurations, 36 mutants, 13 témoins (FM1b-5) ; propriétés `VisibleOnlyVerified`, `OnlyVerifiedKept`,
     `NeverOverOutsideEdit`, `OutsideEditNeverLost`, `WrittenOncePerPath`, `ForgedSizeIsFault`, `NoFalseSizeFault`,
     `ResumesFromOtherHolder`, `AuthorFirst`, `QuestionOnlyOnDivergence`, `PublishOnlyUnmoved`,
-    `ReaderNeverPublishes`, `UndoLosesNothing`, et les vivacités `HolderYields` et `EditReachesAll` sous équité
+    `ReaderNeverPublishes`, `UndoLosesNothing`, `ConcurrentLoserAsked`, `OwnWriteHeld`, `OwnWriteTrueSize`, et les vivacités `HolderYields` et `EditReachesAll` sous équité
     faible ;
   - vecteurs [`blobnode.json`](../../protocol/vectors/blobnode.json) (décodeurs `blob_content`, `blob_node_id`),
     exécutés en Go (`protocol/blob`, `protocol/conformance`) et en TypeScript (`@inkwell/protocol`) ; vecteurs de fil

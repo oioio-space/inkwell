@@ -860,6 +860,7 @@ Cela vaut pour la barre de mise en forme (`FormatBar.svelte`), la barre du table
   |---|---|
   | modification de texte (dont une intégration depuis le disque) | Ctrl+Z ; Historique › « Annuler cette modification » |
   | fichier mis à la corbeille, renommé, déplacé | Ctrl+Z dans Fichiers ; Corbeille › « Restaurer » |
+  | fichier binaire remplacé (dans ou hors d'Inkwell) | Relire › Historique du fichier › « Revenir à cette version » (BN-13) |
   | rôle changé, personne déconnectée | la commande inverse sur la ligne de la personne |
   | extension retirée | Préférences › Extensions › « Récemment retirées » › « Réinstaller » ; ses données ont été gardées (§4.29) |
   | thème changé | Préférences › Apparence |

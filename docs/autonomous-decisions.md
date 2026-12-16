@@ -796,3 +796,15 @@ design decision in choices 16, 18 and 19; round 3 (REJECT on choice 19) in choic
   - **Alternatives:** raise heavy.sh's cap (rejected: the cap protects the session, rule « Mémoire »); `vmMemoryLimit`
     (only for the vm pools, which this suite does not use); a percentage of cores (rejected: memory, not cores, is
     the bound, and the CI runners have fewer cores than 8 anyway).
+- **Choice 27 (2026-12-15, FM1b-5 design):** FM1b-5 (a binary file's versions, going back, the notice to the person
+  replaced) runs at the complete tier, narrowed to its spec, model and write rule (BN-13); the list, the toast and
+  the activity line stay standard. Fetching a past version from a colleague and retention that thins versions over
+  time go to a new block FM1d.
+  - **Why:** going back writes `content` in G, shared state that other writers change at the same time (« état entre
+    pairs », engineering-principles § 0); three failures are concrete: a newer version overwritten, G naming bytes the
+    store dropped between list and click, a forged size from history republished in the person's name. Serving
+    unreferenced past versions to peers changes §8.1 « Service » (confidentiality), a protocol change of its own.
+    Plan and sources: docs/plans/2026-12-15-fm1b5-blob-versions.md.
+  - **Alternatives:** standard tier as PROGRESS first said (rejected: the guarded write is the same class as BN-11's
+    `UndoOverOther`, which the model caught); a « (ma version) » copy beside the file, the walkthrough's alternative
+    (rejected: clutters the folder, Syncthing hides its copies for that reason, and the store already holds the bytes).

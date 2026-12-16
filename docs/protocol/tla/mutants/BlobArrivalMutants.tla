@@ -2,10 +2,11 @@
 (* MUTANTS (README.md, BlobArrival): broken versions of rules BN-5 and BN-7  *)
 (* to BN-10 (spec §4.10.2) of plan docs/plans/2026-12-14-fm1b-blobs-on-      *)
 (* join.md, and of BN-11 and ED-14 amended (plan 2026-12-15-fm1b2d-outside-  *)
-(* replace.md, block FM1b-2d), that the model must reject. Each mutant       *)
+(* replace.md, block FM1b-2d), and of BN-13 (plan 2026-12-15-fm1b5-blob-     *)
+(* versions.md, block FM1b-5), that the model must reject. Each mutant       *)
 (* config overrides exactly one rule of BlobArrival ("Rule <- Mutant") with  *)
 (* the constants its counterexample needs; the sound module is never edited. *)
-(* The witness configs override nothing.                                      *)
+(* The witness configs override nothing.                                     *)
 EXTENDS BlobArrival
 
 \* AnyFirst (BN-7): any holder is asked first.
@@ -64,4 +65,19 @@ NoOwnLoss(p) == FALSE
 \* AskOnSequential (BN-5): every version R published is hers, so the banner asks even when a later version
 \* saw hers and superseded it (the « always ask » fix).
 AnyOwnLoss(p) == ~claimed[p] /\ ownVal \notin {None, hash} /\ disk[p] = ownVal /\ rec[p] = ownVal
+\* RestoreOverOther (BN-13): the write does not check that the winner is still the one the list showed.
+AnyWinner == TRUE
+\* RestoreUnrevived (BN-13): the pick does not revive the version, so the store may collect it before the write.
+NoRevive(c) == FALSE
+\* RestoreByReader (BN-13, ED-11): a reader goes back to a version (CanRestore <- AnyRole).
+\* RestoreHistoricSize (BN-13, BN-9): the size is copied from the historical content string.
+HistoricSize == TRUE
+\* RestoreWritesDisk (BN-13, BN-10): the restore writes the visible copy itself, without BN-10's checks.
+DiskDirect(p) == [disk EXCEPT ![p] = pick]
+\* UndoUnheld (BN-11 as BN-13): « Annuler » republishes the base without reviving it.
+AnyHeld == TRUE
+\* RestoreKeepsUndo (BN-13, BN-11): a pending « Annuler » still acts after a restore.
+KeepUndo == FALSE
+\* KeepUnwrittenAsked (BN-11): her bytes whose node write lost stay under the banner whatever version comes.
+NoRejudge(p) == FALSE
 =============================================================================

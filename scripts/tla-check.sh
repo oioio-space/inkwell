@@ -1034,6 +1034,8 @@ run BlobArrival BlobArrival.cfg BlobArrival sound
 run BlobArrivalByz BlobArrivalByz.cfg BlobArrival sound
 run BlobArrivalByzHolder BlobArrivalByzHolder.cfg BlobArrival sound
 run BlobArrivalReader BlobArrivalReader.cfg BlobArrival sound
+# Block FM1b-5, BN-13: going back to a version the store holds, guarded by the winner shown, size from the store.
+run BlobArrivalRestore BlobArrivalRestore.cfg BlobArrival sound
 # BlobArrival mutants and witnesses: each must be caught by the property its README row names.
 while read -r m prop; do
   run "BlobArrival$m" "mutants/BlobArrival$m.cfg" mutants/BlobArrivalMutants mutant "$prop"
@@ -1066,6 +1068,14 @@ KeepHeld QuestionOnlyOnDivergence
 BaseLeftBehind QuestionOnlyOnDivergence
 SettledIsOwned ConcurrentLoserAsked
 AskOnSequential QuestionOnlyOnDivergence
+RestoreOverOther PublishOnlyUnmoved
+RestoreUnrevived OwnWriteHeld
+RestoreByReader ReaderNeverPublishes
+RestoreHistoricSize OwnWriteTrueSize
+RestoreWritesDisk NeverOverOutsideEdit
+UndoUnheld OwnWriteHeld
+RestoreKeepsUndo UndoLosesNothing
+KeepUnwrittenAsked QuestionOnlyOnDivergence
 WitnessVisible NoVisible
 WitnessHeld NoHeld
 WitnessResume NoResume

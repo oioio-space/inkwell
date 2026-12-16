@@ -1056,3 +1056,18 @@ modèle : `tla/BlobArrival.tla`.
 | Un fichier tenu dont le nœud revient à sa base gardait une question devenue fausse (mutant `KeepHeld`) | un fichier tenu est jugé de nouveau à chaque nouvelle version | BN-11 |
 | Le libellé de la question ne disait pas qu'un clic partage le fichier avec tous | « Garder le mien (le partager avec tout le monde) », « Garder celui reçu (le mien est mis de côté) », aucun en style principal ; un lecteur n'a qu'une action | §4.10.1 |
 | Deux remplacements concurrents : une fois la revendication du perdant réglée, son fichier était « à Inkwell » et la version gagnante, arrivée ensuite, l'écrasait sans question (trouvé en codant FM1b-2d ; mutant `SettledIsOwned`) | BN-5a : la page lit toutes les valeurs de `content` ; une valeur perdante écrite par cet appareil est envoyée à Go dans l'entrée de l'arborescence, et un fichier qui la porte est tenu sous le bandeau d'ED-14 ; aucune valeur de l'appareil restante = version plus récente, écrite sans question ; le règlement d'une revendication consigne sa version comme base sauf si l'arborescence connue montre une troisième version, et le chemin reste revendiqué jusqu'à l'adoption | §4.10.2 BN-5a |
+
+# Bloc FM1b-5 : les versions d'un binaire à l'écran, et l'avis à qui a été remplacé (2026-12-15, proposé)
+
+Revue d'interface du 2026-12-15 (`docs/ux/walkthrough-2026-12-15-fm1b2d.md`, défaut majeur UX-FM1b2d-1, et
+UX-FM1b2d-2). Gates : `gates/FM1b-5a.toml`, `gates/FM1b-5a2.toml`, `gates/FM1b-5b.toml` ; plan :
+[2026-12-15-fm1b5-blob-versions.md](../plans/2026-12-15-fm1b5-blob-versions.md) ; modèle : `tla/BlobArrival.tla`,
+configuration `BlobArrivalRestore`.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Après les 10 s du toast « Annuler », aucun écran ne ramenait la version précédente d'une image ou d'un PDF ; ses octets restaient pourtant dans le magasin et dans l'historique de G | versions d'un nœud blob dérivées de l'historique de G (ordre des opérations, 256 au plus), montrées dans Relire › Historique ; « Revenir à cette version » | §4.10.2 BN-12, BN-13 ; spec de conception TO-1 |
+| Revenir à une version par une écriture aveugle écraserait une version plus récente, nommerait des octets que le magasin vient de jeter, ou republierait une taille forgée lue dans l'historique | octets d'abord (le blob est confirmé et tenu référencé), puis une écriture de G seulement si la gagnante est encore celle montrée, taille prise au magasin (mutants `RestoreOverOther`, `RestoreUnrevived`, `RestoreHistoricSize`) | BN-13 |
+| La personne dont la version publiée était remplacée par un autre (« Garder le mien ») n'en savait rien | une ligne « Activité » pour tout remplacement par un autre appareil ; un toast pour sa propre version remplacée, avec « Versions précédentes » | BN-14 |
+| « Annuler » (BN-11) pouvait republier une base que le magasin venait de jeter ; un « Annuler » encore offert après un retour à une version mettait de côté la copie d'Inkwell (trouvés en modélisant, `UndoUnheld`, `RestoreKeepsUndo`) | « Annuler » ranime d'abord la base ; revenir à une version met fin à l'« Annuler » en attente | BN-11, BN-13 |
+| Des octets publiés dont l'écriture du nœud avait perdu restaient en question même quand le `content` revenait à leur base (FM1b-2d, atteint par le modèle à deux remplacements ; un retour à une version le rend courant) | ils sont jugés de nouveau à chaque version, comme tout fichier tenu (`KeepUnwrittenAsked`) | BN-11 |

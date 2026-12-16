@@ -3914,6 +3914,11 @@
       "id": "a1d61a3f5361a4d963b47cf2deb6216998bf0f92c66146c244b02995942ed00c",
       "reason": "scripts/ux_elements.mjs: gate dependency changed: the walk keeps .svelte files through isElementSource, which skips the in-test mutant copies (.mutant-) src/mutant.ts writes beside the original; no other file is read or skipped (static.json unchanged, --check ok)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "22a2a7ef125e33e420fb400e015c12c512cca401815d40c0227543a632a00fc4",
+      "reason": "scripts/tla-check.sh: gate dependency changed: BlobArrival's verdict list gains the sound configuration BlobArrivalRestore and the mutants RestoreOverOther, RestoreUnrevived, RestoreByReader, RestoreHistoricSize, RestoreWritesDisk, UndoUnheld, RestoreKeepsUndo and KeepUnwrittenAsked (FM1b-5, 54 verdicts); every earlier verdict unchanged",
+      "decision": "docs/plans/2026-12-15-fm1b5-blob-versions.md"
     }
   ]
 }

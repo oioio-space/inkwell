@@ -1,0 +1,366 @@
+# Acceptance for block FM1b-5, the webview half (spec §4.10.2 BN-12, BN-13, BN-14; design spec TO-1; plan
+# docs/plans/2026-12-15-fm1b5-blob-versions.md §2, §4, §5). Reviewed by another family before the freeze (gates/FM1b-5/REVIEW.md: ACCEPT, no major). Second of three gates (the plan's
+# FM1b-5a outline does not fit the 45-min ceiling of rule G-1, see gates/FM1b-5a.toml's header): this one runs once
+# gates/FM1b-5a.toml is green on the same candidate; gates/FM1b-5b.toml follows. Evidence in .task/fm1b5a2; the
+# /simplify report is the block's one, gates/FM1b-5/SIMPLIFY.md.
+#
+# Tier: complete, narrow (choice 27). The write rule (bytes first, guarded, size from the store, never by a reader,
+# never a disk write) is complete tier: each model mutant's webview twin is here (criterion code-mutants). The list's
+# rows, the toast and the activity line are standard tier: named tests, with a mutant on each rule line.
+#
+# Code surface this gate names (grounded in the code of 1c0c491):
+#   derivation   frontend/src/workspace/urlHistory.ts: UrlHistory gains the versions of each blob node (BN-12), read in
+#                the same pass over each new change that already reads `url` and `content` (no second decoder): every
+#                well-formed `content` set op (tryParseBlobContent), its op id (startOp + i, actor), the change's time
+#                (shown only), the 256 newest per node by (counter, actor), newest first. Its author is the device of
+#                the op's actor (authorActor, DeviceClaim, as fileIndex.ts contentAuthorOf), « quelqu'un » when unknown.
+#   restore      frontend/src/workspace/files.svelte.ts: a `restoreVersion(path, version)` method: refused for a reader
+#                (ED-11) and for a held path (ED-14); `disk.reviveBlob(hash)` first; on a size, one #writeContent(index,
+#                node, `blake3:<hash>:<stored size>`, onlyIfHash = the winner's hash the list showed); nothing else
+#                writes. Then the toast « logo.png : version précédente reprise » with « Annuler » for 10 s, the same
+#                method towards the replaced version.
+#   adapter      frontend/src/store/GoStorageAdapter.ts and protocol.ts: Op.ReviveBlob = 29, Op.BlobsHeld = 30,
+#                `reviveBlob(hash): Promise<number | undefined>` (undefined on NotFound), `blobsHeld(hashes):
+#                Promise<boolean[]>` (one call for up to 256 hashes, the bitmap decoded LSB first).
+#   notice       BN-14 in files.svelte.ts on each update of G after the first read: an activity entry per blob node whose
+#                winner moved to a version another device wrote; one toast at most per update (« Bob a remplacé votre
+#                version de logo.png » with « Versions précédentes », or « N de vos fichiers ont été remplacés » with
+#                « Voir l'activité ») for this device's replaced winners on paths not held.
+#   ui           frontend/src/ui/history/BlobVersions.svelte, shown by HistoryPanel.svelte in place of the text frise
+#                when the current file is binary (same listbox, keyboard and ROW_HEIGHT); ActivityPanel.svelte lists the
+#                BN-14 lines; the row menu « Actions de logo.png » gains « Versions précédentes » (binary files only).
+#   tests        frontend/src/workspace/urlHistory.versions.test.ts, files.restore.test.ts, files.notice.test.ts,
+#                frontend/src/ui/history/BlobVersions.test.ts, frontend/src/store/GoStorageAdapter.fm1b5.test.ts;
+#                TS mutants frontend/src/workspace/fm1b5.mutants.toml.
+#
+# Red for the right reasons (run on 2026-12-16 on the freeze candidate, each criterion's own command, the machine
+# otherwise idle):
+#   vitest          no FM1b5- test, no « revive blob » / « blobs held » vector test, the fr texts absent;
+#   code-mutants    frontend/src/workspace/fm1b5.mutants.toml and the five test files absent;
+#   simplify-report gates/FM1b-5/SIMPLIFY.md absent.
+# Already green (guards): protocol, old-code-mutants, types.
+#
+# Measures from the manifests of the gates whose criteria these copy (gates/FM1b-2d3.json, 2026-12-15): protocol 34 s;
+# vitest 61 s (src/store, src/workspace, packages/protocol, src/ui/banners); old-code-mutants 185 s (FM1b-2b's 14);
+# code-mutants 88 s (FM1b-2d's 12); bn5a-code-mutants 10 s (BN-5a's 6); types 6 s.
+# Estimated: vitest about 70 s (src/ui/history added, src/ui/banners kept); old-code-mutants the three catalogues, 32
+# mutants, about 285 s; code-mutants 27 mutants at FM1b-2d's 7 to FM1b-2b's 13 s each, about 250 s. A time above half
+# its cap re-splits; a cap is never raised.
+# Caps (rule G-1): protocol (100 + 10) + vitest (180 + 20) + old-code-mutants 600 + code-mutants 600 + types 90
+#   + simplify-report 20 = 1620 s <= 2700 s (max_minutes 45), a margin of 1080 s.
+raw_results = ["gates/FM1b-5a2/*", "gates/FM1b-5/*", "docs/plans/2026-12-15-fm1b5-blob-versions.md"]
+max_minutes = 45
+
+[[criteria]]
+# Rule G-2 (the spec changes): the protocol module's tests, once, at the step the vectors are enforced from
+# (INKWELL_PROTOCOL_STEP=3, pinned as in FM1b-2b); nothing fails.
+id = "protocol"
+command = '''set -eu
+mkdir -p .task/fm1b5a2
+rc=0
+(cd protocol && INKWELL_PROTOCOL_STEP=3 ../scripts/heavy.sh --timeout -k 10 100 go test ./... -count=1 -json) > .task/fm1b5a2/protocol.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b5a2/protocol.json").read_text().splitlines() if l.startswith("{")]
+failed = sorted({e["Test"] for e in ev if e.get("Test") and e.get("Action") == "fail"})
+passed = sum(1 for e in ev if e.get("Test") and e.get("Action") == "pass")
+if int(sys.argv[1]) or failed or not passed:
+    sys.exit(f"FM1b-5a2 protocol (exit {sys.argv[1]}): failed {failed[:6]}, {passed} passed")
+print(f"FM1b-5a2 protocol: {passed} tests passed")
+PY'''
+
+[[criteria]]
+# Vitest on the folders the block touches, every test, then the named ones. FM1b5-<n> titles start with their id and
+# name their rule; the least passed per id:
+#   FM1b5-1  BN-12  versions newest first by op order (counter, then actor), whatever the changes' times: a change with
+#                   an older time and a greater counter comes first; two equal counters ordered by actor (2);
+#   FM1b5-2  BN-12  the bound and the malformed values: 300 replacements keep the 256 newest; a malformed `content`
+#                   (not BN-4) is not a version and takes no place in the bound (2);
+#   FM1b5-3  BN-12  a value that lost a concurrent write is a version, beside the winner (1);
+#   FM1b5-4  BN-12  the author of a version is the device of its op's actor (DeviceClaim), not the node's creator nor
+#                   the change's message; an actor no device claimed reads « quelqu'un » (2);
+#   FM1b5-5  BN-13  the guarded write (RestoreOverOther): a newer version arrived after the list was shown: no change
+#                   of G, the list refreshed, no toast; and a winner with the shown hash but another size (a forged
+#                   size rewritten): the whole `content` value is compared, so nothing is written either (2);
+#   FM1b5-6  BN-13  bytes first (RestoreUnrevived): reviveBlob is called before the change of G; a revive answering
+#                   NotFound writes nothing and the version reads « Pas sur cet appareil » (2);
+#   FM1b5-7  BN-13  the size written is the store's (RestoreHistoricSize): a version whose historical string carries a
+#                   forged size is written back with reviveBlob's size (1);
+#   FM1b5-8  BN-13 ED-11  a reader (RestoreByReader): the list is shown, « Revenir à cette version » disabled with the
+#                   reason history.readonly; restoreVersion writes nothing and calls no reviveBlob (2);
+#   FM1b5-9  BN-13  a held path (ED-14 banner): restoreVersion writes nothing; the question comes first (1);
+#   FM1b5-10 BN-13  after going back: the toast « logo.png : version précédente reprise » with « Annuler » for 10 s
+#                   (fake timers: present at 9.9 s, gone at 10 s); « Annuler » goes back to the replaced version with the
+#                   same guard, and writes nothing once another version came (2);
+#   FM1b5-11 BN-13  no disk write (RestoreWritesDisk): restoreVersion calls none of the disk's write ops (writeProjection,
+#                   writeProjectionAt, putBlob, setAside, undoAside); the copy is BN-10's (1);
+#   FM1b5-12 BN-14  the toast: none at the first read of G (the stored G at start-up); on a live update, one for this
+#                   device's replaced winner, none for another device's, none for a held path (3);
+#   FM1b5-13 BN-14  one toast per update: two of her files replaced in one update give « 2 de vos fichiers ont été
+#                   remplacés » with « Voir l'activité », and no per-file toast (1);
+#   FM1b5-14 BN-14  the activity line « Bob a remplacé logo.png » for every replacement by another device, hers or
+#                   not, held or not; none for this device's own write (1);
+#   FM1b5-15 BN-13  the adapter: blobsHeld sends one request for up to 256 hashes and decodes the bitmap LSB first;
+#                   reviveBlob decodes the 8-byte size and NotFound as undefined (2);
+#   FM1b5-16 BN-14  ActivityPanel lists the BN-14 lines with the others, newest first (1);
+#   FM1b5-17 BN-12  BlobVersions in the Historique panel for a binary current file: rows « Bob · <date> · 6 Ko », the
+#                   current one « Actuelle », her own « Vous »; a version not held reads « Pas sur cet appareil » and has
+#                   no action; one blobsHeld call for the list (2);
+#   FM1b5-18 BN-11 BN-13  « Annuler » revives the base first (UndoUnheld): reviveBlob is called before the change of G;
+#                   a revive answering NotFound writes nothing and the toast says the version is no longer on this
+#                   device (1);
+#   FM1b5-19 BN-13  going back ends a pending « Annuler » (RestoreKeepsUndo): after a BN-11 publication whose toast is
+#                   still up, restoreVersion replaces that toast with its own; the old « Annuler » is gone, so no
+#                   setAside of Inkwell's copy ever follows (1);
+#   wire vectors    « revive blob », « revive blob: stored size », « revive blob: missing », « blobs held », « blobs
+#                   held: bitmap » (protocol.fm1a.test.ts, from internal/bridge/testdata/storestream_fm1a.json).
+# The fr catalogue holds the texts (an argument may stand for a name, a file or a count). Nothing skipped outside
+# FM1b-2b's allowlist; no file holding an FM1b5- test uses .fails, .only, .skip, .todo or .skipIf.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b5a2
+rm -f .task/fm1b5a2/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 180 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/store src/workspace packages/protocol src/ui/banners src/ui/history --reporter=json --outputFile=../.task/fm1b5a2/vitest.json) > .task/fm1b5a2/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b5a2/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+ALLOWED = ("EXT-09 a file renamed outside: offer to follow the new name",
+           "ED1-B1 ED-13 PERF-MEM 256 text nodes and 8 Mi characters",
+           "FM1a-B1 FD-8 256 files of 8 KiB found in the folder")
+bad = [f"{t}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "pending", "todo") and t.startswith(ALLOWED))]
+named = {"FM1b5-1": ("BN-12", 2), "FM1b5-2": ("BN-12", 2), "FM1b5-3": ("BN-12", 1), "FM1b5-4": ("BN-12", 2),
+         "FM1b5-5": ("BN-13", 2), "FM1b5-6": ("BN-13", 2), "FM1b5-7": ("BN-13", 1), "FM1b5-8": ("BN-13", 2),
+         "FM1b5-9": ("BN-13", 1), "FM1b5-10": ("BN-13", 2), "FM1b5-11": ("BN-13", 1), "FM1b5-12": ("BN-14", 3),
+         "FM1b5-13": ("BN-14", 1), "FM1b5-14": ("BN-14", 1), "FM1b5-15": ("BN-13", 2), "FM1b5-16": ("BN-14", 1),
+         "FM1b5-17": ("BN-12", 2),
+         "FM1b5-18": ("BN-11", 1), "FM1b5-19": ("BN-13", 1)}
+for k, (rule, least) in named.items():
+    mine = [(t, s) for t, s in res if re.match(rf"{re.escape(k)}[a-z]? ", t)]
+    if any(not re.search(rf"(?<![\w§.-]){re.escape(rule)}(?![\w.-])", t) for t, _ in mine):
+        bad.append(f"{k}: a title does not name {rule}")
+    if sum(s == "passed" for _, s in mine) < least:
+        bad.append(f"{k}: {sum(s == 'passed' for _, s in mine)} passed, at least {least} wanted")
+if any(not re.search(r"(?<![\w§.-])ED-11(?![\w.-])", t) for t, _ in res if re.match(r"FM1b5-8[a-z]? ", t)):
+    bad.append("FM1b5-8: a title does not name ED-11")
+for v in ("revive blob", "revive blob: stored size", "revive blob: missing", "blobs held", "blobs held: bitmap"):
+    if (v, "passed") not in res:
+        bad.append(f"wire vector « {v} »: not passed")
+fr = json.loads(pathlib.Path("frontend/src/i18n/fr.json").read_text()).values()
+for text in (r"Versions précédentes", r"Pas sur cet appareil", r"Actuelle", r"Voir l'activité",
+             r"\{\$\w+\} : version précédente reprise",
+             r"\{\$\w+\} a remplacé votre version de \{\$\w+\}",
+             r"\{\$\w+\} a remplacé \{\$\w+\}"):
+    if not any(re.fullmatch(text, v) for v in fr):
+        bad.append(f"fr.json has no text {text!r}")
+if not any(re.search(r"\{\$\w+\} de vos fichiers ont été remplacés", v) for v in fr):
+    bad.append("fr.json has no text « N de vos fichiers ont été remplacés »")
+for f in pathlib.Path("frontend").rglob("*.test.ts"):
+    if "node_modules" in f.parts:
+        continue
+    text = f.read_text()
+    if "FM1b5-" in text and re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an FM1b5 test file")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"FM1b-5a2 vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"FM1b-5a2 vitest: {len(res)} tests, named ones passed")
+PY'''
+
+[[criteria]]
+# The earlier frontend mutants on the files this block rewrites (files.svelte.ts, fileIndex.ts, urlHistory.ts'
+# neighbours, protocol.ts, GoStorageAdapter.ts) still die: FM1b-2b's 14, FM1b-2d's 12 and BN-5a's 6, replayed by
+# FM1b-2b's runner (a copy of frontend/ beside links to protocol/ and internal/, only the test files of the killing
+# tests run) against the killing tests their gates name (gates/FM1b-2b.toml, gates/FM1b-2d3.toml), after a green
+# control of those tests per catalogue; their anchors may move with the code, in their catalogue (E2E3g).
+id = "old-code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b5a2
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def named(title, prefixes):
+    return any(title.startswith(p + " ") or (title.startswith(p) and title[len(p):len(p) + 1].isalpha()) for p in prefixes)
+def run(change, files, prefix):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b5a2") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *files, "-t", prefix,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+CATS = [
+    ("frontend/src/workspace/fm1b2b.mutants.toml", "FM1b2b-",
+     {"winner": ["FM1b2b-T1"], "creator": ["FM1b2b-T1"], "noauthor": ["FM1b2b-T2"], "heldtext": ["FM1b2b-T3"],
+      "takesum": ["FM1b2b-T4"], "keeptype": ["FM1b2b-T5"], "keepnew": ["FM1b2b-T5"], "keepsettle": ["FM1b2b-T5"],
+      "changed": ["FM1b2b-T6"], "statedrop": ["FM1b2b-T7"], "unsafe": ["FM1b2b-T8"], "movedbypath": ["FM1b2b-T9"],
+      "ackseq": ["FM1b2b-T10"], "unsafeblob": ["FM1b2b-T11"]},
+     {"FM1b2b-T1": "src/store/fileIndex.author.test.ts", "FM1b2b-T7": "src/store/GoStorageAdapter.fm1b2b.test.ts",
+      "FM1b2b-T10": "src/store/GoStorageAdapter.fm1b2b.test.ts"}, "src/workspace/files.held.test.ts"),
+    ("frontend/src/workspace/fm1b2d.mutants.toml", "FM1b2d-",
+     {"askonbase": ["FM1b2d-T1"], "putonly": ["FM1b2d-T1"], "norecheck": ["FM1b2d-T2"], "readerpublishes": ["FM1b2d-T3"],
+      "readertwo": ["FM1b2d-T3"], "primary": ["FM1b2d-T4"], "undodrop": ["FM1b2d-T5"], "undoother": ["FM1b2d-T6"],
+      "undolong": ["FM1b2d-T7"], "refusedquiet": ["FM1b2d-T8"], "basedrop": ["FM1b2d-T9"], "norejudge": ["FM1b2d-T10"]},
+     {"FM1b2d-T9": "src/store/GoStorageAdapter.fm1b2d.test.ts"}, "src/workspace/files.outside.test.ts"),
+    ("frontend/src/workspace/fm1b2d2.mutants.toml", "FM1b2d2-",
+     {"lostwinner": ["FM1b2d2-T1"], "lostany": ["FM1b2d2-T1"], "lostauthor": ["FM1b2d2-T1"],
+      "lostsuperseded": ["FM1b2d2-T2"], "lostnotsent": ["FM1b2d2-T3"], "lostencode": ["FM1b2d2-T4"]},
+     {"FM1b2d2-T1": "src/store/fileIndex.lost.test.ts", "FM1b2d2-T2": "src/store/fileIndex.lost.test.ts",
+      "FM1b2d2-T3": "src/workspace/files.lost.test.ts", "FM1b2d2-T4": "src/store/protocol.fm1b2d2.test.ts"}, None),
+]
+bad, n = [], 0
+for catp, prefix, kill, files, default in CATS:
+    fileof = lambda k: files.get(k, default)
+    cat = tomllib.loads(pathlib.Path(catp).read_text()).get("mutant", [])
+    if sorted(str(m.get("id")) for m in cat) != sorted(kill):
+        bad.append(f"{catp} ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(kill)}")
+        continue
+    killers = sorted({p for ps in kill.values() for p in ps})
+    rc, status = run(None, sorted({fileof(k) for k in killers}), prefix)
+    if rc != 0 or any(not any(named(t, [p]) and s == "passed" for t, s in status.items()) for p in killers):
+        bad.append(f"{catp}: the control run of its killing tests is not green (exit {rc})")
+        continue
+    for m in cat:
+        f = pathlib.Path(str(m["file"]))
+        text = f.read_text() if f.is_file() else ""
+        if text.count(m.get("anchor") or "\0") != 1:
+            bad.append(f"{catp} {m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times in {f}")
+            continue
+        rc, status = run((f, text.replace(m["anchor"], m["replacement"])), sorted({fileof(k) for k in kill[m["id"]]}), prefix)
+        hit = [k for k, v in status.items() if v == "failed" and named(k, kill[m["id"]])]
+        if rc == 0 or not hit:
+            bad.append(f"{catp} {m['id']} survived (exit {rc})")
+        else:
+            n += 1
+            print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"FM1b-5a2 old-code-mutants: {bad}" if bad else print(f"FM1b-5a2 old-code-mutants: the {n} earlier frontend mutants still killed"))
+PY'''
+
+[[criteria]]
+# TS mutants from frontend/src/workspace/fm1b5.mutants.toml ([[mutant]]: id, file, anchor, replacement), the ids exactly
+# these, each file a source file under frontend/src, each anchor found once with a real replacement. Runner: FM1b-2b's
+# (a copy of frontend/ beside links to protocol/ and internal/, only the test files of the killing tests run). The
+# control copy must be green with every killing test passed; a mutant is killed only if its run exits non-zero and one
+# of its named tests fails. restoreguard, restoreunrevived, restorereader, restoresize and restoredisk are the webview
+# twins of the model mutants RestoreOverOther, RestoreUnrevived, RestoreByReader, RestoreHistoricSize and
+# RestoreWritesDisk, on the line each rule lives in; undounheld and restorekeepsundo are those of UndoUnheld and
+# RestoreKeepsUndo.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b5a2
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"versionorder": ["FM1b5-1"],      # BN-12: versions ordered by the change's time, not by op order
+             "versionactor": ["FM1b5-1"],      # BN-12: equal counters not ordered by actor
+             "versionbound": ["FM1b5-2"],      # BN-12: no bound of 256 per node
+             "versionmalformed": ["FM1b5-2"],  # BN-12: a malformed `content` listed as a version
+             "versionloser": ["FM1b5-3"],      # BN-12: only winners listed (a concurrent loser dropped)
+             "versionauthor": ["FM1b5-4"],     # BN-12: the author read from the node's creator, not the op's actor
+             "restoreguard": ["FM1b5-5"],      # BN-13 (RestoreOverOther): #writeContent without onlyIfHash
+             "restoreguardhash": ["FM1b5-5"],  # BN-13: the guard compares the hash only, not the whole `content` value
+             "restoreunrevived": ["FM1b5-6"],  # BN-13 (RestoreUnrevived): the change of G written before reviveBlob answers
+             "restoremissing": ["FM1b5-6"],    # BN-13: a NotFound revive still writes G
+             "restoresize": ["FM1b5-7"],       # BN-13 (RestoreHistoricSize): the size taken from the historical string
+             "restorereader": ["FM1b5-8"],     # BN-13, ED-11 (RestoreByReader): a reader's restoreVersion writes
+             "readeraction": ["FM1b5-8"],      # ED-11: the action enabled for a reader
+             "restoreheld": ["FM1b5-9"],       # BN-13, ED-14: a held path restored under its banner
+             "undoguard": ["FM1b5-10"],        # BN-13: « Annuler » writes without the guard
+             "undolong": ["FM1b5-10"],         # BN-13: « Annuler » offered past 10 s
+             "restoredisk": ["FM1b5-11"],      # BN-13 (RestoreWritesDisk): restoreVersion asks Go to write the copy
+             "noticefirst": ["FM1b5-12"],      # BN-14: a toast at the first read of G
+             "noticeother": ["FM1b5-12"],      # BN-14: a toast for a replaced winner another device wrote
+             "noticeheld": ["FM1b5-12"],       # BN-14: a toast for a held path
+             "noticebatch": ["FM1b5-13"],      # BN-14: one toast per file, not per update
+             "noticeactivity": ["FM1b5-14"],   # BN-14: no activity line unless the replaced winner was hers
+             "heldbitmap": ["FM1b5-15"],       # BN-13: the bitmap decoded MSB first
+             "panelactivity": ["FM1b5-16"],    # BN-14: ActivityPanel leaves out G's lines
+             "undounheld": ["FM1b5-18"],       # BN-11 under BN-13 (UndoUnheld): « Annuler » writes G without reviving the base first
+             "restorekeepsundo": ["FM1b5-19"], # BN-13 (RestoreKeepsUndo): going back leaves the pending « Annuler » in place
+             "versionsnotheld": ["FM1b5-17"]}  # BN-12, BN-13: a version not held offers the action
+FILES = {"FM1b5-1": "src/workspace/urlHistory.versions.test.ts", "FM1b5-2": "src/workspace/urlHistory.versions.test.ts",
+         "FM1b5-3": "src/workspace/urlHistory.versions.test.ts", "FM1b5-4": "src/workspace/urlHistory.versions.test.ts",
+         "FM1b5-8": "src/ui/history/BlobVersions.test.ts", "FM1b5-12": "src/workspace/files.notice.test.ts",
+         "FM1b5-13": "src/workspace/files.notice.test.ts", "FM1b5-14": "src/workspace/files.notice.test.ts",
+         "FM1b5-15": "src/store/GoStorageAdapter.fm1b5.test.ts", "FM1b5-16": "src/ui/history/BlobVersions.test.ts",
+         "FM1b5-17": "src/ui/history/BlobVersions.test.ts"}
+DOCS = "src/workspace/files.restore.test.ts"  # FM1b5-5 to FM1b5-7, FM1b5-9 to FM1b5-11
+ALL = sorted(set(FILES.values()) | {DOCS})
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def named(title, prefixes):
+    return any(title.startswith(p + " ") or (title.startswith(p) and title[len(p):len(p) + 1].isalpha()) for p in prefixes)
+def run(change, files, prefix="FM1b5-"):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b5a2") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *files, "-t", prefix,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/workspace/fm1b5.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{f} absent" for f in ALL if not pathlib.Path("frontend", f).is_file()]
+if bad:
+    sys.exit(f"FM1b-5a2 code-mutants: {bad}")
+rc, status = run(None, ALL)
+killers = sorted({p for ps in need_kill.values() for p in ps})
+missing = [p for p in killers if not any(named(t, [p]) and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"FM1b-5a2 code-mutants: the control run of the unmutated copy is not green (exit {rc}, not passed {missing})")
+print(f"control: exit 0, killing tests present: {killers}", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/src/") or not f.is_file() or ".test." in f.name:
+        bad.append(f"{m.get('id')}: file {f} not a source file under frontend/src")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    files = sorted({FILES.get(k, DOCS) for k in need_kill[m["id"]]})
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])), files)
+    hit = [k for k, v in status.items() if v == "failed" and named(k, need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"FM1b-5a2 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# fe:check's static half on the whole frontend: Biome, then svelte-check.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-5/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-5a2 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-5a2 simplify-report: present")
+PY'''

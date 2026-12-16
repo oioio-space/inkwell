@@ -3080,7 +3080,7 @@ model, anchor = the override line in the config; the sound module is never edite
 Ten runs (`INKWELL_TLA_ONLY='^SessionMove' ./scripts/tla-check.sh`): 1 sound, 1 safety, 8 mutants, 29 s in all
 (2026-12-14, through `heavy.sh`, 2 workers; TLA shard 6/6).
 
-## BlobArrival (block FM1b-0, spec §4.10.2 rules BN-5, BN-7 to BN-10: a joiner brings in a blob node's bytes and writes its visible copy; block FM1b-2d, BN-11 and ED-14 amended: a binary file replaced outside Inkwell)
+## BlobArrival (block FM1b-0, spec §4.10.2 rules BN-5, BN-7 to BN-10: a joiner brings in a blob node's bytes and writes its visible copy; block FM1b-2d, BN-11 and ED-14 amended: a binary file replaced outside Inkwell; block FM1b-5, BN-13: going back to an earlier version)
 
 Plan: `docs/plans/2026-12-14-fm1b-blobs-on-join.md` §2 and §3; FM1b-2d: `docs/plans/2026-12-15-fm1b2d-outside-replace.md`
 §2 and §3. `BlobArrival.tla` models one device R and one blob node
@@ -3139,6 +3139,28 @@ to write and the banner asks. « Garder le mien » is a write that saw both valu
 la leur » sets her file aside and the winner's copy lands. The ground truth `ConcLoss` reads G's causal state
 (`ownVal`, `ownLive`), which only actions change, never a rule operator, so a mutant of `OwnLoss` cannot blind it.
 
+BN-13 (FM1b-5, `docs/plans/2026-12-15-fm1b5-blob-versions.md` §2 and §3) extends the same module: going back to an
+earlier version writes `content`, which other writers change at the same time. `RestorePick(c, f)` is the click:
+ReviveBlob confirms the store holds `c`, one of G's versions (`hist`, BN-12), and marks it recent; `shown` is the winner
+the list showed; `f` is the historical value's size flag (any writer may have forged it). `RestoreWrite` is the webview's
+change of G: `content` = `c` only if the winner is still `shown` (`onlyIfHash`), with the store's size, never the disk
+(BN-10 writes the copy); otherwise nothing is written. `Collect(c)` is the store dropping a version that is neither
+current nor revived (`UnreferencedTTL`). `MaxRestores` is a definition (0), set to 1 by `BlobArrivalRestore.cfg`, and
+`Collect` and `hist` act only there, so the configurations written before FM1b-5 keep their state spaces. Two rules
+the restore made reachable, each with its mutant: « Annuler » (BN-11) also revives the base first and writes nothing
+when the store no longer holds it (`UndoHeld`; `UndoUnheld`: G came back to a base whose bytes were collected, her edit
+was published, « Annuler » names bytes this device no longer holds); a restore ends a pending « Annuler »
+(`RestoreEndsUndo`, its toast replaces the previous one; `RestoreKeepsUndo`: a stale « Annuler » sets Inkwell's copy
+aside instead of her bytes). Abstractions: a version whose copy is on disk, or the base « Annuler »
+republishes while its toast lives (10 s against 30 days), is not collected; the revive lasts until the write (1 h
+against milliseconds). BN-11's re-judgement, extended (a gap of the FM1b-2d model,
+reached there with `MaxRepl` 2, by a restore with 1): her bytes the FD-3 pass put whose node write lost
+(`WitnessLostRace`; `lost`) are judged again on each new version like any held file, so when G's content comes back to
+their base they are published (`JudgeAgain`: the node write is due again, `RejudgeUnwritten`), never kept asked;
+mutant `KeepUnwrittenAsked`. `QuestionOnlyOnDivergence` also counts R's own write that lost to a concurrent one and
+that her file holds (`ConcLoss`) as a divergence by construction, whatever `orig` says: `orig` follows her edits, not
+the copies of R's own writes (« Annuler », a restore), so it is stale under such a copy.
+
 Not covered, and how `NeverOverOutsideEdit` relates to FileDocs' `NoClobber` and `UserFileKept`: the model's header
 (`BlobArrival.tla`), the one place it is written.
 
@@ -3154,19 +3176,22 @@ Not covered, and how `NeverOverOutsideEdit` relates to FileDocs' `NoClobber` and
 | `ResumesFromOtherHolder` | BN-8 | a verified group stays verified whoever leaves: the fetch resumes elsewhere, never restarts |
 | `AuthorFirst` | BN-7 | each round of a fetch asks the writer of the content first when it can be asked |
 | `HolderYields` (liveness) | BN-8 | `<>[]Supplied => <>[](Visible \/ Held)`: once G is read, the size is true and an honest holder of the bytes stays connected (or R stores them), the visible copy ends at the node's path, unless the person's own file or an outside edit holds that path (the ED-14 banner); after « Prendre la leur » it is due again |
-| `QuestionOnlyOnDivergence` | BN-11, ED-14 amended, BN-5 | the banner (at the node's path, where « Garder le mien » and « Prendre la leur » act; since FM1b-2d her file left at a path the node moved away from is ApplyTree's, not covered) asks a writer only on a divergence: the node's content is not the version her file stems from (`orig`); her claimed file whose replacement lost (BN-5) is one by construction; her own published version that a later version superseded (it saw hers: sequential) is not one (FM1b-2d) |
+| `QuestionOnlyOnDivergence` | BN-11, ED-14 amended, BN-5 | the banner (at the node's path, where « Garder le mien » and « Prendre la leur » act; since FM1b-2d her file left at a path the node moved away from is ApplyTree's, not covered) asks a writer only on a divergence: the node's content is not the version her file stems from (`orig`); her claimed file whose replacement lost (BN-5) is one by construction, and so is R's own write that lost to a concurrent one and that her file holds (`ConcLoss`, FM1b-5); her own published version that a later version superseded (it saw hers: sequential) is not one (FM1b-2d); her bytes whose node write lost are judged again when G comes back to their base, never kept asked (FM1b-5) |
 | `PublishOnlyUnmoved` | BN-11 | a file changed outside Inkwell is published only while the node's content is still the version it replaced, and « Annuler » never republishes the base over a version that came after hers |
 | `ReaderNeverPublishes` | ED-11, BN-3, BN-11 | a reader never publishes: no found file, no « Garder le mien », no undo |
 | `UndoLosesNothing` | BN-11 | after « Annuler », her edited bytes are set aside (or still in a file) |
 | `ConcurrentLoserAsked` | BN-5 (ED-14), FM1b-2d | when R's own published version lost to a concurrent replacement (`ConcLoss`: still a losing conflict of `content`) and her file holds it, no copy is published over it and, at the node's path, the banner asks, whether her claim has settled or not; her answer resolves it (« Garder le mien » supersedes the conflict, « Prendre la leur »: `HolderYields`) |
+| `OwnWriteHeld` | BN-13, BN-3 (FM1b-5) | every value R writes in G (going back to a version, « Annuler », the node write of a found file) is in its store at that write, so G never names bytes nobody holds |
+| `OwnWriteTrueSize` | BN-13, BN-9 (FM1b-5) | a content R wrote carries the blob's length, the store's, never a historical size string: no size fault is counted against R's own write |
 | `EditReachesAll` (liveness) | BN-11 | `EditOnUnmoved(p) ~> (hash = EditHash \/ path # p \/ orig[p] # hash)`: a writer's edit outside Inkwell on an unmoved node becomes the node's content in G (the one every device projects), unless another version comes first (then the banner) or the node moves away from her file |
 
 | Configuration | Result |
 |---|---|
-| `BlobArrival.cfg`: honest holders `h1` (writer) and `h2`, contents `ca` `cb` `ce` (`EditHash`), paths `p` `q`, `NG` 2, true sizes, R a writer, `OwnRepl` {FALSE, TRUE}, 1 replacement, 1 move, 2 flaps, 1 outside edit | **exhaustive, no error**: 6 106 427 states, 1 890 326 distinct, depth 36, liveness included, 3 min (BN-11: 953 337 distinct, 1 min 30 s; FM1b-0: 969 570 states, 8 s) |
+| `BlobArrival.cfg`: honest holders `h1` (writer) and `h2`, contents `ca` `cb` `ce` (`EditHash`), paths `p` `q`, `NG` 2, true sizes, R a writer, `OwnRepl` {FALSE, TRUE}, 1 replacement, 1 move, 2 flaps, 1 outside edit | **exhaustive, no error**: 6 214 359 states, 1 935 354 distinct, depth 36, liveness included, 159 s with 4 workers since FM1b-5 (BN-5: 1 890 326 distinct, 3 min; BN-11: 953 337 distinct, 1 min 30 s; FM1b-0: 969 570 states, 8 s) |
 | `BlobArrivalByz.cfg`: the writer `h1` is Byzantine, sizes may be forged (at the start and in the replacement), R a writer, no move, no outside edit | **exhaustive, no error**: 141 078 states, 50 344 distinct, depth 26, liveness included, 5 s |
-| `BlobArrivalByzHolder.cfg`: the writer `h1` honest, `h2` Byzantine, true sizes (forged ones are `BlobArrivalByz`), R a writer, her own replacement, 1 replacement, 1 move, 1 outside edit | **exhaustive, no error**: 11 941 425 states, 3 722 241 distinct, depth 37, liveness included, 7 min (BN-11: 1 891 380 distinct, 2 min 53 s; FM1b-0: 1 968 204 states, 16 s); TLA shard 4/6 since FM1b-2d |
+| `BlobArrivalByzHolder.cfg`: the writer `h1` honest, `h2` Byzantine, true sizes (forged ones are `BlobArrivalByz`), R a writer, her own replacement, 1 replacement, 1 move, 1 outside edit | **exhaustive, no error**: 12 164 849 states, 3 814 639 distinct, depth 37, liveness included, 325 s with 4 workers since FM1b-5 (BN-5: 3 722 241 distinct, 7 min; BN-11: 1 891 380 distinct, 2 min 53 s; FM1b-0: 1 968 204 states, 16 s); TLA shard 4/6 since FM1b-2d |
 | `BlobArrivalReader.cfg` (FM1b-2d): `BlobArrival.cfg` with R a reader, no own replacement | **exhaustive, no error**: 415 168 states, 146 419 distinct, depth 32, liveness included, 16 s |
+| `BlobArrivalRestore.cfg` (FM1b-5): one honest holder `h1`, path `p` (no move: a restore reads the path only for the banner), `NG` 1, true sizes at the start, a replacement's size may be forged, R a writer, `OwnRepl` {FALSE, TRUE}, 2 replacements (G comes back to the base of her unwritten bytes: the FM1b-2d gap), 1 flap, 1 outside edit, `MaxRestores` 1, the store collects; every property, plus `OwnWriteHeld` and `OwnWriteTrueSize` | **exhaustive, no error**: 2 126 744 states, 574 745 distinct, depth 40, liveness included, 27 s (4 workers) |
 
 Mutants (`mutants/BlobArrivalMutants.tla`; each config overrides one rule of the sound model, anchor = the override
 line in the config; the sound module is never edited). Each runs on the smallest constants its counterexample needs:
@@ -3203,6 +3228,14 @@ writer, nothing else, plus what the « Constants » column adds:
 | `BlobArrivalSettledIsOwned` | `OwnLoss <- NoOwnLoss` | 1 replacement, 1 outside edit | once her claim settles, her file is Inkwell's copy, so a concurrent winner overwrites it (today's `judgeBlobLocked`: « file == record, node changed »; TLC's trace: she creates the file, it is held, « Garder le mien » publishes `ce`, `h1` writes `ca` concurrently and wins, the claim settles, the banner goes) | `ConcurrentLoserAsked` |
 | `BlobArrivalAskOnSequential` | `OwnLoss <- AnyOwnLoss` | 1 replacement, 1 outside edit | every version R published is hers: the banner asks even when a later version that saw hers superseded it (the « always ask » fix) | `QuestionOnlyOnDivergence` |
 | `BlobArrivalUndoOverOther` | `UndoReady <- UndoAnyTime` | 1 replacement, 1 outside edit | « Annuler » acts after another version came (TLC's trace: her edit is published, `h1` writes `cb`, « Annuler » republishes `ca` over it) | `PublishOnlyUnmoved` |
+| `BlobArrivalRestoreOverOther` | `RestoreGuard <- AnyWinner` | 1 replacement, 1 outside edit, `MaxRestores` 1 | the write goes back to a version without checking that the winner is still the one the list showed (TLC's trace: she picks `ca` while `cb` wins, her held edit is published by « Garder le mien », the restore writes `ca` over it) | `PublishOnlyUnmoved` |
+| `BlobArrivalRestoreUnrevived` | `Revived <- NoRevive` | 1 replacement, `MaxRestores` 1 | the pick does not revive the version (TLC's trace: she picks `ca`, the store collects it, G names `ca`, which this device no longer holds) | `OwnWriteHeld` |
+| `BlobArrivalRestoreByReader` | `CanRestore <- AnyRole` | 1 replacement, R a reader, `MaxRestores` 1 | a reader goes back to a version | `ReaderNeverPublishes` |
+| `BlobArrivalRestoreHistoricSize` | `RestoreForged <- HistoricSize` | 1 replacement, `MaxRestores` 1 | the size is copied from the historical content string, which its writer forged | `OwnWriteTrueSize` |
+| `BlobArrivalRestoreWritesDisk` | `RestoreDisk <- DiskDirect` | 1 replacement, 1 outside edit, `MaxRestores` 1 | the restore writes the visible copy itself (TLC's trace: she edits the file outside Inkwell, picks `ca`, the restore overwrites her edit before the FD-3 pass sees it) | `NeverOverOutsideEdit` |
+| `BlobArrivalUndoUnheld` | `UndoHeld <- AnyHeld` | her own replacement, 1 replacement, 1 outside edit, `MaxRestores` 1 (the store collects) | « Annuler » republishes the base without reviving it (TLC's trace: she edits her replacement `cb` outside, the store collects `cb`, `h1` writes `cb`, her edit is published, « Annuler » writes `cb`, which this device no longer holds) | `OwnWriteHeld` |
+| `BlobArrivalRestoreKeepsUndo` | `RestoreEndsUndo <- KeepUndo` | her own replacement, 1 replacement, 1 outside edit, `MaxRestores` 1 | a pending « Annuler » still acts after a restore (TLC's trace: her edit `ce` is published, `h1` writes `cb` and its copy lands, she goes back to `ce`, the old toast's « Annuler » sets Inkwell's copy `cb` aside and her bytes are nowhere) | `UndoLosesNothing` |
+| `BlobArrivalKeepUnwrittenAsked` | `RejudgeUnwritten <- NoRejudge` | her own replacement, 2 replacements, 1 outside edit | her bytes whose node write lost stay under the banner whatever version comes (the FM1b-2d model's trace: « Garder le mien » publishes her `cb`, she edits it, the pass puts her bytes, `h1` writes `ca` before the node write, then `cb` again: the banner asks though nothing diverges) | `QuestionOnlyOnDivergence` |
 
 Witnesses (the sound model with its constants, no override; each must violate its reachability invariant, so the
 configurations reach what the properties are about):
@@ -3223,7 +3256,13 @@ configurations reach what the properties are about):
 | `BlobArrivalWitnessConcurrentLoss` | sound | `NoConcurrentLoss` | her published outside edit lost to a concurrent replacement after its claim settled: her file is kept and the banner asks (BN-5) |
 | `BlobArrivalWitnessSequentialOverwrite` | sound | `NoSequentialOverwrite` | her published outside edit is superseded by a version that saw it: its copy replaces her file and nothing is asked (BN-5) |
 
-Forty-five runs (`INKWELL_TLA_ONLY='^BlobArrival'`) since BN-5's causal conflicts (FM1b-2d): 4 sound, 28 mutants (up to
+Fifty-four runs since BN-13 (FM1b-5): 5 sound, 36 mutants, 13 witnesses; 581 s without the cache through `heavy.sh`,
+4 workers, the machine not idle (load about 3; 2026-12-16): `BlobArrivalByzHolder` 325 s, `BlobArrival` 159 s,
+`BlobArrivalRestore` 34 s, its eight mutants (up to 18 988 distinct states, `RestoreKeepsUndo`) about 5 s. The
+re-judgement of her unwritten bytes (`lost`, `JudgeAgain`) grows `BlobArrival` to 1 935 354 distinct states (from
+1 890 326) and `BlobArrivalByzHolder` to 3 814 639 (from 3 722 241); `BlobArrivalByz` and `BlobArrivalReader` keep
+theirs. Before:
+forty-five runs (`INKWELL_TLA_ONLY='^BlobArrival'`) since BN-5's causal conflicts (FM1b-2d): 4 sound, 28 mutants (up to
 732 states each; `SettledIsOwned` 147, `AskOnSequential` 147), 13 witnesses (up to 687 185 states,
 `WitnessSequentialOverwrite`), about 11 min without the cache through `heavy.sh`, 2 workers (2026-12-15):
 `BlobArrivalByzHolder` 7 min, `BlobArrival` 3 min, `BlobArrivalReader` 12 s, `BlobArrivalByz` 5 s, the 41 others about
