@@ -29,6 +29,11 @@ agent; the integrating session re-read the diff and replayed the gate's criteria
   - `Toast.test.ts` mounts with testkit's `render`;
   - `FileDocsOptions.later` is typed `Later`.
 
+- **After the UX walkthrough** (`docs/ux/walkthrough-2026-12-16-fm1b6a.md`, UX-FM1b6a-1): giving SearchPanel's
+  suggested buttons `btn sug` kept them grey. Its own scoped `.btn` (a local copy of the global one) won over the
+  shared `.sug`. They now carry `sug` alone, like every other suggested button. A FM1b6a-5 test rejects `btn` with
+  `sug` in any component: red on the first version, green after.
+
 ## Set aside
 
 - **E2E real-time waits, about 22 s** (efficiency 1). The frozen gate requires `holdMs = 12_000` and `leftMs = 8_000`.

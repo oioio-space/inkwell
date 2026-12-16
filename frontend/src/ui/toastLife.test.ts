@@ -215,4 +215,18 @@ describe("toast lifetime, the class rule", () => {
       for (const m of s.matchAll(/(?<![-\w])background(?:-color)?:\s*var\(--accent\)\s*[;}\n]/g))
         expect(m[0], p).toBe("");
   });
+
+  it("FM1b6a-5 a suggested button carries the shared sug alone: a component's own .btn would win over it and grey it", () => {
+    let seen = 0;
+    for (const [p, s] of sources) {
+      if (!p.endsWith(".svelte")) continue;
+      for (const m of s.matchAll(/class="([^"]*)"/g)) {
+        const names = (m[1] ?? "").split(/\s+/);
+        if (!names.includes("sug")) continue;
+        seen++;
+        expect(names, p).not.toContain("btn");
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(2);
+  });
 });
