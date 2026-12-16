@@ -850,3 +850,24 @@ answered in choice 2 and in the gate.
   `docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md` §1). **Alternatives:** resume with the time left (not
   what AdwToast does); the Toast component owning its timer (the files store's « Annuler » offer must end with its
   toast, and its tests drive an injected clock); fixing only the replacement toast (leaves the class).
+
+## 2026-12-16 — FM1b-6b
+
+- **Choice 1:** the store stream gets a notice `StatusStored` (id 0, no payload, nothing kept, sent again as a callback
+  when the stream reopens), pushed once a fetched blob's bytes are stored. The versions list asks Go again on it.
+  - **Why:** the list asked only when its hashes changed, and nothing told the webview that bytes had landed
+    (UX-FM1b5-2). `StatusListed` (FD-12) is the precedent for a push that names nothing.
+  - **Alternatives:** announcing written paths through `NotifyBlob` (a kept banner notice would become a log, and the
+    « once per held path » tests would break); polling; a payload with the hash.
+- **Choice 2:** `UrlHistory.update` reads forward only, judged by `holdsHeads`, and the `try`/`catch` that assumed a
+  throw goes. This is hardening: the app's serial readers cannot pass such a doc today.
+  - **Why:** `A.getChanges` returns already-read changes for a concurrent or older doc, without throwing (probe, plan
+    §1).
+  - **Alternatives:** a dedupe in `#keep` (it hides the double read); `getChangesAdded` (it diffs whole graphs on
+    every call).
+- **Choice 3:** UX-FM1b6a-2 leaves FM1b-6b for FM1b-6c.
+  - **Why:** in 31 probed runs on main, at least 9 of them with Bob losing and the list opened from the menu, no change
+    was read twice and no page error was raised (`gates/FM1b-6b/REDPROOF.md`). Claiming a fix
+    without the trigger would break the root-cause rule.
+  - **Alternatives:** fix the suspected mechanism and close the item (unproved); a change to `FileDocs.#reconcile`
+    (no out-of-order read was observed).

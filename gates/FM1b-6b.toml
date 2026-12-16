@@ -1,0 +1,327 @@
+# Acceptance for block FM1b-6b: the history of G read once, and the versions list told when bytes arrive
+# (UX-FM1b5-2, and the UrlHistory defect suspected of UX-FM1b6a-2, which goes to FM1b-6c unreproduced; plan
+# docs/plans/2026-12-16-fm1b6b-versions-list-holds.md). Evidence in .task/fm1b6b;
+# the /simplify report is gates/FM1b-6b/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps each class (rule 16): the history read order in Vitest over
+# real Automerge docs (forks, merges, an older doc); the new store-stream status in Vitest (adapter) and Go (bridge);
+# the listener of a fetched blob in Go on the memnet arrival rig; the list re-asking Go in Vitest (component mounted);
+# the person's path (the menu route, on both pages) in Chromium on the FM1b rig.
+#
+# Code surface (grounded in main cd082d7f):
+#   history  frontend/src/workspace/urlHistory.ts: update() reads forward only (holdsHeads of store/heads.ts): a
+#            descendant's delta (« gained »), « unchanged » for an older doc (#seen kept), whole from cleared maps
+#            otherwise (« whole »); the try/catch goes.
+#   status   internal/bridge/storestream.go (StatusStored, NotifyStored, maxStatus), internal/app/files.go (SetOnStored,
+#            called by fetch after the bytes are stored), cmd/inkwell/main.go (wiring next to SetOnHeld);
+#            frontend/src/store/protocol.ts (Status.Stored and the decoder's bound), frontend/src/store/GoStorageAdapter.ts
+#            (onStored, fired again when the stream reopens), frontend/src/store/fakeStore.ts (pushStored),
+#            frontend/src/workspace/files.svelte.ts (FileDisk.onStored; a reactive `stored` count, read by blobVersions;
+#            #gone cleared),
+#            frontend/src/workspace/fakeDisk.ts (onStored, pushStored), frontend/src/workspace/workspace.svelte.ts
+#            (onStored wired as onListed is; the getter blobsStored returns this.#fileDocs?.stored ?? 0),
+#            frontend/src/ui/history/BlobVersions.svelte (its blobsHeld
+#            effect reads workspace.blobsStored); docs/protocol/CHANGES.md.
+#   tests    frontend/src/workspace/urlHistory.fm1b6b.test.ts (FM1b6b-1), frontend/src/store/GoStorageAdapter.fm1b6b.test.ts
+#            (FM1b6b-2), frontend/src/ui/history/BlobVersions.test.ts and frontend/src/workspace/files.stored.test.ts
+#            (FM1b6b-3), internal/app/fm1b6b_test.go (FM1b6b-4),
+#            internal/bridge/fm1b6b_test.go (FM1b6b-5), frontend/e2e/fm1b6b.spec.ts (FM1b6b-6, 7),
+#            frontend/src/workspace/fm1b6b.mutants.toml.
+#
+# Red for the right reasons (expected on the freeze candidate, each criterion's own command):
+#   vitest  no FM1b6b- test;  go  no FM1b6b test;  code-mutants  the catalogue absent;  simplify-report  absent. Measured before the freeze: the probe of plan §1 (getChanges on a concurrent fork returns
+#   the base again). The e2e tests passed on main cd082d7f in every probed run (gates/FM1b-6b/REDPROOF.md: 31 runs, no
+#   duplicate read, UX-FM1b5-2's race not met): they guard the person's path; Vitest and Go carry the classes.
+# Already green (guards): build, types, e2e (fm1b6b.spec.ts is committed with the freeze, and it passed on main in every
+#   run: it guards the person's path).
+#
+# Caps (rule G-1), measured on main cd082d7f in this worktree, the machine otherwise idle (2026-12-16):
+#   go test -count=1 ./internal/app ./internal/bridge 123 s; vitest related on the planned file list 64 s; build 7 s
+#   (cached; 240 s cold in FM1b-5b); fm1b5.spec.ts about 90 s of the 175 s measured for four specs in FM1b-6a;
+#   fm1b6b.spec.ts 24 to 30 s in each of the 31 runs of gates/FM1b-6b/REDPROOF.md (both tests: 29.5 s).
+#   Not measurable before the code: code-mutants (a Vitest control and four Vitest mutants of three test files, each run
+#   capped at 50 s; a Go control and one Go mutant through go test -overlay, -run TestFM1b6b4 on internal/app, each
+#   capped at 100 s: 5 × 50 + 2 × 100 = 450 s inside the criterion's 480 s).
+#   vitest (240 + 20) + go (300 + 20) + code-mutants 480 + build 300 + e2e (20 + 480 + 20) + types 90
+#   + simplify-report 20 = 1990 s <= 2100 s (max_minutes 35). A time above half its cap re-splits; a cap is never raised. --exclusive waits
+#   for an idle machine are not counted (heavy.sh starts its --timeout after the wait).
+raw_results = ["gates/FM1b-6b/*", "docs/plans/2026-12-16-fm1b6b-versions-list-holds.md"]
+max_minutes = 35
+
+[[criteria]]
+# Vitest, every test of the files that import what the block changes (vitest related), then the named ones (titles
+# start with their id):
+#   FM1b6b-1 UrlHistory over one G, real docs, each read's return value asserted: a descendant « gained »; an older doc
+#            after a newer one « unchanged », the records still the newest doc's; two concurrent forks in turn « whole »;
+#            a fork then the merge « gained ». After each read every versions() id (counter@actor) is unique, and
+#            versions() and the keys of removed() and removedBlobs() equal a fresh whole read of the newest doc read
+#            (no id named concurrently by two devices) (1 or more);
+#   FM1b6b-2 GoStorageAdapter over FakeGoStore: a raw Stored frame (id 0, empty payload) calls each onStored callback
+#            once and no onExternal or onListed one; an unsubscribed one is not called; a reconnection calls them once
+#            (1 or more);
+#   FM1b6b-3 (a) BlobVersions mounted, the workspace's answers stubbed as the file's other tests do: a version whose
+#            bytes Go does not hold says « Pas sur cet appareil »; once Go holds them and blobsStored rises, the same
+#            row offers going back, with no remount; (b) FileDocs over an ed1kit device (files.stored.test.ts):
+#            fakeDisk.pushStored() raises `stored`, and a version whose revive failed (gone) is no longer gone after it
+#            (1 or more each; titles « FM1b6b-3a » and « FM1b6b-3b »).
+# Static: files.stored.test.ts calls pushStored(; cmd/inkwell/main.go calls SetOnStored(storeServer.NotifyStored);
+# workspace.svelte.ts wires onStored: (cb) => storage.onStored(cb), and its getter blobsStored returns
+# this.#fileDocs?.stored ?? 0.
+# Every test passed, but those another block skips by design; no file holding an FM1b6b- test uses .fails, .only,
+# .skip, .todo or .skipIf.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b6b
+rm -f .task/fm1b6b/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/workspace/urlHistory.ts src/store/GoStorageAdapter.ts src/store/protocol.ts src/store/fakeStore.ts src/workspace/fakeDisk.ts src/workspace/files.svelte.ts src/workspace/workspace.svelte.ts src/ui/history/BlobVersions.svelte src/workspace/urlHistory.fm1b6b.test.ts src/store/GoStorageAdapter.fm1b6b.test.ts src/ui/history/BlobVersions.test.ts src/workspace/files.stored.test.ts --reporter=json --outputFile=../.task/fm1b6b/vitest.json) > .task/fm1b6b/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b6b/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "pending") and not t.startswith("FM1b6b-"))]
+for k in ("FM1b6b-1", "FM1b6b-2", "FM1b6b-3a", "FM1b6b-3b"):
+    if not any(re.match(rf"{k} ", t) and s == "passed" for t, s in res):
+        bad.append(f"{k}: not passed")
+for f in pathlib.Path("frontend/src").rglob("*.test.ts"):
+    text = f.read_text()
+    if "FM1b6b-" in text and re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an FM1b6b test file")
+fs = pathlib.Path("frontend/src/workspace/files.stored.test.ts")
+if not fs.is_file() or "pushStored(" not in fs.read_text():
+    bad.append("files.stored.test.ts absent, or it does not call pushStored(")
+if "SetOnStored(storeServer.NotifyStored)" not in pathlib.Path("cmd/inkwell/main.go").read_text():
+    bad.append("cmd/inkwell/main.go does not wire SetOnStored(storeServer.NotifyStored)")
+ws = pathlib.Path("frontend/src/workspace/workspace.svelte.ts").read_text()
+if "onStored: (cb) => storage.onStored(cb)" not in ws:
+    bad.append("workspace.svelte.ts does not wire onStored to the store stream")
+if not re.search(r"get blobsStored\(\)[^{]*\{\s*return this\.#fileDocs\?\.stored \?\? 0;\s*\}", ws):
+    bad.append("workspace.svelte.ts: the getter blobsStored does not return this.#fileDocs?.stored ?? 0")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"FM1b-6b vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"FM1b-6b vitest: {len(res)} tests, FM1b6b-1, 2, 3a, 3b passed")
+PY'''
+
+[[criteria]]
+# Go (go test -json, -run, rule G-3): the named tests, and the existing ones of the store stream (TestStoreServer*)
+# and of the arrival's notices (held, unsafe, the concurrent loser, the outside replacement), which must stay one
+# notice per held path:
+#   FM1b6b-4 internal/app, on the memnet arrival rig: a fetched version calls the SetOnStored listener once, before
+#            its copies are written; a fetch that finds no peer does not call it; the SetOnHeld listener hears no
+#            written path (1 or more);
+#   FM1b6b-5 internal/bridge: NotifyStored sends StatusStored with id 0 and an empty payload to the connected stream;
+#            a stream connected afterwards receives no Stored (1 or more).
+id = "go"
+command = '''set -eu
+mkdir -p .task/fm1b6b
+rc=0
+./scripts/heavy.sh --timeout -k 10 300 go test -count=1 -json -run 'TestFM1b6b|TestStoreServer|TestHeld|TestArrival|TestConcurrentLoser|TestOutsideReplace|TestReaderOutsideEdit|TestTakeTheirs|TestKeepMine' ./internal/app ./internal/bridge > .task/fm1b6b/go.json 2> .task/fm1b6b/go.err || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ok, bad = set(), []
+for line in pathlib.Path(".task/fm1b6b/go.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    t = e.get("Test", "")
+    if e.get("Action") == "pass" and t.startswith("TestFM1b6b"):
+        ok.add(t.split("/")[0])
+    if e.get("Action") == "fail":
+        bad.append(f"{e.get('Package')}.{t or '(package)'}")
+for k, pkg in (("TestFM1b6b4", "internal/app"), ("TestFM1b6b5", "internal/bridge")):
+    if not any(o.startswith(k) for o in ok):
+        bad.append(f"{k}* ({pkg}): not passed")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"FM1b-6b go (exit {sys.argv[1]}): {bad[:6]}")
+print(f"FM1b-6b go: passed, {sorted(ok)}")
+PY'''
+
+[[criteria]]
+# Mutants (frontend/src/workspace/fm1b6b.mutants.toml), each applied once (its anchor found exactly once), the control
+# green first:
+#   ancestry   update()'s older-doc branch removed, so an older doc falls to the whole read   (src/workspace/urlHistory.ts)
+#              → FM1b6b-1;
+#   forkwhole  the concurrent branch reads whole without clearing what was read                (src/workspace/urlHistory.ts)
+#              → FM1b6b-1;
+#   keepgone   a Stored notice does not clear #gone                                          (src/workspace/files.svelte.ts)
+#              → FM1b6b-3b;
+#   noask      BlobVersions does not read workspace.blobsStored                                (src/ui/history/BlobVersions.svelte)
+#              → FM1b6b-3a;
+#   nostored   fetch does not call the stored listener                                        (internal/app/files.go)
+#              → FM1b6b-4.
+# The Vitest ones run on a copy of frontend/ against the FM1b6b test files (-t FM1b6b-); the Go one through
+# go test -overlay (the mutated files.go in .task/fm1b6b), -run TestFM1b6b4 on internal/app (each Vitest run capped at 50 s, each Go run at 100 s).
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b6b
+timeout -k 10 480 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"ancestry": "FM1b6b-1", "forkwhole": "FM1b6b-1", "keepgone": "FM1b6b-3b", "noask": "FM1b6b-3a",
+             "nostored": "TestFM1b6b4"}
+SRC = {"ancestry": "frontend/src/workspace/urlHistory.ts", "forkwhole": "frontend/src/workspace/urlHistory.ts",
+       "keepgone": "frontend/src/workspace/files.svelte.ts", "noask": "frontend/src/ui/history/BlobVersions.svelte",
+       "nostored": "internal/app/files.go"}
+TESTS = ["src/workspace/urlHistory.fm1b6b.test.ts", "src/ui/history/BlobVersions.test.ts", "src/workspace/files.stored.test.ts"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b6b") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "50", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", "FM1b6b-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+def gotest(change):
+    args = []
+    if change:
+        m = pathlib.Path(".task/fm1b6b/files.mut.go").resolve()
+        m.write_text(change[1])
+        ov = pathlib.Path(".task/fm1b6b/overlay.json")
+        ov.write_text(json.dumps({"Replace": {str(pathlib.Path(change[0]).resolve()): str(m)}}))
+        args = [f"-overlay={ov.resolve()}"]
+    p = subprocess.run([str(heavy), "--timeout", "-k", "5", "100", "go", "test", "-count=1", "-json", *args,
+                        "-run", "TestFM1b6b4", "./internal/app"], capture_output=True, text=True)
+    st = {}
+    for line in p.stdout.splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("Test") and e.get("Action") in ("pass", "fail"):
+            st[e["Test"]] = "passed" if e["Action"] == "pass" else "failed"
+    return p.returncode, st
+bad = []
+catp = pathlib.Path("frontend/src/workspace/fm1b6b.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{t} absent" for t in TESTS if not pathlib.Path("frontend", t).is_file()]
+if bad:
+    sys.exit(f"FM1b-6b code-mutants: {bad}")
+rc, status = vitest(None)
+miss = [k for k in ("FM1b6b-1", "FM1b6b-3a", "FM1b6b-3b") if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+grc, gst = gotest(None)
+if rc != 0 or miss or grc != 0 or not any(t.startswith("TestFM1b6b4") and s == "passed" for t, s in gst.items()):
+    sys.exit(f"FM1b-6b code-mutants: the control runs are not green (vitest exit {rc}, not passed {miss}; go exit {grc})")
+print("control: vitest and go green", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != SRC[m["id"]] or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {SRC[m['id']]}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    change = (str(f), text.replace(m["anchor"], m["replacement"]))
+    rc, status = (gotest if m["id"] == "nostored" else vitest)(change)
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-6b code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build'''
+
+[[criteria]]
+# Chromium, retries 0, one worker. A static check first: frontend/e2e/fm1b6b.spec.ts exists, uses the shared rig
+# (fm1bRig), no test hook (__inkwell), no .skip/.only/.fixme/.fail, no FM1b6b-PROBE left; the file listens for
+# pageerror; FM1b6b-6 clicks the menu item « Versions précédentes » on both pages ([alice, bob]) and reads the listbox
+# « Versions de logo.png »; FM1b6b-7 checks « Pas sur cet appareil » after holdsBytes; no fixed wait (waitForTimeout,
+# setTimeout, sleep, delay) in the lines the branch adds under frontend/e2e.
+# Then fm1b6b.spec.ts and fm1b5.spec.ts (the same meeting and list), every test passed (none skipped), FM1b6b-6, 7 and
+# FM1b5-E2E-1 to 3 passed, read from the JSON report (absent = fail).
+id = "e2e"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1b6b
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+p = pathlib.Path("frontend/e2e/fm1b6b.spec.ts")
+spec = p.read_text() if p.is_file() else ""
+if not spec:
+    sys.exit("FM1b-6b e2e: frontend/e2e/fm1b6b.spec.ts absent")
+bad = []
+if "fm1bRig" not in spec:
+    bad.append("fm1b6b.spec.ts does not use the shared rig fm1bRig")
+if "__inkwell" in spec:
+    bad.append("fm1b6b.spec.ts uses a test hook (__inkwell)")
+if re.search(r"\btest\.(?:skip|only|fixme|fail)\b", spec):
+    bad.append("fm1b6b.spec.ts uses .skip/.only/.fixme/.fail")
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", spec, flags=re.S)
+m = re.search(r'test\("FM1b6b-6 .*?(?=\btest\(|\Z)', code, re.S)
+b6 = m.group(0) if m else ""
+m7 = re.search(r'test\("FM1b6b-7 .*?(?=\btest\(|\Z)', code, re.S)
+b7 = m7.group(0) if m7 else ""
+if "PROBE" in spec:
+    bad.append("the temporary probe is still in fm1b6b.spec.ts")
+if not b6 or "pageerror" not in code or "Versions précédentes" not in b6 or "Versions de logo.png" not in code \
+        or not re.search(r"\[alice, bob\]|\[bob, alice\]", b6):
+    bad.append("FM1b6b-6 does not open « Versions précédentes » on both pages while listening for pageerror")
+if not b7 or "holdsBytes" not in b7 or "Pas sur cet appareil" not in b7:
+    bad.append("FM1b6b-7 does not check « Pas sur cet appareil » once the bytes are on the disk")
+base = subprocess.run(["git", "merge-base", "main", "HEAD"], capture_output=True, text=True).stdout.strip()
+added = subprocess.run(["git", "diff", "-U0", base, "--", "frontend/e2e"], capture_output=True, text=True).stdout
+added = [l[1:] for l in added.splitlines() if l.startswith("+") and not l.startswith("+++")]
+for f in subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "frontend/e2e"], capture_output=True,
+                        text=True).stdout.split():
+    added += pathlib.Path(f).read_text().splitlines()
+waits = [l for l in added if re.search(r"\bsetTimeout\b|waitForTimeout|node:timers/promises|\bsleep\(|\bdelay\(", l)]
+if not base or waits:
+    bad.append(f"fixed waits under frontend/e2e: {waits[:3]}" if base else "no merge base with main")
+sys.exit(f"FM1b-6b e2e: {bad}") if bad else print("FM1b-6b e2e: spec shape ok")
+PY
+rm -f .task/fm1b6b/e2e.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/fm1b6b/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 480 ./node_modules/.bin/playwright test e2e/fm1b6b.spec.ts e2e/fm1b5.spec.ts --retries=0 --workers=1 --reporter=json) > .task/fm1b6b/e2e.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1b6b/e2e.json")
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:50]}: {st}" for t, st in res if not st or any(s != "passed" for s in st)]
+for k in ("FM1b6b-6", "FM1b6b-7", "FM1b5-E2E-1", "FM1b5-E2E-2", "FM1b5-E2E-3"):
+    if not any(t.startswith(k + " ") and st == ["passed"] for t, st in res):
+        bad.append(f"{k}: not passed")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"FM1b-6b e2e (exit {sys.argv[1]}): {bad[:6]}")
+print(f"FM1b-6b e2e: {len(res)} tests passed")
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-6b/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-6b simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-6b simplify-report: present")
+PY'''
