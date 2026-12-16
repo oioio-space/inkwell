@@ -1,0 +1,351 @@
+# Acceptance for block E2E4d: two gestures lost to a racing update (plan docs/plans/2026-12-16-e2e4d-gesture-races.md).
+# N29: a reconcile that changes nothing (applyAmPatchesToCm's final selection dispatch) aborts an explicit completion
+# (@codemirror/autocomplete classes a non-typing selection transaction as Reset). UX-L3-6: the problems counter
+# changes width under the pointer as a compile ends. Evidence in .task/e2e4d; the /simplify report is
+# gates/E2E4d/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps each defect class (rule 16): the reconcile rule in Vitest on a
+# real EditorView with autocompletion (deterministic: the source answers on a promise the test resolves), with two
+# mutants; the counter's box in Chromium (layout needs a browser); the observed failure itself under load, 60 runs; the
+# WebKit shards on GitHub.
+#
+# Code surface (grounded in main a37cd3b):
+#   reconcile  frontend/src/editor/amPatches.ts applyAmPatchesToCm: the final `view.dispatch({ selection, ... })`
+#              happens only when `selection` differs from `view.state.selection`; the per-patch dispatch unchanged.
+#   counter    frontend/src/extensions/manifest.ts STATUS: the problems group moves to the bar's start, before
+#              presence (ST-4, design spec §4.17), side `start` in src/ext/typst/inkwell-plugin.json;
+#              frontend/src/ext/typst/native/status/Problems.svelte: a minimum width reserved by an invisible ::after
+#              (attr(data-reserve) = « Aucun problème », no hidden text in the DOM), in the main window's button and in
+#              the compile list's trigger (MenuButton align="start"). Expectations rewritten by ST-4 (order only):
+#              e2e/ex0c1.spec.ts EX0c1-E2, src/ui/command/locations.test.ts.
+#   tests      frontend/src/editor/amPatches.e2e4d.test.ts (E2E4d-1 to 4), frontend/src/ui/command/locations.test.ts
+#              (E2E4d-5), frontend/src/editor/e2e4d.mutants.toml,
+#              frontend/e2e/ux/l3.spec.ts (E2E4d-E1), frontend/e2e/stress/n29-load.spec.ts (run only with
+#              INKWELL_STRESS=1: frontend/playwright.config.ts ignores e2e/stress/ otherwise).
+#
+# Red for the right reasons (expected on the freeze candidate, each criterion's own command):
+#   vitest          no E2E4d- test;  code-mutants  the catalogue and the test file absent;
+#   e2e             E2E4d-E1 absent;  github  gates/E2E4d/GITHUB.md absent;  simplify-report  absent;
+#   load            the stress spec is written before the freeze and run once on the unfixed amPatches.ts, under the
+#                   criterion's own load, the machine otherwise idle (2026-12-16, main a37cd3b plus the spec):
+#                   LOAD_RED {"runs": 60, "failures": 14}, 371 s (diagnosis harness: 9 in 45).
+# Already green (guards): types, build.
+#
+# Caps (rule G-1), measured on main a37cd3b in this worktree, the machine otherwise idle: vitest's files 7 s, build 7 s
+# (cached; 240 s cold in FM1b-5b), N29 and UX-L3-6 3 s; the load run from the diagnosis harness, 20 sequences in 34 s idle.
+#   Not measurable before the code: code-mutants (estimated from FM1b-5a2's runner, a control and three mutants of
+#   one test file, about 5 × 20 s); the load run measured at 371 s red (14 failures each waiting 5 s), so about 300 s
+#   green: cap 900.
+#   --exclusive waits for an idle machine are not counted in these caps (heavy.sh starts its --timeout after the wait).
+#   vitest (120 + 20) + code-mutants 400 + build 300 + e2e 400 + load 900 + github 300 + types 90
+#   + simplify-report 20 = 2550 s <= 2700 s (max_minutes 45). A time above half its cap re-splits; a cap is never
+#   raised.
+raw_results = ["gates/E2E4d/*", "docs/plans/2026-12-16-e2e4d-gesture-races.md"]
+max_minutes = 45
+
+[[criteria]]
+# Vitest on the E2E4d test file and every test file that drives applyAmPatchesToCm or amSync (amSync, amVendor,
+# ownTyping, the language extension, the history's claim, heading-watch and own-actor tests: 82 tests, 7 s on main;
+# all of src/editor holds performance runs past 180 s), every test, then the named ones (titles start with their id):
+#   E2E4d-1 an explicit query already running (its source called, its promise open) survives a reconcile with no
+#           patch: no transaction is dispatched, and once the source answers its options are the current completions
+#           (currentCompletions, completionStatus "active") (1);
+#   E2E4d-2 a peer's insert before the cursor, away from the word being completed, keeps an open list open and the
+#           cursor after the word, shifted by the insert (1);
+#   E2E4d-3 an insert at the cursor leaves the cursor after the inserted text (the mapping with assoc 1 kept) (1);
+#   E2E4d-4 a peer's insert away from the cursor while a query runs: the options still show once the source
+#           answers (1);
+#   E2E4d-5 STATUS: the bar's start holds the problems group then presence, its end no problems group (1).
+# Nothing skipped; no file holding an E2E4d- test uses .fails, .only, .skip, .todo or .skipIf.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/e2e4d
+rm -f .task/e2e4d/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/editor/amPatches.e2e4d.test.ts src/editor/amSync.test.ts src/editor/amVendor.test.ts src/editor/ownTyping.test.ts src/language/extension.test.ts src/ui/history/claim.test.ts src/ui/history/heading-watch.test.ts src/ui/history/own-actor.test.ts src/ui/command/locations.test.ts --reporter=json --outputFile=../.task/e2e4d/vitest.json) > .task/e2e4d/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/e2e4d/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t}: {s}" for t, s in res if s != "passed"]
+for k in ("E2E4d-1", "E2E4d-2", "E2E4d-3", "E2E4d-4", "E2E4d-5"):
+    if not any(re.match(rf"{k} ", t) and s == "passed" for t, s in res):
+        bad.append(f"{k}: not passed")
+for f in pathlib.Path("frontend/src").rglob("*.test.ts"):
+    text = f.read_text()
+    if "E2E4d-" in text and re.search(r"\b(?:it|test|describe)\.(?:fails|only|skip|todo|skipIf)\b", text):
+        bad.append(f"{f}: .fails/.only/.skip/.todo/.skipIf in an E2E4d test file")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"E2E4d vitest (exit {sys.argv[1]}): {len(bad)} faults, {bad[-4:] or 'no report'}")
+print(f"E2E4d vitest: {len(res)} tests, E2E4d-1 to 5 passed")
+PY'''
+
+[[criteria]]
+# TS mutants from frontend/src/editor/e2e4d.mutants.toml ([[mutant]]: id, file, anchor, replacement), the ids exactly
+# these, the file frontend/src/editor/amPatches.ts, each anchor found once with a real replacement:
+#   alwaysselect  the final selection dispatched whatever it is (the old line back)   killed by E2E4d-1, 2 or 4;
+#   neverselect   the final selection dispatch removed                                 killed by E2E4d-3;
+#   assocback     the selection mapped with assoc -1                                   killed by E2E4d-3.
+# Runner: a copy of frontend/ beside links to protocol/ and internal/ (FM1b-2b's), the E2E4d test file only. The
+# control copy must be green with E2E4d-1 to 4 passed; a mutant is killed only if its run exits non-zero and one of
+# its named tests fails.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/e2e4d
+timeout -k 10 400 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"alwaysselect": ["E2E4d-1", "E2E4d-2", "E2E4d-4"], "neverselect": ["E2E4d-3"], "assocback": ["E2E4d-3"]}
+TEST = "src/editor/amPatches.e2e4d.test.ts"
+SRC = pathlib.Path("frontend/src/editor/amPatches.ts")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def run(change):
+    with tempfile.TemporaryDirectory(dir=".task/e2e4d") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / change[0].relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", TEST, "-t", "E2E4d-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/editor/e2e4d.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+if not pathlib.Path("frontend", TEST).is_file():
+    bad.append(f"frontend/{TEST} absent")
+if bad:
+    sys.exit(f"E2E4d code-mutants: {bad}")
+rc, status = run(None)
+missing = [k for k in ("E2E4d-1", "E2E4d-2", "E2E4d-3", "E2E4d-4") if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+if rc != 0 or missing:
+    sys.exit(f"E2E4d code-mutants: the control run is not green (exit {rc}, not passed {missing})")
+print("control: exit 0, E2E4d-1 to 4 passed", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if f != SRC or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {SRC}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = run((f, text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit}", flush=True)
+sys.exit(f"E2E4d code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The e2e server binary and the frontend it embeds, built from this tree.
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build'''
+
+[[criteria]]
+# Chromium, retries 0, one worker. A static check first: E2E4d-E1 exists in frontend/e2e/ux/l3.spec.ts, reads the
+# counter's bounding box (at least five boundingBox reads), presses Ctrl+S and Shift+clicks it; no fixed wait in the lines this
+# branch adds under frontend/e2e; no .skip/.only/.fixme/.fail in l3.spec.ts, problems.spec.ts or the stress spec.
+# E2E4d-E1: the counter's box (x and width within 0.5 px) is the same for « Aucun problème », one error, and one error
+# with one warning, before and after Ctrl+S takes « Non enregistré » away, and after typing changes the word count;
+# with an error the counter's text lacks « Aucun problème » (no hidden copy in the DOM); a Shift+click at the centre of
+# the first state's box, made after the error shows, opens « Problèmes ». Then N29, UX-L3-6, E2E4d-E1 and EX0c1-E2
+# (the status order ST-4 rewrites) pass, read from the JSON report (absent = fail).
+id = "e2e"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/e2e4d
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+e2e = pathlib.Path("frontend/e2e")
+l3, stress = e2e / "ux/l3.spec.ts", e2e / "stress/n29-load.spec.ts"
+bad = []
+base = subprocess.run(["git", "merge-base", "main", "HEAD"], capture_output=True, text=True).stdout.strip()
+added = subprocess.run(["git", "diff", "-U0", base, "--", "frontend/e2e"], capture_output=True, text=True).stdout
+added = [l[1:] for l in added.splitlines() if l.startswith("+") and not l.startswith("+++")]
+for f in subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "frontend/e2e"], capture_output=True,
+                        text=True).stdout.split():
+    added += pathlib.Path(f).read_text().splitlines()
+if not base or any(re.search(r"(?<![.\w])setTimeout\b|waitForTimeout|node:timers/promises|\bsleep\(|\bdelay\(", l) for l in added):
+    bad.append("a fixed wait in a line this branch adds under frontend/e2e" if base else "no merge base with main")
+for f in (l3, e2e / "problems.spec.ts", stress):
+    if f.is_file() and re.search(r"\btest\.(?:skip|only|fixme|fail)\b", f.read_text()):
+        bad.append(f"{f.name} uses .skip/.only/.fixme/.fail")
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", l3.read_text(), flags=re.S)
+m = re.search(r'^test\("E2E4d-E1 .*?(?=^test\(|\Z)', code, re.S | re.M)
+b = m.group(0) if m else ""
+if not b:
+    bad.append("E2E4d-E1 absent from l3.spec.ts")
+elif len(re.findall(r"\.boundingBox\(", b)) < 5 or not re.search(r"modifiers:\s*\[\s*\"Shift\"\s*\]", b) \
+        or not re.search(r"ControlOrMeta\+s", b) or not re.search(r"not\.toContainText\(\s*\"Aucun problème\"", b):
+    bad.append("E2E4d-E1 does not read the counter's box five times, press Ctrl+S, check the error state's text "
+               "and Shift+click it")
+sys.exit(f"E2E4d e2e: {bad}" if bad else print("E2E4d e2e: well formed"))
+PY
+rm -f .task/e2e4d/e2e.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/e2e4d/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 400 ./node_modules/.bin/playwright test e2e/problems.spec.ts e2e/ux/l3.spec.ts e2e/ex0c1.spec.ts -g 'N29|UX-L3-6|E2E4d-E1|EX0c1-E2' --retries=0 --workers=1 --reporter=json) > .task/e2e4d/e2e.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/e2e4d/e2e.json")
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+got = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        m = re.match(r"(N29|UX-L3-6|E2E4d-E1|EX0c1-E2)[: ]", sp["title"])
+        if m:
+            got.setdefault(m.group(1), []).extend(r.get("status") for t in sp["tests"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{k}: {got.get(k) or 'absent'}" for k in ("N29", "UX-L3-6", "E2E4d-E1", "EX0c1-E2") if got.get(k) != ["passed"]]
+if int(sys.argv[1]) or bad:
+    sys.exit(f"E2E4d e2e (exit {sys.argv[1]}): {bad}")
+print("E2E4d e2e: N29, UX-L3-6, E2E4d-E1 and EX0c1-E2 passed on Chromium")
+PY'''
+
+[[criteria]]
+# The observed failure under the load that showed it: frontend/e2e/stress/n29-load.spec.ts runs N29's sequence (fill
+# « #tex », wait for the language service, Ctrl+Space, the list holds « text ») 60 times, each in a fresh context, and
+# attaches `E2E4d-load` = {"runs": n, "failures": f}; while it runs, 2×nproc busy loops load the machine (inside the
+# same cgroup, stopped on exit). Passes with runs = 60 and failures = 0 (main: 9 in 45, plan §1). The spec is run only
+# with INKWELL_STRESS=1; the config ignores e2e/stress/ otherwise, so the CI shards never run it.
+id = "load"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/e2e4d
+rm -f .task/e2e4d/load.json
+test -f frontend/e2e/stress/n29-load.spec.ts || { echo "E2E4d load: frontend/e2e/stress/n29-load.spec.ts absent"; exit 1; }
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/e2e4d/load.json INKWELL_STRESS=1 INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 900 bash -c 'n=$((2 * $(nproc))); pids=""; trap "kill \$pids 2>/dev/null" EXIT; for i in $(seq "$n"); do (exec -a e2e4d-busy bash -c "while :; do :; done") & pids="$pids $!"; done; ./node_modules/.bin/playwright test e2e/stress/n29-load.spec.ts --retries=0 --workers=1 --reporter=json') > .task/e2e4d/load.log 2>&1 || rc=$?
+left=$(pgrep -fc '^e2e4d-busy' || true)
+timeout -k 5 20 python3 -I - "$rc" "$left" <<'PY'
+import base64, json, pathlib, sys
+if sys.argv[2] not in ("", "0"):
+    sys.exit(f"E2E4d load: {sys.argv[2]} busy loops left running after the run")
+p = pathlib.Path(".task/e2e4d/load.json")
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+att = []
+def walk(s):
+    for sp in s.get("specs", []):
+        att.extend(a for t in sp["tests"] for r in t["results"] for a in r.get("attachments", []) if a.get("name") == "E2E4d-load")
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+try:
+    m = json.loads(base64.b64decode(att[0]["body"])) if len(att) == 1 else {}
+except (KeyError, ValueError):
+    m = {}
+if int(sys.argv[1]) or m.get("runs") != 60 or m.get("failures") != 0:
+    sys.exit(f"E2E4d load (exit {sys.argv[1]}): {m or 'no E2E4d-load attachment'}, 60 runs and 0 failures wanted")
+print(f"E2E4d load: {m['runs']} runs under 2×nproc busy loops, 0 failures")
+PY'''
+
+[[criteria]]
+# The WebKit shards on GitHub (the failures were seen there; WebKit does not run on this Fedora): gates/E2E4d/GITHUB.md
+# names one « run: <id> », the first completed, non-cancelled ci.yml run of a candidate/e2e4d* branch whose head has
+# this tree outside gates/, docs/ and PROGRESS.md; no change outside those paths is uncommitted; attempt 1; every job
+# a success; the four WebKit shards' reports hold N29, UX-L3-6 and E2E4d-E1, each run once and passed, and no test
+# of any shard flaky or failed.
+id = "github"
+command = '''set -euo pipefail
+mkdir -p .task/e2e4d
+rm -rf .task/e2e4d/gh
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/E2E4d/GITHUB.md")
+ids = re.findall(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else []
+if len(ids) != 1:
+    sys.exit(f"E2E4d github: gates/E2E4d/GITHUB.md names {ids}, not one « run: <id> »")
+run_id = ids[0]
+repo = "oioio-space/inkwell"
+base = f"repos/{repo}/actions"
+OUT = [".", ":!gates", ":!docs", ":!PROGRESS.md"]
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+def same_tree(sha):
+    subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+    return subprocess.run(["git", "diff", "--quiet", sha, "--", *OUT], capture_output=True).returncode == 0
+bad, seen = [], []
+loose = subprocess.run(["git", "status", "--porcelain", "--", *OUT], capture_output=True, text=True).stdout.strip()
+if loose:
+    bad.append(f"the tree has changes outside gates/ and docs/ no commit holds: {loose.splitlines()[:5]}")
+for page in range(1, 6):
+    batch = api(f"{base}/workflows/ci.yml/runs?status=completed&per_page=100&page={page}")["workflow_runs"]
+    seen += [x for x in batch if str(x.get("head_branch") or "").lower().startswith("candidate/e2e4d")
+             and x.get("conclusion") != "cancelled"]
+    if len(batch) < 100:
+        break
+matching = [str(x["id"]) for x in sorted(seen, key=lambda x: x["created_at"]) if same_tree(x["head_sha"])]
+if matching[:1] != [run_id]:
+    bad.append(f"run {run_id} is not the first completed candidate/e2e4d run on this tree {matching[:1]}")
+r = api(f"{base}/runs/{run_id}")
+if r.get("run_attempt") != 1:
+    bad.append(f"attempt {r.get('run_attempt')}: the first attempt counts")
+for j in api(f"{base}/runs/{run_id}/jobs?per_page=100")["jobs"]:
+    if j.get("conclusion") not in ("success", "skipped"):
+        bad.append(f"job {j['name']}: {j.get('conclusion')!r}")
+def fetch(name):
+    d = pathlib.Path(f".task/e2e4d/gh/{name}")
+    got = subprocess.run(["gh", "run", "download", run_id, "-R", repo, "-n", name, "-D", str(d)], capture_output=True, text=True)
+    return d if got.returncode == 0 else None
+runs, unstable = {}, []
+for k in (1, 2, 3, 4):
+    d = fetch(f"e2e-report-{k}-1")
+    f = d / "e2e-report.json" if d else None
+    if not f or not f.is_file():
+        bad.append(f"no Playwright report for shard {k}")
+        continue
+    def walk(s):
+        for sp in s.get("specs", []):
+            for t in sp["tests"]:
+                if t.get("status") not in ("expected", "skipped"):
+                    unstable.append(f"{t.get('status')} {sp['title'][:60]}")
+                m = re.match(r"(N29|UX-L3-6|E2E4d-E1)[: ]", sp["title"])
+                if m:
+                    runs.setdefault(m.group(1), []).append([x.get("status") for x in t["results"]])
+        for c in s.get("suites", []):
+            walk(c)
+    rep = json.loads(f.read_text())
+    names = [p.get("name") for p in rep.get("config", {}).get("projects", [])]
+    if names != ["webkit"]:
+        bad.append(f"shard {k} ran projects {names}, not webkit alone")
+    for s in rep["suites"]:
+        walk(s)
+if unstable:
+    bad.append(f"flaky or failed tests in the run: {unstable[:5]}")
+for k in ("N29", "UX-L3-6", "E2E4d-E1"):
+    if runs.get(k) != [["passed"]]:
+        bad.append(f"{k} on WebKit: {runs.get(k) or 'absent'}")
+sys.exit(f"E2E4d github: {bad}" if bad else print(f"E2E4d github: run {run_id} green, N29, UX-L3-6 and E2E4d-E1 passed on WebKit"))
+PY'''
+
+[[criteria]]
+# fe:check's static half on the whole frontend: Biome, then svelte-check.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/E2E4d/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"E2E4d simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("E2E4d simplify-report: present")
+PY'''

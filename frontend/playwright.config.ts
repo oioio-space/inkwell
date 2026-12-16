@@ -60,7 +60,9 @@ const instance = (port: number) => ({
 
 export default defineConfig({
   testDir: "e2e",
-  testIgnore: "netsim.spec.ts", // needs network namespaces: `mise run e2e:netsim`
+  // netsim needs network namespaces (`mise run e2e:netsim`); e2e/stress/ runs under a load the gate makes (E2E4d).
+  testIgnore:
+    process.env.INKWELL_STRESS === "1" ? "netsim.spec.ts" : ["netsim.spec.ts", "stress/**"],
   fullyParallel: false,
   workers: 1,
   shard,

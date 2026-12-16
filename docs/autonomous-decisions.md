@@ -808,3 +808,23 @@ design decision in choices 16, 18 and 19; round 3 (REJECT on choice 19) in choic
   - **Alternatives:** standard tier as PROGRESS first said (rejected: the guarded write is the same class as BN-11's
     `UndoOverOther`, which the model caught); a « (ma version) » copy beside the file, the walkthrough's alternative
     (rejected: clutters the folder, Syncthing hides its copies for that reason, and the store already holds the bytes).
+
+## 2026-12-16 — E2E4d: a reconcile that changes nothing, and an anchored problems counter
+
+Plan `docs/plans/2026-12-16-e2e4d-gesture-races.md` (sources in §4). Review round 1 (blind Opus, ACCEPT WITH CHANGES)
+answered in choice 2 and in the gate.
+
+- **Choice 1:** `applyAmPatchesToCm` dispatches the final selection only when it differs from the editor's.
+  - **Reason:** CodeMirror's autocompletion resets on any non-typing selection transaction; the reconcile sent one
+    even with no patch, aborting an explicit completion (N29, proven under load) and closing open lists on every
+    peer patch.
+  - **Alternatives:** `complete()` waiting for the typed write (the reconcile comes from the document's change event,
+    a peer's patch would still close the list); an annotation CodeMirror would honour (none exists).
+- **Choice 2:** the problems counter moves to the status bar's start, before presence, and keeps one width across its
+  states (ST-4).
+  - **Reason:** at the end group's left edge it moved with its own width and with every item to its right
+    (« Non enregistré », the word count, the page), so a click aimed at it as a compile ended missed (UX-L3-6). The
+    design spec already lists it first from the left; VS Code keeps its problems counter in the left, workspace-wide
+    group of its status bar.
+  - **Alternatives:** every end item reserving its widest state (the word count changes on each keystroke, items come
+    and go with their `when`); a fixed pixel width (breaks with the language).

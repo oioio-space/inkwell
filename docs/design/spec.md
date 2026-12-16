@@ -1024,6 +1024,10 @@ des extensions.
 - **ST-1.** Un élément cliquable est un bouton (zone de 34px, infobulle) ; sinon c'est du texte.
 - **ST-2.** Texte en `--text-small`, couleur `--fg`, sans `opacity`.
 - **ST-3.** En fenêtre très étroite : problèmes, puis « Non enregistré », puis ⋯.
+- **ST-4.** Le compteur de problèmes est ancré au bord gauche de la barre (premier élément, avant les présences)
+  et garde la même largeur dans ses états courants (« Aucun problème », erreurs, avertissements) : un clic visé
+  ne le manque pas quand une compilation se termine, qu'on enregistre ou qu'on tape (E2E4d,
+  `docs/plans/2026-12-16-e2e4d-gesture-races.md`).
 - **Lecteur d'écran :** le compte est annoncé quand il passe de 0 à n, ou de n à 0, en région
   polie ; jamais à chaque frappe.
 
