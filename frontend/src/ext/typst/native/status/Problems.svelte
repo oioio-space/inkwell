@@ -1,4 +1,5 @@
 <script lang="ts">
+import { tick } from "svelte";
 import { run } from "../../../../extensions/commands";
 import { t } from "../../../../i18n";
 import { problems } from "../../../../language/problems.svelte";
@@ -6,6 +7,7 @@ import { preview } from "../../../../preview/preview.svelte";
 import type { StatusItemProps } from "../../../../ui/command/status.svelte";
 import Icon from "../../../../ui/icons/Icon.svelte";
 import MenuButton from "../../../../ui/popover/MenuButton.svelte";
+import { counterHint, counterLabel, counterSpeech } from "./counter";
 
 /**
  * The problems of the document, for a Typst file (`fileType == typst`). In the main window the
@@ -27,6 +29,26 @@ const name = $derived(
         .filter(Boolean)
         .join(", "),
 );
+const count = $derived(errors + warnings);
+// Not `announce()`: it shows a toast, and §4.17 asks for speech only.
+// The count's change across zero is spoken in a region that exists before its text does; it is emptied
+// before it takes the same text again, so that a second « 1 erreur » is spoken too (E2E4f, WCAG 4.1.3).
+let speech = $state("");
+let before: number | undefined;
+$effect(() => {
+  const said = counterSpeech(before, count, name);
+  before = count;
+  // A change that does not cross zero empties the region (silently): it never keeps a count the button no
+  // longer shows (UX-E2E4f-7).
+  if (!said) {
+    speech = "";
+    return;
+  }
+  speech = "";
+  void tick().then(() => {
+    speech = said;
+  });
+});
 const next = () => {
   if (item.command) run(item.command);
 };
@@ -47,7 +69,7 @@ const next = () => {
 {#if bar.problemsNav}
   <!-- The problems are the compilation's: a Typst file takes part in it, a note or a picture does not (UX-L2-1). -->
   {#if preview.hasResult || problems.entries.length > 0}
-    <button data-el="status.problems" type="button" class="fb" title={t("problems.hint")} aria-label={`${t("problems.label")} : ${t("problems.next")}, ${name}`} data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}}>
+    <button data-el="status.problems" type="button" class="fb" title={counterHint(count)} aria-label={counterLabel(count, name)} data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}}>
       {@render counter()}
     </button>
   {/if}
@@ -85,6 +107,9 @@ const next = () => {
     {/snippet}
   </MenuButton>
 {/if}
+
+<!-- Always there, outside the {#if}s: a live region must exist before its text changes. -->
+<span data-el="status.problems-speech" class="sr-only" aria-live="polite" data-testid="problems-speech">{speech}</span>
 
 <style>
   /* One box for every state: the content and an invisible copy of « no problem » share one grid

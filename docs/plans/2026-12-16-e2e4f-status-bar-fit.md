@@ -44,6 +44,9 @@ hide at fixed widths only, which the variable texts of the caret and words defea
   so a hidden item's stale width cannot make it come and go. The margin and this property are both tested. The
   cache updates at every visible measure, including a re-show that overflows, so an item that grew while hidden
   comes back at most once before it settles.
+- **Only what is drawn makes room.** An item another rule already hides (the narrow form at 640 px) or with an
+  empty slot is not offered to the fit: counting its old width took the deficit for covered after a jump of the width
+  (UX-E2E4f-2, found by the walkthrough).
 - **Measuring.** `StatusBar.svelte` measures with one `ResizeObserver` on the bar and on each item's element. The
   slot wrapper (`display: contents`) has no box, so it observes the slot's first element child. The fit reruns when a
   size changes: on resize, or when the caret or the word count changes width. Items never shrink
@@ -68,8 +71,8 @@ droit. ». The same goes for English. The button's `aria-label` drops « Problè
 | E2E4f-1u | Vitest `ui/command/status.fit.test.ts` | the drop order; exactly enough dropped to cover the deficit; shown again from the back while width + 8 px fits the slack; the kept ones never dropped; a fixed point (fitting its own result changes nothing) |
 | E2E4f-2u | Vitest `ext/typst/native/status/counter.test.ts` | spoken at 0→n and n→0 only, never at n→m or at a first read (`undefined`) |
 | E2E4f-3u | same file | the hint and the label with and without problems |
-| E2E4f-1 | e2e `e2e/ux/e2e4f.spec.ts` | at 900 px with « Problèmes » open, and at 600, 400 and 360 px: no two status texts overlap, every text inside the bar and the window, the counter visible, and on each side the items marked `data-fit="hidden"` are a prefix of the drop order among the present ones; back at 1200 px, no item is hidden |
-| E2E4f-2 | same file | the counter's own region (`problems-speech`) reads /1 erreur/ at clean → error, does not change at 1 → 2 errors (the counter reads `data-errors="2"` first), and reads /Aucun problème/ at errors → clean |
+| E2E4f-1 | e2e `e2e/ux/e2e4f.spec.ts` | at 900 px with « Problèmes » open, and at 600, 400 and 360 px: no two status texts overlap, every text inside the bar and the window, the counter visible, and on each side the items marked `data-fit="hidden"` are a prefix of the drop order among the present ones (drawn, or hidden by the fit); back at 1200 px, no item is hidden |
+| E2E4f-2 | same file | the counter's own region (`problems-speech`) reads /1 erreur/ at clean → error, says nothing at 1 → 2 errors and is left empty, keeping no stale count (the counter reads `data-errors="2"` first; UX-E2E4f-7), and reads /Aucun problème/ at errors → clean |
 | E2E4f-3 | same file | the button's `title` and `aria-label`: no « Problème suivant » and « clic droit » in the title when clean; both with an error |
 
 The existing UX-L3-2, UX-L3-7 and E2E4d-E1 (`e2e/ux/l3.spec.ts`) still pass. `statusOverlaps` moves from `l3.spec.ts`

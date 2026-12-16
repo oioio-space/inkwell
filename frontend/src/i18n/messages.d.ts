@@ -727,6 +727,7 @@ interface InkwellMessageArgs {
   "problems.error": undefined;
   "problems.warning": undefined;
   "problems.hint": undefined;
+  "problems.hint-none": undefined;
   "problems.next": undefined;
   "writing.unknown": undefined;
   "writing.import": undefined;

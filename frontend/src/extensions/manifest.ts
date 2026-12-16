@@ -230,6 +230,11 @@ export const locationOf = (id: string): LocationSpec | undefined =>
  */
 export interface StatusGroupSpec extends GroupSpec {
   readonly narrow?: "text" | "hide" | "more";
+  /**
+   * When the bar lacks room, the rank its items go at (the lowest first, each group from its end; E2E4f,
+   * priority+). A group without one never goes: the problems, the unsaved text (§4.17 ST-3).
+   */
+  readonly drop?: number;
 }
 
 /** The status bar's two sides and their groups, in their fixed order (plan EX0c §1). */
@@ -237,17 +242,17 @@ export const STATUS = {
   start: {
     groups: [
       { id: "problems", narrow: "text" },
-      { id: "presence", ...locked },
+      { id: "presence", ...locked, drop: 6 },
     ],
   },
   end: {
     groups: [
-      { id: "preview", narrow: "hide" },
+      { id: "preview", narrow: "hide", drop: 4 },
       { id: "save", ...locked },
-      { id: "caret" },
-      { id: "file" },
-      { id: "type", narrow: "hide" },
-      { id: "extensions", narrow: "more" },
+      { id: "caret", drop: 5 },
+      { id: "file", drop: 3 },
+      { id: "type", narrow: "hide", drop: 2 },
+      { id: "extensions", narrow: "more", drop: 1 },
     ],
   },
 } as const satisfies Record<string, { groups: readonly StatusGroupSpec[] }>;

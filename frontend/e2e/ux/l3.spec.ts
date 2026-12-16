@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { openWith } from "../disk";
 import { expect, test } from "../fixtures";
-import { editor, open, typeAtEnd } from "../helpers";
+import { editor, open, statusOverlaps, typeAtEnd } from "../helpers";
 import { ALICE_URL } from "../ports";
 
 const _SHOT = "../gates/L3-setup/ux";
@@ -13,31 +13,6 @@ const editorReachable = (p: Page) =>
     if (r.width < 50 || r.height < 20) return false;
     const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 60), r.top + 10);
     return !!hit && !!hit.closest(".cm-editor");
-  });
-
-/** Status-bar items that overlap each other: the text becomes unreadable. */
-const statusOverlaps = (p: Page) =>
-  p.locator("footer.bot").evaluate((bar) => {
-    const boxes = [...bar.children]
-      .map((c) => {
-        // The text's own box: a shrunk item can let its text spill over the next one.
-        const range = document.createRange();
-        range.selectNodeContents(c);
-        return { name: (c.textContent ?? "").trim(), r: range.getBoundingClientRect() };
-      })
-      .filter((b) => b.r.width > 0);
-    const out: string[] = [];
-    for (let i = 0; i < boxes.length; i++)
-      for (let j = i + 1; j < boxes.length; j++) {
-        const a = boxes[i]?.r,
-          b = boxes[j]?.r;
-        if (a && b && a.left < b.right - 1 && b.left < a.right - 1)
-          out.push(`${boxes[i]?.name} / ${boxes[j]?.name}`);
-      }
-    const last = boxes.at(-1)?.r;
-    if (last && last.right > bar.getBoundingClientRect().right + 1)
-      out.push("cut off at the right");
-    return out;
   });
 
 async function withError(page: Page) {

@@ -91,9 +91,9 @@
       "forwards": false
     },
     {
-      "id": "button||aria-label={`${t(\"problems.label\")} : ${t(\"problems.next\")}, ${name}`} class=\"fb\" data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}} title={t(\"problems.hint\")} type=\"button\"#1",
+      "id": "button||aria-label={counterLabel(count, name)} class=\"fb\" data-cmd={item.command} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}} title={counterHint(count)} type=\"button\"#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 50,
+      "line": 72,
       "tag": "button",
       "role": "",
       "el": "status.problems",
@@ -103,7 +103,7 @@
     {
       "id": "MenuButton||align={item.side} bind:open label={t(\"problems.label\")} name={`${t(\"problems.label\")} : ${name}`} up width={460}#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 55,
+      "line": 77,
       "tag": "MenuButton",
       "role": "",
       "el": "status.problems-menu",
@@ -113,11 +113,21 @@
     {
       "id": "button|menuitem|class=\"mi two problem\" data-severity={d.severity} disabled={d.line === undefined} onclick={() => {\n            close(false);\n            bar.onProblem(d);\n          }} role=\"menuitem\" type=\"button\"#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
-      "line": 64,
+      "line": 86,
       "tag": "button",
       "role": "menuitem",
       "el": "status.problem",
       "each": true,
+      "forwards": false
+    },
+    {
+      "id": "span||aria-live=\"polite\" class=\"sr-only\" data-testid=\"problems-speech\"#1",
+      "file": "frontend/src/ext/typst/native/status/Problems.svelte",
+      "line": 112,
+      "tag": "span",
+      "role": "",
+      "el": "status.problems-speech",
+      "each": false,
       "forwards": false
     },
     {
@@ -3441,9 +3451,9 @@
       "forwards": false
     },
     {
-      "id": "footer||aria-label={t(\"status.bar\")} bind:clientWidth={width} class=\"bot\"#1",
+      "id": "footer||aria-label={t(\"status.bar\")} bind:clientWidth={width} bind:this={barEl} class=\"bot\"#1",
       "file": "frontend/src/ui/shell/StatusBar.svelte",
-      "line": 55,
+      "line": 134,
       "tag": "footer",
       "role": "",
       "el": "status.bar",

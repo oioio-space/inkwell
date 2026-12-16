@@ -1428,6 +1428,23 @@ compare = "pending UX1-1"
 coherence = "pending UX1-1"
 verdict = "pending UX1-1"
 
+["status.problems-speech"]
+surface = "shell"
+element = "status.problems-speech"
+role = "span"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "pending UX1-A"
+rules = ["9", "A-7"]
+position = "pending UX1-1"
+why = "pending UX1-1"
+neighbours = "pending UX1-1"
+compare = "pending UX1-1"
+coherence = "pending UX1-1"
+verdict = "pending UX1-1"
+
 ["status.words"]
 surface = "shell"
 element = "status.words"

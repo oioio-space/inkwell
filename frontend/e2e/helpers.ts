@@ -9,6 +9,49 @@ import {
 export const editor = (p: Page) => p.locator(".cm-content");
 
 /**
+ * What is wrong with the status bar's layout: two items whose texts overlap, a text past the bar's left or
+ * right edge, or past the window's. Every visible text box is checked; the live region (`aria-live`) is not
+ * text a person sees.
+ */
+export const statusOverlaps = (p: Page) =>
+  p.locator("footer.bot").evaluate((bar) => {
+    const edge = bar.getBoundingClientRect();
+    const boxes = [...bar.children]
+      .map((c) => {
+        // The text's own box: an item can let its text spill over the next one or past the bar.
+        let left = Number.POSITIVE_INFINITY;
+        let right = Number.NEGATIVE_INFINITY;
+        const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (!(n.textContent ?? "").trim() || n.parentElement?.closest("[aria-live]")) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const r of range.getClientRects()) {
+            if (r.width <= 0) continue;
+            left = Math.min(left, r.left);
+            right = Math.max(right, r.right);
+          }
+        }
+        return { name: (c.textContent ?? "").trim(), left, right };
+      })
+      .filter((b) => b.right > b.left);
+    const out: string[] = [];
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (a && b && a.left < b.right - 1 && b.left < a.right - 1)
+          out.push(`${a.name} / ${b.name}`);
+      }
+    for (const b of boxes) {
+      if (b.left < edge.left - 1) out.push(`${b.name}: cut off at the left of the bar`);
+      if (b.right > edge.right + 1) out.push(`${b.name}: cut off at the right of the bar`);
+      if (b.right > window.innerWidth + 1) out.push(`${b.name}: past the window`);
+    }
+    return out;
+  });
+
+/**
  * A wall-clock budget is a claim about an idle machine (decision of commit b240aeb, 2026-11-24): it
  * is judged only where the run holds the machine alone (`scripts/heavy.sh --exclusive` sets
  * INKWELL_HEAVY_SLOT=all, as the gates' e2e criteria run them), so a gate still fails on it. In a

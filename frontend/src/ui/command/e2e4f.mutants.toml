@@ -1,0 +1,37 @@
+# E2E4f code mutants (gates/E2E4f.toml, criterion code-mutants): each is applied to a copy of its file and must
+# fail its named Vitest test. `anchor` occurs exactly once in `file`.
+
+[[mutant]]
+# the drop order read from its end: the position goes before the language
+id = "order"
+file = "frontend/src/ui/command/status.svelte.ts"
+anchor = "    for (const id of order) {\n      if (left <= 0) break;"
+replacement = "    for (const id of [...order].reverse()) {\n      if (left <= 0) break;"
+
+[[mutant]]
+# one item fewer dropped than the deficit needs
+id = "short"
+file = "frontend/src/ui/command/status.svelte.ts"
+anchor = "      if (left <= 0) break;"
+replacement = "      if (left <= width(id)) break;"
+
+[[mutant]]
+# a hidden item never comes back when room returns
+id = "noreshow"
+file = "frontend/src/ui/command/status.svelte.ts"
+anchor = "      if (width(id) + RESHOW_MARGIN > room) break;"
+replacement = "      break;"
+
+[[mutant]]
+# speech at every count change, not only across zero
+id = "chatty"
+file = "frontend/src/ext/typst/native/status/counter.ts"
+anchor = "(before === 0) !== (after === 0) ? name : undefined"
+replacement = "before !== after ? name : undefined"
+
+[[mutant]]
+# the hint ignores the count
+id = "samehint"
+file = "frontend/src/ext/typst/native/status/counter.ts"
+anchor = "count === 0 ? t(\"problems.hint-none\") : t(\"problems.hint\")"
+replacement = "t(\"problems.hint\")"
