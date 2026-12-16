@@ -237,7 +237,7 @@ test("UX-L3-7: the problem counter tells how to reach the next problem and the l
   }
 });
 
-test("E2E4d-E1: the problem counter keeps one box in every state, and a click aimed at it opens the list", async ({
+test("E2E4d-E1 the problem counter keeps one box in every state, and a click aimed at it opens the list", async ({
   browser,
 }) => {
   // Manual saving, so that « Non enregistré » comes and goes with the person's own Ctrl+S.

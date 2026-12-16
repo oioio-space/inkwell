@@ -52,3 +52,9 @@ groups. Reviewed inline: the two rules repeat the `@media` ones because CSS cann
 and a container condition (a shared custom property would not remove `::after` content); nothing else changed.
 Replayed: `e2e/ux/l3.spec.ts` whole on WebKit (`mise run e2e:webkit`) and Chromium, EX0c1 and N29 on WebKit, all
 passed; the squeezed counter measured 25 px (icon alone) against 127 px before.
+
+[E2E4d] Fixed after the first full gate run (stopped at once): E2E4d-5 was never written (only the order expectations
+it pins had been rewritten) and E2E4d-E1's title had « : » where the frozen check reads a space. E2E4d-5 added to
+`src/ui/command/locations.test.ts`; the title fixed. The gate's criteria other than load and github, replayed from
+`gates/E2E4d.toml` as written: vitest (100 tests, E2E4d-1 to 5), code-mutants (3 killed), build, e2e (Chromium),
+types and simplify-report all exit 0.

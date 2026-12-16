@@ -619,3 +619,10 @@ describe("EX0c1 review fixes: the status bar at start", () => {
     expect(loads).toBe(0);
   });
 });
+
+describe("E2E4d the problems counter's place (ST-4)", () => {
+  it("E2E4d-5 the status bar's start holds problems then presence, its end no problems group", () => {
+    expect(STATUS.start.groups.map((g) => g.id)).toEqual(["problems", "presence"]);
+    expect(STATUS.end.groups.map((g) => g.id)).not.toContain("problems");
+  });
+});
