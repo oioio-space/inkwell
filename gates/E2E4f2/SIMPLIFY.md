@@ -13,8 +13,9 @@ Nothing beyond the review rounds' changes (`REVIEW.md`): the diff is the minimal
 - **Reuse `ui/afterPaint.ts` for the deferral.** It runs work after the next paint (`requestAnimationFrame`, then a
   task), for non-urgent work. The fit must land before a paint: a frame requested from the observer runs at the start
   of the next frame, before its layout and paint. `afterPaint` would show the overflowing bar for one more frame. [obsolete: wrong timing for a fit]
-- **One shared "observe, then fit in a frame" helper.** E2E4f2 has a single user. E2E4g's header (in progress, same
-  cause) is the second; the helper is extracted there, once both callers exist, rather than guessed here. → E2E4g
+- **One shared "observe, then fit in a frame" helper.** E2E4f2 has a single user. E2E4g's header (same cause) is the
+  second, but both frozen gates check the observer's code in their own file; the helper goes with UX1's single width
+  fit for the header and the status bar, which replaces both. → UX1
 - **Derive the counter's command once** (`$derived(count > 0 ? item.command : undefined)` for both `data-cmd` and
   `next`). The frozen gate checks the literal binding `data-cmd={count > 0 ? item.command : undefined}`; the two uses
   stay, the comment above `next` ties them. [obsolete: the frozen gate names the binding]
