@@ -32,3 +32,14 @@ Standard tier: blind Opus review with a checklist (Codex out until 2027-01-06, a
   drop is an extension's item, which moves to ⋯ instead of being marked hidden, and the test counted only marked
   items. It now compares the ids of the drawn items and checks that the bar holds again; red on `main`'s code and
   green with the fix, alone and after E2E4f, under both engines (`e2e4f2-redgreen7.log` in the block's archive: on `main`'s code seven of eight runs fail on the loop error, the eighth, after E2E4f under Chromium, on the reshow that never comes, the other face of the undelivered notifications).
+
+## After the E2E4f2b gate run (2026-12-17)
+
+- Every criterion passed but `e2e-chromium`: E2E4f2-1 failed in the gate's order, not alone. An instrumented run in
+  that order showed the status bar's observer was not called after the counter grew: the test grew it with
+  `padding`, and a ResizeObserver watches content boxes by default
+  (https://drafts.csswg.org/resize-observer-1/#dom-resizeobserverboxoptions-content-box), which padding leaves
+  unchanged; whether the fit ran then hung on another notification. The test now grows the counter with
+  `min-width`, as a longer text grows it. On `main`'s `StatusBar.svelte` it fails on the loop error in every run:
+  3 of 3 alone and 3 of 3 in the gate's exact order under Chromium, 3 of 3 alone and 1 of 1 after E2E4f under
+  WebKit; with the fix all pass (`e2e4f2-redgreen8.log` in the block's archive).

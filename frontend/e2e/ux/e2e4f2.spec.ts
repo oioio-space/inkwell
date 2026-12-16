@@ -53,7 +53,9 @@ test("E2E4f2-1 an item of the status bar growing or shrinking, so that the fit h
       const room = b.querySelector<HTMLElement>(":scope > .sp")?.getBoundingClientRect().width ?? 0;
       if (!item) throw new Error("no problems counter in the status bar");
       item.dataset.e2e4f2 = "grown";
-      item.style.paddingInlineEnd = `${Math.ceil(room) + 40}px`;
+      // Its content box grows, as a longer text makes it grow: padding would not, and the observer, which watches
+      // content boxes, would not be told.
+      item.style.minWidth = `${Math.ceil(item.getBoundingClientRect().width + room) + 40}px`;
     });
     // The fit dropped an item and the bar holds again.
     await expect.poll(drawn).not.toBe(before);
@@ -61,7 +63,7 @@ test("E2E4f2-1 an item of the status bar growing or shrinking, so that the fit h
     await bar.evaluate((b) => {
       const item = b.querySelector<HTMLElement>('[data-e2e4f2="grown"]');
       if (item) {
-        item.style.paddingInlineEnd = "";
+        item.style.minWidth = "";
         delete item.dataset.e2e4f2;
       }
     });

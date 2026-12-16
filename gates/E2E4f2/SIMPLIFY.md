@@ -37,3 +37,5 @@ Nothing beyond the review rounds' changes (`REVIEW.md`): the diff is the minimal
   drop, no reshow). After the first gate run it compares the ids of the drawn items (a dropped extension moves to
   ⋯, which then shows) and checks that the bar holds again; one `drawn` helper serves the settling, the drop and the
   reshow, and one `overflow` helper the two overflow checks.
+- Growth by `min-width` (after the E2E4f2b gate run): one style set and cleared, replacing `padding`, which leaves
+  the content box the observer watches unchanged; nothing else to reuse or simplify in that change.
