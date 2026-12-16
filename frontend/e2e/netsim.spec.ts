@@ -1383,9 +1383,14 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
   };
   const equal = (dir: string) =>
     Object.entries(files).every(([name, bytes]) => holdsBytes(join(dir, name), bytes));
+  // The order of the cut, Alice's absence and the publication is read on the monotonic clock: the wall clock has a
+  // 1 ms grain (the absence seen and the two files written can share a millisecond, so `aliceGoneMs < publishMs` was
+  // false although the code orders them) and may step. Each bound is rounded outward: the absence at or after its
+  // floor, the publication at or before its ceiling.
   let tDown = 0;
   let aliceGoneMs: number | undefined;
   let publishAt = 0;
+  let publishWall = 0;
   let samples = 0;
   let aliceLinkSamples = 0;
   let readErrors = 0; // a reading of Bob's links that failed: never counted as « Alice absent »
@@ -1395,9 +1400,9 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
     try {
       await aliceLinked();
       topo("relay-down");
-      tDown = Date.now();
+      tDown = performance.now();
       if ((await until(async () => !(await aliceLinked()), 60_000)) !== undefined)
-        aliceGoneMs = Date.now() - tDown;
+        aliceGoneMs = Math.floor(performance.now() - tDown);
     } catch (e) {
       if (!(e instanceof MetricsMissing)) throw e;
       metricsMissing = e;
@@ -1407,7 +1412,8 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
       writeFileSync(staged, bytes);
       renameSync(staged, join(projects.alice, name));
     }
-    publishAt = Date.now(); // published: both files are in Alice's folder
+    publishAt = performance.now(); // published: both files are in Alice's folder
+    publishWall = Date.now();
     if (!metricsMissing) {
       arrivedMs = await until(async () => {
         samples++;
@@ -1430,7 +1436,7 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
   }
   // The cut happened before the publication, or not at all (link metrics missing).
   const relayDownBeforePublish = tDown > 0;
-  const publishMs = publishAt - tDown;
+  const publishMs = Math.ceil(publishAt - tDown);
 
   const securityEvents = who.flatMap((w) => [
     ...logOf(w).matchAll(/blob: peer (?:misbehaved|dropped)/g),
@@ -1479,7 +1485,7 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
           aliceLinkSamples === 0 &&
           readErrors === 0 &&
           samples >= 1,
-        measured: `Alice gone from Bob's links ${secs(aliceGoneMs)} after relay-down, published ${secs(publishMs)} after it, Bob holds both ${secs(arrivedMs)} after the publication (Carol ${secs(carolArrivedMs)}); ${aliceLinkSamples} of ${samples} readings with a link to Alice, ${readErrors} failed (published at ${new Date(publishAt).toISOString()})`,
+        measured: `Alice gone from Bob's links ${secs(aliceGoneMs)} after relay-down, published ${secs(publishMs)} after it, Bob holds both ${secs(arrivedMs)} after the publication (Carol ${secs(carolArrivedMs)}); ${aliceLinkSamples} of ${samples} readings with a link to Alice, ${readErrors} failed (published at ${new Date(publishWall).toISOString()})`,
       };
     },
   );

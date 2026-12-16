@@ -61,3 +61,11 @@ After the changes, each with its own gate command: FM1b-5a go-named, go-mutants 
 The e2e first failed on its own wording: sizes now come from Intl, which writes « 3 ko », the kilooctet symbol GNOME
 Files uses in French; the e2e expectations and the plan follow it (gate FM1b-5a2's comment for FM1b5-17 still reads
 « 6 Ko »: a frozen comment, not an assertion).
+
+## Follow-up: netsim harness clock (2026-12-16)
+
+Reviewed the netsim.spec.ts change (scenario 8, blobs) for reuse, simplification, efficiency and altitude: the order
+of cut, absence and publication is now read on `performance.now()` (monotonic, sub-millisecond) instead of
+`Date.now()`, whose 1 ms grain let the absence and the publication share a millisecond on the candidate run; the wall
+clock is kept only for the printed timestamp. No helper exists for this in the e2e helpers; nothing set aside.
+Verified: FM1b-5b netsim criterion, two seeds, B1-B3 pass.
