@@ -967,3 +967,7 @@ answered in choice 2 and in the gate.
   freeze checked G-2 before the spec was edited). A new gate `gates/FM1b-4c2.toml` is the same criteria plus FM1b-5a2's
   « protocol » criterion; nothing is removed or relaxed.
   - **Alternatives:** revert the BN-8 text (the spec would contradict the code); edit the frozen gate (forbidden).
+  - **Then (gate FM1b-4c3):** FM1b-4c2 ran once and failed only « spec », on correct text: its check wanted BN-8's
+    row at the start of a line, but the table is indented under its list item. FM1b-4c3 is FM1b-4c2 with the row
+    read indentation-stripped (each inline check replayed on the final tree before the launch); its red manifest is
+    archived, not committed.
