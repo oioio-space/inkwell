@@ -10,6 +10,7 @@ import {
   project,
   quiet,
   shutdownLive,
+  startAll,
   until,
 } from "../workspace/ed1kit";
 import { UrlHistory } from "../workspace/urlHistory";
@@ -64,7 +65,7 @@ it("FM1b1-T5 BN-4 a malformed blob node (text, number, null, absent, upper-case 
   expect(referencedOf(g)).toEqual([]);
   // Her files at those very paths are no node's: each is discovered and published.
   for (const [name] of bad) a.disk.blobs.set(name, new TextEncoder().encode(`file ${name}`));
-  for (const d of all) d.docs.start(d.index);
+  startAll(all);
   await until(net, all, () => blobNodesOf(b).length, bad.length);
   expect(
     a.disk.log
@@ -96,7 +97,7 @@ it("FM1b1-T10 ED-4 `blob:` keys never reach URL code: admittedUrls, documentIdsO
   expect([...documentIdsOf(g)]).toHaveLength(2); // the root's and the note's
   expect(derivedFileIds(g).size).toBe(0);
   // The devices follow it: no document is found or bound for the blob node, on either.
-  for (const d of all) d.docs.start(d.index);
+  startAll(all);
   await quiet(net, all);
   for (const d of all) {
     expect(Object.keys(d.repo.handles).some((id) => id.includes("blob"))).toBe(false);

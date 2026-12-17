@@ -1,3 +1,4 @@
+import { parseRecord } from "./jsonRecord";
 import { safeGet, safeSet } from "./safeStorage";
 
 export const ZOOM_MIN = 50;
@@ -18,16 +19,9 @@ class Zoom {
   #levels = $state<Record<string, number>>({});
 
   constructor() {
-    try {
-      const raw = safeGet(KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : {};
-      if (parsed && typeof parsed === "object") {
-        for (const [project, v] of Object.entries(parsed)) {
-          if (typeof v === "number") this.#levels[project] = clampZoom(v);
-        }
-      }
-    } catch {
-      // Not remembered: back to 100 %.
+    // Not remembered: back to 100 %.
+    for (const [project, v] of Object.entries(parseRecord(safeGet(KEY)) ?? {})) {
+      if (typeof v === "number") this.#levels[project] = clampZoom(v);
     }
   }
 

@@ -1,5 +1,6 @@
 import { next as A } from "@automerge/automerge";
 import type { AutomergeUrl, DocHandle, DocumentId } from "@automerge/automerge-repo";
+import { parseRecord } from "./jsonRecord";
 
 /**
  * A write-ahead journal of the edits Go may not have stored when the page goes (OP1, SAV-03b).
@@ -201,13 +202,13 @@ export class SaveJournal {
     project: string,
   ): Promise<number> {
     if (!storage) return 0;
-    let saved: Saved | undefined;
+    let raw: string | null = null;
     try {
-      const raw = storage.getItem(keyOf(project));
-      saved = raw ? (JSON.parse(raw) as Saved) : undefined;
+      raw = storage.getItem(keyOf(project));
     } catch {
-      saved = undefined;
+      // unreadable storage: nothing to replay
     }
+    const saved = parseRecord(raw) as Saved | undefined;
     if (saved?.v !== 1 || saved.project !== project) return 0;
     const applied: DocumentId[] = [];
     for (const e of saved.entries) {

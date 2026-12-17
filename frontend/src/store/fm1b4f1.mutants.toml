@@ -1,0 +1,52 @@
+# FM1b-4f1 code mutants (gates/FM1b-4f1.toml, criterion code-mutants): each undoes one point of the bounded map, the
+# JSON record reader or documentOf's node id (plan docs/plans/2026-12-17-fm1b4f1-ts-refactors.md §2). Each replaces
+# `anchor` (found once in `file`) with `replacement`; the test the gate names must then fail.
+
+# the newest entries are dropped instead of the oldest
+[[mutant]]
+id = "newest"
+file = "frontend/src/store/bounded.ts"
+anchor = "  for (const oldest of map.keys()) {\n"
+replacement = "  for (const oldest of [...map.keys()].reverse()) {\n"
+
+# nothing is ever dropped
+[[mutant]]
+id = "nobound"
+file = "frontend/src/store/bounded.ts"
+anchor = "    if (map.size < max) break;\n"
+replacement = "    break;\n"
+
+# a key set again keeps its old place
+[[mutant]]
+id = "nomove"
+file = "frontend/src/store/bounded.ts"
+anchor = "  map.delete(key);\n"
+replacement = "\n"
+
+# an array reads as a record
+[[mutant]]
+id = "arrays"
+file = "frontend/src/store/jsonRecord.ts"
+anchor = " && !Array.isArray(value)\n"
+replacement = "\n"
+
+# null reads as a record
+[[mutant]]
+id = "nulls"
+file = "frontend/src/store/jsonRecord.ts"
+anchor = "    return value !== null && typeof value === \"object\""
+replacement = "    return typeof value === \"object\""
+
+# no record is ever read
+[[mutant]]
+id = "empty"
+file = "frontend/src/store/jsonRecord.ts"
+anchor = "  if (!raw) return undefined;\n"
+replacement = "  return undefined;\n"
+
+# the node id is the document id's bytes, not their hash
+[[mutant]]
+id = "nohash"
+file = "frontend/src/net/scope.ts"
+anchor = "nodeId: toHex(fileNodeId(binaryDocumentId))"
+replacement = "nodeId: toHex(binaryDocumentId)"

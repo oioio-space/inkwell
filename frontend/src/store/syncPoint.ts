@@ -1,4 +1,5 @@
 import { next as A } from "@automerge/automerge";
+import { parseRecord } from "./jsonRecord";
 
 /**
  * The point where a file and the document agreed: the heads of the document, and a fingerprint of
@@ -32,20 +33,14 @@ export function encodeSyncPoint(heads: A.Heads, text: string): string {
 
 /** Reads a recorded point; undefined if there is none or it is damaged. */
 export function decodeSyncPoint(raw: string | null | undefined): SyncPoint | undefined {
-  if (!raw) return undefined;
-  try {
-    const value = JSON.parse(raw) as Partial<SyncPoint>;
-    if (
-      Array.isArray(value.heads) &&
-      value.heads.every((h) => typeof h === "string") &&
-      typeof value.fingerprint === "number"
-    ) {
-      return { heads: value.heads, fingerprint: value.fingerprint };
-    }
-  } catch {
-    // damaged: ignored, the next write records a new one
-  }
-  return undefined;
+  // Damaged: ignored, the next write records a new one.
+  const value = parseRecord(raw);
+  const heads = value?.heads;
+  return Array.isArray(heads) &&
+    heads.every((h) => typeof h === "string") &&
+    typeof value?.fingerprint === "number"
+    ? { heads, fingerprint: value.fingerprint }
+    : undefined;
 }
 
 /**

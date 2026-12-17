@@ -1,3 +1,4 @@
+import { parseRecord } from "./jsonRecord";
 import { safeGet, safeSet } from "./safeStorage";
 
 /** When Inkwell writes the file on disk: after a pause in typing, or only on Ctrl+S. */
@@ -21,16 +22,7 @@ interface Layout {
 }
 
 function readJSON(key: string): Record<string, unknown> {
-  const raw = safeGet(key);
-  if (!raw) return {};
-  try {
-    const value: unknown = JSON.parse(raw);
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
+  return parseRecord(safeGet(key)) ?? {};
 }
 
 const pick = <T extends string | number>(value: unknown, allowed: readonly T[], fallback: T): T =>

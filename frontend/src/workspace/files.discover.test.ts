@@ -1,11 +1,14 @@
 import { next as A } from "@automerge/automerge";
-import { type DocumentId, type PeerId, Repo } from "@automerge/automerge-repo";
+import type { DocumentId } from "@automerge/automerge-repo";
 import { afterEach, expect, it, vi } from "vitest";
 import { rng } from "../net/simnet";
 import { admittedUrls, entryPath, writeTextNode } from "../store/fileIndex";
 import { ExternalEditError } from "../store/GoStorageAdapter";
 import { type FileDoc, fileGenesis } from "../store/genesis";
 import {
+  alone,
+  at,
+  crashed,
   type Device,
   nodesOf,
   openFile,
@@ -13,6 +16,7 @@ import {
   project,
   quiet,
   shutdownLive,
+  startAll,
   type,
   until,
 } from "./ed1kit";
@@ -22,14 +26,6 @@ import { optOutScope } from "./optoutScope";
 import { usedByEntry } from "./usedByEntry";
 
 afterEach(shutdownLive);
-
-/** Starts the devices' discovery once their disks are filled: a page opened on a folder that has files. */
-function startAll(all: Device[]) {
-  for (const d of all) d.docs.start(d.index);
-}
-
-/** The text a device's disk holds at `path`. */
-const at = (d: Device, path: string) => d.disk.files.get(path);
 
 /** The notShared banner of `d`, as `path: reason`, sorted. */
 function notShared(d: Device): string[] {
@@ -196,21 +192,6 @@ it("FM1a-T3b FD-3 an empty file that appeared since the start pass is held one m
 const held = (d: Device, path: string, text: string) =>
   Object.hasOwn(d.repo.handles, fileGenesis(PROJECT, path, text).documentId);
 
-/** A page that stored a document of `path` with `typed` at its start and then went away (a crash). */
-async function crashed(storage: MemoryStorage, path: string, text: string, typed: string) {
-  const g = fileGenesis(PROJECT, path, text);
-  const before = new Repo({ peerId: "old" as PeerId, network: [], storage });
-  before
-    .import<FileDoc>(A.save(g.doc), { docId: g.documentId })
-    .change((d) => A.splice(d, ["text"], 0, 0, typed));
-  await before.flush();
-  await before.shutdown();
-  return g;
-}
-
-/** The devices of a crash test: only Alice stores her documents. */
-const alone = (storage: MemoryStorage) => (id: string) => (id === "a" ? storage : undefined);
-
 it("FM1a-T4 FD-4 a claim that fails publishes nothing and leaves no document; the Listed its write causes starts again from the bytes on the disk", async () => {
   const { net, all } = await project(["a", "b"], { discover: true, start: false });
   const [a, b] = all as [Device, Device];
@@ -348,7 +329,7 @@ it("FM1a-T4d FD-4 retour au fichier: a document that holds only its genesis writ
 
 it("FM1a-T4e FD-4 the keystrokes a crash left in the document of an opted-out file go back to her file, and nothing is published", async () => {
   const storage = new MemoryStorage();
-  const g = await crashed(storage, "s.md", "secret\n", "typed ");
+  const { g } = await crashed(storage, "s.md", "secret\n", "typed ");
   const { net, all } = await project(["a", "b"], {
     discover: true,
     start: false,
@@ -405,7 +386,7 @@ it("OP1r-R1 past its one scan, a start with no marked copy reads none of the own
 
 it("OP1r-R2 a marked copy a crash left still goes back to its file, its mark goes, and only its file is read", async () => {
   const storage = await scanned(new MemoryStorage());
-  const g = await crashed(storage, "s.md", "secret\n", "typed ");
+  const { g } = await crashed(storage, "s.md", "secret\n", "typed ");
   await storage.save(markOf(g.documentId), new Uint8Array());
   const { net, all } = await project(["a", "b"], {
     discover: true,
@@ -464,7 +445,7 @@ it("OP1r-R3 an unpublished copy is marked before its first chunk is stored, and 
 
 it("OP1r-R4 an unmarked copy an older build left is brought back by the one scan, which runs once per device", async () => {
   const storage = new MemoryStorage();
-  const g = await crashed(storage, "s.md", "secret\n", "typed ");
+  const { g } = await crashed(storage, "s.md", "secret\n", "typed ");
   const { net, all } = await project(["a", "b"], {
     discover: true,
     start: false,
@@ -907,7 +888,7 @@ for (const seed of [3, 11, 29, 47, 83, 131]) {
 
 it("FM1a-T4g FD-4 FD-11 a dropped document leaves no chunk in the storage, and a peer's document of the same id never loads her keystrokes", async () => {
   const storage = new MemoryStorage();
-  const g = await crashed(storage, "s.md", "secret\n", "typed ");
+  const { g } = await crashed(storage, "s.md", "secret\n", "typed ");
   const { net, all } = await project(["a", "b"], {
     discover: true,
     start: false,
@@ -956,7 +937,7 @@ it("FM1a-T8b FD-8 a file published under the bound whose node G then pushes past
 
 it("FM1a-T4h FD-4 the keystrokes a crash left in the document of a file Go owns go back to her file, Go refreshes what it recorded, and nothing is published", async () => {
   const storage = new MemoryStorage();
-  const g = await crashed(storage, "own.md", "base\n", "typed ");
+  const { g } = await crashed(storage, "own.md", "base\n", "typed ");
   const { net, all } = await project(["a", "b"], {
     discover: true,
     start: false,
@@ -1296,7 +1277,7 @@ it("FM1a-T6r FD-6 FD-11 keystrokes waiting when Go refuses the file reach her fi
 
 async function restarted(opts: { discover: boolean; locked: boolean }) {
   const storage = new MemoryStorage();
-  const g = await crashed(storage, "own.md", "base\n", "typed ");
+  const { g } = await crashed(storage, "own.md", "base\n", "typed ");
   const p = await project(["a", "b"], {
     discover: opts.discover,
     start: false,

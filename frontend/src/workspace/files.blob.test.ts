@@ -11,6 +11,7 @@ import {
   project,
   quiet,
   shutdownLive,
+  startAll,
   until,
 } from "./ed1kit";
 
@@ -36,10 +37,6 @@ async function nodeFor(path: string, b: Uint8Array) {
   const content = blobContentString({ hash, size: b.length });
   return { hash, nodeId, content, identity: blobClaimIdentity(nodeId, content) };
 }
-
-const startAll = (all: Device[]) => {
-  for (const d of all) d.docs.start(d.index);
-};
 
 /** A project of discovering devices that keep `.png` and `.bin` files as bytes. */
 const blobProject = (ids: string[], opts: Parameters<typeof project>[1] = {}) =>

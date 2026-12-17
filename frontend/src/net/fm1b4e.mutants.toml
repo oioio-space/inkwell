@@ -20,8 +20,8 @@ replacement = "  const key = url.split(\"#\")[0] as string;\n  if (answers.has(k
 [[mutant]]
 id = "unbounded"
 file = "frontend/src/net/scope.ts"
-anchor = "  if (answers.size >= MAX_ID_URLS) answers.delete(answers.keys().next().value as string);\n"
-replacement = "\n"
+anchor = "  remember(answers, url, doc, MAX_ID_URLS);\n"
+replacement = "  answers.set(url, doc);\n"
 
 # a url of any length is stored
 [[mutant]]
@@ -35,4 +35,4 @@ replacement = "    url.length >= 0 &&\n"
 id = "rawparse"
 file = "frontend/src/store/fileIndex.ts"
 anchor = "import { documentIdOf, documentOf } from \"../net/scope\";\n"
-replacement = "import { parseAutomergeUrl } from \"@automerge/automerge-repo\";\nimport { documentIdOf } from \"../net/scope\";\nconst documentOf = (url: unknown) => {\n  const id = documentIdOf(url);\n  return id === undefined ? undefined : { id, binary: parseAutomergeUrl(`automerge:${id}` as AutomergeUrl).binaryDocumentId };\n};\n"
+replacement = "import { parseAutomergeUrl } from \"@automerge/automerge-repo\";\nimport { fileNodeId as nodeIdOf } from \"@inkwell/protocol\";\nimport { documentIdOf } from \"../net/scope\";\nconst documentOf = (url: unknown) => {\n  const id = documentIdOf(url);\n  return id === undefined ? undefined : { id, nodeId: toHex(nodeIdOf(parseAutomergeUrl(`automerge:${id}` as AutomergeUrl).binaryDocumentId)) };\n};\n"

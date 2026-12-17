@@ -1,4 +1,5 @@
 import { authorActor } from "../history/log";
+import { parseRecord } from "./jsonRecord";
 import { safeGet, safeSet } from "./safeStorage";
 
 const KEY = "inkwell.visit";
@@ -10,16 +11,7 @@ export interface Visit {
 }
 
 function all(): Record<string, Visit> {
-  const raw = safeGet(KEY);
-  if (!raw) return {};
-  try {
-    const value: unknown = JSON.parse(raw);
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, Visit>)
-      : {};
-  } catch {
-    return {};
-  }
+  return (parseRecord(safeGet(KEY)) ?? {}) as Record<string, Visit>;
 }
 
 const valid = (v: unknown): v is Visit =>
@@ -46,13 +38,7 @@ const ACTORS = "inkwell.actors";
 const KEEP_ACTORS = 200;
 
 function allActors(): Record<string, unknown> {
-  const raw = safeGet(ACTORS);
-  try {
-    const all: unknown = raw ? JSON.parse(raw) : {};
-    return all && typeof all === "object" ? (all as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
+  return parseRecord(safeGet(ACTORS)) ?? {};
 }
 
 /**

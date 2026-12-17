@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 import { MAX_TEXT_NODES } from "../net/admission";
 import { SimNet } from "../net/simnet";
-import { devices, nodesOf, shutdown } from "./ed1kit";
+import { devices, nodesOf, shutdown, startAll } from "./ed1kit";
 
 /**
  * FM1a measured (plan §6, FD-8): a folder of 256 files of 8 KiB opened on one device, the pass that
@@ -36,7 +36,7 @@ async function run(seed: number) {
     await net.settle();
     for (let i = 0; i < FILES; i++)
       a.disk.files.set(`t${String(i).padStart(3, "0")}.md`, `${i},`.padEnd(SIZE, "x"));
-    for (const d of all) d.docs.start(d.index);
+    startAll(all);
     for (;;) {
       await net.settle({ maxMessages: 1_000_000 });
       await Promise.all(all.map((d) => d.docs.settled()));

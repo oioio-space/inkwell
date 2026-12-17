@@ -1,5 +1,6 @@
 import { readsAsTable } from "../editor/csv/dialect";
 import { type FileType, type Opening, registry, TEXT_TYPE } from "../extensions";
+import { remember } from "../store/bounded";
 import { safeGet, safeSet } from "../store/safeStorage";
 
 /** Enough for every file a person opens another way; the oldest choices go first. */
@@ -39,9 +40,8 @@ class PerFile {
     const key = `${project}\n${path}`;
     if (this.#map.get(key) === value) return;
     const next = new Map(this.#map);
-    next.delete(key);
-    if (value !== undefined) next.set(key, value);
-    while (next.size > MAX_CHOICES) next.delete(next.keys().next().value as string);
+    if (value === undefined) next.delete(key);
+    else remember(next, key, value, MAX_CHOICES);
     this.#map = next;
     safeSet(this.#key, JSON.stringify([...next]));
   }

@@ -7,11 +7,12 @@ import {
   parseAutomergeUrl,
   stringifyAutomergeUrl,
 } from "@automerge/automerge-repo";
+import { fileNodeId, toHex } from "@inkwell/protocol";
 import fc from "fast-check";
 import { beforeEach, expect, it, vi } from "vitest";
 import * as fileIndexModule from "../store/fileIndex";
 import { MAX_TREE_NODES } from "../workspace/discover";
-import { devices, nodesOf, shutdown } from "../workspace/ed1kit";
+import { devices, nodesOf, shutdown, startAll } from "../workspace/ed1kit";
 import { MAX_BASE, MAX_PROJECT_URL_LENGTH } from "./admission";
 import { documentIdOf, documentOf, MAX_ID_URL_LENGTH, MAX_ID_URLS } from "./scope";
 import { SimNet } from "./simnet";
@@ -35,19 +36,21 @@ const head = (): string => {
 };
 
 /** The uncached answer: today's code, which `documentOf` must give for every string. */
-function reference(url: unknown): { id: string; binary: Uint8Array } | undefined {
+function reference(url: unknown): { id: string; nodeId: string } | undefined {
   if (typeof url !== "string") return undefined;
   const at = url.indexOf("#");
   if ((at < 0 ? url.length : at) > MAX_PROJECT_URL_LENGTH || !isValidAutomergeUrl(url))
     return undefined;
   const { documentId, binaryDocumentId } = parseAutomergeUrl(url);
-  return documentId.length > 64 ? undefined : { id: documentId, binary: binaryDocumentId };
+  return documentId.length > 64
+    ? undefined
+    : { id: documentId, nodeId: toHex(fileNodeId(binaryDocumentId)) };
 }
 
 const same = (got: ReturnType<typeof documentOf>, want: ReturnType<typeof reference>): boolean =>
   got === undefined || want === undefined
     ? got === want
-    : got.id === want.id && Buffer.from(got.binary).equals(Buffer.from(want.binary));
+    : got.id === want.id && got.nodeId === want.nodeId;
 
 it("FM1b4e-1 a url asked twice is decoded once, a valid one and an invalid one (its undefined answer kept)", () => {
   const valid = generateAutomergeUrl();
@@ -151,7 +154,7 @@ it("FM1b4e-5 a discovery of 32 files on two devices decodes each url at most onc
     await net.settle();
     for (let i = 0; i < 32; i++) a.disk.files.set(`f${i}.md`, `file ${i}`);
     vi.clearAllMocks();
-    for (const d of all) d.docs.start(d.index);
+    startAll(all);
     for (let t = 0; !(nodesOf(a) === 32 && b.disk.files.size === 32); t++) {
       if (t > 400) throw new Error("the discovery did not settle");
       await net.settle({ maxMessages: 1_000_000 });

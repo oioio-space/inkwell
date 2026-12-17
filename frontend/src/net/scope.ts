@@ -4,6 +4,8 @@ import {
   isValidAutomergeUrl,
   parseAutomergeUrl,
 } from "@automerge/automerge-repo";
+import { fileNodeId, toHex } from "@inkwell/protocol";
+import { remember } from "../store/bounded";
 
 import { MAX_BASE, MAX_PROJECT_URL_LENGTH, MAX_TEXT_NODES, MAX_TEXT_OVERFLOW } from "./admission";
 
@@ -19,19 +21,24 @@ export const MAX_ID_URL_LENGTH = 160;
  */
 export const MAX_ID_URLS = 16_384;
 
-/** A document a url names: its id and its bytes (shared by every caller: never written). */
-export type DocumentRef = { readonly id: string; readonly binary: Readonly<Uint8Array> };
+/**
+ * A document a url names: its id, and the id of the text node it would be in G (`fileNodeId`, ADR 0047), as hex.
+ * Both are strings, so an answer every caller shares cannot be written (FM1b-4f1, item B).
+ */
+export type DocumentRef = { readonly id: string; readonly nodeId: string };
 
 /** The answers of {@link documentOf}, oldest first (a `Map` iterates in insertion order). */
 const answers = new Map<string, DocumentRef | undefined>();
 
-/** The answer of {@link documentOf}, computed: three base58check decodes of the id (FM1b-4e). */
+/** The answer of {@link documentOf}, computed: three base58check decodes of the id (FM1b-4e) and one hash. */
 function decode(url: string): DocumentRef | undefined {
   const at = url.indexOf("#");
   if ((at < 0 ? url.length : at) > MAX_PROJECT_URL_LENGTH || !isValidAutomergeUrl(url))
     return undefined;
   const { documentId, binaryDocumentId } = parseAutomergeUrl(url);
-  return documentId.length > 64 ? undefined : { id: documentId, binary: binaryDocumentId };
+  return documentId.length > 64
+    ? undefined
+    : { id: documentId, nodeId: toHex(fileNodeId(binaryDocumentId)) };
 }
 
 /**
@@ -39,7 +46,9 @@ function decode(url: string): DocumentRef | undefined {
  * no longer than a project url; its `#heads` part names a version, never another document (I-12).
  * Undefined otherwise. A url is decoded once: the answer for an `automerge:` url of at most
  * {@link MAX_ID_URL_LENGTH} characters is kept, for {@link MAX_ID_URLS} urls at most, the oldest
- * dropped first; the index's reconciliation reads the same urls after every change (FM1b-4e).
+ * dropped first; the index's reconciliation reads the same urls after every change (FM1b-4e). The map is module-wide:
+ * a peer cycling more than {@link MAX_ID_URLS} distinct urls, or several open projects, lowers the hit rate to the
+ * cost of a decode per call, never to a wrong answer.
  */
 export function documentOf(url: unknown): DocumentRef | undefined {
   if (typeof url !== "string") return undefined;
@@ -51,8 +60,7 @@ export function documentOf(url: unknown): DocumentRef | undefined {
   if (!kept) return decode(url);
   if (answers.has(url)) return answers.get(url);
   const doc = decode(url);
-  if (answers.size >= MAX_ID_URLS) answers.delete(answers.keys().next().value as string);
-  answers.set(url, doc);
+  remember(answers, url, doc, MAX_ID_URLS);
   return doc;
 }
 

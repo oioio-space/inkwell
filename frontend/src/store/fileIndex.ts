@@ -3,7 +3,6 @@ import type { AutomergeUrl, DocHandle } from "@automerge/automerge-repo";
 import {
   type BlobContent,
   dirNodeId,
-  fileNodeId,
   fromHex,
   toHex,
   tryParseBlobContent,
@@ -107,8 +106,8 @@ export function admittedUrls(doc: IndexDoc | undefined, root: AutomergeUrl | und
 }
 
 /**
- * The documents G names under the node id derived from them (`fileNodeId`, ADR 0047): each a file
- * document's own node, which a variant list cannot claim first (ED1 K review 8).
+ * The documents G names under the node id derived from them (`fileNodeId`, ADR 0047, kept by `documentOf`): each a
+ * file document's own node, which a variant list cannot claim first (ED1 K review 8).
  */
 export function derivedFileIds(doc: IndexDoc | undefined): Set<string> {
   const out = new Set<string>();
@@ -116,7 +115,7 @@ export function derivedFileIds(doc: IndexDoc | undefined): Set<string> {
     // A url a writer made malformed names no document (K5, the one id parser): never parsed here.
     const doc = n.type === "text" ? documentOf(n.url) : undefined;
     if (doc === undefined) continue;
-    if (toHex(fileNodeId(doc.binary)) === n.id) out.add(doc.id);
+    if (doc.nodeId === n.id) out.add(doc.id);
   }
   return out;
 }

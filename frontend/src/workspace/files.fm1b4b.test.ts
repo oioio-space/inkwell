@@ -3,12 +3,14 @@
  * FD-11) wait in one outbox of records, are taken back by their own genesis whatever the file became, are never
  * dropped before they are written, and never sit under a document id.
  */
-import { next as A } from "@automerge/automerge";
-import { type DocumentId, type PeerId, Repo } from "@automerge/automerge-repo";
+import type { DocumentId } from "@automerge/automerge-repo";
 import { afterEach, expect, it } from "vitest";
 import { ExternalEditError } from "../store/GoStorageAdapter";
 import { type FileDoc, fileGenesis } from "../store/genesis";
 import {
+  alone,
+  at,
+  crashed,
   type Device,
   nodesOf,
   openFile,
@@ -16,6 +18,7 @@ import {
   project,
   quiet,
   shutdownLive,
+  startAll,
   type,
   until,
 } from "./ed1kit";
@@ -24,8 +27,6 @@ import { MemoryStorage, reloaded } from "./memoryStorage";
 
 afterEach(shutdownLive);
 
-const alone = (storage: MemoryStorage) => (id: string) => (id === "a" ? storage : undefined);
-const at = (d: Device, path: string) => d.disk.files.get(path);
 const marks = async (storage: MemoryStorage) => (await storage.loadRange([HELD_MARK])).length;
 const kept = async (storage: MemoryStorage) => (await storage.loadRange([KEPT])).length;
 
@@ -38,17 +39,11 @@ function refuseAll(d: Device, saved: string) {
 }
 
 /** A copy of `path` a crash left in `storage`, `typed` typed at the start of `text`, marked (OP1r); its document. */
-async function crashed(storage: MemoryStorage, path: string, text: string, typed: string) {
-  const g = fileGenesis(PROJECT, path, text);
-  const before = new Repo({ peerId: "old" as PeerId, network: [], storage });
-  const h = before.import<FileDoc>(A.save(g.doc), { docId: g.documentId });
-  h.change((d) => A.splice(d, ["text"], 0, 0, typed));
-  const doc = h.doc() as A.Doc<FileDoc>;
-  await before.flush();
-  await before.shutdown();
-  await storage.save([HELD_MARK, g.documentId], new Uint8Array());
+async function markedCopy(storage: MemoryStorage, path: string, text: string, typed: string) {
+  const copy = await crashed(storage, path, text, typed);
+  await storage.save([HELD_MARK, copy.g.documentId], new Uint8Array());
   await storage.save(LEFTOVERS_SCANNED, new Uint8Array([1]));
-  return { g, doc };
+  return copy;
 }
 
 /**
@@ -89,7 +84,7 @@ async function start(storage: MemoryStorage, text: string, refuse?: string, path
   a2.disk.files.set(path, text);
   a2.disk.rules.push({ path, folder: false });
   if (refuse !== undefined) refuseAll(a2, refuse);
-  for (const d of again.all) d.docs.start(d.index);
+  startAll(again.all);
   return { ...again, a2 };
 }
 
@@ -125,7 +120,7 @@ it("FM1b4b-2u FD-4 a take-back refused four times at start keeps the keystrokes 
 
 it("FM1b4b-3u FD-4 a marked copy a crash left goes back by its own genesis when her file changed since, though the file is neither owned nor opted out", async () => {
   const storage = new MemoryStorage();
-  const { g } = await crashed(storage, "s.md", "secret\n", "typed ");
+  const { g } = await markedCopy(storage, "s.md", "secret\n", "typed ");
   const { net, all } = await project(["a", "b"], {
     discover: true,
     start: false,
@@ -133,7 +128,7 @@ it("FM1b4b-3u FD-4 a marked copy a crash left goes back by its own genesis when 
   });
   const [a] = all as [Device, Device];
   a.disk.files.set("s.md", "secret\nher save\n");
-  for (const d of all) d.docs.start(d.index);
+  startAll(all);
   await until(net, all, () => at(a, "s.md"), "typed secret\nher save\n");
   await quiet(net, all);
   // Her file is then discovered and published under its own new document: only the copy's mark is gone.
@@ -182,7 +177,7 @@ it("FM1b4b-5u FD-11 keystrokes refused while the last bytes read are a peer's pu
 
 it("FM1b4b-6u FD-4 a crash between the record and the drop of a copy leaves one record, never two: the copy names it", async () => {
   const storage = new MemoryStorage();
-  const { g, doc } = await crashed(storage, "s.md", "secret\n", "typed ");
+  const { g, doc } = await markedCopy(storage, "s.md", "secret\n", "typed ");
   // The record the abandon saved before the crash took its drop: the copy's very heads.
   const record = { path: "s.md", read: "secret\n", text: "typed secret\n" };
   await storage.save(

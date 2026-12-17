@@ -12,6 +12,7 @@ import {
   project,
   quiet,
   shutdownLive,
+  startAll,
   type,
   until,
 } from "./ed1kit";
@@ -36,7 +37,7 @@ it("FM1b3-1u a held path is left to its first edit: discovery publishes the othe
   const [a, b] = all as [Device, Device];
   a.disk.files.set("held.md", "# held\n");
   a.disk.files.set("free.md", "# free\n");
-  for (const d of all) d.docs.start(d.index);
+  startAll(all);
   await until(net, all, () => b.disk.files.get("free.md"), "# free\n");
   await quiet(net, all);
   // The discovery published the free file only.

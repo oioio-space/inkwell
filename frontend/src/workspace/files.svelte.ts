@@ -26,6 +26,7 @@ import { type Author, authorBook, type Directory } from "../history/people";
 import { type HDoc, OUTSIDE_MESSAGE } from "../history/types";
 import { MAX_TEXT_NODES } from "../net/admission";
 import { type AdmittedSet, documentIdOf, pullAdmitted } from "../net/scope";
+import { remember } from "../store/bounded";
 import {
   detachedHandle,
   type ExternalSync,
@@ -77,6 +78,7 @@ import {
   seedGenesis,
   textOf,
 } from "../store/genesis";
+import { parseRecord } from "../store/jsonRecord";
 import { MAX_EDITABLE_CHARS } from "../store/limits";
 import { fold } from "../store/names";
 import { afterPaintIdle, type Idle, type MakeDoc, PendingText } from "../store/pendingText";
@@ -624,14 +626,11 @@ function outsideText(doc: A.Doc<FileDoc>): string | undefined {
 
 /** A record of the outbox, or undefined for bytes that are not one. */
 function keptOf(data: Uint8Array | undefined): Kept | undefined {
-  try {
-    const k = JSON.parse(fromUtf8.decode(data)) as Partial<Kept>;
-    const ok =
-      typeof k.path === "string" && typeof k.read === "string" && typeof k.text === "string";
-    return ok ? (k as Kept) : undefined;
-  } catch {
-    return undefined;
-  }
+  // A non-fatal decoder never throws: damaged bytes read as text that is not a record.
+  const k = parseRecord(fromUtf8.decode(data));
+  return typeof k?.path === "string" && typeof k.read === "string" && typeof k.text === "string"
+    ? { path: k.path, read: k.read, text: k.text }
+    : undefined;
 }
 
 export class FileDocs {
@@ -2519,8 +2518,7 @@ export class FileDocs {
     const known = this.#memo.get(name);
     if (known) return known;
     const out = materialize(doc, this.#o.root, { ...keep, refused });
-    if (this.#memo.size >= 4) this.#memo.delete(this.#memo.keys().next().value as string);
-    this.#memo.set(name, out);
+    remember(this.#memo, name, out, 4);
     return out;
   }
 

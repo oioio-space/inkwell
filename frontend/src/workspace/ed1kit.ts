@@ -17,7 +17,13 @@ import { WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
 import type { Notice } from "../store/externalSync";
 import { admittedUrls, nodesOf as nodesFrom } from "../store/fileIndex";
 import { Followers } from "../store/follow";
-import { fileGenesis, type IndexDoc, indexGenesis, openGenesis } from "../store/genesis";
+import {
+  type FileDoc,
+  fileGenesis,
+  type IndexDoc,
+  indexGenesis,
+  openGenesis,
+} from "../store/genesis";
 import type { Idle } from "../store/pendingText";
 import { type Mine, mineInMemory } from "../store/visit";
 import { FakeDisk } from "./fakeDisk";
@@ -364,6 +370,37 @@ export function clock() {
         }
     },
   };
+}
+
+/** Starts the devices' discovery once their disks are filled: a page opened on a folder that has files. */
+export function startAll(all: Device[]): void {
+  for (const d of all) d.docs.start(d.index);
+}
+
+/** The text a device's disk holds at `path`. */
+export const at = (d: Device, path: string) => d.disk.files.get(path);
+
+/** The devices of a crash test: only Alice stores her documents. */
+export const alone =
+  <S>(storage: S) =>
+  (id: string): S | undefined =>
+    id === "a" ? storage : undefined;
+
+/** A page that stored a document of `path` with `typed` at its start and then went away (a crash): its genesis and doc. */
+export async function crashed(
+  storage: StorageAdapterInterface,
+  path: string,
+  text: string,
+  typed: string,
+): Promise<{ g: ReturnType<typeof fileGenesis>; doc: A.Doc<FileDoc> }> {
+  const g = fileGenesis(PROJECT, path, text);
+  const before = new Repo({ peerId: "old" as PeerId, network: [], storage });
+  const h = before.import<FileDoc>(A.save(g.doc), { docId: g.documentId });
+  h.change((d) => A.splice(d, ["text"], 0, 0, typed));
+  const doc = h.doc() as A.Doc<FileDoc>;
+  await before.flush();
+  await before.shutdown();
+  return { g, doc };
 }
 
 /** The bytes of a test blob file: `n` bytes of a pattern that depends on `seed`. */
