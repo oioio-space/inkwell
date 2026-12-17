@@ -962,3 +962,8 @@ answered in choice 2 and in the gate.
     Opus accepted in round 2 (Codex's round 2 could not read the files and is void).
   - **Alternatives:** a doubling 1, 2, 4… s (weaker bound under jitter); a holder announcement or kept want as in
     Bitswap (a new exchange, complete tier, kept for the day the measured bound is missed).
+- **Choice (FM1b-4c, gate FM1b-4c2):** `gates/FM1b-4c.toml` (frozen) never ran: `scripts/gate.py` refused it under
+  rule G-2, the block changing `docs/protocol/spec.md` with no criterion running the protocol module's tests (the
+  freeze checked G-2 before the spec was edited). A new gate `gates/FM1b-4c2.toml` is the same criteria plus FM1b-5a2's
+  « protocol » criterion; nothing is removed or relaxed.
+  - **Alternatives:** revert the BN-8 text (the spec would contradict the code); edit the frozen gate (forbidden).

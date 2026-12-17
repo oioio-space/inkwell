@@ -28,3 +28,15 @@ Each finding was checked against the code before it was taken.
   hook and its arrival comes with no peer change (a spin under synctest would otherwise hang until the wall timeout,
   read as « survived »); the wake-up strictly after now (a blob held back by `maxFetching` alone); after the cap, up to 2
   rounds per 30 s; a `jitter` mutant killed by FM1b4c-5; FREEZE.md before the freeze, seeds swapped if none is red.
+
+## Code review after the smoke (2026-12-17, Codex gpt-6-luna on 16911c0b): REJECT, refuted
+
+- Majors 1-2 (« fetch still sets now + retryNoPeer », « Run discards pump's result »): false; `git show
+  16911c0b:internal/app/files.go` holds `holderWait(now.Sub(since))` (line 789) and `wait := f.pump(…)`,
+  `timer.Reset(wait)` (lines 687-689). Codex read another tree.
+- Major 3 (« synctest.Wait right after SetTree may leave the first fetch in flight »): `synctest.Wait` returns once
+  every goroutine of the bubble is durably blocked, so the memnet exchange and the fetch have ended; the six mutants
+  each killed by their test show the counts discriminate.
+- Minor 4 (the spin guard blocks on ctx.Done): `startFilesPeer`'s cleanup cancels Run's context; no hang.
+- Minor 5 (legitimate wake-ups in one instant): Run pumps at most three times in one instant on correct code (a wake,
+  a peer change, a fetch's end); the guard trips at six. Kept.
