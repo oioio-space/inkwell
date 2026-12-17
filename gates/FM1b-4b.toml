@@ -1,0 +1,116 @@
+# Acceptance for block FM1b-4b: keystrokes kept for her file are never orphaned nor dropped before they are written,
+# and never kept under a document id (plan docs/plans/2026-12-17-fm1b4b-kept-keystrokes.md, version 2). Evidence in .task/fm1b4b; the /simplify report is
+# gates/FM1b-4b/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps each class (rule 16): seven named Vitest tests on the ed1kit
+# devices across starts (a MemoryStorage carried over), each with a code mutant that restores one loss.
+#
+# Code surface (grounded in main 1e4b7ea7):
+#   fix      frontend/src/store/merge.ts (a message for the changes of an outside edit);
+#            frontend/src/workspace/files.svelte.ts: one outbox of kept keystrokes ([KEPT, id, h] records); #returnToFile
+#            for #abandon, the restart abandon, optOut and #keepTyped; #recoverAtStart takes copies back by their own
+#            genesis and the text of her file its history says it took in last, then replays the records.
+#   tests    frontend/src/workspace/files.fm1b4b.test.ts (FM1b4b-1u to -7u), frontend/src/workspace/fm1b4b.mutants.toml
+#            (bycurrent, dropall, copycurrent, abandondrop, underdoc, twice, genesisbase, untagged); FM1a-T6s's check
+#            of the kept place.
+
+lot = "FM1b-4b"
+max_minutes = 40
+raw_results = ["gates/FM1b-4b/*", "docs/plans/2026-12-17-fm1b4b-kept-keystrokes.md"]
+
+[[criteria]]
+# Vitest of every dependent of the changed files (merge.ts included), FM1a-T6s (the unchanged-file start) among them, and the two named tests.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b4b
+rm -f .task/fm1b4b/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 600 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/workspace/files.svelte.ts src/store/merge.ts src/workspace/files.fm1b4b.test.ts --reporter=json --outputFile=../.task/fm1b4b/vitest.json) > .task/fm1b4b/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b4b/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t[:60]}: {s}" for t, s in res if s not in ("passed", "skipped", "pending", "todo")]
+bad += [f"{k}: not passed" for k in ("FM1b4b-1u", "FM1b4b-2u", "FM1b4b-3u", "FM1b4b-4u", "FM1b4b-5u", "FM1b4b-6u", "FM1b4b-7u",
+                                        "FM1a-T6s", "OP1r-R1", "OP1r-R2", "OP1r-R3", "OP1r-R4")
+        if not any(t.startswith(k + " ") and s == "passed" for t, s in res)]
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"FM1b-4b vitest (exit {sys.argv[1]}): {bad[-6:] or 'no report'}")
+print(f"FM1b-4b vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each mutant of the catalogue, applied to a copy of its file, fails its named test; the control run is green.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4b
+timeout -k 10 1100 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"bycurrent": "FM1b4b-1u", "dropall": "FM1b4b-2u", "copycurrent": "FM1b4b-3u", "abandondrop": "FM1b4b-4u",
+             "underdoc": "FM1b4b-5u", "twice": "FM1b4b-6u", "genesisbase": "FM1b4b-7u", "untagged": "FM1b4b-7u"}
+SRC = dict.fromkeys(need_kill, "frontend/src/workspace/files.svelte.ts")
+TESTS = ["src/workspace/files.fm1b4b.test.ts"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4b") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "120", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", "FM1b4b-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/workspace/fm1b4b.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{t} absent" for t in TESTS if not pathlib.Path("frontend", t).is_file()]
+if bad:
+    sys.exit(f"FM1b-4b code-mutants: {bad}")
+rc, status = vitest(None)
+miss = [k for k in need_kill.values() if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+if rc != 0 or miss:
+    sys.exit(f"FM1b-4b code-mutants: the control run is not green (exit {rc}, not passed {miss})")
+print("control: vitest green", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != SRC[m["id"]] or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {SRC[m['id']]}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest((str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4b code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4b/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-4b simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-4b simplify-report: present")
+PY'''

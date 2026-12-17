@@ -941,3 +941,14 @@ answered in choice 2 and in the gate.
   - **Why:** the root cause of 31 stale entries is that nothing checked those catalogues outside their own gate.
   - **Alternatives:** re-point the three entries the FM1b plan named (leaves 28 stale and the cause); delete stale
     entries (loses the record of what a frozen gate proved, MT1's lesson).
+- **Choice (FM1b-4b, after three review rounds):** keystrokes no document may keep wait in one outbox of plain records
+  (`[KEPT, id, h]` → `{path, read, text}`, never a document id); a crash-left copy is taken back by its own genesis and
+  against the text of her file its own history says it took in last (the two `FileDocs` merges of her file tag their
+  changes `inkwell:outside`).
+  - **Why:** round 1 (Opus) showed the loss on four paths and an id a peer's document can share; round 2 (Opus) a copy
+    holding her save, merged twice; round 3 (Codex) that a base written in the mark apart from the change can be
+    separated from it by a crash. A tag written with the change cannot. Codex's six other round-3 findings were checked
+    against the code and refuted (queue serializes recovery before discovery; the mark is rewritten; admitted copies
+    are the shared document; refused publication goes through `#returnToFile`; the gate requires the named test).
+  - **Alternatives:** re-key kept text as a document (L3 leak); record the base heads in the mark (crash window);
+    a separate journal of merges (a second write, the same window).
