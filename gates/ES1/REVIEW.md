@@ -21,4 +21,15 @@ library's chain), which fails under load (rule 16); it is an indicative benchmar
 
 ## Code
 
-(after the smoke)
+The implementation (`writeAt`, `writeAtHandle`, the three callers, the echo stop, tests, mutants, Biome rule), after
+the `/simplify` pass, one round.
+
+Family: OpenAI Codex (gpt-6-luna, effort high, read-only)
+Verdict: ACCEPT
+
+No major finding: the three callers keep their semantics, `writeAt` matches the replay and failure rules, and the echo
+stop still loops when the re-read differs from both the merged text and the projection's own write (ES1-X2).
+
+| # | Finding (minor) | Taken as |
+|---|-----------------|----------|
+| 1 | ES1-P4 (`writeAt.test.ts:245`) would compare the heads with the same snapshot twice | not found in the tree: P4 checks heads, text and actor once each, then that a later change works and saves |

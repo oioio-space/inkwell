@@ -4,6 +4,7 @@ import { history, undo } from "@codemirror/commands";
 import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
+import { LOW, restartedDoc } from "../store/es1kit";
 import { CHUNK_CHARS, MAX_GROWN_CHARS } from "../store/limits";
 import { startProjection } from "../store/projection";
 import { amSync, flushTyped, reconcileAnnotationType, whenWritten } from "./amSync";
@@ -354,6 +355,46 @@ describe("amSync: the editor and the document, with the size gate and chunks (AD
       p.handle.change((d) => A.splice(d, ["text"], 0, 0, "<"));
       expect(textOf(p)).toEqual({ doc: "<>abc", editor: "<>abc" });
       expect(errors).toHaveBeenCalled();
+      errors.mockRestore();
+      p.view.destroy();
+    });
+
+    it("ES1-E a key waits and the document is replaced by a loaded copy holding a later change: document = bytes = editor", async () => {
+      // automerge#1270 with fixed actors: HIGH typed « X » after the key's base; the device, LOW, sorts first.
+      const restart = restartedDoc();
+      const handle = repo.import<Doc>(restart.pointBytes);
+      handle.update(() => A.load<Doc>(restart.pointBytes, { actor: LOW }));
+      const p = { handle, view: attach(handle) };
+      p.view.dispatch({ selection: { anchor: 10 } });
+      type(p.view, "!");
+      handle.update(() => restart.doc);
+      const want = "Xbase\nmore\n!";
+      expect(textOf(p)).toEqual({ doc: want, editor: want });
+      expect(A.load<Doc>(A.save(handle.doc())).text).toBe(want);
+      await afterPaint();
+      expect(textOf(p)).toEqual({ doc: want, editor: want });
+      expect(A.load<Doc>(A.save(handle.doc())).text).toBe(want);
+      p.view.destroy();
+    });
+
+    it("ES1-R a rebase that throws leaves the document with this device's actor, still writable", () => {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const p = atEnd("abc");
+      const actor = A.getActorId(p.handle.doc());
+      // As in the test above: the key lands past the document's end, so its rebase throws.
+      p.view.dispatch({
+        changes: { from: 3, insert: "zz" },
+        annotations: reconcileAnnotationType.of({}),
+      });
+      p.view.dispatch({ selection: { anchor: 5 } });
+      type(p.view, "d");
+      p.handle.change((d) => A.splice(d, ["text"], 0, 0, ">"));
+      expect(errors).toHaveBeenCalled();
+      expect(A.getActorId(p.handle.doc())).toBe(actor);
+      p.handle.change((d) => A.splice(d, ["text"], 0, 0, "<"));
+      expect(textOf(p)).toEqual({ doc: "<>abc", editor: "<>abc" });
+      const heads = A.getHeads(p.handle.doc());
+      expect(A.inspectChange(p.handle.doc(), heads[0] as string)?.actor).toBe(actor);
       errors.mockRestore();
       p.view.destroy();
     });

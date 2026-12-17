@@ -2,6 +2,7 @@
 import { next as A } from "@automerge/automerge";
 import { type DocHandle, Repo } from "@automerge/automerge-repo";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { restartedDoc } from "./es1kit";
 import { ExternalSync, type Notice, type SyncStorage } from "./externalSync";
 import { ExternalEditError, NotTextError } from "./GoStorageAdapter";
 import { MAX_EDITABLE_CHARS } from "./limits";
@@ -368,6 +369,60 @@ describe("outside changes (EXT-*)", () => {
     expect(r.notices.filter((n) => n?.kind === "merged")).toEqual([]);
     expect(r.h.doc().text).toBe("same");
     expect(r.disk.edited).toBe(false); // acknowledged: Inkwell may write again
+  });
+
+  it("ES1-G a file edited while closed, on a document loaded with a later change: one merge, one write, one acknowledgement", async () => {
+    // FM1b4f3-D2 with fixed actors (automerge#1270): HIGH typed « X » after the point; the device, LOW, sorts first.
+    const { doc, point, bytes } = restartedDoc();
+    const h = repo.import<Doc>(bytes);
+    h.update(() => doc);
+    const disk = new Disk("base\n");
+    disk.point = encodeSyncPoint(point, "base\nmore\n");
+    disk.edited = true; // edited while Inkwell was closed
+    const r = await rig("", {}, { h, disk });
+    disk.writes.length = 0;
+    disk.acks = 0;
+    r.sync.notify("main.typ");
+    await vi.advanceTimersByTimeAsync(250);
+    expect(disk.writes).toEqual(["Xbase\n"]);
+    expect(disk.acks).toBe(1);
+    expect(h.doc().text).toBe("Xbase\n");
+    expect(A.load<Doc>(A.save(h.doc())).text).toBe("Xbase\n");
+    expect(disk.text).toBe("Xbase\n");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(disk.writes).toEqual(["Xbase\n"]);
+    expect(disk.acks).toBe(1);
+  });
+
+  it("ES1-X1 an outside change while I type elsewhere: Inkwell's own write of the merge is not read back, one acknowledgement", async () => {
+    const r = await rig("one\ntwo\nthree\n");
+    await vi.advanceTimersByTimeAsync(1100);
+    r.disk.acks = 0;
+    r.disk.edit("one\ntwo\nTHREE\n");
+    r.type(0, "MINE "); // typed before the notice is handled
+    r.sync.notify("main.typ");
+    await vi.advanceTimersByTimeAsync(250);
+    expect(r.h.doc().text).toBe("MINE one\ntwo\nTHREE\n");
+    expect(r.disk.text).toBe("MINE one\ntwo\nTHREE\n");
+    expect(r.disk.acks).toBe(1);
+  });
+
+  it("ES1-X2 a program writing between the merge and the re-read is merged in the same read", async () => {
+    const r = await rig("one\ntwo\n");
+    await vi.advanceTimersByTimeAsync(1100);
+    const read = r.disk.readProjection.bind(r.disk);
+    let reads = 0;
+    r.disk.readProjection = async () => {
+      // The second read is the re-read after the merge: a program wrote the file meanwhile.
+      if (++reads === 2) r.disk.edit("ONE\nTWO\n");
+      return read();
+    };
+    r.disk.edit("one\nTWO\n");
+    r.sync.notify("main.typ"); // the one notice: the program's later write is never notified
+    await vi.advanceTimersByTimeAsync(250);
+    expect(r.h.doc().text).toBe("ONE\nTWO\n");
+    expect(r.disk.text).toBe("ONE\nTWO\n");
+    expect(r.notices.filter((n) => n?.kind === "merged")).toHaveLength(2);
   });
 
   it("EXT-07 fifty writes in a second are one integration", async () => {

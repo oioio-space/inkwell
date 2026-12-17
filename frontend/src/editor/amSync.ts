@@ -3,9 +3,10 @@ import type { DocHandle } from "@automerge/automerge-repo";
 import { EditorState, type Extension, Prec, type Transaction } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { profileNativeStage } from "../perf/nativeDispatch";
-import { applyEdits, chunkEdits, type Edit, spliceAll } from "../store/chunked";
+import { applyEdits, type Edit, splicePieces } from "../store/chunked";
 import { holdsHeads } from "../store/heads";
 import { growthRefused } from "../store/limits";
+import { writeAt } from "../store/writeAt";
 import { applyAmPatchesToCm, isReconcileTx, reconcileAnnotationType } from "./amPatches";
 
 export { isReconcileTx, reconcileAnnotationType };
@@ -256,24 +257,17 @@ export function amSync({
               this.recover(doc, edits, new Error("the document no longer has the edits' base"));
               return doc;
             }
-            let next = doc;
             try {
               return profiled(() => {
-                let at = base;
-                for (const batch of chunkEdits(edits)) {
-                  const made = A.changeAt(next, at, (d) => spliceAll(d, path, batch));
-                  next = made.newDoc;
-                  at = made.newHeads ?? at;
-                }
-                rebase.local = at;
-                return next;
+                const pieces = splicePieces<{ text: string }>(edits, path);
+                const written = writeAt(doc, base, pieces);
+                rebase.local = written.heads ?? base;
+                return written.doc;
               });
             } catch (error) {
-              // A changeAt that throws leaves its document isolated at those heads (Automerge
-              // 3.5): later changes would all fail. A clone is the same document, sound.
-              const sound = A.clone(next);
-              this.recover(sound, edits, error);
-              return sound;
+              // writeAt leaves the document untouched when a piece throws (ES1, W3).
+              this.recover(doc, edits, error);
+              return doc;
             }
           });
         } catch (error) {

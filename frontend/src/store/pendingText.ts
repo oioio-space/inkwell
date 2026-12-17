@@ -1,7 +1,8 @@
 import { next as A } from "@automerge/automerge";
-import { type DocHandle, decodeHeads, encodeHeads } from "@automerge/automerge-repo";
-import { applyEdits, chunkEdits, type Edit, spliceAll } from "./chunked";
+import type { DocHandle } from "@automerge/automerge-repo";
+import { applyEdits, type Edit, splicePieces } from "./chunked";
 import { textOf } from "./genesis";
+import { writeAtHandle } from "./writeAt";
 
 const PATH = ["text"];
 
@@ -296,12 +297,7 @@ export class PendingText<D = { text: string }> {
     if (this.#handle) return this.#handle;
     const queue = this.#queue;
     if (queue.length > 0 && textOf(handle.doc()) !== undefined) {
-      let heads = base;
-      for (const batch of chunkEdits(queue)) {
-        const next = handle.changeAt(encodeHeads(heads), (d) => spliceAll(d, PATH, batch));
-        if (next) heads = decodeHeads(next);
-      }
-      this.#written = heads;
+      this.#written = writeAtHandle(handle, base, splicePieces<D>(queue, PATH)) ?? base;
     }
     this.#shown = this.#written ?? base;
     this.#handle = handle;

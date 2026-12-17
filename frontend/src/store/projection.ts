@@ -81,6 +81,11 @@ export interface Projection {
   /** The file now holds `text` (an outside edit that was merged): it is no longer to be written. */
   adopt(text: string): void;
   /**
+   * What the file holds as far as the projection knows: its last write, or the text adopted after a
+   * merge; undefined before either (or while a forced write is under way).
+   */
+  holds(): string | undefined;
+  /**
    * While held, nothing is written unless forced: the file was deleted outside and the person has
    * not decided whether it comes back.
    */
@@ -218,6 +223,7 @@ export function startProjection(
       last = text;
       emitDirty();
     },
+    holds: () => last,
     hold(on) {
       held = on;
     },

@@ -1,4 +1,7 @@
+import { next as A } from "@automerge/automerge";
+import { Repo } from "@automerge/automerge-repo";
 import { afterEach, expect, it, vi } from "vitest";
+import { LOW, restartedDoc } from "./es1kit";
 import { type Idle, PendingText } from "./pendingText";
 
 afterEach(() => vi.useRealTimers());
@@ -46,4 +49,23 @@ it("OP1 dwell: a keystroke within the dwell builds at once (K9b), without waitin
   await vi.advanceTimersByTimeAsync(0);
   expect(typed.steps).toEqual(["genesis"]);
   expect(p.text()).toBe("yx");
+});
+
+it("ES1-F keys typed before the document existed land right on a loaded document holding a later change", async () => {
+  // automerge#1270 with fixed actors: HIGH typed « X » after the text was read; the device, LOW, sorts first.
+  const { doc, point: base, bytes } = restartedDoc();
+  const handle = new Repo().import<{ text: string }>(bytes);
+  handle.update(() => doc);
+  const p = new PendingText<{ text: string }>(
+    "base\nmore\n",
+    async (wait) => ((await wait()) ? { handle, base } : undefined),
+    now,
+    0,
+  );
+  p.edit([{ at: 5, remove: 5, put: "" }]);
+  const landed = await p.ready();
+  expect(landed?.doc().text).toBe("Xbase\n");
+  expect(A.load<{ text: string }>(A.save(handle.doc())).text).toBe("Xbase\n");
+  expect(p.text()).toBe("Xbase\n");
+  expect(A.getActorId(handle.doc())).toBe(LOW);
 });

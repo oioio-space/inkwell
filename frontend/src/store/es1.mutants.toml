@@ -1,0 +1,81 @@
+# ES1 code mutants (gates/ES1.toml, criterion code-mutants): each undoes one point of writeAt, of a caller routed
+# through it, or of the own-write echo stop (plan docs/plans/2026-12-17-es1-changeat-replay.md §3). Each replaces
+# `anchor` (found once in `file`) with `replacement`; the test the gate names must then fail, and the three caller
+# mutants must also be flagged by the Biome plugin no-direct-change-at.
+
+# changeAt on the document itself, not on a copy
+[[mutant]]
+id = "noclone"
+file = "frontend/src/store/writeAt.ts"
+anchor = "let scratch = A.clone(doc, { actor: A.getActorId(doc) });"
+replacement = "let scratch = doc;"
+
+# the copy, not the document the changes were applied to, is returned
+[[mutant]]
+id = "scratch"
+file = "frontend/src/store/writeAt.ts"
+anchor = "return { doc: next, heads: written };"
+replacement = "return { doc: scratch, heads: written };"
+
+# the copy takes a new random actor
+[[mutant]]
+id = "actor"
+file = "frontend/src/store/writeAt.ts"
+anchor = "A.clone(doc, { actor: A.getActorId(doc) })"
+replacement = "A.clone(doc)"
+
+# the changes are never applied to the document
+[[mutant]]
+id = "noapply"
+file = "frontend/src/store/writeAt.ts"
+anchor = "const [next] = A.applyChanges(doc, A.getChanges(doc, scratch));"
+replacement = "const next = doc;"
+
+# every piece is written at `heads` instead of on the previous one's change
+[[mutant]]
+id = "chain"
+file = "frontend/src/store/writeAt.ts"
+anchor = "A.changeAt(scratch, at, { ...meta }, piece)"
+replacement = "A.changeAt(scratch, heads, { ...meta }, piece)"
+
+# a piece that throws returns the document instead of failing
+[[mutant]]
+id = "swallow"
+file = "frontend/src/store/writeAt.ts"
+anchor = "  } finally {\n    A.free(scratch);\n"
+replacement = "  } catch {\n    return { doc, heads: undefined };\n  } finally {\n    A.free(scratch);\n"
+
+# integrate back to a chain of A.changeAt on the document
+[[mutant]]
+id = "integrate"
+file = "frontend/src/store/merge.ts"
+anchor = "    const written = writeAt(current, base, pieces ?? [apply], { message: opts.message });\n"
+replacement = "    const written = { doc: current, heads: undefined as A.Heads | undefined };\n    for (const fn of pieces ?? [apply]) {\n      const r = A.changeAt(written.doc, written.heads ?? base, opts.message ? { message: opts.message } : {}, fn);\n      written.doc = r.newDoc;\n      if (r.newHeads) written.heads = r.newHeads;\n    }\n"
+
+# the editor's rebase back to a chain of A.changeAt on the document
+[[mutant]]
+id = "amsync"
+file = "frontend/src/editor/amSync.ts"
+anchor = "                const written = writeAt(doc, base, pieces);\n"
+replacement = "                const written = { doc, heads: undefined as A.Heads | undefined };\n                for (const piece of pieces) {\n                  const made = A.changeAt(written.doc, written.heads ?? base, piece);\n                  written.doc = made.newDoc;\n                  if (made.newHeads) written.heads = made.newHeads;\n                }\n"
+
+# the landing of keys typed before the document existed back to changeAt (what DocHandle.changeAt wraps)
+[[mutant]]
+id = "pending"
+file = "frontend/src/store/pendingText.ts"
+anchor = "      this.#written = writeAtHandle(handle, base, splicePieces<D>(queue, PATH)) ?? base;\n"
+replacement = "      let heads: A.Heads | undefined;\n      handle.update((doc) => {\n        let next = doc;\n        for (const piece of splicePieces<D>(queue, PATH)) {\n          const made = A.changeAt(next, heads ?? base, piece);\n          next = made.newDoc;\n          if (made.newHeads) heads = made.newHeads;\n        }\n        return next;\n      });\n      this.#written = heads ?? base;\n"
+
+# Inkwell's own write of the merge is read back as an outside edit
+[[mutant]]
+id = "noecho"
+file = "frontend/src/store/externalSync.ts"
+anchor = " || again === projection?.holds()"
+replacement = ""
+
+# the read ends after one merge, whatever the file says then
+[[mutant]]
+id = "alwaysstop"
+file = "frontend/src/store/externalSync.ts"
+anchor = "if (again === text ||"
+replacement = "if (true ||"

@@ -278,8 +278,10 @@ export class ExternalSync {
       }
       this.#o.onBig?.(undefined);
       await this.#merge(text, asked);
+      // Read again: a program may have written meanwhile. The file as merged, or as the projection
+      // then wrote it (Inkwell's own write, never an outside edit: ES1, E1), ends the read.
       const again = await storage.readProjection(name).catch(() => text);
-      if (again === text) return;
+      if (again === text || again === projection?.holds()) return;
     }
   }
 

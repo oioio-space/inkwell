@@ -3,6 +3,7 @@ import type { DocHandle } from "@automerge/automerge-repo";
 import { applyEdits, type Edit, type EditOptions } from "./chunked";
 import { CHUNK_CHARS, chunksOf } from "./limits";
 import { contentOf, type Range } from "./spans";
+import { writeAt } from "./writeAt";
 
 type Doc = { text: string };
 
@@ -366,13 +367,9 @@ export function integrate(
   const pieces = opts.skip ? undefined : growthPieces(baseText, text);
   let branch: A.Heads | undefined;
   handle.update((current) => {
-    let doc = current;
-    let heads = base;
-    for (const fn of pieces ?? [apply]) {
-      const result = A.changeAt(doc, heads, opts.message ? { message: opts.message } : {}, fn);
-      doc = result.newDoc;
-      if (result.newHeads) heads = branch = result.newHeads;
-    }
+    const written = writeAt(current, base, pieces ?? [apply], { message: opts.message });
+    const doc = written.doc;
+    branch = written.heads;
     if (!opts.fileWins || !branch) return doc;
     // The merge kept what was typed since `base` inside the lines the file changed: those lines
     // become the file's, one change on top of the merge (the branch still holds the file as is).

@@ -75,6 +75,11 @@ export function chunkEdits(edits: readonly Edit[]): Edit[][] {
   return batches;
 }
 
+/** The edits as the changes they are written in ({@link chunkEdits}), each one splicing its batch at `path`. */
+export function splicePieces<T>(edits: readonly Edit[], path: readonly string[]): A.ChangeFn<T>[] {
+  return chunkEdits(edits).map((batch) => (d: T) => spliceAll(d, path, batch));
+}
+
 /** Applies one batch of edits, in order, inside a change. */
 export function spliceAll(d: unknown, path: readonly string[], batch: readonly Edit[]): void {
   for (const e of batch) A.splice(d as { text: string }, path.slice(), e.at, e.remove, e.put);
