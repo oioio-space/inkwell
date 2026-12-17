@@ -77,34 +77,50 @@ func TestBlobStateHashesOutsideLock(t *testing.T) {
 	}
 }
 
-// FM1b4d-2 (a guard): a file of the same size renamed over the path as the warm-up opens it: BlobState judges the
-// bytes now at the path, never the hashes of the file it stat'ed.
+// FM1b4d-2 (a guard): the file at the path changes as the warm-up opens it, to bytes of the same size: renamed over
+// the path (another file: the warm-up reads nothing), or written in place (the same file: the warm-up reads the new
+// bytes under its earlier stat, an entry never used, as the stat at use has another change time). BlobState judges
+// the bytes now at the path, never the hashes of the file it stat'ed.
 func TestBlobStateWarmChangedFile(t *testing.T) {
-	base, p, data, _ := visibleCopy(t)
-	if !age(t, p, "pic.png") {
-		t.Skip("no change time on this platform: the warm-up never reads")
-	}
-	theirs := bytes.Repeat([]byte("x"), len(data))
-	var swapped atomic.Bool
-	hook := func(name string) {
-		if name != "pic.png" || swapped.Swap(true) {
-			return
-		}
-		if err := base.WriteFile("p/pic.new", theirs, 0o600); err != nil {
-			t.Error(err)
-		}
-		if err := base.Rename("p/pic.new", "p/pic.png"); err != nil {
-			t.Error(err)
-		}
-	}
-	openHook.Store(&hook)
-	t.Cleanup(func() { openHook.Store(nil) })
-	st, sum, _, err := p.BlobState("pic.png")
-	if !swapped.Load() {
-		t.Fatal("BlobState never opened the file")
-	}
-	if err != nil || st != BlobEdited || sum != sha256.Sum256(theirs) {
-		t.Errorf("BlobState after the swap = %v, %x, %v; want edited with the new file's SHA-256", st, sum, err)
+	for _, tc := range []struct {
+		name  string
+		write func(base *os.Root, theirs []byte) error
+	}{
+		{"renamed", func(base *os.Root, theirs []byte) error {
+			if err := base.WriteFile("p/pic.new", theirs, 0o600); err != nil {
+				return err
+			}
+			return base.Rename("p/pic.new", "p/pic.png")
+		}},
+		{"in place", func(base *os.Root, theirs []byte) error {
+			return base.WriteFile("p/pic.png", theirs, 0o600)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, p, data, _ := visibleCopy(t)
+			if !age(t, p, "pic.png") {
+				t.Skip("no change time on this platform: the warm-up never reads")
+			}
+			theirs := bytes.Repeat([]byte("x"), len(data))
+			var changed atomic.Bool
+			hook := func(name string) {
+				if name != "pic.png" || changed.Swap(true) {
+					return
+				}
+				if err := tc.write(base, theirs); err != nil {
+					t.Error(err)
+				}
+			}
+			openHook.Store(&hook)
+			t.Cleanup(func() { openHook.Store(nil) })
+			st, sum, _, err := p.BlobState("pic.png")
+			if !changed.Load() {
+				t.Fatal("BlobState never opened the file")
+			}
+			if err != nil || st != BlobEdited || sum != sha256.Sum256(theirs) {
+				t.Errorf("BlobState after the change = %v, %x, %v; want edited with the new bytes' SHA-256", st, sum, err)
+			}
+		})
 	}
 }
 

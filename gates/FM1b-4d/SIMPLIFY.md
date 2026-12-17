@@ -27,6 +27,9 @@ Sonnet) on the whole diff against df4a8fb0 (the freeze); each finding checked by
   `judgeReplaceLocked`) (altitude 1): each acts on the sum a `BlobState` of the same file just gave (the banner's), so
   the cache it warmed stands and they read nothing; a file changed since is read under the lock, as before, and
   their answer is then a refusal or a held file. [obsolete: covered by the banner's BlobState]
+- A per-path singleflight for concurrent `BlobState` calls on the same uncached file (code review, info): each
+  hashes it outside the lock, duplicate reads but no lock held; the banner asks once per file. [obsolete: no lock
+  held, one caller per file]
 - Test helpers for the non-blocking signal and the bounded selects (simplification 5 to 7): two uses each, inline
   reads plainer. [obsolete: two uses]
 
@@ -36,6 +39,13 @@ Sonnet) on the whole diff against df4a8fb0 (the freeze); each finding checked by
 - FM1b4d-1 was red on the base for the right reason (« PendingClaims waited for BlobState's read »); FM1b4d-2 was red
   on the base because the swap hit the locked read itself (« not a regular file »), and judges the new bytes now;
   FM1b4d-3 passes on both (a guard).
+- FM1b4d-2 has two cases after the code review (Opus, blind): renamed over the path (another file, the warm-up reads
+  nothing) and written in place, same size and inode (the warm-up reads the new bytes under its earlier stat). A
+  mutant dropping `sameStat` from `readStatTrusted` survives FM1b4d-2: there the entry's hashes are the new bytes'
+  anyway (equivalent for this case; no seam can write between the warm-up's read and the locked judge); it is killed
+  by `TestBlobStateReadsUnchangedFileOnce`, `TestClaimBlobStatOfTheRead_otherChangeTime` and
+  `TestRetiredStatRestoredModTimeIsDetected` (replayed with `go test -overlay`), the use-time check the warm-up relies
+  on.
 - Mutants: `locked` killed by `TestBlobStateHashesOutsideLock`, `alwayswarm` by `TestBlobStateRecentFileReadOnce`
   (the gate's criterion replayed).
 

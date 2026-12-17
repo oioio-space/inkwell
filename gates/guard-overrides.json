@@ -4026,7 +4026,7 @@
       "decision": "docs/plans/2026-12-17-fm1b4-split.md"
     },
     {
-      "id": "79f639b117f8ed174aac6f01ff07c56e5f749b492cd446e67659a1a3f0eb0661",
+      "id": "570216580e0179be498a9f8a22172fc84a2e0ecdf5dba20ea2213337c9cda9f8",
       "reason": "internal/project/fm1b4d_test.go (FM1b-4d): FM1b4d-1, FM1b4d-2 and the two BlobState benchmarks need a trusted stat, hence a change time (changetime_linux.go, changetime_darwin.go); changetime_other.go has none, so the warm-up never reads there by design and they skip there only, as TestBlobStateReadsUnchangedFileOnce adapts; they run on Linux and macOS, where the gates and CI run",
       "decision": "docs/plans/2026-12-17-fm1b4d-lock-hold.md"
     }
