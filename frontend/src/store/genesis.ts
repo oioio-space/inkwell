@@ -4,6 +4,7 @@ import {
   type BinaryDocumentId,
   type DocHandle,
   type DocumentId,
+  documentIdToBinary,
   interpretAsDocumentId,
   type Repo,
   stringifyAutomergeUrl,
@@ -126,8 +127,7 @@ export function fileGenesis(projectId: Uint8Array, path: string, text: string): 
     d.text = text;
     d.origin = str(path);
   });
-  const id = fileDocumentId(projectId, fromHex(hash));
-  const documentId = interpretAsDocumentId(id as BinaryDocumentId);
+  const documentId = fileDocumentIdOf(projectId, hash);
   return {
     get change() {
       return change();
@@ -139,7 +139,7 @@ export function fileGenesis(projectId: Uint8Array, path: string, text: string): 
     url: stringifyAutomergeUrl(documentId),
     path,
     text,
-    nodeId: toHex(fileNodeId(id)),
+    nodeId: toHex(fileNodeId(documentIdToBinary(documentId) as Uint8Array)),
   };
 }
 
@@ -168,6 +168,16 @@ export function indexGenesis(projectId: Uint8Array, rootUrl: AutomergeUrl): Inde
   };
 }
 
+/** ED-1: the id of the file document whose genesis change is `hash` (hex), in the project `projectId`. */
+export function fileDocumentIdOf(projectId: Uint8Array, hash: string): DocumentId {
+  return interpretAsDocumentId(fileDocumentId(projectId, fromHex(hash)) as BinaryDocumentId);
+}
+
+/** ED-1: whether the change `hash` (hex) derives the id of the file document `documentId`: its own genesis. */
+export function isOwnGenesisHash(projectId: Uint8Array, documentId: string, hash: string): boolean {
+  return fileDocumentIdOf(projectId, hash) === documentId;
+}
+
 /**
  * ED-5: whether `change` (decoded) is the genesis of the file document `documentId`: the actor aF,
  * seq 1, startOp 1, time 0, deps [], and its hash derives the document's id.
@@ -184,8 +194,7 @@ export function isFileGenesis(
     change.time === 0 &&
     change.deps.length === 0 &&
     !!change.hash &&
-    interpretAsDocumentId(fileDocumentId(projectId, fromHex(change.hash)) as BinaryDocumentId) ===
-      documentId
+    isOwnGenesisHash(projectId, documentId, change.hash)
   );
 }
 

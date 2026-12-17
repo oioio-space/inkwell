@@ -1,0 +1,52 @@
+# FM1b-4f3 code mutants (gates/FM1b-4f3.toml, criterion code-mutants): each undoes one point of the block (plan
+# docs/plans/2026-12-17-fm1b4f3-files-state.md §2). Each replaces `anchor` (found once in `file`) with
+# `replacement`; the test the gate names must then fail.
+
+# A: #retire ignores admission, so a document G admits, not loaded yet, is retired
+[[mutant]]
+id = "unheld"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "      if (this.#unheld(id)) return false;\n"
+replacement = "      if (true) return false;\n"
+
+# K: the record is saved only after the write-back (as before FM1b-4f3), so a stop meanwhile loses the keystrokes
+[[mutant]]
+id = "keeplate"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await this.#keepUnlessPresent(key, r.kept);\n"
+replacement = ""
+
+# K: a record written back stays in the outbox
+[[mutant]]
+id = "keepstays"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await this.#o.storage?.removeRange(key).catch(() => {});\n"
+replacement = ""
+
+# K: a record is replayed onto a file that already holds its text, so its keystrokes are written twice
+[[mutant]]
+id = "replayheld"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    if (cur !== r.kept.text) {\n"
+replacement = "    if (r.kept.text !== undefined) {\n"
+
+# G: the own-genesis predicate ignores the id
+[[mutant]]
+id = "ownany"
+file = "frontend/src/store/genesis.ts"
+anchor = "  return fileDocumentIdOf(projectId, hash) === documentId;\n"
+replacement = "  return fileDocumentIdOf(projectId, hash) !== \"\";\n"
+
+# L: a placement fault (a rule's plain path sent again) loops reconcile, tree, same refusal; it must fail, not hang
+[[mutant]]
+id = "placeruled"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "        if (reason === \"taken\" || reason === \"ruledPlain\") local.add(path);\n"
+replacement = "        if (reason === \"taken\") local.add(path);\n"
+
+# L: #treeFacts reconciles on a refusal it already knew
+[[mutant]]
+id = "reconcileknown"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    if (learnt) void this.#reconcileSoon();\n"
+replacement = "    if (refused.length > 0) void this.#reconcileSoon();\n"

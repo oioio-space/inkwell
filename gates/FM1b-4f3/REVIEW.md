@@ -15,3 +15,20 @@ Reviewer: OpenAI Codex (gpt-6-luna, effort high, read-only), two rounds.
 ## Round 2 — ACCEPT
 
 No major, no minor finding.
+
+# Code review (after implementation and /simplify)
+
+Reviewer: OpenAI Codex (gpt-6-luna, effort high, read-only), two rounds.
+
+## Round 1 — REJECT (1 major, 3 minor)
+
+| # | Finding | Taken as |
+|---|---------|----------|
+| 1 | Keystrokes replayed twice after a crash between Go's write and the record's removal, then an outside edit | the residual the plan states (accepted at spec round 2): no webview-only fix can tell « written then edited » from « not written then edited »; → ES3 (Go's compare-and-set acknowledgement) |
+| 2 | Admission during `#retire`'s awaits | fixed: the guard is re-checked before `#removeStored`, the record written by this call removed; test FM1b4f3-D6, red first |
+| 3 | K1 does not cover a crash at each await | judged against the stated residual in round 2 |
+| 4 | `abandondrop` equivalence does not cover the post-write race | same residual (→ ES3) |
+
+## Round 2 — ACCEPT
+
+No major, no minor finding; no loss or double application beyond the stated ES3 residual.

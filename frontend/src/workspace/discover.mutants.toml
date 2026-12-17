@@ -75,8 +75,8 @@ replacement = "const merged = null as ReturnType<typeof mergeOutside>;"
 [[mutant]]
 id = "recover"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "      if (await this.#hasStored(genesis.documentId))\n"
-replacement = "      if (await Promise.resolve(false))\n"
+anchor = "      if (await this.#hasStored(genesis.documentId)) await this.#mark(genesis.documentId);\n"
+replacement = "      if (await Promise.resolve(false)) await this.#mark(genesis.documentId);\n"
 
 # a view shown with other bytes than the file has now is published on its stale genesis
 [[mutant]]
