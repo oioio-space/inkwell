@@ -924,3 +924,20 @@ answered in choice 2 and in the gate.
     the HIG puts what the header cannot hold in the header bar menu.
   - **Alternatives:** a container-query threshold (§3.4's 560 px, brittle); a separate ⋯ button (a second menu in a
     header that already has one).
+
+## 2026-12-17 — FM1b-4 split
+
+- **Choice:** FM1b-4 becomes six blocks, FM1b-4a to FM1b-4f (`docs/plans/2026-12-17-fm1b4-split.md`): stale mutant
+  anchors (tooling), the FD-4 orphaned keystrokes, the 30 s wait of a relayed blob, the Go lock and hashing measures
+  with BLAKE3, the discovery cost, then the refactors.
+  - **Why:** 22 open items of four natures (tooling, correctness, measures, refactors) do not fit one standard block
+    (plan ≤ 2 pages, gate ≤ 45 min); grouped by the mechanism they touch, each block has one gate; correctness and what a
+    person waits on come before measures, measures before the refactors they may shape.
+  - **Alternatives:** one block with every item (over the caps); one block per item (22 gates for items that share a
+    mechanism and a measure).
+- **Choice (FM1b-4a):** one check over every code mutant catalogue in `lint:mutants`; a stale entry is re-pointed when
+  its rule still exists, retired with the block that removed it otherwise; a re-pointing that a frozen gate's
+  constraints forbid moves to a new catalogue.
+  - **Why:** the root cause of 31 stale entries is that nothing checked those catalogues outside their own gate.
+  - **Alternatives:** re-point the three entries the FM1b plan named (leaves 28 stale and the cause); delete stale
+    entries (loses the record of what a frozen gate proved, MT1's lesson).

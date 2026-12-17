@@ -1,0 +1,234 @@
+# Acceptance for block FM1b-4a: every code mutant catalogue stays replayable (plan
+# docs/plans/2026-12-17-fm1b4-split.md, « FM1b-4a — design »). Evidence in .task/fm1b4a; the /simplify report is
+# gates/FM1b-4a/SIMPLIFY.md.
+#
+# Tier: light (tooling). Root cause: `lint:mutants` checks only scripts/netsim/mutants.toml; the 53 code catalogues
+# (`**/*.mutants.toml`) are checked only when their own gate runs, so 31 of 599 entries went stale on main b2f7eb85
+# (30 anchors found 0 times, 1 found twice) and nothing said so.
+#
+# Code surface (grounded in main b2f7eb85):
+#   tool     scripts/code_mutants.py (--check), scripts/code_mutants_test.py (CM1-CM7), mise.toml (lint:mutants runs
+#            it; test:py runs its tests).
+#   data     the 31 stale entries: 14 retired with the block that removed their rule (PQ1d2c2b, PQ1d2c4a) and the
+#            successor mutant that covers it when one exists; F2 retired in protocol/trust/pq1d2b2a.mutants.toml
+#            (its frozen gate PQ1d2b2a requires internal/identity/ for F ids) and re-pointed as D1 of a new catalogue
+#            protocol/fingerprint/fm1b4a.mutants.toml (PQ1d2c4a's frozen gate requires its catalogue's ids exactly);
+#            the 16 others re-pointed in place, each within its own frozen gate's file and id constraints.
+#   gate     mise.toml's lint:mutants and test:py are gate dependencies: their change carries entries in
+#            gates/guard-overrides.json.
+#
+# Each re-pointed Go entry was run once before this freeze against its test (archive FM1b-4/dry): every one killed;
+# the TypeScript ones are first run by this gate.
+
+lot = "FM1b-4a"
+max_minutes = 45
+raw_results = ["gates/FM1b-4a/*", "docs/plans/2026-12-17-fm1b4-split.md", "gates/guard-overrides.json"]
+
+[[criteria]]
+# The checker's rules, each a named test (no docstring, so that `unittest -v` prints « ... ok » on the test's line):
+# CM1 stale (0 and 2 matches); CM2 retired with a reason accepted, without one (absent, empty, not a text) refused;
+# CM3 missing file, or a file outside the repo (absolute, `..`, a symlink out); CM4 duplicate id; CM5 a replacement
+# equal to its anchor, an entry missing a field, a catalogue that does not parse; CM6 a retired entry whose anchor
+# is still found once; CM7 an id of the catalogue at the merge-base with origin/main deleted rather than retired.
+id = "py-tests"
+command = '''set -eu
+mkdir -p .task/fm1b4a
+timeout -k 10 200 ./scripts/heavy.sh python3 -m unittest -v scripts/code_mutants_test.py > .task/fm1b4a/py.log 2>&1 || { tail -20 .task/fm1b4a/py.log; exit 1; }
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/fm1b4a/py.log").read_text()
+ok = set(re.findall(r"^(test_CM\d)\w* \(.*\) \.\.\. ok$", log, re.M))
+miss = [f"test_CM{i}" for i in range(1, 8) if f"test_CM{i}" not in ok]
+import tomllib
+run = tomllib.loads(pathlib.Path("mise.toml").read_text())["tasks"]["test:py"]["run"]
+if "scripts/code_mutants_test.py" not in (run if isinstance(run, str) else " ".join(run)):
+    miss.append("test:py does not run scripts/code_mutants_test.py")
+sys.exit(f"FM1b-4a py-tests: {miss}") if miss else print(f"FM1b-4a py-tests: {len(ok)} named tests ok")
+PY'''
+
+[[criteria]]
+# The check runs in lint:mutants (so in pregate and ci) and passes on this tree: no stale anchor anywhere.
+id = "check"
+command = '''set -eu
+mkdir -p .task/fm1b4a
+timeout -k 5 120 python3 -I scripts/code_mutants.py --check > .task/fm1b4a/check.log 2>&1 || { cat .task/fm1b4a/check.log; exit 1; }
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+m = tomllib.loads(pathlib.Path("mise.toml").read_text())["tasks"]["lint:mutants"]
+run = m["run"] if isinstance(m["run"], str) else " ".join(m["run"])
+deps = " ".join(m.get("depends", []))
+log = pathlib.Path(".task/fm1b4a/check.log").read_text()
+bad = []
+if "scripts/code_mutants.py --check" not in run + deps:
+    bad.append("lint:mutants does not run scripts/code_mutants.py --check")
+if "scripts/netsim/mutants.py --check" not in run + deps:
+    bad.append("lint:mutants no longer runs the netsim check")
+if not re.search(r"\b0 stale\b", log):
+    bad.append(f"the check does not report 0 stale: {log[-300:]}")
+sys.exit(f"FM1b-4a check: {bad}") if bad else print("FM1b-4a check: " + log.strip().splitlines()[-1])
+PY'''
+
+[[criteria]]
+# The retired entries carry their reason; the re-pointed ones are live (not retired).
+id = "entries"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+RETIRED = {
+    "internal/app/pq1d2c2a.mutants.toml": ["W1", "W2", "W3", "W8", "W10"],
+    "internal/invite/pq1d2b2b.mutants.toml": ["V1", "L1"],
+    "protocol/trust/pq1d2a.mutants.toml": ["T1", "T12"],
+    "protocol/trust/pq1d2b2a.mutants.toml": ["T1", "T3", "T4", "F1", "S1", "F2"],
+}
+LIVE = {
+    "frontend/src/workspace/ed1.mutants.toml": ["M4"],
+    "frontend/src/workspace/fm1b2d.mutants.toml": ["undolong"],
+    "frontend/src/workspace/fm1b5.mutants.toml": ["undolong", "restorekeepsundo"],
+    "internal/invite/pq1d2b2b.mutants.toml": ["X1", "X2"],
+    "internal/project/ed1.mutants.toml": ["G1", "G4"],
+    "internal/transport/p2p/pq1f2.mutants.toml": ["P2", "P9"],
+    "protocol/invite/pq1d2b1.mutants.toml": ["R1", "I1"],
+    "protocol/trust/pq1d2a.mutants.toml": ["T2"],
+    "protocol/trust/pq1d2b2a.mutants.toml": ["T6", "S2"],
+    "protocol/trust/pq1d2c1.mutants.toml": ["M8"],
+    "protocol/fingerprint/fm1b4a.mutants.toml": ["D1"],
+}
+bad = []
+def entries(cat):
+    return {m.get("id"): m for m in tomllib.loads(pathlib.Path(cat).read_text()).get("mutant", [])}
+for cat, ids in RETIRED.items():
+    e = entries(cat)
+    bad += [f"{cat} {i}: not retired with a reason" for i in ids
+            if not (isinstance(e.get(i, {}).get("retired"), str) and len(e[i]["retired"]) >= 20)]
+for cat, ids in LIVE.items():
+    e = entries(cat)
+    bad += [f"{cat} {i}: absent or retired" for i in ids if i not in e or "retired" in e[i]]
+sys.exit(f"FM1b-4a entries: {bad}") if bad else print("FM1b-4a entries: 15 retired, 17 live")
+PY'''
+
+[[criteria]]
+# Each re-pointed Go entry fails its named test (go_mutants, MUT2); R1 mutates a test runner, run through the same
+# overlay by hand (go_mutants mutates non-test files only): its control run green, then the subtest its frozen gate
+# PQ1d2b1 names, TestLobby2Vectors/wl-own-key-other, failed.
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4a
+timeout -k 10 1500 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys, tempfile, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+WANT = {
+    ("protocol/trust/pq1d2a.mutants.toml", "T2"): ("./protocol/trust", ["TestListV3ConflictingAdmissionsRefuse"]),
+    ("protocol/trust/pq1d2b2a.mutants.toml", "T6"): ("./protocol/trust", ["TestIssueV3UnboundSignerStoresNothing"]),
+    ("protocol/trust/pq1d2b2a.mutants.toml", "S2"): ("./protocol/invite", ["TestSealedTicketV2"]),
+    ("protocol/trust/pq1d2c1.mutants.toml", "M8"): ("./protocol/trust", ["TestSyncIngressVerifiesPerOpBeforeStoring"]),
+    ("protocol/invite/pq1d2b1.mutants.toml", "I1"): ("./protocol/invite", ["TestLobbyV2Vectors"]),
+    ("internal/invite/pq1d2b2b.mutants.toml", "X1"): ("./internal/transport/p2p", ["TestLinkProofBoundKeyAndPin"]),
+    ("internal/invite/pq1d2b2b.mutants.toml", "X2"): ("./internal/transport/p2p", ["TestLinkProofBoundKeyAndPin"]),
+    ("internal/transport/p2p/pq1f2.mutants.toml", "P9"): ("./internal/transport/p2p", ["TestBadProofClosesConnection"]),
+    ("internal/transport/p2p/pq1f2.mutants.toml", "P2"): ("./internal/transport/p2p", ["TestBadProofClosesConnection"]),
+    ("internal/project/ed1.mutants.toml", "G1"): ("./internal/project", ["TestClaimTextRefusesChangedFile"]),
+    ("internal/project/ed1.mutants.toml", "G4"): ("./internal/bridge", ["TestDecodeClaimTextRefusesTruncated"]),
+    ("protocol/fingerprint/fm1b4a.mutants.toml", "D1"): ("./protocol/fingerprint", ["TestDeriveGolden"]),
+}
+q = lambda s: json.dumps(s, ensure_ascii=False)
+rows, want = [], {}
+for (cat, i), (pkg, tests) in WANT.items():
+    m = {e["id"]: e for e in tomllib.loads(pathlib.Path(cat).read_text())["mutant"]}[i]
+    uid = f"{pathlib.Path(cat).stem.split('.')[0]}-{i}"
+    rows.append(f"[[mutant]]\nid = {q(uid)}\nfile = {q(m['file'])}\nanchor = {q(m['anchor'])}\nreplacement = {q(m['replacement'])}\n")
+    want[uid] = [{"pkg": pkg, "tests": tests, "cap": 90}]
+cat = pathlib.Path(".task/fm1b4a/go.mutants.toml")
+cat.write_text("\n".join(rows))
+bad = go_mutants.run(str(cat.resolve()), want)
+# R1: the vector runner (a _test.go file) mutated through an overlay, as go_mutants does.
+r1 = {e["id"]: e for e in tomllib.loads(pathlib.Path("protocol/invite/pq1d2b1.mutants.toml").read_text())["mutant"]}["R1"]
+src = pathlib.Path(r1["file"]).resolve()
+text = src.read_text()
+if text.count(r1["anchor"]) != 1:
+    bad.append("R1: anchor not found once")
+else:
+    def r1run(mutated):
+        with tempfile.TemporaryDirectory(dir=".task/fm1b4a") as d:
+            argv = ["../scripts/heavy.sh", "--timeout", "-k", "5", "180", "go", "test", "-json", "-count=1",
+                    "-run", "^TestLobby2Vectors$", "./cmd/vectors/"]
+            if mutated:
+                f = pathlib.Path(d, src.name).resolve()
+                f.write_text(text.replace(r1["anchor"], r1["replacement"]))
+                ov = pathlib.Path(d, "overlay.json").resolve()
+                ov.write_text(json.dumps({"Replace": {str(src): str(f)}}))
+                argv.insert(argv.index("-run"), f"-overlay={ov}")
+            return go_mutants.parse_events(subprocess.run(argv, cwd="protocol", capture_output=True, text=True).stdout)
+    SUB = "TestLobby2Vectors/wl-own-key-other"
+    control = r1run(False)
+    if "pass" not in control.get(SUB, set()):
+        bad.append(f"R1: control run of {SUB} not green: {control.get(SUB)}")
+    else:
+        seen = r1run(True)
+        if "fail" not in seen.get(SUB, set()):
+            bad.append(f"R1 survived or did not run: {seen.get(SUB)}")
+        else:
+            print(f"R1 killed by {SUB}", flush=True)
+sys.exit(f"FM1b-4a go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Each re-pointed TypeScript entry, applied to a copy of its file, fails its named test; the control run is green.
+id = "ts-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4a
+timeout -k 10 700 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+WANT = {
+    ("frontend/src/workspace/ed1.mutants.toml", "M4"): ("src/workspace/files.publish.test.ts", "ED1-T3"),
+    ("frontend/src/workspace/fm1b2d.mutants.toml", "undolong"): ("src/workspace/files.outside.test.ts", "FM1b2d-T7"),
+    ("frontend/src/workspace/fm1b5.mutants.toml", "undolong"): ("src/workspace/files.restore.test.ts", "FM1b5-10"),
+    ("frontend/src/workspace/fm1b5.mutants.toml", "restorekeepsundo"): ("src/workspace/files.restore.test.ts", "FM1b5-19"),
+}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(change, test, name):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4a") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "120", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", test, "-t", name,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+for (cat, i), (test, name) in WANT.items():
+    m = {e["id"]: e for e in tomllib.loads(pathlib.Path(cat).read_text())["mutant"]}[i]
+    f = pathlib.Path(m["file"])
+    text = f.read_text()
+    if text.count(m["anchor"]) != 1 or m["replacement"] == m["anchor"]:
+        bad.append(f"{cat} {i}: anchor not found once")
+        continue
+    rc, st = vitest(None, test, name)
+    if rc != 0 or not any(k.startswith(name + " ") and v == "passed" for k, v in st.items()):
+        bad.append(f"{i}: control run not green (exit {rc})")
+        continue
+    rc, st = vitest((str(f), text.replace(m["anchor"], m["replacement"])), test, name)
+    hit = [k for k, v in st.items() if v == "failed" and k.startswith(name + " ")]
+    if rc == 0 or not hit:
+        bad.append(f"{cat} {i} survived (exit {rc})")
+    else:
+        print(f"{cat} {i} killed by {name}", flush=True)
+sys.exit(f"FM1b-4a ts-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4a/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-4a simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-4a simplify-report: present")
+PY'''
