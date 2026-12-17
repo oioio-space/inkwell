@@ -1,0 +1,188 @@
+# Acceptance for block FM1b-4f1: TypeScript refactors with behaviour unchanged (plan
+# docs/plans/2026-12-17-fm1b4f1-ts-refactors.md): one bounded insertion-ordered map (M), documentOf keeps a node id
+# string instead of shared bytes (B) and says its FIFO is module-wide (N), shared test helpers (I), one tolerant JSON
+# record reader (J). Evidence in .task/fm1b4f1; the /simplify report is gates/FM1b-4f1/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer (rule 16): Vitest FM1b4f1-1 to -6 and five code mutants of the new
+# helpers; the FM1b-4e catalogue re-pointed and still killed by FM1b4e-1 to -5; every suite that imports a changed
+# source passes; structure checks that the duplicates are gone.
+#
+# Code surface (grounded in main b8724351):
+#   new      frontend/src/store/bounded.ts (remember), frontend/src/store/jsonRecord.ts (parseRecord),
+#            frontend/src/store/fm1b4f1.test.ts (FM1b4f1-1 to -6), frontend/src/store/fm1b4f1.mutants.toml
+#   change   frontend/src/net/scope.ts, frontend/src/store/fileIndex.ts, frontend/src/workspace/files.svelte.ts,
+#            frontend/src/workspace/viewChoice.svelte.ts, frontend/src/store/syncPoint.ts,
+#            frontend/src/store/settings.svelte.ts, frontend/src/store/visit.ts, frontend/src/store/zoom.svelte.ts,
+#            frontend/src/store/journal.ts,
+#            frontend/src/workspace/ed1kit.ts and the test files that call its helpers,
+#            frontend/src/net/scope.fm1b4e.test.ts, frontend/src/net/fm1b4e.mutants.toml
+#
+# Caps (rule G-1): structure 30 + vitest 480 + code-mutants 600 + types 120 + inventory 60 + simplify-report 20
+# = 1 310 s <= 2 700 s (max_minutes 45). Measured on main before the freeze: see gates/FM1b-4f1/FREEZE.md.
+lot = "FM1b-4f1"
+max_minutes = 45
+raw_results = ["gates/FM1b-4f1/*", "docs/plans/2026-12-17-fm1b4f1-ts-refactors.md"]
+
+[[criteria]]
+# The duplicates are gone and the helpers are used where the plan names them.
+id = "structure"
+command = '''timeout -k 5 30 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("frontend/src")
+read = lambda p: (src / p).read_text() if (src / p).is_file() else ""
+bad = []
+for f in sorted(src.rglob("*.ts")) + sorted(src.rglob("*.svelte")):
+    rel = f.relative_to(src).as_posix()
+    if rel != "store/bounded.ts" and "keys().next().value" in f.read_text():
+        bad.append(f"{rel}: a hand-written oldest-key eviction (M)")
+b = read("store/bounded.ts")
+if not re.search(r"export function remember<", b):
+    bad.append("store/bounded.ts: no exported remember")
+for p in ("net/scope.ts", "workspace/files.svelte.ts", "workspace/viewChoice.svelte.ts"):
+    if not re.search(r"\bremember\(", read(p)):
+        bad.append(f"{p}: does not call remember (M)")
+s = read("net/scope.ts")
+m = re.search(r"export type DocumentRef = \{([^}]*)\}", s)
+if not m or "binary" in m.group(1) or "nodeId" not in m.group(1):
+    bad.append("net/scope.ts: DocumentRef still holds bytes, or no nodeId (B)")
+if not re.search(r"module-wide[\s\S]{0,300}?MAX_ID_URLS|MAX_ID_URLS[\s\S]{0,300}?module-wide", s) or "never to a wrong answer" not in s:
+    bad.append("net/scope.ts: documentOf's doc does not say the map is module-wide (N)")
+if "fileNodeId(" in read("store/fileIndex.ts"):
+    bad.append("store/fileIndex.ts: derivedFileIds still hashes (B)")
+j = read("store/jsonRecord.ts")
+if not re.search(r"export function parseRecord\(", j):
+    bad.append("store/jsonRecord.ts: no exported parseRecord")
+for p in ("workspace/files.svelte.ts", "store/syncPoint.ts", "store/settings.svelte.ts", "store/visit.ts", "store/zoom.svelte.ts", "store/journal.ts"):
+    if "parseRecord(" not in read(p):
+        bad.append(f"{p}: does not call parseRecord (J)")
+if read("store/visit.ts").count("parseRecord(") < 2:
+    bad.append("store/visit.ts: all and allActors do not both call parseRecord (J)")
+kit = read("workspace/ed1kit.ts")
+for h in ("startAll", "at", "alone", "crashed"):
+    if not re.search(rf"export (async )?(function|const) {h}\b", kit):
+        bad.append(f"workspace/ed1kit.ts: {h} not exported (I)")
+for t in sorted(src.rglob("*.test.ts")):
+    x = t.read_text()
+    rel = t.relative_to(src).as_posix()
+    if re.search(r"^(async )?(function|const) (startAll|alone|crashed)\b", x, re.M) or "(d: Device, path: string) => d.disk.files.get(path)" in x:
+        bad.append(f"{rel}: defines its own copy of a shared helper (I)")
+    if "for (const d of all) d.docs.start(d.index)" in x:
+        bad.append(f"{rel}: starts its devices by hand instead of startAll (I)")
+sys.exit("FM1b-4f1 structure: " + "; ".join(bad)) if bad else print("FM1b-4f1 structure: present")
+PY'''
+
+[[criteria]]
+# Every suite that imports a changed source passes; FM1b4f1-1 to -6 and FM1b4e-1 to -5 pass.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b4f1
+rm -f .task/fm1b4f1/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 480 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/net/scope.ts src/store/fileIndex.ts src/workspace/files.svelte.ts src/workspace/viewChoice.svelte.ts src/store/syncPoint.ts src/store/settings.svelte.ts src/store/visit.ts src/store/zoom.svelte.ts src/store/journal.ts src/workspace/ed1kit.ts src/store/bounded.ts src/store/jsonRecord.ts src/store/fm1b4f1.test.ts src/net/scope.fm1b4e.test.ts --reporter=json --outputFile=../.task/fm1b4f1/vitest.json) > .task/fm1b4f1/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1b4f1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t[:60]}: {s}" for t, s in res if s not in ("passed", "skipped", "pending", "todo")]
+names = [f"FM1b4f1-{i}" for i in range(1, 7)] + [f"FM1b4e-{i}" for i in range(1, 6)]
+bad += [f"{k}: not passed" for k in names if not any(t.startswith(k + " ") and s == "passed" for t, s in res)]
+if int(sys.argv[1]) or bad or len(res) < 1000:
+    sys.exit(f"FM1b-4f1 vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-6:] or 'no report'}")
+print(f"FM1b-4f1 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each mutant of both catalogues, applied to a copy of its file, fails its named test; the control run is green.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4f1
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+CATS = {
+    "frontend/src/store/fm1b4f1.mutants.toml": {
+        "need": {"newest": "FM1b4f1-2", "nobound": "FM1b4f1-1", "nomove": "FM1b4f1-3", "arrays": "FM1b4f1-5", "nulls": "FM1b4f1-5", "empty": "FM1b4f1-4", "nohash": "FM1b4f1-6"},
+        "src": {"newest": "frontend/src/store/bounded.ts", "nobound": "frontend/src/store/bounded.ts", "nomove": "frontend/src/store/bounded.ts",
+                "arrays": "frontend/src/store/jsonRecord.ts", "nulls": "frontend/src/store/jsonRecord.ts",
+                "empty": "frontend/src/store/jsonRecord.ts", "nohash": "frontend/src/net/scope.ts"},
+        "tests": ["src/store/fm1b4f1.test.ts"], "filter": "FM1b4f1-"},
+    "frontend/src/net/fm1b4e.mutants.toml": {
+        "need": {"nomemo": "FM1b4e-1", "wrongkey": "FM1b4e-2", "unbounded": "FM1b4e-3", "storelong": "FM1b4e-4", "rawparse": "FM1b4e-5"},
+        "src": {"nomemo": "frontend/src/net/scope.ts", "wrongkey": "frontend/src/net/scope.ts", "unbounded": "frontend/src/net/scope.ts",
+                "storelong": "frontend/src/net/scope.ts", "rawparse": "frontend/src/store/fileIndex.ts"},
+        "tests": ["src/net/scope.fm1b4e.test.ts"], "filter": "FM1b4e-"},
+}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(tests, filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4f1") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "70", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *tests, "-t", filt,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+for catp, c in CATS.items():
+    p = pathlib.Path(catp)
+    cat = tomllib.loads(p.read_text()).get("mutant", []) if p.is_file() else []
+    ids = sorted(str(m.get("id")) for m in cat)
+    if ids != sorted(c["need"]):
+        bad.append(f"{catp}: ids {ids}, expected {sorted(c['need'])}")
+        continue
+    if any(not pathlib.Path("frontend", t).is_file() for t in c["tests"]):
+        bad.append(f"{catp}: a test file is absent")
+        continue
+    rc, status = vitest(c["tests"], c["filter"], None)
+    miss = [k for k in set(c["need"].values()) if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+    if rc != 0 or miss:
+        bad.append(f"{catp}: control run not green (exit {rc}, not passed {sorted(miss)})")
+        continue
+    print(f"control {catp}: green", flush=True)
+    for m in cat:
+        f = pathlib.Path(str(m.get("file", "")))
+        if str(f) != c["src"][m["id"]] or not f.is_file():
+            bad.append(f"{m['id']}: file {f} is not {c['src'][m['id']]}")
+            continue
+        text = f.read_text()
+        if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+            bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+            continue
+        rc, status = vitest(c["tests"], c["filter"], (str(f), text.replace(m["anchor"], m["replacement"])))
+        hit = [k for k, v in status.items() if v == "failed" and k.startswith(c["need"][m["id"]] + " ")]
+        if rc == 0 or not hit:
+            bad.append(f"{m['id']} survived (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4f1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# /simplify ran on the block's whole diff; each plan item (M, B, N, I, J) is reported done or closed with its reason.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4f1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Applied", "## Set aside", "## Verified", "remember", "parseRecord", "nodeId", "startAll", "crashed"]
+missing = [h for h in need if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    missing.append("Reviewer: line")
+sys.exit(f"FM1b-4f1 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-4f1 simplify-report: present")
+PY'''
