@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"slices"
@@ -73,11 +74,13 @@ var ErrNotHeld = errors.New("project: the file is not held")
 // (BN-11: the node's `content`, which this device last wrote, adopted or published there), and a zero base
 // otherwise. It is judged under p.mu from one read of the file, BLAKE3 against the node, SHA-256 against the
 // record, as [Project.WriteBlob] judges it. A file whose stat has not changed since an earlier read, old enough to
-// be trusted, is not read again (see [Project.blobSumLocked]).
+// be trusted, is not read again (see [Project.blobSumLocked]); a file that has to be read is read before p.mu is
+// taken, when its stat can be trusted ([Project.warmBlobSum]).
 func (p *Project) BlobState(rel string) (state BlobState, sum, base [sha256.Size]byte, err error) {
 	if err := ValidatePath(rel); err != nil {
 		return BlobNone, sum, base, fmt.Errorf("%w: %w", ErrNotOwned, err)
 	}
+	p.warmBlobSum(rel)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state, sum, err = p.blobStateLocked(rel)
@@ -167,6 +170,53 @@ func (p *Project) blobSumLocked(rel string) (sha string, b3 [32]byte, exists boo
 		p.blobSums[rel] = blobSum{info: before, at: statTime, sha: sha, b3: b3}
 	}
 	return sha, b3, true, nil
+}
+
+// warmBlobSum reads the file at the blob path rel outside p.mu, so that [Project.blobSumLocked] finds its hashes
+// instead of reading it under the lock (FM1b-4d): the read depends on no project state. It reads only when the
+// cached hashes no longer stand for the file and its stat can be trusted (modified before the racy margin, with a
+// change time); otherwise the locked path reads it, as before. An entry it stores is used only while the stat taken
+// at use still matches it, and any write, rename or relink changes the change time: an entry from a read that raced
+// a write is never used, never wrong. Errors publish nothing: the locked path reports them.
+func (p *Project) warmBlobSum(rel string) {
+	p.mu.Lock()
+	_, isBlob := blobRef(p.m.Tree[rel])
+	cached, hasCached := p.blobSums[rel]
+	p.mu.Unlock()
+	if !isBlob {
+		return
+	}
+	c, ok := p.readBlobSum(rel, cached, hasCached)
+	if !ok {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, isBlob := blobRef(p.m.Tree[rel]); isBlob {
+		p.blobSums[rel] = c
+	}
+}
+
+// readBlobSum hashes the file at rel in one pass, without p.mu, when cached (if hasCached) no longer stands for it
+// and its stat can be trusted; ok is false when it read nothing, or not the file it stat'ed.
+func (p *Project) readBlobSum(rel string, cached blobSum, hasCached bool) (c blobSum, ok bool) {
+	statTime := p.now() // before the stat: the margin is measured from it
+	before, err := p.regularInfo(rel)
+	switch {
+	case before == nil || err != nil:
+		return c, false
+	case hasCached && os.SameFile(cached.info, before) && readStatTrusted(before, cached.info, cached.at):
+		return c, false // the cache stands: the locked path reads nothing
+	case !readStatTrusted(before, before, statTime):
+		return c, false // too recent, or no change time: the locked path reads once
+	}
+	sha, b3 := sha256.New(), blake3.New(len(c.b3), nil)
+	if same, err := hashRegular(p.root, rel, before, io.MultiWriter(sha, b3)); !same || err != nil {
+		return c, false
+	}
+	c = blobSum{info: before, at: statTime, sha: hex.EncodeToString(sha.Sum(nil))}
+	b3.Sum(c.b3[:0])
+	return c, true
 }
 
 // ClaimBlobReplace is « Garder le mien » (BN-3, BN-5): her file rel holds the path of a blob node, and its bytes are

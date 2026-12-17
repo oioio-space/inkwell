@@ -4024,6 +4024,11 @@
       "id": "9a2f27d758afc0dcd83834ebad643fb69e360da64214aadbf3cbc9513e040974",
       "reason": "mise.toml: the test:py run line gains scripts/code_mutants_test.py (FM1b-4a); its timeouts (gate-selftest 300 s, gate-guard 120 s) are unchanged",
       "decision": "docs/plans/2026-12-17-fm1b4-split.md"
+    },
+    {
+      "id": "79f639b117f8ed174aac6f01ff07c56e5f749b492cd446e67659a1a3f0eb0661",
+      "reason": "internal/project/fm1b4d_test.go (FM1b-4d): FM1b4d-1, FM1b4d-2 and the two BlobState benchmarks need a trusted stat, hence a change time (changetime_linux.go, changetime_darwin.go); changetime_other.go has none, so the warm-up never reads there by design and they skip there only, as TestBlobStateReadsUnchangedFileOnce adapts; they run on Linux and macOS, where the gates and CI run",
+      "decision": "docs/plans/2026-12-17-fm1b4d-lock-hold.md"
     }
   ]
 }

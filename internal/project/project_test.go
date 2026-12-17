@@ -30,7 +30,7 @@ func newBase(t testing.TB) *os.Root {
 	return base
 }
 
-func create(t *testing.T, base *os.Root, title string) *Project {
+func create(t testing.TB, base *os.Root, title string) *Project {
 	t.Helper()
 	p, err := Create(base, title, "automerge:abc")
 	if err != nil {

@@ -23,7 +23,7 @@ func countReads(t *testing.T, rel string) *atomic.Int32 {
 
 // age sets rel's modification time an hour back: a stat old enough to be trusted (racyMargin). It reports whether
 // the platform tells the change time: without it no stat is trusted, and every check reads the file (fail closed).
-func age(t *testing.T, p *Project, rel string) (trusted bool) {
+func age(t testing.TB, p *Project, rel string) (trusted bool) {
 	t.Helper()
 	old := time.Now().Add(-time.Hour)
 	if err := p.root.Chtimes(rel, old, old); err != nil {

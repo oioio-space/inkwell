@@ -1,0 +1,18 @@
+# FM1b-4d Go mutants (gates/FM1b-4d.toml, criterion « go-mutants »): each undoes one point of the warm-up of
+# BlobState (plan docs/plans/2026-12-17-fm1b4d-lock-hold.md §2). The gate applies it through `go test -overlay`
+# (anchor found exactly once in its file, replacement different) and requires its named test to fail in its own
+# `go test -json` events.
+
+[[mutant]]
+id = "locked"
+rule = "FM1b-4d §2: the warm-up reads the file outside p.mu"
+file = "internal/project/blobstate.go"
+anchor = "\tp.mu.Unlock()\n\tif !isBlob {\n\t\treturn\n\t}\n\tc, ok := p.readBlobSum(rel, cached, hasCached)\n\tif !ok {\n\t\treturn\n\t}\n\tp.mu.Lock()\n\tdefer p.mu.Unlock()\n"
+replacement = "\tdefer p.mu.Unlock()\n\tif !isBlob {\n\t\treturn\n\t}\n\tc, ok := p.readBlobSum(rel, cached, hasCached)\n\tif !ok {\n\t\treturn\n\t}\n"
+
+[[mutant]]
+id = "alwayswarm"
+rule = "FM1b-4d §2: the warm-up stands aside for a stat that cannot be trusted (racy margin, no change time)"
+file = "internal/project/blobstate.go"
+anchor = "\tcase !readStatTrusted(before, before, statTime):\n"
+replacement = "\tcase false && !readStatTrusted(before, before, statTime):\n"
