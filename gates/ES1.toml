@@ -1,0 +1,231 @@
+# Acceptance for block ES1: one safe `changeAt` and Inkwell's own write never merged back (plan
+# docs/plans/2026-12-17-es1-changeat-replay.md; decision docs/autonomous-decisions.md « 2026-12-17 — ES1 »). Evidence in
+# .task/es1; the /simplify report is gates/ES1/SIMPLIFY.md, the cross-family reviews gates/ES1/REVIEW.md.
+#
+# Tier: complete (an automatic write that reaches every device). The executable model is fast-check (plan §3): ES1-P1,
+# P2, P4, P5 over random histories and ES1-M (fc.commands over mergeOutside against a line reference), six fixed seeds
+# each; eleven code mutants, each killed by its named test, the three caller mutants also by the Biome plugin. No
+# TLA+/Alloy and no e2e: plan §3, reviewed before the freeze.
+#
+# Code surface (grounded in main e3979afb):
+#   new      frontend/src/store/writeAt.ts (writeAt), frontend/src/store/writeAt.test.ts (canary, P1, P2, P4, P5, B),
+#            frontend/src/store/merge.es1.test.ts (M, C, H, I), frontend/biome-plugins/no-direct-change-at.grit,
+#            frontend/src/store/es1.mutants.toml
+#   change   frontend/src/store/merge.ts (integrate), frontend/src/editor/amSync.ts (rebaseWaiting, recover),
+#            frontend/src/store/pendingText.ts (#land), frontend/src/store/projection.ts (holds),
+#            frontend/src/store/externalSync.ts (#read), frontend/biome.json (plugins), their tests (E, R, F, G, X1, X2)
+#   gone     frontend/src/workspace/files.es1.test.ts (folded into the tests above)
+#
+# Red on main e3979afb, for the right reason: structure (no writeAt, no plugin, no canary, no ES2 row, no catalogue),
+# vitest (no ES1-canary/B/E/F/G/H/I/R/X1/X2/P*/M titles; the scenarios of ES1-C, E, F, G, X1 replayed red there, plan §1;
+# R's cause read at amSync.ts:274, `A.clone` without an actor measured to change it),
+# code-mutants (no catalogue), types (biome: files.es1.test.ts unformatted), simplify-report (absent). inventory is green
+# on main (a regression check).
+#
+# Caps (rule G-1): structure 60 + vitest 400 + 20 + code-mutants 900 + types 120 + inventory 60 + simplify-report 20
+# = 1 580 s <= 1 800 s (max_minutes 30). Measured on main (idle): vitest related on the five changed sources 52 s
+# (113 files, 1 031 tests, 1.6 GB peak); one filtered vitest run in a copy 1.0-1.2 s; the property workload of plan §3
+# about 2 s per 1 200 histories in node; Biome 0.4 s + svelte-check 6 s; inventory 4 s.
+lot = "ES1"
+max_minutes = 30
+raw_results = ["gates/ES1/*", "docs/plans/2026-12-17-es1-changeat-replay.md"]
+
+[[criteria]]
+id = "structure"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import json, pathlib, re, sys, tomllib
+bad = []
+src = pathlib.Path("frontend/src")
+w = pathlib.Path("frontend/src/store/writeAt.ts")
+if not w.is_file() or not re.search(r"^export function writeAt\b", w.read_text(), re.M):
+    bad.append(f"{w}: no exported function writeAt (W1-W3)")
+# C1: the plugin, declared once with its includes, and never silenced.
+try:
+    cfg = json.loads(pathlib.Path("frontend/biome.json").read_text())
+except Exception as e:
+    cfg = {}
+    bad.append(f"frontend/biome.json unreadable ({e})")
+inc = {"src/**", "!src/store/writeAt.ts", "!**/*.test.ts"}
+plug = [p for p in cfg.get("plugins", []) if isinstance(p, dict) and p.get("path") == "./biome-plugins/no-direct-change-at.grit"]
+if len(plug) != 1 or set(plug[0].get("includes", [])) != inc:
+    bad.append(f"frontend/biome.json: plugin ./biome-plugins/no-direct-change-at.grit not declared once with includes {sorted(inc)} (C1)")
+if not pathlib.Path("frontend/biome-plugins/no-direct-change-at.grit").is_file():
+    bad.append("frontend/biome-plugins/no-direct-change-at.grit absent (C1)")
+for f in sorted(p for p in src.rglob("*") if p.suffix in (".ts", ".svelte") and p.is_file()):
+    t = f.read_text()
+    if "no-direct-change-at" in t and "biome-ignore" in t:
+        bad.append(f"{f}: silences the no-direct-change-at plugin (C1)")
+    if re.search(r"""(?:it|test)\(\s*["'`]ES1-[ABD] """, t):
+        bad.append(f"{f}: the probe tests ES1-A/B/D are still there (folded into writeAt.test.ts, plan §4)")
+# Canary and its follow-up block.
+wt = pathlib.Path("frontend/src/store/writeAt.test.ts")
+t = wt.read_text() if wt.is_file() else ""
+if not re.search(r"""(?:it|test)\(\s*["'`]ES1-canary [^\n]*ES2""", t):
+    bad.append(f"{wt}: no test titled « ES1-canary … ES2 » (plan §2.5)")
+if not re.search(r"^\s*- \*\*ES2\*\*", pathlib.Path("PROGRESS.md").read_text(), re.M):
+    bad.append("PROGRESS.md: no **ES2** row (the canary's follow-up, plan §2.5)")
+# The mutant catalogue: the eleven ids of plan §3, each anchor present once in its file.
+want = {"noclone": "writeAt.ts", "scratch": "writeAt.ts", "actor": "writeAt.ts", "noapply": "writeAt.ts",
+        "chain": "writeAt.ts", "swallow": "writeAt.ts", "integrate": "merge.ts",
+        "amsync": "amSync.ts", "pending": "pendingText.ts", "noecho": "externalSync.ts", "alwaysstop": "externalSync.ts"}
+catp = pathlib.Path("frontend/src/store/es1.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"{catp}: ids {ids}, expected {sorted(want)}")
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if m.get("id") in want and f.name != want[m["id"]]:
+        bad.append(f"{catp}: {m['id']} mutates {f}, expected a {want[m['id']]}")
+    elif f.is_file() and f.read_text().count(m.get("anchor") or "\0") != 1:
+        bad.append(f"{catp}: {m.get('id')} anchor not found exactly once in {f}")
+sys.exit("ES1 structure: " + "; ".join(bad)) if bad else print("ES1 structure: writeAt, plugin, canary, ES2, 11 mutants")
+PY'''
+
+[[criteria]]
+# Every suite importing a changed source passes; each named test passes once, each property once per seed 1-6.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/es1
+rm -f .task/es1/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 400 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/store/writeAt.ts src/store/merge.ts src/store/externalSync.ts src/store/projection.ts src/store/pendingText.ts src/editor/amSync.ts --reporter=json --outputFile=../.task/es1/vitest.json) > .task/es1/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/es1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+# Only the benchmarks and the one todo that are not run on main e3979afb may be other than passed.
+idle = ("X04b-B1 ", "X04b-B2 ", "X04b-B3 ", "EXT-09 ", "ED1-B1 ", "FM1a-B1 ")
+bad = [f"{t[:60]}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "todo") and t.startswith(idle))]
+passed = [t for t, s in res if s == "passed"]
+for name in ("ES1-canary ", "ES1-C ", "ES1-E ", "ES1-F ", "ES1-G ", "ES1-H ", "ES1-I ", "ES1-R ", "ES1-X1 ", "ES1-X2 "):
+    n = sum(t.startswith(name) for t in passed)
+    if n != 1:
+        bad.append(f"{name.strip()} passed {n} times")
+for name in ("ES1-P1 ", "ES1-P2 ", "ES1-P4 ", "ES1-P5 ", "ES1-M "):
+    seeds = sorted(int(m.group(1)) for t in passed if t.startswith(name) for m in [re.search(r"\bseed (\d+)$", t)] if m)
+    if seeds != [1, 2, 3, 4, 5, 6]:
+        bad.append(f"{name.strip()} passed for seeds {seeds}, expected 1-6")
+if int(sys.argv[1]) or bad or len(res) < 1000:  # 1 031 on main e3979afb
+    sys.exit(f"ES1 vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-8:] or 'no report'}")
+print(f"ES1 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each TS mutant, applied to a copy of the tree, fails its named test (control run green first); the three caller
+# mutants are also flagged by the Biome plugin on the mutated file, and the unmutated callers are not (C1).
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/es1
+timeout -k 10 900 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+W, T = "frontend/src/store/writeAt.ts", "src/store/writeAt.test.ts"
+need = {
+    "noclone": (W, T, "ES1-P1 "), "scratch": (W, T, "ES1-P1 "),
+    "actor": (W, T, "ES1-P2 "), "noapply": (W, T, "ES1-P2 "), "chain": (W, T, "ES1-P2 "),
+    "swallow": (W, T, "ES1-P4 "),
+    "integrate": ("frontend/src/store/merge.ts", "src/store/merge.es1.test.ts", "ES1-M "),
+    "amsync": ("frontend/src/editor/amSync.ts", "src/editor/amSync.test.ts", "ES1-E "),
+    "pending": ("frontend/src/store/pendingText.ts", "src/store/pendingText.test.ts", "ES1-F "),
+    "noecho": ("frontend/src/store/externalSync.ts", "src/store/externalSync.test.ts", "ES1-X1 "),
+    "alwaysstop": ("frontend/src/store/externalSync.ts", "src/store/externalSync.test.ts", "ES1-X2 "),
+}
+lint = {"integrate", "amsync", "pending"}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def copy(d, change):
+    base = pathlib.Path(d).resolve()
+    root = base / "frontend"
+    shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+    (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+    (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+    for x in ("protocol", "internal"):
+        (base / x).symlink_to(pathlib.Path(x).resolve())
+    if change:
+        (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+    return base, root
+def vitest(test, filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/es1") as d:
+        base, root = copy(d, change)
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "120", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", test, "-t", filt.strip(),
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+def plugin_hits(files, change):
+    """Biome's plugin diagnostics on `files` in a copy (VCS off: the copy is outside git), with `change` applied."""
+    with tempfile.TemporaryDirectory(dir=".task/es1") as d:
+        _, root = copy(d, change)
+        p = subprocess.run(["pnpm", "--config.verifyDepsBeforeRun=false", "exec", "biome", "lint", "--vcs-enabled=false",
+                            "--max-diagnostics=50", *files], cwd=root, capture_output=True, text=True, timeout=60)
+        return [l for l in (p.stdout + p.stderr).splitlines() if " plugin " in l and "━" in l]
+catp = pathlib.Path("frontend/src/store/es1.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [] if sorted(str(m.get("id")) for m in cat) == sorted(need) else [f"{catp}: ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(need)}"]
+callers = [str(pathlib.Path(need[k][0]).relative_to("frontend")) for k in sorted(lint)]
+if not bad:
+    clean = plugin_hits(callers, None)
+    if clean:
+        bad.append(f"plugin flags the unmutated callers: {clean[:3]}")
+controls = {}
+for m in ([] if bad else cat):
+    src, test, filt = need[m["id"]]
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != src or not f.is_file():
+        bad.append(f"{m['id']}: file {f} is not {src}")
+        continue
+    if (test, filt) not in controls:  # one control run per test file and filter
+        rc, status = vitest(test, filt, None)
+        controls[(test, filt)] = rc == 0 and any(t.startswith(filt) and s == "passed" for t, s in status.items())
+    if not controls[(test, filt)]:
+        bad.append(f"{m['id']}: control run of {test} -t {filt.strip()} not green")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    mutated = (str(f), text.replace(m["anchor"], m["replacement"]))
+    rc, status = vitest(test, filt, mutated)
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt)]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+        continue
+    if m["id"] in lint and not plugin_hits([str(f.relative_to("frontend"))], mutated):
+        bad.append(f"{m['id']}: killed by {filt.strip()} but not flagged by the Biome plugin (C1)")
+        continue
+    print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"ES1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify report, and the two cross-family reviews a complete block needs (method v2 rule 3): the specification
+# before the freeze, the code after the smoke.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/ES1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified", "writeAt", "holds"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/ES1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    fam = re.search(r"^Family: (.+)$", sec, re.M)
+    if not fam or re.search(r"claude|anthropic|opus|sonnet|haiku", fam.group(1), re.I):
+        miss.append(f"{r}: {part} without a « Family: » line of another model family")
+sys.exit(f"ES1 simplify-report: {miss}") if miss else print("ES1 simplify-report: present")
+PY'''

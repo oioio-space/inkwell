@@ -996,3 +996,16 @@ answered in choice 2 and in the gate.
     the same few hundred urls on every reconciliation), while the inherited items weigh under 1 % each.
   - **Alternatives:** working through the inherited list item by item (their costs are not where the time goes);
     caching at each caller; one `parseAutomergeUrl` in a `try` (rests on library internals, still decodes per call).
+
+## 2026-12-17 — ES1
+
+- **Choice (ES1):** open ES1 (complete tier) ahead of FM1b-4f3 for a duplicated-keystroke defect found while probing
+  FM1b-4f3: after a restart, an outside merge turns « Xbase » into « XXbase », then « XXXXbase » through the projection's
+  own write being re-read. Root cause proved with deterministic tests (`frontend/src/workspace/files.es1.test.ts`,
+  ES1-A to ES1-D): Automerge 3.5.0 `changeAt` on a loaded document that holds a change after the target heads replays
+  that change in the in-memory text when the editing actor sorts before it (upstream automerge/automerge#1270, open;
+  PR #1295 closed unmerged; no stable release with a fix). Fix at the root: one safe `changeAt` (run on a clone, take
+  the new changes, `applyChanges` them), used by every caller, plus own-write echo suppression in `ExternalSync`.
+  - **Why:** data integrity of text that syncs to every device comes before refactors; the defect is in shipped code.
+  - **Alternatives:** wait for an upstream release (none scheduled); upgrade to 3.6.0-alpha (unreleased, unproven);
+    fix only `merge.ts` (the editor and pending-text paths call the same API).
