@@ -1,0 +1,111 @@
+# Frozen acceptance for DW1 (the native walk's recovery case races the close it observes), standard tier.
+# Plan: docs/plans/2026-12-17-dw1-native-walk-timing.md. Run 50021514903 (desktop-walk, first attempt red, rerun green).
+# Red on main for the right reason: `structure` (the disk fault answers at once; the probe sends nothing when durable
+# fails). The race is rare (1 of 10 whole walks on one core), so `walk` shows no regression rather than a red base.
+# Caps (rule G-1): 20 + 1500 + 120 + 90 + 60 + 30 = 1820 s <= 2700 s. Measured on main, one core: a whole walk about
+# 230 s; three in one run with the builds about 12 min. No nested gate.
+raw_results = ["gates/DW1/*", "docs/plans/2026-12-17-dw1-native-walk-timing.md"]
+max_minutes = 45
+
+[[criteria]]
+# The disk fault records fault-held (once per held write) and holds until fault-release exists, then answers ENOSPC;
+# requestRecovery removes the release before the close, awaits a held write (fault-held seen more times than at the
+# last release) and the banner (mask 2), then writes the release; the probe sends
+# durable-failed when the save aborts or fails; seed waits for durable or durable-failed and fails on the latter; the
+# walk's go test -timeout scales with WC1_NATIVE_COUNT; heavy.sh puts INKWELL_HEAVY_CPU on its systemd-run line.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import re, sys
+def code(path):
+    text = re.sub(r"/\*[\s\S]*?\*/", "", open(path).read())
+    return re.sub(r"(?m)(^|\s)//.*$", r"\1", text)
+go = code("cmd/inkwell/wc1_native_test.go")
+probe = code("frontend/src/workspace/nativeCloseProbe.ts")
+walk = open("scripts/wc1-webkit.sh").read()
+heavy = open("scripts/heavy.sh").read()
+bad = []
+fault = re.search(r"func \(f nativeStoreFault\) Save\([\s\S]*?\n}\n", go)
+body = fault.group(0) if fault else ""
+if not re.search(r'case "disk":[\s\S]*?"fault-held"[\s\S]*?release[\s\S]*?ENOSPC', body):
+    bad.append("the disk fault does not record fault-held, hold for its release, then answer ENOSPC")
+rec = re.search(r"requestRecovery := func\(\) \{[\s\S]*?\n\t\t\t\}\n", go)
+r = rec.group(0) if rec else ""
+if not re.search(r"os\.Remove\([^)]*[Rr]elease[\s\S]*?keys\.close\(", r):
+    bad.append("requestRecovery does not remove the release before the close")
+if not re.search(r'keys\.close\([\s\S]*?"fault-held"[\s\S]*?awaitNative\(t, 2,[\s\S]*?os\.WriteFile\([^)]*[Rr]elease', r):
+    bad.append("requestRecovery does not await fault-held and the banner before writing the release")
+seed = re.search(r"func \(p \*nativeProcess\) seed\([\s\S]*?\n}\n", go)
+if not seed or "durable-failed" not in seed.group(0):
+    bad.append("seed does not wait for durable-failed")
+if not re.search(r'case "durable":[\s\S]*?send\("durable-failed"', probe):
+    bad.append("the probe does not send durable-failed")
+if "WC1_NATIVE_COUNT" not in walk or not re.search(r"-timeout[ =]\S*WC1_NATIVE_COUNT|WC1_NATIVE_COUNT[\s\S]{0,200}-timeout", walk):
+    bad.append("wc1-webkit.sh does not scale -timeout with WC1_NATIVE_COUNT")
+if not any("systemd-run" in l and "CPUQuota" in l for l in heavy.splitlines()) or "INKWELL_HEAVY_CPU" not in heavy:
+    bad.append("heavy.sh does not put INKWELL_HEAVY_CPU on its systemd-run line")
+if bad:
+    sys.exit(f"DW1 structure: {bad}")
+print("DW1 structure: present")
+PY'''
+
+[[criteria]]
+# The whole native walk three times in one run under one core: every Close and Recovery subtest passed three times
+# and none failed (each FullDiskRetry asserts its two held writes itself).
+id = "walk"
+command = '''set -eu
+out="$PWD/gates/DW1/walk"
+rm -rf "$out"
+mkdir -p "$out"
+rc=0
+WC1_NATIVE_COUNT=3 INKWELL_HEAVY_CPU=100% ./scripts/heavy.sh --timeout -k 10 1500 bash scripts/wc1-webkit.sh --native-only "$out" > gates/DW1/walk.log 2>&1 || rc=$?
+timeout -k 5 10 python3 -I - "$rc" "$out/native.jsonl" <<'PY'
+import collections, json, pathlib, sys
+rc, path = int(sys.argv[1]), pathlib.Path(sys.argv[2])
+c = collections.Counter()
+bad = []
+for line in (path.read_text().splitlines() if path.is_file() else []):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    t = e.get("Test", "")
+    if "/" in t and e.get("Action") in ("pass", "fail"):
+        c[(t, e["Action"])] += 1
+        if e["Action"] == "fail":
+            bad.append(t)
+need = ["FullDiskRetry", "HungStoreForce", "HungRendererForce", "CrashedRendererForce", "StoppedRendererRetry", "StoppedRendererForce"]
+names = {t for (t, a) in c}
+bad += [f"TestWC1NativeRecovery/{n}: not run" for n in need if f"TestWC1NativeRecovery/{n}" not in names]
+bad += [f"{t}: passed {c[(t, 'pass')]} times, need 3" for t in sorted(names) if c[(t, "pass")] < 3]
+if rc or bad or not c:
+    sys.exit(f"DW1 walk (exit {rc}): {sorted(set(bad))[:6]}")
+print(f"DW1 walk: {sum(v for (t, a), v in c.items() if a == 'pass')} subtests passed")
+PY'''
+
+[[criteria]]
+id = "vet"
+command = '''./scripts/heavy.sh --timeout -k 10 120 go vet -tags wc1native ./cmd/inkwell'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/DW1/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("DW1 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("DW1 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"DW1 /simplify review lacks {h}")
+PY'''
