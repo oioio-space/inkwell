@@ -9,6 +9,21 @@ import {
 export const editor = (p: Page) => p.locator(".cm-content");
 
 /**
+ * Resizes the viewport and returns once the page lays out for the new size. The window's `resize` event, which the
+ * app's window state follows (Svelte's `innerWidth`), is dispatched in the next « update the rendering » step, before
+ * that step's animation frame callbacks (HTML standard); Svelte applies the new state in a microtask after the event.
+ * So: wait for the new size, then one frame (MR1: E2E4g-3 measured the previous width's layout in between).
+ */
+export async function resizeViewport(p: Page, size: { width: number; height: number }) {
+  await p.setViewportSize(size);
+  await p.waitForFunction(
+    ([w, h]) => innerWidth === w && innerHeight === h,
+    [size.width, size.height],
+  );
+  await p.evaluate(() => new Promise(requestAnimationFrame));
+}
+
+/**
  * What is wrong with the status bar's layout: two items whose texts overlap, a text past the bar's left or
  * right edge, or past the window's. Every visible text box is checked; the live region (`aria-live`) is not
  * text a person sees.

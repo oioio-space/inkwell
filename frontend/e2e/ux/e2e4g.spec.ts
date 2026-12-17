@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { docsRoot, mainTypIn } from "../disk";
 import { expect, test } from "../fixtures";
-import { clear, docText, open, pair, typeAtEnd } from "../helpers";
+import { clear, docText, open, pair, resizeViewport, typeAtEnd } from "../helpers";
 import { ALICE_PORT, ALICE_URL, BOB_URL } from "../ports";
 
 // E2E4g (docs/plans/2026-12-16-e2e4g-header-and-sides-fit.md): the header and the side panels fit the window.
@@ -17,7 +17,7 @@ const filesButton = (p: Page) => p.locator('header [data-cmd="app.sidebar"]');
 const review = (p: Page) => p.locator('header [data-cmd="app.review"]');
 const menuButton = (p: Page) => p.getByRole("button", { name: "Menu principal" });
 
-const resize = (p: Page, width: number) => p.setViewportSize({ width, height: 640 });
+const resize = (p: Page, width: number) => resizeViewport(p, { width, height: 640 });
 const reviewChord = (p: Page) => p.keyboard.press("ControlOrMeta+Shift+h");
 
 test("E2E4g-1 every header control is inside the window and hit by its own point, from 1280 to 360 px", async ({
