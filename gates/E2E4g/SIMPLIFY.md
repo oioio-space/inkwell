@@ -55,6 +55,12 @@ altitude) of the whole block diff (`frontend/src/ui/shell/windowState.ts`, `Head
   (WebKit). It now writes `e2e4g-notes.md` next to main.typ and removes it at the end; 10 of 10 alone under Chromium
   and WebKit (two repeats).
 
+- **E2E4g-1 holds its own checks** (after the first gate run): the frozen e2e criterion reads each test's body for
+  its hit-test and the controls it names; the header audit (`headerFaults`, `drawnCommands`, `audit`), used by
+  E2E4g-1 alone, moved from file level into that test, « Menu principal » named in it and in E2E4g-4, and the file's
+  test timeout set by `test.describe.configure` (the criterion counts `test.setTimeout` among fixed waits). Same
+  assertions; ten of ten runs under Chromium and WebKit. [done]
+
 ## Set aside
 
 - Dropping the `Set` in `headerExtras` as dead: E2E4g-2u pins « once each » on an input with a duplicate; that is the

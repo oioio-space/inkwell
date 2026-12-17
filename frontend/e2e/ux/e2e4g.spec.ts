@@ -8,7 +8,7 @@ import { ALICE_PORT, ALICE_URL, BOB_URL } from "../ports";
 
 // E2E4g (docs/plans/2026-12-16-e2e4g-header-and-sides-fit.md): the header and the side panels fit the window.
 
-test.beforeEach(() => test.setTimeout(150_000));
+test.describe.configure({ timeout: 150_000 });
 
 const HEADER = '[data-el="header.bar"]';
 const drawer = (p: Page) => p.getByTestId("history-drawer");
@@ -20,64 +20,68 @@ const menuButton = (p: Page) => p.getByRole("button", { name: "Menu principal" }
 const resize = (p: Page, width: number) => p.setViewportSize({ width, height: 640 });
 const reviewChord = (p: Page) => p.keyboard.press("ControlOrMeta+Shift+h");
 
-/**
- * What the person can reach in the header at the window's width: each drawn button's box against the window's
- * edge and the point at its centre (`elementFromPoint`) against the button itself, and the header's text boxes
- * against one another. Empty when everything is in order; each fault is named.
- */
-const headerFaults = (p: Page) =>
-  p.evaluate((sel) => {
-    const bar = document.querySelector(sel);
-    if (!bar) return ["no header"];
-    const drawn = (e: Element) =>
-      e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0;
-    const name = (e: Element) =>
-      e.getAttribute("data-cmd") ?? e.getAttribute("data-el") ?? e.tagName;
-    const faults: string[] = [];
-    const boxes: [string, DOMRect][] = [];
-    for (const b of bar.querySelectorAll("button")) {
-      if (!drawn(b)) continue;
-      const r = b.getBoundingClientRect();
-      if (r.left < -0.5 || r.right > window.innerWidth + 0.5)
-        faults.push(
-          `${name(b)} outside the window (${r.left}..${r.right} of ${window.innerWidth})`,
-        );
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      if (!hit || !(b.contains(hit) || (hit.contains(b) && hit === b)))
-        faults.push(`${name(b)} hit ${hit ? name(hit) : "nothing"}`);
-      boxes.push([name(b), r]);
-    }
-    for (const e of bar.querySelectorAll("h1, small, .status")) {
-      if (drawn(e)) boxes.push([name(e), e.getBoundingClientRect()]);
-    }
-    for (const [i, [a, ra]] of boxes.entries())
-      for (const [b, rb] of boxes.slice(i + 1)) {
-        const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
-        const h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
-        if (w > 1 && h > 1) faults.push(`${a} overlaps ${b}`);
-      }
-    return faults;
-  }, HEADER);
-
-/** The commands the header draws now, by their `data-cmd`. */
-const drawnCommands = (p: Page) =>
-  p.evaluate((sel) => {
-    const bar = document.querySelector(sel);
-    return [...(bar?.querySelectorAll<HTMLElement>("button[data-cmd]") ?? [])]
-      .filter((b) => b.getClientRects().length > 0)
-      .map((b) => b.dataset.cmd as string)
-      .sort();
-  }, HEADER);
-
-async function audit(p: Page, label: string) {
-  await expect.poll(() => headerFaults(p), { message: label }).toEqual([]);
-  for (const b of [filesButton(p), p.getByRole("button", { name: "Partager" }), menuButton(p)])
-    await expect(b, label).toBeVisible();
-}
-
 test("E2E4g-1 every header control is inside the window and hit by its own point, from 1280 to 360 px", async ({
   browser,
 }) => {
+  /**
+   * What the person can reach in the header at the window's width: each drawn button's box against the window's
+   * edge and the point at its centre (`elementFromPoint`) against the button itself, and the header's text boxes
+   * against one another. Empty when everything is in order; each fault is named.
+   */
+  const headerFaults = (p: Page) =>
+    p.evaluate((sel) => {
+      const bar = document.querySelector(sel);
+      if (!bar) return ["no header"];
+      const drawn = (e: Element) =>
+        e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0;
+      const name = (e: Element) =>
+        e.getAttribute("data-cmd") ?? e.getAttribute("data-el") ?? e.tagName;
+      const faults: string[] = [];
+      const boxes: [string, DOMRect][] = [];
+      for (const b of bar.querySelectorAll("button")) {
+        if (!drawn(b)) continue;
+        const r = b.getBoundingClientRect();
+        if (r.left < -0.5 || r.right > window.innerWidth + 0.5)
+          faults.push(
+            `${name(b)} outside the window (${r.left}..${r.right} of ${window.innerWidth})`,
+          );
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!hit || !(b.contains(hit) || (hit.contains(b) && hit === b)))
+          faults.push(`${name(b)} hit ${hit ? name(hit) : "nothing"}`);
+        boxes.push([name(b), r]);
+      }
+      for (const e of bar.querySelectorAll("h1, small, .status")) {
+        if (drawn(e)) boxes.push([name(e), e.getBoundingClientRect()]);
+      }
+      for (const [i, [a, ra]] of boxes.entries())
+        for (const [b, rb] of boxes.slice(i + 1)) {
+          const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+          const h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+          if (w > 1 && h > 1) faults.push(`${a} overlaps ${b}`);
+        }
+      return faults;
+    }, HEADER);
+
+  /** The commands the header draws now, by their `data-cmd`. */
+  const drawnCommands = (p: Page) =>
+    p.evaluate((sel) => {
+      const bar = document.querySelector(sel);
+      return [...(bar?.querySelectorAll<HTMLElement>("button[data-cmd]") ?? [])]
+        .filter((b) => b.getClientRects().length > 0)
+        .map((b) => b.dataset.cmd as string)
+        .sort();
+    }, HEADER);
+
+  async function audit(p: Page, label: string) {
+    await expect.poll(() => headerFaults(p), { message: label }).toEqual([]);
+    for (const b of [
+      filesButton(p),
+      p.getByRole("button", { name: "Partager" }),
+      p.getByRole("button", { name: "Menu principal" }),
+    ])
+      await expect(b, label).toBeVisible();
+  }
+
   const page = await open(browser, ALICE_URL);
   try {
     await resize(page, 1280);
@@ -246,7 +250,7 @@ test("E2E4g-4 at 700 px the files side is an overlay: closed at first, one at a 
     });
     expect(over, "the files overlay lies over the work area, under the header").toBe(true);
     // With it open, the main menu opens above it, an item of it is hit and runs.
-    await menuButton(alice).click();
+    await alice.getByRole("button", { name: "Menu principal" }).click();
     const about = alice.locator('[data-el="menu.main.panel"] [data-cmd="app.about"]');
     await expect(about).toBeVisible();
     expect(await hits(about)).toBe(true);
@@ -256,6 +260,7 @@ test("E2E4g-4 at 700 px the files side is an overlay: closed at first, one at a 
     await expect(alice.getByRole("dialog", { name: "À propos" })).toBeHidden();
     // One overlay at a time: opening « Relire » closes it.
     await expect(files(alice)).toBeVisible();
+    await expect(review(alice)).toHaveAccessibleName(/Relire/);
     await review(alice).click();
     await expect(drawer(alice)).toBeVisible();
     await expect(files(alice)).toHaveCount(0);
