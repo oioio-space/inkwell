@@ -1,0 +1,100 @@
+# Acceptance for block FM1b-4d (plan docs/plans/2026-12-17-fm1b4d-lock-hold.md; split
+# docs/plans/2026-12-17-fm1b4-split.md): Project.BlobState hashes a blob file outside p.mu and publishes the hashes
+# through the existing stat cache (p.blobSums, git's racy rule); the other items are kept as is or moved (FM1b-4g),
+# each with its measure in gates/FM1b-4d/SIMPLIFY.md. Tier: standard. Blind review before the freeze:
+# gates/FM1b-4d/REVIEW.md.
+#
+# Code surface this gate names (grounded in the code of main 1a63d7c1):
+#   warm      internal/project/blobstate.go, plan v2 §2 (round 1, blind Opus: REJECT; round 2: ACCEPT): BlobState first
+#             warms the stat cache: 0. under p.mu briefly, stop unless rel is a blob path, copy its cache entry; 1.
+#             outside p.mu, stat (before, at statTime), stop if the copied entry still stands or the stat could never
+#             be trusted (racy margin, no change time), else hash in one pass with hashRegular(…, before, …), which
+#             checks the opened file is before; 2. under p.mu briefly, store {before, statTime, hashes} in
+#             p.blobSums[rel] (errors publish nothing); 3. the unchanged locked path (blobSumLocked).
+#   tests     internal/project/fm1b4d_test.go (FM1b4d-1 to 3, through openHook); mutants
+#             internal/project/fm1b4d.mutants.toml (locked, alwayswarm; nostat dropped as equivalent, plan §2).
+#
+# Red for the right reasons (run on the freeze candidate, each criterion's own command): go-test (no
+# TestBlobStateHashesOutsideLock, TestBlobStateWarmChangedFile, TestBlobStateRecentFileReadOnce); go-mutants (catalogue
+# absent); simplify-report (absent). Already green (guard): none.
+#
+# Measures (main 1a63d7c1, this machine, 2026-12-17): internal/project's tests 105 s (go test -count=1); two Go
+# mutants at ≈ 30 s each.
+# Caps (rule G-1): go-test 420 + go-mutants 300 + simplify-report 20 = 740 s <= 2700 s (max_minutes 45).
+raw_results = ["gates/FM1b-4d/*", "docs/plans/2026-12-17-fm1b4d-lock-hold.md"]
+max_minutes = 45
+
+[[criteria]]
+# The tests of the packages whose own files change (scripts/gate_pkgs.py --owners, rule G-3: internal/project), every
+# one, then the named ones, each passed once:
+#   FM1b4d-1 TestBlobStateHashesOutsideLock  an aged blob file: while BlobState is held in its read (openHook),
+#            p.PendingClaims() returns within 1 s; BlobState then returns the file's state, with one read, within 5 s
+#            (a bounded wait: a deadlocked mutant fails, never hangs);
+#   FM1b4d-2 TestBlobStateWarmChangedFile    a same-size file renamed over the path when the warm-up opens it:
+#            BlobState judges the new bytes (a guard: no mutant, plan §2's equivalence);
+#   FM1b4d-3 TestBlobStateRecentFileReadOnce a file written within the racy margin: one BlobState reads it once (a
+#            guard, already true on main: alwayswarm's killer, not a proof of the change);
+#   guards   TestBlobStateReadsUnchangedFileOnce, TestClaimBlobReplaceTrustedReadNoReread, TestBlobState (FM1b-2b).
+id = "go-test"
+command = '''set -eu
+mkdir -p .task/fm1b4d
+rc=0
+python3 -I scripts/gate_pkgs.py --owners --module . > .task/fm1b4d/owners.txt
+grep -qx './internal/project' .task/fm1b4d/owners.txt || { echo "FM1b-4d go-test: internal/project not among the owners: $(cat .task/fm1b4d/owners.txt)"; exit 1; }
+xargs -r ./scripts/heavy.sh --timeout -k 10 420 go test -count=1 -json < .task/fm1b4d/owners.txt > .task/fm1b4d/go.json || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b4d/go.json").read_text().splitlines() if l.startswith("{")]
+top = lambda e: e.get("Test") and "/" not in e["Test"]
+failed = sorted({e["Test"] for e in ev if top(e) and e.get("Action") == "fail"})
+passed = [e["Test"] for e in ev if top(e) and e.get("Action") == "pass"]
+named = ["TestBlobStateHashesOutsideLock", "TestBlobStateWarmChangedFile", "TestBlobStateRecentFileReadOnce",
+         "TestBlobStateReadsUnchangedFileOnce", "TestClaimBlobReplaceTrustedReadNoReread", "TestBlobState"]
+bad = [f"{t} passed {passed.count(t)} times" for t in named if passed.count(t) != 1]
+if int(sys.argv[1]) or failed or bad:
+    sys.exit(f"FM1b-4d go-test (exit {sys.argv[1]}): failed {failed[:6]}, {bad}")
+print(f"FM1b-4d go-test: {len(passed)} tests passed, FM1b4d-1 to 3 among them")
+PY'''
+
+[[criteria]]
+# Each mutant breaks the rule its line carries, applied through `go test -overlay` (anchor found exactly once, the
+# replacement different), and its named test fails in its own `go test -json` events.
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 300 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+tests = {
+    "locked":     ["TestBlobStateHashesOutsideLock"],   # the warm-up holds p.mu across its read
+    "alwayswarm": ["TestBlobStateRecentFileReadOnce"],  # the warm-up reads a file whose stat cannot be trusted
+}
+want = {k: [{"pkg": "./internal/project", "tests": ts, "cap": 60}] for k, ts in tests.items()}
+catp = pathlib.Path("internal/project/fm1b4d.mutants.toml")
+bad = [] if catp.is_file() else [f"{catp} absent"]
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+if catp.is_file() and sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+bad += [f"{m.get('id')}: file {m.get('file')} outside internal/project" for m in cat
+        if not str(m.get("file", "")).startswith("internal/project/")]
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"FM1b-4d go-mutants: {bad}" if bad else print(f"FM1b-4d go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3), with the
+# measures of every item: two benchstat tables at least (the BLAKE3 libraries, copied with their command; the lock
+# hold of BlobStateContended before and after), the benchmark itself in internal/project, the write path's lock hold
+# for FM1b-4g, the fsyncs of a settlement counted.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4d/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified", "## Measures", "BenchmarkBlobStateContended", "lukechampine", "zeebo") if h not in t]
+missing += ["a benchstat table (« vs base »)"] if t.count("vs base") < 2 else []
+bench = any("func BenchmarkBlobStateContended(" in f.read_text() for f in pathlib.Path("internal/project").glob("*_test.go"))
+missing += [] if bench else ["func BenchmarkBlobStateContended in internal/project"]
+sys.exit(f"FM1b-4d simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-4d simplify-report: present")
+PY'''

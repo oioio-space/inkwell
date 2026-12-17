@@ -971,3 +971,10 @@ answered in choice 2 and in the gate.
     row at the start of a line, but the table is indented under its list item. FM1b-4c3 is FM1b-4c2 with the row
     read indentation-stripped (each inline check replayed on the final tree before the launch); its red manifest is
     archived, not committed.
+- **Choice (FM1b-4d):** hash a blob file outside `p.mu` by warming the existing stat cache (`p.blobSums`), the locked
+  judge unchanged; keep lukechampine.com/blake3 (benchstat against zeebo: as fast or faster at every size, 6× on a
+  100 MiB `Sum256`); move `WriteBlob`'s copy out of the lock to a new complete-tier block, FM1b-4g; close the fsync
+  batching and `NotifyExternal` items as kept, with their numbers.
+  - **Why:** the read depends on no project state, and the cache already decides when a hash stands for a file (git's
+    racy rule); a write path change moves the ProjectionWrite model's recheck window, so it gets its model.
+  - **Alternatives:** a second stat after the read (round 1: its mutant is equivalent); switching to zeebo (slower).
