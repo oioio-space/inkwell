@@ -4029,6 +4029,26 @@
       "id": "570216580e0179be498a9f8a22172fc84a2e0ecdf5dba20ea2213337c9cda9f8",
       "reason": "internal/project/fm1b4d_test.go (FM1b-4d): FM1b4d-1, FM1b4d-2 and the two BlobState benchmarks need a trusted stat, hence a change time (changetime_linux.go, changetime_darwin.go); changetime_other.go has none, so the warm-up never reads there by design and they skip there only, as TestBlobStateReadsUnchangedFileOnce adapts; they run on Linux and macOS, where the gates and CI run",
       "decision": "docs/plans/2026-12-17-fm1b4d-lock-hold.md"
+    },
+    {
+      "id": "22feb465fd4ba34f545a6118318365a931dbfb912f73b8c072bd801b2a7764aa",
+      "reason": "frontend/src/workspace/nativeCloseProbe.ts (DW1): the durable probe's 5 s bound is unchanged; AbortSignal.timeout(5000) moved to a named signal so the probe can race saveForClose against it and report durable-failed with the waits still pending",
+      "decision": "docs/plans/2026-12-17-dw1-native-walk-timing.md"
+    },
+    {
+      "id": "cb4fd804b6489428dbee7d73f1c27a35fe020c16416e7803ed0c7205540d7222",
+      "reason": "scripts/heavy.sh (DW1): adds the optional INKWELL_HEAVY_CPU CPUQuota on the job scope, unset by default, so a gate can emulate a one-core runner; memory cap, slots and timeouts unchanged",
+      "decision": "docs/plans/2026-12-17-dw1-native-walk-timing.md"
+    },
+    {
+      "id": "49e76c1044a11499e9f2ef6ac641ede4590557e485d546001a54252fda6ad1f7",
+      "reason": "scripts/heavy.sh (DW1): same change seen as gate machinery: optional CPUQuota only, default behaviour identical",
+      "decision": "docs/plans/2026-12-17-dw1-native-walk-timing.md"
+    },
+    {
+      "id": "14155fba6a5ee96101f1c0a8bf2ee209e0e557a656516a40ff5c0bf6ea76a865",
+      "reason": "scripts/wc1-webkit.sh (DW1): WC1_NATIVE_COUNT (default 1) repeats the native walk in one go test run, with a 10-minute go test timeout per count; the default run is unchanged",
+      "decision": "docs/plans/2026-12-17-dw1-native-walk-timing.md"
     }
   ]
 }
