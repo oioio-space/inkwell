@@ -51,6 +51,11 @@ export interface IntegrateOptions {
    * is left inside the text the file replaced. Elsewhere both stay. Default: a plain merge.
    */
   fileWins?: boolean;
+  /**
+   * The message of each change the outside edit makes, so that a document can tell later which of its changes
+   * brought the file's text in (FM1b-4b). Default: none.
+   */
+  message?: string;
 }
 
 // The text of a document seen through patches is followed as a list of segments: stretches of the
@@ -364,7 +369,7 @@ export function integrate(
     let doc = current;
     let heads = base;
     for (const fn of pieces ?? [apply]) {
-      const result = A.changeAt(doc, heads, fn);
+      const result = A.changeAt(doc, heads, opts.message ? { message: opts.message } : {}, fn);
       doc = result.newDoc;
       if (result.newHeads) heads = branch = result.newHeads;
     }

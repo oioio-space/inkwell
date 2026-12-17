@@ -1,0 +1,58 @@
+# Mutants of FM1b-4b (gates/FM1b-4b.toml, criterion code-mutants; plan docs/plans/2026-12-17-fm1b4b-kept-keystrokes.md):
+# each restores one way kept keystrokes were lost or misplaced.
+
+# L1: a record replayed with her file's current bytes as base, so her saves since are overwritten
+[[mutant]]
+id = "bycurrent"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const genesis = fileGenesis(this.#o.projectId, kept.path, kept.read);"
+replacement = "const genesis = fileGenesis(this.#o.projectId, kept.path, (await this.#o.disk.readText(kept.path)) ?? kept.read);"
+
+# L2: a take-back refused four times at start removes its record
+[[mutant]]
+id = "dropall"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "        if (refused) {\n"
+replacement = "        if (refused && false) {\n"
+
+# L1: a crash-left copy looked up by the genesis of the current bytes, so a file changed since orphans it
+[[mutant]]
+id = "copycurrent"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const genesis = f && genesisOfStored(this.#o.projectId, f.path, doc, id);"
+replacement = "const genesis = f && fileGenesis(this.#o.projectId, f.path, (await this.#textAt(f.path)) ?? \"\");"
+
+# L2: the way back to her file ignores what four refusals left, and the caller drops the copy
+[[mutant]]
+id = "abandondrop"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await this.#keep(await keptKey(id, handle.doc() as A.Doc<FileDoc>), { path, ...refused });"
+replacement = "    void keptKey;"
+
+# L3: what four refusals left is stored as a document under the genesis of the last bytes read (a peer's id)
+[[mutant]]
+id = "underdoc"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "    await this.#keep(await keptKey(id, handle.doc() as A.Doc<FileDoc>), { path, ...refused });"
+replacement = "    { const g = fileGenesis(this.#o.projectId, path, refused.read); const d = typedFrom(g, refused.text); await this.#o.storage?.save([g.documentId, \"snapshot\", A.getHeads(d).join(\"\")], A.save(d)); }"
+
+# crash window: a copy whose record was saved before the crash becomes a second record
+[[mutant]]
+id = "twice"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const key = await keptKey(genesis.documentId, doc);"
+replacement = "const key = await keptKey(genesis.documentId, A.init<FileDoc>());"
+
+# the base: a copy that took in her save is retired against its genesis, so her save is merged twice
+[[mutant]]
+id = "genesisbase"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const read = outsideText(doc) ?? genesis.text;"
+replacement = "const read = genesis.text;"
+
+# the base: a claim's merge of her save is not told in the copy's history
+[[mutant]]
+id = "untagged"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const merged = mergeOutside(it.handle, it.point, text, OUTSIDE);"
+replacement = "const merged = mergeOutside(it.handle, it.point, text);"

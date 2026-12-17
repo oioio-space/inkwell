@@ -1,7 +1,7 @@
 # FM1b-4b — keystrokes kept for her file are never orphaned nor dropped
 
 Tier: standard (`docs/plans/2026-12-17-fm1b4-split.md`). Gate `gates/FM1b-4b.toml`, frozen before the code. Source:
-the FD-4 residual of `gates/FM1a/SIMPLIFY.md`. Second version, after round 1 of the blind review (REJECT: the same
+the FD-4 residual of `gates/FM1a/SIMPLIFY.md` (→ FM1b-4b). Second version, after round 1 of the blind review (REJECT: the same
 cause on three more paths, a crash window, an id a peer's document can share), amended after round 2 (a copy that
 took in her save during a claim, §2 « The base ») and round 3 (Codex: the base written apart from the change).
 

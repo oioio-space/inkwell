@@ -23,7 +23,7 @@ import {
 import { authorActor, claimsOf, type DeviceClaim, stepsOf } from "../history/log";
 import { headingWatch } from "../history/normalize";
 import { type Author, authorBook, type Directory } from "../history/people";
-import type { HDoc } from "../history/types";
+import { type HDoc, OUTSIDE_MESSAGE } from "../history/types";
 import { MAX_TEXT_NODES } from "../net/admission";
 import { type AdmittedSet, documentIdOf, pullAdmitted } from "../net/scope";
 import {
@@ -242,6 +242,17 @@ export const ORPHANS_PURGED = ["inkwell-op1-orphans-purged"];
  * reach the storage and removed with it; a start reads this prefix, never a listing of the store.
  */
 export const HELD_MARK = "inkwell-op1r-held";
+/**
+ * FM1b-4b: the outbox of the keystrokes no document may keep, `[KEPT, id, h]` → a {@link Kept} record, in the storage
+ * alone: `id` is the document they came from, `h` the SHA-256 of its heads then. Never a document id (FD-11).
+ */
+export const KEPT = "inkwell-fm1b4b-kept";
+/** What her file at `path` should hold instead of `read`: keystrokes waiting for a write (FD-4, FD-11). */
+interface Kept {
+  path: string;
+  read: string;
+  text: string;
+}
 /** The storage key that says this device scanned once for the copies stored before the marks existed (OP1r). */
 export const LEFTOVERS_SCANNED = ["inkwell-op1r-scanned"];
 
@@ -468,6 +479,30 @@ function blobInfoOf(projectId: Uint8Array, path: string, hash: Uint8Array, size:
   return { content, nodeId, identity: blobClaimIdentity(nodeId, blobContentString(content)) };
 }
 
+/**
+ * The genesis a stored file document `id` of `path` was built from: the text at its one change without
+ * dependencies (ED-1), checked against `id`; undefined when `doc` is not that document (FM1b-4b).
+ */
+function genesisOfStored(
+  projectId: Uint8Array,
+  path: string,
+  doc: A.Doc<FileDoc>,
+  id: string,
+): FileGenesis | undefined {
+  let root: A.DecodedChange | undefined;
+  for (const c of A.getAllChanges(doc)) {
+    const decoded = A.decodeChange(c);
+    if (decoded.deps.length === 0) {
+      root = decoded;
+      break;
+    }
+  }
+  const text = root && textOf(A.view(doc, [root.hash as string]));
+  if (text === undefined) return undefined;
+  const genesis = fileGenesis(projectId, path, text);
+  return genesis.documentId === id ? genesis : undefined;
+}
+
 /** The document of `genesis` with its text replaced by `typed`: a detached copy, in memory only. */
 function typedFrom(genesis: FileGenesis, typed: string): A.Doc<FileDoc> {
   return A.change(A.load<FileDoc>(A.save(genesis.doc)), (d) => A.updateText(d, ["text"], typed));
@@ -477,6 +512,7 @@ function typedFrom(genesis: FileGenesis, typed: string): A.Doc<FileDoc> {
 type ClaimResult = { ok: true } | { ok: false; refused?: true; reason?: NotSharedReason };
 
 const utf8 = new TextEncoder();
+const fromUtf8 = new TextDecoder();
 
 /** The document a node's url names ("" for none), by the one id parser (K5). */
 const idOf = (url: string): string => documentIdOf(url) ?? "";
@@ -560,6 +596,42 @@ const MAX_ACTIVITY = 256;
 
 async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
+}
+
+/** The outbox key of the keystrokes of `doc`, the document `id`, as it stands (FM1b-4b). */
+export async function keptKey(id: string, doc: A.Doc<FileDoc>): Promise<string[]> {
+  return [KEPT, id, toHex(await sha256(A.getHeads(doc).sort().join("")))];
+}
+
+/**
+ * FM1b-4b: the message of the changes that bring her file's text into a file document (ED-8, `mergeOutside`), so
+ * that a copy tells in its own history, written with those changes, which text of her file it took in last.
+ */
+const OUTSIDE = { message: OUTSIDE_MESSAGE } as const;
+
+/**
+ * The text of her file that `doc` took in last: its text at the outside changes no other outside change follows;
+ * undefined when it took none in.
+ */
+function outsideText(doc: A.Doc<FileDoc>): string | undefined {
+  const outside = A.getAllChanges(doc)
+    .map((c) => A.decodeChange(c))
+    .filter((c) => c.message === OUTSIDE.message);
+  const followed = new Set(outside.flatMap((c) => c.deps));
+  const tips = outside.filter((c) => !followed.has(c.hash)).map((c) => c.hash as string);
+  return tips.length > 0 ? textOf(A.view(doc, tips)) : undefined;
+}
+
+/** A record of the outbox, or undefined for bytes that are not one. */
+function keptOf(data: Uint8Array | undefined): Kept | undefined {
+  try {
+    const k = JSON.parse(fromUtf8.decode(data)) as Partial<Kept>;
+    const ok =
+      typeof k.path === "string" && typeof k.read === "string" && typeof k.text === "string";
+    return ok ? (k as Kept) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export class FileDocs {
@@ -713,20 +785,33 @@ export class FileDocs {
     });
   }
 
-  /** The keystrokes a crash left in the document of a file Go owns or this device opted out go back to her file. */
+  /**
+   * FD-4 at the start (FM1b-4b): the copies a crash left become kept keystrokes, each taken by its own genesis, except
+   * a copy whose file still holds that genesis and is neither owned nor opted out (FD-4's pass publishes it); then
+   * every record of the outbox goes back to her file.
+   */
   async #recoverAtStart(): Promise<void> {
     if (this.#stopped) return;
     const listing = await this.#listOptOuts();
-    const files = listing.filter((f) => f.optOut || f.owned);
     const storage = this.#o.storage;
     if (!storage) return;
-    // Once per device, every such file: the copies a crash left before the marks existed (OP1r, plan §5).
+    const byPath = new Map(listing.map((f) => [f.path, f]));
+    // Once per device, every owned or opted-out file: the copies a crash left before the marks existed (OP1r, plan §5).
     if (!(await storage.load(LEFTOVERS_SCANNED).catch(() => undefined))) {
-      await this.#recoverLeft(files);
+      await this.#recoverLeft(listing.filter((f) => f.optOut || f.owned));
       await storage.save(LEFTOVERS_SCANNED, new Uint8Array([1]));
-      return;
-    }
-    const byPath = new Map(files.map((f) => [f.path, f]));
+    } else await this.#recoverMarked(storage, byPath);
+    await this.#replayKept(storage, byPath);
+  }
+
+  /**
+   * FD-4 (OP1r, FM1b-4b): each marked copy a crash left becomes kept keystrokes, taken by its own genesis whatever her
+   * file became since; one whose file is no longer listed waits (→ FM1c).
+   */
+  async #recoverMarked(
+    storage: FileStorage,
+    byPath: ReadonlyMap<string, ProjectFile>,
+  ): Promise<void> {
     for (const { key } of await storage.loadRange([HELD_MARK]).catch(() => [])) {
       const id = key[1];
       if (key.length !== 2 || id === undefined || Object.hasOwn(this.#o.repo.handles, id)) continue;
@@ -734,10 +819,15 @@ export class FileDocs {
         await this.#unmark(id);
         continue;
       }
-      // A copy whose file is neither owned nor opted out keeps its mark: its keystrokes stay for FD-4's pass.
-      const origin = (await this.#readStored(id)).origin?.toString();
+      const doc = await this.#readStored(id);
+      const origin = doc.origin?.toString();
       const f = origin === undefined ? undefined : byPath.get(origin);
-      if (f) await this.#recoverLeft([f]);
+      const genesis = f && genesisOfStored(this.#o.projectId, f.path, doc, id);
+      if (!genesis) continue;
+      // A copy whose file still holds its genesis goes to FD-4's pass, unless a crash left its record already.
+      const pass = !f.owned && !f.optOut && (await this.#textAt(f.path)) === genesis.text;
+      if (pass && !(await storage.load(await keptKey(id, doc)))) continue;
+      await this.#retire(f.path, genesis, doc);
     }
   }
 
@@ -1335,7 +1425,7 @@ export class FileDocs {
       // it, and the claim is asked again for what the disk holds now.
       const text = await this.#o.disk.readText(it.path);
       if (text === undefined) break;
-      const merged = mergeOutside(it.handle, it.point, text);
+      const merged = mergeOutside(it.handle, it.point, text, OUTSIDE);
       if (!merged) break;
       it.read = text;
       it.point = encodeSyncPoint(merged.heads, text);
@@ -1409,7 +1499,7 @@ export class FileDocs {
     for (let attempt = 0; attempt < 4; attempt++) {
       const cur = await this.#o.disk.readText(path);
       if (cur !== undefined && cur !== read) {
-        const merged = mergeOutside(handle, point, cur);
+        const merged = mergeOutside(handle, point, cur, OUTSIDE);
         if (merged) point = encodeSyncPoint(merged.heads, cur);
         read = cur;
       }
@@ -1459,7 +1549,7 @@ export class FileDocs {
   /** A first edit Go refused: her keystrokes go back to her file, the document and the view leave. */
   async #abandon(o: Opened): Promise<void> {
     o.stage = "idle";
-    await this.#backToFile(o.path, o.handle, { point: o.point, read: o.read }, o.genesis);
+    await this.#returnToFile(o.path, o.handle, { point: o.point, read: o.read }, o.genesis);
     if (this.#opened === o) this.#close();
     await this.#dropDoc(o.genesis.documentId);
     this.#o.onChange?.();
@@ -1524,14 +1614,12 @@ export class FileDocs {
     const genesis = fileGenesis(this.#o.projectId, path, text);
     const job = this.#enqueue(async () => {
       if (typed !== text) {
-        const refused = await this.#backToFile(
+        await this.#returnToFile(
           path,
           detachedHandle(typedFrom(genesis, typed)) as DocHandle<FileDoc>,
           { point: encodeSyncPoint([genesis.hash], text), read: text },
           genesis,
         );
-        if (refused)
-          await this.#storeTyped(fileGenesis(this.#o.projectId, path, refused.read), refused.text);
       }
       this.#o.onChange?.();
       if (this.current === path) this.#o.onReopen?.(path);
@@ -1540,16 +1628,33 @@ export class FileDocs {
     void job.finally(() => this.#writing.delete(job));
   }
 
-  /** The text as an unpublished document of the genesis, written to the storage alone. */
-  async #storeTyped(genesis: FileGenesis, typed: string): Promise<void> {
+  /**
+   * FD-4, FD-11 (FM1b-4b): the keystrokes of `handle` (of the document `genesis` founds) go back to her file by
+   * {@link #backToFile}; what four refusals left is kept in the outbox before the caller drops anything, under the
+   * document's heads as stored (the repo is flushed first: a crash before the drop leaves a copy that names this very
+   * record).
+   */
+  async #returnToFile(
+    path: string,
+    handle: DocHandle<FileDoc>,
+    base: { point: string; read: string },
+    genesis: FileGenesis,
+  ): Promise<void> {
+    const refused = await this.#backToFile(path, handle, base, genesis);
+    if (!refused) return;
+    const id = genesis.documentId;
+    if (Object.hasOwn(this.#o.repo.handles, id)) await this.#o.repo.flush([id]).catch(() => {});
+    await this.#keep(await keptKey(id, handle.doc() as A.Doc<FileDoc>), { path, ...refused });
+  }
+
+  /** Saves the record `kept` at `key` of the outbox, in the storage alone. */
+  async #keep(key: string[], kept: Kept): Promise<void> {
     const storage = this.#o.storage;
     if (!storage) {
-      console.warn("files: keystrokes of an opted-out file not kept (no storage)");
+      console.warn("files: keystrokes not kept (no storage)");
       return;
     }
-    const doc = typedFrom(genesis, typed);
-    await this.#mark(genesis.documentId);
-    await storage.save([genesis.documentId, "snapshot", A.getHeads(doc).join("")], A.save(doc));
+    await storage.save(key, utf8.encode(JSON.stringify(kept)));
   }
 
   /**
@@ -1935,7 +2040,7 @@ export class FileDocs {
           handle,
           merge: true,
           abandon: async () => {
-            await this.#backToFile(
+            await this.#returnToFile(
               path,
               handle,
               { point: encodeSyncPoint([genesis.hash], text), read: text },
@@ -1955,23 +2060,65 @@ export class FileDocs {
   }
 
   /**
-   * FD-4, the restart: the keystrokes a crash left in the document of a file that is owned or opted
-   * out go back to her file (no publication of such a file starts again: Go refuses it).
+   * FD-4, once per device: the copies an older build left unmarked, of a file that is owned or opted out, found by the
+   * genesis of its bytes (no mark names them), become kept keystrokes.
    */
   async #recoverLeft(files: readonly ProjectFile[]): Promise<void> {
     for (const f of files) {
-      const read = await this.#o.disk.read(f.path);
-      if (!read || typeof read === "string") continue;
-      const genesis = fileGenesis(this.#o.projectId, f.path, read.text);
-      if (!(await this.#hasStored(genesis.documentId))) continue;
-      const handle = await this.#holdGenesis(genesis);
-      await this.#backToFile(
-        f.path,
-        handle,
-        { point: encodeSyncPoint([genesis.hash], read.text), read: read.text },
-        genesis,
-      );
-      await this.#dropDoc(genesis.documentId);
+      const text = await this.#textAt(f.path);
+      if (text === undefined) continue;
+      const genesis = fileGenesis(this.#o.projectId, f.path, text);
+      if (Object.hasOwn(this.#o.repo.handles, genesis.documentId)) continue;
+      if (await this.#hasStored(genesis.documentId))
+        await this.#retire(f.path, genesis, await this.#readStored(genesis.documentId));
+    }
+  }
+
+  /** The text of her file at `path`, undefined when it is not a text file Go reads. */
+  async #textAt(path: string): Promise<string | undefined> {
+    const read = await this.#o.disk.read(path);
+    return read && typeof read !== "string" ? read.text : undefined;
+  }
+
+  /**
+   * FM1b-4b: the stored copy `doc` of the document `genesis` founds becomes a record of the outbox, then leaves the
+   * storage. Its keystrokes are typed against the text of her file it took in last (its own history says which,
+   * {@link outsideText}), else against the genesis. A copy a crash left after its record was saved names that very
+   * record (same heads): it is only removed, never doubled.
+   */
+  async #retire(path: string, genesis: FileGenesis, doc: A.Doc<FileDoc>): Promise<void> {
+    const key = await keptKey(genesis.documentId, doc);
+    const read = outsideText(doc) ?? genesis.text;
+    const text = textOf(doc) ?? read;
+    if (text !== read && !(await this.#o.storage?.load(key)))
+      await this.#keep(key, { path, read, text });
+    await this.#removeStored(genesis.documentId as DocumentId);
+    await this.#unmark(genesis.documentId);
+  }
+
+  /**
+   * FM1b-4b: each record of the outbox goes back to her file by {@link #backToFile} (base `read`, typed `text`).
+   * Written, it leaves; refused four times, it is rewritten in place with what was left; a file that already holds
+   * `text` (a crash after the write) only removes it; one whose file is no longer listed waits (→ FM1c).
+   */
+  async #replayKept(storage: FileStorage, byPath: ReadonlyMap<string, ProjectFile>): Promise<void> {
+    for (const { key, data } of await storage.loadRange([KEPT]).catch(() => [])) {
+      const kept = keptOf(data);
+      if (!kept || !byPath.has(kept.path)) continue;
+      if ((await this.#o.disk.readText(kept.path)) !== kept.text) {
+        const genesis = fileGenesis(this.#o.projectId, kept.path, kept.read);
+        const refused = await this.#backToFile(
+          kept.path,
+          detachedHandle(typedFrom(genesis, kept.text)) as DocHandle<FileDoc>,
+          { point: encodeSyncPoint([genesis.hash], kept.read), read: kept.read },
+          genesis,
+        );
+        if (refused) {
+          await this.#keep(key, { path: kept.path, ...refused });
+          continue;
+        }
+      }
+      await storage.removeRange(key);
     }
   }
 
@@ -2137,7 +2284,7 @@ export class FileDocs {
       }
       const o = this.#opened;
       if (o && covers(o.path) && o.stage === "idle") {
-        await this.#backToFile(o.path, o.handle, { point: o.point, read: o.read }, o.genesis);
+        await this.#returnToFile(o.path, o.handle, { point: o.point, read: o.read }, o.genesis);
         this.#close();
         await this.#dropDoc(o.genesis.documentId);
       }

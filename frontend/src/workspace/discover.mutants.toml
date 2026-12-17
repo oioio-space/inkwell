@@ -68,15 +68,15 @@ replacement = "if (false) {"
 [[mutant]]
 id = "flush"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "const merged = mergeOutside(handle, point, cur);"
+anchor = "const merged = mergeOutside(handle, point, cur, OUTSIDE);"
 replacement = "const merged = null as ReturnType<typeof mergeOutside>;"
 
-# the keystrokes a crash left are never taken up
+# the keystrokes a crash left are never taken up (the once-per-device scan, FM1b-4b's #recoverLeft)
 [[mutant]]
 id = "recover"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "if (!(await this.#hasStored(genesis.documentId))) continue;"
-replacement = "continue;"
+anchor = "      if (await this.#hasStored(genesis.documentId))\n"
+replacement = "      if (await Promise.resolve(false))\n"
 
 # a view shown with other bytes than the file has now is published on its stale genesis
 [[mutant]]

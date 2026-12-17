@@ -44,6 +44,12 @@ export interface HDoc {
 const ACTION = "inkwell:";
 export type ActionKind = "revert" | "undo" | "merge" | "version" | "variant" | "fix" | "claim";
 
+/**
+ * The message of the changes that bring a file's text into its document (ED-8, FM1b-4b): not an action, so
+ * {@link parseAction} never shows it as one; it tells a copy which text of the file it took in last.
+ */
+export const OUTSIDE_MESSAGE = `${ACTION}outside`;
+
 export function actionMessage(kind: ActionKind, label: string): string {
   return `${ACTION}${kind}:${label}`;
 }

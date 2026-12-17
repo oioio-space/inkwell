@@ -16,7 +16,7 @@ import {
   type,
   until,
 } from "./ed1kit";
-import { HELD_MARK, LEFTOVERS_SCANNED } from "./files.svelte";
+import { HELD_MARK, KEPT, LEFTOVERS_SCANNED } from "./files.svelte";
 import { incompressible, MemoryStorage, reloaded } from "./memoryStorage";
 import { optOutScope } from "./optoutScope";
 import { usedByEntry } from "./usedByEntry";
@@ -1374,7 +1374,7 @@ it("FM1a-T6k FD-6 FD-11 when Go refuses the adoption of a file it has opted out 
   await expectNoDocument(seen);
 });
 
-it("FM1a-T6s FD-4 FD-6 FD-11 keystrokes whose write-back Go refuses four times stay in an unpublished document in the storage alone, never in the repo, and the next start takes them back to her file as after a crash", async () => {
+it("FM1a-T6s FD-4 FD-6 FD-11 keystrokes whose write-back Go refuses four times stay in the storage alone, in the outbox of kept keystrokes (FM1b-4b), never in the repo, and the next start takes them back to her file as after a crash", async () => {
   const storage = new MemoryStorage();
   const { net, all } = await project(["a", "b"], {
     discover: true,
@@ -1407,9 +1407,11 @@ it("FM1a-T6s FD-4 FD-6 FD-11 keystrokes whose write-back Go refuses four times s
       ?.text;
   expect(typedIn(a) ?? "").not.toContain("typed"); // never in a document of the repo
   expect(typedIn(b)).toBe("secret\n");
+  // Kept in the storage alone, in the outbox of kept keystrokes, under no document id (FM1b-4b).
+  expect(await storage.loadRange([KEPT])).toHaveLength(1);
   expect(storage.docs().has(fileGenesis(PROJECT, "p.md", "secret\nher save\n").documentId)).toBe(
-    true,
-  ); // kept in the storage alone, under the last bytes read
+    false,
+  );
   // The next start: the very recovery of a crash returns them to her file.
   const again = await project(["a", "b"], {
     discover: true,
