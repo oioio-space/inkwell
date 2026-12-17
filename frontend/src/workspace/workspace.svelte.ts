@@ -707,8 +707,12 @@ class Workspace {
     if (this.#repo) this.#journal?.write(this.#repo);
   }
 
-  /** A page that never started its store can confirm an empty editing cut. */
-  async saveForClose(signal: AbortSignal): Promise<boolean> {
+  /**
+   * A page that never started its store can confirm an empty editing cut. `pendingNames`, when given, holds the names of
+   * the waits not settled yet (`flush`, `writes`, `projection`): the native walk's probe reads it when the save
+   * outlasts its bound (block DW1).
+   */
+  async saveForClose(signal: AbortSignal, pendingNames?: Set<string>): Promise<boolean> {
     const repo = this.#repo;
     const storage = this.#storage;
     this.closing = true;
@@ -731,7 +735,18 @@ class Workspace {
     try {
       // In automatic saving the file is part of what a close keeps (WC1 W-2). Its write never
       // rejects: a refused one keeps its banner, and the next open writes the stored text again.
-      await Promise.all([repo.flush(ready), pending, this.#autoProjectionFlush()]);
+      const waits = {
+        flush: repo.flush(ready),
+        writes: pending,
+        projection: this.#autoProjectionFlush(),
+      };
+      await Promise.all(
+        Object.entries(waits).map(([name, wait]) => {
+          if (!wait || !pendingNames) return wait;
+          pendingNames.add(name);
+          return wait.finally(() => pendingNames.delete(name));
+        }),
+      );
     } finally {
       signal.throwIfAborted();
     }

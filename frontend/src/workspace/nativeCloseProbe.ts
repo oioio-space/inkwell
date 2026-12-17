@@ -67,14 +67,29 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
           send("input-accepted", editing());
           break;
         }
-        case "durable":
+        case "durable": {
+          // The walk learns which wait held a save that did not finish in 5 s (block DW1): saveForClose checks its
+          // signal only once its waits settle, so the probe races it against the signal.
+          const signal = AbortSignal.timeout(5000);
+          const pending = new Set<string>();
+          const start = performance.now();
+          const aborted = new Promise<never>((_, reject) =>
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+          );
           try {
-            await workspace.saveForClose(AbortSignal.timeout(5000));
+            await Promise.race([workspace.saveForClose(signal, pending), aborted]);
+            send(command, inspect());
+          } catch (error) {
+            send("durable-failed", {
+              error: String(error),
+              ms: Math.round(performance.now() - start),
+              pending: [...pending],
+            });
           } finally {
             workspace.resumeAfterClose();
           }
-          send(command, inspect());
           break;
+        }
         case "hang":
           send("hang-armed");
           setTimeout(() => {

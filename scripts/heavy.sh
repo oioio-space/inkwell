@@ -11,6 +11,7 @@
 #   goes past, the kernel kills that job only, and the command fails with exit 137.
 # - Nested calls (a heavy task that depends on another) reuse the slot they already hold.
 # - In CI, or where there is no user systemd, there is no cgroup cap; slots still apply.
+# - INKWELL_HEAVY_CPU, when set, adds a CPUQuota to the job's scope (e.g. 100% = one core), for timing checks (DW1).
 # - --exclusive is for wall-clock performance measurements: it takes EVERY slot (in order, so two
 #   exclusive jobs cannot deadlock), so no other heavy job runs meanwhile. It then waits until
 #   the 1-minute load average is at most INKWELL_PERF_MAX_LOAD (default: CPUs / 4, i.e. the
@@ -175,7 +176,7 @@ capped() {
     return
   fi
   scope="inkwell-heavy-$$-$RANDOM.scope"
-  systemd-run --user --scope --quiet --collect --unit="$scope" -p MemoryMax="$mem" -p MemorySwapMax=0 -- "${tmo[@]}" "$@" <&0 &
+  systemd-run --user --scope --quiet --collect --unit="$scope" -p MemoryMax="$mem" -p MemorySwapMax=0 ${INKWELL_HEAVY_CPU:+-p CPUQuota="$INKWELL_HEAVY_CPU"} -- "${tmo[@]}" "$@" <&0 &
   local rc=0
   wait $! || rc=$?
   stop_scope

@@ -100,7 +100,9 @@ if ! gdbus wait --timeout 10 --session org.gnome.Mutter.RemoteDesktop ||
 fi
 
 status=0
-WC1_NATIVE_OUT="$out" go test -tags wc1native -count=1 -json \
+# WC1_NATIVE_COUNT repeats the walk in one run (block DW1), each count with its own 10 minutes.
+count="${WC1_NATIVE_COUNT:-1}"
+WC1_NATIVE_OUT="$out" go test -tags wc1native -count="$count" -timeout "$((count * 10))m" -json \
     -run "^TestWC1Native(Close|Recovery)$" ./cmd/inkwell >"$out/native.jsonl" || status=$?
 if ! kill -0 "$compositor" 2>/dev/null; then
     echo "WC1 native: headless Mutter exited during the GTK walk ($out/mutter.log)" >&2

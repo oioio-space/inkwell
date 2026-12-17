@@ -28,9 +28,11 @@ import (
 	"github.com/oioio-space/inkwell/internal/project"
 )
 
-const nativeProjection = "Committed prefix"
-const sheetProjection = "a;b;c;d\n1;2;3;4\n5;6;7;8\n9;10;11;12\n"
-const joinProjection = "Text of the person who invites"
+const (
+	nativeProjection = "Committed prefix"
+	sheetProjection  = "a;b;c;d\n1;2;3;4\n5;6;7;8\n9;10;11;12\n"
+	joinProjection   = "Text of the person who invites"
+)
 
 type walkEvent struct {
 	Event string          `json:"event"`
@@ -57,13 +59,28 @@ type nativeStoreFault struct {
 	record       func(string, any)
 }
 
+// nativeFaultRelease names the file that ends a held disk write (block DW1); it sits beside the fault's marker.
+const nativeFaultRelease = "fault-release"
+
 func (f nativeStoreFault) Save(key []string, value []byte) error {
 	if len(key) >= 2 && (key[1] == "snapshot" || key[1] == "incremental") {
 		if _, err := os.Stat(f.marker); err == nil {
 			switch f.mode {
 			case "disk":
-				f.record("fault-at-store", f.mode)
-				return unix.ENOSPC
+				// The write holds until the walk has seen the saving banner, then fails (block DW1): a disk that
+				// answered at once could end the hold before the native view renders it (W-6 checked by a race).
+				f.record("fault-held", f.mode)
+				release := filepath.Join(filepath.Dir(f.marker), nativeFaultRelease)
+				for {
+					if _, err := os.Stat(release); err == nil {
+						f.record("fault-at-store", f.mode)
+						return unix.ENOSPC
+					}
+					if _, err := os.Stat(f.marker); err != nil {
+						return f.KV.Save(key, value) // disarmed: the retry saves
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
 			case "store":
 				f.record("fault-at-store", f.mode)
 				<-make(chan struct{}) // the supervised process must exit with this write still stuck
@@ -529,7 +546,13 @@ func (p *nativeProcess) seed(t *testing.T, text string) pageWitness {
 	p.send(t, "write", text)
 	p.until(t, 5*time.Second, "write")
 	p.send(t, "durable")
-	return eventValue[pageWitness](t, p.until(t, 5*time.Second, "durable").Value)
+	// The probe answers within its own 5 s bound, with durable-failed and the waits still pending if the save did
+	// not finish (block DW1).
+	e := p.until(t, 10*time.Second, "durable durable-failed")
+	if e.Event == "durable-failed" {
+		t.Fatalf("the page could not store its text: %s", e.Value)
+	}
+	return eventValue[pageWitness](t, e.Value)
 }
 
 // storedText is the text the store of root's project holds for document doc, the app gone: its
@@ -1108,8 +1131,15 @@ func TestWC1NativeRecovery(t *testing.T) {
 					}
 				})
 			}
+			release := filepath.Join(root, nativeFaultRelease)
+			held := 0 // fault-held events seen when the disk fault was last released
 			requestRecovery := func() {
 				failures := p.seen["close-failed"]
+				if tc.mode == "disk" {
+					if err := os.Remove(release); err != nil && !errors.Is(err, os.ErrNotExist) {
+						t.Fatal(err)
+					}
+				}
 				keys.close(t, p, false)
 				if tc.mode == "crash" {
 					p.awaitNative(t, 4|8, time.Second)
@@ -1118,7 +1148,20 @@ func TestWC1NativeRecovery(t *testing.T) {
 					}
 					return
 				}
+				if tc.mode == "disk" {
+					// A write is held now: the close's own, or the typed key's throttled save that its flush
+					// queues behind on the one-request store stream.
+					for p.seen["fault-held"] <= held {
+						p.until(t, closeDeadline, "fault-held")
+					}
+				}
 				p.awaitNative(t, 2, time.Second)
+				if tc.mode == "disk" {
+					held = p.seen["fault-held"]
+					if err := os.WriteFile(release, nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
 				// W-4's deadline runs from the close request, so the abort is
 				// awaited first; only the notice's presentation is then bounded.
 				p.closeFailed(t, failures, closeDeadline+time.Second)
