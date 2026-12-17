@@ -26,3 +26,16 @@ FM1b4e-5 asserts at most one parse per url with at least three reconciliations c
 deterministically); every parse in `Scope` moves to `documentOf`; the cached `binary` is `Readonly<Uint8Array>`;
 tests use fresh urls and reset the spies; `List`'s loop under `p.mu` becomes its own function for
 `BenchmarkListClassify`.
+
+## Code review (after the smoke) — ACCEPT
+
+Reviewer: blind Opus, read-only, on the code commit. No major finding: a cached answer always equals the uncached
+decode (full url key, pure `decode`, invalid answers cached as `undefined`); the map stays under 16 384 keys of at most
+160 units; `#rootId` follows `#root`, which only `setRoot` assigns; `classifyLocked` is a verbatim move under the same
+lock; each of the five mutants is killed by the test named for it. Minors:
+
+- `Readonly<Uint8Array>` still lets `fill`, `set`, `copyWithin`, `reverse` and `sort` write a cached `binary`; the
+  only reader, `fileNodeId`, hashes it (BLAKE3) and writes nothing. A read-only bytes type → FM1b-4f.
+- The FIFO map is module-global: a peer cycling more than 16 384 distinct short urls, or several projects open, drops
+  the hit rate to the old cost, never to a wrong answer; a sentence in the doc comment → FM1b-4f.
+- `setRoot` parses its url without checking it first (before this block, unchanged) → FM1b-4f.
