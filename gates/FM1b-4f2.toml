@@ -1,0 +1,244 @@
+# Acceptance for block FM1b-4f2: Go and the wire's names, behaviour unchanged (plan
+# docs/plans/2026-12-17-fm1b4f2-go-wire-names.md): one sentinel for « opted out here » (E), one reading of the reason
+# `excluded` (D), claim-order vectors read by Go and the fake disk (B); K closed in the plan. Evidence in .task/fm1b4f2;
+# the /simplify report is gates/FM1b-4f2/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer (rule 16): TestClaimOrderVectors and FM1b4f2-V1 over one vector file;
+# two Go mutants and two TS mutants, each killed by its named test; the owners of the changed Go packages and every
+# suite importing the changed webview files pass; structure checks that the duplicates are gone.
+#
+# Code surface (grounded in main 4f54572c):
+#   change   internal/project/optout.go, internal/project/tree.go (ErrExcluded gone), frontend/src/workspace/files.svelte.ts
+#            (#treeFacts records ruledPlain; #refusedByName, #place, resync read it), frontend/src/workspace/fakeDisk.ts
+#   new      internal/project/testdata/claimorder.json, internal/project/claimorder_test.go (TestClaimOrderVectors),
+#            frontend/src/workspace/fakeDisk.claimorder.test.ts (FM1b4f2-V1), internal/project/fm1b4f2.mutants.toml,
+#            frontend/src/workspace/fm1b4f2.mutants.toml
+#
+# Caps (rule G-1): structure 30 + go-test 400 + vitest 300 + go-mutants 1080 + code-mutants 450 + types 120
+# + inventory 60 + simplify-report 20 = 2 460 s <= 2 700 s (max_minutes 45). Measured: gates/FM1b-4f2/FREEZE.md.
+lot = "FM1b-4f2"
+max_minutes = 45
+raw_results = ["gates/FM1b-4f2/*", "docs/plans/2026-12-17-fm1b4f2-go-wire-names.md"]
+
+[[criteria]]
+id = "structure"
+command = '''timeout -k 5 30 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+bad = []
+go = subprocess.run(["git", "grep", "-l", "ErrExcluded", "--", "*.go"], capture_output=True, text=True).stdout.split()
+bad += [f"{f}: ErrExcluded left (E)" for f in go]
+fs = pathlib.Path("frontend/src/workspace/files.svelte.ts").read_text()
+if "path === r.plain" in fs or "r.plain === path" in fs:
+    bad.append("files.svelte.ts: a reader still compares a refused path with r.plain (D)")
+if "ruledPlain" not in fs:
+    bad.append("files.svelte.ts: no ruledPlain recorded (D)")
+vp = pathlib.Path("internal/project/testdata/claimorder.json")
+try:
+    cases = json.loads(vp.read_text())["cases"]
+except Exception as e:
+    cases = []
+    bad.append(f"{vp}: unreadable ({e})")
+# A case is a setup (rule: a folder rule covers the path; record: Go owns it; free: a discovery's claim; claimOther:
+# another document's claim is pending; file: the file is there; sumMatches: its text is the one read; retiredSame: Go
+# retired the path and its bytes are the kept ones) and the refusal expected: the first that applies, in Go's order.
+order = ["optedOut", "owned", "inFlight", "absent", "external", "retired"]
+keys = {"rule", "record", "free", "claimOther", "file", "sumMatches", "retiredSame"}
+def applies(st):
+    return [r for r, on in (("optedOut", st.get("rule")), ("owned", st.get("record") and st.get("free")),
+            ("inFlight", st.get("claimOther")), ("absent", not st.get("file")),
+            ("external", st.get("file") and not st.get("sumMatches")), ("retired", st.get("file") and st.get("retiredSame"))) if on]
+seen = []
+for c in cases:
+    st, name = c.get("state", {}), c.get("name", "?")
+    if set(st) != keys or not all(isinstance(v, bool) for v in st.values()):
+        bad.append(f"{vp}: {name}: state keys {sorted(st)} are not {sorted(keys)}, all booleans")
+        continue
+    if not str(c.get("path", "")).endswith(".md"):
+        bad.append(f"{vp}: {name}: path {c.get('path')!r} is not a listed .md path")
+    # Impossible setups: settling a claim deletes its record and its pending claim, so a retired path has neither;
+    # a pending claim has its record; an absent file has no text nor kept bytes.
+    if st["retiredSame"] and (st["record"] or st["claimOther"]) or st["claimOther"] and not st["record"] \
+            or not st["file"] and (st["sumMatches"] or st["retiredSame"]):
+        bad.append(f"{vp}: {name}: impossible setup {st}")
+        continue
+    a = applies(st)
+    if c.get("want") != (a[0] if a else "ok"):
+        bad.append(f"{vp}: {name}: want {c.get('want')}, Go's order gives {a[0] if a else 'ok'}")
+    seen.append(a)
+bad += [f"{vp}: no case where {w} is the answer" for w in order if not any(a and a[0] == w for a in seen)]
+if not any(not a for a in seen):
+    bad.append(f"{vp}: no case where the claim is accepted")
+for x, y in [p for p in zip(order, order[1:]) if p != ("absent", "external")]:  # an absent file has no bytes to differ
+    if not any(a and a[0] == x and y in a for a in seen):
+        bad.append(f"{vp}: no case where {x} and {y} both apply")
+gt = pathlib.Path("internal/project/claimorder_test.go")
+if not gt.is_file() or "testdata/claimorder.json" not in gt.read_text() or "func TestClaimOrderVectors(" not in gt.read_text():
+    bad.append("internal/project/claimorder_test.go: TestClaimOrderVectors does not read the vectors")
+tt = pathlib.Path("frontend/src/workspace/fakeDisk.claimorder.test.ts")
+if not tt.is_file() or "internal/project/testdata/claimorder.json" not in tt.read_text() or "FM1b4f2-V1" not in tt.read_text():
+    bad.append("fakeDisk.claimorder.test.ts: FM1b4f2-V1 does not read the vectors")
+sys.exit("FM1b-4f2 structure: " + "; ".join(bad)) if bad else print(f"FM1b-4f2 structure: present, {len(cases)} vector cases")
+PY'''
+
+[[criteria]]
+# The owners of the changed Go packages and the readers of the sentinel (bridge, app) pass, TestClaimOrderVectors and
+# the mutants' killers among them.
+id = "go-test"
+command = '''set -eu
+mkdir -p .task/fm1b4f2
+rc=0
+python3 -I scripts/gate_pkgs.py --owners --module . > .task/fm1b4f2/owners.txt
+grep -qx './internal/project' .task/fm1b4f2/owners.txt || { echo "FM1b-4f2 go-test: internal/project not among the owners: $(cat .task/fm1b4f2/owners.txt)"; exit 1; }
+# The readers of the sentinel and of RejectExcluded outside the owners: the bridge's reason mapping, the app's log.
+printf './internal/bridge\n./internal/app\n' >> .task/fm1b4f2/owners.txt
+sort -u -o .task/fm1b4f2/owners.txt .task/fm1b4f2/owners.txt
+xargs -r ./scripts/heavy.sh --timeout -k 10 400 go test -count=1 -json < .task/fm1b4f2/owners.txt > .task/fm1b4f2/go.json || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b4f2/go.json").read_text().splitlines() if l.startswith("{")]
+top = lambda e: e.get("Test") and "/" not in e["Test"]
+failed = sorted({e["Test"] for e in ev if top(e) and e.get("Action") == "fail"})
+passed = [e["Test"] for e in ev if top(e) and e.get("Action") == "pass"]
+bad = [f"{t} passed {passed.count(t)} times" for t in ("TestClaimOrderVectors", "TestApplyTreeAvoidsOptOut") if passed.count(t) != 1]
+if int(sys.argv[1]) or failed or bad:
+    sys.exit(f"FM1b-4f2 go-test (exit {sys.argv[1]}): failed {failed[:6]}, {bad}")
+print(f"FM1b-4f2 go-test: {len(passed)} tests passed")
+PY'''
+
+[[criteria]]
+# Every suite importing the changed webview files passes; FM1b4f2-V1 passes once per vector case, FM1a-T6 passes.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b4f2
+rm -f .task/fm1b4f2/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/workspace/files.svelte.ts src/workspace/fakeDisk.ts src/workspace/fakeDisk.claimorder.test.ts --reporter=json --outputFile=../.task/fm1b4f2/vitest.json) > .task/fm1b4f2/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+r = json.loads(pathlib.Path(".task/fm1b4f2/vitest.json").read_text()) if pathlib.Path(".task/fm1b4f2/vitest.json").is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t[:60]}: {s}" for t, s in res if s not in ("passed", "skipped", "pending", "todo")]
+cases = json.loads(pathlib.Path("internal/project/testdata/claimorder.json").read_text())["cases"]
+v1 = [t for t, s in res if t.startswith("FM1b4f2-V1 ") and s == "passed"]
+if len(v1) != len(cases):
+    bad.append(f"FM1b4f2-V1 passed {len(v1)} times for {len(cases)} cases")
+if not any(t.startswith("FM1a-T6 ") and s == "passed" for t, s in res):
+    bad.append("FM1a-T6 not passed")
+if int(sys.argv[1]) or bad or len(res) < 850:  # 879 on the base (FREEZE.md)
+    sys.exit(f"FM1b-4f2 vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-6:] or 'no report'}")
+print(f"FM1b-4f2 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each Go mutant, applied through `go test -overlay`, fails its named test: this block's two, and FM1a's eleven
+# (internal/project/fm1a.mutants.toml, the killers gates/FM1ar2.toml names; cap 1 080 s >= 2 x 180 + 11 x 60), whose T1 and N1 sit on the changed branch
+# of `apply`: their verdict unchanged (docs/plans/2026-12-17-fm1b4-split.md, FM1b-4f2's row).
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 1080 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+tests = {
+    "sentinel": ["TestApplyTreeAvoidsOptOut"],  # E: the classification no longer maps the one sentinel to RejectExcluded
+    "order":    ["TestClaimOrderVectors"],      # B: owned checked before opted out in claimLocked
+}
+want = {k: [{"pkg": "./internal/project", "tests": ts, "cap": 180}] for k, ts in tests.items()}
+catp = pathlib.Path("internal/project/fm1b4f2.mutants.toml")
+bad = [] if catp.is_file() else [f"{catp} absent"]
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+if catp.is_file() and sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+if not bad:
+    bad += go_mutants.run(catp, want)
+fm1a = {"F1": "TestClaimTextFreeRefusesOwned", "O1": "TestClaimTextRefusesOptedOut", "T1": "TestApplyTreeAvoidsOptOut",
+        "N1": "TestApplyTreeNoFreeName", "R1": "TestRetiredNotReclaimed", "U1": "TestRetireUnwrittenKeepsFile",
+        "S1": "TestSwapWaitsForClaim", "A1": "TestSetAsideOptsOut", "W1": "TestWatchOverflowRelists",
+        "D1": "TestWatchPastMaxWatchedDirsRelists", "H1": "TestRetireWithoutRecordedBytesSurvivesRestart"}
+fp = pathlib.Path("internal/project/fm1a.mutants.toml")
+if sorted(str(m.get("id")) for m in tomllib.loads(fp.read_text()).get("mutant", [])) != sorted(fm1a):
+    bad.append(f"{fp}: ids changed")
+else:
+    bad += go_mutants.run(fp, {k: [{"pkg": "./internal/project", "tests": [t], "cap": 60}] for k, t in fm1a.items()})
+sys.exit(f"FM1b-4f2 go-mutants: {bad}" if bad else print(f"FM1b-4f2 go-mutants: {len(tests) + len(fm1a)} killed"))
+PY'''
+
+[[criteria]]
+# Each TS mutant, applied to a copy of its file, fails its named test; the control run is green.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4f2
+timeout -k 10 450 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need = {
+    "ruled": ("frontend/src/workspace/files.svelte.ts", "src/workspace/files.discover.test.ts", "FM1a-T6 "),
+    "resynckeep": ("frontend/src/workspace/files.svelte.ts", "src/workspace/files.discover.test.ts", "FM1a-T6i "),
+    "fakeorder": ("frontend/src/workspace/fakeDisk.ts", "src/workspace/fakeDisk.claimorder.test.ts", "FM1b4f2-V1 "),
+}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(test, filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4f2") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "60", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", test, "-t", filt.strip(),
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+catp = pathlib.Path("frontend/src/workspace/fm1b4f2.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [] if sorted(str(m.get("id")) for m in cat) == sorted(need) else [f"{catp}: ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(need)}"]
+controls = {}
+for m in ([] if bad else cat):
+    src, test, filt = need[m["id"]]
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != src or not f.is_file():
+        bad.append(f"{m['id']}: file {f} is not {src}")
+        continue
+    if (test, filt) not in controls:  # one control run per test file and filter
+        rc, status = vitest(test, filt, None)
+        controls[(test, filt)] = rc == 0 and any(t.startswith(filt) and s == "passed" for t, s in status.items())
+    if not controls[(test, filt)]:
+        bad.append(f"{m['id']}: control run of {test} -t {filt.strip()} not green")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest(test, filt, (str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt)]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4f2 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4f2/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Applied", "## Set aside", "## Verified", "ErrOptedOut", "ruledPlain", "claimorder.json"]
+missing = [h for h in need if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    missing.append("Reviewer: line")
+sys.exit(f"FM1b-4f2 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-4f2 simplify-report: present")
+PY'''
