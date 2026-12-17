@@ -1071,3 +1071,14 @@ configuration `BlobArrivalRestore`.
 | La personne dont la version publiée était remplacée par un autre (« Garder le mien ») n'en savait rien | une ligne « Activité » pour tout remplacement par un autre appareil ; un toast pour sa propre version remplacée, avec « Versions précédentes » | BN-14 |
 | « Annuler » (BN-11) pouvait republier une base que le magasin venait de jeter ; un « Annuler » encore offert après un retour à une version mettait de côté la copie d'Inkwell (trouvés en modélisant, `UndoUnheld`, `RestoreKeepsUndo`) | « Annuler » ranime d'abord la base ; revenir à une version met fin à l'« Annuler » en attente | BN-11, BN-13 |
 | Des octets publiés dont l'écriture du nœud avait perdu restaient en question même quand le `content` revenait à leur base (FM1b-2d, atteint par le modèle à deux remplacements ; un retour à une version le rend courant) | ils sont jugés de nouveau à chaque version, comme tout fichier tenu (`KeepUnwrittenAsked`) | BN-11 |
+
+# Bloc FM1b-4c : un binaire relayé arrive quelques secondes après que son relais l'a (2026-12-17)
+
+Résiduel de FM1b-2c (`gates/FM1b-2c/SIMPLIFY.md`). Gate : `gates/FM1b-4c.toml` ; plan :
+[2026-12-17-fm1b4c-holder-wait.md](../plans/2026-12-17-fm1b4c-holder-wait.md). Aucun changement de message ni de
+modèle (`tla/BlobArrival.tla` n'exige qu'un nouvel essai, `RetryNoPeer`, sans durée).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un binaire demandé au relais avant qu'il ne l'ait attendait 30 s fixes (scénario 8 `blobs` : Carol l'a en 1,0 s, Bob en 31,2 s, sur quatre graines) | BN-8 : l'attente « en attente d'un détenteur » vaut le temps déjà attendu depuis le premier `missing`, au moins 1 s, au plus 30 s, tirée dans [w/2, w] ; elle repart de zéro quand un pair se connecte ou part | `spec.md` §4.10.2 BN-8 ; `internal/app/files.go` |
+

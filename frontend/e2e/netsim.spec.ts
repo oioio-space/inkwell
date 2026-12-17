@@ -1396,6 +1396,10 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
   let readErrors = 0; // a reading of Bob's links that failed: never counted as « Alice absent »
   let arrivedMs: number | undefined;
   let carolArrivedMs: number | undefined;
+  // Both arrivals on the monotonic clock from the publication, read in the same loop (FM1b-4c, clause B4).
+  let bobMs: number | undefined;
+  let carolMs: number | undefined;
+  const sincePublishMs = () => Math.round(performance.now() - publishAt);
   try {
     try {
       await aliceLinked();
@@ -1423,14 +1427,21 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
           if (e instanceof MetricsMissing) throw e;
           readErrors++;
         }
-        return equal(projects.bob);
+        if (carolMs === undefined && equal(projects.carol)) carolMs = sincePublishMs();
+        if (!equal(projects.bob)) return false;
+        bobMs = sincePublishMs();
+        return true;
       }, 120_000).catch((e) => {
         if (!(e instanceof MetricsMissing)) throw e;
         metricsMissing = e;
         return undefined;
       });
     }
-    carolArrivedMs = await until(async () => equal(projects.carol), 60_000);
+    carolArrivedMs = await until(async () => {
+      if (!equal(projects.carol)) return false;
+      carolMs ??= sincePublishMs();
+      return true;
+    }, 60_000);
   } finally {
     topo("relay-up");
   }
@@ -1490,6 +1501,18 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
     },
   );
   await clause(
+    "B4",
+    "Bob holds both files within twice Carol's arrival plus 5 s of the publication (FM1b-4c: the wait for a holder never exceeds the time already waited)",
+    "bobMs <= 2 x carolMs + 5000",
+    async () => {
+      if (metricsMissing) throw metricsMissing;
+      return {
+        ok: bobMs !== undefined && carolMs !== undefined && bobMs <= 2 * carolMs + 5_000,
+        measured: `Carol holds both ${carolMs ?? "never"} ms, Bob ${bobMs ?? "never"} ms after the publication`,
+      };
+    },
+  );
+  await clause(
     "B3",
     "no security event on any device: no peer blamed or dropped",
     "0 `blob: peer misbehaved` or `blob: peer dropped`",
@@ -1503,6 +1526,8 @@ async function blobsPass(bob: Page, phase1: string, expected: string) {
       aliceLinkSamples,
       samples,
       securityEvents,
+      bobMs,
+      carolMs,
     },
   });
 }

@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"sync"
@@ -28,9 +29,11 @@ const (
 	// maxFetching bounds the blobs [Files] has asked the service for at once:
 	// the service downloads four, and the next ones wait in line.
 	maxFetching = 2 * blob.MaxTransfers
-	// retryNoPeer is how long a blob that no peer had waits before it is asked
-	// for again, unless a peer connects first.
+	// retryNoPeer bounds how long a blob that no peer had waits before it is
+	// asked for again, unless a peer connects or leaves first (BN-8).
 	retryNoPeer = 30 * time.Second
+	// minHolderWait is the least wait of a blob that no peer had (BN-8).
+	minHolderWait = time.Second
 	// retryBroken is how long a blob that failed its checks waits.
 	retryBroken = 5 * time.Minute
 	// recentFor is how long a blob that was just stored here stays referenced
@@ -52,7 +55,21 @@ type placed struct {
 // whether it failed only for lack of a peer that has it.
 type failure struct {
 	until  time.Time
+	since  time.Time // noPeer: the first `missing` since the last peer change
 	noPeer bool
+}
+
+// holderWait is how long a blob that no peer had waits, once waited is the time since its first `missing`: the
+// time already waited, at least minHolderWait, at most retryNoPeer (BN-8). Once a peer holds the blob, the next ask
+// comes within the time already waited: about the holder's own arrival (FM1b-4c).
+func holderWait(waited time.Duration) time.Duration {
+	return min(max(minHolderWait, waited), retryNoPeer)
+}
+
+// equalJitter draws a wait in [w/2, w]: the rounds of devices that wait for the same holder spread out, and none
+// asks again at once.
+func equalJitter(w time.Duration) time.Duration {
+	return w/2 + rand.N(w-w/2+1) // #nosec G404 -- a retry's timing, not a secret.
 }
 
 // FilesOptions tunes [NewFiles]. Allowed is required.
@@ -126,6 +143,8 @@ type Files struct {
 	onStored   func()                          // told when a fetch put a blob in the store, see SetOnStored
 	wake       chan struct{}                   // capacity 1: "something changed"
 	now        func() time.Time
+	jitter     func(time.Duration) time.Duration // draws a holder wait (equalJitter; fixed by tests)
+	onPump     func(ctx context.Context)         // tests only: told before each pump of Run
 	closing    sync.Once
 }
 
@@ -176,6 +195,7 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 		flying:     map[blob.Ref]struct{}{},
 		wake:       make(chan struct{}, 1),
 		now:        o.Blob.Now,
+		jitter:     equalJitter,
 	}
 	if f.now == nil {
 		f.now = time.Now
@@ -661,9 +681,12 @@ func (f *Files) Run(ctx context.Context) error {
 	defer timer.Stop()
 	for {
 		peers := f.svc.PeersChanged() // before pump, so that no arrival is missed
-		f.pump(ctx, &wg)
+		if f.onPump != nil {
+			f.onPump(ctx)
+		}
+		wait := f.pump(ctx, &wg)
 		f.collect()
-		timer.Reset(retryNoPeer)
+		timer.Reset(wait) // a wait read on f.now, kept by a real timer: one clock in production and under synctest
 		select {
 		case <-f.wake:
 		case <-peers:
@@ -686,21 +709,29 @@ func (f *Files) retryNoPeer() {
 }
 
 // pump starts the fetches that are due: blobs of the tree with a path whose
-// visible copy is due, the smallest first, a few at a time.
-func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) {
+// visible copy is due, the smallest first, a few at a time. It returns how long
+// Run may sleep: until the earliest wait, strictly after now, of a blob it would
+// start but for that wait, and at most retryNoPeer.
+func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) (wait time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	wait = retryNoPeer
 	if f.paused {
-		return
+		return wait
 	}
 	now := f.now()
 	var due []blob.Ref
 	for ref := range f.wanted {
 		_, refused := f.refused[ref]
 		_, flying := f.flying[ref]
-		if f.dueLocked(ref) && !refused && !flying && now.After(f.failed[ref].until) {
-			due = append(due, ref)
+		if !f.dueLocked(ref) || refused || flying {
+			continue
 		}
+		if until := f.failed[ref].until; now.Before(until) {
+			wait = min(wait, until.Sub(now))
+			continue
+		}
+		due = append(due, ref)
 	}
 	slices.SortFunc(due, func(a, b blob.Ref) int {
 		return cmp.Or(cmp.Compare(a.Size, b.Size), slices.Compare(a.Hash[:], b.Hash[:]))
@@ -713,6 +744,7 @@ func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) {
 		authors := f.authors[ref]
 		wg.Go(func() { f.fetch(ctx, ref, authors) })
 	}
+	return wait
 }
 
 // dueLocked reports whether a path of the version ref is due: neither written for it nor waiting. A version
@@ -749,7 +781,12 @@ func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.Pee
 	switch {
 	case err == nil, ctx.Err() != nil: // done, or stopped
 	case errors.Is(err, blob.ErrNoPeer):
-		f.failed[ref] = failure{until: f.now().Add(retryNoPeer), noPeer: true}
+		now := f.now()
+		since := now
+		if old, ok := f.failed[ref]; ok && old.noPeer {
+			since = old.since
+		}
+		f.failed[ref] = failure{until: now.Add(f.jitter(holderWait(now.Sub(since)))), since: since, noPeer: true}
 	case errors.Is(err, blob.ErrProjectQuota):
 		f.paused = true
 	case errors.Is(err, blob.ErrTooLarge):

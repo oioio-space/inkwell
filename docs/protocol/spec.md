@@ -993,7 +993,7 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   | | `d` part, se tait, répond `missing`, ou faute de `d` | **en cours** chez le détenteur suivant (BN-7), **à partir des groupes déjà vérifiés** ; sans détenteur : **en attente d'un détenteur** |
   | | taille contredite et prouvée (BN-9) | **faute de taille** |
   | | tous les groupes présents, empreinte du fichier entier vérifiée | **vérifié** (dans le magasin) |
-  | **en attente d'un détenteur** | un pair se connecte, ou 30 s (`retryNoPeer`) | **voulu** |
+  | **en attente d'un détenteur** | un pair se connecte ou part (l'attente repart de zéro), ou l'attente : le temps déjà attendu depuis le premier `missing` (au moins 1 s, au plus 30 s, `retryNoPeer`), tirée dans [w/2, w] (FM1b-4c) | **voulu** |
   | **vérifié** | chemin libre ou à Inkwell (BN-10) | **visible** (copie écrite une fois) |
   | | le fichier au chemin a déjà ces octets | **visible** (adopté, rien d'écrit) |
   | | fichier modifié hors d'Inkwell depuis une autre base, ou le sien (BN-5) | **tenu** : bandeau d'ED-14 (§4.10.1), la personne tranche |

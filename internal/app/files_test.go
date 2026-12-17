@@ -64,6 +64,14 @@ type filesPeer struct {
 // newFilesPeer starts a device named id on the bulk lane of net.
 func newFilesPeer(t *testing.T, net *memnet.Network, id transport.PeerID, o FilesOptions) *filesPeer {
 	t.Helper()
+	return startFilesPeer(t, net.JoinBulk(id), id, o, nil)
+}
+
+// startFilesPeer starts a device named id over bulk; tune, when set, adjusts its Files before Run starts.
+func startFilesPeer(t *testing.T, bulk transport.Transport, id transport.PeerID, o FilesOptions,
+	tune func(*Files),
+) *filesPeer {
+	t.Helper()
 	base, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -79,9 +87,12 @@ func newFilesPeer(t *testing.T, net *memnet.Network, id transport.PeerID, o File
 		o.Allowed = func(transport.PeerID) bool { return true }
 	}
 	o.Log = slog.New(p.log)
-	p.files, err = NewFiles(proj, net.JoinBulk(id), o)
+	p.files, err = NewFiles(proj, bulk, o)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if tune != nil {
+		tune(p.files)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	var wg sync.WaitGroup

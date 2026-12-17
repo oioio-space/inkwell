@@ -1,0 +1,46 @@
+# FM1b-4c Go mutants (gates/FM1b-4c.toml, criterion « go-mutants »): each breaks the rule of BN-8's row « en attente
+# d'un détenteur » (spec §4.10.2) on the line it lives in. The gate applies it through `go test -overlay` (anchor found
+# exactly once in its file, replacement different) and requires its named test to fail in its own `go test -json`
+# events.
+
+[[mutant]]
+id = "fixed"
+rule = "BN-8: a blob no peer had waits a fixed retryNoPeer, whatever was waited"
+file = "internal/app/files.go"
+anchor = "f.failed[ref] = failure{until: now.Add(f.jitter(holderWait(now.Sub(since)))), since: since, noPeer: true}"
+replacement = "f.failed[ref] = failure{until: now.Add(retryNoPeer), since: since, noPeer: true}"
+
+[[mutant]]
+id = "timer"
+rule = "BN-8: Run sleeps retryNoPeer, not until the earliest due retry"
+file = "internal/app/files.go"
+anchor = "timer.Reset(wait)"
+replacement = "_ = wait; timer.Reset(retryNoPeer)"
+
+[[mutant]]
+id = "flat"
+rule = "BN-8: the wait is 1 s at every round, whatever was waited"
+file = "internal/app/files.go"
+anchor = "return min(max(minHolderWait, waited), retryNoPeer)"
+replacement = "return minHolderWait"
+
+[[mutant]]
+id = "uncapped"
+rule = "BN-8: the wait has no retryNoPeer cap"
+file = "internal/app/files.go"
+anchor = "return min(max(minHolderWait, waited), retryNoPeer)"
+replacement = "return max(minHolderWait, waited)"
+
+[[mutant]]
+id = "stale"
+rule = "BN-8: Run's wake-up taken over every entry of failed, a written blob's old failure included"
+file = "internal/app/files.go"
+anchor = "\treturn wait\n}"
+replacement = "\tfor _, fl := range f.failed {\n\t\twait = min(wait, fl.until.Sub(now))\n\t}\n\treturn wait\n}"
+
+[[mutant]]
+id = "jitter"
+rule = "BN-8: the default draw lies in [0, w], not [w/2, w]"
+file = "internal/app/files.go"
+anchor = "return w/2 + rand.N(w-w/2+1)"
+replacement = "return rand.N(w + 1)"
