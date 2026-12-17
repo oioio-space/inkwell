@@ -1,0 +1,145 @@
+# Acceptance for block FM1b-4e: the discovery cost measured, the cost that dominates removed (documentIdOf decodes a
+# url once), every other item closed with its number (plan docs/plans/2026-12-17-fm1b4e-discovery-cost.md). Evidence
+# in .task/fm1b4e; the /simplify report, with the measures, is gates/FM1b-4e/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps each class (rule 16): five named Vitest tests (the parser
+# counted, fast-check equivalence, the bound; FM1b4e-5 counts the decodes of a 32-file discovery: the root cause
+# gone, with no timing), each with a code mutant; FM1a-B1 run alone with its own limits, its median kept; the
+# before/after numbers, the re-profile and the Go benchmarks in the report (indicative, rule 8). Version 2, after the
+# round-1 review (gates/FM1b-4e/REVIEW.md).
+#
+# Code surface (grounded in main 6f22ec6d):
+#   fix      frontend/src/net/scope.ts: documentOf (documentIdOf its id) keeps its answer per url in a bounded
+#            insertion-ordered map (MAX_ID_URLS entries, urls up to MAX_ID_URL_LENGTH characters); its hot callers
+#            (frontend/src/store/fileIndex.ts derivedFileIds, Scope's root) read it.
+#   tests    frontend/src/net/scope.fm1b4e.test.ts (FM1b4e-1 to -5), frontend/src/net/fm1b4e.mutants.toml (nomemo,
+#            wrongkey, unbounded, storelong, rawparse); internal/project BenchmarkListClassify, BenchmarkOptOutRebuild,
+#            BenchmarkOwnsFolded (Go 6 to 9).
+#
+# Measured on main before the freeze (this machine): vitest related src/net/scope.ts 64 s (123 files, 1 120 tests);
+# FM1a-B1 about 35 s an invocation (median 10.1 s a run); go test ./internal/project 105 s.
+# Caps (rule G-1): vitest 300 + code-mutants 450 + bench 300 + go-test 420 + types 90 + simplify-report 20 = 1 580 s
+# <= 2 700 s (max_minutes 45).
+lot = "FM1b-4e"
+max_minutes = 45
+raw_results = ["gates/FM1b-4e/*", "docs/plans/2026-12-17-fm1b4e-discovery-cost.md"]
+
+[[criteria]]
+# Every suite that imports scope.ts or fileIndex.ts passes, and FM1b4e-1 to -5 pass.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b4e
+rm -f .task/fm1b4e/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/net/scope.ts src/store/fileIndex.ts src/net/scope.fm1b4e.test.ts --reporter=json --outputFile=../.task/fm1b4e/vitest.json) > .task/fm1b4e/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1b4e/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t[:60]}: {s}" for t, s in res if s not in ("passed", "skipped", "pending", "todo")]
+bad += [f"{k}: not passed" for k in ("FM1b4e-1", "FM1b4e-2", "FM1b4e-3", "FM1b4e-4", "FM1b4e-5")
+        if not any(t.startswith(k + " ") and s == "passed" for t, s in res)]
+if int(sys.argv[1]) or bad or len(res) < 1000:
+    sys.exit(f"FM1b-4e vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-6:] or 'no report'}")
+print(f"FM1b-4e vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each mutant of the catalogue, applied to a copy of its file, fails its named test; the control run is green.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4e
+timeout -k 10 450 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"nomemo": "FM1b4e-1", "wrongkey": "FM1b4e-2", "unbounded": "FM1b4e-3", "storelong": "FM1b4e-4", "rawparse": "FM1b4e-5"}
+SRC = {**dict.fromkeys(need_kill, "frontend/src/net/scope.ts"), "rawparse": "frontend/src/store/fileIndex.ts"}
+TESTS = ["src/net/scope.fm1b4e.test.ts"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4e") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "70", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", "FM1b4e-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/net/fm1b4e.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{t} absent" for t in TESTS if not pathlib.Path("frontend", t).is_file()]
+if bad:
+    sys.exit(f"FM1b-4e code-mutants: {bad}")
+rc, status = vitest(None)
+miss = [k for k in need_kill.values() if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+if rc != 0 or miss:
+    sys.exit(f"FM1b-4e code-mutants: the control run is not green (exit {rc}, not passed {miss})")
+print("control: vitest green", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != SRC[m["id"]] or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {SRC[m['id']]}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest((str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4e code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# FM1a-B1 runs alone (--exclusive) within its own limits (median under 40 s, RSS growth bounds) on the final code;
+# its median is kept in .task/fm1b4e/bench.json.
+id = "bench"
+command = '''set -eu
+mkdir -p .task/fm1b4e
+(cd frontend && FM1A_BENCH=1 ../scripts/heavy.sh --exclusive --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace/files.discover.bench.test.ts) > .task/fm1b4e/bench.log 2>&1 || { tail -20 .task/fm1b4e/bench.log; exit 1; }
+line=$(grep -E "^FM1a-B1: median [0-9]+ ms" .task/fm1b4e/bench.log) || { echo "FM1b-4e bench: no FM1a-B1 line (skipped?)"; exit 1; }
+echo "$line" | sed -E 's/^FM1a-B1: median ([0-9]+) ms.*/{"median_ms": \1}/' > .task/fm1b4e/bench.json
+echo "$line"'''
+
+[[criteria]]
+# The Go package of the new benchmarks passes, and the three benchmarks run.
+id = "go-test"
+command = '''set -eu
+mkdir -p .task/fm1b4e
+./scripts/heavy.sh --timeout -k 10 420 bash -c 'go test -count=1 ./internal/project && go test -count=1 -run "^$" -bench "^Benchmark(ListClassify|OptOutRebuild|OwnsFolded)$" -benchtime 1x ./internal/project' > .task/fm1b4e/go.log 2>&1 || { tail -20 .task/fm1b4e/go.log; exit 1; }
+for b in ListClassify OptOutRebuild OwnsFolded; do grep -E "^Benchmark$b" .task/fm1b4e/go.log || { echo "FM1b-4e go-test: Benchmark$b did not run"; exit 1; }; done'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# /simplify ran on the block's whole diff; the report carries the measures: FM1a-B1 before and after, the re-profile,
+# BenchmarkListClassify's numbers, and every item of the plan's section 3 closed.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+p = pathlib.Path("gates/FM1b-4e/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+need = ("Reviewer: ", "## Applied", "## Set aside", "## Verified", "## Measures", "FM1a-B1", "BenchmarkListClassify",
+        "BenchmarkOptOutRebuild", "BenchmarkOwnsFolded", "documentOf", "#reconcile", "E1", "E2", "E3", "E4", "E5", "E12",
+        "Go 6", "Go 7", "Go 8", "Go 9", "Go 11", "FM1b-1", "Stored")
+missing = [h for h in need if h not in t]
+missing += [] if re.search(r"FM1a-B1 median: before [0-9 ]+ ms, after [0-9 ]+ ms", t) else ["the line « FM1a-B1 median: before <n> ms, after <n> ms »"]
+sys.exit(f"FM1b-4e simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-4e simplify-report: present")
+PY'''

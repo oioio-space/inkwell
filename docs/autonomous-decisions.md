@@ -988,3 +988,11 @@ answered in choice 2 and in the gate.
   - **Alternatives:** 8.4 or 9 (not a fix of main); `expect.poll`/`toPass` (accepts a transient right state); a fixed
     delay (a guess); the window state from a CSS media query (product change for an invisible one-frame lag);
     migrating all 31 calls now (a repair of main touches what failed).
+- **Choice (FM1b-4e):** measure the discovery cost before changing anything (FM1a-B1 and a CPU profile), then remove
+  the cost that dominates: one memoized, bounded url reader in `src/net/scope.ts` (`documentOf`), read by
+  `documentIdOf`, `derivedFileIds` and `Scope`; every inherited item closed with its number (a share after the change,
+  a count read from the code, or a Go benchmark against a bound from ADR 0029's save window).
+  - **Why:** the profile puts 42 % of the CPU in `documentIdOf` (three base58check decodes, each a double SHA-256, of
+    the same few hundred urls on every reconciliation), while the inherited items weigh under 1 % each.
+  - **Alternatives:** working through the inherited list item by item (their costs are not where the time goes);
+    caching at each caller; one `parseAutomergeUrl` in a `try` (rests on library internals, still decodes per call).
