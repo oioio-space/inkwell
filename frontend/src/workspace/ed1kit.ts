@@ -96,6 +96,10 @@ export async function devices(
     isBlob?: (path: string) => boolean;
     /** FM1a: IG-4's check, the files the compile entry uses. */
     usedByEntry?: (path: string) => boolean;
+    /** FM1b-3: the paths a discovery leaves to a first edit. */
+    held?: (path: string) => boolean;
+    /** FM1b-3: each publication, by path, and whether a first edit made it. */
+    onPublished?: (device: string, path: string, firstEdit: boolean) => void;
   } = {},
 ): Promise<{ all: Device[]; root: AutomergeUrl }> {
   const all: Device[] = [];
@@ -182,6 +186,10 @@ export async function devices(
           ...(opts.later ? { later: opts.later } : {}),
           ...(opts.isBlob ? { isBlob: opts.isBlob } : {}),
           ...(opts.usedByEntry ? { usedByEntry: opts.usedByEntry } : {}),
+          ...(opts.held ? { held: opts.held } : {}),
+          ...(opts.onPublished
+            ? { onPublished: (path: string, first: boolean) => opts.onPublished?.(id, path, first) }
+            : {}),
           ...(storage ? { storage } : {}),
           onNotice: (path, notice) => device.notices.push({ path, notice }),
           ensure: (doc) => l.ensure(doc),

@@ -3989,6 +3989,26 @@
       "id": "07aa9e71b61af1322329a4d91c4b92165219b6e5f38c18210c0ef15837c3d58e",
       "reason": "frontend/src/workspace/files.svelte.ts: timeout expression removed or rewritten: return () => clearTimeout(id);; FileDocs' page timer `later` moves to toastLife.ts as `pageLater` (same setTimeout/clearTimeout), the toast and « Annuler » offer timers to toastLife",
       "decision": "docs/plans/2026-12-16-fm1b6a-accent-text-and-toast-life.md"
+    },
+    {
+      "id": "19f8922a424d1798d2692f1f243e3d6a577efa5c07f2609d9df0a941ff9e409f",
+      "reason": "frontend/e2e/ex0.spec.ts: FM1b-3 splits OP1-E3 into OP1-E3a and OP1-E3b; the 300 s per test of the former test.setTimeout(300_000) moves to test.describe.configure({ timeout: 300_000 }) for both tests: same cap per test, not raised",
+      "decision": "docs/plans/2026-12-17-fm1b3-text-residuals.md"
+    },
+    {
+      "id": "480f957ee1d1b8a28dab1a5dea9190c00bc759b72b9f1f3e384987e43ce784d8",
+      "reason": "frontend/e2e/ex0.spec.ts: FM1b-3 removes OP1-E3's test.setTimeout(300_000) in favour of the describe-level configure (same 300 s per test); the guard reads the moved expression as changed, no wait is longer",
+      "decision": "docs/plans/2026-12-17-fm1b3-text-residuals.md"
+    },
+    {
+      "id": "7278dd930b3cd7d581445fb7542ba0cf57261de0624916ff1f49391de43d3c7e",
+      "reason": "frontend/e2e/ex0.spec.ts: FM1b-3 reuses joinAs (helpers.ts) for the OP1-E3 join: Bob's 60 s « Synchronisé » wait is joinAs's own (60 s), Alice's stays inline at 60 s; same caps",
+      "decision": "docs/plans/2026-12-17-fm1b3-text-residuals.md"
+    },
+    {
+      "id": "f9310dcf238bfefc90557e7e4d0b259577523f10bc241e5c055378a35ec5ba5c",
+      "reason": "frontend/e2e/ex0.spec.ts: FM1b-3 moves Bob's click on the table into typeZ, with the path from the PATH constant (`[data-path=\"${PATH}\"]`); same 60 s cap",
+      "decision": "docs/plans/2026-12-17-fm1b3-text-residuals.md"
     }
   ]
 }

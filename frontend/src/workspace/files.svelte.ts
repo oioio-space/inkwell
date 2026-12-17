@@ -373,6 +373,10 @@ export interface FileDocsOptions {
   isBlob?: (path: string) => boolean;
   /** Runs `run` after `ms`, returns its cancel (a timer by default; tests give a clock, FD-3's hold). */
   later?: Later;
+  /** FM1b-3: a discovery leaves `path` to a first edit (an instrumented build's e2e hold; never in a shipped one). */
+  held?: (path: string) => boolean;
+  /** FM1b-3: `path`'s node was written, by a first edit (`firstEdit`) or a discovery; read only. */
+  onPublished?: (path: string, firstEdit: boolean) => void;
   /** A file's write failed (`err`), or succeeded again (undefined). */
   onFailed?: (path: string, err: unknown | undefined) => void;
   /** A file is too big to take in (ADR 0028), or small again (undefined). */
@@ -1193,24 +1197,23 @@ export class FileDocs {
       o.stage = "idle";
       return;
     }
-    await this.#publishFile(
-      [
-        {
-          kind: "text",
-          path: o.path,
-          read: o.read,
-          point: o.point,
-          genesis: o.genesis,
-          handle: o.handle,
-          opened: o,
-          merge: true,
-          abandon: () => this.#abandon(o),
-        },
-      ],
-      false,
-      [],
-    );
-    o.stage = "idle";
+    const item: TextPub = {
+      kind: "text",
+      path: o.path,
+      read: o.read,
+      point: o.point,
+      genesis: o.genesis,
+      handle: o.handle,
+      opened: o,
+      merge: true,
+      abandon: () => this.#abandon(o),
+    };
+    // A publication that fails (storage, Go) leaves the view free: the next keystroke publishes again (FM1b-3).
+    try {
+      await this.#publishFile([item], false, []);
+    } finally {
+      o.stage = "idle";
+    }
   }
 
   /**
@@ -1268,6 +1271,8 @@ export class FileDocs {
       }
       this.#bind(it.genesis.url, it.path, it.handle as DocHandle<FileDoc>, it.genesis.nodeId);
     }
+    // Once each view is closed and bound: an observer that throws never leaves a written node publishable again.
+    for (const it of live) this.#o.onPublished?.(it.path, !free);
     await this.#reconcile();
     for (const it of live) await this.#settle(it.path, claimDoc(it), "attested");
   }
@@ -1812,11 +1817,13 @@ export class FileDocs {
     const g = index.doc();
     const all = this.#materialize(g);
     const isBlob = this.#o.isBlob ?? (() => false);
-    const { publish, notShared } = discoverable(listing, {
+    const { publish: found, notShared } = discoverable(listing, {
       entry: entryPath(),
       taken: new Set(all.map((p) => p.key)),
       isBlob,
     });
+    // FM1b-3: an instrumented build's e2e hold leaves a path to its first edit (never in a shipped build).
+    const publish = found.filter((f) => !this.#o.held?.(f.path));
     const removed = this.#removed(g).ids;
     const budget = new Budget(
       this.#fileUrls(g, derivedFileIds(g)).length,

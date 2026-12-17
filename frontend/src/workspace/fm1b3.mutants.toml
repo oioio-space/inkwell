@@ -1,0 +1,26 @@
+# Mutants of the FM1b-3 rules (gates/FM1b-3.toml, criterion code-mutants); each removes one fix.
+
+[[mutant]]
+id = "hold"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const publish = found.filter((f) => !this.#o.held?.(f.path));"
+replacement = "const publish = found;"
+
+[[mutant]]
+id = "finally"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = """
+    } finally {
+      o.stage = "idle";
+    }"""
+replacement = """
+      o.stage = "idle";
+    } finally {
+    }"""
+
+[[mutant]]
+id = "inert"
+file = "frontend/src/workspace/observe.ts"
+anchor = """export function heldForTest(path: string): boolean {
+  if (!observing()) return false;"""
+replacement = """export function heldForTest(path: string): boolean {"""

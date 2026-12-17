@@ -4,10 +4,10 @@ import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Locator, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { mainTypIn, readDisk } from "./disk";
 import { expect, test } from "./fixtures";
-import { acceptJoin, editor, freshInvitation, judgeBudget, open, rename } from "./helpers";
+import { editor, joinAs, judgeBudget, open } from "./helpers";
 import { startInstance, stopInstance } from "./instance";
 import { CAROL_PORT, DAVE_PORT, SPARE_PORT } from "./ports";
 import { cell, projectDir as instanceDir, pick } from "./sheetHelpers";
@@ -278,50 +278,103 @@ function secondNameAs(text: string, name: string): string {
 }
 
 test.describe("OP1-E3", () => {
-  let docsA = "";
-  let docsB = "";
-  let apps: ChildProcess[] = [];
+  test.describe.configure({ timeout: 300_000 });
   const ALICE = `http://127.0.0.1:${SPARE_PORT}/`;
   const BOB = `http://127.0.0.1:${DAVE_PORT}/`;
+  const PATH = "first-edit.csv";
+  type Published = [string, boolean][];
 
-  test.afterAll(async () => {
-    for (const app of apps) await stopInstance(app);
-    for (const d of [docsA, docsB]) if (d) rmSync(d, { recursive: true, force: true });
-  });
+  /**
+   * Alice and Bob in one project, each on a fresh folder; `body` gets both pages and Alice's folder. Each test
+   * stops its own instances (the ports are shared).
+   */
+  async function pair(
+    browser: Browser,
+    body: (alice: Page, bob: Page, dir: string) => Promise<void>,
+  ): Promise<void> {
+    const docs = [
+      mkdtempSync(join(tmpdir(), "inkwell-e2e-op1-a-")),
+      mkdtempSync(join(tmpdir(), "inkwell-e2e-op1-b-")),
+    ];
+    const apps: ChildProcess[] = [];
+    const pages: Page[] = [];
+    try {
+      apps.push(
+        await startInstance(SPARE_PORT, docs[0] as string),
+        await startInstance(DAVE_PORT, docs[1] as string),
+      );
+      const alice = await open(browser, ALICE);
+      pages.push(alice);
+      const bob = await open(browser, BOB, true);
+      pages.push(bob);
+      await joinAs(alice, bob, "Bob", "Alice");
+      await expect(alice.getByRole("status").first()).toHaveText(/Synchronisé/, {
+        timeout: 60_000,
+      });
+      await body(alice, bob, await instanceDir(ALICE, docs[0] as string));
+    } finally {
+      await Promise.all(pages.map((p) => p.context().close()));
+      await Promise.all(apps.map((app) => stopInstance(app)));
+      for (const d of docs) rmSync(d, { recursive: true, force: true });
+    }
+  }
 
-  test("OP1-E3 the first keystroke in an unpublished 1 MiB table is kept, published and seen by the other person", async ({
+  /** Writes a 1 MiB table at `dir`/{@link PATH}: its text and its file. */
+  function seed(dir: string): { text: string; file: string } {
+    const text = table(1_048_576);
+    const file = join(dir, PATH);
+    writeFileSync(file, text);
+    return { text, file };
+  }
+
+  /** What `page` published of the table since it loaded, with whether a first edit did (FM1b-3). */
+  const publishedOf = (page: Page) =>
+    page.evaluate(
+      (path) =>
+        (
+          (globalThis as { __inkwellPublished?: () => Published }).__inkwellPublished?.() ?? []
+        ).filter(([p]) => p === path),
+      PATH,
+    );
+
+  /** Alice types « Z » as the second row's name; her file and Bob's grid get it. */
+  async function typeZ(
+    alice: Page,
+    bob: Page,
+    { file, text }: { file: string; text: string },
+  ): Promise<number> {
+    await alice.locator(`[data-path="${PATH}"]`).click();
+    await pick(alice, 1, 1);
+    await alice.keyboard.type("Z");
+    const typed = await alice.evaluate(() => performance.now());
+    await alice.keyboard.press("Enter");
+    await expect(cell(alice, 1, 1)).toHaveText("Z", { timeout: 20_000 });
+    await expect
+      .poll(() => readDisk(file)?.startsWith(secondNameAs(text, "Z")), { timeout: 60_000 })
+      .toBe(true);
+    await bob.locator(`[data-path="${PATH}"]`).click({ timeout: 60_000 });
+    await expect(cell(bob, 1, 1)).toContainText("Z", { timeout: 60_000 });
+    return typed;
+  }
+
+  test("OP1-E3a the first keystroke in an unpublished 1 MiB table is kept, published by that first edit and seen by the other person", async ({
     browser,
   }) => {
-    test.setTimeout(300_000);
-    docsA = mkdtempSync(join(tmpdir(), "inkwell-e2e-op1-a-"));
-    docsB = mkdtempSync(join(tmpdir(), "inkwell-e2e-op1-b-"));
-    apps = [await startInstance(SPARE_PORT, docsA), await startInstance(DAVE_PORT, docsB)];
-    const alice = await open(browser, ALICE);
-    const bob = await open(browser, BOB, true);
-    try {
-      const invitation = await freshInvitation(alice, "Alice");
-      await bob.getByRole("button", { name: "Partager" }).click();
-      await rename(bob, "Bob");
-      await bob.getByPlaceholder("Collez l'invitation ici").fill(invitation);
-      await acceptJoin(bob);
-      for (const p of [alice, bob])
-        await expect(p.getByRole("status").first()).toHaveText(/Synchronisé/, { timeout: 60_000 });
-      await bob.keyboard.press("Escape");
-      const text = table(1_048_576);
-      const file = join(await instanceDir(ALICE, docsA), "first-edit.csv");
-      writeFileSync(file, text);
+    await pair(browser, async (alice, bob, dir) => {
+      // The table is held from discovery before it is written, on this page and the reloaded one (FM1b-3):
+      // only her first keystroke publishes it (ED-3).
+      const hold = (path: string) => {
+        (globalThis as { __inkwellHoldDiscovery?: string[] }).__inkwellHoldDiscovery = [path];
+      };
+      // The order matters: held on the live page before the write (its listing must not publish the table),
+      // and in every page loaded after (the reload).
+      await alice.evaluate(hold, PATH);
+      await alice.addInitScript(hold, PATH);
+      const sheet = seed(dir);
       await alice.reload();
       await mainEditable(alice);
       // At once: the keystroke may come before the document is built (OP1 §6.1, K9b).
-      await alice.locator('[data-path="first-edit.csv"]').click();
-      await pick(alice, 1, 1);
-      await alice.keyboard.type("Z");
-      const typed = await alice.evaluate(() => performance.now());
-      await alice.keyboard.press("Enter");
-      await expect(cell(alice, 1, 1)).toHaveText("Z", { timeout: 20_000 });
-      await expect
-        .poll(() => readDisk(file)?.startsWith(secondNameAs(text, "Z")), { timeout: 60_000 })
-        .toBe(true);
+      const typed = await typeZ(alice, bob, sheet);
       const built = await alice.evaluate(
         () => performance.getEntriesByName("ex0:doc")[0]?.startTime ?? Number.NaN,
       );
@@ -329,10 +382,25 @@ test.describe("OP1-E3", () => {
       const wait = Number.isNaN(built) ? Number.NaN : Math.max(0, built - typed);
       console.log(`OP1-E3 first-edit build ms: ${wait.toFixed(1)}`);
       expect(Number.isNaN(wait), "ex0:doc marked").toBe(false);
-      await bob.locator('[data-path="first-edit.csv"]').click({ timeout: 60_000 });
-      await expect(cell(bob, 1, 1)).toContainText("Z", { timeout: 60_000 });
-    } finally {
-      for (const p of [alice, bob]) await p.context().close();
-    }
+      const published = await publishedOf(alice);
+      expect(published, "published by the first edit, never by a discovery").toEqual([
+        [PATH, true],
+      ]);
+    });
+  });
+
+  test("OP1-E3b a 1 MiB table the discovery published takes the keystroke in its published document; the other person sees it", async ({
+    browser,
+  }) => {
+    await pair(browser, async (alice, bob, dir) => {
+      const sheet = seed(dir);
+      // Published at discovery, before any keystroke: Bob's tree shows it (FD-4).
+      await expect(bob.locator(`[data-path="${PATH}"]`)).toBeVisible({ timeout: 60_000 });
+      await alice.reload();
+      await mainEditable(alice);
+      await typeZ(alice, bob, sheet);
+      const published = await publishedOf(alice);
+      expect(published, "no first-edit publication on the reloaded page").toEqual([]);
+    });
   });
 });

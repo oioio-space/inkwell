@@ -178,3 +178,30 @@ export function observeCoverageStats(
     }
   ).__inkwellCoverageStats = () => ({ ...stats() });
 }
+
+/**
+ * FM1b-3: whether a discovery leaves `path` to a first edit: an e2e spec lists it in
+ * `globalThis.__inkwellHoldDiscovery` (before the page loads) to take OP1-E3's first-edit path. Always false
+ * in a build that is not instrumented.
+ */
+export function heldForTest(path: string): boolean {
+  if (!observing()) return false;
+  const held = (globalThis as typeof globalThis & { __inkwellHoldDiscovery?: unknown })
+    .__inkwellHoldDiscovery;
+  return Array.isArray(held) && held.includes(path);
+}
+
+/** The publications this page made, whatever workspace made them (one entry per published file: G bounds it). */
+const published: [string, boolean][] = [];
+
+/**
+ * FM1b-3: records each publication as `[path, firstEdit]` behind `window.__inkwellPublished()`, so an e2e spec
+ * proves which path published a file. A no-op in a build that is not instrumented.
+ */
+export function observePublished(): (path: string, firstEdit: boolean) => void {
+  if (!observing()) return () => {};
+  (
+    globalThis as typeof globalThis & { __inkwellPublished?: () => [string, boolean][] }
+  ).__inkwellPublished = () => [...published];
+  return (path, firstEdit) => void published.push([path, firstEdit]);
+}

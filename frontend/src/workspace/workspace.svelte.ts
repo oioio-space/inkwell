@@ -76,7 +76,9 @@ import {
 import { BootstrapLoader } from "./loader";
 import { NoticeBoard } from "./notices.svelte";
 import {
+  heldForTest,
   observeCoverageStats,
+  observePublished,
   observeSaveNow,
   observeSession,
   observeVariantHeads,
@@ -1190,6 +1192,8 @@ class Workspace {
       onNotice: (path, notice) => this.#followOptions(path, storage).onNotice(notice),
       onFailed: (path, err) => this.#fileFailed(path, err),
       onBig: (path, text) => this.#followOptions(path, storage).onBig(text),
+      held: heldForTest,
+      onPublished: observePublished(),
       followers: this.#followers,
       onReopen: (path) => void this.openFile(path),
       ensure: (id) => this.#loader?.ensure(id),
