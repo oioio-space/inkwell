@@ -1,0 +1,190 @@
+# Acceptance for block FM1b-3: the text residuals of FM1a2 §4 — OP1-E3 takes the unpublished first-edit path again
+# (a discovery hold for instrumented builds only), and a failed publication no longer leaves the view at « claim »
+# (plan docs/plans/2026-12-17-fm1b3-text-residuals.md). Evidence in .task/fm1b3; the /simplify report is
+# gates/FM1b-3/SIMPLIFY.md; the GitHub run of the candidate is named in gates/FM1b-3/GITHUB.md.
+#
+# Tier: standard. Proof at the cheapest layer that keeps each class (rule 16): the hold, the reset and the hooks'
+# inertness in Vitest on the ed1kit devices, each with a code mutant that removes it; the first-edit path end to end
+# (Go, a real browser, a second person) in Chromium; the WebKit shards on the candidate, where OP1-E3 runs on CI.
+#
+# Code surface (grounded in main 553200d4):
+#   fix      frontend/src/workspace/files.svelte.ts: #publish resets o.stage in a finally; FileDocsOptions gains
+#            held (the discovery leaves a path to a first edit) and onPublished (path, firstEdit), read by #discover
+#            and #publishFile; frontend/src/workspace/observe.ts: heldForTest, observePublished (instrumented builds
+#            only); frontend/src/workspace/workspace.svelte.ts wires both; frontend/src/workspace/ed1kit.ts passes
+#            them through for the unit rig.
+#   tests    frontend/src/workspace/files.fm1b3.test.ts (FM1b3-1u, -2u, -3u), frontend/e2e/ex0.spec.ts (OP1-E3a,
+#            OP1-E3b), frontend/src/workspace/fm1b3.mutants.toml (hold, finally, inert).
+raw_results = ["gates/FM1b-3/*", "docs/plans/2026-12-17-fm1b3-text-residuals.md"]
+max_minutes = 45
+
+[[criteria]]
+# Vitest of every dependent of the changed files; the reset in a finally; OP1-E3 split, held across the reload.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b3
+rm -f .task/fm1b3/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 420 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/workspace/files.svelte.ts src/workspace/observe.ts src/workspace/ed1kit.ts src/workspace/files.fm1b3.test.ts --reporter=json --outputFile=../.task/fm1b3/vitest.json) > .task/fm1b3/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b3/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t[:60]}: {s}" for t, s in res if s not in ("passed", "skipped", "pending", "todo")]
+bad += [f"{k}: not passed" for k in ("FM1b3-1u", "FM1b3-2u", "FM1b3-3u")
+        if not any(t.startswith(k + " ") and s == "passed" for t, s in res)]
+src = pathlib.Path("frontend/src/workspace/files.svelte.ts").read_text()
+m = re.search(r"async #publish\(o: Opened\): Promise<void> \{(.*?)\n  \}\n", src, re.S)
+body = m.group(1) if m else ""
+if "finally" not in body or not re.search(r"finally \{\s*o\.stage = \"idle\";", body):
+    bad.append("#publish does not reset o.stage in a finally")
+spec = pathlib.Path("frontend/e2e/ex0.spec.ts").read_text()
+for k in ("OP1-E3a ", "OP1-E3b ", "addInitScript", "__inkwellHoldDiscovery", "__inkwellPublished"):
+    if k not in spec:
+        bad.append(f"ex0.spec.ts lacks {k.strip()}")
+if int(sys.argv[1]) or bad or not res:
+    sys.exit(f"FM1b-3 vitest (exit {sys.argv[1]}): {bad[-6:] or 'no report'}")
+print(f"FM1b-3 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each mutant of the catalogue, applied to a copy of its file, fails its named test; the control run is green.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b3
+timeout -k 10 540 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need_kill = {"hold": "FM1b3-1u", "finally": "FM1b3-2u", "inert": "FM1b3-3u"}
+SRC = {"hold": "frontend/src/workspace/files.svelte.ts", "finally": "frontend/src/workspace/files.svelte.ts",
+       "inert": "frontend/src/workspace/observe.ts"}
+TESTS = ["src/workspace/files.fm1b3.test.ts"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def vitest(change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b3") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "120", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", "FM1b3-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+catp = pathlib.Path("frontend/src/workspace/fm1b3.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(need_kill):
+    bad.append(f"catalogue ids {ids}, expected {sorted(need_kill)}")
+bad += [f"frontend/{t} absent" for t in TESTS if not pathlib.Path("frontend", t).is_file()]
+if bad:
+    sys.exit(f"FM1b-3 code-mutants: {bad}")
+rc, status = vitest(None)
+miss = [k for k in need_kill.values() if not any(t.startswith(k + " ") and s == "passed" for t, s in status.items())]
+if rc != 0 or miss:
+    sys.exit(f"FM1b-3 code-mutants: the control run is not green (exit {rc}, not passed {miss})")
+print("control: vitest green", flush=True)
+for m in cat:
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != SRC[m["id"]] or not f.is_file():
+        bad.append(f"{m.get('id')}: file {f} is not {SRC[m['id']]}")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest((str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(need_kill[m["id"]])]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-3 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "build"
+command = '''./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build'''
+
+[[criteria]]
+# Chromium: OP1-E3a (held: published by the first edit, seen by the other person) and OP1-E3b (published at discovery,
+# the keystroke seen by the other person).
+id = "e2e-chromium"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1b3
+rm -f .task/fm1b3/chromium.json
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/../.task/fm1b3/chromium.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 900 ./node_modules/.bin/playwright test e2e/ex0.spec.ts -g 'OP1-E3' --retries=0 --workers=1 --reporter=json) > .task/fm1b3/chromium.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" .task/fm1b3/chromium.json OP1-E3a OP1-E3b <<'PY'
+import json, pathlib, sys
+rc, path, *need = sys.argv[1:]
+p = pathlib.Path(path)
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:50]}: {st}" for t, st in res if any(x != "passed" for x in st)]
+bad += [f"{k}: not passed" for k in need if not any(t.startswith(k + " ") and st == ["passed"] for t, st in res)]
+if int(rc) or bad:
+    sys.exit(f"FM1b-3 {path} (exit {rc}): {bad[:6]}")
+print(f"FM1b-3 {path}: {len(res)} passed")
+PY'''
+
+[[criteria]]
+# The whole CI on the candidate (WebKit e2e shards included, where OP1-E3 runs): a workflow_dispatch of ci.yml on
+# candidate/fm1b3*, whose head equals this tree in the frontend.
+id = "github"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/FM1b-3/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("FM1b-3 github: gates/FM1b-3/GITHUB.md names no « run: <id> »")
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{m.group(1)}")
+bad = []
+if run.get("path", "").split("@")[0] != ".github/workflows/ci.yml" or run.get("event") != "workflow_dispatch":
+    bad.append("not a workflow_dispatch of ci.yml")
+if not str(run.get("head_branch") or "").startswith("candidate/fm1b3"):
+    bad.append(f"branch {run.get('head_branch')!r} is not candidate/fm1b3*")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+if subprocess.run(["git", "diff", "--quiet", sha, "--", "frontend"], capture_output=True).returncode != 0:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in frontend")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = {j["name"]: j.get("conclusion") for j in api(f"{base}/runs/{m.group(1)}/jobs?per_page=100")["jobs"]}
+for name in ("ci", "ci-frontend", "ci-e2e-1", "ci-e2e-2", "ci-e2e-3", "ci-e2e-4"):
+    if jobs.get(name) != "success":
+        bad.append(f"job {name}: {jobs.get(name)!r}")
+sys.exit(f"FM1b-3 github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 90 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-3/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified") if h not in t]
+sys.exit(f"FM1b-3 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-3 simplify-report: present")
+PY'''
