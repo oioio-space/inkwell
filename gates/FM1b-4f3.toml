@@ -1,0 +1,197 @@
+# Acceptance for block FM1b-4f3: files.svelte.ts recovery (plan docs/plans/2026-12-17-fm1b4f3-files-state.md): one
+# admission guard pinned (A), the once-per-device scan through the marked-copy loop (S), the record before the
+# write-back in one routine (K), one own-genesis predicate (G), a reconciliation only on a new refused fact (L).
+# Evidence in .task/fm1b4f3; the /simplify report is gates/FM1b-4f3/SIMPLIFY.md.
+#
+# Tier: standard. Proof at the cheapest layer (rule 16): Vitest FM1b4f3-D1 to -D5, -K1, -K2, -K3, -L1, -G1; seven code mutants
+# of this block (one, `placeruled`, hangs on main and must now fail within its cap); the recovery mutants of FM1b-4b,
+# FM1a (discover) and OP1r replayed against the moved code; every suite that imports a changed source passes.
+#
+# Code surface (grounded in main 24ea260d):
+#   change   frontend/src/workspace/files.svelte.ts, frontend/src/store/genesis.ts,
+#            frontend/src/workspace/fm1b4b.mutants.toml, frontend/src/workspace/discover.mutants.toml,
+#            frontend/src/workspace/op1r.mutants.toml (anchors re-pointed where the code moved)
+#   new      frontend/src/workspace/files.fm1b4f3.test.ts (D1-D3 exist untracked; D4, D5, K1, K2),
+#            frontend/src/store/genesis.fm1b4f3.test.ts (G1), frontend/src/workspace/fm1b4f3.mutants.toml
+#
+# Caps (rule G-1): structure 30 + vitest 300 + 20 + code-mutants 900 (each run capped at 90 inside it) + types 120
+# + inventory 60 + simplify-report 20 = 1 450 s <= 2 700 s (max_minutes 45). Measured on main 24ea260d (gates/FM1b-4f3/FREEZE.md).
+lot = "FM1b-4f3"
+max_minutes = 45
+raw_results = ["gates/FM1b-4f3/*", "docs/plans/2026-12-17-fm1b4f3-files-state.md"]
+
+[[criteria]]
+# One caller of #retire and of #backToFile; the scan never retires; one own-genesis predicate; L's guard.
+id = "structure"
+command = '''timeout -k 5 30 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("frontend/src")
+read = lambda p: (src / p).read_text() if (src / p).is_file() else ""
+f, g = read("workspace/files.svelte.ts"), read("store/genesis.ts")
+def body(text, head):
+    i = text.find(head)
+    return text[i:text.find("\n  }\n", i)] if i >= 0 else ""
+def fbody(text, head):
+    i = text.find(head)
+    return text[i:text.find("\n}\n", i)] if i >= 0 else ""
+bad = []
+if f.count("this.#retire(") != 1:
+    bad.append(f"#retire has {f.count('this.#retire(')} callers, not 1 (S)")
+left = body(f, "async #recoverLeft(")
+if not left or "#retire(" in left or "#mark(" not in left:
+    bad.append("#recoverLeft retires, or marks nothing (S)")
+if f.count("this.#backToFile(") != 1:
+    bad.append(f"#backToFile has {f.count('this.#backToFile(')} callers, not 1 (K)")
+if not re.search(r"export function isOwnGenesisHash\(", g):
+    bad.append("store/genesis.ts: no exported isOwnGenesisHash (G)")
+if "isOwnGenesisHash(" not in fbody(g, "export function isFileGenesis("):
+    bad.append("isFileGenesis does not call isOwnGenesisHash (G)")
+if "isOwnGenesisHash(" not in f or "fileDocumentId(" in f:
+    bad.append("files.svelte.ts derives a genesis id itself instead of isOwnGenesisHash (G)")
+tf = body(f, "async #treeFacts(")
+calls = [l for l in tf.splitlines() if "#reconcileSoon()" in l]
+if not calls or any("if (" not in l for l in calls):
+    bad.append("#treeFacts reconciles unconditionally (L)")
+sys.exit("FM1b-4f3 structure: " + "; ".join(bad)) if bad else print("FM1b-4f3 structure: present")
+PY'''
+
+[[criteria]]
+# Every suite that imports a changed source passes; the block's tests and the recovery suites it moves pass.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b4f3
+rm -f .task/fm1b4f3/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/workspace/files.svelte.ts src/store/genesis.ts src/workspace/ed1kit.ts src/workspace/files.fm1b4f3.test.ts src/store/genesis.fm1b4f3.test.ts --reporter=json --outputFile=../.task/fm1b4f3/vitest.json) > .task/fm1b4f3/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b4f3/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t[:60]}: {s}" for t, s in res if s not in ("passed", "skipped", "pending", "todo")]
+names = [f"FM1b4f3-{k}" for k in ("D1", "D2", "D3", "D4", "D5", "K1", "K2", "K3", "L1", "G1")]
+names += [f"FM1b4b-{i}u" for i in range(1, 8)] + [f"OP1r-R{i}" for i in range(1, 5)] + ["FM1a-T6", "FM1a-T4", "FM1a-T5"]
+bad += [f"{k}: not passed" for k in names if not any(t.startswith(k + " ") and s == "passed" for t, s in res)]
+if int(sys.argv[1]) or bad or len(res) < 1000:
+    sys.exit(f"FM1b-4f3 vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-8:] or 'no report'}")
+print(f"FM1b-4f3 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each mutant, applied to a copy of its file, fails one of its named tests within its cap; each control run is green.
+# The block's catalogue holds exactly its seven ids; in the three older ones each listed id is replayed, or retired
+# (`retired = "<reason>"`, its anchor no longer found once) with its id named in gates/FM1b-4f3/SIMPLIFY.md.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4f3
+timeout -k 10 900 python3 -I - <<'PY'
+import json, pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+WS, GEN = "frontend/src/workspace/files.svelte.ts", "frontend/src/store/genesis.ts"
+DISC = "src/workspace/files.discover.test.ts"
+CATS = {
+    "frontend/src/workspace/fm1b4f3.mutants.toml": {"exact": True,
+        "need": {"unheld": ["FM1b4f3-D5"], "keeplate": ["FM1b4f3-K1"], "keepstays": ["FM1b4f3-K2"], "replayheld": ["FM1b4f3-K3"],
+                 "ownany": ["FM1b4f3-G1"], "placeruled": ["FM1a-T6"], "reconcileknown": ["FM1b4f3-L1"]},
+        "src": {"ownany": GEN},
+        "tests": ["src/workspace/files.fm1b4f3.test.ts", "src/store/genesis.fm1b4f3.test.ts", DISC],
+        "filter": "FM1b4f3-|FM1a-T6"},
+    "frontend/src/workspace/fm1b4b.mutants.toml": {"exact": True,
+        "need": {"bycurrent": ["FM1b4b-1u"], "dropall": ["FM1b4b-2u"], "copycurrent": ["FM1b4b-3u"],
+                 "abandondrop": ["FM1b4b-4u"], "underdoc": ["FM1b4b-5u"], "twice": ["FM1b4b-6u"],
+                 "genesisbase": ["FM1b4b-7u"], "untagged": ["FM1b4b-7u"]},
+        "src": {}, "tests": ["src/workspace/files.fm1b4b.test.ts"], "filter": "FM1b4b-"},
+    "frontend/src/workspace/discover.mutants.toml": {"exact": False,
+        "need": {"keepdoc": ["FM1a-T6"], "flush": ["FM1a-T4"], "recover": ["FM1a-T4", "FM1a-T5"],
+                 "giveback": ["FM1a-T4i", "FM1a-T4j"], "recoverstart": ["FM1a-T4l", "FM1a-T4n"]},
+        "src": {}, "tests": [DISC], "filter": "FM1a-T4|FM1a-T5|FM1a-T6"},
+    "frontend/src/workspace/op1r.mutants.toml": {"exact": False,
+        "need": {"scanall": ["OP1r-R1"], "once": ["OP1r-R4"], "origin": ["OP1r-R2"], "nomark": ["OP1r-R3", "OP1r-R2"]},
+        "src": {}, "tests": [DISC], "filter": "OP1r-R"},
+}
+rep = pathlib.Path("gates/FM1b-4f3/SIMPLIFY.md")
+report = rep.read_text() if rep.is_file() else ""
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+named = lambda title, k: re.match(re.escape(k) + r"[a-z]?\s", title) is not None
+def vitest(tests, filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4f3") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *tests, "-t", filt,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+bad = []
+for catp, c in CATS.items():
+    p = pathlib.Path(catp)
+    cat = {str(m.get("id")): m for m in (tomllib.loads(p.read_text()).get("mutant", []) if p.is_file() else [])}
+    if (sorted(cat) != sorted(c["need"])) if c["exact"] else not set(c["need"]) <= set(cat):
+        bad.append(f"{catp}: ids {sorted(cat)}, expected {'exactly' if c['exact'] else 'at least'} {sorted(c['need'])}")
+        continue
+    if any(not pathlib.Path("frontend", t).is_file() for t in c["tests"]):
+        bad.append(f"{catp}: a test file is absent")
+        continue
+    rc, status = vitest(c["tests"], c["filter"], None)
+    killers = {k for ks in c["need"].values() for k in ks}
+    miss = sorted(k for k in killers if not any(named(t, k) and s == "passed" for t, s in status.items()))
+    if rc != 0 or miss:
+        bad.append(f"{catp}: control run not green (exit {rc}, not passed {miss})")
+        continue
+    print(f"control {catp}: green", flush=True)
+    for mid, ks in c["need"].items():
+        m = cat[mid]
+        f = pathlib.Path(str(m.get("file", "")))
+        want = c["src"].get(mid, WS)
+        if str(f) != want or not f.is_file():
+            bad.append(f"{mid}: file {f} is not {want}")
+            continue
+        text = f.read_text()
+        found = text.count(m.get("anchor") or "\0")
+        if "retired" in m:
+            if catp.endswith("fm1b4f3.mutants.toml") or not str(m["retired"]).strip() or found == 1 or mid not in report:
+                bad.append(f"{mid}: retired without a reason, with its anchor still found once, or not named in {rep}")
+            else:
+                print(f"{mid} retired: {m['retired']}", flush=True)
+            continue
+        if found != 1 or m.get("replacement") in (None, m["anchor"]):
+            bad.append(f"{mid}: anchor found {found} times, or no real replacement")
+            continue
+        rc, status = vitest(c["tests"], c["filter"], (str(f), text.replace(m["anchor"], m["replacement"])))
+        hit = [t for t, s in status.items() if s == "failed" and any(named(t, k) for k in ks)]
+        if rc == 0 or not hit:
+            bad.append(f"{mid} survived (exit {rc}{', past its cap' if rc == 124 else ''})")
+        else:
+            print(f"{mid} killed by {[h[:24] for h in hit[:2]]}", flush=True)
+sys.exit(f"FM1b-4f3 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# /simplify ran on the block's whole diff; each plan item (A, S, K, G, L) and the closed altitude 1 are reported.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4f3/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Applied", "## Set aside", "## Verified", "#unheld", "#recoverMarked", "#backToFile", "isOwnGenesisHash",
+        "#treeFacts", "placeruled", "altitude 1"]
+missing = [h for h in need if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    missing.append("Reviewer: line")
+sys.exit(f"FM1b-4f3 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-4f3 simplify-report: present")
+PY'''
