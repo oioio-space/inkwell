@@ -952,3 +952,13 @@ answered in choice 2 and in the gate.
     are the shared document; refused publication goes through `#returnToFile`; the gate requires the named test).
   - **Alternatives:** re-key kept text as a document (L3 leak); record the base heads in the mark (crash window);
     a separate journal of merges (a second write, the same window).
+- **Choice (FM1b-4c, after two review rounds):** a blob no peer had waits the time already waited since its first
+  `missing` (at least 1 s, at most 30 s, drawn in [w/2, w]), and `Files.Run` wakes at the earliest due retry; no holder
+  announcement.
+  - **Why:** measured on main, every seed of scenario 8 `blobs` gave Carol 1.0 s and Bob 31.2 s, the fixed
+    `retryNoPeer` plateau. A wait that never exceeds the time already waited bounds Bob by 2 × Carol's arrival plus the
+    transfer, with no new exchange and no state a peer can grow. Round 1 (Opus, Codex) showed that the doubling first
+    planned is ≈ 3 × under jitter, and that unseeded jitter left mutant kills to chance; both fixed in plan v2, which
+    Opus accepted in round 2 (Codex's round 2 could not read the files and is void).
+  - **Alternatives:** a doubling 1, 2, 4… s (weaker bound under jitter); a holder announcement or kept want as in
+    Bitswap (a new exchange, complete tier, kept for the day the measured bound is missed).

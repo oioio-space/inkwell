@@ -1,0 +1,156 @@
+# Acceptance for block FM1b-4c (plan docs/plans/2026-12-17-fm1b4c-holder-wait.md; split
+# docs/plans/2026-12-17-fm1b4-split.md): a blob that no peer had when asked waits the time already waited since its
+# first `missing` (at least 1 s, at most 30 s, drawn in [w/2, w]) instead of a fixed 30 s, and Files.Run wakes at the
+# earliest due retry, so a joiner gets a file within twice its relay's arrival (spec §4.10.2 BN-8, the row « en attente d'un détenteur »). Tier: standard (no
+# new exchange). Reviewed before the freeze (blind Opus and Codex, two rounds): gates/FM1b-4c/REVIEW.md.
+#
+# Code surface this gate names (grounded in the code of main 832afb2f):
+#   wait      internal/app/files.go: `failure` gains `since` (its first `missing` since the last peer change); `fetch`,
+#             on blob.ErrNoPeer, sets `until` = now + jitter(min(max(1 s, now - since), retryNoPeer)); `jitter` a field
+#             of Files (default uniform in [w/2, w]); `pump` starts a blob when !now.Before(until) and returns the
+#             earliest `until` strictly after now of the blobs it would start but for it; `Run` sleeps until then (<= retryNoPeer).
+#   spec      docs/protocol/spec.md BN-8's row « en attente d'un détenteur »; docs/protocol/CHANGES.md.
+#   tests     internal/app/fm1b4c_test.go (FM1b4c-1 to 5, testing/synctest, memnet, jitter fixed to w); mutants
+#             internal/app/fm1b4c.mutants.toml (fixed, timer, flat, uncapped, stale, jitter).
+#   measure   frontend/e2e/netsim.spec.ts, scenario 8 `blobs`: Carol's folder polled in the loop that waits for Bob's;
+#             the result's `blobs` record gains `bobMs` and `carolMs` (from the publication); clause B4.
+#
+# Red for the right reasons (to be run on the freeze candidate, each criterion's own command, the machine otherwise
+# idle): go-test (no TestHolderLateReachedSoon and the four others); go-mutants (catalogue absent); netsim (no B4
+# clause, no bobMs/carolMs; the run of main's Go code with the new pass, and the seeds it shows red, are in
+# gates/FM1b-4c/FREEZE.md); spec (BN-8 reads
+# « ou 30 s »); simplify-report (absent). Already green (guard): none.
+#
+# Measures (main 832afb2f, this machine): see gates/FM1b-4c/FREEZE.md (internal/app's tests; scenario 8 `blobs`,
+# FM1b-2c's 259 s for two seeds, build included).
+# Caps (rule G-1): go-test 420 + go-mutants 300 + netsim (240 + 900) + spec 10 + simplify-report 20 = 1890 s
+#   <= 2700 s (max_minutes 45), a margin of 810 s.
+raw_results = ["gates/FM1b-4c/*", "docs/plans/2026-12-17-fm1b4c-holder-wait.md"]
+max_minutes = 45
+
+[[criteria]]
+# The tests of the packages whose own files change (scripts/gate_pkgs.py --owners, rule G-3: internal/app), every
+# one, then the named ones, each passed once:
+# (Go, testing/synctest, memnet; Bob's jitter fixed to w; Carol's asks counted by a counting Transport; the window
+# starts at Bob's SetTree)
+#   FM1b4c-1 TestHolderLateReachedSoon  BN-8: Alice–Carol and Bob–Carol linked, not Alice–Bob; Bob takes the tree at 0,
+#            Carol at 3 s; Bob holds the file by 8 s (a fixed 30 s wait: red);
+#   FM1b4c-2 TestHolderWaitBounded      BN-8: Carol never takes the tree; she answers at most 8 and at least 4 of Bob's
+#            asks in [0, 30 s];
+#   FM1b4c-3 TestHolderWaitCapped       BN-8: Carol never takes the tree, no peer change; Bob asks her at least 15 times
+#            between 10 and 20 min (the 30 s cap);
+#   FM1b4c-4 TestHolderWaitNoSpin       BN-8: a blob that waited once, then arrived with no peer change: a pump hook
+#            fails at the 6th pump within one instant of the controlled clock, and Run pumps at most 5 times in a minute;
+#   FM1b4c-5 TestHolderWaitJitter       the default draw of w lies in [w/2, w] (w in 1 s, 7 s, 30 s; 1000 draws each);
+#   guard    TestAllowedGatesServing (the wait still ends after a suspension, within 2 × retryNoPeer).
+id = "go-test"
+command = '''set -eu
+mkdir -p .task/fm1b4c
+rc=0
+python3 -I scripts/gate_pkgs.py --owners --module . > .task/fm1b4c/owners.txt
+grep -qx './internal/app' .task/fm1b4c/owners.txt || { echo "FM1b-4c go-test: internal/app not among the owners: $(cat .task/fm1b4c/owners.txt)"; exit 1; }
+xargs -r ./scripts/heavy.sh --timeout -k 10 420 go test -count=1 -json < .task/fm1b4c/owners.txt > .task/fm1b4c/app.json || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b4c/app.json").read_text().splitlines() if l.startswith("{")]
+top = lambda e: e.get("Test") and "/" not in e["Test"]
+failed = sorted({e["Test"] for e in ev if top(e) and e.get("Action") == "fail"})
+passed = [e["Test"] for e in ev if top(e) and e.get("Action") == "pass"]
+named = ["TestHolderLateReachedSoon", "TestHolderWaitBounded", "TestHolderWaitCapped", "TestHolderWaitNoSpin",
+         "TestHolderWaitJitter", "TestAllowedGatesServing"]
+bad = [f"{t} passed {passed.count(t)} times" for t in named if passed.count(t) != 1]
+if int(sys.argv[1]) or failed or bad:
+    sys.exit(f"FM1b-4c go-test (exit {sys.argv[1]}): failed {failed[:6]}, {bad}")
+print(f"FM1b-4c go-test: {len(passed)} tests passed, FM1b4c-1 to 5 among them")
+PY'''
+
+[[criteria]]
+# Each mutant breaks the rule its line carries, applied through `go test -overlay` (anchor found exactly once, the
+# replacement different), and its named test fails in its own `go test -json` events.
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 300 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+tests = {
+    "fixed":    ["TestHolderLateReachedSoon"],  # BN-8: until = now + retryNoPeer at every round
+    "timer":    ["TestHolderLateReachedSoon"],  # BN-8: Run sleeps retryNoPeer, not until the earliest due retry
+    "flat":     ["TestHolderWaitBounded"],      # BN-8: w = 1 s at every round, whatever was waited
+    "uncapped": ["TestHolderWaitCapped"],       # BN-8: w has no 30 s cap
+    "stale":    ["TestHolderWaitNoSpin"],       # BN-8: the wake-up taken over every entry of failed, a written blob's included
+    "jitter":   ["TestHolderWaitJitter"],       # BN-8: the default draw in [0, w], not [w/2, w]
+}
+want = {k: [{"pkg": "./internal/app", "tests": ts, "cap": 60}] for k, ts in tests.items()}
+catp = pathlib.Path("internal/app/fm1b4c.mutants.toml")
+bad = [] if catp.is_file() else [f"{catp} absent"]
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+if catp.is_file() and sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+bad += [f"{m.get('id')}: file {m.get('file')} outside internal/app" for m in cat
+        if not str(m.get("file", "")).startswith("internal/app/")]
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"FM1b-4c go-mutants: {bad}" if bad else print(f"FM1b-4c go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+# The impaired-network scenario of the arrival (PC1b), as FM1b-2c's criterion « netsim » (scenario 8, variant `blobs`:
+# the relay cut, Alice unreachable from Bob, Carol the only path), four seeds, strict, the machine to itself. Clauses,
+# each « pass »: B1, B2, B3 as FM1b-2c; B4 (new): Bob holds both files within 2 × Carol's arrival + 5 s of the
+# publication, both read in the same loop (the plan's §4: the bound of the wait, the transfer, the floor, one poll step). Each result file carries `blobs.bobMs` and `blobs.carolMs` (integers,
+# from the publication, carolMs <= bobMs + 1000) beside FM1b-2c's measures, read here with the same bounds.
+id = "netsim"
+exclusive = true
+command = '''rm -f .task/netsim/results/8-blobs-s2077[1-4]-r1.json && ./scripts/heavy.sh --timeout -k 10 240 mise run e2e:build && { NETSIM_SCENARIOS=8 NETSIM_VARIANTS=blobs NETSIM_SEEDS="20771 20772 20773 20774" NETSIM_REPEAT=1 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium ./scripts/heavy.sh --exclusive --timeout -k 10 900 ./scripts/netsim/run.sh; rc=$?; python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+rc, bad, rows = int(sys.argv[1]), [], []
+for seed in (20771, 20772, 20773, 20774):
+    p = pathlib.Path(f".task/netsim/results/8-blobs-s{seed}-r1.json")
+    if not p.exists():
+        bad.append(f"{p.name} missing")
+        continue
+    r = json.loads(p.read_text())
+    ids = {c["id"] for c in r["clauses"]}
+    red = [f'{c["id"]} {c["status"]}: {c.get("measured", "")}' for c in r["clauses"] if c["status"] != "pass"]
+    b = r.get("blobs") or {}
+    if r.get("expect") != "strict" or not {"B1", "B2", "B3", "B4"} <= ids or red:
+        bad.append(f"{p.name}: expect {r.get('expect')}, clauses {sorted(ids)}, red {red}")
+    num = lambda k: isinstance(b.get(k), int) and not isinstance(b.get(k), bool)
+    if not (b.get("relayDownBeforePublish") is True and num("aliceGoneMs") and num("publishMs")
+            and 0 <= b["aliceGoneMs"] <= 60000 and b["aliceGoneMs"] < b["publishMs"]
+            and b.get("aliceLinkSamples") == 0 and num("samples") and b["samples"] >= 1
+            and b.get("securityEvents") == 0 and num("bobMs") and num("carolMs")
+            and 0 <= b["carolMs"] <= b["bobMs"] + 1000 and b["bobMs"] <= 2 * b["carolMs"] + 5000):
+        bad.append(f"{p.name}: blobs measures {b}")
+    else:
+        rows.append(f"s{seed} Carol {b['carolMs']} ms, Bob {b['bobMs']} ms")
+if rc or bad:
+    sys.exit(f"FM1b-4c netsim: exit {rc}, {bad}")
+print(f"FM1b-4c netsim: scenario 8 blobs, four seeds, B1-B4 pass: {'; '.join(rows)}")
+PY
+}'''
+
+[[criteria]]
+# BN-8 says the growing wait, and CHANGES.md records it.
+id = "spec"
+command = '''timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, re, sys
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+row = [l for l in spec.splitlines() if l.startswith("| **en attente d'un détenteur** |")]
+ok = len(row) == 1 and all(w in row[0] for w in ("se connecte ou part", "déjà attendu", "1 s", "30 s", "[w/2, w]"))
+log = "FM1b-4c" in pathlib.Path("docs/protocol/CHANGES.md").read_text()
+sys.exit(f"FM1b-4c spec: BN-8 row {row}, CHANGES.md names FM1b-4c: {log}") if not (ok and log) else print("FM1b-4c spec: BN-8 says the growing wait")
+PY'''
+
+[[criteria]]
+# /simplify was run on the block's whole diff and its report is written (definition of done, step 3), with the
+# arrival distributions before and after.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4c/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("Reviewer: ", "## Applied", "## Set aside", "## Verified", "## Distribution") if h not in t]
+sys.exit(f"FM1b-4c simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("FM1b-4c simplify-report: present")
+PY'''
