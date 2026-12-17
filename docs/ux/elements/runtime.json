@@ -7,12 +7,9 @@
     "cmd": "",
     "stateOf": "",
     "runs": [
-      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
-      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium",
-      "shell.main-menu/light/640/chromium"
+      "shell.main-menu/dark/1280/chromium"
     ],
     "keyboard": "tab"
   },
@@ -24,12 +21,9 @@
     "cmd": "",
     "stateOf": "",
     "runs": [
-      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
-      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium",
-      "shell.main-menu/light/640/chromium"
+      "shell.main-menu/dark/1280/chromium"
     ],
     "keyboard": "none"
   },
@@ -75,9 +69,12 @@
     "cmd": "format.code",
     "stateOf": "",
     "runs": [
+      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium"
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
     ],
     "keyboard": "tab"
   },
@@ -89,9 +86,12 @@
     "cmd": "format.codeblock",
     "stateOf": "",
     "runs": [
+      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium"
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
     ],
     "keyboard": "tab"
   },
@@ -103,9 +103,12 @@
     "cmd": "format.formula",
     "stateOf": "",
     "runs": [
+      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium"
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
     ],
     "keyboard": "tab"
   },
@@ -117,9 +120,12 @@
     "cmd": "format.italic",
     "stateOf": "",
     "runs": [
+      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium"
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
     ],
     "keyboard": "tab"
   },
@@ -131,9 +137,12 @@
     "cmd": "format.link",
     "stateOf": "",
     "runs": [
+      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium"
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
     ],
     "keyboard": "tab"
   },
@@ -173,9 +182,12 @@
     "cmd": "format.strike",
     "stateOf": "",
     "runs": [
+      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium"
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
     ],
     "keyboard": "tab"
   },
@@ -215,9 +227,12 @@
     "cmd": "format.underline",
     "stateOf": "",
     "runs": [
+      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium"
+      "shell.main-menu/dark/1280/chromium",
+      "shell.main-menu/light/640/chromium"
     ],
     "keyboard": "tab"
   },
@@ -721,7 +736,9 @@
     "cmd": "",
     "stateOf": "",
     "runs": [
+      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
+      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
       "shell.main-menu/dark/1280/chromium",
       "shell.main-menu/light/640/chromium"
@@ -824,12 +841,9 @@
     "cmd": "",
     "stateOf": "",
     "runs": [
-      "shell.document/dark/640/chromium",
       "shell.document/light/1280/chromium",
-      "shell.insert-menu/dark/640/chromium",
       "shell.insert-menu/light/1280/chromium",
-      "shell.main-menu/dark/1280/chromium",
-      "shell.main-menu/light/640/chromium"
+      "shell.main-menu/dark/1280/chromium"
     ],
     "keyboard": "none"
   },

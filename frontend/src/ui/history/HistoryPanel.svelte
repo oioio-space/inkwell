@@ -222,7 +222,9 @@ function onListKey(e: KeyboardEvent) {
   }
   .list {
     flex: 1 1 auto;
-    min-height: 0;
+    /* Two moments at least: when the side is short, the panel scrolls rather than the list vanishing
+       under the filters and the actions (E2E4g: the drawer in the work area). */
+    min-height: 8rem;
     overflow: auto;
   }
   .list:focus-visible {

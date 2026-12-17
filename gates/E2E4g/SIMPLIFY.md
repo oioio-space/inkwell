@@ -61,6 +61,21 @@ altitude) of the whole block diff (`frontend/src/ui/shell/windowState.ts`, `Head
   test timeout set by `test.describe.configure` (the criterion counts `test.setTimeout` among fixed waits). Same
   assertions; ten of ten runs under Chromium and WebKit. [done]
 
+- **A side's body scrolls, the history list keeps two moments** (after candidate run 49945350199, `ci-e2e-3`: B2 of
+  `history.spec.ts` red under WebKit, both attempts). Cause, measured by a probe at 1100 × 640 px: the drawer now sits
+  in the work area (466 px high, from y = 138), the history panel's `.list` (`flex: 1`, `min-height: 0`) shrank to
+  0 px under the filters (42 px) and the actions card (214 px, `flex: none`), and PanelSide's `.panel` cut the
+  overflow (433 px of content in 404). The known pattern for a scroll region in a flex column: the list keeps a
+  floor (`min-height: 8rem`, two rows of 64 px) and the side's `.panel` scrolls (`overflow-y: auto`), so no side
+  body is ever cut. `history.spec.ts` and E2E4g green under WebKit (11/11) and Chromium (6/6). [done]
+- **The element lists follow the layout** (`ci-e2e-1`: UX1-0a-E1, UX1-0b-E1, -E3 red under WebKit). With the files
+  side an overlay below 900 px the format bar shows `format.format.link` and `.formula` at 640 px: their ring is cut
+  under the open main menu as `format.format.bold`'s was, filed with UX1-1; the title's ellipsis in en-XA at 640 px
+  (UX1-0b2's grid) filed with UX1-1; the files and status runs that no longer occur left the list
+  (`INKWELL_UX_UPDATE=1`, which only shrinks); `runtime.json` (Chromium's) and `shell.toml`'s machine fields
+  regenerated. The values that got worse are the same on `main` 94ea7c1e, measured on this machine: not E2E4g's,
+  block UXD1. [done]
+
 ## Set aside
 
 - Dropping the `Set` in `headerExtras` as dead: E2E4g-2u pins « once each » on an input with a duplicate; that is the

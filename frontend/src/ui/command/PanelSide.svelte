@@ -202,6 +202,8 @@ function reachable(node: HTMLElement) {
     flex-direction: column;
     gap: 8px;
     min-height: 0;
+    /* A body taller than its side scrolls; it is never cut off (E2E4g). */
+    overflow-y: auto;
   }
   .panel[hidden] {
     display: none;
