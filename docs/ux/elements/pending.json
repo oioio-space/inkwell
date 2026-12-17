@@ -91,12 +91,11 @@
     ]
   },
   "frontend/src/ui/AboutDialog.svelte": {
-    "count": 4,
+    "count": 3,
     "block": "UX1",
     "step": "UX1-1",
     "sites": [
       "button||aria-label={t(\"about.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
-      "dialog||aria-labelledby=\"about-title\" bind:this={dialog} onclose={() => {\n    open = false;\n    if (opener?.isConnected) opener.focus();\n    else session.focus();\n  }}#1",
       "header||#1",
       "section||class=\"offline\"#1"
     ]
@@ -237,13 +236,12 @@
     ]
   },
   "frontend/src/ui/prefs/Preferences.svelte": {
-    "count": 7,
+    "count": 6,
     "block": "UX1",
     "step": "UX1-5",
     "sites": [
       "button|radio|aria-checked={settings.saveMode === mode} onclick={() => settings.setSaveMode(mode)} role=\"radio\" type=\"button\"#1",
       "button||aria-label={t(\"prefs.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
-      "dialog||aria-labelledby=\"prefs-title\" bind:this={dialog} onclose={() => {\n    open = false;\n    session.focus();\n  }}#1",
       "header||#1",
       "select||class=\"btn\" disabled={!language} onchange={(e) => onChange(e, (v) => void chooseLanguage(v))} value={language?.choice}#1",
       "select||class=\"btn\" disabled={settings.saveMode === \"manual\"} onchange={(e) => onChange(e, (v) => settings.setSaveDelay(Number(v) as SaveDelay))} value={String(settings.saveDelay)}#1",

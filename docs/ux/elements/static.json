@@ -531,19 +531,19 @@
       "forwards": false
     },
     {
-      "id": "dialog||aria-labelledby=\"about-title\" bind:this={dialog} onclose={() => {\n    open = false;\n    if (opener?.isConnected) opener.focus();\n    else session.focus();\n  }}#1",
+      "id": "dialog||aria-labelledby=\"about-title\" bind:this={dialog} onclose={() => {\n    open = false;\n    if (opener?.isConnected) opener.focus();\n    else focusBack();\n  }}#1",
       "file": "frontend/src/ui/AboutDialog.svelte",
       "line": 69,
       "tag": "dialog",
       "role": "",
-      "el": "",
+      "el": "about.dialog",
       "each": false,
       "forwards": false
     },
     {
       "id": "header||#1",
       "file": "frontend/src/ui/AboutDialog.svelte",
-      "line": 78,
+      "line": 79,
       "tag": "header",
       "role": "",
       "el": "",
@@ -553,7 +553,7 @@
     {
       "id": "button||aria-label={t(\"about.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
       "file": "frontend/src/ui/AboutDialog.svelte",
-      "line": 80,
+      "line": 81,
       "tag": "button",
       "role": "",
       "el": "",
@@ -563,7 +563,7 @@
     {
       "id": "section||class=\"offline\"#1",
       "file": "frontend/src/ui/AboutDialog.svelte",
-      "line": 93,
+      "line": 94,
       "tag": "section",
       "role": "",
       "el": "",
@@ -1143,7 +1143,7 @@
     {
       "id": "aside||aria-label={label} bind:this={aside} class:overlay class={side === \"end\" ? \"drawer\" : \"side\"} data-side={side} data-testid={side === \"end\" ? \"history-drawer\" : undefined} onfocusin={() => (holdsFocus = true)} onfocusout={(e) => (holdsFocus = !!aside && aside.contains(e.relatedTarget as Node | null))}#1",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 117,
+      "line": 111,
       "tag": "aside",
       "role": "",
       "el": "{`panels.${side}`}",
@@ -1153,7 +1153,7 @@
     {
       "id": "p|status|class=\"failed\" role=\"status\"#1",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 129,
+      "line": 123,
       "tag": "p",
       "role": "status",
       "el": "{`panels.${side}.failed`}",
@@ -1163,7 +1163,7 @@
     {
       "id": "div|tablist|aria-label={label} bind:this={tabs} class=\"tg tabs\" role=\"tablist\"#1",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 131,
+      "line": 125,
       "tag": "div",
       "role": "tablist",
       "el": "{`panels.${side}.tabs`}",
@@ -1173,7 +1173,7 @@
     {
       "id": "button|tab|aria-controls={slug(p.id)} aria-selected={on} data-panel={p.id} id=\"tab-{slug(p.id)}\" onclick={() => choose(p.id, false)} onkeydown={keys} role=\"tab\" tabindex={on ? 0 : -1} type=\"button\"#1",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 134,
+      "line": 128,
       "tag": "button",
       "role": "tab",
       "el": "{`panels.${side}.${p.id}`}",
@@ -1183,7 +1183,7 @@
     {
       "id": "p|status|class=\"failed\" role=\"status\"#2",
       "file": "frontend/src/ui/command/PanelSide.svelte",
-      "line": 152,
+      "line": 146,
       "tag": "p",
       "role": "status",
       "el": "{`panels.${side}.${p.id}.failed`}",
@@ -2091,19 +2091,19 @@
       "forwards": false
     },
     {
-      "id": "dialog||aria-labelledby=\"prefs-title\" bind:this={dialog} onclose={() => {\n    open = false;\n    session.focus();\n  }}#1",
+      "id": "dialog||aria-labelledby=\"prefs-title\" bind:this={dialog} onclose={() => {\n    open = false;\n    focusBack();\n  }}#1",
       "file": "frontend/src/ui/prefs/Preferences.svelte",
       "line": 63,
       "tag": "dialog",
       "role": "",
-      "el": "",
+      "el": "prefs.dialog",
       "each": false,
       "forwards": false
     },
     {
       "id": "header||#1",
       "file": "frontend/src/ui/prefs/Preferences.svelte",
-      "line": 71,
+      "line": 72,
       "tag": "header",
       "role": "",
       "el": "",
@@ -2113,7 +2113,7 @@
     {
       "id": "button||aria-label={t(\"prefs.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
       "file": "frontend/src/ui/prefs/Preferences.svelte",
-      "line": 73,
+      "line": 74,
       "tag": "button",
       "role": "",
       "el": "",
@@ -2123,7 +2123,7 @@
     {
       "id": "button|radio|aria-checked={settings.saveMode === mode} onclick={() => settings.setSaveMode(mode)} role=\"radio\" type=\"button\"#1",
       "file": "frontend/src/ui/prefs/Preferences.svelte",
-      "line": 84,
+      "line": 85,
       "tag": "button",
       "role": "radio",
       "el": "",
@@ -2133,7 +2133,7 @@
     {
       "id": "select||class=\"btn\" disabled={settings.saveMode === \"manual\"} onchange={(e) => onChange(e, (v) => settings.setSaveDelay(Number(v) as SaveDelay))} value={String(settings.saveDelay)}#1",
       "file": "frontend/src/ui/prefs/Preferences.svelte",
-      "line": 97,
+      "line": 98,
       "tag": "select",
       "role": "",
       "el": "",
@@ -2143,7 +2143,7 @@
     {
       "id": "select||class=\"btn\" onchange={(e) => onChange(e, (v) => settings.setExternalPolicy(v as ExternalPolicy))} value={settings.externalPolicy}#1",
       "file": "frontend/src/ui/prefs/Preferences.svelte",
-      "line": 118,
+      "line": 119,
       "tag": "select",
       "role": "",
       "el": "",
@@ -2153,7 +2153,7 @@
     {
       "id": "select||class=\"btn\" disabled={!language} onchange={(e) => onChange(e, (v) => void chooseLanguage(v))} value={language?.choice}#1",
       "file": "frontend/src/ui/prefs/Preferences.svelte",
-      "line": 135,
+      "line": 136,
       "tag": "select",
       "role": "",
       "el": "",
@@ -3393,7 +3393,7 @@
     {
       "id": "header||bind:this={bar} class=\"hb\"#1",
       "file": "frontend/src/ui/shell/HeaderBar.svelte",
-      "line": 143,
+      "line": 153,
       "tag": "header",
       "role": "",
       "el": "header.bar",
@@ -3403,7 +3403,7 @@
     {
       "id": "span|status|class=\"status\" data-fit={hidden.has(STATUS_TEXT) ? \"hidden\" : undefined} data-status={status} role=\"status\"#1",
       "file": "frontend/src/ui/shell/HeaderBar.svelte",
-      "line": 146,
+      "line": 156,
       "tag": "span",
       "role": "status",
       "el": "header.status",

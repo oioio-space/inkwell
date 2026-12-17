@@ -61,6 +61,7 @@ function onChange(e: Event, set: (value: string) => void) {
 </script>
 
 <dialog
+  data-el="prefs.dialog"
   bind:this={dialog}
   aria-labelledby="prefs-title"
   onclose={() => {

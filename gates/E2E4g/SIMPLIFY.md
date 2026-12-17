@@ -46,7 +46,10 @@ altitude) of the whole block diff (`frontend/src/ui/shell/windowState.ts`, `Head
   repeated in four places (MenuButton, AboutDialog, `giveFocusBack` of the palette and the shortcuts window,
   Preferences); each now calls `focusBack()`: into the open overlay, else to the text. Opening a file keeps
   `session.focus()`, which closes the overlay on purpose. `PanelSide`'s focus on opening uses the same `focusInto`.
-  Unit tests E2E4g-5u to 7u.
+  Unit tests E2E4g-5u to 7u. [done]
+- **The two dialogs whose close changed are named** (`about.dialog`, `prefs.dialog`, as `share.dialog`): the
+  pending list of unnamed elements only shrinks (H-2), and a changed unnamed site counts as a new one; the inventory
+  (`docs/ux/elements/static.json`, `pending.json`) is regenerated with the moved lines of `PanelSide`.
 - **E2E4g-4 brings its own file.** Its « menu inside the overlay » step used the first file's actions menu, which
   main.typ never has: it passed only after specs that left other files (Chromium gate order) and timed out alone
   (WebKit). It now writes `e2e4g-notes.md` next to main.typ and removes it at the end; 10 of 10 alone under Chromium

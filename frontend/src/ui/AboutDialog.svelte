@@ -67,6 +67,7 @@ const build = $derived.by(() => {
 </script>
 
 <dialog
+  data-el="about.dialog"
   bind:this={dialog}
   aria-labelledby="about-title"
   onclose={() => {
