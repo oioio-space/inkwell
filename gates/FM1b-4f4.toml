@@ -1,0 +1,527 @@
+# Acceptance for block FM1b-4f4: one document-URL grammar (spec §9.2.4, DU-1 to DU-4), owned by the protocol module and
+# read by every reader of a peer-written or root URL (plan docs/plans/2026-12-17-fm1b4f4-admission-bounds.md). Evidence
+# in .task/fm1b4f4; the /simplify report is gates/FM1b-4f4/SIMPLIFY.md, the cross-family reviews gates/FM1b-4f4/REVIEW.md.
+#
+# Tier: complete (bytes from a peer). The executable model is a parser differential (plan §4): Go, the Node generators
+# and this gate's Python reading of DU-1/DU-2 agree on docurl.json; the TS owner against automerge-repo 2.5.6's parser
+# plus DU's rules (fast-check FM1b4f4-P1, P2, A2, seeds 1-6); FuzzDocumentURL 60 s and FuzzRepoMessage 30 s. Sixteen
+# mutants (nine TS, seven Go), each killed by its named test; the four TS caller mutants are also flagged by Biome's
+# noRestrictedImports. No TLA+/Alloy: stateless grammar, setRoot atomic by type; the reason is ADR 0051
+# (docs/adr/0051-document-url-parser-differential.md, point 9 of docs/protocol/README.md), accepted by the review.
+# DU-1 bounds, derived exhaustively over all 16-byte ids: encoded id 21 to 28 characters, URL 31 to 38.
+#
+# Code surface (grounded in main 4fe43264):
+#   new      protocol/url.go (ParseDocumentURL, ParseNodeURL), protocol/url_test.go (TestDocumentURLVectors,
+#            FuzzDocumentURL), protocol/vectors/docurl.json, protocol/cmd/repo-vectors/docurl.mjs,
+#            frontend/packages/protocol/src/url.ts, frontend/packages/protocol/url.test.ts (V1, P1, P2, B1),
+#            frontend/src/net/admission.fm1b4f4.test.ts (A1, A2, R1, R2), three mutant catalogues
+#   change   spec.md (§9.2.4, §9.3, §4.10, §4.10.1, §16.2), cddl/repo.cddl, CHANGES.md, inventaire.md, protocol/limits.go,
+#            protocol/testdata/limits.json, protocol/repo/message.go (+ TestMessageProjectUrlBounds),
+#            protocol/conformance/reference.go, protocol/cmd/repo-vectors/main.cjs, protocol/vectors/repo.json,
+#            protocol/cmd/vectors/main_test.go, frontend/packages/protocol/{src/repo.ts,src/index.ts,reference.ts,
+#            package.json}, frontend/package.json, frontend/biome.json, frontend/src/net/{admission,scope,
+#            WailsNetworkAdapter}.ts, frontend/src/workspace/{workspace.svelte,observe,ed1kit}.ts,
+#            frontend/src/ui/history/history.svelte.ts, internal/app/{projects,join}.go and their tests (W1, W2, H1,
+#            TestValidRootURLMatchesProtocol, TestJoinRefusesAWelcomeRootWithABadChecksum,
+#            TestJoinRecordRootOutsideDU1ReadsAsNone), docs/architecture/coherence.md §7, PROGRESS.md
+#
+# Red on main 4fe43264, for the right reason (gates/FM1b-4f4/FREEZE.md): structure (no owner, no docurl.json, old
+# bounds in the spec, limits and code, no catalogues); go-protocol (TestDocumentURLVectors absent); go-fuzz (no
+# FuzzDocumentURL); go-app (internal/app unchanged, its three tests absent); vitest (no FM1b4f4 titles); code-mutants
+# and go-mutants (no catalogue); vectors-regen (no vectors:docurl generator); simplify-report (absent). types and
+# inventory are green on main (regression checks).
+#
+# Caps (rule G-1): structure 60 + vectors-regen 240 + go-protocol 320 + go-fuzz 270 + go-app 500 + vitest 420
+# + code-mutants 600 + go-mutants 480 + types 120 + inventory 60 + simplify-report 20 = 3 090 s <= 3 300 s
+# (max_minutes 55). Measured on main 4fe43264 (idle): FREEZE.md.
+lot = "FM1b-4f4"
+max_minutes = 55
+raw_results = ["gates/FM1b-4f4/*", "docs/plans/2026-12-17-fm1b4f4-admission-bounds.md"]
+
+[[criteria]]
+# The owner, the readers moved onto it, the spec and limits, the vectors read against DU-1/DU-2 written here from the
+# spec text alone (a third implementation, plan §4), the catalogues, the follow-up rows.
+id = "structure"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import hashlib, json, pathlib, re, sys, tomllib
+bad = []
+def read(p):
+    p = pathlib.Path(p)
+    return p.read_text() if p.is_file() else ""
+B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+def raw(s):
+    """Base58 (Bitcoin alphabet) to bytes, leading '1' = zero byte; None outside the alphabet or past 120 digits."""
+    if not isinstance(s, str) or len(s) > 120:
+        return None
+    n = 0
+    for ch in s:
+        i = B58.find(ch)
+        if i < 0:
+            return None
+        n = n * 58 + i
+    z = len(s) - len(s.lstrip("1"))
+    return b"\0" * z + (n.to_bytes((n.bit_length() + 7) // 8, "big") if n else b"")
+sha256d = lambda b: hashlib.sha256(hashlib.sha256(b).digest()).digest()
+def check(s, size):
+    b = raw(s) if s else None
+    return b is not None and len(b) == size + 4 and sha256d(b[:size])[:4] == b[size:]
+def strict(u):  # DU-1
+    if not isinstance(u, str) or not 31 <= len(u) <= 38 or not u.startswith("automerge:"):
+        return None
+    return u[10:] if check(u[10:], 16) else None
+def node(u):  # DU-2
+    if not isinstance(u, str) or len(u) > 160:
+        return None
+    d, _, h = u.partition("#")
+    i = strict(d)
+    return i if i is not None and (not h or all(check(x, 32) for x in h.split("|"))) else None
+idof = lambda u: u[10:].partition("#")[0]
+heads = lambda u: u.partition("#")[2].split("|")
+base = lambda u: strict(u.partition("#")[0])
+what = {  # each vector is the case its name says (mode, verdict, shape)
+    "docurl-min": ("strict", "accept", lambda u: len(u) == 31 and (raw(idof(u)) or b"")[:16] == bytes(15) + b"\x01"),
+    "docurl-zero": ("strict", "accept", lambda u: len(u) == 32 and (raw(idof(u)) or b"")[:16] == bytes(16)),
+    "docurl-max": ("strict", "accept", lambda u: (raw(idof(u)) or b"")[:16] == b"\xff" * 16),
+    "docurl-typical": ("strict", "accept", lambda u: u == "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ"),
+    "docurl-heads": ("strict", "reject", lambda u: base(u) and len(heads(u)) == 1 and check(heads(u)[0], 32)),
+    "docurl-empty-heads": ("strict", "reject", lambda u: u.endswith("#") and strict(u[:-1])),
+    "docurl-bad-checksum": ("strict", "reject", lambda u: len(raw(idof(u)) or b"") == 20 and not check(idof(u), 16)),
+    "docurl-15-bytes": ("strict", "reject", lambda u: u.startswith("automerge:") and check(u[10:], 15)),
+    "docurl-17-bytes": ("strict", "reject", lambda u: u.startswith("automerge:") and check(u[10:], 17)),
+    "docurl-empty-payload": ("strict", "reject", lambda u: u.startswith("automerge:") and check(u[10:], 0)),
+    "docurl-long-id": ("strict", "reject", lambda u: u.startswith("automerge:") and check(u[10:], 47)),
+    "docurl-not-base58": ("strict", "reject", lambda u: u.startswith("automerge:") and "0" in u[10:]),
+    "docurl-prefix-case": ("strict", "reject", lambda u: u.startswith("Automerge:") and strict("automerge:" + u[10:])),
+    "docurl-no-prefix": ("strict", "reject", lambda u: not u.startswith("automerge:") and check(u, 16)),
+    "docurl-trailing-space": ("strict", "reject", lambda u: u.endswith(" ") and strict(u[:-1])),
+    "docurl-path": ("strict", "reject", lambda u: "/" in u and strict(u.split("/")[0])),
+    "nodeurl-bare": ("node", "accept", lambda u: "#" not in u),
+    "nodeurl-one-head": ("node", "accept", lambda u: "#" in u and len(heads(u)) == 1),
+    "nodeurl-two-heads": ("node", "accept", lambda u: "#" in u and len(heads(u)) == 2),
+    "nodeurl-empty-heads": ("node", "accept", lambda u: u.endswith("#")),
+    "nodeurl-bad-head-checksum": ("node", "reject", lambda u: base(u) and "#" in u and len(raw(heads(u)[0]) or b"") == 36),
+    "nodeurl-head-31-bytes": ("node", "reject", lambda u: base(u) and "#" in u and check(heads(u)[0], 31)),
+    "nodeurl-over-160": ("node", "reject", lambda u: len(u) > 160 and base(u) and all(check(x, 32) for x in heads(u))),
+    "nodeurl-long-head": ("node", "reject", lambda u: len(u) > 160 and base(u)),
+    "nodeurl-bad-id": ("node", "reject", lambda u: "#" in u and base(u) is None and all(check(x, 32) for x in heads(u))),
+    "nodeurl-17-bytes": ("node", "reject", lambda u: u.startswith("automerge:") and check(idof(u), 17)),
+    "nodeurl-empty-head": ("node", "reject", lambda u: base(u) and "||" in u and all(check(x, 32) for x in heads(u) if x)),
+}
+try:
+    docurl = json.loads(read("protocol/vectors/docurl.json"))["vectors"]
+except Exception as e:
+    docurl = []
+    bad.append(f"protocol/vectors/docurl.json unreadable ({e})")
+seen = {}
+for v in docurl:
+    vid, ctx = v.get("id"), v.get("context") or {}
+    mode, url = ctx.get("mode"), ctx.get("url")
+    seen[vid] = seen.get(vid, 0) + 1
+    if vid not in what:
+        continue
+    m, verdict, shape = what[vid]
+    ref = (strict if m == "strict" else node)(url)
+    if (v.get("decoder"), v.get("status"), v.get("enforce"), mode, v.get("verdict")) != ("document_url", "proposed", "step-3", m, verdict):
+        bad.append(f"docurl.json {vid}: decoder/status/enforce/mode/verdict not document_url/proposed/step-3/{m}/{verdict}")
+    elif (ref is not None) != (verdict == "accept"):
+        bad.append(f"docurl.json {vid}: DU gives {'accept' if ref else 'reject'} for {str(url)[:60]!r}")
+    elif not shape(url):
+        bad.append(f"docurl.json {vid}: the url is not the case the id names: {str(url)[:60]!r}")
+    elif verdict == "accept" and (v.get("expect") or {}).get("document_id") != ref:
+        bad.append(f"docurl.json {vid}: expect.document_id is not {ref}")
+missing = [vid for vid in what if seen.get(vid, 0) == 0]
+if missing:
+    bad.append(f"docurl.json: {len(missing)} of {len(what)} cases missing ({', '.join(missing[:4])}...)")
+bad += [f"docurl.json: {vid} present {seen[vid]} times" for vid in what if seen.get(vid, 0) > 1]
+def project_url(hexs):
+    b = bytes.fromhex(hexs or "")
+    i = b.find(b"\x6aprojectUrl")
+    if i < 0:
+        return None
+    j = i + 11
+    h = b[j] if j < len(b) else 0
+    n, j = (h - 0x60, j + 1) if 0x60 <= h < 0x78 else (b[j + 1], j + 2) if h == 0x78 and j + 1 < len(b) else (None, j)
+    return None if n is None else b[j:j + n].decode("utf-8", "replace")
+repo = {v.get("id"): v for v in (json.loads(read("protocol/vectors/repo.json") or '{"vectors": []}')["vectors"])}
+for vid, (case, verdict) in {"arrive": ("docurl-typical", "accept"), "project-url-min": ("docurl-min", "accept"),
+        "project-url-heads": ("docurl-heads", "reject"), "project-url-bad-checksum": ("docurl-bad-checksum", "reject"),
+        "project-url-17-bytes": ("docurl-17-bytes", "reject"), "project-url-long-id": ("docurl-long-id", "reject")}.items():
+    v = repo.get(vid)
+    url = project_url((v or {}).get("input_hex"))
+    if not v or v.get("decoder") != "repo_message" or v.get("verdict") != verdict or v.get("enforce") != "step-3":
+        bad.append(f"repo.json: no {vid} vector (repo_message, step-3) with verdict {verdict}")
+    elif url is None or not what[case][2](url) or (strict(url) is not None) != (verdict == "accept"):
+        bad.append(f"repo.json {vid}: projectUrl {str(url)[:60]!r} is not the case {case}")
+# The owner and the readers (plan §3).
+go = read("protocol/url.go")
+bad += [f"protocol/url.go: no {f}" for f in ("func ParseDocumentURL(s string) (", "func ParseNodeURL(s string) (") if f not in go]
+ts = read("frontend/packages/protocol/src/url.ts")
+bad += [f"packages/protocol/src/url.ts: no {f}" for f in ("export function parseDocumentUrl(", "export function parseNodeUrl(") if f not in ts]
+if 'export * from "./url"' not in read("frontend/packages/protocol/src/index.ts"):
+    bad.append("packages/protocol/src/index.ts does not re-export ./url")
+if json.loads(read("frontend/packages/protocol/package.json") or "{}").get("dependencies", {}).get("bs58check") != "3.0.1":
+    bad.append("packages/protocol/package.json: bs58check not pinned to 3.0.1 (automerge-repo 2.5.6's decoder)")
+msg = read("protocol/repo/message.go")
+if "urlRE" in msg or "ParseDocumentURL(" not in msg:
+    bad.append("protocol/repo/message.go: the handshake keeps its own URL check (DU-4)")
+for p in ("protocol/repo/message.go", "frontend/packages/protocol/src/repo.ts", "protocol/cmd/repo-vectors/main.cjs", "docs/protocol/cddl/repo.cddl"):
+    if "{1,70}" in read(p):
+        bad.append(f"{p}: the old 1-70 character URL rule")
+if '"automerge:[1-9A-HJ-NP-Za-km-z]{21,28}"' not in read("docs/protocol/cddl/repo.cddl"):
+    bad.append("cddl/repo.cddl: automerge-url is not the 21-28 character DU-1 form")
+lim = read("protocol/limits.go")
+for c, n in (("DocumentIDPayloadBytes", 16), ("MinDocumentURLBytes", 31), ("MaxDocumentURLBytes", 38), ("MaxNodeURLBytes", 160)):
+    if not re.search(rf"^\s*{c}\s*=\s*{n}\b", lim, re.M):
+        bad.append(f"protocol/limits.go: no {c} = {n}")
+if "MaxProjectURLBytes" in lim:
+    bad.append("protocol/limits.go: MaxProjectURLBytes is still there")
+app = read("internal/app/projects.go")
+if "maxRootURL" in app or "ParseDocumentURL(" not in app:
+    bad.append("internal/app/projects.go: validRootURL keeps its own rule (DU-4, D3)")
+imp = re.compile(r'import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*"@automerge/automerge-repo"', re.S)
+for f in sorted(pathlib.Path("frontend/src").rglob("*")):
+    if f.suffix not in (".ts", ".svelte") or f.name.endswith(".test.ts") or not f.is_file():
+        continue
+    t = f.read_text()
+    for m in imp.finditer(t):
+        names = {n.strip().removeprefix("type ").split(" as ")[0].strip() for n in m.group(1).split(",")}
+        hit = sorted(names & {"isValidAutomergeUrl", "parseAutomergeUrl"})
+        if hit:
+            bad.append(f"{f}: imports {hit} (DU-4: parseDocumentUrl, parseNodeUrl, documentOf, rootOf)")
+    if "MAX_PROJECT_URL_LENGTH" in t:
+        bad.append(f"{f}: MAX_PROJECT_URL_LENGTH is still there")
+try:
+    cfg = json.loads(read("frontend/biome.json"))
+except Exception as e:
+    cfg = {}
+    bad.append(f"frontend/biome.json unreadable ({e})")
+def guards(o):
+    r = (((o.get("linter") or {}).get("rules") or {}).get("style") or {}).get("noRestrictedImports")
+    spec = (((r or {}).get("options") or {}).get("paths") or {}).get("@automerge/automerge-repo") if isinstance(r, dict) else None
+    names = set(spec.get("importNames", [])) if isinstance(spec, dict) else set()
+    return isinstance(r, dict) and r.get("level") == "error" and {"isValidAutomergeUrl", "parseAutomergeUrl"} <= names \
+        and {"src/**", "!**/*.test.ts"} <= set(o.get("includes", []))
+if not any(guards(o) for o in cfg.get("overrides", []) if isinstance(o, dict)):
+    bad.append("frontend/biome.json: no override on src/** (tests out) with noRestrictedImports (error) of isValidAutomergeUrl, parseAutomergeUrl")
+scope = read("frontend/src/net/scope.ts")
+if not re.search(r"\bsetRoot\(root: RootRef\)", scope) or "export function rootOf(" not in scope or "unique symbol" not in scope:
+    bad.append("frontend/src/net/scope.ts: setRoot does not take a branded RootRef built by rootOf (§3.3)")
+if not re.search(r"@ts-expect-error[^\n]*\n[^\n]*\bsetRoot\(", read("frontend/src/net/admission.fm1b4f4.test.ts")):
+    bad.append("admission.fm1b4f4.test.ts: no @ts-expect-error on a setRoot call with a string (FM1b4f4-R2)")
+# Spec, limits row, changes.
+spec = read("docs/protocol/spec.md")
+if not re.search(r"^#### 9\.2\.4 URL de document", spec, re.M):
+    bad.append("spec.md: no « #### 9.2.4 URL de document »")
+bad += [f"spec.md: rule {r} absent" for r in ("DU-1", "DU-2", "DU-3", "DU-4") if f"**{r}" not in spec]
+s93 = spec.split("\n### 9.3 ", 1)[1].split("\n### ", 1)[0] if "\n### 9.3 " in spec else ""
+if not s93 or "≤ 80 caractères" in s93:
+    bad.append("spec.md §9.3: projectUrl still « ≤ 80 caractères »")
+if "dépasse la longueur des URL de projet" in spec:
+    bad.append("spec.md §4.10.1 ED-4: still the « longueur des URL de projet » rule")
+row = [l for l in spec.splitlines() if l.startswith("| identifiants |")]
+if len(row) != 1 or not all(n in row[0] for n in ("31", "38", "160")) or "≤ 80" in row[0]:
+    bad.append(f"spec.md §16.2: identifiers row {row} is not the DU row (31, 38, 160)")
+lj = read("protocol/testdata/limits.json")
+if "MaxProjectURLBytes" in lj or not all(k in lj for k in ("DocumentIDPayloadBytes", "MinDocumentURLBytes", "MaxDocumentURLBytes", "MaxNodeURLBytes")):
+    bad.append("protocol/testdata/limits.json: identifiers row not the DU row")
+if "`projectUrl` ≤ 80" in read("docs/protocol/inventaire.md"):
+    bad.append("inventaire.md: still « `projectUrl` ≤ 80 »")
+chg = read("docs/protocol/CHANGES.md")
+if not re.search(r"^# Bloc FM1b-4f4\b", chg, re.M):
+    bad.append("CHANGES.md: no « # Bloc FM1b-4f4 » section")
+elif "0051" not in chg.split("# Bloc FM1b-4f4", 1)[1].split("\n# ", 1)[0]:
+    bad.append("CHANGES.md: the FM1b-4f4 section does not cite ADR 0051 (point 9, no TLA+/Alloy)")
+adr = read("docs/adr/0051-document-url-parser-differential.md")
+if not re.search(r"^status:\s*accepted\b", adr, re.M):
+    bad.append("docs/adr/0051-document-url-parser-differential.md: absent or not accepted (point 9)")
+if '"docurl.json"' not in read("protocol/cmd/vectors/main_test.go"):
+    bad.append("protocol/cmd/vectors/main_test.go: docurl.json not in notGenerated")
+if "vectors:docurl" not in json.loads(read("frontend/package.json") or "{}").get("scripts", {}):
+    bad.append("frontend/package.json: no vectors:docurl script")
+if "| URL de document |" not in read("docs/architecture/coherence.md"):
+    bad.append("coherence.md §7: no « URL de document » row")
+if "**FM1b-4j**" not in read("PROGRESS.md"):
+    bad.append("PROGRESS.md: no **FM1b-4j** row (the app's private repo codec, plan §3.5)")
+# The catalogues (plan §4): ids, files, anchors found once.
+cats = {
+    "frontend/src/net/fm1b4f4.mutants.toml": {"tsum": "url.ts", "tsize": "url.ts", "theads": "url.ts", "tnodeheads": "url.ts",
+        "tbound": "url.ts", "tadmit": "admission.ts", "tsaved": "workspace.svelte.ts", "tpending": "workspace.svelte.ts",
+        "thistory": "history.svelte.ts"},
+    "protocol/fm1b4f4.mutants.toml": {"gsum": "url.go", "gsize": "url.go", "gheads": "url.go", "gnodebound": "url.go",
+        "grepo": "message.go"},
+    "internal/app/fm1b4f4.mutants.toml": {"gapp": "projects.go", "grecord": "join.go"},
+}
+for cp, want in cats.items():
+    cat = tomllib.loads(read(cp)).get("mutant", []) if read(cp) else []
+    ids = sorted(str(m.get("id")) for m in cat)
+    if ids != sorted(want):
+        bad.append(f"{cp}: ids {ids}, expected {sorted(want)}")
+        continue
+    for m in cat:
+        f = pathlib.Path(str(m.get("file", "")))
+        if f.name != want[m["id"]]:
+            bad.append(f"{cp}: {m['id']} mutates {f}, expected a {want[m['id']]}")
+        elif not f.is_file() or f.read_text().count(m.get("anchor") or "\0") != 1:
+            bad.append(f"{cp}: {m['id']} anchor not found exactly once in {f}")
+sys.exit(f"FM1b-4f4 structure ({len(bad)} problems): " + "; ".join(bad[:40])) if bad else print(f"FM1b-4f4 structure: owner, readers, spec, {len(docurl)} docurl vectors, 16 mutants")
+PY'''
+
+[[criteria]]
+# Both vector files are exactly their Node generators' output (independent base58check, plan §2.2).
+id = "vectors-regen"
+command = '''set -eu
+mkdir -p .task/fm1b4f4
+cd frontend
+timeout -k 10 240 bash -c 'pnpm --silent --config.verifyDepsBeforeRun=false run vectors:repo > ../.task/fm1b4f4/repo.regen.json && pnpm --silent --config.verifyDepsBeforeRun=false run vectors:docurl > ../.task/fm1b4f4/docurl.regen.json'
+cmp ../.task/fm1b4f4/repo.regen.json ../protocol/vectors/repo.json
+cmp ../.task/fm1b4f4/docurl.regen.json ../protocol/vectors/docurl.json
+echo "FM1b-4f4 vectors-regen: repo.json and docurl.json are their generators' output"'''
+
+[[criteria]]
+# The whole protocol module (rule G-2: the block changes spec.md §16): the Go owner on docurl.json, both references'
+# corpus runners, the limits row, the rewritten projectUrl bounds.
+id = "go-protocol"
+command = '''set -eu
+mkdir -p .task/fm1b4f4
+rc=0
+cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 -json ./... > ../.task/fm1b4f4/goproto.json || rc=$?
+cd ..
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b4f4/goproto.json").read_text().splitlines() if l.startswith("{")]
+top = lambda e: e.get("Test") and "/" not in e["Test"]
+key = lambda e: (e.get("Package", "").removeprefix("github.com/oioio-space/inkwell/"), e["Test"])
+failed = sorted({"/".join(key(e)) for e in ev if top(e) and e.get("Action") == "fail"})
+passed = [key(e) for e in ev if top(e) and e.get("Action") == "pass"]
+need = [("protocol", "TestDocumentURLVectors"), ("protocol", "TestLimitsMatchSpecification"),
+        ("protocol/repo", "TestRepoVectors"), ("protocol/repo", "TestMessageProjectUrlBounds"),
+        ("protocol/conformance", "TestCorpus")]
+bad = [f"{p}.{t} passed {passed.count((p, t))} times" for p, t in need if passed.count((p, t)) != 1]
+if int(sys.argv[1]) or failed or bad:
+    sys.exit(f"FM1b-4f4 go-protocol (exit {sys.argv[1]}): failed {failed[:6]}, {bad}")
+print(f"FM1b-4f4 go-protocol: {len(passed)} tests passed")
+PY'''
+
+[[criteria]]
+# The decoders touched, fuzzed (CLAUDE.md invariant): the owner 60 s, the handshake's decoder 30 s.
+id = "go-fuzz"
+command = '''set -eu
+mkdir -p .task/fm1b4f4
+cd protocol
+timeout -k 5 60 ../scripts/heavy.sh go test -list '^FuzzDocumentURL$' . > ../.task/fm1b4f4/fuzzlist.txt
+grep -qx 'FuzzDocumentURL' ../.task/fm1b4f4/fuzzlist.txt || { echo "FM1b-4f4 go-fuzz: no FuzzDocumentURL in package protocol"; exit 1; }
+timeout -k 10 120 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzDocumentURL$' -fuzztime 60s .
+timeout -k 10 90 ../scripts/heavy.sh go test -run '^$' -fuzz '^FuzzRepoMessage$' -fuzztime 30s ./repo'''
+
+[[criteria]]
+# The owners of the changed root-module packages (internal/app among them) pass, with the three DU-3/DU-4 tests.
+id = "go-app"
+command = '''set -eu
+mkdir -p .task/fm1b4f4
+rc=0
+timeout -k 5 60 python3 -I scripts/gate_pkgs.py --owners --module . > .task/fm1b4f4/owners.txt
+grep -qx './internal/app' .task/fm1b4f4/owners.txt || { echo "FM1b-4f4 go-app: internal/app not among the owners: $(cat .task/fm1b4f4/owners.txt)"; exit 1; }
+xargs -r ./scripts/heavy.sh --timeout -k 10 420 go test -count=1 -json < .task/fm1b4f4/owners.txt > .task/fm1b4f4/goapp.json || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b4f4/goapp.json").read_text().splitlines() if l.startswith("{")]
+top = lambda e: e.get("Test") and "/" not in e["Test"]
+failed = sorted({e["Test"] for e in ev if top(e) and e.get("Action") == "fail"})
+passed = [e["Test"] for e in ev if top(e) and e.get("Action") == "pass"]
+need = ("TestValidRootURLMatchesProtocol", "TestJoinRefusesAWelcomeRootWithABadChecksum", "TestJoinRecordRootOutsideDU1ReadsAsNone")
+bad = [f"{t} passed {passed.count(t)} times" for t in need if passed.count(t) != 1]
+if int(sys.argv[1]) or failed or bad:
+    sys.exit(f"FM1b-4f4 go-app (exit {sys.argv[1]}): failed {failed[:6]}, {bad}")
+print(f"FM1b-4f4 go-app: {len(passed)} tests passed")
+PY'''
+
+[[criteria]]
+# Every suite importing a changed webview source passes; V1 and A1 once per vector, each property once per seed 1-6,
+# each named test once.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b4f4
+rm -f .task/fm1b4f4/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 400 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner packages/protocol/src/url.ts packages/protocol/src/repo.ts packages/protocol/reference.ts src/net/admission.ts src/net/scope.ts src/net/WailsNetworkAdapter.ts src/workspace/workspace.svelte.ts src/workspace/observe.ts src/ui/history/history.svelte.ts --reporter=json --outputFile=../.task/fm1b4f4/vitest.json) > .task/fm1b4f4/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b4f4/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+# Only the benchmarks and the one todo that are not run on main 4fe43264 may be other than passed.
+idle = ("EXT-09 ", "ED1-B1 ", "FM1a-B1 ")
+bad = [f"{t[:60]}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "todo") and t.startswith(idle))]
+passed = [t for t, s in res if s == "passed"]
+def ids(f, dec):
+    q = pathlib.Path("protocol/vectors") / f
+    return [v["id"] for v in json.loads(q.read_text())["vectors"] if v.get("decoder") == dec] if q.is_file() else []
+docurl, repo = ids("docurl.json", "document_url"), ids("repo.json", "repo_message")
+if not docurl:
+    bad.append("protocol/vectors/docurl.json: no document_url vector")
+for t in [f"FM1b4f4-V1 {i}" for i in docurl + repo] + [f"FM1b4f4-A1 {i}" for i in ["arrive", "welcome"] + [i for i in repo if i.startswith("project-url-")]]:
+    if passed.count(t) != 1:
+        bad.append(f"{t} passed {passed.count(t)} times")
+for name in ("FM1b4f4-B1 ", "FM1b4f4-R1 ", "FM1b4f4-R2 ", "FM1b4f4-W1 ", "FM1b4f4-W2 ", "FM1b4f4-H1 "):
+    n = sum(t.startswith(name) for t in passed)
+    if n != 1:
+        bad.append(f"{name.strip()} passed {n} times")
+for name in ("FM1b4f4-P1 ", "FM1b4f4-P2 ", "FM1b4f4-A2 "):
+    seeds = sorted(int(m.group(1)) for t in passed if t.startswith(name) for m in [re.search(r"\bseed (\d+)$", t)] if m)
+    if seeds != [1, 2, 3, 4, 5, 6]:
+        bad.append(f"{name.strip()} passed for seeds {seeds}, expected 1-6")
+if int(sys.argv[1]) or bad or len(res) < 1600:  # 1 617 on main 4fe43264 (FREEZE.md)
+    sys.exit(f"FM1b-4f4 vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-8:] or 'no report'}")
+print(f"FM1b-4f4 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each TS mutant, applied to a copy of the tree, fails its named test (control run green first); the four caller
+# mutants are also flagged by Biome's noRestrictedImports on the mutated file, and the unmutated callers are not.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4f4
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+U, UT = "frontend/packages/protocol/src/url.ts", "packages/protocol/url.test.ts"
+W, WT = "frontend/src/workspace/workspace.svelte.ts", "src/workspace/rootKept.test.ts"
+need = {
+    "tsum": (U, UT, "FM1b4f4-V1 "), "tsize": (U, UT, "FM1b4f4-V1 "), "theads": (U, UT, "FM1b4f4-V1 "),
+    "tnodeheads": (U, UT, "FM1b4f4-V1 "), "tbound": (U, UT, "FM1b4f4-B1 "),
+    "tadmit": ("frontend/src/net/admission.ts", "src/net/admission.fm1b4f4.test.ts", "FM1b4f4-A1 "),
+    "tsaved": (W, WT, "FM1b4f4-W1 "), "tpending": (W, WT, "FM1b4f4-W2 "),
+    "thistory": ("frontend/src/ui/history/history.svelte.ts", "src/ui/history/history.test.ts", "FM1b4f4-H1 "),
+}
+lint = {"tadmit", "tsaved", "tpending", "thistory"}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+def copy(d, change):
+    base = pathlib.Path(d).resolve()
+    root = base / "frontend"
+    shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+    (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+    (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+    for x in ("protocol", "internal"):
+        (base / x).symlink_to(pathlib.Path(x).resolve())
+    if change:
+        (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+    return base, root
+def vitest(test, filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4f4") as d:
+        base, root = copy(d, change)
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "120", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", test, "-t", filt.strip(),
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+def restricted(files, change):
+    """Biome's noRestrictedImports diagnostics on `files` in a copy (VCS off: the copy is outside git), `change` applied."""
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4f4") as d:
+        _, root = copy(d, change)
+        p = subprocess.run(["pnpm", "--config.verifyDepsBeforeRun=false", "exec", "biome", "lint", "--vcs-enabled=false",
+                            "--max-diagnostics=50", *files], cwd=root, capture_output=True, text=True, timeout=60)
+        return [l for l in (p.stdout + p.stderr).splitlines() if "noRestrictedImports" in l]
+catp = pathlib.Path("frontend/src/net/fm1b4f4.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+bad = [] if ids == sorted(need) else [f"{catp}: ids {ids}, expected {sorted(need)}"]
+callers = sorted({str(pathlib.Path(need[k][0]).relative_to("frontend")) for k in lint})
+if not bad:
+    clean = restricted(callers, None)
+    if clean:
+        bad.append(f"noRestrictedImports flags the unmutated callers: {clean[:3]}")
+controls = {}
+for m in ([] if bad else cat):
+    src, test, filt = need[m["id"]]
+    f = pathlib.Path(str(m.get("file", "")))
+    if str(f) != src or not f.is_file():
+        bad.append(f"{m['id']}: file {f} is not {src}")
+        continue
+    if (test, filt) not in controls:  # one control run per test file and filter
+        rc, status = vitest(test, filt, None)
+        controls[(test, filt)] = rc == 0 and any(t.startswith(filt) and s == "passed" for t, s in status.items())
+    if not controls[(test, filt)]:
+        bad.append(f"{m['id']}: control run of {test} -t {filt.strip()} not green")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    mutated = (str(f), text.replace(m["anchor"], m["replacement"]))
+    rc, status = vitest(test, filt, mutated)
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt)]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+        continue
+    if m["id"] in lint and not restricted([str(f.relative_to("frontend"))], mutated):
+        bad.append(f"{m['id']}: killed by {filt.strip()} but not flagged by noRestrictedImports (§3.4)")
+        continue
+    print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4f4 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Each Go mutant, through `go test -overlay`, fails its named tests: the owner's through the protocol module's tests and,
+# for gsum, through internal/app (replace directive), the app's own two.
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 480 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+P, R, A = "./protocol", "./protocol/repo", "./internal/app"
+vec = lambda: {"pkg": P, "tests": ["TestDocumentURLVectors"], "cap": 90}
+plans = {
+    "protocol/fm1b4f4.mutants.toml": {
+        "gsum": [vec(), {"pkg": A, "tests": ["TestValidRootURLMatchesProtocol"], "cap": 150}],
+        "gsize": [vec()], "gheads": [vec()], "gnodebound": [vec()],
+        "grepo": [{"pkg": R, "tests": ["TestRepoVectors"], "cap": 90}],
+    },
+    "internal/app/fm1b4f4.mutants.toml": {
+        "gapp": [{"pkg": A, "tests": ["TestValidRootURLMatchesProtocol", "TestJoinRefusesAWelcomeRootWithABadChecksum"], "cap": 150}],
+        "grecord": [{"pkg": A, "tests": ["TestJoinRecordRootOutsideDU1ReadsAsNone"], "cap": 150}],
+    },
+}
+bad = []
+for cp, want in plans.items():
+    p = pathlib.Path(cp)
+    ids = sorted(str(m.get("id")) for m in tomllib.loads(p.read_text()).get("mutant", [])) if p.is_file() else []
+    if ids != sorted(want):
+        bad.append(f"{cp}: ids {ids}, expected {sorted(want)}")
+        continue
+    bad += go_mutants.run(p, want)
+sys.exit(f"FM1b-4f4 go-mutants: {bad}" if bad else print("FM1b-4f4 go-mutants: 7 killed"))
+PY'''
+
+[[criteria]]
+# Biome (noRestrictedImports included) and svelte-check, whose run proves FM1b4f4-R2's @ts-expect-error.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify report, and the two cross-family reviews a complete block needs (method v2 rule 3): the specification
+# and this gate before the freeze, the code after the smoke.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/FM1b-4f4/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified", "ParseDocumentURL", "parseDocumentUrl"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/FM1b-4f4/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    fam = re.search(r"^Family: (.+)$", sec, re.M)
+    if not fam or re.search(r"claude|anthropic|opus|sonnet|haiku", fam.group(1), re.I):
+        miss.append(f"{r}: {part} without a « Family: » line of another model family")
+sys.exit(f"FM1b-4f4 simplify-report: {miss}") if miss else print("FM1b-4f4 simplify-report: present")
+PY'''
