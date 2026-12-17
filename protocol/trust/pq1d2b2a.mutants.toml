@@ -9,6 +9,7 @@ rule = "a hybrid list's op signed as version 1"
 file = "protocol/trust/issuev3.go"
 anchor = "\tif !op.hybrid() {\n\t\top.sign(s, l.id)"
 replacement = "\tif true {\n\t\top.sign(s, l.id)"
+retired = "PQ1d2c2b: op.hybrid() deleted; IssueWith always signs composite (signV3 unconditional), no version 1 signing path"
 
 [[mutant]]
 id = "T2"
@@ -23,6 +24,7 @@ rule = "R-0: a classical signer falls back to version 1 on a hybrid list"
 file = "protocol/trust/issuev3.go"
 anchor = "\tif _, ok := s.(CompositeSigner); !ok {\n\t\treturn fmt.Errorf(\"%w: a hybrid list needs a composite signer, and this one signs Ed25519 only\", ErrClassical)\n\t}\n\top.Version"
 replacement = "\tif _, ok := s.(CompositeSigner); !ok {\n\t\top.Version, op.Key = 0, nil\n\t\treturn op.valid()\n\t}\n\top.Version"
+retired = "PQ1d2c2b: the classical-signer fallback and ErrClassical branch deleted; IssueWith takes a CompositeSigner by type"
 
 [[mutant]]
 id = "T4"
@@ -30,6 +32,7 @@ rule = "R-0: a classical list issues version 3 to a composite signer"
 file = "protocol/trust/issuev3.go"
 anchor = "\tif !l.hybrid {\n\t\top.Version, op.Sigalg"
 replacement = "\tif _, ok := s.(CompositeSigner); !l.hybrid && !ok {\n\t\top.Version, op.Sigalg"
+retired = "PQ1d2c2b: l.hybrid deleted; no classical list issues anything"
 
 [[mutant]]
 id = "T5"
@@ -42,8 +45,8 @@ replacement = "\tif o.Kind == OpGenesis {\n\t\tproject = ProjectID{1}\n\t}\n\tal
 id = "T6"
 rule = "K-1: the issued op stored without the check of its signature under the author's bound key"
 file = "protocol/trust/listv3.go"
-anchor = "\tif err := verifyV3(op, l.id, bound); err != nil {"
-replacement = "\tif err := verifyV3(op, l.id, bound); err != nil && op.Kind == OpGenesis {"
+anchor = "\tif err := l.verifySig(op, bound); err != nil {"
+replacement = "\tif err := l.verifySig(op, bound); err != nil && op.Kind == OpGenesis {"
 
 [[mutant]]
 id = "F1"
@@ -51,6 +54,7 @@ rule = "§8.9.6: the fingerprint v2 digest leaves out the ML-DSA key"
 file = "internal/identity/fingerprint.go"
 anchor = "\th.Write(key)\n"
 replacement = "\t_ = key\n"
+retired = "Duplicate: the same rule (digest leaves out the ML-DSA key) is mutant M1 of internal/invite/pq1d2c4a.mutants.toml on protocol/fingerprint/fingerprint.go anchor \"h.Write(key)\" (killed by TestCorpus fp-golden, fp-key-last-byte)"
 
 [[mutant]]
 id = "F2"
@@ -58,6 +62,7 @@ rule = "§8.9.6: the fingerprint v2 digest under the v1 domain"
 file = "internal/identity/fingerprint.go"
 anchor = "\th.Write([]byte(fpDomainV2))\n"
 replacement = "\th.Write([]byte(\"inkwell/fingerprint/v1\"))\n"
+retired = "PQ1d2c4a moved the fingerprint digest to protocol/fingerprint, outside this frozen gate’s internal/identity/ prefix; the same rule (the digest’s domain) is mutant D1 of protocol/fingerprint/fm1b4a.mutants.toml"
 
 [[mutant]]
 id = "S1"
@@ -65,10 +70,11 @@ rule = "§8.4.2: the Sealed opener parses version 1 texts only"
 file = "protocol/invite/wormhole.go"
 anchor = "\tif _, v2 := cutPrefixFold(text, textPrefixV2); v2 {"
 replacement = "\tif _, v2 := cutPrefixFold(text, textPrefixV2); v2 && false {"
+retired = "PQ1d2c2b: ticket v1 parsing is gone; the prefix gate of the ticket parser that refuses it is mutant K5 of internal/app/pq1d2c2b.mutants.toml"
 
 [[mutant]]
 id = "S2"
 rule = "§8.4.2: the pin dropped on opening"
-file = "protocol/invite/wormhole.go"
-anchor = "Pin: &t.HostKeySHA256}"
-replacement = "Pin: new([32]byte)}"
+file = "protocol/invite/ticket.go"
+anchor = "return TicketV2{Ticket: t, HostKeySHA256: pin}, nil"
+replacement = "_ = pin\n\treturn TicketV2{Ticket: t}, nil"

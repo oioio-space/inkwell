@@ -9,12 +9,13 @@ rule = "R-0: a classical op is stored in a hybrid list"
 file = "protocol/trust/listv3.go"
 anchor = "if op.hybrid() != l.hybrid {"
 replacement = "if op.hybrid() && !l.hybrid {"
+retired = "PQ1d2c2b: the classical op path is gone; the version gate of Decode that refuses it is mutant K1 of internal/app/pq1d2c2b.mutants.toml"
 
 [[mutant]]
 id = "T2"
 rule = "K-1: an op verified under any key carried by its author's admissions that verifies, not the single bound one"
 file = "protocol/trust/listv3.go"
-anchor = "\tbound := single(b.boundIn(stands, past, string(op.Author)))\n\tif bound == nil {\n\t\treturn ErrUnbound\n\t}\n\tif err := verifyV3(op, l.id, bound); err != nil {\n\t\treturn err\n\t}\n"
+anchor = "\tbound := single(b.boundIn(stands, past, string(op.Author)))\n\tif bound == nil {\n\t\treturn ErrUnbound\n\t}\n\tif err := l.verifySig(op, bound); err != nil {\n\t\treturn err\n\t}\n"
 replacement = "\tvar bound []byte\n\tfor _, k := range b.boundIn(stands, past, string(op.Author)) {\n\t\tif verifyV3(op, l.id, k) == nil {\n\t\t\tbound = k\n\t\t}\n\t}\n\tif bound == nil {\n\t\treturn ErrUnbound\n\t}\n"
 
 [[mutant]]
@@ -86,6 +87,7 @@ rule = "§4.12: an attestation v1 is accepted by a hybrid list"
 file = "protocol/trust/attest.go"
 anchor = "if (a.Version == attestV2Version) != l.hybrid {"
 replacement = "if a.Version == attestV2Version && !l.hybrid {"
+retired = "PQ1d2c2b: attestation v1 is gone; the version gate of DecodeAttestation that refuses it is mutant K2 of internal/app/pq1d2c2b.mutants.toml"
 
 [[mutant]]
 id = "T13"

@@ -6,8 +6,8 @@
 id = "G1"
 rule = "ED-3: ClaimText takes the file without checking that it still decodes to the text the genesis holds"
 file = "internal/project/tree.go"
-anchor = "if sha256.Sum256([]byte(t.Body)) != sum {"
-replacement = "if len(t.Body) < 0 {"
+anchor = "if sha256.Sum256([]byte(t.Body)) != sum {\n\t\treturn fmt.Errorf(\"%w: %q changed since it was read\", ErrExternalEdit, rel)\n\t}\n\t// Inline rather than checkRetiredLocked"
+replacement = "if len(t.Body) < 0 {\n\t\treturn fmt.Errorf(\"%w: %q changed since it was read\", ErrExternalEdit, rel)\n\t}\n\t// Inline rather than checkRetiredLocked"
 
 [[mutant]]
 id = "G2"
@@ -27,5 +27,5 @@ replacement = "if p.claimed[src] {"
 id = "G4"
 rule = "ED-3: the ClaimText decoder accepts a truncated frame"
 file = "internal/bridge/storestream.go"
-anchor = "if n == 0 || len(data) != 2+n+sha256.Size {"
-replacement = "if len(data) < 2+n {"
+anchor = "if int(rest[1]) != len(rest)-2 {"
+replacement = "if int(rest[1]) < len(rest)-2 {"

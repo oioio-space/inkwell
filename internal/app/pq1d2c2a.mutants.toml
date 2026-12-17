@@ -42,6 +42,7 @@ rule = "PQ1d2c2a W-1: the creation of a project writes a version 3 genesis, neve
 file = "internal/app/persist.go"
 anchor = "g, _, err := trust.GenesisV3(cs, title, \"\")"
 replacement = "_ = cs; g, _ := trust.Genesis(signer, title, \"\"); var err error"
+retired = "PQ1d2c2b: no classical genesis exists any more (trust.Genesis deleted, every format hybrid), so \"v3 genesis, never classical\" has nothing to break; creation is covered by internal/app/pq1d2c2b.mutants.toml"
 
 [[mutant]]
 id = "W2"
@@ -49,6 +50,7 @@ rule = "PQ1d2c2a W-3: the genesis of a take-over is version 3, the secondary cre
 file = "internal/app/takeover.go"
 anchor = "g, id, err := trust.GenesisV3(cs, m.Title, root)"
 replacement = "_ = cs; g, id := trust.Genesis(dev, m.Title, root); var err error"
+retired = "PQ1d2c2b: the classical Genesis is deleted; GenesisV3 is the only genesis (take-over included)"
 
 [[mutant]]
 id = "W3"
@@ -56,6 +58,7 @@ rule = "PQ1d2c2a W-4/§4.11.1: an op of a hybrid list is signed composite, never
 file = "protocol/trust/issuev3.go"
 anchor = "if !op.hybrid() {"
 replacement = "if true {"
+retired = "PQ1d2c2b: op.hybrid() branch deleted; the only op signature is composite (signV3 is unconditional)"
 
 [[mutant]]
 id = "W4"
@@ -91,6 +94,7 @@ rule = "PQ1d2c2a W-6/§4.12: the attestation the application writes on a hybrid 
 file = "internal/app/attest.go"
 anchor = "if !trust.Hybrid(l) {"
 replacement = "if true {"
+retired = "PQ1d2c2b: trust.Hybrid(l) branch deleted from internal/app/attest.go; the only attestation is version 2"
 
 [[mutant]]
 id = "W9"
@@ -105,3 +109,4 @@ rule = "PQ1d2c2a W-9: until PQ1d2c2b a classical list still gets version 1 attes
 file = "internal/app/attest.go"
 anchor = "if !trust.Hybrid(l) {"
 replacement = "if trust.Hybrid(l) {"
+retired = "PQ1d2c2b: classical lists and attestation v1 removed; the interim \"classical list still gets v1\" branch no longer exists"

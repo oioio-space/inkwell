@@ -13,8 +13,8 @@ replacement = "if err := error(nil); err != nil {"
 id = "P2"
 rule = "§8.8.4: a failed proof does not close the connection"
 file = "internal/transport/p2p/linkproof.go"
-anchor = "_ = st.c.Close()\n\t\tif !lost {"
-replacement = "if !lost {"
+anchor = "func (n *Node) refuseLink(st *linkState, err error) {\n\t_ = st.c.Close()\n"
+replacement = "func (n *Node) refuseLink(st *linkState, err error) {\n"
 
 [[mutant]]
 id = "P3"
@@ -62,8 +62,8 @@ replacement = "return !relay && !isCircuit(c.RemoteMultiaddr())\n}"
 id = "P9"
 rule = "§8.8.3 rule 3: the key expected for the peer is not passed to linkproof.Verify"
 file = "internal/transport/p2p/linkproof.go"
-anchor = "e = n.opts.ExpectKey(name)"
-replacement = "_ = n.opts.ExpectKey(name)"
+anchor = "b, n.expectOf(st.c.RemotePeer()))"
+replacement = "b, linkproof.Expect{})"
 
 [[mutant]]
 id = "P10"

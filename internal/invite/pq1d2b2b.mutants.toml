@@ -62,6 +62,7 @@ rule = "§8.9.7: lobby version and ticket format follow whether the host list is
 file = "internal/invite/flow.go"
 anchor = "hybrid: trust.Hybrid(cfg.List)"
 replacement = "hybrid: false"
+retired = "PQ1d2c2b: lobby 1.0.0 and inkwell1 tickets removed; version no longer follows the host list (Config.hybrid field deleted), only lobby 2.0.0 / ticket v2 remain"
 
 [[mutant]]
 id = "P1"
@@ -81,15 +82,15 @@ replacement = "ids = append(ids, protocol.ID(\"/inkwell/lobby/unsupported\"))"
 id = "X1"
 rule = "§8.8.3 rule 3: link proof must match the key bound to this peer"
 file = "internal/transport/p2p/linkproof.go"
-anchor = "e = n.opts.ExpectKey(name)"
-replacement = "e = linkproof.Expect{KeySHA256: n.opts.ExpectKey(name).KeySHA256}"
+anchor = "b, n.expectOf(st.c.RemotePeer()))"
+replacement = "b, func() linkproof.Expect { e := n.expectOf(st.c.RemotePeer()); e.Key = nil; return e }())"
 
 [[mutant]]
 id = "X2"
 rule = "§8.8.3 rule 3: link proof must match the ticket's pinned key"
 file = "internal/transport/p2p/linkproof.go"
-anchor = "e = n.opts.ExpectKey(name)"
-replacement = "e = linkproof.Expect{Key: n.opts.ExpectKey(name).Key}"
+anchor = "b, n.expectOf(st.c.RemotePeer()))"
+replacement = "b, func() linkproof.Expect { e := n.expectOf(st.c.RemotePeer()); e.KeySHA256 = nil; return e }())"
 
 [[mutant]]
 id = "E1"
@@ -111,3 +112,4 @@ rule = "§8.9: buildList uses the kind of its genesis, including hybrid genesis"
 file = "internal/app/persist.go"
 anchor = "if trust.IsHybridGenesis(ops[i]) {"
 replacement = "if false {"
+retired = "PQ1d2c2b: buildList always uses trust.NewV3 (IsHybridGenesis branch deleted); no classical list kind remains"

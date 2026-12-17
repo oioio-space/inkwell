@@ -61,11 +61,11 @@ replacement = "return { path: u.path };"
 # BN-11: « Annuler » offered past 10 s
 [[mutant]]
 id = "undolong"
-file = "frontend/src/workspace/files.svelte.ts"
-anchor = "const UNDO_MS = 10_000;"
-replacement = "const UNDO_MS = 60_000;"
 
 # BN-6, FD-8: a refused publication raises no banner
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const life = this.#life(toastMs(true), () => {\n      this.#undo = undefined;"
+replacement = "const life = this.#life(60_000, () => {\n      this.#undo = undefined;"
 [[mutant]]
 id = "refusedquiet"
 file = "frontend/src/workspace/files.svelte.ts"

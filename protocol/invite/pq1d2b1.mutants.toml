@@ -8,8 +8,8 @@
 id = "R1"
 rule = "§8.9.3 step 7 (runner): the joiner's own key is not checked"
 file = "protocol/cmd/vectors/lobby2_test.go"
-anchor = "if len(keys) != 1 || !bytes.Equal(keys[0], ownKey) || role == 0 {"
-replacement = "if len(keys) > 1 || role == 0 {"
+anchor = "if len(keys) != 1 || !bytes.Equal(keys[0], ownKey) || roleOf(ownPub) == 0 {"
+replacement = "if len(keys) > 1 || roleOf(ownPub) == 0 {"
 
 [[mutant]]
 id = "R2"
@@ -29,8 +29,8 @@ replacement = "if bound != nil && !bytes.Equal(proven, bound) {"
 id = "I1"
 rule = "§8.3 ticket v2: a pin of 32 zero bytes is refused"
 file = "protocol/invite/ticket.go"
-anchor = 'if version == ticketVersionV2 && pin == [32]byte{} {'
-replacement = 'if version == ticketVersionV2 && false {'
+anchor = "\tif pin == [32]byte{} {\n"
+replacement = "\tif false {\n"
 
 [[mutant]]
 id = "I2"

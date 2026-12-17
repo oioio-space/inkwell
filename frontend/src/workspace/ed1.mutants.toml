@@ -27,8 +27,8 @@ replacement = "    this.#opened = opened;\n    opened.stage = \"claim\";\n    vo
 id = "M4"
 rule = "ED-3: the node is written in G before ClaimText"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "    const claimed = await this.#claim(o);"
-replacement = "    this.#writeNode(o);\n    const claimed = await this.#claim(o);"
+anchor = "const r = it.claimed ? ({ ok: true } as const) : await this.#claim(it, free);"
+replacement = "this.#writeNodes([it]);\n      const r = it.claimed ? ({ ok: true } as const) : await this.#claim(it, free);"
 
 [[mutant]]
 id = "M5"

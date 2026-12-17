@@ -112,11 +112,11 @@ replacement = "{ const b = tryParseBlobContent(u.back); const size = b && (await
 # BN-13: « Annuler » offered past 10 s
 [[mutant]]
 id = "undolong"
-file = "frontend/src/workspace/files.svelte.ts"
-anchor = "back: version.over }, UNDO_MS);"
-replacement = "back: version.over }, 60_000);"
 
 # BN-13 (RestoreWritesDisk): going back asks Go to write
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "const life = this.#life(toastMs(true), () => {\n      this.#undo = undefined;"
+replacement = "const life = this.#life(60_000, () => {\n      this.#undo = undefined;"
 [[mutant]]
 id = "restoredisk"
 file = "frontend/src/workspace/files.svelte.ts"
@@ -182,11 +182,11 @@ replacement = "const size = base?.size;"
 # BN-13 (RestoreKeepsUndo): going back leaves the pending « Annuler » in place
 [[mutant]]
 id = "restorekeepsundo"
-file = "frontend/src/workspace/files.svelte.ts"
-anchor = "if (wrote)\n        this.#offerUndo("
-replacement = "if (wrote && !this.#undo)\n        this.#offerUndo("
 
 # BN-12, BN-13: a version not held offers the action
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "if (wrote) this.#offerUndo({ kind: \"restored\""
+replacement = "if (wrote && !this.#undo) this.#offerUndo({ kind: \"restored\""
 [[mutant]]
 id = "versionsnotheld"
 file = "frontend/src/ui/history/BlobVersions.svelte"

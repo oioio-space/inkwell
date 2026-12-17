@@ -86,8 +86,8 @@ replacement = "func (l *List) ApplyAll(ops []Op) ([]Op, error) {\n\tif err := l.
 id = "M8"
 rule = "PQ1d2c1 P-9: an op is verified (K-1) before it is stored"
 file = "protocol/trust/list.go"
-anchor = "if err := l.integrateV3(op); err != nil { // everAdmin included, on the same past"
-replacement = "l.ops[h] = &node{op: op, hash: h}; if err := l.integrateV3(op); err != nil { // everAdmin included, on the same past"
+anchor = "\t\tif err := l.integrateV3(op); err != nil {"
+replacement = "\t\tl.ops[h] = &node{op: op, hash: h}\n\t\tif err := l.integrateV3(op); err != nil {"
 
 [[mutant]]
 id = "M9"

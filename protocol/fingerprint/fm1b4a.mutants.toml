@@ -1,0 +1,8 @@
+# Mutants re-pointed by block FM1b-4a (gates/FM1b-4a.toml), whose owning frozen gate forbids their new file.
+
+[[mutant]]
+id = "D1"
+rule = "the fingerprint digest is taken under its domain (was F2 of protocol/trust/pq1d2b2a.mutants.toml)"
+file = "protocol/fingerprint/fingerprint.go"
+anchor = "\th.Write([]byte(Domain))\n"
+replacement = "\th.Write([]byte(\"inkwell/fingerprint/v1\"))\n"
