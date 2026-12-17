@@ -978,3 +978,13 @@ answered in choice 2 and in the gate.
   - **Why:** the read depends on no project state, and the cache already decides when a hash stands for a file (git's
     racy rule); a write path change moves the ProjectionWrite model's recheck window, so it gets its model.
   - **Alternatives:** a second stat after the read (round 1: its mutant is equivalent); switching to zeebo (slower).
+- **Choice (MR1, 2026-12-17):** fix main's run 50008036093 in one block: vite 8.3.5 → 8.3.8 for GHSA-p4f5-76q4-ffq7,
+  and a shared e2e helper `resizeViewport` (wait for the new size, then one animation frame) for E2E4g-3; the other 15
+  specs that call `setViewportSize` move to it in E2E4h.
+  - **Why:** the advisory is Critical and in KEV, fixed in 8.3.7; 8.3.8 is the last 8.3 patch and past the 7-day
+    `minimumReleaseAge`. E2E4g-3 measured in the first frame after a resize, before the `resize` event the app follows
+    (HTML « update the rendering »): proven by the CI trace and by 2 of 800 logged frames, each the first after a
+    resize; the app is right one frame later.
+  - **Alternatives:** 8.4 or 9 (not a fix of main); `expect.poll`/`toPass` (accepts a transient right state); a fixed
+    delay (a guess); the window state from a CSS media query (product change for an invisible one-frame lag);
+    migrating all 31 calls now (a repair of main touches what failed).

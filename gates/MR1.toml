@@ -1,0 +1,156 @@
+# Frozen acceptance for MR1 (a fix of main), standard tier. Plan: docs/plans/2026-12-17-mr1-main-red.md.
+# Run 50008036093 on main 6f22ec6d: `ci` red on scan:sbom (vite 8.3.5, GHSA-p4f5-76q4-ffq7, Critical, KEV), `ci-e2e-3`
+# red on E2E4g-3 (a measure taken in the first frame after setViewportSize, before the window's resize event).
+# Red on main for the right reasons: the lockfile resolves vite 8.3.5 (lockfile, scan-sbom), E2E4g-3 failed 2 of 10,
+# then 2 of 30, under the CI's WebKit (e2e4g), e2e4g.spec.ts resizes with setViewportSize alone (helper).
+# Caps (rule G-1): 20 + 600 + 600 + 300 + 760 + 20 + 60 + 30 = 2390 s <= 2700 s. No nested gate. Measured on main
+# (builds cached): E2E4g-3 x30 65 s (2 of 30 failed), the whole spec 31 s.
+raw_results = ["gates/MR1/*", "docs/plans/2026-12-17-mr1-main-red.md"]
+max_minutes = 45
+
+[[criteria]]
+# vite >= 8.3.7 (its key under packages: and the importer's resolved version); package.json differs from origin/main's
+# by the vite line only, now 8.3.7 or 8.3.8; every package added to or removed from the lockfile is vite or what its
+# new version pulls in (rolldown 1.2.19 and its bindings, oxc types; the wasm32-only binding's runtime: emnapi,
+# napi-rs, tybys, tslib), each added at the version measured with `pnpm install --lockfile-only` before the freeze. The lockfile's agreement with
+# package.json is fe-check's (fe:install runs --frozen-lockfile).
+id = "lockfile"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import re, subprocess, sys
+ALLOW = re.compile(r"^(vite|rolldown|@rolldown/binding-[a-z0-9-]+|@oxc-project/types|@emnapi/(core|runtime|wasi-threads)|@napi-rs/wasm-runtime|@tybys/wasm-util|tslib)$")
+def base(path):
+    return subprocess.run(["git", "show", f"origin/main:{path}"], capture_output=True, text=True, check=True).stdout
+def keys(text):
+    body = text.split("\npackages:\n", 1)[1].split("\nsnapshots:\n", 1)[0]
+    return set(re.findall(r"(?m)^  '?((?:@[^/@\s]+/)?[^@\s']+)@([^:'(\s]+)'?:$", body))
+def ge(v):
+    return tuple(map(int, v.split("-")[0].split("."))) >= (8, 3, 7)
+lock = open("frontend/pnpm-lock.yaml").read()
+bad = []
+vite = [v for n, v in keys(lock) if n == "vite"]
+if not vite or not all(ge(v) for v in vite):
+    bad.append(f"vite package keys {vite}")
+imp = re.search(r"(?m)^      vite:\n        specifier: (\S+)\n        version: (\d+\.\d+\.\d+)", lock)
+if not imp or not ge(imp.group(2)) or imp.group(1) != imp.group(2):
+    bad.append(f"importer vite {imp and imp.groups()}")
+old, new = keys(base("frontend/pnpm-lock.yaml")), keys(lock)
+moved = sorted({n for n, _ in old ^ new})
+bad += [f"{n} moved, not vite's" for n in moved if not ALLOW.match(n)]
+PIN = {"vite": "8.3.8", "rolldown": "1.2.19", "@oxc-project/types": "0.156.0", "@emnapi/core": "2.0.0-beta.2",
+       "@emnapi/runtime": "2.0.0-beta.2", "@emnapi/wasi-threads": "2.2.0", "@napi-rs/wasm-runtime": "1.2.6",
+       "@tybys/wasm-util": "0.10.5", "tslib": "2.9.1"}
+for n, v in sorted(new - old):
+    want = "1.2.19" if n.startswith("@rolldown/binding-") else PIN.get(n)
+    if want and v != want:
+        bad.append(f"{n}@{v} added, measured {want}")
+pkg = open("frontend/package.json").read().splitlines()
+was = base("frontend/package.json").splitlines()
+diff = [(a, b) for a, b in zip(was, pkg) if a != b]
+if len(pkg) != len(was) or len(diff) != 1 or not re.fullmatch(r'\s*"vite": "8\.3\.5",?', diff[0][0]) or not re.fullmatch(r'\s*"vite": "8\.3\.[78]",?', diff[0][1]):
+    bad.append(f"package.json: expected the vite line only, 8.3.5 -> 8.3.7/8, got {diff[:3]}")
+if bad:
+    sys.exit(f"MR1 lockfile: {bad}")
+print(f"MR1 lockfile: vite {vite}, moved {moved}")
+PY'''
+
+[[criteria]]
+# The job that failed: grype on the SBOM, no vulnerability at or above high.
+id = "scan-sbom"
+command = '''timeout -k 10 600 ./scripts/heavy.sh mise run scan:sbom'''
+
+[[criteria]]
+# Biome, svelte-check and Vitest (vite is Vitest's base).
+id = "fe-check"
+command = '''timeout -k 10 600 mise run fe:check'''
+
+[[criteria]]
+# The production build, whose tool changes; after fe-check, whose fe:install puts the new vite in node_modules.
+id = "build"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false run build'''
+
+[[criteria]]
+# WebKit in the pinned CI image: E2E4g-3 thirty times without retry, then the whole of e2e4g.spec.ts once; every run
+# passed (main: 2 of 10 runs of E2E4g-3 failed).
+id = "e2e4g"
+command = '''set -eu
+mkdir -p gates/MR1
+rm -f gates/MR1/repeat.json gates/MR1/spec.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/MR1/repeat.json timeout -k 10 450 mise run e2e:webkit -- e2e/ux/e2e4g.spec.ts -g 'E2E4g-3 ' --repeat-each 30 --retries=0 --workers=1 --reporter=json > gates/MR1/repeat.log 2>&1 || rc=$?
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/MR1/spec.json timeout -k 10 300 mise run e2e:webkit -- e2e/ux/e2e4g.spec.ts --retries=0 --workers=1 --reporter=json > gates/MR1/spec.log 2>&1 || rc=$((rc + $?))
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+def results(path):
+    p = pathlib.Path(path)
+    d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+    res = []
+    def walk(s):
+        for sp in s.get("specs", []):
+            res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+        for c in s.get("suites", []):
+            walk(c)
+    for s in d["suites"]:
+        walk(s)
+    return res
+rep, spec = results("gates/MR1/repeat.json"), results("gates/MR1/spec.json")
+bad = [f"{t[:40]}: {st}" for t, st in rep + spec if not st or any(x != "passed" for x in st)]
+runs = sum(len(st) for t, st in rep if t.startswith("E2E4g-3 ") and all(x == "passed" for x in st))
+if runs < 30:
+    bad.append(f"E2E4g-3: {runs} passed runs, need 30")
+names = {t.split(" ")[0] for t, st in spec if st == ["passed"]}
+for k in ("E2E4g-1", "E2E4g-2", "E2E4g-3"):
+    if k not in names:
+        bad.append(f"{k}: not passed in the whole spec")
+if int(sys.argv[1]) or bad:
+    sys.exit(f"MR1 e2e4g (exit {sys.argv[1]}): {bad[:6]}")
+print(f"MR1 e2e4g: E2E4g-3 {runs} runs, spec {len(spec)} tests passed")
+PY'''
+
+[[criteria]]
+# e2e4g.spec.ts resizes through the shared helper only, and the helper waits for the new size (waitForFunction) and
+# then a frame; comments are stripped first.
+id = "helper"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import re, sys
+def code(path):
+    text = re.sub(r"/\*[\s\S]*?\*/", "", open(path).read())
+    return re.sub(r"(?m)^\s*//.*$|\s//.*$", "", text)
+spec = code("frontend/e2e/ux/e2e4g.spec.ts")
+helpers = code("frontend/e2e/helpers.ts")
+bad = []
+if "setViewportSize" in spec:
+    bad.append("e2e4g.spec.ts calls setViewportSize itself")
+if not re.search(r"\bresizeViewport\b", spec):
+    bad.append("e2e4g.spec.ts does not use resizeViewport")
+m = re.search(r"export async function resizeViewport\b[\s\S]*?\n}\n", helpers)
+if not m:
+    bad.append("helpers.ts has no exported resizeViewport")
+else:
+    body = m.group(0)
+    for need in ("setViewportSize", "waitForFunction", "innerWidth", "innerHeight", "requestAnimationFrame"):
+        if need not in body:
+            bad.append(f"resizeViewport lacks {need}")
+if bad:
+    sys.exit(f"MR1 helper: {bad}")
+print("MR1 helper: present")
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/MR1/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("MR1 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("MR1 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"MR1 /simplify review lacks {h}")
+PY'''
