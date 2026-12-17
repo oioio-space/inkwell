@@ -250,6 +250,13 @@ export const HELD_MARK = "inkwell-op1r-held";
  */
 export const KEPT = "inkwell-fm1b4b-kept";
 /** What her file at `path` should hold instead of `read`: keystrokes waiting for a write (FD-4, FD-11). */
+/**
+ * Why Go refused a tree entry, as the webview records it (ED1 round 4): Go's reason, except that `excluded` at the
+ * node's own plain path is `ruledPlain`: her rule keeps her own file there (FD-6), where elsewhere the node has no
+ * name here. The split is made once, where the fact is recorded (FM1b-4f2).
+ */
+type Refused = Refusal["reason"] | "ruledPlain";
+
 interface Kept {
   path: string;
   read: string;
@@ -651,7 +658,7 @@ export class FileDocs {
    */
   #refusals = new Map<
     string,
-    { plain: string; paths: Map<string, Refusal["reason"]>; listed: Set<string> }
+    { plain: string; paths: Map<string, Refused>; listed: Set<string> }
   >();
   /** Why « Prendre la leur » did not move her file aside, by her path (a homonym's, or a held blob's): Go's answer, shown. */
   #asides = new Map<string, AsideAnswer>();
@@ -2311,7 +2318,8 @@ export class FileDocs {
       await this.#listOptOuts();
       // The nodes that had no name here under the rule may have one now.
       for (const [url, r] of this.#refusals) {
-        for (const [p, reason] of r.paths) if (reason === "excluded") r.paths.delete(p);
+        for (const [p, reason] of r.paths)
+          if (reason === "excluded" || reason === "ruledPlain") r.paths.delete(p);
         if (r.paths.size === 0) this.#refusals.delete(url);
       }
       await this.#reconcile();
@@ -2526,8 +2534,8 @@ export class FileDocs {
   #refusedByName(): Set<string> {
     const out = new Set<string>();
     for (const [url, r] of this.#refusals)
-      for (const [path, reason] of r.paths)
-        if (reason !== "taken" && !(reason === "excluded" && path === r.plain)) out.add(url);
+      for (const reason of r.paths.values())
+        if (reason !== "taken" && reason !== "ruledPlain") out.add(url);
     return out;
   }
 
@@ -2596,7 +2604,7 @@ export class FileDocs {
     const noName = new Set<string>();
     for (const [url, r] of this.#refusals)
       for (const [path, reason] of r.paths) {
-        if (reason === "taken" || (reason === "excluded" && path === r.plain)) local.add(path);
+        if (reason === "taken" || reason === "ruledPlain") local.add(path);
         else if (reason === "excluded") noName.add(url);
       }
     /** The banners: her path → the winning node, and her file's text then. */
@@ -2828,7 +2836,11 @@ export class FileDocs {
           paths: new Map(),
           listed: new Set(),
         };
-        fact.paths.set(r.path, r.reason);
+        // Go's one `excluded` read once (FM1b-4f2): at the node's plain path her rule keeps her own file there.
+        fact.paths.set(
+          r.path,
+          r.reason === "excluded" && r.path === fact.plain ? "ruledPlain" : r.reason,
+        );
         this.#refusals.set(b.url, fact);
         this.#unplace(b);
       }

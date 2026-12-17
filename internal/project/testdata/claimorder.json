@@ -1,0 +1,33 @@
+{
+  "comment": "The order of a text claim's refusals (claimLocked, internal/project/tree.go), read by TestClaimOrderVectors (Go) and FM1b4f2-V1 (the webview's fake disk), block FM1b-4f2. A setup: rule (a folder rule covers the path), record (Go owns the path), free (a discovery's claim), claimOther (another document's claim of the path is pending), file (the file is there), sumMatches (its text is the one read), retiredSame (Go retired the path and its bytes are the kept ones). want: the first refusal that applies, in the order optedOut, owned, inFlight, absent, external, retired; ok when none does.",
+  "cases": [
+    {"name": "a new file is claimed", "path": "r/a.md", "want": "ok",
+     "state": {"rule": false, "record": false, "free": true, "claimOther": false, "file": true, "sumMatches": true, "retiredSame": false}},
+    {"name": "an owned file edited is claimed again", "path": "r/a.md", "want": "ok",
+     "state": {"rule": false, "record": true, "free": false, "claimOther": false, "file": true, "sumMatches": true, "retiredSame": false}},
+    {"name": "opted out", "path": "r/a.md", "want": "optedOut",
+     "state": {"rule": true, "record": false, "free": true, "claimOther": false, "file": true, "sumMatches": true, "retiredSame": false}},
+    {"name": "opted out before owned", "path": "r/a.md", "want": "optedOut",
+     "state": {"rule": true, "record": true, "free": true, "claimOther": false, "file": true, "sumMatches": true, "retiredSame": false}},
+    {"name": "opted out before everything else", "path": "r/a.md", "want": "optedOut",
+     "state": {"rule": true, "record": true, "free": true, "claimOther": true, "file": true, "sumMatches": false, "retiredSame": false}},
+    {"name": "owned, for a discovery", "path": "r/a.md", "want": "owned",
+     "state": {"rule": false, "record": true, "free": true, "claimOther": false, "file": true, "sumMatches": true, "retiredSame": false}},
+    {"name": "owned before another claim in flight", "path": "r/a.md", "want": "owned",
+     "state": {"rule": false, "record": true, "free": true, "claimOther": true, "file": true, "sumMatches": true, "retiredSame": false}},
+    {"name": "another claim in flight", "path": "r/a.md", "want": "inFlight",
+     "state": {"rule": false, "record": true, "free": false, "claimOther": true, "file": true, "sumMatches": true, "retiredSame": false}},
+    {"name": "another claim in flight before an absent file", "path": "r/a.md", "want": "inFlight",
+     "state": {"rule": false, "record": true, "free": false, "claimOther": true, "file": false, "sumMatches": false, "retiredSame": false}},
+    {"name": "absent", "path": "r/a.md", "want": "absent",
+     "state": {"rule": false, "record": false, "free": true, "claimOther": false, "file": false, "sumMatches": false, "retiredSame": false}},
+    {"name": "changed since it was read", "path": "r/a.md", "want": "external",
+     "state": {"rule": false, "record": false, "free": true, "claimOther": false, "file": true, "sumMatches": false, "retiredSame": false}},
+    {"name": "changed since read before retired", "path": "r/a.md", "want": "external",
+     "state": {"rule": false, "record": false, "free": true, "claimOther": false, "file": true, "sumMatches": false, "retiredSame": true}},
+    {"name": "retired, same bytes", "path": "r/a.md", "want": "retired",
+     "state": {"rule": false, "record": false, "free": true, "claimOther": false, "file": true, "sumMatches": true, "retiredSame": true}},
+    {"name": "retired, same bytes, a first edit", "path": "r/a.md", "want": "retired",
+     "state": {"rule": false, "record": false, "free": false, "claimOther": false, "file": true, "sumMatches": true, "retiredSame": true}}
+  ]
+}

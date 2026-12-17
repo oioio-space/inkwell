@@ -34,11 +34,9 @@ var (
 	// ErrShared refuses an opt-out of a file Go owns: it is shared already (IG-5), and its new
 	// changes keep syncing.
 	ErrShared = errors.New("project: file already shared")
-	// ErrOptedOut is returned by a claim of a path this device opted out (FD-4, FD-6).
+	// ErrOptedOut is the person's opt-out rule covering a path (FD-4, FD-6): a claim of it is refused, and the
+	// [Rejection] of a tree entry Go will not write there wraps it (« Projection »). One fact, one sentinel (FM1b-4f2).
 	ErrOptedOut = errors.New("project: path opted out on this device")
-	// ErrExcluded is wrapped by the [Rejection] of a tree entry at a path the opt-out predicate
-	// covers (FD-6, « Projection »).
-	ErrExcluded = errors.New("project: tree entry at a path opted out on this device")
 )
 
 // builtinLines are IG-4's defaults that need no rule: what the system litters and the version

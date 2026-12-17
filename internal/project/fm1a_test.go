@@ -550,8 +550,8 @@ func TestApplyTreeAvoidsOptOut(t *testing.T) {
 	got := map[string]RejectReason{}
 	for _, r := range res.Rejected {
 		got[r.Path] = r.Reason
-		if !errors.Is(r.Err, ErrExcluded) {
-			t.Errorf("%q refused with %v, want ErrExcluded", r.Path, r.Err)
+		if !errors.Is(r.Err, ErrOptedOut) {
+			t.Errorf("%q refused with %v, want ErrOptedOut", r.Path, r.Err)
 		}
 	}
 	if len(got) != 2 || got["private.md"] != RejectExcluded || got["shared/new.md"] != RejectExcluded {

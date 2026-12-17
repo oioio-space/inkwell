@@ -1,0 +1,24 @@
+# FM1b-4f2 code mutants (gates/FM1b-4f2.toml, criterion code-mutants): each undoes one point of the block (plan
+# docs/plans/2026-12-17-fm1b4f2-go-wire-names.md §2). Each replaces `anchor` (found once in `file`) with
+# `replacement`; the test the gate names must then fail.
+
+# a node whose plain path her rule keeps is taken for one with no name here
+[[mutant]]
+id = "ruled"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "        if (reason !== \"taken\" && reason !== \"ruledPlain\") out.add(url);\n"
+replacement = "        if (reason !== \"taken\") out.add(url);\n"
+
+# lifting a rule keeps the refusals at plain paths it caused
+[[mutant]]
+id = "resynckeep"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = "          if (reason === \"excluded\" || reason === \"ruledPlain\") r.paths.delete(p);\n"
+replacement = "          if (reason === \"excluded\") r.paths.delete(p);\n"
+
+# the fake checks a free claim's owned path before the opt-out rule
+[[mutant]]
+id = "fakeorder"
+file = "frontend/src/workspace/fakeDisk.ts"
+anchor = "    if (this.excluded(path)) throw new RefusedError(\"optedOut\");\n    if (free && this.records.has(path)) throw new RefusedError(\"owned\");\n"
+replacement = "    if (free && this.records.has(path)) throw new RefusedError(\"owned\");\n    if (this.excluded(path)) throw new RefusedError(\"optedOut\");\n"

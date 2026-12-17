@@ -278,7 +278,7 @@ func (p *Project) ApplyTree(entries []TreeEntry) (TreeResult, error) {
 		if err := p.apply(e); err != nil {
 			reason := RejectDisk
 			switch {
-			case errors.Is(err, ErrExcluded):
+			case errors.Is(err, ErrOptedOut):
 				reason = RejectExcluded // the person's rule covers the path: the node takes another name
 			case errors.Is(err, ErrTreeConflict), errors.Is(err, ErrLink):
 				reason = RejectTaken // a file, folder or link of the user's is in the way
@@ -322,7 +322,7 @@ func (p *Project) apply(e TreeEntry) error {
 	}
 	if _, owned := p.m.Files[e.Path]; !owned {
 		if p.excluded(e.Path) { // her file may be away a moment: the rule holds with no file there
-			return fmt.Errorf("%w: %q", ErrExcluded, e.Path)
+			return fmt.Errorf("%w: %q", ErrOptedOut, e.Path)
 		}
 		if _, err := p.lstatPath(e.Path); err == nil {
 			return fmt.Errorf("%w: a file is there already, not written by Inkwell", ErrTreeConflict)
