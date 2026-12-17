@@ -1,0 +1,38 @@
+# FM1b-4e code mutants (gates/FM1b-4e.toml, criterion code-mutants): each undoes one point of the memoized url reader
+# (plan docs/plans/2026-12-17-fm1b4e-discovery-cost.md §2). Each replaces `anchor` (found once in `file`) with
+# `replacement`; the test the gate names must then fail.
+
+# the map is never read: every call decodes
+[[mutant]]
+id = "nomemo"
+file = "frontend/src/net/scope.ts"
+anchor = "  if (answers.has(url)) return answers.get(url);\n"
+replacement = "\n"
+
+# a hit is looked up by the url before `#`: a url with invalid heads answers as its valid document url
+[[mutant]]
+id = "wrongkey"
+file = "frontend/src/net/scope.ts"
+anchor = "  if (answers.has(url)) return answers.get(url);\n"
+replacement = "  const key = url.split(\"#\")[0] as string;\n  if (answers.has(key)) return answers.get(key);\n"
+
+# the map is never trimmed
+[[mutant]]
+id = "unbounded"
+file = "frontend/src/net/scope.ts"
+anchor = "  if (answers.size >= MAX_ID_URLS) answers.delete(answers.keys().next().value as string);\n"
+replacement = "\n"
+
+# a url of any length is stored
+[[mutant]]
+id = "storelong"
+file = "frontend/src/net/scope.ts"
+anchor = "    url.length <= MAX_ID_URL_LENGTH &&\n"
+replacement = "    url.length >= 0 &&\n"
+
+# derivedFileIds decodes a url rebuilt from the id again, beside the memoized reader (the code before FM1b-4e)
+[[mutant]]
+id = "rawparse"
+file = "frontend/src/store/fileIndex.ts"
+anchor = "import { documentIdOf, documentOf } from \"../net/scope\";\n"
+replacement = "import { parseAutomergeUrl } from \"@automerge/automerge-repo\";\nimport { documentIdOf } from \"../net/scope\";\nconst documentOf = (url: unknown) => {\n  const id = documentIdOf(url);\n  return id === undefined ? undefined : { id, binary: parseAutomergeUrl(`automerge:${id}` as AutomergeUrl).binaryDocumentId };\n};\n"

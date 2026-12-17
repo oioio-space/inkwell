@@ -63,6 +63,12 @@ func (p *Project) List() ([]File, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.classifyLocked(all), nil
+}
+
+// classifyLocked is [Project.List]'s reading of the listed entries all: whether Go owns each, whether this device
+// does not share it, and whether a retired path is unchanged. The caller holds p.mu.
+func (p *Project) classifyLocked(all []listed) []File {
 	var seen map[string]bool // the retired paths with a cached stat that are still listed
 	out := make([]File, len(all))
 	for i := range all {
@@ -79,7 +85,7 @@ func (p *Project) List() ([]File, error) {
 		}
 	}
 	maps.DeleteFunc(p.retiredStats, func(rel string, _ retiredStat) bool { return !seen[rel] })
-	return out, nil
+	return out
 }
 
 // listDir appends the files under dir, a root opened on the folder whose path

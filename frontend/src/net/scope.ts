@@ -10,18 +10,55 @@ import { MAX_BASE, MAX_PROJECT_URL_LENGTH, MAX_TEXT_NODES, MAX_TEXT_OVERFLOW } f
 /** The part of a root document the admitted set reads: its list of variants. */
 export type ScopeDoc = { meta?: { variants?: readonly { url?: unknown }[] } };
 
+/** Longest url whose answer {@link documentOf} keeps: a project url and one head. */
+export const MAX_ID_URL_LENGTH = 160;
 /**
- * The document a peer-written url names, the one id parser (K5): a valid url whose document part is
- * no longer than a project url; its `#heads` part names a version, never another document (I-12).
- * Undefined otherwise.
+ * Most urls whose answers {@link documentOf} keeps: a whole tree's (10 000 nodes, MAX_TREE_NODES, and
+ * {@link MAX_BASE} variants), rounded up to a power of two, so that a scan of the tree never evicts what
+ * it reads next. At most 16 384 keys of 160 UTF-16 units: about 5 MiB of keys, whatever a peer writes.
  */
-export function documentIdOf(url: unknown): string | undefined {
-  if (typeof url !== "string") return undefined;
+export const MAX_ID_URLS = 16_384;
+
+/** A document a url names: its id and its bytes (shared by every caller: never written). */
+export type DocumentRef = { readonly id: string; readonly binary: Readonly<Uint8Array> };
+
+/** The answers of {@link documentOf}, oldest first (a `Map` iterates in insertion order). */
+const answers = new Map<string, DocumentRef | undefined>();
+
+/** The answer of {@link documentOf}, computed: three base58check decodes of the id (FM1b-4e). */
+function decode(url: string): DocumentRef | undefined {
   const at = url.indexOf("#");
   if ((at < 0 ? url.length : at) > MAX_PROJECT_URL_LENGTH || !isValidAutomergeUrl(url))
     return undefined;
-  const id = parseAutomergeUrl(url).documentId;
-  return id.length > 64 ? undefined : id;
+  const { documentId, binaryDocumentId } = parseAutomergeUrl(url);
+  return documentId.length > 64 ? undefined : { id: documentId, binary: binaryDocumentId };
+}
+
+/**
+ * The document a peer-written url names, the one id parser (K5): a valid url whose document part is
+ * no longer than a project url; its `#heads` part names a version, never another document (I-12).
+ * Undefined otherwise. A url is decoded once: the answer for an `automerge:` url of at most
+ * {@link MAX_ID_URL_LENGTH} characters is kept, for {@link MAX_ID_URLS} urls at most, the oldest
+ * dropped first; the index's reconciliation reads the same urls after every change (FM1b-4e).
+ */
+export function documentOf(url: unknown): DocumentRef | undefined {
+  if (typeof url !== "string") return undefined;
+  const at = url.indexOf("#");
+  const kept =
+    url.length <= MAX_ID_URL_LENGTH &&
+    url.startsWith("automerge:") &&
+    (at < 0 ? url.length : at) <= MAX_PROJECT_URL_LENGTH;
+  if (!kept) return decode(url);
+  if (answers.has(url)) return answers.get(url);
+  const doc = decode(url);
+  if (answers.size >= MAX_ID_URLS) answers.delete(answers.keys().next().value as string);
+  answers.set(url, doc);
+  return doc;
+}
+
+/** The id of the document a peer-written url names ({@link documentOf}). */
+export function documentIdOf(url: unknown): string | undefined {
+  return documentOf(url)?.id;
 }
 
 /**
@@ -40,6 +77,8 @@ export class AdmittedSet {
   #baseIds = new Set<string>();
   #files = 0;
   #root?: AutomergeUrl;
+  /** The root's document id, read once by {@link setRoot}. */
+  #rootId?: string;
   #index: string | undefined;
   #rootRead = false;
   #indexRead = false;
@@ -57,8 +96,7 @@ export class AdmittedSet {
   isBase = (id: string): boolean => this.#baseIds.has(id);
   /** Whether `id` was admitted as a variant (base, neither the root nor G). */
   #isVariant(id: string): boolean {
-    const root = this.#root && parseAutomergeUrl(this.#root).documentId;
-    return this.#baseIds.has(id) && id !== root && id !== this.#index;
+    return this.#baseIds.has(id) && id !== this.#rootId && id !== this.#index;
   }
   onChange(cb: () => void): () => void {
     this.#listeners.add(cb);
@@ -79,8 +117,9 @@ export class AdmittedSet {
     this.#index = undefined;
     this.#ids.clear();
     this.#baseIds.clear();
-    this.#ids.add(parseAutomergeUrl(url).documentId);
-    this.#baseIds.add(parseAutomergeUrl(url).documentId);
+    this.#rootId = parseAutomergeUrl(url).documentId; // once per epoch
+    this.#ids.add(this.#rootId);
+    this.#baseIds.add(this.#rootId);
     this.#base = 1;
     this.#files = 0;
     this.#changed();
@@ -105,7 +144,7 @@ export class AdmittedSet {
   }
   /** Reads the root's variants; the first reading of an epoch makes the root read. */
   refresh(doc: ScopeDoc | undefined): void {
-    if (this.#root) this.refreshVariants(parseAutomergeUrl(this.#root).documentId, doc);
+    if (this.#rootId !== undefined) this.refreshVariants(this.#rootId, doc);
   }
   /**
    * The one reader of `meta.variants` (K4, spec §4.10.1): reads the variants listed by `owner`, the
@@ -115,7 +154,7 @@ export class AdmittedSet {
    * reading of the root makes it read.
    */
   refreshVariants(owner: string, doc: ScopeDoc | undefined): string[] {
-    const isRoot = this.#root !== undefined && owner === parseAutomergeUrl(this.#root).documentId;
+    const isRoot = this.#rootId !== undefined && owner === this.#rootId;
     if (!isRoot && (!this.#ids.has(owner) || this.#baseIds.has(owner))) return [];
     let changed = false;
     if (isRoot) {

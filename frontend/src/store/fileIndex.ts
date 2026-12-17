@@ -1,5 +1,5 @@
 import { next as A } from "@automerge/automerge";
-import { type AutomergeUrl, type DocHandle, parseAutomergeUrl } from "@automerge/automerge-repo";
+import type { AutomergeUrl, DocHandle } from "@automerge/automerge-repo";
 import {
   type BlobContent,
   dirNodeId,
@@ -10,7 +10,7 @@ import {
 } from "@inkwell/protocol";
 import { authorActor, type DeviceClaim } from "../history/log";
 import { actionMessage } from "../history/types";
-import { documentIdOf } from "../net/scope";
+import { documentIdOf, documentOf } from "../net/scope";
 import type { IndexDoc, IndexNode } from "./genesis";
 import { checkTree, fold, MAX_DEPTH, pathRefusal } from "./names";
 import { NODE_ID } from "./protocol";
@@ -114,10 +114,9 @@ export function derivedFileIds(doc: IndexDoc | undefined): Set<string> {
   const out = new Set<string>();
   for (const n of nodesOf(doc)) {
     // A url a writer made malformed names no document (K5, the one id parser): never parsed here.
-    const id = n.type === "text" ? documentIdOf(n.url) : undefined;
-    if (id === undefined) continue;
-    const { binaryDocumentId } = parseAutomergeUrl(`automerge:${id}` as AutomergeUrl);
-    if (toHex(fileNodeId(binaryDocumentId)) === n.id) out.add(id);
+    const doc = n.type === "text" ? documentOf(n.url) : undefined;
+    if (doc === undefined) continue;
+    if (toHex(fileNodeId(doc.binary)) === n.id) out.add(doc.id);
   }
   return out;
 }
