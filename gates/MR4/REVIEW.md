@@ -48,3 +48,23 @@ Each round-1 finding is resolved: the product decision is recorded, the five ord
 asserted, `structure` is a guard only, the candidate is measured, and the caps are itemised. Residual, not blocking:
 the markers prove the count and order of the stalls, not their exact place in the loop. The overlay's
 truncate/stall/write split is described in the gate and in FREEZE.md.
+
+## Code review, round 1 (Codex, REJECT)
+
+- major — `writeAtomically` leaves its temporary file when the write or the close fails. Taken: every failure now
+  removes it (`errors.Join(err, os.Remove(f.Name()))`).
+- major — « attach registers its cleanup before p.Close, so p.Close runs first while Serve still runs ». Refuted:
+  in PRV-11, `t.Cleanup(p.Close)` is registered before `attach` (internal/app/preview_test.go, subtest body), and
+  `attachConn` registers `c.close(); <-done` after it (line 162). Cleanups run last-in first-out, so the connection
+  closes and Serve ends before `p.Close`.
+- minor — same as the first major. Taken.
+- minor — SIMPLIFY.md said `store.Write` could not be used. Taken: it now says the test could open an `os.Root` and
+  call it, but would test the wrong actor.
+
+## Code review, round 2 (Codex, ACCEPT)
+
+Confirmed the cleanup-order refutation (preview_test.go:262 then :162, LIFO). `writeAtomically` is correct: temp in
+the target directory, errors joined, rename only after write and close, temp removed on every failure. The shared
+engine is used safely from the bubble (its semaphore is created outside; Compile uses wall-clock time, not bubble
+timers; the Preview's timers and Serve are created inside). Every PRV-11 assertion is kept at full strength, and the
+comments are accurate.

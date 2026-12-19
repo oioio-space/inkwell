@@ -178,6 +178,23 @@ func writePreviewProject(t *testing.T, files map[string]string) string {
 	return root
 }
 
+// writeAtomically replaces path with content as editors save: a temporary file in the same directory, then a
+// rename, so a reader sees the old file or the new one, never a truncated one.
+func writeAtomically(t *testing.T, path, content string) {
+	t.Helper()
+	f, err := os.CreateTemp(filepath.Dir(path), ".save-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(content)
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		t.Fatal(errors.Join(err, os.Remove(f.Name())))
+	}
+}
+
 var (
 	engineOnce sync.Once
 	engine     *typst.Engine
@@ -235,30 +252,34 @@ func TestPreviewCompilesTheProject(t *testing.T) {
 	})
 
 	t.Run("PRV-11 a file written is compiled again after the debounce, once for a burst", func(t *testing.T) {
-		root := writePreviewProject(t, map[string]string{"main.typ": "= Un\n"})
-		p := app.NewPreview(app.PreviewOptions{Engine: eng, Root: root, Debounce: 80 * time.Millisecond})
-		t.Cleanup(p.Close)
-		c := attach(t, p)
-		first := c.message(t, "result")
-		if first.PageCount != 1 {
-			t.Fatalf("first result has %d pages, want 1", first.PageCount)
-		}
-
-		for range 5 { // a burst of writes
-			if err := os.WriteFile(filepath.Join(root, "main.typ"), []byte(threePages), 0o600); err != nil {
-				t.Fatal(err)
+		// A bubble: the debounce and the burst run on fake time, which advances only when every goroutine of the
+		// bubble is durably blocked, never while Typst runs or the test writes, so a stalled test cannot let the
+		// timer fire mid-burst. Writes are atomic (temporary file, then rename), as editors save, so a
+		// compilation never reads a half-written file.
+		synctest.Test(t, func(t *testing.T) {
+			root := writePreviewProject(t, map[string]string{"main.typ": "= Un\n"})
+			p := app.NewPreview(app.PreviewOptions{Engine: eng, Root: root, Debounce: 80 * time.Millisecond})
+			t.Cleanup(p.Close)
+			c := attach(t, p)
+			first := c.message(t, "result")
+			if first.PageCount != 1 {
+				t.Fatalf("first result has %d pages, want 1", first.PageCount)
 			}
-			p.Changed("main.typ")
-			time.Sleep(10 * time.Millisecond)
-		}
-		m := c.message(t, "result")
-		if m.PageCount != 3 {
-			t.Fatalf("result after the burst has %d pages, want 3", m.PageCount)
-		}
-		if m.Seq != first.Seq+5 {
-			t.Errorf("seq = %d after 5 changes, want %d", m.Seq, first.Seq+5)
-		}
-		c.quiet(t, "result", 600*time.Millisecond) // one result, not five
+
+			for range 5 { // a burst of writes, each within the debounce of the previous one
+				writeAtomically(t, filepath.Join(root, "main.typ"), threePages)
+				p.Changed("main.typ")
+				time.Sleep(10 * time.Millisecond)
+			}
+			m := c.message(t, "result")
+			if m.PageCount != 3 {
+				t.Fatalf("result after the burst has %d pages, want 3", m.PageCount)
+			}
+			if m.Seq != first.Seq+5 {
+				t.Errorf("seq = %d after 5 changes, want %d", m.Seq, first.Seq+5)
+			}
+			c.quiet(t, "result", 600*time.Millisecond) // one result, not five
+		})
 	})
 
 	t.Run("PRV-12 an error shows in the diagnostics with its file and line, and the fix clears it", func(t *testing.T) {
