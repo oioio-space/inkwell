@@ -146,8 +146,8 @@ function onListKey(e: KeyboardEvent) {
             <button type="button" class="btn" onclick={() => void history.compareVariant(v)}>{t("history.compare.main")}</button>
             {#if v.state === "open"}
               <button type="button" class="btn" onclick={() => void history.editVariant(v)}>{t("history.variant.edit")}</button>
-              <button type="button" class="sug" disabled={history.readOnly || history.mergePending} title={why} onclick={() => history.merge(v)}>{t("history.merge")}</button>
-              <button type="button" class="btn" disabled={history.readOnly || history.mergePending} title={why} onclick={() => history.abandon(v)}>{t("history.abandon")}</button>
+              <button type="button" class="sug" data-el="history.variant-merge" disabled={history.readOnly || history.mergePending} title={why} onclick={() => history.merge(v)}>{t("history.merge")}</button>
+              <button type="button" class="btn" data-el="history.variant-abandon" disabled={history.readOnly || history.mergePending} title={why} onclick={() => history.abandon(v)}>{t("history.abandon")}</button>
             {:else if v.state === "abandoned"}
               <button type="button" class="btn" disabled={history.readOnly} title={why} onclick={() => history.reopen(v)}>{t("history.restore")}</button>
             {/if}

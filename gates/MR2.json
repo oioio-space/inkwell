@@ -6,7 +6,7 @@
       "command": "timeout -k 5 20 python3 -I - <<'PY'\nimport re, sys\ntext = open(\"frontend/e2e/history.spec.ts\").read()\ni = text.find('test(\"B2 variants')\nbody = text[i:text.find(\"\\n});\\n\", i)] if i >= 0 else \"\"\nbody = re.sub(r\"(?m)^\\s*//.*$\", \"\", body)\nbad = []\nif not body:\n    bad.append(\"no B2 variants test\")\nif re.search(r\"\"\"\\.fill\\(\\s*[\"'`]proc\u00e9dure courte[\"'`]\\s*\\)\"\"\", body):\n    bad.append(\"the variant name is a fixed literal\")\nif \"/Variante \u00ab proc\u00e9dure courte \u00bb/\" in body or \"fusionn\u00e9e/\" in body:\n    bad.append(\"a row is matched by a fixed regular expression\")\nfor need in (\"test.info()\", \"repeatEachIndex\", \"retry\"):\n    if need not in body:\n        bad.append(f\"the name does not use {need}\")\nm = re.search(r'getByLabel\\(\"Nom de la variante\"\\)\\s*\\.fill\\(\\s*([A-Za-z_$][\\w$]*)\\s*\\)', body)\nif not m:\n    bad.append(\"the variant name is not filled from a variable\")\nelse:\n    # The \u00ab fusionn\u00e9e \u00bb row's own locator: a getByRole(\"option\", { name: ... }) whose name argument holds both the\n    # filled variable and \u00ab fusionn\u00e9e \u00bb.\n    v = re.escape(m.group(1))\n    rows = re.findall(r'getByRole\\(\\s*\"option\"\\s*,\\s*\\{\\s*name:\\s*([^}]*)\\}', body)\n    if not any(\"fusionn\u00e9e\" in a and re.search(r\"\\b\" + v + r\"\\b\", a) for a in rows):\n        bad.append(f\"no option locator names the \u00ab fusionn\u00e9e \u00bb row by {m.group(1)}\")\nsys.exit(f\"MR2 structure: {bad}\") if bad else print(\"MR2 structure: present\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.03332688601221889,
+      "duration_seconds": 0.03540650801733136,
       "log": "gates/MR2/structure.log"
     },
     {
@@ -14,7 +14,7 @@
       "command": "timeout -k 5 20 python3 -I - <<'PY'\nimport json, sys\nfr = json.load(open(\"frontend/src/i18n/fr.json\"))\nen = json.load(open(\"frontend/src/i18n/en.json\"))\ntypes = open(\"frontend/src/i18n/messages.d.ts\").read()\nwant = {\"history.merging\": (\"Fusion de la variante\u2026\", \"Merging the variant\u2026\"),\n        \"history.merge.already\": (\"Cette variante est d\u00e9j\u00e0 fusionn\u00e9e.\", \"This variant is already merged.\"),\n        \"history.merge.unavailable\": (\"La fusion n'est pas possible pour l'instant.\", \"Merging is not possible right now.\")}\nbad = []\nfor k, (f, e) in want.items():\n    if fr.get(k) != f or en.get(k) != e:\n        bad.append(f\"{k}: fr {fr.get(k)!r}, en {en.get(k)!r}\")\n    if f'\"{k}\": undefined;' not in types:\n        bad.append(f\"{k}: not in messages.d.ts\")\nsys.exit(f\"MR2 i18n: {bad}\") if bad else print(\"MR2 i18n: present\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.03376118198502809,
+      "duration_seconds": 0.03443357103969902,
       "log": "gates/MR2/i18n.log"
     },
     {
@@ -22,7 +22,7 @@
       "command": "set -eu\nmkdir -p .task/mr2\nrm -f .task/mr2/vitest.json\nrc=0\n(cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/ui/history/history.svelte.ts src/ui/history/HistoryPanel.svelte src/i18n/fr.json src/i18n/en.json src/i18n/messages.d.ts src/ui/history/history.mr2.test.ts src/i18n/i18n.test.ts src/i18n/i18n1a.test.ts --reporter=json --outputFile=../.task/mr2/vitest.json) > .task/mr2/vitest.log 2>&1 || rc=$?\ntimeout -k 5 20 python3 -I - \"$rc\" <<'PY'\nimport json, pathlib, sys\np = pathlib.Path(\".task/mr2/vitest.json\")\nr = json.loads(p.read_text()) if p.is_file() else {\"testResults\": []}\nres = [(a[\"title\"], a[\"status\"]) for t in r[\"testResults\"] for a in t[\"assertionResults\"]]\nbad = [f\"{t[:60]}: {s}\" for t, s in res if s not in (\"passed\", \"skipped\", \"pending\", \"todo\")]\nnames = [f\"MR2-{i}\" for i in range(1, 11)] + [\"HIS-09\"]\nbad += [f\"{k}: not passed\" for k in names if not any(t.startswith(k + \" \") and s == \"passed\" for t, s in res)]\nif not any(t == \"has the same keys in every language\" and s == \"passed\" for t, s in res):\n    bad.append(\"i18n key parity: not passed\")\nif int(sys.argv[1]) or bad or len(res) < 695:\n    sys.exit(f\"MR2 vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-8:] or 'no report'}\")\nprint(f\"MR2 vitest: {len(res)} tests\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 14.738199280109257,
+      "duration_seconds": 16.848868685076013,
       "log": "gates/MR2/vitest.log"
     },
     {
@@ -30,7 +30,7 @@
       "command": "set -eu\nmkdir -p .task/mr2\ntimeout -k 10 900 python3 -I - <<'PY'\nimport json, pathlib, re, shutil, subprocess, sys, tempfile, tomllib\nHS, PANEL = \"frontend/src/ui/history/history.svelte.ts\", \"frontend/src/ui/history/HistoryPanel.svelte\"\nCAT = pathlib.Path(\"frontend/src/ui/history/mr2.mutants.toml\")\n# syncnotice: the notice or `merging` set only after find settles; clearonfail: a rejected find leaves `merging`;\n# once: a second merge while pending starts a second find; disable: the buttons stay enabled while merging;\n# guardnotice: mergeVariant writing nothing leaves no notice; earlyexit: an early return shows nothing; rejectclean: an\n# unexpected error leaves `merging` or is not reported; detachclear: detach leaves `merging`; refreshkeeps: refresh\n# clears the notice.\nNEED = {\"syncnotice\": [\"MR2-1\"], \"clearonfail\": [\"MR2-3\"], \"once\": [\"MR2-4\"], \"disable\": [\"MR2-5\"],\n        \"guardnotice\": [\"MR2-6\"], \"earlyexit\": [\"MR2-7\"], \"rejectclean\": [\"MR2-8\"], \"detachclear\": [\"MR2-9\"],\n        \"refreshkeeps\": [\"MR2-10\"]}\nSRC = {\"disable\": PANEL}\nTESTS = [\"src/ui/history/history.mr2.test.ts\"]\nheavy = pathlib.Path(\"scripts/heavy.sh\").resolve()\nnamed = lambda title, k: re.match(re.escape(k) + r\"[a-z]?\\s\", title) is not None\ndef vitest(change):\n    with tempfile.TemporaryDirectory(dir=\".task/mr2\") as d:\n        base = pathlib.Path(d).resolve()\n        root = base / \"frontend\"\n        shutil.copytree(\"frontend\", root, symlinks=True, ignore=shutil.ignore_patterns(\"node_modules\", \"dist\", \"test-results\", \"coverage\", \"playwright-report\", \"blob-report\", \"reports\"))\n        (root / \"node_modules\").symlink_to(pathlib.Path(\"frontend/node_modules\").resolve())\n        (root / \"packages/protocol/node_modules\").symlink_to(pathlib.Path(\"frontend/packages/protocol/node_modules\").resolve())\n        for x in (\"protocol\", \"internal\"):\n            (base / x).symlink_to(pathlib.Path(x).resolve())\n        if change:\n            (root / pathlib.Path(change[0]).relative_to(\"frontend\")).write_text(change[1])\n        out = base / \"v.json\"\n        rc = subprocess.run([str(heavy), \"--timeout\", \"-k\", \"5\", \"90\", \"pnpm\", \"--config.verifyDepsBeforeRun=false\",\n                             \"exec\", \"vitest\", \"run\", \"--configLoader\", \"runner\", *TESTS, \"-t\", \"MR2-\",\n                             \"--reporter=json\", f\"--outputFile={out}\"], cwd=root, capture_output=True).returncode\n        r = json.loads(out.read_text()) if out.is_file() else {\"testResults\": []}\n        return rc, {a[\"title\"]: a[\"status\"] for t in r[\"testResults\"] for a in t[\"assertionResults\"]}\ncat = {str(m.get(\"id\")): m for m in (tomllib.loads(CAT.read_text()).get(\"mutant\", []) if CAT.is_file() else [])}\nif sorted(cat) != sorted(NEED):\n    sys.exit(f\"MR2 code-mutants: {CAT} ids {sorted(cat)}, expected exactly {sorted(NEED)}\")\nif not pathlib.Path(\"frontend\", TESTS[0]).is_file():\n    sys.exit(f\"MR2 code-mutants: frontend/{TESTS[0]} is absent\")\nrc, status = vitest(None)\nmiss = sorted(k for ks in NEED.values() for k in ks if not any(named(t, k) and s == \"passed\" for t, s in status.items()))\nif rc != 0 or miss:\n    sys.exit(f\"MR2 code-mutants: control run not green (exit {rc}, not passed {miss})\")\nprint(\"control: green\", flush=True)\nbad = []\nfor mid, ks in NEED.items():\n    m = cat[mid]\n    f = pathlib.Path(str(m.get(\"file\", \"\")))\n    want = SRC.get(mid, HS)\n    if str(f) != want or not f.is_file():\n        bad.append(f\"{mid}: file {f} is not {want}\")\n        continue\n    text = f.read_text()\n    found = text.count(m.get(\"anchor\") or \"\\0\")\n    if found != 1 or m.get(\"replacement\") in (None, m[\"anchor\"]):\n        bad.append(f\"{mid}: anchor found {found} times, or no real replacement\")\n        continue\n    rc, status = vitest((str(f), text.replace(m[\"anchor\"], m[\"replacement\"])))\n    hit = [t for t, s in status.items() if s == \"failed\" and any(named(t, k) for k in ks)]\n    if rc == 0 or not hit:\n        bad.append(f\"{mid} survived (exit {rc}{', past its cap' if rc == 124 else ''})\")\n    else:\n        print(f\"{mid} killed by {[h[:24] for h in hit[:2]]}\", flush=True)\nsys.exit(f\"MR2 code-mutants: {bad}\" if bad else 0)\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 25.817259086994454,
+      "duration_seconds": 26.919170945999213,
       "log": "gates/MR2/code-mutants.log"
     },
     {
@@ -38,7 +38,7 @@
       "command": "set -eu\nmkdir -p gates/MR2\nrm -f gates/MR2/repeat.json gates/MR2/spec.json\nrc1=0\nrc2=0\nPLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/MR2/repeat.json timeout -k 10 600 mise run e2e:webkit -- e2e/history.spec.ts -g 'B2 variants' --repeat-each 20 --retries=0 --workers=1 --reporter=json > gates/MR2/repeat.log 2>&1 || rc1=$?\nPLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/MR2/spec.json timeout -k 10 300 mise run e2e:webkit -- e2e/history.spec.ts --retries=0 --workers=1 --reporter=json > gates/MR2/spec.log 2>&1 || rc2=$?\ntimeout -k 5 10 python3 -I - \"$rc1\" \"$rc2\" <<'PY'\nimport json, pathlib, sys\ndef results(path):\n    p = pathlib.Path(path)\n    d = json.loads(p.read_text()) if p.is_file() else {\"suites\": []}\n    res = []\n    def walk(s):\n        for sp in s.get(\"specs\", []):\n            res.append((sp[\"title\"], [r.get(\"status\") for t in sp[\"tests\"] for r in t[\"results\"]]))\n        for c in s.get(\"suites\", []):\n            walk(c)\n    for s in d[\"suites\"]:\n        walk(s)\n    return res\nrep, spec = results(\"gates/MR2/repeat.json\"), results(\"gates/MR2/spec.json\")\nbad = [f\"{t[:40]}: {st}\" for t, st in rep + spec if not st or any(x not in (\"passed\", \"skipped\") for x in st)]\nruns = sum(st.count(\"passed\") for t, st in rep if t.startswith(\"B2 variants\"))\nif runs < 20:\n    bad.append(f\"B2 variants: {runs} passed runs, need 20\")\nif not any(t.startswith(\"B2 variants\") and st == [\"passed\"] for t, st in spec):\n    bad.append(\"B2 variants: not passed in the whole spec\")\nif int(sys.argv[1]) or int(sys.argv[2]) or bad:\n    sys.exit(f\"MR2 e2e-variants (exit repeat {sys.argv[1]}, spec {sys.argv[2]}): {bad[:6]}\")\nprint(f\"MR2 e2e-variants: B2 {runs} runs, spec {len(spec)} tests\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 368.97532708302606,
+      "duration_seconds": 380.45501924399287,
       "log": "gates/MR2/e2e-variants.log"
     },
     {
@@ -46,7 +46,7 @@
       "command": "cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' ",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 7.065640883985907,
+      "duration_seconds": 7.055821647052653,
       "log": "gates/MR2/types.log"
     },
     {
@@ -54,7 +54,7 @@
       "command": "timeout -k 10 60 mise run inventory",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 4.758023672970012,
+      "duration_seconds": 5.098928278079256,
       "log": "gates/MR2/inventory.log"
     },
     {
@@ -62,7 +62,7 @@
       "command": "timeout -k 5 20 python3 -I - <<'PY'\nimport pathlib, sys\np = pathlib.Path(\"gates/MR2/SIMPLIFY.md\")\nt = p.read_text() if p.is_file() else \"\"\nneed = [\"## Applied\", \"## Set aside\", \"## Verified\", \"merging\", \"history.merge.already\", \"history.merge.unavailable\",\n        \"detach\", \"repeatEachIndex\", \"MR2b\"]\nmissing = [h for h in need if h not in t]\nif not any(l.startswith(\"Reviewer: \") and l[10:].strip() for l in t.splitlines()):\n    missing.append(\"Reviewer: line\")\nsys.exit(f\"MR2 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}\") if (not t or missing) else print(\"MR2 simplify-report: present\")\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.030853575095534325,
+      "duration_seconds": 0.038354662945494056,
       "log": "gates/MR2/simplify-report.log"
     }
   ],
@@ -87,21 +87,21 @@
     "gates/MR2/e2e-variants.log": "d92eee22687261e71900c2d209778a21c03c920edf15e7b58fc43943056e67db",
     "gates/MR2/i18n.log": "c1cb4c4c7cf7e198b303ed374238055f0f60aed31d9b8ccbe7a236a7f2caa8b5",
     "gates/MR2/inventory.log": "58af68d708eee8881b0a1f743c817255f824c0fe82e8941e3217e26ca005eff9",
-    "gates/MR2/repeat.json": "72c00097f9d45766dd57c4ffda11c232d11f3688e1d8976e6e1a7dd9f818dc82",
-    "gates/MR2/repeat.log": "648c3974efac53d26df3598135c6906c767e016ad6f0c05f98c8da85ecf3aacf",
-    "gates/MR2/resume/code-mutants.json": "ab1015e9e2dbc24bbcaaa2abf6f501495c65ba7446ce9eb7cb4b30cd99ea9a4e",
-    "gates/MR2/resume/e2e-variants.json": "3db44a7a5fed61a289a4b397f1fa6b448794e0e07c0acfce63536eb5105083e0",
-    "gates/MR2/resume/i18n.json": "4323c4cf233edf2b3511171f8cd9236d3358586d3f07c36a10361aca6535c575",
-    "gates/MR2/resume/inventory.json": "97e6c2af5eb733ba03716665c7c4b334f8da0313f309480f03eb2d1adab3b1a0",
-    "gates/MR2/resume/simplify-report.json": "407c8cc75b0d51b42fa736b21f29ed38ae1ea24de26ec4ba2451de361ecd554c",
-    "gates/MR2/resume/structure.json": "580b7357aafdffba673a9951709aeb923ce7b2f5c19a1da3040dbe8c7f91df30",
-    "gates/MR2/resume/types.json": "e96d1be9e49ae90f3d984914248862bf8670a97a6780a3c4832af891600f5099",
-    "gates/MR2/resume/vitest.json": "41241b7c654e786d815656b23d867ca7b1419fe3e528f0f269202edf066c3f9c",
+    "gates/MR2/repeat.json": "fcc848b748fbf41216d1e503d22790ae4c72170b0b66ad747fcd2259b093f000",
+    "gates/MR2/repeat.log": "a763571115436200886d8664a0fdb7c75030c579fc95557473de9d32a1257287",
+    "gates/MR2/resume/code-mutants.json": "27e8535abcc91f6caa951625a353d5c60853702d6a1b5f1fc60bc27efa563aa6",
+    "gates/MR2/resume/e2e-variants.json": "738132249d898ccdd6042c7439b63b48e79b016e436f6c396b58b00486084d50",
+    "gates/MR2/resume/i18n.json": "28e512d95bbcbf94e583d918c456612dd24a236b065ea55e2b6b1b54739e8af1",
+    "gates/MR2/resume/inventory.json": "67eaa344919311d3134ffeaffcefb4594196a7a8d9d32f0786561ac62c5f2a65",
+    "gates/MR2/resume/simplify-report.json": "59dd26f365d9a9c1afc62f5c77b4bc091e4503edca1ce3a4eb82c25652583c05",
+    "gates/MR2/resume/structure.json": "8011fd55e7664efff8ed8f23883ce37cdc5e265b86298390518238a470acbb50",
+    "gates/MR2/resume/types.json": "6437b291b7c45bc0937bc448d95e6bc1c74959f70b918965317ed33ce06358d1",
+    "gates/MR2/resume/vitest.json": "75acbeafe83fc02fb0610ef3674e3833085f1450ec6e0e565cf162a4115e9937",
     "gates/MR2/simplify-report.log": "bf860d40b18b38ba5e5b29ab7f19b98c4912444543f86217331fbf21e002ad4e",
-    "gates/MR2/spec.json": "9fe2753bf733ce0cc2932dd679c79c8a43f5efef0f36dd068500cb7f6adaa202",
-    "gates/MR2/spec.log": "b17861e6967ccc71a0dd93374d52ebe5d5d0625b5b770dc61fefdf1d58435302",
+    "gates/MR2/spec.json": "fea452eca19f031e9e5a5a2fdac42de70bc05f8334031dbe825197be77aea7f9",
+    "gates/MR2/spec.log": "dd81a0c2dd498a6dcb6390e04a9d2ace0c55e6cfc659c31684d047921202c375",
     "gates/MR2/structure.log": "ab50efefe999d074c7d427dcd6c0ab43bd670fe0539e8bd4b71632015bb052f6",
-    "gates/MR2/types.log": "514d4d4090d40b1321c91150d735504fcd1ff235fc11ea1c490f45503240db26",
+    "gates/MR2/types.log": "33d5e48eb91aaf62bfb09aa3f55001cc1667d18354a7f029ed1fcec7580acfec",
     "gates/MR2/vitest.log": "8b75fe8da788afc2d1e6af75e6adfb87641f94ad0d261d97ad4e41fb2615e2d5"
   },
   "status": "pass",
@@ -110,14 +110,14 @@
   "deferred_obligations": [],
   "base_guard": {
     "ref": "main",
-    "base": "4fe432645275f8a4b80200ea8447aeb04975bdd3",
+    "base": "79239e5257191f47c4213e9bcc7d6168f7d311fd",
     "source_sha256": "eeeb2be0e7285d7037fd385e3b96b1578ab6a7d471581f71360219baf1c3acaa",
     "exit_code": 0,
     "status": "pass",
     "log": "gates/MR2/base-guard.log"
   },
   "runner": {
-    "source": "base 4fe432645275f8a4b80200ea8447aeb04975bdd3",
+    "source": "base 79239e5257191f47c4213e9bcc7d6168f7d311fd",
     "sha256": "abc870b760563e08e227f883bd0c6b887331e3f780d460ffaa746388f228eaa5"
   },
   "guard_overrides": [

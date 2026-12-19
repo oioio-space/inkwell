@@ -171,10 +171,9 @@
     ]
   },
   "frontend/src/ui/history/HistoryPanel.svelte": {
-    "count": 25,
+    "count": 23,
     "block": "W65",
     "sites": [
-      "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.abandon(v)} title={why} type=\"button\"#1",
       "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.reopen(v)} title={why} type=\"button\"#1",
       "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.startNaming(\"variant\", heads)} title={why} type=\"button\"#1",
       "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.startNaming(\"version\", heads)} title={why} type=\"button\"#1",
@@ -184,7 +183,6 @@
       "button||class=\"btn\" onclick={() => void history.compareVariant(v)} type=\"button\"#1",
       "button||class=\"btn\" onclick={() => void history.editVariant(v)} type=\"button\"#1",
       "button||class=\"sug\" disabled={history.readOnly} onclick={() => history.askRevert(heads, label)} title={why} type=\"button\"#1",
-      "button||class=\"sug\" disabled={history.readOnly} onclick={() => history.merge(v)} title={why} type=\"button\"#1",
       "button||class=\"sug\" type=\"submit\"#1",
       "div|listbox|aria-label={t(\"history.list\")} bind:clientHeight={height} bind:this={scroller} class=\"list\" onkeydown={onListKey} onscroll={(e) => (top = e.currentTarget.scrollTop)} role=\"listbox\" tabindex=\"0\"#1",
       "form||onsubmit={(e) => { e.preventDefault(); history.confirmNaming(nameInput); }}#1",

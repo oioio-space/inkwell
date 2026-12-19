@@ -1701,22 +1701,22 @@
       "forwards": false
     },
     {
-      "id": "button||class=\"sug\" disabled={history.readOnly} onclick={() => history.merge(v)} title={why} type=\"button\"#1",
+      "id": "button||class=\"sug\" disabled={history.readOnly || history.mergePending} onclick={() => history.merge(v)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
       "line": 149,
       "tag": "button",
       "role": "",
-      "el": "",
+      "el": "history.variant-merge",
       "each": false,
       "forwards": false
     },
     {
-      "id": "button||class=\"btn\" disabled={history.readOnly} onclick={() => history.abandon(v)} title={why} type=\"button\"#1",
+      "id": "button||class=\"btn\" disabled={history.readOnly || history.mergePending} onclick={() => history.abandon(v)} title={why} type=\"button\"#1",
       "file": "frontend/src/ui/history/HistoryPanel.svelte",
       "line": 150,
       "tag": "button",
       "role": "",
-      "el": "",
+      "el": "history.variant-abandon",
       "each": false,
       "forwards": false
     },
