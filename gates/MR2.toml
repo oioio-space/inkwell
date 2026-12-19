@@ -1,0 +1,230 @@
+# Acceptance for block MR2 (a fix of main), standard tier. Plan: docs/plans/2026-12-19-mr2-merge-status.md.
+# Run 50104514768 on main 4fe43264: `ci-e2e-3` red on history.spec.ts:149 « B2 variants » (WebKit): after « Fusionner »
+# nothing happened and nothing was shown (the trace: no write, no notice); the retry met the first run's variant
+# (strict-mode violation, two rows).
+# Fixes: history.merge shows « Fusion de la variante… » at once, disables that variant's actions, starts one find;
+# every exit (early returns, find failure, guards, unexpected error, detach) is shown and clears `merging`
+# (MR2-1..10); the e2e test names its variant per run. Codex review round 1: gates/MR2/REVIEW.md.
+# Red on main for the right reasons (gates/MR2/FREEZE.md): B2 --repeat-each 2 fails its second run; no
+# history.mr2.test.ts, no catalogue, no history.merging key; the B2 test fills a fixed name.
+#
+# Code surface (grounded in main 4fe43264):
+#   change   frontend/src/ui/history/history.svelte.ts, frontend/src/ui/history/HistoryPanel.svelte,
+#            frontend/src/i18n/fr.json, frontend/src/i18n/en.json, frontend/src/i18n/messages.d.ts (generated),
+#            frontend/e2e/history.spec.ts
+#   new      frontend/src/ui/history/history.mr2.test.ts, frontend/src/ui/history/mr2.mutants.toml (anchors written
+#            with the code; the gate fixes its ids and the test that must kill each)
+#
+# Caps (rule G-1): structure 20 + i18n 20 + vitest 300 + 20 + code-mutants 900 (ten runs, each capped at 90 inside it)
+# + e2e-variants 600 + 300 + 10 + types 120 + inventory 60 + simplify-report 20 = 2 370 s <= 2 700 s (max_minutes 45).
+# Measured on main 4fe43264 (gates/MR2/FREEZE.md). No nested gate.
+lot = "MR2"
+max_minutes = 45
+raw_results = ["gates/MR2/*", "docs/plans/2026-12-19-mr2-merge-status.md"]
+
+[[criteria]]
+# The B2 test builds its variant name from test.info() (repeat and retry), fills or matches no fixed name, and matches
+# the « fusionnée » row by the name it filled (inside that row's own getByRole name argument).
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import re, sys
+text = open("frontend/e2e/history.spec.ts").read()
+i = text.find('test("B2 variants')
+body = text[i:text.find("\n});\n", i)] if i >= 0 else ""
+body = re.sub(r"(?m)^\s*//.*$", "", body)
+bad = []
+if not body:
+    bad.append("no B2 variants test")
+if re.search(r"""\.fill\(\s*["'`]procédure courte["'`]\s*\)""", body):
+    bad.append("the variant name is a fixed literal")
+if "/Variante « procédure courte »/" in body or "fusionnée/" in body:
+    bad.append("a row is matched by a fixed regular expression")
+for need in ("test.info()", "repeatEachIndex", "retry"):
+    if need not in body:
+        bad.append(f"the name does not use {need}")
+m = re.search(r'getByLabel\("Nom de la variante"\)\s*\.fill\(\s*([A-Za-z_$][\w$]*)\s*\)', body)
+if not m:
+    bad.append("the variant name is not filled from a variable")
+else:
+    # The « fusionnée » row's own locator: a getByRole("option", { name: ... }) whose name argument holds both the
+    # filled variable and « fusionnée ».
+    v = re.escape(m.group(1))
+    rows = re.findall(r'getByRole\(\s*"option"\s*,\s*\{\s*name:\s*([^}]*)\}', body)
+    if not any("fusionnée" in a and re.search(r"\b" + v + r"\b", a) for a in rows):
+        bad.append(f"no option locator names the « fusionnée » row by {m.group(1)}")
+sys.exit(f"MR2 structure: {bad}") if bad else print("MR2 structure: present")
+PY'''
+
+[[criteria]]
+# The three new keys, in both catalogs with the plan's words, and in the generated types.
+id = "i18n"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, sys
+fr = json.load(open("frontend/src/i18n/fr.json"))
+en = json.load(open("frontend/src/i18n/en.json"))
+types = open("frontend/src/i18n/messages.d.ts").read()
+want = {"history.merging": ("Fusion de la variante…", "Merging the variant…"),
+        "history.merge.already": ("Cette variante est déjà fusionnée.", "This variant is already merged."),
+        "history.merge.unavailable": ("La fusion n'est pas possible pour l'instant.", "Merging is not possible right now.")}
+bad = []
+for k, (f, e) in want.items():
+    if fr.get(k) != f or en.get(k) != e:
+        bad.append(f"{k}: fr {fr.get(k)!r}, en {en.get(k)!r}")
+    if f'"{k}": undefined;' not in types:
+        bad.append(f"{k}: not in messages.d.ts")
+sys.exit(f"MR2 i18n: {bad}") if bad else print("MR2 i18n: present")
+PY'''
+
+[[criteria]]
+# Every suite that imports a changed source passes (the i18n suites among them); MR2-1..10 and the drawer's tests pass.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/mr2
+rm -f .task/mr2/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/ui/history/history.svelte.ts src/ui/history/HistoryPanel.svelte src/i18n/fr.json src/i18n/en.json src/i18n/messages.d.ts src/ui/history/history.mr2.test.ts src/i18n/i18n.test.ts src/i18n/i18n1a.test.ts --reporter=json --outputFile=../.task/mr2/vitest.json) > .task/mr2/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/mr2/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t[:60]}: {s}" for t, s in res if s not in ("passed", "skipped", "pending", "todo")]
+names = [f"MR2-{i}" for i in range(1, 11)] + ["HIS-09"]
+bad += [f"{k}: not passed" for k in names if not any(t.startswith(k + " ") and s == "passed" for t, s in res)]
+if not any(t == "has the same keys in every language" and s == "passed" for t, s in res):
+    bad.append("i18n key parity: not passed")
+if int(sys.argv[1]) or bad or len(res) < 695:
+    sys.exit(f"MR2 vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-8:] or 'no report'}")
+print(f"MR2 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Each mutant, applied to a copy of its file, fails its named test within its cap; the control run is green. The
+# catalogue holds exactly these ids (anchors written with the code, each found once).
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/mr2
+timeout -k 10 900 python3 -I - <<'PY'
+import json, pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+HS, PANEL = "frontend/src/ui/history/history.svelte.ts", "frontend/src/ui/history/HistoryPanel.svelte"
+CAT = pathlib.Path("frontend/src/ui/history/mr2.mutants.toml")
+# syncnotice: the notice or `merging` set only after find settles; clearonfail: a rejected find leaves `merging`;
+# once: a second merge while pending starts a second find; disable: the buttons stay enabled while merging;
+# guardnotice: mergeVariant writing nothing leaves no notice; earlyexit: an early return shows nothing; rejectclean: an
+# unexpected error leaves `merging` or is not reported; detachclear: detach leaves `merging`; refreshkeeps: refresh
+# clears the notice.
+NEED = {"syncnotice": ["MR2-1"], "clearonfail": ["MR2-3"], "once": ["MR2-4"], "disable": ["MR2-5"],
+        "guardnotice": ["MR2-6"], "earlyexit": ["MR2-7"], "rejectclean": ["MR2-8"], "detachclear": ["MR2-9"],
+        "refreshkeeps": ["MR2-10"]}
+SRC = {"disable": PANEL}
+TESTS = ["src/ui/history/history.mr2.test.ts"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+named = lambda title, k: re.match(re.escape(k) + r"[a-z]?\s", title) is not None
+def vitest(change):
+    with tempfile.TemporaryDirectory(dir=".task/mr2") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", "MR2-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+cat = {str(m.get("id")): m for m in (tomllib.loads(CAT.read_text()).get("mutant", []) if CAT.is_file() else [])}
+if sorted(cat) != sorted(NEED):
+    sys.exit(f"MR2 code-mutants: {CAT} ids {sorted(cat)}, expected exactly {sorted(NEED)}")
+if not pathlib.Path("frontend", TESTS[0]).is_file():
+    sys.exit(f"MR2 code-mutants: frontend/{TESTS[0]} is absent")
+rc, status = vitest(None)
+miss = sorted(k for ks in NEED.values() for k in ks if not any(named(t, k) and s == "passed" for t, s in status.items()))
+if rc != 0 or miss:
+    sys.exit(f"MR2 code-mutants: control run not green (exit {rc}, not passed {miss})")
+print("control: green", flush=True)
+bad = []
+for mid, ks in NEED.items():
+    m = cat[mid]
+    f = pathlib.Path(str(m.get("file", "")))
+    want = SRC.get(mid, HS)
+    if str(f) != want or not f.is_file():
+        bad.append(f"{mid}: file {f} is not {want}")
+        continue
+    text = f.read_text()
+    found = text.count(m.get("anchor") or "\0")
+    if found != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{mid}: anchor found {found} times, or no real replacement")
+        continue
+    rc, status = vitest((str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [t for t, s in status.items() if s == "failed" and any(named(t, k) for k in ks)]
+    if rc == 0 or not hit:
+        bad.append(f"{mid} survived (exit {rc}{', past its cap' if rc == 124 else ''})")
+    else:
+        print(f"{mid} killed by {[h[:24] for h in hit[:2]]}", flush=True)
+sys.exit(f"MR2 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# WebKit in the pinned CI image: B2 twenty times without retry (main: the second run fails, strict-mode violation),
+# then the whole of history.spec.ts once; every run passed and each of the two commands exited 0.
+id = "e2e-variants"
+command = '''set -eu
+mkdir -p gates/MR2
+rm -f gates/MR2/repeat.json gates/MR2/spec.json
+rc1=0
+rc2=0
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/MR2/repeat.json timeout -k 10 600 mise run e2e:webkit -- e2e/history.spec.ts -g 'B2 variants' --repeat-each 20 --retries=0 --workers=1 --reporter=json > gates/MR2/repeat.log 2>&1 || rc1=$?
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/MR2/spec.json timeout -k 10 300 mise run e2e:webkit -- e2e/history.spec.ts --retries=0 --workers=1 --reporter=json > gates/MR2/spec.log 2>&1 || rc2=$?
+timeout -k 5 10 python3 -I - "$rc1" "$rc2" <<'PY'
+import json, pathlib, sys
+def results(path):
+    p = pathlib.Path(path)
+    d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+    res = []
+    def walk(s):
+        for sp in s.get("specs", []):
+            res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+        for c in s.get("suites", []):
+            walk(c)
+    for s in d["suites"]:
+        walk(s)
+    return res
+rep, spec = results("gates/MR2/repeat.json"), results("gates/MR2/spec.json")
+bad = [f"{t[:40]}: {st}" for t, st in rep + spec if not st or any(x not in ("passed", "skipped") for x in st)]
+runs = sum(st.count("passed") for t, st in rep if t.startswith("B2 variants"))
+if runs < 20:
+    bad.append(f"B2 variants: {runs} passed runs, need 20")
+if not any(t.startswith("B2 variants") and st == ["passed"] for t, st in spec):
+    bad.append("B2 variants: not passed in the whole spec")
+if int(sys.argv[1]) or int(sys.argv[2]) or bad:
+    sys.exit(f"MR2 e2e-variants (exit repeat {sys.argv[1]}, spec {sys.argv[2]}): {bad[:6]}")
+print(f"MR2 e2e-variants: B2 {runs} runs, spec {len(spec)} tests")
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# /simplify ran on the block's whole diff; the plan's points are reported.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/MR2/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Applied", "## Set aside", "## Verified", "merging", "history.merge.already", "history.merge.unavailable",
+        "detach", "repeatEachIndex", "MR2b"]
+missing = [h for h in need if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    missing.append("Reviewer: line")
+sys.exit(f"MR2 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("MR2 simplify-report: present")
+PY'''
