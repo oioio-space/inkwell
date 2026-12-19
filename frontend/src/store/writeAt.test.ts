@@ -7,10 +7,13 @@
 import { next as A } from "@automerge/automerge";
 import { Repo } from "@automerge/automerge-repo";
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { actorArb, restartedDoc } from "./es1kit";
 import { writeAt } from "./writeAt";
 
+// The properties here are CPU-bound and make no timing claim: this timeout only guards against a hang (MR3).
+// They take 0.23–0.81 s a seed at rest; Vitest's 5 s default failed them on a loaded CI machine.
+vi.setConfig({ testTimeout: 60_000 });
 type Doc = { text: string };
 
 const SEEDS = [1, 2, 3, 4, 5, 6];

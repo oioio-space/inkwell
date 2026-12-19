@@ -7,11 +7,14 @@
  */
 import { next as A } from "@automerge/automerge";
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { actorArb, restartedDoc } from "./es1kit";
 import { detachedHandle, mergeOutside } from "./externalSync";
 import { encodeSyncPoint } from "./syncPoint";
 
+// The properties here are CPU-bound and make no timing claim: this timeout only guards against a hang (MR3).
+// They take up to 0.5 s a test at rest; Vitest's 5 s default failed them on a loaded CI machine.
+vi.setConfig({ testTimeout: 60_000 });
 type Doc = { text: string };
 
 const bytesOf = (doc: A.Doc<Doc>) => A.load<Doc>(A.save(doc)).text;
