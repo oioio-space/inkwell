@@ -162,7 +162,9 @@ describe("variants (HIS-10 to HIS-13, HIS-17)", () => {
     mergeVariant(h, handle, variant);
     const once = h.doc().text;
     const heads1 = heads(h);
-    expect(mergeVariant(h, handle, variant).merged).toBe(false);
+    expect(mergeVariant(h, handle, variant)).toEqual({ merged: false, held: [], why: "merged" });
+    const unknown = { ...variant, url: "automerge:unknown" };
+    expect(mergeVariant(h, handle, unknown)).toEqual({ merged: false, held: [], why: "missing" });
     expect(h.doc().text).toBe(once);
     expect(heads(h)).toEqual(heads1);
   });

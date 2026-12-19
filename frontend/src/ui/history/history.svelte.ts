@@ -4,6 +4,7 @@ import {
   type DocHandle,
   type DocHandleChangePayload,
   isValidAutomergeUrl,
+  type Repo,
 } from "@automerge/automerge-repo";
 import { Session as Backend } from "../../../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import { flushTyped, typingWaits } from "../../editor/amSync";
@@ -36,6 +37,7 @@ import type { HDoc, Heads, Variant, Version } from "../../history/types";
 import {
   abandonVariant,
   fork,
+  type Merged,
   mergeVariant,
   nameVersion,
   previewUndo,
@@ -170,6 +172,8 @@ class HistoryState {
   skip: Skip | undefined;
   /** The variant being edited in the editor, by name; empty for the main document. */
   variantName = $state("");
+  /** The address of the variant being merged; empty when none is. */
+  merging = $state("");
 
   #handle: DocHandle<HDoc> | undefined;
   #analyzer: Analyzer | undefined;
@@ -184,6 +188,8 @@ class HistoryState {
   #opening = false;
   #stop: (() => void)[] = [];
   #lastRevert: Reverted | undefined;
+  /** The pending merge's own token: its end speaks only while it is still the pending one. */
+  #pending: object | undefined;
 
   get handle(): DocHandle<HDoc> | undefined {
     return this.#handle;
@@ -300,6 +306,10 @@ class HistoryState {
     this.analysis = undefined;
     this.doc = undefined;
     this.#seq++;
+    // A pending merge goes on into its own document; the next view starts with none in progress.
+    if (this.mergePending) this.notice = "";
+    this.merging = "";
+    this.#pending = undefined;
   }
 
   /** This device now writes under `actor` in `handle`: it is one of mine, and nothing is claimed for it yet. */
@@ -686,34 +696,16 @@ class HistoryState {
   /** Runs a write; says in words when the size limits refused it, or a locked zone held some back. */
   #try(write: () => number): void {
     this.notice = "";
-    try {
-      const held = write();
-      if (held > 0) this.notice = t("history.held", { count: held });
-    } catch (err) {
-      if (err instanceof TooBig) this.notice = t("history.refused");
-      else throw err;
-    }
+    this.notice = writeNotice(write);
   }
 
-  /**
-   * The document of a variant. Its address was written by a peer: it is checked before anything
-   * is fetched, and the wait is bounded.
-   */
+  /** The document of a variant ({@link findVariant}); says so when it cannot be found. */
   async #variantHandle(variant: Variant): Promise<DocHandle<HDoc> | undefined> {
     const repo = workspace.repo;
     if (!repo) return undefined;
-    if (!isValidAutomergeUrl(variant.url)) {
-      this.notice = t("history.variant.missing");
-      return undefined;
-    }
-    try {
-      return await repo.find<HDoc>(variant.url as AutomergeUrl, {
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch {
-      this.notice = t("history.variant.missing");
-      return undefined;
-    }
+    const found = await findVariant(repo, variant);
+    if (!found) this.notice = t("history.variant.missing");
+    return found;
   }
 
   /** Ctrl+Z takes back a « Revenir » when it was the last thing that happened. */
@@ -729,20 +721,60 @@ class HistoryState {
     return ok;
   }
 
-  merge(variant: Variant): void {
+  /**
+   * Merges a variant into the open document, saying so at once and saying how it ended (MR2). The
+   * returned promise rejects on an unexpected error, once the status is cleaned up.
+   */
+  async merge(variant: Variant): Promise<void> {
+    if (this.mergePending) return;
+    this.error = "";
     const handle = this.#handle;
     const repo = workspace.repo;
-    if (!handle || !repo || this.readOnly) return;
-    void this.#variantHandle(variant).then((v) => {
-      if (!v) return;
-      this.#try(() => mergeVariant(handle, v, variant, this.#guarded()).held.length);
-      void this.refresh();
-    });
+    if (this.readOnly) {
+      this.notice = t("history.readonly");
+      return;
+    }
+    if (!handle || !repo) {
+      this.notice = t("history.merge.unavailable");
+      return;
+    }
+    const token = {};
+    this.#pending = token;
+    this.merging = variant.url;
+    this.notice = t("history.merging");
+    // A file switched meanwhile: the merge still lands in `handle`, but says nothing to the new view.
+    const here = () => this.#pending === token;
+    try {
+      const theirs = await findVariant(repo, variant);
+      const notice = theirs
+        ? mergeNotice(handle, theirs, variant, this.#guarded())
+        : t("history.variant.missing");
+      if (here()) {
+        this.notice = notice;
+        void this.refresh();
+      }
+    } catch (err) {
+      if (here()) {
+        this.notice = "";
+        this.error = err instanceof Error ? err.message : String(err);
+      }
+      throw err;
+    } finally {
+      if (here()) {
+        this.merging = "";
+        this.#pending = undefined;
+      }
+    }
+  }
+
+  /** A merge is pending: no variant is merged or abandoned until it ends. */
+  get mergePending(): boolean {
+    return this.merging !== "";
   }
 
   abandon(variant: Variant): void {
     const handle = this.#handle;
-    if (!handle || this.readOnly) return;
+    if (!handle || this.readOnly || this.mergePending) return;
     abandonVariant(handle, variant.url);
     void this.refresh();
   }
@@ -802,6 +834,52 @@ class HistoryState {
     this.#analyzer?.dispose();
     this.#analyzer = inlineAnalyzer();
   }
+}
+
+/**
+ * The document of a variant, or undefined when it cannot be had. Its address was written by a peer:
+ * it is checked before anything is fetched, and the wait is bounded.
+ */
+async function findVariant(repo: Repo, variant: Variant): Promise<DocHandle<HDoc> | undefined> {
+  if (!isValidAutomergeUrl(variant.url)) return undefined;
+  try {
+    return await repo.find<HDoc>(variant.url as AutomergeUrl, {
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What a write did, in words: changes held back by a locked zone, a size the limits refused, or
+ * nothing to say. Any other error is the caller's.
+ */
+function writeNotice(write: () => number): string {
+  try {
+    const held = write();
+    return held > 0 ? t("history.held", { count: held }) : "";
+  } catch (err) {
+    if (err instanceof TooBig) return t("history.refused");
+    throw err;
+  }
+}
+
+/** Merges and says how it went ({@link writeNotice}), or why nothing was written. */
+function mergeNotice(
+  main: DocHandle<HDoc>,
+  theirs: DocHandle<HDoc>,
+  variant: Variant,
+  opts: { skip?: Skip },
+): string {
+  let why: Merged["why"];
+  const notice = writeNotice(() => {
+    const done = mergeVariant(main, theirs, variant, opts);
+    why = done.why;
+    return done.held.length;
+  });
+  if (why === "merged") return t("history.merge.already");
+  return why === "missing" ? t("history.variant.missing") : notice;
 }
 
 function makeAnalyzer(): Analyzer {

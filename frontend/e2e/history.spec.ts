@@ -146,6 +146,10 @@ test("B2 gutter, versions, who wrote what, readable differences, going back (HIS
   await expect.poll(() => docText(alice)).toContain("Trop tard");
 });
 
+/** The accessible name of a variant's row, this exact name only (`state`: « fusionnée » and the like). */
+const variantRow = (name: string, state = ""): RegExp =>
+  new RegExp(`Variante « ${name} »${state}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+
 test("B2 variants: branch, edit apart, merge (HIS-10, HIS-11, HIS-16)", async ({ browser }) => {
   const alice = await open(browser, ALICE_URL);
   const bob = await open(browser, BOB_URL, true);
@@ -161,12 +165,16 @@ test("B2 variants: branch, edit apart, merge (HIS-10, HIS-11, HIS-16)", async ({
     .getByRole("option", { name: /Maintenant/ })
     .click();
   await alice.getByRole("button", { name: "Créer une variante ici" }).click();
-  await alice.getByLabel("Nom de la variante").fill("procédure courte");
+  // Alice and Bob are shared by every run: a name of this run's own, so a retry or a repeat never
+  // meets an earlier run's variant (MR2).
+  const { repeatEachIndex, retry } = test.info();
+  const name = `procédure courte ${repeatEachIndex}-${retry}`;
+  await alice.getByLabel("Nom de la variante").fill(name);
   await alice.getByRole("button", { name: "Enregistrer" }).click();
   const row = (p: Page) =>
     p
       .getByRole("listbox", { name: "Moments de l'historique" })
-      .getByRole("option", { name: /Variante « procédure courte »/ });
+      .getByRole("option", { name: variantRow(name) });
   await expect(row(alice)).toBeVisible();
   await expect(row(bob)).toBeVisible({ timeout: 15_000 });
 
@@ -189,7 +197,7 @@ test("B2 variants: branch, edit apart, merge (HIS-10, HIS-11, HIS-16)", async ({
   await expect(
     alice
       .getByRole("listbox", { name: "Moments de l'historique" })
-      .getByRole("option", { name: /Variante « procédure courte » fusionnée/ }),
+      .getByRole("option", { name: variantRow(name, " fusionnée") }),
   ).toBeVisible();
   await shot(alice, "variant-merged", false);
 });

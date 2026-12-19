@@ -1,0 +1,66 @@
+# MR2 code mutants (gates/MR2.toml, criterion code-mutants): each breaks one point of
+# docs/plans/2026-12-19-mr2-merge-status.md §2. The gate applies it in a copy of frontend/ (anchor found exactly once in
+# its file, replacement different) and requires its named MR2- test to fail.
+
+# MR2-1: the « Fusion… » status and `merging` set only after a pause, not before the first await
+[[mutant]]
+id = "syncnotice"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "    this.merging = variant.url;\n    this.notice = t(\"history.merging\");\n"
+replacement = "    await Promise.resolve();\n    this.merging = variant.url;\n    this.notice = t(\"history.merging\");\n"
+
+# MR2-3: a failed find leaves `merging` set (no cleanup on the way out)
+[[mutant]]
+id = "clearonfail"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "    } finally {\n      if (here()) {\n        this.merging = \"\";\n        this.#pending = undefined;\n      }\n    }\n"
+replacement = "    } finally {\n    }\n"
+
+# MR2-4: a second merge while one is pending starts a second find
+[[mutant]]
+id = "once"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "    if (this.mergePending) return;\n    this.error = \"\";\n"
+replacement = "    this.error = \"\";\n"
+
+# MR2-5: « Fusionner » stays enabled while its variant is being merged
+[[mutant]]
+id = "disable"
+file = "frontend/src/ui/history/HistoryPanel.svelte"
+anchor = "disabled={history.readOnly || history.mergePending} title={why} onclick={() => history.merge(v)}"
+replacement = "disabled={history.readOnly} title={why} onclick={() => history.merge(v)}"
+
+# MR2-6: mergeVariant writing nothing (already merged) leaves no notice
+[[mutant]]
+id = "guardnotice"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "  if (why === \"merged\") return t(\"history.merge.already\");\n"
+replacement = ""
+
+# MR2-7: the early returns say nothing (the code before MR2)
+[[mutant]]
+id = "earlyexit"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "    if (this.readOnly) {\n      this.notice = t(\"history.readonly\");\n      return;\n    }\n    if (!handle || !repo) {\n      this.notice = t(\"history.merge.unavailable\");\n      return;\n    }\n"
+replacement = "    if (this.readOnly || !handle || !repo) return;\n"
+
+# MR2-8: an unexpected error leaves the « Fusion… » status and reports nothing
+[[mutant]]
+id = "rejectclean"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "    } catch (err) {\n      if (here()) {\n        this.notice = \"\";\n        this.error = err instanceof Error ? err.message : String(err);\n      }\n      throw err;\n    } finally {\n"
+replacement = "    } finally {\n"
+
+# MR2-9: detach leaves the pending merge in place
+[[mutant]]
+id = "detachclear"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "    if (this.mergePending) this.notice = \"\";\n    this.merging = \"\";\n    this.#pending = undefined;\n"
+replacement = ""
+
+# MR2-10: an analysis clears the notice while the merge is pending
+[[mutant]]
+id = "refreshkeeps"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "      this.error = \"\";\n      this.#owedFrom(result);\n"
+replacement = "      this.error = \"\";\n      this.notice = \"\";\n      this.#owedFrom(result);\n"

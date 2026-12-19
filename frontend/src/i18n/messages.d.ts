@@ -720,6 +720,9 @@ interface InkwellMessageArgs {
   "history.refused": undefined;
   "history.held": { count: string | number };
   "history.variant.missing": undefined;
+  "history.merging": undefined;
+  "history.merge.already": undefined;
+  "history.merge.unavailable": undefined;
   "problems.tab": undefined;
   "problems.all": undefined;
   "problems.stale": undefined;

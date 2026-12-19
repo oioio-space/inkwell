@@ -50,3 +50,22 @@ Set aside:
 - minor — FREEZE: no problem found (caps 2 370 s ≤ 2 700 s, mutant map matches MR2-1..10).
 
 Both round-2 findings are narrow wording/check fixes, not design questions (method v2 rule 3: no third round).
+
+## Code review, round 1 (Codex, REJECT; findings refuted by the integrator)
+
+- major — `history.svelte.ts` `mergeNotice`: « a TooBig on an already-merged variant shows "already merged" ».
+  Refuted: `mergeVariant` returns `why: "merged"` at `versions.ts:247`, before any `mayWrite` (lines 249-252), so a
+  merged entry never reaches the size check; and `why` is assigned only when `mergeVariant` returns
+  (`history.svelte.ts:878`), so a thrown `TooBig` leaves it undefined and `writeNotice`'s `history.refused` is shown
+  (MR2's TooBig test covers it). The two outcomes cannot combine.
+- minor — MR2-8 does not test the page's unhandled-rejection reporting. Set aside: the spec keeps today's behaviour
+  (the rejection still reaches the page as before MR2); MR2-8 proves the part MR2 adds (cleanup, alert, rejection).
+- minor — no mutant for the TooBig/merged interaction. Set aside: the interaction is unreachable (above).
+
+## Code review, round 2 (Codex, ACCEPT)
+
+Confirmed the round-1 refutation against the code; checked the pending token and A→B→A (MR2-9), `mergePending` in
+the panel, the error path (MR2-8), MR2-1..10 against the spec, the nine mutants' targets, the per-run e2e name and
+its two locators, no weakened assertion, the three i18n keys. One optional minor (MR2-9 could also assert a stale
+merge never overwrites an `error` set on the returned view) — set aside: the same `here()` token guards `error` and
+`notice`, and MR2-9 asserts the notice path through it.

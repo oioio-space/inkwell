@@ -222,6 +222,8 @@ export interface Merged {
   merged: boolean;
   /** Changes in locked zones, kept apart to be offered as a suggestion. */
   held: Skipped[];
+  /** Why nothing was written: the variant is merged already, or it or a document is not there. */
+  why?: "merged" | "missing";
 }
 
 /**
@@ -239,9 +241,10 @@ export function mergeVariant(
 ): Merged {
   const doc = main.doc();
   const theirs = variantHandle.doc();
-  if (!doc || !theirs) return { merged: false, held: [] };
+  if (!doc || !theirs) return { merged: false, held: [], why: "missing" };
   const entry = doc.meta?.variants?.[indexOfVariant(doc, variant.url)];
-  if (!entry || entry.state === "merged") return { merged: false, held: [] };
+  if (!entry) return { merged: false, held: [], why: "missing" };
+  if (entry.state === "merged") return { merged: false, held: [], why: "merged" };
   // The size after the merge is at most the main text plus what the variant added to its cut.
   mayWrite(doc.text.length);
   mayWrite(theirs.text.length);
