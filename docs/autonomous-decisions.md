@@ -1009,3 +1009,20 @@ answered in choice 2 and in the gate.
   - **Why:** data integrity of text that syncs to every device comes before refactors; the defect is in shipped code.
   - **Alternatives:** wait for an upstream release (none scheduled); upgrade to 3.6.0-alpha (unreleased, unproven);
     fix only `merge.ts` (the editor and pending-text paths call the same API).
+
+## 2026-12-19 — MR4
+
+- **Choice (MR4):** keep the behaviour (« Garder le comportement »). An external editor that saves without an atomic
+  rename (truncate, then write) can trigger a compilation of the half-written file; the preview then shows that
+  state briefly, until the next change supersedes it (only the latest seq is published, `internal/app/preview.go`).
+  MR4 fixes only the test (PRV-11), whose failure in run 50522354876 was test timing
+  (`docs/plans/2026-12-19-mr4-prv11-burst.md`).
+  - **Why:** the debounce (150 ms by default) and the supersede rule already bound it: the write that completes the
+    file comes with its own change, whose compilation replaces the partial one. Detecting a non-atomic save, or
+    checking that a source is stable before reading it, would delay every preview for a transient that corrects
+    itself.
+  - **Alternatives:** a read-stability check (sizes and modification times read twice around the compilation, or
+    hashes compared to the last change seen): an extra delay or read on every compilation; holding the result until
+    the files stop changing: the same delay; compiling from the editor's in-memory text only: does not cover files
+    changed by other programs, which is the case in question. No cheap correct alternative found in `preview.go`:
+    `Changed` carries no content, and Typst reads the files itself.

@@ -1,0 +1,150 @@
+# Acceptance for block MR4 (a fix of main), standard tier. Plan: docs/plans/2026-12-19-mr4-prv11-burst.md.
+# Run 50522354876 on main 057b3e04, job sandbox-stock: internal/app PRV-11 (preview_test.go:256) « result after the
+# burst has 1 pages, want 3 ». The reported failure is test timing: the burst ran on real time and wrote main.typ with
+# os.WriteFile (truncate, then write); a test goroutine held past the 80 ms debounce let the previous change's timer
+# fire, and that compilation read a half-written file. What a person sees when an editor saves the same way is an
+# accepted product decision (docs/autonomous-decisions.md, 2026-12-19 — MR4).
+# Fix, in the test only: PRV-11 runs in a testing/synctest bubble (the debounce and the burst on fake time, which
+# never advances while the test or Typst runs) and writes main.typ atomically (temporary file, then os.Rename).
+# Proof: `stalled` (five 2 s real-time stalls per run, each logged; three runs). Red on main for the right reason
+# (gates/MR4/FREEZE.md): stalled, 3 of 3 runs fail with the CI's message « result after the burst has 1 pages, want
+# 3 »; structure (a guard only) finds no bubble and os.WriteFile.
+#
+# Code surface (grounded in main 057b3e04):
+#   change   internal/app/preview_test.go (PRV-11 and one helper for an atomic write; nothing else)
+#
+# Caps (rule G-1), every timeout of every command: structure 20 + stalled (python 20 + go test 300 + python 20)
+# + go-test (go vet 120 + gate_pkgs.py 60 + go test 900) + inventory 60 + simplify-report 20 = 1 520 s <= 2 700 s
+# (max_minutes 45). Measured on main 057b3e04 and on the candidate through a build overlay (gates/MR4/FREEZE.md).
+# No nested gate.
+lot = "MR4"
+max_minutes = 45
+raw_results = ["gates/MR4/*", "docs/plans/2026-12-19-mr4-prv11-burst.md"]
+
+[[criteria]]
+# A guard only, by text (the claims rest on `stalled` and on the multi-run results in gates/MR4/FREEZE.md): PRV-11 (its
+# subtest, comments stripped) runs its scenario inside synctest.Test; it calls no os.WriteFile (the first project is
+# written by writePreviewProject) and writes main.typ through a function of the file that creates a temporary file and
+# renames it (os.CreateTemp, os.Rename, no os.WriteFile); it keeps the 80 ms debounce, the five changes and the four
+# assertions (first result 1 page; after the burst 3 pages, seq first+5, then 600 ms without a result).
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import re, sys
+text = open("internal/app/preview_test.go").read()
+i = text.find('t.Run("PRV-11 ')
+j = text.find('t.Run("PRV-12 ', i)
+body = re.sub(r"(?m)^\s*//.*$|//.*$", "", text[i:j]) if i >= 0 and j > i else ""
+bad = []
+if not body:
+    bad.append("no PRV-11 subtest")
+k = body.find("synctest.Test(t, func(t *testing.T) {")
+if k < 0:
+    bad.append("PRV-11 does not run in synctest.Test")
+else:
+    before = body[:k]
+    for word in ("NewPreview(", "attach(", "Changed(", "time.Sleep(", "c.message(", "c.quiet("):
+        if word in before:
+            bad.append(f"{word} runs outside the bubble")
+if "os.WriteFile(" in body:
+    bad.append("PRV-11 calls os.WriteFile (truncate, then write)")
+def funcs():
+    for m in re.finditer(r"(?m)^func (\w+)\(", text):
+        end = text.find("\n}\n", m.start())
+        yield m.group(1), text[m.start():end]
+atomic = {n for n, src in funcs() if "os.CreateTemp(" in src and "os.Rename(" in src and "os.WriteFile(" not in src}
+calls = re.findall(r"\b(\w+)\(t, filepath\.Join\(root, \"main\.typ\"\)", body)
+if not calls or not set(calls) <= atomic:
+    bad.append(f"main.typ is written by {calls or 'nothing'}, want a function with os.CreateTemp and os.Rename {sorted(atomic)}")
+for need in ("Debounce: 80 * time.Millisecond", "for range 5 {", 'p.Changed("main.typ")',
+             "first.PageCount != 1", "m.PageCount != 3", "m.Seq != first.Seq+5",
+             'c.quiet(t, "result", 600*time.Millisecond)'):
+    if need not in body:
+        bad.append(f"lacks {need}")
+sys.exit(f"MR4 structure: {bad}") if bad else print("MR4 structure: PRV-11 in a bubble, atomic writes, assertions kept")
+PY'''
+
+[[criteria]]
+# A copy of preview_test.go (Go build overlay, the tree untouched) holds the test 2 s in real time (a raw nanosleep
+# system call, which a bubble does not count as durably blocked) once in each of the five burst iterations, at the
+# write of main.typ: a writer that truncates (os.WriteFile) is split into a truncation, the stall, then the write
+# (the window of run 50522354876); any other writer is stalled just before it. Each stall logs « MR4-STALL <i> ».
+# Pass: every one of three runs logs exactly MR4-STALL 1 to 5 in order (else « overlay did not inject ») and PRV-11
+# passes three times out of three with the race detector. On main: 3 of 3 fail, « 1 pages, want 3 ».
+id = "stalled"
+command = '''set -eu
+mkdir -p .task/mr4 gates/MR4
+timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, re, sys
+src = pathlib.Path("internal/app/preview_test.go").resolve()
+text = src.read_text()
+i = text.find('t.Run("PRV-11 ')
+j = text.find('t.Run("PRV-12 ', i)
+body = text[i:j] if i >= 0 and j > i else ""
+loop = re.search(r"(?m)^([ \t]*)for range 5 \{.*\n", body)
+if not loop:
+    sys.exit("MR4 stalled: overlay did not inject (no `for range 5 {` burst loop in PRV-11)")
+rest = body[loop.end():]
+end = re.search(r"(?m)^" + re.escape(loop.group(1)) + r"\}", rest)
+writes = list(re.finditer(r'(?m)^([ \t]*)(.*filepath\.Join\(root, "main\.typ"\).*)$', rest[:end.start() if end else 0]))
+if len(writes) != 1:
+    sys.exit(f"MR4 stalled: overlay did not inject ({len(writes)} writes of main.typ in the burst loop, want 1)")
+w = writes[0]
+ind = w.group(1)
+mark = (f'{ind}mr4Stall++\n{ind}t.Logf("MR4-STALL %d", mr4Stall)\n'
+        f'{ind}_ = syscall.Nanosleep(&syscall.Timespec{{Sec: 2}}, nil) // MR4 stalled: held 2 s in real time\n')
+if "os.WriteFile(" in w.group(2):
+    mark = (f'{ind}if err := os.WriteFile(filepath.Join(root, "main.typ"), nil, 0o600); err != nil {{ // the truncation\n'
+            f'{ind}\tt.Fatal(err)\n{ind}}}\n') + mark
+rest = rest[:w.start()] + mark + rest[w.start():]
+body = body[:loop.start()] + f"{loop.group(1)}mr4Stall := 0\n" + loop.group(0) + rest
+text = text[:i] + body + text[j:]
+if '\t"syscall"\n' not in text:
+    text = text.replace('\t"testing"\n', '\t"syscall"\n\t"testing"\n', 1)
+out = pathlib.Path(".task/mr4/stalled_test.go").resolve()
+out.write_text(text)
+pathlib.Path(".task/mr4/stalled.json").write_text(json.dumps({"Replace": {str(src): str(out)}}))
+PY
+rc=0
+./scripts/heavy.sh --timeout -k 10 300 go test -race -count=3 -v -overlay="$PWD/.task/mr4/stalled.json" -run 'TestPreviewCompilesTheProject/PRV-11' ./internal/app > gates/MR4/stalled.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import re, sys
+log = open("gates/MR4/stalled.log").read()
+runs = re.split(r"(?m)^=== RUN\s+TestPreviewCompilesTheProject/PRV-11\S*$", log)[1:]
+marks = [[int(k) for k in re.findall(r"MR4-STALL (\d+)", r)] for r in runs]
+if len(runs) != 3 or any(m != [1, 2, 3, 4, 5] for m in marks):
+    sys.exit(f"MR4 stalled: overlay did not inject: {len(runs)} runs, markers {marks}")
+ok = len(re.findall(r"--- PASS: TestPreviewCompilesTheProject/PRV-11", log))
+fails = sorted(set(re.findall(r"preview_test\.go:\d+: (?!MR4-STALL).{0,80}", log)))
+if int(sys.argv[1]) or ok != 3:
+    sys.exit(f"MR4 stalled: exit {sys.argv[1]}, {ok} of 3 passed, five stalls each; {fails[:3]}")
+print("MR4 stalled: PRV-11 passed 3 of 3, five 2 s real-time stalls in each run")
+PY'''
+
+[[criteria]]
+# Go with the race detector over the packages whose own files change (scripts/gate_pkgs.py --owners, rule G-3); on the
+# planned diff that is internal/app, which must be listed (an empty list is a derivation fault, not a pass).
+id = "go-test"
+command = '''set -eu
+mkdir -p .task/mr4
+timeout -k 10 120 go vet ./internal/app
+timeout -k 5 60 python3 -I scripts/gate_pkgs.py --owners --module . > .task/mr4/owners.txt
+grep -qx ./internal/app .task/mr4/owners.txt || { echo "MR4 go-test: internal/app not derived"; exit 1; }
+xargs -r -a .task/mr4/owners.txt ./scripts/heavy.sh --timeout -k 10 900 go test -race -count=1 -timeout=14m'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# /simplify ran on the block's diff; the plan's points are reported.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/MR4/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Applied", "## Set aside", "## Verified", "synctest", "os.Rename", "PV1"]
+missing = [h for h in need if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    missing.append("Reviewer: line")
+sys.exit(f"MR4 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("MR4 simplify-report: present")
+PY'''
