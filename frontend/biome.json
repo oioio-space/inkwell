@@ -47,6 +47,26 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@automerge/automerge-repo": {
+                    "importNames": ["isValidAutomergeUrl", "parseAutomergeUrl"],
+                    "message": "One document-URL grammar (spec §9.2.4 DU-4): use parseDocumentUrl or parseNodeUrl (@inkwell/protocol), documentOf or rootOf (src/net/scope.ts)."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

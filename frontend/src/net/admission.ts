@@ -1,6 +1,12 @@
 import { next as A } from "@automerge/automerge";
-import { isValidAutomergeUrl, type Message, type PeerId } from "@automerge/automerge-repo";
-import { type CBORValue, decodeCBOR, encodeCBOR, InvalidCBOR } from "@inkwell/protocol";
+import type { Message, PeerId } from "@automerge/automerge-repo";
+import {
+  type CBORValue,
+  decodeCBOR,
+  encodeCBOR,
+  InvalidCBOR,
+  parseDocumentUrl,
+} from "@inkwell/protocol";
 import { authorActor } from "../history/log";
 import { MARKER, parseWire } from "../present/wire";
 import { chunkChanges, splitChunks } from "./coverage";
@@ -12,7 +18,6 @@ export type Handshake = {
   peerMetadata: { isEphemeral: true } & Record<string, unknown>;
   projectUrl?: import("@automerge/automerge-repo").AutomergeUrl;
 };
-export const MAX_PROJECT_URL_LENGTH = 80;
 /** Longest project-relative path, in UTF-8 bytes (project.MaxPathLen on the Go side). */
 export const MAX_FILE_PATH_BYTES = 1024;
 /**
@@ -127,6 +132,9 @@ function admitEphemeral(data: Uint8Array): Uint8Array | undefined {
       return;
   }
 }
+/** A handshake's projectUrl (DU-1, DU-3, spec §9.2.4): the owner's parser, the one Go and the references run. */
+const projectUrlOf = (raw: unknown): string | undefined => parseDocumentUrl(raw)?.url;
+
 /** Decode untrusted bytes without retaining extra fields or peer metadata. */
 export function parsePeerMessage(payload: Uint8Array, c: Context): Parsed | undefined {
   try {
@@ -147,14 +155,9 @@ export function parsePeerMessage(payload: Uint8Array, c: Context): Parsed | unde
       if (payload.length > 1024) return;
       const metadata = own(v, "peerMetadata");
       if (metadata !== undefined && !plain(metadata)) return;
-      const url = own(v, "projectUrl");
-      if (
-        url !== undefined &&
-        (typeof url !== "string" ||
-          url.length > MAX_PROJECT_URL_LENGTH ||
-          !isValidAutomergeUrl(url))
-      )
-        return;
+      const raw = own(v, "projectUrl");
+      const url = raw === undefined ? undefined : projectUrlOf(raw);
+      if (raw !== undefined && url === undefined) return;
       const message: Handshake = {
         type,
         senderId: senderId as PeerId,

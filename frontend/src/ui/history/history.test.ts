@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { next as A } from "@automerge/automerge";
 import { Repo } from "@automerge/automerge-repo";
 import { flushSync } from "svelte";
@@ -6,6 +8,7 @@ import "../../extensions";
 import { installKeys } from "../../extensions/commands";
 import { entryDiff } from "../../history/diffview";
 import type { HDoc } from "../../history/types";
+import { documentOf } from "../../net/scope";
 import { workspace } from "../../workspace/workspace.svelte";
 import PanelSide from "../command/PanelSide.svelte";
 import { loadSide } from "../command/panels.svelte";
@@ -214,5 +217,42 @@ describe("history follows the live role", () => {
     handle.change((d) => A.splice(d, ["text"], 0, 0, "x")); // a change arrives: the claim timer arms
     await vi.advanceTimersByTimeAsync(5_000);
     expect(handle.doc()?.meta?.claimedAt).toBeUndefined();
+  });
+});
+
+describe("FM1b-4f4 the history lists what admission admits (DU-2, D5)", () => {
+  it("FM1b4f4-H1 the history lists exactly the variants documentOf accepts", async () => {
+    // From the frontend folder Vitest runs in (jsdom: import.meta.url is not a file url here).
+    const vectors: { id: string; context: { url: string } }[] = JSON.parse(
+      readFileSync(join(process.cwd(), "..", "protocol", "vectors", "docurl.json"), "utf8"),
+    ).vectors;
+    const urls = [
+      "nodeurl-bare",
+      "nodeurl-one-head",
+      "docurl-long-id",
+      "docurl-bad-checksum",
+      "nodeurl-over-160",
+      "nodeurl-bad-head-checksum",
+    ].map((id) => vectors.find((v) => v.id === id)?.context.url ?? "");
+    const handle = await open("writer");
+    const from = A.getHeads(handle.doc());
+    handle.change((d) => {
+      d.meta?.variants?.push(
+        ...urls.map((url, i) => ({
+          url,
+          name: `v${i}`,
+          from,
+          by: "me",
+          at: i,
+          state: "open" as const,
+        })),
+      );
+    });
+    await history.refresh();
+    flushSync();
+    const listed = history.rows.filter((r) => r.kind === "variant").map((r) => r.variant?.url);
+    const admitted = urls.filter((url) => documentOf(url) !== undefined);
+    expect(admitted).toHaveLength(2);
+    expect(listed.sort()).toEqual(admitted.sort());
   });
 });

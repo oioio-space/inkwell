@@ -37,7 +37,7 @@ func TestOpenProjectCreatesThenReopens(t *testing.T) {
 	if got := svc.Current(); got.Title != "Sans titre" || got.RootURL != "" {
 		t.Errorf("Current() of a new project = %+v", got)
 	}
-	if err := svc.SetRootURL("automerge:2akvofn6bxdksK3uVG6qU6m9fyEP"); err != nil {
+	if err := svc.SetRootURL("automerge:4QE8kMNYpeSbn2xW2hWW79wX65YU"); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.Close(); err != nil {
@@ -49,7 +49,7 @@ func TestOpenProjectCreatesThenReopens(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = again.Close() }()
-	if got := app.NewProjects(again, nil).Current().RootURL; got != "automerge:2akvofn6bxdksK3uVG6qU6m9fyEP" {
+	if got := app.NewProjects(again, nil).Current().RootURL; got != "automerge:4QE8kMNYpeSbn2xW2hWW79wX65YU" {
 		t.Errorf("RootURL after reopening = %q", got)
 	}
 	entries, _ := os.ReadDir(root.Name())

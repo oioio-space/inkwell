@@ -1630,8 +1630,8 @@ describe("PC1 a join restarts Inkwell (J-1, J-2)", () => {
     await withMutant<{ workspace: Workspace }, void>(
       "workspace/workspace.svelte.ts",
       "pc1mutant-j1flush",
-      "await repo.flush([handle.documentId]);\n        await Session.CompleteJoin(root, inviter);",
-      "await Session.CompleteJoin(root, inviter);\n        await repo.flush([handle.documentId]);",
+      "await repo.flush([handle.documentId]);\n        await Session.CompleteJoin(root.url, inviter);",
+      "await Session.CompleteJoin(root.url, inviter);\n        await repo.flush([handle.documentId]);",
       async (m) => {
         try {
           await expect(orderChecks(m.workspace)).rejects.toThrow(

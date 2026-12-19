@@ -29,6 +29,7 @@ id = "storelong"
 file = "frontend/src/net/scope.ts"
 anchor = "    url.length <= MAX_ID_URL_LENGTH &&\n"
 replacement = "    url.length >= 0 &&\n"
+retired = "FM1b-4f4: a url past MAX_ID_URL_LENGTH (the DU-2 node bound, spec §9.2.4) is now refused before any decoding, never read uncached; the bound is mutated by tbound (frontend/src/net/fm1b4f4.mutants.toml) and FM1b4e-4 checks the refusal"
 
 # derivedFileIds decodes a url rebuilt from the id again, beside the memoized reader (the code before FM1b-4e)
 [[mutant]]

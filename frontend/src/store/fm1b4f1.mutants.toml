@@ -48,5 +48,5 @@ replacement = "  return undefined;\n"
 [[mutant]]
 id = "nohash"
 file = "frontend/src/net/scope.ts"
-anchor = "nodeId: toHex(fileNodeId(binaryDocumentId))"
-replacement = "nodeId: toHex(binaryDocumentId)"
+anchor = "nodeId: toHex(fileNodeId(doc.binary))"
+replacement = "nodeId: toHex(doc.binary)"

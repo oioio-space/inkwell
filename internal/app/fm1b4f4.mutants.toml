@@ -1,0 +1,28 @@
+# FM1b-4f4 Go mutants of the app (gates/FM1b-4f4.toml, criterion « go-mutants »): each undoes one DU-3/DU-4 reading of a
+# root (spec §9.2.4; plan docs/plans/2026-12-17-fm1b4f4-admission-bounds.md §3.2). The gate applies it through
+# `go test -overlay` and requires its named tests to fail in their own `go test -json` events.
+
+# validRootURL is back to its own rule: « automerge: » and [0-9A-Za-z]+, at most 128, no checksum
+[[mutant]]
+id = "gapp"
+file = "internal/app/projects.go"
+anchor = "\t_, ok := protocol.ParseDocumentURL(url)\n\treturn ok\n"
+replacement = '''	_ = protocol.ParseDocumentURL
+	const prefix = "automerge:"
+	if len(url) <= len(prefix) || url[:len(prefix)] != prefix || len(url) > 128 {
+		return false
+	}
+	for _, r := range url[len(prefix):] {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return false
+		}
+	}
+	return true
+'''
+
+# the join record keeps a root outside DU-1
+[[mutant]]
+id = "grecord"
+file = "internal/app/join.go"
+anchor = "\t\trec.Root = \"\" // DU-3: a recorded root outside DU-1 is no root; the inviter's announcement binds\n"
+replacement = "\t\t_ = 0 // the raw root is kept\n"

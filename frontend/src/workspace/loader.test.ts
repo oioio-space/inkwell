@@ -2,13 +2,14 @@
 import { Repo } from "@automerge/automerge-repo";
 import { expect, it, vi } from "vitest";
 import { AdmittedSet } from "../net/scope";
+import { rootRef } from "../net/testkit";
 import { BootstrapLoader } from "./loader";
 
 it("7 loader caps concurrency, deduplicates and cancels stale epochs", async () => {
   const real = new Repo();
   const root = real.create({}).url;
   const set = new AdmittedSet();
-  set.setRoot(root);
+  set.setRoot(rootRef(root));
   const urls = Array.from({ length: 10 }, () => real.create({}).url);
   set.refresh({ meta: { variants: urls.map((url) => ({ url })) } });
   const resolvers: (() => void)[] = [];
@@ -20,7 +21,7 @@ it("7 loader caps concurrency, deduplicates and cancels stale epochs", async () 
     loader.ensure(id);
   }
   expect(find).toHaveBeenCalledTimes(4);
-  set.setRoot(real.create({}).url);
+  set.setRoot(rootRef(real.create({}).url));
   for (const resolve of resolvers) resolve();
   await new Promise((r) => setTimeout(r, 0));
   expect(done).not.toHaveBeenCalled();
@@ -36,7 +37,7 @@ it("7 real blocked storage: one find, flood resets once, no delivery after unblo
   const source = new Repo();
   const url = source.create({}).url;
   const set = new AdmittedSet();
-  set.setRoot(url);
+  set.setRoot(rootRef(url));
   const [id] = set.ids;
   if (!id) throw Error();
   let unblock: () => void = () => {};
@@ -123,7 +124,7 @@ it("7 real blocked storage: one find, flood resets once, no delivery after unblo
 it("7 project switch removes stale FIFO entries before enqueueing current ids", async () => {
   const { generateAutomergeUrl } = await import("@automerge/automerge-repo");
   const set = new AdmittedSet();
-  set.setRoot(generateAutomergeUrl());
+  set.setRoot(rootRef(generateAutomergeUrl()));
   set.refresh({
     meta: { variants: Array.from({ length: 256 }, () => ({ url: generateAutomergeUrl() })) },
   });
@@ -131,7 +132,7 @@ it("7 project switch removes stale FIFO entries before enqueueing current ids", 
   const find = vi.fn(() => new Promise<void>((resolve) => resolvers.push(resolve)));
   const loader = new BootstrapLoader({ find } as never, set);
   for (const id of set.ids) loader.ensure(id);
-  set.setRoot(generateAutomergeUrl());
+  set.setRoot(rootRef(generateAutomergeUrl()));
   set.refresh({
     meta: { variants: Array.from({ length: 256 }, () => ({ url: generateAutomergeUrl() })) },
   });

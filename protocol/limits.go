@@ -367,8 +367,15 @@ const (
 	MaxPeerIDBytes = 64
 	// MaxDocumentIDBytes is the maximum length of a DocumentId, in bytes (§16, identifiers row).
 	MaxDocumentIDBytes = 64
-	// MaxProjectURLBytes is the maximum length of a `projectUrl`, in bytes (§16, identifiers row).
-	MaxProjectURLBytes = 80
+	// DocumentIDPayloadBytes is the size of the id a document URL encodes, in bytes (§9.2.4 DU-1; §16, identifiers row).
+	DocumentIDPayloadBytes = 16
+	// MinDocumentURLBytes is the minimum length of a document URL, in bytes (§9.2.4 DU-1; §16, identifiers row).
+	MinDocumentURLBytes = 31
+	// MaxDocumentURLBytes is the maximum length of a document URL, in bytes (§9.2.4 DU-1; §16, identifiers row).
+	MaxDocumentURLBytes = 38
+	// MaxNodeURLBytes is the maximum length of a node or variant URL, heads included, in bytes (§9.2.4 DU-2; §16,
+	// identifiers row).
+	MaxNodeURLBytes = 160
 	// MaxEphemeralBytes is the maximum size of ephemeral `data`, in bytes (§16, ephemeral row).
 	MaxEphemeralBytes = 1024
 	// EphemeralBurst is the ephemeral message burst size (§16, ephemeral row).

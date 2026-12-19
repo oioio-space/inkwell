@@ -599,40 +599,45 @@ func TestMessageHandshakeSizeBound(t *testing.T) {
 	}
 }
 
-// Spec 9.2.3: projectUrl ≤ 80 characters.
-// Bound: 80, bound+1: 81.
+// Spec §9.2.4 DU-1, §9.3: a handshake's projectUrl is a document URL, 31 to 38 characters, the base58check of
+// exactly 16 bytes. The old rule (« automerge: » + 1 to 70 base58 characters, ≤ 80) accepted 70 × « a »; DU-1
+// refuses it, and every boundary below is a DU-1 boundary (FM1b-4f4).
 func TestMessageProjectUrlBounds(t *testing.T) {
 	ctx := testCtx()
-
-	// 80 chars - should be accepted
-	url80 := "automerge:" + strings.Repeat("a", 70) // 10 + 70 = 80
-	m80 := map[string]any{
-		"type":         "arrive",
-		"senderId":     ctx.From,
-		"targetId":     ctx.Me,
-		"projectUrl":   url80,
-		"peerMetadata": map[string]any{},
+	arrive := func(url string) error {
+		_, err := handshake(map[string]any{
+			"type":         "arrive",
+			"senderId":     ctx.From,
+			"targetId":     ctx.Me,
+			"projectUrl":   url,
+			"peerMetadata": map[string]any{},
+		}, Message{}, 80)
+		return err
 	}
-	_, err := handshake(m80, Message{}, 80) // size ≈ 80
-	if err != nil {
-		t.Fatalf("projectUrl 80 should be accepted: %v", err)
+	for _, url := range []string{
+		"automerge:1111111111111118k14cG",        // 31, the shortest
+		"automerge:11111111111111114Ki9Gx",       // 32, the all-zero id
+		"automerge:4ZrjxJnU1LA5xSyrWMNuXTozYEvA", // 38, the longest
+	} {
+		if err := arrive(url); err != nil {
+			t.Errorf("projectUrl %q (%d) refused: %v", url, len(url), err)
+		}
 	}
-
-	// 81 chars - should be refused
-	url81 := "automerge:" + strings.Repeat("a", 71) // 10 + 71 = 81
-	m81 := map[string]any{
-		"type":         "arrive",
-		"senderId":     ctx.From,
-		"targetId":     ctx.Me,
-		"projectUrl":   url81,
-		"peerMetadata": map[string]any{},
+	for _, url := range []string{
+		"automerge:" + strings.Repeat("a", 70),    // the old rule's maximum
+		"automerge:2j9knpCseyhnK8izDmLpGP5WMdZP",  // 38, bad checksum
+		"automerge:SjmaKSXhjB1EyuGaf2MkbDbdf3",    // 36, a 15-byte id
+		"automerge:7tLS34DssFRdNecjECNcXbfJ3Tqfj", // 39, a 17-byte id
+		"automerge:4ZrjxJnU1LA5xSyrWMNuXTozYEvA#", // 39, heads where none may follow
+		"automerge:3QJmnh",                        // an empty id
+	} {
+		err := arrive(url)
+		if err == nil || !strings.Contains(err.Error(), "projectUrl") {
+			t.Errorf("projectUrl %q (%d): err = %v, want a projectUrl refusal", url, len(url), err)
+		}
 	}
-	_, err = handshake(m81, Message{}, 81)
-	if err == nil {
-		t.Fatal("projectUrl 81 should be refused")
-	}
-	if !strings.Contains(err.Error(), "projectUrl") {
-		t.Fatalf("expected 'projectUrl' error, got: %v", err)
+	if err := arrive(""); err == nil {
+		t.Error("an empty projectUrl was accepted")
 	}
 }
 

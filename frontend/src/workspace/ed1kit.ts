@@ -13,6 +13,7 @@ import { actionMessage } from "../history/types";
 import { AdmittedSet } from "../net/scope";
 import { shareAdmitted } from "../net/sharing";
 import { SimNet } from "../net/simnet";
+import { rootRef } from "../net/testkit";
 import { WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
 import type { Notice } from "../store/externalSync";
 import { admittedUrls, nodesOf as nodesFrom } from "../store/fileIndex";
@@ -141,7 +142,7 @@ export async function devices(
     });
     loader = new BootstrapLoader(repo, set, () => adapter.drain());
     root ??= repo.create({ text: "" }).url;
-    set.setRoot(root);
+    set.setRoot(rootRef(root));
     const g = indexGenesis(PROJECT, root);
     set.setIndex(g.documentId);
     set.refresh(undefined);

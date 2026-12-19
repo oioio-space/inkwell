@@ -15,6 +15,7 @@ import { claimActor } from "../history/people";
 import { MAX_TEXT_NODES } from "../net/admission";
 import { AdmittedSet } from "../net/scope";
 import { SimNet } from "../net/simnet";
+import { rootRef } from "../net/testkit";
 import { mergeOutside } from "../store/externalSync";
 import { admittedUrls, writeTextNode } from "../store/fileIndex";
 import { type FileDoc, fileGenesis, isFileDoc } from "../store/genesis";
@@ -261,7 +262,7 @@ it("ED1-K4b root and file variants share the 255 budget: past it no device admit
   const devicesSeen: string[][] = [];
   for (let device = 0; device < 2; device++) {
     const set = new AdmittedSet();
-    set.setRoot(root);
+    set.setRoot(rootRef(root));
     set.setIndex(g);
     set.refresh(listing(rootVariants));
     expect(set.refreshIndex([file])).toEqual([fileId]);

@@ -524,7 +524,8 @@ admis = racine ∪ G ∪ annonces debout sous le point de gel ∪ documents adop
         \ { d : doc/d = purged }
 ```
 
-- **racine** : document de `root_url` de la genèse ;
+- **racine** : document de `root_url` de la genèse, si `root_url` est une URL de document (DU-1, §9.2.4) ; sinon la
+  genèse ne nomme aucune racine et l'annonce de l'invitant fait foi (DU-3) ;
 - **G**, l'index, calculé par chaque pair sans réseau, octet pour octet ([ADR 0030] §3) : une
   modification d'acteur `a0 = BLAKE3("inkwell/index-actor/v1" ‖ ProjectID)[:16]`, `seq 1`,
   `startOp 1`, `time 0`, `deps []`, qui pose à la racine `schema = 1`, `nodes = {}`,
@@ -571,8 +572,8 @@ d'un fichier à venir).
   octet pour octet, comme ci-dessus (ADR 0030 §3), et chargé par `import(octets, {docId})`.
   - L'ensemble est **connu** (AH-5, §9.4) une fois la racine **et** G lus.
   - Il ne fait que croître dans une époque.
-  - Un nœud dont l'`url` n'est pas une URL automerge valide, ou dont la partie document dépasse la longueur des URL
-    de projet, est ignoré ; une partie `#heads` désigne une version, jamais un autre document (K5).
+  - Un nœud dont l'`url` n'est pas une URL de nœud (DU-2, §9.2.4) est ignoré ; une partie `#heads` désigne une
+    version, jamais un autre document (K5).
   - Plafond (ED-13) : 2 + 255 variantes + 256 nœuds texte, plus au plus 16 nœuds texte admis au-delà (voir
     ci-dessous), soit **529 documents**.
   - La **cible** est la même partout : les 256 premiers nœuds texte par identifiant de nœud croissant. L'admission
@@ -4034,12 +4035,36 @@ ordre d'insertion) ; `encode` de `cbor-x` **sans réglage** étiquette les `Uint
   le couplage des coordonnées du pointeur (toutes deux nulles ou toutes deux entières) est
   un choix de types (`#laser-half`).
 
+#### 9.2.4 URL de document
+
+Une seule grammaire pour toute URL de document venue d'un pair ou lue comme racine (bloc FM1b-4f4, plan
+`docs/plans/2026-12-17-fm1b4f4-admission-bounds.md`, [ADR 0051]).
+
+- **DU-1, URL de document.** `automerge:` suivi de l'encodage base58 (alphabet Bitcoin) d'exactement 20 octets
+  `p ‖ c`, `p` les 16 octets de l'identifiant du document, `c` les 4 premiers octets de SHA-256(SHA-256(`p`)), et rien
+  d'autre. L'identifiant encodé a **21 à 28 caractères**, l'URL entière **31 à 38**, tous ASCII. Son `documentId` est la
+  partie qui suit `automerge:`. Elle est canonique : deux URL DU-1 nomment le même document si et seulement si elles
+  sont égales. Les bornes se déduisent exhaustivement : chaque octet nul en tête de `p ‖ c` donne un `1`, et la valeur
+  du reste fixe son nombre de chiffres ; le minimum 21 est atteint pour `p` = 15 octets nuls puis 0x01, le maximum 28
+  pour 16 × 0xff.
+- **DU-2, où `#` peut suivre.** Le `projectUrl` d'une poignée de main, le `root_url` de la genèse pris comme racine
+  (§4.10) et une racine enregistrée sont exactement des URL DU-1. L'`url` d'un nœud de G et une `meta.variants[].url`
+  sont une URL DU-1, éventuellement suivie de `#` et de zéro ou plusieurs têtes séparées par `|`, chacune le bs58check
+  de 32 octets (une empreinte de modification) ; en tout **au plus 160 caractères**, longueur qu'un lecteur **DOIT**
+  tester avant tout décodage. Les têtes désignent une version, jamais un autre document (K5), et l'admission les ignore.
+- **DU-3, refus.** Une poignée de main dont le `projectUrl` n'est pas DU-1 est refusée (§9.3). Un nœud ou une variante
+  dont l'`url` n'est pas DU-2 est ignoré (ED-4). Une genèse dont le `root_url` n'est pas DU-1 ne nomme aucune racine :
+  l'annonce de l'invitant fait foi. Une racine enregistrée qui n'est pas DU-1 n'est pas une racine.
+- **DU-4, une seule implémentation.** Les analyseurs du module `protocol` (Go `protocol.ParseDocumentURL` et
+  `ParseNodeURL`, TS `parseDocumentUrl` et `parseNodeUrl` de `@inkwell/protocol`) sont la référence ; tout lecteur les
+  appelle. Vecteurs : `vectors/docurl.json` (décodeur `document_url`).
+
 ### 9.3 Poignée de main
 
 `arrive` puis `welcome` (≤ 1024 octets chacun, `#handshake-too-big`) ouvrent la génération
 côté dépôt. `peerMetadata` est ignorée : tout pair est éphémère et son `storageId` jamais
-utilisé (aucun état de synchronisation persistant par pair). `projectUrl` (≤ 80 caractères,
-URL Automerge valide) annonce le document racine. Un pair peut renvoyer `arrive` au plus 3
+utilisé (aucun état de synchronisation persistant par pair). `projectUrl`, une URL de document
+(DU-1, §9.2.4), annonce le document racine ; sinon la poignée de main est refusée (DU-3). Un pair peut renvoyer `arrive` au plus 3
 fois, puis 1 fois par 20 s.
 
 Époques (règle P-18, §8.7.3, blocs NI2br et NI2bw). Une époque par connexion : seul un `arrive` termine l'époque du
@@ -4578,7 +4603,7 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 |---|---|---|---|---|
 | profil CBOR | profondeur 8 ; 4096 éléments ; map 64 ; tableau 256 ; entiers ≤ 2^53 − 1 | — | refus | — |
 | poignée de main | 1024 o ; 3 `arrive` puis 1 / 20 s | par pair | jetée | attente |
-| identifiants | PeerID, DocumentId ≤ 64 ; `projectUrl` ≤ 80 | — | refus | — |
+| identifiants | PeerID, DocumentId ≤ 64 ; URL de document : 16 octets, 31 à 38 ; URL de nœud ≤ 160 | — | refus | — |
 | éphémère | `data` ≤ 1024 o ; 128 en rafale, 64/s | par pair | jeté | seau |
 | attente document non prêt | 4 par document, 8 Mio par pair | par pair | refus, règle H | page d'historique |
 | attente de couverture | 4 messages par document et par pair, 8 Mio par pair, 30 s | par pair | refus, règle H | idem |
@@ -5041,6 +5066,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [ADR 0046]: ../adr/0046-idempotent-lobby-admission.md
 [ADR 0047]: ../adr/0047-file-genesis-and-interim-file-admission.md
 [ADR 0050]: ../adr/0050-discovered-files-shared-by-default.md
+[ADR 0051]: ../adr/0051-document-url-parser-differential.md
 
 ## Annexe A — Pont interne Go ↔ webview (hors contrat public)
 

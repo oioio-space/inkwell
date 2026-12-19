@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/oioio-space/inkwell/protocol"
 )
 
 // HistoryMax is the fixed `max` of a history request: r = 4 MiB (§9.6).
@@ -15,7 +17,6 @@ const HistoryMax = 4194304
 var (
 	peerRE    = regexp.MustCompile(`^[!-~]{1,64}$`)
 	docRE     = regexp.MustCompile(`^[1-9A-HJ-NP-Za-km-z]{1,64}$`)
-	urlRE     = regexp.MustCompile(`^automerge:[1-9A-HJ-NP-Za-km-z]{1,70}$`)
 	sessionRE = regexp.MustCompile(`^[0-9a-z]{1,16}$`)
 )
 
@@ -229,7 +230,7 @@ func handshake(m map[string]any, out Message, size int) (Result, error) {
 	}
 	if raw, ok := m["projectUrl"]; ok {
 		url, ok := raw.(string)
-		if !ok || !urlRE.MatchString(url) || len(url) > 80 {
+		if _, valid := protocol.ParseDocumentURL(url); !ok || !valid { // DU-1, DU-3 (§9.2.4)
 			return Result{}, errors.New("projectUrl")
 		}
 		out.ProjectURL = url

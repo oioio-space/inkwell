@@ -1,0 +1,90 @@
+# FM1b-4f4 code mutants (gates/FM1b-4f4.toml, criterion code-mutants): each undoes one point of the document-URL
+# grammar (spec §9.2.4 DU-1 to DU-4; plan docs/plans/2026-12-17-fm1b4f4-admission-bounds.md §4). Each replaces
+# `anchor` (found once in `file`) with `replacement`; the test the gate names must then fail. The four caller
+# mutants bring isValidAutomergeUrl back, so Biome's noRestrictedImports flags them too (§3.4).
+
+# the checksum is not checked: the id is base58-decoded and its last four bytes dropped
+[[mutant]]
+id = "tsum"
+file = "frontend/packages/protocol/src/url.ts"
+anchor = "const payload = bs58check.decodeUnsafe(s);"
+replacement = '''const payload = ((t: string) => {
+    let x = 0n;
+    for (const c of t) x = x * 58n + BigInt("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".indexOf(c));
+    const b: number[] = [];
+    for (; x > 0n; x >>= 8n) b.unshift(Number(x & 255n));
+    const z = t.length - t.replace(/^1+/, "").length;
+    return Uint8Array.from([...new Array<number>(z).fill(0), ...b]).slice(0, -4);
+  })(s);'''
+
+# any payload length is an id
+[[mutant]]
+id = "tsize"
+file = "frontend/packages/protocol/src/url.ts"
+anchor = "return payload?.length === size ? payload : undefined;"
+replacement = "return payload;"
+
+# a document URL is cut at `#` before it is read: heads where none may follow pass
+[[mutant]]
+id = "theads"
+file = "frontend/packages/protocol/src/url.ts"
+anchor = "export function parseDocumentUrl(s: unknown): DocumentUrl | undefined {\n"
+replacement = "export function parseDocumentUrl(s: unknown): DocumentUrl | undefined {\n  if (typeof s === \"string\") s = s.split(\"#\")[0];\n"
+
+# a node url's heads are not checked
+[[mutant]]
+id = "tnodeheads"
+file = "frontend/packages/protocol/src/url.ts"
+anchor = "h.length <= MAX_HEAD_LENGTH && checked(h, HEAD_BYTES) !== undefined"
+replacement = "h.length >= 0"
+
+# the 160 bound is tested after the document part is decoded
+[[mutant]]
+id = "tbound"
+file = "frontend/packages/protocol/src/url.ts"
+anchor = '''  if (typeof s !== "string" || s.length > MAX_NODE_URL_LENGTH) return undefined;
+  const at = s.indexOf("#");
+  const doc = parseDocumentUrl(at < 0 ? s : s.slice(0, at));
+'''
+replacement = '''  if (typeof s !== "string") return undefined;
+  const at = s.indexOf("#");
+  const doc = parseDocumentUrl(at < 0 ? s : s.slice(0, at));
+  if (s.length > MAX_NODE_URL_LENGTH) return undefined;
+'''
+
+# admission reads a handshake's projectUrl as before FM1b-4f4: at most 80 characters, automerge-repo's validity
+[[mutant]]
+id = "tadmit"
+file = "frontend/src/net/admission.ts"
+anchor = "const projectUrlOf = (raw: unknown): string | undefined => parseDocumentUrl(raw)?.url;"
+replacement = '''import { isValidAutomergeUrl } from "@automerge/automerge-repo";
+const projectUrlOf = (raw: unknown): string | undefined =>
+  typeof raw === "string" && raw.length <= 80 && isValidAutomergeUrl(raw) ? raw : undefined;'''
+
+# the start opens a recorded root automerge-repo accepts, heads and any id size included
+[[mutant]]
+id = "tsaved"
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = "const savedRoot = rootOf(saved);"
+replacement = '''const { isValidAutomergeUrl } = await import("@automerge/automerge-repo");
+    const savedRoot = isValidAutomergeUrl(saved)
+      ? ({ url: saved, id: saved.slice(10).split("#")[0] } as unknown as RootRef)
+      : undefined;'''
+
+# a pending join opens a recorded root automerge-repo accepts, heads and any id size included
+[[mutant]]
+id = "tpending"
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = "let root = rootOf(pending.root);"
+replacement = '''const { isValidAutomergeUrl } = await import("@automerge/automerge-repo");
+    let root = isValidAutomergeUrl(pending.root)
+      ? ({ url: pending.root, id: pending.root.slice(10).split("#")[0] } as unknown as RootRef)
+      : undefined;'''
+
+# the history lists every variant automerge-repo accepts
+[[mutant]]
+id = "thistory"
+file = "frontend/src/ui/history/history.svelte.ts"
+anchor = "const listable = (variant: { url?: unknown }): boolean => documentOf(variant.url) !== undefined;"
+replacement = '''import { isValidAutomergeUrl } from "@automerge/automerge-repo";
+const listable = (variant: { url?: unknown }): boolean => isValidAutomergeUrl(variant.url);'''

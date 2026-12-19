@@ -1,19 +1,23 @@
+import type { AutomergeUrl, DocumentId } from "@automerge/automerge-repo";
 import {
-  type AutomergeUrl,
-  type DocumentId,
-  isValidAutomergeUrl,
-  parseAutomergeUrl,
-} from "@automerge/automerge-repo";
-import { fileNodeId, toHex } from "@inkwell/protocol";
+  fileNodeId,
+  MAX_NODE_URL_LENGTH,
+  parseDocumentUrl,
+  parseNodeUrl,
+  toHex,
+} from "@inkwell/protocol";
 import { remember } from "../store/bounded";
 
-import { MAX_BASE, MAX_PROJECT_URL_LENGTH, MAX_TEXT_NODES, MAX_TEXT_OVERFLOW } from "./admission";
+import { MAX_BASE, MAX_TEXT_NODES, MAX_TEXT_OVERFLOW } from "./admission";
 
 /** The part of a root document the admitted set reads: its list of variants. */
 export type ScopeDoc = { meta?: { variants?: readonly { url?: unknown }[] } };
 
-/** Longest url whose answer {@link documentOf} keeps: a project url and one head. */
-export const MAX_ID_URL_LENGTH = 160;
+/**
+ * Longest url {@link documentOf} reads, the node-url bound (DU-2, spec §9.2.4): every acceptable url is kept, and a
+ * longer one is refused before any decoding (D6).
+ */
+export const MAX_ID_URL_LENGTH = MAX_NODE_URL_LENGTH;
 /**
  * Most urls whose answers {@link documentOf} keeps: a whole tree's (10 000 nodes, MAX_TREE_NODES, and
  * {@link MAX_BASE} variants), rounded up to a power of two, so that a scan of the tree never evicts what
@@ -30,34 +34,22 @@ export type DocumentRef = { readonly id: string; readonly nodeId: string };
 /** The answers of {@link documentOf}, oldest first (a `Map` iterates in insertion order). */
 const answers = new Map<string, DocumentRef | undefined>();
 
-/** The answer of {@link documentOf}, computed: three base58check decodes of the id (FM1b-4e) and one hash. */
+/** The answer of {@link documentOf}, computed: the owner's node-url parser (DU-2) and one hash. */
 function decode(url: string): DocumentRef | undefined {
-  const at = url.indexOf("#");
-  if ((at < 0 ? url.length : at) > MAX_PROJECT_URL_LENGTH || !isValidAutomergeUrl(url))
-    return undefined;
-  const { documentId, binaryDocumentId } = parseAutomergeUrl(url);
-  return documentId.length > 64
-    ? undefined
-    : { id: documentId, nodeId: toHex(fileNodeId(binaryDocumentId)) };
+  const doc = parseNodeUrl(url);
+  return doc && { id: doc.documentId, nodeId: toHex(fileNodeId(doc.binary)) };
 }
 
 /**
- * The document a peer-written url names, the one id parser (K5): a valid url whose document part is
- * no longer than a project url; its `#heads` part names a version, never another document (I-12).
- * Undefined otherwise. A url is decoded once: the answer for an `automerge:` url of at most
- * {@link MAX_ID_URL_LENGTH} characters is kept, for {@link MAX_ID_URLS} urls at most, the oldest
- * dropped first; the index's reconciliation reads the same urls after every change (FM1b-4e). The map is module-wide:
- * a peer cycling more than {@link MAX_ID_URLS} distinct urls, or several open projects, lowers the hit rate to the
- * cost of a decode per call, never to a wrong answer.
+ * The document a peer-written url names, the one id parser (K5): a node url (DU-2, spec §9.2.4, `parseNodeUrl`); its
+ * `#heads` part names a version, never another document (I-12). Undefined otherwise. A url is decoded once: the
+ * answer for a url of at most {@link MAX_ID_URL_LENGTH} characters is kept, for {@link MAX_ID_URLS} urls at most, the
+ * oldest dropped first; the index's reconciliation reads the same urls after every change (FM1b-4e). A longer url is
+ * refused without a decode. The map is module-wide: a peer cycling more than {@link MAX_ID_URLS} distinct urls, or
+ * several open projects, lowers the hit rate to the cost of a decode per call, never to a wrong answer.
  */
 export function documentOf(url: unknown): DocumentRef | undefined {
-  if (typeof url !== "string") return undefined;
-  const at = url.indexOf("#");
-  const kept =
-    url.length <= MAX_ID_URL_LENGTH &&
-    url.startsWith("automerge:") &&
-    (at < 0 ? url.length : at) <= MAX_PROJECT_URL_LENGTH;
-  if (!kept) return decode(url);
+  if (typeof url !== "string" || url.length > MAX_ID_URL_LENGTH) return undefined;
   if (answers.has(url)) return answers.get(url);
   const doc = decode(url);
   remember(answers, url, doc, MAX_ID_URLS);
@@ -67,6 +59,23 @@ export function documentOf(url: unknown): DocumentRef | undefined {
 /** The id of the document a peer-written url names ({@link documentOf}). */
 export function documentIdOf(url: unknown): string | undefined {
   return documentOf(url)?.id;
+}
+
+declare const rootBrand: unique symbol;
+/**
+ * A root, parsed (DU-1, spec §9.2.4): built only by {@link rootOf}, so a string never reaches
+ * {@link AdmittedSet.setRoot} and its epoch change cannot fail halfway (§3.3 of the FM1b-4f4 plan).
+ */
+export type RootRef = {
+  readonly url: AutomergeUrl;
+  readonly id: DocumentId;
+  readonly [rootBrand]: true;
+};
+
+/** The root `url` names when it is a document URL (DU-1, `parseDocumentUrl`), undefined otherwise (DU-3). */
+export function rootOf(url: unknown): RootRef | undefined {
+  const doc = parseDocumentUrl(url);
+  return doc && ({ url: doc.url, id: doc.documentId } as unknown as RootRef);
 }
 
 /**
@@ -115,9 +124,9 @@ export class AdmittedSet {
   #changed(): void {
     for (const cb of this.#listeners) cb();
   }
-  setRoot(url: AutomergeUrl): void {
-    if (url === this.#root) return;
-    this.#root = url;
+  setRoot(root: RootRef): void {
+    if (root.url === this.#root) return;
+    this.#root = root.url;
     this.epoch++;
     this.#known = false;
     this.#rootRead = false;
@@ -125,7 +134,7 @@ export class AdmittedSet {
     this.#index = undefined;
     this.#ids.clear();
     this.#baseIds.clear();
-    this.#rootId = parseAutomergeUrl(url).documentId; // once per epoch
+    this.#rootId = root.id; // parsed by rootOf: nothing here can fail
     this.#ids.add(this.#rootId);
     this.#baseIds.add(this.#rootId);
     this.#base = 1;
@@ -239,16 +248,16 @@ export class AdmittedSet {
  */
 export async function openScope<H extends { doc(): ScopeDoc | undefined }>(
   admitted: AdmittedSet,
-  url: AutomergeUrl,
+  root: RootRef,
   find: (url: AutomergeUrl) => Promise<H>,
   index?: DocumentId,
 ): Promise<H | undefined> {
-  admitted.setRoot(url);
+  admitted.setRoot(root);
   if (index) admitted.setIndex(index); // known once G is read too (ED-4)
   const epoch = admitted.epoch;
   let handle: H;
   try {
-    handle = await find(url);
+    handle = await find(root.url);
   } catch (error) {
     admitted.settle(epoch);
     throw error;

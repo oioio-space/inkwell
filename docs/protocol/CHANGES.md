@@ -1082,3 +1082,21 @@ modèle (`tla/BlobArrival.tla` n'exige qu'un nouvel essai, `RetryNoPeer`, sans d
 |---|---|---|
 | Un binaire demandé au relais avant qu'il ne l'ait attendait 30 s fixes (scénario 8 `blobs` : Carol l'a en 1,0 s, Bob en 31,2 s, sur quatre graines) | BN-8 : l'attente « en attente d'un détenteur » vaut le temps déjà attendu depuis le premier `missing`, au moins 1 s, au plus 30 s, tirée dans [w/2, w] ; elle repart de zéro quand un pair se connecte ou part | `spec.md` §4.10.2 BN-8 ; `internal/app/files.go` |
 
+# Bloc FM1b-4f4 : une seule grammaire d'URL de document (2026-12-17)
+
+Résiduels de FM1b-4e (`gates/FM1b-4e/SIMPLIFY.md`, `gates/FM1b-4e/REVIEW.md`). Gate : `gates/FM1b-4f4.toml` ; plan :
+[2026-12-17-fm1b4f4-admission-bounds.md](../plans/2026-12-17-fm1b4f4-admission-bounds.md). Vecteurs : `vectors/docurl.json`
+(décodeur `document_url`) et cinq poignées de main `project-url-*` de `vectors/repo.json`.
+
+| Constat | Changement | Où |
+|---|---|---|
+| D1 : une racine `automerge:<id>#<tête>` passait l'admission de l'application, que le CDDL et les deux références refusaient ; G et la racine différaient alors d'un appareil à l'autre, et la jonction réessayait sans fin | DU-1 : une URL de document est `automerge:` suivi du bs58check d'exactement 16 octets, 31 à 38 caractères, rien d'autre ; `projectUrl`, `root_url` pris comme racine et racine enregistrée sont DU-1 | §9.2.4, §9.3, §4.10 ; `cddl/repo.cddl` |
+| D2 : un identifiant de 46 ou 47 octets passait la poignée de main, mais tout message le nommant était refusé | DU-1 fixe la taille (16 octets, ce que tout producteur écrit, §4.6) ; `MaxProjectURLBytes = 80` cède la place à `DocumentIDPayloadBytes`, `MinDocumentURLBytes`, `MaxDocumentURLBytes`, `MaxNodeURLBytes` | §9.2.4, §16.2 |
+| D3 : Go et l'interface jugeaient différemment la même racine (somme de contrôle, taille), d'où une attente sans fin pendant une jonction | DU-3 : une `root_url` hors DU-1 ne nomme aucune racine, l'annonce de l'invitant fait foi ; une racine enregistrée hors DU-1 n'est pas une racine ; DU-4 : Go et l'interface appellent le même analyseur | §9.2.4, §4.10 |
+| D4 : les références acceptaient des identifiants sans somme de contrôle et refusaient des têtes que l'application acceptait | DU-4 : une seule implémentation par langue dans le module `protocol` (`ParseDocumentURL`, `ParseNodeURL` ; `parseDocumentUrl`, `parseNodeUrl`), que les références et l'application appellent | §9.2.4 |
+| D5 : l'historique listait des variantes que l'ensemble admis n'admet jamais | DU-2 : une URL de nœud ou de variante est une URL DU-1 suivie de têtes de 32 octets, au plus 160 caractères ; l'historique ne liste que celles-là | §9.2.4, §4.10.1 ED-4 |
+| D6 : une URL de nœud de 64 000 caractères coûtait ≈ 9 s de décodage base58 à chaque lecture | DU-2 : la longueur est testée avant tout décodage | §9.2.4 |
+
+Pas de modèle TLA+ ni Alloy : grammaire sans état ; modèle exécutable par différentiel de parseurs (Go, générateur
+Node, relecture Python de la porte ; propriétés fast-check contre l'analyseur d'automerge-repo 2.5.6 ; fuzzing Go),
+[ADR 0051](../adr/0051-document-url-parser-differential.md) (point 9).

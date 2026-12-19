@@ -2,7 +2,6 @@ import {
   type AutomergeUrl,
   type DocHandle,
   type DocumentId,
-  isValidAutomergeUrl,
   type PeerId,
   Repo,
 } from "@automerge/automerge-repo";
@@ -22,7 +21,14 @@ import type { Meta } from "../history/types";
 import { t } from "../i18n";
 import { errorCode } from "../i18n/errors";
 import { links } from "../net/links.svelte";
-import { AdmittedSet, bindScope, openScope, pullAdmitted } from "../net/scope";
+import {
+  AdmittedSet,
+  bindScope,
+  openScope,
+  pullAdmitted,
+  type RootRef,
+  rootOf,
+} from "../net/scope";
 import { shareAdmitted } from "../net/sharing";
 import {
   type GlobalSyncState,
@@ -925,9 +931,11 @@ class Workspace {
     }
     const saved = (await Projects.Current()).RootURL;
     if (generation !== this.#generation) return;
-    if (saved && isValidAutomergeUrl(saved)) {
+    // DU-3 (spec §9.2.4): a recorded root outside DU-1 is no root; A-1 below decides what replaces it.
+    const savedRoot = rootOf(saved);
+    if (savedRoot) {
       try {
-        await this.open(saved);
+        await this.open(savedRoot);
         return;
       } catch {
         // A failed load says nothing of storage: only Go, which holds it, can tell (rule A-1).
@@ -943,7 +951,9 @@ class Workspace {
       unreadable();
       return;
     }
-    const fresh = repo.create<Doc>({ text: "" }).url;
+    const created = rootOf(repo.create<Doc>({ text: "" }).url);
+    if (!created) throw new Error("automerge-repo made a root outside DU-1");
+    const fresh = created.url;
     if (saved) {
       try {
         await Projects.ReplaceMissingRoot(saved, fresh); // before open() records it (rule A-3)
@@ -955,7 +965,7 @@ class Workspace {
         return;
       }
     }
-    await this.open(fresh);
+    await this.open(created);
   }
 
   /**
@@ -976,19 +986,20 @@ class Workspace {
     const inviter = pending.inviter as PeerId;
     // Never the neutral « Personne 12D3 »: every device id starts alike, it would name nobody.
     this.waitingFor = pending.name || this.knownName(inviter) || "";
-    // The root, once known: kept from one try to the next.
-    let root = isValidAutomergeUrl(pending.root) ? pending.root : undefined;
+    // The root, once known: kept from one try to the next. A recorded root outside DU-1 is none: the
+    // inviter's announcement binds, as Go reads it too (DU-3, spec §9.2.4).
+    let root = rootOf(pending.root);
     for (;;) {
       const repo = this.#repo;
       if (!repo || generation !== this.#generation) return;
       try {
-        root ??= await this.#announced(inviter);
+        root ??= await this.#announcedRoot(inviter);
         // The project is announced before the root's epoch restarts the sessions (AH-6).
-        this.#adapter?.setProject(root);
+        this.#adapter?.setProject(root.url);
         this.#admitted.setRoot(root);
-        const handle = await repo.find<Doc>(root);
+        const handle = await repo.find<Doc>(root.url);
         await repo.flush([handle.documentId]);
-        await Session.CompleteJoin(root, inviter);
+        await Session.CompleteJoin(root.url, inviter);
         break;
       } catch {
         if (generation !== this.#generation) return;
@@ -1032,8 +1043,9 @@ class Workspace {
   #journal: SaveJournal | undefined;
   #journalTimer: ReturnType<typeof setInterval> | undefined;
 
-  async open(url: AutomergeUrl): Promise<void> {
+  async open(root: RootRef): Promise<void> {
     if (!this.#repo) throw new Error("workspace not started");
+    const url = root.url;
     const repo = this.#repo;
     this.#offAdmission?.();
     this.#offAdmission = undefined;
@@ -1053,8 +1065,8 @@ class Workspace {
     if (projectId) await this.#startJournal(repo, projectId);
     const handle = await openScope(
       this.#admitted,
-      url,
-      (root) => repo.find<Doc>(root),
+      root,
+      (at) => repo.find<Doc>(at),
       index?.documentId,
     );
     if (!handle || generation !== this.#generation) return;
@@ -1710,7 +1722,7 @@ class Workspace {
       const peer = joined.peer as PeerId;
       await this.refreshStanding();
       this.listPending = this.standing !== "member";
-      await this.open(await this.#announced(peer, 10_000));
+      await this.open(await this.#announcedRoot(peer, 10_000));
     } catch (e) {
       this.listPending = false;
       throw e;
@@ -1744,6 +1756,17 @@ class Workspace {
    */
   async returnToPrevious(): Promise<void> {
     await this.leave("restart.html", "return");
+  }
+
+  /**
+   * The root {@link #announced} gives, parsed: admission let only a DU-1 projectUrl through (spec §9.2.4), so a
+   * refusal here is a broken invariant, never a peer's doing.
+   */
+  async #announcedRoot(peer: PeerId, timeoutMs?: number): Promise<RootRef> {
+    const url = await this.#announced(peer, timeoutMs);
+    const root = rootOf(url);
+    if (!root) throw new Error(`announced project ${url} is not a document URL (DU-1)`);
+    return root;
   }
 
   /**

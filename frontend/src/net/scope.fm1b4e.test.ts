@@ -1,27 +1,26 @@
 // @vitest-environment node
-import * as repoModule from "@automerge/automerge-repo";
 import {
   encodeHeads,
   generateAutomergeUrl,
-  isValidAutomergeUrl,
   parseAutomergeUrl,
   stringifyAutomergeUrl,
 } from "@automerge/automerge-repo";
-import { fileNodeId, toHex } from "@inkwell/protocol";
+import * as protocolModule from "@inkwell/protocol";
+import { fileNodeId, parseNodeUrl, toHex } from "@inkwell/protocol";
 import fc from "fast-check";
 import { beforeEach, expect, it, vi } from "vitest";
 import * as fileIndexModule from "../store/fileIndex";
 import { MAX_TREE_NODES } from "../workspace/discover";
 import { devices, nodesOf, shutdown, startAll } from "../workspace/ed1kit";
-import { MAX_BASE, MAX_PROJECT_URL_LENGTH } from "./admission";
+import { MAX_BASE } from "./admission";
 import { documentIdOf, documentOf, MAX_ID_URL_LENGTH, MAX_ID_URLS } from "./scope";
 import { SimNet } from "./simnet";
 
-vi.mock("@automerge/automerge-repo", { spy: true });
+vi.mock("@inkwell/protocol", { spy: true });
 vi.mock("../store/fileIndex", { spy: true });
 
-const isValid = vi.mocked(repoModule.isValidAutomergeUrl);
-const parse = vi.mocked(repoModule.parseAutomergeUrl);
+/** The owner's node-url parser (DU-2, FM1b-4f4): the one decode documentOf makes. */
+const decodes = vi.mocked(protocolModule.parseNodeUrl);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -35,16 +34,10 @@ const head = (): string => {
   return encodeHeads([hex])[0] as string;
 };
 
-/** The uncached answer: today's code, which `documentOf` must give for every string. */
+/** The uncached answer: the owner's parser (DU-2), which `documentOf` must give for every value. */
 function reference(url: unknown): { id: string; nodeId: string } | undefined {
-  if (typeof url !== "string") return undefined;
-  const at = url.indexOf("#");
-  if ((at < 0 ? url.length : at) > MAX_PROJECT_URL_LENGTH || !isValidAutomergeUrl(url))
-    return undefined;
-  const { documentId, binaryDocumentId } = parseAutomergeUrl(url);
-  return documentId.length > 64
-    ? undefined
-    : { id: documentId, nodeId: toHex(fileNodeId(binaryDocumentId)) };
+  const doc = parseNodeUrl(url);
+  return doc && { id: doc.documentId, nodeId: toHex(fileNodeId(doc.binary)) };
 }
 
 const same = (got: ReturnType<typeof documentOf>, want: ReturnType<typeof reference>): boolean =>
@@ -64,8 +57,7 @@ it("FM1b4e-1 a url asked twice is decoded once, a valid one and an invalid one (
     expect(documentIdOf(valid)).toBe(parseAutomergeUrl(valid).documentId);
     expect(documentIdOf(invalid)).toBeUndefined();
   }
-  expect(isValid).not.toHaveBeenCalled();
-  expect(parse).toHaveBeenCalledTimes(3); // the test's own calls, none from documentIdOf
+  expect(decodes).not.toHaveBeenCalled();
 });
 
 /** A new value at each draw (fast-check shrinks nothing in it). */
@@ -82,7 +74,7 @@ it("FM1b4e-2 documentOf answers as the uncached parser on generated inputs, in a
       }),
     ),
     fresh(() => `${url()}#notahead`),
-    fresh(() => `automerge:${"1".repeat(MAX_PROJECT_URL_LENGTH)}`),
+    fresh(() => `automerge:${"1".repeat(70)}`),
     fresh(() => `${url()}#${Array.from({ length: 4 }, head).join("|")}`),
     fc.string(),
     fc.oneof(fc.integer(), fc.constant(undefined), fc.constant({}), fc.constant(null)),
@@ -124,24 +116,26 @@ it("FM1b4e-3 the map is bounded: the first url is kept through MAX_ID_URLS - 1 o
   fill(MAX_ID_URLS - 1, "a");
   vi.clearAllMocks();
   documentOf(first);
-  expect(isValid).not.toHaveBeenCalled();
+  expect(decodes).not.toHaveBeenCalled();
   const second = generateAutomergeUrl();
   documentOf(second);
   fill(MAX_ID_URLS, "b");
   vi.clearAllMocks();
   documentOf(second);
-  expect(isValid).toHaveBeenCalledTimes(1);
+  expect(decodes).toHaveBeenCalledTimes(1);
 });
 
-it("FM1b4e-4 a url past MAX_ID_URL_LENGTH (a short id, valid heads) is decoded on every call", () => {
+// FM1b-4f4 changed this rule: MAX_ID_URL_LENGTH is the node-url bound of DU-2 (spec §9.2.4), so a longer url is
+// refused, not decoded on every call (D6).
+it("FM1b4e-4 a url past MAX_ID_URL_LENGTH (a short id, valid heads) is refused without a decode", () => {
   const { documentId } = parseAutomergeUrl(generateAutomergeUrl());
   const heads = Array.from({ length: 4 }, head);
   const long = stringifyAutomergeUrl({ documentId, heads: heads as never });
   expect(long.length).toBeGreaterThan(MAX_ID_URL_LENGTH);
   vi.clearAllMocks();
-  expect(documentIdOf(long)).toBe(documentId);
-  expect(documentIdOf(long)).toBe(documentId);
-  expect(isValid).toHaveBeenCalledTimes(2);
+  expect(documentIdOf(long)).toBeUndefined();
+  expect(documentIdOf(long)).toBeUndefined();
+  expect(decodes).not.toHaveBeenCalled();
 });
 
 it("FM1b4e-5 a discovery of 32 files on two devices decodes each url at most once, over three reconciliations or more", async () => {
@@ -164,7 +158,7 @@ it("FM1b4e-5 a discovery of 32 files on two devices decodes each url at most onc
     const reconciliations = vi.mocked(fileIndexModule.derivedFileIds).mock.calls.length;
     expect(reconciliations).toBeGreaterThanOrEqual(3);
     const counts = new Map<string, number>();
-    for (const [u] of parse.mock.calls) counts.set(String(u), (counts.get(String(u)) ?? 0) + 1);
+    for (const [u] of decodes.mock.calls) counts.set(String(u), (counts.get(String(u)) ?? 0) + 1);
     const twice = [...counts].filter(([, n]) => n > 1);
     expect(twice, `urls parsed more than once over ${reconciliations} reconciliations`).toEqual([]);
   } finally {

@@ -8,6 +8,7 @@ import {
 import { afterEach, expect, it } from "vitest";
 import { MAX_TEXT_NODES, MAX_TEXT_OVERFLOW } from "../net/admission";
 import { AdmittedSet } from "../net/scope";
+import { rootRef } from "../net/testkit";
 import { derivedFileIds, materialize, writeTextNode } from "../store/fileIndex";
 import { type FileDoc, fileGenesis, type IndexDoc } from "../store/genesis";
 import { type Device, PROJECT, project, publish, quiet, shutdownLive, until } from "./ed1kit";
@@ -74,7 +75,7 @@ it("ED1 review r2 3: a variant reclassified as a file document counts toward the
   const urls = (k: number) => Array.from({ length: k }, () => generateAutomergeUrl() as string);
   const idOf = (u: string) => parseAutomergeUrl(u as AutomergeUrl).documentId as string;
   const set = new AdmittedSet();
-  set.setRoot(generateAutomergeUrl());
+  set.setRoot(rootRef(generateAutomergeUrl()));
   set.setIndex(parseAutomergeUrl(generateAutomergeUrl()).documentId);
   const [v, w] = urls(2) as [string, string];
   set.refresh({ meta: { variants: [{ url: v }, { url: w }] } });

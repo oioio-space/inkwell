@@ -6,6 +6,7 @@ import { BootstrapLoader } from "../workspace/loader";
 import { AdmittedSet } from "./scope";
 import { shareAdmitted } from "./sharing";
 import { SimNet } from "./simnet";
+import { rootRef } from "./testkit";
 import { WailsNetworkAdapter } from "./WailsNetworkAdapter";
 
 it.each([false, true])(
@@ -32,7 +33,7 @@ it.each([false, true])(
       const [a, b, c] = peers;
       if (!a || !b || !c) throw Error();
       const root = a.repo.create({ text: "root" });
-      for (const p of peers) p.set.setRoot(root.url);
+      for (const p of peers) p.set.setRoot(rootRef(root.url));
       await new Promise((r) => setTimeout(r, 0));
       net.link("a", "b");
       net.link("a", "c");
@@ -94,7 +95,7 @@ it("R1 root listing changes admit and bootstrap variants without opening them", 
       meta: { variants: { url: import("@automerge/automerge-repo").AutomergeUrl }[] };
     };
     const root = a.repo.create<Root>({ text: "root", meta: { variants: [] } });
-    for (const p of peers) p.set.setRoot(root.url);
+    for (const p of peers) p.set.setRoot(rootRef(root.url));
     await new Promise((r) => setTimeout(r, 0));
     net.link("a", "b");
     net.link("a", "c");

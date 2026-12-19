@@ -8,6 +8,7 @@
  * (N14); every other violation is an {@link InvalidRepoMessage}.
  */
 import { type CBORMap, type CBORValue, decodeCBOR } from "./cbor";
+import { parseDocumentUrl } from "./url";
 
 export interface RepoContext {
   /** The peer authenticated by the transport. */
@@ -46,7 +47,6 @@ export class InvalidRepoMessage extends Error {
 
 const PEER = /^[!-~]{1,64}$/;
 const DOC = /^[1-9A-HJ-NP-Za-km-z]{1,64}$/;
-const URL = /^automerge:[1-9A-HJ-NP-Za-km-z]{1,70}$/;
 const SESSION = /^[0-9a-z]{1,16}$/;
 const HISTORY_MAX = 4194304;
 const KNOWN = new Set([
@@ -177,9 +177,10 @@ export function decodeRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoDeco
     if (metadata !== undefined && !isMap(metadata)) invalid("peerMetadata");
     const url = own(value, "projectUrl");
     if (url !== undefined) {
-      if (typeof url !== "string" || !URL.test(url) || url.length > 80) invalid("projectUrl");
+      const parsed = parseDocumentUrl(url); // DU-1, DU-3 (§9.2.4)
+      if (parsed === undefined) invalid("projectUrl");
       out.type = type;
-      out.projectUrl = url;
+      out.projectUrl = parsed.url;
     }
     return { kind: "message", message: out };
   }

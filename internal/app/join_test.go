@@ -100,7 +100,7 @@ type joinCase struct {
 	proj           *project.Project  // the project open on folder
 }
 
-const oldRoot = "automerge:oldRoot1"
+const oldRoot = "automerge:2tWMPVC92XKQW31DtRg9MGYQddik"
 
 func newJoinCase(t *testing.T, title, root string) *joinCase {
 	t.Helper()
@@ -277,7 +277,7 @@ func TestJoinCrashAtEachStep(t *testing.T) {
 	}
 	c.st.step = nil
 	snaps = append(snaps, snap{"installed", c.crashCopyOf(t)})
-	if err := relaunch(t, nil, joined).CompleteJoin("automerge:joinedRoot1"); err != nil {
+	if err := relaunch(t, nil, joined).CompleteJoin("automerge:4MKXkgGZpBN9smLiPQrdMhEVa1RQ"); err != nil {
 		t.Fatal(err)
 	}
 	snaps = append(snaps, snap{"after the consuming rewrite", c.crashCopyOf(t)})
@@ -931,7 +931,7 @@ func (c *completeCase) manifest(t *testing.T) string {
 	return string(b)
 }
 
-const joinedRoot = "automerge:joinedRoot1"
+const joinedRoot = "automerge:4MKXkgGZpBN9smLiPQrdMhEVa1RQ"
 
 func TestCompleteJoinConsumesOnce(t *testing.T) {
 	c := newCompleteCase(t, "")
@@ -946,8 +946,8 @@ func TestCompleteJoinConsumesOnce(t *testing.T) {
 	if m := c.manifest(t); strings.Contains(m, "pendingJoin") || c.proj.Meta().RootURL != joinedRoot || c.rt.Session.PendingJoin().Waiting {
 		t.Errorf("J-1 consumed once: after CompleteJoin project.json is %s", m)
 	}
-	c.store(t, "automerge:otherRoot2", "snapshot")
-	if err := c.rt.Session.CompleteJoin("automerge:otherRoot2", host); err == nil || c.proj.Meta().RootURL != joinedRoot {
+	c.store(t, "automerge:qs2yb4bABxruCgJHby7WebDYm8H", "snapshot")
+	if err := c.rt.Session.CompleteJoin("automerge:qs2yb4bABxruCgJHby7WebDYm8H", host); err == nil || c.proj.Meta().RootURL != joinedRoot {
 		t.Errorf("J-1 consumed once: a second CompleteJoin = %v, root %q; want refused, the first root kept", err, c.proj.Meta().RootURL)
 	}
 	if err := c.rt.Close(); err != nil {
@@ -985,9 +985,9 @@ func TestCompleteJoinRefuses(t *testing.T) {
 		}},
 		{"other root", "J-1 CompleteJoin refuses another root", func(t *testing.T) (*completeCase, error) {
 			c := newCompleteCase(t, joinedRoot)
-			c.store(t, "automerge:otherRoot2", "snapshot")
+			c.store(t, "automerge:qs2yb4bABxruCgJHby7WebDYm8H", "snapshot")
 			c.store(t, joinedRoot, "snapshot")
-			return c, c.rt.Session.CompleteJoin("automerge:otherRoot2", string(c.joined.Host))
+			return c, c.rt.Session.CompleteJoin("automerge:qs2yb4bABxruCgJHby7WebDYm8H", string(c.joined.Host))
 		}},
 		{"not the inviter", "J-1 CompleteJoin refuses a root not announced by the inviter", func(t *testing.T) (*completeCase, error) {
 			// The record holds no root: a member other than the inviter (this device is one)
@@ -1051,7 +1051,7 @@ func TestCompleteJoinAfterTheDocumentIsStored(t *testing.T) {
 		}
 	}
 	waiting("with no chunk of the document in the Go storage,", c.rt.Session.CompleteJoin(joinedRoot, host))
-	c.store(t, "automerge:otherRoot2", "snapshot")
+	c.store(t, "automerge:qs2yb4bABxruCgJHby7WebDYm8H", "snapshot")
 	waiting("with a chunk of another document only,", c.rt.Session.CompleteJoin(joinedRoot, host))
 	c.store(t, joinedRoot, "sync-state")
 	waiting("with a sync state of the document only,", c.rt.Session.CompleteJoin(joinedRoot, host))

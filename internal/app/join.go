@@ -457,7 +457,8 @@ func (s *Session) PendingJoin() JoinPending {
 }
 
 // joinRecord returns the record of the join the open project waits for, when it is the record of
-// the project of the loaded member list.
+// the project of the loaded member list. A root it holds outside DU-1 (spec §9.2.4, recorded before FM1b-4f4) reads
+// as none, so PendingJoin, CompleteJoin and the webview agree on it.
 func (s *Session) joinRecord() (project.PendingJoin, bool) {
 	if s.proj == nil || s.inv == nil {
 		return project.PendingJoin{}, false
@@ -465,6 +466,9 @@ func (s *Session) joinRecord() (project.PendingJoin, bool) {
 	rec, ok := s.proj.PendingJoin()
 	if !ok || rec.Project != s.inv.currentList().Project().String() {
 		return project.PendingJoin{}, false
+	}
+	if !validRootURL(rec.Root) {
+		rec.Root = "" // DU-3: a recorded root outside DU-1 is no root; the inviter's announcement binds
 	}
 	return rec, true
 }

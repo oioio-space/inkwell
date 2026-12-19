@@ -106,5 +106,5 @@ coord = 0..10000
 uint53 = 0..9007199254740991                               ; entier exact en JavaScript
 peer-id = tstr .regexp "[!-~]{1,64}"                        ; PeerID canonique (§3.1)
 document-id = tstr .regexp "[1-9A-HJ-NP-Za-km-z]{1,64}"     ; bs58check de 16 octets (§9.4)
-automerge-url = tstr .regexp "automerge:[1-9A-HJ-NP-Za-km-z]{1,70}"   ; ≤ 80 caractères
+automerge-url = tstr .regexp "automerge:[1-9A-HJ-NP-Za-km-z]{21,28}"   ; DU-1 (§9.2.4) : bs58check de 16 octets
 change-hash = bstr .size 32

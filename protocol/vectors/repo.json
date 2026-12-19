@@ -26,6 +26,104 @@
       }
     },
     {
+      "id": "project-url-min",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "arrive dont le projectUrl est le plus court (31 caractères, docurl-min) : accepté (DU-1).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a56474797065666172726976656873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a70726f6a65637455726c781f6175746f6d657267653a313131313131313131313131313131386b313463476c706565724d65746164617461a0",
+      "verdict": "accept",
+      "expect": {
+        "type": "arrive",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "projectUrl": "automerge:1111111111111118k14cG"
+      }
+    },
+    {
+      "id": "project-url-heads",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "arrive dont le projectUrl porte une tête après # (docurl-heads) : refusé (DU-1, DU-3).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a56474797065666172726976656873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a70726f6a65637455726c78586175746f6d657267653a326a396b6e7043736579686e4b38697a446d4c70475035574d645a5123534d79597770684d6d7446555172356e48426255436b37555367736f7258684641336436734874623132694a6b7a796e4e6c706565724d65746164617461a0",
+      "verdict": "reject",
+      "expect": {
+        "reason": "projectUrl"
+      }
+    },
+    {
+      "id": "project-url-bad-checksum",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "arrive dont le projectUrl a une somme de contrôle fausse (docurl-bad-checksum) : refusé (DU-1, DU-3).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a56474797065666172726976656873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a70726f6a65637455726c78266175746f6d657267653a326a396b6e7043736579686e4b38697a446d4c70475035574d645a506c706565724d65746164617461a0",
+      "verdict": "reject",
+      "expect": {
+        "reason": "projectUrl"
+      }
+    },
+    {
+      "id": "project-url-17-bytes",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "arrive dont le projectUrl encode 17 octets (docurl-17-bytes) : refusé (DU-1, DU-3).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a56474797065666172726976656873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a70726f6a65637455726c78276175746f6d657267653a37744c5333344473734652644e65636a45434e635862664a335471666a6c706565724d65746164617461a0",
+      "verdict": "reject",
+      "expect": {
+        "reason": "projectUrl"
+      }
+    },
+    {
+      "id": "project-url-long-id",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "arrive dont le projectUrl encode 47 octets (docurl-long-id) : refusé (DU-1, DU-3).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a56474797065666172726976656873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a70726f6a65637455726c78506175746f6d657267653a45554b626d35323179694e45676a394d695879735970316f4453363646634653545a3436646b6a374746516b6a6e39395046333465326e694453573439486976774e795368436c706565724d65746164617461a0",
+      "verdict": "reject",
+      "expect": {
+        "reason": "projectUrl"
+      }
+    },
+    {
       "id": "welcome",
       "status": "proposed",
       "enforce": "step-3",

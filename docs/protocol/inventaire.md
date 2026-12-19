@@ -27,7 +27,7 @@
 
 | Échange | Où | Bornes |
 |---|---|---|
-| Messages automerge-repo (arrive, welcome, sync, request, doc-unavailable, ephemeral) | `frontend/src/net/admission.ts:51-101` | poignée de main 1 Kio, ids ≤ 64, `projectUrl` ≤ 80, éphémère ≤ 1 Kio |
+| Messages automerge-repo (arrive, welcome, sync, request, doc-unavailable, ephemeral) | `frontend/src/net/admission.ts:51-101` | poignée de main 1 Kio, ids ≤ 64, URL de document DU-1 (31 à 38, `parseDocumentUrl`), éphémère ≤ 1 Kio |
 | Budgets et attente | `admission.ts:120-235` | éphémère 128 / 64 s⁻¹ ; arrive 3 / 20 s ; attente 4 par doc, 8 Mio, ≤ 64 Mio ; refroidissement 15 s → 10 min |
 | Couverture par attestations | `frontend/src/net/coverage.ts:11-23` | 256 têtes, 10 000 docs, 1024 par signataire, 4096 réécrits |
 | Attestation demandée avant chaque envoi | `WailsNetworkAdapter.ts:176-180`, `:299-345` | Heads ≤ 64 |

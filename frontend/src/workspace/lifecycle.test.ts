@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Session } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import { workspace } from "./workspace.svelte";
 
+/** A real document URL (DU-1): the workspace parses every root (FM1b-4f4). */
+const ROOT = vi.hoisted(() => "automerge:2GhQLH2FZjA34fYBByxLAhnyw4s4");
 const state = vi.hoisted(() => ({
   listeners: new Set<(url: AutomergeUrl, peer: PeerId) => void>(),
 }));
@@ -20,7 +22,7 @@ vi.mock("@automerge/automerge-repo", async (original) => ({
   Repo: class {
     on() {}
     create() {
-      return { url: "root" };
+      return { url: ROOT };
     }
     async shutdown() {}
   },
@@ -70,7 +72,7 @@ it.each(["success", "timeout", "stop"])("removes project wait listeners on %s", 
   await vi.waitFor(() => expect(state.listeners.size).toBe(1));
   expect(state.listeners.size).toBe(1);
   if (outcome === "success") {
-    for (const cb of state.listeners) cb("root" as AutomergeUrl, "host" as PeerId);
+    for (const cb of state.listeners) cb(ROOT as AutomergeUrl, "host" as PeerId);
   } else if (outcome === "timeout") {
     await vi.advanceTimersByTimeAsync(10_000);
   } else {

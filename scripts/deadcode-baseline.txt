@@ -59,3 +59,7 @@ github.com/oioio-space/inkwell/protocol/blob.Content.SizeFault
 # FM1b-2a: WriteBlob now writes through the projection primitive (store.Prepare), its last caller of WriteAtomicFrom.
 # Kept while gates/COH1a3.toml checks it is a wrapper of Write; folded into store's one entry point (→ COH1c).
 github.com/oioio-space/inkwell/internal/store.WriteAtomicFrom
+# FM1b-4f4: public protocol API (ADR 0034). ParseNodeURL is DU-2 of spec §9.2.4, run by protocol/conformance (decoder
+# document_url) and the vectors; the app's Go side reads only roots (DU-1); COH1a7 calls it for tree entries, which
+# removes this line.
+github.com/oioio-space/inkwell/protocol.ParseNodeURL

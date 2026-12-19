@@ -5,6 +5,7 @@
  */
 import type { AutomergeUrl } from "@automerge/automerge-repo";
 import { afterEach, expect, it, vi } from "vitest";
+import { rootRef } from "../net/testkit";
 import { fileGenesis, type IndexDoc, indexGenesis, openGenesis } from "../store/genesis";
 import {
   alone,
@@ -41,7 +42,7 @@ async function restart(
   const [a2] = again.all as [Device];
   if (held !== undefined) holdLoader(a2, held);
   const g = indexGenesis(PROJECT, root);
-  a2.set.setRoot(root);
+  a2.set.setRoot(rootRef(root));
   a2.set.setIndex(g.documentId);
   a2.set.refresh(undefined);
   a2.index = await openGenesis<IndexDoc>(a2.repo, g, storage);

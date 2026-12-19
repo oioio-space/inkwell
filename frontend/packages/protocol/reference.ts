@@ -10,6 +10,7 @@ import { blobReference } from "./blobnode.reference";
 import type { Vector } from "./src/conformance";
 import { decodeEnvelope, decodeLinks, decodeWant, encodeEnvelope, Kind } from "./src/envelope";
 import { decodeRepoMessage, type RepoContext, type RepoMessage } from "./src/repo";
+import { parseDocumentUrl, parseNodeUrl } from "./src/url";
 
 const hex = (s = "") => Buffer.from(s, "hex");
 const hash = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -433,11 +434,30 @@ function repoReference(v: Vector, b: Buffer) {
   assert(rejected, "expected rejection");
 }
 
+/** decoder `document_url` (§9.2.4 DU-1, DU-2): the verdict, and the documentId of an accepted url. */
+function documentUrlReference(v: Vector) {
+  const { mode, url } = v.context as { mode: string; url: string };
+  assert(mode === "strict" || mode === "node", `unknown document_url mode ${mode}`);
+  const got = (mode === "strict" ? parseDocumentUrl : parseNodeUrl)(url);
+  assert(
+    (got !== undefined) === (v.verdict === "accept"),
+    `document_url ${mode}: verdict ${v.verdict}`,
+  );
+  if (got !== undefined) {
+    assert(got.documentId === v.expect?.document_id, `expect document_id: got ${got.documentId}`);
+    assert(got.url === `automerge:${got.documentId}`, "the parsed url is not the bare url");
+  }
+}
+
 export function reference(v: Vector) {
   const b = hex(v.input_hex),
     e = v.expect ?? {};
   if (v.decoder === "repo_message") {
     repoReference(v, b);
+    return;
+  }
+  if (v.decoder === "document_url") {
+    documentUrlReference(v);
     return;
   }
   if (v.decoder === "blob_content" || v.decoder === "blob_node_id") {

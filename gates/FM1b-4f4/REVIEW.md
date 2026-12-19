@@ -1,8 +1,11 @@
 # FM1b-4f4 — cross-family review of plan, gate and ADR 0051 before the freeze
 
-Reviewer: OpenAI Codex (gpt-6-luna, effort high, read-only), two rounds.
+## Specification
 
-## Round 1 — REJECT (2 major, 1 minor)
+Family: OpenAI Codex (gpt-6-luna, effort high, read-only), two rounds
+Verdict: ACCEPT (round 2)
+
+### Round 1 — REJECT (2 major, 1 minor)
 
 | # | Finding | Taken as |
 |---|---------|----------|
@@ -10,7 +13,17 @@ Reviewer: OpenAI Codex (gpt-6-luna, effort high, read-only), two rounds.
 | 2 | Point 9 of `docs/protocol/README.md`: the reason for no TLA+/Alloy model belongs in an ADR | ADR 0051 (parser differential, fast-check, Go fuzzing, mutants), cited by the plan, FREEZE.md and the CHANGES.md text; the gate requires it accepted and cited |
 | 3 | The same ambiguity in §2.2 | fixed with 1 |
 
-## Round 2 — ACCEPT
+### Round 2 — ACCEPT
 
 Both majors resolved; the reviewer recomputed the Base58Check lengths (21/31, 22/32, 28/38) and accepted ADR 0051.
 One minor: FREEZE.md counted 9 go-mutants overlay runs where the gate lists 7 — corrected.
+
+## Code
+
+Family: OpenAI Codex (effort high, read-only), one round, on the final diff after /simplify
+Verdict: ACCEPT
+
+No finding: the Go and TS parsers accept the same DU-1/DU-2 language, the readers examined go through their owner,
+and the named tests cover the rules, the FM1b4e-4 change included. The reviewer cited no line and ran no test; the
+claims rest on the gate's criteria (code-mutants, go-mutants, the shared docurl vectors and ADR 0051's parser
+differential), which the integrator replays in the full gate.

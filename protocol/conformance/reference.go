@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/oioio-space/inkwell/protocol"
 	"github.com/oioio-space/inkwell/protocol/blob"
 	"github.com/oioio-space/inkwell/protocol/bridge"
 	"github.com/oioio-space/inkwell/protocol/linkproof"
@@ -34,6 +35,7 @@ var decoderTable = map[string]decoderSpec{
 	"bridge_envelope":       {hasInput: true, check: (*referenceCase).bridge},
 	"trust_sync":            {hasInput: true, check: (*referenceCase).sync},
 	"repo_message":          {hasInput: true, check: (*referenceCase).repo},
+	"document_url":          {check: (*referenceCase).documentURL},
 	"public_key":            {check: (*referenceCase).key},
 	"composite_signature":   {hasInput: true, check: (*referenceCase).composite},
 	"signature":             {required: []string{"public_hex", "signed_bytes_hex"}, check: (*referenceCase).signature},
@@ -233,6 +235,37 @@ func (c *referenceCase) repo() error {
 		}
 	default:
 		return fmt.Errorf("unknown verdict %q", c.vector.Verdict)
+	}
+	c.verdictChecked = true
+	return nil
+}
+
+// documentURL checks a document or node URL (§9.2.4 DU-1, DU-2) through the protocol module's parsers.
+func (c *referenceCase) documentURL() error {
+	var ctx struct {
+		Mode string `json:"mode"`
+		URL  string `json:"url"`
+	}
+	if err := c.vector.Decode("context", &ctx); err != nil {
+		return err
+	}
+	var id string
+	var ok bool
+	switch ctx.Mode {
+	case "strict":
+		id, ok = protocol.ParseDocumentURL(ctx.URL)
+	case "node":
+		id, ok = protocol.ParseNodeURL(ctx.URL)
+	default:
+		return fmt.Errorf("unknown document_url mode %q", ctx.Mode)
+	}
+	if ok != (c.vector.Verdict == "accept") {
+		return fmt.Errorf("document_url %s: accepted = %v, verdict %s", ctx.Mode, ok, c.vector.Verdict)
+	}
+	if ok {
+		if err := c.matchExpect(map[string]any{"document_id": id}); err != nil {
+			return err
+		}
 	}
 	c.verdictChecked = true
 	return nil

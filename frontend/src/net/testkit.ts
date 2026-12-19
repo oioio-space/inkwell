@@ -4,8 +4,16 @@ import { type CBORValue, decodeCBOR, encodeCBOR } from "@inkwell/protocol";
 import { vi } from "vitest";
 import type { Handshake } from "./admission";
 import { decodeEnvelope, encodeEnvelope, encodeRoles, Kind } from "./envelope";
+import { type RootRef, rootOf } from "./scope";
 import type { SimNet } from "./simnet";
 import { type AdapterOptions, type SocketLike, WailsNetworkAdapter } from "./WailsNetworkAdapter";
+
+/** The root `url` names ({@link rootOf}), for a test that sets one: a url outside DU-1 is a broken fixture. */
+export function rootRef(url: string): RootRef {
+  const root = rootOf(url);
+  if (!root) throw new Error(`test fixture: ${url} is not a document URL (DU-1)`);
+  return root;
+}
 
 /** A simulated device: its repo, its adapter, and the peers its adapter announced. */
 export interface TestPeer {

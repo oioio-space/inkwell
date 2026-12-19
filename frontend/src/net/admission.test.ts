@@ -8,7 +8,7 @@ import fc from "fast-check";
 import { expect, it, vi } from "vitest";
 import { Admission, parsePeerMessage, validFilePath, validPresenceName } from "./admission";
 import { AdmittedSet } from "./scope";
-import { inventedIds } from "./testkit";
+import { inventedIds, rootRef } from "./testkit";
 
 vi.mock("@automerge/automerge-repo", { spy: true });
 
@@ -262,7 +262,7 @@ it("4 sticky scope caps distinct variants and changes epoch", () => {
   const repo = new Repo();
   const root = repo.create({}).url;
   const set = new AdmittedSet();
-  set.setRoot(root);
+  set.setRoot(rootRef(root));
   const urls = Array.from({ length: 10000 }, () => generateAutomergeUrl());
   for (let i = 0; i < 10000; i++) set.refresh({ meta: { variants: [{ url: urls[i] }] } });
   expect(set.ids.size).toBe(257);
@@ -273,7 +273,7 @@ it("4 sticky scope caps distinct variants and changes epoch", () => {
   const epoch = set.epoch;
   const next = urls[0];
   if (!next) throw Error("missing root");
-  set.setRoot(next);
+  set.setRoot(rootRef(next));
   expect(set.epoch).toBe(epoch + 1);
   expect(set.ids.size).toBe(1);
 });

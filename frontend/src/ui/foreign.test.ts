@@ -383,7 +383,9 @@ describe("W58a standing and the share dialog (N-1)", () => {
     expect(workspace.access).toBe("notNamed");
     standingNow = "member"; // Go follows the new project before the reply of Join
     vi.mocked(Session.Join).mockResolvedValue({ peer: "host", restart: false } as never);
-    vi.spyOn(WailsNetworkAdapter.prototype, "projectOf").mockReturnValue("automerge:x" as never);
+    vi.spyOn(WailsNetworkAdapter.prototype, "projectOf").mockReturnValue(
+      "automerge:2GhQLH2FZjA34fYBByxLAhnyw4s4" as never,
+    );
     vi.spyOn(workspace, "open").mockResolvedValue(undefined as never);
     await workspace.join("invitation");
     expect(workspace.standing, "N-1 standing read again after a join").toBe("member");

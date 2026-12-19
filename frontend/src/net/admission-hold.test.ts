@@ -24,7 +24,7 @@ import { AdmittedSet, bindScope } from "./scope";
 import { shareAdmitted } from "./sharing";
 import { SimNet } from "./simnet";
 import { observePeers, peerSyncState } from "./syncIndicator";
-import { peerMessage } from "./testkit";
+import { peerMessage, rootRef } from "./testkit";
 import { type SocketLike, WailsNetworkAdapter } from "./WailsNetworkAdapter";
 
 afterEach(() => {
@@ -87,7 +87,7 @@ function setup(root: AutomergeUrl, ready: (id: string) => boolean = () => true) 
   adapter.on("peer-candidate", up);
   const down = vi.fn();
   adapter.on("peer-disconnected", down);
-  set.setRoot(root);
+  set.setRoot(rootRef(root));
   deliver(peerMessage("arrive", "peer", "me"));
   expect(up).toHaveBeenCalledTimes(1);
   /** The handshakes this adapter wrote to the peer, decoded. */
@@ -269,7 +269,7 @@ it("E2E3b-T6 AH-6 an epoch change restarts the sync sessions of the announced pe
   const before = x.handshakes().length;
   // The workspace announces the new project before it sets the root.
   x.adapter.setProject(next);
-  x.set.setRoot(next);
+  x.set.setRoot(rootRef(next));
   // The repo forgot its sync state with the peer, which was asked to arrive again with the new
   // project; what was held for the old epoch is gone.
   expect(x.down).toHaveBeenCalledTimes(1);
@@ -288,7 +288,7 @@ it("E2E3b-T6 AH-6 an epoch change restarts the sync sessions of the announced pe
   expect(x.down).toHaveBeenCalledTimes(1);
   // Unbound, the set no longer drives the adapter.
   x.unbind();
-  x.set.setRoot(root);
+  x.set.setRoot(rootRef(root));
   expect(x.down).toHaveBeenCalledTimes(1);
   x.adapter.disconnect();
 });
@@ -364,9 +364,9 @@ it("E2E3b-R1 the host's variant sync before the guest's refresh: both indicators
     guest.repo.import<Root>(A.save(root.doc()), { docId: root.documentId });
     guest.repo.import<{ text: string }>(A.save(variant.doc()), { docId: variant.documentId });
     // The host's set is known; the guest's holds the root and has not read it yet.
-    host.set.setRoot(root.url);
+    host.set.setRoot(rootRef(root.url));
     host.set.refresh(root.doc());
-    guest.set.setRoot(root.url);
+    guest.set.setRoot(rootRef(root.url));
     await vi.advanceTimersByTimeAsync(10);
     net.link("h", "g");
     await vi.advanceTimersByTimeAsync(2000);

@@ -1,13 +1,13 @@
 import { next as A } from "@automerge/automerge";
-import {
-  type DocHandle,
-  type DocHandleChangePayload,
-  isValidAutomergeUrl,
-  parseAutomergeUrl,
-  type Repo,
+import type {
+  DocHandle,
+  DocHandleChangePayload,
+  DocumentId,
+  Repo,
 } from "@automerge/automerge-repo";
 import { type HDoc, parseAction } from "../history/types";
 import type { LinkView } from "../net/links.svelte";
+import { documentIdOf } from "../net/scope";
 import { type Mine, mineOf } from "../store/visit";
 
 /** Whether this is a development or an explicitly instrumented e2e build. */
@@ -28,8 +28,8 @@ export function observeVariantHeads(
     const url = root()
       ?.doc()
       .meta?.variants?.find((v) => v.name === name)?.url;
-    if (!url || !isValidAutomergeUrl(url)) return [];
-    const id = parseAutomergeUrl(url).documentId;
+    const id = documentIdOf(url) as DocumentId | undefined; // DU-2 (spec §9.2.4): a peer-written variant url
+    if (!id) return [];
     const handles = repo()?.handles ?? {};
     const handle = Object.hasOwn(handles, id) ? handles[id] : undefined;
     return handle?.isReady() ? [...handle.heads()].sort() : [];

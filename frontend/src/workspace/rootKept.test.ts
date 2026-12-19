@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { type AutomergeUrl, generateAutomergeUrl, type Repo } from "@automerge/automerge-repo";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -23,7 +25,7 @@ vi.mock("../../bindings/github.com/oioio-space/inkwell/internal/app/index", () =
     RootState: vi.fn(),
     ReplaceMissingRoot: vi.fn(),
   },
-  Session: { PendingJoin: vi.fn() },
+  Session: { PendingJoin: vi.fn(), CompleteJoin: vi.fn() },
 }));
 
 /** What the start did, in order: the repo's creations and the bound calls that record a root. */
@@ -63,6 +65,7 @@ function arm(): void {
     delete: (url: AutomergeUrl) => {
       calls.push(`delete ${url}`);
     },
+    flush: async () => {},
   };
   workspace.attach(adapter, repo as unknown as Repo);
 }
@@ -188,5 +191,73 @@ describe("RT1 the start keeps a root that storage holds", () => {
     expect(calls).toEqual([`create ${fresh}`, `replace ${saved} ${fresh}`, `delete ${fresh}`]);
     expect(workspace.handle).toBeUndefined();
     expect([notice.text, notice.role]).toEqual([fr["start.rootUnreadable"], "alert"]);
+  });
+});
+
+/** The strict rejects of the shared vectors a root outside DU-1 is taken from (spec §9.2.4). */
+const outsideDU1 = (() => {
+  // From the frontend folder Vitest runs in (jsdom: import.meta.url is not a file url here).
+  const dir = join(process.cwd(), "..", "protocol", "vectors");
+  const vectors: { id: string; context: { url: string } }[] = JSON.parse(
+    readFileSync(`${dir}/docurl.json`, "utf8"),
+  ).vectors;
+  return ["docurl-heads", "docurl-long-id"].map((id) => {
+    const url = vectors.find((v) => v.id === id)?.context.url;
+    if (!url) throw new Error(`docurl.json: no ${id}`);
+    return url;
+  });
+})();
+
+describe("FM1b-4f4 a root outside DU-1 is no root (DU-3)", () => {
+  it("FM1b4f4-W1 a recorded root that is not DU-1 is never set as root nor announced; RT1 A-1 decides", async () => {
+    const announced = vi.spyOn(WailsNetworkAdapter.prototype, "setProject");
+    for (const saved of outsideDU1) {
+      calls = [];
+      announced.mockClear();
+      // Its load would succeed: only the parser keeps it from being opened.
+      failing = new Set();
+      vi.mocked(Projects.Current).mockResolvedValue({ RootURL: saved } as never);
+      vi.mocked(Projects.RootState).mockResolvedValue("absent" as never);
+      arm();
+      await workspace.openStart();
+      const fresh = calls[0]?.split(" ")[1];
+      expect(calls, saved).toEqual([
+        `create ${fresh}`,
+        `replace ${saved} ${fresh}`,
+        `set ${fresh}`,
+      ]);
+      expect(workspace.handle?.url).toBe(fresh);
+      expect(announced.mock.calls.map(([url]) => url)).toEqual([fresh]);
+    }
+    announced.mockRestore();
+  });
+
+  it("FM1b4f4-W2 a pending join whose recorded root is not DU-1 opens the inviter's announced DU-1 root", async () => {
+    const inviter = "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV";
+    const announced = vi.spyOn(WailsNetworkAdapter.prototype, "setProject");
+    for (const recorded of outsideDU1) {
+      const root = generateAutomergeUrl();
+      calls = [];
+      failing = new Set();
+      announced.mockClear();
+      vi.mocked(Session.CompleteJoin).mockReset();
+      vi.mocked(Session.PendingJoin).mockResolvedValue({
+        waiting: true,
+        root: recorded,
+        inviter,
+        name: "Alice",
+      } as never);
+      const projectOf = vi
+        .spyOn(WailsNetworkAdapter.prototype, "projectOf")
+        .mockReturnValue(root as never);
+      arm();
+      await workspace.openStart();
+      expect(vi.mocked(Session.CompleteJoin).mock.calls, recorded).toEqual([[root, inviter]]);
+      expect(workspace.handle?.url).toBe(root);
+      expect(announced.mock.calls.every(([url]) => url === root)).toBe(true);
+      expect(calls).toEqual([`set ${root}`]);
+      projectOf.mockRestore();
+    }
+    announced.mockRestore();
   });
 });

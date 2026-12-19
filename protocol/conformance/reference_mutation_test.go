@@ -295,3 +295,15 @@ func TestReferenceFingerprintRejectsWrongExpectations(t *testing.T) {
 		}
 	}
 }
+
+// Spec §9.2.4 DU-1, DU-4: an accepted document URL is checked against the id the vector expects, so a vector whose
+// document_id disagrees with the owner's parse fails (the conformance runner does not only compare verdicts).
+func TestReferenceDocumentURLChecksTheExpectedID(t *testing.T) {
+	v := with(t, corpusVector(t, "docurl-min"), "accept", map[string]any{"expect": map[string]any{"document_id": "1111111111111118k14cH"}})
+	if err := Reference(v); err == nil {
+		t.Fatal("a document_url vector expecting another document_id passes")
+	}
+	if err := Reference(corpusVector(t, "docurl-min")); err != nil {
+		t.Fatalf("docurl-min as written: %v", err)
+	}
+}

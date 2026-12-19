@@ -2,13 +2,10 @@ package app
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/oioio-space/inkwell/internal/project"
+	"github.com/oioio-space/inkwell/protocol"
 )
-
-// maxRootURL bounds the document URL the webview may record.
-const maxRootURL = 128
 
 var errBadRootURL = errors.New("invalid document URL")
 
@@ -82,16 +79,8 @@ func (s *Projects) ReplaceMissingRoot(old, url string) error {
 	return s.p.ReplaceMissingRoot(old, url)
 }
 
-// validRootURL accepts "automerge:" followed by a base58 document id.
+// validRootURL accepts a document URL (spec §9.2.4 DU-1), the one rule the webview's rootOf applies too (DU-4).
 func validRootURL(url string) bool {
-	id, ok := strings.CutPrefix(url, "automerge:")
-	if !ok || id == "" || len(url) > maxRootURL {
-		return false
-	}
-	for _, r := range id {
-		if (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
-			return false
-		}
-	}
-	return true
+	_, ok := protocol.ParseDocumentURL(url)
+	return ok
 }

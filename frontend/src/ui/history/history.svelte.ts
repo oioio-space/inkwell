@@ -1,10 +1,9 @@
 import { next as A } from "@automerge/automerge";
-import {
-  type AutomergeUrl,
-  type DocHandle,
-  type DocHandleChangePayload,
-  isValidAutomergeUrl,
-  type Repo,
+import type {
+  AutomergeUrl,
+  DocHandle,
+  DocHandleChangePayload,
+  Repo,
 } from "@automerge/automerge-repo";
 import { Session as Backend } from "../../../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import { flushTyped, typingWaits } from "../../editor/amSync";
@@ -50,6 +49,7 @@ import {
   whatChanged,
 } from "../../history/versions";
 import { t } from "../../i18n";
+import { documentOf } from "../../net/scope";
 import { textOf } from "../../store/genesis";
 import { tooBigToEdit } from "../../store/limits";
 import type { Skip } from "../../store/merge";
@@ -65,6 +65,12 @@ import {
 import { observeClaims } from "../../workspace/observe";
 import { workspace } from "../../workspace/workspace.svelte";
 import { PANEL, selectPanel } from "../command/panelSelection.svelte";
+
+/**
+ * Whether a variant's address is one admission can admit, the one rule (DU-2, spec §9.2.4; D5): the history lists, and
+ * fetches, nothing the admitted set never admits.
+ */
+const listable = (variant: { url?: unknown }): boolean => documentOf(variant.url) !== undefined;
 
 export type ColorBy = "type" | "person";
 
@@ -512,9 +518,7 @@ class HistoryState {
       order: a.order,
       sessions: this.filtered.shown,
       versions: narrowed ? [] : (doc.meta?.versions ?? []).filter((v) => !v.auto),
-      variants: narrowed
-        ? []
-        : (doc.meta?.variants ?? []).filter((v) => isValidAutomergeUrl(v.url)),
+      variants: narrowed ? [] : (doc.meta?.variants ?? []).filter(listable),
       showAbandoned: this.showAbandoned,
     });
   });
@@ -841,7 +845,7 @@ class HistoryState {
  * it is checked before anything is fetched, and the wait is bounded.
  */
 async function findVariant(repo: Repo, variant: Variant): Promise<DocHandle<HDoc> | undefined> {
-  if (!isValidAutomergeUrl(variant.url)) return undefined;
+  if (!listable(variant)) return undefined;
   try {
     return await repo.find<HDoc>(variant.url as AutomergeUrl, {
       signal: AbortSignal.timeout(15_000),

@@ -1,0 +1,39 @@
+# FM1b-4f4 Go mutants (gates/FM1b-4f4.toml, criterion « go-mutants »): each undoes one rule of the document-URL grammar
+# (spec §9.2.4 DU-1, DU-2, DU-4; plan docs/plans/2026-12-17-fm1b4f4-admission-bounds.md §4) on the line it lives in.
+# The gate applies it through `go test -overlay` (anchor found exactly once in its file, replacement different) and
+# requires its named tests to fail in their own `go test -json` events.
+
+# the checksum is not compared
+[[mutant]]
+id = "gsum"
+file = "protocol/url.go"
+anchor = "return bytes.Equal(second[:checksumBytes], raw[size:])"
+replacement = "return len(second) > 0 && bytes.Equal(raw[size:], raw[size:])"
+
+# the decoded length is not checked: any payload size is an id
+[[mutant]]
+id = "gsize"
+file = "protocol/url.go"
+anchor = "\tif !ok || len(raw) != size+checksumBytes {\n\t\treturn false\n\t}\n"
+replacement = "\tif !ok || len(raw) < checksumBytes {\n\t\treturn false\n\t}\n\tsize = len(raw) - checksumBytes\n"
+
+# a document URL is cut at `#` before it is read: heads where none may follow pass
+[[mutant]]
+id = "gheads"
+file = "protocol/url.go"
+anchor = "func ParseDocumentURL(s string) (id string, ok bool) {\n"
+replacement = "func ParseDocumentURL(s string) (id string, ok bool) {\n\ts, _, _ = strings.Cut(s, \"#\")\n"
+
+# the 160-byte node bound is gone
+[[mutant]]
+id = "gnodebound"
+file = "protocol/url.go"
+anchor = "\tif len(s) > MaxNodeURLBytes {\n"
+replacement = "\tif len(s) > MaxNodeURLBytes*1000 {\n"
+
+# the handshake is back to its own rule: « automerge: » and 1 to 70 base58 characters, at most 80
+[[mutant]]
+id = "grepo"
+file = "protocol/repo/message.go"
+anchor = "if _, valid := protocol.ParseDocumentURL(url); !ok || !valid {"
+replacement = '''if _ = protocol.ParseDocumentURL; !ok || !regexp.MustCompile(`^automerge:[1-9A-HJ-NP-Za-km-z]{1,70}$`).MatchString(url) || len(url) > 80 {'''

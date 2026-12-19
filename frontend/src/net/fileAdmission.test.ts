@@ -24,6 +24,7 @@ import {
 import { rivalGenesis } from "./admission";
 import { AdmittedSet } from "./scope";
 import { SimNet } from "./simnet";
+import { rootRef } from "./testkit";
 
 let live: Device[] = [];
 afterEach(async () => {
@@ -38,7 +39,7 @@ it("ED1-T4 ED-4 the admitted set is root, G, the variants and the text nodes of 
     generateAutomergeUrl(),
   ) as AutomergeUrl[];
   const set = new AdmittedSet();
-  set.setRoot(root as AutomergeUrl);
+  set.setRoot(rootRef(root as AutomergeUrl));
   set.setIndex(idOf(index as AutomergeUrl));
   expect(set.known).toBe(false);
   set.refresh({ meta: { variants: [{ url: variant }] } });
@@ -57,7 +58,7 @@ it("ED1-T4 ED-4 the admitted set is root, G, the variants and the text nodes of 
   expect(set.has(idOf(file as AutomergeUrl))).toBe(true);
   // G read first, then the root: known only once both are.
   const other = new AdmittedSet();
-  other.setRoot(generateAutomergeUrl());
+  other.setRoot(rootRef(generateAutomergeUrl()));
   other.setIndex(idOf(index as AutomergeUrl));
   other.refreshIndex([]);
   expect(other.known).toBe(false);

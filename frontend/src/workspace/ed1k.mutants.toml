@@ -36,6 +36,7 @@ rule = "K5: the one id parser bounds the document part of a url, so #heads never
 file = "frontend/src/net/scope.ts"
 anchor = "if ((at < 0 ? url.length : at) > MAX_PROJECT_URL_LENGTH"
 replacement = "if (url.length > MAX_PROJECT_URL_LENGTH"
+retired = "FM1b-4f4: documentOf is the owner's parseNodeUrl (DU-2, spec §9.2.4), which parses the document part alone as DU-1; its rule is mutated by tnodeheads and tbound (frontend/src/net/fm1b4f4.mutants.toml)"
 
 [[mutant]]
 id = "K6"

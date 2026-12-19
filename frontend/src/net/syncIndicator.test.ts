@@ -22,7 +22,7 @@ import {
   sendingCount,
 } from "./syncIndicator";
 import { statusLabel } from "./syncLabel";
-import { Kit, until } from "./testkit";
+import { Kit, rootRef, until } from "./testkit";
 
 vi.mock("../../bindings/github.com/oioio-space/inkwell/internal/app/index", () => ({
   Session: { Members: vi.fn(async () => null) },
@@ -304,7 +304,7 @@ describe("spec amendment SI1-A", () => {
       const first = a.repo.create<{ n: number }>({ n: 0 });
       b.repo.import<{ n: number }>(A.save(first.doc()), { docId: first.documentId });
       const admitted = new AdmittedSet();
-      admitted.setRoot(first.url);
+      admitted.setRoot(rootRef(first.url));
       workspace.attach(a.adapter, a.repo, admitted);
       await new Promise((r) => setTimeout(r, 20));
       net.link("a", "b");

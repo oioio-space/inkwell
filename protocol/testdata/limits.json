@@ -478,11 +478,14 @@
     }
   },
   {
-    "row": "| identifiants | PeerID, DocumentId ≤ 64 ; `projectUrl` ≤ 80 | — | refus | — |",
+    "row": "| identifiants | PeerID, DocumentId ≤ 64 ; URL de document : 16 octets, 31 à 38 ; URL de nœud ≤ 160 | — | refus | — |",
     "constants": {
       "MaxPeerIDBytes": "64",
       "MaxDocumentIDBytes": "64",
-      "MaxProjectURLBytes": "80"
+      "DocumentIDPayloadBytes": "16",
+      "MinDocumentURLBytes": "31",
+      "MaxDocumentURLBytes": "38",
+      "MaxNodeURLBytes": "160"
     }
   },
   {

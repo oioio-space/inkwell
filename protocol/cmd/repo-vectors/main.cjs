@@ -3,6 +3,8 @@
 "use strict";
 const A = require("@automerge/automerge");
 const cborx = require("cbor-x");
+// DU-1 (§9.2.4), node:crypto and its own base58: independent of bs58check and of Go.
+const { strictId, URLS } = require("./docurl.mjs");
 
 // ---- deterministic encoder (RFC 8949 §4.2.1 core deterministic, profile subset) ----
 const head = (major, n) => {
@@ -76,7 +78,7 @@ function check(b) {
 }
 
 // ---- schema (§9.3–§9.6, cddl/repo.cddl), context = authenticated sender, receiver, admitted set ----
-const PEER = /^[!-~]{1,64}$/, DOC = /^[1-9A-HJ-NP-Za-km-z]{1,64}$/, URL = /^automerge:[1-9A-HJ-NP-Za-km-z]{1,70}$/;
+const PEER = /^[!-~]{1,64}$/, DOC = /^[1-9A-HJ-NP-Za-km-z]{1,64}$/;
 const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
 const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array);
 const uint = (v, max) => Number.isSafeInteger(v) && v >= 0 && v <= max;
@@ -123,7 +125,7 @@ function parse(bytes, c) {
     if (bytes.length > 1024) throw new Error("handshake > 1024 bytes");
     const md = own(v, "peerMetadata"); if (md !== undefined && !isMap(md)) throw new Error("peerMetadata");
     const url = own(v, "projectUrl");
-    if (url !== undefined) { if (typeof url !== "string" || !URL.test(url) || url.length > 80) throw new Error("projectUrl"); out.projectUrl = url; }
+    if (url !== undefined) { if (strictId(url) === undefined) throw new Error("projectUrl"); out.projectUrl = url; }
     return out;
   }
   if (["remote-subscription-change", "remote-heads-changed"].includes(type)) throw new Error("type not admitted");
@@ -199,6 +201,13 @@ const swapHead = (b, from, to) => { const h = hex(b); if (!h.startsWith(from)) t
 
 // positive
 add("arrive", "Poignée de main arrive : senderId, targetId (obligatoire partout, §9.2), peerMetadata ignorée, projectUrl.", encode({ type: "arrive", senderId: FROM, targetId: ME, peerMetadata: { isEphemeral: true }, projectUrl: ROOT }));
+for (const [id, desc] of [
+  ["project-url-min", "arrive dont le projectUrl est le plus court (31 caractères, docurl-min) : accepté (DU-1)."],
+  ["project-url-heads", "arrive dont le projectUrl porte une tête après # (docurl-heads) : refusé (DU-1, DU-3)."],
+  ["project-url-bad-checksum", "arrive dont le projectUrl a une somme de contrôle fausse (docurl-bad-checksum) : refusé (DU-1, DU-3)."],
+  ["project-url-17-bytes", "arrive dont le projectUrl encode 17 octets (docurl-17-bytes) : refusé (DU-1, DU-3)."],
+  ["project-url-long-id", "arrive dont le projectUrl encode 47 octets (docurl-long-id) : refusé (DU-1, DU-3)."],
+]) add(id, desc, encode({ type: "arrive", senderId: FROM, targetId: ME, peerMetadata: {}, projectUrl: URLS[id.replace("project-url-", "docurl-")] }));
 add("welcome", "Poignée de main welcome sans projectUrl.", encode({ type: "welcome", senderId: FROM, targetId: ME, peerMetadata: {} }));
 add("sync", "Message sync portant un vrai message de synchronisation Automerge 3.5.0 (acteur et horodatage fixés).", encode({ ...base("sync"), data: SYNC }));
 add("request", "Message request (même forme que sync).", encode({ ...base("request"), data: SYNC }));

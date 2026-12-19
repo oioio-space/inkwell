@@ -1,0 +1,412 @@
+{
+  "spec": "inkwell protocol",
+  "spec_version": "2.0.0-draft.11",
+  "generator": "protocol/cmd/repo-vectors/docurl.mjs (node:crypto, own base58)",
+  "vectors": [
+    {
+      "id": "docurl-min",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Le plus court : 15 octets nuls puis 0x01, 31 caractères (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:1111111111111118k14cG"
+      },
+      "verdict": "accept",
+      "expect": {
+        "document_id": "1111111111111118k14cG"
+      }
+    },
+    {
+      "id": "docurl-zero",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Identifiant tout nul : 32 caractères (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:11111111111111114Ki9Gx"
+      },
+      "verdict": "accept",
+      "expect": {
+        "document_id": "11111111111111114Ki9Gx"
+      }
+    },
+    {
+      "id": "docurl-max",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "16 × 0xff : le plus long, 38 caractères (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:4ZrjxJnU1LA5xSyrWMNuXTozYEvA"
+      },
+      "verdict": "accept",
+      "expect": {
+        "document_id": "4ZrjxJnU1LA5xSyrWMNuXTozYEvA"
+      }
+    },
+    {
+      "id": "docurl-typical",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "La racine du vecteur arrive de repo.json (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      },
+      "verdict": "accept",
+      "expect": {
+        "document_id": "2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      }
+    },
+    {
+      "id": "docurl-heads",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Une tête après # : refusé là où une URL de document est exigée (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#SMyYwphMmtFUQr5nHBbUCk7USgsorXhFA3d6sHtb12iJkzynN"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-empty-heads",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "# sans tête : refusé là où une URL de document est exigée (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-bad-checksum",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Somme de contrôle fausse (dernier octet inversé) : refusé (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZP"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-15-bytes",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "bs58check de 15 octets : refusé (DU-1, exactement 16).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:SjmaKSXhjB1EyuGaf2MkbDbdf3"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-17-bytes",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "bs58check de 17 octets : refusé (DU-1, exactement 16).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:7tLS34DssFRdNecjECNcXbfJ3Tqfj"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-empty-payload",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "bs58check de 0 octet (valide pour automerge-repo) : refusé (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:3QJmnh"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-long-id",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "bs58check de 47 octets (69 caractères) : refusé (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:EUKbm521yiNEgj9MiXysYp1oDS66FcFSTZ46dkj7GFQkjn99PF34e2niDSW49HivwNyShC"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-not-base58",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Un « 0 », hors de l'alphabet base58 : refusé (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:2j9knpCsey0nK8izDmLpGP5WMdZQ"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-prefix-case",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Préfixe « Automerge: » : refusé (DU-1, préfixe exact).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "Automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-no-prefix",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Identifiant sans préfixe : refusé (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-trailing-space",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Espace final : refusé (DU-1, rien d'autre).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ "
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "docurl-path",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Chemin « /text » (forme d'automerge-repo 2.6) : refusé (DU-1).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "strict",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ/text"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "nodeurl-bare",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "URL de nœud sans tête (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      },
+      "verdict": "accept",
+      "expect": {
+        "document_id": "2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      }
+    },
+    {
+      "id": "nodeurl-one-head",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "URL de nœud à une tête, la forme d'ED1-K5b (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#SMyYwphMmtFUQr5nHBbUCk7USgsorXhFA3d6sHtb12iJkzynN"
+      },
+      "verdict": "accept",
+      "expect": {
+        "document_id": "2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      }
+    },
+    {
+      "id": "nodeurl-two-heads",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "URL de nœud à deux têtes séparées par | (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#SMyYwphMmtFUQr5nHBbUCk7USgsorXhFA3d6sHtb12iJkzynN|wXoJzDvbmQ8TTeD9E8oiYEa79UQFBQMNymBNyyZoBuZ2AxWNM"
+      },
+      "verdict": "accept",
+      "expect": {
+        "document_id": "2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      }
+    },
+    {
+      "id": "nodeurl-empty-heads",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "URL de nœud suivie de # et d'aucune tête (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#"
+      },
+      "verdict": "accept",
+      "expect": {
+        "document_id": "2j9knpCseyhnK8izDmLpGP5WMdZQ"
+      }
+    },
+    {
+      "id": "nodeurl-bad-head-checksum",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Tête de 36 octets à la somme de contrôle fausse : ignoré (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#SMyYwphMmtFUQr5nHBbUCk7USgsorXhFA3d6sHtb12iJkzynM"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "nodeurl-head-31-bytes",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Tête de 31 octets : ignoré (DU-2, 32 octets).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#EebFEh4N7fBM9LhJV9GmsyUGvcRpBfGr6r3zkbQ6kKXAoq2p"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "nodeurl-over-160",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Trois têtes valides, plus de 160 caractères : ignoré (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#SMyYwphMmtFUQr5nHBbUCk7USgsorXhFA3d6sHtb12iJkzynN|wXoJzDvbmQ8TTeD9E8oiYEa79UQFBQMNymBNyyZoBuZ2AxWNM|2rSK8qet95hGE9XtuxEcqjr6LKBAH94xyJhzx7J8FKhvARb98k"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "nodeurl-long-head",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "# suivi de 4 000 « z » : ignoré sans décodage (DU-2, longueur d'abord).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "nodeurl-bad-id",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Tête valide, identifiant à la somme de contrôle fausse : ignoré (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZP#SMyYwphMmtFUQr5nHBbUCk7USgsorXhFA3d6sHtb12iJkzynN"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "nodeurl-17-bytes",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Identifiant de 17 octets : ignoré (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:7tLS34DssFRdNecjECNcXbfJ3Tqfj"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    },
+    {
+      "id": "nodeurl-empty-head",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Tête vide entre deux têtes valides : ignoré (DU-2).",
+      "decoder": "document_url",
+      "context": {
+        "mode": "node",
+        "url": "automerge:2j9knpCseyhnK8izDmLpGP5WMdZQ#SMyYwphMmtFUQr5nHBbUCk7USgsorXhFA3d6sHtb12iJkzynN||wXoJzDvbmQ8TTeD9E8oiYEa79UQFBQMNymBNyyZoBuZ2AxWNM"
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "not a DU-1 or DU-2 url"
+      }
+    }
+  ]
+}

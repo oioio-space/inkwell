@@ -14,6 +14,7 @@
     "test": "vitest run --configLoader runner",
     "test:watch": "vitest",
     "vectors:repo": "NODE_PATH=./node_modules node ../protocol/cmd/repo-vectors/main.cjs",
+    "vectors:docurl": "node ../protocol/cmd/repo-vectors/docurl.mjs",
     "vectors:filegenesis": "node ../protocol/cmd/repo-vectors/filegenesis.mjs"
   },
   "dependencies": {
