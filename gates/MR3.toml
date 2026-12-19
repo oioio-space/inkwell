@@ -1,0 +1,89 @@
+# Acceptance for block MR3 (a fix of main's push), light tier. Plan: docs/plans/2026-12-19-mr3-es1-test-timeout.md.
+# The push of 79b982b1 failed in `mise run ci`: ES1-P5 seed 2 hit Vitest's default 5 s timeout under the CI's load
+# (no assertion failed; TLC's exit 143 was mise stopping it after fe:check failed).
+# Fix: each ES1 file sets vi.setConfig({ testTimeout: 60_000 }) once, a hang guard; no other line of either file
+# changes (structure diffs them with origin/main). Measures and margins: gates/MR3/FREEZE.md.
+# Red on main for the right reasons: structure (no setConfig), quota (under a 10 % CPU quota 25 of 34 ES1 tests fail
+# on the 5 s timeout, none on an assertion).
+# Caps (rule G-1): structure 20 + quota 900 + 20 + vitest 300 + inventory 60 + simplify-report 20 = 1320 s <= 1800 s.
+# No nested gate.
+lot = "MR3"
+max_minutes = 30
+raw_results = ["gates/MR3/*", "docs/plans/2026-12-19-mr3-es1-test-timeout.md"]
+
+[[criteria]]
+# Each ES1 file differs from origin/main by added lines only: the vitest import gaining `vi`, one
+# vi.setConfig({ testTimeout: 60_000 }), and comment lines (one names a hang). No other line added, changed or
+# removed, so no run count, seed, arbitrary, property or assertion moves (nothing weakened).
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import re, subprocess, sys
+FILES = ["frontend/src/store/writeAt.test.ts", "frontend/src/store/merge.es1.test.ts"]
+IMPORT_OLD = 'import { describe, expect, it } from "vitest";'
+IMPORT_NEW = 'import { describe, expect, it, vi } from "vitest";'
+SET = re.compile(r"^vi\.setConfig\(\{ testTimeout: 60_000 \}\);$")
+bad = []
+for f in FILES:
+    d = subprocess.run(["git", "diff", "-U0", "origin/main", "--", f], capture_output=True, text=True, check=True).stdout
+    added = [l[1:] for l in d.splitlines() if l.startswith("+") and not l.startswith("+++")]
+    removed = [l[1:] for l in d.splitlines() if l.startswith("-") and not l.startswith("---")]
+    if removed != [IMPORT_OLD]:
+        bad.append(f"{f}: removed lines {removed[:3]}, want only the vitest import")
+    sets = [l for l in added if SET.match(l.strip())]
+    comments = [l for l in added if l.strip().startswith(("//", "/*", "*"))]
+    other = [l for l in added if l not in sets and l not in comments and l != IMPORT_NEW]
+    if IMPORT_NEW not in added:
+        bad.append(f"{f}: the vitest import does not gain vi")
+    if len(sets) != 1:
+        bad.append(f"{f}: {len(sets)} vi.setConfig({{ testTimeout: 60_000 }}), want 1")
+    if not any("hang" in c for c in comments):
+        bad.append(f"{f}: no added comment names a hang")
+    if other:
+        bad.append(f"{f}: other added lines {other[:3]}")
+sys.exit(f"MR3 structure: {bad}") if bad else print("MR3 structure: only the import, the timeout and its comment changed")
+PY'''
+
+[[criteria]]
+# Under a 10 % CPU quota, the two ES1 files one after the other: every test passes, at least 34 (main: 25 of 34 fail
+# on the 5 s timeout).
+id = "quota"
+command = '''set -eu
+mkdir -p gates/MR3
+rm -f gates/MR3/quota.json
+rc=0
+(cd frontend && timeout -k 10 900 systemd-run --user --scope -q -p CPUQuota=10% -p MemoryMax=4G pnpm exec vitest run src/store/writeAt.test.ts src/store/merge.es1.test.ts --no-file-parallelism --reporter=json --outputFile=../gates/MR3/quota.json > ../gates/MR3/quota.log 2>&1) || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, sys
+rc = int(sys.argv[1])
+try:
+    r = json.load(open("gates/MR3/quota.json"))
+except Exception as e:
+    sys.exit(f"MR3 quota: no report ({e}), vitest exit {rc}")
+ok, failed = r["numPassedTests"], r["numFailedTests"]
+if rc or failed or ok < 34:
+    sys.exit(f"MR3 quota: vitest exit {rc}, {ok} passed, {failed} failed (want 0 failed, >= 34 passed)")
+print(f"MR3 quota: {ok} passed under a 10 % CPU quota")
+PY'''
+
+[[criteria]]
+# The two files at rest.
+id = "vitest"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 300 pnpm exec vitest run src/store/writeAt.test.ts src/store/merge.es1.test.ts'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# /simplify ran on the block's diff.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/MR3/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Applied", "## Set aside", "## Verified", "testTimeout"]
+missing = [h for h in need if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    missing.append("Reviewer: line")
+sys.exit(f"MR3 simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("MR3 simplify-report: present")
+PY'''
