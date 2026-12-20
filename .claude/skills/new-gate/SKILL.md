@@ -43,6 +43,11 @@ command = "mise run gate -- <previous block>"
      or `./...`. It adds the reverse importers, the guard packages (tests that parse other packages' source) and, with
      testlogs recorded (`--record-testlogs`), the readers of a changed non-Go file. A named-test criterion (`-run`)
      keeps its package. `scripts/gate.py` refuses a new gate otherwise (rule G-3, block CA1b).
+   - Before the review, check two things on every new input: each runner the gate names actually loads it (a new
+     vector file is read by every test that claims it, and is required at the step, `enforce`), and every new test fits
+     its per-test timeout on CI, which is slower than the development machine (measure it; a linear, spec-bound cost
+     gets an explicit budget with the measurement in a comment, an O(n²) one gets fixed). FM1b-4j4 (2026-12-20) lost
+     one review round to each.
    - A block that changes `docs/protocol/spec.md` runs the protocol module's tests (`cd protocol &&
      ../scripts/heavy.sh timeout … go test ./...`): `scripts/gate.py` refuses its gate otherwise (rule G-2).
 3. Create `gates/<bloc>/SIMPLIFY.md` with this skeleton (filled at step 3, after implementation;
