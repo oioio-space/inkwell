@@ -4231,12 +4231,12 @@
       "decision": "docs/objectif-en-cours.md"
     },
     {
-      "id": "6a57af2cd35f633d57d0fdcd5e036f5b651650ddb2031b872907a905dee5e47b",
+      "id": "2716f7d0de6ab9c8cae1887cbe749e65d8ffa3c09d6369bf5903f757ab0e7500",
       "reason": "cmd/inkwell/wc1_native_test.go: WC1g replaces the session manager's per-step time.After(bound) with the subtest's walk deadline; the QueryEndSession and EndSession contracts stay as named values (gnomeQueryEndSessionReply, closeDeadline), plan docs/plans/2026-12-20-wc1g-walk-liveness-budget.md",
       "decision": "docs/objectif-en-cours.md"
     },
     {
-      "id": "9e3bbf800d53639c8e6c70093067987ac365eed524f4b7fd31b034ae8289276e",
+      "id": "9a64ecffd3e8c8f3a4040518a3f07637ff5a3fb4c51852b2f29fec977b392104",
       "reason": "cmd/inkwell/wc1_native_test.go: WC1g replaces the unmeasured 1 s registration wait with the subtest's walk deadline (reproduced late, not lost, at a 25 % CPU quota)",
       "decision": "docs/objectif-en-cours.md"
     },
