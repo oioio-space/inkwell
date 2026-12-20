@@ -41,3 +41,8 @@ its tests, mise.toml, AGENTS.md, docs/README.md, and the CLAUDE.md trim.
 - scripts/claude_md_moves_test.py: 9 tests OK. Manual mutants: 13 of 13 killed (heading rule, confinement, fence
   length, item nesting, id collision, duplicate row, row shape, retired reason, retired date, anchor length,
   whole-unit match, separator, id format).
+- After the rebase on main (CYC1b merged): `git range-diff` shows the code commit unchanged (`=`); the freeze commit
+  differs only in its PROGRESS « Travaux en cours » line (the CYC1b worktree line dropped). The one later change,
+  `gates/guard-overrides.json`, rekeys the two `mise.toml` overrides because the base-guard hash now excludes
+  CYC1b's `test:py` edit. A word diff against main shows `scripts/claude_md_moves_test.py` as the only addition, and
+  the reasons are unchanged. Nothing in this delta was left for `/simplify` to act on.
