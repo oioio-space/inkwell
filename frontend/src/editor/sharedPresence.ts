@@ -36,6 +36,8 @@ type Entry = {
   /** Stopped by the page closing: nothing is sent, and only the resume starts it again. */
   paused: boolean;
   unregister: () => void;
+  /** Observation only (block WC1g): the remote peers this instance removed, by cause, and the cause of the last. */
+  removals: PeerRemovals;
 };
 
 /**
@@ -46,19 +48,18 @@ type Entry = {
 const entries = new WeakMap<object, Entry>();
 
 /**
- * Observation only, read by the native walk's probe (block WC1g): how many remote peers went away by their own
- * `goodbye` and how many by Presence's `pruning` of a silent peer (45 s), and the cause of the last. Separate counts
- * let a reader tell a new removal, and its cause, from a stale one.
+ * Observation only, read by the native walk's probe (block WC1g): how many remote peers the `Presence` of one
+ * document removed by their own `goodbye` and how many by its `pruning` of a silent peer (45 s), and the cause of the
+ * last. Per document, so another document's goodbye never stands for this one's; separate counts let a reader tell a
+ * new removal, and its cause, from a stale one.
  */
-const removals = { goodbyes: 0, prunings: 0 };
-let lastRemoval: "goodbye" | "pruning" | undefined;
+export type PeerRemovals = { goodbyes: number; prunings: number; last?: "goodbye" | "pruning" };
 
-/** The removals of remote peers so far, by cause, and the cause of the last (`undefined` before any). */
-export const peerRemovals = (): {
-  goodbyes: number;
-  prunings: number;
-  last?: "goodbye" | "pruning";
-} => (lastRemoval === undefined ? { ...removals } : { ...removals, last: lastRemoval });
+/** The removals seen by the `Presence` of `handle`'s document so far; zero counts when it has none. */
+export const peerRemovals = (handle: object | undefined): PeerRemovals => {
+  const seen = handle === undefined ? undefined : entries.get(handle)?.removals;
+  return seen === undefined ? { goodbyes: 0, prunings: 0 } : { ...seen };
+};
 
 /** The state every holder's writes add up to: per channel, the latest write (withdrawn when that write is undefined). */
 function stateOf(entry: Entry): CursorState {
@@ -160,11 +161,12 @@ export function leasePresence<D>(
       clock: 0,
       paused: false,
       unregister: () => {},
+      removals: { goodbyes: 0, prunings: 0 },
     };
     for (const cause of ["goodbye", "pruning"] as const)
       created.presence.on(cause, () => {
-        removals[cause === "goodbye" ? "goodbyes" : "prunings"]++;
-        lastRemoval = cause;
+        created.removals[cause === "goodbye" ? "goodbyes" : "prunings"]++;
+        created.removals.last = cause;
       });
     created.unregister = registerClose(created);
     if (!created.paused) created.presence.start({ initialState: state });

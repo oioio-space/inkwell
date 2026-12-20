@@ -591,6 +591,10 @@ func (p *nativeProcess) wait(span walkSpan, events string) (walkEvent, error) {
 		}
 		select {
 		case <-p.exited:
+			// What the app wrote before exiting (its own failure, or the awaited event) outranks the exit itself.
+			if e, found, err := p.scan(events); found || err != nil {
+				return e, err
+			}
 			return walkEvent{}, fmt.Errorf("app exited while waiting for %s: %v", events, p.waitErr)
 		case <-time.After(5 * time.Millisecond):
 		}
@@ -1385,9 +1389,9 @@ func TestWC1NativeRecovery(t *testing.T) {
 			}
 			if reopenMode == "auto" {
 				// Opening in automatic saving writes the stored text to a file that lags it.
-				awaitProjection(t, p, want)
+				awaitProjection(t, reopen, want)
 			} else {
-				assertProjection(t, p, nativeProjection)
+				assertProjection(t, reopen, nativeProjection)
 			}
 		})
 	}

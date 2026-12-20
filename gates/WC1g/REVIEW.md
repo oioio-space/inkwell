@@ -42,3 +42,12 @@ Five minor findings, all applied (see SIMPLIFY.md, « Verified »):
 The scope of the page-wide counts is recorded.
 
 Verdict: ACCEPT
+
+Cross-family reviewers (Orca workers, read-only, on the diff against main):
+- Codex (gpt-6-luna): REVISE on one finding, the page-wide goodbye counts (another document's goodbye could stand
+  for the sheet's); fixed with per-document counts and a vitest that fails on a page-wide mutant (SIMPLIFY.md); the
+  re-review of the fix found no remaining finding: ACCEPT.
+- Antigravity (Gemini Hydrogen): ACCEPT with three minor findings; the final scan on exit and the projection read
+  through the reopened process are applied; the EndSession bound is the frozen W-4 contract, set aside.
+
+Verdict: ACCEPT

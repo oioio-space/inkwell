@@ -31,6 +31,11 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
       await new Promise<void>((resolve) => setTimeout(resolve, 10));
     }
   };
+  const removalsOf = ({ goodbyes, prunings, last }: ReturnType<typeof peerRemovals>) => ({
+    goodbyes,
+    prunings,
+    selectionCleared: last,
+  });
   const inspect = () => ({
     text: editing() ?? textOf(workspace.file.handle?.doc()) ?? "",
     unsaved: document.querySelector("[data-testid=unsaved]")?.textContent?.trim() ?? "",
@@ -38,10 +43,9 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
     peers: workspace.peers.length,
     // The main file's document, whose stored chunks the walk loads after a forced close (block WC1f).
     doc: workspace.file.handle?.documentId ?? "",
-    // How many remote peers went away and how the last one did (block WC1g): its goodbye, not Presence's 45 s pruning.
-    goodbyes: peerRemovals().goodbyes,
-    prunings: peerRemovals().prunings,
-    selectionCleared: peerRemovals().last,
+    // How many remote peers the shown document's Presence removed, and how the last one went (block WC1g): its
+    // goodbye, not Presence's 45 s pruning; another document's goodbye never counts here.
+    ...removalsOf(peerRemovals(workspace.file.handle)),
   });
   let release: (() => void) | undefined;
   socket.onopen = () => {

@@ -13,7 +13,7 @@ import { sheetPresence } from "../ui/sheet/presence";
 import type { SheetController } from "../ui/sheet/sheet.svelte";
 import { pauseClosePresence, resumeClosePresence } from "../workspace/closePage";
 import { presenceSync } from "./presence";
-import { leasePresence, type Person, rootPresence } from "./sharedPresence";
+import { leasePresence, type Person, peerRemovals, rootPresence } from "./sharedPresence";
 
 type Doc = { text: string };
 const CSV = "0123456789abcdef0123456789abcdef";
@@ -316,4 +316,30 @@ it("FM1b4j2b-P7 csv grid → text and text → grid: Bob never loses the csv's p
     expect({ anchor: alice()?.anchor, head: alice()?.head }).toEqual(kept);
     staying();
   }
+});
+
+it("WC1g removals are counted per document: Alice's goodbye on one document leaves the other document's counts at zero", async () => {
+  vi.useFakeTimers();
+  const net = new SimNet(1);
+  const a = kit.peer(net, "alice");
+  const b = kit.peer(net, "bob");
+  net.link("alice", "bob");
+  await advance(500);
+  const [one, two] = [a.repo.create<Doc>({ text: TEXT }), a.repo.create<Doc>({ text: TEXT })];
+  const found = [b.repo.find<Doc>(one.url), b.repo.find<Doc>(two.url)];
+  await advance(500);
+  const [bobOne, bobTwo] = (await Promise.all(found)) as DocHandle<Doc>[];
+  await advance(1000);
+  const leases = [bobOne, bobTwo].map((h) => leasePresence(h, { name: "Bob", node: MAIN }));
+  const aliceOne = leasePresence(one, { name: "Alice", node: CSV });
+  const aliceTwo = leasePresence(two, { name: "Alice", node: CSV });
+  await advance(1000);
+  expect(leases.map((l) => l.peers().some((p) => p.peerId === "alice"))).toEqual([true, true]);
+  aliceOne.release(); // the last holder of document one: its Presence says goodbye there only
+  await advance(1000);
+  expect(peerRemovals(bobOne)).toEqual({ goodbyes: 1, prunings: 0, last: "goodbye" });
+  expect(peerRemovals(bobTwo)).toEqual({ goodbyes: 0, prunings: 0 });
+  expect(peerRemovals(undefined)).toEqual({ goodbyes: 0, prunings: 0 });
+  aliceTwo.release();
+  for (const l of leases) l.release();
 });

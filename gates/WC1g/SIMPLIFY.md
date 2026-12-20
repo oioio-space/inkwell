@@ -67,6 +67,11 @@ Scope: `git diff HEAD` of the block:
   - A `-timeout` that leaves no budget fails with an explicit message.
   - The three helper mutants were replayed again and are still caught. Vitest `sharedPresence` passes 10 of 10
     after biome's formatting. The unconstrained walk into `impl3` passes every subtest.
-- Scope limit, kept: the goodbye and pruning counts cover every Presence of the page (root, file, sheet), so the
-  walk proves that p's close says goodbye to q, not that the sheet's Presence in particular does. Per-document
-  goodbye is unit-tested in `frontend/src/editor/sharedPresence.fm1b4j2b.test.ts`.
+- Scope, fixed after the cross-family review (Codex): page-wide counts let another document's goodbye (the root's)
+  stand for the sheet's, while an update cleared the sheet's cells. Removals are now counted per `Presence` entry and
+  the probe reads the shown document's (`peerRemovals(workspace.file.handle)`); the wrong document reads zero and the
+  walk fails. Vitest « WC1g removals are counted per document » passes and fails on a one-shared-counter mutant.
+- Cross-family review (Antigravity), applied: `wait` scans once more when the app exits, so an error written just
+  before the exit is reported; TestWC1NativeRecovery checks the projection through the reopened process. Set aside:
+  the EndSession select bounded by `closeDeadline` is the W-4 contract the gate freezes (GNOMELogout passed 8/8,
+  including at 25 % CPU).
