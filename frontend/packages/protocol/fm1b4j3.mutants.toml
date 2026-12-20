@@ -76,3 +76,35 @@ killer = "FM1b4j3-O1"
 file = "frontend/packages/protocol/reference.ts"
 anchor = "if (!ok) throw new Error(why);"
 replacement = "if (!ok) throw new Error(\"invalid encoding\");"
+
+# an Add may carry another key than the one already bound to its subject (§4.11.3 K-2): FM1b4j3-L1
+[[mutant]]
+id = "tktwo"
+killer = "FM1b4j3-L1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "assert(k === o.key.toString(\"hex\"), \"key\");"
+replacement = "assert(k === k, \"key\");"
+
+# a device with several different bound keys is given one (§4.11.3: `liée` then does not exist): FM1b4j3-L1
+[[mutant]]
+id = "tbound"
+killer = "FM1b4j3-L1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "bound.size === 1 ? hash("
+replacement = "bound.size >= 1 ? hash("
+
+# a SetRole of a key that was never admitted is stored (§4.11.3: no member without a key): FM1b4j3-L1
+[[mutant]]
+id = "tsetrole"
+killer = "FM1b4j3-L1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "if (o.kind === 3) assert(boundKeys(inPast, o.subject, sw).size === 1, \"key\");"
+replacement = ""
+
+# the stored flag of an op is not compared with the expectation: FM1b4j3-L2
+[[mutant]]
+id = "tstored"
+killer = "FM1b4j3-L2"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "assert(ok === want?.stored, `op ${i}: stored ${ok}`);"
+replacement = ""

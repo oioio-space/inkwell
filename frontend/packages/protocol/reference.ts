@@ -15,6 +15,8 @@ import { parseDocumentUrl, parseNodeUrl } from "./src/url";
 
 const hex = (s = "") => Buffer.from(s, "hex");
 const hash = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+/** The reason of an object ignored without sanction (a higher version, an unassigned sigalg): not a refusal. */
+const IGNORED = "ignored";
 function assert(ok: unknown, why = "invalid encoding"): asserts ok {
   if (!ok) throw new Error(why);
 }
@@ -40,6 +42,16 @@ function add([x, y, z, t]: Point, [u, v, w, q]: Point): Point {
   return [mod(e * f), mod(g * h), mod(f * g), mod(e * h)];
 }
 const validKeys = new Set<string>();
+/** An Ed25519 public key of a hybrid object: a key `keyValid` refuses is the refusal `malformed/public-key`. */
+function publicKey(b: Buffer) {
+  let ok = true;
+  try {
+    keyValid(b);
+  } catch {
+    ok = false;
+  }
+  assert(ok, "malformed/public-key");
+}
 function keyValid(b: Buffer) {
   if (validKeys.has(b.toString("hex"))) return;
   assert(b.length === 32);
@@ -109,8 +121,8 @@ export function verifyComposite(pub: Buffer, ctx: Uint8Array, msg: Uint8Array, s
 class Reader {
   i = 0;
   constructor(readonly b: Buffer) {}
-  take(n: number) {
-    assert(n >= 0 && this.i + n <= this.b.length);
+  take(n: number, why = "malformed/truncated") {
+    assert(n >= 0 && this.i + n <= this.b.length, why);
     const b = this.b.subarray(this.i, this.i + n);
     this.i += n;
     return b;
@@ -128,16 +140,38 @@ class Reader {
     return this.take(8).readBigUInt64BE();
   }
   str(max: number) {
-    const b = this.take(this.u16());
-    assert(b.length <= max);
-    return new TextDecoder("utf-8", { fatal: true }).decode(b);
+    const b = this.take(this.u16(), "malformed/length");
+    assert(b.length <= max, "malformed/length");
+    let s: string | undefined;
+    try {
+      s = new TextDecoder("utf-8", { fatal: true }).decode(b);
+    } catch {
+      s = undefined;
+    }
+    assert(s !== undefined, "malformed/utf8");
+    return s;
   }
   done() {
-    assert(this.i === this.b.length);
+    assert(this.i === this.b.length, "malformed/trailing");
   }
 }
-function ordered(xs: string[]) {
-  assert(xs.every((x, i) => i === 0 || (xs[i - 1] ?? "") < x));
+function ordered(xs: string[], why = "malformed/order") {
+  assert(
+    xs.every((x, i) => i === 0 || (xs[i - 1] ?? "") < x),
+    why,
+  );
+}
+/**
+ * The head of a hybrid object: a higher version than `version` is ignored without sanction (§1.4.2), a lower one
+ * malformed; then the sigalg byte of §3.5: 0 and 1 are refused, an unassigned one ignored (nothing else read), 2 is hybrid.
+ */
+function header(r: Reader, version: number) {
+  const v = r.u8();
+  assert(v <= version, IGNORED);
+  assert(v === version, "malformed/version");
+  const s = r.u8();
+  assert(s >= 2, "malformed/sigalg");
+  assert(s === 2, IGNORED);
 }
 interface Op {
   b: Buffer;
@@ -161,23 +195,22 @@ const boundKeyBytes = 1952;
 const compositeBytes = 3373;
 /** A member op of version 3 (spec §4.11.1): hybrid only, its sigalg read second, a composite signature last. */
 function op(b: Buffer): Op {
-  assert(b.length <= maxOpV3);
+  assert(b.length <= maxOpV3, "malformed/size");
   const r = new Reader(b);
-  assert(r.u8() === 3);
-  assert(r.u8() === 2, "sigalg");
+  header(r, 3);
   const kind = r.u8(),
     role = r.u8(),
     lamport = r.u64(),
     author = r.take(32),
     subject = r.take(32),
     person = r.take(32).toString("hex");
-  keyValid(author);
-  keyValid(subject);
+  publicKey(author);
+  publicKey(subject);
   const name = r.str(128),
     root = r.str(512);
   const hashes = () => {
     const n = r.u8();
-    assert(n <= maxParents);
+    assert(n <= maxParents, "malformed/parents");
     const hs = Array.from({ length: n }, () => r.take(32).toString("hex"));
     ordered(hs);
     return hs;
@@ -185,12 +218,12 @@ function op(b: Buffer): Op {
   const prev = hashes(),
     seen = hashes(),
     listing = hashes();
-  const key = r.take(r.u16());
+  const key = r.take(r.u16(), "malformed/length");
+  assert(key.length === (kind === 1 || kind === 2 ? boundKeyBytes : 0), "malformed/key");
   const body = b.subarray(0, r.i),
     sig = r.take(compositeBytes);
   r.done();
-  assert(kind >= 1 && kind <= 6);
-  assert(key.length === (kind === 1 || kind === 2 ? boundKeyBytes : 0), "carried key");
+  assert(kind >= 1 && kind <= 6, "malformed/kind");
   if (kind === 1)
     assert(
       equal(author, subject) &&
@@ -200,13 +233,15 @@ function op(b: Buffer): Op {
         !seen.length &&
         !listing.length &&
         /^0+$/.test(person),
+      "malformed/fields",
     );
   else {
-    assert(root === "" && prev.length > 0 && lamport > 0n);
-    if (kind === 2 || kind === 3) assert(role >= 1 && role <= 3);
-    if (kind !== 2) assert(/^0+$/.test(person));
-    if (kind >= 4) assert(role === 0 && name === "");
-    if (kind >= 5) assert(!equal(author, subject));
+    assert(root === "", "malformed/root");
+    assert(prev.length > 0 && lamport > 0n, "malformed/fields");
+    if (kind === 2 || kind === 3) assert(role >= 1 && role <= 3, "malformed/fields");
+    if (kind !== 2) assert(/^0+$/.test(person), "malformed/fields");
+    if (kind >= 4) assert(role === 0 && name === "", "malformed/fields");
+    if (kind >= 5) assert(!equal(author, subject), "malformed/fields");
   }
   return {
     b,
@@ -229,13 +264,23 @@ const domain = (d: string, b: Buffer) => Buffer.concat([Buffer.from(`inkwell/${d
 /** The composite signature of §4.11.2: ProjectID (zeros for a genesis) || body, domain trust-op, under bound || author. */
 function verifyOp(o: Op, id: Buffer, bound: Buffer | undefined) {
   const key = o.kind === 1 ? o.key : bound;
-  assert(key?.length === boundKeyBytes, "no bound key");
-  verifyComposite(
+  assert(key?.length === boundKeyBytes, "key");
+  signedUnder(
     Buffer.concat([key, hex(o.author)]),
     Buffer.from("inkwell/trust-op/v2"),
     Buffer.concat([o.kind === 1 ? Buffer.alloc(32) : id, o.body]),
     o.sig,
   );
+}
+/** The composite signature of a hybrid object holds under `pub`: any failure of the check is the refusal `signature`. */
+function signedUnder(pub: Buffer, ctx: Buffer, msg: Buffer, sig: Buffer) {
+  let ok = true;
+  try {
+    verifyComposite(pub, ctx, msg, sig);
+  } catch {
+    ok = false;
+  }
+  assert(ok, "signature");
 }
 function bulk(b: Buffer) {
   const r = new Reader(b),
@@ -255,12 +300,8 @@ function bulk(b: Buffer) {
   r.done();
 }
 type Member = { public_hex: string; role: number; suspended: boolean };
-function fold(inputs: string[], id: Buffer) {
-  const ops = inputs
-    .map((x) => op(hex(x)))
-    .sort((a, b) =>
-      a.lamport < b.lamport ? -1 : a.lamport > b.lamport ? 1 : a.h.localeCompare(b.h),
-    );
+/** The causal past of every op of a set and the standing sweep over any subset closed under ancestors. */
+function sweep(ops: Op[]) {
   const byHash = new Map(ops.map((o) => [o.h, o]));
   const ancestors = (o: Op): Set<string> => {
     const s = new Set<string>();
@@ -359,6 +400,33 @@ function fold(inputs: string[], id: Buffer) {
     }
     throw new Error("fold did not stabilize");
   };
+  return { past, evaluate };
+}
+type Sweep = ReturnType<typeof sweep>;
+/** `liée(S, K)` of §4.11.3 as a set: the keys of the standing admissions of `who` in `set` that no standing Remove of `who` follows. */
+function boundKeys(set: Op[], who: string, { past, evaluate }: Sweep): Set<string> {
+  const { stood } = evaluate(set);
+  const removes = set.filter((r) => r.kind === 4 && r.subject === who && stood.has(r.h));
+  return new Set(
+    set
+      .filter(
+        (a) =>
+          (a.kind === 1 || a.kind === 2) &&
+          a.subject === who &&
+          stood.has(a.h) &&
+          !removes.some((r) => past.get(r.h)?.has(a.h)),
+      )
+      .map((a) => a.key.toString("hex")),
+  );
+}
+function fold(inputs: string[], id: Buffer) {
+  const ops = inputs
+    .map((x) => op(hex(x)))
+    .sort((a, b) =>
+      a.lamport < b.lamport ? -1 : a.lamport > b.lamport ? 1 : a.h.localeCompare(b.h),
+    );
+  const sw = sweep(ops),
+    { past, evaluate } = sw;
 
   // K-1 (§4.11.3): an op is verified under the key bound to its author in its own past: the single key carried by the
   // author's admissions that stand there and that no standing Remove of the author follows.
@@ -367,21 +435,12 @@ function fold(inputs: string[], id: Buffer) {
       verifyOp(o, id, o.key);
       continue;
     }
-    const inPast = ops.filter((x) => past.get(o.h)?.has(x.h));
-    const { stood } = evaluate(inPast);
-    const removes = inPast.filter((r) => r.kind === 4 && r.subject === o.author && stood.has(r.h));
-    const keys = new Set(
-      inPast
-        .filter(
-          (a) =>
-            (a.kind === 1 || a.kind === 2) &&
-            a.subject === o.author &&
-            stood.has(a.h) &&
-            !removes.some((r) => past.get(r.h)?.has(a.h)),
-        )
-        .map((a) => a.key.toString("hex")),
+    const keys = boundKeys(
+      ops.filter((x) => past.get(o.h)?.has(x.h)),
+      o.author,
+      sw,
     );
-    assert(keys.size === 1, "no single key bound to the author");
+    assert(keys.size === 1, "key");
     verifyOp(o, id, hex([...keys][0]));
   }
   return evaluate(ops).members;
@@ -575,6 +634,182 @@ function classicReference(v: Vector) {
   assert(accepted === (v.verdict === "accept"), "verdict mismatch");
 }
 
+/** What a hybrid decoder says of an input: the verdict of the corpus and, for a refusal or an ignore, its reason. */
+export interface Outcome {
+  verdict: "accept" | "reject" | "ignore";
+  reason: string;
+}
+/** Run a check that throws its reason (`assert`): IGNORED is the ignore verdict, any other throw a refusal. */
+function outcome(run: () => void): Outcome {
+  try {
+    run();
+    return { verdict: "accept", reason: "" };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    // Only a reason of the spec is a verdict; anything else (a bug of this file, a mismatched expectation) is thrown.
+    if (!(reason === IGNORED || reason.startsWith("malformed/") || REASONS.has(reason)))
+      throw error;
+    return { verdict: reason === IGNORED ? "ignore" : "reject", reason };
+  }
+}
+/** The refusal reasons of the hybrid checks besides `malformed/<rule>` (FREEZE.md of FM1b-4j3, §4.3, §4.11.3). */
+const REASONS = new Set(["project", "parent", "lamport", "role", "key", "signature", "suspended"]);
+const maxAttestationV2 = 8192;
+const maxHeads = 64;
+const maxDocBytes = 256;
+
+/**
+ * A hybrid list (§4.11.3): `o` is stored on top of `stored` (ops already stored, in causal order) only if it meets
+ * the rules on itself and its causal past; throws the reason of a refusal.
+ */
+function admit(stored: Op[], o: Op, project: Buffer) {
+  if (o.kind === 1) {
+    assert(!stored.length && o.h === project.toString("hex"), "project");
+    verifyOp(o, project, o.key);
+    return;
+  }
+  const sw = sweep([...stored, o]);
+  const known = new Set(stored.map((x) => x.h));
+  assert(stored.length && o.prev.every((h) => known.has(h)), "parent");
+  let top = 0n;
+  for (const x of stored) if (o.prev.includes(x.h) && x.lamport > top) top = x.lamport;
+  assert(o.lamport === top + 1n, "lamport");
+  const inPast = stored.filter((x) => sw.past.get(o.h)?.has(x.h));
+  // §4.11.3: the author received the admin role in the op's past (an Admit, Add or SetRole giving it), even if a later
+  // op of that past changed it.
+  assert(
+    inPast.some((x) => x.kind <= 3 && x.role === 3 && x.subject === o.author),
+    "role",
+  );
+  // K-1: the op is verified under the key bound to its author in its own past.
+  const bound = boundKeys(inPast, o.author, sw);
+  assert(bound.size === 1, "key");
+  verifyOp(o, project, hex([...bound][0] ?? ""));
+  // K-2: an Add carries the key already bound to its subject, if any; a SetRole needs a key bound to its subject.
+  if (o.kind === 2)
+    for (const k of boundKeys(inPast, o.subject, sw)) assert(k === o.key.toString("hex"), "key");
+  if (o.kind === 3) assert(boundKeys(inPast, o.subject, sw).size === 1, "key");
+}
+/** The stored list of a context: every op must be stored (these are fixtures of the corpus, not under test). */
+function buildList(project: Buffer, inputs: string[]) {
+  const stored: Op[] = [];
+  for (const x of inputs) {
+    const o = op(hex(x));
+    admit(stored, o, project);
+    stored.push(o);
+  }
+  return stored;
+}
+/** `admit`, then store: whether `o` was stored (a refusal leaves the list as it was). */
+function tryAdmit(stored: Op[], o: Op, project: Buffer) {
+  const ok = outcome(() => admit(stored, o, project)).verdict === "accept";
+  if (ok) stored.push(o);
+  return ok;
+}
+
+/** decoder `trust_op_v3+verify` (§4.11.1, §4.11.2): the op of the input under the context's project and bound key. */
+function opOutcome(v: Vector): Outcome {
+  const c = (v.context ?? {}) as { project_hex?: string; author_key_hex?: string };
+  return outcome(() => {
+    const o = op(hex(v.input_hex));
+    verifyOp(o, hex(c.project_hex), hex(c.author_key_hex));
+    const got: Record<string, unknown> = {
+      hash_hex: o.h,
+      project_id_hex: o.kind === 1 ? o.h : undefined,
+      lamport: Number(o.lamport),
+      size: o.b.length,
+    };
+    for (const [key, want] of Object.entries(v.expect ?? {}))
+      assert(got[key] === want, `expect ${key}: got ${JSON.stringify(got[key])}`);
+  });
+}
+
+/**
+ * decoder `attestation_v2+verify` (§4.12, §4.3): the shape (size first, then version and sigalg), then the project of
+ * the session, the key bound to the signer in the stored list, the composite signature, the signer's role and its
+ * suspension.
+ */
+function attestationOutcome(v: Vector): Outcome {
+  const c = (v.context ?? {}) as { project_hex?: string; list_hex?: string[] };
+  const b = hex(v.input_hex);
+  return outcome(() => {
+    assert(b.length <= maxAttestationV2, "malformed/size");
+    const r = new Reader(b);
+    header(r, 2);
+    const project = r.take(32),
+      signer = r.take(32);
+    publicKey(signer);
+    r.u64();
+    assert(r.str(maxDocBytes).length > 0, "malformed/doc");
+    const n = r.u16();
+    assert(n <= maxHeads, "malformed/heads");
+    ordered(
+      Array.from({ length: n }, () => r.take(32).toString("hex")),
+      "malformed/heads",
+    );
+    const body = b.subarray(0, r.i),
+      sig = r.take(compositeBytes);
+    r.done();
+    const who = signer.toString("hex");
+    assert(equal(project, hex(c.project_hex)), "project");
+    const list = buildList(hex(c.project_hex), c.list_hex ?? []);
+    const sw = sweep(list);
+    const bound = boundKeys(list, who, sw);
+    assert(bound.size === 1, "key");
+    signedUnder(
+      Buffer.concat([hex([...bound][0] ?? ""), signer]),
+      Buffer.from("inkwell/attest/v2"),
+      body,
+      sig,
+    );
+    const member = sw.evaluate(list).members.find((m) => m.public_hex === who);
+    assert((member?.role ?? 0) >= 2, "role");
+    assert(!member?.suspended, "suspended");
+  });
+}
+/** The verdict and reason a hybrid decoder (`attestation_v2+verify`, `trust_op_v3+verify`) gives to a vector's input. */
+export function hybridOutcome(v: Vector): Outcome {
+  if (v.decoder === "attestation_v2+verify") return attestationOutcome(v);
+  assert(v.decoder === "trust_op_v3+verify", `unsupported: ${v.decoder}`);
+  return opOutcome(v);
+}
+function hybridReference(v: Vector) {
+  const got = hybridOutcome(v);
+  assert(got.verdict === v.verdict, `verdict ${got.verdict} (${got.reason}), want ${v.verdict}`);
+}
+
+/**
+ * decoder `trust_list` (§4.11.3): the ops of `inputs_hex` applied in order to a hybrid list; which are stored, the hash
+ * of each decodable op, and the key bound to each device named at the end (the hash of the key, or `none`).
+ */
+function listReference(v: Vector) {
+  const project = hex((v.context as { project_hex: string }).project_hex);
+  const e = (v.expect ?? {}) as {
+    ops?: { hash_hex: string; stored: boolean }[];
+    keys?: { public_hex: string; key_sha256: string }[];
+  };
+  const inputs = v.inputs_hex ?? [];
+  assert(e.ops?.length === inputs.length, "trust_list: one expected op per input");
+  const stored: Op[] = [];
+  inputs.forEach((x, i) => {
+    const want = e.ops?.[i];
+    let o: Op | undefined;
+    // An op no decoder reads (a former version) is refused, its hash_hex is a comment.
+    outcome(() => {
+      o = op(hex(x));
+    });
+    if (o) assert(o.h === want?.hash_hex, `op ${i}: hash ${o.h}`);
+    const ok = o !== undefined && tryAdmit(stored, o, project);
+    assert(ok === want?.stored, `op ${i}: stored ${ok}`);
+  });
+  const sw = sweep(stored);
+  for (const k of e.keys ?? []) {
+    const bound = boundKeys(stored, k.public_hex, sw);
+    const got = bound.size === 1 ? hash(hex([...bound][0] ?? "")) : "none";
+    assert(got === k.key_sha256, `bound key of ${k.public_hex}: ${got}`);
+  }
+}
+
 type Check = (v: Vector) => void;
 const fromHexInput = (check: (v: Vector, b: Buffer) => void): Check => {
   return (v) => check(v, hex(v.input_hex));
@@ -600,6 +835,9 @@ export const REFERENCE: Readonly<Record<string, Check>> = {
   signature: classicReference,
   "signature+key": classicReference,
   trust_fold: classicReference,
+  "attestation_v2+verify": hybridReference,
+  "trust_op_v3+verify": hybridReference,
+  trust_list: listReference,
   // A case without `decoder` is a plain signature case.
   "": classicReference,
 };
@@ -609,11 +847,7 @@ export const REFERENCE: Readonly<Record<string, Check>> = {
  * known-failure ledger: R1 fails on an entry that is implemented or gone from the corpus, and on a required decoder
  * that is neither here nor in the table above).
  */
-export const PENDING_TS: { decoder: string; block: string }[] = [
-  { decoder: "attestation_v2+verify", block: "FM1b-4j3" },
-  { decoder: "trust_op_v3+verify", block: "FM1b-4j3" },
-  { decoder: "trust_list", block: "FM1b-4j3" },
-];
+export const PENDING_TS: { decoder: string; block: string }[] = [];
 
 export function reference(v: Vector) {
   const check = REFERENCE[v.decoder ?? ""];
