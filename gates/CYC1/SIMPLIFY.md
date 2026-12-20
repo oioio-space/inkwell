@@ -71,3 +71,4 @@ efficiency and altitude) of the whole diff.
 - After `/code-review` (REVIEW.md, Code): the ledger exemption, the `-z` bytes read and the CLAUDE.md reason are
   surgical and reuse the existing rules (`gate.LEDGER` as in `candidate_digest`, `os.fsdecode` as there); nothing to
   simplify. 126 + 555 Python tests and `lint:claude-md` pass.
+- After the first gate run (REVIEW.md, Code): `run()` lists G-4 first, a one-line reorder with nothing to simplify.

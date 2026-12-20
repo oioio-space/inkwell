@@ -4159,6 +4159,16 @@
       "id": "b03d80f4e7c65d9b30d424954f4ac4079a157be7ea0ec3f44745fbc787d86650",
       "reason": "scripts/gate_candidate_rule_test.py: CYC1 after /code-review — G4-1 adds a tracked and an untracked non-ASCII .md and the gate ledger, all exempt; no assertion removed",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "2ff14ec71e6e76d5efae54fd06951ef5b72493a3f2d37cfb2e6f2670ece7886d",
+      "reason": "scripts/gate.py: CYC1 after its first gate run — run() lists candidate_problem (G-4) first among the start rules, which are independent: only which refusal message shows first changes; changed_files reads -z bytes as before; every rule unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "cb8d460a4ddd0836eb9aced92b63d78af1435df2ad886647b8a965d8a77f4bad",
+      "reason": "scripts/gate.py: CYC1 after its first gate run — run() lists candidate_problem (G-4) first among the start rules, which are independent: only which refusal message shows first changes; changed_files reads -z bytes as before; every rule unchanged",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

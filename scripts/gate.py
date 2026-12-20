@@ -604,8 +604,8 @@ def run(lot, root=ROOT, pins=None, guard=True, resume=False):
     ids = [c["id"] for c in config["criteria"]]
     if len(set(ids)) != len(ids) or any(not NAME.fullmatch(i) for i in ids):
         raise ValueError("invalid or duplicate criterion IDs")
-    problem = (deadline_problem(lot, config, root) or spec_tests_problem(lot, config, root)
-               or gate_pkgs_problem(lot, config, root) or candidate_problem(lot, config, root))
+    problem = (candidate_problem(lot, config, root) or deadline_problem(lot, config, root)
+               or spec_tests_problem(lot, config, root) or gate_pkgs_problem(lot, config, root))
     if problem:
         raise ValueError(problem)
     deadline = clock() + config["max_minutes"] * 60 if "max_minutes" in config else None

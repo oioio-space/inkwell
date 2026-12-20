@@ -57,3 +57,10 @@ After the merge-ready commit, the owner asked for a `/code-review` of all genera
 Each fix put back alone fails the tests (three hand mutants killed). A blind Opus subagent reviewed the fix diff:
 ACCEPT, with one nit (non-UTF-8 names would raise outside the `except`), applied by reading bytes.
 Verdict: ACCEPT
+
+First gate run (after the green candidate run 50626080795): `structure` failed. Its frozen regex
+`problem = \([^)]*candidate_problem\(lot, config, root\)` cannot cross the `)` of the calls before G-4, so it
+matched only a call to G-4 placed first; the freeze proved it red on base, never able to pass. `run()` now calls G-4
+first. The rules are independent, so only which message shows first changes when several refuse, and the check's
+intent (G-4 called with the other rules) holds. All 681 Python tests and the frozen `structure` command pass; a new
+candidate run follows, as G-4 requires.
