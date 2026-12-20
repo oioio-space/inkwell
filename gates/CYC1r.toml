@@ -1,0 +1,136 @@
+# Acceptance for block CYC1r, which supersedes the frozen gates/CYC1.toml (never green): a green candidate run before
+# any code merge (plan docs/plans/2026-12-20-cyc1-candidate-before-merge.md, « Revision (CYC1r) »). Need: 7 of the
+# last 40 GitHub runs were red on `main`, 4 of the 6 reds since 2026-12-16 showed only in the CI environment. Why a
+# new gate: the owner's /code-review of CYC1 found its exempt list unsound (`commands.test.ts` reads
+# docs/design/spec.md), a crash of every gate once merged (gate.sh runs the merge-base's gate.py without
+# candidate_run.py beside it), and a structure regex that could pass only one call order.
+#
+# Tier: light (tooling). Points (b) (Codex output cap) and (c) (caches already in place) are documentation only.
+#
+# Exempt paths for lot L, a closed list (`exempt(path, lot)` in scripts/gate.py, which candidate_run.py imports):
+# gates/L.toml, gates/L.json, gates/L/**, gates/deferred.jsonl, PROGRESS.md, docs/exigences.md. Everything else is
+# code, prose included.
+#
+# Rule G-4 (scripts/gate.py): when a changed file of the block (`changed_files`: the working tree against the
+# merge-base with main, untracked non-ignored files included, read with -z) is not exempt, some criterion's whole
+# command is `timeout -k 10 180 python3 -I scripts/candidate_run.py <lot>`; otherwise the gate refuses to start.
+# Legacy: gates/<lot>.toml present in the commit CANDIDATE_RULE_BASE (a gate.py constant); a missing base commit
+# refuses. G-4 needs nothing beside what gate.sh copies (gate.py and perf/archive.py).
+#
+# scripts/candidate_run.py <lot>: every « run: <id> » line of gates/<lot>/GITHUB.md (at least one; `superseded:` lines
+# are ignored) names a workflow_dispatch run of .github/workflows/ci.yml in oioio-space/inkwell, on a `candidate/`
+# branch, run_attempt 1, conclusion success, every attempt-1 job success, whose head equals this tree outside the
+# exempt paths. One 150 s deadline bounds its gh and git calls; a call past it is a reported problem.
+#
+# Residual → CYC1b: the same check at push time to main (pre-push hook).
+#
+# Named tests (unittest; a test method's name or docstring starts with its id):
+#   scripts/candidate_run_test.py   CR-1 … CR-7 (fake `gh` on PATH, a temporary git repository; plan § Named tests)
+#   scripts/gate_candidate_rule_test.py   G4-1 … G4-9
+#
+# Deadline: py 300 + gate-tests 300 + structure 20 + claude-md 60 + inventory 60 + github 180 + simplify-report 20
+# = 940 s <= 1 200 s.
+max_minutes = 20
+
+[[criteria]]
+# The named tests of the two new files, each test's docstring starting with its id.
+id = "py"
+command = '''set -eu
+for id in CR-1 CR-2 CR-3 CR-4 CR-5 CR-6 CR-7; do grep -qE "^ +\"\"\"$id " scripts/candidate_run_test.py || { echo "missing $id"; exit 1; }; done
+for id in G4-1 G4-2 G4-3 G4-4 G4-5 G4-6 G4-7 G4-8 G4-9; do grep -qE "^ +\"\"\"$id " scripts/gate_candidate_rule_test.py || { echo "missing $id"; exit 1; }; done
+scripts/heavy.sh timeout -k 10 300 python3 -m unittest scripts/candidate_run_test.py scripts/gate_candidate_rule_test.py'''
+
+[[criteria]]
+# The tests of the rules G-2 and G-3, and of the gate runner, which G-4 sits next to.
+id = "gate-tests"
+command = '''scripts/heavy.sh timeout -k 10 300 python3 -m unittest scripts/gate_spec_tests_test.py scripts/gate_pkgs_rule_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py'''
+
+[[criteria]]
+# Wiring: gate.py calls the rule where G-2 and G-3 are called; test:py runs the two new test files; CLAUDE.md, the
+# new-gate skill and docs/executors.md say what CYC1 changed.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+g = pathlib.Path("scripts/gate.py").read_text()
+start = g.split("problem = (", 1)[-1].split("\n    if problem", 1)[0]
+if "problem = (" not in g or "candidate_problem(lot, config, root)" not in start or "deadline_problem(lot, config, root)" not in start:
+    bad.append("gate.py: run() does not call candidate_problem(lot, config, root) with the other rules")
+if not re.search(r"^def exempt\(path, lot\):", g, re.M):
+    bad.append("gate.py: no exempt(path, lot), the closed exempt list, in the runner that judges")
+if "candidate_run" in g.split("def candidate_problem", 1)[-1].split("\ndef ", 1)[0]:
+    bad.append("gate.py: candidate_problem loads candidate_run.py, absent beside the base runner gate.sh copies")
+crp = pathlib.Path("scripts/candidate_run.py")
+cr = crp.read_text() if crp.is_file() else ""
+if not cr:
+    bad.append("scripts/candidate_run.py is missing")
+elif re.search(r"^def exempt\(", cr, re.M) or "_gate().exempt" not in cr:
+    bad.append("candidate_run.py: defines its own exempt list instead of using gate.exempt")
+for path in ("docs/design/spec.md", "notes.md", "CHANGELOG.md"):
+    if path in g.split("def exempt", 1)[-1].split("\ndef ", 1)[0] or path in g.split("\nBOOKKEEPING = ", 1)[-1].split("\n", 1)[0]:
+        bad.append(f"gate.py: exempt names {path}, which tests or tools read")
+if "Rule G-4" not in g:
+    bad.append("gate.py: no « Rule G-4 » comment")
+m = pathlib.Path("mise.toml").read_text()
+for t in ("scripts/candidate_run_test.py", "scripts/gate_candidate_rule_test.py"):
+    if t not in m:
+        bad.append(f"mise.toml test:py does not run {t}")
+m4 = re.search(r'^CANDIDATE_RULE_BASE = "([0-9a-f]{40})"$', g, re.M)
+if not m4:
+    bad.append("gate.py: no 40-hex CANDIDATE_RULE_BASE constant")
+else:
+    import subprocess
+    git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)
+    if git("merge-base", "--is-ancestor", m4.group(1), "main").returncode != 0:
+        bad.append("CANDIDATE_RULE_BASE is not a commit of main")
+    if git("cat-file", "-e", m4.group(1) + ":gates/CYC1r.toml").returncode == 0:
+        bad.append("CANDIDATE_RULE_BASE already holds gates/CYC1r.toml: CYC1r would be legacy")
+if "ls-files" not in g.split("def changed_files", 1)[-1].split("\ndef ", 1)[0]:
+    bad.append("gate.py: changed_files does not list untracked files")
+c = pathlib.Path("CLAUDE.md").read_text()
+if "G-4" not in c or "candidate_run.py" not in c:
+    bad.append("CLAUDE.md does not name rule G-4 and scripts/candidate_run.py")
+s = pathlib.Path(".claude/skills/new-gate/SKILL.md").read_text()
+if "candidate_run.py" not in s:
+    bad.append("new-gate skill does not name scripts/candidate_run.py")
+e = pathlib.Path("docs/executors.md").read_text()
+if "tool_output_token_limit" not in e:
+    bad.append("docs/executors.md does not record the Codex tool_output_token_limit fix")
+sys.exit(f"CYC1r structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "claude-md"
+command = '''timeout -k 10 60 mise run lint:claude-md'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# Dogfood: CYC1r changes scripts, so G-4 applies to it; its own candidate run passes the new checker.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py CYC1r'''
+
+[[criteria]]
+# The /simplify report and the review (light tier: the specification and this gate before the freeze, the code
+# after), each section with its verdict and reviewer.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/CYC1r/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/CYC1r/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"CYC1r simplify-report: {miss}" if miss else 0)
+PY'''

@@ -43,14 +43,27 @@ into a gate rule checked by the machine, for every block that changes more than 
 
 ## Design of (a)
 
-- **Exempt paths** (`EXEMPT` in `scripts/candidate_run.py`, imported by `gate.py`), for lot L:
+- **Exempt paths** (`exempt(path, lot)` in `scripts/gate.py`; `candidate_run.py` imports it), for lot L — a closed
+  list, everything else counts as code:
   - `gates/L.toml`, `gates/L.json` and `gates/L/**`: the block's own gate and evidence, written after its run;
-  - any `*.md` outside `docs/protocol/`.
+  - the ledger the gate runner itself writes (`LEDGER` in `gate.py`) (already outside `candidate_digest`);
+  - `PROGRESS.md` and `docs/exigences.md`: the integrator's bookkeeping, updated at the merge. Only `inventory` reads
+    them, and `pregate` reruns it before every push; no test CI runs reads them (grep of the tracked Go, TS, e2e and
+    Python files, 2026-12-20: the other mentions are comments).
 
-  Every other path counts as code, including other gates' files, `gates/inventories/` and the legacy pins. Why the
-  Markdown exemption is safe: the only test that reads prose is `protocol/limits_test.go`, which reads
-  `docs/protocol/spec.md` (grep of the Go, TS and e2e tests, 2026-12-20). The checks CI runs over prose, `inventory`
-  and `lint:claude-md` among them, are pure, and `pregate` reruns them before every push (`scripts/qpush.sh`).
+  **Revision (CYC1r, 2026-12-20).** The first design exempted every `*.md` outside `docs/protocol/`, on the claim that
+  no other prose is read by a test. The owner's `/code-review` disproved it: `frontend/src/extensions/commands.test.ts`
+  reads `docs/design/spec.md` in Vitest, and a wider grep found `CHANGELOG.md` read by the package scripts, `README.md`
+  and `docs/objectif-en-cours.md` read by tools. A rule « prose is never an input » cannot be kept true by hand, so the
+  list is closed, the build-system principle that every file is an input unless declared otherwise ([Bazel
+  hermeticity][bz]). The cost: a block that changes only documentation now needs a candidate run too; correctness
+  over speed. The same review found that `gate.sh` runs the merge-base's `gate.py` (with `perf/archive.py` only) in a
+  temporary folder, so a
+  G-4 that loaded `candidate_run.py` beside it would crash every gate after the merge. `exempt` therefore lives in
+  `gate.py`, the runner that judges, which G-4 uses from the merge-base. `candidate_run.py` imports the working tree's
+  copy, so a branch could still widen the tree comparison by editing `gate.py`; what catches that is the base guard
+  (`scripts/gate-guard.py`, run by `pregate` and every gate), which flags any change to `scripts/gate*.py` for a
+  justified override and review.
 - **Changed files.** `changed_files(root)` lists the working tree against the merge-base with `main`, and from CYC1
   on it also lists untracked, non-ignored files (`git ls-files --others --exclude-standard`). Gates run on
   uncommitted trees, so before this a block that only added files looked unchanged. The fix is at the shared helper,
@@ -74,6 +87,13 @@ into a gate rule checked by the machine, for every block that changes more than 
     are not compared.
 
   A gate may still add its own checks of the run, such as a shard report or a named test. Those stay in the gate.
+  The checker keeps within its criterion's 180 s: one deadline of 150 s bounds every `gh api` call and the `git fetch`
+  of a run's head, and a call that runs out is reported as a problem, not killed silently by `timeout`. A run that a
+  later fix superseded is kept in `GITHUB.md` as `superseded: <id> (<reason>)`, which the checker ignores, so the record
+  of a red run is not erased. The local `git add -A` and `git diff` of the tree comparison stay outside the budget:
+  they read the disk only. Every report, override and decision written after the candidate run must sit in the
+  exempt list; the others (`gates/guard-overrides.json`, `docs/autonomous-decisions.md`, a plan's status) are written
+  before the candidate push, or cost a new run.
 - **Docs.** The CLAUDE.md « Pièges connus » bullet on candidate runs points to G-4, so the rule has one home. The
   `new-gate` skill tells the author to add the criterion.
 - **Residual → CYC1b.** G-4 holds when the gate runs. It does not hold at the merge itself:
@@ -100,17 +120,20 @@ into a gate rule checked by the machine, for every block that changes more than 
 [bp]: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
 [mq]: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
 [nrs]: https://graydon2.dreamwidth.org/1597.html
+[bz]: https://bazel.build/basics/hermeticity
 
 ## Named tests
 
 `scripts/candidate_run_test.py` (fake `gh` on PATH, a temporary git repository):
 
 - CR-1 a green run whose head equals the tree is accepted;
-- CR-2 a tree that differs from the run's head only in exempt paths (`notes.md`, `gates/L/x.log`) is accepted;
+- CR-2 a tree that differs from the run's head only in exempt paths (`PROGRESS.md`, `docs/exigences.md`,
+  `gates/L/x.log`, `gates/L.json`, the runner's ledger) is accepted, and a `superseded:` line is ignored;
 - CR-3 refused when, after the run, the tree differs in:
   - a tracked code file;
   - `docs/protocol/spec.md`;
   - another lot's `gates/M.toml`, or `gates/inventories/S.toml`;
+  - `notes.md` or `docs/design/spec.md` (prose is code unless listed);
 - CR-4 an untracked code file is refused, and an ignored one is not compared;
 - CR-5 refused, each on its own:
   - a missing `GITHUB.md` or no `run:` line;
@@ -121,11 +144,12 @@ into a gate rule checked by the machine, for every block that changes more than 
   - a branch outside `candidate/`;
   - a conclusion other than `success`;
   - a job of attempt 1 that failed or was skipped under a `success` conclusion;
-- CR-6 with two `run:` lines, a red second run is refused.
+- CR-6 with two `run:` lines, a red second run is refused;
+- CR-7 a `gh api` call or the fetch that outlives the deadline is reported as a problem naming the run.
 
 `scripts/gate_candidate_rule_test.py` (a temporary git repository with a `main` branch):
 
-- G4-1 a block that changes only exempt paths starts without the criterion;
+- G4-1 a block that changes only exempt paths starts without the criterion; one that changes only `notes.md` does not;
 - G4-2 a block that changes `scripts/x.py` without the criterion is refused, and the message names G-4;
 - G4-3 the same block with the exact criterion starts. Refused: the call written only in a comment, chained with
   `|| true`, or naming another lot;
@@ -133,3 +157,6 @@ into a gate rule checked by the machine, for every block that changes more than 
 - G4-5 the base commit missing: the gate refuses;
 - G4-6 git cannot tell the changed files: the gate refuses;
 - G4-7 a block whose only change is an untracked `scripts/new.py` triggers G-4.
+- G4-8 the runner as `gate.sh` copies the merge-base's into an empty folder (`scripts/gate.py` and
+  `scripts/perf/archive.py`, nothing else) applies G-4, refusing and accepting as G4-2 and G4-3;
+- G4-9 a changed path with a non-ASCII name is reported as written, not in git's quoted form.
