@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +35,71 @@ const (
 	sheetProjection  = "a;b;c;d\n1;2;3;4\n5;6;7;8\n9;10;11;12\n"
 	joinProjection   = "Text of the person who invites"
 )
+
+const (
+	// walkBudget is the liveness budget of one subtest: every wait of the walk on the app draws from it (block WC1g).
+	// It is three times the slowest completed subtest at a quarter of a core, a ceiling and not a duration.
+	walkBudget = 240 * time.Second
+	// gnomeQueryEndSessionReply is the contract of org.gnome.SessionManager.ClientPrivate: a client answers
+	// QueryEndSession within one second of the signal.
+	gnomeQueryEndSessionReply = time.Second
+)
+
+// seconds formats a duration of the walk, in seconds, for its failure messages.
+func seconds(d time.Duration) string { return fmt.Sprintf("%.3fs", d.Seconds()) }
+
+// walkSpan is the time of one subtest: when it started and the deadline of every wait it makes.
+type walkSpan struct{ start, deadline time.Time }
+
+// remaining is the time left until the deadline.
+func (s walkSpan) remaining() time.Duration { return time.Until(s.deadline) }
+
+// late words the time since the subtest started, for the walk's expiry messages.
+func (s walkSpan) late() string { return seconds(time.Since(s.start)) + " after the subtest started" }
+
+var walkSpans sync.Map // *testing.T → walkSpan
+
+// walkWindow returns the span of t's subtest, fixed on first use: every process and helper of the subtest draws
+// from the same deadline, min(start + walkBudget, t's own deadline less 30 s), so that a lost event fails with the
+// walk's diagnostic before go test's timeout turns into a panic.
+func walkWindow(t *testing.T) walkSpan {
+	start := time.Now()
+	span := walkSpan{start, start.Add(walkBudget)}
+	// One line: gofmt would split an if statement, and the gate's bounds check reads Deadline and its 30 s together.
+	testEnd := func() (time.Time, bool) { d, ok := t.Deadline(); return d.Add(-30 * time.Second), ok }
+	if limit, ok := testEnd(); ok && limit.Before(span.deadline) {
+		span.deadline = limit
+	}
+	actual, loaded := walkSpans.LoadOrStore(t, span)
+	if !loaded {
+		t.Cleanup(func() { walkSpans.Delete(t) })
+		if span.remaining() <= 0 {
+			t.Fatal("the test -timeout leaves no walk budget")
+		}
+	}
+	return actual.(walkSpan)
+}
+
+// pollUntil polls cond every 20 ms until it reports done or the subtest's deadline passes, and then fails naming
+// what was awaited, the time since the subtest started, cond's last detail and, if p is not nil, the last events p
+// read with their read times.
+func pollUntil(t *testing.T, p *nativeProcess, what string, cond func() (done bool, detail string)) {
+	t.Helper()
+	span := walkWindow(t)
+	for {
+		done, detail := cond()
+		if done {
+			return
+		}
+		if !time.Now().Before(span.deadline) {
+			if detail != "" {
+				detail = "; " + detail
+			}
+			t.Fatalf("%s, %s%s%s", what, span.late(), detail, p.lastReads(span.start))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
 
 type walkEvent struct {
 	Event string          `json:"event"`
@@ -311,21 +378,19 @@ func (p *nativeProcess) joinRestarting(t *testing.T, ticket string) (nativeImage
 		t.Fatal("the guest reported no process image before the join")
 	}
 	p.send(t, "join", ticket)
-	p.until(t, 20*time.Second, "join-held")
+	p.until(t, "join-held")
 	p.send(t, "confirm-join")
-	p.until(t, 5*time.Second, "confirm-join")
+	p.until(t, "confirm-join")
 	var after []nativeImage
-	for end := time.Now().Add(30 * time.Second); len(after) <= len(before); after = p.images(t) {
+	pollUntil(t, p, "the guest did not restart in place after « Redémarrer et ouvrir »", func() (bool, string) {
 		select {
 		case <-p.exited:
 			t.Fatalf("the guest exited instead of restarting in place: %v", p.waitErr)
 		default:
 		}
-		if time.Now().After(end) {
-			t.Fatal("the guest did not restart within 30 s of « Redémarrer et ouvrir »")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		after = p.images(t)
+		return len(after) > len(before), ""
+	})
 	old, image := before[len(before)-1], after[len(after)-1]
 	if image.PID != p.cmd.Process.Pid || old.PID != image.PID || image.StartupID == old.StartupID {
 		t.Fatalf("N-12 the join restarts in place: image %+v after %+v (process %d)", image, old, p.cmd.Process.Pid)
@@ -341,18 +406,49 @@ func (p *nativeProcess) joinRestarting(t *testing.T, ticket string) (nativeImage
 }
 
 type nativeProcess struct {
-	cmd        *exec.Cmd
-	root       string
-	window     string
-	proof      string
-	scenario   string
-	request    string
-	log        string
-	input      *json.Encoder
-	exited     chan struct{}
-	waitErr    error
-	transcript int
-	seen       map[string]int // events read from the transcript, by name
+	cmd      *exec.Cmd
+	root     string
+	window   string
+	proof    string
+	scenario string
+	request  string
+	log      string
+	input    *json.Encoder
+	exited   chan struct{}
+	waitErr  error
+	offset   int64          // bytes of the transcript read so far
+	pending  []byte         // the transcript's last, unfinished line, and the lines read but not yet consumed
+	seen     map[string]int // events read from the transcript, by name
+	reads    readRing       // the last events read, with the time the walk read them
+}
+
+// walkRead is one transcript event and the time the walk read it.
+type walkRead struct {
+	event string
+	at    time.Time
+}
+
+// keptReads is how many of the last events read a failure message lists.
+const keptReads = 20
+
+// readRing keeps the last keptReads reads in a fixed array.
+type readRing struct {
+	buf [keptReads]walkRead
+	n   int
+}
+
+func (r *readRing) add(read walkRead) {
+	r.buf[r.n%keptReads] = read
+	r.n++
+}
+
+// last returns the kept reads, oldest first.
+func (r *readRing) last() []walkRead {
+	var out []walkRead
+	for i := max(0, r.n-keptReads); i < r.n; i++ {
+		out = append(out, r.buf[i%keptReads])
+	}
+	return out
 }
 
 func makeNativeProject(t *testing.T, root, projection string) {
@@ -396,6 +492,7 @@ func nativeFixture(t *testing.T) string {
 
 func nativeProcessStart(t *testing.T, root, mode, scenario, request, proof string) *nativeProcess {
 	t.Helper()
+	walkWindow(t) // the span starts with the subtest's first process
 	path, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -434,9 +531,8 @@ func nativeProcessStart(t *testing.T, root, mode, scenario, request, proof strin
 		scenario: scenario, proof: proof, request: request, seen: make(map[string]int),
 	}
 	// Do not reread events of the old process on relaunch.
-	old, err := os.ReadFile(filepath.Join(root, "events.jsonl"))
-	if err == nil {
-		p.transcript = len(strings.Split(strings.TrimSpace(string(old)), "\n"))
+	if info, err := os.Stat(filepath.Join(root, "events.jsonl")); err == nil {
+		p.offset = info.Size()
 	}
 	if err := cmd.Start(); err != nil {
 		out.Close()
@@ -471,37 +567,91 @@ func eventValue[T any](t *testing.T, raw json.RawMessage) T {
 	return result
 }
 
-func (p *nativeProcess) until(t *testing.T, bound time.Duration, events string) walkEvent {
+// until waits for one of events, which is space separated, until the subtest's deadline.
+func (p *nativeProcess) until(t *testing.T, events string) walkEvent {
 	t.Helper()
-	end := time.Now().Add(bound)
-	for time.Now().Before(end) {
-		b, err := os.ReadFile(filepath.Join(p.root, "events.jsonl"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
+	e, err := p.wait(walkWindow(t), events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// wait returns the first of events, space separated, that the app's transcript gains, or an error if the app
+// reports a failure, exits, or span's deadline passes first. An expiry names the awaited events, the time since the
+// subtest started and the last events read with their read times, so that late and lost tell apart.
+func (p *nativeProcess) wait(span walkSpan, events string) (walkEvent, error) {
+	for {
+		// Scan before the deadline test, so an event already in the file is never reported lost.
+		if e, found, err := p.scan(events); found || err != nil {
+			return e, err
 		}
-		lines := strings.Split(string(b), "\n")
-		for p.transcript < len(lines)-1 {
-			var event walkEvent
-			if err := json.Unmarshal([]byte(lines[p.transcript]), &event); err != nil {
-				t.Fatal(err)
-			}
-			p.transcript++
-			p.seen[event.Event]++
-			if event.Event == "page-error" || event.Event == "native-error" {
-				t.Fatalf("app reported %s: %s", event.Event, event.Value)
-			}
-			if strings.Contains(" "+events+" ", " "+event.Event+" ") {
-				return event
-			}
+		if !time.Now().Before(span.deadline) {
+			return walkEvent{}, fmt.Errorf("timed out waiting for %s, %s%s", events, span.late(), p.lastReads(span.start))
 		}
 		select {
 		case <-p.exited:
-			t.Fatalf("app exited while waiting for %s: %v", events, p.waitErr)
+			return walkEvent{}, fmt.Errorf("app exited while waiting for %s: %v", events, p.waitErr)
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-	t.Fatalf("timed out waiting for %s", events)
-	return walkEvent{}
+}
+
+// scan reads what the transcript gained and consumes its events in order, up to the first of events (found) or the
+// first failure the app reports.
+func (p *nativeProcess) scan(events string) (e walkEvent, found bool, err error) {
+	if err := p.readNew(); err != nil {
+		return walkEvent{}, false, err
+	}
+	for {
+		line, rest, ok := bytes.Cut(p.pending, []byte("\n"))
+		if !ok {
+			return walkEvent{}, false, nil
+		}
+		p.pending = rest
+		var event walkEvent
+		if err := json.Unmarshal(line, &event); err != nil {
+			return walkEvent{}, false, err
+		}
+		p.seen[event.Event]++
+		p.reads.add(walkRead{event.Event, time.Now()})
+		if event.Event == "page-error" || event.Event == "native-error" {
+			return walkEvent{}, false, fmt.Errorf("app reported %s: %s", event.Event, event.Value)
+		}
+		if strings.Contains(" "+events+" ", " "+event.Event+" ") {
+			return event, true, nil
+		}
+	}
+}
+
+// readNew appends the transcript's bytes written since the last read to p.pending.
+func (p *nativeProcess) readNew() error {
+	f, err := os.Open(filepath.Join(p.root, "events.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.NewSectionReader(f, p.offset, math.MaxInt64-p.offset))
+	p.offset += int64(len(b))
+	p.pending = append(p.pending, b...)
+	return err
+}
+
+// lastReads lists the last events read, each with the time the walk read it, as an offset from start; "" for a nil p.
+func (p *nativeProcess) lastReads(start time.Time) string {
+	if p == nil {
+		return ""
+	}
+	var b strings.Builder
+	last := p.reads.last()
+	fmt.Fprintf(&b, "; last %d events read:", len(last))
+	for _, r := range last {
+		fmt.Fprintf(&b, "\n  +%s %s", seconds(r.at.Sub(start)), r.event)
+	}
+	return b.String()
 }
 
 func (p *nativeProcess) send(t *testing.T, name string, values ...string) {
@@ -521,6 +671,11 @@ type pageWitness struct {
 	Remote  int
 	Peers   int
 	Doc     string // the main file's document id
+	// Goodbyes and Prunings count the remote peers Presence has removed by their goodbye and by its 45 s expiry;
+	// SelectionCleared is how the last one went away: "goodbye" or "pruning".
+	Goodbyes         int
+	Prunings         int
+	SelectionCleared string
 }
 
 func (p *nativeProcess) ready(t *testing.T) pageWitness {
@@ -528,7 +683,7 @@ func (p *nativeProcess) ready(t *testing.T) pageWitness {
 	var state pageWitness
 	pageReady := false
 	for p.window == "" || !pageReady {
-		e := p.until(t, 20*time.Second, "gtk-ready page-ready")
+		e := p.until(t, "gtk-ready page-ready")
 		if e.Event == "gtk-ready" {
 			p.window = eventValue[string](t, e.Value)
 		} else {
@@ -544,11 +699,11 @@ func (p *nativeProcess) ready(t *testing.T) pageWitness {
 func (p *nativeProcess) seed(t *testing.T, text string) pageWitness {
 	t.Helper()
 	p.send(t, "write", text)
-	p.until(t, 5*time.Second, "write")
+	p.until(t, "write")
 	p.send(t, "durable")
 	// The probe answers within its own 5 s bound, with durable-failed and the waits still pending if the save did
 	// not finish (block DW1).
-	e := p.until(t, 10*time.Second, "durable durable-failed")
+	e := p.until(t, "durable durable-failed")
 	if e.Event == "durable-failed" {
 		t.Fatalf("the page could not store its text: %s", e.Value)
 	}
@@ -631,41 +786,39 @@ func (p *nativeProcess) lifecycle(t *testing.T, event string, pid int, exit *int
 func (p *nativeProcess) nativeState(t *testing.T) int {
 	t.Helper()
 	p.send(t, "native-state")
-	return eventValue[int](t, p.until(t, time.Second, "native-state").Value)
+	return eventValue[int](t, p.until(t, "native-state").Value)
 }
 
-func (p *nativeProcess) awaitNative(t *testing.T, mask int, bound time.Duration) {
+// awaitNative waits until the GTK view state holds every bit of mask, or the subtest's deadline passes.
+func (p *nativeProcess) awaitNative(t *testing.T, mask int) {
 	t.Helper()
-	end := time.Now().Add(bound)
-	var got int
-	for time.Now().Before(end) {
-		got = p.nativeState(t)
-		if got&mask == mask {
-			return
-		}
-	}
-	t.Fatalf("GTK view state = %d, expected mask %d", got, mask)
+	pollUntil(t, p, fmt.Sprintf("GTK view state lacks mask %d", mask), func() (bool, string) {
+		got := p.nativeState(t)
+		return got&mask == mask, fmt.Sprintf("state = %d", got)
+	})
 }
 
 // closeFailed waits until the coordinator has aborted more than seen close
 // attempts. Any wait may read the event first, so until counts it.
-func (p *nativeProcess) closeFailed(t *testing.T, seen int, bound time.Duration) {
+func (p *nativeProcess) closeFailed(t *testing.T, seen int) {
 	t.Helper()
-	end := time.Now().Add(bound)
 	for p.seen["close-failed"] <= seen {
-		p.until(t, time.Until(end), "close-failed")
+		p.until(t, "close-failed")
 	}
 }
 
-func (p *nativeProcess) cleanExit(t *testing.T, bound time.Duration) int {
+func (p *nativeProcess) cleanExit(t *testing.T) int {
 	t.Helper()
-	select {
-	case <-p.exited:
-		if p.waitErr != nil || p.cmd.ProcessState.ExitCode() != 0 {
-			t.Fatalf("unclean exit: %v (%v)", p.waitErr, p.cmd.ProcessState)
+	pollUntil(t, p, fmt.Sprintf("native process %d did not exit", p.cmd.Process.Pid), func() (bool, string) {
+		select {
+		case <-p.exited:
+			return true, ""
+		default:
+			return false, ""
 		}
-	case <-time.After(bound):
-		t.Fatalf("native process %d did not exit within %s", p.cmd.Process.Pid, bound)
+	})
+	if p.waitErr != nil || p.cmd.ProcessState.ExitCode() != 0 {
+		t.Fatalf("unclean exit: %v (%v)", p.waitErr, p.cmd.ProcessState)
 	}
 	return p.cmd.ProcessState.ExitCode()
 }
@@ -714,7 +867,7 @@ func (w wmKeys) press(t *testing.T, code uint32) {
 func (w wmKeys) focus(t *testing.T, p *nativeProcess) {
 	t.Helper()
 	p.send(t, "focus")
-	p.until(t, time.Second, "focus")
+	p.until(t, "focus")
 	if p.nativeState(t)&1 == 0 {
 		// The private compositor starts with its pointer at the virtual monitor's
 		// origin. Move to the middle of the mapped editor and give it seat focus.
@@ -738,7 +891,7 @@ func (w wmKeys) focus(t *testing.T, p *nativeProcess) {
 		w.press(t, 15)
 		w.key(t, 56, false)
 	}
-	p.awaitNative(t, 1, 3*time.Second)
+	p.awaitNative(t, 1)
 }
 
 func (w wmKeys) close(t *testing.T, p *nativeProcess, record bool) {
@@ -755,9 +908,9 @@ func (p *nativeProcess) inputCut(t *testing.T, keys wmKeys) string {
 	t.Helper()
 	keys.focus(t, p)
 	p.send(t, "type")
-	before := eventValue[string](t, p.until(t, time.Second, "type-ready").Value)
+	before := eventValue[string](t, p.until(t, "type-ready").Value)
 	keys.press(t, 45) // x
-	after := eventValue[string](t, p.until(t, time.Second, "input-accepted").Value)
+	after := eventValue[string](t, p.until(t, "input-accepted").Value)
 	if after != before+"x" {
 		t.Fatalf("typed suffix was not accepted: %q → %q", before, after)
 	}
@@ -775,23 +928,30 @@ func proofFile(t *testing.T) string {
 
 func assertProjection(t *testing.T, p *nativeProcess, want string) {
 	t.Helper()
-	awaitProjection(t, p, want, 0)
+	if err := projectionDiff(p, want); err != nil {
+		t.Fatal(err)
+	}
 }
 
-// awaitProjection fails unless the project file holds want within bound.
-func awaitProjection(t *testing.T, p *nativeProcess, want string, bound time.Duration) {
-	t.Helper()
-	end := time.Now().Add(bound)
-	for {
-		b, err := os.ReadFile(filepath.Join(p.root, "docs/Project/main.typ"))
-		if err == nil && string(b) == want {
-			return
-		}
-		if !time.Now().Before(end) {
-			t.Fatalf("project file holds %q, %v, want %q", b, err, want)
-		}
-		time.Sleep(10 * time.Millisecond)
+// projectionDiff returns nil if the project file holds want, and an error saying what it holds otherwise.
+func projectionDiff(p *nativeProcess, want string) error {
+	b, err := os.ReadFile(filepath.Join(p.root, "docs/Project/main.typ"))
+	if err == nil && string(b) == want {
+		return nil
 	}
+	return fmt.Errorf("project file holds %q, %v, want %q", b, err, want)
+}
+
+// awaitProjection fails unless the project file holds want before the subtest's deadline.
+func awaitProjection(t *testing.T, p *nativeProcess, want string) {
+	t.Helper()
+	pollUntil(t, p, "the project file does not hold the awaited text", func() (bool, string) {
+		err := projectionDiff(p, want)
+		if err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	})
 }
 
 // renderers lists the WebKit web processes the app process started, through
@@ -842,26 +1002,19 @@ func procState(pid int) (state string, parent int, ok bool) {
 	return fields[0], parent, true
 }
 
-// renderersGone fails unless every listed web process has ended within bound
-// of the app's exit: nothing the app gave up on may outlive it (W-6).
-func renderersGone(t *testing.T, pids []int, bound time.Duration) {
+// renderersGone fails unless every listed web process has ended before the
+// subtest's deadline: nothing the app gave up on may outlive it (W-6).
+func renderersGone(t *testing.T, pids []int) {
 	t.Helper()
-	end := time.Now().Add(bound)
-	for {
+	pollUntil(t, nil, "WebKit renderers outlived the app", func() (bool, string) {
 		var alive []string
 		for _, pid := range pids {
 			if state, _, ok := procState(pid); ok && state != "Z" {
 				alive = append(alive, fmt.Sprintf("%d (%s)", pid, state))
 			}
 		}
-		if len(alive) == 0 {
-			return
-		}
-		if time.Now().After(end) {
-			t.Fatalf("WebKit renderers outlived the app by %s: %v", bound, alive)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return len(alive) == 0, fmt.Sprintf("alive: %v", alive)
+	})
 }
 
 // signalRenderers stops or continues the app's web processes, as the person did
@@ -886,7 +1039,7 @@ func TestWC1NativeClose(t *testing.T) {
 		p.seed(t, nativeProjection)
 		want := p.inputCut(t, keys)
 		keys.close(t, p, true)
-		status := p.cleanExit(t, 10*time.Second)
+		status := p.cleanExit(t)
 		p.lifecycle(t, "process-exited", p.cmd.Process.Pid, &status)
 		reopened := nativeProcessStart(t, root, "reopen", "", "", proof)
 		p.lifecycle(t, "process-relaunched", reopened.cmd.Process.Pid, nil)
@@ -914,27 +1067,36 @@ func TestWC1NativeClose(t *testing.T) {
 		q := nativeProcessStart(t, guestRoot, "guest", "", "", proof)
 		q.ready(t)
 		p.send(t, "invite")
-		ticket := eventValue[string](t, p.until(t, 10*time.Second, "invite").Value)
+		ticket := eventValue[string](t, p.until(t, "invite").Value)
 		if _, got := q.joinRestarting(t, ticket); got.Text != nativeProjection {
 			t.Fatalf("the joined guest shows %q, want the host's %q", got.Text, nativeProjection)
 		}
 		p.send(t, "sheet")
-		p.until(t, 20*time.Second, "sheet")
+		p.until(t, "sheet")
 		p.send(t, "publish")
-		p.until(t, 5*time.Second, "publish")
+		p.until(t, "publish")
 		q.send(t, "sheet")
-		q.until(t, 30*time.Second, "sheet")
+		q.until(t, "sheet")
 		keys.focus(t, p)
 		p.send(t, "select")
-		p.until(t, time.Second, "select")
-		waitSelection(t, q, 4, 10*time.Second)
+		p.until(t, "select")
+		waitSelection(t, q, 4)
 		p.lifecycle(t, "selection-visible", p.cmd.Process.Pid, nil)
+		q.send(t, "state")
+		before := eventValue[pageWitness](t, q.until(t, "state").Value)
 		keys.close(t, p, true)
-		p.until(t, 5*time.Second, "goodbye-handed-off")
-		waitSelection(t, q, 0, 20*time.Second)
+		p.until(t, "goodbye-handed-off")
+		// Presence also forgets a silent peer after 45 s: the cleared selection must come with a new goodbye and no new
+		// pruning, so a cause left by an earlier removal proves nothing.
+		cleared := waitPage(t, q, "the remote selection was not cleared by a new goodbye", func(w pageWitness) bool {
+			return w.Remote == 0 && w.Peers == 1 && w.Goodbyes > before.Goodbyes && w.Prunings == before.Prunings
+		})
+		if cleared.SelectionCleared != "goodbye" {
+			t.Fatalf("the remote selection was cleared by %q, want the goodbye", cleared.SelectionCleared)
+		}
 		p.lifecycle(t, "remote-selection-cleared", p.cmd.Process.Pid, nil)
 		p.send(t, "release")
-		status := p.cleanExit(t, 10*time.Second)
+		status := p.cleanExit(t)
 		p.lifecycle(t, "process-exited", p.cmd.Process.Pid, &status)
 		reopened := nativeProcessStart(t, hostRoot, "reopen", "", "", proof)
 		p.lifecycle(t, "process-relaunched", reopened.cmd.Process.Pid, nil)
@@ -956,7 +1118,7 @@ func TestWC1NativeClose(t *testing.T) {
 		guest := nativeProcessStart(t, guestRoot, "guest", "PC1b-join", filepath.Base(guestRoot), proof)
 		guest.ready(t)
 		host.send(t, "invite")
-		ticket := eventValue[string](t, host.until(t, 10*time.Second, "invite").Value)
+		ticket := eventValue[string](t, host.until(t, "invite").Value)
 		image, got := guest.joinRestarting(t, ticket)
 		if got.Text != joinProjection || image.Standing != "member" || image.Members != 2 {
 			t.Fatalf("J-2 the restarted guest shows %q as %s of %d members, want the host's %q as a member of 2", got.Text, image.Standing, image.Members, joinProjection)
@@ -987,7 +1149,7 @@ func TestWC1NativeClose(t *testing.T) {
 			case "GNOMELogout":
 				logout.end(t)
 			}
-			p.cleanExit(t, 10*time.Second)
+			p.cleanExit(t)
 			if got := nativeProcessStart(t, root, "reopen", "", "", proof).ready(t); got.Text != want {
 				t.Fatalf("%s recovered %q, expected %q", mode, got.Text, want)
 			}
@@ -1044,14 +1206,14 @@ func (s *nativeSessionManager) end(t *testing.T) {
 		if id != appID {
 			t.Fatalf("unexpected logout client %q", id)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("app did not register for GNOME logout")
+	case <-time.After(walkWindow(t).remaining()):
+		t.Fatal("app did not register for GNOME logout before the subtest's deadline")
 	}
 	for _, step := range []struct {
 		name  string
 		bound time.Duration
 	}{
-		{name: "QueryEndSession", bound: time.Second},
+		{name: "QueryEndSession", bound: gnomeQueryEndSessionReply},
 		{name: "EndSession", bound: closeDeadline},
 	} {
 		if err := s.bus.Emit(logoutPath, gnomeClient+"."+step.name, uint32(0)); err != nil {
@@ -1068,17 +1230,23 @@ func (s *nativeSessionManager) end(t *testing.T) {
 	}
 }
 
-func waitSelection(t *testing.T, person *nativeProcess, count int, bound time.Duration) {
+// waitSelection waits until the page shows count remote cells on a healthy link, and returns that page state.
+func waitSelection(t *testing.T, person *nativeProcess, count int) pageWitness {
 	t.Helper()
-	end := time.Now().Add(bound)
-	for time.Now().Before(end) {
+	return waitPage(t, person, fmt.Sprintf("remote selection did not have %d cells on a healthy link", count),
+		func(w pageWitness) bool { return w.Remote == count && w.Peers == 1 })
+}
+
+// waitPage polls the person's page state until ok holds, and returns that state.
+func waitPage(t *testing.T, person *nativeProcess, what string, ok func(pageWitness) bool) pageWitness {
+	t.Helper()
+	var state pageWitness
+	pollUntil(t, person, what, func() (bool, string) {
 		person.send(t, "state")
-		state := eventValue[pageWitness](t, person.until(t, time.Second, "state").Value)
-		if state.Remote == count && state.Peers == 1 {
-			return
-		}
-	}
-	t.Fatalf("remote selection did not have %d cells on a healthy link", count)
+		state = eventValue[pageWitness](t, person.until(t, "state").Value)
+		return ok(state), fmt.Sprintf("last page %+v", state)
+	})
+	return state
 }
 
 func TestWC1NativeRecovery(t *testing.T) {
@@ -1112,10 +1280,10 @@ func TestWC1NativeRecovery(t *testing.T) {
 			switch {
 			case tc.mode == "hang":
 				p.send(t, "hang")
-				p.until(t, time.Second, "hang-armed")
+				p.until(t, "hang-armed")
 			case tc.mode == "crash":
 				p.send(t, "terminate-renderer")
-				p.until(t, time.Second, "renderer-crashed")
+				p.until(t, "renderer-crashed")
 			case tc.stop:
 				// Inside automatic saving's one-second pause: the file does not hold the key yet.
 				if stopped = p.renderers(t); len(stopped) == 0 {
@@ -1142,7 +1310,7 @@ func TestWC1NativeRecovery(t *testing.T) {
 				}
 				keys.close(t, p, false)
 				if tc.mode == "crash" {
-					p.awaitNative(t, 4|8, time.Second)
+					p.awaitNative(t, 4|8)
 					if p.nativeState(t)&2 != 0 {
 						t.Fatal("save progress was shown for a known renderer crash")
 					}
@@ -1152,10 +1320,10 @@ func TestWC1NativeRecovery(t *testing.T) {
 					// A write is held now: the close's own, or the typed key's throttled save that its flush
 					// queues behind on the one-request store stream.
 					for p.seen["fault-held"] <= held {
-						p.until(t, closeDeadline, "fault-held")
+						p.until(t, "fault-held")
 					}
 				}
-				p.awaitNative(t, 2, time.Second)
+				p.awaitNative(t, 2)
 				if tc.mode == "disk" {
 					held = p.seen["fault-held"]
 					if err := os.WriteFile(release, nil, 0o600); err != nil {
@@ -1164,12 +1332,12 @@ func TestWC1NativeRecovery(t *testing.T) {
 				}
 				// W-4's deadline runs from the close request, so the abort is
 				// awaited first; only the notice's presentation is then bounded.
-				p.closeFailed(t, failures, closeDeadline+time.Second)
-				p.awaitNative(t, 4|8, time.Second)
+				p.closeFailed(t, failures)
+				p.awaitNative(t, 4|8)
 			}
 			requestRecovery()
 			keys.press(t, 1) // Escape dismisses; it carries no consent.
-			p.awaitNative(t, 1, time.Second)
+			p.awaitNative(t, 1)
 			requestRecovery()
 			reopenMode := "reopen" // the Ctrl+S mode, whose file stays as it was
 			if tc.mode == "auto" {
@@ -1185,7 +1353,7 @@ func TestWC1NativeRecovery(t *testing.T) {
 					signalRenderers(t, stopped, unix.SIGCONT)
 				}
 				keys.press(t, 28) // Enter activates the focused default Retry.
-				p.cleanExit(t, 10*time.Second)
+				p.cleanExit(t)
 				if tc.mode == "auto" {
 					// What the close kept is in the file too, not only in the store.
 					assertProjection(t, p, want)
@@ -1194,14 +1362,14 @@ func TestWC1NativeRecovery(t *testing.T) {
 				keys.key(t, 42, true) // Shift-Tab moves from Retry to Force.
 				keys.press(t, 15)
 				keys.key(t, 42, false)
-				p.awaitNative(t, 4|16, time.Second)
+				p.awaitNative(t, 4|16)
 				renderers := p.renderers(t)
 				if len(renderers) == 0 && tc.mode != "crash" {
 					t.Fatal("no WebKit renderer found under the app process")
 				}
 				keys.press(t, 57) // Space activates the focused destructive action.
-				p.cleanExit(t, 5*time.Second)
-				renderersGone(t, renderers, time.Second)
+				p.cleanExit(t)
+				renderersGone(t, renderers)
 				// Force keeps exactly what the store holds: the typed cut only if
 				// the renderer stored it before it hung, stopped or crashed.
 				cut := want
@@ -1217,7 +1385,7 @@ func TestWC1NativeRecovery(t *testing.T) {
 			}
 			if reopenMode == "auto" {
 				// Opening in automatic saving writes the stored text to a file that lags it.
-				awaitProjection(t, p, want, 2*time.Second)
+				awaitProjection(t, p, want)
 			} else {
 				assertProjection(t, p, nativeProjection)
 			}

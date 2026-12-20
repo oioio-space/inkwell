@@ -27,3 +27,18 @@ Round 2, REVISE:
 Confirmation of the round-2 fixes:
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Claude Opus (blind, separate instance, checklist; after /simplify, before the candidate run)
+
+Five minor findings, all applied (see SIMPLIFY.md, « Verified »):
+- goodbye and pruning counts, with the cause checked inside the poll;
+- a final scan before an expiry;
+- the span starts with the subtest;
+- an explicit message when the -timeout leaves no budget;
+- the product change reviewed: listeners are registered once per Presence entry, with no leak.
+
+The scope of the page-wide counts is recorded.
+
+Verdict: ACCEPT

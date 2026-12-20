@@ -1,6 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import { Stream } from "@wailsio/runtime";
 import { tick } from "svelte";
+import { peerRemovals } from "../editor/sharedPresence";
 import { t } from "../i18n";
 import type { SocketLike } from "../net/WailsNetworkAdapter";
 import { textOf } from "../store/genesis";
@@ -37,6 +38,10 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
     peers: workspace.peers.length,
     // The main file's document, whose stored chunks the walk loads after a forced close (block WC1f).
     doc: workspace.file.handle?.documentId ?? "",
+    // How many remote peers went away and how the last one did (block WC1g): its goodbye, not Presence's 45 s pruning.
+    goodbyes: peerRemovals().goodbyes,
+    prunings: peerRemovals().prunings,
+    selectionCleared: peerRemovals().last,
   });
   let release: (() => void) | undefined;
   socket.onopen = () => {

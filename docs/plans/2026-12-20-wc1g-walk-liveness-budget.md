@@ -1,7 +1,8 @@
 # WC1g — the native walk waits on a liveness budget, not on unmeasured step bounds
 
 Tier: standard (the GTK walk and its probe `frontend/src/workspace/nativeCloseProbe.ts`, which `done` checks
-with `fe:check`; no product code). Block filed on 2026-12-20 from CYC1b's candidate run.
+with `fe:check`). Product code gains one observation only: `frontend/src/editor/sharedPresence.ts` counts peer
+removals and keeps the last cause, which the probe reads; no behaviour changes. Block filed on 2026-12-20 from CYC1b's candidate run.
 
 ## Problem and root cause (proved)
 

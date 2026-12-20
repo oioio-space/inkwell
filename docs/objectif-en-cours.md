@@ -45,6 +45,7 @@ le récit de chaque bloc dans l'archive.
 | CYC1b | rule G-4 held at the push to `main`: the pre-push hook runs `scripts/candidate_run.py --pre-push` first, the pushed tip must be a green candidate run's head outside exempt paths and keep every `ci.yml` job key; `docs/autonomous-decisions.md` joins `BOOKKEEPING` |
 | CMD1 | CLAUDE.md trimmed from 5,377 to at most 3,200 words without losing a rule: every removed unit accounted for in `gates/CMD1/MOVES.md` (`scripts/claude_md_moves.py`), each row judged by Codex; tool pitfalls in `docs/pitfalls.md` |
 | FM1b-4j5 | the Go reference runner reads `hybrid_seal.json`, seals at 1024 after the held check and judges stands like the fold (plan `docs/plans/2026-12-20-fm1b4j5-runner-reads-seal.md`); spec §4.11.8 scope and `stored` defined |
+| WC1g | the GTK walk waits on one deadline per subtest (`walkBudget` 240 s, capped 30 s before Go's test deadline) instead of unmeasured step bounds; named contracts `closeDeadline` and `gnomeQueryEndSessionReply`; the goodbye checked by its cause; the walk passes twice at a 25 % CPU quota |
 
 ## Lots suivants
 

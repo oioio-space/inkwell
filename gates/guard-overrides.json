@@ -4229,6 +4229,21 @@
       "id": "3c07e4e465f77c45924fd9f0ebe919448e9562a70e9bd36252d72125f207e8c8",
       "reason": "mise.toml: test:py run line rewritten only to add scripts/claude_md_moves_test.py (CMD1); every timeout and heavy.sh cap unchanged",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "6a57af2cd35f633d57d0fdcd5e036f5b651650ddb2031b872907a905dee5e47b",
+      "reason": "cmd/inkwell/wc1_native_test.go: WC1g replaces the session manager's per-step time.After(bound) with the subtest's walk deadline; the QueryEndSession and EndSession contracts stay as named values (gnomeQueryEndSessionReply, closeDeadline), plan docs/plans/2026-12-20-wc1g-walk-liveness-budget.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "9e3bbf800d53639c8e6c70093067987ac365eed524f4b7fd31b034ae8289276e",
+      "reason": "cmd/inkwell/wc1_native_test.go: WC1g replaces the unmeasured 1 s registration wait with the subtest's walk deadline (reproduced late, not lost, at a 25 % CPU quota)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "c3eb54dd835c076b4d923ba002aa6990d3c1daa196a7942d2c1a0ad28e7f6a48",
+      "reason": "scripts/wc1-webkit.sh: WC1g widens the -run pattern to also run TestWalkWaitLost and TestWalkWaitLate; the walk, its -timeout and its environment are unchanged",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

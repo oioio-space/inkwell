@@ -1160,3 +1160,27 @@ answered in choice 2 and in the gate.
   - block CYC1b until WC1g is fixed: it stalls unrelated tooling on a native-GTK investigation;
   - re-run the failed attempt: G-4 refuses `run_attempt` 2 by design, and a superseded line records the
     failure where a re-run would hide it.
+
+## 2026-12-20 — WC1g: the GTK walk waits on one budget per subtest; the 2026-11-23 notice bound is superseded
+
+- Choice: every wait of the native walk on the app draws from one deadline per subtest. `walkBudget` is 240 s, and
+  the deadline is capped 30 s before Go's own test deadline. The per-step literals (1 s to 30 s) are gone. This
+  supersedes one part of the 2026-11-23 row « WC1 native recovery flake »: the 1 s it gave GTK to present the notice
+  after `close-failed`.
+
+  Two contracts stay as named values:
+  - `closeDeadline`, the app's own (W-4, proved under `synctest` in `wc1_close_test.go`);
+  - `gnomeQueryEndSessionReply`, gnome-session's one second.
+
+  The goodbye's clearing of a remote selection is checked by its cause, a new `goodbye` removal, and no longer by a
+  20 s race against Presence's 45 s pruning.
+- Reason: at a 25 % CPU quota, the walk's events arrive late and are not lost. The keystroke is accepted in up to
+  1.30 s and the page is ready in up to 19.5 s. Two runs of two failed on a 1 s step bound, as two CI candidate runs
+  did. The 2026-11-23 row called that 1 s « the bound the walk uses for every other GTK check », not a product
+  promise. Plan: `docs/plans/2026-12-20-wc1g-walk-liveness-budget.md`.
+- Alternatives set aside:
+  - raising each literal: an unmeasured bound again;
+  - retrying a failed subtest: it hides a lost event;
+  - a bigger CI runner: it moves the threshold;
+  - controlled time in the native walk: GTK, WebKit and mutter run on real time, and the timing claims already have
+    controlled-time tests.

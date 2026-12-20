@@ -45,6 +45,21 @@ type Entry = {
  */
 const entries = new WeakMap<object, Entry>();
 
+/**
+ * Observation only, read by the native walk's probe (block WC1g): how many remote peers went away by their own
+ * `goodbye` and how many by Presence's `pruning` of a silent peer (45 s), and the cause of the last. Separate counts
+ * let a reader tell a new removal, and its cause, from a stale one.
+ */
+const removals = { goodbyes: 0, prunings: 0 };
+let lastRemoval: "goodbye" | "pruning" | undefined;
+
+/** The removals of remote peers so far, by cause, and the cause of the last (`undefined` before any). */
+export const peerRemovals = (): {
+  goodbyes: number;
+  prunings: number;
+  last?: "goodbye" | "pruning";
+} => (lastRemoval === undefined ? { ...removals } : { ...removals, last: lastRemoval });
+
 /** The state every holder's writes add up to: per channel, the latest write (withdrawn when that write is undefined). */
 function stateOf(entry: Entry): CursorState {
   const latest = new Map<Channel, { value: string | undefined; at: number }>();
@@ -146,6 +161,11 @@ export function leasePresence<D>(
       paused: false,
       unregister: () => {},
     };
+    for (const cause of ["goodbye", "pruning"] as const)
+      created.presence.on(cause, () => {
+        removals[cause === "goodbye" ? "goodbyes" : "prunings"]++;
+        lastRemoval = cause;
+      });
     created.unregister = registerClose(created);
     if (!created.paused) created.presence.start({ initialState: state });
     entry = created;
