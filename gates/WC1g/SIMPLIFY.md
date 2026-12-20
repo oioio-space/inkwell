@@ -75,3 +75,6 @@ Scope: `git diff HEAD` of the block:
   before the exit is reported; TestWC1NativeRecovery checks the projection through the reopened process. Set aside:
   the EndSession select bounded by `closeDeadline` is the W-4 contract the gate freezes (GNOMELogout passed 8/8,
   including at 25 % CPU).
+- Delta after this report, reviewed: `frontend/src/editor/sharedPresence.fm1b4j2b.test.ts` binds each document handle
+  separately instead of destructuring a tuple (svelte-check, `noUncheckedIndexedAccess`); same assertions, typing only;
+  `fe:check` 0 errors, 2,691 tests pass.
