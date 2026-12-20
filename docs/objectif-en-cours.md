@@ -40,6 +40,7 @@ le récit de chaque bloc dans l'archive.
 | FM1b-4j1, FM1b-4j2, FM1b-4j2b, FM1b-4j3 | un seul décodeur des messages repo par langage et présence fermée (plan `docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md`) : spécification, références et vecteurs ; application repliée sur la référence ; vecteurs hybrides en TS |
 | WK1b | one application `import()` at a time on WebKitGTK 2.52 (plan `docs/plans/2026-12-20-wk1b-one-import-at-a-time.md`): the startup preloads after the root module, every entry import through `oneAtATime` |
 | FM1b-4j4 | vectors for a demoted admin, a duplicate op and the sealed list (plan `docs/plans/2026-12-20-fm1b4j4-list-edge-vectors.md`): Go generates them, the TypeScript reference skips duplicates and seals at 1024 |
+| CYC1 | a green candidate run before any code merge (plan `docs/plans/2026-12-20-cyc1-candidate-before-merge.md`): rule G-4 of `scripts/gate.py` and the shared checker `scripts/candidate_run.py`; Codex output cap documented |
 
 ## Lots suivants
 
