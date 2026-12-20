@@ -27,6 +27,19 @@ cat "$f"
 REPO = "oioio-space/inkwell"
 
 
+def write_run(api, rid, head, jobs=None, total=None, **run):
+    """The fake gh's answers for run `rid`: a green first-try candidate run of ci.yml at `head`, overridden by `run`."""
+    body = {"path": ".github/workflows/ci.yml@refs/heads/candidate/l", "event": "workflow_dispatch",
+            "run_attempt": 1, "repository": {"full_name": REPO}, "head_branch": "candidate/l",
+            "head_sha": head, "conclusion": "success", **run}
+    jobs = jobs if jobs is not None else [{"name": "ci", "conclusion": "success"},
+                                          {"name": "desktop-walk", "conclusion": "success"}]
+    base = f"repos_{REPO.replace('/', '_')}_actions_runs_{rid}"
+    (api / f"{base}.json").write_text(json.dumps(body))
+    (api / f"{base}_attempts_1_jobs_per_page_100.json").write_text(
+        json.dumps({"total_count": len(jobs) if total is None else total, "jobs": jobs}))
+
+
 def git(root, *args):
     return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -59,15 +72,7 @@ class CandidateRun(unittest.TestCase):
             self.answer(i)
 
     def answer(self, rid, jobs=None, total=None, **run):
-        body = {"path": ".github/workflows/ci.yml@refs/heads/candidate/l", "event": "workflow_dispatch",
-                "run_attempt": 1, "repository": {"full_name": REPO}, "head_branch": "candidate/l",
-                "head_sha": self.sha, "conclusion": "success", **run}
-        jobs = jobs if jobs is not None else [{"name": "ci", "conclusion": "success"},
-                                              {"name": "desktop-walk", "conclusion": "success"}]
-        base = f"repos_{REPO.replace('/', '_')}_actions_runs_{rid}"
-        (self.api / f"{base}.json").write_text(json.dumps(body))
-        (self.api / f"{base}_attempts_1_jobs_per_page_100.json").write_text(
-            json.dumps({"total_count": len(jobs) if total is None else total, "jobs": jobs}))
+        write_run(self.api, rid, self.sha, jobs, total, **run)
 
     def check(self, lot="L"):
         return subprocess.run([sys.executable, "-I", str(SCRIPT), lot], cwd=self.root, env=self.env,

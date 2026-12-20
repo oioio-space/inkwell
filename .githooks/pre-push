@@ -25,6 +25,13 @@ if [[ -n "$refs" ]] && ! awk '$2 !~ /^0+$/ { found = 1 } END { exit !found }' <<
   exit 0
 fi
 
+# Rule G-4 at the push (block CYC1b): a push to main whose tip no green candidate run tested stops here, in seconds,
+# before the 30 min CI. Pushes to other refs pass through it unchecked.
+if ! python3 -I "$repo_root/scripts/candidate_run.py" --pre-push <<<"$refs"; then
+  printf '\033[31m✗ Push blocked: main would take code no candidate run tested (see above).\033[0m\n' >&2
+  exit 1
+fi
+
 if command -v mise >/dev/null 2>&1 && [[ -f "$repo_root/mise.toml" ]]; then
   # Decide first (seconds): a run keeps the netsim in parallel with the other checks (`mise run ci`),
   # a skip runs everything else (`mise run ci:core`).

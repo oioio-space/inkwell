@@ -51,12 +51,16 @@ command = "mise run gate -- <previous block>"
    - A block that changes `docs/protocol/spec.md` runs the protocol module's tests (`cd protocol &&
      ../scripts/heavy.sh timeout … go test ./...`): `scripts/gate.py` refuses its gate otherwise (rule G-2).
    - A block that changes any path outside the closed list `exempt()` of `scripts/gate.py` (its own gate files, the
-     deferred-obligation ledger, `PROGRESS.md`, `docs/exigences.md`; prose is code, since tests read some of it) has
-     the criterion `timeout -k 10 180 python3 -I scripts/candidate_run.py <bloc>`, exactly: the gate's run checks the
-     first-try green candidate run that `scripts/candidate.sh` recorded in `gates/<bloc>/GITHUB.md`, on this tree.
-     Launch the gate only once that run is done. A run a later fix superseded stays as `superseded: <id> (<reason>)`,
-     never as `run:`. Any gate-specific check of the run (a shard report, a named test) goes in its own criterion.
-     Otherwise `scripts/gate.py` refuses the gate (rule G-4, blocks CYC1 and CYC1r).
+     deferred-obligation ledger, `PROGRESS.md`, `docs/exigences.md`, `docs/autonomous-decisions.md`; prose is code,
+     since tests read some of it) has the criterion `timeout -k 10 180 python3 -I scripts/candidate_run.py <bloc>`,
+     exactly: the gate's run checks the first-try green candidate run that `scripts/candidate.sh` recorded in
+     `gates/<bloc>/GITHUB.md`, on this tree. Launch the gate only once that run is done. A run a later fix superseded
+     stays as `superseded: <id> (<reason>)`, never as `run:`. Any gate-specific check of the run (a shard report, a
+     named test) goes in its own criterion.
+     Otherwise `scripts/gate.py` refuses the gate (rule G-4, blocks CYC1 and CYC1r). The pre-push hook checks it
+     again at the push to `main` (`scripts/candidate_run.py --pre-push`, CYC1b): the pushed tip must be the run's
+     head outside exempt paths, so a commit after the run, or a rebase onto a `main` that took code, needs a new run.
+     A freeze commit that carries a plan or a script is pushed with its block, not to `main` alone.
 3. Create `gates/<bloc>/SIMPLIFY.md` with this skeleton (filled at step 3, after implementation;
    `mise run done` requires it newer than every code change, and a `mutation <package>` section for
    any `protocol/*` package below 95 %):

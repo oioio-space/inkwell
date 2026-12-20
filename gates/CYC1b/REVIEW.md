@@ -21,3 +21,22 @@ Round 2: all six closed. One new minor finding: the BOOKKEEPING check in `struct
 anchored regex that fails when the line is missing.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Claude Opus (blind subagent, medium effort), after /simplify and before the candidate run, on the whole
+block diff.
+
+The reviewer replayed the real CYC1r merge push (e8cd97a6 over 76c93019) against the real `gh`: it was accepted in
+3 s. CYC1's superseded record failed, and CYC1r's run 50638026348 tested the tip outside its gate files and
+PROGRESS.md. The tests, the hook order, the shared stdin, the budget and non-ASCII paths were all checked.
+
+Three nits:
+- `job_keys` ended the `jobs:` block at a column-0 comment. Fixed: only a top-level key ends it. PP-8 adds a
+  commented `ci.yml` case, which kills the old parsing.
+- A freeze commit carrying a plan is now refused if pushed to `main` alone. The new-gate skill now says such a freeze
+  is pushed with its block.
+- The checker assumes the remote is `origin`, which is the project's only remote. Recorded in SIMPLIFY.md
+  « Set aside ».
+
+Verdict: ACCEPT

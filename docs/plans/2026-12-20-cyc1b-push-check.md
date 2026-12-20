@@ -23,7 +23,7 @@ The pre-push hook refuses a push to `refs/heads/main` unless one of these holds:
   that a changed path is `gates/L.toml`, `gates/L.json` or under `gates/L/`, and `gates/L.toml` exists at the pushed
   tip. Without that last condition, `gates/guard-overrides.json` would make « guard-overrides » a lot exempting its
   own file. The lot-free paths are exempt for every lot. They are `BOOKKEEPING` (`PROGRESS.md`, `docs/exigences.md`,
-  and from this block `docs/autonomous-decisions.md`) and `gates/deferred.jsonl`.
+  and from this block `docs/autonomous-decisions.md`) and the gate runner's ledger (`LEDGER` in `scripts/gate.py`).
   `docs/autonomous-decisions.md` joins the list because decisions are logged between blocks, and nothing the CI runs
   reads it. A 2026-12-20 grep found only a comment in `frontend/src/history/normalize.ts` and the commands of old
   gates. The same addition lets a block that changes only that file skip rule G-4.
@@ -67,7 +67,7 @@ other remote refs are ignored.
 - **GitHub branch protection with required checks** checks the pushed commit only after the push. `main` would
   already be red. Set aside.
 
-Known residual: editing the steps inside a job of `ci.yml` still passes, since the candidate runs the branch's own
+Not covered, by design: editing the steps inside a job of `ci.yml` still passes, since the candidate runs the branch's own
 workflow. Such an edit is code, reviewed in the block's diff. Only removing a job key is refused mechanically.
 
 The two tests of `scripts/pre_push_hook_test.py` that push `refs/heads/main` with a sha absent locally

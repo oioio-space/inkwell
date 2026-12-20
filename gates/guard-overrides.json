@@ -4184,6 +4184,41 @@
       "id": "cece557bea9f8aadd993afb96bdbeb5a2b318c785fc1ad68f753b10ab91ea383",
       "reason": "scripts/gate_candidate_rule_test.py: CYC1r — G4-1 now refuses notes.md, G4-7 also proves G-2 sees an untracked spec.md, new G4-8 (base runner alone) and G4-9 (non-ASCII names); no assertion weakened",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "a60e3cc537d22f6c9f0255c83e25f8f90ffd110e2bf01e5124507b648c51f531",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (CYC1b adds scripts/candidate_push_test.py, PP-1 … PP-12)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "87c73dde5541887f115cf3f65b03117c554bc7242c73fa8b894077be9d4083b1",
+      "reason": "mise.toml: test:py run line rewritten only to add scripts/candidate_push_test.py (CYC1b); every timeout and heavy.sh cap unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "47b43c193cd61e8e1e7e40aea8eef94b5f08d4d057791aef81d6a8c0e77e0351",
+      "reason": "scripts/candidate_run.py: CYC1b adds the --pre-push mode (rule G-4 at the push to main); the lot mode is unchanged, CR-1 … CR-7 green",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "d7904e9b85f16f3f959354618172e736f5de751bc606d7f7b29e3d50f926b759",
+      "reason": "scripts/candidate_run_test.py: CYC1b moves the run fixture to a module-level write_run shared with candidate_push_test.py; no assertion changed",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "bc24c1182ff95e75d05c8f2b9edaf77b711d492d33d7f0af59cbf717c4409330",
+      "reason": "scripts/gate.py: CYC1b adds docs/autonomous-decisions.md to BOOKKEEPING (no CI reader, grep of 2026-12-20; spec review of CYC1b)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "968c51957258edb86a4e99632f8cea33bb53b33859220e4c63f7a21630adfea0",
+      "reason": "scripts/gate.py: gate machinery: BOOKKEEPING gains docs/autonomous-decisions.md (CYC1b); exempt() and rule G-4 otherwise unchanged, G4-1 … G4-9 green",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "5763ef7ad2531261cc31d212d96adc7be4b1078f5d29cb9c16bf344d0a6a117b",
+      "reason": "scripts/pre_push_hook_test.py: CYC1b retargets its two code pushes to a candidate branch (main is now checked first) and links python3 to sys.executable instead of a mise shim",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

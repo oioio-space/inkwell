@@ -440,8 +440,9 @@ CANDIDATE_RULE_BASE = "76c9301985bb1e4b28ba155c93c0cf289e67bd10"
 CANDIDATE_CHECK = "timeout -k 10 180 python3 -I scripts/candidate_run.py {lot}"
 # Written after the candidate run and read by no test CI runs (only `inventory`, rerun by pregate before every push):
 # the integrator's bookkeeping. Every other path is an input of the run, prose included: commands.test.ts reads
-# docs/design/spec.md, the package scripts read CHANGELOG.md (CYC1r; plan « Revision (CYC1r) »).
-BOOKKEEPING = ("PROGRESS.md", "docs/exigences.md")
+# docs/design/spec.md, the package scripts read CHANGELOG.md (CYC1r; plan « Revision (CYC1r) »). The decision log
+# joined in CYC1b: decisions are logged between blocks, and no CI test or tool reads it (grep of 2026-12-20).
+BOOKKEEPING = ("PROGRESS.md", "docs/exigences.md", "docs/autonomous-decisions.md")
 
 
 def exempt(path, lot):

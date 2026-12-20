@@ -1,12 +1,14 @@
 """The pre-push hook runs the CI for any push that sends code, and nothing for a push that only deletes refs.
 
 The hook is run for real, with a PATH that has no `mise`: where it would start the CI it stops at its
-« mise not found » line instead, so the test never launches the 30 min CI.
+« mise not found » line instead, so the test never launches the 30 min CI. The code pushes target a candidate branch: a push to main is first checked
+by candidate_run.py --pre-push (block CYC1b, scripts/candidate_push_test.py), which refuses these made-up commits.
 """
 
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -25,8 +27,10 @@ class PrePushHook(unittest.TestCase):
         # Only the tools the hook needs before its CI step: no mise, so a run stops at « mise not found ».
         self.bin = os.path.join(tmp.name, "bin")
         os.mkdir(self.bin)
-        for tool in ("git", "awk", "cat", "python3"):
+        for tool in ("git", "awk", "cat"):
             os.symlink(shutil.which(tool), os.path.join(self.bin, tool))
+        # The interpreter running this test, not `which python3`: that can be mise's shim, which fails without mise.
+        os.symlink(sys.executable, os.path.join(self.bin, "python3"))
 
     def run_hook(self, stdin):
         env = {"PATH": self.bin, "HOME": os.environ.get("HOME", "/")}
@@ -44,13 +48,13 @@ class PrePushHook(unittest.TestCase):
         self.assertNotIn(WOULD_RUN_CI, out)
 
     def test_a_push_with_code_reaches_the_ci(self):
-        lines = f"refs/heads/main {SHA} refs/heads/main {ZERO}\n"
+        lines = f"refs/heads/b {SHA} refs/heads/candidate/b {ZERO}\n"
         _, out = self.run_hook(lines)
         self.assertIn(WOULD_RUN_CI, out)
         self.assertNotIn(NO_CI, out)
 
     def test_a_deletion_beside_a_code_push_reaches_the_ci(self):
-        lines = f"(delete) {ZERO} refs/heads/old {SHA}\nrefs/heads/main {SHA} refs/heads/main {ZERO}\n"
+        lines = f"(delete) {ZERO} refs/heads/old {SHA}\nrefs/heads/b {SHA} refs/heads/candidate/b {ZERO}\n"
         _, out = self.run_hook(lines)
         self.assertIn(WOULD_RUN_CI, out)
 
