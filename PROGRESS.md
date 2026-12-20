@@ -195,8 +195,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
-- `FM1b-4j` (worktree `inkwell-FM1b-4j`, FM1b-4j1, FM1b-4j2, FM1b-4j2b, FM1b-4j3 et WK1b faits ; à retirer après la fusion) → FM1b-4j
-- `run 50590563965`, `run 50594614849` (CI de `main` rouge sur 56cb7f54 puis 81e0d057 : e2e UX-L2-4, présence perdue au retour sur `main.typ` ; correctif FM1b-4j2b, fusionné avec WK1b, à retirer une fois `main` vert) → FM1b
+- `FM1b-4j4` (worktree `inkwell-FM1b-4j4`, branche `FM1b-4j4` : vecteurs admin rétrogradé, doublon, liste scellée ; porte gelée, code à venir) → FM1b-4j4
 - branch `worktree-agent-a8b133d4e69426085` (empty, 0 commits ahead of `main`; its worktree was removed on 2026-11-25 after its diff was archived in `~/inkwell-archive/2026-11-25/stale-agent-a8b133d4e69426085.patch`) → PR1 (port the patch, then delete the branch)
 - `fix-main-ci` (local), `fix-flaky`, `fix-sav03-join3` (former `origin` work) → E2E1 (take up or delete in E2E1)
 - `t11-b4b-files` (`origin`) and `worktree-agent-aa9d45d9e82d80d76` (same head `748bbcf`: project index, file manager, modular types, ADR 0027) → FM1
