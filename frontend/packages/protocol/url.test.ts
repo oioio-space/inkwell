@@ -44,7 +44,7 @@ const vectors = [
   ...read("repo.json").filter((v) => v.decoder === "repo_message"),
 ];
 
-// Required whatever INKWELL_PROTOCOL_STEP says: the reference is the one parser of DU-4.
+// Required at every step: the reference is the one parser of DU-4.
 for (const v of vectors) {
   it(`FM1b4f4-V1 ${v.id}`, () => {
     expect(() => reference(v)).not.toThrow();

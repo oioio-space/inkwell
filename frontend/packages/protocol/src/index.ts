@@ -5,5 +5,6 @@ export * from "./conformance";
 export * from "./entry";
 export * from "./envelope";
 export * from "./fileids";
+export * from "./presence";
 export * from "./repo";
 export * from "./url";

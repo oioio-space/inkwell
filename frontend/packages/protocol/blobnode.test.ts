@@ -10,7 +10,7 @@ import { expect, it } from "vitest";
 import { blobContentOf } from "../../src/store/fileIndex";
 import { blobReference } from "./blobnode.reference";
 import { BlobContentError, parseBlobContent, splitBlobClaimIdentity } from "./src/blobnode";
-import { runConformance, type Vector } from "./src/conformance";
+import { CURRENT_STEP, runConformance, type Vector } from "./src/conformance";
 
 const file = fileURLToPath(new URL("../../../protocol/vectors/blobnode.json", import.meta.url));
 const vectors: Vector[] = JSON.parse(readFileSync(file, "utf8")).vectors;
@@ -36,7 +36,7 @@ it("FM1b1-V1 BN-4 the blobnode.json corpus: every verdict, expectation and reaso
   expect(contents.length).toBeGreaterThan(30);
   expect(vectors.filter((v) => v.decoder === "blob_node_id").length).toBeGreaterThan(10);
   // The runner of @inkwell/protocol, at the step the vectors are enforced from.
-  const results = await runConformance(vectors, blobReference, 3);
+  const results = await runConformance(vectors, blobReference, CURRENT_STEP);
   expect(results.filter((r) => !r.passed).map((r) => `${r.vector.id}: ${r.error}`)).toEqual([]);
   expect(results.every((r) => r.required)).toBe(true);
   for (const v of contents) {

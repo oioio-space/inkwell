@@ -20,15 +20,20 @@ var (
 	sessionRE = regexp.MustCompile(`^[0-9a-z]{1,16}$`)
 )
 
+// reasonNotAdmitted is the refusal of a document-scoped message for a document outside the admitted set (§9.4 step 2).
+const reasonNotAdmitted = "document not in the admitted set"
+
 type msgSpec struct {
 	docScoped bool
-	decode    func(map[string]any, Message) (Result, error)
+	// holdable marks the three types AH-1 holds, not refuses, while the admitted set is not yet known.
+	holdable bool
+	decode   func(map[string]any, Message) (Result, error)
 }
 
 var msgTable = map[string]msgSpec{
-	"sync":            {docScoped: true, decode: decodeSyncOrRequest},
-	"request":         {docScoped: true, decode: decodeSyncOrRequest},
-	"doc-unavailable": {docScoped: true, decode: decodeDocUnavailable},
+	"sync":            {docScoped: true, holdable: true, decode: decodeSyncOrRequest},
+	"request":         {docScoped: true, holdable: true, decode: decodeSyncOrRequest},
+	"doc-unavailable": {docScoped: true, holdable: true, decode: decodeDocUnavailable},
 	"ephemeral":       {docScoped: true, decode: decodeEphemeral},
 	"history-request": {docScoped: true, decode: decodeHistoryRequest},
 	"history-page":    {docScoped: true, decode: decodeHistoryPage},
@@ -39,6 +44,10 @@ type Context struct {
 	From     string
 	Me       string
 	Admitted []string
+	// Known reports that Admitted is final for the current epoch (§9.4 AH-1). While it is false, a sync, request or
+	// doc-unavailable for a document outside Admitted is undecided (Message.Undecided), not refused. The zero value
+	// is the cautious one: it holds, it never admits.
+	Known bool
 }
 
 // Message is a message that passed the profile and its type schema.
@@ -55,6 +64,9 @@ type Message struct {
 	Last       bool
 	SessionID  string
 	Count      uint64
+	// Undecided reports an AH-1 message: valid, for a document outside the admitted set while that set is not yet
+	// known. The receiver holds it (§9.4 AH-3) instead of delivering or refusing it.
+	Undecided bool
 }
 
 // Result reports either a message or an ignored unknown type (N14).
@@ -105,7 +117,10 @@ func Decode(b []byte, ctx Context) (Result, error) {
 		return Result{}, errors.New("documentId")
 	}
 	if !slices.Contains(ctx.Admitted, doc) {
-		return Result{}, errors.New("document not in the admitted set")
+		if ctx.Known || !spec.holdable {
+			return Result{}, errors.New(reasonNotAdmitted)
+		}
+		out.Undecided = true
 	}
 	out.DocumentID = doc
 
@@ -210,8 +225,14 @@ func decodeEphemeral(m map[string]any, out Message) (Result, error) {
 		}
 	} else {
 		p, ok := e["__presence"].(map[string]any)
-		if !ok || !presence(p) {
+		if !ok {
+			if _, has := e["__presence"]; has {
+				return Result{}, errors.New(reasonPresenceType)
+			}
 			return Result{}, errors.New("__presence")
+		}
+		if reason := presenceReason(p); reason != "" {
+			return Result{}, errors.New(reason)
 		}
 	}
 	out.SessionID = session
@@ -252,46 +273,6 @@ func critical(v any) bool {
 		}
 	}
 	return false
-}
-
-func channel(key string, value any) bool {
-	s, ok := value.(string)
-	if !ok {
-		return false
-	}
-	limit := 64
-	if key == "name" {
-		limit = 128
-	}
-	switch key {
-	case "name", "anchor", "head":
-		return len(s) <= limit
-	default:
-		return false
-	}
-}
-
-func presence(p map[string]any) bool {
-	switch t, _ := p["type"].(string); t {
-	case "heartbeat", "goodbye":
-		return true
-	case "update":
-		key, _ := p["channel"].(string)
-		return channel(key, p["value"])
-	case "snapshot":
-		state, ok := p["state"].(map[string]any)
-		if !ok || len(state) > 3 {
-			return false
-		}
-		for key, value := range state {
-			if !channel(key, value) {
-				return false
-			}
-		}
-		return true
-	default:
-		return false
-	}
 }
 
 func present(m map[string]any) bool {

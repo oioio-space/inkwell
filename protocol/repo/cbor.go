@@ -125,13 +125,17 @@ func (d *decoder) itemBytes(ai byte) ([]byte, error) {
 	return raw, nil
 }
 
+// errInvalidUTF8 is the stable refusal of invalid UTF-8 (spec §9.2.1 item 7), word for word the bad-utf8 vector's
+// reason and the TypeScript decoder's.
+var errInvalidUTF8 = errors.New("The encoded data was not valid for encoding utf-8") //nolint:staticcheck // ST1005: the vectors' stable reason
+
 func (d *decoder) itemString(ai byte) (string, error) {
 	raw, err := d.itemBytes(ai)
 	if err != nil {
 		return "", err
 	}
 	if !utf8.Valid(raw) {
-		return "", errors.New("invalid UTF-8")
+		return "", errInvalidUTF8
 	}
 	return string(raw), nil
 }

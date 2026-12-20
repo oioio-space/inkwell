@@ -350,26 +350,26 @@ func TestPeer(t *testing.T) {
 	}
 }
 
-// Spec 9.5: channel() validates channel name/anchor/head length limits.
+// Spec 9.5: channelReason() validates channel name/anchor/head length limits.
 func TestChannel(t *testing.T) {
 	tests := []struct {
 		name   string
 		key    string
 		value  any
-		expect bool
+		expect string
 	}{
-		{"name valid", "name", "validname", true},
-		{"name too long", "name", strings.Repeat("a", 129), false},
-		{"anchor valid", "anchor", "validanchor", true},
-		{"head valid", "head", "validhead", true},
-		{"unknown key", "unknown", "value", false},
-		{"wrong type", "name", 123, false},
+		{"name valid", "name", "validname", ""},
+		{"name too long", "name", strings.Repeat("a", 129), reasonPresenceNameLen},
+		{"anchor valid", "anchor", "validanchor", ""},
+		{"head valid", "head", "validhead", ""},
+		{"unknown key", "unknown", "value", reasonPresenceChannel},
+		{"wrong type", "name", 123, reasonPresenceName},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := channel(tc.key, tc.value)
+			got := channelReason(tc.key, tc.value)
 			if got != tc.expect {
-				t.Fatalf("channel(%q, %v) = %v, want %v", tc.key, tc.value, got, tc.expect)
+				t.Fatalf("channelReason(%q, %v) = %q, want %q", tc.key, tc.value, got, tc.expect)
 			}
 		})
 	}

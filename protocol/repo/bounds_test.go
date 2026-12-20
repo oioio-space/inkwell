@@ -4,6 +4,7 @@ package repo
 
 import (
 	"bytes"
+	"errors"
 	"maps"
 	"strings"
 	"testing"
@@ -286,8 +287,8 @@ func TestProfileRefusalBadUTF8(t *testing.T) {
 	if err == nil {
 		t.Fatal("invalid UTF-8 should be refused")
 	}
-	if !strings.Contains(err.Error(), "invalid UTF-8") && !strings.Contains(err.Error(), "UTF-8") {
-		t.Fatalf("expected 'invalid UTF-8', got: %v", err)
+	if !errors.Is(err, errInvalidUTF8) {
+		t.Fatalf("got %v, want the stable refusal %q", err, errInvalidUTF8)
 	}
 }
 
@@ -641,8 +642,8 @@ func TestMessageProjectUrlBounds(t *testing.T) {
 	}
 }
 
-// Spec 9.5: ephemeral __presence state map ≤ 3 entries.
-// Bound: 3, bound+1: 4.
+// Spec 9.5 PF-5: the __presence state map is closed over the four channels (3 keys and 4 keys are valid, a key
+// outside the channels is not).
 func TestMessagePresenceStateBounds(t *testing.T) {
 	// Test presence() function directly for state map size
 	// state with 3 entries - valid
@@ -654,8 +655,8 @@ func TestMessagePresenceStateBounds(t *testing.T) {
 			"anchor": "test",
 		},
 	}
-	if !presence(state3) {
-		t.Fatal("state with 3 entries should be valid")
+	if r := presenceReason(state3); r != "" {
+		t.Fatalf("state with 3 entries should be valid, got %q", r)
 	}
 
 	// state with 4 entries - invalid
@@ -668,8 +669,8 @@ func TestMessagePresenceStateBounds(t *testing.T) {
 			"extra":  "test",
 		},
 	}
-	if presence(state4) {
-		t.Fatal("state with 4 entries should be invalid")
+	if r := presenceReason(state4); r != reasonPresenceKey {
+		t.Fatalf("state with an unknown key: reason %q, want %q", r, reasonPresenceKey)
 	}
 }
 
@@ -679,21 +680,21 @@ func TestMessageChannelBounds(t *testing.T) {
 	// channel() function tests
 	// name: limit 128
 	name128 := strings.Repeat("a", 128)
-	if !channel("name", name128) {
+	if channelReason("name", name128) != "" {
 		t.Fatal("name 128 should be valid")
 	}
 	name129 := name128 + "a"
-	if channel("name", name129) {
+	if channelReason("name", name129) == "" {
 		t.Fatal("name 129 should be invalid")
 	}
 
 	// anchor/head: limit 64
 	anchor64 := strings.Repeat("a", 64)
-	if !channel("anchor", anchor64) {
+	if channelReason("anchor", anchor64) != "" {
 		t.Fatal("anchor 64 should be valid")
 	}
 	anchor65 := anchor64 + "a"
-	if channel("anchor", anchor65) {
+	if channelReason("anchor", anchor65) == "" {
 		t.Fatal("anchor 65 should be invalid")
 	}
 }
@@ -784,8 +785,8 @@ func TestDecoderUTF8AtDepth(t *testing.T) {
 	if err == nil {
 		t.Fatal("invalid UTF-8 in nested string should be refused")
 	}
-	if !strings.Contains(err.Error(), "invalid UTF-8") && !strings.Contains(err.Error(), "UTF-8") {
-		t.Fatalf("expected 'invalid UTF-8', got: %v", err)
+	if !errors.Is(err, errInvalidUTF8) {
+		t.Fatalf("got %v, want the stable refusal %q", err, errInvalidUTF8)
 	}
 }
 

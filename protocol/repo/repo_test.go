@@ -5,6 +5,7 @@ package repo
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -35,6 +36,7 @@ func TestRepoVectors(t *testing.T) {
 			Verdict  string          `json:"verdict"`
 			Expect   json.RawMessage `json:"expect"`
 		}
+		v.Context.Known = true // a vector context without "known" is a known set (§9.4 AH-1)
 		if err := json.Unmarshal(raw, &v); err != nil {
 			t.Fatal(err)
 		}
@@ -120,6 +122,10 @@ func TestRepoVectors(t *testing.T) {
 						t.Fatalf("count: got %d want %d", result.Message.Count, uint64(ct))
 					}
 				}
+				wantUndecided, _ := want["undecided"].(bool) // AH-1; absent means decided
+				if result.Message.Undecided != wantUndecided {
+					t.Fatalf("undecided: got %v want %v", result.Message.Undecided, wantUndecided)
+				}
 			case "reject":
 				if err == nil {
 					t.Fatal("expected reject, decoder accepted")
@@ -130,7 +136,7 @@ func TestRepoVectors(t *testing.T) {
 				}
 				if reason, ok := want["reason"].(string); ok {
 					got := err.Error()
-					if got != reason && got != "invalid UTF-8" && got != "map key not a text string" {
+					if got != reason && got != "map key not a text string" {
 						t.Fatalf("reason: got %q want %q", got, reason)
 					}
 				}
@@ -211,10 +217,9 @@ func TestProfileRefusalTag(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected tag error, got nil")
 	}
-	// The decoder may reject at different levels; accept any error containing "tag" or "invalid UTF-8"
-	errStr := err.Error()
-	if !strings.Contains(errStr, "tag") && !strings.Contains(errStr, "invalid UTF-8") {
-		t.Fatalf("expected tag or invalid UTF-8 error, got: %v", err)
+	// The decoder may reject at different levels: the tag, or the stable invalid UTF-8 refusal.
+	if !strings.Contains(err.Error(), "tag") && !errors.Is(err, errInvalidUTF8) {
+		t.Fatalf("expected a tag or invalid UTF-8 refusal, got: %v", err)
 	}
 }
 
@@ -299,11 +304,13 @@ func TestProfileRefusalDepth(t *testing.T) {
 	}
 }
 
-// FuzzRepoMessage fuzzes the repo message decoder.
 // FuzzRepoMessage fuzzes Decode, the entry point of every repo message from a peer, under the
-// context of the vectors. Spec §9.2-§9.6: it never panics; an accepted message passed the profile,
-// is bound to the authenticated sender and to the receiver, and a document-scoped one names an
-// admitted document; an accepted value re-encodes to a value that decodes identically.
+// context of each vector (seeded with every repo_message vector, its own context included: sender,
+// receiver, admitted documents and Known). Spec §9.2-§9.6: it never panics; an accepted message passed
+// the profile, is bound to the authenticated sender and to the receiver, and a document-scoped one names an
+// admitted document, or is Undecided (AH-1: one of the three held types, admitted set not known, document
+// outside it); an accepted presence obeys PF-1 to PF-5; an accepted value re-encodes to a value that decodes
+// identically.
 func FuzzRepoMessage(f *testing.F) {
 	data, err := vectors.FS.ReadFile("repo.json")
 	if err != nil {
@@ -311,36 +318,44 @@ func FuzzRepoMessage(f *testing.F) {
 	}
 	var file struct {
 		Vectors []struct {
-			Decoder  string `json:"decoder"`
-			InputHex string `json:"input_hex"`
-			Context  struct {
-				From     string   `json:"from"`
-				Me       string   `json:"me"`
-				Admitted []string `json:"admitted"`
-			} `json:"context"`
+			Decoder  string          `json:"decoder"`
+			InputHex string          `json:"input_hex"`
+			Context  json.RawMessage `json:"context"`
 		} `json:"vectors"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
 		f.Fatal(err)
 	}
-	var ctx Context
 	for _, v := range file.Vectors {
 		if v.Decoder != "repo_message" {
 			continue
 		}
-		ctx = Context{From: v.Context.From, Me: v.Context.Me, Admitted: v.Context.Admitted}
-		f.Add(testutil.Unhex(f, v.InputHex))
+		c := Context{Known: true} // a vector context without "known" is a known set (§9.4 AH-1)
+		if err := json.Unmarshal(v.Context, &c); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(testutil.Unhex(f, v.InputHex), c.From, c.Me, strings.Join(c.Admitted, ","), c.Known)
 	}
 
-	f.Fuzz(func(t *testing.T, input []byte) {
+	f.Fuzz(func(t *testing.T, input []byte, from, me, admitted string, known bool) {
+		ctx := Context{From: from, Me: me, Known: known}
+		if admitted != "" {
+			ctx.Admitted = strings.Split(admitted, ",")
+		}
 		res, err := Decode(input, ctx)
 		if err == nil && !res.Ignored {
 			m := res.Message
 			if m.SenderID != ctx.From || m.TargetID != ctx.Me {
 				t.Fatalf("accepted message bound to %q→%q, want %q→%q", m.SenderID, m.TargetID, ctx.From, ctx.Me)
 			}
-			if m.DocumentID != "" && !slices.Contains(ctx.Admitted, m.DocumentID) {
+			if m.DocumentID != "" && !slices.Contains(ctx.Admitted, m.DocumentID) && !m.Undecided {
 				t.Fatalf("accepted message for unadmitted document %q", m.DocumentID)
+			}
+			if m.Undecided && (ctx.Known || slices.Contains(ctx.Admitted, m.DocumentID) || !msgTable[m.Type].holdable) {
+				t.Fatalf("undecided %s for %q, known %v, admitted %q", m.Type, m.DocumentID, ctx.Known, ctx.Admitted)
+			}
+			if m.Type == "ephemeral" {
+				checkAcceptedPresence(t, m.Data)
 			}
 		}
 
@@ -363,6 +378,66 @@ func FuzzRepoMessage(f *testing.F) {
 			t.Fatal("fuzz round-trip value mismatch")
 		}
 	})
+}
+
+// checkAcceptedPresence restates PF-1 to PF-5 on the data of an accepted ephemeral message, from the spec text and
+// not from presenceReason.
+func checkAcceptedPresence(t *testing.T, data []byte) {
+	t.Helper()
+	decoded, err := DecodeValue(data)
+	if err != nil {
+		t.Fatalf("accepted ephemeral data fails the profile: %v", err)
+	}
+	p, ok := decoded.(map[string]any)["__presence"].(map[string]any)
+	if !ok {
+		return // a __present message
+	}
+	closed := func(m map[string]any, keys ...string) {
+		for k := range m {
+			if !slices.Contains(keys, k) {
+				t.Fatalf("accepted presence has the key %q beside %q: %v", k, keys, m)
+			}
+		}
+	}
+	value := func(ch string, v any) {
+		s, isText := v.(string)
+		if !isText {
+			t.Fatalf("accepted presence %s is not text: %v", ch, v)
+		}
+		switch ch {
+		case "name":
+			if len(s) > 128 || strings.IndexFunc(s, inH) >= 0 {
+				t.Fatalf("accepted presence name %q: %d bytes or a code point of H", s, len(s))
+			}
+		case "file":
+			if !nodeID(s) {
+				t.Fatalf("accepted presence file %q is not a node id", s)
+			}
+		case "anchor", "head":
+			if len(s) > 64 {
+				t.Fatalf("accepted presence %s of %d bytes", ch, len(s))
+			}
+		default:
+			t.Fatalf("accepted presence channel %q", ch)
+		}
+	}
+	switch p["type"] {
+	case "heartbeat", "goodbye":
+		closed(p, "type")
+	case "update":
+		closed(p, "type", "channel", "value")
+		ch, _ := p["channel"].(string)
+		value(ch, p["value"])
+	case "snapshot":
+		closed(p, "type", "state")
+		state := p["state"].(map[string]any)
+		closed(state, "name", "file", "anchor", "head")
+		for ch, v := range state {
+			value(ch, v)
+		}
+	default:
+		t.Fatalf("accepted presence of type %v", p["type"])
+	}
 }
 
 func equal(a, b any) bool {

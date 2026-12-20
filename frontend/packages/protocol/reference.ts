@@ -7,9 +7,10 @@ import { bytesToNumberLE, concatBytes } from "@noble/curves/utils.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { blobReference } from "./blobnode.reference";
+import { fingerprintReference } from "./fingerprint.reference";
 import type { Vector } from "./src/conformance";
 import { decodeEnvelope, decodeLinks, decodeWant, encodeEnvelope, Kind } from "./src/envelope";
-import { decodeRepoMessage, type RepoContext, type RepoMessage } from "./src/repo";
+import { parseRepoMessage, type RepoMessage } from "./src/repo";
 import { parseDocumentUrl, parseNodeUrl } from "./src/url";
 
 const hex = (s = "") => Buffer.from(s, "hex");
@@ -403,35 +404,45 @@ function repoFields(m: RepoMessage): Record<string, unknown> {
   return got;
 }
 
+interface VectorContext {
+  from: string;
+  me: string;
+  admitted: string[];
+  known?: boolean;
+}
+
+/** decoder `repo_message`: verdict, `expect.reason` of a refusal, `expect.undecided`, the fields of an accepted message. */
 function repoReference(v: Vector, b: Buffer) {
+  const c = v.context as VectorContext;
   const ctx = {
-    ...(v.context as RepoContext),
-    admitted: new Set((v.context as RepoContext).admitted),
+    from: c.from,
+    me: c.me,
+    admitted: (id: string) => c.admitted.includes(id),
+    ...(c.known === undefined ? {} : { known: c.known }),
   };
+  const r = parseRepoMessage(b, ctx);
   if (v.verdict === "ignore") {
-    const r = decodeRepoMessage(b, ctx);
     assert(r.kind === "ignored", "expected ignore");
     return;
   }
   if (v.verdict === "accept") {
-    const r = decodeRepoMessage(b, ctx);
-    assert(r.kind === "message", "expected message");
-    const got = repoFields(r.message);
+    assert(
+      r.kind === "message",
+      `expected message, got ${r.kind === "invalid" ? r.reason : r.kind}`,
+    );
+    const got: Record<string, unknown> = { ...repoFields(r.message), undecided: r.undecided };
     for (const [key, want] of Object.entries(v.expect ?? {})) {
       assert(
         JSON.stringify(got[key]) === JSON.stringify(want),
         `expect ${key}: got ${JSON.stringify(got[key])}`,
       );
     }
+    assert(r.undecided === (v.expect?.undecided === true), `undecided: got ${r.undecided}`);
     return;
   }
-  let rejected = false;
-  try {
-    decodeRepoMessage(b, ctx);
-  } catch {
-    rejected = true;
-  }
-  assert(rejected, "expected rejection");
+  assert(r.kind === "invalid", "expected rejection");
+  const want = v.expect?.reason;
+  assert(want === undefined || r.reason === want, `reason: got ${JSON.stringify(r.reason)}`);
 }
 
 /** decoder `document_url` (§9.2.4 DU-1, DU-2): the verdict, and the documentId of an accepted url. */
@@ -449,21 +460,9 @@ function documentUrlReference(v: Vector) {
   }
 }
 
-export function reference(v: Vector) {
+function classicReference(v: Vector) {
   const b = hex(v.input_hex),
     e = v.expect ?? {};
-  if (v.decoder === "repo_message") {
-    repoReference(v, b);
-    return;
-  }
-  if (v.decoder === "document_url") {
-    documentUrlReference(v);
-    return;
-  }
-  if (v.decoder === "blob_content" || v.decoder === "blob_node_id") {
-    blobReference(v);
-    return;
-  }
   const id = hex(String((v.context as { project_hex?: string } | undefined)?.project_hex ?? ""));
   let accepted = true;
   try {
@@ -574,4 +573,50 @@ export function reference(v: Vector) {
     if (v.verdict === "accept") throw error;
   }
   assert(accepted === (v.verdict === "accept"), "verdict mismatch");
+}
+
+type Check = (v: Vector) => void;
+const fromHexInput = (check: (v: Vector, b: Buffer) => void): Check => {
+  return (v) => check(v, hex(v.input_hex));
+};
+
+/** The one decoder → check table of the corpus runner (FM1b4j-C1): a decoder of the corpus is here or in the ledger below. */
+export const REFERENCE: Readonly<Record<string, Check>> = {
+  repo_message: fromHexInput(repoReference),
+  document_url: documentUrlReference,
+  blob_content: blobReference,
+  blob_node_id: blobReference,
+  fingerprint_entry: fingerprintReference,
+  fingerprint_indices: fingerprintReference,
+  fingerprint_v2: fingerprintReference,
+  fingerprint_wordlist: fingerprintReference,
+  bridge_envelope: classicReference,
+  bridge_want_attest: classicReference,
+  bulk: classicReference,
+  trust_sync: classicReference,
+  public_key: classicReference,
+  peer_id: classicReference,
+  composite_signature: classicReference,
+  signature: classicReference,
+  "signature+key": classicReference,
+  trust_fold: classicReference,
+  // A case without `decoder` is a plain signature case.
+  "": classicReference,
+};
+
+/**
+ * Decoders of the corpus the TypeScript reference does not implement yet, each with the block that will (the
+ * known-failure ledger: R1 fails on an entry that is implemented or gone from the corpus, and on a required decoder
+ * that is neither here nor in the table above).
+ */
+export const PENDING_TS: { decoder: string; block: string }[] = [
+  { decoder: "attestation_v2+verify", block: "FM1b-4j3" },
+  { decoder: "trust_op_v3+verify", block: "FM1b-4j3" },
+  { decoder: "trust_list", block: "FM1b-4j3" },
+];
+
+export function reference(v: Vector) {
+  const check = REFERENCE[v.decoder ?? ""];
+  if (check === undefined) throw new Error(`unsupported: ${v.decoder}`);
+  check(v);
 }

@@ -31,4 +31,11 @@ Codex re-read the four fixes in the files (the gate's `presence-h` criterion at 
 
 ## Code
 
-(after the implementation)
+Family: OpenAI Codex (read-only), on the block's code diff (Go protocol/repo, protocol/cmd/repo-verdict, TS
+frontend/packages/protocol) against spec §9.4 AH-1 and §9.5 PF-1..PF-5, after /simplify and with every criterion green
+Verdict: ACCEPT (round 1, second pass)
+
+The first pass read only the TS side (its reads of the Go files failed) and raised one point: `presenceName` and a
+lone UTF-16 surrogate. Answer: the sender counts a lone surrogate as 3 bytes, which is exactly what TextEncoder writes
+for it (U+FFFD); U+FFFD is not in H; Go strings decoded from CBOR are valid UTF-8 by the profile. So the byte bound
+holds and no peer-visible divergence exists. The second pass read the Go code and the spec, and accepted.

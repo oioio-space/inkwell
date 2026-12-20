@@ -82,7 +82,7 @@ for (const seed of [1, 2, 3, 4, 5, 6]) {
         } as CBORValue);
         let reference: string | undefined | null = null; // null: refused
         try {
-          const r = decodeRepoMessage(bytes, { from: FROM, me: ME, admitted: new Set() });
+          const r = decodeRepoMessage(bytes, { from: FROM, me: ME, admitted: () => false });
           if (r.kind === "message") reference = r.message.projectUrl;
         } catch {
           reference = null;

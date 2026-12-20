@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
+import stepFile from "../../../../protocol/vectors/step.json" with { type: "json" };
+
+/** The current migration step (ADR 0034), the one number both languages read: protocol/vectors/step.json. */
+export const CURRENT_STEP: number = stepFile.current_step;
+
+/**
+ * The step to enforce: INKWELL_PROTOCOL_STEP when it is a whole number, else the current step (empty or malformed
+ * included). Go's StepFromEnv reads it alike.
+ */
+export function stepFromEnv(env: Readonly<Record<string, string | undefined>>): number {
+  const raw = env.INKWELL_PROTOCOL_STEP ?? "";
+  return /^\d+$/.test(raw) ? Number(raw) : CURRENT_STEP;
+}
+
 /** A complete case from the shared JSON corpus; extensions are retained. */
 export interface Vector {
   id: string;
@@ -24,7 +38,7 @@ export interface Result {
 export async function runConformance(
   vectors: Vector[],
   check: (vector: Vector) => void | Promise<void>,
-  step = 1,
+  step = CURRENT_STEP,
 ): Promise<Result[]> {
   const results: Result[] = [];
   for (const vector of vectors) {

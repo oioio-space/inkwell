@@ -1028,6 +1028,2790 @@
       }
     },
     {
+      "id": "presence-file-update",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : update du canal file avec un identifiant de nœud (PF-1) : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461584ea16a5f5f70726573656e6365a36474797065667570646174656576616c756578203031323334353637383961626364656630313233343536373839616263646566676368616e6e656c6466696c65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 78,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-file-snapshot",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : snapshot aux quatre canaux, file = identifiant de nœud : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615865a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a46466696c65782030313233343536373839616263646566303132333435363738396162636465666468656164623132646e616d656442c3a96166616e63686f72623132647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 101,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-file-snapshot-max",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : snapshot aux quatre canaux pleins (128, 32, 64, 64 octets) : accepté (data de 352 octets).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461590160a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a46466696c65782030313233343536373839616263646566303132333435363738396162636465666468656164784068686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868646e616d657880787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787866616e63686f72784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 352,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-file-path",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : file est un chemin de projet : refusé (PF-1, PF-2).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615835a16a5f5f70726573656e6365a36474797065667570646174656576616c7565686d61696e2e747970676368616e6e656c6466696c65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.file"
+      }
+    },
+    {
+      "id": "presence-file-snapshot-path",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : snapshot dont file est un chemin (l'état M1 de l'application) : refusé, tout le message (PF-5).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461583ba16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a26466696c65686d61696e2e747970646e616d6565416c696365647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.file"
+      }
+    },
+    {
+      "id": "presence-file-m1-cborx",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : le snapshot tel qu'automerge-repo 2.5.6 l'encode (cbor-x), file = « main.typ » : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615841b900016a5f5f70726573656e6365b90002647479706568736e617073686f74657374617465b90002646e616d6565416c6963656466696c65686d61696e2e747970647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.file"
+      }
+    },
+    {
+      "id": "presence-file-m1-node",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : le même encodage cbor-x, file = identifiant de nœud : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461585ab900016a5f5f70726573656e6365b90002647479706568736e617073686f74657374617465b90002646e616d6565416c6963656466696c6578203031323334353637383961626364656630313233343536373839616263646566647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 90,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-file-31",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : file de 31 caractères : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461584da16a5f5f70726573656e6365a36474797065667570646174656576616c7565781f31323334353637383961626364656630313233343536373839616263646566676368616e6e656c6466696c65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.file"
+      }
+    },
+    {
+      "id": "presence-file-33",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : file de 33 caractères : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461584fa16a5f5f70726573656e6365a36474797065667570646174656576616c75657821303132333435363738396162636465663031323334353637383961626364656630676368616e6e656c6466696c65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.file"
+      }
+    },
+    {
+      "id": "presence-file-upper",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : file en majuscules : refusé (minuscules seulement).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461584ea16a5f5f70726573656e6365a36474797065667570646174656576616c756578203031323334353637383941424344454630313233343536373839414243444546676368616e6e656c6466696c65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.file"
+      }
+    },
+    {
+      "id": "presence-file-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : file vide : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461582da16a5f5f70726573656e6365a36474797065667570646174656576616c756560676368616e6e656c6466696c65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.file"
+      }
+    },
+    {
+      "id": "presence-file-not-text",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : file est une chaîne d'octets : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461583da16a5f5f70726573656e6365a36474797065667570646174656576616c75655000000000000000000000000000000000676368616e6e656c6466696c65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.file"
+      }
+    },
+    {
+      "id": "presence-heartbeat-extra-key",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : heartbeat avec une clé de plus : refusé (map fermée, PF-5).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461581fa16a5f5f70726573656e6365a2617801647479706569686561727462656174647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.key"
+      }
+    },
+    {
+      "id": "presence-goodbye-extra-key",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : goodbye avec une clé de plus : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461581da16a5f5f70726573656e6365a2617801647479706567676f6f64627965647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.key"
+      }
+    },
+    {
+      "id": "presence-update-extra-key",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : update avec une clé de plus : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615834a16a5f5f70726573656e6365a46178016474797065667570646174656576616c75656442c3a961676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.key"
+      }
+    },
+    {
+      "id": "presence-snapshot-extra-key",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : snapshot avec une clé de plus à côté de state : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461582fa16a5f5f70726573656e6365a3617801647479706568736e617073686f74657374617465a1646e616d656442c3a961647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.key"
+      }
+    },
+    {
+      "id": "presence-snapshot-five-keys",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : state de cinq clés (les quatre canaux et x) : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615869a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a5617861316466696c65782030313233343536373839616263646566303132333435363738396162636465666468656164623132646e616d656442c3a96166616e63686f72623132647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.key"
+      }
+    },
+    {
+      "id": "presence-snapshot-unknown-key",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : state avec une clé inconnue : le message entier est refusé, jamais la seule clé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615830a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a261786131646e616d656442c3a961647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.key"
+      }
+    },
+    {
+      "id": "presence-snapshot-proto-key",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : state avec une clé __proto__ propre : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615838a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a2646e616d656442c3a961695f5f70726f746f5f5f6178647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.key"
+      }
+    },
+    {
+      "id": "presence-snapshot-critical",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : state avec une clé « à comprendre » : refusé avec la raison du §9.2.3.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615830a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a262217801646e616d656442c3a961647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "unknown must-understand key (inner payload)"
+      }
+    },
+    {
+      "id": "presence-snapshot-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : snapshot d'un état vide : accepté (chaque canal est facultatif).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615822a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a0647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 34,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-snapshot-no-state",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : snapshot sans state : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461581ba16a5f5f70726573656e6365a1647479706568736e617073686f74647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.state"
+      }
+    },
+    {
+      "id": "presence-snapshot-state-array",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : state est un tableau : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615822a16a5f5f70726573656e6365a2647479706568736e617073686f7465737461746580647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.state"
+      }
+    },
+    {
+      "id": "presence-type-unknown",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : type inconnu « cursor » : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615819a16a5f5f70726573656e6365a1647479706566637572736f72647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.type"
+      }
+    },
+    {
+      "id": "presence-type-absent",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : sans type : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615825a16a5f5f70726573656e6365a26576616c75656442c3a961676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.type"
+      }
+    },
+    {
+      "id": "presence-update-unknown-channel",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : update d'un canal inconnu : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615830a16a5f5f70726573656e6365a36474797065667570646174656576616c75656131676368616e6e656c66637572736f72647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.channel"
+      }
+    },
+    {
+      "id": "presence-update-no-value",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : update sans value : refusé avec la raison du canal nommé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615826a16a5f5f70726573656e6365a2647479706566757064617465676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name"
+      }
+    },
+    {
+      "id": "presence-anchor-65",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : anchor de 65 octets : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615871a16a5f5f70726573656e6365a36474797065667570646174656576616c756578416161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676368616e6e656c66616e63686f72647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.anchor"
+      }
+    },
+    {
+      "id": "presence-head-not-text",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Présence : head n'est pas un texte : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615828a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a164686561640c647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.head"
+      }
+    },
+    {
+      "id": "presence-name-128-ascii",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom de 128 octets ASCII : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a7646461746158aea16a5f5f70726573656e6365a36474797065667570646174656576616c756578807878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 174,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-129-ascii",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom de 129 octets : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a7646461746158afa16a5f5f70726573656e6365a36474797065667570646174656576616c75657881787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.len"
+      }
+    },
+    {
+      "id": "presence-name-128-emoji",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom de 32 émoji (128 octets, 64 unités UTF-16) : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a7646461746158aea16a5f5f70726573656e6365a36474797065667570646174656576616c75657880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 174,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-129-euro",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom de 43 « € » (129 octets, 43 unités UTF-16) : refusé, la longueur est en octets UTF-8.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a7646461746158afa16a5f5f70726573656e6365a36474797065667570646174656576616c75657881e282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ac676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.len"
+      }
+    },
+    {
+      "id": "presence-name-128-euro-split",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom de 42 « € » et deux « x » (128 octets) : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a7646461746158aea16a5f5f70726573656e6365a36474797065667570646174656576616c75657880e282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ac7878676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 174,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom vide : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461582da16a5f5f70726573656e6365a36474797065667570646174656576616c756560676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 45,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-zwj",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom « 👩‍💻 » (liant U+200D, hors de H) : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615838a16a5f5f70726573656e6365a36474797065667570646174656576616c75656bf09f91a9e2808df09f92bb676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 56,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-zwnj",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom « می‌خواهم » (non-liant U+200C, hors de H) : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461583ea16a5f5f70726573656e6365a36474797065667570646174656576616c756571d985db8ce2808cd8aed988d8a7d987d985676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 62,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-vs16",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom « ❤️ » (U+FE0F, hors de H) : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c756566e29da4efb88f676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 51,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-vs15",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom « ❤︎ » (U+FE0E, hors de H) : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c756566e29da4efb88e676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 51,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-vs17",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+E0100 (supplément de sélecteurs de variante) : refusé (H).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f3a0848062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-rlo",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+202E (commande bidirectionnelle) : refusé (H, Trojan Source).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e280ae62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-snapshot-h",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Snapshot dont le nom porte U+200B : refusé, tout le message.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615854a16a5f5f70726573656e6365a2647479706568736e617073686f74657374617465a26466696c6578203031323334353637383961626364656630313233343536373839616263646566646e616d656561e2808b62647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-0000",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+0000, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615830a16a5f5f70726573656e6365a36474797065667570646174656576616c756563610062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-001f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+001F, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615830a16a5f5f70726573656e6365a36474797065667570646174656576616c756563611f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-0020",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+0020, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615830a16a5f5f70726573656e6365a36474797065667570646174656576616c756563612062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 48,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-007f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+007F, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615830a16a5f5f70726573656e6365a36474797065667570646174656576616c756563617f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-009f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+009F, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461c29f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-007e",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+007E, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615830a16a5f5f70726573656e6365a36474797065667570646174656576616c756563617e62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 48,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-00a0",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+00A0, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461c2a062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 49,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-00ad",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+00AD, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461c2ad62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-00ac",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+00AC, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461c2ac62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 49,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-00ae",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+00AE, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461c2ae62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 49,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-034f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+034F, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461cd8f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-034e",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+034E, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461cd8e62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 49,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-0350",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+0350, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461cd9062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 49,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-061c",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+061C, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461d89c62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-061b",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+061B, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461d89b62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 49,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-061d",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+061D, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656461d89d62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 49,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-115f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+115F, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e1859f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-1160",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1160, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e185a062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-115e",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+115E, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e1859e62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-1161",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1161, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e185a162676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-17b4",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+17B4, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e19eb462676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-17b5",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+17B5, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e19eb562676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-17b3",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+17B3, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e19eb362676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-17b6",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+17B6, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e19eb662676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-180b",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+180B, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e1a08b62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-180f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+180F, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e1a08f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-180a",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+180A, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e1a08a62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-1810",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1810, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e1a09062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-200b",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+200B, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e2808b62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-200a",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+200A, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e2808a62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-200c",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+200C, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e2808c62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-200e",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+200E, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e2808e62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-200f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+200F, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e2808f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-200d",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+200D, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e2808d62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-2010",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+2010, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e2809062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-202a",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+202A, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e280aa62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-202e",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+202E, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e280ae62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-2029",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+2029, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e280a962676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-202f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+202F, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e280af62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-2060",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+2060, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e281a062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-206f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+206F, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e281af62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-205f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+205F, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e2819f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-2070",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+2070, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e281b062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-3164",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+3164, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e385a462676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-3163",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+3163, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e385a362676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-3165",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+3165, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561e385a562676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-fe00",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FE00, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efb88062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-fe0d",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FE0D, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efb88d62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-fdff",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FDFF, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efb7bf62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-fe0e",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FE0E, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efb88e62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-feff",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FEFF, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbbbf62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-fefe",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FEFE, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbbbe62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-ff00",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FF00, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbc8062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-ffa0",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FFA0, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbea062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-ff9f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FF9F, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbe9f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-ffa1",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FFA1, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbea162676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-fff0",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FFF0, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbfb062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-fff8",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FFF8, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbfb862676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-ffef",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FFEF, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbfaf62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-fff9",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+FFF9, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615832a16a5f5f70726573656e6365a36474797065667570646174656576616c75656561efbfb962676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 50,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-1bca0",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1BCA0, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f09bb2a062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-1bca3",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1BCA3, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f09bb2a362676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-1bc9f",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1BC9F, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f09bb29f62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 51,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-1bca4",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1BCA4, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f09bb2a462676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 51,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-1d173",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1D173, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f09d85b362676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-1d17a",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1D17A, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f09d85ba62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-1d172",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1D172, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f09d85b262676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 51,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-1d17b",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+1D17B, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f09d85bb62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 51,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-h-e0000",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+E0000, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f3a0808062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-h-e0fff",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+E0FFF, borne d'une plage de H : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f3a0bfbf62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "presence.name.h"
+      }
+    },
+    {
+      "id": "presence-name-ok-dffff",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+DFFFF, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f39fbfbf62676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 51,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "presence-name-ok-e1000",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Nom portant U+E1000, voisin d'une plage de H : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a764646174615833a16a5f5f70726573656e6365a36474797065667570646174656576616c75656661f3a1808062676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "ephemeral",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 51,
+        "sessionId": "s1",
+        "count": 1
+      }
+    },
+    {
+      "id": "undecided-sync",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "sync pour un document hors d'un ensemble admis non connu : accepté, indécidable (AH-1).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [],
+        "known": false
+      },
+      "input_hex": "a56464617461582f42018a82a24e48e4afb9422ca65fadf64e8042fbb703f6ac01ba6d93ba497f02020000010005010a0744150002028464747970656473796e636873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "sync",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "undecided": true,
+        "data_len": 47
+      }
+    },
+    {
+      "id": "undecided-request",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "request, idem.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [],
+        "known": false
+      },
+      "input_hex": "a56464617461582f42018a82a24e48e4afb9422ca65fadf64e8042fbb703f6ac01ba6d93ba497f02020000010005010a07441500020284647479706567726571756573746873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "request",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "undecided": true,
+        "data_len": 47
+      }
+    },
+    {
+      "id": "undecided-doc-unavailable",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "doc-unavailable, idem.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [],
+        "known": false
+      },
+      "input_hex": "a464747970656f646f632d756e617661696c61626c656873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "doc-unavailable",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "undecided": true
+      }
+    },
+    {
+      "id": "undecided-ephemeral",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "ephemeral hors de l'ensemble admis non connu : refusé, jamais mis en attente.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [],
+        "known": false
+      },
+      "input_hex": "a764646174615831a16a5f5f70726573656e6365a36474797065667570646174656576616c75656442c3a961676368616e6e656c646e616d65647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "document not in the admitted set"
+      }
+    },
+    {
+      "id": "undecided-history-page",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "history-page hors de l'ensemble admis non connu : refusé (AH-1 ne nomme que trois types).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [],
+        "known": false
+      },
+      "input_hex": "a6646c617374f564747970656c686973746f72792d70616765676368616e676573815861856f4a838a82a24e015700100102030405060708090a0b0c0d0e0f1001010000000a010402041104130715053402420456045707700200010700000107010002060000017e000205017f0174000701077f0407017f000716696e6b77656c6c08006873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "document not in the admitted set"
+      }
+    },
+    {
+      "id": "undecided-history-request",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "history-request hors de l'ensemble admis non connu : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [],
+        "known": false
+      },
+      "input_hex": "a6636d61781a0040000064686176658064747970656f686973746f72792d726571756573746873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "document not in the admitted set"
+      }
+    },
+    {
+      "id": "undecided-known",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "sync hors de l'ensemble admis, ensemble connu : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [],
+        "known": true
+      },
+      "input_hex": "a56464617461582f42018a82a24e48e4afb9422ca65fadf64e8042fbb703f6ac01ba6d93ba497f02020000010005010a0744150002028464747970656473796e636873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "document not in the admitted set"
+      }
+    },
+    {
+      "id": "undecided-admitted",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "sync d'un document admis, ensemble non connu : accepté, décidé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ],
+        "known": false
+      },
+      "input_hex": "a56464617461582f42018a82a24e48e4afb9422ca65fadf64e8042fbb703f6ac01ba6d93ba497f02020000010005010a0744150002028464747970656473796e636873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "sync",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "undecided": false,
+        "data_len": 47
+      }
+    },
+    {
+      "id": "doc-id-not-base58",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "documentId hors de l'alphabet base58 : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "0OIl"
+        ]
+      },
+      "input_hex": "a56464617461582f42018a82a24e48e4afb9422ca65fadf64e8042fbb703f6ac01ba6d93ba497f02020000010005010a0744150002028464747970656473796e636873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e74496464304f496c",
+      "verdict": "reject",
+      "expect": {
+        "reason": "documentId"
+      }
+    },
+    {
+      "id": "doc-id-65",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "documentId de 65 caractères base58 : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      },
+      "input_hex": "a56464617461582f42018a82a24e48e4afb9422ca65fadf64e8042fbb703f6ac01ba6d93ba497f02020000010005010a0744150002028464747970656473796e636873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e74496478416161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "verdict": "reject",
+      "expect": {
+        "reason": "documentId"
+      }
+    },
+    {
+      "id": "doc-id-64",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "documentId de 64 caractères base58 : accepté.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz123456"
+        ]
+      },
+      "input_hex": "a56464617461582f42018a82a24e48e4afb9422ca65fadf64e8042fbb703f6ac01ba6d93ba497f02020000010005010a0744150002028464747970656473796e636873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964784031323334353637383941424344454647484a4b4c4d4e505152535455565758595a6162636465666768696a6b6d6e6f707172737475767778797a313233343536",
+      "verdict": "accept",
+      "expect": {
+        "type": "sync",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz123456",
+        "data_len": 47
+      }
+    },
+    {
+      "id": "history-page-empty-change",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "history-page dont une modification est vide : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a6646c617374f564747970656c686973746f72792d70616765676368616e67657381406873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "changes"
+      }
+    },
+    {
+      "id": "history-page-not-bool",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "history-page dont last est l'entier 1 : refusé.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a6646c6173740164747970656c686973746f72792d70616765676368616e676573815861856f4a838a82a24e015700100102030405060708090a0b0c0d0e0f1001010000000a010402041104130715053402420456045707700200010700000107010002060000017e000205017f0174000701077f0407017f000716696e6b77656c6c08006873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "last"
+      }
+    },
+    {
+      "id": "present-state-extra-key",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Pilotage de présentation : state avec une clé de plus : refusé (map fermée).",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a76464617461583ca1695f5f70726573656e74a76174657374617465617a0063736571016473746570006565706f63680165736c696465016673637265656e6473686f77647479706569657068656d6572616c65636f756e74016873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a4539316973657373696f6e49646273316a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "reject",
+      "expect": {
+        "reason": "__present"
+      }
+    },
+    {
+      "id": "proto-key-ignored",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "sync avec une clé __proto__ propre (map ouverte) : acceptée, la clé est ignorée.",
+      "decoder": "repo_message",
+      "context": {
+        "from": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "me": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "admitted": [
+          "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+        ]
+      },
+      "input_hex": "a66464617461582f42018a82a24e48e4afb9422ca65fadf64e8042fbb703f6ac01ba6d93ba497f02020000010005010a0744150002028464747970656473796e636873656e64657249647834313244334b6f6f57514b31776e65666f4c7263564862626e6635744c7a626f705564334b336246416f4a704137594a674c3570566874617267657449647834313244334b6f6f5744775469725163653152524b6e6173543566505646677a58437936536952675377727750474c43377a453931695f5f70726f746f5f5f016a646f63756d656e744964781c344e4d4e6e6b4d684c386a5872644a396a616d533538504156645875",
+      "verdict": "accept",
+      "expect": {
+        "type": "sync",
+        "senderId": "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV",
+        "targetId": "12D3KooWDwTirQce1RRKnasT5fPVFgzXCy6SiRgSwrwPGLC7zE91",
+        "documentId": "4NMNnkMhL8jXrdJ9jamS58PAVdXu",
+        "data_len": 47
+      }
+    },
+    {
       "id": "g9-node-add",
       "status": "proposed",
       "enforce": "step-8",

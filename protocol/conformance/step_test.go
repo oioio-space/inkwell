@@ -3,9 +3,11 @@
 package conformance_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/oioio-space/inkwell/protocol/conformance"
+	"github.com/oioio-space/inkwell/protocol/vectors"
 )
 
 // ADR 0034 "Migration": plain `go test` (the CI) must enforce every vector up to the current
@@ -30,5 +32,23 @@ func TestStepFromEnvIgnoresAMalformedValue(t *testing.T) {
 	t.Setenv("INKWELL_PROTOCOL_STEP", "three")
 	if got := conformance.StepFromEnv(); got != conformance.CurrentStep {
 		t.Fatalf("StepFromEnv() = %d for a malformed value, want CurrentStep %d", got, conformance.CurrentStep)
+	}
+}
+
+// ADR 0052: protocol/vectors/step.json is the one source of the conformance step, read by both languages; Go keeps
+// the constant and this test pins it to the file.
+func TestCurrentStepIsStepFile(t *testing.T) {
+	raw, err := vectors.FS.ReadFile("step.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		CurrentStep int `json:"current_step"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatalf("step.json: %v", err)
+	}
+	if conformance.CurrentStep != file.CurrentStep {
+		t.Fatalf("CurrentStep = %d, step.json says %d", conformance.CurrentStep, file.CurrentStep)
 	}
 }

@@ -206,7 +206,7 @@ func (c *referenceCase) linksExpect(payload []byte) error {
 }
 
 func (c *referenceCase) repo() error {
-	var ctx repo.Context
+	ctx := repo.Context{Known: true} // a vector context without "known" is a known set (§9.4 AH-1)
 	if err := c.vector.Decode("context", &ctx); err != nil {
 		return err
 	}
@@ -281,8 +281,10 @@ func (c *referenceCase) repoExpect(m repo.Message) error {
 	case "sync", "request", "ephemeral":
 		actual["documentId"] = m.DocumentID
 		actual["data_len"] = len(m.Data)
+		actual["undecided"] = m.Undecided
 	case "doc-unavailable":
 		actual["documentId"] = m.DocumentID
+		actual["undecided"] = m.Undecided
 	case "history-request":
 		have := make([]string, len(m.Have))
 		for i, h := range m.Have {

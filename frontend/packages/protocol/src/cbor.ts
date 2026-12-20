@@ -20,6 +20,8 @@ export const CBOR_MAX_INT = Number.MAX_SAFE_INTEGER;
 
 const utf8 = new TextEncoder();
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+/** The stable refusal of invalid UTF-8 (§9.2.1 item 7), the same in every decoder: the bad-utf8 vector's reason. */
+export const INVALID_UTF8 = "The encoded data was not valid for encoding utf-8";
 
 export class InvalidCBOR extends Error {
   override name = "InvalidCBOR";
@@ -71,7 +73,7 @@ class Reader {
         try {
           text = strictUtf8.decode(bytes);
         } catch {
-          throw new InvalidCBOR("The encoded data was not valid for encoding utf-8");
+          throw new InvalidCBOR(INVALID_UTF8);
         }
         return text;
       }

@@ -21,9 +21,10 @@ const casesSHA256 = "08e47a36d9aead288664930505584f353fff113ab854f2800db1e4f5b35
 // Automerge, which no Go code imports), blobnode.json from cmd/repo-vectors/blobnode.mjs (Node, @noble/hashes:
 // independent of the Go decoders it checks), docurl.json from cmd/repo-vectors/docurl.mjs (Node, node:crypto and its
 // own base58: independent of the Go parsers it checks), policy.json is kept by hand while the
-// policy codec is absent, and fingerprint.json comes from cmd/fingerprint-vectors (Node:
-// OpenSSL, independent of the Go derivation it checks) (generators bullet of docs/protocol/spec.md).
-var notGenerated = []string{"repo.json", "filegenesis.json", "policy.json", "fingerprint.json", "blobnode.json", "docurl.json"}
+// policy codec is absent, fingerprint.json comes from cmd/fingerprint-vectors (Node:
+// OpenSSL, independent of the Go derivation it checks) (generators bullet of docs/protocol/spec.md), and step.json is
+// the one conformance step, read by both languages (ADR 0052).
+var notGenerated = []string{"repo.json", "filegenesis.json", "policy.json", "fingerprint.json", "blobnode.json", "docurl.json", "step.json"}
 
 // TestGenerateMatchesCommittedCorpus proves the rule of docs/protocol/spec.md,
 // section "Générateurs": the committed vectors/*.json are exactly what

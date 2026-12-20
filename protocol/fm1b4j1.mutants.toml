@@ -1,0 +1,89 @@
+# FM1b-4j1 Go mutants (gates/FM1b-4j1.toml, criterion « go-mutants »): each undoes one rule of the presence schema
+# (spec §9.5 PF-1 to PF-5), of AH-1 (§9.4) or of the single conformance step (plan
+# docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md §4; ADR 0052) on the line it lives in. The gate applies it through
+# `go test -overlay` (anchor found exactly once in its file, replacement different) and requires its named tests to
+# fail in their own `go test -json` events.
+
+# the `file` channel is dropped (PF-1): an update or a snapshot key `file` is unknown
+[[mutant]]
+id = "gfile"
+file = "protocol/repo/presence.go"
+anchor = "var presenceChannels = []string{\"name\", \"file\", \"anchor\", \"head\"}"
+replacement = "var presenceChannels = []string{\"name\", \"anchor\", \"head\"}"
+
+# a snapshot state may carry a fifth key: only more than five keys is a closed-map violation
+[[mutant]]
+id = "gfive"
+file = "protocol/repo/presence.go"
+anchor = "isMap && hasUnknownKey(state, presenceChannels...)"
+replacement = "isMap && len(state) > 5"
+
+# two PF-5 reasons swapped: an anchor is refused as a head, a head as an anchor
+[[mutant]]
+id = "greason"
+file = "protocol/repo/presence.go"
+anchor = "\treasonPresenceAnchor  = \"presence.anchor\"\n\treasonPresenceHead    = \"presence.head\"\n"
+replacement = "\treasonPresenceAnchor  = \"presence.head\"\n\treasonPresenceHead    = \"presence.anchor\"\n"
+
+# heartbeat and goodbye are no longer closed: an extra key is accepted
+[[mutant]]
+id = "gclosed"
+file = "protocol/repo/presence.go"
+anchor = "\t\tif hasUnknownKey(p, \"type\") {"
+replacement = "\t\tif false && hasUnknownKey(p, \"type\") {"
+
+# the upper end of every range of H is off by one: its last code point is allowed
+[[mutant]]
+id = "gedge"
+file = "protocol/repo/presence.go"
+anchor = "\t\tif r <= rg[1] {"
+replacement = "\t\tif r < rg[1] {"
+
+# a name's length is counted in code points, not in UTF-8 bytes (PF-4)
+[[mutant]]
+id = "gutf8"
+file = "protocol/repo/presence.go"
+anchor = "case len(s) > presenceNameMax:"
+replacement = "case utf8.RuneCountInString(s) > presenceNameMax:"
+
+# the sender's PresenceName strips the zero-width joiner too, more than H
+[[mutant]]
+id = "gstrip"
+file = "protocol/repo/presence.go"
+anchor = "\t\tif inH(r) {"
+replacement = "\t\tif inH(r) || r == 0x200D {"
+
+# history-page is held as undecided (AH-1 names three types only)
+[[mutant]]
+id = "ghpage"
+file = "protocol/repo/message.go"
+anchor = "\"history-page\":    {docScoped: true, decode: decodeHistoryPage},"
+replacement = "\"history-page\":    {docScoped: true, holdable: true, decode: decodeHistoryPage},"
+
+# ephemeral is held as undecided (AH-1: an ephemeral for a document not admitted is dropped at once)
+[[mutant]]
+id = "geph"
+file = "protocol/repo/message.go"
+anchor = "\"ephemeral\":       {docScoped: true, decode: decodeEphemeral},"
+replacement = "\"ephemeral\":       {docScoped: true, holdable: true, decode: decodeEphemeral},"
+
+# the admitted set's Known flag is ignored: a message outside a known set is still held
+[[mutant]]
+id = "gknown"
+file = "protocol/repo/message.go"
+anchor = "if ctx.Known || !spec.holdable {"
+replacement = "if !spec.holdable {"
+
+# a snapshot's bad value is filtered out of the state instead of refusing the whole message (PF-5)
+[[mutant]]
+id = "gfilter"
+file = "protocol/repo/presence.go"
+anchor = "\t\t\t\t\treturn reason\n"
+replacement = "\t\t\t\t\tcontinue\n"
+
+# Go's step constant drifts from protocol/vectors/step.json
+[[mutant]]
+id = "gstep"
+file = "protocol/conformance/conformance.go"
+anchor = "const CurrentStep = 3"
+replacement = "const CurrentStep = 2"

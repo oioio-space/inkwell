@@ -2,12 +2,20 @@
 /**
  * automerge-repo message schemas of spec §9.3-§9.6 (cddl/repo.cddl).
  *
- * `decodeRepoMessage` applies the §9.2 validity profile, binds the message to
+ * `parseRepoMessage` applies the §9.2 validity profile, binds the message to
  * the authenticated sender/receiver and the admitted document set, then checks
- * the schema of its type. An unknown message type is ignored without error
- * (N14); every other violation is an {@link InvalidRepoMessage}.
+ * the schema of its type. It never throws: an unknown message type is
+ * `ignored` (N14), every other violation is `invalid` with a stable reason (the
+ * vectors' `expect.reason`; the presence ones are the table of §9.5 PF-5).
+ * `decodeRepoMessage` is the same decoder for a caller that prefers an
+ * exception. A message for a document outside the admitted set is `undecided`
+ * (AH-1, §9.4) when the set is not yet known and the type is one of the three
+ * AH-1 names.
  */
-import { type CBORMap, type CBORValue, decodeCBOR } from "./cbor";
+
+import { isNodeId } from "./blobnode";
+import { type CBORMap, type CBORValue, decodeCBOR, InvalidCBOR } from "./cbor";
+import { hasPresenceH, PRESENCE_NAME_MAX, utf8Length } from "./presence";
 import { parseDocumentUrl } from "./url";
 
 export interface RepoContext {
@@ -15,8 +23,10 @@ export interface RepoContext {
   from: string;
   /** The receiver. */
   me: string;
-  /** Documents this receiver currently serves. */
-  admitted: ReadonlySet<string>;
+  /** Whether this receiver currently serves the document (a Set caller passes `set.has`). */
+  admitted: (documentId: string) => boolean;
+  /** Whether the admitted set is known (§9.4 AH-5); absent means known. */
+  known?: boolean;
 }
 
 /** A message that passed the profile and its §9 schema. */
@@ -37,18 +47,29 @@ export interface RepoMessage {
   count?: number;
 }
 
-export type RepoDecode =
-  | { kind: "message"; message: RepoMessage }
-  | { kind: "ignored"; type: unknown };
+/** Why a message is refused: the vectors' `expect.reason`. */
+export type RepoReason = string;
+
+export type RepoParse =
+  | { kind: "message"; message: RepoMessage; undecided: boolean }
+  | { kind: "ignored"; type: unknown }
+  | { kind: "invalid"; reason: RepoReason };
+
+export type RepoDecode = Exclude<RepoParse, { kind: "invalid" }>;
 
 export class InvalidRepoMessage extends Error {
   override name = "InvalidRepoMessage";
+  constructor(readonly reason: RepoReason) {
+    super(reason);
+  }
 }
 
 const PEER = /^[!-~]{1,64}$/;
 const DOC = /^[1-9A-HJ-NP-Za-km-z]{1,64}$/;
 const SESSION = /^[0-9a-z]{1,16}$/;
 const HISTORY_MAX = 4194304;
+/** AH-1: the only types held while the admitted set is unknown. */
+const UNDECIDABLE = new Set(["sync", "request", "doc-unavailable"]);
 const KNOWN = new Set([
   "sync",
   "request",
@@ -58,9 +79,18 @@ const KNOWN = new Set([
   "history-page",
 ]);
 const SCREENS = new Set(["show", "black", "white"]);
-const utf8 = new TextEncoder();
+const CHANNELS = ["name", "file", "anchor", "head"];
+const POS_MAX = 64;
+const PRESENCE_TYPES = new Set(["heartbeat", "goodbye", "update", "snapshot"]);
+/** The keys of each presence message: the four maps are closed (§9.5). */
+const PRESENCE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  heartbeat: ["type"],
+  goodbye: ["type"],
+  update: ["type", "channel", "value"],
+  snapshot: ["type", "state"],
+};
 
-function invalid(reason: string): never {
+function invalid(reason: RepoReason): never {
   throw new InvalidRepoMessage(reason);
 }
 
@@ -99,27 +129,53 @@ function critical(v: CBORValue): boolean {
   return false;
 }
 
-function channel(key: unknown, value: unknown): boolean {
-  if (key !== "name" && key !== "anchor" && key !== "head") return false;
-  if (typeof value !== "string") return false;
-  return utf8.encode(value).length <= (key === "name" ? 128 : 64);
+/** PF-5: the reason one channel value is refused, or undefined when it is allowed. */
+function channelReason(key: string, value: CBORValue | undefined): RepoReason | undefined {
+  switch (key) {
+    case "name":
+      if (typeof value !== "string") return "presence.name";
+      if (utf8Length(value) > PRESENCE_NAME_MAX) return "presence.name.len";
+      return hasPresenceH(value) ? "presence.name.h" : undefined;
+    case "file":
+      return typeof value === "string" && isNodeId(value) ? undefined : "presence.file";
+    case "anchor":
+      return typeof value === "string" && utf8Length(value) <= POS_MAX
+        ? undefined
+        : "presence.anchor";
+    default:
+      return typeof value === "string" && utf8Length(value) <= POS_MAX
+        ? undefined
+        : "presence.head";
+  }
 }
 
-function presence(p: CBORMap): boolean {
-  switch (own(p, "type")) {
-    case "heartbeat":
-    case "goodbye":
-      return true;
-    case "update":
-      return channel(own(p, "channel"), own(p, "value"));
-    case "snapshot": {
-      const state = own(p, "state");
-      if (!isMap(state) || Object.keys(state).length > 3) return false;
-      return Object.entries(state).every(([k, v]) => channel(k, v));
-    }
-    default:
-      return false;
+/**
+ * PF-1 to PF-5: the PF-5 reason a presence message is refused for (the first in the table's order, values in the
+ * order name, file, anchor, head), or undefined when it is allowed.
+ */
+function presenceReason(p: CBORMap): RepoReason | undefined {
+  const type = own(p, "type");
+  if (typeof type !== "string" || !PRESENCE_TYPES.has(type)) return "presence.type";
+  const state = own(p, "state");
+  const allowed = PRESENCE_KEYS[type] ?? [];
+  if (Object.keys(p).some((k) => !allowed.includes(k))) return "presence.key";
+  if (type === "snapshot" && isMap(state)) {
+    const extra = Object.keys(state).find((k) => !CHANNELS.includes(k));
+    if (extra !== undefined) return "presence.key";
   }
+  if (type === "update") {
+    const channel = own(p, "channel");
+    if (typeof channel !== "string" || !CHANNELS.includes(channel)) return "presence.channel";
+    return channelReason(channel, own(p, "value"));
+  }
+  if (type === "snapshot") {
+    if (!isMap(state)) return "presence.state";
+    for (const key of CHANNELS) {
+      const reason = Object.hasOwn(state, key) ? channelReason(key, state[key]) : undefined;
+      if (reason !== undefined) return reason;
+    }
+  }
+  return undefined;
 }
 
 function present(m: CBORMap): boolean {
@@ -156,7 +212,7 @@ function present(m: CBORMap): boolean {
   }
 }
 
-export function decodeRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoDecode {
+function decode(bytes: Uint8Array, ctx: RepoContext): RepoDecode {
   const value = decodeCBOR(bytes);
   if (!isMap(value)) invalid("not a map");
   if (critical(value)) invalid("unknown must-understand key");
@@ -182,7 +238,7 @@ export function decodeRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoDeco
       out.type = type;
       out.projectUrl = parsed.url;
     }
-    return { kind: "message", message: out };
+    return { kind: "message", message: out, undecided: false };
   }
   if (type === "remote-subscription-change" || type === "remote-heads-changed") {
     invalid("type not admitted");
@@ -192,9 +248,12 @@ export function decodeRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoDeco
 
   const documentId = own(value, "documentId");
   if (typeof documentId !== "string" || !DOC.test(documentId)) invalid("documentId");
-  if (!ctx.admitted.has(documentId)) invalid("document not in the admitted set");
+  // AH-1: a type held until the admitted set is known is judged later, once it passed every check below.
+  const admitted = ctx.admitted(documentId);
+  const undecided = !admitted && ctx.known === false && UNDECIDABLE.has(type);
+  if (!admitted && !undecided) invalid("document not in the admitted set");
   out.documentId = documentId;
-  if (type === "doc-unavailable") return { kind: "message", message: out };
+  if (type === "doc-unavailable") return { kind: "message", message: out, undecided };
 
   if (type === "history-request") {
     const have = own(value, "have");
@@ -209,7 +268,7 @@ export function decodeRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoDeco
     if (max !== HISTORY_MAX) invalid("max must be r = 4194304");
     out.have = (have as Uint8Array[]).map(hex);
     out.max = HISTORY_MAX;
-    return { kind: "message", message: out };
+    return { kind: "message", message: out, undecided: false };
   }
 
   if (type === "history-page") {
@@ -228,13 +287,13 @@ export function decodeRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoDeco
     }
     out.changes = changes.length;
     out.last = last;
-    return { kind: "message", message: out };
+    return { kind: "message", message: out, undecided: false };
   }
 
   const data = own(value, "data");
   if (!(data instanceof Uint8Array)) invalid("data is not a byte string");
   out.data = data;
-  if (type !== "ephemeral") return { kind: "message", message: out };
+  if (type !== "ephemeral") return { kind: "message", message: out, undecided };
 
   const sessionId = own(value, "sessionId");
   const count = own(value, "count");
@@ -251,9 +310,30 @@ export function decodeRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoDeco
     if (!isMap(p) || !present(p)) invalid("__present");
   } else {
     const p = own(envelope, "__presence");
-    if (!isMap(p) || !presence(p)) invalid("__presence");
+    if (p === undefined) invalid("__presence");
+    if (!isMap(p)) invalid("presence.type");
+    const reason = presenceReason(p);
+    if (reason !== undefined) invalid(reason);
   }
   out.sessionId = sessionId;
   out.count = count;
-  return { kind: "message", message: out };
+  return { kind: "message", message: out, undecided: false };
+}
+
+/** The one decoder of peer repo messages (spec §9.3-§9.6): never throws; the reason of a refusal is stable. */
+export function parseRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoParse {
+  try {
+    return decode(bytes, ctx);
+  } catch (err) {
+    if (err instanceof InvalidRepoMessage) return { kind: "invalid", reason: err.reason };
+    if (err instanceof InvalidCBOR) return { kind: "invalid", reason: err.message };
+    throw err; // a fault of this decoder, never a peer's refusal
+  }
+}
+
+/** {@link parseRepoMessage} for a caller that prefers an exception on a refusal. */
+export function decodeRepoMessage(bytes: Uint8Array, ctx: RepoContext): RepoDecode {
+  const r = parseRepoMessage(bytes, ctx);
+  if (r.kind === "invalid") throw new InvalidRepoMessage(r.reason);
+  return r;
 }

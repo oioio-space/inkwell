@@ -101,6 +101,9 @@ export const blobClaimIdentity = (nodeId: string, content: string): string =>
 
 const NODE_ID = /^[0-9a-f]{32}$/;
 
+/** Whether s is a G node id: 32 lowercase hexadecimal characters (spec §9.7 R-nodes). */
+export const isNodeId = (s: string): boolean => NODE_ID.test(s);
+
 /**
  * The node id and the `content` string of a blob claim's identity; undefined for any other claimed doc,
  * as in Go (`SplitClaimIdentity`): 32 lower-case hex digits, `|`, then a `content` {@link parseBlobContent}

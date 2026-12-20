@@ -1,6 +1,8 @@
 // Command repo-vectors writes the proposed CBOR corpus to stdout.
 // Run from frontend: pnpm run vectors:repo.
 "use strict";
+const fs = require("node:fs");
+const path = require("node:path");
 const A = require("@automerge/automerge");
 const cborx = require("cbor-x");
 // DU-1 (§9.2.4), node:crypto and its own base58: independent of bs58check and of Go.
@@ -82,14 +84,40 @@ const PEER = /^[!-~]{1,64}$/, DOC = /^[1-9A-HJ-NP-Za-km-z]{1,64}$/;
 const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
 const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array);
 const uint = (v, max) => Number.isSafeInteger(v) && v >= 0 && v <= max;
-function presence(p) {
-  const ch = (k, v) => ["name", "anchor", "head"].includes(k) && typeof v === "string" && Buffer.byteLength(v) <= (k === "name" ? 128 : 64);
-  switch (own(p, "type")) {
-    case "heartbeat": case "goodbye": return true;
-    case "update": return ch(own(p, "channel"), own(p, "value"));
-    case "snapshot": { const s = own(p, "state"); return isMap(s) && Object.keys(s).length <= 3 && Object.entries(s).every(([k, v]) => ch(k, v)); }
+// H (spec §9.5 PF-4): one normative list, protocol/testdata/presence-h.json; tested by code point, never by \p{…}.
+const H = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "testdata", "presence-h.json"), "utf8")).ranges
+  .map(([lo, hi]) => [parseInt(lo, 16), parseInt(hi, 16)]);
+const inH = (cp) => H.some(([lo, hi]) => cp >= lo && cp <= hi);
+const CHANNELS = ["name", "file", "anchor", "head"];
+const PRESENCE_KEYS = { heartbeat: ["type"], goodbye: ["type"], update: ["type", "channel", "value"], snapshot: ["type", "state"] };
+// PF-5: the reason one channel value is refused, or undefined.
+function channelReason(k, v) {
+  switch (k) {
+    case "name":
+      if (typeof v !== "string") return "presence.name";
+      if (Buffer.byteLength(v) > 128) return "presence.name.len";
+      for (const c of v) if (inH(c.codePointAt(0))) return "presence.name.h";
+      return undefined;
+    case "file": return typeof v === "string" && /^[0-9a-f]{32}$/.test(v) ? undefined : "presence.file";
+    default: return typeof v === "string" && Buffer.byteLength(v) <= 64 ? undefined : "presence." + k;
   }
-  return false;
+}
+// Throws the PF-5 reason: the first in the table's order, then values in the order name, file, anchor, head.
+function presence(p) {
+  const t = own(p, "type");
+  if (typeof t !== "string" || !Object.hasOwn(PRESENCE_KEYS, t)) throw new Error("presence.type");
+  const s = own(p, "state");
+  if (Object.keys(p).some((k) => !PRESENCE_KEYS[t].includes(k)) || (t === "snapshot" && isMap(s) && Object.keys(s).some((k) => !CHANNELS.includes(k)))) throw new Error("presence.key");
+  let vals;
+  if (t === "update") {
+    const ch = own(p, "channel");
+    if (typeof ch !== "string" || !CHANNELS.includes(ch)) throw new Error("presence.channel");
+    vals = { [ch]: own(p, "value") };
+  } else if (t === "snapshot") {
+    if (!isMap(s)) throw new Error("presence.state");
+    vals = s;
+  } else return;
+  for (const k of CHANNELS) if (Object.hasOwn(vals, k)) { const r = channelReason(k, vals[k]); if (r) throw new Error(r); }
 }
 function present(m) {
   const keys = Object.keys(m).sort().join(","), ep = (v) => uint(v, 2147483648), peer = (v) => typeof v === "string" && PEER.test(v);
@@ -132,8 +160,11 @@ function parse(bytes, c) {
   if (!["sync", "request", "doc-unavailable", "ephemeral", "history-request", "history-page"].includes(type)) throw new Ignored("unknown type: ignored (N14)");
   const documentId = own(v, "documentId");
   if (typeof documentId !== "string" || !DOC.test(documentId)) throw new Error("documentId");
-  if (!c.admitted.includes(documentId)) throw new Error("document not in the admitted set");
+  // AH-1: with the admitted set unknown, sync, request and doc-unavailable are held, not refused.
+  const held = c.known === false && ["sync", "request", "doc-unavailable"].includes(type);
+  if (!c.admitted.includes(documentId) && !held) throw new Error("document not in the admitted set");
   out.documentId = documentId;
+  if (held) out.undecided = !c.admitted.includes(documentId);
   if (type === "doc-unavailable") return out;
   if (type === "history-request") {
     const have = own(v, "have"), max = own(v, "max");
@@ -162,7 +193,7 @@ function parse(bytes, c) {
   if (critical(e)) throw new Error("unknown must-understand key (inner payload)");
   if (Object.keys(e).length !== 1) throw new Error("envelope is a closed map with one key");
   if (Object.hasOwn(e, "__present")) { if (!isMap(e.__present) || !present(e.__present)) throw new Error("__present"); }
-  else if (!isMap(own(e, "__presence")) || !presence(e.__presence)) throw new Error("__presence");
+  else { if (own(e, "__presence") === undefined) throw new Error("__presence"); if (!isMap(e.__presence)) throw new Error("presence.type"); presence(e.__presence); }
   Object.assign(out, { sessionId, count }); return out;
 }
 
@@ -191,10 +222,10 @@ const vectors = [];
 function add(id, desc, bytes, c = ctx) {
   let verdict = "accept", expect;
   try { expect = parse(bytes, c); } catch (e) { verdict = e instanceof Ignored ? "ignore" : "reject"; expect = { reason: e.message }; }
-  // cross-check: our encoder agrees with cbor-x on every accepted value
-  if (verdict === "accept" && hex(encode(cborx.decode(bytes))) !== hex(bytes) && !id.startsWith("liberal-")) throw new Error("encoder mismatch " + id);
+  // cross-check: our encoder agrees with cbor-x on every accepted value (cbor-x renames an own __proto__ key: exempt)
+  if (verdict === "accept" && hex(encode(cborx.decode(bytes))) !== hex(bytes) && !/^(liberal-|proto-key-)/.test(id)) throw new Error("encoder mismatch " + id);
   vectors.push({ id, status: "proposed", enforce: "step-3", description: desc, decoder: "repo_message",
-    context: { from: c.from, me: c.me, admitted: c.admitted }, input_hex: hex(bytes), verdict, expect });
+    context: { from: c.from, me: c.me, admitted: c.admitted, ...(c.known === undefined ? {} : { known: c.known }) }, input_hex: hex(bytes), verdict, expect });
 }
 const raw = (h) => unhex(h);
 const swapHead = (b, from, to) => { const h = hex(b); if (!h.startsWith(from)) throw new Error("head"); return unhex(to + h.slice(from.length)); };
@@ -260,6 +291,90 @@ add("compat-critical-key", "Champ « à comprendre » d'une version future (« !
 add("compat-nested-critical-key", "Clé « à comprendre » dans une map ouverte imbriquée (peerMetadata) : refusé.", encode({ type: "arrive", senderId: FROM, targetId: ME, peerMetadata: { "!x": 1 } }));
 add("compat-unknown-type", "Type inconnu « future-kind » (nouveau type de message d'une version future) : ignoré sans erreur (ni violation ni règle L).", encode({ ...base("future-kind"), data: SYNC }));
 add("compat-grease-type", "Type GREASE « grease-4f1e » : ignoré.", encode({ ...base("grease-4f1e") }));
+
+// ---- FM1b-4j1: presence `file` (PF-1, PF-2), closed presence maps (PF-5), names (PF-4), undecided (AH-1) ----
+{
+  const NODE = "0123456789abcdef0123456789abcdef", B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  const pres = (p) => encode(eph({ __presence: p }));
+  const upd = (ch, v) => pres({ type: "update", channel: ch, value: v });
+  const snap = (state) => pres({ type: "snapshot", state });
+  const own = (json) => JSON.parse(json);   // an object literal would set the prototype, not an own `__proto__` key
+  const F4 = { name: "Béa", file: NODE, anchor: "12", head: "12" };
+  // automerge-repo 2.5.6's own encoding (cbor-x, tagUint8Array: false, useRecords: false) of a snapshot; the file is the last item.
+  const m1 = (file) => encode({ ...base("ephemeral"), sessionId: "s1", count: 1,
+    data: new cborx.Encoder({ tagUint8Array: false, useRecords: false }).encode({ __presence: { type: "snapshot", state: { name: "Alice", file } } }) });
+  // § 1 file
+  add("presence-file-update", "Présence : update du canal file avec un identifiant de nœud (PF-1) : accepté.", upd("file", NODE));
+  add("presence-file-snapshot", "Présence : snapshot aux quatre canaux, file = identifiant de nœud : accepté.", snap(F4));
+  add("presence-file-snapshot-max", "Présence : snapshot aux quatre canaux pleins (128, 32, 64, 64 octets) : accepté (data de 352 octets).", snap({ name: "x".repeat(128), file: NODE, anchor: "a".repeat(64), head: "h".repeat(64) }));
+  add("presence-file-path", "Présence : file est un chemin de projet : refusé (PF-1, PF-2).", upd("file", "main.typ"));
+  add("presence-file-snapshot-path", "Présence : snapshot dont file est un chemin (l'état M1 de l'application) : refusé, tout le message (PF-5).", snap({ name: "Alice", file: "main.typ" }));
+  add("presence-file-m1-cborx", "Présence : le snapshot tel qu'automerge-repo 2.5.6 l'encode (cbor-x), file = « main.typ » : refusé.", m1("main.typ"));
+  add("presence-file-m1-node", "Présence : le même encodage cbor-x, file = identifiant de nœud : accepté.", m1(NODE));
+  add("presence-file-31", "Présence : file de 31 caractères : refusé.", upd("file", NODE.slice(1)));
+  add("presence-file-33", "Présence : file de 33 caractères : refusé.", upd("file", NODE + "0"));
+  add("presence-file-upper", "Présence : file en majuscules : refusé (minuscules seulement).", upd("file", NODE.toUpperCase()));
+  add("presence-file-empty", "Présence : file vide : refusé.", upd("file", ""));
+  add("presence-file-not-text", "Présence : file est une chaîne d'octets : refusé.", upd("file", new Uint8Array(16)));
+  // § 2 closed presence maps
+  add("presence-heartbeat-extra-key", "Présence : heartbeat avec une clé de plus : refusé (map fermée, PF-5).", pres({ type: "heartbeat", x: 1 }));
+  add("presence-goodbye-extra-key", "Présence : goodbye avec une clé de plus : refusé.", pres({ type: "goodbye", x: 1 }));
+  add("presence-update-extra-key", "Présence : update avec une clé de plus : refusé.", pres({ type: "update", channel: "name", value: "Béa", x: 1 }));
+  add("presence-snapshot-extra-key", "Présence : snapshot avec une clé de plus à côté de state : refusé.", pres({ type: "snapshot", state: { name: "Béa" }, x: 1 }));
+  add("presence-snapshot-five-keys", "Présence : state de cinq clés (les quatre canaux et x) : refusé.", snap({ ...F4, x: "1" }));
+  add("presence-snapshot-unknown-key", "Présence : state avec une clé inconnue : le message entier est refusé, jamais la seule clé.", snap({ name: "Béa", x: "1" }));
+  add("presence-snapshot-proto-key", "Présence : state avec une clé __proto__ propre : refusé.", snap(own('{"name":"Béa","__proto__":"x"}')));
+  add("presence-snapshot-critical", "Présence : state avec une clé « à comprendre » : refusé avec la raison du §9.2.3.", snap({ name: "Béa", "!x": 1 }));
+  add("presence-snapshot-empty", "Présence : snapshot d'un état vide : accepté (chaque canal est facultatif).", snap({}));
+  add("presence-snapshot-no-state", "Présence : snapshot sans state : refusé.", pres({ type: "snapshot" }));
+  add("presence-snapshot-state-array", "Présence : state est un tableau : refusé.", pres({ type: "snapshot", state: [] }));
+  add("presence-type-unknown", "Présence : type inconnu « cursor » : refusé.", pres({ type: "cursor" }));
+  add("presence-type-absent", "Présence : sans type : refusé.", pres({ channel: "name", value: "Béa" }));
+  add("presence-update-unknown-channel", "Présence : update d'un canal inconnu : refusé.", upd("cursor", "1"));
+  add("presence-update-no-value", "Présence : update sans value : refusé avec la raison du canal nommé.", pres({ type: "update", channel: "name" }));
+  add("presence-anchor-65", "Présence : anchor de 65 octets : refusé.", upd("anchor", "a".repeat(65)));
+  add("presence-head-not-text", "Présence : head n'est pas un texte : refusé.", snap({ head: 12 }));
+  // § 3 name
+  add("presence-name-128-ascii", "Nom de 128 octets ASCII : accepté.", upd("name", "x".repeat(128)));
+  add("presence-name-129-ascii", "Nom de 129 octets : refusé.", upd("name", "x".repeat(129)));
+  add("presence-name-128-emoji", "Nom de 32 émoji (128 octets, 64 unités UTF-16) : accepté.", upd("name", "😀".repeat(32)));
+  add("presence-name-129-euro", "Nom de 43 « € » (129 octets, 43 unités UTF-16) : refusé, la longueur est en octets UTF-8.", upd("name", "€".repeat(43)));
+  add("presence-name-128-euro-split", "Nom de 42 « € » et deux « x » (128 octets) : accepté.", upd("name", "€".repeat(42) + "xx"));
+  add("presence-name-empty", "Nom vide : accepté.", upd("name", ""));
+  add("presence-name-zwj", "Nom « 👩‍💻 » (liant U+200D, hors de H) : accepté.", upd("name", "\u{1F469}\u200D\u{1F4BB}"));
+  add("presence-name-zwnj", "Nom « می‌خواهم » (non-liant U+200C, hors de H) : accepté.", upd("name", "می\u200Cخواهم"));
+  add("presence-name-vs16", "Nom « ❤️ » (U+FE0F, hors de H) : accepté.", upd("name", "\u2764\uFE0F"));
+  add("presence-name-vs15", "Nom « ❤︎ » (U+FE0E, hors de H) : accepté.", upd("name", "\u2764\uFE0E"));
+  add("presence-name-vs17", "Nom portant U+E0100 (supplément de sélecteurs de variante) : refusé (H).", upd("name", "a\u{E0100}b"));
+  add("presence-name-rlo", "Nom portant U+202E (commande bidirectionnelle) : refusé (H, Trojan Source).", upd("name", "a\u202Eb"));
+  add("presence-name-snapshot-h", "Snapshot dont le nom porte U+200B : refusé, tout le message.", snap({ name: "a\u200Bb", file: NODE }));
+  // H edges, generated from presence-h.json: both ends of every range refused, the neighbours outside H accepted.
+  const hex4 = (cp) => cp.toString(16).padStart(4, "0");
+  for (const [lo, hi] of H) {
+    for (const cp of new Set([lo, hi])) add(`presence-name-h-${hex4(cp)}`, `Nom portant U+${hex4(cp).toUpperCase()}, borne d'une plage de H : refusé.`, upd("name", "a" + String.fromCodePoint(cp) + "b"));
+    for (const cp of [lo - 1, hi + 1]) if (cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) && !inH(cp))
+      add(`presence-name-ok-${hex4(cp)}`, `Nom portant U+${hex4(cp).toUpperCase()}, voisin d'une plage de H : accepté.`, upd("name", "a" + String.fromCodePoint(cp) + "b"));
+  }
+  // § 4 undecided (AH-1)
+  const unknown = { ...ctx, admitted: [], known: false };
+  add("undecided-sync", "sync pour un document hors d'un ensemble admis non connu : accepté, indécidable (AH-1).", encode({ ...base("sync"), data: SYNC }), unknown);
+  add("undecided-request", "request, idem.", encode({ ...base("request"), data: SYNC }), unknown);
+  add("undecided-doc-unavailable", "doc-unavailable, idem.", encode(base("doc-unavailable")), unknown);
+  add("undecided-ephemeral", "ephemeral hors de l'ensemble admis non connu : refusé, jamais mis en attente.", upd("name", "Béa"), unknown);
+  add("undecided-history-page", "history-page hors de l'ensemble admis non connu : refusé (AH-1 ne nomme que trois types).", encode({ ...base("history-page"), changes: [CHANGE], last: true }), unknown);
+  add("undecided-history-request", "history-request hors de l'ensemble admis non connu : refusé.", encode({ ...base("history-request"), have: [], max: 4194304 }), unknown);
+  add("undecided-known", "sync hors de l'ensemble admis, ensemble connu : refusé.", encode({ ...base("sync"), data: SYNC }), { ...ctx, admitted: [], known: true });
+  add("undecided-admitted", "sync d'un document admis, ensemble non connu : accepté, décidé.", encode({ ...base("sync"), data: SYNC }), { ...ctx, known: false });
+  // § 5 documentId and near-misses
+  const docCtx = (id) => ({ ...ctx, admitted: [id] });
+  add("doc-id-not-base58", "documentId hors de l'alphabet base58 : refusé.", encode({ ...base("sync"), documentId: "0OIl", data: SYNC }), docCtx("0OIl"));
+  add("doc-id-65", "documentId de 65 caractères base58 : refusé.", encode({ ...base("sync"), documentId: "a".repeat(65), data: SYNC }), docCtx("a".repeat(65)));
+  add("doc-id-64", "documentId de 64 caractères base58 : accepté.", encode({ ...base("sync"), documentId: B58.repeat(2).slice(0, 64), data: SYNC }), docCtx(B58.repeat(2).slice(0, 64)));
+  add("history-page-empty-change", "history-page dont une modification est vide : refusé.", encode({ ...base("history-page"), changes: [new Uint8Array(0)], last: true }));
+  add("history-page-not-bool", "history-page dont last est l'entier 1 : refusé.", encode({ ...base("history-page"), changes: [CHANGE], last: 1 }));
+  add("present-state-extra-key", "Pilotage de présentation : state avec une clé de plus : refusé (map fermée).", encode(eph({ __present: { t: "state", epoch: 1, seq: 1, slide: 1, step: 0, screen: "show", z: 0 } })));
+  add("proto-key-ignored", "sync avec une clé __proto__ propre (map ouverte) : acceptée, la clé est ignorée.", encode({ ...base("sync"), data: SYNC, ...own('{"__proto__":1}') }));
+}
 
 // ---- G9 schema of the index (spec §9.7), real Automerge 3.5.0 changes ----
 const gvec = [];

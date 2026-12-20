@@ -1,0 +1,88 @@
+# FM1b-4j1 TypeScript mutants (gates/FM1b-4j1.toml, criterion « code-mutants »): each undoes one rule of the presence
+# schema (spec §9.5 PF-1 to PF-5), of AH-1 (§9.4) or of the single conformance step and decoder table (plan
+# docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md §4; ADR 0052). The gate applies it to a copy of the tree (anchor
+# found exactly once in its file, replacement different) and requires its named test to fail.
+
+# the `file` channel is dropped (PF-1): C1
+[[mutant]]
+id = "tfile"
+file = "frontend/packages/protocol/src/repo.ts"
+anchor = 'const CHANNELS = ["name", "file", "anchor", "head"];'
+replacement = 'const CHANNELS = ["name", "anchor", "head"];'
+
+# an unknown key passes while the state has at most four keys (the rule is "closed", not a count): C1
+[[mutant]]
+id = "tfive"
+file = "frontend/packages/protocol/src/repo.ts"
+anchor = "Object.keys(state).find((k) => !CHANNELS.includes(k))"
+replacement = "Object.keys(state).find(() => Object.keys(state).length > 4)"
+
+# two PF-5 reasons swapped (anchor and head): C1
+[[mutant]]
+id = "treason"
+file = "frontend/packages/protocol/src/repo.ts"
+anchor = ': "presence.anchor";'
+replacement = ': "presence.head";'
+
+# a closed presence map (heartbeat) accepts an extra key: C1
+[[mutant]]
+id = "tclosed"
+file = "frontend/packages/protocol/src/repo.ts"
+anchor = 'heartbeat: ["type"],'
+replacement = 'heartbeat: ["type", "x"],'
+
+# the upper bound of a range of H is off by one: N2
+[[mutant]]
+id = "tedge"
+file = "frontend/packages/protocol/src/presence.ts"
+anchor = "if (cp >= lo && cp <= hi) return true;"
+replacement = "if (cp >= lo && cp < hi) return true;"
+
+# a name's length counted in UTF-16 units instead of UTF-8 bytes: C1
+[[mutant]]
+id = "tutf8"
+file = "frontend/packages/protocol/src/repo.ts"
+anchor = "utf8Length(value) > PRESENCE_NAME_MAX"
+replacement = "value.length > PRESENCE_NAME_MAX"
+
+# history-page is held as undecided (AH-1 names three types): C1
+[[mutant]]
+id = "thpage"
+file = "frontend/packages/protocol/src/repo.ts"
+anchor = 'new Set(["sync", "request", "doc-unavailable"])'
+replacement = 'new Set(["sync", "request", "doc-unavailable", "history-page"])'
+
+# ephemeral is held as undecided: C1
+[[mutant]]
+id = "teph"
+file = "frontend/packages/protocol/src/repo.ts"
+anchor = 'new Set(["sync", "request", "doc-unavailable"])'
+replacement = 'new Set(["sync", "request", "doc-unavailable", "ephemeral"])'
+
+# a bad snapshot key lets the whole message through instead of refusing it: C1
+[[mutant]]
+id = "tfilter"
+file = "frontend/packages/protocol/src/repo.ts"
+anchor = 'if (extra !== undefined) return "presence.key";'
+replacement = "if (extra !== undefined) return undefined;"
+
+# the step falls back to 1 when the environment is empty: S1
+[[mutant]]
+id = "tstep"
+file = "frontend/packages/protocol/src/conformance.ts"
+anchor = "Number(raw) : CURRENT_STEP;"
+replacement = "Number(raw) : 1;"
+
+# a decoder's entry is removed from the table: R1
+[[mutant]]
+id = "tregistry"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "fingerprint_wordlist: fingerprintReference,"
+replacement = ""
+
+# presenceName keeps the code points of H: N1
+[[mutant]]
+id = "tstrip"
+file = "frontend/packages/protocol/src/presence.ts"
+anchor = "if (inPresenceH(ch.codePointAt(0) ?? 0)) continue;"
+replacement = "if (false) continue;"
