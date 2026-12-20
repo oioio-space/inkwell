@@ -1,0 +1,32 @@
+# WK1b code mutants (gates/WK1b.toml, criterion « code-mutants »): each undoes one part of rule W-1, one application
+# import at a time (plan docs/plans/2026-12-20-wk1b-one-import-at-a-time.md). The gate applies it to a copy of the tree
+# (anchor found exactly once in its file, replacement different) and requires its named test of
+# src/extensions/loader.wk1b.test.ts to fail. The ids and what each does are frozen in the gate.
+
+# oneAtATime calls its load at once instead of after the previous one settled: W1
+[[mutant]]
+id = "mchain"
+file = "frontend/src/extensions/loader.ts"
+anchor = "const next = tail.then(() => load());"
+replacement = "const next = load();"
+
+# a rejected load stops the chain: the next queued load never runs: W2
+[[mutant]]
+id = "mfail"
+file = "frontend/src/extensions/loader.ts"
+anchor = "tail = next.catch(() => undefined);"
+replacement = "tail = next;"
+
+# preloadStartup calls the importers directly, not through oneAtATime: W3
+[[mutant]]
+id = "mpreload"
+file = "frontend/src/extensions/loader.ts"
+anchor = "if (importer) void chain(importer).catch(() => undefined);"
+replacement = "if (importer) void importer().catch(() => undefined);"
+
+# globLoader calls the importer directly, not through oneAtATime: W4
+[[mutant]]
+id = "mglob"
+file = "frontend/src/extensions/loader.ts"
+anchor = "return importer ? chain(importer) : Promise.reject"
+replacement = "return importer ? importer() : Promise.reject"

@@ -54,7 +54,8 @@ reached by two concurrent imports.
 - The i18n catalogs (`i18n/index.ts`, lazy `import.meta.glob`) load alongside the root on purpose. Each is a leaf
   module (`export default JSON.parse(…)`, no import), so it shares no module with any other graph. The `structure`
   criterion allows no other lazy glob.
-- Out of scope: imports under `perf/` (measurement builds), `mutant.ts` and tests.
+- The measurement-build imports (`perf/nativeEarly`, `perf/typingCheck`, `perf/native`) go through `oneAtATime` too;
+  only `mutant.ts` and tests are out of scope.
 
 **Sources for the fix.** Chrome's guide to conditional async dependencies names the affected engines (Safari 15 to
 26.6, the old JSC module loader) and recommends chaining the `import()` calls, so that the next one starts only after
@@ -63,7 +64,8 @@ the previous has finished
 W-1 applies that chain to every import of the application graph, not to one pair of them.
 
 **Cost.** The startup preloads start after `App`'s graph instead of alongside it, and run one after the other. They are
-hints whose chunks `App` needs only once a file opens. PERF-START, paired against the merge-base, checks start-up.
+hints whose chunks `App` needs only once a file opens. An on-demand load asked during start-up (a dialog, a viewer) waits
+behind at most the preloads already queued; PERF-START does not measure that case. PERF-START, paired against the merge-base, checks start-up.
 
 Alternatives set aside:
 

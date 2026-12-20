@@ -3,7 +3,7 @@
     {
       "id": "div|presentation|class=\"scrim files\" onpointerdown={() => (filesOverlay = false)} role=\"presentation\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 807,
+      "line": 808,
       "tag": "div",
       "role": "presentation",
       "el": "shell.scrim",
@@ -13,7 +13,7 @@
     {
       "id": "main||#1",
       "file": "frontend/src/App.svelte",
-      "line": 838,
+      "line": 839,
       "tag": "main",
       "role": "",
       "el": "shell.main",
@@ -23,7 +23,7 @@
     {
       "id": "div|presentation|class=\"scrim\" onpointerdown={() => (history.open = false)} role=\"presentation\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 840,
+      "line": 841,
       "tag": "div",
       "role": "presentation",
       "el": "shell.drawer-scrim",
@@ -33,7 +33,7 @@
     {
       "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 895,
+      "line": 896,
       "tag": "div",
       "role": "status",
       "el": "shell.file-loading",

@@ -55,8 +55,8 @@ let started = false;
 
 /**
  * Makes the grammars of the extensions activated at `startup` ready (Typst's), so the main
- * document opens with its colours. Their entries, and the text editor's, already load from the
- * page's start (`preloadStartup`, main.ts); this only builds the languages once they are there.
+ * document opens with its colours. Their entries, and the text editor's, load once the root module
+ * has (`preloadStartup`, main.ts); this only builds the languages once they are there.
  */
 export function activateStartup(): void {
   if (started) return;

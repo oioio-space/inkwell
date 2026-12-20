@@ -88,22 +88,51 @@ export function builtinSources(
     .sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
 }
 
+/** Runs one import of the application graph after the previous one has settled. */
+export type ImportChain = <T>(load: () => Promise<T>) => Promise<T>;
+
+/**
+ * A chain of imports, one at a time (block WK1b, rule W-1). WebKitGTK 2.52, the engine of Ubuntu 24.04, runs a module
+ * before a dependency that is still evaluating when two import() graphs evaluate at once (WebKit bug 242740, fixed in
+ * 2.54). The chain holds only the import itself, never what is done with the module, so a load never waits on one
+ * queued after it; a failed load reaches its caller and the next one still runs.
+ */
+export function importChain(): ImportChain {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (load) => {
+    const next = tail.then(() => load());
+    tail = next.catch(() => undefined);
+    return next;
+  };
+}
+
+/** The application's one chain: every import() of its graph goes through it (main.ts, the registry, the dialogs). */
+export const oneAtATime: ImportChain = importChain();
+
 /** Imports a built-in's entry from the glob; an entry outside it is refused, never guessed. */
-export function globLoader(entries: Importers = ENTRIES, root = "../ext/"): EntryLoader {
+export function globLoader(
+  entries: Importers = ENTRIES,
+  root = "../ext/",
+  chain: ImportChain = oneAtATime,
+): EntryLoader {
   return (folder, entry) => {
     const importer = entries[`${root}${folder}/${entry}`];
-    return importer ? importer() : Promise.reject(new Error(`no entry ${folder}/${entry}`));
+    return importer ? chain(importer) : Promise.reject(new Error(`no entry ${folder}/${entry}`));
   };
 }
 
 /**
  * Starts loading the entries of the built-ins activated at `startup` (the text editor, Typst's
- * grammar) as the page starts, alongside the application's own chunk
- * rather than after it. Only a hint: the manifest is read loosely here and checked by the registry,
- * which gets the same module when it loads the entry; an entry outside the glob is never imported.
+ * grammar) once the application's own chunk has loaded (main.ts), one at a time through the chain
+ * (block WK1b). Only a hint: the manifest is read loosely here and checked by the registry, which
+ * gets the same module when it loads the entry; an entry outside the glob is never imported.
  */
-export function preloadStartup(): void {
-  for (const source of builtinSources()) {
+export function preloadStartup(
+  entries: Importers = ENTRIES,
+  sources: readonly ManifestSource[] = builtinSources(),
+  chain: ImportChain = oneAtATime,
+): void {
+  for (const source of sources) {
     let raw: { activation?: unknown; contributes?: Record<string, unknown> };
     try {
       raw = JSON.parse(source.text);
@@ -111,14 +140,16 @@ export function preloadStartup(): void {
       continue; // the registry refuses it, and says so
     }
     if (!Array.isArray(raw.activation) || !raw.activation.includes("startup")) continue;
-    const entries = new Set<unknown>();
+    const wanted = new Set<unknown>();
     // Command entries wait for an idle page (`warmCommands`): the first paint does not need them.
     for (const point of ["viewers", "grammars"]) {
       const list = raw.contributes?.[point];
-      if (Array.isArray(list)) for (const c of list) entries.add((c as { entry?: unknown })?.entry);
+      if (Array.isArray(list)) for (const c of list) wanted.add((c as { entry?: unknown })?.entry);
     }
-    for (const entry of entries)
-      if (typeof entry === "string")
-        void ENTRIES[`../ext/${source.folder}/${entry}`]?.().catch(() => undefined);
+    for (const entry of wanted) {
+      if (typeof entry !== "string") continue;
+      const importer = entries[`../ext/${source.folder}/${entry}`];
+      if (importer) void chain(importer).catch(() => undefined);
+    }
   }
 }

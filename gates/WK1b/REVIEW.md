@@ -25,3 +25,29 @@ Round 2: ACCEPT. One minor fix was applied: the Proof table names the four froze
 the `perf-start` checker has no `timeout`, as in earlier gates, and it only reads one JSON file.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Claude Opus (blind, standard tier; the code diff after the smoke, with the gate's evidence)
+
+Round 1: ACCEPT, no major finding. The reviewer confirmed:
+
+- W-1 holds for every application `import()`: the boot order, the dialogs, the registry through `globLoader`, and
+  the preloads.
+- The chain cannot deadlock: it holds only the import promise, and the only top-level awaits are in the entries.
+- Failed loads keep the chain running.
+- Dialogs still load once, the registry keeps its messages, and the public window still never loads Automerge.
+
+Three minor findings, all applied:
+
+- the plan now says the measurement-build imports are chained, and only `mutant.ts` and tests are out of scope;
+- the plan's « Cost » paragraph now says an on-demand load during start-up waits behind the queued preloads;
+- `extensions/index.ts` (a comment only) lies outside the gate's listed surface; it is recorded in SIMPLIFY.md
+  « Applied » and here.
+
+- mchain: confirmed (`const next = load();` calls each load at once; W1 sees a, b, c together; anchor once)
+- mfail: confirmed (`tail = next;` makes the next load reject unrun; W2's calls stay ["a"]; anchor once)
+- mpreload: confirmed (direct `importer()` skips the chain; W3 sees both importers together; anchor once)
+- mglob: confirmed (direct `importer()` starts before the preload settles; W4's order fails; anchor once)
+
+Verdict: ACCEPT

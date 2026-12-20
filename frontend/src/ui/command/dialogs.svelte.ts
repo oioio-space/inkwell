@@ -5,6 +5,7 @@
  */
 import type { Component } from "svelte";
 import { onEscape, returnTarget } from "../../extensions/commands";
+import { oneAtATime } from "../../extensions/loader";
 
 export type CommandDialog = "palette" | "shortcuts";
 
@@ -19,10 +20,13 @@ export interface DialogProps {
   readonly onclose: () => void;
 }
 
-/** The dynamic imports, one chunk each (criterion `chunks`); an object so tests can count them. */
+/**
+ * The dynamic imports, one chunk each (criterion `chunks`), through the application's one import chain (block WK1b);
+ * an object so tests can count them.
+ */
 export const loaders: Record<CommandDialog, () => Promise<{ default: Component<DialogProps> }>> = {
-  palette: () => import("./Palette.svelte"),
-  shortcuts: () => import("./ShortcutsWindow.svelte"),
+  palette: () => oneAtATime(() => import("./Palette.svelte")),
+  shortcuts: () => oneAtATime(() => import("./ShortcutsWindow.svelte")),
 };
 
 const loading = new Map<CommandDialog, Promise<Component<DialogProps>>>();

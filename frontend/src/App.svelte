@@ -26,6 +26,7 @@ import {
   statusOf,
 } from "./extensions/commands";
 import { setLive } from "./extensions/live.svelte";
+import { oneAtATime } from "./extensions/loader";
 import ViewerHost from "./extensions/ViewerHost.svelte";
 import { t } from "./i18n";
 import { LANGUAGE_TYPE } from "./language/client";
@@ -729,8 +730,8 @@ onMount(() => {
         if (!mounted) return;
         if (new URLSearchParams(location.search).has("typing-check")) {
           // Typing checks (scripts/perf/typing_checks.py): no measurement in this mode.
-          const { startTypingCheck } = await import("./perf/typingCheck");
-          const { readOnlyFacets } = await import("./editor/setup");
+          const { startTypingCheck } = await oneAtATime(() => import("./perf/typingCheck"));
+          const { readOnlyFacets } = await oneAtATime(() => import("./editor/setup"));
           if (!mounted) return;
           nativePerfStop = startTypingCheck({
             open: () => Stream("typing-check") as unknown as SocketLike,
@@ -739,7 +740,7 @@ onMount(() => {
           });
           return;
         }
-        const { startNativePerf } = await import("./perf/native");
+        const { startNativePerf } = await oneAtATime(() => import("./perf/native"));
         if (!mounted) return;
         nativePerfStop = startNativePerf({
           open: () => Stream("native-perf") as unknown as SocketLike,
