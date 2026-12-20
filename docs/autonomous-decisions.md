@@ -1111,3 +1111,14 @@ answered in choice 2 and in the gate.
   peer on one document erase each other's state (main red, run 50590563965, UX-L2-4).
 - Alternatives set aside: ordering the Svelte effects (fragile, the race stays); a re-broadcast timer or a longer wait
   (silences the symptom); patching automerge-repo to key goodbye by instance (upstream change, not ours to ship).
+
+## 2026-12-20 — WK1b: one application import at a time, merged with FM1b-4j2b
+
+- Choice: a promise chain (`oneAtATime`, extensions/loader.ts) through which every `import()` of the application graph
+  goes, and the startup preloads only after the root module. WK1b is branched on FM1b-4j2b, whose chunking triggers
+  the engine race, and both blocks are gated on the same final tree and the same candidate run, then merged together.
+- Reason: WebKit bug 242740 on WebKitGTK 2.52 (Ubuntu 24.04, the R1 target). WK1's guard settled one pending module,
+  but the race is between concurrent import graphs. FM1b-4j2b's tree is red in the CI image (22/28) and `main` green
+  (14/14). On its own, FM1b-4j2b cannot pass its gate's GitHub run, because desktop-walk fails.
+- Alternatives set aside: moving `remoteCursors` out of the shared chunk (hides the race for one layout); Automerge's
+  `/slim` entry (wider than the defect); folding the fix into FM1b-4j2b (its frozen gate and plan do not cover it).

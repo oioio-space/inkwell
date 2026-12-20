@@ -1,0 +1,295 @@
+# Acceptance for block WK1b: one application import at a time on WebKitGTK 2.52 (plan
+# docs/plans/2026-12-20-wk1b-one-import-at-a-time.md). Root cause: WebKit bug 242740 (old JSC module loader, fixed in
+# WebKitGTK 2.54; Ubuntu 24.04 ships 2.52.6). Two import() graphs evaluated at once run a module before a dependency
+# that is still evaluating. WK1 only settled Automerge first; FM1b-4j2b's chunking made the editor's `setup` chunk read
+# PERSON_COLORS from `workspace.svelte` before it was initialised (desktop-walk of candidate run 50599175407).
+#
+# Tier: standard (no peer bytes, no protocol rule). Branch base: FM1b-4j2b's head bb6a0d7c, the tree that triggers it.
+#
+# Rule W-1: at most one import() of the application graph evaluates at a time.
+#   - extensions/loader.ts: `oneAtATime(load)` chains every entry import (the startup preloads, the registry's
+#     on-demand loads); a failed import does not stop the chain;
+#   - main.ts: preloadStartup() starts once the root module has resolved;
+#   - ui/command/dialogs.svelte.ts: the palette and shortcuts dialogs load through oneAtATime.
+#
+# Named tests (frontend/src/extensions/loader.wk1b.test.ts; titles start with the id and a space; deferred promises,
+# no real wait):
+#   WK1b-W1  oneAtATime: three loads queued at once; each load function is called only after the previous one's
+#            promise has settled, and each caller gets its own load's value.
+#   WK1b-W2  a load that rejects: its caller gets the rejection, and the next queued load still runs and resolves.
+#   WK1b-W3  preloadStartup (given an importer map, sources and a fresh chain): with two startup entries, the second
+#            importer is not called before the first importer's promise settles.
+#   WK1b-W4  globLoader (given the same fresh chain): an on-demand load asked while a preload is in flight calls its
+#            importer only after the preload settles.
+# Each test builds its own chain (`importChain()`; `oneAtATime` is the app's default instance) and settles every
+# deferred it creates.
+#
+# Code surface: change frontend/src/extensions/loader.ts, frontend/src/main.ts, frontend/src/ui/command/dialogs.svelte.ts,
+# frontend/src/App.svelte (its measurement-build import of editor/setup through oneAtATime);
+# new frontend/src/extensions/loader.wk1b.test.ts, frontend/src/extensions/wk1b.mutants.toml, scripts/wc1-ci-image.sh
+# (the walk in the pinned CI image); docs/exigences.md, PROGRESS.md.
+#
+# Red before the fix, for the right reason (gates/WK1b/FREEZE.md): `walk252` on bb6a0d7c, cases red with « timed out
+# waiting for gtk-ready page-ready »; `vitest`, `code-mutants` and `structure` red (no oneAtATime, no tests).
+# No Go criterion: no Go file changes. No nested gate. No netsim: neither arrival, invitation nor sync changes.
+# Caps (rule G-1): structure 30 + vitest 240 + types 120 + code-mutants 270 + walk252 1200 + perf-start 600 + github 120
+# + inventory 60 + simplify-report 20, plus the 20 s checkers of vitest and walk252 = 2 700 s <= 2 700 s (max_minutes 45). Measures: gates/WK1b/FREEZE.md.
+#
+# FM1b-4j2b's frozen gate is run on this same final tree (FM1b-4j2b's commits, then WK1b's), with one candidate run on
+# a branch candidate/fm1b4j2b-<N>: it satisfies FM1b-4j2b's `github` (branch, frontend equal to the gated tree, UX-L2-4
+# first try) and this gate's `github` (every job of attempt 1 green, desktop-walk included). No frozen check is removed.
+lot = "WK1b"
+max_minutes = 45
+raw_results = ["gates/WK1b/*", "docs/plans/2026-12-20-wk1b-one-import-at-a-time.md"]
+
+[[criteria]]
+# W-1 in the code's shape: main.ts calls preloadStartup() only after it has awaited the root import; every import() of
+# frontend/src outside the allowed places goes through oneAtATime; the named tests and the mutant catalogue exist.
+id = "structure"
+command = '''timeout -k 5 30 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+main = pathlib.Path("frontend/src/main.ts").read_text()
+code = [l for l in main.splitlines() if not l.lstrip().startswith("//")]
+root = [i for i, l in enumerate(code) if "await Promise.all([roots" in l]
+pre = [i for i, l in enumerate(code) if "preloadStartup(" in l and not l.lstrip().startswith("import")]
+if len(root) != 1 or not pre or min(pre) < root[0]:
+    bad.append(f"main.ts: preloadStartup() at lines {pre}, root import awaited at {root}: the preloads must follow it")
+DYN = r"""(?<![\w.])import\(\s*["'`][^"'`]*["'`]\s*\)(?!\.(?!then\b|catch\b|finally\b))"""
+allowed = ("src/main.ts", "src/mutant.ts", "src/test-setup.ts", "src/perf/")
+globs = ("src/extensions/loader.ts", "src/i18n/index.ts")  # ENTRIES (through oneAtATime) and the leaf catalogs
+for f in sorted(pathlib.Path("frontend/src").rglob("*")):
+    if f.suffix not in (".ts", ".svelte") or ".test." in f.name or f.name.endswith(".d.ts"):
+        continue
+    rel = str(f.relative_to("frontend"))
+    for n, line in enumerate(f.read_text().splitlines(), 1):
+        s = line.split("//", 1)[0]
+        if s.lstrip().startswith("*"):
+            continue  # a block comment
+        # A dynamic import, not a type position `import("x").T`.
+        if re.search(DYN, s) and not rel.startswith(allowed) and "oneAtATime(" not in s and "/perf/" not in s:
+            bad.append(f"{rel}:{n}: import() outside oneAtATime")
+    text = f.read_text()
+    for mo in re.finditer(r"import\.meta\.glob\(", text):
+        call = text[mo.end():].split(");", 1)[0]  # the call's arguments, over several lines
+        if "eager: true" not in call and rel not in globs:
+            bad.append(f"{rel}:{text.count(chr(10), 0, mo.start()) + 1}: lazy import.meta.glob outside {globs}")
+t = pathlib.Path("frontend/src/extensions/loader.wk1b.test.ts")
+tt = t.read_text() if t.is_file() else ""
+bad += [f"{t}: no test titled « WK1b-W{i} »" for i in range(1, 5) if not re.search(rf"""it\(\s*["'`]WK1b-W{i} """, tt)]
+if not pathlib.Path("frontend/src/extensions/wk1b.mutants.toml").is_file():
+    bad.append("frontend/src/extensions/wk1b.mutants.toml is missing")
+sys.exit(f"WK1b structure: {bad}") if bad else print("WK1b structure: ok")
+PY'''
+
+[[criteria]]
+# The named tests and the tests of the files they touch, each passing on its first run.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/wk1b
+rm -f .task/wk1b/vitest.json
+rc=0
+(cd frontend && env -u INKWELL_PROTOCOL_STEP ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/extensions/loader.ts src/ui/command/dialogs.svelte.ts --reporter=json --outputFile=../.task/wk1b/vitest.json) > .task/wk1b/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/wk1b/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+st = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+miss = [f"WK1b-W{i}" for i in range(1, 5) if not any(k.startswith(f"WK1b-W{i} ") and v == "passed" for k, v in st)]
+other = [f"{k} ({v})" for k, v in st if v != "passed"]
+# 690 related tests passed on bb6a0d7c before the fix (gates/WK1b/FREEZE.md); the fix adds W1-W4.
+if sys.argv[1] != "0" or miss or other or len(st) < 694:
+    sys.exit(f"WK1b vitest: exit {sys.argv[1]}, missing {miss}, not passed {other[:5]}, {len(st)} tests (< 694?)")
+print(f"WK1b vitest: {len(st)} passed")
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# Each mutant, applied to a copy of the tree, fails its named test (control run green first). Frozen ids:
+#   mchain    oneAtATime calls its load at once instead of after the previous one settled        W1
+#   mfail     a rejected load stops the chain: the next queued load never runs                      W2
+#   mpreload  preloadStartup calls the importers directly, not through oneAtATime                   W3
+#   mglob     globLoader calls the importer directly, not through oneAtATime                        W4
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/wk1b
+timeout -k 10 270 python3 -I - <<'PY'
+import json, os, pathlib, shutil, subprocess, sys, tempfile, tomllib
+need = {"mchain": "WK1b-W1 ", "mfail": "WK1b-W2 ", "mpreload": "WK1b-W3 ", "mglob": "WK1b-W4 "}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+env = {k: v for k, v in os.environ.items() if k not in ("INKWELL_PROTOCOL_STEP",)}
+def vitest(filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/wk1b") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal", "docs"):
+            if pathlib.Path(x).exists():
+                (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/extensions/loader.wk1b.test.ts",
+                             "-t", filt.strip(), "--reporter=json", f"--outputFile={out}"], cwd=root, env=env, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+catp = pathlib.Path("frontend/src/extensions/wk1b.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+bad = [] if ids == sorted(need) else [f"{catp}: ids {ids}, expected {sorted(need)}"]
+controls = {}
+for m in ([] if bad else cat):
+    filt = need[m["id"]]
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/") or ".test." in f.name or not f.is_file():
+        bad.append(f"{m['id']}: file {f} is not a source of frontend/")
+        continue
+    if filt not in controls:
+        rc, status = vitest(filt, None)
+        controls[filt] = rc == 0 and any(t.startswith(filt) and s == "passed" for t, s in status.items())
+    if not controls[filt]:
+        bad.append(f"{m['id']}: control run of -t {filt.strip()} not green")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest(filt, (str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt)]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+        continue
+    print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"WK1b code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The native walk on the R1 target engine: scripts/wc1-ci-image.sh runs scripts/wc1-webkit.sh --native-only in the
+# pinned CI image (WebKitGTK 2.52.6), twice. Every subtest of TestWC1NativeClose and TestWC1NativeRecovery passes in
+# both walks, none fails or is skipped.
+id = "walk252"
+command = '''set -eu
+o="$PWD/.task/wk1b/walk"
+rm -rf "$o" && mkdir -p "$o"
+rc=0
+WC1_NATIVE_COUNT=2 ./scripts/heavy.sh --exclusive --timeout -k 10 1200 scripts/wc1-ci-image.sh "$o" > .task/wk1b/walk.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$o/native.jsonl" "$rc" <<'PY'
+import collections, json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+c = collections.Counter()
+for line in (p.read_text().splitlines() if p.is_file() else []):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if e.get("Test", "").count("/") == 1 and e.get("Action") in ("pass", "fail", "skip"):
+        c[(e["Test"], e["Action"])] += 1
+tests = sorted({t for t, _ in c})
+bad = [f"{t}: {a} x{n}" for (t, a), n in sorted(c.items()) if a != "pass"]
+bad += [f"{t}: passed {c[(t, 'pass')]} times, expected 2" for t in tests if c[(t, "pass")] != 2]
+if len(tests) < 12:
+    bad.append(f"{len(tests)} subtests seen, expected the 12 of the walk")
+if sys.argv[2] != "0" or bad:
+    sys.exit(f"WK1b walk252: exit {sys.argv[2]}, {bad[:8]}")
+print(f"WK1b walk252: {len(tests)} subtests passed twice")
+PY'''
+exclusive = true
+
+[[criteria]]
+# Start-up is no slower: PERF-START (scripts/perf/baseline.py, ADR 0038), paired against the merge-base build, 80
+# judged pairs, upper bound of the ratio < 1.10, and the absolute budget.
+id = "perf-start"
+command = '''set -eu
+out="${INKWELL_PERF_OUT:-.task/wk1b/perf}"
+mkdir -p "$out"
+INKWELL_PERF_OUT="$out" timeout -k 10 600 ./scripts/heavy.sh --exclusive python3 scripts/perf/baseline.py > "$out/baseline.log" 2>&1 || { tail -40 "$out/baseline.log"; exit 1; }
+python3 -I - "$out" <<'PY'
+import json, pathlib, subprocess, sys
+p = json.loads((pathlib.Path(sys.argv[1]) / "measurements.json").read_text())["PERF-START"]
+base = subprocess.check_output(["git", "merge-base", "HEAD", "main"], text=True).strip()
+bad = []
+bad += [] if p.get("status") == "pass" else [f"status {p.get('status')}"]
+bad += [] if p.get("design") == "paired-randomized" else ["design"]
+bad += [] if p.get("reference", {}).get("commit") == base else ["reference is not the merge-base"]
+v = p.get("verdict", {})
+bad += [] if v.get("status") == "pass" and v.get("pairs") == 80 and v.get("upper", 9) < 1.10 else ["verdict"]
+bad += [] if p.get("budget", {}).get("status") == "pass" else ["budget"]
+sys.exit("WK1b perf-start: " + ", ".join(bad) if bad else 0)
+PY'''
+exclusive = true
+
+[[criteria]]
+# A first-try green candidate run of ci.yml (workflow_dispatch) whose frontend and scripts equal this tree's: every job
+# of attempt 1 succeeded, desktop-walk (the native walk on GitHub's Ubuntu 24.04) included.
+id = "github"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+g = pathlib.Path("gates/WK1b/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("WK1b github: gates/WK1b/GITHUB.md names no « run: <id> »")
+rid = m.group(1)
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{rid}")
+bad = []
+if run.get("path", "").split("@")[0] != ".github/workflows/ci.yml" or run.get("event") != "workflow_dispatch":
+    bad.append("not a workflow_dispatch of ci.yml")
+if run.get("run_attempt") != 1:
+    bad.append(f"run_attempt {run.get('run_attempt')!r}, expected 1")
+if (run.get("repository") or {}).get("full_name") != "oioio-space/inkwell":
+    bad.append("not a run of oioio-space/inkwell")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+paths = ["frontend", "scripts", "mise.toml"]
+if subprocess.run(["git", "diff", "--quiet", sha, "--", *paths], capture_output=True).returncode != 0:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in {paths}")
+if subprocess.run(["git", "merge-base", "--is-ancestor", "bb6a0d7c", sha], capture_output=True).returncode != 0:
+    bad.append("the run's head does not carry bb6a0d7c")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = {j["name"]: j.get("conclusion") for j in api(f"{base}/runs/{rid}/attempts/1/jobs?per_page=100")["jobs"]}
+if jobs.get("desktop-walk") != "success":
+    bad.append(f"job desktop-walk (attempt 1): {jobs.get('desktop-walk')!r}")
+bad += [f"job {n} (attempt 1): {c!r}" for n, c in sorted(jobs.items()) if c not in ("success", "skipped")]
+sys.exit(f"WK1b github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify report and the review (standard tier: the specification and this gate before the freeze, the code
+# after the smoke), each section with its verdict and reviewer; the code review confirms each mutant's anchor and
+# replacement do what its frozen description says: one line « <id>: confirmed ».
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/WK1b/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified", "oneAtATime"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/WK1b/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+    if part == "## Code":
+        for mid in ("mchain", "mfail", "mpreload", "mglob"):
+            if not re.search(rf"^[-*]?\s*`?{mid}`?: confirmed\b", sec, re.M):
+                miss.append(f"{r}: {part} does not confirm mutant {mid} (« {mid}: confirmed »)")
+sys.exit(f"WK1b simplify-report: {miss}") if miss else print("WK1b simplify-report: present")
+PY'''
