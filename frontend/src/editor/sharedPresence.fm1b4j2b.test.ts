@@ -325,10 +325,13 @@ it("WC1g removals are counted per document: Alice's goodbye on one document leav
   const b = kit.peer(net, "bob");
   net.link("alice", "bob");
   await advance(500);
-  const [one, two] = [a.repo.create<Doc>({ text: TEXT }), a.repo.create<Doc>({ text: TEXT })];
-  const found = [b.repo.find<Doc>(one.url), b.repo.find<Doc>(two.url)];
+  const one = a.repo.create<Doc>({ text: TEXT });
+  const two = a.repo.create<Doc>({ text: TEXT });
+  const foundOne = b.repo.find<Doc>(one.url);
+  const foundTwo = b.repo.find<Doc>(two.url);
   await advance(500);
-  const [bobOne, bobTwo] = (await Promise.all(found)) as DocHandle<Doc>[];
+  const bobOne = (await foundOne) as DocHandle<Doc>;
+  const bobTwo = (await foundTwo) as DocHandle<Doc>;
   await advance(1000);
   const leases = [bobOne, bobTwo].map((h) => leasePresence(h, { name: "Bob", node: MAIN }));
   const aliceOne = leasePresence(one, { name: "Alice", node: CSV });
