@@ -1091,3 +1091,13 @@ answered in choice 2 and in the gate.
       smuggling » of hidden data;
     - other format characters that are not default-ignorable (for example U+13430–1343F, Egyptian hieroglyph
       format controls) belong to scripts and stay allowed.
+
+## 2026-12-20 — FM1b-4j2 gate: scope settled by the integrator
+
+- `__present` is read through one exported typed reader, `readPresent`, in `@inkwell/protocol`. The app's
+  `parseWire` goes, and its own test, FM1b4j-A5, checks the reader. The alternative, keeping the app's reader next to
+  the reference, would be a second decoder of peer bytes, which is what FM1b-4j removes.
+- FM1b4j-A6 tests the hold queue of AH-3 end to end, at Codex's request: a held message is delivered once, or
+  dropped.
+- The gate's netsim criterion runs scenario 5 (NI-1, synchronization at impaired network), since the adapter is on its
+  path. ED1-K1e runs after ED1-E2E-1..3, because it needs the file they create.

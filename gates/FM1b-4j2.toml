@@ -1,0 +1,313 @@
+# Acceptance for block FM1b-4j2: the app folds onto the one repo decoder of the protocol module (plan
+# docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md §2, §4 « FM1b-4j2 »; spec §9.4 AH-1/AH-3, §9.5 PF-1 to PF-5, decided
+# and frozen by FM1b-4j1, ADR 0052). `parsePeerMessage` becomes an adapter (the `announced` check, `parseRepoMessage`,
+# the handshake's shape); presenceValue, admitEphemeral, HIDDEN_CHAR, validPresenceName, validFilePath, parseWire and
+# the re-encoding of a snapshot are gone, so no byte the app forwards was rewritten by the app; the presence senders
+# announce `file` as the G node id of the file shown (PF-1, PF-2) and the name through `presenceName` (PF-4); the
+# receivers resolve a node id to a path through their G (PF-3). Evidence in .task/fm1b4j2; the /simplify report is
+# gates/FM1b-4j2/SIMPLIFY.md, the cross-family reviews gates/FM1b-4j2/REVIEW.md. Freeze notes: gates/FM1b-4j2/FREEZE.md.
+#
+# Tier: complete (bytes from a peer, plan §3). The executable model stays ADR 0052's parser differential: FM1b-4j1
+# bound the two references and the vectors; this gate binds the app's adapter to the reference (FM1b4j-A1: for generated
+# messages of every type, seeds 1-6, the adapter delivers exactly what `parseRepoMessage` accepts, holds exactly what it
+# calls undecided, refuses the rest). No TLA+/Alloy: AdmissionHold.tla is type-agnostic (plan §1), so fewer held kinds
+# are a subset of its behaviours.
+#
+# Named tests (frontend/src/net/admission.fm1b4j.test.ts; the titles start with the id and a space):
+#   FM1b4j-A0  M1: the snapshot automerge-repo's Presence encodes for {name, file: <node id>} (the real encoder's bytes)
+#              passes the adapter, delivered byte for byte.
+#   FM1b4j-A1  adapter = reference on generated messages of every type (fast-check, seeds 1-6, title ends « seed N »).
+#   FM1b4j-A2  the delivered ephemeral bytes are the received bytes; a snapshot with one bad key is refused whole (D3).
+#   FM1b4j-A3  PF-3, PF-4: a peer named « 👩‍💻 » (ZWJ) reaches the people list with its name; its place resolves through G
+#              (hearNames), an unknown node leaves it online without a place; a name with H code points leaves the
+#              sender stripped (presenceName).
+#   FM1b4j-A4  PF-1, PF-2 (M4): the entry announces mainNodeId(rootUrl), a file with a node announces that id, a file
+#              without a node (opted out, refused, over a bound) announces no `file`.
+#   FM1b4j-A6  AH-1..AH-3 through the real hold queue of the adapter (WailsNetworkAdapter over an AdmittedSet, the
+#              harness of admission-hold.test.ts): (a) a valid sync for a document arriving while the admitted set
+#              is unknown is held, neither delivered nor refused nor counted; (b) it is delivered exactly once,
+#              after the set becomes known and admits its document (a further drain delivers nothing more);
+#              (c) when the set becomes known without its document it is dropped (counted « not admitted »), never delivered.
+#   FM1b4j-A5  the `__present` channel reads through the protocol's `readPresent` (exported by @inkwell/protocol):
+#              every present vector of protocol/vectors/repo.json the reference accepts is delivered typed by
+#              handleChannel, every one it refuses is dropped (D7: extra keys refused).
+#
+# Code surface (grounded in main 21a117e7):
+#   new      frontend/src/net/admission.fm1b4j.test.ts, frontend/src/net/fm1b4j2.mutants.toml, `readPresent` in
+#            frontend/packages/protocol/src (exported by the index; the typed `__present` reader of plan §2)
+#   change   frontend/src/net/admission.ts, frontend/src/net/WailsNetworkAdapter.ts (call site, drop reasons),
+#            frontend/src/present/{wire.ts,channel.ts}, frontend/src/App.svelte, frontend/src/editor/presence.ts,
+#            frontend/src/ui/sheet/presence.ts, frontend/src/workspace/{workspace.svelte.ts,files.svelte.ts,current.ts},
+#            frontend/biome.json (noRestrictedImports of decodeCBOR/encodeCBOR for admission.ts), the tests of the old
+#            decoder (admission*.test.ts), the old catalogues' anchors, docs/exigences.md, PROGRESS.md
+#   unchanged frontend/e2e/{ed1,remote-caret,sheet,present}.spec.ts (criterion structure checks it)
+#
+# Red on main 21a117e7, for the right reason: gates/FM1b-4j2/FREEZE.md.
+#
+# Caps (rule G-1): structure 90 + vitest-net 260 + types 120 + code-mutants 180 + e2e-presence 380 + netsim 1 040
+# + inventory 60 + simplify-report 20 = 2 150 s <= 2 400 s (max_minutes 40). Measured on main 21a117e7: FREEZE.md.
+lot = "FM1b-4j2"
+max_minutes = 40
+raw_results = ["gates/FM1b-4j2/*", "docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md"]
+
+[[criteria]]
+# The app holds no decoder of its own; senders announce node ids; the catalogue and the old anchors; e2e specs untouched.
+id = "structure"
+command = '''timeout -k 5 90 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tomllib
+bad = []
+def read(p):
+    p = pathlib.Path(p)
+    return p.read_text() if p.is_file() else ""
+def strip(t):  # comments out: a rule named in a comment is no body
+    return re.sub(r"//[^\n]*|/\*.*?\*/", "", t, flags=re.S)
+src = pathlib.Path("frontend/src")
+nontest = [p for p in src.rglob("*") if p.suffix in (".ts", ".svelte") and ".test." not in p.name and ".spec." not in p.name
+           and "node_modules" not in p.parts]
+# 1. admission.ts: an adapter of the protocol's decoder, no CBOR of its own.
+adm = strip(read("frontend/src/net/admission.ts"))
+if not adm:
+    bad.append("frontend/src/net/admission.ts: missing")
+for tok in ("presenceValue", "admitEphemeral", "HIDDEN_CHAR", "validPresenceName", "validFilePath", "parseWire",
+            "MAX_PRESENCE_NAME", "MAX_FILE_PATH_BYTES", "decodeCBOR", "encodeCBOR"):
+    if re.search(rf"\b{tok}\b", adm):
+        bad.append(f"admission.ts still holds « {tok} »")
+if not re.search(r"\bparseRepoMessage\b", adm) or "@inkwell/protocol" not in adm:
+    bad.append("admission.ts does not call parseRepoMessage from @inkwell/protocol")
+# 2. no other source of the app keeps one of the removed bodies or the old guard.
+for p in nontest:
+    t = strip(p.read_text())
+    for tok in ("presenceValue", "admitEphemeral", "HIDDEN_CHAR", "validPresenceName", "validFilePath", "parseWire"):
+        if re.search(rf"\b{tok}\b", t):
+            bad.append(f"{p}: still names « {tok} »")
+# 3. the senders announce the name through presenceName and a node id (never the path): App.svelte (root presence),
+#    the text editor's and the sheet's presence.
+for f in ("frontend/src/App.svelte", "frontend/src/editor/presence.ts", "frontend/src/ui/sheet/presence.ts"):
+    t = strip(read(f))
+    if not re.search(r"\bpresenceName\(", t) or not re.search(r"import[^;]*\bpresenceName\b[^;]*from\s+[\"']@inkwell/protocol[\"']", t, re.S):
+        bad.append(f"{f}: does not announce the name through presenceName (@inkwell/protocol)")
+# 4. the `__present` reader is the protocol's: exported, used by the channel, parseWire gone from wire.ts.
+rp = "".join(read(p) for p in pathlib.Path("frontend/packages/protocol/src").glob("*.ts") if ".test." not in p.name)
+defs = [p for p in pathlib.Path("frontend/packages/protocol/src").glob("*.ts") if ".test." not in p.name
+        and re.search(r"export\s+(?:function|const)\s+readPresent\b", p.read_text())]
+if not defs:
+    bad.append("@inkwell/protocol: no exported readPresent (the typed `__present` reader, plan §2)")
+else:
+    idx = read("frontend/packages/protocol/src/index.ts")
+    if not (re.search(rf"export\s+\*\s+from\s+[\"']\./{defs[0].stem}[\"']", idx)
+            or re.search(rf"export\s*\{{[^}}]*\breadPresent\b[^}}]*\}}\s*from\s+[\"']\./{defs[0].stem}[\"']", idx)):
+        bad.append(f"@inkwell/protocol: readPresent (defined in {defs[0].name}) is not re-exported by src/index.ts")
+ch = strip(read("frontend/src/present/channel.ts"))
+if not re.search(r"\breadPresent\b", ch) or "@inkwell/protocol" not in ch:
+    bad.append("present/channel.ts does not read `__present` through readPresent (@inkwell/protocol)")
+wire = strip(read("frontend/src/present/wire.ts"))
+if not re.search(r"export const MARKER\b", wire) or not re.search(r"export type WireMessage\b", wire):
+    bad.append("present/wire.ts lost MARKER or the WireMessage type")
+# 5. Biome refuses the old way back: decodeCBOR/encodeCBOR imported into admission.ts.
+bj = read("frontend/biome.json")
+if not ('"decodeCBOR"' in bj and '"encodeCBOR"' in bj and "src/net/admission.ts" in bj and '"@inkwell/protocol"' in bj):
+    bad.append("frontend/biome.json: no noRestrictedImports override of decodeCBOR/encodeCBOR for src/net/admission.ts")
+# 6. the new catalogue lists exactly the gate's ids, each with its four fields; the hold mutants hnow (held messages delivered at once), hnever (never released), hrefused (a non-admitted one released) are A6's.
+want = ("afile", "aundecided", "aignored", "aknown", "alocal", "arewrite", "asend", "aoptout", "aname", "aresolve",
+        "amain", "apresent", "hnow", "hnever", "hrefused")
+cp = pathlib.Path("frontend/src/net/fm1b4j2.mutants.toml")
+cat = tomllib.loads(cp.read_text()).get("mutant", []) if cp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"{cp}: ids {ids}, expected {sorted(want)}")
+# 7. every catalogue stays replayable: an old anchor of admission.ts or a sender is re-pointed, or retired with its reason.
+for cmd in (["python3", "-I", "scripts/code_mutants.py", "--check"], ["python3", "-I", "scripts/netsim/mutants.py", "--check"]):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        bad.append(f"{' '.join(cmd[2:])}: {(r.stdout + r.stderr).strip()[-300:]}")
+# 8. the e2e specs the block must leave green are not edited (plan §4: « unchanged »).
+try:
+    base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True, check=True).stdout.strip()
+    ch_ = subprocess.run(["git", "diff", "--name-only", base, "--", "frontend/e2e/ed1.spec.ts", "frontend/e2e/remote-caret.spec.ts",
+                          "frontend/e2e/sheet.spec.ts", "frontend/e2e/present.spec.ts"], capture_output=True, text=True, check=True).stdout.split()
+    if ch_:
+        bad.append(f"e2e specs edited: {ch_}")
+except subprocess.CalledProcessError as e:
+    bad.append(f"git: {e}")
+sys.exit(f"FM1b-4j2 structure ({len(bad)} problems): " + "; ".join(bad)) if bad else print("FM1b-4j2 structure: ok")
+PY'''
+
+[[criteria]]
+# Named tests A0-A6 (A1 once per seed 1-6), and every suite importing a source the block changes stays green at the
+# single conformance step (no override); `vitest related` on the changed sources: the net, the present channel, the
+# workspace, the editors, the protocol package.
+id = "vitest-net"
+command = '''set -eu
+mkdir -p .task/fm1b4j2
+rm -f .task/fm1b4j2/vitest.json
+rc=0
+(cd frontend && env -u INKWELL_PROTOCOL_STEP ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/net/admission.ts src/net/WailsNetworkAdapter.ts src/present/wire.ts src/present/channel.ts src/editor/presence.ts src/ui/sheet/presence.ts src/workspace/workspace.svelte.ts src/workspace/files.svelte.ts src/workspace/current.ts src/App.svelte packages/protocol/src/repo.ts packages/protocol/src/index.ts --reporter=json --outputFile=../.task/fm1b4j2/vitest.json) > .task/fm1b4j2/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b4j2/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+idle = ("EXT-09 ", "ED1-B1 ", "FM1a-B1 ")  # benchmarks and the todo not run on main 21a117e7 (FREEZE.md)
+bad = [f"{t[:60]}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "todo") and t.startswith(idle))]
+passed = [t for t, s in res if s == "passed"]
+for name in ("FM1b4j-A0 ", "FM1b4j-A2 ", "FM1b4j-A3 ", "FM1b4j-A4 ", "FM1b4j-A5 ", "FM1b4j-A6 "):
+    if not any(t.startswith(name) for t in passed):
+        bad.append(f"{name.strip()} did not pass")
+seeds = sorted(int(m.group(1)) for t in passed if t.startswith("FM1b4j-A1 ") for m in [re.search(r"\bseed (\d+)$", t)] if m)
+if seeds != [1, 2, 3, 4, 5, 6]:
+    bad.append(f"FM1b4j-A1 passed for seeds {seeds}, expected 1-6")
+if int(sys.argv[1]) or bad or len(res) < 1700:
+    sys.exit(f"FM1b-4j2 vitest-net (exit {sys.argv[1]}, {len(res)} tests): {bad[-8:] or 'no report'}")
+print(f"FM1b-4j2 vitest-net: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Biome (its noRestrictedImports override included) and svelte-check: every caller of the changed API typechecks.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# Each app mutant, applied to a copy of the tree, fails its named test (control run green first).
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4j2
+timeout -k 10 180 python3 -I - <<'PY'
+import json, os, pathlib, shutil, subprocess, sys, tempfile, tomllib
+A0, A1, A2, A3, A4, A5, A6 = (f"FM1b4j-A{i} " for i in range(7))
+need = {"afile": A0, "aundecided": A1, "aignored": A1, "aknown": A1, "alocal": A1, "arewrite": A2, "asend": A4,
+        "aoptout": A4, "aname": A3, "aresolve": A3, "amain": A4, "apresent": A5, "hnow": A6, "hnever": A6,
+        "hrefused": A6}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+env = {k: v for k, v in os.environ.items() if k not in ("INKWELL_PROTOCOL_STEP",)}
+def vitest(filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4j2") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal", "docs"):
+            if pathlib.Path(x).exists():
+                (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/net/admission.fm1b4j.test.ts",
+                             "-t", filt.strip(), "--reporter=json", f"--outputFile={out}"], cwd=root, env=env, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+catp = pathlib.Path("frontend/src/net/fm1b4j2.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+bad = [] if ids == sorted(need) else [f"{catp}: ids {ids}, expected {sorted(need)}"]
+controls = {}
+for m in ([] if bad else cat):
+    filt = need[m["id"]]
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/") or ".test." in f.name or not f.is_file():
+        bad.append(f"{m['id']}: file {f} is not a source of frontend/")
+        continue
+    if filt not in controls:  # one control run per filter
+        rc, status = vitest(filt, None)
+        controls[filt] = rc == 0 and any(t.startswith(filt) and s == "passed" for t, s in status.items())
+    if not controls[filt]:
+        bad.append(f"{m['id']}: control run of -t {filt.strip()} not green")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest(filt, (str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt)]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+        continue
+    print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4j2 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The presence journeys through the real app, two instances: ED1-K1e (the people list shows Alice on her file, also for
+# a person who joined later), the remote caret and selection, the sheet's presence rectangles, the presenter's channel.
+# ED1-E2E-1 to 3 run first: the file is serial and ED1-K1e opens the notes.md that ED1-E2E-2 creates. Every named test
+# passes on its first attempt (no retry, none skipped, none flaky).
+id = "e2e-presence"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1b4j2
+rm -f .task/fm1b4j2/e2e.json
+./scripts/heavy.sh --timeout -k 10 120 mise run e2e:build
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/fm1b4j2/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 240 ./node_modules/.bin/playwright test e2e/ed1.spec.ts e2e/remote-caret.spec.ts e2e/sheet.spec.ts e2e/present.spec.ts --grep "ED1-E2E-[123] |ED1-K1e|PR1a-E2E|SHEET-MU-01|PRS-" --retries=0 --reporter=json > /dev/null) || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+rc = int(sys.argv[1])
+p = pathlib.Path(".task/fm1b4j2/e2e.json")
+r = json.loads(p.read_text()) if p.is_file() else {"suites": [], "stats": {}}
+ok, ran = {}, []
+stack = list(r.get("suites", []))
+while stack:
+    s = stack.pop()
+    stack += s.get("suites", [])
+    for sp in s.get("specs", []):
+        ran.append(sp["title"])
+        ok[sp["title"]] = sp["ok"] and all(t["status"] == "expected" for t in sp["tests"])
+need = ("ED1-E2E-1 ", "ED1-E2E-2 ", "ED1-E2E-3 ", "ED1-K1e", "PR1a-E2E1", "PR1a-E2E2", "PR1a-E2E3", "SHEET-MU-01 ", "SHEET-MU-01b", "PRS-31", "PRS-06", "PRS-33", "PRS-37 ")
+miss = [n for n in need if not any(t.startswith(n) and ok[t] for t in ran)]
+st = r.get("stats", {})
+bad = rc or r.get("errors") or st.get("unexpected") or st.get("flaky") or st.get("skipped") or miss
+sys.exit(f"FM1b-4j2 e2e-presence: exit {rc}, errors {len(r.get('errors', []))}, stats {st}, missing {miss}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The synchronization scenario of the impaired netsim (NI-1, scenario 5: two devices behind a changing bad Wi-Fi converge,
+# the link stays up; the adapter is on every byte of its path), strict, one seed, the machine to itself (the invitation
+# and synchronization rule of « Pièges connus »). Anti-vacuity: the scenario's own clauses assert the impairment happened.
+id = "netsim"
+exclusive = true
+command = '''set -eu
+rm -f .task/netsim/results/5-s20771.json
+./scripts/heavy.sh --timeout -k 10 120 mise run e2e:build
+rc=0
+NETSIM_SCENARIOS=5 NETSIM_SEEDS=20771 NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium ./scripts/heavy.sh --exclusive --timeout -k 10 900 ./scripts/netsim/run.sh || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+rc = int(sys.argv[1])
+p = pathlib.Path(".task/netsim/results/5-s20771.json")
+if not p.is_file():
+    sys.exit(f"FM1b-4j2 netsim: exit {rc}, {p.name} missing")
+r = json.loads(p.read_text())
+red = [f'{c["id"]} {c["status"]}: {c.get("measured", "")}' for c in r["clauses"] if c["status"] != "pass"]
+if rc or red or r.get("expect") != "strict" or not r["clauses"]:
+    sys.exit(f"FM1b-4j2 netsim: exit {rc}, expect {r.get('expect')}, red {red}")
+print(f"FM1b-4j2 netsim: scenario 5, seed 20771, {len(r['clauses'])} clauses pass")
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify report, and the two cross-family reviews a complete block needs (method v2 rule 3): this gate before the
+# freeze, the code after the smoke.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/FM1b-4j2/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified", "parseRepoMessage", "readPresent"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/FM1b-4j2/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    fam = re.search(r"^Family: (.+)$", sec, re.M)
+    if not fam or re.search(r"claude|anthropic|opus|sonnet|haiku", fam.group(1), re.I):
+        miss.append(f"{r}: {part} without a « Family: » line of another model family")
+sys.exit(f"FM1b-4j2 simplify-report: {miss}") if miss else print("FM1b-4j2 simplify-report: present")
+PY'''
