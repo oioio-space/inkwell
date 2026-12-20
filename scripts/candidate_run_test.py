@@ -82,11 +82,12 @@ class CandidateRun(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
 
     def test_cr2_exempt_changes_after_the_run_are_accepted(self):
-        """CR-2 the tree differs from the run's head only in exempt paths."""
+        """CR-2 the tree differs from the run's head only in exempt paths, the gate runner's ledger included."""
         (self.root / "notes.md").write_text("later\n")
         (self.root / "PROGRESS.md").write_text("new prose\n")
         (self.root / "gates/L/x.log").write_text("evidence\n")
         (self.root / "gates/L.json").write_text("{}\n")
+        (self.root / "gates/deferred.jsonl").write_text('{"written": "by the gate runner"}\n')
         out = self.check()
         self.assertEqual(out.returncode, 0, out.stderr)
 

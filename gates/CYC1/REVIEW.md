@@ -42,4 +42,18 @@ Round 1: REJECT.
 - Minors: the test counts in SIMPLIFY.md, and the exempt paths as the new-gate skill names them.
 
 Round 2: all fixed; the 16 tests of the two new files pass, the worktree's index untouched.
+
+After the merge-ready commit, the owner asked for a `/code-review` of all generated code, tooling included. On
+`main...CYC1` it found one important defect and three minor ones:
+- important: `gates/deferred.jsonl`, the ledger the gate runner writes, was not exempt (`gate.candidate_digest` already
+  leaves it out), so a nested gate or a closed obligation after the run made the `github` criterion refuse an
+  unchanged tree. It is now exempt; CR-2 and G4-1 write it.
+- `changed_files` read git output without `-z`, so a non-ASCII path came quoted and missed the `.md` exemption. It now
+  reads `-z` bytes decoded with `os.fsdecode`, as `candidate_digest` does; G4-1 adds a tracked and an untracked
+  non-ASCII `.md`.
+- `CLAUDE.md`'s HOT_PATHS line is read only by the local perf checks, which CI does not run; the `exempt` docstring
+  says so.
+- The `CLAUDE.md` bullet keeps the reason it lost: one branch per run, because `ci.yml` cancels runs of one branch.
+Each fix put back alone fails the tests (three hand mutants killed). A blind Opus subagent reviewed the fix diff:
+ACCEPT, with one nit (non-UTF-8 names would raise outside the `except`), applied by reading bytes.
 Verdict: ACCEPT

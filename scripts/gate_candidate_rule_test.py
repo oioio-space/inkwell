@@ -53,6 +53,7 @@ class CandidateRule(unittest.TestCase):
             (self.root / d).mkdir()
         (self.root / "gates/OLD.toml").write_text(gate_toml("touch sentinel/ran"))
         (self.root / "scripts/x.py").write_text("print(1)\n")
+        (self.root / "prose-été.md").write_text("tracked prose with a non-ASCII name\n")
         (self.root / ".gitignore").write_text("/sentinel/\n/gates/*/*\n!/gates/*/*.md\n/gates/*.json\n*.log\n")
         git(self.root, "init", "-q", "-b", "main")
         git(self.root, "add", "-A")
@@ -75,6 +76,9 @@ class CandidateRule(unittest.TestCase):
         (self.root / "notes.md").write_text("prose\n")
         (self.root / "gates/T").mkdir()
         (self.root / "gates/T/FREEZE.md").write_text("freeze\n")
+        (self.root / "notes-été.md").write_text("an untracked non-ASCII name stays prose\n")
+        (self.root / "prose-été.md").write_text("a changed tracked non-ASCII name stays prose\n")
+        (self.root / self.gate.LEDGER).write_text('{"written": "by the gate runner"}\n')
         self.assertIsNone(self.problem("T", "true"))
 
     def test_g4_2_code_change_without_criterion_is_refused_before_any_run(self):

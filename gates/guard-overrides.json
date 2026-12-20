@@ -4144,6 +4144,21 @@
       "id": "dac3ed55508b30c94f8aee553ebfe3630ec1a3fb23308e20ce15f3acd61d9cc6",
       "reason": "scripts/gate_spec_tests_test.py: gate machinery changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "0f3d9f97283347e64f5cf816b4c5b35b6a1ef0f260d905cdbc618011b54a2363",
+      "reason": "scripts/gate.py: CYC1 after /code-review — changed_files reads git output with -z as bytes (os.fsdecode, as candidate_digest does) so a non-ASCII path keeps its .md exemption; G-4 itself and every other rule unchanged; G4-1 covers it",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "df2ef714ee39ec94ef5ff2f43ec37071fbb9b843a7eace3f6555ffa2789d322d",
+      "reason": "scripts/gate.py: CYC1 after /code-review — changed_files reads git output with -z as bytes (os.fsdecode, as candidate_digest does) so a non-ASCII path keeps its .md exemption; G-4 itself and every other rule unchanged; G4-1 covers it",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "b03d80f4e7c65d9b30d424954f4ac4079a157be7ea0ec3f44745fbc787d86650",
+      "reason": "scripts/gate_candidate_rule_test.py: CYC1 after /code-review — G4-1 adds a tracked and an untracked non-ASCII .md and the gate ledger, all exempt; no assertion removed",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

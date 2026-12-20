@@ -25,8 +25,10 @@ LOT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 def exempt(path, lot):
     """True for a path whose change after the candidate run needs no new run: the lot's own gate and evidence, written
     after the run, and prose outside docs/protocol/ (the only prose a test reads is docs/protocol/spec.md; the checks
-    CI runs over prose, inventory and lint:claude-md, are pure and rerun by pregate before every push)."""
-    if path in (f"gates/{lot}.toml", f"gates/{lot}.json") or path.startswith(f"gates/{lot}/"):
+    CI runs over prose, inventory and lint:claude-md, are pure and rerun by pregate before every push; CLAUDE.md's
+    HOT_PATHS line feeds only the local perf checks, which CI does not run), and the deferred-obligation ledger the gate
+    runner writes itself (gate.LEDGER, also left out of gate.candidate_digest)."""
+    if path in (f"gates/{lot}.toml", f"gates/{lot}.json", "gates/deferred.jsonl") or path.startswith(f"gates/{lot}/"):
         return True
     return path.endswith(".md") and not path.startswith("docs/protocol/")
 

@@ -68,3 +68,6 @@ efficiency and altitude) of the whole diff.
   changes. Each entry was read against its file: the G-4 rule, its tests, the two new `test:py` files, and the
   fixtures' G-4 isolation. Decision: `docs/objectif-en-cours.md`, as for the 286 earlier entries. `pregate` is then
   green.
+- After `/code-review` (REVIEW.md, Code): the ledger exemption, the `-z` bytes read and the CLAUDE.md reason are
+  surgical and reuse the existing rules (`gate.LEDGER` as in `candidate_digest`, `os.fsdecode` as there); nothing to
+  simplify. 126 + 555 Python tests and `lint:claude-md` pass.

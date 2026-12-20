@@ -373,14 +373,15 @@ def changed_files(root, ref="main"):
     try:
         base = subprocess.run(["git", "merge-base", "HEAD", ref], cwd=root, capture_output=True, text=True,
                               check=True).stdout.strip()
-        names = subprocess.run(["git", "diff", "--name-only", "--no-renames", base, "--"], cwd=root,
-                               capture_output=True, text=True, check=True).stdout
+        # -z and bytes: raw paths, never git's quoted form of a non-ASCII name (decoded as candidate_digest does).
+        names = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", base, "--"], cwd=root,
+                               capture_output=True, check=True).stdout
         # A gate runs on the uncommitted tree: a block's new files are untracked until the integrator commits (CYC1).
-        names += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=root,
-                                capture_output=True, text=True, check=True).stdout
+        names += subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard"], cwd=root,
+                                capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
-    return set(names.splitlines())
+    return {os.fsdecode(name) for name in names.split(b"\0") if name}
 
 
 def spec_tests_problem(lot, config, root):

@@ -371,7 +371,8 @@ Claude Code (OpenRouter, opencode, Gemini, Grok) : lancement, prérequis hors d�
   cours » de `PROGRESS.md` (`run <id>` … → bloc), retirer la ligne une fois `main` vert.
 - Tout bloc qui change du code (hors `*.md` en dehors de `docs/protocol/` et hors les fichiers de sa propre porte) ne
   fusionne qu'après une exécution GitHub verte au premier essai de sa branche candidate, sur l'arbre exact
-  (`scripts/candidate.sh <bloc> [commit] [N]`, puis le critère `scripts/candidate_run.py <bloc>` ; règle G-4 de
+  (`scripts/candidate.sh <bloc> [commit] [N]` : une branche par exécution, car `ci.yml` annule les exécutions d'une
+  même branche ; puis le critère `scripts/candidate_run.py <bloc>` ; règle G-4 de
   `scripts/gate.py`, CYC1) ; la machine locale ne montre ni AppArmor, ni arm64, ni le WebKit et les machines de la
   CI (SB2a1 ; 4 des 6 échecs de `main` du 16 au 20 décembre 2026).
 - `testdata/rapid/` contient des cas d'échec **versionnés**, rejoués en non-régression : ne jamais supprimer le
