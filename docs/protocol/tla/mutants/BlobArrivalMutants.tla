@@ -3,8 +3,10 @@
 (* to BN-10 (spec §4.10.2) of plan docs/plans/2026-12-14-fm1b-blobs-on-      *)
 (* join.md, and of BN-11 and ED-14 amended (plan 2026-12-15-fm1b2d-outside-  *)
 (* replace.md, block FM1b-2d), and of BN-13 (plan 2026-12-15-fm1b5-blob-     *)
-(* versions.md, block FM1b-5), that the model must reject. Each mutant       *)
-(* config overrides exactly one rule of BlobArrival ("Rule <- Mutant") with  *)
+(* versions.md, block FM1b-5), and of BN-8 and BN-10, one state per path   *)
+(* (plan 2026-12-20-fm1b4f3b-blob-path-state.md, block FM1b-4f3b), that the  *)
+(* model must reject. Each mutant config overrides exactly one rule of       *)
+(* BlobArrival ("Rule <- Mutant") with                                       *)
 (* the constants its counterexample needs; the sound module is never edited. *)
 (* The witness configs override nothing.                                     *)
 EXTENDS BlobArrival
@@ -80,4 +82,15 @@ AnyHeld == TRUE
 KeepUndo == FALSE
 \* KeepUnwrittenAsked (BN-11): her bytes whose node write lost stay under the banner whatever version comes.
 NoRejudge(p) == FALSE
+\* ReleaseKeepsDone (BN-8, BN-10; FM1b-4f3b, KeepDone above): a copy read absent stays done (Files today: only a
+\* tree change revokes written), so the deleted copy is never written again.
+\* RewriteUnreleased (BN-10; FM1b-4f3b): a done path whose file is absent is written again without its release
+\* (Files today: materialize retries a written path of a version another path makes due).
+FreshUnreleased(p) == (p \notin done \/ disk[p] = None) /\ disk[p] # hash
+\* AbsentExchanged (BN-10, §14 point 8; FM1b-4f3b): a path absent at the recheck is published by an exchange, so a
+\* file she creates in the last window is moved away, even one that stems from the node's version (she deleted its copy).
+AbsentExchanged == FALSE
+\* HeldGoneKeepsHeld, HeldVisibleKeepsHeld (BN-8; FM1b-4f3b): a held path read gone, or holding the node's bytes,
+\* stays held (the banner keeps asking about a file that left, or about the node's own version).
+KeepAsked(p) == asked
 =============================================================================

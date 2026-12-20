@@ -1036,6 +1036,8 @@ run BlobArrivalByzHolder BlobArrivalByzHolder.cfg BlobArrival sound
 run BlobArrivalReader BlobArrivalReader.cfg BlobArrival sound
 # Block FM1b-5, BN-13: going back to a version the store holds, guarded by the winner shown, size from the store.
 run BlobArrivalRestore BlobArrivalRestore.cfg BlobArrival sound
+# Block FM1b-4f3b, BN-8 and BN-10: one state per path; a copy deleted outside Inkwell is due again once read absent.
+run BlobArrivalRemove BlobArrivalRemove.cfg BlobArrival sound
 # BlobArrival mutants and witnesses: each must be caught by the property its README row names.
 while read -r m prop; do
   run "BlobArrival$m" "mutants/BlobArrival$m.cfg" mutants/BlobArrivalMutants mutant "$prop"
@@ -1076,6 +1078,11 @@ RestoreWritesDisk NeverOverOutsideEdit
 UndoUnheld OwnWriteHeld
 RestoreKeepsUndo UndoLosesNothing
 KeepUnwrittenAsked QuestionOnlyOnDivergence
+ReleaseKeepsDone HolderYields
+RewriteUnreleased WrittenOncePerPath
+AbsentExchanged EditReachesAll
+HeldGoneKeepsHeld HeldReleasedOnRead
+HeldVisibleKeepsHeld HeldReleasedOnRead
 WitnessVisible NoVisible
 WitnessHeld NoHeld
 WitnessResume NoResume

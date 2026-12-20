@@ -1000,20 +1000,32 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   | | fichier modifié hors d'Inkwell depuis une autre base, ou le sien (BN-5) | **tenu** : bandeau d'ED-14 (§4.10.1), la personne tranche |
   | **tenu** | « Prendre la leur » : son fichier mis de côté | **vérifié** : la copie est due de nouveau |
   | | « Garder le mien » | **vu** (nouvelle version) |
+  | | son fichier lu **absent** par l'état du chemin (FM1b-4f3b) | **vérifié** : la copie est due de nouveau (écrite) |
+  | | son fichier lu **visible** par l'état du chemin : il porte exactement les octets du nœud (elle les a remis) (FM1b-4f3b) | **visible** (adopté, rien d'écrit) |
   | **visible** | fichier modifié hors d'Inkwell, `content` égal à la base, appareil qui peut écrire | remplacement publié (BN-11) : **vu** (nouvelle version) |
   | | fichier modifié hors d'Inkwell, lecteur | **tenu** (BN-11) |
+  | | fichier supprimé hors d'Inkwell, lu absent (FM1b-4f3b) | **vérifié** : la copie est due de nouveau |
   | **visible**, **faute de taille**, **trop gros** | nouvelle version de `content`, ou nouveau chemin | **vu** |
 
-  **Tenu n'est pas fait.** Un chemin tenu n'est jamais compté comme une copie faite : la décision de la personne rend
-  la copie due de nouveau (modèle : `DueAgain`).
+  **Tenu n'est pas fait.** Un chemin a un seul état par version : un chemin tenu n'est jamais compté comme une copie
+  faite, et la décision de la personne rend la copie due de nouveau (modèle : `TakeTheirs`, `DueAgain`). Une copie
+  visible dont l'absence est lue n'est plus faite non plus : elle est due de nouveau (modèle : `Release`,
+  `Released`). « Lu » veut dire : quand Inkwell lit l'état du chemin (`BlobState`, la lecture que la page fait après
+  un avis du magasin) ; un chemin tenu lu absent ou visible n'est plus tenu (modèle : `ReleaseHeld`,
+  `HeldGoneReleased`, `HeldVisibleReleased`, puis `Adopt` pour le visible ; propriété `HeldReleasedOnRead` ;
+  configuration `BlobArrivalRemove`). Une lecture ne libère jamais un chemin que le dossier a refusé (§14, point 8,
+  `unsafe-folder`) : il le reste jusqu'à une nouvelle arborescence ou un redémarrage. Toute nouvelle arborescence
+  efface la marque d'un chemin dont la version n'y était plus au moment de l'écriture (`ErrBlobMoved`) : la version
+  est réessayée contre elle.
 
   Un tirage reprend après un redémarrage, ou chez un autre détenteur, depuis la carte des groupes vérifiés
   (`internal/blob/partial.go`), sans limite de durée ; un groupe vérifié n'est jamais redemandé, et les tranches de
   plusieurs détenteurs commutent (iroh-blobs, DESIGN.md). Une nouvelle version laisse le tirage partiel de
   l'ancienne au ménage. **Vivacité** (modèle, `HolderYields`) : si G est lu, la taille vraie, et qu'un détenteur
-  honnête des octets reste connecté (ou que l'appareil les a), la copie visible finit écrite au chemin du nœud, sauf
-  si le fichier de la personne (modifié hors d'Inkwell, ou son remplacement perdant) tient ce chemin. Les groupes
-  vérifiés survivent au départ d'un détenteur (`ResumesFromOtherHolder`).
+  honnête des octets reste connecté (ou que l'appareil les a), la copie visible finit écrite au chemin du nœud, même
+  supprimée hors d'Inkwell entre-temps, sauf si le fichier de la personne (modifié hors d'Inkwell, ou son
+  remplacement perdant) tient ce chemin. Les groupes vérifiés survivent au départ d'un détenteur
+  (`ResumesFromOtherHolder`).
 - **BN-9 Taille forgée : une faute du nœud.** La taille de `content` est comparée à la longueur réelle :
   - sans réseau, dès le décodage : l'empreinte du fichier vide (`af1349b9…3262`) avec une taille non nulle, ou la
     taille 0 avec une autre empreinte (vecteurs : verdict `accept`, `fault: "node"`) ;
@@ -1034,8 +1046,9 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
     atomique qui revérifie l'empreinte au passage (`WriteAtomicFrom`) ; jamais pendant le tirage, jamais par un lien
     vers le magasin (`VisibleOnlyVerified` ; `OnlyVerifiedKept` : une tranche qui ne se vérifie pas n'est jamais
     gardée, puisque la reprise fait confiance aux groupes gardés) ;
-  - **une fois par chemin et par version** : un chemin dont la copie est faite n'est pas réécrit, et un fichier qui a
-    déjà ces octets est adopté sans écriture (`WrittenOncePerPath`) ;
+  - **une fois par chemin et par version, tant que le chemin n'est pas libéré** : un chemin dont la copie est faite
+    n'est pas réécrit avant d'être libéré (BN-8 : fichier lu absent, « Prendre la leur »), et un fichier qui a déjà
+    ces octets est adopté sans écriture (`WrittenOncePerPath`) ;
   - **jamais par-dessus** un fichier qu'Inkwell ne possède pas : un fichier modifié hors d'Inkwell depuis sa dernière
     écriture (empreinte du disque autre que celle consignée), un fichier créé par la personne à un chemin que seul G
     réservait, ou son propre fichier revendiqué (son remplacement perdant, BN-5). Un blob ne se fusionne pas : ces
@@ -1044,8 +1057,12 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
     si bien qu'une modification arrivée pendant l'écriture est tenue elle aussi (`NeverOverOutsideEdit`,
     `OutsideEditNeverLost`).
 
-  Un fichier absent du disque (supprimé hors d'Inkwell) est réécrit : rien n'y est écrasé, et la suppression
-  répliquée est à FM1c. Un nœud déplacé suit `ApplyTree`, qui déplace la copie inchangée.
+  Une copie visible absente du disque (supprimée hors d'Inkwell) est réécrite dès que son absence est lue, sans
+  attendre un redémarrage ni une nouvelle version : rien n'y est écrasé, et la suppression répliquée est à FM1c. La
+  règle vaut pour la copie d'Inkwell et pour un chemin tenu dont le fichier est parti ; supprimer son propre fichier
+  revendiqué (BN-5), un fichier modifié pas encore jugé (BN-11) ou celui qu'« Annuler » peut encore mettre de côté
+  est un choix de la personne, pas une copie à rétablir (modèle : `RemoveOutside`). Un nœud déplacé
+  suit `ApplyTree`, qui déplace la copie inchangée.
 - **BN-11 Remplacement trouvé sur le disque (FM1b-2d ; plan
   [2026-12-15-fm1b2d-outside-replace.md](../plans/2026-12-15-fm1b2d-outside-replace.md)).** La **base** d'un chemin
   blob sur un appareil est le `content` que cet appareil y a écrit en dernier (BN-10, copie écrite ou adoptée) ou
@@ -1151,10 +1168,10 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
   ce que la personne a écrit (BN-10).
 - **Preuves :**
   - modèle [tla/BlobArrival.tla](tla/BlobArrival.tla), section « BlobArrival » de [tla/README.md](tla/README.md) :
-    5 configurations, 36 mutants, 13 témoins (FM1b-5) ; propriétés `VisibleOnlyVerified`, `OnlyVerifiedKept`,
+    6 configurations, 41 mutants, 13 témoins (FM1b-5, FM1b-4f3b) ; propriétés `VisibleOnlyVerified`, `OnlyVerifiedKept`,
     `NeverOverOutsideEdit`, `OutsideEditNeverLost`, `WrittenOncePerPath`, `ForgedSizeIsFault`, `NoFalseSizeFault`,
     `ResumesFromOtherHolder`, `AuthorFirst`, `QuestionOnlyOnDivergence`, `PublishOnlyUnmoved`,
-    `ReaderNeverPublishes`, `UndoLosesNothing`, `ConcurrentLoserAsked`, `OwnWriteHeld`, `OwnWriteTrueSize`, et les vivacités `HolderYields` et `EditReachesAll` sous équité
+    `ReaderNeverPublishes`, `UndoLosesNothing`, `ConcurrentLoserAsked`, `OwnWriteHeld`, `OwnWriteTrueSize`, et les vivacités `HolderYields`, `EditReachesAll` et `HeldReleasedOnRead` sous équité
     faible ;
   - vecteurs [`blobnode.json`](../../protocol/vectors/blobnode.json) (décodeurs `blob_content`, `blob_node_id`),
     exécutés en Go (`protocol/blob`, `protocol/conformance`) et en TypeScript (`@inkwell/protocol`) ; vecteurs de fil

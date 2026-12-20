@@ -1026,3 +1026,18 @@ answered in choice 2 and in the gate.
     the files stop changing: the same delay; compiling from the editor's in-memory text only: does not cover files
     changed by other programs, which is the case in question. No cheap correct alternative found in `preview.go`:
     `Changed` carries no content, and Typst reads the files itself.
+
+## 2026-12-20 — FM1b-4f3b
+
+- **Choice:** FM1b-4f3b (one state per blob path in Go's arrival, `docs/plans/2026-12-20-fm1b4f3b-blob-path-state.md`)
+  is complete tier, and a visible copy deleted outside Inkwell is rewritten as soon as its absence is read (BN-10),
+  not at the next restart or version. The `BlobArrival` model is extended (`RemoveOutside`, `Release`), not split
+  into a second module. Codex reviews the spec, model and gate before the freeze.
+  - **Why:** the per-path maps decide whether each device writes a peer's bytes to its disk (complete-tier list,
+    `docs/engineering-principles.md` § 0), and defects D1 and D2 stop that write, proved red on main 1859d047 by
+    probe tests. BN-10 already says an absent file is rewritten, and a restart already does it, so the behaviour
+    must not depend on uptime. One model per mechanism keeps `HolderYields` and `WrittenOncePerPath` checked
+    together.
+  - **Alternatives:** standard tier (no model: the model's single-node, no-deletion scope is exactly what missed D1
+    and D2); rewrite only on the next tree (behaviour still depends on events unrelated to the file); a separate
+    small TLA+ module (cheaper to run, but two models of one mechanism drift apart).

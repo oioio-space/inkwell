@@ -1100,3 +1100,16 @@ Résiduels de FM1b-4e (`gates/FM1b-4e/SIMPLIFY.md`, `gates/FM1b-4e/REVIEW.md`). 
 Pas de modèle TLA+ ni Alloy : grammaire sans état ; modèle exécutable par différentiel de parseurs (Go, générateur
 Node, relecture Python de la porte ; propriétés fast-check contre l'analyseur d'automerge-repo 2.5.6 ; fuzzing Go),
 [ADR 0051](../adr/0051-document-url-parser-differential.md) (point 9).
+
+# Bloc FM1b-4f3b : un seul état par chemin blob dans l'arrivée (2026-12-20, proposé)
+
+Résiduel R9 de `gates/FM1b-2b/SIMPLIFY.md`, détaché de FM1b-4f3. Gate : `gates/FM1b-4f3b.toml` ; plan :
+[2026-12-20-fm1b4f3b-blob-path-state.md](../plans/2026-12-20-fm1b4f3b-blob-path-state.md) ; modèle :
+`tla/BlobArrival.tla`, configuration `BlobArrivalRemove`.
+
+| Constat | Changement | Où |
+|---|---|---|
+| D1 : un chemin à la fois écrit et tenu pour une même version restait absent après que la personne eut retiré son fichier, jusqu'à une nouvelle version ou un redémarrage | BN-8 : un chemin a un seul état par version ; à la lecture de l'état du chemin (`BlobState`, après un avis du magasin), un chemin tenu lu absent redevient **vérifié** (copie due), lu visible (les octets du nœud) devient **visible** (adopté) : deux lignes que Go faisait déjà sans que le tableau les dise (modèle : `ReleaseHeld`, propriété `HeldReleasedOnRead`, mutants `HeldGoneKeepsHeld`, `HeldVisibleKeepsHeld`) ; une lecture ne libère jamais un chemin que le dossier a refusé, et toute nouvelle arborescence efface la marque d'une version absente de l'arborescence | §4.10.2 BN-8 |
+| D2 : une copie visible supprimée hors d'Inkwell n'était réécrite qu'au redémarrage (le comportement dépendait de la durée de la session) | BN-8 : **visible**, fichier supprimé hors d'Inkwell lu absent → **vérifié**, la copie est due de nouveau ; BN-10 : réécrite dès que son absence est lue, pour la copie d'Inkwell et un chemin tenu, non pour son fichier revendiqué, une modification pas encore jugée ou un fichier qu'« Annuler » peut encore mettre de côté (modèle : `RemoveOutside`, `Release` ; mutant `ReleaseKeepsDone`) | §4.10.2 BN-8, BN-10 |
+| D4 : un chemin déjà écrit était réessayé quand un autre chemin de la même version devenait dû (seconde écriture sans libération) | BN-10 : une fois par chemin et par version, **tant que le chemin n'est pas libéré** (mutant `RewriteUnreleased`) | §4.10.2 BN-10 |
+| Le modèle publiait un chemin absent au nouveau contrôle par un échange, si bien qu'un fichier qu'elle crée dans la dernière fenêtre, là où elle avait supprimé la copie, était écarté sans être publié (trouvé en modélisant la suppression) | le modèle suit `publishAbsentLocked` : un chemin absent au nouveau contrôle est publié par un renommage sans remplacement, et un fichier apparu entre-temps reste (mutant `AbsentExchanged`) ; aucun changement de la spec ni du code | `tla/BlobArrival.tla` (§14 point 8) |

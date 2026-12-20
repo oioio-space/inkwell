@@ -3080,7 +3080,7 @@ model, anchor = the override line in the config; the sound module is never edite
 Ten runs (`INKWELL_TLA_ONLY='^SessionMove' ./scripts/tla-check.sh`): 1 sound, 1 safety, 8 mutants, 29 s in all
 (2026-12-14, through `heavy.sh`, 2 workers; TLA shard 6/6).
 
-## BlobArrival (block FM1b-0, spec §4.10.2 rules BN-5, BN-7 to BN-10: a joiner brings in a blob node's bytes and writes its visible copy; block FM1b-2d, BN-11 and ED-14 amended: a binary file replaced outside Inkwell; block FM1b-5, BN-13: going back to an earlier version)
+## BlobArrival (block FM1b-0, spec §4.10.2 rules BN-5, BN-7 to BN-10: a joiner brings in a blob node's bytes and writes its visible copy; block FM1b-2d, BN-11 and ED-14 amended: a binary file replaced outside Inkwell; block FM1b-5, BN-13: going back to an earlier version; block FM1b-4f3b, BN-8 and BN-10: one state per path, a copy deleted outside Inkwell is due again once read absent)
 
 Plan: `docs/plans/2026-12-14-fm1b-blobs-on-join.md` §2 and §3; FM1b-2d: `docs/plans/2026-12-15-fm1b2d-outside-replace.md`
 §2 and §3. `BlobArrival.tla` models one device R and one blob node
@@ -3161,6 +3161,58 @@ mutant `KeepUnwrittenAsked`. `QuestionOnlyOnDivergence` also counts R's own writ
 that her file holds (`ConcLoss`) as a divergence by construction, whatever `orig` says: `orig` follows her edits, not
 the copies of R's own writes (« Annuler », a restore), so it is stale under such a copy.
 
+FM1b-4f3b (`docs/plans/2026-12-20-fm1b4f3b-blob-path-state.md` §1 and §2) extends the same module, as the
+integrator chose: the defects (a path written and held for one version, a deleted copy rewritten only at a restart)
+live in steps the module already has. `RemoveOutside(p)` is the person deleting, outside Inkwell, Inkwell's copy or
+her edit held under the banner; `GiveBack(p)` is her putting the node's bytes back over that held edit (the copy
+Inkwell wrote there: the model names her edits `Outside` and judges no other version on disk). Both share the budget
+`MaxRemoves`, a definition at 0 like `MaxRestores`, set to 2 by `BlobArrivalRemove.cfg`. Her claimed file, an edit not
+yet judged and a file « Annuler » can still act on are left out, since deleting them withdraws her own publication
+(BN-11), not a copy (spec BN-10 says so). `Release(p)` is R reading absent a done
+path whose record survives (the watcher reports a deleted owned file, `BlobState` reads it; weakly fair): the copy is
+due again (`Released`), so `WrittenOncePerPath` counts a rewrite after the release as a new write. A file Inkwell set
+aside or moved has no record, so `Release` never stands in for « Prendre la leur » (`DueAgain`, mutant
+`HeldLatches`). Two consequences the deletion made reachable, each found by TLC on `BlobArrivalRemove.cfg`: the base
+outlives the deletion, so a file she then writes at the path stems from the deleted copy (the ghost `orig` reads the
+surviving record, else `PublishOnlyUnmoved` would flag a legitimate publication); and a path absent at the recheck is
+published as `Project.publishAbsentLocked` does, by a rename without replacement (`wr` = `"absent"`,
+`AbsentNoReplace`, `NoReplace`): a file she creates in the last window stays, where the exchange the model used for
+every path moved it away and her edit never reached G (`EditReachesAll`, mutant `AbsentExchanged`). The second is a
+model correction, not a rule change: Go already does it. It changes the state counts of every configuration (a write
+over an absent path keeps its recheck's outcome in `wr`) and needs `BlobArrivalPlainRename` to run with one
+replacement (the edit lands on a copy being replaced). A held path (`asked`) read gone or holding the node's bytes is
+held no more (`ReleaseHeld`: `HeldGoneReleased`, `HeldVisibleReleased`; no record required, since « Prendre la leur »
+clears `asked` itself), and `Adopt` then records a file holding the node's bytes as the copy; `HeldReleasedOnRead`
+says the banner never keeps asking about a file that left or that is the node's version. `ReleaseHeld` runs in every
+configuration (`asked` and an absent file also meet after « Annuler »); it adds transitions, and of the distinct
+states only `BlobArrivalRestore`'s (567 562 to 567 652).
+
+BN-8's table, row by row (spec §4.10.2), and the actions that take it:
+
+| From | Event (spec) | To | Model |
+|---|---|---|---|
+| vu | blob already in the store | size check, then vérifié or faute de taille | `HaveIt` |
+| vu | over the file bound | trop gros | not covered (header) |
+| vu | otherwise | voulu | `Want` (`idle` → `fetching`) |
+| voulu | a holder can be asked | en cours | `Ask` (`AuthorRule`) |
+| voulu | project quota | confirmation | not covered (header) |
+| en cours | verified slice | en cours | `Slice` |
+| en cours | holder leaves, silent, `missing`, fault | next holder, from the verified groups; none: en attente | `Lost`, `Timeout`, `Missing`, `BadSlice`, `LieSize`, `NewRound`, `NoPeer` |
+| en cours | size contradicted and proven | faute de taille | `Slice` (`SizeChecked`) |
+| en cours | every group present, whole hash checked | vérifié | `Finish` |
+| en attente d'un détenteur | a peer joins or leaves, or the wait | voulu | `Want` after `NoPeer` (`RetryNoPeer`; the wait's length is not modelled) |
+| vérifié | path free or Inkwell's | visible (written once) | `WriteStart`, `Recheck`, `Publish` (`NoReplace` when her file appeared on an absent path) |
+| vérifié | the file has these bytes | visible (adopted) | `Adopt` |
+| vérifié | changed outside Inkwell from another base, or hers | tenu | `Found` (`asked`), `Question` (claimed, `OwnLoss`) |
+| tenu | « Prendre la leur » | vérifié, due again | `TakeTheirs` (`DueAgain`) |
+| tenu | « Garder le mien » | vu (new version) | `KeepMine` |
+| tenu | read absent | vérifié, due again | `ReleaseHeld` (`HeldGoneReleased`, `Released`) |
+| tenu | read visible (the node's bytes) | visible (adopted) | `ReleaseHeld` (`HeldVisibleReleased`), then `Adopt` |
+| visible | changed outside, content = base, writer | published, vu | `Found`, `WriteNode` |
+| visible | changed outside, reader | tenu | `Found` (`asked`) |
+| visible | deleted outside Inkwell, read absent | vérifié, due again | `RemoveOutside`, then `Release` (`Released`) |
+| visible, faute de taille, trop gros | new version or new path | vu | `Replace`, `Move`, `KeepMine`, `Undo`, `WriteNode`, `RestoreWrite` (`Reset`, or `done' = {}`) |
+
 Not covered, and how `NeverOverOutsideEdit` relates to FileDocs' `NoClobber` and `UserFileKept`: the model's header
 (`BlobArrival.tla`), the one place it is written.
 
@@ -3170,12 +3222,13 @@ Not covered, and how `NeverOverOutsideEdit` relates to FileDocs' `NoClobber` and
 | `OnlyVerifiedKept` | BN-8, BN-10 | the partial store keeps only verified groups (a resumed download trusts them) |
 | `NeverOverOutsideEdit` | BN-10, BN-5 (ED-14) | no copy is published over the person's file (changed outside Inkwell, created by her at a path only G reserved, or her own replacement that lost) present when the publication is rechecked |
 | `OutsideEditNeverLost` | BN-10 | bytes the person wrote are never destroyed, even by an edit in the last window before the exchange: the replaced file is kept |
-| `WrittenOncePerPath` | BN-10 | a path is written once per node version, never over the bytes it already holds (a file that has them is adopted) |
+| `WrittenOncePerPath` | BN-10 | a path is written once per node version until it is released (« Prendre la leur », its file read absent: FM1b-4f3b), never over the bytes it already holds (a file that has them is adopted) |
 | `ForgedSizeIsFault` | BN-9 | a node with a forged size is never stored as arrived nor made visible, and no honest holder is blamed |
 | `NoFalseSizeFault` | BN-9 | only a proven mismatch makes a size fault: a lying holder cannot fault an honest node |
 | `ResumesFromOtherHolder` | BN-8 | a verified group stays verified whoever leaves: the fetch resumes elsewhere, never restarts |
 | `AuthorFirst` | BN-7 | each round of a fetch asks the writer of the content first when it can be asked |
-| `HolderYields` (liveness) | BN-8 | `<>[]Supplied => <>[](Visible \/ Held)`: once G is read, the size is true and an honest holder of the bytes stays connected (or R stores them), the visible copy ends at the node's path, unless the person's own file or an outside edit holds that path (the ED-14 banner); after « Prendre la leur » it is due again |
+| `HeldReleasedOnRead` (liveness, FM1b-4f3b) | BN-8 | `<>[](\A p : p \in asked => disk[p] \notin {None, hash})`: a held path read gone or holding the node's bytes is held no more; the banner never keeps asking about a file that left or that is the node's version (`BlobArrivalRemove.cfg` only) |
+| `HolderYields` (liveness) | BN-8 | `<>[]Supplied => <>[](Visible \/ Held)`: once G is read, the size is true and an honest holder of the bytes stays connected (or R stores them), the visible copy ends at the node's path, unless the person's own file or an outside edit holds that path (the ED-14 banner); after « Prendre la leur » it is due again, and after a deletion outside Inkwell once read absent (FM1b-4f3b, `BlobArrivalRemove`) |
 | `QuestionOnlyOnDivergence` | BN-11, ED-14 amended, BN-5 | the banner (at the node's path, where « Garder le mien » and « Prendre la leur » act; since FM1b-2d her file left at a path the node moved away from is ApplyTree's, not covered) asks a writer only on a divergence: the node's content is not the version her file stems from (`orig`); her claimed file whose replacement lost (BN-5) is one by construction, and so is R's own write that lost to a concurrent one and that her file holds (`ConcLoss`, FM1b-5); her own published version that a later version superseded (it saw hers: sequential) is not one (FM1b-2d); her bytes whose node write lost are judged again when G comes back to their base, never kept asked (FM1b-5) |
 | `PublishOnlyUnmoved` | BN-11 | a file changed outside Inkwell is published only while the node's content is still the version it replaced, and « Annuler » never republishes the base over a version that came after hers |
 | `ReaderNeverPublishes` | ED-11, BN-3, BN-11 | a reader never publishes: no found file, no « Garder le mien », no undo |
@@ -3187,11 +3240,12 @@ Not covered, and how `NeverOverOutsideEdit` relates to FileDocs' `NoClobber` and
 
 | Configuration | Result |
 |---|---|
-| `BlobArrival.cfg`: honest holders `h1` (writer) and `h2`, contents `ca` `cb` `ce` (`EditHash`), paths `p` `q`, `NG` 2, true sizes, R a writer, `OwnRepl` {FALSE, TRUE}, 1 replacement, 1 move, 2 flaps, 1 outside edit | **exhaustive, no error**: 6 214 359 states, 1 935 354 distinct, depth 36, liveness included, 159 s with 4 workers since FM1b-5 (BN-5: 1 890 326 distinct, 3 min; BN-11: 953 337 distinct, 1 min 30 s; FM1b-0: 969 570 states, 8 s) |
+| `BlobArrival.cfg`: honest holders `h1` (writer) and `h2`, contents `ca` `cb` `ce` (`EditHash`), paths `p` `q`, `NG` 2, true sizes, R a writer, `OwnRepl` {FALSE, TRUE}, 1 replacement, 1 move, 2 flaps, 1 outside edit | **exhaustive, no error**: 6 049 366 states, 1 871 886 distinct, depth 36, liveness included, 154 s with 4 workers since FM1b-4f3b (FM1b-5: 1 935 354 distinct, 159 s; BN-5: 1 890 326 distinct, 3 min; BN-11: 953 337 distinct, 1 min 30 s; FM1b-0: 969 570 states, 8 s) |
 | `BlobArrivalByz.cfg`: the writer `h1` is Byzantine, sizes may be forged (at the start and in the replacement), R a writer, no move, no outside edit | **exhaustive, no error**: 141 078 states, 50 344 distinct, depth 26, liveness included, 5 s |
-| `BlobArrivalByzHolder.cfg`: the writer `h1` honest, `h2` Byzantine, true sizes (forged ones are `BlobArrivalByz`), R a writer, her own replacement, 1 replacement, 1 move, 1 outside edit | **exhaustive, no error**: 12 164 849 states, 3 814 639 distinct, depth 37, liveness included, 325 s with 4 workers since FM1b-5 (BN-5: 3 722 241 distinct, 7 min; BN-11: 1 891 380 distinct, 2 min 53 s; FM1b-0: 1 968 204 states, 16 s); TLA shard 4/6 since FM1b-2d |
-| `BlobArrivalReader.cfg` (FM1b-2d): `BlobArrival.cfg` with R a reader, no own replacement | **exhaustive, no error**: 415 168 states, 146 419 distinct, depth 32, liveness included, 16 s |
-| `BlobArrivalRestore.cfg` (FM1b-5): one honest holder `h1`, path `p` (no move: a restore reads the path only for the banner), `NG` 1, true sizes at the start, a replacement's size may be forged, R a writer, `OwnRepl` {FALSE, TRUE}, 2 replacements (G comes back to the base of her unwritten bytes: the FM1b-2d gap), 1 flap, 1 outside edit, `MaxRestores` 1, the store collects; every property, plus `OwnWriteHeld` and `OwnWriteTrueSize` | **exhaustive, no error**: 2 126 744 states, 574 745 distinct, depth 40, liveness included, 27 s (4 workers) |
+| `BlobArrivalByzHolder.cfg`: the writer `h1` honest, `h2` Byzantine, true sizes (forged ones are `BlobArrivalByz`), R a writer, her own replacement, 1 replacement, 1 move, 1 outside edit | **exhaustive, no error**: 11 841 593 states, 3 690 157 distinct, depth 37, liveness included, 333 s with 4 workers since FM1b-4f3b (FM1b-5: 3 814 639 distinct, 325 s; BN-5: 3 722 241 distinct, 7 min; BN-11: 1 891 380 distinct, 2 min 53 s; FM1b-0: 1 968 204 states, 16 s); TLA shard 4/6 since FM1b-2d |
+| `BlobArrivalReader.cfg` (FM1b-2d): `BlobArrival.cfg` with R a reader, no own replacement | **exhaustive, no error**: 400 351 states, 139 003 distinct, depth 32, liveness included, 11 s since FM1b-4f3b (146 419 distinct before) |
+| `BlobArrivalRestore.cfg` (FM1b-5): one honest holder `h1`, path `p` (no move: a restore reads the path only for the banner), `NG` 1, true sizes at the start, a replacement's size may be forged, R a writer, `OwnRepl` {FALSE, TRUE}, 2 replacements (G comes back to the base of her unwritten bytes: the FM1b-2d gap), 1 flap, 1 outside edit, `MaxRestores` 1, the store collects; every property, plus `OwnWriteHeld` and `OwnWriteTrueSize` | **exhaustive, no error**: 2 109 007 states, 567 652 distinct, depth 40, liveness included, 34 s (4 workers) since FM1b-4f3b (574 745 distinct before) |
+| `BlobArrivalRemove.cfg` (FM1b-4f3b): one honest holder `h1`, path `p` (no move), `NG` 1, true sizes, R a writer or a reader (`CanWrite` {FALSE, TRUE}), `OwnRepl` {FALSE, TRUE}, 1 replacement, 1 flap, 1 outside edit, `MaxRemoves` 2 (a deleted copy, her held edit deleted or given back: written and held for one version, a second deletion of the rewritten copy); every property, `HeldReleasedOnRead` included | **exhaustive, no error**: 75 594 states, 34 969 distinct, depth 33, liveness included, 2 s (4 workers) |
 
 Mutants (`mutants/BlobArrivalMutants.tla`; each config overrides one rule of the sound model, anchor = the override
 line in the config; the sound module is never edited). Each runs on the smallest constants its counterexample needs:
@@ -3214,7 +3268,7 @@ writer, nothing else, plus what the « Constants » column adds:
 | `BlobArrivalOverwriteOutside` | `Unchanged <- AnyDisk` | 1 outside edit | the file at the path is never compared with what Inkwell last wrote (TLC's trace: an edit before the fetch is overwritten) | `NeverOverOutsideEdit` |
 | `BlobArrivalReplaceHers` | `NotHers <- AnyOwner` | her own replacement | the winning content replaces the person's own replacement that lost (ED-14) | `NeverOverOutsideEdit` |
 | `BlobArrivalNoRecheck` | `DoRecheck <- NoRecheckRule` | 1 outside edit | no comparison after the bytes are streamed (today's `WriteBlob`; TLC's trace: an edit lands while the bytes stream) | `NeverOverOutsideEdit` |
-| `BlobArrivalPlainRename` | `KeepReplaced <- Discard` | 1 outside edit | the publication is a plain rename (today's `store.Write`): an edit after the recheck is destroyed | `OutsideEditNeverLost` |
+| `BlobArrivalPlainRename` | `KeepReplaced <- Discard` | 1 replacement, 1 outside edit (since FM1b-4f3b: a path absent at the recheck takes no exchange, so the edit lands on a copy being replaced) | the publication is a plain rename (today's `store.Write`): an edit after the recheck is destroyed | `OutsideEditNeverLost` |
 | `BlobArrivalHeldLatches` | `DueAgain <- KeepDone` | 1 outside edit, R a reader (since FM1b-2d a writer's edit of a written copy is published) | the path stays settled after « Prendre la leur » (today `done[h]` in `internal/app/files.go`; TLC's trace: the copy is written, the reader edits it outside, it is held, she takes the project's version, nothing is written again) | `HolderYields` |
 | `BlobArrivalPublishOnDivergence` | `StillBase <- AnyBase` | 1 replacement, 1 outside edit | a file changed outside Inkwell is published whatever version came since the base (TLC's trace: she creates the file before any copy lands, it is published over `ca`, which she never had) | `PublishOnlyUnmoved` |
 | `BlobArrivalHoldWithoutDivergence` | `PublishFound <- NeverPublish` | 1 outside edit | every file changed outside Inkwell is held and the banner asks (today's `judgeBlobLocked`; TLC's trace: the copy is written, she edits it, the banner asks) | `QuestionOnlyOnDivergence` |
@@ -3236,6 +3290,11 @@ writer, nothing else, plus what the « Constants » column adds:
 | `BlobArrivalUndoUnheld` | `UndoHeld <- AnyHeld` | her own replacement, 1 replacement, 1 outside edit, `MaxRestores` 1 (the store collects) | « Annuler » republishes the base without reviving it (TLC's trace: she edits her replacement `cb` outside, the store collects `cb`, `h1` writes `cb`, her edit is published, « Annuler » writes `cb`, which this device no longer holds) | `OwnWriteHeld` |
 | `BlobArrivalRestoreKeepsUndo` | `RestoreEndsUndo <- KeepUndo` | her own replacement, 1 replacement, 1 outside edit, `MaxRestores` 1 | a pending « Annuler » still acts after a restore (TLC's trace: her edit `ce` is published, `h1` writes `cb` and its copy lands, she goes back to `ce`, the old toast's « Annuler » sets Inkwell's copy `cb` aside and her bytes are nowhere) | `UndoLosesNothing` |
 | `BlobArrivalKeepUnwrittenAsked` | `RejudgeUnwritten <- NoRejudge` | her own replacement, 2 replacements, 1 outside edit | her bytes whose node write lost stay under the banner whatever version comes (the FM1b-2d model's trace: « Garder le mien » publishes her `cb`, she edits it, the pass puts her bytes, `h1` writes `ca` before the node write, then `cb` again: the banner asks though nothing diverges) | `QuestionOnlyOnDivergence` |
+| `BlobArrivalReleaseKeepsDone` | `Released <- KeepDone` | `MaxRemoves` 1 | a copy read absent stays done (today's `Files`: only a tree change revokes `written`; TLC's trace: the copy is written, she deletes it, R reads it absent, nothing is written again) | `HolderYields` |
+| `BlobArrivalRewriteUnreleased` | `Fresh <- FreshUnreleased` | `MaxRemoves` 1 | a done path whose file is absent is written again before its release (today's `materialize` retries a written path another path of its version makes due) | `WrittenOncePerPath` |
+| `BlobArrivalAbsentExchanged` | `AbsentNoReplace <- AbsentExchanged` | `MaxRemoves` 1, 1 outside edit | a path absent at the recheck is published by an exchange (TLC's trace: the copy is written, she deletes it, it is rewritten, she creates a file between the recheck and the publication, the exchange moves it away and her edit never reaches G) | `EditReachesAll` |
+| `BlobArrivalHeldGoneKeepsHeld` | `HeldGoneReleased <- KeepAsked` | R a reader, `MaxRemoves` 1, 1 outside edit | a held path read gone stays held (TLC's trace: she edits the file, the reader's edit is held, she deletes it, the question stays) | `HeldReleasedOnRead` |
+| `BlobArrivalHeldVisibleKeepsHeld` | `HeldVisibleReleased <- KeepAsked` | R a reader, `MaxRemoves` 1, 1 outside edit | a held path read holding the node's bytes stays held (TLC's trace: her held edit is deleted, the copy is written again, the question stays over the node's own version) | `HeldReleasedOnRead` |
 
 Witnesses (the sound model with its constants, no override; each must violate its reachability invariant, so the
 configurations reach what the properties are about):
@@ -3256,7 +3315,12 @@ configurations reach what the properties are about):
 | `BlobArrivalWitnessConcurrentLoss` | sound | `NoConcurrentLoss` | her published outside edit lost to a concurrent replacement after its claim settled: her file is kept and the banner asks (BN-5) |
 | `BlobArrivalWitnessSequentialOverwrite` | sound | `NoSequentialOverwrite` | her published outside edit is superseded by a version that saw it: its copy replaces her file and nothing is asked (BN-5) |
 
-Fifty-four runs since BN-13 (FM1b-5): 5 sound, 36 mutants, 13 witnesses; 581 s without the cache through `heavy.sh`,
+Sixty runs since FM1b-4f3b: 6 sound, 41 mutants, 13 witnesses (up to 488 391 distinct states,
+`WitnessWindowKept`); 598 s without the cache through `mise run tla` (`heavy.sh`), 4 workers (2026-12-20):
+`BlobArrivalByzHolder` 333 s, `BlobArrival` 154 s, `BlobArrivalRestore` 34 s, `BlobArrivalReader` 11 s,
+`BlobArrivalByz` 5 s, `BlobArrivalRemove` 2 s, the 54 others about 59 s. The rename without replacement of a path
+absent at the recheck lowers every sound configuration's count (an edit in the last window over an absent path no
+longer reaches the exchange). Before: fifty-four runs since BN-13 (FM1b-5): 5 sound, 36 mutants, 13 witnesses; 581 s without the cache through `heavy.sh`,
 4 workers, the machine not idle (load about 3; 2026-12-16): `BlobArrivalByzHolder` 325 s, `BlobArrival` 159 s,
 `BlobArrivalRestore` 34 s, its eight mutants (up to 18 988 distinct states, `RestoreKeepsUndo`) about 5 s. The
 re-judgement of her unwritten bytes (`lost`, `JudgeAgain`) grows `BlobArrival` to 1 935 354 distinct states (from

@@ -50,7 +50,7 @@
 (* record and base, since FM1b-2d); the project quota and its confirmation;   *)
 (* "trop gros" (a size over the local file bound: a pure function of the      *)
 (* node, never fetched, BN-4); the cap of 64 peers asked per round (two       *)
-(* holders here); a deletion outside Inkwell (FM1c); timing (30 s, 10 min     *)
+(* holders here); a deletion replicated to peers (FM1c); timing (30 s, 10 min *)
 (* ban): a silent Byzantine holder's request times out at some point, a       *)
 (* holder at MaxFaults is never asked again in the run. That no projection    *)
 (* clobbers the person's file is FileDocs' NoClobber and UserFileKept (text,  *)
@@ -108,6 +108,24 @@
 (* toast lives (10 s against 30 days), is not collected; the revive lasts    *)
 (* until the write (1 h against milliseconds).                               *)
 (*                                                                            *)
+(* FM1b-4f3b (docs/plans/2026-12-20-fm1b4f3b-blob-path-state.md §1, §2;     *)
+(* BN-8, BN-10): one state per path and version. The person deletes a file   *)
+(* outside Inkwell (RemoveOutside, budget MaxRemoves): Inkwell's copy, or    *)
+(* her edit held under the banner, or puts the node's bytes back over that  *)
+(* edit (GiveBack). R reads the path's state (BlobState): a done copy read   *)
+(* absent is due again at once, without a restart or a new version          *)
+(* (Release); a held path read gone or holding the node's bytes is held no   *)
+(* more (ReleaseHeld), then written again or adopted. A rewrite after the release is not a  *)
+(* second write of the path (WrittenOncePerPath counts done paths). Her      *)
+(* claimed file, an edit not yet judged and a file « Annuler » can act on    *)
+(* are not deleted here: removing them withdraws her own publication         *)
+(* (BN-11), not a copy. MaxRemoves is a definition (0), set by               *)
+(* BlobArrivalRemove.cfg, so the other configurations never delete. A path   *)
+(* absent at the recheck is published by a rename without replacement       *)
+(* (wr = "absent", NoReplace), as Project.publishAbsentLocked does: once a   *)
+(* copy can be deleted, the exchange used for every path before moved away a *)
+(* file she created in the last window from the deleted copy's version.      *)
+(*                                                                            *)
 (* Ghost variables, read by no rule: viol, the safety observations that     *)
 (* failed on some step (empty in the sound model); seenAt, whether the      *)
 (* person's file held the path at the recheck (NeverOverOutsideEdit); kept,  *)
@@ -152,6 +170,8 @@ PeerContents == Contents \ {EditHash}
 \* Versions the person goes back to (BN-13). A definition, not a constant, so that the configurations
 \* written before FM1b-5 stay as they are: BlobArrivalRestore.cfg sets it ("MaxRestores = 1").
 MaxRestores == 0
+\* Files deleted, or given back (the node's bytes), outside Inkwell (BN-8, BN-10; FM1b-4f3b). A definition for the same reason: BlobArrivalRemove.cfg sets it.
+MaxRemoves == 0
 
 ASSUME /\ Byz \subseteq Holders /\ InitWriter \in Holders /\ InitHash \in Contents /\ InitPath \in Paths
        /\ InitForged \subseteq BOOLEAN /\ ReplForged \subseteq BOOLEAN /\ OwnRepl \subseteq BOOLEAN
@@ -177,6 +197,7 @@ VARIABLES
   claimed,   \* [Paths -> BOOLEAN]: the person's own file (PutBlob), not the tree's
   done,      \* paths whose visible copy is settled for the current node version
   wr,        \* the visible copy being published: None, "streaming" (bytes go to a temporary file), "checked"
+             \* (the path held a file at the recheck: an exchange), "absent" (it held none: a rename without replacement)
   seenAt,    \* ghost: the person's file held the path when the publication was rechecked
   repls, moves, flaps, outs,  \* environment budgets
   kept,      \* ghost: [Contents -> SUBSET Groups], groups verified since the last discard
@@ -197,15 +218,16 @@ VARIABLES
   pickF,     \* whether the picked version's historical size string is forged (BN-13)
   restores,  \* environment budget: versions picked
   hist,      \* the contents written to the node in G's history (BN-12), kept only where it is read (Wrote)
-  lost       \* the path of her bytes the FD-3 pass put whose node write lost to another version, or None (BN-11)
+  lost,      \* the path of her bytes the FD-3 pass put whose node write lost to another version, or None (BN-11)
+  removes    \* environment budget: files deleted or given back (the node's bytes) outside Inkwell (FM1b-4f3b)
 
 \* R's own write of content in G, as Automerge's conflicts of the key show it (BN-5).
 ownW == <<ownVal, ownLive>>
 \* The FM1b-5 variables (BN-13).
 rp == <<pick, shown, pickF, restores>>
 rs == <<rp, hist>>
-\* The FM1b-2d and FM1b-5 variables, unchanged by the steps that do not name them.
-bn == <<canWrite, base, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost>>
+\* The FM1b-2d, FM1b-5 and FM1b-4f3b variables, unchanged by the steps that do not name them.
+bn == <<canWrite, base, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost, removes>>
 \* G's history gains x (BN-12). Kept only in configurations that restore, the one place it is read, so that
 \* the others keep their state spaces.
 Wrote(x) == IF MaxRestores > 0 THEN hist \cup {x} ELSE hist
@@ -269,9 +291,22 @@ Free(p) == Unchanged(p) /\ NotHers(p) /\ ~OwnLoss(p)
 DoRecheck == TRUE
 \* BN-10: the publication exchanges the files and keeps the one it replaced when it was not Inkwell's.
 KeepReplaced == TRUE
-\* BN-8, BN-10: a copy held by the person's file is not settled for good: once she takes theirs, the
-\* copy at that path is due again (files.go today keeps done[h] across ErrExternalEdit and SetAside).
+\* BN-10, §14 point 8 (FM1b-4f3b): a path absent at the recheck is published by a rename without replacement
+\* (Project.publishAbsentLocked): a file that appears in the last window stays, and nothing is published.
+AbsentNoReplace == TRUE
+\* BN-8, BN-10: a copy held by the person's file is not settled for good: once she takes theirs (TakeTheirs,
+\* « Prendre la leur »: Files.SetAside moves her file aside and releases the path), the copy at that path is
+\* due again (mutant HeldLatches keeps it done).
 DueAgain(p) == done \ {p}
+\* BN-8, BN-10 (FM1b-4f3b): a copy whose file R reads absent (deleted outside Inkwell) is no longer done:
+\* it is due again at once, not after a restart or a new version.
+Released(p) == done \ {p}
+\* BN-8 (FM1b-4f3b): a held path whose file R reads gone is held no more: the banner's question goes and the
+\* copy is due (written again).
+HeldGoneReleased(p) == asked \ {p}
+\* BN-8 (FM1b-4f3b): a held path whose file R reads holding the node's bytes is held no more: the question goes
+\* and Adopt records the file as the copy (nothing written).
+HeldVisibleReleased(p) == asked \ {p}
 \* BN-11: the base is recorded with rec, in the same step as the bytes land (Publish, Adopt).
 BaseOnWrite(p) == [base EXCEPT ![p] = hash]
 \* BN-11: nothing is recorded when the bytes start streaming (they have not landed).
@@ -338,7 +373,7 @@ Init ==
   /\ canWrite \in CanWrite
   /\ asked = {} /\ pending = None /\ undoAt = None /\ undoTo = None /\ aside = {}
   /\ orig = [p \in Paths |-> None] /\ undone = FALSE
-  /\ pick = None /\ shown = None /\ pickF = FALSE /\ restores = 0 /\ lost = None
+  /\ pick = None /\ shown = None /\ pickF = FALSE /\ restores = 0 /\ lost = None /\ removes = 0
   \* R's own replacement that lost (only a writer publishes): her bytes (another content) at the path,
   \* hers, in her store, its base (she published it from there).
   /\ \E own \in OwnRepl :
@@ -392,7 +427,7 @@ Replace(h, c, f, conc) ==
   /\ Reset /\ asked' = Rejudge
   /\ UNCHANGED <<wr, seenAt, seen, path, conn, st, faults, disk, rec, claimed, moves, flaps, outs, kept, viol>>
   /\ hist' = Wrote(c)
-  /\ UNCHANGED <<canWrite, base, pending, undoAt, undoTo, aside, orig, undone, ownVal, rp, lost>>
+  /\ UNCHANGED <<canWrite, base, pending, undoAt, undoTo, aside, orig, undone, ownVal, rp, lost, removes>>
 
 \* ApplyTree renames the copy of a moved node when it is Inkwell's (unchanged since its last write, not
 \* her claimed file) and the new path is free; otherwise the file at the old path stays.
@@ -413,16 +448,43 @@ Move(p) ==
      ELSE UNCHANGED <<disk, rec, base, orig, undoAt>>
   /\ UNCHANGED <<wr, seenAt, seen, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  claimed, repls, flaps, outs, kept, viol>>
-  /\ UNCHANGED <<canWrite, asked, pending, undoTo, aside, undone, ownW, rs, lost>>
+  /\ UNCHANGED <<canWrite, asked, pending, undoTo, aside, undone, ownW, rs, lost, removes>>
 
-\* The person writes the file at p outside Inkwell.
+\* The person writes the file at p outside Inkwell. Ghost: a file she writes where she deleted Inkwell's copy
+\* (the record survives the deletion: FM1b-4f3b) stems from that copy, which she had.
 EditOutside(p) ==
   /\ outs < MaxOutside /\ disk[p] # Outside
   /\ disk' = [disk EXCEPT ![p] = Outside] /\ outs' = outs + 1
-  /\ orig' = [orig EXCEPT ![p] = disk[p]]
+  /\ orig' = [orig EXCEPT ![p] = IF disk[p] = None /\ rec[p] # None THEN rec[p] ELSE disk[p]]
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  rec, claimed, done, repls, moves, flaps, kept, viol>>
-  /\ UNCHANGED <<canWrite, base, asked, pending, undoAt, undoTo, aside, undone, ownW, rs, lost>>
+  /\ UNCHANGED <<canWrite, base, asked, pending, undoAt, undoTo, aside, undone, ownW, rs, lost, removes>>
+
+\* The person deletes the file at p outside Inkwell (FM1b-4f3b): Inkwell's copy, or her edit held under the
+\* banner (written and held for one version: the reported defect). At any step, during a publication too.
+\* The deletion is not replicated (FM1c). Not while « Annuler » can act on the file (undoAt): the toast sets
+\* it aside, and UndoLosesNothing reads her bytes in a file or set aside, which a file she deleted is neither
+\* (her own choice, not a loss).
+RemoveOutside(p) ==
+  /\ removes < MaxRemoves /\ ~claimed[p] /\ undoAt # p
+  /\ \/ disk[p] \in Contents /\ disk[p] = rec[p]
+     \/ disk[p] = Outside /\ p \in asked
+  /\ disk' = [disk EXCEPT ![p] = None] /\ removes' = removes + 1
+  /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
+                 rec, claimed, done, repls, moves, flaps, outs, kept, viol>>
+  /\ UNCHANGED <<canWrite, base, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost>>
+
+\* The person puts the node's bytes back at p outside Inkwell (FM1b-4f3b): her edit held under the banner is
+\* replaced by the version the node names (a copy she kept, the project's file saved again). Same budget as
+\* RemoveOutside: the file operations whose reading releases a held path. Only the copy Inkwell wrote there
+\* (rec): the model names her edits Outside and judges no other version on disk, so bytes she gets elsewhere,
+\* which a later version would leave neither hers nor Inkwell's, are not modelled (her held edit undone).
+GiveBack(p) ==
+  /\ removes < MaxRemoves /\ p \in asked /\ disk[p] = Outside /\ ~claimed[p] /\ undoAt # p /\ rec[p] = hash
+  /\ disk' = [disk EXCEPT ![p] = hash] /\ removes' = removes + 1
+  /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
+                 rec, claimed, done, repls, moves, flaps, outs, kept, viol>>
+  /\ UNCHANGED <<canWrite, base, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost>>
 
 \* The ED-14 banner is up at p: a file changed outside Inkwell held there (asked); her own claimed file
 \* whose content is not the node's and no node write is due, unless it is R's write that a later version
@@ -455,7 +517,7 @@ KeepMine ==
   /\ Reset
   /\ UNCHANGED <<wr, seenAt, seen, path, conn, has, faults, rec, repls, moves, flaps, outs>>
   /\ lost' = IF lost = path THEN None ELSE lost
-  /\ UNCHANGED <<canWrite, base, pending, undoAt, undoTo, aside, undone, rp>>
+  /\ UNCHANGED <<canWrite, base, pending, undoAt, undoTo, aside, undone, rp, removes>>
 
 \* « Prendre la leur » (the writer's banner), « Reprendre la version du projet » (the reader's, its one
 \* action): Go moves her file aside under a local, unshared name (SetAside, FD-7); the record of the
@@ -469,7 +531,7 @@ TakeTheirs ==
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  repls, moves, flaps, outs, kept, viol>>
   /\ lost' = IF lost = path THEN None ELSE lost
-  /\ UNCHANGED <<canWrite, pending, undoAt, undoTo, orig, undone, ownW, rs>>
+  /\ UNCHANGED <<canWrite, pending, undoAt, undoTo, orig, undone, ownW, rs, removes>>
 
 \* « Annuler » (the toast after her outside edit was published, BN-11): the base is republished as a new
 \* replacement (its bytes are in the store: they were the projection) and her file is set aside.
@@ -488,7 +550,7 @@ Undo ==
                   \cup (IF ~Stored(undoTo) THEN {"OwnWriteHeld"} ELSE {})
   /\ Reset
   /\ UNCHANGED <<wr, seenAt, seen, path, conn, has, st, faults, repls, moves, flaps, outs, kept>>
-  /\ UNCHANGED <<canWrite, asked, pending, orig, rs, lost>>
+  /\ UNCHANGED <<canWrite, asked, pending, orig, rs, lost, removes>>
 
 -----------------------------------------------------------------------------
 (* R: the arrival (BN-8).                                                     *)
@@ -625,7 +687,7 @@ WriteStart ==
              \cup (IF p \in done \/ disk[p] = hash THEN {"WrittenOncePerPath"} ELSE {})
   /\ UNCHANGED <<seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing,
                  faults, disk, rec, claimed, done, repls, moves, flaps, outs, kept>>
-  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost>>
+  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost, removes>>
 
 \* The streamed bytes are checked (WriteAtomicFrom); the file at the path is compared again: changed
 \* meanwhile, the publication is dropped and nothing is written.
@@ -634,16 +696,26 @@ Recheck ==
   /\ wr = "streaming"
   /\ IF DoRecheck /\ ~Free(p)
      THEN wr' = None /\ UNCHANGED seenAt
-     ELSE wr' = "checked" /\ seenAt' = Edited(p)
+     ELSE wr' = (IF disk[p] = None THEN "absent" ELSE "checked") /\ seenAt' = Edited(p)
   /\ UNCHANGED <<seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing,
                  faults, disk, rec, claimed, done, repls, moves, flaps, outs, kept, viol>>
   /\ UNCHANGED bn
 
 \* The temporary file takes the path by an exchange; the replaced file is examined: if it is not what
-\* Inkwell last wrote (an edit in the last window), it is kept under a local name, never destroyed.
+\* Inkwell last wrote (an edit in the last window), it is kept under a local name, never destroyed. A path
+\* absent at the recheck takes it by a rename without replacement: a file she created since stays, and
+\* nothing is written (NoReplace).
+NoReplace ==
+  /\ wr = "absent" /\ disk[path] # None /\ AbsentNoReplace
+  /\ wr' = None
+  /\ UNCHANGED <<seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing,
+                 faults, disk, rec, claimed, done, repls, moves, flaps, outs, kept, viol>>
+  /\ UNCHANGED bn
+
 Publish ==
   LET p == path IN
-  /\ wr = "checked"
+  /\ \/ wr = "checked"
+     \/ wr = "absent" /\ (disk[p] = None \/ ~AbsentNoReplace)
   /\ wr' = None
   /\ disk' = [disk EXCEPT ![p] = hash] /\ rec' = [rec EXCEPT ![p] = hash] /\ base' = BaseOnWrite(p)
   /\ claimed' = [claimed EXCEPT ![p] = FALSE] /\ done' = done \cup {p}
@@ -656,7 +728,7 @@ Publish ==
   /\ orig' = IF ownLive /\ ownVal = hash /\ p \notin asked THEN [orig EXCEPT ![p] = hash] ELSE orig
   /\ UNCHANGED <<seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing,
                  faults, repls, moves, flaps, outs, kept>>
-  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, undone, ownW, rs, lost>>
+  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, undone, ownW, rs, lost, removes>>
 
 \* The file at the path holds these bytes already: recorded, never rewritten; from here on it follows
 \* the tree (WriteBlob: "the file is that version already").
@@ -667,7 +739,7 @@ Adopt ==
   /\ claimed' = [claimed EXCEPT ![p] = FALSE] /\ done' = done \cup {p}
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  disk, repls, moves, flaps, outs, kept, viol>>
-  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost>>
+  /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost, removes>>
 
 \* The claim of her published version settles (SettleClaim, after SetReferenced): Go records her version
 \* as the path's record and base, and the file follows the tree from here on, whatever version came
@@ -679,7 +751,29 @@ Settle ==
     /\ claimed' = [claimed EXCEPT ![p] = FALSE]
     /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                    disk, done, repls, moves, flaps, outs, kept, viol>>
-    /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost>>
+    /\ UNCHANGED <<canWrite, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost, removes>>
+
+\* R reads the path of a done copy absent (BN-8, BN-10, FM1b-4f3b): the watcher reports a deleted file that
+\* has a record (project.decide; a file Inkwell set aside or moved has none), BlobState reads it, and the copy
+\* is due again.
+Release(p) ==
+  /\ p \in done /\ disk[p] = None /\ rec[p] # None
+  /\ done' = Released(p)
+  /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
+                 disk, rec, claimed, repls, moves, flaps, outs, kept, viol>>
+  /\ UNCHANGED bn
+
+\* R reads the state of a held path (BlobState, after a store notice; BN-8, FM1b-4f3b): her file is gone, or
+\* holds the node's bytes. The path is held no more; gone (HeldGoneReleased), its copy is due again
+\* (Released); holding the node's bytes (HeldVisibleReleased), Adopt records it as the copy (nothing written). No record is required: the
+\* banner's question is not « Prendre la leur »'s, which clears it itself (TakeTheirs).
+ReleaseHeld(p) ==
+  /\ p \in asked /\ wr = None /\ disk[p] \in {None, hash}
+  /\ asked' = IF disk[p] = None THEN HeldGoneReleased(p) ELSE HeldVisibleReleased(p)
+  /\ done' = IF disk[p] = None THEN Released(p) ELSE done
+  /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
+                 disk, rec, claimed, repls, moves, flaps, outs, kept, viol>>
+  /\ UNCHANGED <<canWrite, base, pending, undoAt, undoTo, aside, orig, undone, ownW, rs, lost, removes>>
 
 \* The FD-3 pass finds the file at the node's path changed outside Inkwell (its bytes differ from the
 \* node and from the record, BN-11). A writer whose node content is still the base puts the bytes in
@@ -696,7 +790,7 @@ Found ==
           /\ UNCHANGED <<disk, claimed, st, kept, pending>>
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, phase, from, tried, missing, faults,
                  rec, done, repls, moves, flaps, outs, viol>>
-  /\ UNCHANGED <<canWrite, base, undoAt, undoTo, aside, orig, undone, ownW, rs, lost>>
+  /\ UNCHANGED <<canWrite, base, undoAt, undoTo, aside, orig, undone, ownW, rs, lost, removes>>
 
 \* The FD-3 pass judges her unwritten bytes again (BN-11): the content is back to her base, so the node
 \* write is due again (they are in the store already: PutBlob kept them, a claim).
@@ -706,7 +800,7 @@ JudgeAgain ==
   /\ pending' = p /\ lost' = None
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  disk, rec, claimed, done, repls, moves, flaps, outs, kept, viol>>
-  /\ UNCHANGED <<canWrite, base, asked, undoAt, undoTo, aside, orig, undone, ownW, rs>>
+  /\ UNCHANGED <<canWrite, base, asked, undoAt, undoTo, aside, orig, undone, ownW, rs, removes>>
 
 \* The webview writes the node (BN-3 replacement: content only), in one step with the check that the
 \* content is still the base: a version that arrived since PutBlob leaves her claimed file at the path,
@@ -726,7 +820,7 @@ WriteNode ==
      ELSE /\ lost' = p
           /\ UNCHANGED <<hash, forged, writer, phase, from, tried, missing, done, undoAt, undoTo, orig, viol, ownW, hist>>
   /\ UNCHANGED <<wr, seenAt, seen, path, conn, has, st, faults, disk, rec, claimed, repls, moves, flaps, outs, kept>>
-  /\ UNCHANGED <<canWrite, base, asked, aside, undone, rp>>
+  /\ UNCHANGED <<canWrite, base, asked, aside, undone, rp, removes>>
 
 -----------------------------------------------------------------------------
 (* BN-13: going back to an earlier version (FM1b-5).                          *)
@@ -742,7 +836,7 @@ RestorePick(c, f) ==
   /\ pick' = c /\ shown' = hash /\ pickF' = f /\ restores' = restores + 1 /\ UNCHANGED hist
   /\ UNCHANGED <<wr, seenAt, seen, path, hash, forged, writer, conn, has, st, phase, from, tried, missing, faults,
                  disk, rec, claimed, done, repls, moves, flaps, outs, kept, viol>>
-  /\ UNCHANGED <<canWrite, base, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, lost>>
+  /\ UNCHANGED <<canWrite, base, asked, pending, undoAt, undoTo, aside, orig, undone, ownW, lost, removes>>
 
 \* The webview's change of G (writeContent(…, onlyIfHash)): content = blake3:<c>:<stored size> if the
 \* winner is still the one shown, a new version (R's write, BN-5; a held file is judged again, BN-11);
@@ -767,7 +861,7 @@ RestoreWrite ==
                           \cup (IF d[path] # disk[path] /\ Edited(path) THEN {"NeverOverOutsideEdit"} ELSE {})
      ELSE UNCHANGED <<hash, forged, writer, ownW, disk, phase, from, tried, missing, done, asked, viol, undoAt, undoTo>>
   /\ UNCHANGED <<wr, seenAt, seen, path, conn, has, st, faults, rec, claimed, repls, moves, flaps, outs, kept>>
-  /\ UNCHANGED <<canWrite, base, pending, aside, orig, undone, restores, hist, lost>>
+  /\ UNCHANGED <<canWrite, base, pending, aside, orig, undone, restores, hist, lost, removes>>
 
 \* The store drops a version nothing references any more (GC, UnreferencedTTL): not the current one, not
 \* a revived one. Abstractions (header): not a version whose copy is on disk, not the base « Annuler »
@@ -784,7 +878,7 @@ Collect(c) ==
 Env == \/ Seen
        \/ \E h \in Holders : Join(h) \/ Leave(h)
        \/ \E h \in Holders, c \in PeerContents, f, k \in BOOLEAN : Replace(h, c, f, k)
-       \/ \E p \in Paths : Move(p) \/ EditOutside(p)
+       \/ \E p \in Paths : Move(p) \/ EditOutside(p) \/ RemoveOutside(p) \/ GiveBack(p)
        \/ KeepMine \/ TakeTheirs \/ Undo
        \/ \E c \in Contents, f \in BOOLEAN : RestorePick(c, f)
        \/ \E c \in Contents : Collect(c)
@@ -792,7 +886,8 @@ Env == \/ Seen
 Byzantine == \E h \in Byz : Missing(h) \/ BadSlice(h) \/ LieSize(h) \/ Slice(h)
 
 R == HaveIt \/ Want \/ (\E h \in Holders : Ask(h)) \/ NewRound \/ NoPeer \/ Timeout \/ Lost \/ Finish
-     \/ WriteStart \/ Recheck \/ Publish \/ Adopt \/ Found \/ JudgeAgain \/ WriteNode \/ Settle \/ RestoreWrite
+     \/ WriteStart \/ Recheck \/ Publish \/ NoReplace \/ Adopt \/ Found \/ JudgeAgain \/ WriteNode \/ Settle \/ RestoreWrite
+     \/ \E p \in Paths : Release(p) \/ ReleaseHeld(p)
 
 Honest == \E h \in Holders \ Byz : Slice(h) \/ Missing(h)
 
@@ -804,8 +899,9 @@ Fairness ==
   /\ WF_vars(Seen)
   /\ WF_vars(HaveIt) /\ WF_vars(Want) /\ WF_vars(\E h \in Holders : Ask(h)) /\ WF_vars(NewRound)
   /\ WF_vars(NoPeer) /\ WF_vars(Timeout) /\ WF_vars(Lost) /\ WF_vars(Finish)
-  /\ WF_vars(WriteStart) /\ WF_vars(Recheck) /\ WF_vars(Publish) /\ WF_vars(Adopt)
+  /\ WF_vars(WriteStart) /\ WF_vars(Recheck) /\ WF_vars(Publish) /\ WF_vars(NoReplace) /\ WF_vars(Adopt)
   /\ WF_vars(Found) /\ WF_vars(JudgeAgain) /\ WF_vars(WriteNode) /\ WF_vars(Settle) /\ WF_vars(RestoreWrite)
+  /\ WF_vars(\E p \in Paths : Release(p)) /\ WF_vars(\E p \in Paths : ReleaseHeld(p))
   /\ \A h \in Holders \ Byz : WF_vars(Slice(h)) /\ WF_vars(Missing(h))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
@@ -823,13 +919,13 @@ TypeOK ==
   /\ faults \in [Holders -> 0..MaxFaults]
   /\ disk \in [Paths -> Contents \cup {None, Outside}] /\ rec \in [Paths -> Contents \cup {None}]
   /\ claimed \in [Paths -> BOOLEAN] /\ done \subseteq Paths
-  /\ wr \in {None, "streaming", "checked"} /\ seenAt \in BOOLEAN
+  /\ wr \in {None, "streaming", "checked", "absent"} /\ seenAt \in BOOLEAN
   /\ canWrite \in BOOLEAN /\ base \in [Paths -> Contents \cup {None}] /\ asked \subseteq Paths
   /\ pending \in Paths \cup {None} /\ undoAt \in Paths \cup {None} /\ undoTo \in Contents \cup {None}
   /\ aside \subseteq Contents \cup {Outside} /\ orig \in [Paths -> Contents \cup {None}] /\ undone \in BOOLEAN
   /\ ownVal \in Contents \cup {None} /\ ownLive \in BOOLEAN /\ lost \in Paths \cup {None}
   /\ pick \in Contents \cup {None} /\ shown \in Contents \cup {None} /\ pickF \in BOOLEAN
-  /\ restores \in 0..MaxRestores /\ hist \subseteq Contents
+  /\ restores \in 0..MaxRestores /\ hist \subseteq Contents /\ removes \in 0..MaxRemoves
 
 \* BN-10: every visible copy Inkwell wrote holds a verified, whole blob of a node with a true size.
 VisibleOnlyVerified ==
@@ -847,7 +943,8 @@ NeverOverOutsideEdit == "NeverOverOutsideEdit" \notin viol
 \* publication: the exchange keeps the file it replaced.
 OutsideEditNeverLost == "OutsideEditNeverLost" \notin viol
 
-\* BN-10: a path is written once per node version, never over the bytes it holds.
+\* BN-10: a path is written once per node version until it is released (« Prendre la leur », its file read
+\* absent: FM1b-4f3b), never over the bytes it holds.
 WrittenOncePerPath == "WrittenOncePerPath" \notin viol
 
 \* BN-9: a node with a forged size is never stored as arrived nor made visible, and no honest holder
@@ -873,6 +970,10 @@ Supplied == /\ seen /\ ~forged
 Visible == path \in done /\ disk[path] = hash
 Held == disk[path] = Outside \/ claimed[path] \/ ConcLoss(path)
 HolderYields == <>[]Supplied => <>[](Visible \/ Held)
+
+\* BN-8 liveness (FM1b-4f3b): a held path read gone or holding the node's bytes is held no more: the banner
+\* never keeps asking about a file that left or that is the node's version.
+HeldReleasedOnRead == <>[](\A p \in Paths : p \in asked => disk[p] \notin {None, hash})
 
 \* BN-11, ED-14 amended: the banner asks a writer only on a divergence: the node's content is not the
 \* version her file replaced (orig, ground truth: another version came, or she created the file where

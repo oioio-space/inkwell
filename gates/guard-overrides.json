@@ -4049,6 +4049,11 @@
       "id": "14155fba6a5ee96101f1c0a8bf2ee209e0e557a656516a40ff5c0bf6ea76a865",
       "reason": "scripts/wc1-webkit.sh (DW1): WC1_NATIVE_COUNT (default 1) repeats the native walk in one go test run, with a 10-minute go test timeout per count; the default run is unchanged",
       "decision": "docs/plans/2026-12-17-dw1-native-walk-timing.md"
+    },
+    {
+      "id": "bee694e447ffee4d23ad5b3e366bbe1c1b361ecd14a0a4646122f1ed1967f1d9",
+      "reason": "scripts/tla-check.sh: gate dependency changed: BlobArrival's verdict list gains the sound configuration BlobArrivalRemove and the mutants ReleaseKeepsDone, RewriteUnreleased, AbsentExchanged, HeldGoneKeepsHeld and HeldVisibleKeepsHeld (FM1b-4f3b, 60 verdicts); every earlier verdict unchanged",
+      "decision": "docs/plans/2026-12-20-fm1b4f3b-blob-path-state.md"
     }
   ]
 }
