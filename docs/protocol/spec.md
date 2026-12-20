@@ -4036,7 +4036,7 @@ ordre d'insertion) ; `encode` de `cbor-x` **sans réglage** étiquette les `Uint
 - Le message est ensuite lu contre le CDDL. Dans une map **ouverte** (`* tstr => any`), les
   clés inconnues sont ignorées et **jamais conservées ni retransmises** : le receveur
   reconstruit le message à partir des seuls champs connus (`#unknown-key-ignored`). Dans une
-  map **fermée** (enveloppes et messages de présentation), une clé de plus fait refuser le
+  map **fermée** (enveloppes, messages de présence §9.5 et de présentation), une clé de plus fait refuser le
   message (`#present-extra-key`). C'est vrai à toute profondeur.
 - **Une seule règle d'identité, pour tous les types** : `senderId` **DOIT** être le PeerID
   authentifié de l'émetteur et `targetId` celui du receveur, poignée de main comprise
@@ -4152,7 +4152,10 @@ détiennent avec les mêmes têtes ; la jeter pour de bon laisserait l'indicateu
   cible, identifiant de document, données), pour un document absent de l'ensemble admis tant
   que cet ensemble n'est pas encore connu, est **indécidable** : il **DOIT** être mis en
   attente, non refusé. Un `ephemeral` pour un document non admis est jeté aussitôt, avant toute
-  dépense de budget ; il n'est jamais mis en attente.
+  dépense de budget ; il n'est jamais mis en attente. Ces trois types sont les seuls : un
+  `history-request` ou une `history-page` pour un document non admis est refusé comme à l'étape 2,
+  que l'ensemble soit connu ou non (bloc FM1b-4j1 ; une page arrive en réponse à une demande, donc
+  pour un document que le demandeur admet déjà).
 - **AH-2** Une fois l'ensemble connu, chaque message en attente est jugé : admis, il est remis
   au `Repo` quand son document est prêt (l'attente ci-dessus le garde jusque-là) ; jamais
   admis, il est jeté sans réponse, compté `not admitted`, et ses octets sont libérés. Seul un
@@ -4208,6 +4211,98 @@ détiennent avec les mêmes têtes ; la jeter pour de bon laisserait l'indicateu
 messages en rafale, 64 par seconde ensuite ; au-delà, jetés. Aucun relais sortant. Le
 pointeur de présentation est en **dix-millièmes entiers** de la diapositive
 (`#present-laser`) : le protocole n'a aucun flottant.
+
+**Présence** (bloc FM1b-4j1, plan `docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md` §1 ; [ADR 0052]). La présence
+d'un document dit qui est là, sous quel nom, sur quel fichier, et où est sa sélection. Quatre canaux, chacun une chaîne
+de texte dont la longueur se compte **en octets UTF-8** (jamais en unités UTF-16 ni en points de code) :
+
+| Canal | Valeur | Longueur |
+|---|---|---|
+| `name` | nom affiché, sans point de code de l'ensemble H (PF-4) | 0 à 128 octets |
+| `file` | identifiant du nœud de G du fichier montré (PF-1) : exactement 32 caractères hexadécimaux minuscules, la forme d'une clé de `nodes` (G9 R-nodes, §9.7) | 32 octets |
+| `anchor`, `head` | curseurs Automerge de la sélection | 0 à 64 octets |
+
+Les quatre messages de présence sont des maps **fermées**, aux seules clés que voici (exactement celles qu'émet
+automerge-repo 2.5.6, `dist/presence/Presence.js`, `doBroadcast` et `send`) : `heartbeat` et `goodbye` = `{type}` ;
+`update` = `{type, channel, value}`, un canal et sa valeur ; `snapshot` = `{type, state}`, l'état entier, lui-même
+une map **fermée** d'au plus ces quatre clés, chacune facultative (automerge-repo envoie tout l'état local). Aucune
+extension par clé n'est prévue dans ces maps : un canal ou un champ futur viendra par une nouvelle révision.
+
+- **PF-1 Fichier montré.** `file` nomme le nœud de G (§4.10) du fichier que la personne montre, quelle que soit la
+  présence qui le porte (celle de la racine ou celle d'un document de fichier). Une variante ouverte montre le fichier
+  dont elle est issue, donc le nœud de celui-ci ; le fichier d'entrée a le sien (le nœud principal, `BLAKE3("inkwell/main-node/v1" ‖ root_url)[:16]`, §4.10) ; un fichier binaire,
+  son nœud blob (§4.10.2). Absent, `file` signifie « inconnu », jamais « le fichier d'entrée ».
+- **PF-2 Pas de nœud, pas d'annonce.** Un émetteur **NE DOIT PAS** annoncer `file` pour un fichier qui n'a pas de
+  nœud dans son G : fichier non partagé (exclu, au-delà d'une borne, sous un nom refusé, trop gros : FD-8), ou en
+  cours de publication tant que son nœud n'est pas écrit dans G ; il l'annonce dès que le nœud y est. Il n'annonce
+  jamais un chemin : la présence ne révèle aucun fichier qu'un membre ne lit pas déjà dans G.
+- **PF-3 Nœud inconnu.** Un receveur qui ne trouve pas le nœud dans son G (G en retard, nœud à la corbeille)
+  **DOIT** montrer la personne présente, sans lieu ; ce n'est pas une raison de refuser le message. Le lieu suit le
+  nœud : après un renommage, il se lit au nouveau chemin sans nouvelle annonce.
+- **PF-4 Caractères cachés.** `name` **NE DOIT** contenir aucun point de code de l'ensemble **H**, figé sur
+  Unicode 16.0.0 pour que le verdict ne dépende pas des tables Unicode du moteur (WebKitGTK, Chromium, Node et Go
+  embarquent chacun les leurs, et `\p{…}` les suit) :
+
+  H = `Cc` (`UnicodeData.txt`) ∪ `Default_Ignorable_Code_Point` (`DerivedCoreProperties.txt`) ∪ {U+061C,
+  U+200E–U+200F, U+202A–U+202E, U+2066–U+2069} − {U+200C, U+200D, U+FE0E, U+FE0F}
+
+  (PRECIS, [RFC 8264] §9.12 et §9.13 : commandes et ignorables par défaut interdits ; ZWNJ et ZWJ, U+200C et
+  U+200D, restent permis comme la règle contextuelle JoinControl, §9.8 et annexe A.1, parce qu'ils forment les
+  séquences d'émoji (« 👩‍💻 ») et plusieurs écritures ; U+FE0E et U+FE0F, sélecteurs de présentation texte et
+  émoji, restent permis parce que des émoji ordinaires les portent (« ❤️ ») ; les commandes bidirectionnelles, toutes
+  ignorables par défaut en 16.0, sont nommées pour qu'une révision qui en retirerait une échoue). H est **exactement**
+  cette définition, pas « tout `Cf` » : U+13430–U+1343F ou U+1BCA4, par exemple, appartiennent à des écritures et ne
+  sont pas ignorables par défaut. La **liste normative** est le
+  fichier `protocol/testdata/presence-h.json`, produit par `protocol/cmd/presence-h/main.py` à partir des deux
+  fichiers de l'UCD 16.0.0 dont il épingle le SHA-256 ; en voici les 20 plages (4 235 points de code), sorties du
+  même script :
+
+  U+0000–U+001F, U+007F–U+009F, U+00AD, U+034F, U+061C, U+115F–U+1160, U+17B4–U+17B5, U+180B–U+180F, U+200B,
+  U+200E–U+200F, U+202A–U+202E, U+2060–U+206F, U+3164, U+FE00–U+FE0D, U+FEFF, U+FFA0, U+FFF0–U+FFF8,
+  U+1BCA0–U+1BCA3, U+1D173–U+1D17A, U+E0000–U+E0FFF.
+
+  H contient donc les autres sélecteurs de variante, U+FE00–U+FE0D et U+E0100–U+E01EF, par lesquels on cache des
+  données dans un texte (« emoji smuggling ») ; la borne de 128 octets limite ce que U+FE0E et U+FE0F pourraient
+  porter. Il contient aussi les étiquettes U+E0020–U+E007F (les drapeaux de subdivision s'annoncent en drapeau noir).
+  Rien d'autre n'est refusé, ni l'absence de normalisation (NFC, NFKC). H ne change que par une nouvelle révision de ce paragraphe et du fichier. Un **émetteur** **DOIT**
+  retirer de son nom les points de code de H avant de l'annoncer et **NE DOIT PAS** annoncer un nom de plus de
+  128 octets (il le coupe à une frontière de point de code) ; `presenceName` de `@inkwell/protocol` et son pendant Go
+  appliquent ces deux règles avec le prédicat même du receveur.
+- **PF-5 Message entier.** Toute violation dans une présence (clé inconnue dans une map fermée, valeur hors de sa
+  forme ; une cinquième clé d'état est forcément inconnue, d'où `presence.key`) fait **refuser tout le message** (§9.2.3), jamais la seule clé fautive : un
+  receveur ne réécrit ni ne remet jamais d'octets qu'il n'a pas reçus. La raison du refus est l'une des suivantes,
+  stable (c'est le `expect.reason` des vecteurs) ; quand plusieurs s'appliquent, la première dans l'ordre du tableau,
+  puis, pour les valeurs, dans l'ordre `name`, `file`, `anchor`, `head`. Une clé `!` n'importe où dans `data` est
+  refusée avant, avec la raison de §9.2.3 (N14).
+
+  | Raison | Cas |
+  |---|---|
+  | `presence.type` | `type` absent, pas un texte, ou autre que `heartbeat`, `goodbye`, `update`, `snapshot` |
+  | `presence.key` | une clé hors de celles de son message, ou dans `state` une clé autre que les quatre canaux |
+  | `presence.channel` | `channel` d'un `update` absent, pas un texte, ou autre qu'un des quatre canaux |
+  | `presence.state` | `state` d'un `snapshot` absent ou pas une map |
+  | `presence.name` | valeur de `name` qui n'est pas un texte |
+  | `presence.name.len` | `name` de plus de 128 octets UTF-8 |
+  | `presence.name.h` | `name` qui contient un point de code de H |
+  | `presence.file` | valeur de `file` qui n'est pas un texte de 32 caractères `[0-9a-f]` |
+  | `presence.anchor` | valeur d'`anchor` qui n'est pas un texte de 0 à 64 octets UTF-8 |
+  | `presence.head` | valeur de `head` qui n'est pas un texte de 0 à 64 octets UTF-8 |
+
+  Un `update` porte sa valeur sous `value` ; ses raisons sont celles du canal qu'il nomme.
+
+*Sécurité et confidentialité.* Un nom s'affiche chez les autres : les commandes bidirectionnelles de H sont celles de
+Trojan Source (CVE-2021-42574), et ses autres caractères cachés feraient deux noms identiques à l'œil. Un identifiant
+de nœud est ASCII, de taille fixe, ne nomme qu'un nœud que tout membre lit déjà dans G et ne dit rien d'un fichier
+non partagé (PF-2). Un `snapshot` aux quatre canaux pleins tient en moins de 400 octets (358 tel qu'automerge-repo
+2.5.6 l'encode), loin des 1024 octets de `data` : aucune valeur permise ne fait refuser l'état entier d'une personne
+pour sa taille.
+
+*Compatibilité.* Un appareil d'une révision antérieure, dont `snapshot-state` n'a pas `file`, refuse les `snapshot`
+de celle-ci : avant R1, aucune version n'est publiée et le protocole est un brouillon (constaté, non atténué). Un
+canal futur viendra par une nouvelle révision ; les maps restent fermées.
+
+*Conformité.* Vecteurs `repo.json#presence-file-*`, `#presence-name-*`, `#presence-snapshot-*` (décodeur
+`repo_message`) ; modèle exécutable : différentiel des décodeurs, sans état ([ADR 0052], point 9).
 
 ### 9.6 Pages d'historique (ADR 0031 M5)
 
@@ -5013,6 +5108,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [RFC 8949 §4.2.1]: https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
 [RFC 8949 §5.3.1]: https://www.rfc-editor.org/rfc/rfc8949#section-5.3.1
 [RFC 8701]: https://www.rfc-editor.org/rfc/rfc8701
+[RFC 8264]: https://www.rfc-editor.org/rfc/rfc8264
 [RFC 9000]: https://www.rfc-editor.org/rfc/rfc9000
 [RFC 9000 §3.5]: https://www.rfc-editor.org/rfc/rfc9000#section-3.5
 [RFC 9000 §4.1]: https://www.rfc-editor.org/rfc/rfc9000#section-4.1
@@ -5084,6 +5180,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [ADR 0047]: ../adr/0047-file-genesis-and-interim-file-admission.md
 [ADR 0050]: ../adr/0050-discovered-files-shared-by-default.md
 [ADR 0051]: ../adr/0051-document-url-parser-differential.md
+[ADR 0052]: ../adr/0052-repo-message-parser-differential.md
 
 ## Annexe A — Pont interne Go ↔ webview (hors contrat public)
 

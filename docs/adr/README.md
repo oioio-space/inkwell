@@ -47,3 +47,4 @@ connaître la raison — pas pour le reste. Modèle : [`template.md`](template.m
 | [0049](0049-link-proof.md) | Hybrid link proof: a composite signature over the RFC 9266 `tls-exporter` channel binding, on every link (block PQ1f) |
 | [0050](0050-discovered-files-shared-by-default.md) | Files found in the project folder are shared by default, with a per-device opt-out (amends 0047; block FM1a) | acceptée |
 | [0051](0051-document-url-parser-differential.md) | The document-URL grammar's executable model is a parser differential (three independent implementations, fast-check, Go fuzzing, mutants), not TLA+ or Alloy (block FM1b-4f4) | acceptée |
+| [0052](0052-repo-message-parser-differential.md) | The repo message decoder's executable model is a parser differential, as for the document URL (extends 0051; block FM1b-4j1) | acceptée |

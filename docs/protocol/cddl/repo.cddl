@@ -75,14 +75,20 @@ presence-envelope = { "__presence": presence }     ; fermée
 present-envelope  = { "__present": present }       ; fermée
 
 presence  = heartbeat / goodbye / update / snapshot
-heartbeat = { type: "heartbeat", * tstr => any }
-goodbye   = { type: "goodbye",   * tstr => any }
-update    = { type: "update", channel-pair, * tstr => any }
-snapshot  = { type: "snapshot", state: snapshot-state, * tstr => any }
-snapshot-state = { ? name: name-value, ? anchor: pos-value, ? head: pos-value }   ; fermée
+; Présence (spec §9.5, PF-1 à PF-5) : quatre maps FERMÉES, comme l'état ;
+; longueurs en octets UTF-8 ; toute violation refuse le message entier, avec
+; une raison stable « presence.* » (table de PF-5).
+heartbeat = { type: "heartbeat" }                        ; fermée
+goodbye   = { type: "goodbye" }                          ; fermée
+update    = { type: "update", channel-pair }             ; fermée
+snapshot  = { type: "snapshot", state: snapshot-state }  ; fermée
+snapshot-state = { ? name: name-value, ? file: node-id,
+                   ? anchor: pos-value, ? head: pos-value }   ; fermée, ≤ 4 clés
 channel-pair = ( channel: "name", value: name-value ) //
+               ( channel: "file", value: node-id ) //
                ( channel: "anchor" / "head", value: pos-value )
-name-value = tstr .size (0..128)
+name-value = tstr .size (0..128)   ; + aucun point de code de H (PF-4, Unicode 16.0.0) :
+                                   ;   liste normative protocol/testdata/presence-h.json
 pos-value  = tstr .size (0..64)
 
 ; Pilotage de présentation : maps FERMÉES. Aucun flottant : le pointeur est en
@@ -108,3 +114,4 @@ peer-id = tstr .regexp "[!-~]{1,64}"                        ; PeerID canonique (
 document-id = tstr .regexp "[1-9A-HJ-NP-Za-km-z]{1,64}"     ; bs58check de 16 octets (§9.4)
 automerge-url = tstr .regexp "automerge:[1-9A-HJ-NP-Za-km-z]{21,28}"   ; DU-1 (§9.2.4) : bs58check de 16 octets
 change-hash = bstr .size 32
+node-id = tstr .regexp "[0-9a-f]{32}"   ; nœud de G (G9 R-nodes, §9.7) : PF-1, jamais un chemin (PF-2)

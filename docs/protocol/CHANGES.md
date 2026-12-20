@@ -1113,3 +1113,25 @@ Résiduel R9 de `gates/FM1b-2b/SIMPLIFY.md`, détaché de FM1b-4f3. Gate : `gate
 | D2 : une copie visible supprimée hors d'Inkwell n'était réécrite qu'au redémarrage (le comportement dépendait de la durée de la session) | BN-8 : **visible**, fichier supprimé hors d'Inkwell lu absent → **vérifié**, la copie est due de nouveau ; BN-10 : réécrite dès que son absence est lue, pour la copie d'Inkwell et un chemin tenu, non pour son fichier revendiqué, une modification pas encore jugée ou un fichier qu'« Annuler » peut encore mettre de côté (modèle : `RemoveOutside`, `Release` ; mutant `ReleaseKeepsDone`) | §4.10.2 BN-8, BN-10 |
 | D4 : un chemin déjà écrit était réessayé quand un autre chemin de la même version devenait dû (seconde écriture sans libération) | BN-10 : une fois par chemin et par version, **tant que le chemin n'est pas libéré** (mutant `RewriteUnreleased`) | §4.10.2 BN-10 |
 | Le modèle publiait un chemin absent au nouveau contrôle par un échange, si bien qu'un fichier qu'elle crée dans la dernière fenêtre, là où elle avait supprimé la copie, était écarté sans être publié (trouvé en modélisant la suppression) | le modèle suit `publishAbsentLocked` : un chemin absent au nouveau contrôle est publié par un renommage sans remplacement, et un fichier apparu entre-temps reste (mutant `AbsentExchanged`) ; aucun changement de la spec ni du code | `tla/BlobArrival.tla` (§14 point 8) |
+
+# Bloc FM1b-4j1 : un seul décodeur des messages de dépôt, la présence nomme le fichier par son nœud (2026-12-20, proposé)
+
+Constats 3 et 9 de `docs/reviews/2026-11-14-ultrareview-admission-invite.md` (bloc AD1). Plan :
+[2026-12-20-fm1b4j-one-repo-decoder.md](../plans/2026-12-20-fm1b4j-one-repo-decoder.md) ; gate : `gates/FM1b-4j1.toml`
+(à geler) ; vecteurs (brouillon jusqu'au code) : `docs/plans/drafts/fm1b4j1/vectors.md`.
+
+| Constat | Changement | Où |
+|---|---|---|
+| D1, D2 : toute présence d'inkwell porte `file` dans chaque `snapshot` (quatre clés), que le `snapshot-state` fermé de la spec et les deux références refusaient : une personne arrivée plus tard ne voyait ni nom ni lieu | `file` entre dans la spec comme **identifiant du nœud de G** du fichier montré (PF-1), jamais un chemin ; `snapshot-state` fermé, au plus quatre clés ; `channel-pair` gagne `file` | §9.5 ; `cddl/repo.cddl` (`node-id`) |
+| E1 : un chemin long faisait dépasser la borne de `data` et cachait toute la personne, nom compris | un identifiant de nœud fait 32 octets : un état plein tient en moins de 400 octets | §9.5 |
+| E4 : le lieu d'un fichier non partagé (exclu) partait chez tous les pairs | PF-2 : un fichier sans nœud dans G n'est pas annoncé ; PF-3 : un nœud inconnu montre la personne sans lieu | §9.5 |
+| D4, E2, E3 : nom compté en unités UTF-16 dans l'application, en octets UTF-8 dans les références ; `\p{Cf}` refusait le ZWJ des émoji et dépendait des tables Unicode du moteur | longueurs en octets UTF-8 ; PF-4 : H = `Cc` ∪ `Default_Ignorable_Code_Point` ∪ commandes bidirectionnelles − {ZWNJ, ZWJ, U+FE0E, U+FE0F} (sélecteurs de présentation des émoji ordinaires ; les autres sélecteurs, vecteurs de données cachées, restent refusés ; exactement cette définition, pas « tout `Cf` »), figé sur Unicode 16.0.0, calculé par `protocol/cmd/presence-h/main.py` depuis les fichiers de l'UCD épinglés par SHA-256 ; liste normative `protocol/testdata/presence-h.json` (20 plages, 4 235 points de code), imprimée en §9.5 ; l'émetteur retire H de son nom (`presenceName`) | §9.5 ; `cddl/repo.cddl` |
+| Revue Codex avant gel, tour 1 : `heartbeat`, `goodbye`, `update` et `snapshot` étaient ouverts dans le CDDL, fermés dans le texte ; une liste H écrite à la main omettait des ignorables par défaut ; toutes les fautes de présence avaient la même raison | les quatre messages de présence sont des maps fermées (texte et CDDL) ; H tiré mécaniquement de l'UCD ; PF-5 : table de raisons stables `presence.*` | §9.2.3, §9.5 ; `cddl/repo.cddl` |
+| D3 : une clé fautive était retirée et la map réencodée, puis transmise | PF-5 : toute violation d'une map fermée refuse le message entier | §9.5 (rappel de §9.2.3) |
+| D10 : l'application gardait aussi une `history-page` indécidable | AH-1 précisé : `sync`, `request` et `doc-unavailable` sont les seuls types indécidables ; `history-request` et `history-page` pour un document non admis sont refusés | §9.4 AH-1 |
+
+Pas de modèle TLA+ ni Alloy : décodeur sans état ; modèle exécutable par différentiel de décodeurs (Go, générateur
+Node, référence TS ; fast-check ; fuzzing Go ; mutants), [ADR 0052](../adr/0052-repo-message-parser-differential.md)
+(point 9), qui étend l'ADR 0051. `AdmissionHold.tla` ne distingue pas les types : moins de types gardés est un
+sous-ensemble de ses comportements. Compatibilité : un appareil d'une révision antérieure refuse les `snapshot` qui
+portent `file` (brouillon avant R1, constaté, non atténué).

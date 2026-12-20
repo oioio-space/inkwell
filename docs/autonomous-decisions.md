@@ -1056,3 +1056,38 @@ answered in choice 2 and in the gate.
     - keep a dead `f.written` line in `files.go` to satisfy the old anchor: a fake that hides the redesign;
     - retire UB4: the criterion does not allow it, and it would drop a live guarantee;
     - ask the owner first: superseding with a stricter copy is not on the closed list.
+
+## 2026-12-20 — FM1b-4j: presence names the file by its node id; split in three
+
+- **Choice:** the presence snapshot gains `file` as the G node id of the file shown (plan
+  `docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md` §1, option A), not its path. A file without a node is not
+  announced. Names refuse a pinned set of hidden characters (Unicode 16.0, join controls allowed), so the verdict is
+  the same in every engine. FM1b-4j is split into 4j1 (spec, vectors, references, one conformance step source), 4j2
+  (the app folded onto the reference) and 4j3 (the hybrid vectors in TypeScript). AD1 keeps the per-author quota and
+  answering `history-request`.
+  - **Why:**
+    - inkwell sends `file` in every presence snapshot (`editor/presence.ts:32`), which the protocol's own closed
+      `snapshot-state` refuses, so folding the app onto the reference unchanged would hide every person's name and
+      place from late joiners;
+    - a node id is fixed-size ASCII from a grammar the protocol already owns, never names an unshared file, and
+      follows a rename;
+    - a path needs a byte bound, Unicode tables and a path grammar the spec does not own, and announces any file shown.
+  - **Alternatives:**
+    - option B, `file` as the project path: the fallback if the pre-freeze review finds that a node id is not always
+      at hand (question Q1);
+    - dropping the channel: it removes the people list's place (ED1-K1e) and the sheet's cursor filter;
+    - computing the hidden-character set per engine: the WebKit and V8 tables differ.
+  - **Tag characters (U+E0020–E007F) stay in H**: a name holding them is refused, and the sender strips them. They can
+    carry invisible text inside a name shown to every peer (« ASCII smuggling »). The cost: the subdivision flags
+    (England, Scotland, Wales) show as a plain black flag. Allowing them only in a well-formed emoji tag sequence (as
+    ZWJ is allowed) was set aside: it is a context rule for a cosmetic case.
+  - **H is derived, not hand-listed** (Codex pre-freeze round 1). It is computed by `protocol/cmd/presence-h` from
+    the pinned Unicode 16.0.0 data files (their SHA-256 are checked) into one normative list,
+    `protocol/testdata/presence-h.json`:
+    - included: Cc, Default_Ignorable_Code_Point and the bidirectional controls;
+    - excluded: U+200C–200D (join controls) and U+FE0E–FE0F (text and emoji presentation selectors, needed for
+      ordinary emoji such as « ❤️ »);
+    - still refused: the other variation selectors (U+FE00–FE0D, U+E0100–E01EF), which carry the known « emoji
+      smuggling » of hidden data;
+    - other format characters that are not default-ignorable (for example U+13430–1343F, Egyptian hieroglyph
+      format controls) belong to scripts and stay allowed.

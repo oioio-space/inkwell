@@ -1,0 +1,101 @@
+{
+  "description": "Set H of spec §9.5 (PF-4): code points a presence name never holds. Normative.",
+  "definition": "Cc ∪ Default_Ignorable_Code_Point ∪ {U+061C, U+200E-200F, U+202A-202E, U+2066-2069} − {U+200C, U+200D, U+FE0E, U+FE0F}",
+  "unicode": "16.0.0",
+  "sources": [
+    {
+      "file": "UnicodeData-16.0.0.txt",
+      "url": "https://www.unicode.org/Public/16.0.0/ucd/UnicodeData.txt",
+      "sha256": "ff58e5823bd095166564a006e47d111130813dcf8bf234ef79fa51a870edb48f"
+    },
+    {
+      "file": "DerivedCoreProperties-16.0.0.txt",
+      "url": "https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt",
+      "sha256": "39d35161f2954497f69e08bdb9e701493f476a3d30222de20028feda36c1dabd"
+    }
+  ],
+  "generator": "protocol/cmd/presence-h/main.py",
+  "code_points": 4235,
+  "ranges": [
+    [
+      "0000",
+      "001F"
+    ],
+    [
+      "007F",
+      "009F"
+    ],
+    [
+      "00AD",
+      "00AD"
+    ],
+    [
+      "034F",
+      "034F"
+    ],
+    [
+      "061C",
+      "061C"
+    ],
+    [
+      "115F",
+      "1160"
+    ],
+    [
+      "17B4",
+      "17B5"
+    ],
+    [
+      "180B",
+      "180F"
+    ],
+    [
+      "200B",
+      "200B"
+    ],
+    [
+      "200E",
+      "200F"
+    ],
+    [
+      "202A",
+      "202E"
+    ],
+    [
+      "2060",
+      "206F"
+    ],
+    [
+      "3164",
+      "3164"
+    ],
+    [
+      "FE00",
+      "FE0D"
+    ],
+    [
+      "FEFF",
+      "FEFF"
+    ],
+    [
+      "FFA0",
+      "FFA0"
+    ],
+    [
+      "FFF0",
+      "FFF8"
+    ],
+    [
+      "1BCA0",
+      "1BCA3"
+    ],
+    [
+      "1D173",
+      "1D17A"
+    ],
+    [
+      "E0000",
+      "E0FFF"
+    ]
+  ]
+}

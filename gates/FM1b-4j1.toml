@@ -1,0 +1,720 @@
+# Acceptance for block FM1b-4j1: one decoder of peer repo messages per language in the protocol module, presence `file`
+# as a G node id (spec §9.5 PF-1 to PF-5, the pinned set H; §9.4 AH-1), one conformance step source and one TS decoder
+# table with its pending ledger (plan docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md §1, §2, §4; ADR 0052). The app's
+# fold onto the reference is FM1b-4j2, the 39 hybrid vectors in TS are FM1b-4j3. Evidence in .task/fm1b4j1; the
+# /simplify report is gates/FM1b-4j1/SIMPLIFY.md, the cross-family reviews gates/FM1b-4j1/REVIEW.md.
+#
+# Tier: complete (bytes from a peer). The executable model is a parser differential (ADR 0052, point 9 of
+# docs/protocol/README.md): Go (protocol/repo), the Node generator's own decoder (protocol/cmd/repo-vectors/main.cjs)
+# and the TS reference (@inkwell/protocol) agree on every repo_message vector; this gate reads the draft's 129 new
+# vectors with its own CBOR reader and PF-1..PF-5 rules (verdict and PF-5 reason) written from the spec text (a fourth
+# reader); TS and Go give the same verdict and reason on every repo vector and on a generated corpus of every type
+# (fast-check seeds 1-6, FM1b4j-D1 -> protocol/cmd/repo-verdict); fast-check FM1b4j-P1 (never throws, verdict =
+# decodeRepoMessage's); FuzzRepoMessage seeded with every vector, 60 s. H has one normative source,
+# protocol/testdata/presence-h.json (regenerated here from the pinned UCD 16.0.0 files); both owners read or generate
+# their predicate from it, and TestPresenceNameSetAll (Go) and FM1b4j-N2 (TS) check every code point against it.
+# Twenty-four mutants (twelve TS, twelve Go), each killed by its named test. No TLA+/Alloy: stateless decoder
+# (ADR 0052); AdmissionHold.tla is type-agnostic.
+#
+# Code surface (grounded in main 3e35b240):
+#   new      protocol/vectors/step.json, protocol/cmd/repo-verdict (stdin JSONL -> Go verdict and reason),
+#            frontend/packages/protocol/repo.fm1b4j.test.ts (S1, R1, N1, N2, P1, D1), protocol/repo tests
+#            TestPresenceFile, TestPresenceNameSet, TestPresenceNameSetAll, TestUndecided, protocol/conformance
+#            TestCurrentStepIsStepFile, two mutant catalogues
+#   change   spec.md (§9.4 AH-1, §9.5), cddl/repo.cddl, CHANGES.md, ADR 0052 (accepted), protocol/repo/message.go
+#            (Context.Known, Message.Undecided, closed presence maps, PF-5 reasons, file/H/UTF-8, PresenceName),
+#            FuzzRepoMessage, protocol/conformance (step source), protocol/cmd/repo-vectors/main.cjs,
+#            protocol/vectors/repo.json, protocol/cmd/vectors/main_test.go (step.json not generated),
+#            frontend/packages/protocol/{src/repo.ts, src/conformance.ts, reference.ts (decoder table + PENDING_TS),
+#            conformance.test.ts (FM1b4j-C1), blobnode.test.ts, url.test.ts, fingerprint.test.ts}, .env.reference
+#            (INKWELL_FM1B4J_DIFF_OUT), PROGRESS.md; already drafted: protocol/testdata/presence-h.json,
+#            protocol/cmd/presence-h/main.py
+#
+# Red on main 3e35b240 + the drafted spec, for the right reason: gates/FM1b-4j1/FREEZE.md.
+#
+# Caps (rule G-1): structure 60 + presence-h 30 + vectors-regen 180 + vectors-match-draft 60 + go-protocol 320
+# + go-fuzz 210 + vitest 320 + differential 290 + code-mutants 420 + go-mutants 420 + types 120 + inventory 60
+# + simplify-report 20 = 2 510 s <= 2 700 s (max_minutes 45). Measured on main 3e35b240: FREEZE.md.
+lot = "FM1b-4j1"
+max_minutes = 45
+raw_results = ["gates/FM1b-4j1/*", "docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md", "docs/plans/drafts/fm1b4j1/vectors.md"]
+
+[[criteria]]
+# Spec, CDDL, ADR, one step source, the owners' API, the TS decoder table's pending ledger, the catalogues.
+id = "structure"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tomllib
+bad = []
+def read(p):
+    p = pathlib.Path(p)
+    return p.read_text() if p.is_file() else ""
+# Spec §9.5 (PF-1..PF-5, the PF-5 reason table, H = presence-h.json) and §9.4 AH-1 (three undecided types).
+spec = read("docs/protocol/spec.md")
+s95 = spec.split("\n### 9.5 ", 1)[1].split("\n### ", 1)[0] if "\n### 9.5 " in spec else ""
+bad += [f"spec.md §9.5: no « **{r} »" for r in ("PF-1", "PF-2", "PF-3", "PF-4", "PF-5") if f"**{r}" not in s95]
+REASONS = ("presence.type", "presence.key", "presence.channel", "presence.state", "presence.name", "presence.name.len",
+           "presence.name.h", "presence.file", "presence.anchor", "presence.head")
+rows = re.findall(r"^\s*\| `(presence\.[a-z.]+)` \|", s95, re.M)
+if tuple(rows) != REASONS:
+    bad.append(f"spec.md §9.5 PF-5: reason table {rows}, expected {list(REASONS)} in that order")
+hj = pathlib.Path("protocol/testdata/presence-h.json")
+import hashlib
+if not hj.is_file() or hashlib.sha256(hj.read_bytes()).hexdigest() != "820c491db36e436dec493d8d5bd5ffaae7ea5e535a678e6f8a05c8d3c8dce4d8":
+    bad.append("protocol/testdata/presence-h.json: absent or not the reviewed file (sha256 820c491d…)")
+    hr = []
+else:
+    hr = [(int(a, 16), int(b, 16)) for a, b in json.loads(hj.read_text())["ranges"]]
+    if sum(b - a + 1 for a, b in hr) != 4235:
+        bad.append("presence-h.json: not 4 235 code points")
+listed = s95.split("en voici les", 1)[1].split("H contient donc", 1)[0] if "en voici les" in s95 else ""
+toks = [tuple(int(x, 16) for x in re.findall(r"U\+([0-9A-F]{4,6})", t)) for t in re.findall(r"U\+[0-9A-F]{4,6}(?:–U\+[0-9A-F]{4,6})?", listed)]
+if [(t[0], t[-1]) for t in toks] != hr or "protocol/testdata/presence-h.json" not in s95 or "Unicode 16.0.0" not in s95:
+    bad.append("spec.md §9.5: the printed H ranges are not presence-h.json's, or the file and Unicode 16.0.0 are not named")
+if "− {U+200C, U+200D, U+FE0E, U+FE0F}" not in s95:
+    bad.append("spec.md §9.5: H's definition does not keep U+200C, U+200D, U+FE0E, U+FE0F out")
+if "en octets UTF-8" not in s95 or "32 caractères hexadécimaux minuscules" not in s95:
+    bad.append("spec.md §9.5: lengths not in UTF-8 bytes, or `file` not the 32 lowercase hex node id")
+if "Ces trois types sont les seuls" not in spec:
+    bad.append("spec.md §9.4 AH-1: the three undecided types are not closed")
+if "[ADR 0052]: ../adr/0052-repo-message-parser-differential.md" not in spec:
+    bad.append("spec.md: no [ADR 0052] reference")
+cddl = read("docs/protocol/cddl/repo.cddl")
+# The presence productions are frozen whole (review round 2): a broadened or opened rule fails, not only a lost snippet.
+PRESENCE_CDDL = 'presence  = heartbeat / goodbye / update / snapshot\n; Présence (spec §9.5, PF-1 à PF-5) : quatre maps FERMÉES, comme l\'état ;\n; longueurs en octets UTF-8 ; toute violation refuse le message entier, avec\n; une raison stable « presence.* » (table de PF-5).\nheartbeat = { type: "heartbeat" }                        ; fermée\ngoodbye   = { type: "goodbye" }                          ; fermée\nupdate    = { type: "update", channel-pair }             ; fermée\nsnapshot  = { type: "snapshot", state: snapshot-state }  ; fermée\nsnapshot-state = { ? name: name-value, ? file: node-id,\n                   ? anchor: pos-value, ? head: pos-value }   ; fermée, ≤ 4 clés\nchannel-pair = ( channel: "name", value: name-value ) //\n               ( channel: "file", value: node-id ) //\n               ( channel: "anchor" / "head", value: pos-value )\nname-value = tstr .size (0..128)   ; + aucun point de code de H (PF-4, Unicode 16.0.0) :\n                                   ;   liste normative protocol/testdata/presence-h.json\npos-value  = tstr .size (0..64)'
+if PRESENCE_CDDL not in cddl:
+    bad.append("cddl/repo.cddl: the presence productions differ from the frozen text (spec §9.5)")
+if 'node-id = tstr .regexp "[0-9a-f]{32}"' not in cddl:
+    bad.append("cddl/repo.cddl: no node-id rule")
+adr = read("docs/adr/0052-repo-message-parser-differential.md")
+if not re.search(r"^status:\s*accepted\b", adr, re.M):
+    bad.append("docs/adr/0052-repo-message-parser-differential.md: absent or not accepted (point 9)")
+if "0052" not in read("docs/adr/README.md"):
+    bad.append("docs/adr/README.md: ADR 0052 not listed")
+chg = read("docs/protocol/CHANGES.md")
+sec = chg.split("# Bloc FM1b-4j1", 1)[1].split("\n# ", 1)[0] if "# Bloc FM1b-4j1" in chg else ""
+if "0052" not in sec:
+    bad.append("CHANGES.md: no « # Bloc FM1b-4j1 » section citing ADR 0052")
+# One step source (plan §2): protocol/vectors/step.json, read by TS; Go's constant pinned to it by a test.
+try:
+    step = json.loads(read("protocol/vectors/step.json"))["current_step"]
+    assert isinstance(step, int) and step >= 3
+except Exception as e:
+    step = None
+    bad.append(f"protocol/vectors/step.json: no integer current_step >= 3 ({e!r})")
+conf = read("protocol/conformance/conformance.go")
+m = re.search(r"\bCurrentStep\s*=\s*(\d+)", conf)
+if m and step is not None and int(m.group(1)) != step:
+    bad.append(f"protocol/conformance/conformance.go: CurrentStep {m.group(1)} is not step.json's {step}")
+if "func TestPresenceNameSetAll(" not in "".join(read(p) for p in pathlib.Path("protocol/repo").glob("*_test.go")):
+    bad.append("protocol/repo: no TestPresenceNameSetAll (every code point against presence-h.json)")
+if "TestCurrentStepIsStepFile" not in "".join(read(p) for p in pathlib.Path("protocol/conformance").glob("*_test.go")):
+    bad.append("protocol/conformance: no TestCurrentStepIsStepFile")
+gofiles = [p for p in pathlib.Path("protocol").rglob("*.go") if not p.name.endswith("_test.go")]
+readers = sorted(str(p) for p in gofiles if '"INKWELL_PROTOCOL_STEP"' in p.read_text())
+if readers != ["protocol/conformance/conformance.go"]:
+    bad.append(f"Go readers of INKWELL_PROTOCOL_STEP: {readers}, expected protocol/conformance/conformance.go only")
+pkg = pathlib.Path("frontend/packages/protocol")
+tsfiles = [p for p in pkg.rglob("*.ts") if "node_modules" not in p.parts]
+tests = [p for p in tsfiles if p.name.endswith(".test.ts")]
+env = [p for p in tsfiles if "INKWELL_PROTOCOL_STEP" in p.read_text()]
+src_env = [p for p in env if p not in tests]
+if len(src_env) != 1 or "step.json" not in src_env[0].read_text():
+    bad.append(f"TS: {[str(p) for p in src_env]} read INKWELL_PROTOCOL_STEP, expected one source file that also reads step.json")
+extra = sorted(str(p) for p in env if p in tests and p.name != "repo.fm1b4j.test.ts")
+if extra:
+    bad.append(f"TS tests that pin or read the step themselves: {extra}")
+for p in tests:
+    if re.search(r"runConformance\([^;]*?,\s*\d+\s*\)", p.read_text(), re.S):
+        bad.append(f"{p}: runConformance with a literal step")
+if "?? 1" in read(pkg / "conformance.test.ts"):
+    bad.append("conformance.test.ts: still defaults the step to 1")
+# The owners (plan §2).
+ts = "".join(read(p) for p in (pkg / "src").glob("*.ts"))
+for f in ("export function parseRepoMessage(", "export function decodeRepoMessage(", "export function presenceName("):
+    if f not in ts:
+        bad.append(f"packages/protocol/src: no « {f} »")
+go = "".join(read(p) for p in pathlib.Path("protocol/repo").glob("*.go") if not p.name.endswith("_test.go"))
+ctx = re.search(r"type Context struct \{(.*?)\n\}", go, re.S)
+if not ctx or not re.search(r"^\s*Known\s+bool\b", ctx.group(1), re.M):
+    bad.append("protocol/repo: Context has no `Known bool`")
+msg = re.search(r"type Message struct \{(.*?)\n\}", go, re.S)
+if not msg or not re.search(r"^\s*Undecided\s+bool\b", msg.group(1), re.M):
+    bad.append("protocol/repo: Message has no `Undecided bool`")
+# H is read or generated from presence-h.json in both owners, never hand-listed (marker endpoints of its ranges).
+HAND = re.compile(r"(?i)(?<![0-9a-z])(?:0x|\\u\{?|u\+)?(1bca0|e0fff|17b4|115f|fff8)(?![0-9a-z])")
+gosrc = [p for p in pathlib.Path("protocol").rglob("*.go") if not p.name.endswith("_test.go")]
+tssrc = [p for p in tsfiles if p not in tests]
+for name, files in (("Go (protocol/)", gosrc), ("TS (packages/protocol)", tssrc)):
+    if not any("presence-h.json" in p.read_text() for p in files):
+        bad.append(f"{name}: no source reads, embeds or is generated from presence-h.json")
+    for p in files:
+        t = p.read_text()
+        if HAND.search(t) and not (t.lstrip().startswith(("// Code generated", "/* Code generated", "// @generated")) and "presence-h.json" in t):
+            bad.append(f"{p}: hand-lists a range of H (only a file generated from presence-h.json may)")
+if "presence-h.json" not in read("protocol/cmd/repo-vectors/main.cjs"):
+    bad.append("protocol/cmd/repo-vectors/main.cjs: H not read from presence-h.json")
+if "func PresenceName(" not in go:
+    bad.append("protocol/repo: no func PresenceName (PF-4, the sender's side)")
+fz = "".join(read(p) for p in pathlib.Path("protocol/repo").glob("*_test.go"))
+body = fz.split("func FuzzRepoMessage(", 1)[1].split("\nfunc ", 1)[0] if "func FuzzRepoMessage(" in fz else ""
+if "Known" not in body or "Undecided" not in body:
+    bad.append("FuzzRepoMessage: does not seed each vector's Known context nor check Undecided")
+if not pathlib.Path("protocol/cmd/repo-verdict/main.go").is_file():
+    bad.append("protocol/cmd/repo-verdict/main.go: absent (Go side of the differential)")
+if '"step.json"' not in read("protocol/cmd/vectors/main_test.go"):
+    bad.append("protocol/cmd/vectors/main_test.go: step.json not in notGenerated")
+if not re.search(r"^INKWELL_FM1B4J_DIFF_OUT=", read(".env.reference"), re.M):
+    bad.append(".env.reference: INKWELL_FM1B4J_DIFF_OUT not declared")
+# The TS decoder table's pending ledger (plan §2): the three hybrid decoders -> FM1b-4j3; every block on PROGRESS.
+ledger = {}
+for p in tsfiles:
+    t = p.read_text()
+    if p not in tests and "PENDING_TS" in t:
+        for d, b in re.findall(r'decoder:\s*"([^"]+)",\s*block:\s*"([^"]+)"', t.split("PENDING_TS", 1)[1].split("];", 1)[0]):
+            ledger[d] = b
+corpus = set()
+for f in pathlib.Path("protocol/vectors").glob("*.json"):
+    for v in (json.loads(f.read_text()).get("vectors") or []):
+        if v.get("scope") != "transport" and v.get("decoder"):
+            corpus.add(v["decoder"])
+hybrid = {"attestation_v2+verify", "trust_op_v3+verify", "trust_list"}
+if {d: ledger.get(d) for d in hybrid} != {d: "FM1b-4j3" for d in hybrid}:
+    bad.append(f"PENDING_TS: the hybrid decoders are not all pending on FM1b-4j3 ({ {d: ledger.get(d) for d in hybrid} })")
+done = {"repo_message", "document_url", "blob_content", "blob_node_id", "fingerprint_entry", "fingerprint_indices",
+        "fingerprint_v2", "fingerprint_wordlist"}
+bad += [f"PENDING_TS: {d} is pending but implemented in TS" for d in sorted(done & set(ledger))]
+bad += [f"PENDING_TS: {d} is not a decoder of the corpus" for d in sorted(set(ledger) - corpus)]
+prog = read("PROGRESS.md")
+bad += [f"PENDING_TS: block {b} of {d} has no **{b}** row in PROGRESS.md" for d, b in sorted(ledger.items()) if f"**{b}**" not in prog]
+# The catalogues (plan §4): ids, files under the owners, anchors found once; every catalogue still replayable.
+cats = {
+    "frontend/packages/protocol/fm1b4j1.mutants.toml": ("frontend/packages/protocol/",
+        ["tfile", "tfive", "treason", "tclosed", "tedge", "tutf8", "thpage", "teph", "tfilter", "tstep", "tregistry", "tstrip"]),
+    "protocol/fm1b4j1.mutants.toml": ("protocol/",
+        ["gfile", "gfive", "greason", "gclosed", "gedge", "gutf8", "gstrip", "ghpage", "geph", "gknown", "gfilter", "gstep"]),
+}
+for cp, (root, want) in cats.items():
+    cat = tomllib.loads(read(cp)).get("mutant", []) if read(cp) else []
+    ids = sorted(str(m.get("id")) for m in cat)
+    if ids != sorted(want):
+        bad.append(f"{cp}: ids {ids}, expected {sorted(want)}")
+        continue
+    for m in cat:
+        f = pathlib.Path(str(m.get("file", "")))
+        if not str(f).startswith(root) or f.name.endswith((".test.ts", "_test.go")) or "node_modules" in f.parts:
+            bad.append(f"{cp}: {m['id']} mutates {f}, not a source file under {root}")
+        elif not f.is_file() or f.read_text().count(m.get("anchor") or "\0") != 1:
+            bad.append(f"{cp}: {m['id']} anchor not found exactly once in {f}")
+r = subprocess.run([sys.executable, "-I", "scripts/code_mutants.py", "--check"], capture_output=True, text=True)
+if r.returncode:
+    bad.append(f"code_mutants.py --check: {(r.stdout + r.stderr).strip()[-300:]}")
+sys.exit(f"FM1b-4j1 structure ({len(bad)} problems): " + "; ".join(bad[:40])) if bad else print(f"FM1b-4j1 structure: spec, step {step}, owners, ledger {sorted(ledger)}, 24 mutants")
+PY'''
+
+[[criteria]]
+# H's single normative source (spec §9.5 PF-4): protocol/cmd/presence-h regenerates protocol/testdata/presence-h.json
+# byte for byte from the two Unicode 16.0.0 files, fetched once from unicode.org into the ignored .task/ucd-16.0.0 (any
+# machine, clean copy included); the script checks their SHA-256 against its pins, so a changed download fails.
+id = "presence-h"
+command = '''set -eu
+mkdir -p .task/fm1b4j1 .task/ucd-16.0.0
+ucd=.task/ucd-16.0.0
+for f in UnicodeData DerivedCoreProperties; do
+  [ -s "$ucd/$f-16.0.0.txt" ] || timeout -k 5 60 curl -fsSL -o "$ucd/$f-16.0.0.txt" "https://www.unicode.org/Public/16.0.0/ucd/$f.txt"
+done
+head -1 "$ucd/DerivedCoreProperties-16.0.0.txt" | grep -qx '# DerivedCoreProperties-16.0.0.txt' || { echo "FM1b-4j1 presence-h: not the UCD 16.0.0 release"; exit 1; }
+timeout -k 5 30 python3 -I protocol/cmd/presence-h/main.py "$ucd" > .task/fm1b4j1/presence-h.regen.json
+cmp .task/fm1b4j1/presence-h.regen.json protocol/testdata/presence-h.json
+echo "820c491db36e436dec493d8d5bd5ffaae7ea5e535a678e6f8a05c8d3c8dce4d8  protocol/testdata/presence-h.json" | sha256sum -c --quiet
+echo "FM1b-4j1 presence-h: presence-h.json is main.py's output on the pinned UCD 16.0.0 files"'''
+
+[[criteria]]
+# repo.json is exactly its Node generator's output, `known` context field included (plan §4, draft §0).
+id = "vectors-regen"
+command = '''set -eu
+mkdir -p .task/fm1b4j1
+cd frontend
+timeout -k 10 180 pnpm --silent --config.verifyDepsBeforeRun=false run vectors:repo > ../.task/fm1b4j1/repo.regen.json
+cmp ../.task/fm1b4j1/repo.regen.json ../protocol/vectors/repo.json
+echo "FM1b-4j1 vectors-regen: repo.json is its generator's output"'''
+
+[[criteria]]
+# The draft's tables (docs/plans/drafts/fm1b4j1/vectors.md, revised after review round 1), frozen here: every new
+# repo_message vector is present once, is the case its id names (its bytes read by this gate's own CBOR reader), has
+# the frozen verdict, reason, context and `expect`; its presence payload gets the same verdict and PF-5 reason from the
+# PF-1..PF-5 rules written here from §9.5 with H read from presence-h.json; the 72 H edges are generated from that
+# file; every reason of the PF-5 table is reached; the vectors of the base keep bytes, context, verdict, expectations.
+id = "vectors-match-draft"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys
+bad = []
+def cbor(b, i=0):
+    h = b[i]; mt, ai = h >> 5, h & 31; i += 1
+    if ai < 24:
+        n = ai
+    elif ai <= 27:
+        k = 1 << (ai - 24); n = int.from_bytes(b[i:i + k], "big"); i += k
+    else:
+        raise ValueError("indefinite or reserved")
+    if mt == 0: return n, i
+    if mt == 1: return -1 - n, i
+    if mt == 2: return bytes(b[i:i + n]), i + n
+    if mt == 3: return b[i:i + n].decode("utf-8"), i + n
+    if mt == 4:
+        out = []
+        for _ in range(n):
+            x, i = cbor(b, i); out.append(x)
+        return out, i
+    if mt == 5:
+        d = {}
+        for _ in range(n):
+            k, i = cbor(b, i); x, i = cbor(b, i); d[k] = x
+        return d, i
+    if mt == 6: return cbor(b, i)
+    return {20: False, 21: True, 22: None}.get(ai, ("simple", ai)), i
+def dec(b):
+    v, i = cbor(b)
+    if i != len(b): raise ValueError("trailing bytes")
+    return v
+HR = [(int(a, 16), int(b, 16)) for a, b in json.loads(pathlib.Path("protocol/testdata/presence-h.json").read_text())["ranges"]]
+inH = lambda c: any(lo <= c <= hi for lo, hi in HR)
+NODE = re.compile(r"[0-9a-f]{32}")
+CH = ("name", "file", "anchor", "head")
+KEYS = {"heartbeat": {"type"}, "goodbye": {"type"}, "update": {"type", "channel", "value"}, "snapshot": {"type", "state"}}
+MISSING = object()
+def value(k, v):  # the PF-5 reason of one channel value, or None
+    if k == "name":
+        if not isinstance(v, str): return "presence.name"
+        if len(v.encode()) > 128: return "presence.name.len"
+        return "presence.name.h" if any(inH(ord(c)) for c in v) else None
+    if k == "file":
+        return None if isinstance(v, str) and NODE.fullmatch(v) else "presence.file"
+    return None if isinstance(v, str) and len(v.encode()) <= 64 else f"presence.{k}"
+def reason(p):  # §9.5 PF-5: first reason in the table's order, values in the order name, file, anchor, head
+    t = p.get("type") if isinstance(p, dict) else None
+    if not isinstance(t, str) or t not in KEYS: return "presence.type"
+    s = p.get("state")
+    if set(p) - KEYS[t] or (t == "snapshot" and isinstance(s, dict) and set(s) - set(CH)): return "presence.key"
+    if t == "update":
+        ch = p.get("channel")
+        if not isinstance(ch, str) or ch not in CH: return "presence.channel"
+        vals = {ch: p.get("value", MISSING)}
+    elif t == "snapshot":
+        if not isinstance(s, dict): return "presence.state"
+        vals = s
+    else:
+        return None
+    return next((r for k in CH if k in vals for r in [value(k, vals[k])] if r), None)
+crit = lambda v: (any(crit(x) for x in v) if isinstance(v, list) else
+                  any(str(k).startswith("!") or crit(x) for k, x in v.items()) if isinstance(v, dict) else False)
+N = "0123456789abcdef0123456789abcdef"
+DOC = "4NMNnkMhL8jXrdJ9jamS58PAVdXu"
+B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+NA = "document not in the admitted set"
+upd = lambda ch, v: {"type": "update", "channel": ch, "value": v}
+snap = lambda s: {"type": "snapshot", "state": s}
+F4 = {"name": "Béa", "file": N, "anchor": "12", "head": "12"}
+M1 = "b900016a5f5f70726573656e6365b90002647479706568736e617073686f74657374617465b90002646e616d6565416c6963656466696c65"
+A = lambda f: ("accept", None, f)
+R = lambda r, f: ("reject", r, f)
+# id -> (verdict, reason, check(outer, presence)); presence is the decoded __presence value, or None.
+W = {
+    # § 1 file (PF-1, PF-2)
+    "presence-file-update": A(lambda m, p: p == upd("file", N)),
+    "presence-file-snapshot": A(lambda m, p: p == snap(F4)),
+    "presence-file-snapshot-max": A(lambda m, p: p == snap({"name": "x" * 128, "file": N, "anchor": "a" * 64, "head": "h" * 64})),
+    "presence-file-path": R("presence.file", lambda m, p: p == upd("file", "main.typ")),
+    "presence-file-snapshot-path": R("presence.file", lambda m, p: p == snap({"name": "Alice", "file": "main.typ"})),
+    "presence-file-m1-cborx": R("presence.file", lambda m, p: m["data"].hex() == M1 + "686d61696e2e747970"),
+    "presence-file-m1-node": A(lambda m, p: m["data"].hex() == M1 + "7820" + N.encode().hex()),
+    "presence-file-31": R("presence.file", lambda m, p: p == upd("file", N[1:])),
+    "presence-file-33": R("presence.file", lambda m, p: p == upd("file", N + "0")),
+    "presence-file-upper": R("presence.file", lambda m, p: p == upd("file", N.upper())),
+    "presence-file-empty": R("presence.file", lambda m, p: p == upd("file", "")),
+    "presence-file-not-text": R("presence.file", lambda m, p: p == upd("file", bytes(16))),
+    # § 2 closed presence maps (PF-5, CDDL)
+    "presence-heartbeat-extra-key": R("presence.key", lambda m, p: p == {"type": "heartbeat", "x": 1}),
+    "presence-goodbye-extra-key": R("presence.key", lambda m, p: p == {"type": "goodbye", "x": 1}),
+    "presence-update-extra-key": R("presence.key", lambda m, p: p == {**upd("name", "Béa"), "x": 1}),
+    "presence-snapshot-extra-key": R("presence.key", lambda m, p: p == {**snap({"name": "Béa"}), "x": 1}),
+    "presence-snapshot-five-keys": R("presence.key", lambda m, p: p == snap({**F4, "x": "1"})),
+    "presence-snapshot-unknown-key": R("presence.key", lambda m, p: p == snap({"name": "Béa", "x": "1"})),
+    "presence-snapshot-proto-key": R("presence.key", lambda m, p: p == snap({"name": "Béa", "__proto__": "x"})),
+    "presence-snapshot-critical": R("unknown must-understand key (inner payload)", lambda m, p: p == snap({"name": "Béa", "!x": 1})),
+    "presence-snapshot-empty": A(lambda m, p: p == snap({})),
+    "presence-snapshot-no-state": R("presence.state", lambda m, p: p == {"type": "snapshot"}),
+    "presence-snapshot-state-array": R("presence.state", lambda m, p: p == {"type": "snapshot", "state": []}),
+    "presence-type-unknown": R("presence.type", lambda m, p: p == {"type": "cursor"}),
+    "presence-type-absent": R("presence.type", lambda m, p: p == {"channel": "name", "value": "Béa"}),
+    "presence-update-unknown-channel": R("presence.channel", lambda m, p: p == upd("cursor", "1")),
+    "presence-update-no-value": R("presence.name", lambda m, p: p == {"type": "update", "channel": "name"}),
+    "presence-anchor-65": R("presence.anchor", lambda m, p: p == upd("anchor", "a" * 65)),
+    "presence-head-not-text": R("presence.head", lambda m, p: p == snap({"head": 12})),
+    # § 3 name (PF-4, UTF-8 lengths)
+    "presence-name-128-ascii": A(lambda m, p: p == upd("name", "x" * 128)),
+    "presence-name-129-ascii": R("presence.name.len", lambda m, p: p == upd("name", "x" * 129)),
+    "presence-name-128-emoji": A(lambda m, p: p == upd("name", "😀" * 32)),
+    "presence-name-129-euro": R("presence.name.len", lambda m, p: p == upd("name", "€" * 43)),
+    "presence-name-128-euro-split": A(lambda m, p: p == upd("name", "€" * 42 + "xx")),
+    "presence-name-empty": A(lambda m, p: p == upd("name", "")),
+    "presence-name-zwj": A(lambda m, p: p == upd("name", "\U0001F469\u200D\U0001F4BB")),
+    "presence-name-zwnj": A(lambda m, p: p.get("channel") == "name" and "\u200C" in p.get("value", "")),
+    "presence-name-vs16": A(lambda m, p: p == upd("name", "\u2764\uFE0F")),
+    "presence-name-vs15": A(lambda m, p: p == upd("name", "\u2764\uFE0E")),
+    "presence-name-vs17": R("presence.name.h", lambda m, p: p == upd("name", "a\U000E0100b")),
+    "presence-name-rlo": R("presence.name.h", lambda m, p: p == upd("name", "a\u202Eb")),
+    "presence-name-snapshot-h": R("presence.name.h", lambda m, p: p == snap({"name": "a\u200Bb", "file": N})),
+    # § 4 undecided (AH-1) and context
+    "undecided-sync": A(lambda m, p: m.get("type") == "sync"),
+    "undecided-request": A(lambda m, p: m.get("type") == "request"),
+    "undecided-doc-unavailable": A(lambda m, p: m.get("type") == "doc-unavailable"),
+    "undecided-ephemeral": R(NA, lambda m, p: p == upd("name", "Béa")),
+    "undecided-history-page": R(NA, lambda m, p: m.get("type") == "history-page" and len(m.get("changes", [])) == 1 and m.get("last") is True),
+    "undecided-history-request": R(NA, lambda m, p: m.get("type") == "history-request" and m.get("have") == [] and m.get("max") == 4194304),
+    "undecided-known": R(NA, lambda m, p: m.get("type") == "sync"),
+    "undecided-admitted": A(lambda m, p: m.get("type") == "sync"),
+    # § 5 documentId and other near-misses
+    "doc-id-not-base58": R("documentId", lambda m, p: m.get("type") == "sync" and m.get("documentId") == "0OIl"),
+    "doc-id-65": R("documentId", lambda m, p: len(m.get("documentId", "")) == 65 and set(m["documentId"]) <= set(B58)),
+    "doc-id-64": A(lambda m, p: m.get("type") == "sync" and len(m.get("documentId", "")) == 64 and set(m["documentId"]) <= set(B58)),
+    "history-page-empty-change": R("changes", lambda m, p: m.get("type") == "history-page" and m.get("changes") == [b""] and m.get("last") is True),
+    "history-page-not-bool": R("last", lambda m, p: m.get("type") == "history-page" and m.get("last") == 1 and m.get("last") is not True),
+    "present-state-extra-key": R("__present", lambda m, p: dec(m["data"]).get("__present", {}).get("t") == "state" and dec(m["data"])["__present"].get("z") == 0),
+    "proto-key-ignored": A(lambda m, p: m.get("type") == "sync" and m.get("__proto__") == 1),
+}
+# § 3 H edges, generated from presence-h.json: both ends of each range refused, the in-range neighbours outside H accepted.
+edges = {}
+for lo, hi in HR:
+    for cp in (lo, hi):
+        edges[f"presence-name-h-{cp:04x}"] = R("presence.name.h", lambda m, p, cp=cp: p == upd("name", "a" + chr(cp) + "b"))
+    for cp in (lo - 1, hi + 1):
+        if 0 <= cp <= 0x10FFFF and not 0xD800 <= cp <= 0xDFFF and not inH(cp):
+            edges[f"presence-name-ok-{cp:04x}"] = A(lambda m, p, cp=cp: p == upd("name", "a" + chr(cp) + "b"))
+W.update(edges)
+draft = pathlib.Path("docs/plans/drafts/fm1b4j1/vectors.md")
+mt = re.search(r"= \*\*(\d+)\*\* new `repo_message` vectors", draft.read_text()) if draft.is_file() else None
+total = int(mt.group(1)) if mt else 129  # the draft's count while it exists; 129 once its tables live here only
+if len(W) != total:
+    bad.append(f"gate table has {len(W)} cases ({len(edges)} H edges), the draft {total}")
+UND = {"undecided-sync", "undecided-request", "undecided-doc-unavailable"}
+try:
+    vecs = json.loads(pathlib.Path("protocol/vectors/repo.json").read_text())["vectors"]
+    base = json.loads(subprocess.run(["git", "show", "3e35b240:protocol/vectors/repo.json"], capture_output=True, text=True, check=True).stdout)["vectors"]
+except Exception as e:
+    sys.exit(f"FM1b-4j1 vectors-match-draft: repo.json or its base unreadable ({e})")
+ref = {v["id"]: v for v in base}
+sync = ref["sync"]["context"]
+seen, reached = {}, set()
+for v in vecs:
+    vid = v.get("id", "")
+    key = vid.lower()
+    seen[key] = seen.get(key, 0) + 1
+    if vid in ref:
+        b = ref[vid]
+        diff = [f for f in ("decoder", "verdict", "input_hex", "context", "expect") if v.get(f) != b.get(f)]
+        if diff:
+            bad.append(f"{vid}: base vector changed {diff}")
+        continue
+    if key not in W:
+        continue
+    verdict, why, shape = W[key]
+    ctx, exp = v.get("context") or {}, v.get("expect") or {}
+    head = (v.get("decoder"), v.get("status"), v.get("enforce"), v.get("verdict"))
+    if head != ("repo_message", "proposed", "step-3", verdict):
+        bad.append(f"{vid}: decoder/status/enforce/verdict {head}, expected repo_message/proposed/step-3/{verdict}")
+        continue
+    want_ctx = {"from": sync["from"], "me": sync["me"], "admitted": [DOC]}
+    if key.startswith("undecided-"):
+        want_ctx |= {"admitted": [DOC] if key == "undecided-admitted" else [], "known": key == "undecided-known"}
+    if key.startswith("doc-id-"):
+        want_ctx["admitted"] = ctx.get("admitted")  # checked below: exactly the message's documentId
+    if ctx != want_ctx:
+        bad.append(f"{vid}: context {ctx}, expected {want_ctx}")
+    try:
+        m = dec(bytes.fromhex(v.get("input_hex", "")))
+        inner = dec(m["data"]) if m.get("type") == "ephemeral" and isinstance(m.get("data"), bytes) else None
+        p = inner.get("__presence") if isinstance(inner, dict) else None
+        ok = shape(m, p)
+    except Exception as e:
+        bad.append(f"{vid}: input not readable as the case ({e!r})")
+        continue
+    if not ok:
+        bad.append(f"{vid}: the input is not the case its id names")
+        continue
+    if key.startswith("doc-id-") and ctx.get("admitted") != [m.get("documentId")]:
+        bad.append(f"{vid}: the documentId is not the admitted one")
+    if key.startswith("presence-") and not crit(inner) and reason(p) != why:
+        bad.append(f"{vid}: PF-5 written from §9.5 gives {reason(p)!r}, the table {why!r}")
+    if verdict == "reject":
+        reached.add(exp.get("reason"))
+        if exp.get("reason") != why:
+            bad.append(f"{vid}: expect.reason {exp.get('reason')!r}, expected {why!r}")
+        continue
+    if key in UND or key == "undecided-admitted":
+        if exp.get("undecided") is not (key in UND):
+            bad.append(f"{vid}: expect.undecided {exp.get('undecided')!r}, expected {key in UND}")
+    elif "undecided" in exp:
+        bad.append(f"{vid}: expect.undecided on a decided case")
+    if m.get("type") == "ephemeral" and (exp.get("sessionId"), exp.get("count"), exp.get("data_len"), exp.get("documentId")) != ("s1", 1, len(m["data"]), DOC):
+        bad.append(f"{vid}: expect sessionId/count/data_len/documentId wrong ({exp})")
+    if m.get("type") != "ephemeral" and exp.get("type") != m.get("type"):
+        bad.append(f"{vid}: expect.type {exp.get('type')!r}")
+missing = sorted(k for k in W if seen.get(k, 0) == 0)
+if missing:
+    bad.append(f"{len(missing)} of {len(W)} draft cases missing ({', '.join(missing[:5])}...)")
+bad += [f"{k} present {seen[k]} times" for k in sorted(W) if seen.get(k, 0) > 1]
+bad += [f"base vector {i} gone" for i in sorted(set(ref) - {v.get('id') for v in vecs})]
+table = {"presence.type", "presence.key", "presence.channel", "presence.state", "presence.name", "presence.name.len",
+         "presence.name.h", "presence.file", "presence.anchor", "presence.head"}
+if not missing and table - reached:
+    bad.append(f"PF-5 reasons no vector reaches: {sorted(table - reached)}")
+known = sorted(v["id"] for v in vecs if "known" in (v.get("context") or {}) and not v["id"].startswith("undecided-"))
+if known:
+    bad.append(f"`known` set outside the undecided cases: {known[:5]}")
+sys.exit(f"FM1b-4j1 vectors-match-draft ({len(bad)} problems): " + "; ".join(bad[:30])) if bad else print(f"FM1b-4j1 vectors-match-draft: {len(W)} draft cases ({len(edges)} H edges), every PF-5 reason reached, {len(ref)} base vectors kept")
+PY'''
+
+[[criteria]]
+# The whole protocol module (rule G-2: the block changes spec.md), at the single step (no override): both corpus
+# runners, the new presence and undecided tests, the step pin, the limits row, the generator's committed corpus.
+id = "go-protocol"
+command = '''set -eu
+mkdir -p .task/fm1b4j1
+rc=0
+cd protocol && env -u INKWELL_PROTOCOL_STEP ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 -json ./... > ../.task/fm1b4j1/goproto.json || rc=$?
+cd ..
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b4j1/goproto.json").read_text().splitlines() if l.startswith("{")]
+top = lambda e: e.get("Test") and "/" not in e["Test"]
+key = lambda e: (e.get("Package", "").removeprefix("github.com/oioio-space/inkwell/"), e["Test"])
+failed = sorted({"/".join(key(e)) for e in ev if top(e) and e.get("Action") == "fail"})
+passed = [key(e) for e in ev if top(e) and e.get("Action") == "pass"]
+need = [("protocol", "TestLimitsMatchSpecification"), ("protocol/repo", "TestRepoVectors"),
+        ("protocol/repo", "TestPresenceFile"), ("protocol/repo", "TestPresenceNameSet"), ("protocol/repo", "TestPresenceNameSetAll"), ("protocol/repo", "TestUndecided"),
+        ("protocol/conformance", "TestCorpus"), ("protocol/conformance", "TestCurrentStepIsStepFile"),
+        ("protocol/cmd/vectors", "TestGenerateMatchesCommittedCorpus")]
+bad = [f"{p}.{t} passed {passed.count((p, t))} times" for p, t in need if passed.count((p, t)) != 1]
+if int(sys.argv[1]) or failed or bad:
+    sys.exit(f"FM1b-4j1 go-protocol (exit {sys.argv[1]}): failed {failed[:6]}, {bad}")
+print(f"FM1b-4j1 go-protocol: {len(passed)} tests passed")
+PY'''
+
+[[criteria]]
+# The decoder fuzzed (CLAUDE.md invariant): FuzzRepoMessage seeded with every repo_message vector (>= 179: the base's
+# 50 and the draft's 129, each with its own context), then 60 s of fuzzing.
+id = "go-fuzz"
+command = '''set -eu
+mkdir -p .task/fm1b4j1
+cd protocol
+../scripts/heavy.sh --timeout -k 10 90 go test -count=1 -v -run '^FuzzRepoMessage$' ./repo > ../.task/fm1b4j1/fuzzseeds.txt
+n=$(grep -c -- '--- PASS: FuzzRepoMessage/seed#' ../.task/fm1b4j1/fuzzseeds.txt || true)
+[ "$n" -ge 179 ] || { echo "FM1b-4j1 go-fuzz: FuzzRepoMessage has $n seeds, expected every repo_message vector (>= 179)"; exit 1; }
+../scripts/heavy.sh --timeout -k 10 120 go test -run '^$' -fuzz '^FuzzRepoMessage$' -fuzztime 60s ./repo
+echo "FM1b-4j1 go-fuzz: $n seeds, 60 s fuzzed"'''
+
+[[criteria]]
+# Every suite importing a changed protocol source passes at the single step (no override); FM1b4j-C1 (the one corpus
+# runner) at step.json's step, S1, R1, N1, N2 (every code point against presence-h.json), D1 once, P1 once per seed 1-6.
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b4j1
+rm -f .task/fm1b4j1/vitest.json
+rc=0
+(cd frontend && env -u INKWELL_PROTOCOL_STEP -u INKWELL_FM1B4J_DIFF_OUT ../scripts/heavy.sh --timeout -k 10 300 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner packages/protocol/src/repo.ts packages/protocol/src/conformance.ts packages/protocol/src/index.ts packages/protocol/reference.ts --reporter=json --outputFile=../.task/fm1b4j1/vitest.json) > .task/fm1b4j1/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b4j1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+step = json.loads(pathlib.Path("protocol/vectors/step.json").read_text())["current_step"] if pathlib.Path("protocol/vectors/step.json").is_file() else None
+idle = ("EXT-09 ", "ED1-B1 ", "FM1a-B1 ")  # benchmarks and the one todo not run on main 3e35b240 (FREEZE.md)
+bad = [f"{t[:60]}: {s}" for t, s in res if s != "passed" and not (s in ("skipped", "todo") and t.startswith(idle))]
+passed = [t for t, s in res if s == "passed"]
+c1 = [t for t in passed if t.startswith("FM1b4j-C1 ")]
+if len(c1) != 1 or step is None or not re.search(rf"\bstep {step}\b", c1[0]):
+    bad.append(f"FM1b4j-C1 at step {step}: {c1}")
+for name in ("FM1b4j-S1 ", "FM1b4j-R1 ", "FM1b4j-N1 ", "FM1b4j-N2 ", "FM1b4j-D1 "):
+    n = sum(t.startswith(name) for t in passed)
+    if n != 1:
+        bad.append(f"{name.strip()} passed {n} times")
+seeds = sorted(int(m.group(1)) for t in passed if t.startswith("FM1b4j-P1 ") for m in [re.search(r"\bseed (\d+)$", t)] if m)
+if seeds != [1, 2, 3, 4, 5, 6]:
+    bad.append(f"FM1b4j-P1 passed for seeds {seeds}, expected 1-6")
+if int(sys.argv[1]) or bad or len(res) < 1700:  # 1 735 on main 3e35b240 (FREEZE.md)
+    sys.exit(f"FM1b-4j1 vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-8:] or 'no report'}")
+print(f"FM1b-4j1 vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# ADR 0052's differential: TS (FM1b4j-D1 writes every repo_message vector and a generated corpus of every type, seeds
+# 1-6, with its verdict and reason) against Go (protocol/cmd/repo-verdict reads the same lines): identical verdict and
+# reason on every line; the vectors' own verdicts and the draft's reasons hold; the corpus covers every type both ways.
+id = "differential"
+command = '''set -eu
+mkdir -p .task/fm1b4j1
+rm -f .task/fm1b4j1/ts-verdicts.jsonl .task/fm1b4j1/go-verdicts.jsonl
+out="$PWD/.task/fm1b4j1/ts-verdicts.jsonl"
+(cd frontend && env -u INKWELL_PROTOCOL_STEP INKWELL_FM1B4J_DIFF_OUT="$out" ../scripts/heavy.sh --timeout -k 10 150 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner packages/protocol -t 'FM1b4j-D1 ')
+(cd protocol && ../scripts/heavy.sh --timeout -k 10 120 go run ./cmd/repo-verdict < ../.task/fm1b4j1/ts-verdicts.jsonl > ../.task/fm1b4j1/go-verdicts.jsonl)
+timeout -k 5 20 python3 -I - <<'PY'
+import collections, json, pathlib, subprocess, sys
+rd = lambda f: [json.loads(l) for l in pathlib.Path(f).read_text().splitlines() if l.strip()]
+ts, go = rd(".task/fm1b4j1/ts-verdicts.jsonl"), rd(".task/fm1b4j1/go-verdicts.jsonl")
+bad = []
+V = {"admitted", "undecided", "refused", "ignored"}
+if len(ts) != len(go):
+    bad.append(f"{len(ts)} TS lines, {len(go)} Go lines")
+for a, b in zip(ts, go):
+    if a.get("id") != b.get("id") or a.get("verdict") not in V or (a.get("verdict"), a.get("reason")) != (b.get("verdict"), b.get("reason")):
+        bad.append(f"{a.get('id')}: TS {a.get('verdict')}/{a.get('reason')!r}, Go {b.get('id')} {b.get('verdict')}/{b.get('reason')!r}")
+vec = {v["id"]: v for v in json.loads(pathlib.Path("protocol/vectors/repo.json").read_text())["vectors"] if v.get("decoder") == "repo_message"}
+base = {v["id"] for v in json.loads(subprocess.run(["git", "show", "3e35b240:protocol/vectors/repo.json"], capture_output=True, text=True, check=True).stdout)["vectors"]}
+got = {l["id"]: l for l in ts if l.get("source") == "vector"}
+if set(got) != set(vec) or len(vec) < 179:
+    bad.append(f"vector lines: {len(got)} of {len(vec)} repo_message vectors (>= 179 expected)")
+for i, v in vec.items():
+    l = got.get(i)
+    if not l:
+        continue
+    want = {"accept": "undecided" if (v.get("expect") or {}).get("undecided") else "admitted", "reject": "refused", "ignore": "ignored"}[v["verdict"]]
+    if l["verdict"] != want:
+        bad.append(f"{i}: verdict {l['verdict']}, the vector says {want}")
+    r = (v.get("expect") or {}).get("reason")
+    if v["verdict"] == "reject" and i not in base and l.get("reason") != r:  # the draft's frozen reasons
+        bad.append(f"{i}: reason {l.get('reason')!r}, the vector says {r!r}")
+gen = [l for l in ts if str(l.get("source", "")).startswith("seed-")]
+per = collections.Counter(l["source"] for l in gen)
+if sorted(per) != [f"seed-{s}" for s in range(1, 7)] or min(per.values(), default=0) < 1000:
+    bad.append(f"generated corpus per seed: {dict(per)}, expected seed-1..seed-6 with >= 1000 each")
+cov = collections.defaultdict(set)
+for l in gen:
+    cov[l.get("type")].add(l["verdict"])
+for t in ("sync", "request", "doc-unavailable", "ephemeral", "history-request", "history-page"):
+    if not {"admitted", "refused"} <= cov.get(t, set()):
+        bad.append(f"generated {t}: verdicts {sorted(cov.get(t, set()))}, expected admitted and refused")
+pf5 = {"presence.type", "presence.key", "presence.channel", "presence.state", "presence.name", "presence.name.len",
+       "presence.name.h", "presence.file", "presence.anchor", "presence.head"}
+if pf5 - {l.get("reason") for l in ts}:
+    bad.append(f"PF-5 reasons on no line: {sorted(pf5 - {l.get('reason') for l in ts})}")
+if not {"undecided"} & set().union(*cov.values()) or not {"ignored"} & set().union(*cov.values()):
+    bad.append("generated corpus has no undecided or no ignored message")
+sys.exit(f"FM1b-4j1 differential ({len(bad)} problems): " + "; ".join(bad[:20])) if bad else print(f"FM1b-4j1 differential: {len(got)} vectors and {len(gen)} generated messages, TS = Go")
+PY'''
+
+[[criteria]]
+# Each TS mutant, applied to a copy of the tree, fails its named test (control run green first).
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4j1
+timeout -k 10 420 python3 -I - <<'PY'
+import json, os, pathlib, shutil, subprocess, sys, tempfile, tomllib
+C1 = "FM1b4j-C1 "
+need = {"tfile": C1, "tfive": C1, "treason": C1, "tclosed": C1, "tedge": "FM1b4j-N2 ", "tutf8": C1, "thpage": C1,
+        "teph": C1, "tfilter": C1, "tstep": "FM1b4j-S1 ", "tregistry": "FM1b4j-R1 ", "tstrip": "FM1b4j-N1 "}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+env = {k: v for k, v in os.environ.items() if k not in ("INKWELL_PROTOCOL_STEP", "INKWELL_FM1B4J_DIFF_OUT")}
+def vitest(filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4j1") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "120", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "packages/protocol", "-t", filt.strip(),
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, env=env, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+catp = pathlib.Path("frontend/packages/protocol/fm1b4j1.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+bad = [] if ids == sorted(need) else [f"{catp}: ids {ids}, expected {sorted(need)}"]
+controls = {}
+for m in ([] if bad else cat):
+    filt = need[m["id"]]
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/packages/protocol/") or f.name.endswith(".test.ts") or not f.is_file():
+        bad.append(f"{m['id']}: file {f} is not a source of frontend/packages/protocol")
+        continue
+    if filt not in controls:  # one control run per filter
+        rc, status = vitest(filt, None)
+        controls[filt] = rc == 0 and any(t.startswith(filt) and s == "passed" for t, s in status.items())
+    if not controls[filt]:
+        bad.append(f"{m['id']}: control run of -t {filt.strip()} not green")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest(filt, (str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt)]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+        continue
+    print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4j1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Each Go mutant, through `go test -overlay`, fails its named tests in protocol/repo or protocol/conformance.
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 420 env -u INKWELL_PROTOCOL_STEP python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+R, C = "./protocol/repo", "./protocol/conformance"
+t = lambda *names: [{"pkg": R, "tests": list(names), "cap": 90}]
+want = {
+    "gfile": t("TestPresenceFile", "TestRepoVectors"), "gfive": t("TestPresenceFile", "TestRepoVectors"),
+    "greason": t("TestRepoVectors"), "gclosed": t("TestRepoVectors"),
+    "gedge": t("TestPresenceNameSetAll", "TestRepoVectors"),
+    "gutf8": t("TestPresenceNameSet", "TestRepoVectors"), "gstrip": t("TestPresenceNameSet"),
+    "ghpage": t("TestUndecided", "TestRepoVectors"), "geph": t("TestUndecided", "TestRepoVectors"),
+    "gknown": t("TestUndecided", "TestRepoVectors"), "gfilter": t("TestRepoVectors"),
+    "gstep": [{"pkg": C, "tests": ["TestCurrentStepIsStepFile"], "cap": 90}],
+}
+p = pathlib.Path("protocol/fm1b4j1.mutants.toml")
+ids = sorted(str(m.get("id")) for m in tomllib.loads(p.read_text()).get("mutant", [])) if p.is_file() else []
+bad = [f"{p}: ids {ids}, expected {sorted(want)}"] if ids != sorted(want) else go_mutants.run(p, want)
+sys.exit(f"FM1b-4j1 go-mutants: {bad}" if bad else print(f"FM1b-4j1 go-mutants: {len(want)} killed"))
+PY'''
+
+[[criteria]]
+# Biome and svelte-check: the reference's API change (admitted as a predicate) typechecks for every caller.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify report, and the two cross-family reviews a complete block needs (method v2 rule 3): the specification
+# and this gate before the freeze, the code after the smoke.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/FM1b-4j1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified", "parseRepoMessage", "step.json"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/FM1b-4j1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    fam = re.search(r"^Family: (.+)$", sec, re.M)
+    if not fam or re.search(r"claude|anthropic|opus|sonnet|haiku", fam.group(1), re.I):
+        miss.append(f"{r}: {part} without a « Family: » line of another model family")
+sys.exit(f"FM1b-4j1 simplify-report: {miss}") if miss else print("FM1b-4j1 simplify-report: present")
+PY'''
