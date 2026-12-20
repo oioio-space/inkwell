@@ -1134,3 +1134,14 @@ answered in choice 2 and in the gate.
 - Alternatives set aside:
   - keep `*.md` exempt with a list of known readers, which goes stale silently;
   - exempt `docs/plans/**` and `docs/adr/**` too, since tools read some ADRs and plans.
+
+## 2026-12-20 — CMD1: slim CLAUDE.md after CYC1b, Orca paragraph left to ORC2
+
+- Choice: the `claude-md-improver` audit's trim becomes block CMD1, right after CYC1b and before FM1b-4j5; the
+  owner asked to « choose the best options ».
+- Reason: CLAUDE.md is read on every turn by every session and agent (about 9,000 tokens), so each turn saved
+  compounds; CYC1b goes first because it is small and closes the merge-time gap of rule G-4. The Orca paragraph
+  disagrees with practice, but which side moves is ORC2's question, not a wording fix.
+- Alternatives set aside:
+  - trim now, before CYC1b: leaves the merge-time gap open longer;
+  - rewrite the Orca paragraph to match current practice: would weaken a rule without the ORC2 measurement.
