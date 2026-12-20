@@ -1,0 +1,109 @@
+# Acceptance for block CMD1: CLAUDE.md trimmed without losing a rule (plan docs/plans/2026-12-20-cmd1-claude-md-trim.md;
+# W114). Need: about 9,000 tokens re-read on every turn, much of it repeating a single source elsewhere.
+#
+# Tier: light (tooling, docs).
+#
+# Rule: CLAUDE.md holds at most 3,200 words. Every unit (paragraph, list item with its children, table row, fenced
+# block) of the CLAUDE.md just before the freeze commit that equals no unit of the trimmed file has a row in
+# gates/CMD1/MOVES.md, `| id | excerpt | target | anchor |`, whose target is an existing `path:line` or `CLAUDE.md:line`
+# whose line (±2) holds the anchor verbatim, or `retired: <reason>, <date>` (scripts/claude_md_moves.py). The section
+# names hooks and AGENTS.md cite stay. A reviewer of another family gives a verdict on every row.
+#
+# Named tests (unittest; each test's docstring starts with its id, then a space):
+#   scripts/claude_md_moves_test.py   CM-1 … CM-8
+#
+# Deadline: py 300 + moves 60 + structure 20 + claude-md 60 + inventory 60 + github 180 + simplify-report 20
+# = 700 s <= 1 200 s.
+max_minutes = 20
+
+[[criteria]]
+id = "py"
+command = '''set -eu
+for id in CM-1 CM-2 CM-3 CM-4 CM-5 CM-6 CM-7 CM-8; do grep -qE "^ +\"\"\"$id " scripts/claude_md_moves_test.py || { echo "missing $id"; exit 1; }; done
+scripts/heavy.sh timeout -k 10 300 python3 -m unittest scripts/claude_md_moves_test.py'''
+
+[[criteria]]
+# Every unit of main's CLAUDE.md missing from the trimmed one is accounted for in MOVES.md.
+id = "moves"
+command = '''set -eu
+freeze=$(git log --format=%H -1 --grep='^gates(CMD1): freeze' HEAD)
+test -n "$freeze" || { echo "no « gates(CMD1): freeze » commit on HEAD"; exit 1; }
+git merge-base --is-ancestor main HEAD || { echo "rebase CMD1 onto main (CYC1b merged) before the gate"; exit 1; }
+base="$freeze^"
+timeout -k 5 60 python3 -I scripts/claude_md_moves.py --base "$base" --table gates/CMD1/MOVES.md'''
+
+[[criteria]]
+# The size, the line regression.py reads, the pointers, and the wiring of the new test.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+c = pathlib.Path("CLAUDE.md").read_text()
+words = len(c.split())
+if words > 3200:
+    bad.append(f"CLAUDE.md has {words} words, more than 3,200")
+if not re.search(r"^HOT_PATHS: internal/blob internal/transport/frame internal/transport/mux internal/app$", c, re.M):
+    bad.append("CLAUDE.md lost the HOT_PATHS: line scripts/perf/regression.py reads")
+if "docs/pitfalls.md" not in c or not pathlib.Path("docs/pitfalls.md").is_file():
+    bad.append("docs/pitfalls.md missing or not linked from CLAUDE.md")
+a = pathlib.Path("AGENTS.md").read_text()
+if "CLAUDE.md" not in a or "docs/pitfalls.md" not in a:
+    bad.append("AGENTS.md does not point to both CLAUDE.md and docs/pitfalls.md")
+labels = [l for l in c.splitlines() if l.startswith("## ") or l.startswith("**")]
+for name in ("Commandes", "Architecture", "Processus", "Définition de « fini »", "Cohérence de ce fichier",
+             "Règles de travail", "Tâches longues", "Mémoire", "Routage des modèles", "Pièges connus"):
+    if not any(l.lstrip("#* ").startswith(name) for l in labels):
+        bad.append(f"CLAUDE.md lost the heading or bold label « {name} », which hooks or AGENTS.md cite")
+if "scripts/claude_md_moves_test.py" not in pathlib.Path("mise.toml").read_text():
+    bad.append("mise.toml test:py does not run scripts/claude_md_moves_test.py")
+for orca in ("Orca (décision de l'utilisatrice, 2026-12-07)",):
+    if orca not in c:
+        bad.append("the Orca paragraph was touched: that is ORC2's question")
+sys.exit(f"CMD1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "claude-md"
+command = '''timeout -k 10 60 mise run lint:claude-md'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# Rule G-4: CMD1 changes prose and a script, so its own candidate run must be green on this tree.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py CMD1'''
+
+[[criteria]]
+# The /simplify report and the reviews: the specification (before the freeze), the code, and the moves read by
+# another model family, each section with its verdict and reviewer.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/CMD1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/CMD1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code", "## Moves"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+moves = rt.split("## Moves", 1)[1].split("\n## ", 1)[0] if "## Moves" in rt else ""
+if not re.search(r"^Reviewer: (Codex|GPT|gpt-|Gemini|agy|Grok)", moves, re.M | re.I):
+    miss.append(f"{r}: ## Moves is not reviewed by another model family (Codex, GPT, Gemini or Grok)")
+mt = pathlib.Path("gates/CMD1/MOVES.md")
+ids = re.findall(r"^\| ([0-9a-f]{8}) \|", mt.read_text(), re.M) if mt.is_file() else []
+if not ids:
+    miss.append(f"{mt}: no move rows")
+for i in ids:
+    if not re.search(rf"^- {i}: ok\b", moves, re.M):
+        miss.append(f"{r}: ## Moves has no « - {i}: ok » verdict")
+sys.exit(f"CMD1 simplify-report: {miss}" if miss else 0)
+PY'''

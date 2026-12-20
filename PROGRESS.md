@@ -200,6 +200,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
+- `CMD1` (worktree `inkwell-CMD1`, en cours : porte gelée, allègement) → CMD1
 - branch `worktree-agent-a8b133d4e69426085` (empty, 0 commits ahead of `main`; its worktree was removed on 2026-11-25 after its diff was archived in `~/inkwell-archive/2026-11-25/stale-agent-a8b133d4e69426085.patch`) → PR1 (port the patch, then delete the branch)
 - `fix-main-ci` (local), `fix-flaky`, `fix-sav03-join3` (former `origin` work) → E2E1 (take up or delete in E2E1)
 - `t11-b4b-files` (`origin`) and `worktree-agent-aa9d45d9e82d80d76` (same head `748bbcf`: project index, file manager, modular types, ADR 0027) → FM1
