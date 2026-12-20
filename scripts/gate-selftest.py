@@ -20,7 +20,18 @@ def load(name, path):
 
 
 HERE = Path(__file__).resolve().parent
+
+
+def without_g4(source):
+    """gate.py's source with rule G-4 off: it reads the project's history (CANDIDATE_RULE_BASE), absent from
+    this fixture; gate_candidate_rule_test.py tests it."""
+    patched = source.replace("\ndef main(argv):",
+                             "\ncandidate_problem = lambda lot, config, root: None\n\n\ndef main(argv):", 1)
+    assert patched != source, "gate.py has no `def main(argv):` to patch before"
+    return patched
 gate = load("gate", HERE / "gate.py")
+# Rule G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this fixture; gate_candidate_rule_test.py tests it.
+gate.candidate_problem = lambda lot, config, root: None
 # Run inside a gate's criterion, the parent's variables would make every gate.run() below a deferral returning 0.
 os.environ.pop("INKWELL_GATE_PARENT", None)
 os.environ.pop("INKWELL_GATE_PARENT_OUT", None)
@@ -189,7 +200,7 @@ def runner_repo(tmp, base_runner):
     shutil.copytree(HERE.parent / "docs/perf/baseline", root / "docs/perf/baseline")
     (root / "gates").mkdir()
     (root / "gates/T.toml").write_text(DEADLINE + '[[criteria]]\nid="ok"\ncommand="true"\n')
-    real = (HERE / "gate.py").read_text()
+    real = without_g4((HERE / "gate.py").read_text())
     (root / "scripts/gate.py").write_text(base_runner(real))
     git("add", ".")
     git("commit", "-q", "-m", "base")

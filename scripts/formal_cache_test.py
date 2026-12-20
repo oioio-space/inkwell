@@ -226,6 +226,8 @@ def load_gate():
     spec = importlib.util.spec_from_file_location("gate_under_test", SCRIPTS / "gate.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    # Rule G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this fixture; gate_candidate_rule_test.py tests it.
+    module.candidate_problem = lambda lot, config, root: None
     return module
 
 

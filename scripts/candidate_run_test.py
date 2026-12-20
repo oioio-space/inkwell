@@ -1,0 +1,179 @@
+"""scripts/candidate_run.py: a block's candidate runs prove the gated tree (block CYC1, tests CR-1 … CR-6).
+
+A fake `gh` on PATH answers `gh api <path>` from JSON files; the repository is a temporary git checkout whose HEAD is
+the run's head.
+"""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = pathlib.Path(__file__).resolve().parent / "candidate_run.py"
+
+FAKE_GH = """#!/usr/bin/env bash
+# gh api <path>: the JSON in $FAKE_GH_DIR/<path with / ? = & as _>.json, or exit 1.
+[[ $1 == api ]] || { echo "unexpected gh $*" >&2; exit 9; }
+f="$FAKE_GH_DIR/$(printf '%s' "$2" | tr '/?=&' '____').json"
+[[ -f $f ]] || { echo "HTTP 404: $2" >&2; exit 1; }
+cat "$f"
+"""
+
+REPO = "oioio-space/inkwell"
+
+
+def git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+class CandidateRun(unittest.TestCase):
+    def setUp(self):
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="candidate-run-"))
+        self.addCleanup(shutil.rmtree, tmp)
+        self.root = tmp / "repo"
+        self.api = tmp / "api"
+        bin_dir = tmp / "bin"
+        for d in (self.root / "scripts", self.root / "docs/protocol", self.root / "gates/L", self.api, bin_dir):
+            d.mkdir(parents=True)
+        (bin_dir / "gh").write_text(FAKE_GH)
+        (bin_dir / "gh").chmod(0o755)
+        (self.root / "scripts/x.py").write_text("print(1)\n")
+        (self.root / "notes.md").write_text("notes\n")
+        (self.root / "docs/protocol/spec.md").write_text("## 16. Limits\n")
+        (self.root / ".gitignore").write_text("*.log\n")
+        git(self.root, "init", "-q", "-b", "main")
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "candidate")
+        self.sha = git(self.root, "rev-parse", "HEAD")
+        self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_GH_DIR": str(self.api)}
+        self.record(7)
+
+    def record(self, *ids):
+        (self.root / "gates/L/GITHUB.md").write_text("".join(f"run: {i}\n" for i in ids))
+        for i in ids:
+            self.answer(i)
+
+    def answer(self, rid, jobs=None, total=None, **run):
+        body = {"path": ".github/workflows/ci.yml@refs/heads/candidate/l", "event": "workflow_dispatch",
+                "run_attempt": 1, "repository": {"full_name": REPO}, "head_branch": "candidate/l",
+                "head_sha": self.sha, "conclusion": "success", **run}
+        jobs = jobs if jobs is not None else [{"name": "ci", "conclusion": "success"},
+                                              {"name": "desktop-walk", "conclusion": "success"}]
+        base = f"repos_{REPO.replace('/', '_')}_actions_runs_{rid}"
+        (self.api / f"{base}.json").write_text(json.dumps(body))
+        (self.api / f"{base}_attempts_1_jobs_per_page_100.json").write_text(
+            json.dumps({"total_count": len(jobs) if total is None else total, "jobs": jobs}))
+
+    def check(self, lot="L"):
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), lot], cwd=self.root, env=self.env,
+                              capture_output=True, text=True)
+
+    def assert_refused(self, pattern):
+        out = self.check()
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertRegex(out.stderr, pattern)
+
+    def test_cr1_green_run_on_the_same_tree_is_accepted(self):
+        """CR-1 a green run whose head equals the tree is accepted."""
+        out = self.check()
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_cr2_exempt_changes_after_the_run_are_accepted(self):
+        """CR-2 the tree differs from the run's head only in exempt paths."""
+        (self.root / "notes.md").write_text("later\n")
+        (self.root / "PROGRESS.md").write_text("new prose\n")
+        (self.root / "gates/L/x.log").write_text("evidence\n")
+        (self.root / "gates/L.json").write_text("{}\n")
+        out = self.check()
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_cr3_code_changed_after_the_run_is_refused(self):
+        """CR-3 a tracked code file, docs/protocol/spec.md or another lot's gate file changed after the run."""
+        for path in ("scripts/x.py", "docs/protocol/spec.md", "gates/M.toml", "gates/inventories/S.toml"):
+            with self.subTest(path=path):
+                f = self.root / path
+                f.parent.mkdir(parents=True, exist_ok=True)
+                old = f.read_text() if f.exists() else None
+                f.write_text("changed after the run\n")
+                if old is None:
+                    git(self.root, "add", "-N", path)  # tracked, as a block's new file is once staged
+                self.assert_refused(f"differs from the run's head {self.sha[:12]} in {path}")
+                if old is None:
+                    git(self.root, "rm", "-q", "--cached", path)
+                    f.unlink()
+                else:
+                    f.write_text(old)
+
+    def test_cr4_untracked_code_is_refused_and_ignored_files_are_not_compared(self):
+        """CR-4 an untracked code file is refused; an ignored one is not compared."""
+        (self.root / "scripts/build.log").write_text("ignored\n")
+        self.assertEqual(self.check().returncode, 0)
+        (self.root / "scripts/new.py").write_text("print(2)\n")
+        self.assert_refused(r"in scripts/new\.py")
+
+    def test_cr4_untracked_file_equal_to_the_head_is_accepted_and_deletions_are_refused(self):
+        """CR-4 a block's new file, committed on the candidate branch and untracked here with the same bytes, is
+        accepted; changed, it is refused; a file of the head deleted here is refused."""
+        (self.root / "scripts/new.py").write_text("print(2)\n")
+        git(self.root, "add", "scripts/new.py")
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "block")
+        self.sha = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "reset", "-q", "HEAD~1")  # the gated tree: the base plus the block's untracked file
+        self.answer(7)
+        out = self.check()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        (self.root / "scripts/new.py").write_text("print(3)\n")
+        self.assert_refused(r"in scripts/new\.py")
+        (self.root / "scripts/new.py").write_text("print(2)\n")
+        (self.root / "scripts/x.py").unlink()
+        self.assert_refused(r"in scripts/x\.py")
+
+    def test_cr5_each_defect_of_a_run_is_refused(self):
+        """CR-5 a missing record, and each defect of a run, refuse on its own."""
+        (self.root / "gates/L/GITHUB.md").write_text("no run here\n")
+        self.assert_refused(r"names no « run: <id> »")
+        (self.root / "gates/L/GITHUB.md").unlink()
+        self.assert_refused(r"names no « run: <id> »")
+        (self.root / "gates/L/GITHUB.md").write_text("run: 7\n")
+        cases = [({"event": "push"}, r"not a workflow_dispatch"),
+                 ({"path": ".github/workflows/ci-image.yml"}, r"not a workflow_dispatch"),
+                 ({"run_attempt": 2}, r"run_attempt 2"),
+                 ({"repository": {"full_name": "someone/fork"}}, r"not a run of oioio-space/inkwell"),
+                 ({"head_branch": "main"}, r"not a candidate/ branch"),
+                 ({"conclusion": "failure"}, r"conclusion 'failure'"),
+                 ({"conclusion": None}, r"conclusion None")]
+        for run, pattern in cases:
+            with self.subTest(run=run):
+                self.answer(7, **run)
+                self.assert_refused(pattern)
+        for conclusion in ("failure", "skipped"):
+            with self.subTest(job=conclusion):
+                self.answer(7, jobs=[{"name": "ci", "conclusion": "success"},
+                                     {"name": "desktop-install", "conclusion": conclusion}])
+                self.assert_refused(f"job 'desktop-install' \\(attempt 1\\): '{conclusion}'")
+        self.answer(7, jobs=[])
+        self.assert_refused(r"0 jobs listed")
+        self.answer(7, total=120)  # a second page of jobs, unseen, could hold a failure
+        self.assert_refused(r"2 jobs listed of 120")
+        self.answer(7, head_sha="0" * 40)
+        self.assert_refused(r"not available locally")
+
+    def test_cr6_every_listed_run_must_be_green(self):
+        """CR-6 with two run lines, a red second run is refused."""
+        self.record(7, 8)
+        self.assertEqual(self.check().returncode, 0)
+        self.answer(8, conclusion="failure")
+        self.assert_refused(r"run 8: conclusion 'failure'")
+        self.assertNotRegex(self.check().stderr, r"run 7:")
+
+    def test_invalid_lot_name_is_refused(self):
+        out = self.check("../L")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("invalid lot name", out.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

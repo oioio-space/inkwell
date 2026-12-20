@@ -28,3 +28,18 @@ Round 2 minors, recorded for the code:
 - `structure` compares with the local `main`, which is the shared ref of the main checkout.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Claude Opus 5.5 (blind subagent, light tier), two rounds.
+
+Round 1: REJECT.
+- Major: an untracked file equal to the run's head was refused, because `git diff <sha>` reads a file absent from
+  the index as deleted. Fixed by comparing through a temporary index (`GIT_INDEX_FILE`, `git add -A`,
+  `git diff --cached -z <sha>`).
+- Major: no test covered that case or a deletion after the run. A second CR-4 test now does, and the two mutants of
+  the comparison are killed.
+- Minors: the test counts in SIMPLIFY.md, and the exempt paths as the new-gate skill names them.
+
+Round 2: all fixed; the 16 tests of the two new files pass, the worktree's index untouched.
+Verdict: ACCEPT

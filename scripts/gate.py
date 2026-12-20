@@ -368,12 +368,16 @@ def listed_gates(root, name):
 
 
 def changed_files(root, ref="main"):
-    """Paths the block changes: the working tree against its merge-base with `ref`, or None when git cannot tell."""
+    """Paths the block changes: the working tree against its merge-base with `ref`, untracked files included, or None
+    when git cannot tell."""
     try:
         base = subprocess.run(["git", "merge-base", "HEAD", ref], cwd=root, capture_output=True, text=True,
                               check=True).stdout.strip()
         names = subprocess.run(["git", "diff", "--name-only", "--no-renames", base, "--"], cwd=root,
                                capture_output=True, text=True, check=True).stdout
+        # A gate runs on the uncommitted tree: a block's new files are untracked until the integrator commits (CYC1).
+        names += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=root,
+                                capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
     return set(names.splitlines())
@@ -423,6 +427,38 @@ def gate_pkgs_problem(lot, config, root):
             return (f"criterion {c['id']} of gates/{lot}.toml runs `go test` over hand-named packages: take them from "
                     f"`scripts/gate_pkgs.py` or use `./...`, or name the test with `-run`; see rule G-3 in scripts/gate.py")
     return None
+
+
+# Rule G-4 (block CYC1, 2026-12-20): a block that changes code merges only after a green candidate run of ci.yml on its
+# exact tree. 7 of 40 GitHub runs were red on main, 4 of the 6 reds since 2026-12-16 showed only in the CI environment,
+# and the prose rule (CLAUDE.md « Pièges connus ») was applied by judgement. When a changed file is not exempt
+# (scripts/candidate_run.py's `exempt`: the lot's own gate files, prose outside docs/protocol/), one criterion's whole
+# command is the checker on this lot. Gates present in CANDIDATE_RULE_BASE, main's head when CYC1 was frozen, predate
+# the rule; the constant is code, so moving it is reviewed like any change.
+CANDIDATE_RULE_BASE = "76c9301985bb1e4b28ba155c93c0cf289e67bd10"
+CANDIDATE_CHECK = "timeout -k 10 180 python3 -I scripts/candidate_run.py {lot}"
+
+
+def candidate_problem(lot, config, root):
+    """Why the gate may not start (its block changes code and no criterion checks the candidate run), or None."""
+    check = CANDIDATE_CHECK.format(lot=lot)
+    if any(c.get("command", "").strip() == check for c in config["criteria"]):
+        return None
+    base = CANDIDATE_RULE_BASE
+    git = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True).returncode == 0
+    if not git("cat-file", "-e", base + "^{commit}"):
+        return f"cannot apply rule G-4: commit {base[:12]} (CANDIDATE_RULE_BASE) is missing; fetch main's full history"
+    if git("cat-file", "-e", f"{base}:gates/{lot}.toml"):
+        return None
+    files = changed_files(root)
+    if files is None:
+        return "cannot tell whether the block changes code: git merge-base HEAD main failed (rule G-4)"
+    exempt = _load("candidate_run", SCRIPTS / "candidate_run.py").exempt  # the checker's own rule, one definition
+    code = sorted(f for f in files if not exempt(f, lot))
+    if not code:
+        return None
+    return (f"the block changes code ({', '.join(code[:3])}{', …' if len(code) > 3 else ''}) but no criterion of "
+            f"gates/{lot}.toml is exactly `{check}`; see rule G-4 in scripts/gate.py")
 
 
 def process_groups(leader):
@@ -568,7 +604,7 @@ def run(lot, root=ROOT, pins=None, guard=True, resume=False):
     if len(set(ids)) != len(ids) or any(not NAME.fullmatch(i) for i in ids):
         raise ValueError("invalid or duplicate criterion IDs")
     problem = (deadline_problem(lot, config, root) or spec_tests_problem(lot, config, root)
-               or gate_pkgs_problem(lot, config, root))
+               or gate_pkgs_problem(lot, config, root) or candidate_problem(lot, config, root))
     if problem:
         raise ValueError(problem)
     deadline = clock() + config["max_minutes"] * 60 if "max_minutes" in config else None

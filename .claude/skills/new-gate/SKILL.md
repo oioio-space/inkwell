@@ -50,6 +50,11 @@ command = "mise run gate -- <previous block>"
      one review round to each.
    - A block that changes `docs/protocol/spec.md` runs the protocol module's tests (`cd protocol &&
      ../scripts/heavy.sh timeout … go test ./...`): `scripts/gate.py` refuses its gate otherwise (rule G-2).
+   - A block that changes code (anything but `gates/<bloc>.toml`, `gates/<bloc>.json`, `gates/<bloc>/**` and `*.md`
+     outside `docs/protocol/`) has the criterion `timeout -k 10 180 python3 -I scripts/candidate_run.py <bloc>`,
+     exactly: the gate's run checks the first-try green candidate run that `scripts/candidate.sh` recorded in
+     `gates/<bloc>/GITHUB.md`, on this tree. Launch the gate only once that run is done. Any gate-specific check of the run (a shard report, a named test)
+     goes in its own criterion. Otherwise `scripts/gate.py` refuses the gate (rule G-4, block CYC1).
 3. Create `gates/<bloc>/SIMPLIFY.md` with this skeleton (filled at step 3, after implementation;
    `mise run done` requires it newer than every code change, and a `mutation <package>` section for
    any `protocol/*` package below 95 %):

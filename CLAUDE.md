@@ -369,10 +369,11 @@ Claude Code (OpenRouter, opencode, Gemini, Grok) : lancement, prérequis hors d�
   un `main` rouge passe avant tout bloc (2026-11-15) ; cap et ordre des blocs : `PROGRESS.md`, « Cap à long terme ».
   Il fait échouer `inventory`, donc `pregate` et tout push, y compris celui du correctif : l'inscrire dans « Travaux en
   cours » de `PROGRESS.md` (`run <id>` … → bloc), retirer la ligne une fois `main` vert.
-- Un bloc qui dépend du système (bac à sable, paquets, architecture) ne fusionne qu'après une exécution GitHub verte de
-  sa branche candidate (`scripts/candidate.sh <bloc> [commit] [N]` : une branche par exécution, car `ci.yml` annule
-  les exécutions d'une même branche) ; la machine locale ne montre ni AppArmor, ni arm64, ni l'environnement des
-  machines de CI (SB2a1).
+- Tout bloc qui change du code (hors `*.md` en dehors de `docs/protocol/` et hors les fichiers de sa propre porte) ne
+  fusionne qu'après une exécution GitHub verte au premier essai de sa branche candidate, sur l'arbre exact
+  (`scripts/candidate.sh <bloc> [commit] [N]`, puis le critère `scripts/candidate_run.py <bloc>` ; règle G-4 de
+  `scripts/gate.py`, CYC1) ; la machine locale ne montre ni AppArmor, ni arm64, ni le WebKit et les machines de la
+  CI (SB2a1 ; 4 des 6 échecs de `main` du 16 au 20 décembre 2026).
 - `testdata/rapid/` contient des cas d'échec **versionnés**, rejoués en non-régression : ne jamais supprimer le
   dossier ; n'en retirer que les fichiers non suivis qu'une exécution rouge vient de créer (`git clean -n -- <dossier>`
   d'abord) (2026-11-16).

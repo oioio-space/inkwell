@@ -46,6 +46,10 @@ second family again; when it is out, method v2's « When Codex is absent » appl
   (tests: `scripts/codex_guard_test.py`). Codex reads that file from the main checkout, also when it runs in a
   worktree, and runs project hooks only once trusted: approve them once with `/hooks` in a Codex session. The brief
   still repeats the rules for what no hook covers.
+- `~/.codex/config.toml` needs `tool_output_token_limit = 40000` at its top (CYC1, 2026-12-20). With the default
+  cap, a large file read came back truncated, and `gpt-6-luna` then issued an empty `exec_command` and ended its turn
+  without editing; this happened twice in a worktree. After the setting, the same probe edited and wrote its file. The
+  hooks were not the cause: post-edit-check ran in that probe.
 
 ## Claude through OpenRouter or the API key (no subscription quota)
 

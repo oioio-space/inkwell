@@ -4054,6 +4054,96 @@
       "id": "bee694e447ffee4d23ad5b3e366bbe1c1b361ecd14a0a4646122f1ed1967f1d9",
       "reason": "scripts/tla-check.sh: gate dependency changed: BlobArrival's verdict list gains the sound configuration BlobArrivalRemove and the mutants ReleaseKeepsDone, RewriteUnreleased, AbsentExchanged, HeldGoneKeepsHeld and HeldVisibleKeepsHeld (FM1b-4f3b, 60 verdicts); every earlier verdict unchanged",
       "decision": "docs/plans/2026-12-20-fm1b4f3b-blob-path-state.md"
+    },
+    {
+      "id": "173b929b7f6d6d44267a59e82da4fff96e3d154413a953a67a5e1c08941990d5",
+      "reason": "mise.toml: gate dependency changed: mise task test:py — test:py also runs scripts/candidate_run_test.py and scripts/gate_candidate_rule_test.py; the line was rewritten only to add them, every timeout and heavy.sh cap unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "0a90bfc217e61e1c6414a790d40e46c3a9d5bd5f17b3dd3d93e8b2412b2fe28d",
+      "reason": "mise.toml: timeout expression removed or rewritten: run = [\"cd scripts/perf && ../heavy.sh python# -m unittest $(ls *_test.py | grep -v -e '^pbmodel_test\\\\.py$' -e '^paired_e#e_test\\\\.py$' -e '^rgmodel_test\\\\.py$' -e '^regression_test\\\\.py$' -e '^regression_layout_test\\\\.py$' -e '^regression_falsify_test\\\\.py$' | sed 's/\\\\.py$//')\", \"./scripts/heavy.sh python# -m unittest scripts/suite_cache_test.py scripts/alloy_check_test.py scripts/formal_cache_test.py scripts/heavy_tmpdir_test.py scripts/heavy_scope_test.py scripts/heavy_cap_test.py scripts/tla_shards_test.py scripts/block_done_test.py scripts/fetch_pinned_test.py scripts/check_claude_md_test.py scripts/check_mise_lock_test.py scripts/inventory_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/llm_test.py scripts/netsim/affected_test.py scripts/netsim/mutants_test.py scripts/gojson_check_test.py scripts/scratch_guard_test.py scripts/scratch_test.py scripts/pre_push_hook_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_test.py scripts/gate_pkgs_rule_test.py scripts/review_or_test.py scripts/worktree_test.py scripts/codex_guard_test.py scripts/orca_resources_test.py scripts/route_guard_test.py scripts/candidate_test.py scripts/commit_target_test.py scripts/i#n_gen_test.py scripts/ux_states_test.py scripts/ux_inventory_test.py scripts/guard_bases_test.py scripts/mise_install_ci_test.py scripts/ux_fonts_test.py scripts/ci_image_test.py scripts/cover_test.py scripts/test_pkgs_test.py scripts/metrics_test.py scripts/metrics_hooks_test.py scripts/go_mutants_test.py scripts/code_mutants_test.py scripts/wc#_native_check_test.py scripts/e#e_shards_test.py\", \"./scripts/heavy.sh timeout # python# scripts/gate-selftest.py\", \"./scripts/heavy.sh timeout # python# scripts/gate-guard.py --self-test\"] — test:py also runs scripts/candidate_run_test.py and scripts/gate_candidate_rule_test.py; the line was rewritten only to add them, every timeout and heavy.sh cap unchanged",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "2099608631dfe621d659f4718734217a65f2a5984f58a54480672f14a39e0182",
+      "reason": "scripts/formal_cache_test.py: gate dependency changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "26d29de79e0c64f55c2056c3cbf226e2f424af543ee88c0eddf70582642e0c90",
+      "reason": "scripts/gate-selftest.py: gate dependency changed — fixture isolation: G-4 reads the project's history, absent from the fixture repo, so the self-test runs gate.py with candidate_problem off (without_g4); G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "f20834f1b9d40ad3a90e366f2e1d43745ad35c7ebfc53b269cff49e2633b9e75",
+      "reason": "scripts/gate-selftest.py: gate machinery changed — fixture isolation: G-4 reads the project's history, absent from the fixture repo, so the self-test runs gate.py with candidate_problem off (without_g4); G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "9a35f6e97a2f908ee11e4dd6548ba1cec46cddf602fa37f0e2527138143cf296",
+      "reason": "scripts/gate.py: gate dependency changed — rule G-4 (candidate_problem, CANDIDATE_RULE_BASE, CANDIDATE_CHECK) beside G-2/G-3, and changed_files lists untracked files; reviewed blind twice",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "b36fd68cd484c8232dac5b9dbadb70d00417b25f5ae77cc1b9a0710bf1707e74",
+      "reason": "scripts/gate.py: gate machinery changed — rule G-4 (candidate_problem, CANDIDATE_RULE_BASE, CANDIDATE_CHECK) beside G-2/G-3, and changed_files lists untracked files; reviewed blind twice",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "46512a70256f1a7ae742281d667d4a069b96b6b9e9cbe55821a3bd274e8dcf33",
+      "reason": "scripts/gate_candidate_rule_test.py: gate machinery changed — new tests G4-1 … G4-7 of rule G-4",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "474e8d78da3a675723f0af263f8302fff1fb0418ee0af58700f3505afcb2d56b",
+      "reason": "scripts/gate_deadline_test.py: gate dependency changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "41f3446a9c6d85c85c40d9411ee2077c403114e463c9adaa42207f2393ba0446",
+      "reason": "scripts/gate_deadline_test.py: gate machinery changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "f95a2d41a8c55a9e55af281c14972921bd8453ab0d53570c35ec408974c67aa5",
+      "reason": "scripts/gate_nested_test.py: gate dependency changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "53f0414308f0d3c6f77091feb86f170907122ce1d4bbbb40c2390dcab2ac9926",
+      "reason": "scripts/gate_nested_test.py: gate machinery changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "ae8ef70843f3840c968b86744734085a010fc873dd87ca79221df5ffe5ceb474",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate dependency changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "1139b17949411c7c8ceae5b3bb86559188c95cdba715534f146b6fecd5c82804",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate machinery changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "64f8fe817ee2d93fa99589df6e5686fab2efb8c3495efb064ca864b6ef595bcb",
+      "reason": "scripts/gate_resume_test.py: gate dependency changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "3c984816508526b9065607f5186fba7b451ccb590f09a7b24d16bb21eb5bbbbe",
+      "reason": "scripts/gate_resume_test.py: gate machinery changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "a13a35107efa0b8d4c5b7d374c106039b09b80963665b192a449245ecf53edcc",
+      "reason": "scripts/gate_spec_tests_test.py: gate dependency changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "dac3ed55508b30c94f8aee553ebfe3630ec1a3fb23308e20ce15f3acd61d9cc6",
+      "reason": "scripts/gate_spec_tests_test.py: gate machinery changed — fixture isolation only: G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this temporary repository, so candidate_problem is off here; the rule this file tests is unchanged and G-4 has its own tests",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

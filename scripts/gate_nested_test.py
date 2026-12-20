@@ -19,6 +19,15 @@ import unittest
 from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
+
+
+def without_g4(source):
+    """gate.py's source with rule G-4 off: it reads the project's history (CANDIDATE_RULE_BASE), absent from
+    this fixture; gate_candidate_rule_test.py tests it."""
+    patched = source.replace("\ndef main(argv):",
+                             "\ncandidate_problem = lambda lot, config, root: None\n\n\ndef main(argv):", 1)
+    assert patched != source, "gate.py has no `def main(argv):` to patch before"
+    return patched
 # Rule G-1: a gate written after it carries a deadline.
 DEADLINE = "max_minutes = 45\n"
 
@@ -39,7 +48,7 @@ class Nested(unittest.TestCase):
         self.root = self.tmp / "repo"
         self.runner = self.tmp / "runner"
         (self.runner / "perf").mkdir(parents=True)
-        shutil.copy(SCRIPTS / "gate.py", self.runner / "gate.py")
+        (self.runner / "gate.py").write_text(without_g4((SCRIPTS / "gate.py").read_text()))
         shutil.copy(SCRIPTS / "perf/archive.py", self.runner / "perf/archive.py")
         archive = self.root / "docs/perf/baseline/2026-11-02"
         archive.mkdir(parents=True)
@@ -130,8 +139,9 @@ class Nested(unittest.TestCase):
         # gate.sh runs the merge-base runner; the environment reaches it, so the nested call is deferred.
         scripts = self.root / "scripts"
         (scripts / "perf").mkdir(parents=True)
-        for name in ("gate.py", "gate.sh", "perf/archive.py"):
+        for name in ("gate.sh", "perf/archive.py"):
             shutil.copy(SCRIPTS / name, scripts / name)
+        (scripts / "gate.py").write_text(without_g4((SCRIPTS / "gate.py").read_text()))
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "-m", "runner")
         self.parent("bash scripts/gate.sh N")
