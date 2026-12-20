@@ -1,0 +1,111 @@
+# FM1b-4j2b code mutants (gates/FM1b-4j2b.toml, criterion « code-mutants »): each undoes one rule of the one presence per
+# (this peer, document handle) shared through leases (plan docs/plans/2026-12-20-fm1b4j2b-one-root-presence.md §3). The
+# gate applies it to a copy of the tree (anchor found exactly once in its file, replacement different) and requires its
+# named test of src/editor/sharedPresence.fm1b4j2b.test.ts to fail. The ids and what each does are frozen in the gate.
+
+# a release that is not the last stops the instance (sends goodbye): P3
+[[mutant]]
+id = "mrelease"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = "sync(shared);"
+replacement = '''sync(shared);
+        presence.stop();'''
+
+# release is not idempotent: a second call of one lease drops another lease's hold: P3
+[[mutant]]
+id = "mdouble"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = "if (!shared.holders.delete(holder)) return;"
+replacement = '''if (!shared.holders.delete(holder)) {
+        const other = [...shared.holders][0];
+        if (other) shared.holders.delete(other);
+        if (shared.holders.size === 0) presence.stop();
+        return;
+      }'''
+
+# the last release does not stop the instance (no goodbye): P4
+[[mutant]]
+id = "mlast"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = '''presence.stop();
+      entries.delete(handle);'''
+replacement = "entries.delete(handle);"
+
+# the last release keeps the stopped instance in the table, and a new lease reuses it: P4
+[[mutant]]
+id = "mreuse"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = "entries.delete(handle);"
+replacement = "// mutant: the stopped instance stays in the table"
+
+# a lease joining an instance paused by closePublisher starts it: P4
+[[mutant]]
+id = "mpaused"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = '''holder.values.set(channel, { value, at: ++entry.clock });
+  if (entry.paused) return;'''
+replacement = '''holder.values.set(channel, { value, at: ++entry.clock });
+  if (entry.paused) {
+    entry.presence.start({ initialState: stateOf(entry) });
+    return;
+  }'''
+
+# every lease constructs its own Presence: P5
+[[mutant]]
+id = "mtwice"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = "let entry = entries.get(handle);"
+replacement = "let entry: Entry | undefined;"
+
+# a joining lease does not reconcile `file` on the shared instance: P1
+[[mutant]]
+id = "mplace"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = 'write(shared, holder, "file", me.node);'
+replacement = "// mutant: a joining lease leaves the file as it is"
+
+# a joining lease does not reconcile `name` on the shared instance: P1
+[[mutant]]
+id = "mname"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = 'write(shared, holder, "name", state.name);'
+replacement = "// mutant: a joining lease leaves the name as it is"
+
+# a non-last release keeps `anchor`/`head` that no remaining holder has (not withdrawn): P6
+[[mutant]]
+id = "mcursor"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = "const gone = Object.keys(local).some((channel) => !(channel in target));"
+replacement = '''const gone = Object.keys(local).some(
+    (channel) => !(channel in target) && channel !== "anchor" && channel !== "head",
+  );'''
+
+# a non-last release withdraws the shared cursor channels instead of restoring them: P7
+[[mutant]]
+id = "mchannel"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = "const target = stateOf(entry);"
+replacement = "const { anchor: _anchor, head: _head, ...target } = stateOf(entry);"
+
+# a non-last release keeps `file` when the remaining holder has none (PF-2): P6
+[[mutant]]
+id = "mnofile"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = "const gone = Object.keys(local).some((channel) => !(channel in target));"
+replacement = '''const gone = Object.keys(local).some(
+    (channel) => !(channel in target) && channel !== "file",
+  );'''
+
+# rootPresence's cleanup stops the instance instead of releasing its lease: P1
+[[mutant]]
+id = "mapp"
+file = "frontend/src/editor/sharedPresence.ts"
+anchor = "return lease.release;"
+replacement = "return () => lease.presence.stop();"
+
+# sheetPresence's stop stops the instance instead of releasing its lease: P7
+[[mutant]]
+id = "msheet"
+file = "frontend/src/ui/sheet/presence.ts"
+anchor = "stop: lease.release,"
+replacement = "stop: () => lease.presence.stop(),"

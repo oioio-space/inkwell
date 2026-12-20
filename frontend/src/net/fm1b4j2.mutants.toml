@@ -47,10 +47,10 @@ file = "frontend/src/net/admission.ts"
 anchor = "...(m.data ? { data: m.data } : {}),"
 replacement = "...(m.data ? { data: m.data.slice(0, -1) } : {}),"
 
-# the text editor announces a path, not the node id (PF-1): A4
+# the presence announces a path, not the node id (PF-1): A4 (the one place a presence's first state is made since FM1b-4j2b)
 [[mutant]]
 id = "asend"
-file = "frontend/src/editor/presence.ts"
+file = "frontend/src/editor/sharedPresence.ts"
 anchor = "...(me.node ? { file: me.node } : {})"
 replacement = 'file: "main.typ"'
 
@@ -58,13 +58,13 @@ replacement = 'file: "main.typ"'
 [[mutant]]
 id = "aoptout"
 file = "frontend/src/ui/sheet/presence.ts"
-anchor = "...(me.node ? { file: me.node } : {})"
-replacement = 'file: me.node ?? "main.typ"'
+anchor = "leasePresence(handle, me)"
+replacement = 'leasePresence(handle, { ...me, node: me.node ?? "main.typ" })'
 
 # the sender announces the raw name, hidden characters included (PF-4): A3
 [[mutant]]
 id = "aname"
-file = "frontend/src/editor/presence.ts"
+file = "frontend/src/editor/sharedPresence.ts"
 anchor = "name: presenceName(me.name),"
 replacement = "name: me.name,"
 

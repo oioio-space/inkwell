@@ -37,7 +37,7 @@ le récit de chaque bloc dans l'archive.
 | OBS1 | observabilité locale : point `metrics` du registre, mesures et état de débogage gardés sur l'appareil (W86) |
 | Sans porte encore | AW1, PA, AA (audits), ST1, DG1, DG2, CP0 à CP5, LF0c, LF1, IM1, G-0b, G-0c, S13, N35, Fondations-extensibles |
 | PQ1d2c1, PQ1d2c2a, PQ1d2c2b, PQ1d2c4, PQ1d2c4a, PQ1d2c4b, PQ1d2c4br, PQ1d2c5, PQ1d2c6 | bascule post-quantique de l'application (plan `docs/plans/2026-12-07-pq1d2c-switch.md`) : ouverture vérifiée en parallèle, écrivains v3, classique retiré entièrement (PQ1d2c3 fusionné dans PQ1d2c2b, W100), quatre mots du joignant, connexion reprouvée |
-| FM1b-4j1, FM1b-4j2, FM1b-4j3 | un seul décodeur des messages repo par langage et présence fermée (plan `docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md`) : spécification, références et vecteurs ; application repliée sur la référence ; vecteurs hybrides en TS |
+| FM1b-4j1, FM1b-4j2, FM1b-4j2b, FM1b-4j3 | un seul décodeur des messages repo par langage et présence fermée (plan `docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md`) : spécification, références et vecteurs ; application repliée sur la référence ; vecteurs hybrides en TS |
 
 ## Lots suivants
 

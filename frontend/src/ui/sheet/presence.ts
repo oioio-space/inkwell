@@ -1,8 +1,6 @@
 import { getCursor, getCursorPosition } from "@automerge/automerge";
-import { type DocHandle, Presence } from "@automerge/automerge-repo";
-import { presenceName } from "@inkwell/protocol";
-import { announcePlace, type CursorState, type Person } from "../../editor/presence";
-import { closePublisher } from "../../workspace/closePage";
+import type { DocHandle } from "@automerge/automerge-repo";
+import { leasePresence, type Person } from "../../editor/sharedPresence";
 import type { Remote, SheetController } from "./sheet.svelte";
 
 type Doc = { text: string };
@@ -29,31 +27,18 @@ export function sheetPresence(
   refresh: () => void;
   stop: () => void;
 } {
-  const presence = new Presence<CursorState, Doc>({ handle });
-  presence.start({
-    initialState: { name: presenceName(me.name), ...(me.node ? { file: me.node } : {}) },
-  });
-  const unregister = closePublisher(
-    () => presence.stop(),
-    () => presence.start({ initialState: presence.getLocalState() }),
-  );
+  const lease = leasePresence(handle, me);
 
   const refresh = () => {
-    const states = Object.values(presence.getPeerStates().value);
-    onPeople(
-      states.map((p) => ({
-        peerId: p.peerId,
-        name: p.value.name,
-        ...(p.value.file ? { file: p.value.file } : {}),
-      })),
-    );
+    const states = lease.peers();
+    onPeople(lease.people());
     const doc = handle.doc();
     if (!doc) return;
     const m = sheet.model;
     const remotes: Remote[] = [];
     for (const peer of states) {
       const { name, anchor, head } = peer.value;
-      if (peer.value.file && peer.value.file !== presence.getLocalState().file) continue;
+      if (peer.value.file && peer.value.file !== lease.file()) continue;
       if (!anchor || !head) continue;
       try {
         const a = getCursorPosition(doc, PATH, anchor);
@@ -82,8 +67,7 @@ export function sheetPresence(
     // Nobody else to show, nobody before: leave the list alone so the grid does not redraw.
     if (remotes.length > 0 || sheet.remotes.length > 0) sheet.remotes = remotes;
   };
-  for (const event of ["update", "snapshot", "goodbye", "pruning"] as const)
-    presence.on(event, refresh);
+  lease.listen(refresh);
 
   const broadcast = () => {
     const doc = handle.doc();
@@ -97,26 +81,18 @@ export function sheetPresence(
       const lastRec = sheet.recordOf(p.r1);
       const lastCell = m.record(lastRec)[p.c1];
       const end = lastCell ? lastCell.end : first;
-      presence.broadcast("anchor", at(first));
-      presence.broadcast("head", at(Math.max(first, end)));
+      lease.broadcast("anchor", at(first));
+      lease.broadcast("head", at(Math.max(first, end)));
     } catch {
       // Nothing to point at yet.
     }
   };
 
-  // Closing the window says goodbye, so the others' view of this person goes at once.
-  const bye = () => presence.stop();
-  window.addEventListener("pagehide", bye);
-
   return {
-    rename: (name) => presence.broadcast("name", presenceName(name)),
-    place: (node) => announcePlace(presence, node),
+    rename: lease.rename,
+    place: lease.place,
     broadcast,
     refresh,
-    stop: () => {
-      unregister();
-      window.removeEventListener("pagehide", bye);
-      presence.stop();
-    },
+    stop: lease.release,
   };
 }

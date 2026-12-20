@@ -33,9 +33,10 @@ import { externalMarks } from "./external";
 import { withPalette } from "./highlight";
 import { localHistoryOnly } from "./localHistory";
 import { ownTyping } from "./ownTyping";
-import { type Person, presenceSync } from "./presence";
+import { presenceSync } from "./presence";
 import { prewarmTyping } from "./prewarm";
 import { remoteCursors } from "./remoteCursors";
+import type { Person } from "./sharedPresence";
 import { editorTexts } from "./uiTexts";
 
 type Doc = { text: string };

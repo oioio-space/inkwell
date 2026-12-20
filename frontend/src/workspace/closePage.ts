@@ -31,6 +31,15 @@ export function resumeClosePresence(): void {
   for (const publisher of publishers) publisher.resume();
 }
 
+// The page lifecycle reaches the publishers here, once: `pagehide` pauses them; a page restored from the bfcache
+// (`pageshow` with `persisted`) resumes them (web.dev, Page Lifecycle API / bfcache).
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", pauseClosePresence);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) resumeClosePresence();
+  });
+}
+
 export interface CloseControl {
   close: "ready" | "prepare" | "abort" | "project-approved" | "project-denied";
   attempt: number;

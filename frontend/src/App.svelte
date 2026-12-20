@@ -1,7 +1,5 @@
 <script lang="ts">
 import { next as A } from "@automerge/automerge";
-import { Presence } from "@automerge/automerge-repo";
-import { presenceName } from "@inkwell/protocol";
 import { Events, Flags, Stream, WailsSocket } from "@wailsio/runtime";
 import { onMount, tick, untrack } from "svelte";
 import { innerWidth } from "svelte/reactivity/window";
@@ -16,7 +14,7 @@ import {
   noteInsertHost,
   openInsertStep,
 } from "./editor/format";
-import { type CursorState, initialPresence } from "./editor/presence";
+import { rootPresence } from "./editor/sharedPresence";
 import { activateStartup, registry, warmCommands } from "./extensions";
 import {
   configure,
@@ -84,7 +82,7 @@ import HeaderBar from "./ui/shell/HeaderBar.svelte";
 import StatusBar from "./ui/shell/StatusBar.svelte";
 import { openOverlay, overlaid, sidebarToggle, windowState } from "./ui/shell/windowState";
 import { showStartupNotice } from "./ui/startupNotice";
-import { ClosePage, closePublisher } from "./workspace/closePage";
+import { ClosePage } from "./workspace/closePage";
 import { nativeCloseProbe } from "./workspace/nativeCloseProbe";
 import { observeDocText, observeHeads, observeLinks } from "./workspace/observe";
 import { OpenRequests } from "./workspace/openRequests";
@@ -384,37 +382,16 @@ $effect(() => {
 
 // « Where each person is » is announced on the root's presence, whatever file is shown (K1; ED1
 // K review 2): the root's editor does it when the root is the document shown, else this does; a
-// file document's presence carries only its cursors (editor/presence.ts). A name peers would
-// refuse is not announced as such: the name goes through presenceName (PF-4: hidden characters stripped,
-// 128 bytes at most), and `file` is the file's G node id (PF-1), absent while it has none (PF-2: an opted-out file).
+// file document's presence carries only its cursors (editor/presence.ts). The presence is one per
+// document and peer, shared through leases (editor/sharedPresence.ts): the name goes through
+// presenceName (PF-4: hidden characters stripped, 128 bytes at most), and `file` is the file's G node
+// id (PF-1), absent while it has none (PF-2: an opted-out file).
 $effect(() => {
   const handle = workspace.handle;
   const node = file.node;
-  const name = presenceName(workspace.myName);
+  const name = workspace.myName;
   if (!handle || file.handle === handle) return;
-  const presence = new Presence<CursorState, import("./workspace/workspace.svelte").Doc>({
-    handle,
-  });
-  presence.start({ initialState: initialPresence({ name, node }) });
-  const unregister = closePublisher(
-    () => presence.stop(),
-    () => presence.start({ initialState: presence.getLocalState() }),
-  );
-  const refresh = () =>
-    workspace.hearNames(
-      Object.values(presence.getPeerStates().value).map((p) => ({
-        peerId: p.peerId,
-        name: p.value.name,
-        ...(p.value.file ? { file: p.value.file } : {}),
-      })),
-      handle,
-    );
-  for (const event of ["update", "snapshot", "goodbye", "pruning"] as const)
-    presence.on(event, refresh);
-  return () => {
-    unregister();
-    presence.stop();
-  };
+  return rootPresence(handle, { name, node }, (people) => workspace.hearNames(people, handle));
 });
 
 // The commands of the registry (ext/app, ext/typst) act through the shell: what the header bar,
