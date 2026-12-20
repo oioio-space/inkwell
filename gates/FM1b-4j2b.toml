@@ -1,0 +1,357 @@
+# Acceptance for block FM1b-4j2b: one Presence per (this peer, document handle), for every handle, shared through
+# leases (plan docs/plans/2026-12-20-fm1b4j2b-one-root-presence.md). Root cause (plan §1): two Presence instances of
+# one peer on one handle (the App's root presence and the root editor's; the csv grid's and the text editor's);
+# automerge-repo 2.5.6 forgets a peer on `goodbye` by peer id alone, so the late goodbye of the instance going away
+# erases the state the other just announced (CI run 50590563965, WebKit UX-L2-4). Freeze notes:
+# gates/FM1b-4j2b/FREEZE.md (blind review round 1 resolved there).
+#
+# Tier: standard (no peer byte decoded differently, no protocol rule changed).
+#
+# Named tests (frontend/src/editor/sharedPresence.fm1b4j2b.test.ts; titles start with the id and a space; two real
+# automerge-repo Repos over SimNet and the real WailsNetworkAdapter (src/net/testkit.ts), vi fake timers, no real wait;
+# each drives the real rootPresence, presenceSync and sheetPresence, never a stand-in built in the test):
+#   FM1b4j2b-P1  App → root editor: rootPresence holds the csv's node, presenceSync joins on the root with a new name and
+#                main's node, then the rootPresence release runs: at every 100 ms sample from the hand-over to 20 s Bob
+#                holds a `file` for Alice, and from 1 s on it is main's node with the new name (a joining lease
+#                reconciles `name` and `file`).
+#   FM1b4j2b-P2  root editor → App, the same, ending on the csv's node.
+#   FM1b4j2b-P3  a release that is not the last sends no `goodbye` on the wire (the handle's outbound ephemeral
+#                messages) and Bob keeps Alice's state; calling the same lease's release twice changes nothing (the
+#                other lease still holds, still no goodbye).
+#   FM1b4j2b-P4  only the last release sends `goodbye`, exactly once; Bob then has no state for Alice; a new lease after
+#                it gets a running instance whose snapshot Bob sees. While the page is paused (pauseClosePresence) a
+#                new lease sends nothing; resumeClosePresence brings the instance back with the joining lease's place.
+#   FM1b4j2b-P5  one instance: every lease taken while one is held returns the same Presence, and the handle's
+#                `ephemeral-message` listeners grow by exactly one for the first lease and by none for the others.
+#   FM1b4j2b-P6  the root editor (presenceSync) releasing while rootPresence holds: Bob's state of Alice keeps no
+#                `anchor` nor `head` and holds rootPresence's `file`; on the wire the withdrawal is `goodbye` then
+#                `snapshot`, in that order, from the one instance; the App's people list holds Bob again within 1 s.
+#                PF-2 case: when the shown csv has no node, Alice is left without `file` and Bob's presenceSync on
+#                main draws no cursor of hers.
+#   FM1b4j2b-P7  a csv shown as a grid then as text, and back (sheetPresence and presenceSync on one csv handle, both
+#                writing `anchor`/`head`): at every 100 ms sample from the hand-over to 20 s Bob holds the csv's node for
+#                Alice, and after each hand-over Bob holds the remaining holder's `anchor`/`head` (a non-last release
+#                restores each channel from the remaining holders, withdrawing only a channel none of them has).
+#
+# Code surface (grounded in main 81e0d057):
+#   new      frontend/src/editor/sharedPresence.ts (`leasePresence`, `rootPresence`),
+#            frontend/src/editor/sharedPresence.fm1b4j2b.test.ts, frontend/src/editor/fm1b4j2b.mutants.toml (with the
+#            code: its anchors are the new code's)
+#   change   frontend/src/App.svelte (the root presence effect calls rootPresence), frontend/src/editor/presence.ts
+#            (presenceSync leases; announcePlace moves to the lease), frontend/src/ui/sheet/presence.ts (sheetPresence
+#            leases; its pagehide goodbye moves to the lease module), possibly editor/setup.ts and ui/sheet/Sheet.svelte;
+#            the anchors of frontend/src/net/fm1b4j2.mutants.toml in editor/presence.ts and ui/sheet/presence.ts
+#            re-pointed or retired with a reason; docs/exigences.md, PROGRESS.md
+#   unchanged frontend/e2e/ux/l2.spec.ts, frontend/e2e/fm1b4j2-place.spec.ts (criterion structure checks it)
+#
+# Red on main 81e0d057, for the right reason: gates/FM1b-4j2b/FREEZE.md.
+#
+# Caps (rule G-1): structure 60 + vitest 240 + 20 + types 120 + code-mutants 320 + e2e 120 + 300 + 20 + github 120
+# + inventory 60 + simplify-report 20 = 1 400 s <= 1 500 s (max_minutes 25). Measured on main 81e0d057: FREEZE.md.
+lot = "FM1b-4j2b"
+max_minutes = 25
+raw_results = ["gates/FM1b-4j2b/*", "docs/plans/2026-12-20-fm1b4j2b-one-root-presence.md"]
+
+[[criteria]]
+# One owner per handle: only sharedPresence.ts constructs a Presence; the App, the editor and the sheet lease and never
+# stop or start a presence themselves; the named tests run on real repos and a fake clock; the catalogue lists the
+# gate's ids; every catalogue stays replayable; the two e2e specs are not edited.
+id = "structure"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys, tomllib
+bad = []
+def read(p):
+    p = pathlib.Path(p)
+    return p.read_text() if p.is_file() else ""
+def strip(t):  # comments out: a call named in a comment is no call
+    return re.sub(r"//[^\n]*|/\*.*?\*/|<!--.*?-->", "", t, flags=re.S)
+NEW = re.compile(r"\bnew\s+Presence\b")
+OWN = re.compile(r"\b\w*[pP]resence\w*\s*\??\.\s*(?:stop|start)\s*\(")  # presence.stop(, rootPresence?.start( ...
+# 1. the lease module: exports leasePresence and rootPresence, holds the one construction.
+mod = strip(read("frontend/src/editor/sharedPresence.ts"))
+if not mod:
+    bad.append("frontend/src/editor/sharedPresence.ts: missing")
+else:
+    for fn in ("leasePresence", "rootPresence"):
+        if not re.search(rf"export\s+(?:function|const)\s+{fn}\b", mod):
+            bad.append(f"sharedPresence.ts: no exported {fn}")
+    if len(NEW.findall(mod)) != 1:
+        bad.append(f"sharedPresence.ts: {len(NEW.findall(mod))} `new Presence`, expected exactly one")
+# 2. no other app source constructs a Presence.
+for p in pathlib.Path("frontend/src").rglob("*"):
+    if p.suffix not in (".ts", ".svelte") or ".test." in p.name or ".spec." in p.name or "node_modules" in p.parts:
+        continue
+    if str(p) != "frontend/src/editor/sharedPresence.ts" and NEW.search(strip(p.read_text())):
+        bad.append(f"{p}: constructs a Presence outside sharedPresence.ts")
+# 3. the three holders lease, and none stops or starts a presence itself.
+for f, fn, imp in (("frontend/src/App.svelte", "rootPresence", r"\./editor/sharedPresence"),
+                   ("frontend/src/editor/presence.ts", "leasePresence", r"\./sharedPresence"),
+                   ("frontend/src/ui/sheet/presence.ts", "leasePresence", r"\.\./\.\./editor/sharedPresence")):
+    t = strip(read(f))
+    if not re.search(rf"import[^;]*\b{fn}\b[^;]*from\s+[\"']{imp}(?:\.ts)?[\"']", t, re.S) or not re.search(rf"\b{fn}\(", t):
+        bad.append(f"{f}: does not call {fn} (imported from the lease module)")
+    if OWN.search(t):
+        bad.append(f"{f}: stops or starts a presence itself ({OWN.search(t).group(0)})")
+if re.search(r"import[^;]*\bPresence\b[^;]*from\s+[\"']@automerge/automerge-repo[\"']", strip(read("frontend/src/App.svelte")), re.S):
+    bad.append("frontend/src/App.svelte: imports Presence")
+# 4. the named tests: two real repos over SimNet, a fake clock, the real holders.
+tt = read("frontend/src/editor/sharedPresence.fm1b4j2b.test.ts")
+for need in ("vi.useFakeTimers", "SimNet", "rootPresence", "presenceSync", "sheetPresence", "pauseClosePresence"):
+    if need not in tt:
+        bad.append(f"sharedPresence.fm1b4j2b.test.ts: no « {need} »")
+if NEW.search(strip(tt)):
+    bad.append("sharedPresence.fm1b4j2b.test.ts: builds a Presence of its own (a stand-in for a holder)")
+# 5. the catalogue lists exactly the gate's ids.
+want = ("mrelease", "mdouble", "mlast", "mreuse", "mpaused", "mtwice", "mplace", "mname", "mcursor", "mnofile",
+        "mapp", "msheet", "mchannel")
+cp = pathlib.Path("frontend/src/editor/fm1b4j2b.mutants.toml")
+cat = tomllib.loads(cp.read_text()).get("mutant", []) if cp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"{cp}: ids {ids}, expected {sorted(want)}")
+# 6. every catalogue stays replayable (FM1b-4j2's anchors in editor/presence.ts, ui/sheet/presence.ts re-pointed or retired).
+r = subprocess.run(["python3", "-I", "scripts/code_mutants.py", "--check"], capture_output=True, text=True)
+if r.returncode:
+    bad.append(f"code_mutants.py --check: {(r.stdout + r.stderr).strip()[-300:]}")
+# 7. the e2e specs the block must turn or keep green are not edited.
+try:
+    base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True, check=True).stdout.strip()
+    ch = subprocess.run(["git", "diff", "--name-only", base, "--", "frontend/e2e/ux/l2.spec.ts",
+                         "frontend/e2e/fm1b4j2-place.spec.ts"], capture_output=True, text=True, check=True).stdout.split()
+    if ch:
+        bad.append(f"e2e specs edited: {ch}")
+except subprocess.CalledProcessError as e:
+    bad.append(f"git: {e}")
+sys.exit(f"FM1b-4j2b structure ({len(bad)} problems): " + "; ".join(bad)) if bad else print("FM1b-4j2b structure: ok")
+PY'''
+
+[[criteria]]
+# Named tests P1-P7, and every suite importing a changed source stays green (`vitest related`; 723 tests on main).
+id = "vitest"
+command = '''set -eu
+mkdir -p .task/fm1b4j2b
+rm -f .task/fm1b4j2b/vitest.json
+rc=0
+(cd frontend && env -u INKWELL_PROTOCOL_STEP ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest related --run --configLoader runner src/editor/sharedPresence.ts src/editor/presence.ts src/editor/setup.ts src/ui/Editor.svelte src/ui/sheet/presence.ts src/ui/sheet/Sheet.svelte src/App.svelte --reporter=json --outputFile=../.task/fm1b4j2b/vitest.json) > .task/fm1b4j2b/vitest.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1b4j2b/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+bad = [f"{t[:60]}: {s}" for t, s in res if s != "passed"]
+passed = [t for t, s in res if s == "passed"]
+for name in (f"FM1b4j2b-P{i} " for i in range(1, 8)):
+    if not any(t.startswith(name) for t in passed):
+        bad.append(f"{name.strip()} did not pass")
+if int(sys.argv[1]) or bad or len(res) < 700:
+    sys.exit(f"FM1b-4j2b vitest (exit {sys.argv[1]}, {len(res)} tests): {bad[-8:] or 'no report'}")
+print(f"FM1b-4j2b vitest: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# Biome and svelte-check: every caller of the changed API typechecks.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+# Each mutant, applied to a copy of the tree, fails its named test (control run green first). The ids and their frozen
+# descriptions (REVIEW.md « ## Code » confirms each anchor and replacement does what its line says):
+#   mrelease  a release that is not the last stops the instance (sends goodbye)                          P3
+#   mdouble   release is not idempotent: a second call of one lease drops another lease's count          P3
+#   mlast     the last release does not stop the instance (no goodbye)                                   P4
+#   mreuse    the last release keeps the stopped instance in the table, and a new lease reuses it        P4
+#   mpaused   a lease joining an instance paused by closePublisher starts it                             P4
+#   mtwice    every lease constructs its own Presence                                                    P5
+#   mplace    a joining lease does not reconcile `file` on the shared instance                           P1
+#   mname     a joining lease does not reconcile `name` on the shared instance                           P1
+#   mcursor   a non-last release keeps `anchor`/`head` that no remaining holder has (not withdrawn)    P6
+#   mchannel  a non-last release withdraws the shared cursor channels instead of restoring them         P7
+#   mnofile   a non-last release keeps `file` when the remaining holder has none (PF-2)                  P6
+#   mapp      rootPresence's cleanup stops the instance instead of releasing its lease                   P1
+#   msheet    sheetPresence's stop stops the instance instead of releasing its lease                     P7
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4j2b
+timeout -k 10 320 python3 -I - <<'PY'
+import json, os, pathlib, shutil, subprocess, sys, tempfile, tomllib
+P = {i: f"FM1b4j2b-P{i} " for i in range(1, 8)}
+need = {"mrelease": P[3], "mdouble": P[3], "mlast": P[4], "mreuse": P[4], "mpaused": P[4], "mtwice": P[5],
+        "mplace": P[1], "mname": P[1], "mcursor": P[6], "mnofile": P[6], "mapp": P[1], "msheet": P[7], "mchannel": P[7]}
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+env = {k: v for k, v in os.environ.items() if k not in ("INKWELL_PROTOCOL_STEP",)}
+def vitest(filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4j2b") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal", "docs"):
+            if pathlib.Path(x).exists():
+                (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/editor/sharedPresence.fm1b4j2b.test.ts",
+                             "-t", filt.strip(), "--reporter=json", f"--outputFile={out}"], cwd=root, env=env, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+catp = pathlib.Path("frontend/src/editor/fm1b4j2b.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(m.get("id")) for m in cat)
+bad = [] if ids == sorted(need) else [f"{catp}: ids {ids}, expected {sorted(need)}"]
+controls = {}
+for m in ([] if bad else cat):
+    filt = need[m["id"]]
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/") or ".test." in f.name or not f.is_file():
+        bad.append(f"{m['id']}: file {f} is not a source of frontend/")
+        continue
+    if filt not in controls:  # one control run per filter
+        rc, status = vitest(filt, None)
+        controls[filt] = rc == 0 and any(t.startswith(filt) and s == "passed" for t, s in status.items())
+    if not controls[filt]:
+        bad.append(f"{m['id']}: control run of -t {filt.strip()} not green")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest(filt, (str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt)]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+        continue
+    print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4j2b code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The journeys through the real app, two instances, Chromium: UX-L2-4 (Bob sees which file Alice has open, the test CI
+# run 50590563965 failed under WebKit) and FM1b4j-A4c (a file announced once it has a node). First attempt, none
+# skipped or flaky.
+id = "e2e-place"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1b4j2b
+rm -f .task/fm1b4j2b/e2e.json
+./scripts/heavy.sh --timeout -k 10 120 mise run e2e:build
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/fm1b4j2b/e2e.json INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 300 ./node_modules/.bin/playwright test e2e/ux/l2.spec.ts e2e/fm1b4j2-place.spec.ts --grep "UX-L2-4 |FM1b4j-A4c " --retries=0 --reporter=json > /dev/null) || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+rc = int(sys.argv[1])
+p = pathlib.Path(".task/fm1b4j2b/e2e.json")
+r = json.loads(p.read_text()) if p.is_file() else {"suites": [], "stats": {}}
+ok, ran = {}, []
+stack = list(r.get("suites", []))
+while stack:
+    s = stack.pop()
+    stack += s.get("suites", [])
+    for sp in s.get("specs", []):
+        ran.append(sp["title"])
+        ok[sp["title"]] = sp["ok"] and all(t["status"] == "expected" for t in sp["tests"])
+miss = [n for n in ("UX-L2-4 ", "FM1b4j-A4c ") if not any(t.startswith(n) and ok[t] for t in ran)]
+st = r.get("stats", {})
+bad = rc or r.get("errors") or st.get("unexpected") or st.get("flaky") or st.get("skipped") or miss
+sys.exit(f"FM1b-4j2b e2e-place: exit {rc}, errors {len(r.get('errors', []))}, stats {st}, missing {miss}" if bad else 0)
+PY'''
+
+[[criteria]]
+# WebKit, where the race showed: a first-attempt ci.yml dispatch (scripts/candidate.sh) on a candidate/fm1b4j2b*
+# branch whose head has this tree's frontend and mise.toml and carries main 81e0d057; the run and, in attempt 1, its jobs
+# ci, ci-frontend and the four WebKit e2e shards ci-e2e-1..4 succeeded (the pattern of gates/SB2b1g.toml). CI retries a
+# failed e2e test once (frontend/playwright.config.ts `retries: CI ? 1 : 0`), so a job's success may hide a flaky pass:
+# the shards' JSON reports (artifacts e2e-report-<shard>-1, ci.yml) must show UX-L2-4 and FM1b4j-A4c each run once, under
+# WebKit, passed on the first try (one result, retry 0). gates/FM1b-4j2b/GITHUB.md names « run: <id> ».
+id = "github"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tempfile
+g = pathlib.Path("gates/FM1b-4j2b/GITHUB.md")
+m = re.search(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else None
+if not m:
+    sys.exit("FM1b-4j2b github: gates/FM1b-4j2b/GITHUB.md names no « run: <id> »")
+rid = m.group(1)
+def api(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+base = "repos/oioio-space/inkwell/actions"
+run = api(f"{base}/runs/{rid}")
+bad = []
+if run.get("path", "").split("@")[0] != ".github/workflows/ci.yml" or run.get("event") != "workflow_dispatch":
+    bad.append("not a workflow_dispatch of ci.yml")
+if run.get("run_attempt") != 1:
+    bad.append(f"run_attempt {run.get('run_attempt')!r}, expected 1 (a re-run is no first-try proof)")
+if not str(run.get("head_branch") or "").startswith("candidate/fm1b4j2b"):
+    bad.append(f"branch {run.get('head_branch')!r} is not candidate/fm1b4j2b*")
+if (run.get("repository") or {}).get("full_name") != "oioio-space/inkwell":
+    bad.append("not a run of oioio-space/inkwell")
+sha = str(run.get("head_sha") or "")
+subprocess.run(["git", "fetch", "-q", "origin", sha], capture_output=True)
+paths = ["frontend", "mise.toml"]
+if subprocess.run(["git", "diff", "--quiet", sha, "--", *paths], capture_output=True).returncode != 0:
+    bad.append(f"the run's head {sha[:12]} differs from this tree in {paths}")
+if subprocess.run(["git", "merge-base", "--is-ancestor", "81e0d057", sha], capture_output=True).returncode != 0:
+    bad.append("the run's head does not carry main 81e0d057")
+if run.get("conclusion") != "success":
+    bad.append(f"run conclusion {run.get('conclusion')!r}")
+jobs = {j["name"]: j.get("conclusion") for j in api(f"{base}/runs/{rid}/attempts/1/jobs?per_page=100")["jobs"]}
+for name in ("ci", "ci-frontend", "ci-e2e-1", "ci-e2e-2", "ci-e2e-3", "ci-e2e-4"):
+    if jobs.get(name) != "success":
+        bad.append(f"job {name} (attempt 1): {jobs.get(name)!r}")
+# First try, in the shards' JSON reports of attempt 1.
+pathlib.Path(".task/fm1b4j2b").mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(dir=".task/fm1b4j2b") as d:
+    dl = subprocess.run(["gh", "run", "download", rid, "-R", "oioio-space/inkwell", "-p", "e2e-report-*-1", "-D", d],
+                        capture_output=True, text=True)
+    reports = sorted(pathlib.Path(d).rglob("*.json"))
+    if dl.returncode or len(reports) != 4:
+        bad.append(f"e2e reports of attempt 1: {len(reports)} found, expected 4 ({dl.stderr.strip()[-200:]})")
+    seen = {"UX-L2-4 ": [], "FM1b4j-A4c ": []}
+    for f in reports:
+        stack = list(json.loads(f.read_text()).get("suites", []))
+        while stack:
+            s = stack.pop()
+            stack += s.get("suites", [])
+            for sp in s.get("specs", []):
+                for key in seen:
+                    if sp["title"].startswith(key):
+                        seen[key] += [(t.get("projectName"), [(x.get("status"), x.get("retry")) for x in t["results"]]) for t in sp["tests"]]
+    for key, got in seen.items():
+        if got != [("webkit", [("passed", 0)])]:
+            bad.append(f"{key.strip()}: {got}, expected one WebKit run passed on the first try")
+sys.exit(f"FM1b-4j2b github: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify report and the review (standard tier: the specification, this gate, before the freeze; the code after
+# the smoke), each section with its verdict and its reviewer; the code review confirms, mutant by mutant, that each
+# anchor and replacement does what its frozen description (criterion code-mutants) says: one line « <id>: confirmed ».
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/FM1b-4j2b/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified", "leasePresence"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/FM1b-4j2b/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+    if part == "## Code":
+        for mid in ("mrelease", "mdouble", "mlast", "mreuse", "mpaused", "mtwice", "mplace", "mname", "mcursor",
+                    "mnofile", "mapp", "msheet", "mchannel"):
+            if not re.search(rf"^[-*]?\s*`?{mid}`?: confirmed\b", sec, re.M):
+                miss.append(f"{r}: {part} does not confirm mutant {mid} (« {mid}: confirmed »)")
+sys.exit(f"FM1b-4j2b simplify-report: {miss}") if miss else print("FM1b-4j2b simplify-report: present")
+PY'''

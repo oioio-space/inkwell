@@ -1101,3 +1101,13 @@ answered in choice 2 and in the gate.
   dropped.
 - The gate's netsim criterion runs scenario 5 (NI-1, synchronization at impaired network), since the adapter is on its
   path. ED1-K1e runs after ED1-E2E-1..3, because it needs the file they create.
+
+## 2026-12-20 — FM1b-4j2b: one Presence per peer and document
+
+- Choice: a lease module (`sharedPresence.ts`) owns the only automerge-repo `Presence` of each document handle; the
+  App's root presence, the editors and the sheet take leases. Channels are owned per holder: a non-last release
+  restores each channel from the remaining holders, and only the last release says goodbye.
+- Reason: `goodbye` is keyed by peer at the receiver (automerge-repo 2.5.6 `Presence.js`), so two instances of one
+  peer on one document erase each other's state (main red, run 50590563965, UX-L2-4).
+- Alternatives set aside: ordering the Svelte effects (fragile, the race stays); a re-broadcast timer or a longer wait
+  (silences the symptom); patching automerge-repo to key goodbye by instance (upstream change, not ours to ship).
