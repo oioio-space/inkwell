@@ -1,6 +1,7 @@
 <script lang="ts">
 import { next as A } from "@automerge/automerge";
 import { Presence } from "@automerge/automerge-repo";
+import { presenceName } from "@inkwell/protocol";
 import { Events, Flags, Stream, WailsSocket } from "@wailsio/runtime";
 import { onMount, tick, untrack } from "svelte";
 import { innerWidth } from "svelte/reactivity/window";
@@ -15,7 +16,7 @@ import {
   noteInsertHost,
   openInsertStep,
 } from "./editor/format";
-import type { CursorState } from "./editor/presence";
+import { type CursorState, initialPresence } from "./editor/presence";
 import { activateStartup, registry, warmCommands } from "./extensions";
 import {
   configure,
@@ -34,7 +35,6 @@ import { problemMarks } from "./language/marks";
 import { resolveRange, toOffset, toPosition } from "./language/positions";
 import { problems } from "./language/problems.svelte";
 import { configureLanguage, language } from "./language/service";
-import { validFilePath } from "./net/admission";
 import { links } from "./net/links.svelte";
 import type { SocketLike } from "./net/WailsNetworkAdapter";
 import { profileNativeStage } from "./perf/nativeDispatch";
@@ -385,16 +385,17 @@ $effect(() => {
 // « Where each person is » is announced on the root's presence, whatever file is shown (K1; ED1
 // K review 2): the root's editor does it when the root is the document shown, else this does; a
 // file document's presence carries only its cursors (editor/presence.ts). A name peers would
-// refuse (List does not validate names: NFD, a backslash, hidden characters) is not announced.
+// refuse is not announced as such: the name goes through presenceName (PF-4: hidden characters stripped,
+// 128 bytes at most), and `file` is the file's G node id (PF-1), absent while it has none (PF-2: an opted-out file).
 $effect(() => {
   const handle = workspace.handle;
-  const path = file.path;
-  const name = workspace.myName;
-  if (!handle || file.handle === handle || !validFilePath(path)) return;
+  const node = file.node;
+  const name = presenceName(workspace.myName);
+  if (!handle || file.handle === handle) return;
   const presence = new Presence<CursorState, import("./workspace/workspace.svelte").Doc>({
     handle,
   });
-  presence.start({ initialState: { name, file: path } });
+  presence.start({ initialState: initialPresence({ name, node }) });
   const unregister = closePublisher(
     () => presence.stop(),
     () => presence.start({ initialState: presence.getLocalState() }),

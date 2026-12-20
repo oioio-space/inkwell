@@ -63,7 +63,7 @@ $effect(() => {
     createEditor(
       host,
       source,
-      { ...me, file: workspace.file.path },
+      { ...me, node: workspace.file.node },
       (people) => {
         const doc = h ?? p?.handle;
         if (doc) workspace.hearNames(people, doc);
@@ -100,6 +100,12 @@ $effect(() => {
   };
 });
 $effect(() => editor?.rename(me.name));
+// PF-2: the node of the file shown, announced once the file has one (after its publication or placement).
+$effect(() => {
+  // Read the node first: with no editor yet, an optional call would read nothing and never rerun.
+  const node = workspace.file.node;
+  editor?.place(node);
+});
 
 /** The view of this editor, while it is mounted. */
 const view = () => (host ? EditorView.findFromDOM(host.querySelector<HTMLElement>(".cm-editor") ?? host) : null) ?? undefined;

@@ -2,11 +2,11 @@
 
 import * as repoModule from "@automerge/automerge-repo";
 import { generateAutomergeUrl, Repo } from "@automerge/automerge-repo";
-import { type CBORValue, decodeCBOR, encodeCBOR } from "@inkwell/protocol";
+import { type CBORValue, decodeCBOR, encodeCBOR, isNodeId, presenceName } from "@inkwell/protocol";
 import { encode as arbitraryEncode } from "cbor-x";
 import fc from "fast-check";
 import { expect, it, vi } from "vitest";
-import { Admission, parsePeerMessage, validFilePath, validPresenceName } from "./admission";
+import { Admission, parsePeerMessage } from "./admission";
 import { AdmittedSet } from "./scope";
 import { inventedIds, rootRef } from "./testkit";
 
@@ -101,48 +101,28 @@ const arbitraryPresenceOf = (p: unknown) => ({
   ...ephemeral(),
   data: arbitraryEncode({ __presence: p }),
 });
-it("2 admits a presence file that is a safe project path", () => {
-  for (const file of [
-    "main.typ",
-    "figures.csv",
-    "docs/a b/é.md",
-    "x".repeat(800),
-    "日本語/ノート.md",
-  ]) {
-    expect(parseValid(fileUpdate(file)), file).toBeDefined();
-    expect(parseValid(fileSnapshot(file)), file).toBeDefined();
-  }
+const NODE = "0123456789abcdef0123456789abcdef";
+it("2 admits a presence file that is a G node id (PF-1)", () => {
+  expect(parseValid(fileUpdate(NODE))).toBeDefined();
+  expect(parseValid(fileSnapshot(NODE))).toBeDefined();
 });
-it("2 drops a presence file that is not a safe project path", () => {
+it("2 drops a presence file that is not a node id, the whole message with it (PF-5)", () => {
   for (const file of [
     "",
+    "main.typ",
+    "docs/a b/é.md",
     "/etc/passwd",
-    "a/../b",
-    "..",
-    ".",
-    "a/./b",
-    "a//b",
-    "a/",
-    "a\\b",
-    "a\u0000b",
-    "a\nb",
-    "a\u007fb",
-    "a\u0085b",
-    "x".repeat(1025),
-    "é".repeat(600),
-    "e\u0301.md",
+    NODE.toUpperCase(),
+    NODE.slice(1),
+    `${NODE}0`,
     42,
     null,
-    ["main.typ"],
+    [NODE],
     { a: 1 },
-    ...SPOOFING.map((c) => `a${c}b.md`),
+    ...SPOOFING.map((c) => `${NODE.slice(2)}${c}a`),
   ]) {
-    expect(parseValid(fileUpdate(file))).toBeUndefined();
-    // A snapshot loses the bad file only: the person's name still arrives, unless the whole
-    // message is over the 1024-byte ephemeral bound.
-    const snapshot = fileSnapshot(file);
-    const want = snapshot.data.length > 1024 ? undefined : { name: "Bob" };
-    expect(stateOf(parseValid(snapshot)), JSON.stringify(file)).toEqual(want);
+    expect(parseValid(fileUpdate(file)), JSON.stringify(file)).toBeUndefined();
+    expect(parseValid(fileSnapshot(file)), JSON.stringify(file)).toBeUndefined();
   }
 });
 /** Bidirectional and format controls that make one name or path look like another. */
@@ -170,40 +150,46 @@ function stateOf(msg: unknown): unknown {
   if (!data) return undefined;
   return (decodeCBOR(data) as { __presence: { state: unknown } }).__presence.state;
 }
-it("2 drops a presence name with hidden or reordering characters", () => {
+it("2 drops a presence name with a hidden or reordering character (PF-4), the whole snapshot with it", () => {
   for (const c of SPOOFING) {
     const name = `Ali${c}ce`;
-    expect(validPresenceName(name), JSON.stringify(name)).toBe(false);
     expect(
       parseValid(presenceOf({ type: "update", channel: "name", value: name })),
       JSON.stringify(name),
     ).toBeUndefined();
     expect(
-      stateOf(parseValid(presenceOf({ type: "snapshot", state: { name, file: "main.typ" } }))),
-    ).toEqual({ file: "main.typ" });
+      parseValid(presenceOf({ type: "snapshot", state: { name, file: NODE } })),
+      JSON.stringify(name),
+    ).toBeUndefined();
   }
-  for (const name of ["Alice", "Zoë", "李雷", "אבי", "مریم", "", "x".repeat(128)])
-    expect(validPresenceName(name), name).toBe(true);
-  expect(validPresenceName("x".repeat(129))).toBe(false);
-  expect(validPresenceName("a\nb")).toBe(false);
-  expect(validPresenceName("\ud800")).toBe(false);
+  for (const name of ["Alice", "Zoë", "李雷", "אבי", "مریم", "", "x".repeat(128), "👩\u200d💻"])
+    expect(
+      parseValid(presenceOf({ type: "update", channel: "name", value: name })),
+      name,
+    ).toBeDefined();
+  for (const name of ["x".repeat(129), "é".repeat(65), "a\nb"])
+    expect(
+      parseValid(presenceOf({ type: "update", channel: "name", value: name })),
+      name,
+    ).toBeUndefined();
 });
-it("2 keeps the valid keys of a snapshot and drops the others", () => {
-  const msg = parseValid(
-    presenceOf({
-      type: "snapshot",
-      state: { name: "Bob", file: "e\u0301.md", anchor: "a".repeat(65), head: "h", extra: 1 },
-    }),
-  );
-  expect(stateOf(msg)).toEqual({ name: "Bob", head: "h" });
-  const untouched = presenceOf({ type: "snapshot", state: { name: "Bob", file: "main.typ" } });
+it("2 a snapshot with one bad key is refused whole, never repaired (PF-5, D3)", () => {
+  const bad = presenceOf({
+    type: "snapshot",
+    state: { name: "Bob", file: NODE, anchor: "a".repeat(65), head: "h" },
+  });
+  expect(parseValid(bad)).toBeUndefined();
+  expect(
+    parseValid(presenceOf({ type: "snapshot", state: { name: "Bob", extra: 1 } })),
+  ).toBeUndefined();
+  const untouched = presenceOf({ type: "snapshot", state: { name: "Bob", file: NODE } });
   expect([...(parseValid(untouched) as { data: Uint8Array }).data]).toEqual([...untouched.data]);
   expect(stateOf(parseValid(presenceOf({ type: "snapshot", state: "x" })))).toBeUndefined();
 });
-it("2 an admitted snapshot only ever carries safe values", () => {
+it("2 an admitted snapshot only ever carries what the reference allows", () => {
   const value = fc.oneof(
     binaryString,
-    fc.constantFrom(...SPOOFING, "main.typ", "a/../b", "Bob", "e\u0301"),
+    fc.constantFrom(...SPOOFING, "main.typ", NODE, "Bob", "e\u0301"),
     fc.anything(),
   );
   fc.assert(
@@ -214,33 +200,18 @@ it("2 an admitted snapshot only ever carries safe values", () => {
         if (s === undefined) return;
         for (const [k, v] of Object.entries(s as Record<string, unknown>)) {
           expect(["name", "file", "anchor", "head"]).toContain(k);
-          // Admitted values must be safe, not necessarily equal to input (filtering may occur).
-          if (k === "name") expect(validPresenceName(v)).toBe(true);
-          if (k === "file") expect(validFilePath(v)).toBe(true);
+          if (k === "name") expect(presenceName(v as string)).toBe(v);
+          if (k === "file") expect(isNodeId(v as string)).toBe(true);
         }
       },
     ),
-    { examples: [[{ name: "Ali\u202ece", file: "x\u2066.md" }], [{ name: "Bob", file: "a\\b" }]] },
+    { examples: [[{ name: "Ali\u202ece", file: "x\u2066.md" }], [{ name: "Bob", file: NODE }]] },
   );
 });
-it("2 validFilePath refuses what CBOR cannot carry, such as a lone surrogate", () => {
-  expect(validFilePath("\ud800.md")).toBe(false);
-  expect(validFilePath("a".repeat(1024))).toBe(true);
-  expect(validFilePath("a".repeat(1025))).toBe(false);
-  expect(validFilePath("é".repeat(513))).toBe(false);
-});
-it("2 never admits a presence file that a property finds unsafe", () => {
+it("2 never admits a presence file that is not a node id", () => {
   fc.assert(
     fc.property(binaryString, (file) => {
-      const admitted = parseValid(fileUpdate(file)) !== undefined;
-      if (admitted) {
-        expect(new TextEncoder().encode(file).length).toBeLessThanOrEqual(1024);
-        expect(file.normalize("NFC")).toBe(file);
-        expect(file.split("/")).not.toContain("..");
-        expect(file.startsWith("/")).toBe(false);
-        expect([...file].some((c) => c.charCodeAt(0) < 32 || c === "\u007f")).toBe(false);
-        expect(/[\p{Cf}\p{Cs}\\]/u.test(file)).toBe(false);
-      }
+      expect(parseValid(fileUpdate(file)) !== undefined).toBe(isNodeId(file));
     }),
   );
   fc.assert(
@@ -440,15 +411,17 @@ it("disconnect and accepted arrives cannot refresh peer budgets", () => {
     expect(a.ephemeral("peer", ephemeral("new", i + 4) as never)).toBeUndefined();
   }
 });
-it("rejects an own __proto__ field in nested metadata", () => {
-  expect(
-    parseArbitrary({
-      type: "arrive",
-      senderId: "peer",
-      targetId: "me",
-      peerMetadata: { ["__proto__"]: {} },
-    }),
-  ).toBeUndefined();
+it("an own __proto__ field in nested metadata is an ordinary key of an open map (D14), never kept", () => {
+  const message = parseArbitrary({
+    type: "arrive",
+    senderId: "peer",
+    targetId: "me",
+    peerMetadata: { ["__proto__"]: { polluted: true } },
+  }) as { peerMetadata: Record<string, unknown> };
+  // The reference ignores the open map's content; the adapter hands the repo its own metadata only.
+  expect(message.peerMetadata).toEqual({ isEphemeral: true });
+  expect(Object.hasOwn(message.peerMetadata, "__proto__")).toBe(false);
+  expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 });
 
 // Inspect actual map sizes without exposing mutable admission state in production.

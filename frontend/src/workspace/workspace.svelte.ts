@@ -5,7 +5,7 @@ import {
   type PeerId,
   Repo,
 } from "@automerge/automerge-repo";
-import { fromHex } from "@inkwell/protocol";
+import { fromHex, mainNodeId, toHex } from "@inkwell/protocol";
 import { Stream } from "@wailsio/runtime";
 import { tick } from "svelte";
 import {
@@ -218,7 +218,27 @@ class Workspace {
   invitationState = $state<InvitationState>("open");
   /** Display names of present people, by peer id (from presence). */
   names = $state<Record<string, string>>({});
-  peerFiles = $state<Record<string, string>>({});
+  /** The G node each present person announced (PF-1), by peer id. */
+  #peerNodes = $state<Record<string, string>>({});
+  /** The path of each G node this device knows, rebuilt once per change of FileDocs or of the root (PF-3). */
+  #nodePaths = $derived.by(() => {
+    void this.#filesRevision;
+    const out = new Map(this.#fileDocs?.pathsByNode());
+    if (this.handle) out.set(toHex(mainNodeId(this.handle.url)), entryPath());
+    return out;
+  });
+  /**
+   * Where each present person is, by peer id, as paths resolved through this device's G (PF-3): a
+   * person whose node is unknown here, or who announced none, is online without a place.
+   */
+  peerFiles = $derived.by(() => {
+    const out: Record<string, string> = {};
+    for (const [peer, node] of Object.entries(this.#peerNodes)) {
+      const path = this.pathOfNode(node);
+      if (path !== undefined) out[peer] = path;
+    }
+    return out;
+  });
   /** Every name heard since the start, kept when the person goes quiet (UX-S7-3). */
   #heard: Record<string, string> = {};
   error = $state("");
@@ -323,7 +343,7 @@ class Workspace {
       root: this.handle,
       shown,
       variants: this.#variants,
-      node: this.#fileDocs?.nodeAt(path),
+      node: this.nodeOf(path),
       kind: this.fileTypeOf(path),
       readOnly: readOnlyReason({
         rightsKnown: this.rightsKnown,
@@ -552,6 +572,11 @@ class Workspace {
   #fileDocs = $state.raw<FileDocs | undefined>();
   /** The banners of the files (ED-13, ED-14, ED-17), for FileBanners. */
   fileBanners = $state.raw<FileBanner[]>([]);
+  /**
+   * Bumped each time FileDocs changes (`onChange`). FileDocs binds and places nodes outside Svelte state, so what
+   * reads its nodes (`nodeOf`, `pathOfNode`) reads this too, to follow a bind or a placement (PF-2, PF-3).
+   */
+  #filesRevision = $state(0);
   /** BN-11: the replacement of a file published from her disk, which « Annuler » takes back (toast). */
   replaced = $state.raw<Replaced | undefined>();
   /** BN-13, BN-14: what the toast of a blob file tells besides {@link replaced}. */
@@ -1232,6 +1257,7 @@ class Workspace {
   /** Reads the files' banners and unsaved flags again (FileDocs changed). */
   #refreshFiles(): void {
     const docs = this.#fileDocs;
+    this.#filesRevision++;
     this.fileBanners = docs?.banners ?? [];
     this.replaced = docs?.replaced;
     this.blobToast = docs?.toast;
@@ -1543,6 +1569,21 @@ class Workspace {
     return this.knownName(peer) ?? `Personne ${peer.slice(0, 4)}`;
   }
 
+  /**
+   * The G node of the file at `path` (PF-1): the entry's is `mainNodeId(rootUrl)`, any other file's is the node
+   * it is bound or placed at. Undefined while the file has none (PF-2: opted out, or not yet published).
+   */
+  nodeOf(path: string): string | undefined {
+    if (path === entryPath()) return this.handle ? toHex(mainNodeId(this.handle.url)) : undefined;
+    void this.#filesRevision; // follows a bind or a placement
+    return this.#fileDocs?.nodeOfPath(path);
+  }
+
+  /** The path of the file whose G node is `node` on this device (PF-3), if G has it. */
+  pathOfNode(node: string): string | undefined {
+    return this.#nodePaths.get(node);
+  }
+
   /** The name a device announced, now or earlier: someone let back in is not renamed. */
   knownName(peer: string): string | undefined {
     return this.names[peer] || this.#heard[peer] || undefined;
@@ -1555,12 +1596,15 @@ class Workspace {
    * document, never replaces the project's (ED1 K review 2).
    */
   hearNames(
+    /** `file` is a G node id (PF-1), not a path. */
     people: readonly { peerId: string; name: string; file?: string }[],
     from: DocHandle<unknown> | undefined,
   ): void {
     if (from !== this.handle) return;
     this.names = Object.fromEntries(people.map((p) => [p.peerId, p.name]));
-    this.peerFiles = Object.fromEntries(people.map((p) => [p.peerId, p.file ?? entryPath()]));
+    this.#peerNodes = Object.fromEntries(
+      people.flatMap((p) => (p.file ? [[p.peerId, p.file] as const] : [])),
+    );
     for (const p of people) if (p.name) this.#heard[p.peerId] = p.name;
   }
 

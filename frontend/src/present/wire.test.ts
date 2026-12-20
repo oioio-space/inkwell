@@ -1,6 +1,8 @@
+import { readPresent } from "@inkwell/protocol";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { MAX_EPOCH, parseWire } from "./wire";
+
+const MAX_EPOCH = 2 ** 31;
 
 describe("presentation wire messages", () => {
   it("PRS-62 reads every message the pilot can send", () => {
@@ -15,7 +17,7 @@ describe("presentation wire messages", () => {
       { t: "deny", to: "12D3KooWabc" },
       { t: "end", epoch: 4 },
     ];
-    for (const m of ok) expect(parseWire(m)).toEqual(m);
+    for (const m of ok) expect(readPresent(m)).toEqual(m);
   });
 
   it("PRS-62 refuses what is not exactly a message", () => {
@@ -39,13 +41,13 @@ describe("presentation wire messages", () => {
       { t: "give", to: "x".repeat(65), epoch: 1 },
       { t: "deny", to: 7 },
     ];
-    for (const m of bad) expect(parseWire(m), JSON.stringify(m)).toBeUndefined();
+    for (const m of bad) expect(readPresent(m), JSON.stringify(m)).toBeUndefined();
   });
 
   it("PRS-62 never throws and never returns something out of bounds, whatever arrives", () => {
     fc.assert(
       fc.property(fc.anything(), (v) => {
-        const m = parseWire(v);
+        const m = readPresent(v);
         if (!m) return true;
         if ("epoch" in m && !(m.epoch >= 0 && m.epoch <= MAX_EPOCH)) return false;
         if (m.t === "state" && !(m.slide >= 1 && m.step >= 0)) return false;

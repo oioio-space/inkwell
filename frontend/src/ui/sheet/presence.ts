@@ -1,6 +1,7 @@
 import { getCursor, getCursorPosition } from "@automerge/automerge";
 import { type DocHandle, Presence } from "@automerge/automerge-repo";
-import type { CursorState, Person } from "../../editor/presence";
+import { presenceName } from "@inkwell/protocol";
+import { announcePlace, type CursorState, type Person } from "../../editor/presence";
 import { closePublisher } from "../../workspace/closePage";
 import type { Remote, SheetController } from "./sheet.svelte";
 
@@ -16,18 +17,22 @@ const PATH = ["text"];
  */
 export function sheetPresence(
   handle: DocHandle<Doc>,
-  /** Who announces, and the file shown on this document (K1): only its cursors show here. */
-  me: { name: string; file: string },
+  /** Who announces, and the G node of the file shown on this document (K1; none yet: nothing announced): only its cursors show here. */
+  me: { name: string; node?: string | undefined },
   sheet: SheetController,
   onPeople: (people: Person[]) => void = () => {},
 ): {
   rename: (name: string) => void;
+  /** Announces the node of the file shown, once it has one (PF-2). */
+  place: (node: string | undefined) => void;
   broadcast: () => void;
   refresh: () => void;
   stop: () => void;
 } {
   const presence = new Presence<CursorState, Doc>({ handle });
-  presence.start({ initialState: { name: me.name, file: me.file } });
+  presence.start({
+    initialState: { name: presenceName(me.name), ...(me.node ? { file: me.node } : {}) },
+  });
   const unregister = closePublisher(
     () => presence.stop(),
     () => presence.start({ initialState: presence.getLocalState() }),
@@ -48,7 +53,7 @@ export function sheetPresence(
     const remotes: Remote[] = [];
     for (const peer of states) {
       const { name, anchor, head } = peer.value;
-      if (peer.value.file && peer.value.file !== me.file) continue;
+      if (peer.value.file && peer.value.file !== presence.getLocalState().file) continue;
       if (!anchor || !head) continue;
       try {
         const a = getCursorPosition(doc, PATH, anchor);
@@ -104,7 +109,8 @@ export function sheetPresence(
   window.addEventListener("pagehide", bye);
 
   return {
-    rename: (name) => presence.broadcast("name", name),
+    rename: (name) => presence.broadcast("name", presenceName(name)),
+    place: (node) => announcePlace(presence, node),
     broadcast,
     refresh,
     stop: () => {

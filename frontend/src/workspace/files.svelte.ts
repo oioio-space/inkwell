@@ -1029,6 +1029,22 @@ export class FileDocs {
     return undefined;
   }
 
+  /**
+   * The G node of the file at `path`, text or binary (PF-1): the bound text document's, else the placed
+   * blob's. Nothing for a file that has no node here (opted out, refused, mid-publication: PF-2).
+   */
+  nodeOfPath(path: string): string | undefined {
+    return this.nodeAt(path) ?? this.#blobAt(path)?.node.id;
+  }
+
+  /** The path shown for each G node this device knows (PF-3): the bound documents' and the placed blobs'. */
+  pathsByNode(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const [path, p] of this.#blobByPath) out.set(p.node.id, path);
+    for (const b of this.#bound.values()) if (b.nodeId) out.set(b.nodeId, b.path);
+    return out;
+  }
+
   /** The handle bound at `path`, if a published document is projected there. */
   handleAt(path: string): DocHandle<FileDoc> | undefined {
     for (const b of this.#bound.values()) if (b.path === path) return b.handle;

@@ -3,7 +3,6 @@ import { Session } from "../../../bindings/github.com/oioio-space/inkwell/intern
 import { t, uiLocale } from "../../i18n";
 import { errorText } from "../../i18n/errors";
 import { globalSyncState } from "../../net/syncIndicator";
-import { entryPath } from "../../store/fileIndex";
 import { workspace } from "../../workspace/workspace.svelte";
 import Icon from "../icons/Icon.svelte";
 import { notice } from "../notice.svelte";
@@ -118,6 +117,7 @@ const manages = $derived(
         {@const name = nameOf(m)}
         {@const peer = m.devices[0]?.peer ?? m.id}
         {@const sync = m.self ? "" : syncOf(m)}
+        {@const place = m.self ? workspace.file.path : workspace.peerFiles[peer]}
         <li data-person-row={m.id} data-suspended={m.suspended}>
           <div class="line">
             <span
@@ -128,7 +128,7 @@ const manages = $derived(
             >
             <span class="who">
               <span class="name">{name}{#if m.self}&nbsp;<span class="dim">({t("people.you")})</span>{/if}</span>
-              <span class="state" class:online={row.online}>{stateOf(row)}{#if row.online}{" · "}{m.self ? workspace.file.path : workspace.peerFiles[peer] ?? entryPath()}{/if}</span>{#if sync && row.online}<span class="state sync">{sync}</span>{/if}
+              <span class="state" class:online={row.online}>{stateOf(row)}{#if row.online && place}{" · "}{place}{/if}</span>{#if sync && row.online}<span class="state sync">{sync}</span>{/if}
             </span>
             <span class="controls">
             {#if row.actions.roles.length > 0}

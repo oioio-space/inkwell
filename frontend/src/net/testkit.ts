@@ -208,15 +208,24 @@ export function repoMessage(
 }
 
 /**
- * The CBOR of `count` messages that differ only by an invented `documentId` (`invented00000`,
- * `invented00001`, …, all of one length), as {@link encodeCBOR} gives them. The first is encoded,
+ * A document id for test number `i`, in the spec's base58 alphabet (§9.4, D9: no 0, I, O or l): the digits
+ * of `i`, padded to `width`, written as the letters a to j.
+ */
+export const docIdOf = (i: number, width = 1): string =>
+  String(i)
+    .padStart(width, "0")
+    .replace(/\d/g, (d) => String.fromCharCode(97 + Number(d)));
+
+/**
+ * The CBOR of `count` messages that differ only by an invented `documentId` (`inventedaaaaa`,
+ * `inventedaaaab`, …, all of one length), as {@link encodeCBOR} gives them. The first is encoded,
  * then each other is a copy with the digits rewritten: the profile encoder costs about 21 µs a
  * message, and 50 000 of them were 90 % of a test that measures the boundary (FE1). The caller
  * checks a few against `encodeCBOR` itself (the shortcut must stay exact).
  */
 export function inventedIds(count: number, message: Record<string, unknown>) {
   const width = String(count - 1).length;
-  const id = (i: number) => `invented${String(i).padStart(width, "0")}`;
+  const id = (i: number) => `invented${docIdOf(i, width)}`;
   const first = encodeCBOR({ ...message, documentId: id(0) } as CBORValue);
   const want = new TextEncoder().encode(id(0));
   const start = first.findIndex((_, i) => want.every((b, k) => first[i + k] === b));
@@ -226,7 +235,7 @@ export function inventedIds(count: number, message: Record<string, unknown>) {
     id,
     bytes(i: number): Uint8Array {
       const out = first.slice();
-      for (const [k, c] of [...String(i).padStart(width, "0")].entries()) {
+      for (const [k, c] of [...docIdOf(i, width)].entries()) {
         out[at + k] = c.charCodeAt(0);
       }
       return out;

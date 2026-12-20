@@ -163,7 +163,7 @@ $effect(() => {
       sheetDoc.receive(patchWindow(patches));
     doc.on("change", onChange);
     off = () => doc.off("change", onChange);
-    presence = sheetPresence(doc, { ...me, file: path }, c, (people) => {
+    presence = sheetPresence(doc, { ...me, node: workspace.nodeOf(path) }, c, (people) => {
       workspace.hearNames(people, doc);
       // While someone else has this file open, cells are written in the form that merges safely.
       c.model.safeQuoting = people.length > 0;
@@ -238,6 +238,12 @@ $effect(() => {
   // Read the name first: with no presence yet, an optional call would read nothing and never rerun.
   const name = me.name;
   presence?.rename(name);
+});
+
+// PF-2: the node of the file shown, announced once the file has one (after its publication or placement).
+$effect(() => {
+  const node = workspace.nodeOf(path);
+  presence?.place(node);
 });
 
 // The selection goes out on the presence channel, a moment after it stops moving.

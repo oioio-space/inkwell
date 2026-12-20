@@ -3,7 +3,7 @@
     {
       "id": "div|presentation|class=\"scrim files\" onpointerdown={() => (filesOverlay = false)} role=\"presentation\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 829,
+      "line": 830,
       "tag": "div",
       "role": "presentation",
       "el": "shell.scrim",
@@ -13,7 +13,7 @@
     {
       "id": "main||#1",
       "file": "frontend/src/App.svelte",
-      "line": 860,
+      "line": 861,
       "tag": "main",
       "role": "",
       "el": "shell.main",
@@ -23,7 +23,7 @@
     {
       "id": "div|presentation|class=\"scrim\" onpointerdown={() => (history.open = false)} role=\"presentation\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 862,
+      "line": 863,
       "tag": "div",
       "role": "presentation",
       "el": "shell.drawer-scrim",
@@ -33,7 +33,7 @@
     {
       "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 917,
+      "line": 918,
       "tag": "div",
       "role": "status",
       "el": "shell.file-loading",
@@ -1893,7 +1893,7 @@
     {
       "id": "dialog||aria-labelledby=\"people-title\" bind:this={dialog} data-testid=\"people-dialog\" onclose={() => (open = false)}#1",
       "file": "frontend/src/ui/people/PeopleDialog.svelte",
-      "line": 104,
+      "line": 103,
       "tag": "dialog",
       "role": "",
       "el": "",
@@ -1903,7 +1903,7 @@
     {
       "id": "header||#1",
       "file": "frontend/src/ui/people/PeopleDialog.svelte",
-      "line": 105,
+      "line": 104,
       "tag": "header",
       "role": "",
       "el": "",
@@ -1913,7 +1913,7 @@
     {
       "id": "button||aria-label={t(\"people.close\")} class=\"close\" onclick={() => (open = false)} type=\"button\"#1",
       "file": "frontend/src/ui/people/PeopleDialog.svelte",
-      "line": 107,
+      "line": 106,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3113,7 +3113,7 @@
     {
       "id": "section||aria-label={t(\"sheet.region\")} bind:this={sheetEl} class=\"sheet\" use:surface={{ kind: \"grid\", handlers, state: gridState, ...(viewer ? { viewer } : {}) }}#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 403,
+      "line": 409,
       "tag": "section",
       "role": "",
       "el": "",
@@ -3123,7 +3123,7 @@
     {
       "id": "div|alert|class=\"banner err\" role=\"alert\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 405,
+      "line": 411,
       "tag": "div",
       "role": "alert",
       "el": "",
@@ -3133,7 +3133,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => onshowtext(0)} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 407,
+      "line": 413,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3143,7 +3143,7 @@
     {
       "id": "button||class=\"fb lbl\" data-fixed=\"show-text\" onclick={() => onshowtext(ctrl?.textOffset ?? 0)} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 425,
+      "line": 431,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3153,7 +3153,7 @@
     {
       "id": "input||aria-label={t(\"sheet.nameBox\")} class=\"namebox\" onblur={() => (nameDraft = undefined)} onfocus={(e) => e.currentTarget.select()} oninput={(e) => (nameDraft = e.currentTarget.value)} onkeydown={nameKey} value={nameDraft ?? ctrl.reference}#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 431,
+      "line": 437,
       "tag": "input",
       "role": "",
       "el": "",
@@ -3163,7 +3163,7 @@
     {
       "id": "input||aria-label={t(\"sheet.contentsBar\")} class=\"contents\" onblur={() => ctrl?.blurEdit(\"bar\")} onfocus={() => {\n          if (ctrl && !ctrl.editing && !ctrl.readOnly) ctrl.startEdit(undefined, \"bar\");\n        }} oninput={(e) => ctrl?.setEditValue(e.currentTarget.value)} onkeydown={barKey} readonly={ctrl.readOnly} value={bar}#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 441,
+      "line": 447,
       "tag": "input",
       "role": "",
       "el": "",
@@ -3173,7 +3173,7 @@
     {
       "id": "div||aria-live=\"polite\" class=\"banner\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 458,
+      "line": 464,
       "tag": "div",
       "role": "",
       "el": "",
@@ -3183,7 +3183,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => ctrl?.applyToFile()} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 465,
+      "line": 471,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3193,7 +3193,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => ctrl?.clearView()} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 467,
+      "line": 473,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3203,7 +3203,7 @@
     {
       "id": "div||aria-live=\"polite\" class=\"banner\" data-testid=\"detected\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 472,
+      "line": 478,
       "tag": "div",
       "role": "",
       "el": "",
@@ -3213,7 +3213,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"use-expected\" onclick={() => chooseDelimiter(c.expected)} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 475,
+      "line": 481,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3223,7 +3223,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"keep-found\" onclick={() => chooseDelimiter(c.found)} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 478,
+      "line": 484,
       "tag": "button",
       "role": "",
       "el": "",
@@ -3233,7 +3233,7 @@
     {
       "id": "div||aria-live=\"polite\" class=\"banner\" data-testid=\"readonly\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 484,
+      "line": 490,
       "tag": "div",
       "role": "",
       "el": "",
@@ -3243,7 +3243,7 @@
     {
       "id": "button||class=\"btn\" onclick={() => { n.action?.run(); if (ctrl) ctrl.notice = undefined; }} type=\"button\"#1",
       "file": "frontend/src/ui/sheet/Sheet.svelte",
-      "line": 526,
+      "line": 532,
       "tag": "button",
       "role": "",
       "el": "",

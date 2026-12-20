@@ -67,6 +67,30 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/net/admission.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@automerge/automerge-repo": {
+                    "importNames": ["isValidAutomergeUrl", "parseAutomergeUrl"],
+                    "message": "One document-URL grammar (spec §9.2.4 DU-4): use parseDocumentUrl or parseNodeUrl (@inkwell/protocol), documentOf or rootOf (src/net/scope.ts)."
+                  },
+                  "@inkwell/protocol": {
+                    "importNames": ["decodeCBOR", "encodeCBOR"],
+                    "message": "FM1b-4j2: the app holds no decoder of its own; parsePeerMessage adapts parseRepoMessage (@inkwell/protocol), and no byte a peer sent is re-encoded."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

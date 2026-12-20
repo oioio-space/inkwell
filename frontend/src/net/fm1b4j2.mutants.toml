@@ -1,0 +1,111 @@
+# FM1b-4j2 code mutants (gates/FM1b-4j2.toml, criterion « code-mutants »): each undoes one rule of AH-1/AH-3 (spec §9.4),
+# of the presence schema (§9.5 PF-1 to PF-5) or of the adapter folded onto parseRepoMessage (plan
+# docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md §2, §4). The gate applies it to a copy of the tree (anchor found
+# exactly once in its file, replacement different) and requires its named test of src/net/admission.fm1b4j.test.ts to fail.
+
+# the adapter refuses a presence that carries the `file` channel, as the old private reader's twin did (D1, PF-1): A0
+# (a mutant of the protocol's own CHANNELS cannot be applied here: the copy resolves @inkwell/protocol to the real tree)
+[[mutant]]
+id = "afile"
+file = "frontend/src/net/admission.ts"
+anchor = 'if (m.type === "history-request") return;'
+replacement = '''if (m.type === "history-request") return;
+  if (m.type === "ephemeral" && m.data && new TextDecoder("latin1").decode(m.data).includes("file")) return;'''
+
+# the adapter never holds: an undecided message is delivered as decided (AH-1): A1
+[[mutant]]
+id = "aundecided"
+file = "frontend/src/net/admission.ts"
+anchor = "return { message, undecided: r.undecided };"
+replacement = "return { message, undecided: false };"
+
+# an ignored (unknown-type, N14) result is read as a message: A1
+[[mutant]]
+id = "aignored"
+file = "frontend/src/net/admission.ts"
+anchor = 'if (r.kind !== "message") return;'
+replacement = 'if (r.kind === "invalid") return;'
+
+# the admitted set is always taken as known: nothing is undecided (AH-5): A1
+[[mutant]]
+id = "aknown"
+file = "frontend/src/net/admission.ts"
+anchor = "...(c.known === undefined ? {} : { known: c.known }),"
+replacement = "known: true,"
+
+# the adapter's own rule, the `announced` check of §9.3 epochs, is dropped: A1
+[[mutant]]
+id = "alocal"
+file = "frontend/src/net/admission.ts"
+anchor = "if (!c.announced) return;"
+replacement = "// mutant: no announced check"
+
+# the app rewrites the bytes it forwards (D3): A2
+[[mutant]]
+id = "arewrite"
+file = "frontend/src/net/admission.ts"
+anchor = "...(m.data ? { data: m.data } : {}),"
+replacement = "...(m.data ? { data: m.data.slice(0, -1) } : {}),"
+
+# the text editor announces a path, not the node id (PF-1): A4
+[[mutant]]
+id = "asend"
+file = "frontend/src/editor/presence.ts"
+anchor = "...(me.node ? { file: me.node } : {})"
+replacement = 'file: "main.typ"'
+
+# the sheet announces a place for a file that has no node (PF-2, M4): A4
+[[mutant]]
+id = "aoptout"
+file = "frontend/src/ui/sheet/presence.ts"
+anchor = "...(me.node ? { file: me.node } : {})"
+replacement = 'file: me.node ?? "main.typ"'
+
+# the sender announces the raw name, hidden characters included (PF-4): A3
+[[mutant]]
+id = "aname"
+file = "frontend/src/editor/presence.ts"
+anchor = "name: presenceName(me.name),"
+replacement = "name: me.name,"
+
+# a receiver takes the announced node id for the place instead of resolving it through G (PF-3): A3
+[[mutant]]
+id = "aresolve"
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = "const path = this.pathOfNode(node);"
+replacement = "const path = node;"
+
+# the entry has no node: its place is never announced (PF-1, mainNodeId): A4
+[[mutant]]
+id = "amain"
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = "if (path === entryPath()) return this.handle ? toHex(mainNodeId(this.handle.url)) : undefined;"
+replacement = "if (path === entryPath()) return undefined;"
+
+# the `__present` channel delivers its value unread (the protocol's readPresent not consulted): A5
+[[mutant]]
+id = "apresent"
+file = "frontend/src/present/channel.ts"
+anchor = "const m = readPresent((message as Record<string, unknown>)[MARKER]);"
+replacement = "const m = (message as Record<string, unknown>)[MARKER] as WireMessage;"
+
+# an undecided message is delivered at once, not held (AH-1, AH-3): A6
+[[mutant]]
+id = "hnow"
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = "if (parsed.undecided || this.#admission.holds(from, doc) || !this.#isReady(doc)) {"
+replacement = "if (this.#admission.holds(from, doc) || !this.#isReady(doc)) {"
+
+# a held message is never released: not even once its document is admitted (AH-2): A6
+[[mutant]]
+id = "hnever"
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = 'return this.#isReady(doc) ? "deliver" : "keep";'
+replacement = 'return "keep";'
+
+# a held message for a document the known set does not admit is released instead of refused (AH-2): A6
+[[mutant]]
+id = "hrefused"
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = 'if (!this.#admits(doc)) return this.#known() ? "refuse" : "keep";'
+replacement = 'if (!this.#admits(doc)) return this.#known() ? "deliver" : "keep";'

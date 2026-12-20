@@ -127,11 +127,13 @@ export interface EditorOptions {
 export function createEditor(
   parent: HTMLElement,
   source: DocHandle<Doc> | PendingText<Doc>,
-  me: { id: string; name: string; file: string },
+  me: { id: string; name: string; node?: string | undefined },
   onPeople?: (people: Person[]) => void,
   { lang: fileType, support, onState, onView, onUndoKey, onRefused, at }: EditorOptions = {},
 ): {
   rename: (name: string) => void;
+  /** The G node of the file shown, once it has one (PF-2): announced to the other people. */
+  place: (node: string | undefined) => void;
   setLanguage: (support: LanguageSupport | undefined, fileType: string | undefined) => void;
   setReadOnly: (on: boolean) => void;
   destroy: () => void;
@@ -146,9 +148,10 @@ export function createEditor(
   const pending = source instanceof PendingText ? source : undefined;
   let handle: DocHandle<Doc> | undefined = pending ? pending.handle : (source as DocHandle<Doc>);
   let name = me.name;
+  let node = me.node;
   let presence: ReturnType<typeof presenceSync> | undefined;
   const onDoc = (h: DocHandle<Doc>, from?: A.Heads): Extension => {
-    presence = presenceSync(h, { ...me, name }, () => view, onPeople);
+    presence = presenceSync(h, { ...me, name, node }, () => view, onPeople);
     return [
       amSync({
         handle: h,
@@ -267,6 +270,10 @@ export function createEditor(
     rename: (next) => {
       name = next;
       presence?.rename(next);
+    },
+    place: (next) => {
+      node = next;
+      presence?.place(next);
     },
     setLanguage: (nextSupport, nextType) =>
       view?.dispatch({ effects: language.reconfigure(languageOf(nextSupport, nextType)) }),

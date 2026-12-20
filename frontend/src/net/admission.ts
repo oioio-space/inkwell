@@ -1,14 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import type { Message, PeerId } from "@automerge/automerge-repo";
-import {
-  type CBORValue,
-  decodeCBOR,
-  encodeCBOR,
-  InvalidCBOR,
-  parseDocumentUrl,
-} from "@inkwell/protocol";
+import { parseRepoMessage } from "@inkwell/protocol";
 import { authorActor } from "../history/log";
-import { MARKER, parseWire } from "../present/wire";
 import { chunkChanges, splitChunks } from "./coverage";
 
 export type Handshake = {
@@ -18,34 +11,6 @@ export type Handshake = {
   peerMetadata: { isEphemeral: true } & Record<string, unknown>;
   projectUrl?: import("@automerge/automerge-repo").AutomergeUrl;
 };
-/** Longest project-relative path, in UTF-8 bytes (project.MaxPathLen on the Go side). */
-export const MAX_FILE_PATH_BYTES = 1024;
-/**
- * Characters a presence name or file may not hold: controls (Cc: C0, DEL, C1), format characters
- * (Cf: the bidirectional embeddings, overrides and isolates U+202A–U+202E and U+2066–U+2069, the
- * marks U+200E/U+200F, zero-width characters, U+FEFF…) and lone surrogates (Cs, which CBOR cannot
- * carry). They are invisible or reorder text, so one person or file could pass for another in the
- * people list. Property escapes keep the check portable (no ES2024 isWellFormed).
- */
-const HIDDEN_CHAR = /[\p{Cc}\p{Cf}\p{Cs}]/u;
-/** Longest presence name, in UTF-16 units. */
-export const MAX_PRESENCE_NAME = 128;
-/** Whether a peer-announced display name is safe to show: short, without hidden characters. */
-export function validPresenceName(v: unknown): v is string {
-  return typeof v === "string" && v.length <= MAX_PRESENCE_NAME && !HIDDEN_CHAR.test(v);
-}
-/**
- * Whether a peer-announced file is a plausible project-relative path: Unicode in NFC, at most
- * 1024 bytes, no hidden character (see HIDDEN_CHAR) and no backslash (a separator on Windows), no
- * leading, trailing or doubled "/", and no "." or ".." segment. It is only ever a display and
- * filter key, never a filesystem path. The sender applies the same test before announcing a file.
- */
-export function validFilePath(v: unknown): v is string {
-  if (typeof v !== "string" || v.length === 0 || v.length > MAX_FILE_PATH_BYTES) return false;
-  if (HIDDEN_CHAR.test(v) || v.includes("\\") || v.normalize("NFC") !== v) return false;
-  if (new TextEncoder().encode(v).length > MAX_FILE_PATH_BYTES) return false;
-  return v.split("/").every((part) => part !== "" && part !== "." && part !== "..");
-}
 export type Context = {
   from: string;
   me: string;
@@ -64,148 +29,50 @@ export type Context = {
  * while that set is not known yet, so it is held until the set is, then judged.
  */
 export type Parsed = { message: Handshake | Message; undecided: boolean };
-const plain = (v: unknown): v is Record<string, unknown> =>
-  v !== null &&
-  typeof v === "object" &&
-  Object.getPrototypeOf(v) === Object.prototype &&
-  !Object.hasOwn(v, "__proto__") &&
-  // cbor-x renames the dangerous key when decoding maps.
-  !Object.hasOwn(v, "__proto_");
-const own = (v: Record<string, unknown>, k: string): unknown =>
-  Object.hasOwn(v, k) ? v[k] : undefined;
-const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;
-/** Whether a presence channel (a key of the person's state) carries an acceptable value. */
-function presenceValue(k: string, v: unknown): boolean {
-  switch (k) {
-    case "name":
-      return validPresenceName(v);
-    case "file":
-      return validFilePath(v);
-    case "anchor":
-    case "head":
-      return typeof v === "string" && v.length <= 64;
-    default:
-      return false;
-  }
-}
-/**
- * The ephemeral payload to forward: data itself when it is valid, a re-encoded snapshot without its
- * invalid keys (one bad field must not hide the rest of a person's state), or undefined.
- */
-function admitEphemeral(data: Uint8Array): Uint8Array | undefined {
-  const envelope: unknown = decodeCBOR(data);
-  if (!plain(envelope)) return;
-  if (Object.hasOwn(envelope, MARKER)) {
-    const message = own(envelope, MARKER);
-    const ok =
-      Object.keys(envelope).length === 1 && plain(message) && parseWire(message) !== undefined;
-    return ok ? data : undefined;
-  }
-  const p = own(envelope, "__presence");
-  if (!plain(p)) return;
-  switch (own(p, "type")) {
-    case "heartbeat":
-    case "goodbye":
-      return data;
-    case "update": {
-      const channel = own(p, "channel");
-      return typeof channel === "string" && presenceValue(channel, own(p, "value"))
-        ? data
-        : undefined;
-    }
-    case "snapshot": {
-      const s = own(p, "state");
-      if (!plain(s)) return;
-      const kept = Object.entries(s).filter(([k, v]) => presenceValue(k, v));
-      if (kept.length === Object.keys(s).length) return data;
-      // Only the four known keys survive the filter, so no prototype key is rebuilt.
-      try {
-        return encodeCBOR({
-          ...envelope,
-          __presence: { ...p, state: Object.fromEntries(kept) },
-        } as CBORValue);
-      } catch {
-        return;
-      }
-    }
-    default:
-      return;
-  }
-}
-/** A handshake's projectUrl (DU-1, DU-3, spec §9.2.4): the owner's parser, the one Go and the references run. */
-const projectUrlOf = (raw: unknown): string | undefined => parseDocumentUrl(raw)?.url;
 
-/** Decode untrusted bytes without retaining extra fields or peer metadata. */
+/**
+ * Decode untrusted bytes: the protocol's one decoder (`parseRepoMessage`, spec §9.3-§9.6) decides
+ * what is valid, undecided (AH-1) or refused; this adapter adds only the `announced` check (§9.3
+ * epochs) and the shape the repo takes. The bytes of a message are never rewritten: what is
+ * delivered is what was received. Never throws; undefined is a refusal.
+ */
 export function parsePeerMessage(payload: Uint8Array, c: Context): Parsed | undefined {
+  let r: ReturnType<typeof parseRepoMessage>;
   try {
-    let v: unknown;
-    try {
-      v = decodeCBOR(payload);
-    } catch (e) {
-      if (e instanceof InvalidCBOR) return;
-      throw e;
-    }
-    if (!plain(v)) return;
-    const senderId = own(v, "senderId");
-    const type = own(v, "type");
-    if (!id(senderId) || senderId !== c.from) return;
-    const targetId = own(v, "targetId");
-    if (!id(targetId) || targetId !== c.me) return;
-    if (type === "arrive" || type === "welcome") {
-      if (payload.length > 1024) return;
-      const metadata = own(v, "peerMetadata");
-      if (metadata !== undefined && !plain(metadata)) return;
-      const raw = own(v, "projectUrl");
-      const url = raw === undefined ? undefined : projectUrlOf(raw);
-      if (raw !== undefined && url === undefined) return;
-      const message: Handshake = {
-        type,
-        senderId: senderId as PeerId,
-        targetId: targetId as PeerId,
-        peerMetadata: { isEphemeral: true },
-        ...(url ? { projectUrl: url as NonNullable<Handshake["projectUrl"]> } : {}),
-      };
-      return { message, undecided: false };
-    }
-    if (
-      !["sync", "request", "ephemeral", "doc-unavailable", "history-page"].includes(type as string)
-    )
-      return;
-    const documentId = own(v, "documentId");
-    if (!c.announced || !id(documentId)) return;
-    const admitted = c.admittedFn ? c.admittedFn(documentId) : c.admitted.has(documentId);
-    // An ephemeral message is never held: not admitted, it goes before any rate budget (AH-1).
-    if (!admitted && (type === "ephemeral" || c.known !== false)) return;
-    const undecided = !admitted;
-    const base = { type, senderId, targetId, documentId };
-    if (type === "doc-unavailable") return { message: base as Message, undecided };
-    if (type === "history-page") {
-      // Only its arrival matters here (it ends rule H's noted refusal); applying a page is §9.6's.
-      const changes = own(v, "changes");
-      if (!Array.isArray(changes) || changes.length > 256 || typeof own(v, "last") !== "boolean")
-        return;
-      return { message: base as Message, undecided };
-    }
-    const data = own(v, "data");
-    if (!(data instanceof Uint8Array)) return;
-    if (type !== "ephemeral") return { message: { ...base, data } as Message, undecided };
-    const sessionId = own(v, "sessionId"),
-      count = own(v, "count");
-    if (
-      typeof sessionId !== "string" ||
-      !/^[0-9a-z]{1,16}$/.test(sessionId) ||
-      !Number.isSafeInteger(count) ||
-      (count as number) < 1 ||
-      data.length > 1024
-    )
-      return;
-    const ephemeralData = admitEphemeral(data);
-    if (!ephemeralData) return;
-    const message = { ...base, data: ephemeralData, sessionId, count } as unknown as Message;
-    return { message, undecided: false };
+    r = parseRepoMessage(payload, {
+      from: c.from,
+      me: c.me,
+      admitted: c.admittedFn ?? ((id) => c.admitted.has(id)),
+      ...(c.known === undefined ? {} : { known: c.known }),
+    });
   } catch {
     return;
   }
+  // `ignored` (an unknown type, N14) and `invalid` both deliver nothing.
+  if (r.kind !== "message") return;
+  const m = r.message;
+  if (m.type === "arrive" || m.type === "welcome") {
+    const message: Handshake = {
+      type: m.type,
+      senderId: m.senderId as PeerId,
+      targetId: m.targetId as PeerId,
+      peerMetadata: { isEphemeral: true },
+      ...(m.projectUrl ? { projectUrl: m.projectUrl as NonNullable<Handshake["projectUrl"]> } : {}),
+    };
+    return { message, undecided: false };
+  }
+  if (!c.announced) return;
+  // history-request is decoded by the reference but nothing answers one yet (§9.6; the app only sends them).
+  if (m.type === "history-request") return;
+  const message = {
+    type: m.type,
+    senderId: m.senderId,
+    targetId: m.targetId,
+    documentId: m.documentId,
+    ...(m.data ? { data: m.data } : {}),
+    ...(m.sessionId === undefined ? {} : { sessionId: m.sessionId, count: m.count }),
+  } as unknown as Message;
+  return { message, undecided: r.undecided };
 }
 type Bucket = { tokens: number; at: number };
 type Peer = {

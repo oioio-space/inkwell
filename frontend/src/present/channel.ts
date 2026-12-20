@@ -1,5 +1,6 @@
 import type { DocHandle } from "@automerge/automerge-repo";
-import { MARKER, parseWire, type WireMessage } from "./wire";
+import { readPresent } from "@inkwell/protocol";
+import { MARKER, type WireMessage } from "./wire";
 
 /** Where a presentation talks to the other people of the project. */
 export interface Channel {
@@ -20,7 +21,7 @@ export function handleChannel(handle: DocHandle<unknown>): Channel {
     subscribe(cb) {
       const on = ({ senderId, message }: { senderId: string; message: unknown }) => {
         if (typeof message !== "object" || message === null || !(MARKER in message)) return;
-        const m = parseWire((message as Record<string, unknown>)[MARKER]);
+        const m = readPresent((message as Record<string, unknown>)[MARKER]);
         if (m) cb(senderId, m);
       };
       handle.on("ephemeral-message", on);

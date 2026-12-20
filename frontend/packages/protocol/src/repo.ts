@@ -212,6 +212,69 @@ function present(m: CBORMap): boolean {
   }
 }
 
+/** A `__present` message (spec §9.5, the presenter's channel), typed. */
+export type PresentMessage =
+  | {
+      t: "state";
+      epoch: number;
+      seq: number;
+      slide: number;
+      step: number;
+      screen: "show" | "black" | "white";
+    }
+  | { t: "laser"; epoch: number; x: number | null; y: number | null }
+  | { t: "take"; epoch: number }
+  | { t: "hello" }
+  | { t: "ask" }
+  | { t: "give"; to: string; epoch: number }
+  | { t: "deny"; to: string }
+  | { t: "end"; epoch: number };
+
+/**
+ * The typed value of a `__present` key, or undefined when it is not one the reference accepts (the maps are closed,
+ * D7). For a value already decoded from an ephemeral message by another CBOR reader: the same check as
+ * `parseRepoMessage` applies, so the two never disagree. Never throws.
+ */
+export function readPresent(v: unknown): PresentMessage | undefined {
+  if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array)
+    return undefined;
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return undefined;
+  const m = v as CBORMap;
+  if (!present(m)) return undefined;
+  const n = (k: string) => own(m, k) as number;
+  switch (own(m, "t")) {
+    case "state":
+      return {
+        t: "state",
+        epoch: n("epoch"),
+        seq: n("seq"),
+        slide: n("slide"),
+        step: n("step"),
+        screen: own(m, "screen") as "show" | "black" | "white",
+      };
+    case "laser":
+      return {
+        t: "laser",
+        epoch: n("epoch"),
+        x: own(m, "x") as number | null,
+        y: own(m, "y") as number | null,
+      };
+    case "take":
+      return { t: "take", epoch: n("epoch") };
+    case "end":
+      return { t: "end", epoch: n("epoch") };
+    case "hello":
+      return { t: "hello" };
+    case "ask":
+      return { t: "ask" };
+    case "give":
+      return { t: "give", to: own(m, "to") as string, epoch: n("epoch") };
+    default:
+      return { t: "deny", to: own(m, "to") as string };
+  }
+}
+
 function decode(bytes: Uint8Array, ctx: RepoContext): RepoDecode {
   const value = decodeCBOR(bytes);
   if (!isMap(value)) invalid("not a map");

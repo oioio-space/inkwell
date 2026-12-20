@@ -20,4 +20,21 @@ Codex re-read the gate and FREEZE.md and accepted the three fixes.
 
 ## Code
 
-(after the implementation)
+Family: OpenAI Codex (read-only), on the block's code after /simplify, with every gate criterion green
+Verdict: ACCEPT (final round, on a bundle of exact excerpts)
+
+The first two passes read the diff and the files through a truncating shell. They established no defect, but they
+left four points unverified:
+- the delivered bytes;
+- the hold lifecycle;
+- peer strings reaching the UI;
+- the stop/start withdrawal next to closePublisher.
+
+The integrator then built one bundle (`.task/fm1b4j2/review-bundle.md`, not committed). It holds the exact code of
+these points with file:line: the reference decode and the CBOR subarray, the adapter, tests A2 and A6, the
+`peerFiles` derivation, PeopleDialog's use, `announcePlace` and `closePublisher`. Codex judged the four points on it
+and found no defect:
+- the delivered bytes are `m.data`, a subarray of the input, never re-encoded (A2);
+- A6 holds while unknown, delivers once when admitted, and drops and counts when not;
+- only paths resolved through this device's G feed `peerFiles` and the UI;
+- the stop/start withdrawal uses the same Presence object that closePublisher pauses and resumes.

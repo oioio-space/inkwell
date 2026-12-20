@@ -20,6 +20,7 @@ import {
   encodeRoles,
   Kind,
 } from "./envelope";
+import { docIdOf } from "./testkit";
 import { type SocketLike, WailsNetworkAdapter } from "./WailsNetworkAdapter";
 
 type Doc = { text: string };
@@ -189,7 +190,7 @@ describe("l'attestation d'une modification non couverte est tirée (NI2a)", () =
     // At most 64 per peer per 15 s: 70 documents wait at once, 64 are asked at once, the 6 others
     // as the cap refills, each document once.
     const many = wire();
-    const docs = Array.from({ length: 70 }, (_, i) => `d${String(i).padStart(2, "0")}`);
+    const docs = Array.from({ length: 70 }, (_, i) => docIdOf(i, 2));
     for (const d of docs) many.sync("peer", d, changesOf(forgedA), A.getHeads(forgedA));
     expect(many.wants()).toHaveLength(64);
     vi.advanceTimersByTime(2_000);

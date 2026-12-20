@@ -56,6 +56,7 @@ replacement = '''  if (typeof s !== "string") return undefined;
 [[mutant]]
 id = "tadmit"
 file = "frontend/src/net/admission.ts"
+retired = "FM1b-4j2: admission.ts holds no projectUrl reader of its own any more (parsePeerMessage adapts parseRepoMessage, which calls parseDocumentUrl); the rule is the protocol's and FM1b4f4-A1/A2 bind the adapter to it, FM1b4j-A1 to the whole decoder. Nothing left to mutate here."
 anchor = "const projectUrlOf = (raw: unknown): string | undefined => parseDocumentUrl(raw)?.url;"
 replacement = '''import { isValidAutomergeUrl } from "@automerge/automerge-repo";
 const projectUrlOf = (raw: unknown): string | undefined =>

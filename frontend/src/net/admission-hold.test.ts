@@ -24,7 +24,7 @@ import { AdmittedSet, bindScope } from "./scope";
 import { shareAdmitted } from "./sharing";
 import { SimNet } from "./simnet";
 import { observePeers, peerSyncState } from "./syncIndicator";
-import { peerMessage, rootRef } from "./testkit";
+import { docIdOf, peerMessage, rootRef } from "./testkit";
 import { type SocketLike, WailsNetworkAdapter } from "./WailsNetworkAdapter";
 
 afterEach(() => {
@@ -181,7 +181,8 @@ it("E2E3b-T3 AH-3 the hold's three bounds; an overflow empties the queue and res
   expect(a.holds("doc", "d")).toBe(false);
   expect(a.retryAfter("doc")).toBe(30000);
   // Per peer in count: 4 × 529 messages for invented ids, whatever their number.
-  for (let i = 0; i < HOLD_COUNT; i++) expect(a.hold("count", msg(`invented${i}`))).toBe(true);
+  for (let i = 0; i < HOLD_COUNT; i++)
+    expect(a.hold("count", msg(`invented${docIdOf(i, 4)}`))).toBe(true);
   expect(a.hold("count", msg("one-more"))).toBe(false);
   expect(a.held("count")).toBe(0);
   // Per peer in bytes, each message charged at least the floor: an empty one still costs.
@@ -206,7 +207,8 @@ it("E2E3b-T3 AH-3 the hold's three bounds; an overflow empties the queue and res
   vi.useFakeTimers();
   const root = generateAutomergeUrl();
   const x = setup(root);
-  for (let i = 0; i <= HOLD_COUNT; i++) x.deliver(docMessage("doc-unavailable", `invented${i}`));
+  for (let i = 0; i <= HOLD_COUNT; i++)
+    x.deliver(docMessage("doc-unavailable", `invented${docIdOf(i, 4)}`));
   expect(drops(x.adapter)).toEqual({ "hold queue overflow": 1 });
   expect(x.down).toHaveBeenCalledTimes(1);
   expect(x.adapter.announcedPeers()).toEqual([]);

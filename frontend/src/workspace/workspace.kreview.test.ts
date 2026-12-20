@@ -1,7 +1,9 @@
 // Independent review of the K items (ED1 §9): what the workspace owns.
 import { Repo } from "@automerge/automerge-repo";
+import { mainNodeId, toHex } from "@inkwell/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadLocale, megabytesOf } from "../i18n";
+import { entryPath } from "../store/fileIndex";
 import { readOnlyText } from "./readOnly";
 import { workspace } from "./workspace.svelte";
 
@@ -20,18 +22,29 @@ afterEach(() => {
   workspace.hearNames([], undefined);
 });
 
-it("ED1 K review 2: Alice on notes.md is shown to Bob on main.typ on notes.md: where each person is comes from the root's presence, a file document's presence carries cursors only", () => {
+it("ED1 K review 2: Alice on main.typ is shown to Bob on notes.md: where each person is comes from the root's presence, a file document's presence carries cursors only", () => {
   const root = repo.create<Doc>({ text: "= Root\n" });
   const notes = repo.create<Doc>({ text: "n\n" });
   workspace.handle = root;
-  // Bob shows main.typ: his editor's presence is the root's, where Alice announces notes.md.
-  workspace.hearNames([{ peerId: "alice", name: "Alice", file: "notes.md" }], root);
-  expect(workspace.peerFiles).toEqual({ alice: "notes.md" });
+  // Alice announces the entry's G node (PF-1); Bob resolves it through his G (PF-3).
+  const entry = toHex(mainNodeId(root.url));
+  workspace.hearNames([{ peerId: "alice", name: "Alice", file: entry }], root);
+  expect(workspace.peerFiles).toEqual({ alice: entryPath() });
   // A file document's presence (notes.md's, with Alice's cursor) never replaces that list.
-  workspace.hearNames([{ peerId: "alice", name: "Alice", file: "notes.md" }], notes);
+  workspace.hearNames([{ peerId: "alice", name: "Alice", file: entry }], notes);
   workspace.hearNames([], notes);
-  expect(workspace.peerFiles).toEqual({ alice: "notes.md" });
+  expect(workspace.peerFiles).toEqual({ alice: entryPath() });
   expect(workspace.names).toEqual({ alice: "Alice" });
+  // A node this device does not know, or none announced: online, without a place (PF-3).
+  workspace.hearNames(
+    [
+      { peerId: "alice", name: "Alice", file: "f".repeat(32) },
+      { peerId: "bob", name: "Bob" },
+    ],
+    root,
+  );
+  expect(workspace.peerFiles).toEqual({});
+  expect(workspace.names).toEqual({ alice: "Alice", bob: "Bob" });
 });
 
 it("ED1 K review 4: the too-big sentence names the file's real size", async () => {
