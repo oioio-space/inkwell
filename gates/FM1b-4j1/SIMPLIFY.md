@@ -76,3 +76,12 @@ Opus read the Sonnet-written code itself (protocol/repo, frontend/packages/proto
   `go generate`, and TS imports it. No range is hand-listed.
 - [done] Base vectors are unchanged (`vectors-match-draft`), with `bad-utf8` included.
 - [done] The gate criteria were rerun on the final tree after these changes: `gates/FM1b-4j1.json` once the gate runs.
+- [done] **Mutation (« fini », step 5)**, gremlins v0.6.0, 4 workers, timeout coefficient 10, `-count=1`, on the
+  merged tree 8f751c76 plus the coverage test below. These are the protocol packages the block touched; the run was
+  late, after the merge, and is recorded here:
+  - `protocol/repo`: 98.36 % (120 killed, 2 lived);
+  - `protocol/conformance`: 96.08 % (417 killed, 17 lived, the same as FM1b-4f4's measure);
+  - `protocol/cmd/repo-verdict`: 100 % (4 killed).
+- [done] **Coverage.** The push CI found `protocol/cmd/repo-verdict` at 82.6 %, below the 85 % floor. The new
+  `TestRunReportsAWriteFailure` covers the write-failure path, which stops the program so the differential never
+  reads a short output as complete. It is now at 87.0 %.

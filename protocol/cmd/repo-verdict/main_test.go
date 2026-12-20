@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"strings"
 	"testing"
@@ -56,5 +57,17 @@ func TestRunStopsOnAMalformedLine(t *testing.T) {
 		if err := run(strings.NewReader(in+"\n"), &bytes.Buffer{}); err == nil {
 			t.Errorf("run(%q) = nil, want an error", in)
 		}
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+// A verdict that cannot be written stops the program: the differential never reads a short output as complete.
+func TestRunReportsAWriteFailure(t *testing.T) {
+	line := `{"id":"` + strings.Repeat("x", 8192) + `","input_hex":"00","context":{}}` + "\n"
+	if err := run(strings.NewReader(line), failingWriter{}); err == nil {
+		t.Fatal("run with a failing writer = nil, want an error")
 	}
 }
