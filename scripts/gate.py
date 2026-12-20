@@ -433,11 +433,23 @@ def gate_pkgs_problem(lot, config, root):
 # Rule G-4 (block CYC1, 2026-12-20): a block that changes code merges only after a green candidate run of ci.yml on its
 # exact tree. 7 of 40 GitHub runs were red on main, 4 of the 6 reds since 2026-12-16 showed only in the CI environment,
 # and the prose rule (CLAUDE.md « Pièges connus ») was applied by judgement. When a changed file is not exempt
-# (scripts/candidate_run.py's `exempt`: the lot's own gate files, prose outside docs/protocol/), one criterion's whole
-# command is the checker on this lot. Gates present in CANDIDATE_RULE_BASE, main's head when CYC1 was frozen, predate
-# the rule; the constant is code, so moving it is reviewed like any change.
+# (`exempt` below), one criterion's whole command is the checker on this lot. Gates present in CANDIDATE_RULE_BASE,
+# main's head when CYC1 was frozen, predate the rule; the constant is code, so moving it is reviewed like any change.
+# G-4 needs nothing beside what gate.sh copies, the merge-base's gate.py and perf/archive.py (CYC1r).
 CANDIDATE_RULE_BASE = "76c9301985bb1e4b28ba155c93c0cf289e67bd10"
 CANDIDATE_CHECK = "timeout -k 10 180 python3 -I scripts/candidate_run.py {lot}"
+# Written after the candidate run and read by no test CI runs (only `inventory`, rerun by pregate before every push):
+# the integrator's bookkeeping. Every other path is an input of the run, prose included: commands.test.ts reads
+# docs/design/spec.md, the package scripts read CHANGELOG.md (CYC1r; plan « Revision (CYC1r) »).
+BOOKKEEPING = ("PROGRESS.md", "docs/exigences.md")
+
+
+def exempt(path, lot):
+    """True for a path whose change after lot's candidate run needs no new run, a closed list: the lot's own gate and
+    evidence, the deferred-obligation ledger the runner writes (also outside candidate_digest), and BOOKKEEPING.
+    scripts/candidate_run.py imports it, so the runner that judges holds the one definition."""
+    return (path in (f"gates/{lot}.toml", f"gates/{lot}.json", LEDGER, *BOOKKEEPING)
+            or path.startswith(f"gates/{lot}/"))
 
 
 def candidate_problem(lot, config, root):
@@ -454,7 +466,6 @@ def candidate_problem(lot, config, root):
     files = changed_files(root)
     if files is None:
         return "cannot tell whether the block changes code: git merge-base HEAD main failed (rule G-4)"
-    exempt = _load("candidate_run", SCRIPTS / "candidate_run.py").exempt  # the checker's own rule, one definition
     code = sorted(f for f in files if not exempt(f, lot))
     if not code:
         return None

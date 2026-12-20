@@ -35,4 +35,21 @@ Verdict: ACCEPT
 
 ## Code
 
-Pending: after the freeze.
+Reviewer: Claude Opus 5.5 (blind subagent, light tier), one round, on the uncommitted code after the freeze 9b7bd556.
+It ran `structure`, `py`, `gate-tests`, `claude-md` and `inventory` (all exit 0). It checked:
+- G-4 under `gate.sh`: nothing beside `gate.py` is needed;
+- importing `gate.py` from the checker: no side effect;
+- the deadline: every overrun is a reported problem, with no hang;
+- each named test: it fails without its rule; CR-7 leaves no orphan `sleep`.
+
+No major finding. Six minor ones:
+- Applied:
+  - the `git fetch` comment was wrong and the call hid git's stderr: stderr is now captured and reported;
+  - the two overrun paths are now one `RuntimeError`;
+  - the comment on whose `exempt` the checker uses is now exact;
+  - PEP 8 blank lines.
+- Set aside, with the reasons in SIMPLIFY.md:
+  - inlining `_gate()`: the frozen `structure` criterion checks `_gate().exempt`;
+  - a deadline on the local git calls.
+
+Verdict: ACCEPT

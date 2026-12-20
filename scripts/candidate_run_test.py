@@ -1,4 +1,4 @@
-"""scripts/candidate_run.py: a block's candidate runs prove the gated tree (block CYC1, tests CR-1 … CR-6).
+"""scripts/candidate_run.py: a block's candidate runs prove the gated tree (blocks CYC1 and CYC1r, tests CR-1 … CR-7).
 
 A fake `gh` on PATH answers `gh api <path>` from JSON files; the repository is a temporary git checkout whose HEAD is
 the run's head.
@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parent / "candidate_run.py"
@@ -19,6 +20,7 @@ FAKE_GH = """#!/usr/bin/env bash
 [[ $1 == api ]] || { echo "unexpected gh $*" >&2; exit 9; }
 f="$FAKE_GH_DIR/$(printf '%s' "$2" | tr '/?=&' '____').json"
 [[ -f $f ]] || { echo "HTTP 404: $2" >&2; exit 1; }
+[[ -f $f.hang ]] && exec sleep 30  # an API that never answers (CR-7); exec, so a timeout kills the sleep itself
 cat "$f"
 """
 
@@ -82,18 +84,27 @@ class CandidateRun(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
 
     def test_cr2_exempt_changes_after_the_run_are_accepted(self):
-        """CR-2 the tree differs from the run's head only in exempt paths, the gate runner's ledger included."""
-        (self.root / "notes.md").write_text("later\n")
+        """CR-2 the tree differs from the run's head only in exempt paths (the lot's gate files, the gate runner's ledger,
+        PROGRESS.md, docs/exigences.md), and a `superseded:` line does not count."""
         (self.root / "PROGRESS.md").write_text("new prose\n")
+        (self.root / "docs/exigences.md").write_text("| W1 | done |\n")
         (self.root / "gates/L/x.log").write_text("evidence\n")
         (self.root / "gates/L.json").write_text("{}\n")
+        (self.root / "gates/L.toml").write_text("max_minutes = 1\n")
         (self.root / "gates/deferred.jsonl").write_text('{"written": "by the gate runner"}\n')
+        out = self.check()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        # A run a later fix superseded stays on record without counting (its answer would refuse: red).
+        self.answer(5, conclusion="failure")
+        (self.root / "gates/L/GITHUB.md").write_text("superseded: 5 (red, fixed)\nrun: 7\n")
         out = self.check()
         self.assertEqual(out.returncode, 0, out.stderr)
 
     def test_cr3_code_changed_after_the_run_is_refused(self):
-        """CR-3 a tracked code file, docs/protocol/spec.md or another lot's gate file changed after the run."""
-        for path in ("scripts/x.py", "docs/protocol/spec.md", "gates/M.toml", "gates/inventories/S.toml"):
+        """CR-3 a tracked code file, docs/protocol/spec.md, another lot's gate file, or prose outside the closed list
+        (notes.md, docs/design/spec.md, which commands.test.ts reads) changed after the run."""
+        for path in ("scripts/x.py", "docs/protocol/spec.md", "gates/M.toml", "gates/inventories/S.toml", "notes.md",
+                     "docs/design/spec.md"):
             with self.subTest(path=path):
                 f = self.root / path
                 f.parent.mkdir(parents=True, exist_ok=True)
@@ -169,6 +180,23 @@ class CandidateRun(unittest.TestCase):
         self.answer(8, conclusion="failure")
         self.assert_refused(r"run 8: conclusion 'failure'")
         self.assertNotRegex(self.check().stderr, r"run 7:")
+
+    def test_cr7_a_call_past_the_deadline_is_a_reported_problem(self):
+        """CR-7 a `gh api` call, then a `git fetch`, that outlives the budget is reported naming the run, within it."""
+        self.env["INKWELL_CANDIDATE_RUN_BUDGET"] = "2"
+        base = f"repos_{REPO.replace('/', '_')}_actions_runs_7"
+        (self.api / f"{base}.json.hang").write_text("")
+        start = time.monotonic()
+        self.assert_refused(r"run 7: gh api .*out of the 2 s budget")
+        self.assertLess(time.monotonic() - start, 15)
+        (self.api / f"{base}.json.hang").unlink()
+        # A head missing locally is fetched from origin; an origin that never answers runs out of the budget too.
+        self.answer(7, head_sha="0" * 40)
+        git(self.root, "remote", "add", "origin", "ssh://hang.invalid/repo")
+        self.env["GIT_SSH_COMMAND"] = "exec sleep 30 #"  # git appends host and command: commented out
+        start = time.monotonic()
+        self.assert_refused(r"run 7: git fetch origin 000000000000: out of the 2 s budget")
+        self.assertLess(time.monotonic() - start, 15)
 
     def test_invalid_lot_name_is_refused(self):
         out = self.check("../L")

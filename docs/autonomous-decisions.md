@@ -1122,3 +1122,15 @@ answered in choice 2 and in the gate.
   (14/14). On its own, FM1b-4j2b cannot pass its gate's GitHub run, because desktop-walk fails.
 - Alternatives set aside: moving `remoteCursors` out of the shared chunk (hides the race for one layout); Automerge's
   `/slim` entry (wider than the defect); folding the fix into FM1b-4j2b (its frozen gate and plan do not cover it).
+
+## 2026-12-20 — CYC1r: a closed exempt list for rule G-4
+
+- Choice: CYC1's frozen gate (never green) is superseded by `gates/CYC1r.toml`. Rule G-4's exempt list becomes
+  closed (the lot's gate files, the gate runner's ledger, `PROGRESS.md`, `docs/exigences.md`) and lives in
+  `scripts/gate.py`, so a block that changes only other prose needs a candidate run too.
+- Reason: the owner's `/code-review` found `commands.test.ts` reading `docs/design/spec.md`, against the « no test
+  reads prose » claim. A closed list cannot go stale when a new reader appears (Bazel hermeticity: every file is an
+  input unless declared otherwise).
+- Alternatives set aside:
+  - keep `*.md` exempt with a list of known readers, which goes stale silently;
+  - exempt `docs/plans/**` and `docs/adr/**` too, since tools read some ADRs and plans.

@@ -1,6 +1,6 @@
-"""Rule G-4 of scripts/gate.py (block CYC1): a block that changes code has a criterion checking its candidate run.
+"""Rule G-4 of scripts/gate.py (blocks CYC1, CYC1r): a block that changes code has a criterion checking its candidate run.
 
-Tests G4-1 … G4-7 of docs/plans/2026-12-20-cyc1-candidate-before-merge.md. The fixture is a temporary repository whose
+Tests G4-1 … G4-9 of docs/plans/2026-12-20-cyc1-candidate-before-merge.md. The fixture is a temporary repository whose
 first commit plays CANDIDATE_RULE_BASE: gates/OLD.toml predates the rule, gates/T.toml is the block's new gate.
 """
 import contextlib
@@ -24,8 +24,8 @@ def git(root, *args):
                           capture_output=True, text=True).stdout.strip()
 
 
-def load():
-    spec = importlib.util.spec_from_file_location("gate_candidate_rule_under_test", SCRIPTS / "gate.py")
+def load(path=SCRIPTS / "gate.py"):
+    spec = importlib.util.spec_from_file_location("gate_candidate_rule_under_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.version = lambda command: "fake " + command
@@ -72,14 +72,17 @@ class CandidateRule(unittest.TestCase):
         return self.gate.candidate_problem(lot, config, self.root)
 
     def test_g4_1_exempt_changes_need_no_criterion(self):
-        """G4-1 a block that changes only exempt paths starts without the criterion."""
-        (self.root / "notes.md").write_text("prose\n")
+        """G4-1 a block that changes only exempt paths (its gate files, the ledger, PROGRESS.md, docs/exigences.md)
+        starts without the criterion; one that changes only notes.md, prose outside the closed list, does not."""
         (self.root / "gates/T").mkdir()
         (self.root / "gates/T/FREEZE.md").write_text("freeze\n")
-        (self.root / "notes-été.md").write_text("an untracked non-ASCII name stays prose\n")
-        (self.root / "prose-été.md").write_text("a changed tracked non-ASCII name stays prose\n")
         (self.root / self.gate.LEDGER).write_text('{"written": "by the gate runner"}\n')
+        (self.root / "PROGRESS.md").write_text("bookkeeping\n")
+        (self.root / "docs").mkdir(exist_ok=True)
+        (self.root / "docs/exigences.md").write_text("| W1 | done |\n")
         self.assertIsNone(self.problem("T", "true"))
+        (self.root / "notes.md").write_text("prose\n")
+        self.assertRegex(self.problem("T", "true") or "", r"changes code \(notes\.md\).*rule G-4")
 
     def test_g4_2_code_change_without_criterion_is_refused_before_any_run(self):
         """G4-2 a block that changes scripts/x.py without the criterion is refused, naming G-4, before any run."""
@@ -128,15 +131,43 @@ class CandidateRule(unittest.TestCase):
         self.assertRegex(self.problem("T", "true") or "", r"cannot tell whether the block changes code")
 
     def test_g4_7_an_untracked_new_file_triggers_the_rule(self):
-        """G4-7 a block whose only change is an untracked scripts/new.py triggers G-4; an ignored file does not."""
+        """G4-7 a block whose only change is an untracked scripts/new.py triggers G-4; an ignored file does not; G-2 sees
+        an untracked docs/protocol/spec.md through the same helper."""
         (self.root / "scripts/build.log").write_text("ignored\n")
         self.assertIsNone(self.problem("T", "true"))
         (self.root / "scripts/new.py").write_text("print(3)\n")
         self.assertRegex(self.problem("T", "true") or "", r"changes code \(scripts/new\.py\)")
+        # The shared helper serves G-2 too: an untracked docs/protocol/spec.md asks for the protocol tests.
+        (self.root / "docs/protocol").mkdir(parents=True)
+        (self.root / "docs/protocol/spec.md").write_text("## 16. Limits\n")
+        config = self.gate.tomllib.loads(gate_toml("true"))
+        self.assertRegex(self.gate.spec_tests_problem("T", config, self.root) or "", r"spec\.md")
+
+    def test_g4_8_the_base_runner_alone_applies_the_rule(self):
+        """G4-8 the runner as gate.sh copies the merge-base's into an empty folder (scripts/gate.py and
+        scripts/perf/archive.py, nothing else) refuses and accepts as G4-2 and G4-3."""
+        alone = pathlib.Path(tempfile.mkdtemp(prefix="gate-alone-"))
+        self.addCleanup(shutil.rmtree, alone)
+        (alone / "scripts/perf").mkdir(parents=True)
+        shutil.copyfile(SCRIPTS / "gate.py", alone / "scripts/gate.py")
+        shutil.copyfile(SCRIPTS / "perf/archive.py", alone / "scripts/perf/archive.py")
+        self.gate = load(alone / "scripts/gate.py")
+        self.gate.CANDIDATE_RULE_BASE = git(self.root, "rev-parse", "HEAD")
+        (self.root / "scripts/x.py").write_text("print(2)\n")
+        self.assertRegex(self.problem("T", "true") or "", r"changes code \(scripts/x\.py\).*rule G-4")
+        self.assertIsNone(self.problem("T", "true", CHECK))
+
+    def test_g4_9_non_ascii_paths_are_reported_as_written(self):
+        """G4-9 a changed tracked file and an untracked one with non-ASCII names are named as written, not in git's
+        quoted form."""
+        (self.root / "prose-été.md").write_text("changed\n")
+        (self.root / "scripts/été.py").write_text("print(4)\n")
+        self.assertRegex(self.problem("T", "true") or "", r"changes code \(prose-été\.md, scripts/été\.py\)")
 
     def test_the_real_base_is_a_full_commit_id(self):
         """CANDIDATE_RULE_BASE names one commit; the gate's structure criterion checks CYC1 is absent from it."""
         self.assertRegex(load().CANDIDATE_RULE_BASE, r"^[0-9a-f]{40}$")
+
 
 if __name__ == "__main__":
     unittest.main()

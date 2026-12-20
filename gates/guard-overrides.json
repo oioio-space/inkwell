@@ -4169,6 +4169,21 @@
       "id": "cb8d460a4ddd0836eb9aced92b63d78af1435df2ad886647b8a965d8a77f4bad",
       "reason": "scripts/gate.py: CYC1 after its first gate run — run() lists candidate_problem (G-4) first among the start rules, which are independent: only which refusal message shows first changes; changed_files reads -z bytes as before; every rule unchanged",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "74e40d75810015cedaacc0045fdf3ba291c8e34bc32159a4c0e007f0d28fb120",
+      "reason": "scripts/gate.py: CYC1r — exempt(path, lot) and BOOKKEEPING move into the runner as a closed list (the lot's gate files, the ledger, PROGRESS.md, docs/exigences.md); candidate_problem uses it instead of loading candidate_run.py, absent beside the base runner gate.sh copies; no other rule changed; G4-1, G4-8 and CR-2/CR-3 cover it",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "ac61aa15d40806e285f3d4ce37fc005e8012452631798c9f585e82ac3319a4f3",
+      "reason": "scripts/gate.py: CYC1r — exempt(path, lot) and BOOKKEEPING move into the runner as a closed list (the lot's gate files, the ledger, PROGRESS.md, docs/exigences.md); candidate_problem uses it instead of loading candidate_run.py, absent beside the base runner gate.sh copies; no other rule changed; G4-1, G4-8 and CR-2/CR-3 cover it",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "cece557bea9f8aadd993afb96bdbeb5a2b318c785fc1ad68f753b10ab91ea383",
+      "reason": "scripts/gate_candidate_rule_test.py: CYC1r — G4-1 now refuses notes.md, G4-7 also proves G-2 sees an untracked spec.md, new G4-8 (base runner alone) and G4-9 (non-ASCII names); no assertion weakened",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

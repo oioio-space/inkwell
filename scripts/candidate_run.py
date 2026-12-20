@@ -7,6 +7,7 @@ Every « run: <id> » line of gates/<lot>/GITHUB.md (scripts/candidate.sh prints
 of ci.yml dispatched on a candidate branch, whose head equals the gated tree outside the exempt paths: the run tested
 the code that merges. Rule G-4 of scripts/gate.py requires this criterion of any gate whose block changes code.
 """
+import importlib.util
 import json
 import os
 import pathlib
@@ -15,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 REPO = "oioio-space/inkwell"
 WORKFLOW = ".github/workflows/ci.yml"
@@ -22,15 +24,29 @@ RUN_LINE = re.compile(r"^run: (\d+)$", re.M)
 LOT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
-def exempt(path, lot):
-    """True for a path whose change after the candidate run needs no new run: the lot's own gate and evidence, written
-    after the run, and prose outside docs/protocol/ (the only prose a test reads is docs/protocol/spec.md; the checks
-    CI runs over prose, inventory and lint:claude-md, are pure and rerun by pregate before every push; CLAUDE.md's
-    HOT_PATHS line feeds only the local perf checks, which CI does not run), and the deferred-obligation ledger the gate
-    runner writes itself (gate.LEDGER, also left out of gate.candidate_digest)."""
-    if path in (f"gates/{lot}.toml", f"gates/{lot}.json", "gates/deferred.jsonl") or path.startswith(f"gates/{lot}/"):
-        return True
-    return path.endswith(".md") and not path.startswith("docs/protocol/")
+def _gate():
+    """scripts/gate.py beside this file, loaded by path (`python3 -I` puts no script folder on sys.path)."""
+    spec = importlib.util.spec_from_file_location("gate", pathlib.Path(__file__).resolve().parent / "gate.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# The closed exempt list of rule G-4 (gate.exempt). Under gate.sh, G-4 itself uses the merge-base's copy; this is the
+# branch's, which the base guard watches (any change to scripts/gate*.py needs a justified override).
+exempt = _gate().exempt
+# One deadline for the network calls (gh api, git fetch), inside the criterion's `timeout -k 10 180` (CR-7): a call past
+# it is a reported problem, not a kill without a message; the local git calls read the disk only. INKWELL_CANDIDATE_RUN_BUDGET may only shorten it (tests).
+BUDGET = min(150.0, float(os.environ.get("INKWELL_CANDIDATE_RUN_BUDGET") or 150))
+_deadline = time.monotonic() + BUDGET
+
+
+def remaining(what):
+    """Seconds left before the deadline, or RuntimeError naming the call that would start past it."""
+    left = _deadline - time.monotonic()
+    if left <= 0:
+        raise RuntimeError(f"{what}: out of the {BUDGET:.0f} s budget")
+    return left
 
 
 def git(root, *args):
@@ -39,8 +55,10 @@ def git(root, *args):
 
 def api(path):
     try:
-        out = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as e:
+        out = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=remaining(f"gh api {path}"))
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"gh api {path}: out of the {BUDGET:.0f} s budget") from e
+    except OSError as e:
         raise RuntimeError(f"gh api {path}: {e}") from e
     if out.returncode != 0:
         raise RuntimeError(f"gh api {path}: {out.stderr.strip() or out.returncode}")
@@ -52,9 +70,14 @@ def tree_problems(root, lot, sha):
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         return [f"head {sha!r} is not a commit id"]
     if git(root, "cat-file", "-e", sha + "^{commit}").returncode != 0:
-        git(root, "fetch", "-q", "origin", sha)
+        try:
+            fetched = subprocess.run(["git", "fetch", "-q", "origin", sha], cwd=root, stdin=subprocess.DEVNULL,
+                                     capture_output=True, text=True, timeout=remaining(f"git fetch origin {sha[:12]}"))
+        except subprocess.TimeoutExpired as e:
+            raise RuntimeError(f"git fetch origin {sha[:12]}: out of the {BUDGET:.0f} s budget") from e
         if git(root, "cat-file", "-e", sha + "^{commit}").returncode != 0:
-            return [f"head {sha[:12]} is not available locally (git fetch origin {sha} failed)"]
+            return [f"head {sha[:12]} is not available locally (git fetch origin {sha[:12]}: "
+                    f"{fetched.stderr.strip() or fetched.returncode})"]
     # The tree as a commit would record it: a copy of the index with every change added (new, modified, deleted;
     # ignored files left out), diffed against the head. A plain `git diff <sha>` reads a file the head has and the
     # index lacks as deleted, even when it sits untracked with the same bytes.
