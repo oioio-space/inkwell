@@ -10,6 +10,7 @@ import (
 	"crypto/sha512"
 	"encoding/binary"
 	"slices"
+	"strconv"
 
 	"github.com/oioio-space/inkwell/protocol/trust"
 )
@@ -450,9 +451,79 @@ func listVectors(ka, kb, kc, kq pqKey) []vector {
 		},
 		map[string][]byte{"A": ka.mlPub(), "C": kq.mlPub()}, names))
 
+	// D1: B received admin in its past, then A demoted it: B's Add of C is stored (the author was admin in its causal
+	// past, §4.11.3) but does not stand in the fold, so it binds nothing to C: C's own op is refused (K-1, no bound key).
+	// Q was never admitted: its op is refused because its author never received the admin role in its past.
+	setB := nodeV3(v3(pid, ka, ka.ml, []node{addB}, opV3{kind: 3, role: 2, subject: kb.pub()}))
+	demAdd := nodeV3(v3(pid, kb, kb.ml, []node{setB}, opV3{kind: 2, role: 3, subject: kc.pub(), name: "Cé", key: kc.mlPub()}))
+	cNoKey := nodeV3(v3(pid, kc, kc.ml, []node{demAdd}, opV3{kind: 3, role: 1, subject: ka.pub()}))
+	neverAdmin := nodeV3(v3(pid, kq, kq.ml, []node{demAdd}, opV3{kind: 3, role: 1, subject: ka.pub()}))
+	vs = append(vs, listScenario("list-demoted-admin", "§4.11.3 : A ajoute B admin, puis le passe rédacteur ; l'Add de C par B, dont le passé contient les deux, est stocké (B a reçu le rôle admin dans son passé) mais ne tient pas dans le pli : C n'a aucune clé liée, et son op est refusée (K-1). Une op de Q, jamais admis, est refusée (auteur sans rôle admin dans son passé).",
+		pid, []listStep{
+			{g, true, "genèse v3"},
+			{addB, true, "A ajoute B admin"},
+			{setB, true, "A passe B rédacteur"},
+			{demAdd, true, "B (rédacteur) ajoute C admin : stocké, sans effet dans le pli"},
+			{cNoKey, false, "op de C sous sa propre clé : aucune clé liée (K-1)"},
+			{neverAdmin, false, "op de Q, jamais admis : auteur sans rôle admin dans son passé"},
+		},
+		map[string][]byte{"A": ka.mlPub(), "B": kb.mlPub(), "C": nil}, names))
+
 	v1enc := classicalOp(pid, signer{ka.ed}, []node{g}, 2, 2, kc.pub(), "Cé", "")
 	v1n := node{enc: v1enc, lamport: 1, hash: sha256.Sum256(v1enc)}
 	vs = append(vs, listScenario("list-classical-refused", "R-0 : une op de version 1, même bien signée par un admin, est refusée dans une liste hybride.",
 		pid, []listStep{{g, true, "genèse v3"}, {v1n, false, "op v1 de A"}}, map[string][]byte{"A": ka.mlPub()}, names))
 	return vs
+}
+
+// sealOps is the number of distinct ops of the sealed list: the bound of §4.1 (1024) plus the one refused.
+const sealOps = 1025
+
+// hybridSealVectors returns hybrid_seal.json: the list sealed at 1024 ops (§4.1, §6.1). Wide, never a chain: A adds 32
+// devices on the genesis, then every other op is a SetRole of A on one of two devices, on the two Adds, so that the
+// causal past of an op stays small. An exact duplicate before the 1024th distinct op does not count; the 1024th is
+// stored, the 1025th refused.
+func hybridSealVectors(sa signer) (map[string]any, []vector) {
+	ka := newPQKey(sa, "A")
+	gen, pid := genesisV3(ka)
+	g := nodeV3(gen)
+	const devices = 32
+	adds := make([]node, devices)
+	subjects := make([]ed25519.PublicKey, devices)
+	for i := range adds {
+		name := "D" + strconv.Itoa(i+1)
+		kd := newPQKey(signer{ed25519.NewKeyFromSeed(seedBytes("inkwell-test-" + name))}, name)
+		subjects[i] = kd.pub()
+		adds[i] = nodeV3(v3(pid, ka, ka.ml, []node{g}, opV3{kind: 2, role: 2, subject: kd.pub(), name: name, key: kd.mlPub()}))
+	}
+	distinct := append([]node{g}, adds...)
+gen:
+	for i := range devices {
+		for j := i + 1; j < devices; j++ {
+			for _, subj := range []int{i, j} {
+				for role := byte(1); role <= 3; role++ {
+					if len(distinct) == sealOps {
+						break gen
+					}
+					distinct = append(distinct, nodeV3(v3(pid, ka, ka.ml, []node{adds[i], adds[j]}, opV3{kind: 3, role: role, subject: subjects[subj]})))
+				}
+			}
+		}
+	}
+	// The duplicate comes before the 1024th distinct op, after the first SetRoles.
+	const dupAt, dupOf = 100, 50
+	steps := make([]listStep, 0, sealOps+1)
+	for i, n := range distinct {
+		if i == dupAt {
+			steps = append(steps, listStep{distinct[dupOf], true, "copie exacte d'une op déjà détenue : sans effet, hors du compte"})
+		}
+		steps = append(steps, listStep{n, i < sealOps-1, "SetRole de A"})
+	}
+	steps[0].comment, steps[1].comment = "genèse v3", "A ajoute D1 sur la genèse"
+	steps[len(steps)-2].comment = "la 1024e op distincte : stockée, la liste est scellée"
+	steps[len(steps)-1].comment = "la 1025e op distincte : refusée, la liste est scellée"
+	v := listScenario("list-sealed", "§4.1, §6.1 : une liste de 1024 ops est scellée. La genèse, 32 Adds sur la genèse, puis des SetRole de A sur deux appareils (passé de trois ops au plus : large, jamais une chaîne) ; une copie exacte d'une op déjà détenue, avant la 1024e op distincte, n'est ni stockée de nouveau ni comptée (un lecteur qui la compte scelle une op trop tôt) ; la 1024e op distincte est stockée, la 1025e refusée.",
+		pid, steps, map[string][]byte{"A": ka.mlPub()}, map[string]ed25519.PublicKey{"A": ka.pub()})
+	v.Status, v.Enforce = "proposed", hybridEnforce
+	return hybridKeys(map[string]pqKey{"A": ka}), []vector{v}
 }

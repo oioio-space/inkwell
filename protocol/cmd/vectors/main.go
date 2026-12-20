@@ -770,6 +770,10 @@ func generate(dir, casesPath string) {
 	hk, hv := hybridVectors(A, B, rfc)
 	write(root, "hybrid.json", vectorFile{Keys: hk, Vectors: hv})
 
+	// ---- the sealed member list: 1024 ops (spec §4.1, §6.1, block FM1b-4j4) ----
+	sk, sv := hybridSealVectors(A)
+	write(root, "hybrid_seal.json", vectorFile{Keys: sk, Vectors: sv})
+
 	// ---- the attestation, version 2 (spec §4.12, block PQ1d2a, ADR 0048) ----
 	ak, av := attestV2Vectors(A, B)
 	write(root, "attest_v2.json", vectorFile{Keys: ak, Vectors: av})

@@ -27,4 +27,6 @@ test(`FM1b4j-C1 shared protocol corpus, step ${step}`, async () => {
     .map((r) => `${r.vector.id}: ${r.error}`);
   expect(failures).toEqual([]);
   expect(results.length).toBe(vectors.length);
-});
+  // Budget: the corpus holds the sealed list (hybrid_seal.json, 1026 ops, each verified under a composite signature by
+  // this reference's own Ed25519 and ML-DSA-65): about 3.6 s on the development machine (FM1b-4j4), slower on CI.
+}, 30_000);

@@ -26,3 +26,24 @@ Round 2: all eight fixes confirmed, and three minors. Two of them are now fixed 
 | 3 | The vitest and per-run caps are not measured | kept: FREEZE.md revisits the vector shape, never the cap |
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Claude Opus (blind, standard tier; the code was written by a Sonnet agent after two Codex runs stopped without
+changes)
+
+Round 1: REJECT, 2 major and 2 minor findings:
+
+| # | Finding | Outcome |
+| --- | --- | --- |
+| 1 | `admit` swept the whole list for every op (O(n²) to fill it): S1 and C1 timed out at the 5 s default when run alone | fixed at the root: each op sweeps only its causal closure; S1 2.3 s, C1 3.6 s; the remaining cost is about 1024 composite verifications, so the sealed-list tests and C1 get an explicit 30 s budget with the measurement in a comment (as `url.test.ts`) |
+| 2 | `list-demoted-admin`'s « never admin » op was C's op under Q's key, refused by K-1, not by the role rule | fixed: C's op under its own key is refused for `key` (K-1), and Q, never admitted, for `role` |
+| 3 | `refList.stands` (rule 3(a), test-side reference fold) ordered by (lamport, hash), and its scope was unstated | fixed: the order is ≺ (lamport, author, hash), and the comment says these scenarios' role ops all stand |
+| 4 | S1 replayed the vector twice | fixed: S1 compares its own outcomes to the vector's flags, and C1 runs `reference` |
+
+Round 2: all four fixes confirmed. The 30 s budgets are judged legitimate: the cost is linear and set by the spec's bound, not
+a defect hidden by them.
+mutants: tcurrent confirmed, tdup confirmed, tseal confirmed, tsealoff confirmed, tsealfirst confirmed (killers D1, S1,
+S1, S3, S2).
+
+Verdict: ACCEPT

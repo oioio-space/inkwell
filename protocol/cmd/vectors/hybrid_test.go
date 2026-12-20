@@ -212,9 +212,30 @@ func (l *refList) concurrent(a, b refOp) bool {
 	return a.hash != b.hash && !l.past[a.hash][b.hash] && !l.past[b.hash][a.hash]
 }
 
-// stands is §4.9 rule 3(b) for removals, as these scenarios use it (the creator removes): o stands in hs unless a
-// Remove of its author in hs precedes it or is concurrent to it.
+// stands is §4.9 rule 3 as these scenarios use it (the creator removes and demotes): o stands in hs unless (a) the last
+// role op on its author that o sees (in the order ≺: Lamport clock, author, hash) gives less than admin, or (b) a Remove
+// of its author in hs precedes it or is concurrent to it. Every role op of these scenarios stands (only the creator
+// changes roles), so (a) reads them all, where Go's fold keeps only the standing ones.
 func (l *refList) stands(o refOp, hs map[[32]byte]bool) bool {
+	after := func(r, last refOp) bool {
+		if r.lamport != last.lamport {
+			return r.lamport > last.lamport
+		}
+		if c := bytes.Compare(r.author, last.author); c != 0 {
+			return c > 0
+		}
+		return bytes.Compare(r.hash[:], last.hash[:]) > 0
+	}
+	var last refOp
+	seen := false
+	for h := range l.past[o.hash] {
+		if r := l.stored[h]; r.kind <= 4 && bytes.Equal(r.subject, o.author) && (!seen || after(r, last)) {
+			last, seen = r, true
+		}
+	}
+	if seen && (last.kind == 4 || (last.kind != 1 && last.role != 3)) {
+		return false
+	}
 	for h := range hs {
 		if r := l.stored[h]; r.kind == 4 && bytes.Equal(r.subject, o.author) && (l.past[o.hash][h] || l.concurrent(r, o)) {
 			return false

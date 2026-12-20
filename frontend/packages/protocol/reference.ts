@@ -173,7 +173,7 @@ function header(r: Reader, version: number) {
   assert(s >= 2, "malformed/sigalg");
   assert(s === 2, IGNORED);
 }
-interface Op {
+export interface Op {
   b: Buffer;
   h: string;
   kind: number;
@@ -194,7 +194,7 @@ const maxParents = 64;
 const boundKeyBytes = 1952;
 const compositeBytes = 3373;
 /** A member op of version 3 (spec §4.11.1): hybrid only, its sigalg read second, a composite signature last. */
-function op(b: Buffer): Op {
+export function op(b: Buffer): Op {
   assert(b.length <= maxOpV3, "malformed/size");
   const r = new Reader(b);
   header(r, 3);
@@ -653,7 +653,18 @@ function outcome(run: () => void): Outcome {
   }
 }
 /** The refusal reasons of the hybrid checks besides `malformed/<rule>` (FREEZE.md of FM1b-4j3, §4.3, §4.11.3). */
-const REASONS = new Set(["project", "parent", "lamport", "role", "key", "signature", "suspended"]);
+const REASONS = new Set([
+  "project",
+  "parent",
+  "lamport",
+  "role",
+  "key",
+  "signature",
+  "suspended",
+  "sealed",
+]);
+/** A list holds at most this many ops, then it is sealed (§4.1, §6.1). */
+const maxListOps = 1024;
 const maxAttestationV2 = 8192;
 const maxHeads = 64;
 const maxDocBytes = 256;
@@ -663,18 +674,30 @@ const maxDocBytes = 256;
  * the rules on itself and its causal past; throws the reason of a refusal.
  */
 function admit(stored: Op[], o: Op, project: Buffer) {
+  assert(stored.length < maxListOps, "sealed");
   if (o.kind === 1) {
     assert(!stored.length && o.h === project.toString("hex"), "project");
     verifyOp(o, project, o.key);
     return;
   }
-  const sw = sweep([...stored, o]);
-  const known = new Set(stored.map((x) => x.h));
-  assert(stored.length && o.prev.every((h) => known.has(h)), "parent");
+  const byHash = new Map(stored.map((x) => [x.h, x]));
+  assert(stored.length && o.prev.every((h) => byHash.has(h)), "parent");
   let top = 0n;
-  for (const x of stored) if (o.prev.includes(x.h) && x.lamport > top) top = x.lamport;
+  for (const h of o.prev) {
+    const l = byHash.get(h)?.lamport ?? 0n;
+    if (l > top) top = l;
+  }
   assert(o.lamport === top + 1n, "lamport");
-  const inPast = stored.filter((x) => sw.past.get(o.h)?.has(x.h));
+  // Every rule below reads only the op's causal past: sweep that closure, not the whole list (linear per op).
+  const closure = new Set<string>();
+  const visit = (h: string) => {
+    if (closure.has(h)) return;
+    closure.add(h);
+    for (const p of byHash.get(h)?.prev ?? []) visit(p);
+  };
+  for (const h of o.prev) visit(h);
+  const inPast = stored.filter((x) => closure.has(x.h));
+  const sw = sweep([...inPast, o]);
   // §4.11.3: the author received the admin role in the op's past (an Admit, Add or SetRole giving it), even if a later
   // op of that past changed it.
   assert(
@@ -700,11 +723,16 @@ function buildList(project: Buffer, inputs: string[]) {
   }
   return stored;
 }
-/** `admit`, then store: whether `o` was stored (a refusal leaves the list as it was). */
-function tryAdmit(stored: Op[], o: Op, project: Buffer) {
-  const ok = outcome(() => admit(stored, o, project)).verdict === "accept";
-  if (ok) stored.push(o);
-  return ok;
+/**
+ * Apply `o` to a list (§6.1 « Verdicts »): `held` for an op already held, even on a sealed list (the list is unchanged),
+ * `stored` once admitted and pushed, otherwise the reason of the refusal (the list is unchanged).
+ */
+export function applyOp(stored: Op[], o: Op, project: Buffer): string {
+  if (stored.some((x) => x.h === o.h)) return "held";
+  const got = outcome(() => admit(stored, o, project));
+  if (got.verdict !== "accept") return got.reason;
+  stored.push(o);
+  return "stored";
 }
 
 /** decoder `trust_op_v3+verify` (§4.11.1, §4.11.2): the op of the input under the context's project and bound key. */
@@ -799,7 +827,7 @@ function listReference(v: Vector) {
       o = op(hex(x));
     });
     if (o) assert(o.h === want?.hash_hex, `op ${i}: hash ${o.h}`);
-    const ok = o !== undefined && tryAdmit(stored, o, project);
+    const ok = o !== undefined && ["held", "stored"].includes(applyOp(stored, o, project));
     assert(ok === want?.stored, `op ${i}: stored ${ok}`);
   });
   const sw = sweep(stored);

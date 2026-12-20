@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // @vitest-environment node
 // Block FM1b-4j3 (plan docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md, gates/FM1b-4j3.toml): the TypeScript reference
-// checks the 39 hybrid vectors (attestation_v2+verify, trust_op_v3+verify, trust_list of attest_v2.json and
+// checks the 40 hybrid vectors (attestation_v2+verify, trust_op_v3+verify, trust_list of attest_v2.json and
 // hybrid.json), written from the spec text (§4.11.1-§4.11.3, §4.12, §4.3, §3.5, §1.3). X1 the table runs them all,
 // A1 and O1 one test per attestation and op (verdict and refusal reason), A2 and O2 a bit flipped in the signature,
 // O3 the expectations of an op are compared, L1 one test per list, L2 the expectations of a list are compared.
@@ -64,8 +64,8 @@ const compositeBytes = 3373;
 const lists = ofDecoder("trust_list");
 
 describe("FM1b4j3-X1 the decoder table", () => {
-  test("FM1b4j3-X1 the table runs the 39 hybrid vectors at the step, none missing, none failed, the ledger empty", async () => {
-    expect(hybrid.length).toBe(39);
+  test("FM1b4j3-X1 the table runs the 40 hybrid vectors at the step, none missing, none failed, the ledger empty", async () => {
+    expect(hybrid.length).toBe(40);
     // The frozen tables below are the corpus, no vector more and none less.
     expect(
       ofDecoder("attestation_v2+verify")
@@ -77,12 +77,12 @@ describe("FM1b4j3-X1 the decoder table", () => {
         .map((v) => v.id)
         .sort(),
     ).toEqual(Object.keys(OP).sort());
-    expect(lists.length).toBe(6);
+    expect(lists.length).toBe(7);
     expect(PENDING_TS).toEqual([]);
     for (const d of ["attestation_v2+verify", "trust_op_v3+verify", "trust_list"])
       expect(REFERENCE[d]).toBeTypeOf("function");
     const results = await runConformance(hybrid, (v) => reference(v), stepFromEnv(process.env));
-    expect(results.length).toBe(39);
+    expect(results.length).toBe(40);
     expect(results.filter((r) => !r.passed).map((r) => `${r.vector.id}: ${r.error}`)).toEqual([]);
   });
 });

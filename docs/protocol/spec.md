@@ -1270,7 +1270,7 @@ stockée ni relayée, sans sanction (§6.1) :
   `alloy/KeyBinding.als`, `no boundIn[o.past, o.subject] - o.carried`).
 - Un SetRole de `K` exige `liée(passé(op), K)` : aucun membre sans clé (`#list-hybrid`).
 - Le reste du stockage (vérifié sur l'op et ses ancêtres seuls : parents connus, Lamport exact, auteur qui a reçu le rôle admin dans son passé
-  causal) ; l'effet est le pli du §4.9, inchangé. Il n'y a ni liaison à part, ni gel, ni point de scellement.
+  causal : `#list-demoted-admin`, l'Add d'un admin rétrogradé est stocké, sans effet dans le pli) ; l'effet est le pli du §4.9, inchangé. Il n'y a ni liaison à part, ni gel, ni point de scellement.
 
 #### 4.11.4 Machines à états
 
@@ -1631,7 +1631,10 @@ set_msg  { set u8 ; kind u8 ; corps }
 - **Verdicts.** Un objet mal formé (§4) est une violation. Un objet bien formé mais refusé
   (parent inconnu, auteur non admin, liste scellée) est ignoré sans sanction ; un objet en
   attente de ses parents est gardé au plus deux périodes, dans la part du pair qui l'a livré
-  (§10.6).
+  (§10.6). Un objet déjà détenu (même empreinte), stocké ou en attente de ses parents, est
+  ignoré, même sur une liste scellée : il n'est ni stocké de nouveau, ni compté dans la borne,
+  ni relayé (`hybrid_seal.json#list-sealed` : une copie exacte avant la 1024e op distincte ne
+  scelle pas la liste une op trop tôt, la 1025e op distincte est refusée).
 
 ### 6.2 ATTEST : attestations
 

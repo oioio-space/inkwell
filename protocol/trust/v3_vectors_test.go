@@ -99,7 +99,8 @@ func TestOpV3Vectors(t *testing.T) {
 // Spec §4.11.3: every trust_list case of hybrid.json, its ops applied in order to a hybrid list: which are stored,
 // and liée(liste stockée, K) for each device named.
 func TestListV3Vectors(t *testing.T) {
-	for _, c := range casesOf(t, "hybrid.json", "trust_list") {
+	// hybrid_seal.json (FM1b-4j4) holds the sealed list, apart for its size.
+	for _, c := range append(casesOf(t, "hybrid.json", "trust_list"), casesOf(t, "hybrid_seal.json", "trust_list")...) {
 		t.Run(c.ID, func(t *testing.T) {
 			l := NewV3(ProjectID(testutil.Unhex(t, ctxString(c, "project_hex"))))
 			var exp struct {

@@ -1,0 +1,44 @@
+# FM1b-4j4 TypeScript mutants (gates/FM1b-4j4.toml, criterion « code-mutants »): each undoes one rule of the member list
+# (spec §4.11.3, §4.1, §6.1) in the reference. The gate applies it to a copy of the tree (anchor found exactly once in
+# its file) and requires the tests named by `killer` (a title prefix) to fail. tcurrent is frozen by the gate (anchor and
+# replacement compared exactly); the id, killer and file of the others are frozen, their anchors are the code's.
+
+# « current admin » instead of « received admin » (§4.11.3): the Add of a demoted admin would be refused: D1
+[[mutant]]
+id = "tcurrent"
+killer = "FM1b4j4-D1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "    inPast.some((x) => x.kind <= 3 && x.role === 3 && x.subject === o.author),"
+replacement = "    sw.evaluate(inPast).members.some((m) => m.public_hex === o.author && m.role === 3),"
+
+# the skip of an op already held removed: a copy is stored again and counts toward the bound: S1
+[[mutant]]
+id = "tdup"
+killer = "FM1b4j4-S1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = 'if (stored.some((x) => x.h === o.h)) return "held";'
+replacement = 'if (stored.length < 0) return "held";'
+
+# no seal: the 1025th distinct op is stored: S1
+[[mutant]]
+id = "tseal"
+killer = "FM1b4j4-S1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = 'assert(stored.length < maxListOps, "sealed");'
+replacement = 'assert(true, "sealed");'
+
+# the list is sealed one op early (1023): the last op of the list with one op fewer is refused: S3
+[[mutant]]
+id = "tsealoff"
+killer = "FM1b4j4-S3"
+file = "frontend/packages/protocol/reference.ts"
+anchor = 'assert(stored.length < maxListOps, "sealed");'
+replacement = 'assert(stored.length < maxListOps - 1, "sealed");'
+
+# the seal checked before the held check: a held op re-applied to the sealed list reads as refused: S2
+[[mutant]]
+id = "tsealfirst"
+killer = "FM1b4j4-S2"
+file = "frontend/packages/protocol/reference.ts"
+anchor = 'if (stored.some((x) => x.h === o.h)) return "held";'
+replacement = "if (stored.length >= maxListOps) return \"sealed\";\n  if (stored.some((x) => x.h === o.h)) return \"held\";"
