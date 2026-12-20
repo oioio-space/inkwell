@@ -1145,3 +1145,18 @@ answered in choice 2 and in the gate.
 - Alternatives set aside:
   - trim now, before CYC1b: leaves the merge-time gap open longer;
   - rewrite the Orca paragraph to match current practice: would weaken a rule without the ORC2 measurement.
+
+## 2026-12-20 — CYC1b: a fresh candidate run after an unrelated native-walk failure, the flake filed as WC1g
+
+- Choice: CYC1b's candidate run 50649762940 failed in `desktop-walk` only
+  (`TestWC1NativeRecovery/CrashedRendererForce`, « timed out waiting for input-accepted »). CYC1b changes no file
+  that job builds or runs: Python tooling, a git hook and docs. A fresh dispatch on the same commit
+  (50652283163) replaces it, and the red run stays in `gates/CYC1b/GITHUB.md` as `superseded:` with its reason. The
+  failure class is filed as WC1g, with its root cause to prove first.
+- Reason: two of the last four candidate runs failed in this test family, each on a diff that cannot reach it. Under
+  rule G-4 (first-try green), each such failure costs a run; the cure is the flake's root cause, not a longer
+  timeout.
+- Alternatives set aside:
+  - block CYC1b until WC1g is fixed: it stalls unrelated tooling on a native-GTK investigation;
+  - re-run the failed attempt: G-4 refuses `run_attempt` 2 by design, and a superseded line records the
+    failure where a re-run would hide it.
