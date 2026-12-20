@@ -4221,12 +4221,12 @@
       "decision": "docs/objectif-en-cours.md"
     },
     {
-      "id": "6026e50c4ee4055203509b53745fed590d56708c1abd40c93976a3d7be8a183c",
+      "id": "0f6669265a4a5d1c2be8a74f58e629984dac1bcc54fc9cf500cf2088f9ef7512",
       "reason": "mise.toml: gate dependency changed: mise task test:py (CMD1 adds scripts/claude_md_moves_test.py, CM-1 … CM-8)",
       "decision": "docs/objectif-en-cours.md"
     },
     {
-      "id": "1e796ef6180afe8db21381580a3b0b84d9c36b55b0ddd40dbcfaea0b6203652b",
+      "id": "3c07e4e465f77c45924fd9f0ebe919448e9562a70e9bd36252d72125f207e8c8",
       "reason": "mise.toml: test:py run line rewritten only to add scripts/claude_md_moves_test.py (CMD1); every timeout and heavy.sh cap unchanged",
       "decision": "docs/objectif-en-cours.md"
     }
