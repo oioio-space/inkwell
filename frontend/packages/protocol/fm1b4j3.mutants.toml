@@ -1,0 +1,78 @@
+# FM1b-4j3 TypeScript mutants (gates/FM1b-4j3.toml, criteria « structure » and « code-mutants »): each undoes one rule the
+# hybrid decoders (spec §4.11, §4.12) or the decoder table's ledger (plan docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md
+# §2) rest on. The gate applies it to a copy of the tree (anchor found exactly once in its file) and requires the tests
+# named by `killer` (a title prefix) to fail. The nine below are frozen by the gate (id, killer, file, anchor and
+# replacement compared exactly); the implementation adds at least one more, in the code that decides trust_list
+# (anchors there cannot exist before it), killer FM1b4j3-L1 or FM1b4j3-L2; at most 16 in all.
+
+# a ledger entry for a decoder the table implements (the staleness trap, one way): FM1b4j-R1
+[[mutant]]
+id = "tstale"
+killer = "FM1b4j-R1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "export const PENDING_TS: { decoder: string; block: string }[] = ["
+replacement = "export const PENDING_TS: { decoder: string; block: string }[] = [{ decoder: \"trust_fold\", block: \"FM1b-4j3\" },"
+
+# a ledger entry for a decoder the corpus does not have (the other way): FM1b4j-R1
+[[mutant]]
+id = "tgone"
+killer = "FM1b4j-R1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "export const PENDING_TS: { decoder: string; block: string }[] = ["
+replacement = "export const PENDING_TS: { decoder: string; block: string }[] = [{ decoder: \"no_such_decoder\", block: \"FM1b-4j3\" },"
+
+# a decoder enforced at the step has neither a check nor a ledger entry: FM1b4j-R1
+[[mutant]]
+id = "tmissing"
+killer = "FM1b4j-R1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "  trust_fold: classicReference,"
+replacement = ""
+
+# an op of kind 7 is read as a member op (§4.11.1: a kind outside 1 to 6 is refused): FM1b4j3-O1
+[[mutant]]
+id = "tkind"
+killer = "FM1b4j3-O1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "kind >= 1 && kind <= 6"
+replacement = "kind >= 1 && kind <= 7"
+
+# a key carried by an op that is neither Genesis nor Add is tolerated (§4.11.1: nkey is 0 then): FM1b4j3-O1
+[[mutant]]
+id = "tcarried"
+killer = "FM1b4j3-O1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "kind === 1 || kind === 2 ? boundKeyBytes : 0"
+replacement = "kind === 1 || kind === 2 ? boundKeyBytes : key.length"
+
+# the op's domain is the attestation's (§4.11.2, ctx « inkwell/trust-op/v2 »): FM1b4j3-O1
+[[mutant]]
+id = "tdomain"
+killer = "FM1b4j3-O1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "Buffer.from(\"inkwell/trust-op/v2\"),"
+replacement = "Buffer.from(\"inkwell/attest/v2\"),"
+
+# the composite message loses its prefix (§3.5, RFC 10073 M'): FM1b4j3-A1
+[[mutant]]
+id = "tprefix"
+killer = "FM1b4j3-A1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "Buffer.from(\"CompositeAlgorithmSignatures2025\"),"
+replacement = "Buffer.from(\"CompositeAlgorithmSignatures2024\"),"
+
+# the shared assert drops every reason: the attestation tests' reasons must be asserted, not only titled: FM1b4j3-A1
+[[mutant]]
+id = "treasonA"
+killer = "FM1b4j3-A1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "if (!ok) throw new Error(why);"
+replacement = "if (!ok) throw new Error(\"invalid encoding\");"
+
+# the same for the op tests: FM1b4j3-O1
+[[mutant]]
+id = "treasonO"
+killer = "FM1b4j3-O1"
+file = "frontend/packages/protocol/reference.ts"
+anchor = "if (!ok) throw new Error(why);"
+replacement = "if (!ok) throw new Error(\"invalid encoding\");"

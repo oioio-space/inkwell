@@ -1,0 +1,345 @@
+# Acceptance for block FM1b-4j3: the 39 hybrid vectors (decoders attestation_v2+verify 17, trust_op_v3+verify 16,
+# trust_list 6; protocol/vectors/attest_v2.json and hybrid.json) are checked by the TypeScript reference
+# (frontend/packages/protocol/reference.ts), written from the spec text (§4.11.1-§4.11.3, §4.12, §4.3, §3.5), as
+# PQ1d2c4a did for the fingerprint, not from Go's protocol/conformance/reference.go. The ledger PENDING_TS of the decoder
+# table (plan docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md §2, « Split ») becomes empty: every decoder of the corpus
+# is then in the table, at the one step. Test code only since the freeze commit: no change under protocol/, docs/protocol/,
+# src/, internal/.
+# Evidence in .task/fm1b4j3; the /simplify report is gates/FM1b-4j3/SIMPLIFY.md, the blind review gates/FM1b-4j3/REVIEW.md;
+# freeze notes: gates/FM1b-4j3/FREEZE.md.
+#
+# Tier: standard (named tests, gate <= 45 min, plan <= 2 pages; the checks are test-side, no byte reaches the app).
+# What makes the checks more than « passes what Go passes » (rule 16, the cheapest layer that holds each class):
+#   - every one of the 39 vectors has a named test whose title carries the frozen verdict and refusal reason (the
+#     reasons below are this gate's choices, the vocabulary of FREEZE.md): a decoder that refuses everything fails the
+#     accepted ones, one that refuses for the wrong rule fails its title, an « ignored » (unassigned sigalg) is not a
+#     refusal;
+#   - the reasons are asserted, not only titled: two mutants make the shared `assert` drop every reason (treasonA, treasonO);
+#   - tamper tests: a bit flipped in the first and in the last byte of the signature of every accepted attestation and
+#     op is refused as `signature` (the check verifies, it does not only parse);
+#   - expectations are compared: an op's expected hash and project id (O3), swapped `stored` flags and a `none` bound-key
+#     turned into a hash (L2) are refused;
+#   - the decoder table is complete (FM1b4j3-X1 runs the 39 through it, FM1b4j-C1 the whole corpus at the step) and the
+#     ledger is empty; FM1b4j-R1 (FM1b-4j1) stays meaningful by three mutants that make the ledger stale in each
+#     direction (an implemented decoder pending, a decoder gone from the corpus pending, a required decoder missing).
+#
+# Code surface (grounded in 56cb7f54):
+#   new      frontend/packages/protocol/hybrid.fm1b4j3.test.ts (X1, A1, A2, O1, O2, O3, L1, L2),
+#            frontend/packages/protocol/fm1b4j3.mutants.toml (drafted with this gate), optionally
+#            frontend/packages/protocol/hybrid.reference.ts (the list and attestation checks; the v3 op reader and its
+#            constants stay in reference.ts, one copy)
+#   change   frontend/packages/protocol/reference.ts (REFERENCE gains the three decoders, PENDING_TS empty, v3 refusals
+#            carry their reason), PROGRESS.md, docs/exigences.md
+#   unchanged protocol/**, docs/protocol/**, frontend/packages/protocol/src/**, conformance.test.ts, repo.fm1b4j.test.ts
+#            (R1 is kept as is: it must pass with the empty ledger)
+#
+# Red on 56cb7f54, for the right reason: gates/FM1b-4j3/FREEZE.md.
+#
+# Caps (rule G-1): structure 60 + vitest-protocol 170 + code-mutants 300 + types 120 + inventory 60 + simplify-report 20
+# = 730 s <= 900 s (max_minutes 15). Measured on the base: FREEZE.md.
+lot = "FM1b-4j3"
+max_minutes = 15
+raw_results = ["gates/FM1b-4j3/*", "docs/plans/2026-12-20-fm1b4j-one-repo-decoder.md"]
+
+[[criteria]]
+# The ledger is empty, the three decoders sit in the table, one copy of the v3 reader, only test code changed, the
+# catalogue is replayable and has the fixed seven.
+id = "structure"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tomllib
+bad = []
+def read(p):
+    p = pathlib.Path(p)
+    return p.read_text() if p.is_file() else ""
+pkg = pathlib.Path("frontend/packages/protocol")
+ref = read(pkg / "reference.ts")
+# The ledger: still exported, typed, and empty (comments aside).
+m = re.search(r"export const PENDING_TS: \{ decoder: string; block: string \}\[\] = \[(.*?)\];", ref, re.S)
+if not m:
+    bad.append("reference.ts: no `export const PENDING_TS: { decoder: string; block: string }[] = [...]`")
+else:
+    body = re.sub(r"//[^\n]*|/\*.*?\*/", "", m.group(1), flags=re.S).strip()
+    if body:
+        bad.append(f"reference.ts: PENDING_TS is not empty ({body[:120]!r})")
+# The table: the three hybrid decoders have an entry.
+t = re.search(r"export const REFERENCE\b[^=]*=\s*\{(.*?)\n\};", ref, re.S)
+keys = set(re.findall(r'^\s*(?:"([^"]+)"|([A-Za-z_]\w*))\s*:', t.group(1), re.M)) if t else set()
+keys = {a or b for a, b in keys}
+for d in ("attestation_v2+verify", "trust_op_v3+verify", "trust_list"):
+    if d not in keys:
+        bad.append(f"reference.ts: REFERENCE has no entry for {d}")
+# One copy of the v3 reader and of its constants (no second decoder of the same bytes).
+srcs = [p for p in pkg.rglob("*.ts") if "node_modules" not in p.parts and not p.name.endswith(".test.ts")]
+for pat, what in ((r"\bfunction op\(", "function op("), (r"\bconst maxOpV3\b", "maxOpV3"), (r"\bconst compositeBytes\b", "compositeBytes"),
+                  (r"\bconst boundKeyBytes\b", "boundKeyBytes"), (r"\bconst mldsaPublicBytes\b", "mldsaPublicBytes"),
+                  (r'"inkwell/trust-op/v2"', 'the literal "inkwell/trust-op/v2"'), (r'"inkwell/attest/v2"', 'the literal "inkwell/attest/v2"')):
+    n = sum(len(re.findall(pat, p.read_text())) for p in srcs)
+    if n != 1:
+        bad.append(f"packages/protocol: {what} defined {n} times, expected once")
+# The binary reader of the two reference files is one class too (src/cbor.ts has its own, another role).
+n = sum(len(re.findall(r"\bclass Reader\b", read(pkg / f))) for f in ("reference.ts", "hybrid.reference.ts"))
+if n != 1:
+    bad.append(f"reference.ts and hybrid.reference.ts: class Reader defined {n} times, expected once")
+# The named tests exist in one file and are not disabled.
+tf = pkg / "hybrid.fm1b4j3.test.ts"
+tt = read(tf)
+if not tt:
+    bad.append(f"{tf}: absent")
+elif re.search(r"\b(?:test|it|describe)\.(?:skip|todo|only|fails|skipIf|runIf)\b|\bxit\(|\bxtest\(", tt):
+    bad.append(f"{tf}: a skipped, todo, only, fails or conditional test")
+# Test code only: nothing outside the allowed paths changed since the base (working tree and untracked files).
+# The base is the freeze commit of this gate (the last commit touching it): it survives a rebase onto a newer main.
+BASE = subprocess.run(["git", "log", "-1", "--format=%H", "--", "gates/FM1b-4j3.toml"], capture_output=True, text=True).stdout.strip()
+if not BASE:
+    bad.append("git: the freeze commit of gates/FM1b-4j3.toml not found")
+else:
+    names = set(subprocess.run(["git", "diff", "--name-only", "--no-renames", BASE, "--"], capture_output=True, text=True).stdout.split())
+    names |= set(subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split())
+    ok = re.compile(r"gates/FM1b-4j3(\.toml|\.json|/.*)$|frontend/packages/protocol/(reference\.ts|hybrid\.reference\.ts|hybrid\.fm1b4j3\.test\.ts|fm1b4j3\.mutants\.toml)$"
+                    r"|PROGRESS\.md$|docs/exigences\.md$|docs/plans/2026-12-20-fm1b4j-one-repo-decoder\.md$")
+    out = sorted(n for n in names if not ok.fullmatch(n))
+    if out:
+        bad.append(f"changed outside test code: {out[:8]}")
+if "**FM1b-4j3**" not in read("PROGRESS.md"):
+    bad.append("PROGRESS.md: no **FM1b-4j3** row")
+# The corpus the block binds: 17 + 16 + 6 hybrid vectors.
+dec = {"attestation_v2+verify": 17, "trust_op_v3+verify": 16, "trust_list": 6}
+cnt = {d: 0 for d in dec}
+for f in pathlib.Path("protocol/vectors").glob("*.json"):
+    for v in (json.loads(f.read_text()).get("vectors") or []) if f.name != "step.json" else []:
+        if v.get("decoder") in cnt:
+            cnt[v["decoder"]] += 1
+            if v.get("scope") == "transport":
+                bad.append(f"{v['id']}: scope transport")
+if cnt != dec:
+    bad.append(f"corpus: {cnt}, expected {dec}")
+# The catalogue: the fixed seven with their killers, anchors found once in non-test sources of the package, extras
+# carry an allowed killer, at least one mutant is killed by the list tests; replayable.
+FIXED = {
+    'tstale': ('FM1b4j-R1', 'frontend/packages/protocol/reference.ts', 'export const PENDING_TS: { decoder: string; block: string }[] = [', 'export const PENDING_TS: { decoder: string; block: string }[] = [{ decoder: "trust_fold", block: "FM1b-4j3" },'),
+    'tgone': ('FM1b4j-R1', 'frontend/packages/protocol/reference.ts', 'export const PENDING_TS: { decoder: string; block: string }[] = [', 'export const PENDING_TS: { decoder: string; block: string }[] = [{ decoder: "no_such_decoder", block: "FM1b-4j3" },'),
+    'tmissing': ('FM1b4j-R1', 'frontend/packages/protocol/reference.ts', '  trust_fold: classicReference,', ''),
+    'tkind': ('FM1b4j3-O1', 'frontend/packages/protocol/reference.ts', 'kind >= 1 && kind <= 6', 'kind >= 1 && kind <= 7'),
+    'tcarried': ('FM1b4j3-O1', 'frontend/packages/protocol/reference.ts', 'kind === 1 || kind === 2 ? boundKeyBytes : 0', 'kind === 1 || kind === 2 ? boundKeyBytes : key.length'),
+    'tdomain': ('FM1b4j3-O1', 'frontend/packages/protocol/reference.ts', 'Buffer.from("inkwell/trust-op/v2"),', 'Buffer.from("inkwell/attest/v2"),'),
+    'tprefix': ('FM1b4j3-A1', 'frontend/packages/protocol/reference.ts', 'Buffer.from("CompositeAlgorithmSignatures2025"),', 'Buffer.from("CompositeAlgorithmSignatures2024"),'),
+    'treasonA': ('FM1b4j3-A1', 'frontend/packages/protocol/reference.ts', 'if (!ok) throw new Error(why);', 'if (!ok) throw new Error("invalid encoding");'),
+    'treasonO': ('FM1b4j3-O1', 'frontend/packages/protocol/reference.ts', 'if (!ok) throw new Error(why);', 'if (!ok) throw new Error("invalid encoding");'),
+}
+KILLERS = {"FM1b4j-R1", "FM1b4j3-X1", "FM1b4j3-A1", "FM1b4j3-A2", "FM1b4j3-O1", "FM1b4j3-O2", "FM1b4j3-O3", "FM1b4j3-L1", "FM1b4j3-L2"}
+cp = pkg / "fm1b4j3.mutants.toml"
+cat = tomllib.loads(read(cp)).get("mutant", []) if read(cp) else []
+by = {str(m.get("id")): m for m in cat}
+if len(by) != len(cat):
+    bad.append(f"{cp}: an id twice")
+for i, (k, f, a, r) in FIXED.items():
+    m = by.get(i)
+    if m is None:
+        bad.append(f"{cp}: fixed mutant {i} missing")
+    elif (m.get("killer"), m.get("file"), m.get("anchor"), m.get("replacement")) != (k, f, a, r):
+        bad.append(f"{cp}: {i} differs from the frozen killer, file, anchor or replacement")
+if len(by) > 16:
+    bad.append(f"{cp}: {len(by)} mutants, at most 16")
+for i, m in by.items():
+    f = pathlib.Path(str(m.get("file", "")))
+    if i not in FIXED and m.get("killer") not in KILLERS:
+        bad.append(f"{cp}: {i} killer {m.get('killer')!r} not in {sorted(KILLERS)}")
+    if not str(f).startswith("frontend/packages/protocol/") or f.name.endswith(".test.ts") or "node_modules" in f.parts:
+        bad.append(f"{cp}: {i} mutates {f}, not a source file of the package")
+    elif not f.is_file() or f.read_text().count(m.get("anchor") or "\0") != 1:
+        bad.append(f"{cp}: {i} anchor not found exactly once in {f}")
+if not any(m.get("killer") in ("FM1b4j3-L1", "FM1b4j3-L2") for m in cat):
+    bad.append(f"{cp}: no mutant killed by the trust_list tests (FM1b4j3-L1 or -L2)")
+r = subprocess.run([sys.executable, "-I", "scripts/code_mutants.py", "--check"], capture_output=True, text=True)
+if r.returncode:
+    bad.append(f"code_mutants.py --check: {(r.stdout + r.stderr).strip()[-300:]}")
+sys.exit(f"FM1b-4j3 structure ({len(bad)} problems): " + "; ".join(bad[:30])) if bad else print(f"FM1b-4j3 structure: ledger empty, 3 decoders in the table, {len(by)} mutants")
+PY'''
+
+[[criteria]]
+# The package's whole suite at the one step, green; the frozen named tests, one per vector, with the frozen verdicts and
+# reasons in their titles (a title the test itself builds from the same table it asserts).
+id = "vitest-protocol"
+command = '''set -eu
+mkdir -p .task/fm1b4j3
+rm -f .task/fm1b4j3/vitest.json
+rc=0
+(cd frontend && env -u INKWELL_PROTOCOL_STEP ../scripts/heavy.sh --timeout -k 10 150 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner packages/protocol --reporter=json --outputFile=../.task/fm1b4j3/vitest.json) > .task/fm1b4j3/vitest.out 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b4j3/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+passed = [t for t, s in res if s == "passed"]
+bad = [f"{t[:70]}: {s}" for t, s in res if s != "passed"]
+step = json.loads(pathlib.Path("protocol/vectors/step.json").read_text())["current_step"]
+vec = {}
+for f in ("attest_v2", "hybrid"):
+    for v in json.loads(pathlib.Path(f"protocol/vectors/{f}.json").read_text())["vectors"]:
+        vec[v["id"]] = v
+# The frozen verdict and reason of every refused or ignored vector (FREEZE.md « Reasons »).
+ATT = {"attv2-valid-writer": ("accept", ""), "attv2-valid-admin": ("accept", ""),
+       "attv2-reader": ("reject", "role"), "attv2-suspended": ("reject", "suspended"), "attv2-removed-signer": ("reject", "key|role"),
+       "attv2-wrong-key": ("reject", "signature"), "attv2-v1-refused": ("reject", "malformed/version"),
+       "attv2-sigalg-0": ("reject", "malformed/sigalg"), "attv2-sigalg-1": ("reject", "malformed/sigalg"),
+       "attv2-other-project": ("reject", "project"), "attv2-domain-trust-op": ("reject", "signature"),
+       "attv2-heads-unsorted": ("reject", "malformed/heads"), "attv2-heads-65": ("reject", "malformed/heads"),
+       "attv2-trailing": ("reject", "malformed/trailing"), "attv2-truncated": ("reject", "malformed/truncated"),
+       "attv2-oversize": ("reject", "malformed/size"), "attv2-sigalg-unknown": ("ignore", "ignored")}
+OP = {"opv3-genesis": ("accept", ""), "opv3-add": ("accept", ""),
+      "opv3-genesis-without-key": ("reject", "malformed/key"), "opv3-add-wrong-author-key": ("reject", "signature"),
+      "opv3-add-without-key": ("reject", "malformed/key"), "opv3-key-on-setrole": ("reject", "malformed/key"),
+      "opv3-add-key-length": ("reject", "malformed/key"), "opv3-root-url-on-add": ("reject", "malformed/root"),
+      "opv3-kind-7": ("reject", "malformed/kind"), "opv3-sigalg-1": ("reject", "malformed/sigalg"),
+      "opv3-sigalg-0": ("reject", "malformed/sigalg"), "opv3-sigalg-unknown": ("ignore", "ignored"),
+      "opv3-trailing": ("reject", "malformed/trailing"), "opv3-nkey-huge": ("reject", "malformed/length"),
+      "opv3-ed25519-half-v1": ("reject", "signature"), "op-v1-refused": ("reject", "malformed/version")}
+want = {}
+for tag, table, dec in (("A1", ATT, "attestation_v2+verify"), ("O1", OP, "trust_op_v3+verify")):
+    if {i for i, v in vec.items() if v.get("decoder") == dec} != set(table):
+        bad.append(f"{tag}: the frozen table and the corpus differ")
+    for i, (verdict, reason) in table.items():
+        if vec.get(i, {}).get("verdict") != verdict:
+            bad.append(f"{i}: frozen verdict {verdict}, the vector says {vec.get(i, {}).get('verdict')}")
+        want[f"FM1b4j3-{tag} {i} {verdict}" + (f" {reason}" if reason else "")] = tag
+lists = sorted(i for i, v in vec.items() if v.get("decoder") == "trust_list")
+if len(lists) != 6:
+    bad.append(f"trust_list vectors: {lists}")
+for i in lists:
+    ops = vec[i]["expect"]["ops"]
+    want[f"FM1b4j3-L1 {i} stored {sum(1 for o in ops if o['stored'])}/{len(ops)}"] = "L1"
+for tag, ids in (("A2", ("attv2-valid-writer", "attv2-valid-admin")), ("O2", ("opv3-genesis", "opv3-add"))):
+    for i in ids:
+        for pos in ("first", "last"):
+            want[f"FM1b4j3-{tag} {i} {pos} signature byte flipped signature"] = tag
+want["FM1b4j3-L2 two swapped stored flags are refused"] = "L2"
+want["FM1b4j3-L2 a none bound-key hash turned into a hash is refused"] = "L2"
+want["FM1b4j3-O3 a flipped expected hash is refused"] = "O3"
+want["FM1b4j3-O3 a flipped expected project id is refused"] = "O3"
+for t in sorted(want):
+    if t not in passed:
+        bad.append(f"no passed test titled {t!r}")
+extra = sorted(t for t in passed if t.startswith(("FM1b4j3-A1 ", "FM1b4j3-A2 ", "FM1b4j3-O1 ", "FM1b4j3-O2 ", "FM1b4j3-O3 ", "FM1b4j3-L1 ", "FM1b4j3-L2 ")) and t not in want)
+if extra:
+    bad.append(f"tests off the frozen titles: {extra[:4]}")
+c1 = [t for t in passed if t.startswith("FM1b4j-C1 ")]
+if len(c1) != 1 or not re.search(rf"\bstep {step}\b", c1[0]):
+    bad.append(f"FM1b4j-C1 at step {step}: {c1}")
+for name in ("FM1b4j-R1 ", "FM1b4j3-X1 "):
+    n = sum(t.startswith(name) for t in passed)
+    if n != 1:
+        bad.append(f"{name.strip()} passed {n} times")
+if int(sys.argv[1]) or bad or len(res) < 318:  # 318 tests in packages/protocol on 56cb7f54 (FREEZE.md)
+    sys.exit(f"FM1b-4j3 vitest-protocol (exit {sys.argv[1]}, {len(res)} tests, {len(bad)} problems): {bad[:10] or 'no report'}")
+print(f"FM1b-4j3 vitest-protocol: {len(res)} tests, {len(want)} named")
+PY'''
+
+[[criteria]]
+# Each mutant, applied to a copy of the tree, fails the tests its `killer` names (control run green first).
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4j3
+timeout -k 10 300 python3 -I - <<'PY'
+import json, os, pathlib, shutil, subprocess, sys, tempfile, tomllib
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+env = {k: v for k, v in os.environ.items() if k != "INKWELL_PROTOCOL_STEP"}
+def vitest(filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4j3") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "60", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "packages/protocol", "-t", filt,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, env=env, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+FIXED = {
+    'tstale': ('FM1b4j-R1', 'frontend/packages/protocol/reference.ts', 'export const PENDING_TS: { decoder: string; block: string }[] = [', 'export const PENDING_TS: { decoder: string; block: string }[] = [{ decoder: "trust_fold", block: "FM1b-4j3" },'),
+    'tgone': ('FM1b4j-R1', 'frontend/packages/protocol/reference.ts', 'export const PENDING_TS: { decoder: string; block: string }[] = [', 'export const PENDING_TS: { decoder: string; block: string }[] = [{ decoder: "no_such_decoder", block: "FM1b-4j3" },'),
+    'tmissing': ('FM1b4j-R1', 'frontend/packages/protocol/reference.ts', '  trust_fold: classicReference,', ''),
+    'tkind': ('FM1b4j3-O1', 'frontend/packages/protocol/reference.ts', 'kind >= 1 && kind <= 6', 'kind >= 1 && kind <= 7'),
+    'tcarried': ('FM1b4j3-O1', 'frontend/packages/protocol/reference.ts', 'kind === 1 || kind === 2 ? boundKeyBytes : 0', 'kind === 1 || kind === 2 ? boundKeyBytes : key.length'),
+    'tdomain': ('FM1b4j3-O1', 'frontend/packages/protocol/reference.ts', 'Buffer.from("inkwell/trust-op/v2"),', 'Buffer.from("inkwell/attest/v2"),'),
+    'tprefix': ('FM1b4j3-A1', 'frontend/packages/protocol/reference.ts', 'Buffer.from("CompositeAlgorithmSignatures2025"),', 'Buffer.from("CompositeAlgorithmSignatures2024"),'),
+    'treasonA': ('FM1b4j3-A1', 'frontend/packages/protocol/reference.ts', 'if (!ok) throw new Error(why);', 'if (!ok) throw new Error("invalid encoding");'),
+    'treasonO': ('FM1b4j3-O1', 'frontend/packages/protocol/reference.ts', 'if (!ok) throw new Error(why);', 'if (!ok) throw new Error("invalid encoding");'),
+}
+KILLERS = {"FM1b4j-R1", "FM1b4j3-X1", "FM1b4j3-A1", "FM1b4j3-A2", "FM1b4j3-O1", "FM1b4j3-O2", "FM1b4j3-O3", "FM1b4j3-L1", "FM1b4j3-L2"}
+catp = pathlib.Path("frontend/packages/protocol/fm1b4j3.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [f"{m.get('id')}: killer {m.get('killer')!r}" for m in cat if m.get("killer") not in KILLERS]
+bad += [f"{i} missing or differs from the frozen killer, file, anchor or replacement" for i, (k, f, a, r) in FIXED.items()
+        if not any((m.get("id"), m.get("killer"), m.get("file"), m.get("anchor"), m.get("replacement")) == (i, k, f, a, r) for m in cat)]
+if len(cat) > 16:
+    bad.append(f"{len(cat)} mutants, at most 16")
+if not any(m.get("killer") in ("FM1b4j3-L1", "FM1b4j3-L2") for m in cat):
+    bad.append("no mutant killed by the trust_list tests")
+# Warm-up: one unmodified run of the package's R1 test fills the transform caches the copies share, so no mutant
+# run pays the cold start (counted in this criterion's cap).
+if not bad:
+    subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false", "exec", "vitest", "run",
+                    "--configLoader", "runner", "packages/protocol", "-t", "FM1b4j-R1"], cwd="frontend", env=env, capture_output=True)
+controls = {}
+for m in ([] if bad else cat):
+    filt = m["killer"]
+    f = pathlib.Path(str(m.get("file", "")))
+    if not str(f).startswith("frontend/packages/protocol/") or f.name.endswith(".test.ts") or not f.is_file():
+        bad.append(f"{m['id']}: file {f} is not a source of frontend/packages/protocol")
+        continue
+    if filt not in controls:  # one control run per killer
+        rc, status = vitest(filt, None)
+        controls[filt] = rc == 0 and any(t.startswith(filt + " ") and s == "passed" for t, s in status.items())
+    if not controls[filt]:
+        bad.append(f"{m['id']}: control run of -t {filt} not green")
+        continue
+    text = f.read_text()
+    if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m.get('anchor') or chr(0))} times, or no real replacement")
+        continue
+    rc, status = vitest(filt, (str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt + " ")]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+        continue
+    print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4j3 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Biome and svelte-check: the new test file and the reference typecheck.
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The /simplify report, and the blind Opus review a standard block needs (method v2 rule 3: gate before the freeze, code
+# after the smoke; a Gemini review is added when its free quota allows, not required).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/FM1b-4j3/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified", "hybrid.fm1b4j3.test.ts", "PENDING_TS"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/FM1b-4j3/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"FM1b-4j3 simplify-report: {miss}") if miss else print("FM1b-4j3 simplify-report: present")
+PY'''
