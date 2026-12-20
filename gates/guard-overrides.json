@@ -4219,6 +4219,16 @@
       "id": "5763ef7ad2531261cc31d212d96adc7be4b1078f5d29cb9c16bf344d0a6a117b",
       "reason": "scripts/pre_push_hook_test.py: CYC1b retargets its two code pushes to a candidate branch (main is now checked first) and links python3 to sys.executable instead of a mise shim",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "6026e50c4ee4055203509b53745fed590d56708c1abd40c93976a3d7be8a183c",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (CMD1 adds scripts/claude_md_moves_test.py, CM-1 … CM-8)",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "1e796ef6180afe8db21381580a3b0b84d9c36b55b0ddd40dbcfaea0b6203652b",
+      "reason": "mise.toml: test:py run line rewritten only to add scripts/claude_md_moves_test.py (CMD1); every timeout and heavy.sh cap unchanged",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

@@ -153,6 +153,18 @@ la spec de design le disent déjà, la machine le vérifie)
 
 Preuves : `docs/engineering-principles.md` §5, UF-13 à UF-26 (vérifications EL-1 à EL-14 du plan).
 
+## Cohérence d'une fonctionnalité nouvelle
+
+Règle de travail (venue de `CLAUDE.md`, « Cohérence de l'interface », CMD1, 2026-12-20) : une fonctionnalité nouvelle
+s'intègre à l'existant, jamais en « verrue » :
+- mêmes composants, jetons et motifs Adwaita (barre d'en-tête, panneaux à onglets, bannières, toasts, popovers), même
+  vocabulaire, mêmes raccourcis ;
+- place dans un panneau ou un menu existant avant d'en créer un ;
+- revue de cohérence visuelle avant la fusion (règle K-3 de `docs/design/spec.md`, vérifiée par UF-26 de
+  `docs/engineering-principles.md` §5, à écrire en UX1-0) ;
+- règles de ce document et leurs preuves exécutables (jetons Adwaita, accessibilité, cliquabilité, effort par tâche,
+  parcours en machines à états) : `docs/engineering-principles.md` §5.
+
 ## Preuves
 
 Ce qui, dans ces règles, se vérifie par une machine a sa preuve dans

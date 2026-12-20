@@ -25,6 +25,15 @@ Reads `CLAUDE.md`, the hooks of `.claude/settings.json`, the agents of `.claude/
 and effort) and the skills of `.claude/skills/`. rtk (output filter) comes from the user's global
 configuration, outside the repository. gortex (code navigation) was removed on 2026-11-13: use gopls and plain search.
 
+The main loop (Opus), moved from `CLAUDE.md` « Boucle principale » (CMD1, 2026-12-20):
+
+- it orchestrates; debugging, log reading and large conflicts go to a Sonnet or Haiku agent;
+- it reads little: never a file already in context; logs through `rtk`; code through gopls; targeted `grep`, `head`
+  or `tail` rather than a whole file;
+- agent briefs are short, reports at most 10 lines, independent tasks run in parallel;
+- it pushes with `scripts/qpush.sh` (verdict only);
+- never the git commit keyword in a command that is not a commit (the hooks would fire).
+
 ## Codex
 
 Unavailable from 2026-11-24 (no credit left) until 2026-12-07, when the owner asked to set it up again in Orca: the
@@ -84,8 +93,18 @@ second family again; when it is out, method v2's « When Codex is absent » appl
 ## Mechanical text: `scripts/llm.sh`
 
 One-shot text (commit message drafts, log triage, translation drafts) through hosted open-weight models, in the
-provider order written in the script and in the routing table (ADR 0013). Exit code 3 means no provider answered:
-fall back to the cheapest Claude tier. Never secrets, security, design or code review.
+provider order written in the script: Groq → Cloudflare Workers AI → free OpenRouter → paid OpenRouter with zero data
+retention (ZDR); translation and drafting: paid OpenRouter only (ADR 0013); quotas: `mise run quotas`. Exit code 3
+means no provider answered: fall back to the cheapest Claude tier (Haiku). Never secrets, security, design or code
+review.
+
+## Cross-family review: order of executors
+
+For a review row of the routing table of `CLAUDE.md` (adversarial review before a commit, of a specification or a gate
+before the freeze, of a security spec or an ADR, a design debate, a second opinion): an Orca Codex worker
+(subscription quota); quota out: an Orca Grok worker (`--agent grok`, subscription, 2026-12-13) or Gemini
+`agy -p … --output-format text`; quota out: `scripts/review-or.py`, one call on a curated bundle, for a complete-tier
+block or a decision that touches one only. Never Opus alone for a complete-tier block.
 
 ## Gemini (Antigravity CLI `agy`, Gemini CLI)
 

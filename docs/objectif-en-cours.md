@@ -43,6 +43,7 @@ le récit de chaque bloc dans l'archive.
 | CYC1 | a green candidate run before any code merge (plan `docs/plans/2026-12-20-cyc1-candidate-before-merge.md`): rule G-4 of `scripts/gate.py` and the shared checker `scripts/candidate_run.py`; Codex output cap documented |
 | CYC1r | supersedes CYC1's gate (never green) after the owner's `/code-review`: closed exempt list `exempt()` in `scripts/gate.py`, G-4 self-contained in the base runner, one deadline in `scripts/candidate_run.py` |
 | CYC1b | rule G-4 held at the push to `main`: the pre-push hook runs `scripts/candidate_run.py --pre-push` first, the pushed tip must be a green candidate run's head outside exempt paths and keep every `ci.yml` job key; `docs/autonomous-decisions.md` joins `BOOKKEEPING` |
+| CMD1 | CLAUDE.md trimmed from 5,377 to at most 3,200 words without losing a rule: every removed unit accounted for in `gates/CMD1/MOVES.md` (`scripts/claude_md_moves.py`), each row judged by Codex; tool pitfalls in `docs/pitfalls.md` |
 
 ## Lots suivants
 

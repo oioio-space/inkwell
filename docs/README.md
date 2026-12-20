@@ -14,6 +14,7 @@ Règles de travail : [../CLAUDE.md](../CLAUDE.md). Tout fichier ou dossier ajout
 | Ce qui reste à trancher | [open-questions.md](open-questions.md) | questions closes gardées avec leur lien |
 | Le registre des blocs lu par les outils | [objectif-en-cours.md](objectif-en-cours.md) | bloc `gate-lots` lu par `scripts/gate.py` ; ni ordre, ni état, ni décision (`PROGRESS.md`, et les deux journaux ci-dessous) |
 | Comment on travaille (méthode, preuves) | [engineering-principles.md](engineering-principles.md), [plans/2026-11-12-method-v2.md](plans/2026-11-12-method-v2.md) | |
+| Les pièges propres à un outil (mutation, portes, exécutions candidates, worktrees, netsim, tests, Automerge) | [pitfalls.md](pitfalls.md) | en anglais ; lu avant de toucher l'outil, depuis `CLAUDE.md`, « Pièges connus » |
 | Lancer chaque exécutant IA (Codex, OpenRouter, opencode, Gemini), prérequis hors dépôt, pièges | [executors.md](executors.md) | point d'entrée des IA hors Claude : [../AGENTS.md](../AGENTS.md) |
 | Les choix tranchés en autonomie | [autonomous-decisions.md](autonomous-decisions.md) | ce qui y entre : `CLAUDE.md`, « Autonomie » |
 | Les choix de l'utilisatrice elle-même (produit et pilotage) | [design/decisions-utilisatrice.md](design/decisions-utilisatrice.md) | |

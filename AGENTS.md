@@ -141,3 +141,5 @@ Home: `CLAUDE.md` « Définition de fini » step 8 and method v2 (« When Codex 
 
 Home: `CLAUDE.md` « Pièges connus ». Read it before running a native measurement, mutation testing, or deleting any
 directory or worktree.
+The traps of one tool (native measurement, mutation, gates, candidate runs, worktrees, netsim, tests, Automerge) live in
+`docs/pitfalls.md`, one section per tool that says when to read it.
