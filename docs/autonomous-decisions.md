@@ -1041,3 +1041,18 @@ answered in choice 2 and in the gate.
   - **Alternatives:** standard tier (no model: the model's single-node, no-deletion scope is exactly what missed D1
     and D2); rewrite only on the next tree (behaviour still depends on events unrelated to the file); a separate
     small TLA+ module (cheaper to run, but two models of one mechanism drift apart).
+
+## 2026-12-20 — FM1b-4f3b2 supersedes the frozen FM1b-4f3b gate
+
+- **Choice:** `gates/FM1b-4f3b2.toml` replaces `gates/FM1b-4f3b.toml` (frozen in 993c5e7b), unchanged except for one
+  mutant. `old-mutants` now also replays fm1b2d-undo UB4 against `TestReaderOutsideEditHeld`, and `old-anchors`
+  accepts UB4's moved anchor.
+  - **Why:** the frozen gate took UB4 for a mutant killed by Playwright whose anchor would stay. UB4 is in fact killed
+    by Go: its catalogue names `TestReaderOutsideEditHeld`, and replaying it on the new anchor kills it. Its anchor is
+    the `SetAside` line that the one-map design rewrites. So no correct implementation could pass `old-anchors`.
+  - **Effect:** the copy is stricter, not weaker: one more mutant is replayed, and no criterion, test or cap
+    changes.
+  - **Alternatives:**
+    - keep a dead `f.written` line in `files.go` to satisfy the old anchor: a fake that hides the redesign;
+    - retire UB4: the criterion does not allow it, and it would drop a live guarantee;
+    - ask the owner first: superseding with a stricter copy is not on the closed list.

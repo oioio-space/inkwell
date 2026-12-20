@@ -1,0 +1,529 @@
+# FM1b-4f3b2 supersedes gates/FM1b-4f3b.toml (frozen 993c5e7b), unchanged but for UB4: that gate's old-mutants and
+# old-anchors took fm1b2d-undo UB4 for a Playwright-killed mutant whose anchor stays, while it is Go-killed
+# (TestReaderOutsideEditHeld) on the SetAside line this design rewrites, so no implementation could pass old-anchors.
+# Stricter, not weaker: UB4 is replayed against its Go test. Decision: docs/autonomous-decisions.md, 2026-12-20.
+# Acceptance for block FM1b-4f3b « one state per blob path in Go's arrival (Files) » (spec §4.10.2 BN-8, BN-10; plan
+# docs/plans/2026-12-20-fm1b4f3b-blob-path-state.md). Split from FM1b-4f3 (R9 of gates/FM1b-2b/SIMPLIFY.md). Evidence
+# in .task/fm1b4f3b; the /simplify report is gates/FM1b-4f3b/SIMPLIFY.md, the cross-family reviews
+# gates/FM1b-4f3b/REVIEW.md, the measures behind the caps gates/FM1b-4f3b/FREEZE.md.
+#
+# Tier: complete (plan §3): the per-path marks decide whether each device writes a peer's bytes to its disk. D1 (written
+# and held for one version, never rewritten), D2 (a deleted visible copy rewritten only at a restart), D3 (written and
+# unsafe for one version) and D4 (a written path retried, a second write without a release) share one root cause:
+# `written` is a belief about the disk kept in a map parallel to `held`, `unsafe` and `outdated`, revoked only by a tree.
+# The fix makes the illegal pairs unrepresentable (one map[string]pathMark) and the absence read a release.
+#
+# Proof at the cheapest layer (rule 16): the spec text; the model BlobArrival with BlobArrivalRemove (RemoveOutside,
+# Release, ReleaseHeld) and the mutants ReleaseKeepsDone (HolderYields), RewriteUnreleased (WrittenOncePerPath), HeldGoneKeepsHeld and HeldVisibleKeepsHeld (HeldReleasedOnRead), AbsentExchanged
+# (EditReachesAll); Go tests FM1b4f3b-1 to -5 in internal/app/fm1b4f3b_test.go (-4 a rapid state machine, the
+# executable HolderYields); eight Go mutants internal/app/fm1b4f3b.mutants.toml, each mirroring a model mutant or a
+# design line; the 34 earlier Go mutants on internal/app/files.go replayed against the rewritten file.
+#
+# Code surface (grounded in main 1859d047):
+#   change   internal/app/files.go (four maps and `placed` -> marks map[string]pathMark, one dueAt predicate, one pure
+#            error -> state function, one mark step), internal/app/{fm1b2b,fm1b2d,fm1b5}.mutants.toml (anchors
+#            re-pointed: fm1b2b A2 A3 A4 A6 A8, fm1b2d A2 A3 A4, fm1b5 A1)
+#   new      internal/app/fm1b4f3b_test.go (FM1b4f3b-1 TestHeldAndWrittenReleased, -2 TestDeletedCopyRewritten,
+#            -3 TestWrittenPathNotRetried, -4 TestOnePathStateMachine, -5 TestPathStateOfWriteError),
+#            internal/app/fm1b4f3b.mutants.toml
+#   done     docs/protocol/spec.md (BN-8, BN-10), docs/protocol/CHANGES.md, docs/protocol/tla/BlobArrival.tla,
+#            BlobArrivalRemove.cfg, mutants/BlobArrivalMutants.tla and three mutant configs, tla/README.md,
+#            scripts/tla-check.sh (step 1, before this gate)
+#
+# Red on the frozen tree, for the right reason (FREEZE.md): structure (files.go still has written, held, unsafe,
+# outdated and `placed`, no pathMark, no catalogue); go-named (the five FM1b4f3b tests absent); go-mutants (no
+# catalogue); simplify-report (absent). Green already, as guards: pregate, protocol, tla, tla-byzholder, go-suite,
+# old-mutants, old-anchors, spec (its NEED/GONE lists follow the final BN-8 text) (FREEZE.md).
+#
+# Caps (rule G-1), each measured on the frozen tree at most half its cap (FREEZE.md): pregate 90 + spec 20
+# + structure 20 + protocol (100 + 10) + tla (600 + 10) + tla-byzholder (700 + 10) + go-named (120 + 180 + 10)
+# + go-suite (30 + 30 + 60 + 300) + go-mutants 150 + old-mutants 150 + old-anchors 20 + simplify-report 20
+# = 2 630 s <= 2 700 s (max_minutes 45). A time above half its cap re-splits; a cap is never raised.
+lot = "FM1b-4f3b2"
+max_minutes = 45
+raw_results = ["gates/FM1b-4f3b2/*", "gates/FM1b-4f3b/*", "docs/plans/2026-12-20-fm1b4f3b-blob-path-state.md"]
+
+[[criteria]]
+# The cheap checks: lint (Go, with the build), lint:env, lint:claude-md, lint:mutants, inventory, arch, deadcode, the
+# base guard.
+id = "pregate"
+command = '''timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The spec carries BN-8's three new rows (a held path read absent, read visible; a visible copy read absent), its « one
+# state per path » paragraph with the unsafe-folder and ErrBlobMoved sentences, the liveness sentence, BN-10's release
+# clause and scope, and the proof count of six configurations and 41 mutants with HeldReleasedOnRead (whitespace-
+# normalised, as written before the freeze); CHANGES has its entry and D1 row; the tla README has the five mutant
+# rows, the HeldReleasedOnRead property row and the BlobArrivalRemove row.
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+# The expected text, in one place: NEED in spec.md, GONE out of it, CHANGES in CHANGES.md, MUTANTS (README rows,
+# mutant -> property), whitespace-normalised.
+NEED = [
+ "| | son fichier lu **absent** par l'état du chemin (FM1b-4f3b) | **vérifié** : la copie est due de nouveau (écrite) |",
+ "| | son fichier lu **visible** par l'état du chemin : il porte exactement les octets du nœud (elle les a remis) (FM1b-4f3b) | **visible** (adopté, rien d'écrit) |",
+ "| | fichier supprimé hors d'Inkwell, lu absent (FM1b-4f3b) | **vérifié** : la copie est due de nouveau |",
+ "**Tenu n'est pas fait.** Un chemin a un seul état par version : un chemin tenu n'est jamais compté comme une copie faite, et la décision de la personne rend la copie due de nouveau (modèle : `TakeTheirs`, `DueAgain`).",
+ "Une copie visible dont l'absence est lue n'est plus faite non plus : elle est due de nouveau (modèle : `Release`, `Released`).",
+ "« Lu » veut dire : quand Inkwell lit l'état du chemin (`BlobState`, la lecture que la page fait après un avis du magasin) ; un chemin tenu lu absent ou visible n'est plus tenu (modèle : `ReleaseHeld`, `HeldGoneReleased`, `HeldVisibleReleased`, puis `Adopt` pour le visible ; propriété `HeldReleasedOnRead` ; configuration `BlobArrivalRemove`).",
+ "Une lecture ne libère jamais un chemin que le dossier a refusé (§14, point 8, `unsafe-folder`) : il le reste jusqu'à une nouvelle arborescence ou un redémarrage.",
+ "Toute nouvelle arborescence efface la marque d'un chemin dont la version n'y était plus au moment de l'écriture (`ErrBlobMoved`) : la version est réessayée contre elle.",
+ "la copie visible finit écrite au chemin du nœud, même supprimée hors d'Inkwell entre-temps,",
+ "**une fois par chemin et par version, tant que le chemin n'est pas libéré** : un chemin dont la copie est faite n'est pas réécrit avant d'être libéré (BN-8 : fichier lu absent, « Prendre la leur »),",
+ "Une copie visible absente du disque (supprimée hors d'Inkwell) est réécrite dès que son absence est lue, sans attendre un redémarrage ni une nouvelle version",
+ "La règle vaut pour la copie d'Inkwell et pour un chemin tenu dont le fichier est parti ; supprimer son propre fichier revendiqué (BN-5), un fichier modifié pas encore jugé (BN-11) ou celui qu'« Annuler » peut encore mettre de côté est un choix de la personne, pas une copie à rétablir (modèle : `RemoveOutside`).",
+ "6 configurations, 41 mutants, 13 témoins (FM1b-5, FM1b-4f3b)",
+ "et les vivacités `HolderYields`, `EditReachesAll` et `HeldReleasedOnRead` sous équité faible",
+]
+GONE = ["**une fois par chemin et par version** : un chemin dont la copie est faite n'est pas réécrit, et",
+        "5 configurations, 36 mutants, 13 témoins", "6 configurations, 39 mutants"]
+CHANGES = ["# Bloc FM1b-4f3b : un seul état par chemin blob dans l'arrivée",
+           "(modèle : `ReleaseHeld`, propriété `HeldReleasedOnRead`, mutants `HeldGoneKeepsHeld`, `HeldVisibleKeepsHeld`)"]
+MUTANTS = [("ReleaseKeepsDone", "HolderYields"), ("RewriteUnreleased", "WrittenOncePerPath"),
+           ("AbsentExchanged", "EditReachesAll"), ("HeldGoneKeepsHeld", "HeldReleasedOnRead"),
+           ("HeldVisibleKeepsHeld", "HeldReleasedOnRead")]
+import pathlib, re, sys
+norm = lambda s: re.sub(r"\s+", " ", s)
+spec = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+bad = [f"spec lacks {s[:70]!r}…" for s in NEED if norm(s) not in spec]
+bad += [f"spec still has {s[:70]!r}" for s in GONE if norm(s) in spec]
+changes = norm(pathlib.Path("docs/protocol/CHANGES.md").read_text())
+bad += [f"CHANGES.md lacks {s[:70]!r}" for s in CHANGES if norm(s) not in changes]
+readme = pathlib.Path("docs/protocol/tla/README.md").read_text()
+for m, p in MUTANTS:
+    if not re.search(rf"^\| `BlobArrival{m}` \|.*\| `{p}` \|\s*$", readme, re.M):
+        bad.append(f"tla README: no mutant row BlobArrival{m} caught by {p}")
+if not re.search(r"^\| `HeldReleasedOnRead` \(liveness, FM1b-4f3b\) \| BN-8 \|", readme, re.M):
+    bad.append("tla README: no property row HeldReleasedOnRead citing BN-8")
+if not re.search(r"^\| `BlobArrivalRemove\.cfg` \(FM1b-4f3b\)", readme, re.M):
+    bad.append("tla README: no configuration row for BlobArrivalRemove.cfg")
+sys.exit(f"FM1b-4f3b spec: {bad}" if bad else print("FM1b-4f3b spec: BN-8, BN-10, the proof count, CHANGES and the model's rows"))
+PY'''
+
+[[criteria]]
+# One state per path by type (plan §2): the Files struct has exactly one map keyed by path, a map[string]pathMark, and
+# none of written, held, unsafe, outdated; no `placed` type; pathMark and pathState are declared; one due predicate
+# (dueAt…) declared once and called by both the pump and materialize; the catalogue has exactly the eight mutant ids,
+# each on a file of internal/app (the package of its killing test).
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+bad = []
+src = pathlib.Path("internal/app/files.go").read_text()
+m = re.search(r"^type Files struct \{\n(.*?)^\}", src, re.M | re.S)
+body = m.group(1) if m else ""
+if not body:
+    bad.append("files.go: no Files struct")
+fields = [(f.group(1), f.group(2)) for f in re.finditer(r"^\t(\w+)\s+(map\[string\][^\s/]+)", body, re.M)]
+if [t for _, t in fields] != ["map[string]pathMark"]:
+    bad.append(f"Files: maps keyed by path {fields}, expected exactly one map[string]pathMark")
+old = [n for n in ("written", "held", "unsafe", "outdated") if re.search(rf"^\t{n}\s", body, re.M)]
+if old:
+    bad.append(f"Files still has the fields {old}")
+if re.search(r"^type placed\b", src, re.M):
+    bad.append("files.go still declares type placed")
+for t in ("pathMark struct", "pathState "):
+    if not re.search(rf"^type {t}", src, re.M):
+        bad.append(f"files.go: no `type {t.strip()}`")
+def bodies(text):
+    """Top-level func name -> body (from its `func` line to the next column-0 `}`), methods by method name."""
+    return {m.group(1): m.group(2) for m in re.finditer(r"^func (?:\([^)]*\) )?(\w+)\b[^\n]*\{\n(.*?)^\}", text, re.M | re.S)}
+def reaches(fn, target, funcs, recv="f"):
+    """True when fn's body calls target, directly or through one helper of funcs whose body calls it."""
+    b = funcs.get(fn, "")
+    if re.search(rf"\b{recv}\.{target}\(", b):
+        return True
+    return any(re.search(rf"\b{recv}\.{h}\(", b) and re.search(rf"\b{recv}\.{target}\(", hb) for h, hb in funcs.items() if h != fn)
+decl = re.findall(r"^func \(f \*Files\) (dueAt\w*)\(", src, re.M)
+fns = bodies(src)
+if len(decl) != 1:
+    bad.append(f"files.go: due predicates {decl}, expected one dueAt… method")
+else:
+    for fn in ("pump", "materialize"):
+        if fn not in fns:
+            bad.append(f"files.go: no method {fn}")
+        elif not reaches(fn, decl[0], fns):
+            bad.append(f"files.go: {fn} does not call {decl[0]} (directly or through one helper): two due predicates")
+# FM1b4f3b-4 is the executable HolderYields: after its random actions (rt.Repeat) it reads BlobState for every path
+# (directly or through one helper), then asserts every tree path marked and every written one holding the node bytes.
+tp = pathlib.Path("internal/app/fm1b4f3b_test.go")
+tt = tp.read_text() if tp.is_file() else ""
+tf = bodies(tt)
+sm = tf.get("TestOnePathStateMachine", "")
+if not sm:
+    bad.append(f"{tp}: no TestOnePathStateMachine")
+elif "rapid.Check(" not in sm or ".Repeat(" not in sm:
+    bad.append(f"{tp}: TestOnePathStateMachine is not a rapid.Check with rt.Repeat")
+else:
+    i, depth = sm.rindex(".Repeat(") + len(".Repeat"), 0
+    for j in range(i, len(sm)):  # the text after rt.Repeat's matching parenthesis
+        depth += {"(": 1, ")": -1}.get(sm[j], 0)
+        if depth == 0:
+            break
+    after = sm[j + 1:]
+    readers = [n for n, b in tf.items() if "BlobState(" in b and n != "TestOnePathStateMachine"]
+    if "BlobState(" not in after and not any(re.search(rf"\b{n}\(", after) for n in readers):
+        bad.append(f"{tp}: TestOnePathStateMachine reads no BlobState after its rt.Repeat (quiescence must read every path)")
+want = {"retrywritten", "absentkeeps", "heldwritten", "heldvisiblekept", "unsafereleased", "outdatedkept", "outdatedlate", "markstale"}
+catp = pathlib.Path("internal/app/fm1b4f3b.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+ids = sorted(str(x.get("id")) for x in cat)
+if ids != sorted(want):
+    bad.append(f"{catp}: ids {ids}, expected {sorted(want)}")
+bad += [f"{catp} {x.get('id')}: file {x.get('file')} outside internal/app" for x in cat
+        if not re.fullmatch(r"internal/app/[^/]+\.go", str(x.get("file", "")))]
+sys.exit(f"FM1b-4f3b structure: {bad}" if bad else print("FM1b-4f3b structure: one map[string]pathMark, one dueAt, eight mutants"))
+PY'''
+
+[[criteria]]
+# Rule G-2 (the spec changes): the protocol module's tests, once, at the step the vectors are enforced from
+# (INKWELL_PROTOCOL_STEP=3, pinned as in FM1b-5a); nothing fails.
+id = "protocol"
+command = '''set -eu
+mkdir -p .task/fm1b4f3b
+rc=0
+(cd protocol && INKWELL_PROTOCOL_STEP=3 ../scripts/heavy.sh --timeout -k 10 100 go test ./... -count=1 -json) > .task/fm1b4f3b/protocol.json || rc=$?
+timeout -k 5 10 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b4f3b/protocol.json").read_text().splitlines() if l.startswith("{")]
+failed = sorted({e["Test"] for e in ev if e.get("Test") and e.get("Action") == "fail"})
+passed = sum(1 for e in ev if e.get("Test") and e.get("Action") == "pass")
+if int(sys.argv[1]) or failed or not passed:
+    sys.exit(f"FM1b-4f3b protocol (exit {sys.argv[1]}): failed {failed[:6]}, {passed} passed")
+print(f"FM1b-4f3b protocol: {passed} tests passed")
+PY'''
+
+[[criteria]]
+# The BlobArrival model without the verdict cache (the gate sets INKWELL_FORMAL_NO_CACHE; written here too), every run
+# but BlobArrivalByzHolder (criterion tla-byzholder; the split keeps each under half its cap): the five sound
+# configurations (BlobArrivalRemove new: RemoveOutside, Release and ReleaseHeld, every invariant, HolderYields,
+# EditReachesAll and HeldReleasedOnRead),
+# the 41 mutants each failing on its own property (ReleaseKeepsDone, RewriteUnreleased, AbsentExchanged, HeldGoneKeepsHeld,
+# HeldVisibleKeepsHeld new) and the 13 witnesses; exactly these 59 verdict lines, as README « BlobArrival » and scripts/tla-check.sh list them.
+id = "tla"
+command = '''set -eu -o pipefail
+mkdir -p .task/fm1b4f3b
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^BlobArrival($|Byz$|[^B]|B[^y])' INKWELL_TLA_WORKERS=4 ./scripts/heavy.sh --timeout -k 10 600 ./scripts/tla-check.sh 2>&1 | tee .task/fm1b4f3b/tla.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, sys
+log = [l for l in pathlib.Path(".task/fm1b4f3b/tla.log").read_text().splitlines() if l.startswith(("✓", "✗"))]
+ok = "no error (exhaustive, liveness checked)"
+want = [f"✓ {m}: {ok}" for m in ['BlobArrival', 'BlobArrivalByz', 'BlobArrivalReader', 'BlobArrivalRestore', 'BlobArrivalRemove']]
+want += [f"✓ BlobArrival{m}: violation detected ({p})" for m, p in [
+    ("AnyFirst", "AuthorFirst"), ("KeepBad", "OnlyVerifiedKept"), ("SizeUnchecked", "ForgedSizeIsFault"),
+    ("StoredSizeUnchecked", "ForgedSizeIsFault"), ("BlameHolder", "ForgedSizeIsFault"),
+    ("TrustClaim", "NoFalseSizeFault"), ("RestartOnLeave", "ResumesFromOtherHolder"),
+    ("WaitForHolder", "HolderYields"), ("NoRetry", "HolderYields"), ("WriteEarly", "VisibleOnlyVerified"),
+    ("RewriteSame", "WrittenOncePerPath"), ("OverwriteOutside", "NeverOverOutsideEdit"),
+    ("ReplaceHers", "NeverOverOutsideEdit"), ("NoRecheck", "NeverOverOutsideEdit"),
+    ("PlainRename", "OutsideEditNeverLost"), ("HeldLatches", "HolderYields"),
+    ("PublishOnDivergence", "PublishOnlyUnmoved"), ("HoldWithoutDivergence", "QuestionOnlyOnDivergence"),
+    ("BaseNotUpdated", "QuestionOnlyOnDivergence"), ("BaseEarly", "PublishOnlyUnmoved"),
+    ("UndoDrop", "UndoLosesNothing"), ("ReaderPublishes", "ReaderNeverPublishes"), ("PutOnly", "EditReachesAll"),
+    ("UndoOverOther", "PublishOnlyUnmoved"), ("KeepHeld", "QuestionOnlyOnDivergence"),
+    ("BaseLeftBehind", "QuestionOnlyOnDivergence"), ("SettledIsOwned", "ConcurrentLoserAsked"),
+    ("AskOnSequential", "QuestionOnlyOnDivergence"), ("RestoreOverOther", "PublishOnlyUnmoved"),
+    ("RestoreUnrevived", "OwnWriteHeld"), ("RestoreByReader", "ReaderNeverPublishes"),
+    ("RestoreHistoricSize", "OwnWriteTrueSize"), ("RestoreWritesDisk", "NeverOverOutsideEdit"),
+    ("UndoUnheld", "OwnWriteHeld"), ("RestoreKeepsUndo", "UndoLosesNothing"),
+    ("KeepUnwrittenAsked", "QuestionOnlyOnDivergence"), ("ReleaseKeepsDone", "HolderYields"),
+    ("RewriteUnreleased", "WrittenOncePerPath"), ("AbsentExchanged", "EditReachesAll"),
+    ("HeldGoneKeepsHeld", "HeldReleasedOnRead"), ("HeldVisibleKeepsHeld", "HeldReleasedOnRead"),
+]]
+want += [f"✓ BlobArrivalWitness{m}: violation detected ({p})" for m, p in [
+    ("Visible", "NoVisible"), ("Held", "NoHeld"), ("Resume", "NoResume"), ("SizeFault", "NoSizeFault"),
+    ("WindowKept", "NoWindowKept"), ("FoundPublished", "NoFoundPublished"), ("Undo", "NoUndo"),
+    ("Question", "NoWriterQuestion"), ("LostRace", "NoLostRace"), ("ReaderHeld", "NoReaderHeld"),
+    ("Rename", "NoRename"), ("ConcurrentLoss", "NoConcurrentLoss"), ("SequentialOverwrite", "NoSequentialOverwrite"),
+]]
+if sorted(log) != sorted(want):
+    sys.exit(f"FM1b-4f3b tla: verdicts {sorted(set(log) ^ set(want))} differ from the {len(want)} expected")
+print("FM1b-4f3b tla: 5 sound (the sixth in tla-byzholder), 41 mutants caught, 13 witnesses reached")
+PY'''
+
+[[criteria]]
+# The sixth sound configuration, BlobArrivalByzHolder, alone (its state space changes with the model: the rename
+# without replacement of a path absent at the recheck). Exhaustive, liveness checked, no verdict cache.
+id = "tla-byzholder"
+command = '''set -eu -o pipefail
+mkdir -p .task/fm1b4f3b
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^BlobArrivalByzHolder$' INKWELL_TLA_WORKERS=4 ./scripts/heavy.sh --timeout -k 10 700 ./scripts/tla-check.sh 2>&1 | tee .task/fm1b4f3b/tla-byzholder.log
+timeout -k 5 10 python3 -I - <<'PY'
+import pathlib, sys
+log = [l for l in pathlib.Path(".task/fm1b4f3b/tla-byzholder.log").read_text().splitlines() if l.startswith(("✓", "✗"))]
+want = ["✓ BlobArrivalByzHolder: no error (exhaustive, liveness checked)"]
+sys.exit(f"FM1b-4f3b tla-byzholder: verdicts {log}, expected {want}" if log != want else print("FM1b-4f3b tla-byzholder: sound"))
+PY'''
+
+[[criteria]]
+# The named Go tests (plan §4), with the race detector, by name in internal/app. Absent, skipped or failed is a failure.
+#   FM1b4f3b-1 TestHeldAndWrittenReleased, two subtests (BN-8's two « tenu » rows read by BlobState, model mutants
+#              HeldGoneKeepsHeld and HeldVisibleKeepsHeld): gone (D1: a path written, then her edit held for the same
+#              version through a second path of that version; she removes her file; once BlobState reads it absent the
+#              copy is written exactly once more and holds the node's bytes) and visible (the same held path; she puts
+#              back exactly the node's bytes; BlobState reads it visible: the path is adopted, no WriteBlob at that or
+#              any later pass, and it is no longer reported held),
+#   FM1b4f3b-2 TestDeletedCopyRewritten (D2, BN-10: a written copy deleted outside Inkwell, BlobState reads it absent:
+#              the same tree, no restart, and the copy is written again with the node's bytes),
+#   FM1b4f3b-3 TestWrittenPathNotRetried (D4, WrittenOncePerPath: two paths of one version, the second refused; later
+#              passes make no further WriteBlob on the written one: exactly one call for it),
+#   FM1b4f3b-5 TestPathStateOfWriteError (the pure error -> state function, table-tested: nil and adoption written,
+#              ErrExternalEdit held, ErrNoSafeReplace unsafe, ErrBlobMoved outdated, any other error no mark);
+#   FM1b4f3b-4 TestOnePathStateMachine, a rapid state machine (T.Repeat) over trees, write outcomes (the writeBlob seam),
+#              removals and edits outside Inkwell, BlobState reads and SetAside; after each action every mark's version
+#              is the tree's at its path, no WriteBlob on a marked path, no outdated mark after a tree; at quiescence,
+#              with the blobs stored, the machine first reads BlobState for every path of the tree (so every removal is
+#              read) and lets the passes settle, then asserts, with no exemption, that every path of the tree is marked
+#              and every written path holds the node's bytes on disk (the executable HolderYields; structure checks the
+#              read after rt.Repeat); run apart with 300 checks (rapid's flag exists only in a binary that imports
+#              rapid);
+#   guards     the tests the go-mutants and old-mutants criteria name on files.go's marks: TestHeldPathReleasedWhenHerFileLeaves
+#              (with its set-aside-race subtest), TestStoreServerBlobStateThroughFiles, TestArrivalBlobMovedWaitsForTree,
+#              TestHeldPathNotRetried, TestTakeTheirsWritesTheCopy, TestArrivalUnsafeFolderNotRetried,
+#              TestHeldNotifiesWebview, TestOutsideReplacePublished, TestReaderOutsideEditHeld,
+#              TestHeldRejudgedOnNewVersion, TestUndoRepublishesBase, TestConcurrentLoserKeptAndAsked, TestRestoreABARewrites.
+id = "go-named"
+command = '''set -eu
+mkdir -p .task/fm1b4f3b
+rc=0
+rc2=0
+./scripts/heavy.sh --timeout -k 10 120 go test -json -count=1 -race -run '^(TestHeldAndWrittenReleased|TestDeletedCopyRewritten|TestWrittenPathNotRetried|TestPathStateOfWriteError|TestHeldPathReleasedWhenHerFileLeaves|TestStoreServerBlobStateThroughFiles|TestArrivalBlobMovedWaitsForTree|TestHeldPathNotRetried|TestTakeTheirsWritesTheCopy|TestArrivalUnsafeFolderNotRetried|TestHeldNotifiesWebview|TestOutsideReplacePublished|TestReaderOutsideEditHeld|TestHeldRejudgedOnNewVersion|TestUndoRepublishesBase|TestConcurrentLoserKeptAndAsked|TestRestoreABARewrites)$' ./internal/app > .task/fm1b4f3b/go-named.json || rc=$?
+./scripts/heavy.sh --timeout -k 10 180 go test -json -count=1 -race -run '^TestOnePathStateMachine$' ./internal/app -args -rapid.checks=300 > .task/fm1b4f3b/go-named-rapid.json 2>&1 || rc2=$?
+timeout -k 5 10 python3 -I - "$rc" "$rc2" <<'PY'
+import json, pathlib, sys
+acts = {}
+for f in ("go-named.json", "go-named-rapid.json"):
+    for l in pathlib.Path(".task/fm1b4f3b", f).read_text().splitlines():
+        if l.startswith("{"):
+            e = json.loads(l)
+            if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+                acts.setdefault(e["Test"], []).append(e["Action"])
+new = ["TestHeldAndWrittenReleased", "TestDeletedCopyRewritten", "TestWrittenPathNotRetried", "TestOnePathStateMachine",
+       "TestPathStateOfWriteError"]
+guards = ["TestHeldAndWrittenReleased/gone", "TestHeldAndWrittenReleased/visible", "TestHeldPathReleasedWhenHerFileLeaves", "TestHeldPathReleasedWhenHerFileLeaves/set-aside-race",
+          "TestStoreServerBlobStateThroughFiles", "TestArrivalBlobMovedWaitsForTree", "TestHeldPathNotRetried",
+          "TestTakeTheirsWritesTheCopy", "TestArrivalUnsafeFolderNotRetried", "TestHeldNotifiesWebview",
+          "TestOutsideReplacePublished", "TestReaderOutsideEditHeld", "TestHeldRejudgedOnNewVersion",
+          "TestUndoRepublishesBase", "TestConcurrentLoserKeptAndAsked", "TestRestoreABARewrites"]
+bad = [f"{t}: {acts.get(t) or 'absent'}" for t in new + guards if acts.get(t) != ["pass"]]
+if int(sys.argv[1]) or int(sys.argv[2]) or bad:
+    sys.exit(f"FM1b-4f3b go-named (exit {sys.argv[1]}, {sys.argv[2]}): {bad[:8]}{' …' if len(bad) > 8 else ''} ({len(bad)} faults)")
+print(f"FM1b-4f3b go-named: {len(new)} new tests and {len(guards)} guards and subtests passed with -race")
+PY'''
+
+[[criteria]]
+# Unchanged behaviour where the change can reach, without the race detector: the packages that own a changed file
+# (scripts/gate_pkgs.py --owners, rule G-3, in both modules), then, derived from `go list` (never written by hand), every
+# root-module package importing one of them in its code or tests (the reverse closure) and the guard packages whose
+# tests load Go source. internal/app and cmd/inkwell must be derived: an empty or short list is a derivation fault,
+# not a pass.
+id = "go-suite"
+command = '''set -eu
+mkdir -p .task/fm1b4f3b
+timeout -k 5 30 python3 -I scripts/gate_pkgs.py --owners --module . > .task/fm1b4f3b/owners.txt
+(cd protocol && timeout -k 5 30 python3 -I ../scripts/gate_pkgs.py --owners --module protocol) > .task/fm1b4f3b/owners-protocol.txt
+timeout -k 5 60 python3 -I - <<'PY'
+import collections, pathlib, subprocess
+M = "github.com/oioio-space/inkwell"
+seeds = {M + "/" + p.removeprefix("./") for p in pathlib.Path(".task/fm1b4f3b/owners.txt").read_text().split()}
+seeds |= {M + "/protocol/" + p.removeprefix("./") for p in pathlib.Path(".task/fm1b4f3b/owners-protocol.txt").read_text().split()}
+out = subprocess.run(["go", "list", "-f", '{{.ImportPath}}|{{join .Imports " "}}|{{join .TestImports " "}}|{{join .XTestImports " "}}', "./..."],
+                     capture_output=True, text=True, check=True).stdout
+code, tests, rev = {}, {}, collections.defaultdict(set)
+for line in out.splitlines():
+    pkg, imp, timp, ximp = line.split("|")
+    code[pkg] = set(imp.split())
+    tests[pkg] = set(timp.split()) | set(ximp.split())
+    for d in code[pkg] | tests[pkg]:
+        rev[d].add(pkg)
+sel, todo = {s for s in seeds if s in code}, list(seeds)
+while todo:
+    for q in rev.get(todo.pop(), ()):
+        if q not in sel:
+            sel.add(q)
+            todo.append(q)
+guard = {"go/parser", "go/ast", "go/build", "golang.org/x/tools/go/packages"}
+if seeds:
+    sel |= {p for p, t in tests.items() if t & guard}
+pathlib.Path(".task/fm1b4f3b/pkgs.txt").write_text("".join("." + p.removeprefix(M) + "\n" for p in sorted(sel)))
+PY
+for p in ./internal/app ./cmd/inkwell; do
+  grep -qx "$p" .task/fm1b4f3b/pkgs.txt || { echo "FM1b-4f3b go-suite: $p not derived"; exit 1; }
+done
+xargs -r -a .task/fm1b4f3b/pkgs.txt ./scripts/heavy.sh --timeout -k 10 300 go test -count=1'''
+
+[[criteria]]
+# The block's Go mutants through scripts/go_mutants.py (overlay, tree never written), ids exactly these, each anchor
+# found once, each killed by its named test failing in its own events. Model mirrors: retrywritten is
+# RewriteUnreleased's Go half (materialize tries a marked path), absentkeeps ReleaseKeepsDone's (an absence read keeps
+# the written mark), heldwritten and heldvisiblekept HeldGoneKeepsHeld's and HeldVisibleKeepsHeld's (a read held path
+# stays held: as written, or as held when read visible). A kill by the rapid machine may write a fail file under internal/app/testdata/rapid: the files this
+# run created there (and only those) are removed afterwards, so the versioned cases stay as they were.
+id = "go-mutants"
+command = '''set -eu
+timeout -k 10 150 python3 -I - <<'PY'
+import pathlib, shutil, sys
+sys.path.insert(0, "scripts")
+import go_mutants
+tests = {
+    "retrywritten":   ["TestWrittenPathNotRetried"],             # BN-10 (RewriteUnreleased, D4): materialize ignores the mark of a written path
+    "absentkeeps":    ["TestDeletedCopyRewritten"],              # BN-8, BN-10 (ReleaseKeepsDone, D2): BlobState reads absent, the written mark stays
+    "heldwritten":    ["TestHeldAndWrittenReleased"],            # BN-8 (D1): a refused write (ErrExternalEdit) recorded as written
+    "heldvisiblekept": ["TestHeldAndWrittenReleased"],           # BN-8 (HeldVisibleKeepsHeld): BlobState reads a held path visible, the held mark stays
+    "unsafereleased": ["TestStoreServerBlobStateThroughFiles"],  # §14 point 8: an unsafe mark released by a BlobState read
+    "outdatedkept":   ["TestArrivalBlobMovedWaitsForTree"],      # BN-10: an outdated mark survives the next tree
+    "outdatedlate":   ["TestOnePathStateMachine"],               # BN-10: ErrBlobMoved marks outdated with no check of the trees since the try
+    "markstale":      ["TestOnePathStateMachine"],               # BN-8, BN-10: a mark written for a version the tree no longer gives (no « still stands »)
+}
+want = {k: [{"pkg": "./internal/app", "tests": ts, "cap": 90}] for k, ts in tests.items()}
+catp = pathlib.Path("internal/app/fm1b4f3b.mutants.toml")
+rapid = pathlib.Path("internal/app/testdata/rapid")
+had = rapid.is_dir()
+before = {p for p in rapid.rglob("*")} if had else set()
+bad = [] if catp.is_file() else [f"{catp} absent"]
+if not bad:
+    bad += go_mutants.run(catp, want)
+for p in sorted(({p for p in rapid.rglob("*")} if rapid.is_dir() else set()) - before, key=lambda p: -len(p.parts)):
+    p.rmdir() if p.is_dir() else p.unlink()
+if not had and rapid.is_dir():
+    shutil.rmtree(rapid)
+sys.exit(f"FM1b-4f3b go-mutants: {bad}" if bad else print(f"FM1b-4f3b go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+# The earlier Go mutants on internal/app/files.go (the file this block rewrites) still die (CLAUDE.md « Pièges connus »,
+# E2E3g), each against the killing test its gate names (gates/FM1b-5a.toml old-mutants and go-mutants,
+# gates/FM1b-4c3.toml): fm1b1 A1-A5, fm1b2b A1-A9, fm1b2d A1-A6, fm1b2d2 A1 A2, fm1b4c (six), fm1b5 V1-V4 H1 A1. The
+# anchors the design moves (plan §4: fm1b2b A2 A3 A4 A6 A8, fm1b2d A2 A3 A4, fm1b5 A1) are moved in their catalogues
+# with the code. A mutant the one-map design makes equivalent may leave its catalogue only with a line « Retired
+# <catalogue> <id>: <reason> » in gates/FM1b-4f3b/SIMPLIFY.md. fm1b2d-undo UB4 anchors the line of SetAside the one-map
+# design rewrites; it is a Go mutant (its catalogue: « killed by the test named in its comment », TestReaderOutsideEditHeld),
+# so it is replayed here and its move accepted by old-anchors. fm1b2d2-review RB7 is killed by Playwright: old-anchors
+# keeps its anchor.
+id = "old-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4f3b
+timeout -k 10 150 python3 -I - <<'PY'
+import json, pathlib, re, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+A = "./internal/app"
+old = {
+ "internal/app/fm1b1.mutants.toml": {"A1": "TestPutBlobOptedOutNeverStored", "A2": "TestPutBlobFreeClaim",
+                                     "A3": "TestSettleWithoutNodeUnreferences", "A4": "TestReferencedAfterDiscovery",
+                                     "A5": "TestPutBlobIdentity"},
+ "internal/app/fm1b2b.mutants.toml": {"A1": "TestArrivalAsksAuthorFirst", "A2": "TestTakeTheirsWritesTheCopy",
+                                      "A3": "TestHeldPathNotRetried", "A4": "TestTakeTheirsWritesTheCopy",
+                                      "A5": "TestSizeFaultNeverRequestedAgain", "A6": "TestHeldNotifiesWebview",
+                                      "A7": "TestForgedSliceFromAuthorRefused", "A8": "TestArrivalUnsafeFolderNotRetried",
+                                      "A9": "TestStoreServerBlobStateThroughFiles"},
+ "internal/app/fm1b2d.mutants.toml": {"A1": "TestOutsideReplacePublished", "A2": "TestOutsideReplacePublished",
+                                      "A3": "TestReaderOutsideEditHeld", "A4": "TestHeldRejudgedOnNewVersion",
+                                      "A5": "TestOutsideReplaceRefusedStaysHeld", "A6": "TestUndoRepublishesBase"},
+ "internal/project/fm1b2d2.mutants.toml": {"A1": "TestConcurrentLoserKeptAndAsked", "A2": "TestConcurrentLoserKeptAndAsked"},
+ "internal/app/fm1b4c.mutants.toml": {"fixed": "TestHolderLateReachedSoon", "timer": "TestHolderLateReachedSoon",
+                                      "flat": "TestHolderWaitBounded", "uncapped": "TestHolderWaitCapped",
+                                      "stale": "TestHolderWaitNoSpin", "jitter": "TestHolderWaitJitter"},
+ "internal/app/fm1b5.mutants.toml": {"V1": "TestReviveSurvivesGCPass", "V2": "TestReviveBlobMissing",
+                                     "V3": "TestReviveBlobHeldMarksRecent", "V4": "TestReviveBlobHeldMarksRecent",
+                                     "H1": "TestBlobsHeld", "A1": "TestRestoreABARewrites"},
+ "internal/project/fm1b2d-undo.mutants.toml": {"UB4": "TestReaderOutsideEditHeld"},
+}
+sp = pathlib.Path("gates/FM1b-4f3b/SIMPLIFY.md")
+notes = sp.read_text() if sp.is_file() else ""
+retired = {(c, i) for c, i in re.findall(r"^Retired (\S+) (\S+): \S", notes, re.M)}
+bad, n, gone = [], 0, 0
+for cat, ids in old.items():
+    ms = [m for m in tomllib.loads(pathlib.Path(cat).read_text())["mutant"] if m.get("id") in ids]
+    have = {m["id"] for m in ms}
+    for i in sorted(set(ids) - have):
+        if (cat, i) in retired:
+            gone += 1
+        else:
+            bad.append(f"{cat} {i}: absent from its catalogue, and no « Retired {cat} {i}: <reason> » in {sp}")
+    bad += [f"{cat} {m['id']}: file {m.get('file')} is not internal/app/files.go" for m in ms if m.get("file") != "internal/app/files.go"]
+    if not ms:
+        continue
+    sub = pathlib.Path(".task/fm1b4f3b", "old-" + pathlib.Path(cat).name)
+    sub.write_text("".join("[[mutant]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in m.items()) + "\n" for m in ms))
+    n += len(ms)
+    bad += go_mutants.run(sub.resolve(), {m["id"]: [{"pkg": A, "tests": [ids[m["id"]]], "cap": 60}] for m in ms})
+sys.exit(f"FM1b-4f3b old-mutants: {bad}" if bad else print(f"FM1b-4f3b old-mutants: {n} earlier mutants on files.go still killed, {gone} retired with a reason"))
+PY'''
+
+[[criteria]]
+# Every earlier mutant catalogue (internal/**, frontend/src/**) stays replayable. For each mutant of a catalogue as it
+# was on BASE whose anchor was found exactly once there: the mutant is still in its catalogue (or retired as
+# old-mutants allows, files.go's Go mutants only), and either its file and anchor are unchanged and still found exactly
+# once, or they moved with the code and the mutant is one old-mutants replays, its new anchor found exactly once.
+id = "old-anchors"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys, tomllib
+BASE = "1859d047"  # main when branch FM1b-4f3b was cut, the base of this block
+REPLAYED = {
+    "internal/app/fm1b1.mutants.toml": {"A1", "A2", "A3", "A4", "A5"},
+    "internal/app/fm1b2b.mutants.toml": {"A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"},
+    "internal/app/fm1b2d.mutants.toml": {"A1", "A2", "A3", "A4", "A5", "A6"},
+    "internal/project/fm1b2d2.mutants.toml": {"A1", "A2"},
+    "internal/app/fm1b4c.mutants.toml": {"fixed", "timer", "flat", "uncapped", "stale", "jitter"},
+    "internal/app/fm1b5.mutants.toml": {"V1", "V2", "V3", "V4", "H1", "A1"},
+    "internal/project/fm1b2d-undo.mutants.toml": {"UB4"},
+}
+sp = pathlib.Path("gates/FM1b-4f3b/SIMPLIFY.md")
+retired = set(re.findall(r"^Retired (\S+) (\S+): \S", sp.read_text(), re.M)) if sp.is_file() else set()
+def at(rev, f):
+    r = subprocess.run(["git", "show", f"{rev}:{f}"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
+cats = sorted(str(p) for root in ("internal", "frontend/src") for p in pathlib.Path(root).rglob("*.mutants.toml")
+              if "fm1b4f3b" not in p.name)
+bad, n, moved = [], 0, 0
+for c in cats:
+    then = at(BASE, c)
+    if not then:
+        continue
+    now = {str(m.get("id")): m for m in tomllib.loads(pathlib.Path(c).read_text()).get("mutant", [])}
+    for m in tomllib.loads(then).get("mutant", []):
+        i, f, a = str(m.get("id")), m.get("file", ""), m.get("anchor", "")
+        if not f or not a or at(BASE, f).count(a) != 1:
+            continue
+        n += 1
+        k = now.get(i)
+        if k is None:
+            if not ((c, i) in retired and i in REPLAYED.get(c, set())):
+                bad.append(f"{c} {i}: dropped from its catalogue")
+            continue
+        f2, a2 = k.get("file", ""), k.get("anchor", "")
+        found = pathlib.Path(f2).read_text().count(a2) if f2 and a2 and pathlib.Path(f2).is_file() else 0
+        if (f2, a2) != (f, a):
+            moved += 1
+            if i not in REPLAYED.get(c, set()):
+                bad.append(f"{c} {i}: anchor moved, but no criterion of this gate replays it")
+        if found != 1:
+            bad.append(f"{c} {i}: anchor found {found} times in {f2}")
+sys.exit(f"FM1b-4f3b old-anchors: {bad}" if bad else print(f"FM1b-4f3b old-anchors: {n} anchors in {len(cats)} catalogues found once, {moved} moved and replayed"))
+PY'''
+
+[[criteria]]
+# The /simplify report (definition of done, step 3), naming the design (pathMark) and the defects it closes (D1, D2),
+# and the two cross-family reviews a complete block needs (method v2 rule 3): the specification and this gate before
+# the freeze, the code after the smoke.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/FM1b-4f3b/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified", "pathMark", "D1", "D2"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/FM1b-4f3b/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    fam = re.search(r"^Family: (.+)$", sec, re.M)
+    if not fam or re.search(r"claude|anthropic|opus|sonnet|haiku", fam.group(1), re.I):
+        miss.append(f"{r}: {part} without a « Family: » line of another model family")
+sys.exit(f"FM1b-4f3b simplify-report: {miss}") if miss else print("FM1b-4f3b simplify-report: present")
+PY'''

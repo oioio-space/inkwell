@@ -43,3 +43,11 @@ a cap is never raised.
   go-mutants removes only the files its own run created.
 - A mutant the one-map design makes equivalent may leave its catalogue only with a line `Retired <catalogue> <id>:
   <reason>` in SIMPLIFY.md (old-mutants, old-anchors).
+
+## Superseded by gates/FM1b-4f3b2.toml (2026-12-20)
+
+At implementation, `old-anchors` failed on fm1b2d-undo UB4 alone. The gate took UB4 for a mutant killed by
+Playwright, but it is killed by Go (`TestReaderOutsideEditHeld`), and the design rewrites the `SetAside` line it
+anchored. The copy adds UB4 to `old-mutants` and to `old-anchors` (REPLAYED); nothing else changes. On the
+implemented tree both criteria pass: 35 earlier mutants killed, 602 anchors found once, 11 moved and replayed.
+Decision: `docs/autonomous-decisions.md`, 2026-12-20.
