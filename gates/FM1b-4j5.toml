@@ -1,0 +1,431 @@
+# Acceptance for block FM1b-4j5 (plan docs/plans/2026-12-20-fm1b4j5-runner-reads-seal.md): the Go reference
+# runner TestHybridVectors reads hybrid_seal.json and refList enforces the 1024-op seal and the already-held op rule
+# (spec §4.1, §6.1), plus the five review findings from FM1b-4j4:
+#   1. accurate "A ajoute D2..D32 sur la genèse" notes on the 31 additions of hybrid_seal.json (hybrid.go);
+#   2. explicit meaning of `stored` for a copy ("held in the list after this entry") in spec §4.11.8 and list-sealed;
+#   3. buildList in frontend/packages/protocol/reference.ts turns a context refusal ("sealed", etc.) into a corpus error
+#      instead of a verdict;
+#   4. rename the homonymous `gen:` loop label in hybridSealVectors (hybrid.go);
+#   5. refList.stands rule (a) keeps the role ops that stand (l.stands(r, hs)) and survive rule 4 (l.survives(r, hs):
+#      strict lower level, self ops exempt) in the folded set hs (spec §4.9 rules 3(a) and 4, matching
+#      protocol/trust/fold.go sweep, survivors, adminAt).
+#
+# Tier: standard (named tests, mutant catalogues, gate <= 45 min, plan <= 2 pages; vector runner, generator notes and
+# test-side reference only, no production byte reaches the app).
+#
+# Code surface (grounded in a40360d2):
+#   new      protocol/cmd/vectors/fm1b4j5.mutants.toml (rseal, rsealoff, rdup, rsealfirst, rstands, rstandspast,
+#            rsurvive, rsurviveeq, rsurviveself),
+#            frontend/packages/protocol/list.fm1b4j5.test.ts (FM1b4j5-C2),
+#            frontend/packages/protocol/fm1b4j5.mutants.toml (tcontextseal)
+#   change   protocol/cmd/vectors/hybrid_test.go (TestHybridVectors reads hybrid_seal.json; refList.apply with held &
+#            1024-op seal; stands rule (a) filters standing, surviving role ops in hs; survives, refLevel;
+#            TestRefListSealRules, TestRefListStandsFiltersNonStanding with five named subtests),
+#            protocol/cmd/vectors/hybrid.go (notes on 31 additions, duplicate note/description, `fill:` label),
+#            protocol/vectors/hybrid_seal.json (regenerated with identical vector bytes/verdicts),
+#            docs/protocol/spec.md (§4.11.8 meaning of `stored` for a copy and rule 3(a)+3(b) wording),
+#            frontend/packages/protocol/reference.ts (buildList wraps context errors as corpus errors),
+#            PROGRESS.md, docs/exigences.md
+#   unchanged protocol/trust/**, protocol/conformance/**, protocol/vectors/hybrid.json,
+#            frontend/packages/protocol/src/**, frontend/packages/protocol/list.fm1b4j4.test.ts,
+#            frontend/packages/protocol/fm1b4j4.mutants.toml, frontend/packages/protocol/hybrid.fm1b4j3.test.ts,
+#            frontend/packages/protocol/conformance.test.ts
+#
+# Caps (rule G-1): structure 60 + go-protocol 320 + ref-mutants 300 + vitest-protocol 200 + code-mutants 180
+# + types 120 + inventory 60 + github 180 + simplify-report 20 = 1440 s <= 1800 s (max_minutes 30).
+lot = "FM1b-4j5"
+max_minutes = 30
+raw_results = ["gates/FM1b-4j5/*", "docs/plans/2026-12-20-fm1b4j5-runner-reads-seal.md"]
+
+[[criteria]]
+# Data, spec, label and full-tree freeze-protection invariants (behaviour of refList, TestHybridVectors and buildList
+# is verified by go-protocol, ref-mutants, vitest-protocol and code-mutants, never by string matching on code):
+#   - hybrid.go removes the homonymous `gen:` loop label;
+#   - hybrid_seal.json pins the exact vector bytes/expectations (SHA-256 of a40360d2), fixes the 31 addition notes,
+#     and defines `stored` for a held copy in description or ops[100].note;
+#   - hybrid.json is byte-identical to a40360d2;
+#   - spec.md §4.11.8 (bounded before §4.11.9) defines `stored` for a held copy and states rules 3(a), 3(b) and 4,
+#     with the scope its Removes-only 3(b) relies on (no cut by another key other than a Remove is concurrent to an op
+#     of its subject);
+#   - protected paths are unchanged since the parent of the first freeze commit, across working tree, index and
+#     untracked files (the oldest match, so a later commit with the same subject cannot move the base); every git
+#     call fails the criterion on a non-zero exit.
+id = "structure"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import hashlib, json, pathlib, re, subprocess, sys
+bad = []
+
+hg = pathlib.Path("protocol/cmd/vectors/hybrid.go").read_text()
+if re.search(r"^\s*gen\s*:", hg, re.M):
+    bad.append("hybrid.go: homonymous `gen:` loop label still present")
+
+hy_path = pathlib.Path("protocol/vectors/hybrid.json")
+hy_sha = "3a15406a2b7ee10a1241ecbed3afe7a3f64e36c99896f8bad093d93577b85565"
+if not hy_path.is_file() or hashlib.sha256(hy_path.read_bytes()).hexdigest() != hy_sha:
+    bad.append("hybrid.json: SHA-256 differs from pinned a40360d2 corpus")
+
+seal_path = pathlib.Path("protocol/vectors/hybrid_seal.json")
+seal_vecs = json.loads(seal_path.read_text())["vectors"] if seal_path.is_file() else []
+if len(seal_vecs) != 1 or seal_vecs[0].get("id") != "list-sealed":
+    bad.append("hybrid_seal.json: expected exactly list-sealed")
+else:
+    s = seal_vecs[0]
+    payload = json.dumps([
+        s.get("inputs_hex"),
+        [(o.get("hash_hex"), o.get("stored")) for o in s["expect"]["ops"]],
+        s["expect"].get("keys"),
+        s.get("context"),
+        s.get("enforce"),
+        s.get("verdict"),
+    ], sort_keys=True)
+    seal_sha = "bbc53bd5434a25436da69bfebbf4bbea3a2533623997219600e6a2d88c597597"
+    if hashlib.sha256(payload.encode()).hexdigest() != seal_sha:
+        bad.append("hybrid_seal.json: vector inputs/expectations/context/enforce/verdict changed from a40360d2")
+    ops = s["expect"]["ops"]
+    if ops[0].get("note") != "genèse v3":
+        bad.append(f"hybrid_seal.json: ops[0].note = {ops[0].get('note')!r}")
+    for i in range(1, 33):
+        note = ops[i].get("note", "")
+        if note != f"A ajoute D{i} sur la genèse":
+            bad.append(f"hybrid_seal.json: ops[{i}].note = {note!r}, want 'A ajoute D{i} sur la genèse'")
+            break
+    dup_note = ops[100].get("note", "")
+    desc = s.get("description", "")
+    if not any("stored" in txt and re.search(r"détenue\s+dans la liste\s+après cette entrée", txt)
+               for txt in (desc, dup_note)):
+        bad.append("hybrid_seal.json: description/ops[100].note must state `stored` means `détenue dans la liste après cette entrée`")
+
+spec = pathlib.Path("docs/protocol/spec.md").read_text()
+s4118 = spec.split("#### 4.11.8", 1)[-1].split("\n#### ", 1)[0].split("\n### ", 1)[0]
+if "stored" not in s4118 or not re.search(r"détenue\s+dans la liste\s+après cette entrée", s4118):
+    bad.append("spec.md §4.11.8: does not define `stored` as `détenue dans la liste après cette entrée`")
+if "se réduit à la règle 3(b)" in s4118 or any(r not in s4118 for r in ("3(a)", "3(b)", "règle 4", "autre qu'un retrait")):
+    bad.append("spec.md §4.11.8: must update stands summary from 3(b)-only to rule 3(a) (with rule 4) and rule 3(b), "
+               "with the scope « aucune coupe d'une autre clé autre qu'un retrait n'est concurrente à une op de son sujet »")
+
+def git(cmd):
+    """stdout of a git call; a non-zero exit fails the criterion (never an empty, passing diff)."""
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode:
+        bad.append(f"{cmd[:3]} failed: {r.stderr.decode()[:200]}")
+    return r.stdout
+
+freezes = git(["git", "log", "--reverse", "--format=%H", "--grep=^gates(FM1b-4j5): freeze"]).decode().split()
+if not freezes:
+    bad.append("no freeze commit « gates(FM1b-4j5): freeze »")
+else:
+    base = freezes[0] + "^"  # the oldest freeze commit's parent: its own edits and later same-subject commits count
+    protected = [
+        "protocol/trust",
+        "protocol/conformance",
+        "protocol/vectors/hybrid.json",
+        "frontend/packages/protocol/src",
+        "frontend/packages/protocol/list.fm1b4j4.test.ts",
+        "frontend/packages/protocol/fm1b4j4.mutants.toml",
+        "frontend/packages/protocol/hybrid.fm1b4j3.test.ts",
+        "frontend/packages/protocol/conformance.test.ts",
+    ]
+    dirty = set()
+    for cmd in (
+        ["git", "diff", "--name-only", "-z", base, "--", *protected],
+        ["git", "diff", "--cached", "--name-only", "-z", base, "--", *protected],
+        ["git", "ls-files", "-z", "--others", "--exclude-standard", "--", *protected],
+    ):
+        dirty.update(p.decode() for p in git(cmd).split(b"\0") if p)
+    if dirty:
+        bad.append(f"protected paths modified/untracked relative to freeze: {sorted(dirty)}")
+sys.exit(f"FM1b-4j5 structure: {bad}") if bad else print("FM1b-4j5 structure: ok")
+PY'''
+
+[[criteria]]
+# Full protocol Go module (satisfies rule G-2 for spec.md changes and rule G-3 via ./...), requiring corpus
+# regeneration, TestHybridVectors/list-sealed, the new refList unit tests, and existing trust/conformance checks.
+id = "go-protocol"
+command = '''set -eu
+mkdir -p .task/fm1b4j5
+rc=0
+cd protocol && env -u INKWELL_PROTOCOL_STEP ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 -json ./... > ../.task/fm1b4j5/goproto.json || rc=$?
+cd ..
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+ev = [json.loads(l) for l in pathlib.Path(".task/fm1b4j5/goproto.json").read_text().splitlines() if l.startswith("{")]
+key = lambda e: (e.get("Package", "").removeprefix("github.com/oioio-space/inkwell/"), e["Test"])
+failed = sorted({"/".join(key(e)) for e in ev if e.get("Test") and e.get("Action") == "fail"})
+passed = [key(e) for e in ev if e.get("Test") and e.get("Action") == "pass"]
+need = [
+    ("protocol/cmd/vectors", "TestGenerateMatchesCommittedCorpus"),
+    ("protocol/cmd/vectors", "TestHybridVectors"),
+    ("protocol/cmd/vectors", "TestHybridVectors/list-sealed"),
+    ("protocol/cmd/vectors", "TestRefListSealRules"),
+    ("protocol/cmd/vectors", "TestRefListSealRules/S2-held-on-sealed"),
+    ("protocol/cmd/vectors", "TestRefListSealRules/S3-one-fewer-stores-1024"),
+    ("protocol/cmd/vectors", "TestRefListStandsFiltersNonStanding"),
+    ("protocol/cmd/vectors", "TestRefListStandsFiltersNonStanding/demoted-admin"),
+    ("protocol/cmd/vectors", "TestRefListStandsFiltersNonStanding/hs-not-past"),
+    ("protocol/cmd/vectors", "TestRefListStandsFiltersNonStanding/rule4-demotion-beats-grant"),
+    ("protocol/cmd/vectors", "TestRefListStandsFiltersNonStanding/rule4-same-level-keeps-both"),
+    ("protocol/cmd/vectors", "TestRefListStandsFiltersNonStanding/rule4-self-discards-nothing"),
+    ("protocol/trust", "TestListV3Vectors"),
+    ("protocol/trust", "TestListV3Vectors/list-sealed"),
+    ("protocol", "TestLimitsMatchSpecification"),
+    ("protocol/conformance", "TestCorpus"),
+]
+bad = [f"{p}.{t} passed {passed.count((p, t))} times" for p, t in need if passed.count((p, t)) != 1]
+if int(sys.argv[1]) or failed or bad:
+    sys.exit(f"FM1b-4j5 go-protocol (exit {sys.argv[1]}): failed {failed[:6]}, {bad}")
+print(f"FM1b-4j5 go-protocol: {len(passed)} tests passed")
+PY'''
+
+[[criteria]]
+# Mutants on the Go reference runner (protocol/cmd/vectors/hybrid_test.go), reusing go_mutants.go_command,
+# parse_events and verdict with `go test -overlay` so the working tree stays untouched and scripts/go_mutants.py stays
+# unmodified. rsealoff is frozen as exact text; every other replacement is derived here from its anchor, which must be
+# the exact line(s) the plan names (apply, the rule-(a) line of stands, the filter line of survives), so only the
+# named semantic mutation is accepted. One control run per top-level test.
+id = "ref-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4j5
+timeout -k 10 300 env -u INKWELL_PROTOCOL_STEP python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tempfile, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+
+REF = "protocol/cmd/vectors/hybrid_test.go"
+STANDS = "TestRefListStandsFiltersNonStanding/"
+FIXED = {
+    "rsealoff": ("TestRefListSealRules/S3-one-fewer-stores-1024", REF,
+                 "const refMaxListOps = 1024", "const refMaxListOps = 1023"),
+}
+FROZEN = {
+    "rseal": ("TestHybridVectors/list-sealed", REF),
+    "rdup": ("TestRefListSealRules/S2-held-on-sealed", REF),
+    "rsealfirst": ("TestRefListSealRules/S2-held-on-sealed", REF),
+    "rstands": (STANDS + "demoted-admin", REF),
+    "rstandspast": (STANDS + "hs-not-past", REF),
+    "rsurvive": (STANDS + "rule4-demotion-beats-grant", REF),
+    "rsurviveeq": (STANDS + "rule4-same-level-keeps-both", REF),
+    "rsurviveself": (STANDS + "rule4-self-discards-nothing", REF),
+}
+HELD = ("if prev, ok := l.stored[o.hash]; ok {", 'return prev, "held"', "}")
+SEAL = ("if len(l.stored) >= refMaxListOps {", 'return o, "sealed"', "}")
+RULE_A = "r.kind <= 4 && bytes.Equal(r.subject, o.author) && l.stands(r, hs) && l.survives(r, hs) && (!seen || after(r, last))"
+SELF = "!bytes.Equal(r.author, r.subject) && !bytes.Equal(q.author, q.subject) && "
+RULE_4 = ("q.kind <= 4 && bytes.Equal(q.subject, r.subject) && " + SELF
+          + "refLevel(q) < refLevel(r) && l.concurrent(q, r) && l.stands(q, hs)")
+
+def derive(i, anchor):
+    """The only replacement accepted for mutant i, or None when the anchor is not the exact line(s) the plan names."""
+    lines = anchor.splitlines()
+    shape = tuple(x.strip() for x in lines)
+    if i == "rseal" and shape == SEAL[:1]:
+        return anchor.replace("len(l.stored) >= refMaxListOps", "false")
+    if i == "rdup" and shape == HELD[:1]:
+        return anchor.replace("; ok {", "; ok && false {")
+    if i == "rsealfirst" and shape == HELD + SEAL:
+        return "\n".join(lines[3:] + lines[:3])
+    line = shape[0] if len(lines) == 1 else ""
+    if i in ("rsurviveeq", "rsurviveself"):
+        if line != f"if q := l.stored[h]; {RULE_4} {{":
+            return None
+        return {"rsurviveeq": anchor.replace("refLevel(q) < refLevel(r)", "refLevel(q) <= refLevel(r)"),
+                "rsurviveself": anchor.replace(SELF, "")}[i]
+    if line != f"if r := l.stored[h]; {RULE_A} {{":
+        return None
+    return {"rstands": anchor.replace("l.stands(r, hs) && ", ""),
+            "rstandspast": anchor.replace("l.stands(r, hs)", "l.stands(r, l.past[o.hash])"),
+            "rsurvive": anchor.replace("l.survives(r, hs) && ", "")}.get(i)
+
+catp = pathlib.Path("protocol/cmd/vectors/fm1b4j5.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [] if sorted(m.get("id") for m in cat) == sorted([*FIXED, *FROZEN]) else [f"{catp}: ids {[m.get('id') for m in cat]}"]
+
+def fn_body(src, sig):
+    m = re.search(rf"^{re.escape(sig)}.*?(?=\nfunc |\Z)", src, re.M | re.S)
+    return m.group(0) if m else ""
+
+src_text = pathlib.Path(REF).read_text() if pathlib.Path(REF).is_file() else ""
+body = {f: fn_body(src_text, f"func (l *refList) {f}(") for f in ("apply", "stands", "survives")}
+
+for m in ([] if bad else cat):
+    i = m.get("id")
+    anchor, repl = m.get("anchor", ""), m.get("replacement", "")
+    if i in FIXED:
+        if (m.get("killer"), m.get("file"), anchor, repl) != FIXED[i]:
+            bad.append(f"{i}: differs from frozen killer, file, anchor or replacement")
+        continue
+    if (m.get("killer"), m.get("file")) != FROZEN[i]:
+        bad.append(f"{i}: differs from frozen killer or file")
+        continue
+    fn = {"rseal": "apply", "rdup": "apply", "rsealfirst": "apply", "rsurviveeq": "survives", "rsurviveself": "survives"}.get(i, "stands")
+    want = derive(i, anchor)
+    if anchor not in body[fn] or want is None or repl != want:
+        bad.append(f"{i}: anchor is not the exact line(s) of refList.{fn} the plan names, or replacement {repl!r} != {want!r}")
+
+root = pathlib.Path(".").resolve()
+controls = {}  # top-level test -> events of its run on the unmutated tree
+for m in ([] if bad else cat):
+    killer, f = m["killer"], root / m["file"]
+    top_test = killer.split("/", 1)[0]
+    text = f.read_text()
+    anchor, repl = m["anchor"], m["replacement"]
+    if text.count(anchor) != 1 or repl == anchor:
+        bad.append(f"{m['id']}: anchor found {text.count(anchor)} times in {m['file']}, or no-op replacement")
+        continue
+    if top_test not in controls:
+        with tempfile.TemporaryDirectory(dir=".task/fm1b4j5") as tmp:
+            ov = pathlib.Path(tmp) / "empty.json"
+            ov.write_text(json.dumps({"Replace": {}}))
+            cwd, argv = go_mutants.go_command(root, "./protocol/cmd/vectors", [top_test], 60, ov)
+            controls[top_test] = go_mutants.parse_events(subprocess.run(argv, cwd=cwd, capture_output=True, text=True).stdout)
+    if go_mutants.verdict(controls[top_test], killer) != "survived":
+        bad.append(f"{m['id']}: control run of {killer} is not green")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4j5") as tmp:
+        mfile = pathlib.Path(tmp) / "mutant.go"
+        mfile.write_text(text.replace(anchor, repl))
+        ov = pathlib.Path(tmp) / "overlay.json"
+        ov.write_text(json.dumps({"Replace": {str(f.resolve()): str(mfile)}}))
+        cwd, argv = go_mutants.go_command(root, "./protocol/cmd/vectors", [top_test], 60, ov)
+        out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True).stdout
+        v = go_mutants.verdict(go_mutants.parse_events(out), killer)
+        if v != "killed":
+            bad.append(f"{m['id']} {v} under {killer}")
+            continue
+        print(f"{m['id']} killed by {killer}", flush=True)
+sys.exit(f"FM1b-4j5 ref-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# TypeScript protocol suite: keeps FM1b-4j4/FM1b-4j3/FM1b-4j tests green and requires FM1b4j5-C2 (buildList context
+# refusal turns into a corpus error, not a verdict).
+id = "vitest-protocol"
+command = '''set -eu
+mkdir -p .task/fm1b4j5
+rm -f .task/fm1b4j5/vitest.json
+rc=0
+(cd frontend && env -u INKWELL_PROTOCOL_STEP ../scripts/heavy.sh --timeout -k 10 180 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner packages/protocol --reporter=json --outputFile=../.task/fm1b4j5/vitest.json) > .task/fm1b4j5/vitest.out 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/fm1b4j5/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+res = [(a["title"], a["status"]) for t in r["testResults"] for a in t["assertionResults"]]
+passed = [t for t, s in res if s == "passed"]
+bad = [f"{t[:70]}: {s}" for t, s in res if s != "passed"]
+step = json.loads(pathlib.Path("protocol/vectors/step.json").read_text())["current_step"]
+for prefix in ("FM1b4j5-C2 ", "FM1b4j4-D1 list-demoted-admin ", "FM1b4j4-S1 list-sealed ", "FM1b4j4-S2 ",
+               "FM1b4j4-S3 ", "FM1b4j3-X1 ", "FM1b4j-R1 "):
+    if sum(t.startswith(prefix) for t in passed) < 1:
+        bad.append(f"no passed test starting {prefix!r}")
+c1 = [t for t in passed if t.startswith("FM1b4j-C1 ")]
+if len(c1) != 1 or not re.search(rf"\bstep {step}\b", c1[0]):
+    bad.append(f"FM1b4j-C1 at step {step}: {c1}")
+if int(sys.argv[1]) or bad or len(res) < 376:
+    sys.exit(f"FM1b-4j5 vitest-protocol (exit {sys.argv[1]}, {len(res)} tests): {bad[:10] or 'no report'}")
+print(f"FM1b-4j5 vitest-protocol: {len(res)} tests")
+PY'''
+
+[[criteria]]
+# TypeScript reference mutant: removing context-error wrapping in buildList lets a "sealed" context turn into a verdict
+# instead of throwing a corpus error, and FM1b4j5-C2 must kill it. The anchor must be the exact 7-line try/catch loop
+# body of buildList the plan names; the replacement must be its three inner statements (the a40360d2 body,
+# reference.ts:720-722), modulo indentation, so no other mutation is accepted.
+id = "code-mutants"
+command = '''set -eu
+mkdir -p .task/fm1b4j5
+timeout -k 10 180 python3 -I - <<'PY'
+import json, os, pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+env = {k: v for k, v in os.environ.items() if k != "INKWELL_PROTOCOL_STEP"}
+def vitest(filt, change):
+    with tempfile.TemporaryDirectory(dir=".task/fm1b4j5") as d:
+        base = pathlib.Path(d).resolve()
+        root = base / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        (root / "packages/protocol/node_modules").symlink_to(pathlib.Path("frontend/packages/protocol/node_modules").resolve())
+        for x in ("protocol", "internal"):
+            (base / x).symlink_to(pathlib.Path(x).resolve())
+        if change:
+            (root / pathlib.Path(change[0]).relative_to("frontend")).write_text(change[1])
+        out = base / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "60", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "packages/protocol", "-t", filt,
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, env=env, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+
+FROZEN = {"tcontextseal": ("FM1b4j5-C2", "frontend/packages/protocol/reference.ts")}
+catp = pathlib.Path("frontend/packages/protocol/fm1b4j5.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [] if sorted(m.get("id") for m in cat) == sorted(FROZEN) else [f"{catp}: ids {[m.get('id') for m in cat]}"]
+ref_ts = pathlib.Path(FROZEN["tcontextseal"][1]).read_text()
+m_bl = re.search(r"function buildList\b.*?\n\}", ref_ts, re.S)
+bl_body = m_bl.group(0) if m_bl else ""
+INNER = ["const o = op(hex(x));", "admit(stored, o, project);", "stored.push(o);"]
+for m in ([] if bad else cat):
+    i = m.get("id")
+    if i in FROZEN and (m.get("killer"), m.get("file")) != FROZEN[i]:
+        bad.append(f"{i}: differs from frozen killer or file")
+        continue
+    anchor, repl = m.get("anchor", ""), m.get("replacement", "")
+    a = [x.strip() for x in anchor.splitlines()]
+    if anchor not in bl_body or len(a) != 7 or a[0] != "try {" or a[1:4] != INNER or a[4] != "} catch (e) {" \
+            or not a[5].startswith("throw new Error(`context list op ${i}: ") or a[6] != "}":
+        bad.append(f"{i}: anchor must be the exact try/catch loop body of buildList named in the plan")
+    elif [x.strip() for x in repl.splitlines()] != INNER:
+        bad.append(f"{i}: replacement must be exactly the three inner statements {INNER}")
+controls = {}
+for m in ([] if bad else cat):
+    filt, f = m["killer"], pathlib.Path(m["file"])
+    text = f.read_text()
+    if text.count(m["anchor"]) != 1 or m["replacement"] == m["anchor"]:
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no-op replacement")
+        continue
+    if filt not in controls:
+        rc, status = vitest(filt, None)
+        controls[filt] = rc == 0 and any(t.startswith(filt + " ") and s == "passed" for t, s in status.items())
+    if not controls[filt]:
+        bad.append(f"{m['id']}: control run of -t {filt} not green")
+        continue
+    rc, status = vitest(filt, (str(f), text.replace(m["anchor"], m["replacement"])))
+    hit = [k for k, v in status.items() if v == "failed" and k.startswith(filt + " ")]
+    if rc == 0 or not hit:
+        bad.append(f"{m['id']} survived (exit {rc})")
+        continue
+    print(f"{m['id']} killed by {hit[:2]}", flush=True)
+sys.exit(f"FM1b-4j5 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "types"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 120 bash -c 'pnpm --config.verifyDepsBeforeRun=false exec biome check . && pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json' '''
+
+[[criteria]]
+id = "inventory"
+command = "timeout -k 10 60 mise run inventory"
+
+[[criteria]]
+# Rule G-4: candidate CI run on the exact tree before merge.
+id = "github"
+command = "timeout -k 10 180 python3 -I scripts/candidate_run.py FM1b-4j5"
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/FM1b-4j5/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/FM1b-4j5/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"FM1b-4j5 simplify-report: {miss}") if miss else print("FM1b-4j5 simplify-report: present")
+PY'''
