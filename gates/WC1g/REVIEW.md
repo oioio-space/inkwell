@@ -1,0 +1,29 @@
+# WC1g reviews
+
+## Specification
+
+Reviewer: Claude Opus (blind, separate instance, checklist; standard tier)
+
+Round 1, REVISE, twelve findings:
+- the deadline is shared per subtest, not per process;
+- the deadline is capped by t.Deadline() - 30 s;
+- the bounds regexes accept const and typed declarations and skip comments;
+- the scan covers every wc1native file, and closeDeadline is allowed only on the EndSession step;
+- two bounds that were proofs: the goodbye clearing is now checked by its cause (goodbye, not Presence's 45 s
+  pruning), and the 2026-11-23 notice bound is superseded by a decision row;
+- the `lost` tests must assert the message and the elapsed time;
+- CI runs them;
+- the warm-up is capped;
+- contended counts failures itself;
+- the statistics wording is honest;
+- the budget is derived from a passing subtest;
+- latency is owned by scripts/perf/native_input.py.
+
+Round 2, REVISE:
+- the CI check could pass on a grouped pattern that never runs the tests; it now fullmatches the extracted `-run`;
+- the goodbye-cause check is enforced in bounds;
+- the deadline-margin form is anchored to Deadline().
+
+Confirmation of the round-2 fixes:
+
+Verdict: ACCEPT

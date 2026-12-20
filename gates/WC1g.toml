@@ -1,0 +1,144 @@
+# Acceptance for block WC1g: the GTK walk waits on one liveness budget per subtest, not on unmeasured step bounds
+# (plan docs/plans/2026-12-20-wc1g-walk-liveness-budget.md). Need: TestWC1NativeRecovery failed two of the last
+# four candidate runs (50649762940, 50599175407) on diffs that cannot reach it. A 25 % CPU quota reproduces it: every
+# event the diagnostic stretched arrived late, none was lost, and 2 runs of 2 failed on a 1 s step bound.
+#
+# Tier: standard (the GTK walk and its probe frontend/src/workspace/nativeCloseProbe.ts; done runs fe:check).
+#
+# Rule: every wait of the walk on an app event draws from the subtest's walkBudget; an expired wait fails within it,
+# naming the awaited events and the last events seen with their read times. Contracts stay as named values:
+# gnomeQueryEndSessionReply (gnome-session ClientPrivate: reply within one second) and closeDeadline (the app's own).
+#
+# The deadline is one per subtest (walkDeadline(t), shared by every process the subtest starts), min(start +
+# walkBudget, t.Deadline() - 30 s). The goodbye's clearing of a remote selection is checked by its cause (goodbye, not
+# Presence's 45 s pruning), not by a time bound.
+#
+# Named tests (Go, build tag wc1native, package cmd/inkwell):
+#   TestWalkWaitLost   a transcript that never gets the event: the wait fails at the deadline, not after, through a
+#                      recording TB, its message naming the awaited event and a seen event
+#   TestWalkWaitLate   the event lands after a delay shorter than the deadline: the wait returns that event
+#
+# Deadline: lost 240 + bounds 20 + contended (60 + 180 + 1 600) + inventory 60 + claude-md 60 + github 180
+# + simplify-report 20 = 2 420 s <= 2 700 s.
+max_minutes = 45
+
+[[criteria]]
+id = "lost"
+command = '''set -eu
+for name in TestWalkWaitLost TestWalkWaitLate; do grep -qE "^func $name\(t \*testing\.T\)" cmd/inkwell/*_test.go || { echo "missing $name"; exit 1; }; done
+timeout -k 5 20 python3 -I - <<'PY'
+import re, shlex, sys
+src = open("scripts/wc1-webkit.sh").read()
+runs = re.findall(r"-run\s+(\"[^\"]+\"|'[^']+'|\S+)", src)
+m = runs[0] if len(runs) == 1 else None
+pat = shlex.split(m)[0] if m else ""
+names = ["TestWC1NativeClose", "TestWC1NativeRecovery", "TestWalkWaitLost", "TestWalkWaitLate"]
+miss = [n for n in names if not (pat and re.fullmatch(pat, n))]
+sys.exit(f"scripts/wc1-webkit.sh -run {pat!r} does not run {miss}" if miss else 0)
+PY
+scripts/heavy.sh timeout -k 10 240 go test -tags wc1native -count=1 -run '^TestWalkWait(Lost|Late)$' ./cmd/inkwell'''
+
+[[criteria]]
+# No wait of the walk keeps its own wall-clock literal: each duration is the budget, a named contract, a poll, or
+# the cleanup call's context.
+id = "bounds"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+files = [f for f in sorted(pathlib.Path("cmd/inkwell").glob("*.go"))
+         if re.search(r"^//go:build .*\bwc1native\b", f.read_text(), re.M)]
+allowed = [
+    re.compile(r"^\s*(const\s+)?walkBudget(\s+time\.Duration)?\s*=\s*\d+\s*\*\s*time\.Second\b"),
+    re.compile(r"^\s*(const\s+)?gnomeQueryEndSessionReply(\s+time\.Duration)?\s*=\s*time\.Second\b"),
+    re.compile(r"time\.(Sleep|After)\((?:[1-9]|1\d|20)\s*\*\s*time\.Millisecond\)"),
+    re.compile(r"context\.WithTimeout\(context\.Background\(\), time\.Second\)"),
+    re.compile(r"Deadline\(\).*\.Add\(-30\s*\*\s*time\.Second\)"),
+]
+bad, seen = [], {"walkBudget": False, "gnomeQueryEndSessionReply": False}
+for f in files:
+    for i, l in enumerate(f.read_text().splitlines(), 1):
+        if l.strip().startswith("//"):
+            continue
+        for n, k in ((0, "walkBudget"), (1, "gnomeQueryEndSessionReply")):
+            if allowed[n].search(l):
+                seen[k] = True
+        if re.search(r"time\.(Second|Minute|Millisecond)\b|time\.Duration\(", l) and not any(a.search(l) for a in allowed):
+            bad.append(f"{f}:{i}: {l.strip()}")
+        if "closeDeadline" in l and not re.search(r'name:\s*"EndSession"', l):
+            bad.append(f"{f}:{i}: closeDeadline outside the EndSession step: {l.strip()}")
+bad += [f"{k} is not declared" for k, v in seen.items() if not v]
+walk = pathlib.Path("cmd/inkwell/wc1_native_test.go").read_text()
+probe = pathlib.Path("frontend/src/workspace/nativeCloseProbe.ts").read_text()
+if not re.search(r'SelectionCleared\s*[!=]=\s*"goodbye"', walk):
+    bad.append("the walk does not require the remote selection to be cleared by goodbye (SelectionCleared)")
+if not ("selectionCleared" in probe and "goodbye" in probe and "pruning" in probe):
+    bad.append("nativeCloseProbe.ts does not report selectionCleared (goodbye or pruning)")
+sys.exit(f"WC1g bounds: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The walk passes twice in a row at a quarter of a core (measured: about 425 s of build and start, then about 455 s
+# per walk), with no failed case in either walk; WC1_NATIVE_COUNT repeats it inside one go test run (block DW1).
+id = "contended"
+command = '''set -eu
+out="$PWD/gates/WC1g/contended"; rm -rf "$out"; mkdir -p "$out"
+INKWELL_E2E_BROWSER=chromium timeout -k 10 60 mise run e2e:build > "$out/warm.log" 2>&1
+scripts/heavy.sh timeout -k 10 180 go test -tags wc1native -count=1 -run '^$' ./cmd/inkwell >> "$out/warm.log" 2>&1
+rc=0
+WC1_NATIVE_COUNT=2 timeout -k 10 1600 systemd-run --user --scope --quiet -p CPUQuota=25% -p MemoryMax=8G \
+    -p MemorySwapMax=0 bash scripts/wc1-webkit.sh --native-only "$out/walk" > "$out/walk.log" 2>&1 || rc=$?
+python3 -I - "$out/walk/native.jsonl" "$rc" <<'PY'
+import collections, json, sys
+fails, passes = [], collections.Counter()
+for l in open(sys.argv[1]):
+    if not l.startswith("{"):
+        continue
+    e = json.loads(l)
+    if e.get("Action") == "fail" and e.get("Test"):
+        fails.append(e["Test"])
+    if e.get("Action") == "pass" and e.get("Test") in ("TestWC1NativeClose", "TestWC1NativeRecovery"):
+        passes[e["Test"]] += 1
+bad = []
+if fails:
+    bad.append(f"failed: {sorted(set(fails))}")
+for name in ("TestWC1NativeClose", "TestWC1NativeRecovery"):
+    if passes[name] != 2:
+        bad.append(f"{name} passed {passes[name]} times, want 2")
+if sys.argv[2] != "0":
+    bad.append(f"wc1-webkit.sh exited {sys.argv[2]}")
+sys.exit(f"WC1g contended: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "claude-md"
+command = '''timeout -k 10 60 mise run lint:claude-md'''
+
+[[criteria]]
+# Rule G-4: WC1g changes a Go test the desktop-walk job runs, so its own candidate run must be green on this tree.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py WC1g'''
+
+[[criteria]]
+# The /simplify report and the reviews (the specification before the freeze, the code after /simplify).
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/WC1g/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/WC1g/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"WC1g simplify-report: {miss}" if miss else 0)
+PY'''
