@@ -1,0 +1,10 @@
+# FM1b-4j4 Go mutants (gates/FM1b-4j4.toml, criterion « go-mutants »): frozen with the gate. The gate applies each
+# through `go test -overlay` (anchor found exactly once in its file, replacement different) and requires its named
+# tests to fail in their own `go test -json` events.
+
+# the seal lets one op too many in (§4.1, §6.1: 1024 ops): killed by TestListV3Vectors/list-sealed
+[[mutant]]
+id = "gseal"
+file = "protocol/trust/list.go"
+anchor = "func (l *List) sealed() bool { return len(l.ops) >= maxOps }"
+replacement = "func (l *List) sealed() bool { return len(l.ops) > maxOps }"
