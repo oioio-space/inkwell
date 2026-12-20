@@ -713,13 +713,21 @@ function admit(stored: Op[], o: Op, project: Buffer) {
     for (const k of boundKeys(inPast, o.subject, sw)) assert(k === o.key.toString("hex"), "key");
   if (o.kind === 3) assert(boundKeys(inPast, o.subject, sw).size === 1, "key");
 }
-/** The stored list of a context: every op must be stored (these are fixtures of the corpus, not under test). */
+/**
+ * The stored list of a context: every op must be stored (these are fixtures of the corpus, not under test). A refusal is
+ * a fault of the vector, thrown as `context list op <i>: <reason>` (outside the verdict reasons, as
+ * protocol/conformance/reference.go does), never a verdict.
+ */
 function buildList(project: Buffer, inputs: string[]) {
   const stored: Op[] = [];
-  for (const x of inputs) {
-    const o = op(hex(x));
-    admit(stored, o, project);
-    stored.push(o);
+  for (const [i, x] of inputs.entries()) {
+    try {
+      const o = op(hex(x));
+      admit(stored, o, project);
+      stored.push(o);
+    } catch (e) {
+      throw new Error(`context list op ${i}: ${(e as Error).message}`);
+    }
   }
   return stored;
 }

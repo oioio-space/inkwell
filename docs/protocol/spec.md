@@ -1340,14 +1340,24 @@ stockée ni relayée, sans sanction (§6.1) :
 `trust_op_v3+verify` (`context` : `project_hex` et, sauf pour une genèse, `author_key_hex` : la clé liée de l'auteur, la
 seule clé ML-DSA-65 de 1952 octets, pas la clé composite ;
 `expect` : `hash_hex`, `project_id_hex`, `size`, `lamport`) et `trust_list` (`inputs_hex` : ops dans l'ordre causal ;
-`context.project_hex` ; `expect.ops` : pour chaque op `stored` selon §4.1 et §4.11.3 ; `expect.keys` : `key_sha256`, le
-SHA-256 de `liée(liste stockée, K)` de chaque appareil nommé, ou `none`). Dans ces scénarios, seul le créateur retire, et
-« debout » se réduit à la règle 3(b) du §4.9 pour les retraits (aucun Remove de l'auteur avant l'op ni concurrent). Les cas de l'annexe E de
+`context.project_hex` ; `expect.ops` : pour chaque op `stored` selon §4.1 et §4.11.3, au sens « détenue dans la liste
+après cette entrée » (vrai pour une op nouvellement stockée comme pour la copie d'une op déjà détenue, même sur une liste
+scellée) ; `expect.keys` : `key_sha256`, le
+SHA-256 de `liée(liste stockée, K)` de chaque appareil nommé, ou `none`). Dans ces scénarios, seul le créateur retire,
+toute op de rôle sur une autre clé vient d'une clé plus ancienne (l'exception de la règle 2 ne se présente pas), et
+aucune coupe d'une autre clé autre qu'un retrait n'est concurrente à une op de son sujet, et aucune coupe de soi n'est
+concurrente à une op de son auteur ni ne laisse la liste sans autre admin (les sorties ne s'y présentent pas) ;
+« debout » s'y lit donc avec la règle 3(a) du §4.9 (parmi les ops de rôle sur l'auteur que l'op voit, seules comptent
+celles qui sont debout dans l'ensemble plié et survivent à la règle 4 ; un retrait que l'op voit en relève) et la règle
+3(b) pour les retraits (aucun Remove debout de l'auteur par une autre clé n'est concurrent à l'op). Hors de ce
+périmètre, l'exécuteur de référence ne juge pas fidèlement ; seul un cycle d'ops de rôle (deux clés qui agissent
+l'une sur l'autre) le fait échouer au lieu de juger. Les cas de l'annexe E de
 [RFC 10073] viennent de `protocol/testdata/composite-rfc10073.json` (SHA-256
 `9f7dac80f3a190ea5f09b39d3e980384d891bed1cc857cbf7f212e7e28ea684c`, extrait de rfc10073.txt, SHA-256
 `f3c1a1e2499eec60c54a6334281b3341307214c41938230a65dbb711dafb43c0`). Graines de test ML-DSA-65 :
 `SHA-256("inkwell/test/ml-dsa-65/" || nom)` ; clés Ed25519 : §21. Exécuteur de référence, écrit d'après ce texte et
-indépendant du générateur : `protocol/cmd/vectors/hybrid_test.go` (`TestCompositeMatchesRFC10073`, `TestHybridVectors`).
+indépendant du générateur : `protocol/cmd/vectors/hybrid_test.go` (`TestCompositeMatchesRFC10073`, `TestHybridVectors`
+sur `hybrid.json` et `hybrid_seal.json`).
 Les décodeurs de l'op v3, de l'attestation v2 et de la signature composite (PQ1d1, PQ1d2) sont fuzzés, les entrées de
 ces vecteurs comprises dans leur corpus de départ, et leurs portes passent ces vecteurs en `enforce`.
 

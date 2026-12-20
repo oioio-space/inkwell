@@ -109,7 +109,7 @@ func refVerifyAttestV2(t *testing.T, in []byte, project []byte, inputs []string)
 	if err != nil {
 		return err
 	}
-	l := &refList{project: [32]byte(project), stored: map[[32]byte]refOp{}, past: map[[32]byte]map[[32]byte]bool{}}
+	l := newRefList(t, [32]byte(project))
 	members := refChainMembers(t, l, inputs)
 	if !bytes.Equal(a.project, project) {
 		return errRefused

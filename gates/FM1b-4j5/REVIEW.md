@@ -20,3 +20,18 @@ by `rule4-demotion-beats-grant` alone: already the case (`rsurvive`, its frozen 
 rebutted with the gate lines.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Claude Opus (blind, separate Orca worker) and Codex gpt-6-luna (cross-family, Orca worker), after /simplify,
+before the candidate run
+
+Round 1, both REVISE. Opus: rule (b) cut on a Remove the op sees, against §4.9 rule 3(b) and `fold.go` decide (a
+re-admitted admin refused), and the scope sentence ignored exits; Codex and Opus: the stands/survives recursion had no
+progress guard (a role-op cycle overflows the stack). Fixed (SIMPLIFY.md).
+
+Confirmation. Codex: ACCEPT (the guard is stack-scoped, so a diamond is not taken for a cycle). Opus: both findings
+resolved; one sentence of §4.11.8 overclaimed what the runner detects (only a cycle fails it), rewritten as Opus
+proposed; the hand-replayed « precedes » mutant is recorded in SIMPLIFY.md.
+
+Verdict: ACCEPT

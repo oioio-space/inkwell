@@ -1,0 +1,75 @@
+# FM1b-4j5 Go mutants of the reference runner (gates/FM1b-4j5.toml, criterion « ref-mutants »). The gate derives
+# each replacement from its anchor (the exact line(s) the plan names), applies it through `go test -overlay` and
+# requires its named test to fail in its own `go test -json` events.
+
+# the seal lets a 1025th distinct op in (§4.1, §6.1): killed by TestHybridVectors/list-sealed
+[[mutant]]
+id = "rseal"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestHybridVectors/list-sealed"
+anchor = "\tif len(l.stored) >= refMaxListOps {"
+replacement = "\tif false {"
+
+# the seal at 1023 ops: one op fewer no longer lets the last one in: killed by TestRefListSealRules/S3-one-fewer-stores-1024
+[[mutant]]
+id = "rsealoff"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestRefListSealRules/S3-one-fewer-stores-1024"
+anchor = "const refMaxListOps = 1024"
+replacement = "const refMaxListOps = 1023"
+
+# an op already held is judged as new, so sealed on a full list (§6.1): killed by TestRefListSealRules/S2-held-on-sealed
+[[mutant]]
+id = "rdup"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestRefListSealRules/S2-held-on-sealed"
+anchor = "\tif prev, ok := l.stored[o.hash]; ok {"
+replacement = "\tif prev, ok := l.stored[o.hash]; ok && false {"
+
+# the seal is checked before the held op (§6.1: held first): killed by TestRefListSealRules/S2-held-on-sealed
+[[mutant]]
+id = "rsealfirst"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestRefListSealRules/S2-held-on-sealed"
+anchor = "\tif prev, ok := l.stored[o.hash]; ok {\n\t\treturn prev, \"held\"\n\t}\n\tif len(l.stored) >= refMaxListOps {\n\t\treturn o, \"sealed\"\n\t}"
+replacement = "\tif len(l.stored) >= refMaxListOps {\n\t\treturn o, \"sealed\"\n\t}\n\tif prev, ok := l.stored[o.hash]; ok {\n\t\treturn prev, \"held\"\n\t}"
+
+# rule (a) counts role ops that do not stand (§4.9 3(a)): killed by TestRefListStandsFiltersNonStanding/demoted-admin
+[[mutant]]
+id = "rstands"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestRefListStandsFiltersNonStanding/demoted-admin"
+anchor = "\t\tif r := l.stored[h]; r.kind <= 4 && bytes.Equal(r.subject, o.author) && l.stands(r, hs) && l.survives(r, hs) && (!seen || after(r, last)) {"
+replacement = "\t\tif r := l.stored[h]; r.kind <= 4 && bytes.Equal(r.subject, o.author) && l.survives(r, hs) && (!seen || after(r, last)) {"
+
+# rule (a) judges standing in o's past, not in the folded set (§4.9 3(a)): killed by TestRefListStandsFiltersNonStanding/hs-not-past
+[[mutant]]
+id = "rstandspast"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestRefListStandsFiltersNonStanding/hs-not-past"
+anchor = "\t\tif r := l.stored[h]; r.kind <= 4 && bytes.Equal(r.subject, o.author) && l.stands(r, hs) && l.survives(r, hs) && (!seen || after(r, last)) {"
+replacement = "\t\tif r := l.stored[h]; r.kind <= 4 && bytes.Equal(r.subject, o.author) && l.stands(r, l.past[o.hash]) && l.survives(r, hs) && (!seen || after(r, last)) {"
+
+# rule (a) ignores rule 4 (§4.9 4: a revocation beats a concurrent grant): killed by TestRefListStandsFiltersNonStanding/rule4-demotion-beats-grant
+[[mutant]]
+id = "rsurvive"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestRefListStandsFiltersNonStanding/rule4-demotion-beats-grant"
+anchor = "\t\tif r := l.stored[h]; r.kind <= 4 && bytes.Equal(r.subject, o.author) && l.stands(r, hs) && l.survives(r, hs) && (!seen || after(r, last)) {"
+replacement = "\t\tif r := l.stored[h]; r.kind <= 4 && bytes.Equal(r.subject, o.author) && l.stands(r, hs) && (!seen || after(r, last)) {"
+
+# rule 4 discards on an equal level, not only a lower one: killed by TestRefListStandsFiltersNonStanding/rule4-same-level-keeps-both
+[[mutant]]
+id = "rsurviveeq"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestRefListStandsFiltersNonStanding/rule4-same-level-keeps-both"
+anchor = "\t\tif q := l.stored[h]; q.kind <= 4 && bytes.Equal(q.subject, r.subject) && !bytes.Equal(r.author, r.subject) && !bytes.Equal(q.author, q.subject) && refLevel(q) < refLevel(r) && l.concurrent(q, r) && l.stands(q, hs) {"
+replacement = "\t\tif q := l.stored[h]; q.kind <= 4 && bytes.Equal(q.subject, r.subject) && !bytes.Equal(r.author, r.subject) && !bytes.Equal(q.author, q.subject) && refLevel(q) <= refLevel(r) && l.concurrent(q, r) && l.stands(q, hs) {"
+
+# rule 4 without the self exemptions (a key's ops on itself survive and discard nothing): killed by TestRefListStandsFiltersNonStanding/rule4-self-discards-nothing
+[[mutant]]
+id = "rsurviveself"
+file = "protocol/cmd/vectors/hybrid_test.go"
+killer = "TestRefListStandsFiltersNonStanding/rule4-self-discards-nothing"
+anchor = "\t\tif q := l.stored[h]; q.kind <= 4 && bytes.Equal(q.subject, r.subject) && !bytes.Equal(r.author, r.subject) && !bytes.Equal(q.author, q.subject) && refLevel(q) < refLevel(r) && l.concurrent(q, r) && l.stands(q, hs) {"
+replacement = "\t\tif q := l.stored[h]; q.kind <= 4 && bytes.Equal(q.subject, r.subject) && refLevel(q) < refLevel(r) && l.concurrent(q, r) && l.stands(q, hs) {"

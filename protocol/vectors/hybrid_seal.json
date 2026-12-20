@@ -19,7 +19,7 @@
       "context": {
         "project_hex": "69c62fb881bac19c38e3229af07952ddd9de1b64c50629f231887a4444bb699d"
       },
-      "description": "§4.1, §6.1 : une liste de 1024 ops est scellée. La genèse, 32 Adds sur la genèse, puis des SetRole de A sur deux appareils (passé de trois ops au plus : large, jamais une chaîne) ; une copie exacte d'une op déjà détenue, avant la 1024e op distincte, n'est ni stockée de nouveau ni comptée (un lecteur qui la compte scelle une op trop tôt) ; la 1024e op distincte est stockée, la 1025e refusée.",
+      "description": "§4.1, §6.1 : une liste de 1024 ops est scellée. La genèse, 32 Adds sur la genèse, puis des SetRole de A sur deux appareils (passé de trois ops au plus : large, jamais une chaîne) ; une copie exacte d'une op déjà détenue, avant la 1024e op distincte, n'est ni stockée de nouveau ni comptée (un lecteur qui la compte scelle une op trop tôt) ; la 1024e op distincte est stockée, la 1025e refusée. Dans expect.ops, stored signifie détenue dans la liste après cette entrée : vrai pour une op nouvellement stockée comme pour la copie d'une op déjà détenue.",
       "decoder": "trust_list",
       "verdict": "accept",
       "expect": {
@@ -42,157 +42,157 @@
           },
           {
             "hash_hex": "fe1e93955daf4664c9cc18dfd92b9de6e5d05f6de7dbbcd7173bba2a2f8ead41",
-            "note": "SetRole de A",
+            "note": "A ajoute D2 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "81d58b57b41cd48223ba86e6ab6040de26241602f282e66eb073f6c599d45464",
-            "note": "SetRole de A",
+            "note": "A ajoute D3 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "3b42175c605e1173dc3c99e1e30de4229fde360affb4ae7a591786296cc7c83d",
-            "note": "SetRole de A",
+            "note": "A ajoute D4 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "82fd860e630edf14abe12513efafd24e53221f7adddc9ec6f1dc470221732ba7",
-            "note": "SetRole de A",
+            "note": "A ajoute D5 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "c29303e8924b7a9447127ea1af761132de507e795964584cc5cd88b933db47b6",
-            "note": "SetRole de A",
+            "note": "A ajoute D6 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "227d26bfd577e35533b2eef65fcf807b16bb8b6c892a6c2c62917ecca4a87b4e",
-            "note": "SetRole de A",
+            "note": "A ajoute D7 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "647bc91f67e3fe5b98d5362770d8b57c49bbfd7bd5eaa548fb7a8da1d52c55b7",
-            "note": "SetRole de A",
+            "note": "A ajoute D8 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "2ce5c974153018b9959fb1d1dbcb24c5183e57e0b3656ede581c297b4c1087b7",
-            "note": "SetRole de A",
+            "note": "A ajoute D9 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "be2a6e075bf7d5caeba805fd9d6108e20c6a1ea41ca620f0302ea488aa08b79d",
-            "note": "SetRole de A",
+            "note": "A ajoute D10 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "6d227378498d71bf136ac49e5ed9f30c8df9df1f3ed515d1f6d3f9cb1b9f2ef2",
-            "note": "SetRole de A",
+            "note": "A ajoute D11 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "21fb5bab1eb16a5e04773cb21057d4df162594290b9f91aff60eb84a26ef868d",
-            "note": "SetRole de A",
+            "note": "A ajoute D12 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "9e99e9f1be0fe6161232e16301ce2e9592fdf50db7c4f224582f505bf6a4e99b",
-            "note": "SetRole de A",
+            "note": "A ajoute D13 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "25a3892630f25b250fbc415076696a377af0d283d75cdd7c50b02116e6d2c638",
-            "note": "SetRole de A",
+            "note": "A ajoute D14 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "456fc0f27571c4cbd5f9c74a782e21d6870dc50c52ac26d74205735fbd24f684",
-            "note": "SetRole de A",
+            "note": "A ajoute D15 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "295bda34a1798c0b8ef50b92ea5183f823141a78fc1f04b53fed7a04cfb1dd05",
-            "note": "SetRole de A",
+            "note": "A ajoute D16 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "1bfcd3271989b1880fb6e46dc14d7c25bc277af61d95789a5a64c0fa1a1548cb",
-            "note": "SetRole de A",
+            "note": "A ajoute D17 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "92f278df57b01b97025072d85a03b56f1c24c08fa49ed2ea6c60d5ff5dc3724f",
-            "note": "SetRole de A",
+            "note": "A ajoute D18 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "afdeb490a38c7024f4e406b6ff68a580ee42c17d8760f984ad05fc213e5fea4d",
-            "note": "SetRole de A",
+            "note": "A ajoute D19 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "c4397abda0b4449619b36ab546960546ac01708d17730da0e0bb730127bf91de",
-            "note": "SetRole de A",
+            "note": "A ajoute D20 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "39640f09e131e143a99e33de4adc48672d24904f5a1e9fa5190dcf401c82c8a0",
-            "note": "SetRole de A",
+            "note": "A ajoute D21 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "c47d723dceadd7a7907a60f8eabb126b83bdd25ff024d4b4f6e1bf2a5fd292fa",
-            "note": "SetRole de A",
+            "note": "A ajoute D22 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "6c551076afd90af390bfb8f468605b26669b076dddc37266f68c7bd08c7738d2",
-            "note": "SetRole de A",
+            "note": "A ajoute D23 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "5830bbd30fedc67746b96d2ec00d4ea9f8c31311e789b32cb6a9a37f7ec245dc",
-            "note": "SetRole de A",
+            "note": "A ajoute D24 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "7d4a5e1c44ca6df8ac3b57ce0b6ba3838d21a6452ac63236002051aa8d23a175",
-            "note": "SetRole de A",
+            "note": "A ajoute D25 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "a882c72787a46e34275f5d08eddc03dcda0e42e8fda5d5d74102344fbca9271c",
-            "note": "SetRole de A",
+            "note": "A ajoute D26 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "0979faee9e41462a3ca657489a7c3adb456415c39d59d794caf72d0a0327cb1e",
-            "note": "SetRole de A",
+            "note": "A ajoute D27 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "bdf9c8d200597ce5b37cc7a2c592e7d215739514790542e5e3c6a38f59d53612",
-            "note": "SetRole de A",
+            "note": "A ajoute D28 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "1cd5fcb907db85d64f0f4cc87847c9d4e6bdf260fc92b448879b7d1d57d282f8",
-            "note": "SetRole de A",
+            "note": "A ajoute D29 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "981d28c90bca793d5fa5029ef04d55ed220a5a2aba5dba6f2a341364158be68c",
-            "note": "SetRole de A",
+            "note": "A ajoute D30 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "163884c0396599738d2f19ee625b4252b5f22f7aaed827e198e1e3c936c390c7",
-            "note": "SetRole de A",
+            "note": "A ajoute D31 sur la genèse",
             "stored": true
           },
           {
             "hash_hex": "2ec1aa76012384cb2835d7712bf3a84a42f5ecc41ac1e1ee83133e2a12c6a7e8",
-            "note": "SetRole de A",
+            "note": "A ajoute D32 sur la genèse",
             "stored": true
           },
           {
@@ -532,7 +532,7 @@
           },
           {
             "hash_hex": "9c1c128d56fa0c0cee8ec985030ed73711038db3dece921f328a871b5cb5e445",
-            "note": "copie exacte d'une op déjà détenue : sans effet, hors du compte",
+            "note": "copie exacte d'une op déjà détenue : sans effet, hors du compte ; stored : true, car elle est détenue dans la liste après cette entrée",
             "stored": true
           },
           {

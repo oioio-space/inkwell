@@ -1,0 +1,11 @@
+# FM1b-4j5 TypeScript mutant (gates/FM1b-4j5.toml, criterion « code-mutants »). The anchor is buildList's try/catch
+# loop body; the replacement is its three inner statements (the a40360d2 body), so a refusal of a context list
+# becomes a verdict again: FM1b4j5-C2 must fail.
+
+# buildList no longer wraps a context refusal: « sealed » turns into a reject (§6.1): killed by FM1b4j5-C2
+[[mutant]]
+id = "tcontextseal"
+file = "frontend/packages/protocol/reference.ts"
+killer = "FM1b4j5-C2"
+anchor = "    try {\n      const o = op(hex(x));\n      admit(stored, o, project);\n      stored.push(o);\n    } catch (e) {\n      throw new Error(`context list op ${i}: ${(e as Error).message}`);\n    }"
+replacement = "    const o = op(hex(x));\n    admit(stored, o, project);\n    stored.push(o);"

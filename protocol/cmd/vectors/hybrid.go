@@ -497,13 +497,13 @@ func hybridSealVectors(sa signer) (map[string]any, []vector) {
 		adds[i] = nodeV3(v3(pid, ka, ka.ml, []node{g}, opV3{kind: 2, role: 2, subject: kd.pub(), name: name, key: kd.mlPub()}))
 	}
 	distinct := append([]node{g}, adds...)
-gen:
+fill:
 	for i := range devices {
 		for j := i + 1; j < devices; j++ {
 			for _, subj := range []int{i, j} {
 				for role := byte(1); role <= 3; role++ {
 					if len(distinct) == sealOps {
-						break gen
+						break fill
 					}
 					distinct = append(distinct, nodeV3(v3(pid, ka, ka.ml, []node{adds[i], adds[j]}, opV3{kind: 3, role: role, subject: subjects[subj]})))
 				}
@@ -515,14 +515,20 @@ gen:
 	steps := make([]listStep, 0, sealOps+1)
 	for i, n := range distinct {
 		if i == dupAt {
-			steps = append(steps, listStep{distinct[dupOf], true, "copie exacte d'une op déjà détenue : sans effet, hors du compte"})
+			steps = append(steps, listStep{distinct[dupOf], true, "copie exacte d'une op déjà détenue : sans effet, hors du compte ; stored : true, car elle est détenue dans la liste après cette entrée"})
 		}
-		steps = append(steps, listStep{n, i < sealOps-1, "SetRole de A"})
+		note := "SetRole de A"
+		switch {
+		case i == 0:
+			note = "genèse v3"
+		case i <= devices:
+			note = "A ajoute D" + strconv.Itoa(i) + " sur la genèse"
+		}
+		steps = append(steps, listStep{n, i < sealOps-1, note})
 	}
-	steps[0].comment, steps[1].comment = "genèse v3", "A ajoute D1 sur la genèse"
 	steps[len(steps)-2].comment = "la 1024e op distincte : stockée, la liste est scellée"
 	steps[len(steps)-1].comment = "la 1025e op distincte : refusée, la liste est scellée"
-	v := listScenario("list-sealed", "§4.1, §6.1 : une liste de 1024 ops est scellée. La genèse, 32 Adds sur la genèse, puis des SetRole de A sur deux appareils (passé de trois ops au plus : large, jamais une chaîne) ; une copie exacte d'une op déjà détenue, avant la 1024e op distincte, n'est ni stockée de nouveau ni comptée (un lecteur qui la compte scelle une op trop tôt) ; la 1024e op distincte est stockée, la 1025e refusée.",
+	v := listScenario("list-sealed", "§4.1, §6.1 : une liste de 1024 ops est scellée. La genèse, 32 Adds sur la genèse, puis des SetRole de A sur deux appareils (passé de trois ops au plus : large, jamais une chaîne) ; une copie exacte d'une op déjà détenue, avant la 1024e op distincte, n'est ni stockée de nouveau ni comptée (un lecteur qui la compte scelle une op trop tôt) ; la 1024e op distincte est stockée, la 1025e refusée. Dans expect.ops, stored signifie détenue dans la liste après cette entrée : vrai pour une op nouvellement stockée comme pour la copie d'une op déjà détenue.",
 		pid, steps, map[string][]byte{"A": ka.mlPub()}, map[string]ed25519.PublicKey{"A": ka.pub()})
 	v.Status, v.Enforce = "proposed", hybridEnforce
 	return hybridKeys(map[string]pqKey{"A": ka}), []vector{v}
