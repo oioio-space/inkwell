@@ -64,5 +64,5 @@ replacement = "res, err := f.ApplyTree(func() []project.TreeEntry { for i := ran
 id = "A2"
 rule = "BN-5a, ED-14: her held losing file is not pushed to the webview"
 file = "internal/app/files.go"
-anchor = "announce := slices.Concat(mark(f.held, at.held), mark(f.unsafe, at.unsafe))"
-replacement = "announce := slices.Concat(func() []string { mark(f.held, at.held); return nil }(), mark(f.unsafe, at.unsafe))"
+anchor = "announce = append(announce, t.rel)"
+replacement = "if t.st != pathHeld {\n\t\t\t\t\tannounce = append(announce, t.rel)\n\t\t\t\t}"

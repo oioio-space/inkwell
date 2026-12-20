@@ -1,0 +1,59 @@
+# FM1b-4f3b Go mutants of the arrival's per-path marks (gates/FM1b-4f3b.toml, criterion « go-mutants »; plan
+# docs/plans/2026-12-20-fm1b4f3b-blob-path-state.md §4). Each mirrors a model mutant (docs/protocol/tla/mutants/) or a
+# design line; the gate applies it through `go test -overlay` and requires its named test to fail in its own events.
+
+# RewriteUnreleased's Go half (D4): materialize tries a written path again
+[[mutant]]
+id = "retrywritten"
+file = "internal/app/files.go"
+anchor = "func(rel string) bool { return !f.dueAtLocked(rel, v) })"
+replacement = "func(rel string) bool { return !f.dueAtLocked(rel, v) && f.marks[rel].st != pathWritten })"
+
+# ReleaseKeepsDone (D2): BlobState reads a written path absent, the written mark stays
+[[mutant]]
+id = "absentkeeps"
+file = "internal/app/files.go"
+anchor = "\tcase pathWritten:\n\t\trelease = st == project.BlobAbsent\n"
+replacement = "\tcase pathWritten:\n\t\trelease = false && st == project.BlobAbsent\n"
+
+# HeldGoneKeepsHeld (D1): a refused write (ErrExternalEdit) recorded as written
+[[mutant]]
+id = "heldwritten"
+file = "internal/app/files.go"
+anchor = "case errors.Is(err, project.ErrExternalEdit):\n\t\treturn pathHeld"
+replacement = "case errors.Is(err, project.ErrExternalEdit):\n\t\treturn pathWritten"
+
+# HeldVisibleKeepsHeld: BlobState reads a held path visible, the held mark stays
+[[mutant]]
+id = "heldvisiblekept"
+file = "internal/app/files.go"
+anchor = "release = st == project.BlobAbsent || st == project.BlobVisible"
+replacement = "release = st == project.BlobAbsent"
+
+# §14 point 8: a BlobState read releases an unsafe path
+[[mutant]]
+id = "unsafereleased"
+file = "internal/app/files.go"
+anchor = "\tcase pathUnsafe:\n\t\tst = project.BlobUnsafe\n"
+replacement = "\tcase pathUnsafe:\n\t\tst = project.BlobUnsafe\n\t\trelease = true\n"
+
+# BN-10: an outdated mark (ErrBlobMoved) survives the next tree
+[[mutant]]
+id = "outdatedkept"
+file = "internal/app/files.go"
+anchor = "return current[rel] != m.v || m.st == pathOutdated"
+replacement = "return current[rel] != m.v"
+
+# BN-10: ErrBlobMoved marks outdated with no check of the trees set since the try
+[[mutant]]
+id = "outdatedlate"
+file = "internal/app/files.go"
+anchor = "case t.st == pathOutdated && trees != f.trees:"
+replacement = "case false && trees != f.trees:"
+
+# BN-8, BN-10: a mark written for a version the tree no longer gives at the path (no « still stands »)
+[[mutant]]
+id = "markstale"
+file = "internal/app/files.go"
+anchor = "case !slices.Contains(f.wanted[v], t.rel):"
+replacement = "case false:"

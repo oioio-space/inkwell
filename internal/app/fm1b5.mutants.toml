@@ -51,8 +51,8 @@ replacement = "if c := p.claims[rel]; c.onlyIfBase && false {"
 id = "A1"
 rule = "BN-10, BN-13: a tree change marks the new version written without writing it (the copy of A not written again after B)"
 file = "internal/app/files.go"
-anchor = "maps.DeleteFunc(f.written, stale)"
-replacement = "for rel, v := range f.written {\n\t\tif stale(rel, v) {\n\t\t\tf.written[rel] = current[rel]\n\t\t}\n\t}"
+anchor = "\tmaps.DeleteFunc(f.marks, func(rel string, m pathMark) bool {"
+replacement = "\tfor rel, m := range f.marks {\n\t\tif c, ok := current[rel]; ok && c != m.v && m.st == pathWritten {\n\t\t\tf.marks[rel] = pathMark{v: c, st: pathWritten}\n\t\t}\n\t}\n\tmaps.DeleteFunc(f.marks, func(rel string, m pathMark) bool {"
 
 [[mutant]]
 id = "R1"

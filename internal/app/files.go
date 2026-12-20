@@ -43,12 +43,47 @@ const (
 	gcEvery = 24 * time.Hour
 )
 
-// placed sorts the paths of one version that [Files.materialize] tried.
-type placed struct {
-	written  []string // the visible copy is there
-	held     []string // her file is there (claimed, or edited outside Inkwell): not written (BN-8)
-	unsafe   []string // the folder cannot take the write without risking her change (§14 point 8)
-	outdated []string // the project's tree no longer gives the blob there (ErrBlobMoved): until the next tree
+// pathState is what the arrival learnt of a blob path for the version the tree gives it (BN-8, BN-10). A path has one
+// state at a time; a path with no mark is due.
+type pathState uint8
+
+const (
+	// pathNone: no mark, the write failed in a way the version's retry answers; never stored in [Files.marks].
+	pathNone pathState = iota
+	// pathWritten: the visible copy is there, written or adopted; not written again until released (BN-10).
+	pathWritten
+	// pathHeld: her file is there (claimed, or edited outside Inkwell): not written until released (BN-8).
+	pathHeld
+	// pathUnsafe: the folder cannot take the write without risking her change (§14 point 8): until a new version
+	// or path, or a restart; a read never releases it.
+	pathUnsafe
+	// pathOutdated: the project's tree did not give the version there (ErrBlobMoved): until the next tree.
+	pathOutdated
+)
+
+// pathMark is the state of a path for the version v, always the version the tree gives the path. seq numbers the
+// marks set, so that a read of the disk releases only the very mark it judged (see [Files.BlobState]).
+type pathMark struct {
+	v   blob.Ref
+	st  pathState
+	seq uint64
+}
+
+// pathStateOf is the state a write of a visible copy that returned err leaves its path in: written (or adopted) for
+// nil, held for her file, unsafe for a folder that cannot take it, outdated for a version the project's tree no
+// longer gives there; pathNone for any other error, which the version's retry answers.
+func pathStateOf(err error) pathState {
+	switch {
+	case err == nil:
+		return pathWritten
+	case errors.Is(err, project.ErrExternalEdit):
+		return pathHeld
+	case errors.Is(err, project.ErrNoSafeReplace):
+		return pathUnsafe
+	case errors.Is(err, project.ErrBlobMoved):
+		return pathOutdated
+	}
+	return pathNone
 }
 
 // failure says until when a blob is left alone after a failed attempt, and
@@ -125,11 +160,9 @@ type Files struct {
 	wanted     map[blob.Ref][]string           // the versions of the tree, each with the paths it puts it at
 	inTree     map[blob.Hash]struct{}          // the hashes of wanted: referenced while the tree names them
 	authors    map[blob.Ref][]transport.PeerID // the writers of each version's nodes, asked first (BN-7)
-	written    map[string]blob.Ref             // paths whose visible copy of that version is written
-	held       map[string]blob.Ref             // paths whose file is hers: not written until released (BN-8)
-	unsafe     map[string]blob.Ref             // paths the folder cannot write safely: not retried (§14 point 8)
-	outdated   map[string]blob.Ref             // paths whose version the project's tree did not give (ErrBlobMoved): until the next tree
+	marks      map[string]pathMark             // what was learnt of each path for its version; none: the path is due
 	trees      uint64                          // trees set so far: an ErrBlobMoved from before the last marks nothing
+	marked     uint64                          // marks set so far: the seq of the last
 	sizeFaults map[blob.Ref]struct{}           // versions whose size is not the blob's: never asked for again (BN-9)
 	failed     map[blob.Ref]failure            // versions not to ask for yet
 	refused    map[blob.Ref]struct{}           // versions over the size limit: never asked for
@@ -145,6 +178,7 @@ type Files struct {
 	now        func() time.Time
 	jitter     func(time.Duration) time.Duration // draws a holder wait (equalJitter; fixed by tests)
 	onPump     func(ctx context.Context)         // tests only: told before each pump of Run
+	onRead     func(rel string)                  // tests only: told between BlobState's read of the disk and its lock
 	closing    sync.Once
 }
 
@@ -185,10 +219,7 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 		recent:     map[blob.Hash]time.Time{},
 		wanted:     map[blob.Ref][]string{},
 		inTree:     map[blob.Hash]struct{}{},
-		written:    map[string]blob.Ref{},
-		held:       map[string]blob.Ref{},
-		unsafe:     map[string]blob.Ref{},
-		outdated:   map[string]blob.Ref{},
+		marks:      map[string]pathMark{},
 		sizeFaults: map[blob.Ref]struct{}{},
 		failed:     map[blob.Ref]failure{},
 		refused:    map[blob.Ref]struct{}{},
@@ -330,14 +361,12 @@ func (f *Files) SetTree(entries []project.TreeEntry) ([]project.Rejection, error
 	for _, ps := range wanted {
 		slices.Sort(ps)
 	}
-	// A new version or a new path releases what was learnt of the old one: its copy is due again.
-	stale := func(rel string, v blob.Ref) bool { return current[rel] != v }
 	f.mu.Lock()
-	maps.DeleteFunc(f.written, stale)
-	maps.DeleteFunc(f.held, stale)
-	maps.DeleteFunc(f.unsafe, stale)
-	// A path the project's tree did not give its version (ErrBlobMoved) waited for this tree.
-	clear(f.outdated)
+	// A new version or a new path releases what was learnt of the old one: its copy is due again. A path the
+	// project's tree did not give its version (ErrBlobMoved) waited for this tree.
+	maps.DeleteFunc(f.marks, func(rel string, m pathMark) bool {
+		return current[rel] != m.v || m.st == pathOutdated
+	})
 	f.trees++
 	// A size fault is the fault of a version: one the tree no longer names is forgotten (BN-9).
 	maps.DeleteFunc(f.sizeFaults, func(v blob.Ref, _ struct{}) bool {
@@ -559,7 +588,7 @@ func (f *Files) SettleClaim(rel, doc string, outcome project.SettleOutcome) erro
 // SetAside is « Prendre la leur » (see [project.Project.SetAside]): once her held file is moved aside, the path
 // is the node's again, released, and its visible copy is due (G6, BN-5). [project.Project.UndoAside], promoted as it
 // is, needs no such bookkeeping: the node is still her content, and the base returns with a new tree, which clears
-// the written mark of the version it replaces. A pending « Garder le mien » of the path is
+// the mark of the version it replaces. A pending « Garder le mien » of the path is
 // retired with it, and her bytes it stored are no longer served.
 func (f *Files) SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideOutcome, string, error) {
 	var kept blob.Hash // the bytes of the pending replacement of rel (one claim per path), retired if her file moves
@@ -575,8 +604,11 @@ func (f *Files) SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideO
 		if replacing {
 			delete(f.recent, kept)
 		}
-		delete(f.written, rel) // her edited copy was Inkwell's written one: the path is free, its copy is due again
-		delete(f.held, rel)
+		// BN-8: only a held or written mark is released by her file moving aside; an unsafe path stays unsafe (the
+		// folder refused, not the file) and an outdated one waits for the next tree.
+		if m := f.marks[rel]; m.st == pathHeld || m.st == pathWritten {
+			delete(f.marks, rel) // her file, held or an edited written copy, is aside: the path is free, its copy due again
+		}
 		f.mu.Unlock()
 		f.poke()
 	}
@@ -584,23 +616,39 @@ func (f *Files) SetAside(rel, tag string, sum [sha256.Size]byte) (project.AsideO
 }
 
 // BlobState is [project.Project.BlobState], which it overrides: a path whose write the arrival found the folder
-// unable to make safely is [project.BlobUnsafe] for its version, which the project cannot know (§14 point 8). A held
-// path that the project finds absent or visible has nothing of hers left (she removed her file or put the node's
-// bytes back, or « Prendre la leur » moved it aside as the arrival marked it): it is released, its copy due (BN-8).
-// An unsafe path stays unsafe whatever its file: the folder, not the file, refused the write, an absent one included.
+// unable to make safely is [project.BlobUnsafe] for its version, which the project cannot know (§14 point 8). The read
+// releases a path whose file is no longer what its mark says (BN-8, BN-10), and its copy is due again: a held path
+// that the project finds absent or visible has nothing of hers left (she removed her file or put the node's bytes
+// back, adopted with no write, or « Prendre la leur » moved it aside as the arrival marked it); a written path found
+// absent was deleted outside Inkwell. An unsafe path stays unsafe whatever its file: the folder, not the file, refused
+// the write, an absent one included.
 func (f *Files) BlobState(rel string) (project.BlobState, [sha256.Size]byte, [sha256.Size]byte, error) {
+	f.mu.Lock()
+	judged := f.marks[rel]
+	f.mu.Unlock()
 	st, sum, base, err := f.Project.BlobState(rel)
 	if err != nil {
 		return st, sum, base, err
 	}
-	f.mu.Lock()
-	_, held := f.held[rel]
-	release := held && (st == project.BlobAbsent || st == project.BlobVisible)
-	if release {
-		delete(f.held, rel)
+	if f.onRead != nil {
+		f.onRead(rel)
 	}
-	if _, found := f.unsafe[rel]; found {
+	f.mu.Lock()
+	release := false
+	mark := f.marks[rel]
+	switch mark.st {
+	case pathHeld:
+		release = st == project.BlobAbsent || st == project.BlobVisible
+	case pathWritten:
+		release = st == project.BlobAbsent
+	case pathUnsafe:
 		st = project.BlobUnsafe
+	}
+	// The read judged the mark found before it: a mark set since (the copy written, her file held) postdates the read
+	// and stays, or the copy would be written again without a release.
+	release = release && mark == judged
+	if release {
+		delete(f.marks, rel)
 	}
 	f.mu.Unlock()
 	if release {
@@ -724,7 +772,7 @@ func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) (wait time.Duratio
 	for ref := range f.wanted {
 		_, refused := f.refused[ref]
 		_, flying := f.flying[ref]
-		if !f.dueLocked(ref) || refused || flying {
+		if refused || flying || !f.dueLocked(ref) { // the map lookups first: dueLocked scans the version's paths
 			continue
 		}
 		if until := f.failed[ref].until; now.Before(until) {
@@ -747,21 +795,21 @@ func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) (wait time.Duratio
 	return wait
 }
 
-// dueLocked reports whether a path of the version ref is due: neither written for it nor waiting. A version
-// whose size is a fault is never due (BN-9).
+// dueLocked reports whether a path of the version ref is due (see [Files.dueAtLocked]). A version whose size is a
+// fault is never due (BN-9).
 func (f *Files) dueLocked(ref blob.Ref) bool {
 	if _, fault := f.sizeFaults[ref]; fault {
 		return false
 	}
-	return slices.ContainsFunc(f.wanted[ref], func(rel string) bool {
-		return f.written[rel] != ref && !f.waitingLocked(rel, ref)
-	})
+	return slices.ContainsFunc(f.wanted[ref], func(rel string) bool { return f.dueAtLocked(rel, ref) })
 }
 
-// waitingLocked reports whether the path rel waits, for v, for a release or a new version: held, or unsafe; or for
-// the next tree: outdated. It is never retried at a wake-up (BN-8).
-func (f *Files) waitingLocked(rel string, v blob.Ref) bool {
-	return f.held[rel] == v || f.unsafe[rel] == v || f.outdated[rel] == v
+// dueAtLocked reports whether the copy of the version v at the path rel is due: the path has no mark for v. A marked
+// path, written, held, unsafe or outdated, is never tried again before it is released or the tree changes (BN-8,
+// BN-10): the one predicate of what [Files.pump] fetches and [Files.materialize] writes. The caller holds f.mu.
+func (f *Files) dueAtLocked(rel string, v blob.Ref) bool {
+	m, marked := f.marks[rel]
+	return !marked || m.v != v
 }
 
 // fetch brings in one blob, asking authors first, and writes its visible copies.
@@ -805,56 +853,57 @@ func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.Pee
 	f.poke()
 }
 
-// materialize writes the visible copy of the stored version v at every path the
-// tree gives it, and records where it did. A path whose file is hers (claimed,
-// or edited outside Inkwell) is left alone: held until she chooses (BN-8). A
-// path the folder cannot write safely is left alone too: unsafe (§14 point 8).
-// Neither is tried again before a new version or path, and each is announced
+// materialize writes the visible copy of the stored version v at every path the tree gives it whose copy is due, and
+// marks each path with what the write found (see [pathStateOf]). A path whose file is hers (claimed, or edited
+// outside Inkwell) is left alone: held until she chooses (BN-8). A path the folder cannot write safely is left alone
+// too: unsafe (§14 point 8). Neither is tried again before it is released or the tree changes, and each is announced
 // once to the listener of [Files.SetOnHeld].
 func (f *Files) materialize(v blob.Ref) error {
 	f.mu.Lock()
 	trees := f.trees
-	due := slices.DeleteFunc(slices.Clone(f.wanted[v]), func(rel string) bool { return f.waitingLocked(rel, v) })
+	due := slices.DeleteFunc(slices.Clone(f.wanted[v]), func(rel string) bool { return !f.dueAtLocked(rel, v) })
 	f.mu.Unlock()
-	var at placed
+	type tried struct {
+		rel string
+		st  pathState
+	}
+	got := make([]tried, 0, len(due))
 	var errs []error
 	for _, rel := range due {
-		switch err := f.writeCopy(rel, v.Hash); {
-		case err == nil:
-			at.written = append(at.written, rel)
-		case errors.Is(err, project.ErrBlobMoved):
-			at.outdated = append(at.outdated, rel)
-		case errors.Is(err, project.ErrExternalEdit):
-			f.log.Warn("file of hers at a blob path, not replaced", "path", rel)
-			at.held = append(at.held, rel)
-		case errors.Is(err, project.ErrNoSafeReplace):
-			f.log.Warn("the project folder cannot take the file's write safely", "path", rel, "err", err)
-			at.unsafe = append(at.unsafe, rel)
-		case errors.Is(err, project.ErrBlobMismatch):
-			_ = f.blobs.Remove(v.Hash) // rotten on disk: let it be fetched again
-			errs = append(errs, blob.ErrCorrupt)
-		default:
+		err := f.writeCopy(rel, v.Hash)
+		st := pathStateOf(err)
+		switch st {
+		case pathNone:
+			if errors.Is(err, project.ErrBlobMismatch) {
+				_ = f.blobs.Remove(v.Hash) // rotten on disk: let it be fetched again
+				err = blob.ErrCorrupt
+			}
 			errs = append(errs, err)
+			continue
+		case pathHeld:
+			f.log.Warn("file of hers at a blob path, not replaced", "path", rel)
+		case pathUnsafe:
+			f.log.Warn("the project folder cannot take the file's write safely", "path", rel, "err", err)
 		}
+		got = append(got, tried{rel, st})
 	}
 	f.mu.Lock()
-	// Only what still stands: the tree may have moved on while the copies were written.
-	mark := func(m map[string]blob.Ref, paths []string) (fresh []string) {
-		for _, rel := range paths {
-			if slices.Contains(f.wanted[v], rel) && m[rel] != v {
-				m[rel] = v
-				fresh = append(fresh, rel)
+	var announce []string
+	for _, t := range got {
+		mark := pathMark{v: v, st: t.st}
+		switch {
+		case !slices.Contains(f.wanted[v], t.rel): // only what still stands: the tree may have moved on meanwhile
+		case t.st == pathOutdated && trees != f.trees: // a tree set since the try may give v there again: due at once
+		case f.marks[t.rel].v == v && f.marks[t.rel].st == t.st: // two tries of v overlapped: announced once
+		default:
+			f.marked++
+			mark.seq = f.marked
+			f.marks[t.rel] = mark
+			if t.st == pathHeld || t.st == pathUnsafe {
+				announce = append(announce, t.rel)
 			}
 		}
-		return fresh
 	}
-	mark(f.written, at.written)
-	// The project's tree no longer gives v at the path: retried at the next tree, not at each wake-up. A tree set
-	// since the write was tried may give it again: then the path is due at once.
-	if trees == f.trees {
-		mark(f.outdated, at.outdated)
-	}
-	announce := slices.Concat(mark(f.held, at.held), mark(f.unsafe, at.unsafe))
 	onHeld := f.onHeld
 	f.mu.Unlock()
 	if onHeld != nil {

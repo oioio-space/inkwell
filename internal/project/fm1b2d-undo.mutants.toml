@@ -71,7 +71,7 @@ replacement = "\t\t_, _ = prev, had"
 id = "UB4"
 rule = "BN-11: « Reprendre la version du projet » on an edited copy leaves the written mark: the copy never comes back"
 file = "internal/app/files.go"
-anchor = "delete(f.written, rel) // her edited copy was Inkwell's written one: the path is free, its copy is due again"
+anchor = "delete(f.marks, rel) // her file, held or an edited written copy, is aside: the path is free, its copy due again"
 replacement = "_ = rel"
 
 # the wire reason of a refused undo (TestRefusedReasons)

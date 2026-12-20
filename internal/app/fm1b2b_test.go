@@ -542,7 +542,7 @@ func TestStoreServerBlobStateThroughFiles(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := newArrival(t, memnet.New(1, memnet.Faults{}), "b", FilesOptions{}, false)
 		page := newPushes(t, a.files)
-		a.countWrites(project.ErrNoSafeReplace)
+		w := a.countWrites(project.ErrNoSafeReplace)
 		a.setTree(t, a.stored(t, "pic.png", theirPicture))
 		a.pass(t)
 		synctest.Wait()
@@ -555,6 +555,13 @@ func TestStoreServerBlobStateThroughFiles(t *testing.T) {
 		r := page.call(bridge.OpBlobState, []string{"pic.png"}, nil)
 		if r.Status != bridge.StatusOK || len(r.Payload) != 1+sha256.Size || project.BlobState(r.Payload[0]) != project.BlobUnsafe {
 			t.Errorf("OpBlobState = %d %x; want OK, « unsafe »", r.Status, r.Payload)
+		}
+		// FM1b-4f3b: the read, which finds the path absent, does not release it: the folder, not the file, refused
+		// the write (spec BN-8, §14 point 8), so the next passes do not try it again.
+		a.pass(t)
+		a.pass(t)
+		if calls, _ := w.count("pic.png"); calls != 1 {
+			t.Errorf("WriteBlob of the unsafe path called %d times after its state was read, want once", calls)
 		}
 	})
 }

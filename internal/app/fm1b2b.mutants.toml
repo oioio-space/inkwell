@@ -36,22 +36,22 @@ replacement = "_ = a"
 id = "A2"
 rule = "BN-8 (HeldLatches): a held path counted written"
 file = "internal/app/files.go"
-anchor = "mark(f.held, at.held)"
-replacement = "mark(f.written, at.held)"
+anchor = "mark := pathMark{v: v, st: t.st}"
+replacement = "mark := pathMark{v: v, st: t.st}\n\t\tif t.st == pathHeld {\n\t\t\tmark.st = pathWritten\n\t\t}"
 
 [[mutant]]
 id = "A3"
 rule = "BN-8: a held path retried at each wake-up"
 file = "internal/app/files.go"
-anchor = "return f.held[rel] == v || f.unsafe[rel] == v"
-replacement = "return f.unsafe[rel] == v"
+anchor = "return !marked || m.v != v"
+replacement = "return !marked || m.v != v || m.st == pathHeld"
 
 [[mutant]]
 id = "A4"
 rule = "BN-5: Files.SetAside does not release the path"
 file = "internal/app/files.go"
-anchor = "\t\tdelete(f.held, rel)\n\t\tf.mu.Unlock()\n\t\tf.poke()"
-replacement = "\t\t_ = rel\n\t\tf.mu.Unlock()\n\t\tf.poke()"
+anchor = "\t\tdelete(f.marks, rel) // her file,"
+replacement = "\t\t_ = rel // her file,"
 
 [[mutant]]
 id = "A5"
@@ -64,8 +64,8 @@ replacement = "f.failed[ref] = failure{until: f.now().Add(retryBroken)}"
 id = "A6"
 rule = "ED-14: a held path is not pushed"
 file = "internal/app/files.go"
-anchor = "announce := slices.Concat(mark(f.held, at.held), mark(f.unsafe, at.unsafe))"
-replacement = "announce := slices.Concat(func() []string { mark(f.held, at.held); return nil }(), mark(f.unsafe, at.unsafe))"
+anchor = "announce = append(announce, t.rel)"
+replacement = "if t.st != pathHeld {\n\t\t\t\t\tannounce = append(announce, t.rel)\n\t\t\t\t}"
 
 [[mutant]]
 id = "A7"
@@ -78,8 +78,8 @@ replacement = "Log:        slog.New(slog.DiscardHandler),"
 id = "A8"
 rule = "§14.8 (round 1, major 1): ErrNoSafeReplace goes to retryBroken"
 file = "internal/app/files.go"
-anchor = "at.unsafe = append(at.unsafe, rel)"
-replacement = "errs = append(errs, err)"
+anchor = "case errors.Is(err, project.ErrNoSafeReplace):\n\t\treturn pathUnsafe"
+replacement = "case errors.Is(err, project.ErrNoSafeReplace):\n\t\treturn 0"
 
 [[mutant]]
 id = "A9"

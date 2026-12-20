@@ -79,22 +79,22 @@ replacement = "|| st != project.BlobHeld {"
 id = "A2"
 rule = "BN-11: an edited path is not pushed to the webview (the path is latched, never announced)"
 file = "internal/app/files.go"
-anchor = "announce := slices.Concat(mark(f.held, at.held), mark(f.unsafe, at.unsafe))"
-replacement = "announce := slices.Concat(func() []string { mark(f.held, at.held); return nil }(), mark(f.unsafe, at.unsafe))"
+anchor = "announce = append(announce, t.rel)"
+replacement = "if t.st != pathHeld {\n\t\t\t\t\tannounce = append(announce, t.rel)\n\t\t\t\t}"
 
 [[mutant]]
 id = "A3"
 rule = "BN-10, BN-11: the refused write of an edited path is counted written: never announced"
 file = "internal/app/files.go"
-anchor = "at.held = append(at.held, rel)"
-replacement = "at.written = append(at.written, rel)"
+anchor = "case errors.Is(err, project.ErrExternalEdit):\n\t\treturn pathHeld"
+replacement = "case errors.Is(err, project.ErrExternalEdit):\n\t\treturn pathWritten"
 
 [[mutant]]
 id = "A4"
 rule = "BN-11 (KeepHeld): a new version keeps the latch of an old one: a path she freed is never written again"
 file = "internal/app/files.go"
-anchor = "maps.DeleteFunc(f.held, stale)"
-replacement = "_ = stale"
+anchor = "\tmaps.DeleteFunc(f.marks, func(rel string, m pathMark) bool {"
+replacement = "\tfor rel, m := range f.marks {\n\t\tif c, ok := current[rel]; ok && c != m.v && m.st == pathHeld {\n\t\t\tf.marks[rel] = pathMark{v: c, st: pathHeld}\n\t\t}\n\t}\n\tmaps.DeleteFunc(f.marks, func(rel string, m pathMark) bool {"
 
 [[mutant]]
 id = "A5"

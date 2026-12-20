@@ -22,3 +22,23 @@ Verdict: ACCEPT (round 2)
 
 Each of the seven checked resolved with its line; no new blocking finding. Added between the rounds: the Go mutant
 `heldvisiblekept`, twin of `HeldVisibleKeepsHeld`, killed by FM1b4f3b-1's subtest « visible ».
+
+## Code
+
+Family: OpenAI Codex (effort high, read-only), two rounds, on the code after /simplify
+Verdict: ACCEPT (round 2)
+
+### Round 1 — REJECT (1 major)
+
+| # | Finding | Taken as |
+|---|---------|----------|
+| 1 | `BlobState` reads the disk before `f.mu` and releases the mark it then finds: a mark set by a concurrent `materialize` during the read is deleted, and the copy is written again without a release (`WrittenOncePerPath`) | confirmed; compare-and-delete with a version: `pathMark.seq`, the mark judged is taken before the read and only it is released; red first `TestBlobStateReadDoesNotReleaseALaterMark` |
+
+The reviewer's output stopped after this finding; round 2 covers the whole scope again (adoption, tests, catalogues).
+
+### Round 2 — ACCEPT
+
+Round 1's finding resolved, checked against the code (`files.go` BlobState snapshot and compare, ABA covered by
+`seq`, announce-once on version and state only, no data race on the tests-only `onRead`). The whole scope covered
+with no finding: BN-8 release rules, the one due predicate, adoption, the named tests and rapid machine, the
+unchanged intent of the edited tests, the mutant catalogues.

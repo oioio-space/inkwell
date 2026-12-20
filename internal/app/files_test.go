@@ -651,6 +651,14 @@ func (p *filesPeer) settled(t *testing.T, h blob.Hash) {
 	t.Fatal("the loop never wrote the visible copy")
 }
 
+// unmark makes the path rel of p due again, as a BlobState read that finds its copy absent does (BN-10), without
+// waking p's loop: the test calls Files.materialize itself.
+func (p *filesPeer) unmark(rel string) {
+	p.files.mu.Lock()
+	delete(p.files.marks, rel)
+	p.files.mu.Unlock()
+}
+
 // The visible copy of a 40 MB blob is streamed from the store, not loaded.
 func TestMaterializeStreams(t *testing.T) {
 	if testing.Short() {
@@ -667,6 +675,7 @@ func TestMaterializeStreams(t *testing.T) {
 	if err := a.base.Remove(a.proj.Dir() + "/big.bin"); err != nil {
 		t.Fatal(err)
 	}
+	a.unmark("big.bin")
 	// The heap must not grow by the size of the file: sample its peak while the
 	// copy is written, with a collector eager enough to drop the garbage.
 	defer debug.SetGCPercent(debug.SetGCPercent(10))
@@ -717,6 +726,7 @@ func TestMaterializeRefusesARottenBlob(t *testing.T) {
 	if err := a.base.Remove(a.proj.Dir() + "/x.bin"); err != nil {
 		t.Fatal(err)
 	}
+	a.unmark("x.bin")
 	hexName := strings.TrimPrefix(blob.Hash(e.Hash).String(), "blake3:")
 	blobFile := a.proj.Dir() + "/.inkwell/blobs/" + hexName[:2] + "/" + hexName
 	if err := a.base.Chmod(blobFile, 0o600); err != nil {
