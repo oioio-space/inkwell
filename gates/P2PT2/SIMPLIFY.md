@@ -8,7 +8,7 @@ still found once, go-mutants green below), the plan.
 
 ## Applied
 
-- Opus nit, goroutine leak on failure-only paths (goroutine-leak-check). The ordering tests held identify's write on a
+- [done] Opus nit, goroutine leak on failure-only paths (goroutine-leak-check). The ordering tests held identify's write on a
   channel the test closed only on its success path: a `Fatal` in between (`expectEventWithin`, `awaitClosed`, the stale
   checks) left identify's re-add (`AddAddrs`) or its response (`SetProtocols`) parked, which synctest reports as a
   deadlock of the bubble instead of the real failure, and the node's `Close` cleanup could wait on it.
