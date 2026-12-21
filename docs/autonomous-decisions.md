@@ -1211,3 +1211,18 @@ answered in choice 2 and in the gate.
   - `gates/L/**` once `gates/L.toml` exists: too wide, a gate named `inventories` would exempt files CI-only jobs read;
   - merging stacked blocks into one gate: hides which change each criterion proves;
   - a new lot-name grammar in `gate.py`: a second source of truth beside `NAME`.
+
+## 2026-12-21 — Patchwork audit (W116): four reformalizations replace the fix chains
+
+- Choice: after the owner asked whether the work was solid or a patchwork, a read-only audit
+  (`docs/plans/2026-12-21-patchwork-audit.md`) found seven zones and two root generators. Order: WC1h widened (the
+  native close walk checked against `WindowClose.tla`; first, because the 2026-12-21 stall may be a product defect and
+  it blocks DEP5), FR1 (machine rehearsal of every criterion before a freeze), CG6 widened (one evidence classifier,
+  absorbs MQ1), TB1 (time bounds policy, absorbs TC2).
+- Reason: the golden rule asks to stop and reformalize when fixes pile up; 25 of 47 superseding gates could never
+  pass on a correct tree, the walk has 9 links on 4 subtests with an unchanged model, and the evidence filter grew by
+  six blocks in two days. Each replacement states one rule and proves it on the recorded history.
+- Alternatives set aside:
+  - fixing StoppedRendererRetry alone (WC1h's first draft): a fifth instance of the same chain;
+  - filing CG6 and MQ1 separately: two more patches on the same filter;
+  - a TC2-only census: repeats the TC1 pattern the audit names.
