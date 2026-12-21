@@ -4254,6 +4254,36 @@
       "id": "703ae55055776ac157b39b72250b6cb03be1cbb4729d0b8a4904d4bc07baeded",
       "reason": "scripts/gate-guard.py: gate dependency changed: the same GG1b change (SCRIPT_REF end-of-path boundary and its two self-test cases)",
       "decision": "docs/plans/2026-12-21-gg1b-script-ref-boundary.md"
+    },
+    {
+      "id": "965cfd7c753ac13bca1e9f5050328977ba56af9d17ec2d5ec793df6e80b4bbfa",
+      "reason": "scripts/candidate_run.py: CG4 makes rule G-4's `exempt` also accept any gate's own evidence (gates/L.json, gates/L/<name>.md, L a lot name with gates/L.toml present); the CYC1r exempt list otherwise unchanged, plan docs/plans/2026-12-21-cg4-g4-gate-evidence.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "a8995cd54ce33dfb50b880f5546c0874d7e8d149d53740c9a3db83b4b690e0d2",
+      "reason": "scripts/candidate_run_test.py: CG4 makes rule G-4's `exempt` also accept any gate's own evidence (gates/L.json, gates/L/<name>.md, L a lot name with gates/L.toml present); the CYC1r exempt list otherwise unchanged, plan docs/plans/2026-12-21-cg4-g4-gate-evidence.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "8de314d5d08a24d8224e2d74974f7fc9dc714c5771bb1daf20fc73a7327b3235",
+      "reason": "scripts/gate.py: CG4 makes rule G-4's `exempt` also accept any gate's own evidence (gates/L.json, gates/L/<name>.md, L a lot name with gates/L.toml present); the CYC1r exempt list otherwise unchanged, plan docs/plans/2026-12-21-cg4-g4-gate-evidence.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "4f4c85d69b7c7c4fe65722fc22b305b4064700d040f9947b52fb91646480c698",
+      "reason": "scripts/gate.py: CG4 makes rule G-4's `exempt` also accept any gate's own evidence (gates/L.json, gates/L/<name>.md, L a lot name with gates/L.toml present); the CYC1r exempt list otherwise unchanged, plan docs/plans/2026-12-21-cg4-g4-gate-evidence.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "580484cfda2e9c5f83ff7b31849e3f74b16a63eff8435186d5901c799e18b1eb",
+      "reason": "scripts/gate_candidate_rule_test.py: CG4 makes rule G-4's `exempt` also accept any gate's own evidence (gates/L.json, gates/L/<name>.md, L a lot name with gates/L.toml present); the CYC1r exempt list otherwise unchanged, plan docs/plans/2026-12-21-cg4-g4-gate-evidence.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "2a4b8d30acbb516acf242648f27942e81ebea020db72e455c41cce5905755836",
+      "reason": "scripts/gate_candidate_rule_test.py: CG4 makes rule G-4's `exempt` also accept any gate's own evidence (gates/L.json, gates/L/<name>.md, L a lot name with gates/L.toml present); the CYC1r exempt list otherwise unchanged, plan docs/plans/2026-12-21-cg4-g4-gate-evidence.md",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

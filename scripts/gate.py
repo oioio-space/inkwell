@@ -445,12 +445,32 @@ CANDIDATE_CHECK = "timeout -k 10 180 python3 -I scripts/candidate_run.py {lot}"
 BOOKKEEPING = ("PROGRESS.md", "docs/exigences.md", "docs/autonomous-decisions.md")
 
 
-def exempt(path, lot):
+# CG4: every gate's evidence too, as .gitignore tracks it: gates/L.json and the reports gates/L/<name>.md (is_report),
+# L a NAME whose gates/L.toml exists in the tree compared against. Never another lot's gates/L.toml, a non-.md or
+# nested path under gates/L/ (gates/inventories/*.toml stays code), gates/guard-overrides.json. CI readers of evidence:
+# scripts/netsim/mutants.py (lint:mutants), gitleaks and syft, all rerun on the pushed tree before a push.
+
+
+def evidence_of(path):
+    """The lot L when path is gates/L.json or gates/L/<name>.md with L a NAME, else None."""
+    parts = path.split("/")
+    if len(parts) == 2 and parts[0] == "gates" and parts[1].endswith(".json"):
+        name = parts[1].removesuffix(".json")
+    elif len(parts) == 3 and parts[0] == "gates" and is_report(parts[2]):
+        name = parts[1]
+    else:
+        return None
+    return name if NAME.fullmatch(name) else None
+
+
+def exempt(path, lot, has_gate=None):
     """True for a path whose change after lot's candidate run needs no new run, a closed list: the lot's own gate and
-    evidence, the deferred-obligation ledger the runner writes (also outside candidate_digest), and BOOKKEEPING.
-    scripts/candidate_run.py imports it, so the runner that judges holds the one definition."""
-    return (path in (f"gates/{lot}.toml", f"gates/{lot}.json", LEDGER, *BOOKKEEPING)
-            or path.startswith(f"gates/{lot}/"))
+    evidence, the deferred-obligation ledger the runner writes (also outside candidate_digest), BOOKKEEPING, and the
+    evidence of any lot L for which has_gate(L) (CG4). candidate_run.py imports it."""
+    if path in (f"gates/{lot}.toml", f"gates/{lot}.json", LEDGER, *BOOKKEEPING) or path.startswith(f"gates/{lot}/"):
+        return True
+    other = evidence_of(path)
+    return bool(other and has_gate and has_gate(other))
 
 
 def candidate_problem(lot, config, root):
@@ -467,7 +487,7 @@ def candidate_problem(lot, config, root):
     files = changed_files(root)
     if files is None:
         return "cannot tell whether the block changes code: git merge-base HEAD main failed (rule G-4)"
-    code = sorted(f for f in files if not exempt(f, lot))
+    code = sorted(f for f in files if not exempt(f, lot, lambda l: (root / "gates" / f"{l}.toml").is_file()))
     if not code:
         return None
     return (f"the block changes code ({', '.join(code[:3])}{', …' if len(code) > 3 else ''}) but no criterion of "

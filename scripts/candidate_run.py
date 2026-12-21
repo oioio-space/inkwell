@@ -124,7 +124,8 @@ def tree_problems(root, lot, sha, target=None, lots=()):
                                env=env, capture_output=True, text=True)
     if added.returncode or names.returncode:
         return [f"cannot compare the tree with {sha[:12]}: {(added.stderr or names.stderr).strip()}"]
-    differ = {p for p in names.stdout.split("\0") if p and not exempt(p, lot)}
+    at_head = lambda l: git(root, "cat-file", "-e", f"{sha}:gates/{l}.toml").returncode == 0
+    differ = {p for p in names.stdout.split("\0") if p and not exempt(p, lot, at_head)}
     return [f"the tree differs from the run's head {sha[:12]} in {p}" for p in sorted(differ)]
 
 

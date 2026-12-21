@@ -61,6 +61,8 @@ command = "mise run gate -- <previous block>"
      again at the push to `main` (`scripts/candidate_run.py --pre-push`, CYC1b): the pushed tip must be the run's
      head outside exempt paths, so a commit after the run, or a rebase onto a `main` that took code, needs a new run.
      A freeze commit that carries a plan or a script is pushed with its block, not to `main` alone.
+     Since CG4 `exempt` also takes every gate's own evidence (`gates/L.json`, `gates/L/<name>.md`, for a lot `L` whose
+     `gates/L.toml` exists), so a companion gate or a stacked block shares one run; never another gate's `gates/L.toml`.
 3. Create `gates/<bloc>/SIMPLIFY.md` with this skeleton (filled at step 3, after implementation;
    `mise run done` requires it newer than every code change, and a `mutation <package>` section for
    any `protocol/*` package below 95 %):

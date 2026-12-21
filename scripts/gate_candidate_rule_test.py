@@ -71,6 +71,17 @@ class CandidateRule(unittest.TestCase):
         config = self.gate.tomllib.loads((self.root / f"gates/{lot}.toml").read_text())
         return self.gate.candidate_problem(lot, config, self.root)
 
+    def test_cg4_3_another_gates_evidence_needs_no_criterion(self):
+        """CG4-3 a block that changes only the evidence of OLD, whose gates/OLD.toml exists, starts without the
+        criterion; evidence of N, with no gates/N.toml, does not."""
+        (self.root / "gates/OLD").mkdir()
+        (self.root / "gates/OLD/REPORT.md").write_text("evidence\n")
+        (self.root / "gates/T.toml").write_text(gate_toml("true"))
+        self.assertIsNone(self.problem("T"))
+        (self.root / "gates/N").mkdir()
+        (self.root / "gates/N/REPORT.md").write_text("no gate\n")
+        self.assertRegex(self.problem("T") or "", r"rule G-4")
+
     def test_g4_1_exempt_changes_need_no_criterion(self):
         """G4-1 a block that changes only exempt paths (its gate files, the ledger, PROGRESS.md, docs/exigences.md)
         starts without the criterion; one that changes only notes.md, prose outside the closed list, does not."""

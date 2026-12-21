@@ -105,6 +105,48 @@ class CandidateRun(unittest.TestCase):
         out = self.check()
         self.assertEqual(out.returncode, 0, out.stderr)
 
+    def companion(self, *more):
+        """Commits gates/M.toml, a second gate frozen before the shared run, gates/inventories.toml, a gate whose name
+        is that of a directory of code, and gates/<name>.toml for each of `more`, and records run 7 on the new head."""
+        gates = [f"gates/{name}.toml" for name in ("M", "inventories", *more)]
+        for g in gates:
+            (self.root / g).write_text("max_minutes = 1\n")
+        git(self.root, "add", *gates)
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "companion gate")
+        self.sha = git(self.root, "rev-parse", "HEAD")
+        self.record(7)
+
+    def test_cg4_1_another_gates_evidence_after_the_run_is_accepted(self):
+        """CG4-1 the tree differs from the run's head only in another gate's evidence (gates/M.json, gates/M/REPORT.md),
+        gates/M.toml being in the head: a companion gate's or a stacked block's run written after the shared run."""
+        self.companion()
+        (self.root / "gates/M").mkdir()
+        (self.root / "gates/M/REPORT.md").write_text("evidence of M\n")
+        (self.root / "gates/M.json").write_text("{}\n")
+        out = self.check()
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_cg4_2_what_is_not_a_gates_evidence_is_refused(self):
+        """CG4-2 refused after the run: another gate's file gates/M.toml; gates/guard-overrides.json (no gate file of
+        that name); gates/inventories/S.toml and gates/M/x.py, not reports, though gates/inventories.toml and
+        gates/M.toml are in the head; a nested gates/M/sub/R.md; evidence of N, whose gates/N.toml is not in the head;
+        gates/x.y/R.md, whose directory is not a lot name (gate.NAME) though gates/x.y.toml is in the head."""
+        self.companion("x.y")
+        for path in ("gates/M.toml", "gates/guard-overrides.json", "gates/inventories/S.toml", "gates/M/x.py",
+                     "gates/M/sub/R.md", "gates/N.json", "gates/N/REPORT.md", "gates/x.y/R.md"):
+            with self.subTest(path=path):
+                f = self.root / path
+                f.parent.mkdir(parents=True, exist_ok=True)
+                old = f.read_text() if f.exists() else None
+                f.write_text("changed after the run\n")
+                try:
+                    self.assert_refused(f"differs from the run's head {self.sha[:12]} in {path}")
+                finally:
+                    if old is None:
+                        f.unlink()
+                    else:
+                        f.write_text(old)
+
     def test_cr3_code_changed_after_the_run_is_refused(self):
         """CR-3 a tracked code file, docs/protocol/spec.md, another lot's gate file, or prose outside the closed list
         (notes.md, docs/design/spec.md, which commands.test.ts reads) changed after the run."""

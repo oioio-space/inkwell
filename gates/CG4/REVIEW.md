@@ -22,3 +22,14 @@ Round 2: Opus REVISE, Codex REVISE.
 Round 3: both replayed or reread the revision; no defect left.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (cross-family, Orca worker), after /simplify, before the candidate run; the integrator
+(Claude Opus) read the diff and replayed the py, mutants, runner-tests, structure and inventory criteria verbatim.
+
+No correctness defect: evidence is exempted only for a lot name matching `NAME` whose gate file exists in the compared
+tree (the working tree for `candidate_problem`, the run's head for `tree_problems`); other gate files, nested or
+non-report paths and evidence without a gate stay code.
+
+Verdict: ACCEPT

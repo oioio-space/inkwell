@@ -51,6 +51,10 @@ Read before merging a block or pushing to `main`.
 - The tool: `scripts/candidate.sh <bloc> [commit] [N]`, one branch per run until CA1a, when `ci.yml` cancelled the
   runs of a same branch; then the criterion `scripts/candidate_run.py <bloc>` (rule G-4 of `scripts/gate.py`, CYC1 and
   CYC1r).
+- CG4: `exempt()` also accepts any gate's evidence, `gates/L.json` and `gates/L/<name>.md` (one level) for a lot `L`
+  whose `gates/L.toml` exists, so a companion gate (NC2 with NC2m) or stacked blocks share one candidate run. Never
+  exempt: another lot's `gates/L.toml`, `guard-overrides.json`, nested or non-`.md` paths (`gates/inventories/*.toml`
+  is read by CI).
 - The pre-push hook checks it again at the push to `main` (`candidate_run.py --pre-push`, CYC1b): `main` only takes a
   tip tested as is, so a plan or a fix of a block goes on its branch before its candidate run.
 - Why: the local machine shows neither AppArmor, nor arm64, nor the WebKit and the machines of the CI (SB2a1; 4 of the
