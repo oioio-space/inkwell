@@ -1,5 +1,8 @@
 # NC2b — C5 judges the prober's real window (2026-12-21, revision 4)
 
+**Superseded by NC2c (2026-12-21)**: `docs/plans/2026-12-21-nc2c-figure-check-instant.md`. Point 1's bracket could not
+give `model` its 0 short steps; NC2c logs each figure's check instant. `gates/NC2b.toml` stays frozen and unrun.
+
 Block NC2b (PROGRESS, with NC2). Tier: **standard**: a test oracle (`scripts/netsim/c5model.py`) and its tests; no
 product code, no protocol message, no state machine (method v2 rule 4). Gate: `gates/NC2b.toml`. Companion: NC2m's
 criteria are reused, not duplicated (« RULE.ks »). Base: branch NC2 at ff6a69cd (implemented, not merged). Revision 2

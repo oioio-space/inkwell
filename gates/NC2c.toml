@@ -1,0 +1,453 @@
+# DRAFT acceptance for NC2c (C5 brackets each sample by its figure's check instant), written before the implementation;
+# not frozen. Plan: docs/plans/2026-12-21-nc2c-figure-check-instant.md. PROGRESS « NC2c ». Same branch and worktree as NC2b.
+# NC2c supersedes NC2b (gates/NC2b.toml, frozen at c76d7221, stays untouched; its manifest gates/NC2b.json is never
+# written), as WC1gr superseded WC1g. Why: NC2b's `model` criterion (0 short steps on both stalled draws) cannot pass
+# with a correct implementation of NC2b's plan. Point 1 bounds a figure's check by its log line's second, [f - 1, f]; after
+# a host stall the PTO spikes to 4-6 s and decays within about a second, so a figure read just after the decay keeps the
+# spike in its bracket, its windows reach back and the step is short (implementation report, « Open » and « Option 2b »:
+# 2 and 18 short steps with the per-second series; 1 and 14 with the exact PTO updates; the bracket width swept from 1 s
+# to 0 gives 14/8/7/3/0). Root cause: the figure log does not record when the figure was evaluated.
+# Fix: the product logs, with each figure, the check instant c_k (the instant spec 8.5.5 step 3.6 accepted its ECHO, Unix ms,
+# `check=`) and the PTO p_k that check compared (whole ms, `pto=`: readOut reads it before taking pc.mu, so the PTO in
+# force at c_k may already differ, review « NC2c » finding 1); the netsim harness passes them as the figure's `e` and `pto`
+# (s, the steps' clock). The judge brackets sample k's hand-over by [c_k - p_k, c_k + eps], eps = 1 ms (the log's
+# resolution): anchored at a_k = c_k + eps with rho_k = p_k + eps. All or none per connection: a log where any figure
+# lacks e or pto (the A2 fixture, any record that predates NC2c) keeps NC2b's bracket [f - rho, f], rho the largest PTO
+# over [f - 1, f] from the reducer's exact updates (`pto_updates`: [[s after zero, PTO ms]] at each change, written
+# beside the per-second series), else the series. The updates also bound the possibly hidden samples. Everything else is
+# NC2b's plan, unchanged.
+# Strength kept: NC2b's frozen `structure`, `reducer`, `replay`, `model` and `py` run verbatim inside the criteria of the
+# same name (0 short steps and 0 accepted unknowns on both stalled draws, M3 and M4 killed, every replay case, NC2's
+# replay inside NC2b's); `py` runs NC2b's command under bash -e (its own has no -e, so a red test:py passed it). NC2c adds
+# the chain of the check instant and its PTO, logged (Go and harness) and used (reducer, judge, live).
+# Contracts the criteria read (beside NC2b's): the verdict input's figures may carry "e" and "pto" (s, both or neither);
+# the reducer's record carries "pto_updates" (instants non-decreasing: two changes in one us keep both, in event order);
+# the linkfigure line ends with check=<Unix ms> pto=<ms>.
+# Tests (named; red at step 1, written then):
+#   Rule.test_pto_updates               the reducer's exact updates on NC2b's edited qlog pair;
+#   Rule.test_check_instant             the bracket [c - p, c + eps] in literal values (e apart from the log line, a logged
+#                                       PTO above and below the updates' value at c), all or none, the fallback to [f - 1, f];
+#   TestLinkFigureCarriesCheckInstant   (p2p) every figure step carries its check instant, equal to its log under synctest,
+#                                       and the PTO that check compared, whole ms and at least 27 ms;
+#   TestLinkFigureLogLine               (app, -tags server) the linkfigure line ends with check=<Unix ms> pto=<ms>.
+# Mutants (each run on the prototype, report « NC2c revision 1 » and « NC2c freeze »): the model's log without check
+# instants (`model`: 1 and 14 short steps); e and pto ignored by the verdict (`checkinstant`, Rule.test_check_instant);
+# rho read from the updates around c instead of the logged PTO (`checkinstant` cases 3 and 5, the test); rho the larger
+# of the two, rho = p without eps, R without the logged PTOs (Rule.test_check_instant); the anchor at the log line
+# instead of c (`checkinstant` cases 4 and 5, the test); eps = 0 (`checkinstant` case 5, the test); the check instant a
+# constant or the PTO zero in the product (TestLinkFigureCarriesCheckInstant); pto_updates read from the receiver,
+# skipping or completing a partial event, or without the reference fraction (`reducer`); the log line without check or
+# pto, or writing another field (`structure`, and `checkinstant`'s grep of TestLinkFigureLogLine's expected line).
+# Order: as NC2b's (plan « Order with NC2 and NC2m »): NC2 and NC2c share one candidate run and merge together, NC2m after
+# this code; the gate-guard overrides of every changed file a frozen gate names (c5model.py, c5model_test.py,
+# netsim.spec.ts, linklog_server.go) committed before the candidate run.
+# Caps (timed 2026-12-21, worker report « NC2c draft » and « NC2c revision 1 »): structure 190 + 20, reducer 40 + 30, replay 420, model 620,
+# py 450 + 60, checkinstant 200 + 200 + 120, companion 10, candidate 180, artefact 120. Sum 2660 s of 3000 s.
+raw_results = ["gates/NC2c/*", "docs/plans/2026-12-21-nc2c-figure-check-instant.md", "docs/plans/2026-12-21-nc2b-c5-real-window.md",
+               "docs/plans/2026-11-09-c5-sound.md", "gates/guard-overrides.json"]
+max_minutes = 50
+
+[[criteria]]
+# NC2b's frozen `structure` (its chain, the frozen constants and Statistics, the stall law, lint and pregate), then the
+# chain of the check instant and its PTO in the product: readOut gives OutboundData and do the same instant and the same
+# PTO, do hands the figure step both (the instant on the set's clock: synctest cannot tell it from the log's own time.Now,
+# so the source is pinned here), the log line writes both, the harness reads both into the verdict's figures. The plan says it supersedes NC2b; NC2b's manifest is never written.
+id = "structure"
+command = '''set -eu
+timeout -k 10 190 python3 -I -c "import subprocess, sys, tomllib; c = [x for x in tomllib.load(open('gates/NC2b.toml', 'rb'))['criteria'] if x['id'] == 'structure'][0]['command']; sys.exit(subprocess.run(['bash', '-c', c]).returncode)"
+timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+plan = pathlib.Path("docs/plans/2026-12-21-nc2c-figure-check-instant.md")
+if not plan.is_file() or "supersedes NC2b" not in plan.read_text():
+    bad.append(f"no plan {plan} saying it supersedes NC2b")
+if pathlib.Path("gates/NC2b.json").exists():
+    bad.append("gates/NC2b.json exists: NC2b is superseded, its manifest is never written")
+probe = pathlib.Path("internal/transport/p2p/probe.go").read_text()
+# The check instant is the one the Host accepted the ECHO at, and the PTO the one it compared: readOut gives OutboundData
+# and do the same instant and the same PTO, and do hands the figure step both, the instant on the set's clock.
+m = re.search(r"func \(pc \*probeConn\) do\((\w+), (\w+) time\.Duration, \w+ \[\]linkprobe\.Action\) \{(.*?)\n\}\n", probe, re.S)
+if not m:
+    bad.append("probe.go: probeConn.do takes no instant and PTO (those its actions were returned for)")
+elif not re.search(r"case linkprobe\.Figure:.*?figureStep\([^\n]*pc\.ps\.t0\.Add\(" + m[1] + r"\), " + m[2] + r",", m[3], re.S):
+    bad.append("probe.go: the Figure action's step does not carry do's instant on the set's clock (pc.ps.t0.Add) and do's PTO")
+ro = re.search(r"func \(pc \*probeConn\) readOut\(.*?\n\}\n", probe, re.S)
+if not ro or not re.search(r"pc\.do\((\w+), (\w+), pc\.host\.OutboundData\(\1, [^\n]*, \2\)\)", ro[0]):
+    bad.append("probe.go: readOut does not give OutboundData and do the same instant and the same PTO")
+log = pathlib.Path("internal/app/linklog_server.go").read_text()
+if not re.search(r'log\.Info\("linkfigure",[^\n]*"lossPermille", int\(s\.LossPermille\), "check", s\.Checked\.UnixMilli\(\), "pto", s\.CheckedPTO\.Milliseconds\(\)\)', log):
+    bad.append("linklog_server.go: the linkfigure line does not end with check=<s.Checked, Unix ms> pto=<s.CheckedPTO, ms>")
+ts = pathlib.Path("frontend/e2e/netsim.spec.ts").read_text()
+if "lossPermille=(\\d+)(?: check=(\\d+) pto=(\\d+))?/g" not in ts:
+    bad.append("netsim.spec.ts: linkFigures does not read the optional check=<Unix ms> pto=<ms>")
+if not re.search(r"e: \(f\.check - tZero\) / 1000, pto: f\.pto / 1000", ts):
+    bad.append("netsim.spec.ts: the verdict's figures carry no e and pto (the check instant on the steps' clock and its PTO, s)")
+sys.exit(f"NC2c structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# NC2b's frozen `reducer` (pto_of on the six vectors, pto_ms on the edited qlog pair, the wrong readers), then the exact
+# updates on the same pair: e2e's pto_updates equal the gate's own reading (each change of the sender's PTO in force,
+# fields carried forward, instants within 2 us), 31 changes ending with the inserted events; the receiver's trace, a partial
+# event skipped or read as complete, and the reference fraction dropped each give other updates.
+id = "reducer"
+command = '''set -eu
+timeout -k 10 40 python3 -I -c "import subprocess, sys, tomllib; c = [x for x in tomllib.load(open('gates/NC2b.toml', 'rb'))['criteria'] if x['id'] == 'reducer'][0]['command']; sys.exit(subprocess.run(['bash', '-c', c]).returncode)"
+mkdir -p .task
+timeout -k 10 30 python3 -I - <<'PY'
+import datetime, json, math, pathlib, subprocess, sys, tempfile
+sys.path.insert(0, "scripts/netsim")
+bad = []
+src = pathlib.Path("scripts/netsim/testdata/qlog")
+odcid = "99c2d9ed3856a8813d75d9"
+def read(p):
+    recs = [r for r in p.read_bytes().split(b"\x1e") if r.strip()]
+    return json.loads(recs[0]), [json.loads(r) for r in recs[1:]]
+def blob(head, events):
+    return b"".join(b"\x1e" + json.dumps(x).encode() + b"\n" for x in [head, *events])
+head_c, cli = read(src / f"{odcid}_client.sqlog")
+head_s, srv = read(src / f"{odcid}_server.sqlog")
+ref_c = datetime.datetime.fromisoformat(head_c["trace"]["common_fields"]["reference_time"]["wall_clock_time"]).timestamp() * 1000
+ref_s = datetime.datetime.fromisoformat(head_s["trace"]["common_fields"]["reference_time"]["wall_clock_time"]).timestamp() * 1000
+zero = int(ref_c)
+if not 0.1 < ref_c - zero < 0.9:
+    bad.append(f"the client trace's reference time has no fraction of a ms to test ({ref_c - zero:.6f})")
+ev = lambda ref, at, **data: {"time": zero + at - ref, "name": "recovery:metrics_updated", "data": data}
+ins_c = [ev(ref_c, 1000.3, smoothed_rtt=400.0, rtt_variance=100.0), ev(ref_c, 1500.0, smoothed_rtt=3000.0, rtt_variance=500.0),
+         ev(ref_c, 1600.0, smoothed_rtt=100.0, rtt_variance=10.0), ev(ref_c, 2400.0, rtt_variance=2000.0),
+         ev(ref_c, 2700.0, smoothed_rtt=100.0, rtt_variance=10.0)]
+ins_s = [ev(ref_s, 2500.0, smoothed_rtt=9000.0, rtt_variance=0.5)]
+# Both sides' connection_closed moved past the span (the trace closes at 1.22 s), as NC2's `reducer` does.
+closed_at = lambda evs, ref, at: [dict(e, time=zero + at - ref) if e["name"] == "transport:connection_closed" else e for e in evs]
+cli2 = sorted(closed_at(cli, ref_c, 4250.0) + ins_c, key=lambda e: e["time"])
+srv2 = sorted(closed_at(srv, ref_s, 4200.0) + ins_s, key=lambda e: e["time"])
+def series(events, ref, partial="carry"):
+    """The gate's own recomputation: (time from zero in ms, PTO in ms) after each metrics_updated of `events`."""
+    out, cur = [], {}
+    for e in events:
+        if e["name"] != "recovery:metrics_updated":
+            continue
+        d = e["data"]
+        if partial == "skip" and not {"smoothed_rtt", "rtt_variance"} <= d.keys():
+            continue
+        if partial == "zero":
+            cur = {}
+        cur.update({k: d[k] for k in ("smoothed_rtt", "rtt_variance") if k in d})
+        if partial == "zero" or {"smoothed_rtt", "rtt_variance"} <= cur.keys():
+            s, v = cur.get("smoothed_rtt", 0.0), cur.get("rtt_variance", 0.0)
+            out.append((ref + e["time"] - zero, math.ceil(round(s + max(4 * v, 1.0) + 26.0, 6))))
+    return out
+def changes(pts):
+    """The gate's own reading of pto_updates: [[s after zero, PTO ms]] at each change of the value in force."""
+    out = []
+    for t, p in pts:
+        if not out or out[-1][1] != p:
+            out.append([t / 1000, p])
+    return out
+want = changes(series(cli2, ref_c))
+wrong = {"the receiver's trace": changes(series(srv2, ref_s)), "a partial event skipped": changes(series(cli2, ref_c, "skip")),
+         "a partial event read as complete": changes(series(cli2, ref_c, "zero")), "the reference fraction dropped": changes(series(cli2, zero))}
+def same(a, b):
+    return isinstance(a, list) and len(a) == len(b) and all(
+        isinstance(x, list) and len(x) == 2 and abs(x[0] - y[0]) <= 2e-6 and x[1] == y[1] for x, y in zip(a, b))
+if len(want) != 31 or [[round(t, 4), p] for t, p in want if t >= 1.4] != [[1.5, 5026], [1.6, 166], [2.4, 8126], [2.7, 166]] \
+        or [round(want[0][0], 6), want[0][1]] != [0.002264, 30]:
+    bad.append(f"the gate's own pto_updates moved (the fixture changed?): {len(want)} changes, {want[:1]} ... {want[-4:]}")
+for name, w in wrong.items():
+    if same(w, want):
+        bad.append(f"the wrong reader « {name} » gives the same updates, so it is not told apart")
+with tempfile.TemporaryDirectory(dir=".task") as d:
+    snd, rcv = pathlib.Path(d, "sender"), pathlib.Path(d, "receiver")
+    snd.mkdir(); rcv.mkdir()
+    (snd / f"{odcid}_client.sqlog").write_bytes(blob(head_c, cli2))
+    (rcv / f"{odcid}_server.sqlog").write_bytes(blob(head_s, srv2))
+    p = subprocess.run([sys.executable, "-I", "scripts/netsim/c5model.py", "e2e", "--sender", str(snd), "--receiver", str(rcv),
+                        "--peer", "127.0.0.1", "--zero", str(zero), "--from", "0", "--seconds", "4", "--horizon", "5"],
+                       capture_output=True, text=True, timeout=20)
+    try:
+        out = json.loads(p.stdout)
+    except ValueError:
+        out = None
+    if p.returncode != 0 or not out:
+        bad.append(f"e2e refused the edited pair (exit {p.returncode}): {p.stderr.strip()[-300:]}")
+    elif not same(out.get("pto_updates"), want):
+        bad.append(f"e2e pto_updates {str(out.get('pto_updates'))[:160]}, want the {len(want)} changes of the sender's PTO in force "
+                   f"(fields carried forward, instants to the microsecond, s after zero), ending {want[-4:]}")
+sys.exit(f"NC2c reducer: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# NC2b's frozen `replay`, verbatim (NC2's `replay` inside it; the « no figure » fixture, the sweep, M1, M2, the gap burst
+# and M3, the stale known figure, the dead prober, NC2's CI fixture). Its fixtures carry no check instant: they exercise the
+# fallback, NC2b's bracket.
+id = "replay"
+command = '''timeout -k 10 420 python3 -I -c "import subprocess, sys, tomllib; c = [x for x in tomllib.load(open('gates/NC2b.toml', 'rb'))['criteria'] if x['id'] == 'replay'][0]['command']; sys.exit(subprocess.run(['bash', '-c', c]).returncode)"'''
+
+[[criteria]]
+# NC2b's frozen `model`, verbatim: 240 stalled runs at design traffic and at the CI's magnitude, the honest prober refused 0
+# times with 0 short steps and 0 accepted unknowns; M4 killed in each draw. The model logs each figure's check instant (the
+# read of its accepted ECHO). Prototype: 0/0/0 on both draws, M4 2 and 4 of 240; with the check instants removed, 1 and 14
+# short steps (the reason NC2b could not pass).
+id = "model"
+command = '''timeout -k 10 620 python3 -I -c "import subprocess, sys, tomllib; c = [x for x in tomllib.load(open('gates/NC2b.toml', 'rb'))['criteria'] if x['id'] == 'model'][0]['command']; sys.exit(subprocess.run(['bash', '-c', c]).returncode)"'''
+
+[[criteria]]
+# NC2b's frozen `py` (test:py and its six named tests), then NC2c's two named Python tests. NC2b's command has
+# `set -o pipefail` without `-e`, and gate.py runs it with shell=True: its exit is its last line's, so a red
+# `mise run test:py` passed it whenever the named tests passed. Here it runs under `bash -e`, so a red test:py fails.
+# It also runs inside one heavy slot taken first (heavy.sh --timeout: the cap starts once the slot is held, block CA1a):
+# the heavy.sh calls inside test:py reuse that slot at once, so NC2b's outer `timeout 130 mise run test:py` no longer
+# counts a wait for a slot behind other jobs (revision 1's prototype run: exit 124 while waiting).
+id = "py"
+command = '''set -eu -o pipefail
+./scripts/heavy.sh --timeout -k 10 450 python3 -I -c "import subprocess, sys, tomllib; c = [x for x in tomllib.load(open('gates/NC2b.toml', 'rb'))['criteria'] if x['id'] == 'py'][0]['command']; sys.exit(subprocess.run(['bash', '-e', '-c', c]).returncode)"
+R=scripts.netsim.c5model_test.Rule
+./scripts/heavy.sh --timeout -k 10 60 python3 -m unittest $R.test_pto_updates $R.test_check_instant'''
+
+[[criteria]]
+# The check instant and its PTO, logged and used. Logged: the p2p test (every figure step carries the Host's check instant,
+# equal to its log under synctest, and the PTO that check compared) and the app test (the linkfigure line ends with
+# check=<Unix ms> pto=<ms>, which its source must expect), each required to have run. Used: the « no figure » fixture
+# (NC2's reconstruction, as NC2b's `replay`) with exact PTO updates on BA and, per case, each BA figure's e and pto:
+# 1. pulses of 5000 ms for 0.1 s between consecutive figures (100-140 s), checked 2 ms before the log line with 100 ms:
+#    the brackets miss the pulses, the short steps are the fixture's own (113-117 s);
+# 2. the same pulses, no check instant: every 1 s bracket holds one, 120.221 and 121.221 are short too;
+# 3. updates a flat 100 ms, the figures at 118-120 s logged with 5000 ms (the PTO fell before the check): 119.221 and
+#    120.221 are short, from the logged PTO alone;
+# 4. a logged PTO of 1500 ms at 100-125 s, each figure checked 0.5 s before its log line: 118.221 is short, anchored at c;
+# 5. a logged PTO of 2500 ms at 100-110 s, each figure checked on the whole second before its log line (whole ms, as
+#    a real check): 109.221, 110.221 and 111.221 are short, a set that eps = 0, the anchor at the log line and rho from
+#    the updates each change.
+# Each verdict passes and its BA short steps equal the gate's own arithmetic (NC2b's, per figure: a_j = e_j + eps and
+# rho_j = pto_j + eps when every figure carries both, else a_j = f_j and rho_j = the PTO over [f_j - 1, f_j]), pinned.
+id = "checkinstant"
+command = '''set -eu -o pipefail
+out=$(./scripts/heavy.sh --timeout -k 10 200 go test -count=1 -v -tags server -run '^TestLinkFigureLogLine$' ./internal/app/ 2>&1) || { tail -n 30 <<<"$out"; exit 1; }
+grep -q -- "--- PASS: TestLinkFigureLogLine " <<<"$out" || { echo "NC2c checkinstant: TestLinkFigureLogLine did not run"; exit 1; }
+grep -q 'lossPermille=4 check=[0-9]* pto=[0-9]*\\n"' internal/app/linklog_server_test.go || { echo "NC2c checkinstant: TestLinkFigureLogLine does not expect check=<Unix ms> pto=<ms>"; exit 1; }
+out=$(./scripts/heavy.sh --timeout -k 10 200 go test -count=1 -v -run '^TestLinkFigureCarriesCheckInstant$' ./internal/transport/p2p/ 2>&1) || { tail -n 30 <<<"$out"; exit 1; }
+grep -q -- "--- PASS: TestLinkFigureCarriesCheckInstant " <<<"$out" || { echo "NC2c checkinstant: TestLinkFigureCarriesCheckInstant did not run"; exit 1; }
+timeout -k 10 120 python3 -I - <<'PY'
+import bisect, contextlib, copy, io, json, math, sys
+sys.path.insert(0, "scripts/netsim")
+import c5model as m
+# The directory is joined, not spelled with the file: gate-guard's SCRIPT_REF reads "<dir>/x.json" as a script (GG1).
+T = "scripts/netsim/testdata"
+base = json.load(open(f"{T}/5-s2-nofig-c5.json"))
+W, NMIN, EPS = m.WINDOW, m.RULE.n_min, 0.001
+LO, HI, PULSE = 100.0, 140.0, 5000
+LO3, HI3 = 118.0, 120.0  # the figures whose check compared a PTO above the updates' value
+LO4, HI4, P4 = 100.0, 125.0, 1.5  # case 4: the figures with a logged PTO of 1.5 s
+LO5, HI5, P5 = 100.0, 110.0, 2.5  # case 5: the figures with a logged PTO of 2.5 s
+
+def reconstruct(src):
+    """NC2's rule, as NC2b's `replay` (no host loss): the end-to-end series from the qdisc counters."""
+    d = copy.deepcopy(src)
+    phase_at = {}
+    for s in d["steps"]:
+        phase_at.setdefault(round(s["t"]), s["phase"])
+    for k, cs in d["counters"].items():
+        acc_s = acc_l = 0.0
+        prev, ph = None, "P0"
+        for c in cs:
+            t = round(c["t"])
+            ph = phase_at.get(t, ph).split(">")[-1]
+            if prev is not None:
+                n, tq = m.truth_of(ph, [(h_["sent"] - p["sent"], h_["dropped"] - p["dropped"]) for h_, p in zip(c["hops"], prev["hops"])])
+                acc_s += n
+                acc_l += n * tq
+            c["e2e"] = {"sent": acc_s, "lost": acc_l}
+            prev = c
+    d["e2e_conn"] = {k: {"conn": "reconstructed", "horizon_s": 5.0, "others": {}, "unmatched": 0, "min_owd_ms": None,
+                         "settled": None} for k in d["counters"]}
+    return d
+
+def judged(d):
+    buf, old = io.StringIO(), sys.stdin
+    sys.stdin = io.StringIO(json.dumps(d))
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = m.main(["verdict"])
+    finally:
+        sys.stdin = old
+    try:
+        out = json.loads(buf.getvalue())
+    except ValueError:
+        return {"ok": None, "why": [f"no verdict (exit {rc})"]}
+    out["ok"] = bool(out.get("ok")) and rc == 0
+    return out
+
+
+def variant(rec, upd, fig_of):
+    """BA's exact PTO updates `upd` ([[s, ms]]), AB's a flat 100 ms; each BA figure f gets the product's check instant and
+    compared PTO (e, pto) = fig_of(f) in s when it is not None (AB's: 2 ms before the log line, 0.1 s)."""
+    d = copy.deepcopy(rec)
+    d["e2e_conn"]["BA"]["pto_updates"] = upd
+    d["e2e_conn"]["AB"]["pto_updates"] = [[0.0, 100]]
+    for f in d["figures"]:
+        v = fig_of(f) if f["dir"] == "BA" else (round(float(f["t"]) - 0.002, 3), 0.1)
+        if v is not None:
+            f["e"], f["pto"] = v
+    return d
+
+def pto_max(upd, lo, hi):
+    """The largest PTO in force over [lo, hi] (s), by the gate's own reading of the updates: the one in force at lo and
+    every change in (lo, hi]."""
+    ts = [t for t, _ in upd]
+    i, j = bisect.bisect_right(ts, lo), bisect.bisect_right(ts, hi)
+    return max(v for _, v in upd[max(0, i - 1):j]) / 1000
+
+def short_of(d, upd):
+    """The gate's own arithmetic (NC2b's `replay`, per figure): figure j's hand-over lies in [a_j - rho_j, a_j]. When
+    every figure of the connection carries e and pto (all or none): a_j = e_j + EPS and rho_j = pto_j + EPS, the
+    bracket [e_j - pto_j, e_j + EPS]; else a_j = f_j and rho_j = the PTO over [f_j - 1, f_j]. A step showing figure k
+    is short when its shortest replayed window, from ceil(s0_hi) to floor(a_k - rho_k), s0_hi = min(a_k - W/2, a_j for
+    each figure j certainly at or after a_k - W, that is a_j - rho_j >= a_k - W), holds fewer than n_min first-hop
+    qdisc packets."""
+    snaps = {round(c["t"]): c for c in d["counters"]["BA"]}
+    def n(a, b):
+        A, B = snaps.get(a), snaps.get(b)
+        return 0 if A is None or B is None or b <= a else (B["hops"][0]["sent"] + B["hops"][0]["dropped"]) - (A["hops"][0]["sent"] + A["hops"][0]["dropped"])
+    out = set()
+    for s in d["steps"]:
+        r = float(s["t"])
+        if s["dir"] != "BA" or r < W + m.READ_BACK or s["lossPermille"] == 0xFFFF:
+            continue
+        figs = sorted((f for f in d["figures"] if f["dir"] == "BA" and f.get("conn") == s.get("conn")), key=lambda f: f["seq"])
+        nf = s.get("figures") or 0
+        if nf == 0:
+            continue
+        checked = all("e" in f and "pto" in f for f in figs)
+        A = [f["e"] + EPS if checked else float(f["t"]) for f in figs]
+        R = [f["pto"] + EPS if checked else pto_max(upd, float(f["t"]) - 1, float(f["t"])) for f in figs]
+        ak, rk = A[nf - 1], R[nf - 1]
+        s0hi = min([ak - W / 2] + [a for a, r_ in zip(A[:nf], R[:nf]) if a - r_ >= ak - W])
+        if n(math.ceil(s0hi), math.floor(ak - rk)) < NMIN:
+            out.add(round(r, 3))
+    return out
+
+bad = []
+rec = reconstruct(base)
+fig = sorted((f for f in rec["figures"] if f["dir"] == "BA"), key=lambda f: f["seq"])
+T = lambda f: float(f["t"])
+between = [(T(a) + T(b)) / 2 for a, b in zip(fig, fig[1:]) if LO <= T(b) <= HI and T(b) - T(a) < 1.0]
+pulses = [[0.0, 100]]
+for x in sorted(between):
+    pulses += [[round(x - 0.05, 6), PULSE], [round(x + 0.05, 6), 100]]
+flat = [[0.0, 100]]
+p4 = lambda f: P4 if LO4 <= T(f) <= HI4 else 0.1
+p5 = lambda f: P5 if LO5 <= T(f) <= HI5 else 0.1
+cases = {
+    "pulses between the figures, checked": (pulses, lambda f: (round(T(f) - 0.002, 3), 0.1)),
+    "pulses between the figures, no check instant": (pulses, lambda f: None),
+    "the PTO fell before the check (logged 5 s at 118-120 s, updates 100 ms)":
+        (flat, lambda f: (round(T(f) - 0.002, 3), 5.0 if LO3 <= T(f) <= HI3 else 0.1)),
+    "checked 0.5 s before the log line, PTO 1.5 s at 100-125 s": (flat, lambda f: (round(T(f) - 0.5, 3), p4(f))),
+    "checked on the whole second before the log line, PTO 2.5 s at 100-110 s":
+        (flat, lambda f: (float(math.floor(T(f) - 0.002)), p5(f))),
+}
+got, want = {}, {}
+for name, (upd, fig_of) in cases.items():
+    d = variant(rec, upd, fig_of)
+    o = judged(d)
+    got[name], want[name] = {round(float(t), 3) for k, t in o.get("short") or [] if k == "BA"}, short_of(d, upd)
+    print(f"{name}: ok={o['ok']}, short {sorted(got[name])}, the gate's arithmetic {sorted(want[name])}", flush=True)
+    if not o["ok"]:
+        bad.append(f"{name}: refused: {o['why'][:3]}")
+    if got[name] != want[name]:
+        bad.append(f"{name}: short {sorted(got[name])}, want {sorted(want[name])} (each figure's bracket from its check instant and compared PTO, else its log line)")
+SHORT = {113.221, 114.221, 115.221, 116.221, 117.221}  # the fixture's own short steps (NC2b's `replay`)
+PIN = [SHORT, SHORT | {120.221, 121.221}, SHORT | {119.221, 120.221}, SHORT | {118.221}, SHORT | {109.221, 110.221, 111.221}]
+if list(want.values()) != PIN:
+    bad.append(f"the gate's own arithmetic moved (the fixture changed?): {[sorted(x) for x in want.values()]}, want {[sorted(x) for x in PIN]}")
+sys.exit(f"NC2c check instant (verdict): {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# NC2m green, with hashes equal to this tree's (as NC2b's `companion`).
+id = "companion"
+command = '''timeout -k 10 10 python3 -I - <<'PY'
+import hashlib, json, pathlib, sys
+m = pathlib.Path("gates/NC2m.json")
+if not m.is_file():
+    sys.exit("NC2c companion: no gates/NC2m.json (run the companion gate NC2m on this tree first)")
+g = json.loads(m.read_text())
+bad = []
+if g.get("lot") != "NC2m" or g.get("status") != "pass" or any(c.get("status") != "pass" for c in g.get("criteria", [])):
+    bad.append(f"NC2m is not green: status {g.get('status')!r}, {[(c.get('id'), c.get('status')) for c in g.get('criteria', [])]}")
+for f in ("scripts/netsim/c5model.py", "scripts/netsim/c5model_test.py"):
+    have = hashlib.sha256(pathlib.Path(f).read_bytes()).hexdigest()
+    if g.get("sha256", {}).get(f) != have:
+        bad.append(f"NC2m proved another {f} ({str(g.get('sha256', {}).get(f))[:12]}, this tree {have[:12]})")
+sys.exit(f"NC2c companion: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Rule G-4: NC2c changes product code and the netsim harness, so its own candidate run must be green on this tree.
+id = "candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py NC2c'''
+
+[[criteria]]
+# The live chain, on the netsim-c5 artefact of that candidate run (as NC2b's `artefact`: pto_ms one value per counter
+# second, this tree's judge passes each file, at most 30 short steps and 34 accepted unknowns per direction), plus, per
+# direction: pto_updates with at least 30 changes, non-decreasing instants (two changes in one us keep both), whole ms
+# >= 26; every figure with its check instant e and compared PTO pto (whole ms, >= 27 ms), none checked after its log
+# line. Printed: the largest log delay, and how many figures compared a PTO other than the updates' value at e (the gap
+# between the stats read and the check, review finding 1). Launched only once the run is done.
+id = "artefact"
+command = '''mkdir -p .task
+timeout -k 10 120 python3 -I - <<'PY'
+import bisect, json, pathlib, re, subprocess, sys, tempfile
+g = pathlib.Path("gates/NC2c/GITHUB.md")
+ids = re.findall(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else []
+if not ids:
+    sys.exit("NC2c artefact: gates/NC2c/GITHUB.md names no « run: <id> »")
+bad = []
+for rid in ids:
+    with tempfile.TemporaryDirectory(dir=".task") as d:
+        p = subprocess.run(["gh", "run", "download", rid, "-R", "oioio-space/inkwell", "-D", d, "-n", "netsim-c5"], capture_output=True, text=True)
+        found = list(pathlib.Path(d).rglob("5-s*-c5.json"))
+        if not found:
+            bad.append(f"run {rid}: no 5-s*-c5.json in its netsim-c5 artefact ({p.stderr.strip()[-200:]})")
+        for f in found:
+            data = json.loads(f.read_text())
+            for k in ("AB", "BA"):
+                upd = ((data.get("e2e_conn") or {}).get(k) or {}).get("pto_updates")
+                if not isinstance(upd, list) or len(upd) < 30 or any(
+                        not (isinstance(u, list) and len(u) == 2 and isinstance(u[1], int) and u[1] >= 26) for u in upd) \
+                        or any(a[0] > b[0] or a[1] == b[1] for a, b in zip(upd, upd[1:])):
+                    bad.append(f"run {rid} {f.name}: {k} has no usable pto_updates ({str(upd)[:80]})")
+                figs = [x for x in data.get("figures") or [] if x["dir"] == k]
+                ok = [x for x in figs if isinstance(x.get("e"), (int, float)) and isinstance(x.get("pto"), (int, float))
+                      and x["pto"] >= 0.027 and abs(x["pto"] * 1000 - round(x["pto"] * 1000)) < 1e-6]
+                lag = [float(x["t"]) - x["e"] for x in ok]
+                if not figs or len(ok) != len(figs) or min(lag) < 0:
+                    bad.append(f"run {rid} {f.name}: {k}: {len(figs) - len(ok)} of {len(figs)} figures without a check instant e and "
+                               f"a whole-ms pto >= 27 ms, {sum(1 for x in lag if x < 0)} checked after their log line")
+                else:
+                    ts_ = [u[0] for u in upd] if isinstance(upd, list) else []
+                    moved = sum(1 for x in ok if ts_ and bisect.bisect_right(ts_, x["e"]) > 0
+                                and round(x["pto"] * 1000) != upd[bisect.bisect_right(ts_, x["e"]) - 1][1])
+                    print(f"run {rid} {f.name}: {k}: {len(figs)} figures, log line after the check by at most {max(lag):.3f} s, "
+                          f"{sum(1 for x in lag if x > 0.01)} by more than 10 ms; {moved} compared a PTO other than the "
+                          f"updates' value at e", flush=True)
+                s = ((data.get("e2e_conn") or {}).get(k) or {}).get("pto_ms")
+                secs = [round(c["t"]) for c in (data.get("counters") or {}).get(k) or []]
+                vals = [v for v in s or [] if v is not None]
+                first = next((i for i, v in enumerate(s or []) if v is not None), None)
+                if not isinstance(s, list) or len(vals) < 30 or any(v is None for v in s[first:]) or not all(isinstance(v, (int, float)) and v >= 26 for v in vals):
+                    bad.append(f"run {rid} {f.name}: {k} has no usable pto_ms series ({str(s)[:80]})")
+                elif not secs or not max(secs) < len(s) <= max(secs) + 2:
+                    bad.append(f"run {rid} {f.name}: {k} pto_ms holds {len(s)} values for counters up to {max(secs, default=None)} s (one per second)")
+            v = subprocess.run([sys.executable, "-I", "scripts/netsim/c5model.py", "verdict"], input=f.read_text(), capture_output=True, text=True, timeout=50)
+            out = json.loads(v.stdout) if v.stdout.strip().startswith("{") else {"ok": False, "why": [v.stderr[-200:]]}
+            print(f"run {rid} {f.name}: ok {out.get('ok')}, short {out.get('short')}, unknown {out.get('unknown')}, excess {out.get('excess')}", flush=True)
+            if not out.get("ok") or v.returncode != 0:
+                bad.append(f"run {rid} {f.name}: this tree's judge refuses it: {out.get('why', [])[:3]}")
+            for k in ("AB", "BA"):
+                for key, cap in (("short", 30), ("unknown", 34)):
+                    n = sum(1 for x in out.get(key) or [] if x[0] == k)
+                    if n > cap or key not in out:
+                        bad.append(f"run {rid} {f.name}: {k} has {n if key in out else 'no reported'} {key} steps (at most {cap})")
+sys.exit(f"NC2c artefact: {bad}" if bad else 0)
+PY'''

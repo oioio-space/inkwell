@@ -1240,3 +1240,15 @@ answered in choice 2 and in the gate.
   - the « silent » refusal on a figure drought: not spec-sound;
   - proving step 5's conditions from the qlog: impossible, no hand-over or read instant is logged;
   - widening C5's tolerance: a weaker contract, hides the judge's defect instead of fixing it.
+
+## 2026-12-21 — NC2c supersedes NC2b: the product logs when and with which PTO it judged each figure
+
+- Choice: NC2b's frozen gate is never run; NC2c, on the same branch, makes the figure log carry the check instant and
+  the PTO the product compared, and the C5 judge brackets each figure by them.
+- Reason: the implementation proved NC2b's `model` criterion (0 short steps) unreachable with a correct implementation
+  of its plan; the cause is the missing check instant in the log, not the tolerance. A frozen gate is superseded, not
+  edited (as WC1gr superseded WC1g).
+- Alternatives set aside:
+  - accepting short steps in the model: weakens the 0-short requirement;
+  - a finer per-second PTO series alone: still 1 and 14 short steps, measured;
+  - rebuilding the PTO from qlog updates around the check instant: misses a PTO drop during a lock wait (Opus review).
