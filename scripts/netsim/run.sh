@@ -30,6 +30,10 @@
 # NETSIM_FAULT (blocks NI2a and NI2b, scenario 6): the kind of the fault, which the scenario writes into the fault file
 # of bob's instance just before the paste: drop-first-attest discards bob's next attestation, resync-on-frame makes bob
 # restart his session on the next sync frame he reads; needs NETSIM_BIN_DIR to hold a server built with -tags netsimfault.
+# NETSIM_C5_INJECT (block NC2, scenario 5): 'DIR T S' drops the DIR direct flow for S seconds from T seconds into the
+# phases (netsim.spec.ts), a loss outside netem that the end-to-end truth must count.
+# Scenario 5 traces every QUIC packet (block NC2): QLOGDIR=$NETSIM_QLOG/<who> for alice and bob, on a 1 GiB tmpfs of its
+# own (a disk stall cannot block quic-go's writer; a full tmpfs ends the trace early and C5 fails by name).
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -96,6 +100,7 @@ for bin in "$relay_bin" "$app_bin"; do
 done
 rm -rf "$state"
 mkdir -p "$out" /run/netsim
+export NETSIM_QLOG=/run/netsim/qlog
 
 declare -A MODE=([1]=cone [2]=symmetric [3]=cone [4]=cone [5]=cone [6]=cone [7]=symmetric [8]=mesh [9]=cone)
 declare -A TITLE=(
@@ -130,6 +135,11 @@ stop_stack() {
     rm -f "$f"
   done
   "$topology" down
+  # Scenario 5's qlog tmpfs (block NC2): its pages stay charged to the run's memory cap until it is unmounted, and C5
+  # has archived the traces it keeps by now. A failure is reported, not fatal: the summary still has to be written.
+  if mountpoint -q "$NETSIM_QLOG"; then
+    umount "$NETSIM_QLOG" || echo "run.sh: cannot unmount the qlog tmpfs $NETSIM_QLOG" >&2
+  fi
 }
 trap stop_stack EXIT
 
@@ -158,6 +168,12 @@ start_stack() {
   # The impaired scenarios judge against the qdisc counters: they must count packets, not batches.
   if ((n >= 5)); then "$topology" truth-check || return 1; fi
   relay_ip=$("$topology" relay-ip) || return 1
+  # Scenario 5 (block NC2): the qlog traces of C5's end-to-end truth, on a fresh tmpfs of their own each run.
+  if ((n == 5)); then
+    if mountpoint -q "$NETSIM_QLOG"; then umount "$NETSIM_QLOG" || return 1; fi
+    mkdir -p "$NETSIM_QLOG" || return 1
+    mount -t tmpfs -o size=1g,mode=0755 qlog "$NETSIM_QLOG" || return 1
+  fi
 
   ip netns exec relay "$relay_bin" --key "$dir/relay.key" --print-addr \
     >"$dir/relay.addrs" 2>"$dir/relay.log" &
@@ -175,9 +191,11 @@ start_stack() {
   for who in $people; do
     # NETSIM_FAULT (block NI2a): bob gets the path of the file the scenario creates to have its next attestation
     # discarded; the hook exists only in a binary built with -tags netsimfault (NETSIM_BIN_DIR).
-    fault=()
-    if [[ -n ${NETSIM_FAULT:-} && $who == bob ]]; then fault=(INKWELL_NETSIM_FAULT_FILE="$dir/fault-bob"); fi
-    ip netns exec "$who" env "${fault[@]}" \
+    extra=()
+    if [[ -n ${NETSIM_FAULT:-} && $who == bob ]]; then extra=(INKWELL_NETSIM_FAULT_FILE="$dir/fault-bob"); fi
+    # go-libp2p's quicreuse installs quic-go's qlog.DefaultConnectionTracer, which writes there when QLOGDIR is set.
+    if ((n == 5)); then extra+=(QLOGDIR="$NETSIM_QLOG/$who"); fi
+    ip netns exec "$who" env "${extra[@]}" \
       INKWELL_SERVER_PORT="${PORT[$who]}" \
       INKWELL_HOME="$dir/$who" \
       INKWELL_DOCS="$dir/$who-docs" \

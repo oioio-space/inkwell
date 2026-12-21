@@ -1,7 +1,17 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import type { Browser, Page } from "@playwright/test";
 import { digestsOf, holdsBytes, readBytes, seededBytes } from "./disk";
 import { expect, test } from "./fixtures";
@@ -875,6 +885,142 @@ function qdiscTotals() {
   };
 }
 
+// Block NC2 (docs/plans/2026-12-21-nc2-c5-host-drops.md): C5's truth is the loss of the probed packets, end to end,
+// read per packet from quic-go's qlog traces (run.sh mounts NETSIM_QLOG, one QLOGDIR per app below it).
+const qlogRoot = process.env.NETSIM_QLOG ?? "";
+/** The NAT each person sits behind in scenario 5; its wan address (`topology.sh wan-ip`) is the remote of the other's
+ * direct connection. */
+const NAT = { alice: "nat-a", bob: "nat-b" } as const;
+const HORIZON_S = 5; // c5model.HORIZON_S: a packet not logged 5 s before the receiver's last record is lost
+type Side = keyof typeof NAT;
+const ends = (dir: "AB" | "BA"): [Side, Side] =>
+  dir === "AB" ? ["alice", "bob"] : ["bob", "alice"];
+
+/** What `c5model.py e2e` prints for one direction. */
+interface E2E {
+  sent: number[];
+  lost: number[];
+  conn: string;
+  others: Record<string, number[]>;
+  unmatched: number;
+  min_owd_ms: number | null;
+  settled: number | null;
+  horizon_s: number;
+}
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * The end-to-end series of one direction, cumulative at tZero + i s for i = 0..seconds (`c5model.py e2e`). The traces are
+ * read while the apps run: until `deadline` the reducer is asked again each second while it refuses an observation that
+ * has not settled past the last step yet (« incomplete »); any other refusal is final. Each call runs asynchronously
+ * and is killed at the deadline, which therefore bounds the wait. Returns its output or its reason.
+ */
+async function e2eSeries(
+  dir: "AB" | "BA",
+  tZero: number,
+  from: number,
+  seconds: number,
+  deadline: number,
+) {
+  const [sender, receiver] = ends(dir);
+  const peer = topo("wan-ip", NAT[receiver]);
+  for (;;) {
+    const budget = deadline - Date.now();
+    if (budget <= 0)
+      return { why: "incomplete: the deadline passed before the observation settled" };
+    try {
+      const { stdout } = await execFileAsync(
+        "python3",
+        [
+          "-I",
+          join(dirname(topology), "c5model.py"),
+          "e2e",
+          "--sender",
+          join(qlogRoot, sender),
+          "--receiver",
+          join(qlogRoot, receiver),
+          "--peer",
+          peer,
+          "--zero",
+          String(tZero),
+          "--from",
+          String(from),
+          "--seconds",
+          String(seconds),
+          "--horizon",
+          String(HORIZON_S),
+        ],
+        { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: budget },
+      );
+      return { e2e: JSON.parse(stdout) as E2E };
+    } catch (e) {
+      const err = e as Error & { code?: number | string | null; killed?: boolean; stderr?: string };
+      if (err.killed)
+        return { why: `the reducer was killed at the deadline, ${budget} ms after its start` };
+      if (typeof err.code !== "number") throw e; // it could not run at all: a harness error
+      const why = (err.stderr ?? "").trim().slice(-400);
+      if (!why.includes("incomplete") || Date.now() + 1000 >= deadline) return { why };
+    }
+    await sleep(1000);
+  }
+}
+
+/**
+ * The qlog traces of a failed C5, compressed into `dest`. The apps still write them, and tar exits 1 on a file that
+ * grows while it reads it (« file changed as we read it »), so it archives a copy: each copied file is a prefix of its
+ * trace, which `c5model.py e2e` reads (a last record cut short is a write in progress). Returns "" or the archive's
+ * error, which C5 reports beside the verdict.
+ */
+function archiveQlog(dest: string): string {
+  const snapshot = mkdtempSync(join(dirname(dest), "qlog-snapshot-"));
+  try {
+    cpSync(qlogRoot, snapshot, { recursive: true });
+    execFileSync("tar", ["-C", snapshot, "-czf", dest, "."]);
+    return "";
+  } catch (e) {
+    return `the qlog archive failed: ${String(e).slice(0, 300)}`;
+  } finally {
+    rmSync(snapshot, { recursive: true, force: true });
+  }
+}
+
+/** Bytes of the qlog traces one app wrote (the qlog cost, printed in C5's measured text). */
+function qlogBytes(who: Side) {
+  const dir = join(qlogRoot, who);
+  if (!existsSync(dir)) return 0;
+  return readdirSync(dir).reduce((n, f) => n + statSync(join(dir, f)).size, 0);
+}
+
+interface Injected {
+  dir: "AB" | "BA";
+  on_ms: number;
+  off_ms: number;
+  dropped: number;
+}
+
+/**
+ * NETSIM_C5_INJECT='DIR T S' (block NC2): T seconds after tZero, `topology.sh inject-drop` drops the DIR direct flow on
+ * the wan switch for S seconds, a loss outside netem; `inject-clear` removes the rule and prints its counter, exact for
+ * the interval. The instants are taken once the rule is in place and once it is gone.
+ */
+async function injectC5(spec: string, tZero: number): Promise<Injected | undefined> {
+  const words = spec.trim().split(/\s+/);
+  if (!spec.trim()) return undefined;
+  const [dir, at, secs] = [words[0], Number(words[1]), Number(words[2])];
+  if (words.length !== 3 || (dir !== "AB" && dir !== "BA") || !(at >= 0) || !(secs > 0))
+    throw new Error(`NETSIM_C5_INJECT is '${spec}', want 'DIR T S' (e.g. 'BA 270 0.5')`);
+  const [from, to] = ends(dir);
+  await sleep(Math.max(0, tZero + at * 1000 - Date.now()));
+  topo("inject-drop", NAT[from], NAT[to]);
+  const on_ms = Date.now();
+  await sleep(secs * 1000);
+  const count = topo("inject-clear");
+  const off_ms = Date.now();
+  if (!/^\d+$/.test(count)) throw new Error(`the injection counter cannot be read: '${count}'`);
+  return { dir, on_ms, off_ms, dropped: Number(count) };
+}
+
 test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level follows the loss)", async ({
   browser,
 }) => {
@@ -936,7 +1082,13 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
   // P2 and P3 the RTT the people popover reads (C4 judges the end of each phase).
   const totals = qdiscTotals();
   type Hops = { sent: number; dropped: number }[];
-  const counters: Record<"AB" | "BA", { t: number; hops: Hops }[]> = { AB: [], BA: [] };
+  const counters: Record<
+    "AB" | "BA",
+    { t: number; hops: Hops; e2e?: { sent: number; lost: number } }[]
+  > = {
+    AB: [],
+    BA: [],
+  };
   const truth = { P1: 60, P2: 300, P3: 60 };
   const samples: Record<string, { rtt: (number | null | undefined)[] }> = {
     P1: { rtt: [] },
@@ -953,6 +1105,10 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
     counters.BA.push({ t: sec, hops: [q[2], q[1]] }); // bob -> alice: nat-b/eth0, then nat-a/eth1
   };
   record(0); // the window of the first judged step starts at t = 0
+  // NC2: the loss injected outside netem, when asked; its outcome is read after the phases, a failure failing C5.
+  const injection = injectC5(process.env.NETSIM_C5_INJECT ?? "", tZero).catch((e: unknown) =>
+    e instanceof Error ? e : new Error(String(e)),
+  );
   let phaseStart = 0;
   for (const [k, [phase, profile, duration]] of PHASES.entries()) {
     if (k > 0) {
@@ -979,6 +1135,7 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
   }
   await Promise.all([a.stop(), b.stop()]);
   const all = [...a.tokens, ...b.tokens];
+  const injected = await injection;
 
   // The level, replayed: every step the prober logged, with the phase its window lies in.
   const edges = PHASES.map(([name], k) => ({
@@ -1078,10 +1235,44 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
   );
   await clause(
     "C5",
-    "the level shown follows the injected loss: replayed exactly at every figure step, each sampler step showing the level of the last figure before it (level rule R1), the figure within tolerance of the qdisc truth (R2), the impairment happened (R3)",
-    "c5model.py verdict: level = spec 8.5.5 step 6 applied to the figures; |figure - T*| <= k(class) (1.5 sqrt(T*/n) + c/n), k at 1e-7 false failures per run (c5model RULE.ks), n >= 3000",
+    "the level shown follows the injected loss: replayed exactly at every figure step, each sampler step showing the level of the last figure before it (level rule R1), the figure within tolerance of the end-to-end truth read from quic-go's qlog (R2), that truth not below netem's (R2q), the impairment happened (R3)",
+    "c5model.py verdict: level = spec 8.5.5 step 6 applied to the figures; |figure - T*| <= k(class) (1.5 sqrt(qdisc T*/n) + c/n), T* end to end, k at 1e-7 false failures per run (c5model RULE.ks), n >= 3000; e2e T* >= qdisc T* - the same tolerance",
     async () => {
-      const input = JSON.stringify({ counters, steps, figures });
+      // NC2: the end-to-end series of each direction over the judged span, the observation settled past the last step
+      // (at most 15 s of waiting for both). Nothing settles before the receiver logs HORIZON_S past the last step, so
+      // the reducer, which parses every trace, is first asked then.
+      const judged = steps.filter((s) => s.t >= WINDOW + READ_BACK);
+      const from = Math.max(0, Math.floor(judged[0]?.t ?? WINDOW + READ_BACK) - READ_BACK - WINDOW);
+      const seconds = counters.AB[counters.AB.length - 1].t;
+      const deadline = Date.now() + 15_000;
+      await sleep(Math.max(0, tZero + (seconds + HORIZON_S) * 1000 + 250 - Date.now()));
+      const e2e_conn: Record<string, Omit<E2E, "sent" | "lost">> = {};
+      const refused: string[] = [];
+      // Both directions at once, each with its own retries until the deadline: neither spends the other's wait.
+      const dirs = ["AB", "BA"] as const;
+      const series = await Promise.all(
+        dirs.map((dir) => e2eSeries(dir, tZero, from, seconds, deadline)),
+      );
+      for (const [k, dir] of dirs.entries()) {
+        const { e2e, why } = series[k];
+        if (!e2e) {
+          refused.push(`${dir}: ${why}`);
+          continue;
+        }
+        for (const c of counters[dir]) c.e2e = { sent: e2e.sent[c.t], lost: e2e.lost[c.t] };
+        const { sent: _s, lost: _l, ...record } = e2e;
+        e2e_conn[dir] = record; // horizon_s: the horizon the reducer ran with
+      }
+      const qlog_bytes = { alice: qlogBytes("alice"), bob: qlogBytes("bob") };
+      const input = JSON.stringify({
+        counters,
+        steps,
+        figures,
+        e2e_conn,
+        zero_ms: tZero,
+        qlog_bytes,
+        injected: injected instanceof Error ? undefined : injected,
+      });
       writeFileSync(join(out, `${run}-c5.json`), input);
       const r = spawnSync("python3", ["-I", join(dirname(topology), "c5model.py"), "verdict"], {
         input,
@@ -1089,15 +1280,35 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
       });
       if (r.error) throw r.error;
       let why: unknown = r.stderr.slice(0, 300);
+      let host: unknown = "-";
       try {
-        why = (JSON.parse(r.stdout) as { why: string[] }).why;
+        const v = JSON.parse(r.stdout) as { why: string[]; host_share?: Record<string, number> };
+        why = v.why;
+        host = v.host_share ?? "-";
       } catch {
         // the verdict could not be read: the exit status and stderr say why
       }
       const dropped = droppedSteps("alice") + droppedSteps("bob");
+      // NETSIM_C5_INJECT asked for a loss that was not injected: the run does not test what it was asked to.
+      const injectFailed =
+        injected instanceof Error ? `the injection failed: ${injected.message.slice(0, 300)}` : "";
+      const ok = r.status === 0 && dropped === 0 && !injectFailed;
+      const e2eText = refused.length
+        ? `refused: ${refused.join("; ")}`
+        : JSON.stringify(
+            Object.fromEntries(
+              Object.entries(e2e_conn).map(([d, c]) => [
+                d,
+                { conn: c.conn, min_owd_ms: c.min_owd_ms, others: Object.keys(c.others).length },
+              ]),
+            ),
+          );
+      // The traces are kept, compressed, only when C5 fails (they weigh tens of megabytes).
+      const archived =
+        !ok && existsSync(qlogRoot) ? archiveQlog(join(out, `${run}-qlog.tar.gz`)) : "";
       return {
-        ok: r.status === 0 && dropped === 0,
-        measured: `${dropped} steps dropped by the logger; ${steps.length} sampler steps (${steps.filter((x) => x.quality > 0).length} with a level), ${figures.length} figure steps; ${JSON.stringify(why).slice(0, 600)}`,
+        ok,
+        measured: `${dropped} steps dropped by the logger; ${steps.length} sampler steps (${steps.filter((x) => x.quality > 0).length} with a level), ${figures.length} figure steps; qlog bytes alice ${qlog_bytes.alice}, bob ${qlog_bytes.bob}; e2e ${e2eText}; host share (T* - qdisc T*) ${JSON.stringify(host)}${injectFailed ? `; ${injectFailed}` : injected ? `; injected ${JSON.stringify(injected)}` : ""}${archived ? `; ${archived}` : ""}; ${JSON.stringify(why).slice(0, 600)}`,
       };
     },
   );

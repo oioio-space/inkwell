@@ -38,6 +38,9 @@
 #        topology.sh alice-detach
 #        topology.sh alice-attach nat-a|nat-c
 #        topology.sh relay-ip                              # prints the relay's wan address
+#        topology.sh wan-ip nat-a|nat-b|nat-c              # prints a NAT's wan address
+#        topology.sh inject-drop FROM_NAT TO_NAT           # drops FROM_NAT's UDP to TO_NAT on the wan switch (block NC2)
+#        topology.sh inject-clear                          # removes inject-drop's rule, prints the packets it dropped
 #        topology.sh counter nat-a|nat-b|nat-c direct|egress   # prints a packet count
 #        topology.sh impair NS DEV NETEM_ARGS...           # tc qdisc add dev DEV root netem ARGS
 #        topology.sh clear NS DEV
@@ -312,6 +315,39 @@ counter() {
   ip netns exec "$1" nft list counter ip count "$2" | awk '/packets/ { print $2 }'
 }
 
+# wan_ip NAT: the NAT's wan address.
+wan_ip() {
+  [[ $1 == nat-* && -n ${WAN_HOST[$1]:-} ]] || {
+    echo "topology: '$1' is not a NAT" >&2
+    return 2
+  }
+  echo "$WAN.${WAN_HOST[$1]}"
+}
+
+# inject_drop FROM_NAT TO_NAT (block NC2, scenario 5's NETSIM_C5_INJECT): an nft netdev ingress rule on FROM_NAT's
+# wan bridge port drops the UDP it sends to TO_NAT, a loss outside netem, counted by the named counter "dropped".
+inject_drop() {
+  local from to
+  from=$(wan_ip "$1")
+  to=$(wan_ip "$2")
+  ip netns exec wan nft -f - <<RULES
+table netdev nc2 {
+  counter dropped {}
+  chain inject {
+    type filter hook ingress device "w-$1" priority 0; policy accept;
+    ip saddr $from ip daddr $to meta l4proto udp counter name "dropped" drop
+  }
+}
+RULES
+}
+
+# inject_clear: removes inject_drop's rule first (the end of the loss), then prints its counter and deletes its table.
+inject_clear() {
+  ip netns exec wan nft flush chain netdev nc2 inject
+  ip netns exec wan nft list counter netdev nc2 dropped | awk '/packets/ { print $2 }'
+  ip netns exec wan nft delete table netdev nc2
+}
+
 case ${1:-} in
   up) up "${2:-cone}" ;;
   down) down ;;
@@ -326,6 +362,9 @@ case ${1:-} in
   relay-down) ip -n relay link set eth0 down ;;
   relay-up) ip -n relay link set eth0 up ;;
   relay-ip) echo "$WAN.${WAN_HOST[relay]}" ;;
+  wan-ip) wan_ip "${2:?usage: topology.sh wan-ip NAT}" ;;
+  inject-drop) inject_drop "${2:?usage: topology.sh inject-drop FROM_NAT TO_NAT}" "${3:?usage: topology.sh inject-drop FROM_NAT TO_NAT}" ;;
+  inject-clear) inject_clear ;;
   truth-check) truth_check ;;
   counter) counter "${2:?usage: topology.sh counter NAT direct|egress}" "${3:?usage: topology.sh counter NAT direct|egress}" ;;
   *)

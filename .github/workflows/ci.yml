@@ -332,6 +332,18 @@ jobs:
             frontend/test-results/
             .task/netsim/
           retention-days: 7
+      # Block NC2: green or not, the job keeps scenario 5's C5 verdict inputs (the end-to-end series read from quic-go's
+      # qlog, the connection records with their horizon and one-way delay, the trace sizes): small files, the runner's
+      # evidence. The qlog traces themselves stay in netsim-traces, on failure only.
+      - name: Keep the C5 verdict inputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: netsim-c5
+          path: .task/netsim/results/*-c5.json
+          retention-days: 30
+          # A re-run of the job replaces the attempt's artefact: the name is fixed (gates/NC2.toml downloads it by name).
+          overwrite: true
   # The sandbox's tier N with its aggregate memory scope (ADR 0044, decision D6, revised 2026-11-16): on the bare host, because the
   # scope is the runner user's systemd manager's, which a container lacks. The job lifts Ubuntu's AppArmor restriction so that
   # the whole suite, coverage included, runs in tier N; `sandbox-stock` keeps the stock restriction and proves tier F,

@@ -9,14 +9,18 @@ the false-failure rate by 1e-3, and 3000 rejections out of 3000 bound the power 
 """
 
 import dataclasses
+import datetime
+import functools
 import io
 import json
 import math
 import os
+import pathlib
 import random
 import re
 import statistics
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 
@@ -27,6 +31,57 @@ SPIKE_SEED = 158  # a run of Transition.PLAN with one step outside the tolerance
 RUNS = 3000  # the fewest runs for which 0 / RUNS bounds a rate by 1e-3 (95 %)
 DESIGN_RATE = 60.0  # packets/s of the accuracy findings (the C5 rule runs at m.DESIGN_RATE, plan section 5)
 LIMITS_GO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "protocol", "limits.go")
+# A real trace pair written by quic-go v0.64.1 on loopback (block NC2): 55 packets client -> server, all received.
+QLOG = pathlib.Path(__file__).resolve().parent / "testdata" / "qlog"
+ODCID = "99c2d9ed3856a8813d75d9"
+
+
+def model_input(seeds=(0, 1)) -> dict:
+    """A verdict input (netsim.spec.ts's format) from one model run per direction: the qdisc counters with the
+    per-packet end-to-end series, every sampler step, a figure step just before each (block NC1) and one
+    connection record per direction (block NC2). A fresh copy at each call."""
+    return json.loads(_model_input(tuple(seeds)))
+
+
+@functools.cache
+def _model_input(seeds) -> str:
+    data = {"counters": {}, "steps": [], "figures": [], "e2e_conn": {}}
+    for i, d in zip(seeds, ("AB", "BA")):
+        tr_ = m.trace(m.design_traffic(), random.Random(i), detect=False)
+        shown = m.levels_of(tr_)
+        data["counters"][d] = [{"t": sec, "hops": [{"sent": a, "dropped": b} for a, b in hops],
+                                "e2e": {"sent": s, "lost": lost}}
+                               for (sec, hops), (s, lost) in zip(tr_.counters, tr_.e2e)]
+        data["e2e_conn"][d] = {"conn": f"model-{d}", "others": {}, "unmatched": 0, "min_owd_ms": 0.1,
+                               "settled": None, "horizon_s": m.HORIZON_S}
+        for k, (t, figs, _, label, *_) in enumerate(tr_.steps):
+            lp = 0xFFFF if math.isnan(figs["honest"]) else round(figs["honest"] * 1000)
+            data["steps"].append({"t": t, "phase": label, "dir": d, "quality": shown[k], "lossPermille": lp})
+            if lp != 0xFFFF:  # the model's prober computes one figure per step, just before it
+                data["figures"].append({"t": t - 0.01, "dir": d, "lossPermille": lp})
+    return json.dumps(data)
+
+
+def run_verdict(data) -> tuple[int, dict]:
+    """`c5model.py verdict` on data: (exit status, its JSON output)."""
+    stdin, out = sys.stdin, io.StringIO()
+    sys.stdin = io.StringIO(json.dumps(data))
+    try:
+        with redirect_stdout(out):
+            code = m.main(["verdict"])
+    finally:
+        sys.stdin = stdin
+    return code, json.loads(out.getvalue())
+
+
+def load_fixture(name):
+    """(header, events) of a qlog fixture under QLOG."""
+    recs = [r for r in (QLOG / name).read_bytes().split(b"\x1e") if r.strip()]
+    return json.loads(recs[0]), [json.loads(r) for r in recs[1:]]
+
+
+def qlog_blob(head, events) -> bytes:
+    return b"".join(b"\x1e" + json.dumps(x).encode() + b"\n" for x in [head, *events])
 
 
 class Netem(unittest.TestCase):
@@ -228,18 +283,9 @@ class Rule(unittest.TestCase):
     def test_verdict_replays_figure_steps(self):
         """R1 (block NC1): `c5model.py verdict` reads the figure steps netsim.spec.ts logs (`figures`:
         {t, dir, lossPermille}) and replays the level on them; a run without any figure step is refused
-        (a judge falling back to the sampler's cadence is the defect NC1 removes)."""
-        data = {"counters": {}, "steps": [], "figures": []}
-        for i, d in enumerate(("AB", "BA")):
-            tr_ = m.trace(m.design_traffic(), random.Random(i), detect=False)
-            shown = m.levels_of(tr_)
-            data["counters"][d] = [{"t": sec, "hops": [{"sent": a, "dropped": b} for a, b in hops]}
-                                   for sec, hops in tr_.counters]
-            for k, (t, figs, _, label, *_) in enumerate(tr_.steps):
-                lp = 0xFFFF if math.isnan(figs["honest"]) else round(figs["honest"] * 1000)
-                data["steps"].append({"t": t, "phase": label, "dir": d, "quality": shown[k], "lossPermille": lp})
-                if lp != 0xFFFF:  # the model's prober computes one figure per step, just before it
-                    data["figures"].append({"t": t - 0.01, "dir": d, "lossPermille": lp})
+        (a judge falling back to the sampler's cadence is the defect NC1 removes). The counters carry the
+        model's per-packet end-to-end series (block NC2)."""
+        data = model_input()
         self.assertEqual(self.verdict(data), (0, True))
         self.assertEqual(self.verdict({**data, "figures": []}), (1, False))
         self.assertEqual(self.verdict({k: v for k, v in data.items() if k != "figures"}), (1, False))
@@ -253,18 +299,9 @@ class Rule(unittest.TestCase):
     def test_verdict_command(self):
         """netsim.spec.ts pipes its measures to `c5model.py verdict`: one rule, one place. Here a
         run of the model goes through the JSON path, then one step is turned wrong. The model's prober
-        computes one figure per step, logged as a figure step just before it (R1, block NC1)."""
-        data = {"counters": {}, "steps": [], "figures": []}
-        for i, d in enumerate(("AB", "BA")):
-            tr_ = m.trace(m.design_traffic(), random.Random(i), detect=False)
-            shown = m.levels_of(tr_)
-            data["counters"][d] = [{"t": sec, "hops": [{"sent": a, "dropped": b} for a, b in hops]}
-                                   for sec, hops in tr_.counters]
-            data["steps"] += [{"t": t, "phase": label, "dir": d, "quality": shown[k],
-                               "lossPermille": 0xFFFF if math.isnan(figs["honest"]) else round(figs["honest"] * 1000)}
-                              for k, (t, figs, _, label, *_) in enumerate(tr_.steps)]
-            data["figures"] += [{"t": t - 0.01, "dir": d, "lossPermille": round(figs["honest"] * 1000)}
-                                for t, figs, *_ in tr_.steps if not math.isnan(figs["honest"])]
+        computes one figure per step, logged as a figure step just before it (R1, block NC1); the counters
+        carry the model's per-packet end-to-end series (block NC2)."""
+        data = model_input()
         self.assertEqual(self.verdict(data), (0, True))
         bad = json.loads(json.dumps(data))
         next(r for r in bad["steps"] if r["phase"] == "P3")["quality"] = m.POOR
@@ -273,14 +310,204 @@ class Rule(unittest.TestCase):
         self.assertEqual(self.verdict(short), (1, False))
 
     def verdict(self, data):
-        stdin, out = sys.stdin, io.StringIO()
-        sys.stdin = io.StringIO(json.dumps(data))
-        try:
-            with redirect_stdout(out):
-                code = m.main(["verdict"])
-        finally:
-            sys.stdin = stdin
-        return code, json.loads(out.getvalue())["ok"]
+        code, out = run_verdict(data)
+        return code, out["ok"]
+
+    def test_e2e_from_qlog(self):
+        """Block NC2: T* is the share of the probed connection's packets, sent in a window, that the peer never
+        received, read per packet from quic-go's qlog (`c5model.py e2e`). On a real v0.64.1 trace pair, edited:
+        pairing is per packet (receptions moved across second boundaries do not move a loss), the number space
+        is part of the key (RFC 9000 §12.3), receptions of packets never sent are counted and ignored, duplicate
+        and decrypt-failure drops are not receptions, a relay and a short direct connection are not chosen;
+        two direct connections over the span, a receiver clock 50 ms early, an unreadable inner record and an
+        observation that settles before the span's end are refused, each by name; a trace with no whole record yet
+        (quic-go's 4 KB buffer) is no candidate, or leaves the observation incomplete, and a whole last record that
+        does not read is corruption."""
+        head_c, cli = load_fixture(f"{ODCID}_client.sqlog")
+        head_s, srv = load_fixture(f"{ODCID}_server.sqlog")
+        pn = lambda e: e["data"]["header"]["packet_number"]  # noqa: E731
+        name = lambda e: e["name"]  # noqa: E731
+        is_rx = lambda e, n: name(e) == "transport:packet_received" and e["data"]["header"]["packet_type"] == "1RTT" and pn(e) == n  # noqa: E731
+
+        def rx(t, kind, n, event="transport:packet_received", **extra):
+            return {"time": t, "name": event, "data": {"header": {"packet_type": kind, "packet_number": n}, **extra}}
+
+        def closed_at(evs, t):
+            return [dict(e, time=t) if name(e) == "transport:connection_closed" else e for e in evs]
+
+        def remote(evs, ip):
+            return [dict(e, data=dict(e["data"], remote={"ip_v4": ip, "port_v4": 7419}))
+                    if name(e) == "transport:connection_started" else e for e in evs]
+
+        # Lost: 10, 20, 30 (sent in second 0), 53, 54 (second 1); 40 received in second 1, 41 in second 2.
+        srv2 = []
+        for e in srv:
+            if any(is_rx(e, n) for n in (10, 20, 30, 53, 54)):
+                continue
+            for n, t in ((40, 1100.0), (41, 2100.0)):
+                if is_rx(e, n):
+                    e = dict(e, time=t)
+            srv2.append(e)
+        srv2 = closed_at(srv2, 2200.0)
+        t11 = next(e["time"] for e in srv if is_rx(e, 11))
+        srv2 += [rx(1120.0, "1RTT", 999), rx(1130.0, "initial", 53),
+                 rx(t11 + 1, "1RTT", 11, "transport:packet_dropped", trigger="duplicate"),
+                 rx(t11 + 2, "1RTT", 10, "transport:packet_dropped", trigger="payload_decrypt_error")]
+        srv2.sort(key=lambda e: e["time"])
+        cli2 = closed_at(cli, 2250.0)
+        relay = []
+        for e in cli:
+            relay.append(e)
+            if name(e) == "transport:packet_sent":
+                relay.append(dict(e, data=dict(e["data"], header=dict(e["data"]["header"], packet_number=pn(e) + 1000))))
+        short = closed_at([e for e in cli if name(e) in ("transport:connection_started", "transport:connection_closed")
+                           or 600 <= e["time"] < 900], 900.0)
+        short_n = sum(name(e) == "transport:packet_sent" for e in short)
+        zero = datetime.datetime.fromisoformat(head_c["trace"]["common_fields"]["reference_time"]["wall_clock_time"]).timestamp() * 1000
+        with tempfile.TemporaryDirectory() as d:
+            snd, rcv = pathlib.Path(d, "sender"), pathlib.Path(d, "receiver")
+
+            def put(sender, receiver, extra=()):
+                for p in (snd, rcv):
+                    p.mkdir(exist_ok=True)
+                    for f in p.iterdir():
+                        f.unlink()
+                (snd / f"{ODCID}_client.sqlog").write_bytes(sender)
+                (rcv / f"{ODCID}_server.sqlog").write_bytes(receiver)
+                (snd / "deadbeef_client.sqlog").write_bytes(qlog_blob(head_c, remote(relay, "11.0.0.10")))
+                (rcv / "deadbeef_server.sqlog").write_bytes(qlog_blob(head_s, srv))
+                (snd / "0badc0de_client.sqlog").write_bytes(qlog_blob(head_c, short))
+                (rcv / "0badc0de_server.sqlog").write_bytes(qlog_blob(head_s, [e for e in srv if e["time"] < 900]))
+                for f, data in extra:
+                    (snd if f.endswith("_client.sqlog") else rcv).joinpath(f).write_bytes(data)
+
+            def e2e(seconds=2, horizon=5.0):
+                return m.e2e_truth(snd, rcv, "127.0.0.1", zero, 0, seconds, horizon)
+
+            put(qlog_blob(head_c, cli2), qlog_blob(head_s, srv2))
+            out = e2e()
+            self.assertEqual({k: out[k] for k in ("sent", "lost", "conn", "others", "unmatched", "settled")},
+                             {"sent": [0, 53, 55], "lost": [0, 3, 5], "conn": ODCID,
+                              "others": {"0badc0de": [0, short_n, short_n]}, "unmatched": 2, "settled": None})
+            self.assertTrue(0 <= out["min_owd_ms"] < 5, out["min_owd_ms"])  # loopback, one host clock
+            self.assertEqual(out["horizon_s"], 5.0)  # the horizon the reduction ran with, for the verdict to check
+            put(qlog_blob(head_c, cli2), qlog_blob(head_s, srv2), [("abcabc_client.sqlog", qlog_blob(head_c, cli2)),
+                                                                    ("abcabc_server.sqlog", qlog_blob(head_s, srv2))])
+            with self.assertRaisesRegex(m.E2EError, "ambiguous"):
+                e2e()
+            early = json.loads(json.dumps(head_s))
+            ref = early["trace"]["common_fields"]["reference_time"]
+            ref["wall_clock_time"] = (datetime.datetime.fromisoformat(ref["wall_clock_time"]) - datetime.timedelta(milliseconds=50)).isoformat()
+            put(qlog_blob(head_c, cli2), qlog_blob(early, srv2))
+            with self.assertRaisesRegex(m.E2EError, "clock"):
+                e2e()
+            # An open receiver trace cut inside its last record settles from its last whole record (1130 ms).
+            cut = b"\x1e" + json.dumps(rx(1180.0, "1RTT", 52)).encode()
+            put(qlog_blob(head_c, cli2), qlog_blob(head_s, [e for e in srv2 if e["time"] <= 1150 and name(e) != "transport:connection_closed"]) + cut[:len(cut) // 2])
+            out = e2e(seconds=1, horizon=0.05)
+            self.assertEqual((out["sent"], out["lost"]), ([0, 53], [0, 4]))
+            self.assertTrue(1.0 <= out["settled"] < 1.2, out["settled"])
+            with self.assertRaisesRegex(m.E2EError, "incomplete"):
+                e2e(seconds=2, horizon=0.05)
+            recs = qlog_blob(head_s, srv2).split(b"\x1e")
+            recs[len(recs) // 2] = recs[len(recs) // 2][:20]
+            put(qlog_blob(head_c, cli2), b"\x1e".join(recs))
+            with self.assertRaisesRegex(m.E2EError, "corrupt"):
+                e2e()
+            # Code review 1: quic-go v0.64.1 creates each trace empty and buffers 4 KB before its first write
+            # (qlog/qlog_dir.go, bufio.NewWriter), so a young connection's trace holds no whole record yet: a write in
+            # progress, never corruption. In the sender's directory it is no candidate (it has not started); as the probed
+            # connection's receiver trace, the observation is incomplete.
+            hdr = qlog_blob(head_c, [])
+            for young in (b"", hdr[: len(hdr) // 2]):
+                with self.subTest(young=len(young)):
+                    put(qlog_blob(head_c, cli2), qlog_blob(head_s, srv2), [("feedface_client.sqlog", young)])
+                    self.assertEqual(e2e()["lost"], [0, 3, 5])
+                    put(qlog_blob(head_c, cli2), young)
+                    with self.assertRaisesRegex(m.E2EError, "incomplete"):
+                        e2e()
+            # Codex: quic-go ends every record with a newline, so a last record that has its newline is whole; unreadable,
+            # it is corruption, not a write in progress (only a last record without its newline is in progress).
+            put(qlog_blob(head_c, cli2), qlog_blob(head_s, srv2) + b"\x1e{}\n")
+            with self.assertRaisesRegex(m.E2EError, "corrupt"):
+                e2e()
+            put(qlog_blob(head_c, remote(cli2, "11.0.0.10")), qlog_blob(head_s, srv2))
+            with self.assertRaisesRegex(m.E2EError, "no direct connection"):
+                e2e()
+
+    def test_truth_is_end_to_end(self):
+        """Block NC2, R2: T* of a window is read from the end-to-end series (packets the peer never received over
+        packets sent, cumulative at whole seconds), not from the qdisc counters; n stays the first hop's packets.
+        Hand-computed for none, some and all lost, the qdisc counters showing no loss."""
+        for lost_per_s, want in ((0, 0.0), (10, 0.1), (100, 1.0)):
+            counters = [{"t": s, "hops": [{"sent": 110 * s, "dropped": 0}, {"sent": 110 * s, "dropped": 0}],
+                         "e2e": {"sent": 100 * s, "lost": lost_per_s * s}} for s in range(40)]
+            truth = m.series_truth(counters, "P3")
+            n, lo, hi, q_lo, q_hi = m.window_range(truth, 35.0)
+            self.assertEqual(n, 110 * 28)
+            self.assertAlmostEqual(lo, want, places=12)
+            self.assertAlmostEqual(hi, want, places=12)
+            self.assertEqual((q_lo, q_hi), (0.0, 0.0))
+        self.assertEqual(m.series_truth([], "P3")(0, 30), (0, 0.0, 0.0))  # no counters: no packets
+
+    def test_noise_term_reads_qdisc_truth(self):
+        """Block NC2: the tolerance's noise term reads the qdisc truth of the same windows, so a loss measured
+        end to end shifts the range of an honest figure and never widens it: the width with an end-to-end loss L
+        equals the width with L = 0 for the same qdisc counters; the R2 message prints both truths and n."""
+        widths = []
+        for e2e in ((0.010, 0.012), (0.030, 0.032)):
+            rows = [("P5", "BA", 285.0, m.FAIR, 0.999, 5360, *e2e, None, None, (0.010, 0.012))]
+            why = [w for w in m.judge_run(m.RULE, rows)[1] if "outside" in w]
+            mm = re.search(r"outside \[(-?[\d.]+), ([\d.]+)\] \(T\* ([\d.]+)\.\.([\d.]+), qdisc T\* ([\d.]+)\.\.([\d.]+), n (\d+)\)", why[0])
+            self.assertIsNotNone(mm, why)
+            lo, hi, t_lo, t_hi, q_lo, q_hi, n = (float(x) for x in mm.groups())
+            self.assertEqual((t_lo, t_hi, q_lo, q_hi, n), (*e2e, 0.010, 0.012, 5360))
+            widths.append((hi - t_hi, t_lo - lo))
+            want = m.RULE.scale("P5") * (m.RULE.q * math.sqrt(0.012 / 5360) + m.RULE.c("P5") / 5360)
+            self.assertAlmostEqual(hi - t_hi, want, places=4)
+        for a, b in zip(*widths):  # printed to 4 decimals: equal up to the parse
+            self.assertAlmostEqual(a, b, places=9)
+
+    def test_verdict_requires_e2e(self):
+        """Block NC2: `verdict` refuses an input without the end-to-end series (« no end-to-end truth »), a
+        connection record whose horizon is below HORIZON_S, and a direction whose judged steps carry more than
+        one prober connection (the figure is per connection, so is the truth)."""
+        data = model_input()
+        self.assertEqual(self.verdict(data), (0, True))
+        bare = model_input()
+        for x in bare["counters"]["BA"]:
+            x.pop("e2e")
+        code, out = run_verdict(bare)
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertTrue(any("no end-to-end truth" in w for w in out["why"]), out["why"])
+        code, out = run_verdict({k: v for k, v in model_input().items() if k != "e2e_conn"})
+        self.assertEqual((code, out["ok"]), (1, False))
+        short = model_input()
+        short["e2e_conn"]["AB"]["horizon_s"] = m.HORIZON_S - 0.5
+        code, out = run_verdict(short)
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertTrue(any("horizon" in w for w in out["why"]), out["why"])
+        two = model_input()
+        for k, s in enumerate(x for x in two["steps"] if x["dir"] == "AB"):
+            s["conn"] = "c1" if k % 2 else "c2"
+        code, out = run_verdict(two)
+        self.assertEqual((code, out["ok"]), (1, False))
+        self.assertTrue(any("prober connections" in w for w in out["why"]), out["why"])
+
+    def test_r2q_one_sided(self):
+        """Block NC2, R2q: the end-to-end T* range is not below the qdisc T* range by more than the tolerance (a
+        stack or trace that hides loss is refused); above it, by any amount, passes (a loss outside netem)."""
+        tol = m.RULE.scale("P1") * (m.RULE.q * math.sqrt(0.040 / 5500) + m.RULE.c("P1") / 5500)
+
+        def r2q(e2e_hi):
+            rows = [("P1", "AB", 40.0, m.FAIR, e2e_hi, 5500, e2e_hi - 0.001, e2e_hi, None, None, (0.036, 0.040))]
+            return [w for w in m.judge_run(m.RULE, rows)[1] if "R2q" in w]
+
+        self.assertEqual(len(r2q(0.036 - tol * 1.01)), 1)
+        self.assertIn("P1 AB t=40: R2q", r2q(0.036 - tol * 1.01)[0])
+        self.assertEqual(r2q(0.036 - tol * 0.99), [])
+        self.assertEqual(r2q(0.036), [])
+        self.assertEqual(r2q(0.5), [])  # far above netem's loss: one-sided
 
 
 class Scale(unittest.TestCase):
@@ -298,6 +525,27 @@ class Scale(unittest.TestCase):
             run = {"honest": (False, {"P1": u})}
             self.assertEqual(m.rejected(run, "honest", {"P1": k}), not ok, k)
         self.assertEqual(m.margin_used(m.RULE, [rows[0][:5] + (2999,) + rows[0][6:]])["P1"], math.inf)
+
+    def test_r2q_margin_used(self):
+        """Block NC2: a run using u of R2q's margin in a window class at scale 1 passes R2q there for a scale >= u,
+        fails it below: the quantity `scale` derives at ALPHA_RUN for R2q (`derived_ks_r2q`). A step whose
+        end-to-end range is not below the qdisc range uses none of it."""
+        rows = [("P1", "AB", 40.0, m.FAIR, 0.030, 5500, 0.0290, 0.0300, None, None, (0.0363, 0.0387))]
+        u = m.margin_used_r2q(dataclasses.replace(m.RULE, ks=()), rows)["P1"]
+        self.assertGreater(u, 0)
+        for k, ok in ((u * 0.99, False), (u * 1.01, True)):
+            rule = dataclasses.replace(m.RULE, ks=(("P1", k),))
+            self.assertEqual(not [w for w in m.judge_run(rule, rows)[1] if "R2q" in w], ok, k)
+        inside = [rows[0][:6] + (0.0370, 0.0380) + rows[0][8:]]
+        self.assertEqual(m.margin_used_r2q(m.RULE, inside), {"P1": 0.0})
+        self.assertEqual(m.margin_used_r2q(m.RULE, [rows[0][:5] + (2999,) + rows[0][6:]])["P1"], math.inf)
+
+    def test_degenerate_tail_is_no_excursion(self):
+        """Block NC2 (plan, « Degenerate tail »): fewer than two excesses over the 0.9 quantile, or excesses of zero
+        variance, leave no tail to fit; the class's honest runs never come near the margin, so its scale is 1."""
+        for xs in ([0.0] * 3000, [0.0] * 2999 + [0.3], [0.0] * 2990 + [0.2] * 10):
+            d = m.derive_scale(xs)
+            self.assertEqual((d["k"], d.get("no_excursion")), (1.0, True), xs[-3:])
 
     def test_derived_scale_covers_an_exponential_tail(self):
         """Maxima with an exponential tail, P(X > x) = e^-x, so the level at 1e-7 is ln(1e7) = 16.1: on ten
@@ -359,21 +607,22 @@ class Transition(unittest.TestCase):
         rule, old = m.RULE, dataclasses.replace(m.RULE, lags=())
         t_ = m.trace(m.design_traffic(), random.Random(SPIKE_SEED), plan=self.PLAN, detect=False)
         bad = []
-        for t, figs, _, label, n, lo_t, hi_t in t_.steps:
+        # The judge's tolerance: the end-to-end range widened by a noise term on the qdisc truth (block NC2).
+        for t, figs, _, label, n, lo_t, hi_t, _, q_hi in t_.steps:
             if math.isnan(lo_t) or math.isnan(figs["honest"]):
                 continue
-            lo, hi = m.tolerance(old, label, lo_t, hi_t, n)
+            lo, hi = m.tolerance(old, label, lo_t, hi_t, n, q_hi)
             if not lo <= figs["honest"] <= hi:
-                bad.append((t, figs, label, n, lo_t, hi_t))
+                bad.append((t, figs, label, n, lo_t, hi_t, q_hi))
         self.assertEqual(len(bad), 1, [b[0] for b in bad])  # red with the old tolerance: one step
-        t, figs, label, n, lo_t, hi_t = bad[0]
+        t, figs, label, n, lo_t, hi_t, q_hi = bad[0]
         self.assertEqual(label, "P2>P3")
         s0 = figs["s0"]  # (hand-over, r read at, counted, round trip, transmissions, held)
-        self.assertGreater(figs["honest"], m.tolerance(old, label, lo_t, hi_t, n)[1])  # too much loss
+        self.assertGreater(figs["honest"], m.tolerance(old, label, lo_t, hi_t, n, q_hi)[1])  # too much loss
         self.assertTrue(79.0 < s0[0] < 80.0, s0)  # handed over at the end of P2
         self.assertTrue(s0[4] > 1 or s0[5], s0)  # resent, or held behind a resent PROBE
         self.assertGreater(s0[3], m.pto_peak(m.PROFILES["wifi-far"], m.PROFILES["wifi-far"])[0], s0)
-        lo, hi = m.tolerance(rule, label, lo_t, hi_t, n)
+        lo, hi = m.tolerance(rule, label, lo_t, hi_t, n, q_hi)
         self.assertTrue(lo <= figs["honest"] <= hi, (figs["honest"], lo, hi))  # green with the lag
 
 
@@ -396,6 +645,57 @@ class Statistics(unittest.TestCase):
         for mutant in m.EXTRA_MUTANTS:
             with self.subTest(mutant=mutant):
                 self.assertGreaterEqual(self.design.power_lower(mutant), 0.99, self.design.failures)
+
+    def test_r2q_false_failure_rate(self):
+        """Block NC2, R2q (one-sided: the end-to-end loss is not below the netem loss by more than the tolerance):
+        over the class's honest runs, under the end-to-end truth (the design runs draw no host stall: plan revision
+        6), R2q refuses none, so the 95 % upper bound of its false-failure rate is <= 1e-3, as for the whole rule."""
+        self.assertEqual(self.design.r2q, 0, self.design.reasons.get("honest"))
+        self.assertLessEqual(m.clopper_pearson_upper(self.design.r2q, self.design.runs), 1e-3)
+
+
+class HostStall(unittest.TestCase):
+    """Block NC2: a host stall (run 50689858781, P5 BA: about 3 s, about 48 packets lost between the two netem qdiscs).
+    Every packet that would reach a host during [ts, ts + S] waits until the stall ends, B of ours lost outside
+    netem (`m.Stall`), at the CI's magnitude (plan revision 6: not drawn in the design runs)."""
+
+    @staticmethod
+    def clear(figs, stall) -> bool:
+        """The step's figure was taken as the judge's windows assume: both samples' PROBEs lived outside the stall
+        (handed over after it or read before it) and the two samples are at least W - 2 apart. Otherwise the stall
+        moved the samples themselves (no sample during it, a PROBE read after it crossed by the held packets),
+        which the judge's windows do not cover: block NC2b."""
+        if math.isnan(figs["honest"]) or "s0" not in figs:
+            return False
+        s0, s1 = figs["s0"], figs["s1"]
+        return s1[0] - s0[0] >= m.WINDOW - 2 and not any(x[0] <= stall.ts + stall.s and x[1] >= stall.ts for x in (s0, s1))
+
+    def test_host_stall_counted(self):
+        """Model, many seeds: a stall of S = 2.5 to 3 s inside P5's windows (the CI's: 268 s) that loses B = 50 held
+        packets (the CI's 48) leaves the honest prober inside R2 with the end-to-end truth at every step whose figure
+        the stall did not displace (the figure counted the loss, so does T*), and the qdisc truth, blind to it,
+        refuses the run: B / n (about 1.3 %) exceeds P5's margin (about 1 %; a window across a change of the round
+        trip has a wider one). A stall that loses nothing (held packets and paused timers only) stays inside too."""
+        def outside(t_, d, stall, qdisc=False):
+            rows = m._rows(t_, m.levels_of(t_), d)
+            if qdisc:  # the judge of main: T* from the qdisc counters only
+                rows = [r._replace(lo_t=r.qdisc[0], hi_t=r.qdisc[1], qdisc=None) for r in rows]
+            judged = {t for t, figs, *_ in t_.steps if self.clear(figs, stall)}
+            return [w for w in m.judge_run(m.RULE, rows)[1] if "outside" in w and float(w.split("t=")[1].split(":")[0]) in judged]
+
+        tr = m.design_traffic()
+        for seed in range(12):
+            rng = random.Random(1000 + seed)
+            stall = m.Stall(rng.uniform(235.0, 285.0), rng.uniform(2.5, 3.0), 50)
+            with self.subTest(seed=seed, stall=stall):
+                t_ = m.trace(tr, random.Random(seed), detect=False, stall=stall)
+                self.assertEqual(t_.stall_lost, 50)
+                self.assertEqual(outside(t_, "BA", stall), [])
+                self.assertTrue(outside(t_, "BA", stall, qdisc=True), "the qdisc truth does not see the host loss")
+                calm = m.Stall(stall.ts, stall.s, 0)
+                t_ = m.trace(tr, random.Random(seed), detect=False, stall=calm)
+                self.assertEqual(t_.stall_lost, 0)
+                self.assertEqual(outside(t_, "BA", calm), [])
 
 
 class Findings(unittest.TestCase):

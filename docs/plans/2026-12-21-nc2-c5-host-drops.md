@@ -1,4 +1,4 @@
-# NC2 — C5's truth is the loss of the probed packets, measured end to end (2026-12-21, revision 5)
+# NC2 — C5's truth is the loss of the probed packets, measured end to end (2026-12-21, revision 6)
 
 Block NC2 (PROGRESS, after NC1). Tier: **standard** (a test oracle and the harness that feeds it; no product code, no
 protocol message, no state machine; method v2 rule 4), plus the plan review. Gate: `gates/NC2.toml`, with its companion
@@ -11,6 +11,7 @@ case, NC2m recomputes what `scale` prints and counts R2q's honest refusals, the 
 `main`'s module, `others` is a series, and the CI artefact is checked for horizon and clock.
 Revision 5 follows the confirmation of revision 4: a saved run whose `honest_r2q` lacks a class is malformed,
 the mutant tuples are pinned against `main`, and an idle keepalive connection is ruled out before the freeze.
+Revision 6 follows the implementation: the stall model leaves the design runs (« Revision 6 », at the end).
 
 ## Need
 
@@ -106,8 +107,14 @@ So (space, number) names one packet of a connection across key phases. The reduc
 **Trace tails** (Codex).
 - *Order.* One goroutine writes a trace, in the order of the events' channel (`qlogwriter/writer.go`, `Run` and
   `encodeEvent`). A record in the file therefore proves that every earlier record was written.
-- *A cut record.* A last record cut short is a write in progress: it is ignored, and the observation settles from the
-  last whole record. An unreadable record before the last is corruption: the reducer refuses it (« corrupt »).
+- *A cut record.* Every record ends with a newline (RFC 7464; quic-go's `jsontext` encoder writes one after each
+  value). A last record without its newline is a write in progress: it is ignored, and the observation settles from
+  the last whole record. A record that has its newline, or is followed by another, and does not read is corruption:
+  the reducer refuses it (« corrupt »; code review 1, Codex: a whole last record is no write in progress).
+- *A trace not written yet* (code review 1). quic-go creates each trace empty and writes through a 4 KB buffer
+  (`qlog/qlog_dir.go`, `bufio.NewWriter`), so a young connection's file is empty or holds a header cut short. Such a
+  trace has not started: in the sender's directory it is no candidate, and as the probed connection's receiver trace
+  the observation is « incomplete » (retried), never « corrupt ».
 - *A trace that ends early.* If writing stops early (`encodeErr`, a full tmpfs), the trace ends early. The observation
   then settles too soon, and the reducer refuses the span.
 - *Events after `connection_closed`.* The sender logs its close packet after its own `connection_closed`; the
@@ -214,8 +221,8 @@ host's share per phase (T* − qdisc T*) in C5's measured text.
   - **R3** is unchanged (qdisc truth).
 - **Model** (`c5model.py`).
   - `trace` records the per-packet e2e series it already has (`ours`, `arrival`), and the truth switches to it.
-  - Stalls are modelled as a draw per run with probability 0.5. Every packet of [ts, ts + S] is held S seconds, and
-    B of them are lost, with S ~ U(0.5, 3) s and B ~ U(0, rate·S) (Opus m6).
+  - A host stall is modelled (`Stall`): every packet of [ts, ts + S] is held, and B of them are lost (Opus m6).
+    Revision 6 keeps it out of the design runs, in HostStall only, at the CI's magnitude (« Revision 6 »).
   - `_scale_chunk` also records R2q's margin used per class, and `derive_scales` derives R2q's per-class scale at
     `ALPHA_RUN`, as it does R2's. `cmd_scale` prints both (`derived_ks`, `derived_ks_r2q`).
   - *Saved runs* (`scale --save`, format frozen in NC2m): one object per run, `{estimator: [rejected by a clause
@@ -228,7 +235,7 @@ host's share per phase (T* − qdisc T*) in C5's measured text.
   - *`rejected`.* `cmd_scale`'s `rejected[rules][estimator]` counts the runs refused by R2 or by a clause independent
     of k. It does not count R2q's refusals, so NC2m counts them itself from the saved runs, per class (Codex).
   - The Statistics thresholds (false failures ≤ 1e-3, power ≥ 0.999 per mutant) and `RULE.ks` are kept.
-  - The honest residual loses the binomial part (a per-packet truth against an all-flows rate), so R2's false-failure
+  - The honest error term loses the binomial part (a per-packet truth against an all-flows rate), so R2's false-failure
     rate can only fall. Power is unchanged, since the margin is unchanged.
 - **Companion gate NC2m, run first** (rule G-1: the proof does not fit NC2's 45 min). Its criteria:
   - the whole `c5model_test.py` (Statistics and HostStall under the e2e truth), after a check that the frozen
@@ -360,3 +367,37 @@ host's share per phase (T* − qdisc T*) in C5's measured text.
     choosing by the prober's connection identifier), never to a margin.
 - **Inventory.** The gate-guard defect worked around in the replay (`SCRIPT_REF` reads `scripts/<dir>/x.json` as a
   script `x.js`) becomes block GG1 in PROGRESS before the freeze (Opus N11).
+
+## Revision 6 (2026-12-21, implementation): the host stall leaves the design runs
+
+**Finding (measured).** Revision 5 drew a host stall in one design run in two: S ~ U(0.5, 3) s, every packet arriving in
+[ts, ts + S] held until the stall ends, PROBE hand-overs, reads and echoes paused, B ~ U(0, rate·S) held packets lost
+outside netem. Under the end-to-end truth the honest prober then fails R2 in 11 of 240 stalled runs (BA, design
+traffic, `c5model.py` of the implementation; scratch `nc-scratch/impl/stall_probe.py 240`). Statistics requires 0 of
+3000, so it could not pass. The truth is right in every case; two mechanisms of the judge's window model fail:
+- *No sample during the stall* (7 cases). About 30 s after the stall, the figure's window starts after it and spans
+  25-27 s, below the spans W − 2 to W that `window_range` admits, while every judged window still holds part of the
+  lost burst.
+- *A sample read across the stall* (4 cases). A PROBE handed over just before ts, its read held to ts + S, counts the
+  held packets sent after it: a crossing of about rate·S packets, far above c = 22.
+
+At the CI's magnitude (S ~ U(2.5, 3) s, B ~ U(0, 50); `stall_probe.py 240 2.5 3.0 50`) 4 of 240 runs still fail, by the
+second mechanism mostly: it does not depend on B. With B = 50, no step whose two samples lie clear of the stall (handed
+over after it or read before it, at least W − 2 apart) is refused, in 40 runs (`nc-scratch/impl/stall_clear.py`).
+
+Each packet delayed by S, as revision 5 worded it, is worse: the packets sent after the stall overtake the held ones
+by S, beyond the ACK loop, and quic-go discards the held ones (`_discard_late`), a loss B already stands for. The model
+holds them until the stall ends instead.
+
+**Decision (coordinator, 2026-12-21; option A).** The stall stays out of `design_traffic`: Statistics and `scale` keep
+`main`'s contract without stalls, and nothing is weakened against `main` (the frozen gates pin the Statistics tests,
+not the draw). `HostStall.test_host_stall_counted` keeps the stall at the CI's magnitude: in P5's windows, S of 2.5 to
+3 s, B = 50. It checks two things. With the end-to-end truth, no step whose figure the stall did not displace is
+refused. The qdisc truth refuses the run, B/n (about 1.3 %) being above P5's margin (about 1 %).
+
+**Set aside.** (B) Changing the judge now: spans shorter than W − 2 after a figure gap, and a crossing term under a
+stall. That is a contract change, with its own spec, mutants and gate. (C) Keeping the draw and letting Statistics fail
+as evidence: it would block NC2 without changing what the merge proves.
+
+**Residual** → NC2b. Block NC2b: the judge's windows and crossings under a host stall (both mechanisms above), its own
+plan and gate.

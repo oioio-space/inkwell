@@ -27,11 +27,17 @@ Standard library only. Every claim of the plan that is a number comes from here:
   so a sample at a change of the round trip is what the stack makes of it (run 5-s1-r8).
 * `RULE` is the acceptance rule of C5; `verdict` applies it to the values a run measured, so the
   end-to-end test and this specification share one implementation of the rule.
+* `e2e_truth` (block NC2, docs/plans/2026-12-21-nc2-c5-host-drops.md) reads R2's truth per packet from
+  quic-go's qlog traces of the probed connection: the share of its packets, sent in a window, that the
+  peer never received, wherever they died (netem, a host stall, a socket). The qdisc counters keep n,
+  the tolerance's noise term, R3, and R2q (the end-to-end loss is not below netem's). `Stall` models
+  the host stall of the CI failure (HostStall tests; not in the design runs, plan revision 6).
 
 Commands: `report` (false-failure rate and power), `calibrate` (the statistics the constants of
 `RULE` are read from), `transitions` (the figure's error at a change of the round trip),
-`verdict` (JSON on stdin, from netsim.spec.ts), `spread` (the measured spread of the residual over
-the gate's runs, against the model's).
+`verdict` (JSON on stdin, from netsim.spec.ts), `e2e` (the end-to-end series of one direction, from
+the qlog traces), `scale` (each window class's scale of R2's and R2q's margins), `spread` (the
+measured spread of the residual over the gate's runs, against the model's).
 """
 
 from __future__ import annotations
@@ -39,13 +45,16 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import bisect
+import datetime
 import heapq
 import json
 import math
+import pathlib
 import random
 import statistics
 import sys
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 # ── What the product does (internal/transport/link.go, p2p/links.go, bridge) ─────────────────
 
@@ -317,7 +326,12 @@ def ceil_ms(x: float) -> float:
     return math.ceil(x * 1000 - 1e-9) / 1000
 
 
-def _ack_samples(ours, arrival, ae, prof_at, rng: random.Random) -> list:
+def _unheld(x: float) -> float:
+    """No host stall: every instant stands (the `release` of `Stall` when there is none)."""
+    return x
+
+
+def _ack_samples(ours, arrival, ae, prof_at, rng: random.Random, release=_unheld) -> list:
     """The RTT samples the sender of one direction takes (RFC 9002 §5.1): the peer acknowledges
     every second ack-eliciting packet it receives, at once for a reordered one
     (received_packet_tracker.go; the 25 ms alarm is left out: at the modelled rates the next
@@ -325,7 +339,8 @@ def _ack_samples(ours, arrival, ae, prof_at, rng: random.Random) -> list:
     with the profile active when the ACK enters it (so an ACK sent before a change of the round
     trip and one sent after it differ), and may be lost there. An ACK whose largest acknowledged
     packet is new gives a sample: (instant the sender reads it, send delta, ack delay, send time
-    of that packet), by instant read."""
+    of that packet), by instant read. `release` holds an ACK that reaches the sender during a host stall
+    until it ends (`Stall.release`)."""
     rnd, gauss = rng.random, rng.gauss
     order = sorted((arrival[i], i) for i in range(len(ours)) if ae[i] and arrival[i] < math.inf)
     out, since, largest, largest_t, acked = [], 0, -1, 0.0, -1
@@ -348,6 +363,7 @@ def _ack_samples(ours, arrival, ae, prof_at, rng: random.Random) -> list:
             x += _delay(prof, rnd, gauss)
         if x == math.inf:
             continue  # the next ACK acknowledges this packet too
+        x = release(x)
         out.append((x, x - ours[largest], min(a - largest_t, MAX_ACK_DELAY), ours[largest]))
         acked = largest
     out.sort()
@@ -419,11 +435,13 @@ class ProbePath:
     of profile), the responder reads received(C) up to `read_delay` later, the ECHO comes back the
     same way on its own ordered stream, and the prober accepts it within the PTO of C at the
     instant it reads it (step 3.6). The two directions share profiles, so the responder's
-    retransmissions follow the same RTT estimate."""
+    retransmissions follow the same RTT estimate. During a host stall (`release`), what reaches either
+    host and the responder's read wait until the stall ends."""
 
-    def __init__(self, ours, arrival, ae, prof_at, rng: random.Random, tr: Traffic):
+    def __init__(self, ours, arrival, ae, prof_at, rng: random.Random, tr: Traffic, release=_unheld):
         self.prof_at, self.rng, self.tr = prof_at, rng, tr
-        self.rtt = RttStats(_ack_samples(ours, arrival, ae, prof_at, rng), tr.time_threshold)
+        self.release = release
+        self.rtt = RttStats(_ack_samples(ours, arrival, ae, prof_at, rng, release), tr.time_threshold)
         self.reset()
 
     def reset(self):
@@ -437,7 +455,7 @@ class ProbePath:
             if rnd() < prof.hop_loss():
                 return math.inf
             x += _delay(prof, rnd, gauss)
-        return x
+        return self.release(x)
 
     def _carry(self, x: float, ahead: float) -> tuple[float, int, bool]:
         """(instant the stream data first sent at x is delivered to the reader, inf if lost and
@@ -457,12 +475,12 @@ class ProbePath:
         packet counted at that read, round trip = instant the ECHO is read − h, transmissions of the
         PROBE, held behind an earlier PROBE)."""
         tr, rnd = self.tr, self.rng.random
-        x = h + (self.rng.uniform(0, tr.stack) if tr.stack else 0.0)
+        x = self.release(h + (self.rng.uniform(0, tr.stack) if tr.stack else 0.0))
         a, tries, held = self._carry(x, self.fwd)
         if a == math.inf:
             return None
         self.fwd = a
-        read = a + (self.rng.uniform(0, tr.read_delay) if tr.read_delay else 0.0)
+        read = self.release(a + (self.rng.uniform(0, tr.read_delay) if tr.read_delay else 0.0))
         e, _, _ = self._carry(read, self.back)
         if e == math.inf:
             return None
@@ -822,35 +840,64 @@ class Trace:
     """One direction of one run: per sampler step, what the prober computes and what the test
     measures."""
 
-    steps: list  # (t, {figure name: figure or nan}, rtt low median, label, n, lowest T*, highest T*)
+    # (t, {figure name: figure or nan}, rtt low median, label, n, lowest T*, highest T*, lowest qdisc T*,
+    # highest qdisc T*): T* end to end (our packets the peer never received, block NC2), qdisc T* from the counters
+    steps: list
     counters: list = field(default_factory=list)  # (whole second, [(sent, dropped)] per hop, cumulative)
     path: object = None  # the ProbePath: its RTT estimate (RttStats) over the run
     samples: list = field(default_factory=list)  # accepted PROBEs: (t, r read at, counted, rtt, tries, held)
+    e2e: list = field(default_factory=list)  # (sent, lost) of ours sent before each second of `counters`
+    stall_lost: int = 0  # our packets the host stall lost (outside netem)
 
 
 READ_BACK = 3  # a step's window ends 0 to 3 s before it (the newest accepted sample, a late PROBE)
 
 
 def window_range(truth, r_t: float):
-    """(n, lowest T*, highest T*) over the windows the figure of a step at r_t may cover: ends from
-    r_t − 3 to r_t by whole seconds, spans W − 2 to W (the prober's oldest sample is within W of its
-    newest); the test reads the qdisc counters every second. `truth(lo, hi)` returns (first-hop
-    packets, T*) of [lo, hi]."""
-    n, lo_t, hi_t = math.inf, math.inf, -math.inf
+    """(n, lowest T*, highest T*[, lowest T2, highest T2, ...]) over the windows the figure of a step at r_t
+    may cover: ends from r_t − 3 to r_t by whole seconds, spans W − 2 to W (the prober's oldest sample is
+    within W of its newest); the test reads its counters every second. `truth(lo, hi)` returns (first-hop
+    packets, T*[, T2, ...]) of [lo, hi]: one range per truth it returns (block NC2: the end-to-end one,
+    then the qdisc one)."""
+    n, lo_t, hi_t = math.inf, None, None
     for back in range(READ_BACK + 1):
         for span in (WINDOW - 2, WINDOW - 1, WINDOW):
-            k, t = truth(r_t - back - span, r_t - back)
-            n, lo_t, hi_t = min(n, k), min(lo_t, t), max(hi_t, t)
-    return n, lo_t, hi_t
+            k, *ts = truth(r_t - back - span, r_t - back)
+            n = min(n, k)
+            lo_t = ts if lo_t is None else [min(a, b) for a, b in zip(lo_t, ts)]
+            hi_t = ts if hi_t is None else [max(a, b) for a, b in zip(hi_t, ts)]
+    return (n, *(x for pair in zip(lo_t, hi_t) for x in pair))
 
 
-def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapted: bool = False) -> Trace:
+@dataclass(frozen=True)
+class Stall:
+    """A host stall (block NC2; run 50689858781: about 3 s at 268-270 s, both directions' figure streams
+    stopped together, about 48 BA packets lost between the two netem qdiscs). The host runs nothing from ts to
+    ts + s: every packet that would reach either host then (ours, a PROBE, an ECHO, an ACK) and every hand-over
+    or read due then wait until the stall ends (held packets, paused timers), and `lost` of our held packets
+    (inf: all of them) never arrive, dropped outside netem: the qdisc counters do not see them. Held until the
+    end rather than each delayed by s: a packet delayed by s while the next ones are not would arrive more
+    than its ACK loop after them, and quic-go would discard it (`_discard_late`), a loss `lost` already is.
+    Not drawn in the design runs (plan revision 6): a stall also moves the prober's samples (none during it,
+    a PROBE read after it crossed by the held packets), which the judge's windows do not cover (block NC2b)."""
+
+    ts: float
+    s: float
+    lost: float
+
+    def release(self, x: float) -> float:
+        return self.ts + self.s if self.ts <= x < self.ts + self.s else x
+
+
+def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapted: bool = False,
+          stall: Stall | None = None) -> Trace:
     """Simulates the phases of `plan` back to back on one direction of a new connection: our packets
     and a foreign flow across the two netem hops (each phase's profile on the packets enqueued
     during it), a PROBE per second (Interval), and at each sampler step (SAMPLE) the prober's figure
-    and the round trip of its window, the test's truth range for that step, and the figures of the
-    mutants (the old figure from quic-go's declarations, M5b's since the connection started, a 60 s
-    window)."""
+    and the round trip of its window, the test's truth ranges for that step (end to end, from our
+    packets, and from the qdisc counters), and the figures of the mutants (the old figure from quic-go's
+    declarations, M5b's since the connection started, a 60 s window). With a `stall`, the host stall it
+    describes."""
     total = sum(d for _, d in plan)
     edges, t = [], 0.0
     for name, d in plan:
@@ -894,6 +941,15 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
     def prof_at(x):
         return PROFILES[PHASES[phase_at(x)]]
 
+    stall_lost = 0
+    if stall is not None:
+        end = stall.ts + stall.s
+        held = [i for i, x in enumerate(arrival) if stall.ts <= x < end]
+        for i in held:
+            arrival[i] = end
+        for i in rng.sample(held, len(held) if stall.lost >= len(held) else round(stall.lost)):
+            arrival[i] = math.inf
+            stall_lost += 1
     _discard_late(arrival, prof_at, rng)
     got = sorted(x for x in arrival if x < math.inf)
     types = _types(rng, len(ours), tr.ae, tr.flight)
@@ -901,13 +957,14 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
     # The PROBEs, one per Interval I = 1 s ± 10 % (spec §8.5.5 step 2) from a random phase, on one
     # stream: (hand-over, received(C) read at, counted, round trip) of each accepted one, the RTT
     # estimate and the retransmissions running across phases.
-    path = ProbePath(ours, arrival, types, prof_at, rng, tr)
+    path = ProbePath(ours, arrival, types, prof_at, rng, tr, stall.release if stall else _unheld)
     acc = []
     h = rng.uniform(0.0, INTERVAL)
     while h <= total:
-        res = path.attempt(h)
+        hh = path.release(h)  # a hand-over due during a stall waits for its end
+        res = path.attempt(hh)
         if res is not None:
-            acc.append((h, h + res[0], *res[1:]))
+            acc.append((hh, hh + res[0], *res[1:]))
         h += rng.uniform(0.9 * INTERVAL, 1.1 * INTERVAL)
     acc_t = [p[0] for p in acc]
     acc_read = [p[0] + p[3] for p in acc]  # the prober holds a sample once it has read its ECHO
@@ -950,6 +1007,9 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
         pref.append((ts, dr))
 
     def truth(lo, hi, names):
+        """(first-hop qdisc packets, end-to-end T*, qdisc T*) of [lo, hi]: end to end, the share of our packets
+        sent in it that never arrived (netem, corruption, a late discard, a host stall), as quic-go's qlog shows
+        it (block NC2); from the counters, the qdisc path loss plus the profile's corruption."""
         keep, n = 1.0, 0
         for h, (ts, dr) in enumerate(pref):
             i, k = bisect.bisect_left(ts, lo), bisect.bisect_right(ts, hi)
@@ -957,7 +1017,9 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
             keep *= 1 - (drop / arr if arr else 0.0)
             if h == 0:
                 n = arr
-        return n, 1 - keep * (1 - max(PROFILES[PHASES[x]].corrupt for x in names)) ** 2
+        i, k = bisect.bisect_left(ours, lo), bisect.bisect_right(ours, hi)
+        e2e = (lost_prefix[k] - lost_prefix[i]) / (k - i) if k > i else 0.0
+        return n, e2e, 1 - keep * (1 - max(PROFILES[PHASES[x]].corrupt for x in names)) ** 2
 
     steps = []
     s_t = 0.0
@@ -977,21 +1039,23 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
                 rtt = rs[(len(rs) - 1) // 2]  # the lower median (§8.5.5 step 6)
             figs["m5b"] = figure(0, j)[0]
             figs["window_60s"] = figure(bisect.bisect_left(acc_t, acc[j][0] - STALE_WINDOW), j)[0]
-        label, n, lo_t, hi_t = phase_at(s_t), 0, math.nan, math.nan
+        label, n, lo_t, hi_t, q_lo, q_hi = phase_at(s_t), 0, math.nan, math.nan, math.nan, math.nan
         if s_t >= WINDOW + READ_BACK:
             names = sorted({phase_at(x) for x in (s_t - WINDOW - READ_BACK, s_t - 1e-9)})
             label = ">".join(x for _, _, x in edges if x in names)
-            n, lo_t, hi_t = window_range(lambda lo, hi: truth(lo, hi, names), s_t)
-        steps.append((s_t, figs, rtt, label, n, lo_t, hi_t))
+            n, lo_t, hi_t, q_lo, q_hi = window_range(lambda lo, hi: truth(lo, hi, names), s_t)
+        steps.append((s_t, figs, rtt, label, n, lo_t, hi_t, q_lo, q_hi))
         s_t += SAMPLE
-    counters = []
+    counters, e2e = [], []
     for sec in range(math.floor(t0), math.ceil(total) + 1):
         hops = []
         for ts, dr in pref:
             k = bisect.bisect_right(ts, sec)
             hops.append((k - dr[k], dr[k]))
         counters.append((sec, hops))
-    return Trace(steps, counters, path, acc)
+        j = bisect.bisect_left(ours, sec)
+        e2e.append((j, lost_prefix[j]))
+    return Trace(steps, counters, path, acc, e2e, stall_lost)
 
 
 def levels_of(tr_: Trace, levels: Levels = LEVELS, figure: str = "honest", rtt: bool = True) -> list:
@@ -1094,15 +1158,51 @@ RULE = Rule(n_min=3000, q=1.5,
                 ("P0>P1", 2.75), ("P1>P2", 1.15), ("P2>P3", 1.05), ("P3>P4", 1.0), ("P4>P5", 1.25)))
 
 
-def tolerance(rule: Rule, label: str, lo_t: float, hi_t: float, n: int) -> tuple[float, float]:
-    """The figures an honest prober may compute for a step whose windows have qdisc truth in
-    [lo_t, hi_t]: the range widened by the foreign packets of the qdisc, the crossings, and, for a
-    window across a change of the round trip, the lag of a sample at that change. The lag is in
-    seconds of our traffic, the window's ΔS at least rate × (W − 2) packets (`window_range`), so its
-    share of the figure is lag / (W − 2), whatever the rate (either sign: the oldest sample's
-    crossings raise the figure, the newest's lower it)."""
-    tol = rule.scale(label) * (rule.q * math.sqrt(hi_t / n) + rule.c(label) / n + rule.lag(label) / (WINDOW - 2))
+def tolerance(rule: Rule, label: str, lo_t: float, hi_t: float, n: int, noise_t: float | None = None) -> tuple[float, float]:
+    """The figures an honest prober may compute for a step whose windows have truth in [lo_t, hi_t]:
+    the range widened by the foreign packets of the qdisc, the crossings, and, for a window across a
+    change of the round trip, the lag of a sample at that change. The lag is in seconds of our traffic,
+    the window's ΔS at least rate × (W − 2) packets (`window_range`), so its share of the figure is
+    lag / (W − 2), whatever the rate (either sign: the oldest sample's crossings raise the figure, the
+    newest's lower it). The noise term reads `noise_t`, the highest qdisc truth of the same windows
+    (block NC2: a loss measured end to end shifts the range, never widens it); hi_t without it."""
+    tol = _tol(rule, label, hi_t if noise_t is None else noise_t, n)
     return lo_t - tol, hi_t + tol
+
+
+def _tol(rule: Rule, label: str, noise_t: float, n: int) -> float:
+    return rule.scale(label) * (rule.q * math.sqrt(noise_t / n) + rule.c(label) / n + rule.lag(label) / (WINDOW - 2))
+
+
+class Row(NamedTuple):
+    """One sampler step as the judge reads it: its window class, direction, instant, the level shown and the
+    figure (nan: unknown), the packets of its windows and the truth range (lo_t, hi_t) of T* over them, the
+    end-to-end loss (nan before a window lies in the run); then, optional, the connection the prober looked at
+    with the count of its figures (the replay of R1), and the qdisc truth range (block NC2). A plain tuple of
+    8 to 11 elements reads the same (`Row(*row)`)."""
+
+    label: str
+    dir: str
+    t: float
+    level: int
+    fig: float
+    n: float
+    lo_t: float
+    hi_t: float
+    conn: str | None = None
+    figures: int | None = None
+    qdisc: tuple[float, float] | None = None
+
+    @property
+    def qdisc_range(self) -> tuple[float, float]:
+        """The qdisc truth range; a row without one judges its own truth (lo_t, hi_t), so R2q has nothing to
+        compare."""
+        return self.qdisc if self.qdisc is not None else (self.lo_t, self.hi_t)
+
+
+def as_row(row) -> Row:
+    """A judged row as a `Row`, from a `Row` or a plain tuple of 8 to 11 elements."""
+    return row if isinstance(row, Row) else Row(*row)
 
 
 def margin_used(rule: Rule, rows) -> dict:
@@ -1111,19 +1211,35 @@ def margin_used(rule: Rule, rows) -> dict:
     whatever the margin). The margin scales with rule.scale(label), so a run that uses u of a class's
     margin at scale 1 fails R2 there exactly when its scale is below u."""
     worst: dict = {}
-    for label, _, _, _, fig, n, lo_t, hi_t in rows:
+    for row in map(as_row, rows):
+        label, _, _, _, fig, n, lo_t, hi_t = row[:8]
         if math.isnan(lo_t):
             continue
         u = 0.0
         if n < rule.n_min or math.isnan(fig):
             u = math.inf
         else:
-            lo, hi = tolerance(rule, label, lo_t, hi_t, n)
+            lo, hi = tolerance(rule, label, lo_t, hi_t, n, row.qdisc_range[1])
             if fig > hi_t:
                 u = (fig - hi_t) / (hi - hi_t)
             elif fig < lo_t:
                 u = (lo_t - fig) / (lo_t - lo)
         worst[label] = max(worst.get(label, 0.0), u)
+    return worst
+
+
+def margin_used_r2q(rule: Rule, rows) -> dict:
+    """{label: the largest share of R2q's margin a run uses in that window class} (block NC2; 1 = the
+    end-to-end range lies below the qdisc range by exactly the tolerance, 0 = not below it; inf with too few
+    packets, as for R2). R2q's margin scales with rule.scale(label) like R2's, so a run that uses u of it at
+    scale 1 fails R2q there exactly when the class's scale is below u."""
+    worst: dict = {}
+    for row in map(as_row, rows):
+        if math.isnan(row.lo_t):
+            continue
+        q_lo, q_hi = row.qdisc_range
+        u = math.inf if row.n < rule.n_min else max(0.0, (q_lo - row.hi_t) / _tol(rule, row.label, q_hi, row.n))
+        worst[row.label] = max(worst.get(row.label, 0.0), u)
     return worst
 
 
@@ -1148,9 +1264,9 @@ def _replayed_level(hist, row) -> tuple[int, str]:
     """(the level of the last figure step before the sampler step row, or -1 with the reason the
     replay cannot say). With the count of figures the sampler step saw, that figure; else the last
     figure step at or before its instant."""
-    nfig = row[9] if len(row) > 9 else None
+    nfig = row.figures
     if nfig is None:
-        i = bisect.bisect_right([t for t, _, _ in hist], row[2])
+        i = bisect.bisect_right([t for t, _, _ in hist], row.t)
         return (hist[i - 1][2] if i else UNKNOWN), ""
     if nfig == 0:
         return UNKNOWN, ""
@@ -1163,18 +1279,21 @@ def _replayed_level(hist, row) -> tuple[int, str]:
 
 
 def judge_run(rule: Rule, rows, figures=None) -> tuple[bool, list]:
-    """rows: [(label, dir, t, level, figure, n, lo T*, hi T*[, conn, figures seen])] for every
-    sampler step, in time order (the test logs each step's `quality` and `lossPermille`, and the
-    connection it looked at with the count of its figures); figures: the figure steps of the run
-    (`replay_figures`), or None for a prober that computes its figure at each sampler step (the
-    model's). R1 (block NC1): spec §8.5.5 step 6 moves the level at every new figure, so the level
-    is replayed on the figure steps and each sampler step shows the level of the last figure step
+    """rows: [(label, dir, t, level, figure, n, lo T*, hi T*[, conn, figures seen[, (lo qdisc T*, hi
+    qdisc T*)]])] for every sampler step, in time order (the test logs each step's `quality` and
+    `lossPermille`, and the connection it looked at with the count of its figures); figures: the figure
+    steps of the run (`replay_figures`), or None for a prober that computes its figure at each sampler
+    step (the model's). R1 (block NC1): spec §8.5.5 step 6 moves the level at every new figure, so the
+    level is replayed on the figure steps and each sampler step shows the level of the last figure step
     before it, unknown while its figure is unknown (the round-trip level good: every profile of
     scenario 5 is far below 400 ms). R2: once a window lies in the run, the figure is within the
-    tolerance of the qdisc truth, on at least n_min packets. R3: P0, P1 and P2 were impaired."""
+    tolerance of T*, the end-to-end loss (block NC2), the noise term on the qdisc truth, on at least
+    n_min packets. R2q (block NC2, one-sided): the end-to-end range is not below the qdisc range by more
+    than the same tolerance (a stack or trace that hides loss). R3: P0, P1 and P2 were impaired (qdisc
+    truth)."""
     why, tsum, judges = [], {}, {}
     replay = None if figures is None else replay_figures(figures)
-    for row in rows:
+    for row in map(as_row, rows):
         label, d, t, level, fig, n, lo_t, hi_t = row[:8]
         if replay is None:
             want = judges.setdefault(d, Classifier()).update(fig, math.nan, t)
@@ -1182,7 +1301,7 @@ def judge_run(rule: Rule, rows, figures=None) -> tuple[bool, list]:
             judges.setdefault(d, None)
             want, missing = UNKNOWN, ""
             if not math.isnan(fig):
-                want, missing = _replayed_level(replay.get((d, row[8] if len(row) > 8 else None), []), row)
+                want, missing = _replayed_level(replay.get((d, row.conn), []), row)
             if missing:
                 why.append(f"{label} {d} t={t:g}: {NAMES[level]} shown, {missing}")
                 want = level
@@ -1193,13 +1312,18 @@ def judge_run(rule: Rule, rows, figures=None) -> tuple[bool, list]:
         if n < rule.n_min:
             why.append(f"{label} {d} t={t:g}: {n} packets < n_min {rule.n_min}")
             continue
+        q_lo, q_hi = row.qdisc_range
+        tol = _tol(rule, label, q_hi, n)
+        if hi_t < q_lo - tol:
+            why.append(f"{label} {d} t={t:g}: R2q e2e T* {lo_t:.4f}..{hi_t:.4f} below qdisc T* {q_lo:.4f}..{q_hi:.4f} by more than {tol:.4f}")
         if math.isnan(fig):
             why.append(f"{label} {d} t={t:g}: no figure")
             continue
-        lo, hi = tolerance(rule, label, lo_t, hi_t, n)
+        lo, hi = lo_t - tol, hi_t + tol
         if not lo <= fig <= hi:
-            why.append(f"{label} {d} t={t:g}: figure {fig:.3f} outside [{lo:.4f}, {hi:.4f}] (T* {lo_t:.4f}..{hi_t:.4f})")
-        tsum.setdefault((label, d), []).append((lo_t + hi_t) / 2)
+            why.append(f"{label} {d} t={t:g}: figure {fig:.3f} outside [{lo:.4f}, {hi:.4f}] "
+                       f"(T* {lo_t:.4f}..{hi_t:.4f}, qdisc T* {q_lo:.4f}..{q_hi:.4f}, n {n:.0f})")
+        tsum.setdefault((label, d), []).append((q_lo + q_hi) / 2)
     for phase in ("P0", "P1", "P2"):
         for d in judges:
             ts = tsum.get((phase, d))
@@ -1219,8 +1343,8 @@ ESTIMATORS = ("honest", *MUTANTS, *EXTRA_MUTANTS)
 
 
 def _rows(tr_: Trace, shown: list, d: str, figure: str = "honest") -> list:
-    return [(label, d, t, shown[k], figs[figure], n, lo_t, hi_t)
-            for k, (t, figs, _, label, n, lo_t, hi_t) in enumerate(tr_.steps)]
+    return [Row(label, d, t, shown[k], figs[figure], n, lo_t, hi_t, qdisc=(q_lo, q_hi))
+            for k, (t, figs, _, label, n, lo_t, hi_t, q_lo, q_hi) in enumerate(tr_.steps)]
 
 
 def mutant_rows(t_: Trace, d: str) -> dict:
@@ -1280,6 +1404,7 @@ class Assessment:
     runs: int
     failures: dict  # estimator -> runs the rule rejects
     reasons: dict = field(default_factory=dict)  # estimator -> a few reasons
+    r2q: int = 0  # honest runs R2q rejects (block NC2), counted in failures["honest"] too
 
     def false_failure_upper(self) -> float:
         return clopper_pearson_upper(self.failures["honest"], self.runs)
@@ -1293,13 +1418,15 @@ def _assess_chunk(args):
     rng = random.Random(seed)
     fails = dict.fromkeys(ESTIMATORS, 0)
     reasons: dict = {}
+    r2q = 0
     for _ in range(runs):
         for k, r in simulate_run(tr, rng).items():
             ok, why = judge_run(rule, r)
             if not ok:
                 fails[k] += 1
                 reasons.setdefault(k, why[:2])
-    return fails, reasons
+                r2q += k == "honest" and any("R2q" in w for w in why)
+    return fails, reasons, r2q
 
 
 def assess(rule: Rule, tr: Traffic, runs: int, seed: int, workers: int = 1) -> Assessment:
@@ -1316,10 +1443,10 @@ def assess(rule: Rule, tr: Traffic, runs: int, seed: int, workers: int = 1) -> A
         parts = [_assess_chunk(j) for j in jobs]
     fails = {k: sum(p[0][k] for p in parts) for k in ESTIMATORS}
     reasons: dict = {}
-    for _, r in parts:
+    for _, r, _ in parts:
         for k, v in r.items():
             reasons.setdefault(k, v)
-    return Assessment(runs, fails, reasons)
+    return Assessment(runs, fails, reasons, sum(p[2] for p in parts))
 
 
 
@@ -1330,14 +1457,17 @@ ALPHA_RUN = 1e-7  # false failures per run of the honest prober the rule may cos
 
 def _scale_chunk(args):
     """Per run: the share of R2's margin (at k = 1) the honest prober uses, and for each estimator whether
-    a clause independent of k (R1, R3, a missing figure) rejects it and the share of the margin it uses."""
+    a clause independent of k (R1, R3, a missing figure) rejects it and the share of the margin it uses;
+    under "honest_r2q", the share of R2q's margin the honest prober's truths use (block NC2)."""
     rule, tr, runs, seed = args
     rng = random.Random(seed)
-    loose = dataclasses.replace(rule, k=1e9)  # R2 out of the way: what R1 and R3 reject on their own
+    loose = dataclasses.replace(rule, k=1e9)  # R2 and R2q out of the way: what R1 and R3 reject on their own
     out = []
     for _ in range(runs):
         rows = simulate_run(tr, rng)
-        out.append({k: (not judge_run(loose, r)[0], margin_used(rule, r)) for k, r in rows.items()})
+        run = {k: (not judge_run(loose, r)[0], margin_used(rule, r)) for k, r in rows.items()}
+        run["honest_r2q"] = margin_used_r2q(rule, rows["honest"])
+        out.append(run)
     return out
 
 
@@ -1355,14 +1485,19 @@ def scale_runs(rule: Rule, tr, runs: int, seed: int, workers: int = 1) -> list:
     return [r for p in parts for r in p]
 
 
+def _excesses(xs, top: float = 0.1) -> tuple[float, list]:
+    """(u, the excesses over u) of a sample, u its (1 − top) quantile: the tail `tail_quantile` fits."""
+    s = sorted(xs)
+    u = s[int((1 - top) * len(s))]
+    return u, [x - u for x in s if x > u]
+
+
 def tail_quantile(xs, alpha: float, top: float = 0.1) -> float:
     """The level a run's maximum exceeds with probability alpha: a generalized Pareto tail fitted by the
     method of moments to the excesses over the (1 − top) quantile (Coles 2001, §4.3; Hosking and Wallis
     1987), its shape floored at 0 (an exponential tail) so that a light-tailed sample is not trusted to
     end sooner than an exponential would."""
-    xs = sorted(xs)
-    u = xs[int((1 - top) * len(xs))]
-    ex = [x - u for x in xs if x > u]
+    u, ex = _excesses(xs, top)
     zeta = len(ex) / len(xs)
     mean, var = statistics.fmean(ex), statistics.pvariance(ex)
     xi = max(0.0, 0.5 * (1 - mean * mean / var))
@@ -1375,7 +1510,12 @@ def tail_quantile(xs, alpha: float, top: float = 0.1) -> float:
 
 def derive_scale(honest, alpha: float = ALPHA_RUN, boots: int = 400, seed: int = 7, conf: float = 0.95) -> dict:
     """k: the conf upper bound (bootstrap over runs) of the tail quantile of the honest runs' largest
-    share of the margin at alpha per run, rounded up to 0.05."""
+    share of the margin at alpha per run, rounded up to 0.05. A degenerate tail (block NC2: fewer than
+    two excesses over the 0.9 quantile, or excesses of zero variance) has nothing to fit: the class's
+    honest runs never come near the margin, so k = 1 (« no excursion »), as for a class without loss."""
+    ex = _excesses(honest)[1]
+    if len(ex) < 2 or statistics.pvariance(ex) == 0:
+        return {"k": 1.0, "point": None, "upper": None, "no_excursion": True}
     rng = random.Random(seed)
     point = tail_quantile(honest, alpha)
     qs = sorted(tail_quantile([rng.choice(honest) for _ in honest], alpha) for _ in range(boots))
@@ -1423,18 +1563,28 @@ def derive_scales(res: list, alpha: float = ALPHA_RUN, tr=None, plan=PLAN) -> di
 
 
 def cmd_scale(args):
+    """Each window class's scale of R2's margin and of R2q's (block NC2) at ALPHA_RUN, from the honest runs.
+    --save writes one object per run: {estimator: [rejected by a clause independent of k, {class: share of R2's
+    margin used at k = 1}], ..., "honest_r2q": {class: share of R2q's margin used at k = 1}} (frozen in
+    gates/NC2m.toml). `rejected` counts R2 and the clauses independent of k; `rejected_r2q` the honest runs R2q
+    refuses."""
     res = scale_runs(RULE, design_traffic(), args.runs, args.seed, args.workers)
     if args.save:
         with open(args.save, "w") as f:
             json.dump(res, f)
     other = sum(r["honest"][0] for r in res)
     per = derive_scales(res)
+    r2q_runs = [{"honest": (False, r["honest_r2q"])} for r in res]  # R2q's margins, read as an estimator's
+    per_r2q = derive_scales(r2q_runs)
     derived = {lb: d["k"] for lb, d in per.items()}
+    derived_r2q = {lb: d["k"] for lb, d in per_r2q.items()}
     rules = {"k = 1 (C5S)": {}, "RULE.ks": dict(RULE.ks), "derived": derived}
     print(json.dumps({"runs": len(res), "alpha_run": ALPHA_RUN, "honest_rejected_without_R2": other,
-                      "per_class": per, "derived_ks": derived,
+                      "per_class": per, "derived_ks": derived, "per_class_r2q": per_r2q, "derived_ks_r2q": derived_r2q,
                       "rejected": {name: {e: sum(rejected(r, e, ks) for r in res) for e in ESTIMATORS}
-                                   for name, ks in rules.items()}}, indent=1))
+                                   for name, ks in rules.items()},
+                      "rejected_r2q": {name: sum(rejected(r, "honest", ks) for r in r2q_runs)
+                                       for name, ks in rules.items()}}, indent=1))
 
 
 # ── The figure's error (spec §8.5.5 « Exactitude »): many seeds, intervals ──────────────────────
@@ -1599,56 +1749,98 @@ def cmd_flicker(args):
 
 
 def cmd_profiles(args):
-    """Where each phase's windows fall: T* quantiles, the level shown, and the figure's error."""
+    """Where each phase's windows fall: T* quantiles, the level shown, and the figure's error. `truth_*` keep their
+    meaning of main, the qdisc truth that `nominal_path_loss` is the netem figure of; `e2e_*` are the end-to-end
+    truth's (block NC2), which the judge now centres R2 on."""
     rng = random.Random(args.seed)
     acc: dict = {}
     for _ in range(args.runs):
         t_ = trace(design_traffic(args.rate), rng, detect=False)
         shown = levels_of(t_)
-        for k, (t, figs, _, label, n, lo_t, hi_t) in enumerate(t_.steps):
+        for k, (t, figs, _, label, n, lo_t, hi_t, q_lo, q_hi) in enumerate(t_.steps):
             if ">" in label or math.isnan(lo_t):
                 continue  # a window across two phases, or before the first full window
-            a = acc.setdefault(label, {"truth": [], "n": [], "shown": {}})
-            a["truth"].append((lo_t + hi_t) / 2)
+            a = acc.setdefault(label, {"truth": [], "e2e": [], "n": [], "shown": {}})
+            a["truth"].append((q_lo + q_hi) / 2)
+            a["e2e"].append((lo_t + hi_t) / 2)
             a["n"].append(n)
             a["shown"][NAMES[shown[k]]] = a["shown"].get(NAMES[shown[k]], 0) + 1
+
+    def quantiles(xs, key):
+        xs = sorted(xs)
+        return {f"{key}_q001": xs[int(0.001 * len(xs))], f"{key}_median": xs[len(xs) // 2],
+                f"{key}_q999": xs[min(len(xs) - 1, int(0.999 * len(xs)))]}
+
     out = {}
     for phase, a in acc.items():
-        ts = sorted(a["truth"])
-        out[phase] = {"nominal_path_loss": PROFILES[PHASES[phase]].path_loss(), "steps": len(ts),
-                      "truth_q001": ts[int(0.001 * len(ts))], "truth_median": ts[len(ts) // 2],
-                      "truth_q999": ts[min(len(ts) - 1, int(0.999 * len(ts)))], "n_min": min(a["n"]),
+        out[phase] = {"nominal_path_loss": PROFILES[PHASES[phase]].path_loss(), "steps": len(a["truth"]),
+                      **quantiles(a["truth"], "truth"), **quantiles(a["e2e"], "e2e"), "n_min": min(a["n"]),
                       "shown": a["shown"]}
     print(json.dumps(out, indent=1))
 
 
+def series_truth(counters, label: str):
+    """truth(lo, hi) for `window_range`, from one direction's verdict counters (block NC2): (first-hop qdisc
+    packets, end-to-end T* = the probed connection's packets sent between the two whole seconds that the peer
+    never received, over those sent (`e2e_truth`), qdisc T* (`truth_of`))."""
+    snaps = {round(c["t"]): c for c in counters}
+
+    def truth(lo, hi):
+        a, b = snaps.get(round(lo)), snaps.get(round(hi))
+        if a is None or b is None:
+            return 0, 0.0, 0.0
+        n, q = truth_of(label, [(hb["sent"] - ha["sent"], hb["dropped"] - ha["dropped"]) for ha, hb in zip(a["hops"], b["hops"])])
+        sent = b["e2e"]["sent"] - a["e2e"]["sent"]
+        return n, (b["e2e"]["lost"] - a["e2e"]["lost"]) / sent if sent else 0.0, q
+
+    return truth
+
+
+def e2e_refusals(data) -> list:
+    """Why a verdict input cannot be judged against the end-to-end truth (block NC2): a direction whose counters
+    lack the e2e series (« no end-to-end truth »), or whose connection record (`e2e_conn`) is missing or was read
+    over a horizon shorter than HORIZON_S; a direction whose judged steps carry more than one prober connection
+    (the figure is per connection, so is the traced truth; C3 already fails such a run)."""
+    why, conns = [], data.get("e2e_conn") or {}
+    for d, cs in data["counters"].items():
+        if not cs or any("e2e" not in c for c in cs):
+            why.append(f"{d}: no end-to-end truth (counters without the probed connection's e2e series)")
+            continue
+        h = (conns.get(d) or {}).get("horizon_s")
+        if d not in conns:
+            why.append(f"{d}: no end-to-end connection record")
+        elif not isinstance(h, (int, float)) or not h >= HORIZON_S:
+            why.append(f"{d}: end-to-end horizon {h!r} s < HORIZON_S {HORIZON_S:g} s")
+    for d in sorted({r["dir"] for r in data["steps"]}):
+        probers = {r["conn"] for r in data["steps"] if r["dir"] == d and r.get("conn") and float(r["t"]) >= WINDOW + READ_BACK}
+        if len(probers) > 1:
+            why.append(f"{d}: the judged steps carry {len(probers)} prober connections {sorted(probers)}")
+    return why
+
+
 def cmd_verdict(_args):
-    """Reads {"counters": {dir: [{"t", "hops": [{"sent", "dropped"}, ...]}]}, "steps": [{"t", "phase",
-    "dir", "quality", "lossPermille", "conn", "figures"}], "figures": [{"t", "dir", "lossPermille",
-    "conn", "seq"}]}: the cumulative qdisc counters of each direction's two hops, in path order,
-    every whole second; every sampler step the prober logged (its level and its figure, 65535 =
-    unknown, the connection it looked at and how many figures that connection had), in time order,
-    `phase` being the phase the step's window lies in, or "A>B" across two; and every figure step
-    (the new figure, its connection and its number there). "conn", "figures" and "seq" are optional
-    (the replay then goes by the instants)."""
+    """Reads {"counters": {dir: [{"t", "hops": [{"sent", "dropped"}, ...], "e2e": {"sent", "lost"}}]},
+    "e2e_conn": {dir: {"conn", "horizon_s", ...}}, "steps": [{"t", "phase", "dir", "quality", "lossPermille",
+    "conn", "figures"}], "figures": [{"t", "dir", "lossPermille", "conn", "seq"}]}: the cumulative qdisc
+    counters of each direction's two hops, in path order, every whole second, with the probed connection's
+    cumulative end-to-end series at the same instants and its record (block NC2, `e2e_truth`); every sampler
+    step the prober logged (its level and its figure, 65535 = unknown, the connection it looked at and how
+    many figures that connection had), in time order, `phase` being the phase the step's window lies in, or
+    "A>B" across two; and every figure step (the new figure, its connection and its number there). "conn",
+    "figures" and "seq" are optional (the replay then goes by the instants)."""
     data = json.load(sys.stdin)
-    snaps = {d: {round(c["t"]): [(h["sent"], h["dropped"]) for h in c["hops"]] for c in cs}
-             for d, cs in data["counters"].items()}
+    refused = e2e_refusals(data)
+    if refused:
+        print(json.dumps({"ok": False, "why": refused[:20]}))
+        return 1
     rows = []
     for r in data["steps"]:
         d, label, r_t = r["dir"], r["phase"], float(r["t"])
         fig = math.nan if r["lossPermille"] == 0xFFFF else r["lossPermille"] / 1000
-        n, lo_t, hi_t = 0, math.nan, math.nan
+        n, lo_t, hi_t, q_lo, q_hi = 0, math.nan, math.nan, math.nan, math.nan
         if r_t >= WINDOW + READ_BACK:
-
-            def truth(lo, hi, d=d, label=label):
-                a, b = snaps[d].get(round(lo)), snaps[d].get(round(hi))
-                if a is None or b is None:
-                    return 0, 0.0
-                return truth_of(label, [(sb - sa, db - da) for (sa, da), (sb, db) in zip(a, b)])
-
-            n, lo_t, hi_t = window_range(truth, r_t)
-        rows.append((label, d, r_t, int(r["quality"]), fig, n, lo_t, hi_t, r.get("conn"), r.get("figures")))
+            n, lo_t, hi_t, q_lo, q_hi = window_range(series_truth(data["counters"][d], label), r_t)
+        rows.append(Row(label, d, r_t, int(r["quality"]), fig, n, lo_t, hi_t, r.get("conn"), r.get("figures"), (q_lo, q_hi)))
     # R1 (NC1): the level is replayed on the figure steps; a run that logged none is not judged.
     figures = [(f["dir"], float(f["t"]), math.nan if f["lossPermille"] == 0xFFFF else f["lossPermille"] / 1000,
                 f.get("conn"), f.get("seq")) for f in data.get("figures") or []]
@@ -1661,8 +1853,173 @@ def cmd_verdict(_args):
     if not want <= seen:
         ok = False
         why.append(f"phases missing: {sorted(want - seen)}")
-    print(json.dumps({"ok": ok, "why": why[:20]}))
+    print(json.dumps({"ok": ok, "why": why[:20], "host_share": host_share(rows)}))
     return 0 if ok else 1
+
+
+def host_share(rows) -> dict:
+    """{"phase dir": mean of (T* − qdisc T*) over its judged steps}: the loss outside netem (a host stall, a socket),
+    reported in C5's measured text, never judged (block NC2, plan « Also considered »)."""
+    acc: dict = {}
+    for row in map(as_row, rows):
+        if math.isnan(row.lo_t) or ">" in row.label:
+            continue
+        q_lo, q_hi = row.qdisc_range
+        acc.setdefault(f"{row.label} {row.dir}", []).append((row.lo_t + row.hi_t - q_lo - q_hi) / 2)
+    return {k: round(statistics.fmean(v), 5) for k, v in sorted(acc.items())}
+
+
+# ── The end-to-end truth, per packet, from quic-go's qlog (block NC2) ─────────────────────────────
+
+HORIZON_S = 5.0  # a packet the receiver's trace has not logged HORIZON_S before its last record is lost
+CLOCK_SLACK_MS = 1.0  # a reception may precede its send by this much (rounding of two trace clocks), no more
+# RFC 9000 §12.3: three packet number spaces; 0-RTT and 1-RTT packets share the application data space.
+SPACES = {"initial": "initial", "handshake": "handshake", "0RTT": "application_data", "1RTT": "application_data"}
+
+
+class E2EError(ValueError):
+    """The end-to-end series cannot be read: the reason names the refusal (« no direct connection »,
+    « ambiguous », « incomplete », « corrupt », « clock »)."""
+
+
+@dataclass
+class QlogTrace:
+    """What the reducer needs of one qlog trace (one side of one connection), in absolute UNIX ms."""
+
+    written: bool = False  # it holds a whole header record (quic-go creates the file empty and buffers 4 KB)
+    started: float | None = None  # connection_started
+    remote: str | None = None  # its remote address
+    closed: float | None = None  # the first connection_closed
+    last: float = -math.inf  # the last whole record
+    sent: list = field(default_factory=list)  # [(time, (space, number))] of packet_sent, in time order
+    received: dict = field(default_factory=dict)  # {(space, number): time of its first packet_received}
+
+
+def read_qlog(path: pathlib.Path) -> QlogTrace:
+    """Reads a JSON-SEQ trace written by quic-go v0.64.1 (`qlog.DefaultConnectionTracer`): each record is the record
+    separator, one JSON value and a newline (RFC 7464; jsontext ends every top-level value with one). quic-go creates
+    the file empty and writes through a 4 KB buffer (qlog/qlog_dir.go), and one goroutine writes the records in event
+    order, so the file is always a prefix of the trace: a last record without its newline is a write in progress,
+    ignored, and a file without a whole record yet (empty, or a header cut short) is not written yet (`written` False,
+    never started); a record that has its newline, or is followed by another, and does not read is corruption. Times
+    are the header's wall clock plus each event's relative milliseconds (one host clock: netsim creates no time
+    namespace)."""
+    raw = [r for r in path.read_bytes().split(b"\x1e") if r.strip()]
+    tr = QlogTrace()
+    ref = None
+    for i, chunk in enumerate(raw):
+        if not chunk.endswith(b"\n") and i == len(raw) - 1:
+            break  # a write in progress
+        try:
+            if not chunk.endswith(b"\n"):
+                raise ValueError("a record cut short, followed by another")
+            rec = json.loads(chunk)
+            if ref is None:
+                wall = rec["trace"]["common_fields"]["reference_time"]["wall_clock_time"]
+                ref = datetime.datetime.fromisoformat(wall).timestamp() * 1000
+                tr.written = True
+                continue
+            t, name, data = ref + rec["time"], rec["name"], rec.get("data") or {}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise E2EError(f"corrupt trace {path.name}: record {i} unreadable") from None
+        tr.last = t
+        if name in ("transport:packet_sent", "transport:packet_received"):
+            h = data.get("header") or {}
+            if "packet_number" not in h:
+                continue
+            key = (SPACES.get(h.get("packet_type"), h.get("packet_type")), h["packet_number"])
+            if name == "transport:packet_sent":
+                tr.sent.append((t, key))
+            else:
+                tr.received.setdefault(key, t)  # duplicates are packet_dropped, never received twice
+        elif name == "transport:connection_started" and tr.started is None:
+            tr.started = t
+            r = data.get("remote") or {}
+            tr.remote = r.get("ip_v4") or r.get("ip_v6")
+        elif name == "transport:connection_closed" and tr.closed is None:
+            tr.closed = t
+    tr.sent.sort(key=lambda e: e[0])  # written in event order already: one linear pass makes it a guarantee
+    return tr
+
+
+def e2e_truth(sender, receiver, peer: str, zero_ms: float, frm: float, seconds: int, horizon: float = HORIZON_S) -> dict:
+    """The end-to-end series of one direction (block NC2): `sender` and `receiver` are the two apps' QLOGDIR; quic-go
+    names both sides' trace of a connection by its original destination connection ID (<odcid>_client.sqlog,
+    <odcid>_server.sqlog). The probed connection is the one direct connection (its remote is `peer`, the receiver's
+    NAT: relay connections are excluded however large) that lives over the judged span [frm, seconds] (started no
+    later than one WINDOW after its start, closed on neither side before its end) and sends at least once in every
+    WINDOW of it, edges included; none or several: refused. Its packets are paired per packet by (number space,
+    packet number), unique per connection (RFC 9000 §12.3; a key update keeps the numbering, RFC 9001 §6). A packet
+    counts as received if the receiver's trace logs it before the observation settles: the receiver's last whole
+    record minus `horizon` (never while its connection is closed), and the sender's last whole record (never once
+    closed). Returns {"sent": [our packets sent before zero + i s, i = 0..seconds], "lost": [of them, never
+    received], "conn": odcid, "others": {odcid: [as "sent"]} for the other direct connections, "unmatched":
+    receptions of packets the sender's trace does not hold, "min_owd_ms": the smallest paired one-way delay,
+    "settled": seconds after zero, or None when both sides are closed, "horizon_s": the horizon it ran with}.
+    Raises E2EError with its reason."""
+    sender, receiver = pathlib.Path(sender), pathlib.Path(receiver)
+    lo, hi = zero_ms + 1000 * frm, zero_ms + 1000 * seconds
+    direct: dict = {}
+    for f in sorted(sender.glob("*.sqlog")):
+        odcid, _, role = f.stem.rpartition("_")
+        s = read_qlog(f)
+        if s.remote != peer or s.started is None:
+            continue
+        rf = receiver / f"{odcid}_{'server' if role == 'client' else 'client'}.sqlog"
+        r = read_qlog(rf) if rf.is_file() else None
+        direct[odcid] = (s, r)
+
+    def ended(s, r):
+        return min([x for x in (s.closed, r.closed if r else None) if x is not None], default=math.inf)
+
+    def qualifies(s, r):
+        if s.started > lo + 1000 * WINDOW or ended(s, r) < hi:
+            return False
+        pts = [lo, *(t for t, _ in s.sent if lo <= t <= hi), hi]
+        return max(b - a for a, b in zip(pts, pts[1:])) < 1000 * WINDOW
+
+    probed = [o for o, (s, r) in direct.items() if qualifies(s, r)]
+    if not probed:
+        raise E2EError(f"no direct connection to {peer} lives over [{frm:g}, {seconds}] s and sends in every {WINDOW:g} s "
+                       f"window of it ({len(direct)} direct)")
+    if len(probed) > 1:
+        raise E2EError(f"ambiguous: {len(probed)} direct connections live over the span: {probed}")
+    conn = probed[0]
+    s, r = direct[conn]
+    if r is None or not r.written:
+        raise E2EError(f"incomplete: the receiver's trace of {conn} is {'not written yet' if r else 'missing'}")
+    settled = min(math.inf if r.closed is not None else r.last - 1000 * horizon,
+                  math.inf if s.closed is not None else s.last)
+    if settled < hi:
+        raise E2EError(f"incomplete: the observation settled at {(settled - zero_ms) / 1000:.3f} s, {seconds} s needed")
+    keys = {k for _, k in s.sent}
+    owd = [r.received[k] - t for t, k in s.sent if k in r.received]
+    if owd and min(owd) < -CLOCK_SLACK_MS:
+        raise E2EError(f"clock: a reception precedes its send by {-min(owd):.3f} ms")
+    lost = [0]
+    for _, k in s.sent:
+        lost.append(lost[-1] + (k not in r.received))
+
+    def series(sent):
+        ts = [t for t, _ in sent]
+        return [bisect.bisect_left(ts, zero_ms + 1000 * i) for i in range(seconds + 1)]
+
+    edges = series(s.sent)
+    return {"sent": edges, "lost": [lost[j] for j in edges], "conn": conn, "horizon_s": horizon,
+            "others": {o: series(x.sent) for o, (x, _) in direct.items() if o != conn},
+            "unmatched": sum(1 for k in r.received if k not in keys),
+            "min_owd_ms": round(min(owd), 3) if owd else None,
+            "settled": None if settled == math.inf else round((settled - zero_ms) / 1000, 3)}
+
+
+def cmd_e2e(args):
+    try:
+        out = e2e_truth(args.sender, args.receiver, args.peer, args.zero, args.frm, args.seconds, args.horizon)
+    except (E2EError, OSError) as e:
+        print(f"c5model e2e: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(out))
+    return 0
 
 
 def truth_of(phase: str, hops) -> tuple[int, float]:
@@ -1711,9 +2068,17 @@ def main(argv=None):
     sc.add_argument("--workers", type=int, default=4)
     sc.add_argument("--save", help="write every run's margins (JSON) for offline analysis")
     sub.add_parser("verdict")
+    e2 = sub.add_parser("e2e", help="the end-to-end series of one direction, from the two apps' qlog traces")
+    e2.add_argument("--sender", required=True, help="the sending app's QLOGDIR")
+    e2.add_argument("--receiver", required=True, help="the receiving app's QLOGDIR")
+    e2.add_argument("--peer", required=True, help="the receiver's address as the sender sees it (its NAT's wan address)")
+    e2.add_argument("--zero", type=float, required=True, help="the test's tZero, UNIX ms")
+    e2.add_argument("--from", dest="frm", type=float, required=True, help="the judged span's start, s after zero")
+    e2.add_argument("--seconds", type=int, required=True, help="the judged span's end, s after zero")
+    e2.add_argument("--horizon", type=float, default=HORIZON_S, help="seconds before the receiver's last record")
     args = ap.parse_args(argv)
     cmds = {"report": cmd_report, "errors": cmd_errors, "flicker": cmd_flicker, "profiles": cmd_profiles,
-            "transitions": cmd_transitions, "verdict": cmd_verdict, "scale": cmd_scale}
+            "transitions": cmd_transitions, "verdict": cmd_verdict, "scale": cmd_scale, "e2e": cmd_e2e}
     return cmds[args.cmd](args) or 0
 
 

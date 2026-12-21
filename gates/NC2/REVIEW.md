@@ -26,3 +26,23 @@ Confirmation. Codex: ACCEPT. Opus: REVISE, two one-line blockers (a partial `hon
 `MUTANTS`, `EXTRA_MUTANTS`, `ESTIMATORS` unpinned) and the idle-keepalive precondition; applied, then ACCEPT.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Claude Opus (blind, separate Orca worker) and Codex gpt-6-luna (cross-family, Orca worker), after /simplify,
+before the candidate run
+
+Round 1. Opus: REVISE, two required findings, both refusing an honest run: quic-go v0.64.1 creates each qlog file
+empty behind a 4 KB buffer, so a young connection's trace read as « corrupt »; the C5 clause archived the traces while
+the apps wrote them (GNU tar exit 1), and the tar error replaced C5's measured text. Six smaller points (upload
+overwrite, reducer timeouts, a spike test's noise term, tmpfs unmount, swallowed injection errors, `cmd_profiles`'
+meaning). Codex (its first worker stalled; rerun on the judge and reducer alone): REVISE with five findings, checked
+against the code by the integrator: four rebutted (the receiver's horizon covers a packet sent just before the span's
+end; the cumulative series cancel packets sent before zero; a gap of exactly WINDOW is refused by the frozen plan's
+« < WINDOW » rule; R2q's disjoint-range test is the plan's conservative one-sided form, whose power the hidden-loss
+replay case proves), one applied (a last record that ends with its newline and does not parse is corruption; only an
+unterminated last record is a write in progress). All fixed (SIMPLIFY.md, « Code review »).
+
+Confirmation. Opus: every finding resolved, no new blocker.
+
+Verdict: ACCEPT

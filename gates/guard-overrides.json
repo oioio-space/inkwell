@@ -4283,7 +4283,20 @@
     {
       "id": "2a4b8d30acbb516acf242648f27942e81ebea020db72e455c41cce5905755836",
       "reason": "scripts/gate_candidate_rule_test.py: CG4 makes rule G-4's `exempt` also accept any gate's own evidence (gates/L.json, gates/L/<name>.md, L a lot name with gates/L.toml present); the CYC1r exempt list otherwise unchanged, plan docs/plans/2026-12-21-cg4-g4-gate-evidence.md",
-      "decision": "docs/objectif-en-cours.md"
+      "decision": "docs/objectif-en-cours.md",
+      "id": "850240090017234d8678fb66c115bbef776b95575e33a88bcf8cb86a44e4df31",
+      "reason": "scripts/netsim/c5model.py: gate dependency changed (NC2: end-to-end truth from quic-go qlog, R2q, e2e reducer, HOST stall model, scale --save and derived_ks_r2q; RULE and every frozen constant pinned to main's by NC2 and NC2m)",
+      "decision": "docs/plans/2026-12-21-nc2-c5-host-drops.md"
+    },
+    {
+      "id": "c6006ef0a741759aab91ed60067445afd3c38998b7e0c0bea429449f8090d992",
+      "reason": "scripts/netsim/c5model_test.py: gate dependency changed (NC2: new named tests and the e2e series in two existing verdict tests, every assertion kept; Statistics fixture and thresholds pinned to main's)",
+      "decision": "docs/plans/2026-12-21-nc2-c5-host-drops.md"
+    },
+    {
+      "id": "a7946edc89353eebfdef44145ea90c849ca3b75eedc04798c3648b98dc0c325a",
+      "reason": "scripts/netsim/run.sh: gate dependency changed (NC2: qlog tmpfs and QLOGDIR for scenario 5 only, unmounted in stop_stack; the paths of the earlier scenarios unchanged)",
+      "decision": "docs/plans/2026-12-21-nc2-c5-host-drops.md"
     }
   ]
 }
