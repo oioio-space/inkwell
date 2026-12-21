@@ -1,0 +1,179 @@
+# GG1b (light, tooling): a script reference of the gate guard ends with its extension; scripts/<dir>/x.json is data,
+# not the script x.js (docs/plans/2026-12-21-gg1b-script-ref-boundary.md, rule GG1b-1). Filed as « GG1 » by NC2's
+# drafts; GG1 is the finished block of 2026-12-03, so this follow-up is GG1b.
+# Red on main for the right reason: `cases` (the named self-test cases are absent), `discriminates` (the pattern is
+# still c53d3cd4's) and `boundary` (SCRIPT_REF yields
+# scripts/netsim/testdata/x.js from a .json path, and unresolved() reports it as a missing script).
+# Caps: 20 + 60 + 60 + 30 + 120 + 60 + 180 + 20 = 550 s <= 600 s (rule G-1). No nested gate.
+raw_results = ["gates/GG1b/*", "docs/plans/2026-12-21-gg1b-script-ref-boundary.md", "gates/guard-overrides.json"]
+max_minutes = 10
+
+[[criteria]]
+# The named cases of the plan are functions of the guard, each asserting with its name, and self_test() calls them.
+id = "cases"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("scripts/gate-guard.py").read_text()
+def body(fn):
+    m = re.search(rf"\ndef {fn}\(\):\n(.*?)\n(?=def |\S)", src, re.S)
+    return m.group(1) if m else None
+missing = []
+calls = body("self_test") or ""
+for fn, name in (("gg1b_boundary_test", "GG1b boundary"), ("gg1b_unresolved_test", "GG1b unresolved")):
+    text = body(fn)
+    if text is None or f'"{name}"' not in text:
+        missing.append(f"def {fn}() asserting with the message \"{name}\"")
+    if not re.search(rf"^\s+{fn}\(\)", calls, re.M):
+        missing.append(f"self_test() calling {fn}()")
+sys.exit(f"GG1b cases missing: {missing}" if missing else 0)
+PY'''
+
+[[criteria]]
+# Each named case asserts something: run alone, it passes with this tree's SCRIPT_REF and, with c53d3cd4's (before
+# GG1b) patched in, raises an AssertionError whose message names that case.
+id = "discriminates"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import importlib.util, pathlib, subprocess, sys, tempfile
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+old_src = subprocess.run(["git", "show", "c53d3cd4:scripts/gate-guard.py"], capture_output=True, check=True).stdout
+with tempfile.TemporaryDirectory() as tmp:
+    old_path = pathlib.Path(tmp) / "gate_guard_old.py"
+    old_path.write_bytes(old_src)
+    old = load("old", old_path)
+g = load("guard", "scripts/gate-guard.py")
+if g.SCRIPT_REF.pattern == old.SCRIPT_REF.pattern:
+    sys.exit("GG1b discriminates: SCRIPT_REF is still c53d3cd4's pattern")
+new, bad = g.SCRIPT_REF, []
+# Each named case on its own: it passes with this tree's pattern and fails, naming itself, with c53d3cd4's.
+for fn, name in (("gg1b_boundary_test", "GG1b boundary"), ("gg1b_unresolved_test", "GG1b unresolved")):
+    case = getattr(g, fn, None)
+    if case is None:
+        bad.append(f"{fn}() is absent")
+        continue
+    g.SCRIPT_REF = new
+    case()
+    g.SCRIPT_REF = old.SCRIPT_REF
+    try:
+        case()
+        bad.append(f"{fn}() passes with the old pattern: it asserts nothing")
+    except AssertionError as e:
+        if name not in str(e):
+            bad.append(f"{fn}() fails with the old pattern without naming {name!r}: {str(e)[:300]!r}")
+        else:
+            print(f"{fn}: the old pattern fails {str(e)[:120]!r}")
+    g.SCRIPT_REF = new
+sys.exit(f"GG1b discriminates: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The guard's self-test, the new cases included.
+id = "self-test"
+command = '''timeout -k 10 60 python3 scripts/gate-guard.py --self-test'''
+
+[[criteria]]
+# Behaviour: a data path under scripts/ yields no script reference; a script followed by punctuation yields exactly
+# itself; a gate naming a missing .json is not reported as a missing script.
+id = "boundary"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("guard", "scripts/gate-guard.py")
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+# Paths are built at run time: written whole, they would be references of this gate for the guard's self-test.
+S = "scripts" + "/"
+bad = []
+for data in ("netsim/testdata/x.json", "a.js.map", "a.sh-old", "a.py.orig", "a.pyc", "a.py/b", "a.mjsx", "a.cjs_x"):
+    data = S + data
+    for text in (data, f"cat {data} | jq .", f'"{data}"'):
+        if found := g.SCRIPT_REF.findall(text):
+            bad.append((text, found))
+for text, want in (("run {}a.py.", "a.py"), ('"{}a.py"', "a.py"), ("{}a.py:12", "a.py"), ("({}b.sh)", "b.sh"),
+                   ("node {}perf/c.mjs;", "perf/c.mjs"), ("./{}d.cjs,", "d.cjs"), ("bash ../{}e.sh", "e.sh"),
+                   ("python3 {}f.py", "f.py"), ("node {}g.js\n", "g.js"),
+                   ("{}h.sh>log", "h.sh"), ("{}h.sh|tee x", "h.sh"), ("{}h.sh&&true", "h.sh"), ("`{}h.sh`", "h.sh"),
+                   ("'{}i.sh'", "i.sh")):
+    text, want = text.format(S), S + want
+    if (found := g.SCRIPT_REF.findall(text)) != [want]:
+        bad.append((text, found, "want", want))
+gate, data = "gates/Z.toml", S + "netsim/testdata/x.json"
+files = {gate: f'[[criteria]]\nid = "a"\ncommand = "jq . {data}"\n'}
+read = lambda name: files.get(name, "")
+deps = g.dependencies(read, [gate])
+problems = g.unresolved([gate], {}, read, lambda f: f in files, {}, deps)
+if problems or any(f.startswith(S) for f in deps.files):
+    bad.append(("unresolved", problems, sorted(deps.files)))
+sys.exit(f"GG1b boundary: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# No regression: the guard of c53d3cd4 (before GG1b) and this tree's guard read the same references from today's
+# committed gates: per gate and criterion, the dependency closure (files and tasks), designed absences, unresolved list.
+id = "same-refs"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import importlib.util, pathlib, subprocess, sys, tempfile, tomllib
+root = pathlib.Path.cwd()
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.ROOT = root
+    return module
+old_src = subprocess.run(["git", "show", "c53d3cd4:scripts/gate-guard.py"], capture_output=True, check=True).stdout
+with tempfile.TemporaryDirectory() as tmp:
+    old_path = pathlib.Path(tmp) / "gate_guard_old.py"
+    old_path.write_bytes(old_src)
+    old, new = load("old", old_path), load("new", "scripts/gate-guard.py")
+def read(name):
+    p = root / name
+    return p.read_text() if p.is_file() else ""
+gate_files = sorted(str(p.relative_to(root)) for p in (root / "gates").glob("*.toml"))
+tasks = tomllib.loads(read("mise.toml"))["tasks"]
+def view(g):
+    retired = g.retired_lots(read)
+    per_gate = {}
+    for n in gate_files:
+        commands = [c.get("command", "") for c in tomllib.loads(read(n)).get("criteria", [])]
+        deps = g.dependencies(read, [n])
+        per_gate[n] = {"refs": sorted({f for c in commands for f in g.SCRIPT_REF.findall(c)}),
+                       "files": sorted(deps.files), "tasks": sorted(deps.tasks)}
+    deps = g.dependencies(read, [n for n in gate_files if pathlib.Path(n).stem not in retired])
+    return {"per_gate": per_gate, "files": sorted(deps.files), "tasks": sorted(deps.tasks),
+            "absences": sorted(g.designed_absences(gate_files, retired, read)),
+            "unresolved": g.unresolved(gate_files, retired, read, lambda f: (root / f).is_file(), tasks, deps)}
+a, b = view(old), view(new)
+diff = {n: (a["per_gate"][n], b["per_gate"][n]) for n in gate_files if a["per_gate"][n] != b["per_gate"][n]}
+diff |= {k: (a[k], b[k]) for k in ("files", "tasks", "absences", "unresolved") if a[k] != b[k]}
+if diff:
+    sys.exit(f"GG1b same-refs: differs in {sorted(diff)}: " + repr(diff)[:4000])
+refs = sum(len(v["refs"]) for v in a["per_gate"].values())
+print(f"GG1b same-refs: {len(gate_files)} gates, {refs} distinct (gate, script) references, "
+      f"per-gate closures and {len(a['files'])}-file union identical")
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py GG1b'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/GG1b/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("GG1b /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("GG1b /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"GG1b /simplify review lacks {h}")
+PY'''
