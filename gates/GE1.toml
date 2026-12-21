@@ -1,0 +1,257 @@
+# Acceptance for block GE1: no test, and no tool run on its own, writes into the repository an inherited GIT_DIR names
+# (plan docs/plans/2026-12-21-ge1-git-env-isolation.md). Need: on 2026-12-21 an exported GIT_DIR made
+# scripts/perf/refbuild_test.py run `git init`, `add` and `commit` in the main checkout, which overwrote its index and
+# reset .git/config; git exports GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and more to every hook (githooks(5)), and 27 test
+# modules, two self-tests and the scripts they run use git.
+#
+# Tier: light (tooling). Revision 1 (Codex review): the boundary is scripts/heavy.sh, not each test module. Revision 2
+# (Opus review, (scratch)/ge1-review-claude-opus.md): heavy-guard.sh admits test runs through heavy.sh
+# only (no bare systemd-run or memcap.sh); clearing only where heavy.sh is entered from outside a job; --timeout and
+# --exclusive tested. Revision 3 (second Opus round): scripts/gotest-caged.sh retired (its skill runs heavy.sh); the guard
+# reads each command, sees a runner behind any *.sh wrapper and systemd-run options with a separate value, and admits only
+# when heavy.sh is one of the runner's own wrappers (no substring).
+#
+# Rule, split of responsibility:
+# - scripts/heavy.sh, entered from outside a job (no held slot; any flags), unsets every exported GIT_* but GIT_TRACE*
+#   and GIT_DEBUG* (deny by default, as git's t/test-lib.sh; a superset of `git rev-parse --local-env-vars`, checked
+#   against the installed git); a nested call keeps what the job set on purpose. Every mise test task calls heavy.sh,
+#   and heavy-guard.sh (Claude, its sub-agents, Codex) refuses a test runner outside it, now including a bare systemd-run
+#   scope or memcap.sh. Not covered (plan, « Uncovered »): runners hidden in quotes, here-documents or a runner script,
+#   a runner under heavy.sh that exports GIT_DIR itself, unguarded executors (opencode, Gemini), people; the CI host's
+#   own systemd-run scope job (.github/workflows/ci.yml, its subject; fresh checkout, Go runs no git);
+# - an independent entrypoint that runs git on another repository outside the harness clears git's local variables
+#   itself (githooks(5) idiom): scripts/perf/refbuild.py (git_env() for every child: its git calls, the Go environment
+#   of the build vector, the sidecar fetch), scripts/pkg/selftest.sh and, already, .githooks/pre-push
+#   (`unset $(git rev-parse --local-env-vars)`);
+# - no Go code runs git nor imports go-git (structure checks the first); frontend and other helpers run git only in
+#   their own checkout, where an inherited GIT_DIR names that same repository.
+#
+# Named tests (unittest; each test's docstring starts with its id): scripts/heavy_git_env_test.py GE1-1 .. GE1-5.
+#
+# Mutants (criterion `mutants`): applied to a copy of scripts/ and .claude/hooks/ (the GE1 block of heavy.sh replaced,
+# wrapped or moved, A-E, G, H; a redefinition appended to refbuild.py, F; heavy-guard.sh loosened, I-L) beside a copy of
+# mise.toml; the named tests must fail on each (a failure, not an error and not « no tests ran »), with the test and
+# subtest that pins the dropped rule element:
+#   A « GIT_DIR only » (GE1-1 path='outer', name='GIT_ALTERNATE_OBJECT_DIRECTORIES');
+#   B « git's local list only », no deny by default (GE1-1 path='outer', name='GIT_EDITOR');
+#   C « nothing cleared » (GE1-2 via='heavy');
+#   D « cleared on the nested path too » (GE1-1 path='nested', inner='GIT_ALTERNATE_OBJECT_DIRECTORIES');
+#   E « trace and debug cleared too » (GE1-1 path='outer', kept='GIT_TRACE');
+#   F « refbuild.git_env returns os.environ » (GE1-4);
+#   G « not with --exclusive » (GE1-1 path='exclusive', …); H « not with --timeout » (GE1-1 path='timeout', …);
+#   I « the guard admits systemd-run again » and J « the guard does not see a runner behind systemd-run » (GE1-5,
+#     the commands with a bare systemd-run scope); K « the guard admits on a substring » (GE1-5, heavy.sh in an echo);
+#   L « the guard does not see a runner behind a *.sh wrapper » (GE1-5, memcap.sh).
+# Measured on the prototype: see the report; caps 30 s per mutant, 480 s outer (12 x 30 = 360 s plus 120 s of margin
+# for slot queueing and copies).
+#
+# Deadline (G-1 sums each cap as written, the inner per-mutant cap once): py 120 + 300 + mutants 480 + 30 + suite 900
+# + structure 20 + inventory 60 + github 180 + simplify-report 20 = 2 110 s <= 2 700 s.
+max_minutes = 45
+
+[[criteria]]
+# The named tests, each test's docstring starting with its id, and refbuild_test.py (its git calls now take git_env).
+id = "py"
+command = '''set -eu
+for id in GE1-1 GE1-2 GE1-3 GE1-4 GE1-5; do grep -qE "^ +\"\"\"$id " scripts/heavy_git_env_test.py || { echo "missing $id"; exit 1; }; done
+scripts/heavy.sh timeout -k 10 120 python3 -m unittest scripts/heavy_git_env_test.py
+cd scripts/perf && ../heavy.sh timeout -k 10 300 python3 -m unittest refbuild_test'''
+
+[[criteria]]
+# Each mutant fails the GE1 tests, and the failure names the test and subtest that pins the rule element the mutant
+# drops; the loop runs under one outer cap (480 s), each mutant's tests under 30 s.
+id = "mutants"
+command = '''set -eu
+for id in GE1-1 GE1-2 GE1-3 GE1-4 GE1-5; do grep -qE "^ +\"\"\"$id " scripts/heavy_git_env_test.py || { echo "missing $id"; exit 1; }; done
+timeout -k 10 480 bash -eu <<'SH'
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export MISE_TRUSTED_CONFIG_PATHS="$work"  # the copy of mise.toml, the checkout's own
+cat > "$work/edit.py" <<'PY'
+# edit.py FILE MODE [TEXT]: the GE1 block of FILE replaced by TEXT, wrapped in the condition TEXT, moved before the
+# nested path, or (mode sub) the first OLD of TEXT "OLD<US>NEW" replaced by NEW.
+import sys
+path, mode, text = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else "")
+s = open(path).read()
+if mode == "sub":
+    old, new = text.split("\x1f")
+    assert old in s, old
+    s = s.replace(old, new, 1)
+else:
+    b, e = s.index("# Block GE1 (begin)"), s.index("# Block GE1 (end)")
+    body = s[s.index("for name in", b):e]
+    if mode == "replace":
+        s = s[:b] + text + s[e:]
+    elif mode == "wrap":
+        s = s[:b] + "if " + text + "; then\n" + body + "fi\n" + s[e:]
+    elif mode == "before-nested":
+        e2 = e + len("# Block GE1 (end)\n")
+        block, s = s[b:e2], s[:b] + s[e2:]
+        nested = 'if [[ -n "${INKWELL_HEAVY_HELD:-}" ]]; then\n'
+        assert nested in s
+        s = s.replace(nested, block + nested, 1)
+open(path, "w").write(s)
+PY
+for m in A B C D E F G H I J K L; do
+  rm -rf "$work/scripts" "$work/.claude"
+  cp -r scripts "$work/scripts"
+  mkdir -p "$work/.claude" && cp -r .claude/hooks "$work/.claude/hooks"
+  cp mise.toml "$work/mise.toml"  # refbuild_test.py reads the checkout's Go pin
+  h="$work/scripts/heavy.sh"
+  g="$work/.claude/hooks/heavy-guard.sh"
+  e="python3 -I $work/edit.py"
+  case $m in
+    A) want="^FAIL: test_heavy_clears_every_inherited_git_variable .*path='outer', name='GIT_ALTERNATE_OBJECT_DIRECTORIES'"
+       $e "$h" replace $'unset GIT_DIR\n' ;;
+    B) want="^FAIL: test_heavy_clears_every_inherited_git_variable .*path='outer', name='GIT_EDITOR'"
+       $e "$h" replace $'# shellcheck disable=SC2046\nunset $(git rev-parse --local-env-vars)\n' ;;
+    C) want="^FAIL: test_trap_witness_through_heavy .*via='heavy'"
+       $e "$h" replace '' ;;
+    D) want="^FAIL: test_heavy_clears_every_inherited_git_variable .*path='nested', inner='GIT_ALTERNATE_OBJECT_DIRECTORIES'"
+       $e "$h" before-nested ;;
+    E) want="^FAIL: test_heavy_clears_every_inherited_git_variable .*path='outer', kept='GIT_TRACE'"
+       $e "$h" replace $'for name in $(compgen -e); do\n  case $name in GIT_*) unset "$name" ;; esac\ndone\n' ;;
+    F) want='^FAIL: test_reference_build_alone_ignores_an_inherited_repository '
+       printf '\ndef git_env():\n    return dict(os.environ)\n' >> "$work/scripts/perf/refbuild.py" ;;
+    G) want="^FAIL: test_heavy_clears_every_inherited_git_variable .*path='exclusive', name='GIT_ALTERNATE_OBJECT_DIRECTORIES'"
+       $e "$h" wrap '((exclusive == 0))' ;;
+    H) want="^FAIL: test_heavy_clears_every_inherited_git_variable .*path='timeout', name='GIT_ALTERNATE_OBJECT_DIRECTORIES'"
+       $e "$h" wrap '[[ ${#tmo[@]} -eq 0 ]]' ;;
+    I) want="^FAIL: test_guard_routes_test_runs_through_heavy .*command='[^']*systemd-run --user"
+       $e "$g" sub $'[[ ${BASH_REMATCH[0]} =~ (^|[[:space:]/])heavy\\.sh([[:space:]]|$) ]]\x1f[[ ${BASH_REMATCH[0]} =~ (heavy\\.sh|systemd-run) ]]' ;;
+    J) want="^FAIL: test_guard_routes_test_runs_through_heavy .*command='systemd-run --user --scope --unit "
+       $e "$g" sub $'|systemd-run$opts|\x1f|' ;;
+    K) want="^FAIL: test_guard_routes_test_runs_through_heavy .*command='echo heavy\\.sh; "
+       $e "$g" sub $'[[ ${BASH_REMATCH[0]} =~ (^|[[:space:]/])heavy\\.sh([[:space:]]|$) ]]\x1f[[ $cmd =~ heavy\\.sh ]]' ;;
+    L) want="^FAIL: test_guard_routes_test_runs_through_heavy .*command='scripts/memcap\\.sh "
+       $e "$g" sub $'|([^ ]*/)?[A-Za-z0-9_.-]+\\.sh$opts|\x1f|' ;;
+  esac
+  rc=0
+  (cd "$work" && scripts/heavy.sh timeout -k 10 30 python3 -m unittest scripts/heavy_git_env_test.py) > "$work/out.$m" 2>&1 || rc=$?
+  # the parent's own summary is the last one (a child's, quoted in an assertion message, comes before it)
+  summary=$(grep -E '^(OK|FAILED)( |$)' "$work/out.$m" | tail -n 1)
+  if [ "$rc" -ne 1 ] || ! printf '%s\n' "$summary" | grep -qE '^FAILED \(failures=[0-9]+\)$' || ! grep -qE "$want" "$work/out.$m"; then
+    echo "mutant $m not killed by a test failure matching $want (exit $rc):"; tail -20 "$work/out.$m"; exit 1
+  fi
+  echo "mutant $m killed ($want)"
+done
+SH'''
+
+[[criteria]]
+# Regression guard: every Python test and self-test, through the mise task (each line under heavy.sh, so under the
+# new clearing).
+id = "suite"
+command = '''timeout -k 10 900 mise run test:py'''
+
+[[criteria]]
+# Wiring (reviews: Codex finding 3, Opus findings 1, 5, 7, round 2 N1-N3): the test tasks route through heavy.sh, the
+# agents' guard admits no other way in, and no agent-facing file runs a test under a bare systemd-run cage; heavy.sh clears the inputs right after its nested path, unconditionally; the independent
+# entrypoints protect themselves; no Go code runs git.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, re, sys, tomllib
+bad = []
+read = lambda p: pathlib.Path(p).read_text(errors="replace") if pathlib.Path(p).is_file() else ""
+heavy_word = re.compile(r"(^|[\s;&|(])(\.\.?/)?(scripts/)?heavy\.sh\b")
+code = lambda line: "\n".join(l.split(" #", 1)[0] for l in line.splitlines() if not l.lstrip().startswith("#"))
+tasks = tomllib.loads(read("mise.toml")).get("tasks", {})
+for name, task in tasks.items():
+    if name in ("test", "test:ci", "test:py", "fe:check", "cover", "mutate:go") or (name.startswith("e2e") and name != "e2e:build"):
+        runs = task.get("run", "")
+        for run in [runs] if isinstance(runs, str) else runs:
+            if not heavy_word.search(code(run)):
+                bad.append(f"mise task {name}: a run line without heavy.sh")
+runs = tasks.get("test:py", {}).get("run", [])
+for i, run in enumerate([runs] if isinstance(runs, str) else runs):
+    run = code(run)
+    for m in re.finditer(r"\bpython3\b", run):
+        if not heavy_word.search(run[:m.start()]):
+            bad.append(f"test:py run[{i}]: python3 at {m.start()} not after heavy.sh")
+if "scripts/heavy_git_env_test.py" not in json.dumps(tasks.get("test:py", {})):
+    bad.append("test:py does not run scripts/heavy_git_env_test.py")
+if "heavy-guard.sh" not in read(".claude/settings.json") or "heavy-guard.sh" not in read(".codex/hooks/codex-guard.sh"):
+    bad.append("heavy-guard.sh is not wired for Claude and Codex")
+guard = read(".claude/hooks/heavy-guard.sh")
+if re.search(r"^\s*\[\[ \$cmd =~ .*\]\] && exit 0$", guard, re.M):
+    bad.append("heavy-guard.sh admits on a substring of the whole command")
+if "[[ ${BASH_REMATCH[0]} =~ (^|[[:space:]/])heavy\\.sh([[:space:]]|$) ]] || refused=1" not in guard:
+    bad.append("heavy-guard.sh does not require heavy.sh among the runner's own wrappers")
+if not all(w in guard for w in ("systemd-run$opts", "\\.sh$opts", "opts='( +-[^ ]+( +[^- ][^ ]*)?)*'")):
+    bad.append("heavy-guard.sh does not see a runner behind systemd-run or a *.sh wrapper, with their options")
+if pathlib.Path("scripts", "gotest-caged.sh").exists():
+    bad.append("gotest-caged.sh (a bare systemd-run cage) still exists in scripts")
+runner = r"(go +test|python3? (-I )?-m (unittest|pytest)|pytest|vitest|gremlins|stryker)"
+docs = [p for d in ("scripts", ".claude", ".codex") for p in pathlib.Path(d).rglob("*") if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith("_test.py")]
+for p in docs + [pathlib.Path(f) for f in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/executors.md", "docs/pitfalls.md")]:
+    for n, line in enumerate(read(p).splitlines() if p.is_file() else [], 1):
+        if re.search(r"gotest-caged\.sh +(go|-)", line) or re.search(r"systemd-run((?!heavy\.sh).)*\b" + runner, line):
+            bad.append(f"{p}:{n}: a test run outside heavy.sh")
+if "systemd-run --user" in guard.split("<<'MSG'", 1)[-1]:
+    bad.append("heavy-guard.sh still proposes systemd-run")
+mem = read("CLAUDE.md").split("**Mémoire", 1)[-1].split("\n## ", 1)[0]
+if re.search(r"ou `systemd-run", mem):
+    bad.append("CLAUDE.md « Mémoire » still sanctions systemd-run beside heavy.sh")
+h = read("scripts/heavy.sh")
+b, e = h.find("# Block GE1 (begin)"), h.find("# Block GE1 (end)")
+nested = h.find('  exec "${tmo[@]}" "$@"\nfi\n')
+job = h.find("job_tmpdir() {")
+if not (0 <= nested < b < e < job):
+    bad.append("heavy.sh: the GE1 block is not right after the nested path, before the slot")
+elif not re.fullmatch(r"(#[^\n]*\n)*for name in \$\(compgen -e\); do\n  case \$name in\n    GIT_TRACE\* \| GIT_DEBUG\*\) ;;\n"
+                      r"    GIT_\*\) unset \"\$name\" ;;\n  esac\ndone\n", h[b:e]):
+    bad.append("heavy.sh: the GE1 block is not the unconditional « unset every exported GIT_* but GIT_TRACE*/GIT_DEBUG* »")
+r = read("scripts/perf/refbuild.py")
+if not re.search(r"def git_env\(\)[^\n]*:\n(.*\n)*?.*\"rev-parse\", \"--local-env-vars\"", r):
+    bad.append("refbuild.py: git_env does not ask git for its local variables")
+if "base = dict(git_env() if base is None else base)" not in r:
+    bad.append("refbuild.py: go_env does not start from git_env()")
+for m in re.finditer(r"subprocess\.run\((\[\"git\"[^\]]*\]|cmd|\[\"mise\", \"run\", \"sidecar:fetch\"\])[^\n]*", r):
+    if "--local-env-vars" not in m.group(0) and "env=git_env()" not in m.group(0):
+        bad.append(f"refbuild.py: {m.group(0)[:60]}… without env=git_env()")
+for p, first in (("scripts/pkg/selftest.sh", "git init"), (".githooks/pre-push", "scripts/candidate_run.py\" --pre-push")):
+    s = read(p)
+    u, g = s.find("unset $(git rev-parse --local-env-vars)"), s.find(first)
+    if u < 0 or g < 0 or u > g:
+        bad.append(f"{p}: no `unset $(git rev-parse --local-env-vars)` before its `{first}`")
+for p in pathlib.Path(".").rglob("*.go"):
+    if "node_modules" in p.parts:
+        continue
+    t = p.read_text(errors="replace")
+    if '"os/exec"' in t and re.search(r'"git"', t):
+        bad.append(f"{p}: Go runs git (outside the split of responsibility)")
+if "GE1" not in read("docs/pitfalls.md"):
+    bad.append("docs/pitfalls.md does not say what GE1 changed")
+sys.exit(f"GE1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# GE1 changes scripts, so G-4 applies: its own first-try green candidate run on this tree.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py GE1'''
+
+[[criteria]]
+# The /simplify report and the review (light tier: the specification and this gate before the freeze, the code
+# after), each section with its verdict and reviewer.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/GE1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/GE1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"GE1 simplify-report: {miss}" if miss else 0)
+PY'''
