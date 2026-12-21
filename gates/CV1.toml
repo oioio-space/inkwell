@@ -1,0 +1,303 @@
+# Acceptance for block CV1: one loader of vector files for the tests of protocol/cmd/vectors (PROGRESS.md, « CV1 »;
+# born 2026-12-21 from the /simplify of FM1b-4j5). DRAFT, not frozen, nothing committed.
+#
+# Tier: light (tests only; no spec, no protocol behaviour, no corpus byte changes).
+#
+# Need: attestv2_test.go, attestwant_test.go, invitev2_test.go, linkproof_test.go (twice) and lobby2_test.go each read
+# their vectors file with the same ReadFile + json.Unmarshal + « no vector » sequence, and hybrid_test.go has the
+# one-off helper hybridFile.
+#
+# Rule (the change):
+#   - one generic loader, `loadVectors[T any](t testing.TB, name string) []T`, in hybrid_test.go (hybridFile
+#     generalised) over `readVectors(t, fsys, name)`, which fails with a message naming the file when it is missing,
+#     malformed (or of the wrong shape) or without any vector; `rawVectors(t, name)` is the loose shape
+#     (`[]map[string]json.RawMessage`); the typed runners name their shape (awVector, inviteVector, scopeVector);
+#   - the corpus is reached only through it: `vectors.FS` is used only inside loadVectors, no test file names a path
+#     into protocol/vectors (main_test.go, which compares the generator's bytes, excepted), `readJSON` reads
+#     testdata/ only, and each runner uses the loader's result. This is checked on the syntax tree (go/ast, the tool
+#     protocol/cmd/vectors/testdata/loadercheck), not on tokens: a dead import, a helper under another name, a
+#     package-level alias or a call whose result is dropped does not satisfy it;
+#   - the rule outlives the gate: TestVectorsReadOnlyThroughLoader (loader_test.go) runs the same tool from every
+#     `go test ./...` of the module, so CI catches a later test that reads vectors by hand (not wired in scripts/lint.sh,
+#     which gate criteria call: a change there needs a guard override);
+#   - scope (plan, « Scope of the checker »): it catches the plausible accident (a copy-pasted read, a hand-written
+#     path, a dropped loader result, an unnamed failure), not aliasing, wrapping or deliberate evasion (code review);
+#   - TestLoadVectorsFailures (loader_test.go) proves the failures: a missing, malformed, wrong-shape, empty or key-less
+#     file fails the loader and the message names the file, on a fake `testing.TB` and an in-memory file system;
+#   - the package-level `after` (the ≺ order of §4.9) KEEPS its name (integrator's decision, 2026-12-21): the frozen
+#     gate FM1b-4j5 pins `after(r, last)` at its line 211 (RULE_A) and its catalogue protocol/cmd/vectors/
+#     fm1b4j5.mutants.toml mirrors it in 6 anchors, so a rename would make that finished block's « ref-mutants »
+#     criterion unreplayable for a cosmetic gain. The rename is set aside (plan, « Set aside »).
+#
+# Frozen-gate interaction: none left. The change touches neither gates/FM1b-4j5.toml nor the catalogue; `structure`
+# proves both are unchanged against the merge-base and that RULE_A's line is still in hybrid_test.go, and
+# `fm1b4j5-replay` replays that gate's own « ref-mutants » command, extracted verbatim from the frozen file, so the
+# anchors are shown to still match, not only grepped. The other gates that read these files (PQ1c, PQ1d2c4c,
+# PQ1d2c6) pin anchors that do not move.
+#
+# Mutants (review of 2026-12-21, Codex: « token presence », « readJSON exempt », « message not verified »):
+#   structure-mutants  (loadercheck, each must fail with its rule on its file)
+#     S1 a corpus reader behind readJSON, by a vectors path             R2 + R5 + R4  (attestwant_test.go)
+#     S2 readJSON given a path that does not name testdata/             R5            (lobby2_test.go)
+#     S3 a package-level alias of vectors.FS (import added)             R1            (lobby2_test.go)
+#     S4 a loader call whose result is dropped, the loop emptied        R4            (lobby2_test.go)
+#     S5 a loader call in another function, the runner reads by hand    R4 + R6       (lobby2_test.go)
+#     S6 a second reader under another name (a renamed loader)         R1 + R6       (lobby2_test.go)
+#     S7 the loader's decode failure without the file name              R3            (hybrid_test.go)
+#     S8 the loader without its empty-file failure                      R3            (hybrid_test.go)
+#     S9 hybridFile kept beside the loader                              R3            (hybrid_test.go)
+#     S10 a second readVectors in another file                          R3            (loader_test.go)
+#     S11 a hand-written corpus runner in main_test.go (outside the     R2 + R6       (main_test.go)
+#         generator test, which alone is exempt, by function)
+#     S12 rawVectors a stub (`return nil`)                              R3            (hybrid_test.go)
+#     S13 os.OpenFile outside the listed readers                        R6            (lobby2_test.go)
+#   loader-mutants  (TestLoadVectorsFailures, each must fail the named subtests, by go test -overlay)
+#     L1 decode failure without the file name                           malformed.json, shape.json
+#     L2 empty failure without the file name                            empty.json, nokey.json
+#     L3 empty file accepted                                            empty.json, nokey.json
+#     L4 decode failure naming another file                             malformed.json, shape.json
+#   Not a mutant: a read failure without the file name (`t.Fatal(err)`) survives at run time, because the error of an
+#   fs.FS read is a *PathError that names the file itself; S7-style R3 still requires the name in every failure call.
+#
+# Deadline (G-1 sums every cap written), each cap from the times measured on this machine (worst of several runs, loaded
+# or not) with a margin of 2.5 to 10: structure 45 (0.2 s; a cold compile of the tool a few seconds) + structure-mutants
+# 60 (0.4 s) + loader-mutants 90 (3 to 28 s) + vectors 75 (2 to 27 s) + module 200 (36 to 82 s) + vet-lint 120 (1 to 2 s;
+# a cold lint cache is slower) + catalogue 30 (0.1 s) + fm1b4j5-replay 120 (6 to 51 s) + inventory 45 (5 s) + github 180
+# (the fixed G-4 form) + simplify-report 20 = 985 s <= 1 020 s (max_minutes 17).
+max_minutes = 17
+
+[[criteria]]
+# One loader, on the syntax tree (rules R1-R6 of the loadercheck tool), plus the frozen FM1b-4j5 gate, its catalogue
+# and the `after` it pins untouched. Red on the base: the hand-written readers and no loader.
+id = "structure"
+command = '''set -eu
+(cd protocol && timeout -k 5 30 go run ./cmd/vectors/testdata/loadercheck ./cmd/vectors)
+timeout -k 5 15 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys
+bad = []
+text = pathlib.Path("protocol/cmd/vectors/hybrid_test.go").read_text()
+base = subprocess.run(["git", "merge-base", "HEAD", "main"], capture_output=True, text=True, check=True).stdout.strip()
+for f in ("gates/FM1b-4j5.toml", "protocol/cmd/vectors/fm1b4j5.mutants.toml"):
+    if subprocess.run(["git", "diff", "--quiet", base, "--", f]).returncode != 0:
+        bad.append(f"{f} differs from the merge-base: CV1 does not touch it")
+rule = re.search(r'^RULE_A = "(.*)"$', pathlib.Path("gates/FM1b-4j5.toml").read_text(), re.M)
+line = f"if r := l.stored[h]; {rule.group(1)} {{" if rule else None
+if not line or text.count(line) != 1:
+    bad.append("hybrid_test.go no longer holds the RULE_A line of gates/FM1b-4j5.toml exactly once")
+if len(re.findall(r"(?m)^func after\(r, last refOp\) bool \{", text)) != 1:
+    bad.append("hybrid_test.go: `func after(r, last refOp) bool` is not declared once (the name is kept, not renamed)")
+if any("refAfter" in p.read_text() for p in pathlib.Path("protocol/cmd/vectors").glob("*_test.go")):
+    bad.append("refAfter appears: the rename is set aside")
+sys.exit(f"CV1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The structure tool itself: each bypass the review named, applied to a copy of the test files, makes loadercheck fail
+# with the rule and the file that catch it (a mutant that is not found once, or not rejected, fails the criterion).
+id = "structure-mutants"
+command = '''set -eu
+mkdir -p .task/cv1
+timeout -k 10 60 python3 -I - <<'PY'
+import pathlib, re, subprocess, sys, tempfile
+SRC = pathlib.Path("protocol/cmd/vectors")
+tool = pathlib.Path(tempfile.mkdtemp(dir=".task/cv1")) / "loadercheck"
+subprocess.run(["go", "build", "-o", str(tool.resolve()), "./cmd/vectors/testdata/loadercheck"], cwd="protocol", check=True, timeout=40)
+
+def sub(text, old, new):
+    if text.count(old) != 1:
+        raise SystemExit(f"anchor {old[:60]!r} found {text.count(old)} times")
+    return text.replace(old, new)
+
+IMPORT = "package main\n\nimport \"github.com/oioio-space/inkwell/protocol/vectors\"\n"
+FATAL = 't.Fatalf("%s: %v", name, err)'
+EMPTY = "\tif len(file.Vectors) == 0 {\n\t\tt.Fatalf(\"%s has no vector\", name)\n\t}\n"
+def last(text, old, new):
+    i = text.rindex(old)
+    return text[:i] + new + text[i + len(old):]
+
+M = {
+ "S1": ("attestwant_test.go", lambda t: sub(t, 'loadVectors[awVector](t, "attestwant.json")', 'readAW(t)') +
+        '\nfunc readAW(t *testing.T) []awVector {\n\tvar f struct{ Vectors []awVector `json:"vectors"` }\n\treadJSON(t, filepath.Join("..", "..", "vectors", "attestwant.json"), &f)\n\treturn f.Vectors\n}\n',
+        ["R2: attestwant_test.go", "R5: attestwant_test.go", "R4: attestwant_test.go"]),
+ "S2": ("lobby2_test.go", lambda t: sub(t, 'rawVectors(t, "lobby2.json")', 'rawLobby(t)') +
+        '\nfunc rawLobby(t *testing.T) []map[string]json.RawMessage {\n\tvar f struct{ Vectors []map[string]json.RawMessage }\n\tp := filepath.Join("..", "..", "corpus", "lobby2.json")\n\treadJSON(t, p, &f)\n\treturn f.Vectors\n}\n',
+        ["R5: lobby2_test.go"]),
+ "S3": ("lobby2_test.go", lambda t: sub(t, "package main\n", IMPORT) + '\nvar corpusFS = vectors.FS\n', ["R1: lobby2_test.go"]),
+ "S4": ("lobby2_test.go", lambda t: sub(t, 'for _, v := range rawVectors(t, "lobby2.json") {', '_ = rawVectors(t, "lobby2.json")\n\tfor _, v := range []map[string]json.RawMessage{} {'),
+        ["R4: lobby2_test.go"]),
+ "S5": ("lobby2_test.go", lambda t: sub(t, 'for _, v := range rawVectors(t, "lobby2.json") {', 'raw, _ := os.ReadFile("../../fingerprint/wordlist/en.txt")\n\t_ = raw\n\tfor _, v := range []map[string]json.RawMessage{} {') +
+        '\nfunc unusedRunner(t *testing.T) {\n\tfor _, v := range rawVectors(t, "lobby2.json") {\n\t\t_ = v\n\t}\n}\n', ["R4: lobby2_test.go", "R6: lobby2_test.go"]),
+ "S6": ("lobby2_test.go", lambda t: sub(t, "package main\n", IMPORT) + '\nfunc loadVectors2(t *testing.T, name string) []byte {\n\tb, _ := vectors.FS.ReadFile(name)\n\treturn b\n}\n', ["R1: lobby2_test.go", "R6: lobby2_test.go"]),
+ "S7": ("hybrid_test.go", lambda t: last(t, FATAL, 't.Fatal(err)'), ["R3: hybrid_test.go"]),
+ "S8": ("hybrid_test.go", lambda t: sub(t, EMPTY, ''), ["R3: hybrid_test.go"]),
+ "S9": ("hybrid_test.go", lambda t: t + '\nfunc hybridFile(t *testing.T, name string) []int { return nil }\n', ["R3: hybrid_test.go"]),
+ "S11": ("main_test.go", lambda t: t + '\nfunc TestNewVectors(t *testing.T) {\n\traw, _ := os.ReadFile(filepath.Join("..", "..", "vectors", "new.json"))\n\tvar f struct{ Vectors []int }\n\t_ = json.Unmarshal(raw, &f)\n}\n', ["R2: main_test.go", "R6: main_test.go"]),
+ "S12": ("hybrid_test.go", lambda t: sub(t, "\treturn loadVectors[map[string]json.RawMessage](t, name)\n", "\treturn nil\n"), ["R3: hybrid_test.go"]),
+ "S13": ("lobby2_test.go", lambda t: t + '\nfunc openIt() { _, _ = os.OpenFile("x.json", 0, 0) }\n', ["R6: lobby2_test.go"]),
+ "S10": ("loader_test.go", lambda t: t + '\nfunc readVectors[T any](t testing.TB, name string) []T { return nil }\n', ["R3: loader_test.go"]),
+}
+bad = []
+for mid, (fname, edit, want) in M.items():
+    with tempfile.TemporaryDirectory(dir=".task/cv1") as d:
+        for p in SRC.glob("*_test.go"):
+            (pathlib.Path(d) / p.name).write_text(p.read_text())
+        f = pathlib.Path(d) / fname
+        f.write_text(edit(f.read_text()))
+        r = subprocess.run([str(tool), d], capture_output=True, text=True, timeout=10)
+        miss = [w for w in want if w not in r.stdout]
+        if r.returncode != 1 or miss:
+            bad.append(f"{mid}: exit {r.returncode}, missing {miss}: {r.stdout[-300:]}{r.stderr[-200:]}")
+        else:
+            print(f"{mid} rejected ({', '.join(want)})", flush=True)
+sys.exit(f"CV1 structure-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The loader's failures, run: TestLoadVectorsFailures passes on the tree, and each mutant of the loader (go test
+# -overlay, the tree untouched) fails the named subtests of that test, so a message that does not name the file, an
+# accepted empty file or an ignored decode error is seen.
+id = "loader-mutants"
+command = '''set -eu
+mkdir -p .task/cv1
+timeout -k 10 90 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys, tempfile
+REF = pathlib.Path("protocol/cmd/vectors/hybrid_test.go").resolve()
+text = REF.read_text()
+DEC = "\tif err := json.Unmarshal(raw, &file); err != nil {\n\t\tt.Fatalf(\"%s: %v\", name, err)\n\t}\n"
+EMP = "\tif len(file.Vectors) == 0 {\n\t\tt.Fatalf(\"%s has no vector\", name)\n\t}\n"
+M = {
+ "L1": (DEC, DEC.replace('t.Fatalf("%s: %v", name, err)', 't.Fatal(err)'), ["malformed.json", "shape.json"]),
+ "L2": (EMP, EMP.replace('t.Fatalf("%s has no vector", name)', 't.Fatal("no vector")'), ["empty.json", "nokey.json"]),
+ "L3": (EMP, '', ["empty.json", "nokey.json"]),
+ "L4": (DEC, DEC.replace('t.Fatalf("%s: %v", name, err)', 't.Fatalf("vectors.json: %v", err)'), ["malformed.json", "shape.json"]),
+}
+TEST = "TestLoadVectorsFailures"
+def run(overlay):
+    args = ["../scripts/heavy.sh", "--timeout", "30", "go", "test", "-json", "-count=1", "-run", f"^{TEST}$"]
+    if overlay:
+        args.append(f"-overlay={overlay}")
+    r = subprocess.run(args + ["./cmd/vectors/"], cwd="protocol", capture_output=True, text=True, timeout=50)
+    ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+    return {e["Test"]: e["Action"] for e in ev if e.get("Test") and e.get("Action") in ("pass", "fail")}
+bad = []
+ctl = run(None)
+if sorted(ctl) != sorted([TEST] + [f"{TEST}/{n}" for n in ("missing.json", "malformed.json", "shape.json", "empty.json", "nokey.json", "good.json")]) or "fail" in ctl.values():
+    bad.append(f"control run: {ctl}")
+for mid, (old, new, killers) in ([] if bad else M.items()):
+    if text.count(old) != 1:
+        bad.append(f"{mid}: anchor found {text.count(old)} times")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/cv1") as d:
+        m = pathlib.Path(d) / "mutant.go"
+        m.write_text(text.replace(old, new))
+        ov = pathlib.Path(d) / "overlay.json"
+        ov.write_text(json.dumps({"Replace": {str(REF): str(m.resolve())}}))
+        got = run(ov.resolve())
+        survived = [k for k in killers if got.get(f"{TEST}/{k}") != "fail"]
+        if survived:
+            bad.append(f"{mid} survived under {survived}: {got}")
+        else:
+            print(f"{mid} killed by {', '.join(killers)}", flush=True)
+sys.exit(f"CV1 loader-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The vectors tests still pass, and the loader's users each ran (a pass event per top-level test and at least one
+# subtest each, TestInviteV2CryptoVectors having none); -count=1 so the result is not cached. The module's whole suite is the next criterion.
+id = "vectors"
+command = '''set -eu
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+(cd protocol && ../scripts/heavy.sh --timeout 60 go test -json -count=1 -run '^(TestAttestationV2Vectors|TestAttestWantVectors|TestInviteV2CryptoVectors|TestLinkProofVectors|TestLinkScopeVectors|TestLobby2Vectors|TestHybridVectors|TestRefListSealRules|TestRefListStandsFiltersNonStanding|TestGenerateMatchesCommittedCorpus|TestLoadVectorsFailures|TestVectorsReadOnlyThroughLoader)$' ./cmd/vectors/) > "$out"
+timeout -k 5 15 python3 -I - "$out" <<'PY'
+import json, sys
+top, sub, fail = set(), {}, []
+for line in open(sys.argv[1]):
+    if not line.startswith("{"):
+        continue
+    e = json.loads(line)
+    t = e.get("Test")
+    if not t:
+        continue
+    if e.get("Action") == "fail":
+        fail.append(t)
+    if e.get("Action") == "pass":
+        if "/" in t:
+            sub[t.split("/", 1)[0]] = sub.get(t.split("/", 1)[0], 0) + 1
+        else:
+            top.add(t)
+want = ["TestAttestationV2Vectors", "TestAttestWantVectors", "TestInviteV2CryptoVectors", "TestLinkProofVectors",
+        "TestLinkScopeVectors", "TestLobby2Vectors", "TestHybridVectors", "TestRefListSealRules",
+        "TestRefListStandsFiltersNonStanding", "TestGenerateMatchesCommittedCorpus", "TestLoadVectorsFailures", "TestVectorsReadOnlyThroughLoader"]
+bad = [f"{w} no pass event" for w in want if w not in top]
+bad += [f"{w} ran no subtest" for w in want[:7] if w != "TestInviteV2CryptoVectors" and not sub.get(w)]  # it has none
+bad += ["TestLoadVectorsFailures: want 6 subtests" for _ in [0] if sub.get("TestLoadVectorsFailures") != 6]
+bad += [f"{t} failed" for t in fail]
+sys.exit(f"CV1 vectors: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The protocol module's whole suite (the root `go test` cannot see this nested module).
+id = "module"
+command = '''cd protocol && ../scripts/heavy.sh --timeout 200 go test -count=1 ./...'''
+
+[[criteria]]
+# go vet and the style-guide linters of the module (the checks scripts/lint.sh runs on protocol/).
+id = "vet-lint"
+command = '''set -eu
+cd protocol
+../scripts/heavy.sh --timeout 60 go vet ./...
+../scripts/heavy.sh --timeout 60 mise x -- golangci-lint run ./...'''
+
+[[criteria]]
+# lint:mutants (CI) keeps every catalogue anchor found exactly once. Green on the base by design (a guard, like
+# inventory): the change must not move an anchor.
+id = "catalogue"
+command = '''timeout -k 10 30 python3 -I scripts/code_mutants.py --check'''
+
+[[criteria]]
+# The frozen gate FM1b-4j5's own « ref-mutants » command, extracted verbatim from gates/FM1b-4j5.toml (not edited, not
+# copied), replayed on this tree under the outer cap counted here (120 s; its own inner `timeout 300` is extracted at
+# run time, so G-1 cannot see it; measured 6 to 51 s): every anchor still matches and every mutant is still killed by its named test.
+id = "fm1b4j5-replay"
+command = '''set -eu
+cmd=$(python3 -I - <<'PY'
+import tomllib
+c = tomllib.load(open("gates/FM1b-4j5.toml", "rb"))
+print(next(k["command"] for k in c["criteria"] if k["id"] == "ref-mutants"))
+PY
+)
+timeout -k 10 120 bash -c "$cmd"'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 45 mise run inventory'''
+
+[[criteria]]
+# G-4: the block changes test files, so the gate checks the first-try green candidate run recorded in
+# gates/CV1/GITHUB.md for this tree. Launch the gate only once that run is done.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py CV1'''
+
+[[criteria]]
+# The /simplify report and the review (light tier: the specification and this gate before the freeze, the code
+# after), each section with its verdict and reviewer.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/CV1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/CV1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"CV1 simplify-report: {miss}" if miss else 0)
+PY'''
