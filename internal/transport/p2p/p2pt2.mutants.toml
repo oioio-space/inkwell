@@ -1,0 +1,101 @@
+# P2PT2 Go mutants (gates/P2PT2.toml, criterion « go-mutants »): each breaks one rule of
+# docs/plans/2026-12-21-p2pt2-forget-on-last-disconnect.md. scripts/go_mutants.py applies it through Go's -overlay
+# (anchor found exactly once, replacement different) and requires its named tests to fail in their own events.
+
+[[mutant]]
+id = "G1"
+rule = "P2PT2-1, P2PT2-2: the guard removed, identify's record of an unwanted stranger is written (base behaviour)"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "if g.keepsLocked(id) {"
+replacement = "if true {"
+
+[[mutant]]
+id = "G2"
+rule = "P2PT2-3: the TTL check widened, a write with any TTL for an unwanted, unconnected peer is dropped"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "ttl != peerstore.RecentlyConnectedAddrTTL || relay {"
+replacement = "relay {"
+
+[[mutant]]
+id = "G3"
+rule = "P2PT2-3: a RecentlyConnectedAddrTTL write for a relay is dropped"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "_, relay := g.relays[id];"
+replacement = "_, relay := g.relays[\"\"];"
+
+[[mutant]]
+id = "G4"
+rule = "P2PT2-3: a RecentlyConnectedAddrTTL write for a connected (or limited) peer is dropped"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "if nw := g.net.Load(); nw != nil {"
+replacement = "if nw := g.net.Load(); false && nw != nil {"
+
+[[mutant]]
+id = "G5"
+rule = "P2PT2-3: Want does not tell the guard it wants a peer"
+file = "internal/transport/p2p/dial.go"
+anchor = "n.want[id] = w\n\t\tn.ps.setWanted(id, true)"
+replacement = "n.want[id] = w"
+
+[[mutant]]
+id = "G6"
+rule = "P2PT2-3: Want does not tell the guard a peer it no longer names"
+file = "internal/transport/p2p/dial.go"
+anchor = "delete(n.want, id)\n\t\t\tn.ps.setWanted(id, false)"
+replacement = "delete(n.want, id)"
+
+[[mutant]]
+id = "G7"
+rule = "P2PT2-3: unwant (Drop) does not tell the guard"
+file = "internal/transport/p2p/dial.go"
+anchor = "delete(n.want, id)\n\t\tn.ps.setWanted(id, false)"
+replacement = "delete(n.want, id)"
+
+[[mutant]]
+id = "G8"
+rule = "P2PT2-1: the critical section split again, the decision released before the write (the split guard)"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "defer g.mu.Unlock()\n\tif g.keepsLocked(id) {"
+replacement = "keep := g.keepsLocked(id)\n\tg.mu.Unlock()\n\tif keep {"
+
+[[mutant]]
+id = "G9"
+rule = "P2PT2-1: ClearAddrs outside the critical section, between a guarded write's decision and its write"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "g.mu.Lock()\n\tdefer g.mu.Unlock()\n\tg.Peerstore.ClearAddrs(id)"
+replacement = "g.Peerstore.ClearAddrs(id)"
+
+[[mutant]]
+id = "G10"
+rule = "P2PT2-3: SetAddr left promoted, pstoremem's SetAddr writes an unwanted stranger's record past the guard"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "func (g *addrGuard) SetAddr(id peer.ID, addr"
+replacement = "func (g *addrGuard) setAddrUnguarded(id peer.ID, addr"
+
+[[mutant]]
+id = "G11"
+rule = "P2PT2-1, P2PT2-3: SetAddrs left promoted, outside the policy and the critical section with ClearAddrs"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "func (g *addrGuard) SetAddrs("
+replacement = "func (g *addrGuard) setAddrsUnguarded("
+
+[[mutant]]
+id = "G12"
+rule = "P2PT2-1, P2PT2-3: ConsumePeerRecord left promoted, outside the policy and the critical section with ClearAddrs"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "func (g *addrGuard) ConsumePeerRecord("
+replacement = "func (g *addrGuard) consumePeerRecordUnguarded("
+
+[[mutant]]
+id = "G13"
+rule = "P2PT2-3: a RecentlyConnectedAddrTTL write for a wanted, disconnected peer is dropped"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "if _, wanted := g.wanted[id]; wanted {"
+replacement = "if _, wanted := g.wanted[id]; false && wanted {"
+
+[[mutant]]
+id = "G14"
+rule = "P2PT2-3: a RecentlyConnectedAddrTTL write for a peer on a limited link (a circuit) is dropped"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "case network.Connected, network.Limited:"
+replacement = "case network.Connected:"

@@ -1,0 +1,99 @@
+# Acceptance for block P2PT2 « libp2p forgets a peer the node does not want once its last connection closes »
+# (standard tier). Plan: docs/plans/2026-12-21-p2pt2-forget-on-last-disconnect.md (rules P2PT2-1..3, option A chosen
+# by the integrator 2026-12-21). Root cause: identify writes a disconnected peer's addresses with
+# RecentlyConnectedAddrTTL in two places nothing orders against Hangup or Drop (identify/id.go:1059-1072 and 782-817 of
+# the pinned fork); the fix is the node's peerstore guard (internal/transport/p2p/addrguard.go).
+#
+# Measured on 2026-12-21, worktree inkwell-P2PT2, development machine (times in gates/P2PT2/ evidence and the block
+# report), on a machine loaded by other work, round 2 (every address-inserting method guarded): named 6.5 s (12 tests,
+# heavy.sh slot wait included), stress 25.5 s, go-p2p 959 s (957.7 s of tests; 604 s on main at rest,
+# gates/DEP4r.toml), go-mutants 49.6 s (14 mutants), inventory 4.5 s. Each cap is at least twice its measurement; a time
+# above half its cap splits the criterion, a cap is never raised to fit.
+# Caps (rule G-1): named 120 + stress 150 + go-p2p (30 + 2000) + go-mutants 120 + inventory 60 + candidate 180
+#   = 2660 s <= 3000 s (max_minutes 50), a margin of 340 s.
+# Expected red before the integrator's steps: candidate (no candidate run recorded yet), simplify-report (no /simplify
+# review yet).
+raw_results = ["gates/P2PT2/*", "docs/plans/2026-12-21-p2pt2-forget-on-last-disconnect.md"]
+max_minutes = 50
+
+[[criteria]]
+# P2PT2-1, P2PT2-2, P2PT2-3 and RC1's TestHangupKeepsWant, with the race detector: identify's two late writes ordered
+# where a real scheduler may put them, every run (orderedPeerstore); the guard's decision and write atomic with the
+# node's ClearAddrs (GuardWriteAtomicWithClear, red on the split guard, and its siblings for SetAddrs and
+# ConsumePeerRecord); the guard's table through every address-inserting method; the want mirror. Red on base (the
+# resurrected address, the kept record), green on the fix.
+id = "named"
+command = '''./scripts/heavy.sh --timeout -k 10 120 go test -count=1 -race -timeout=110s -run '^(TestP2PT2_1HangupForgetsAfterRestore|TestP2PT2_1GuardWriteAtomicWithClear|TestP2PT2_1GuardSetAddrsAtomicWithClear|TestP2PT2_1GuardConsumePeerRecordAtomicWithClear|TestP2PT2_1DropForgetsAfterRestore|TestP2PT2_2HangupForgetsAfterLateIdentify|TestP2PT2_3GuardDropsOnlyRecentlyConnectedWrites|TestP2PT2_3GuardPolicySetAddr|TestP2PT2_3GuardPolicySetAddrs|TestP2PT2_3GuardPolicyConsumePeerRecord|TestP2PT2_3WantedPeerKeepsIdentifyRecord|TestHangupKeepsWant)$' ./internal/transport/p2p/'''
+
+[[criteria]]
+# The same tests repeated on 1, 2 and 4 CPUs with the race detector: the ordered and atomicity tests stay green under
+# other schedules (no hidden timing in their stale-order guards). This does not discriminate base from fix for the
+# original flake: at 2 failures in about 1000 runs, 60 runs of TestHangupKeepsWant stay green on base about 89 % of the
+# time; that proof is the deterministic tests of « named », red on base (mutant G1).
+id = "stress"
+command = '''./scripts/heavy.sh --timeout -k 10 150 go test -count=20 -cpu=1,2,4 -race -timeout=140s -run '^(TestP2PT2_1HangupForgetsAfterRestore|TestP2PT2_1GuardWriteAtomicWithClear|TestP2PT2_1GuardSetAddrsAtomicWithClear|TestP2PT2_1GuardConsumePeerRecordAtomicWithClear|TestP2PT2_1DropForgetsAfterRestore|TestP2PT2_2HangupForgetsAfterLateIdentify|TestP2PT2_3GuardDropsOnlyRecentlyConnectedWrites|TestP2PT2_3GuardPolicySetAddr|TestP2PT2_3GuardPolicySetAddrs|TestP2PT2_3GuardPolicyConsumePeerRecord|TestP2PT2_3WantedPeerKeepsIdentifyRecord|TestHangupKeepsWant)$' ./internal/transport/p2p/'''
+
+[[criteria]]
+# Unchanged behaviour of the package the block changes, with the race detector (rule G-3: packages from
+# scripts/gate_pkgs.py --owners, never by hand; the reverse importers run on the candidate run of ci.yml, G-4).
+id = "go-p2p"
+command = '''set -eu
+pkgs=$(timeout -k 5 30 python3 -I scripts/gate_pkgs.py --owners --module .)
+test -n "$pkgs" || { echo "go-p2p: gate_pkgs.py selected no package"; exit 1; }
+echo "$pkgs" | xargs -r ./scripts/heavy.sh --timeout -k 10 2000 go test -count=1 -race -timeout=1950s'''
+
+[[criteria]]
+# Go mutants from internal/transport/p2p/p2pt2.mutants.toml through scripts/go_mutants.py (overlay, tree never
+# written): ids exactly these, each anchor found once, each killed by its named test failing in its own events.
+id = "go-mutants"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+P = "./internal/transport/p2p"
+POLICY = ["TestP2PT2_3GuardDropsOnlyRecentlyConnectedWrites", "TestP2PT2_3GuardPolicySetAddr",
+          "TestP2PT2_3GuardPolicySetAddrs", "TestP2PT2_3GuardPolicyConsumePeerRecord"]
+ATOMIC = ["TestP2PT2_1GuardWriteAtomicWithClear", "TestP2PT2_1GuardSetAddrsAtomicWithClear",
+          "TestP2PT2_1GuardConsumePeerRecordAtomicWithClear"]
+tests = {
+    "G1": ["TestP2PT2_1HangupForgetsAfterRestore", "TestP2PT2_1DropForgetsAfterRestore",
+           "TestP2PT2_2HangupForgetsAfterLateIdentify"],    # P2PT2-1, -2: the guard removed (base behaviour)
+    "G2": POLICY,                                               # P2PT2-3: TTL check widened to every TTL
+    "G3": POLICY,                                               # P2PT2-3: relay record dropped
+    "G4": POLICY,                                               # P2PT2-3: connected peer's record dropped
+    "G5": ["TestP2PT2_3WantedPeerKeepsIdentifyRecord"],         # P2PT2-3: Want does not mirror an added peer
+    "G6": ["TestP2PT2_3WantedPeerKeepsIdentifyRecord"],         # P2PT2-3: Want does not mirror a removed peer
+    "G7": ["TestP2PT2_3WantedPeerKeepsIdentifyRecord"],         # P2PT2-3: unwant (Drop) does not mirror
+    "G8": ATOMIC,                                               # P2PT2-1: decision released before the write
+    "G9": ATOMIC,                                               # P2PT2-1: ClearAddrs outside the critical section
+    "G10": ["TestP2PT2_3GuardPolicySetAddr"],                   # P2PT2-3: SetAddr left promoted
+    "G11": ["TestP2PT2_3GuardPolicySetAddrs",
+            "TestP2PT2_1GuardSetAddrsAtomicWithClear"],         # P2PT2-1, -3: SetAddrs left promoted
+    "G12": ["TestP2PT2_3GuardPolicyConsumePeerRecord",
+            "TestP2PT2_1GuardConsumePeerRecordAtomicWithClear"],# P2PT2-1, -3: ConsumePeerRecord left promoted
+    "G13": ["TestP2PT2_3GuardDropsOnlyRecentlyConnectedWrites"], # P2PT2-3: wanted peer's record dropped
+    "G14": ["TestP2PT2_3GuardDropsOnlyRecentlyConnectedWrites"], # P2PT2-3: limited peer's record dropped
+}
+want = {k: [{"pkg": P, "tests": ts, "cap": 120}] for k, ts in tests.items()}
+catp = pathlib.Path("internal/transport/p2p/p2pt2.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [] if catp.is_file() else [f"{catp} absent"]
+if sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"P2PT2 go-mutants: {bad}" if bad else print(f"P2PT2 go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# Rule G-4: the first-try green candidate run of ci.yml on this tree, recorded by scripts/candidate.sh.
+id = "candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py P2PT2'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''test -s gates/P2PT2/SIMPLIFY.md'''
