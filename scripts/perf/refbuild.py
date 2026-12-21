@@ -17,6 +17,7 @@ Standard library only. Command line: `python3 scripts/perf/refbuild.py` prints t
 from __future__ import annotations
 
 import fcntl
+import functools
 import gzip
 import hashlib
 import json
@@ -78,7 +79,7 @@ def go_env(mise_toml: str, base=None, run=subprocess.run) -> dict:
     if done.returncode or not done.stdout.strip() or not (root / "bin" / "go").is_file():
         raise ReferenceBuildError(f"Go {pin} pinned by mise.toml is not installed (mise install go@{pin}): "
                                   f"{done.stderr.strip()}")
-    base = dict(os.environ if base is None else base)
+    base = dict(git_env() if base is None else base)  # every child of the entrypoint: one environment (GE1)
     return dict(base, GOROOT=str(root), GOTOOLCHAIN="local",
                 PATH=f"{root / 'bin'}{os.pathsep}{base.get('PATH', '')}")
 
@@ -92,8 +93,24 @@ def tree_go_env(tree: Path, base=None) -> dict:
     return go_env(text, base)
 
 
+def git_env() -> dict:
+    """os.environ without git's repository-local variables (`git rev-parse --local-env-vars`, the githooks(5) idiom for
+    a foreign repository; block GE1): this module runs outside the test harness too (a gate's perf criterion, by hand,
+    from a hook), and its reference clone and worktree are other repositories than the one an inherited GIT_DIR,
+    GIT_WORK_TREE or GIT_INDEX_FILE names. The checkout itself is found by `-C`."""
+    names = git_local_vars()
+    return {k: v for k, v in os.environ.items() if k not in names}
+
+
+@functools.cache
+def git_local_vars() -> frozenset[str]:
+    """The installed git's list, asked once per process: every git call of this module takes git_env()."""
+    return frozenset(subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True,
+                                    check=True).stdout.split())
+
+
 def git(repo, *args, check=True) -> str:
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=git_env())
     if check and done.returncode:
         raise ReferenceBuildError(f"git {' '.join(args)} failed: {done.stderr.strip()}")
     return done.stdout.strip()
@@ -134,7 +151,7 @@ def reference_toolchain(repo: Path, commit: str) -> dict:
     when it has one), with the Go its mise.toml pins (`go_env`); no checkout is needed before a cache hit."""
     with tempfile.TemporaryDirectory(prefix="refbuild-env-") as scratch:
         for name in ("go.mod", "go.work", "mise.toml"):
-            done = subprocess.run(["git", "-C", str(repo), "show", f"{commit}:{name}"], capture_output=True)
+            done = subprocess.run(["git", "-C", str(repo), "show", f"{commit}:{name}"], capture_output=True, env=git_env())
             if done.returncode == 0:
                 (Path(scratch) / name).write_bytes(done.stdout)
         return toolchain(tree=Path(scratch), env=tree_go_env(Path(scratch)))
@@ -210,7 +227,7 @@ def provision_sidecars(source: Path, tree: Path, fetch=None, triple: str | None 
                 shutil.copyfile(src, dest / src.name)
             return "copied"
     try:
-        (fetch or (lambda t: subprocess.run(["mise", "run", "sidecar:fetch"], cwd=t, check=True)))(tree)
+        (fetch or (lambda t: subprocess.run(["mise", "run", "sidecar:fetch"], cwd=t, check=True, env=git_env())))(tree)
     except (subprocess.CalledProcessError, OSError) as error:
         raise ReferenceBuildError(f"sidecar fetch failed: {error}") from None
     return "fetched"
@@ -261,7 +278,7 @@ def ensure_reference(repo: Path, cache: Path, *, vector=VECTOR, run=subprocess.r
             repository, tree = work / "repository.git", work / "tree"
             for cmd in (["git", "clone", "--bare", "--shared", "--quiet", str(repo), str(repository)],
                         ["git", f"--git-dir={repository}", "worktree", "add", "--quiet", "--detach", str(tree), commit]):
-                done = subprocess.run(cmd, capture_output=True, text=True)
+                done = subprocess.run(cmd, capture_output=True, text=True, env=git_env())
                 if done.returncode:
                     raise ReferenceBuildError(f"reference checkout failed: {done.stderr.strip()}")
             provision_sidecars(repo, tree, fetch)

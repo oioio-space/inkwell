@@ -26,8 +26,9 @@ stuck). This project is on Go 1.27, so both are available.
 5. **Re-run** until clean.
 6. Keep the gate: because a per-package `TestMain` activates goleak on *every* `go test` run,
    `mise run test` and `mise run ci` (via `test:ci`) already detect leaks for free — no separate
-   task is needed. For a large or slow suite, `scripts/gotest-caged.sh` runs it inside a
-   memory-capped cgroup (see below) so a leak or runaway allocation can't take the machine down.
+   task is needed. For a large or slow suite, `scripts/heavy.sh` runs it inside a memory-capped
+   cgroup (see below) so a leak or runaway allocation can't take the machine down (the only way in
+   since GE1: it also drops an inherited `GIT_DIR`; `scripts/gotest-caged.sh` was retired).
 
 ## 1. Instrument with goleak
 
@@ -84,7 +85,7 @@ runaway allocation is killed at the cage wall instead of exhausting the machine:
 
 ```bash
 mise run test                                        # normal suite, goleak included
-scripts/gotest-caged.sh go test ./internal/worker     # a single heavy package, caged
+INKWELL_HEAVY_MEM=2G GOMEMLIMIT=1800MiB scripts/heavy.sh go test ./internal/worker  # one heavy package, caged
 ```
 
 goleak needs no special flags — it runs via `TestMain`. A leak prints as
@@ -94,7 +95,7 @@ leaked; the top frame is where it is blocked.
 > **No `-race` in the gate.** The race detector requires `CGO_ENABLED=1`; if this project is
 > pure Go / no-CGO (see `CLAUDE.md`), goleak still detects *leaks* without `-race`. Use `-race`
 > only as a manual, local-only deep check for *data races* (a different class of bug):
-> `CGO_ENABLED=1 scripts/gotest-caged.sh go test -race ./...` — never wire it into a committed
+> `CGO_ENABLED=1 scripts/heavy.sh go test -race ./...` — never wire it into a committed
 > task or the CI gates on a no-CGO project.
 
 ## 3. Common leak patterns

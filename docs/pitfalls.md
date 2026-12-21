@@ -102,6 +102,14 @@ Read before writing a test double or a peer message in a test, or accepting test
   `targetId` everywhere.
 - Tests rewritten by an agent can lose a check without any test turning red: the Opus review replays against the new
   suite the mutants the old one killed (E2E3g, 2026-12-03).
+- A test, or a script it runs, may run git in a temporary directory: it is safe only under `scripts/heavy.sh`, which,
+  entered from outside a job, drops every inherited `GIT_*` but the trace and debug switches (GE1); inside a job a
+  nested call keeps what the job set. git honours `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`… before the working
+  directory, and a hook exports them: on 2026-12-21 an exported `GIT_DIR` made `refbuild_test.py` overwrite the main
+  checkout's index. `heavy-guard.sh` admits test runners through heavy.sh only (no bare `systemd-run`, no `memcap.sh`),
+  but cannot see a runner inside quotes, a here-document or a runner script, nor guard opencode, Gemini or a person:
+  there, run through heavy.sh by hand and never export `GIT_DIR`. A tool that runs git on another repository outside
+  the harness clears `git rev-parse --local-env-vars` itself (`refbuild.py`, `pkg/selftest.sh`, `.githooks/pre-push`).
 
 ## Automerge
 

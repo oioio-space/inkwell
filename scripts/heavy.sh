@@ -24,6 +24,8 @@
 # - --timeout [-k K] N (block CA1a) caps the command like coreutils `timeout [-k K] N` (status 124 on expiry), but the
 #   cap starts when the slot is held, after any exclusive load wait: queue time is not counted, which an outer
 #   `timeout N heavy.sh cmd` does count (it killed criteria that were only waiting). The outer form stays valid.
+# - Entered from outside a job, it drops every exported GIT_* but GIT_TRACE*/GIT_DEBUG* (block GE1): no inherited
+#   GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE makes a test's git write into the caller's repository; a nested call keeps.
 set -euo pipefail
 
 here=${BASH_SOURCE[0]%/*}
@@ -54,7 +56,7 @@ while :; do
     *) break ;;
   esac
 done
-[[ $# -gt 0 ]] || { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ $# -gt 0 ]] || { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 dir="${XDG_RUNTIME_DIR:-/tmp}/inkwell-heavy" # slot locks
 
@@ -88,6 +90,21 @@ if [[ -n "${INKWELL_HEAVY_HELD:-}" ]]; then
   fi
   exec "${tmo[@]}" "$@"
 fi
+
+# Block GE1 (begin): a job never inherits the repository its caller's git names. A hook exports GIT_DIR, GIT_WORK_TREE,
+# GIT_INDEX_FILE… (githooks(5)) and an agent may export them by hand; git honours them before the working directory, so
+# a test's `git init` in a temporary directory wrote into the main checkout (2026-12-21). Deny by default, as git's own
+# t/test-lib.sh: every exported GIT_* goes but the trace and debug switches, a superset of `git rev-parse
+# --local-env-vars` (scripts/heavy_git_env_test.py checks it against the installed git). Only where heavy.sh is
+# entered from outside a job, after the nested path above (whatever the flags): inside a job, a GIT_* was set by
+# that job on purpose (a test's hermetic GIT_CONFIG_GLOBAL, a temporary repository's hook) and is kept.
+for name in $(compgen -e); do
+  case $name in
+    GIT_TRACE* | GIT_DEBUG*) ;;
+    GIT_*) unset "$name" ;;
+  esac
+done
+# Block GE1 (end)
 
 # Each job gets its own TMPDIR, on disk, removed when the job ends. A job killed before it cleans up (SIGKILL, a test
 # timeout's panic, the memory cap) used to leave its scratch in /tmp, a tmpfs, until reboot: 119 sidecar test

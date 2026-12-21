@@ -194,9 +194,10 @@ frontend, couverture, bout en bout, netsim, mutation gremlins et Stryker) passe 
 - au plus 2 tâches lourdes à la fois, chacune dans un cgroup plafonné à 8 Go sans swap (un dépassement tue la tâche
   seule, pas la session) ;
 - les tâches mise `test`, `test:ci`, `test:py`, `fe:check`, `cover`, `e2e*` et `mutate:go` l'appellent ; toute autre
-  commande de test, à la main ou par un agent, passe par `heavy.sh` (ou `systemd-run --user --scope -p MemoryMax=…`)
-  avec un `timeout` ; `heavy-guard.sh` refuse toute commande de test non plafonnée (Claude, ses sous-agents, et Codex
-  par `codex-guard.sh` ; opencode y échappe, d'où les tâches mise plafonnées) ;
+  commande de test, à la main ou par un agent, passe par `heavy.sh` avec un `timeout` (seule voie depuis GE1,
+  2026-12-21 : il retire aussi les `GIT_*` hérités ; `systemd-run` seul n'y suffit plus) ; `heavy-guard.sh` refuse
+  toute commande de test non plafonnée (Claude, ses sous-agents, et Codex par `codex-guard.sh` ; opencode y échappe,
+  d'où les tâches mise plafonnées) ;
 - au plus 4 agents en parallèle ; mutation limitée à 4 workers et à un paquet à la fois ;
 - une mesure (perf native, netsim, porte complète) a la machine à elle : `scripts/heavy.sh --exclusive` prend tous les
   créneaux et attend une machine au repos ; aucun agent ne lance de travail lourd pendant une porte complète ; pas de

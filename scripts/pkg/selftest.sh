@@ -5,7 +5,8 @@
 set -euo pipefail
 # A git hook runs this with GIT_DIR and friends set: unset them, or the throwaway repos below
 # would commit into the real one.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+# shellcheck disable=SC2046 # one variable name per word, by design (githooks(5) idiom; block GE1: the full list)
+unset $(git rev-parse --local-env-vars)
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 work="$(mktemp -d)"

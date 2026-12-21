@@ -4303,6 +4303,48 @@
     {
       "id": "f6fa1952c16df8fc3679ca265b45099527c51d19ede33e8a3b6b3f88a73ab89c",
       "reason": "scripts/worktree_test.py: ORC2 adds the named tests ORC2-1 to ORC2-4, ORC2-7 and ORC2-8, and git calls that drop the repository-locating variables; earlier tests unchanged, plan docs/plans/2026-12-21-orc2-worktree-lock.md",
+      "id": "3c5f1b2c860a521a40208aac2ee16aacb8572ce334a01ac2942983ff0672e095",
+      "reason": ".claude/hooks/heavy-guard.sh: timeout expression removed or rewritten: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "0767e90de59de1a2a9e52fd792dc766271ab74f8e3788c5bb3d29995aceae44f",
+      "reason": ".claude/hooks/heavy-guard.sh: timeout expression removed or rewritten: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "b3395da727666c8cbec4013ebc77907a9039d49323674874d5731b04cd6d1d22",
+      "reason": ".claude/hooks/heavy-guard.sh: timeout expression removed or rewritten: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "19a0d0a534a4a3cdcccbb101ee31a8d3c69e7358b36aa3748c56d6e52d11c453",
+      "reason": "mise.toml: gate dependency changed: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "614749da5a4109b1111a2d87520a845187e08dbe17eb1a0afb752532fdea999d",
+      "reason": "mise.toml: timeout expression removed or rewritten: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "5c707eb76c98918e117153d99bfc85f388c1ecaa1d7adae69afcd248a3d184e3",
+      "reason": "scripts/heavy.sh: gate dependency changed: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "a482cc8de8b58bcf12bee4624ec0b0264b200174ce25c308938e81c434cf5e79",
+      "reason": "scripts/heavy.sh: gate machinery changed: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "c802cb7c518de75a7165e799f6513f79532dc063623cf83dfb02ef956804280e",
+      "reason": "scripts/perf/refbuild.py: gate machinery changed: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "82ac2eb724592894012db74e28091b44ebea17dd1f1da0a0e2739c63a5c15692",
+      "reason": "scripts/pkg/selftest.sh: gate dependency changed: GE1 — heavy.sh clears inherited GIT_* at the outer entry; heavy-guard.sh admits a test runner only when heavy.sh wraps it (memcap.sh, bare systemd-run and gotest-caged.sh retired); refbuild.py and pkg/selftest.sh clear git's local variables; no test removed, no timeout weakened",
       "decision": "docs/objectif-en-cours.md"
     }
   ]

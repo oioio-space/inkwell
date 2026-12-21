@@ -26,3 +26,15 @@ seven `llm_test.FallThrough` failures that the integrator reproduced in Codex's 
 saw pass in the real tree (copy environment, not GE1).
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (cross-family, Orca worker), after the Opus /simplify pass (gates/GE1/SIMPLIFY.md)
+
+One concern raised, then withdrawn: `echo ok | go test ./...` is refused. That is intended (the second segment runs
+`go test` outside heavy.sh; the HEAD guard refuses it too). Integrator evidence: the base guard and the final guard on
+5 544 generated commands admit 0 more; the final guard and the prototype the specification reviews accepted give the
+same verdict on all 5 544. Replayed verbatim after the CV1 and ORC2 gates: `py` (5 + 19 tests), `mutants` (A-L killed by
+the expected named test and subtest) and `structure`, all exit 0.
+
+Verdict: ACCEPT

@@ -76,3 +76,4 @@ Déplacées le 2026-11-24 (une seule place par décision) : les décisions de l'
 techniques dans [`autonomous-decisions.md`](autonomous-decisions.md) (« Carried over from objectif-en-cours.md »).
 Ce fichier ne garde que le registre lu par les outils.
 | ORC2 | block worktrees are locked at creation (`git worktree add --lock`); `scripts/worktree.sh --remove` is the one removal path, fails closed (archive first) and is refused to Orca workers; `worktree-guard.sh` and the Codex and opencode denials refuse agent unlock/remove/move (plan `docs/plans/2026-12-21-orc2-worktree-lock.md`) |
+| GE1 | `scripts/heavy.sh` clears every inherited `GIT_*` (but trace and debug) when entered from outside a job; `heavy-guard.sh` admits a test runner only when heavy.sh wraps it; `refbuild.py` and `pkg/selftest.sh` clear git's local variables; `gotest-caged.sh` retired (plan `docs/plans/2026-12-21-ge1-git-env-isolation.md`) |
