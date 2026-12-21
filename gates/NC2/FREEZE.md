@@ -42,3 +42,11 @@ Candidate run R1, then NC2m (its `GITHUB.md` names R1), its manifest committed, 
 ## Drafting and reviews
 
 Drafted by Orca workers (Claude Opus), integrated by the Claude session; reviews in `REVIEW.md`.
+
+## Freeze preconditions, measured (2026-12-21)
+
+All rows passed on the machine alone; the two per-run qlog-cost marks failed with no qlog at all (main against main)
+and were replaced, tolerances kept, by pooled comparisons, all met (plan « Revision 7 », reviewed by Opus and Codex).
+Times against caps: injection smoke 335 s / 450, scenarios 1-2 58 s / 250, scale 3000 590 s / 700, model suite
+594 s / 900, three scenario-5 seeds 1005 s. A main defect found on the way (C5 « no figure » after a 15.8 s figure gap
+at P1>P2) is block NC2b, fixed before NC2's full gate.

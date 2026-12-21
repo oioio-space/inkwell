@@ -401,3 +401,40 @@ as evidence: it would block NC2 without changing what the merge proves.
 
 **Residual** → NC2b. Block NC2b: the judge's windows and crossings under a host stall (both mechanisms above), its own
 plan and gate.
+
+## Revision 7 (2026-12-21): the qlog-cost precondition, measured
+
+The freeze-precondition measurements ran on the machine alone: two series of three scenario-5 runs per arm, A = main
+without qlog, B = this tree with qlog, plus the injection smoke, scenarios 1-2, `scale` 3000 and the model suite. Every
+row passed except two qlog-cost marks, which were missed as written: the longest figure-step gap (≤ +0.5 s) and C4's
+RTT medians per phase (within 5 ms), both compared run by run.
+
+Those two marks are invalid instruments, not evidence of a cost. The same comparison with no qlog at all (A against
+A2, identical code) fails both: −4.1 to +9.5 s and −93.5 to +16 ms. The four C4 readings of P2 fall on the 60 → 300 ms
+transition and swing with phase alignment.
+
+Replaced, keeping the tolerances, by pooled comparisons (Opus, preconditions review). Each arm has 12 direction-runs:
+- longest gap: the median of the per-direction-run longest gaps with qlog is at most that without qlog + 0.5 s:
+  4.52 s against 4.63 s, met;
+- gaps over 3 s: their count with qlog is not above that without it: 30 against 34, met;
+- C4: the means of the graded readings per phase (the last two of each phase) are within 5 ms:
+  - P1 61.2 against 61.9 ms;
+  - P2 314.4 against 314.1 ms;
+  - P3 60.9 against 60.5 ms;
+
+  met.
+
+Per-run marks set above the noise (about +10 s and 120 ms) were set aside: they would hide a real cost.
+
+The other marks were met as written:
+- median interval: 1.10 % at most;
+- duration: −0.8 % to +1.2 %;
+- trace bytes: 72 MB per app;
+- no « ambiguous » connection, and every trace pair settled.
+
+Raw data and the review are kept outside the repository (integrator's scratch); the numbers above are the record.
+
+A main defect found by these runs is filed in NC2b. Arm A2, seed 2, failed C5 on « no figure » after a 15.8 s BA
+figure gap at the P1>P2 transition: about 1 run in 13 here. It is not NC2's, but it puts NC2's three-run `netsim`
+criterion at about 22 % risk. Its cause is diagnosed and fixed before NC2's full gate, never by a retry or by
+excluding seeds. The candidate run R1 and NC2m proceed meanwhile: NC2m runs no C5, and R1 runs C5 once on GitHub (about 8 % risk; a red R1 is diagnosed, never retried on the same tree).
