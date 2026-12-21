@@ -1,0 +1,196 @@
+# ED1u (fix of main, standard tier): the ED1 end-to-end test establishes presence before the edit whose bytes it checks,
+# then asserts the bytes ADR 0026 prescribes for that state (docs/plans/2026-12-21-ed1u-csv-presence-quoting.md). Run
+# 50819475902 (candidate run at main's tip a748b7a2, ci-e2e-2, WebKit): ED1-E2E-1 expected Alice's disk `C,7` after Bob
+# typed 7 while Alice had the file open; ADR 0026 quotes every cell written while another person is in the file
+# (`C,"7"`), and the writer's grid quotes once it has heard that presence, so the expectation raced presence discovery.
+# Red on main for the right reasons (gates/ED1u/FREEZE.md): `structure` (no wait on presence, minimal bytes expected
+# with both in the file) and `mutant` (the spec asserts no quoted bytes to mutate). Caps: 20 + (600 + 20) + (600 + 20) +
+# (20 + 1200 + 20) + 60 + 180 + 20 = 2 760 s <= 2 820 s (rule G-1). Measured on the change (FREEZE.md). No nested gate.
+lot = "ED1u"
+max_minutes = 47
+raw_results = ["gates/ED1u/*", "docs/plans/2026-12-21-ed1u-csv-presence-quoting.md"]
+
+[[criteria]]
+# ED1-E2E-1: Alice's first write is checked minimal (`C,3` row untouched, `B,9`) before Bob opens the file; before Bob
+# types 7, each one's grid shows the other's name tag; after it, both disks hold exactly `C,"7"`, each in its own line
+# endings. ED1-E2E-3 starts from those exact bytes. No sleep, and no minimal `C,7` expectation left in the spec.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import re, sys
+text = open("frontend/e2e/ed1.spec.ts").read()
+def body(title):
+    i = text.find(f'test("{title} ')
+    return re.sub(r"(?m)^\s*//.*$", "", text[i:text.find("\n});\n", i)]) if i >= 0 else ""
+e1, e3 = body("ED1-E2E-1"), body("ED1-E2E-3")
+alice_crlf = """.toBe('nom,qte\\r\\nA,1\\r\\nB,9\\r\\nC,"7"\\r\\n')"""
+bob_lf = """.toBe('nom,qte\\nA,1\\nB,9\\nC,"7"\\n')"""
+alone = '.toBe("nom,qte\\r\\nA,1\\r\\nB,9\\r\\nC,3\\r\\n")'
+bad = []
+if not re.search(r"""const tagOf = \(p: Page, name: string\) =>\s*grid\(p\)\.locator\("\.tag", \{ hasText: name \}\)""", text):
+    bad.append("no tagOf(p, name): the other person's name tag in p's grid")
+pos = lambda s: e1.find(s)
+opens, typed = pos('bob.locator(`[data-path="data.csv"]`).click'), pos('bob.keyboard.type("7")')
+seen_bob, seen_alice = pos('tagOf(bob, "Alice")).toBeVisible('), pos('tagOf(alice, "Bob")).toBeVisible(')
+if not e1:
+    bad.append("no ED1-E2E-1 test")
+if min(opens, typed) < 0:
+    bad.append("ED1-E2E-1 lost Bob's opening or his typing of 7")
+if not 0 <= pos(alone) < opens:
+    bad.append("Alice's minimal write is not checked before Bob opens the file")
+for name, at in (("Bob sees Alice's tag", seen_bob), ("Alice sees Bob's tag", seen_alice)):
+    if not opens < at < typed:
+        bad.append(f"{name}: not awaited between Bob's opening and his edit")
+for name, want in (("Alice's CRLF disk", alice_crlf), ("Bob's LF disk", bob_lf)):
+    if e1.find(want, max(typed, 0)) < 0 or typed < 0:
+        bad.append(f"{name}: exact quoted bytes not asserted after Bob's edit")
+if alice_crlf not in e3:
+    bad.append("ED1-E2E-3 does not start from the exact quoted bytes")
+if "waitForTimeout" in text:
+    bad.append("a sleep (waitForTimeout)")
+if re.search(r'C,7(\\r|\\n|")', text):
+    bad.append("a minimal C,7 expectation is left")
+sys.exit(f"ED1u structure: {bad}") if bad else print("ED1u structure: present")
+PY'''
+
+[[criteria]]
+# WebKit in the pinned CI image: ED1-E2E-1 and ED1-E2E-3 five times without retry, each repeat on fresh instances
+# (the spec's beforeAll); every result passed and the command exited 0.
+id = "e2e-webkit"
+command = '''set -eu
+mkdir -p gates/ED1u
+rm -f gates/ED1u/webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/ED1u/webkit.json timeout -k 10 600 mise run e2e:webkit -- e2e/ed1.spec.ts -g 'ED1-E2E-[13] ' --repeat-each 5 --retries=0 --workers=1 --reporter=json > gates/ED1u/webkit.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - gates/ED1u/webkit.json "$rc" <<'PY'
+import json, pathlib, sys
+p, rc = pathlib.Path(sys.argv[1]), int(sys.argv[2])
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:40]}: {st}" for t, st in res if not st or any(x != "passed" for x in st)]
+for k in ("ED1-E2E-1 ", "ED1-E2E-3 "):
+    runs = sum(st.count("passed") for t, st in res if t.startswith(k))
+    if runs != 5:
+        bad.append(f"{k.strip()}: {runs} passed runs, need 5")
+if rc or d.get("errors") or bad:
+    sys.exit(f"ED1u webkit (exit {rc}, errors {len(d.get('errors', []))}): {bad[:6]}")
+print(f"ED1u webkit: ED1-E2E-1 and ED1-E2E-3 passed 5 times each")
+PY'''
+
+[[criteria]]
+# The same under Chromium (local default browser).
+id = "e2e-chromium"
+command = '''set -eu
+mkdir -p gates/ED1u
+rm -f gates/ED1u/chromium.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/ED1u/chromium.json INKWELL_E2E_BROWSER=chromium timeout -k 10 600 mise run e2e -- e2e/ed1.spec.ts -g 'ED1-E2E-[13] ' --repeat-each 5 --retries=0 --workers=1 --reporter=json > gates/ED1u/chromium.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - gates/ED1u/chromium.json "$rc" <<'PY'
+import json, pathlib, sys
+p, rc = pathlib.Path(sys.argv[1]), int(sys.argv[2])
+d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+res = []
+def walk(s):
+    for sp in s.get("specs", []):
+        res.append((sp["title"], [r.get("status") for t in sp["tests"] for r in t["results"]]))
+    for c in s.get("suites", []):
+        walk(c)
+for s in d["suites"]:
+    walk(s)
+bad = [f"{t[:40]}: {st}" for t, st in res if not st or any(x != "passed" for x in st)]
+for k in ("ED1-E2E-1 ", "ED1-E2E-3 "):
+    runs = sum(st.count("passed") for t, st in res if t.startswith(k))
+    if runs != 5:
+        bad.append(f"{k.strip()}: {runs} passed runs, need 5")
+if rc or d.get("errors") or bad:
+    sys.exit(f"ED1u chromium (exit {rc}, errors {len(d.get('errors', []))}): {bad[:6]}")
+print(f"ED1u chromium: ED1-E2E-1 and ED1-E2E-3 passed 5 times each")
+PY'''
+
+[[criteria]]
+# Mutant: ED1-E2E-1 as it is (presence awaited) but expecting the old minimal `C,7` after Bob's edit fails, three times
+# out of three in each browser, at Alice's disk, having received the quoted bytes `C,"7"`: with presence established,
+# the outcome is deterministic. The mutant file lives only during this criterion.
+id = "mutant"
+command = '''set -eu
+mkdir -p gates/ED1u
+rm -f gates/ED1u/mutant-webkit.json gates/ED1u/mutant-chromium.json
+m=frontend/e2e/ed1u-mutant.spec.ts
+trap 'rm -f "$m"' EXIT
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+src = pathlib.Path("frontend/e2e/ed1.spec.ts").read_text()
+i = src.find('test("ED1-E2E-1 ')
+j = src.find("\n});\n", i)
+quoted = 'C,"7"'
+n = src[i:j].count(quoted) if i >= 0 else 0
+if n != 2:
+    sys.exit(f"ED1u mutant: ED1-E2E-1 asserts the quoted bytes {quoted} {n} times, need 2 (Alice's disk, Bob's disk)")
+pathlib.Path("frontend/e2e/ed1u-mutant.spec.ts").write_text(src[:i] + src[i:j].replace(quoted, "C,7") + src[j:])
+PY
+rc1=0
+rc2=0
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/ED1u/mutant-webkit.json timeout -k 10 600 mise run e2e:webkit -- e2e/ed1u-mutant.spec.ts -g 'ED1-E2E-1 ' --repeat-each 3 --retries=0 --workers=1 --reporter=json > gates/ED1u/mutant-webkit.log 2>&1 || rc1=$?
+PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/gates/ED1u/mutant-chromium.json INKWELL_E2E_BROWSER=chromium timeout -k 10 600 mise run e2e -- e2e/ed1u-mutant.spec.ts -g 'ED1-E2E-1 ' --repeat-each 3 --retries=0 --workers=1 --reporter=json > gates/ED1u/mutant-chromium.log 2>&1 || rc2=$?
+timeout -k 5 20 python3 -I - "$rc1" "$rc2" <<'PY'
+import json, pathlib, re, sys
+ansi = re.compile(r"\x1b\[[0-9;]*m")
+# The line of the mutant's assertion on Alice's CRLF disk after Bob's edit (the minimal bytes it now wants).
+lines = pathlib.Path("frontend/e2e/ed1u-mutant.spec.ts").read_text().splitlines()
+want = """.toBe('nom,qte\\r\\nA,1\\r\\nB,9\\r\\nC,7\\r\\n');"""
+alice_line = next((n for n, l in enumerate(lines, 1) if l.strip() == want), None)
+bad = [] if alice_line else ["the mutant has no assertion of Alice's minimal bytes"]
+for browser, rc in (("webkit", int(sys.argv[1])), ("chromium", int(sys.argv[2]))):
+    p = pathlib.Path(f"gates/ED1u/mutant-{browser}.json")
+    d = json.loads(p.read_text()) if p.is_file() else {"suites": []}
+    res = []
+    def walk(s):
+        for sp in s.get("specs", []):
+            if sp["title"].startswith("ED1-E2E-1 "):
+                res.extend(r for t in sp["tests"] for r in t["results"])
+        for c in s.get("suites", []):
+            walk(c)
+    for s in d["suites"]:
+        walk(s)
+    killed = 0
+    for r in res:
+        msg = ansi.sub("", " ".join(e.get("message", "") for e in r.get("errors", [])))
+        # Killed for the right reason: Alice's CRLF disk held the quoted bytes where the mutant wants minimal ones.
+        # Playwright prints the strings' diff line by line (CR LF kept) and marks the failing line `>`.
+        if r.get("status") == "failed" and "- C,7\r\n" in msg and '+ C,"7"\r\n' in msg \
+                and re.search(rf">\s*{alice_line} \|", msg):
+            killed += 1
+        else:
+            bad.append(f"{browser}: {r.get('status')}: {msg[:300]!r}")
+    if rc == 0 or killed != 3 or len(res) != 3:
+        bad.append(f"{browser}: exit {rc}, {killed} of {len(res)} runs killed at Alice's disk, need 3 of 3")
+    else:
+        print(f"ED1u mutant {browser}: killed 3 of 3, received C,\"7\"")
+sys.exit(f"ED1u mutant: {bad[:6]}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py ED1u'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/ED1u/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+missing = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t.splitlines()]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    missing.append("Reviewer: line")
+sys.exit(f"ED1u simplify-report: {p} {'absent' if not t else f'lacks {missing}'}") if (not t or missing) else print("ED1u simplify-report: present")
+PY'''
