@@ -366,7 +366,7 @@ host's share per phase (T* − qdisc T*) in C5's measured text.
     direct connections per direction is written in the report. A miss sends the rule back for review (for example,
     choosing by the prober's connection identifier), never to a margin.
 - **Inventory.** The gate-guard defect worked around in the replay (`SCRIPT_REF` reads `scripts/<dir>/x.json` as a
-  script `x.js`) becomes block GG1 in PROGRESS before the freeze (Opus N11).
+  script `x.js`) becomes block GG1 in PROGRESS before the freeze (Opus N11); filed as GG1b, since GG1 names a finished block (the frozen gate's comments keep « GG1 »).
 
 ## Revision 6 (2026-12-21, implementation): the host stall leaves the design runs
 
