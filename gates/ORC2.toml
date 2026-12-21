@@ -1,0 +1,253 @@
+# Acceptance for block ORC2: a block worktree is locked from birth and leaves only through the integrator's
+# `scripts/worktree.sh --remove` (plan docs/plans/2026-12-21-orc2-worktree-lock.md). Need: on 2026-12-12 the Orca
+# « resources high » agent (opencode, run 89) removed the unlocked CI5, QB1 and session worktrees at 05:02 UTC, then
+# at 05:14:14 UTC ran `git worktree unlock` on the lock set by hand on the recreated CI5 and committed there with
+# --no-verify (opencode.db, session …LdysUxqp; plan « Cause »). A lock is advisory: one git command lifts it.
+#
+# Tier: light (tooling).
+#
+# Rule (plan « Design »): scripts/worktree.sh adds with `--lock --reason` (atomic, git-worktree « --lock »); its
+# --remove lists what git would lose into a file (fail closed: a failed listing removes nothing), archives it, then
+# removes with --force twice (the lock never lifts while the tree stays) and deletes the branch once it is an ancestor
+# of main; .claude/hooks/worktree-guard.sh (Claude, and Codex through codex-guard.sh) refuses `git worktree
+# unlock|remove|move`, `worktree add` forced twice, a lock file or .git/worktrees touched by hand, and --remove from a
+# subagent, Codex or an Orca worker, in the forms of the plan's « Guard coverage » (a textual tripwire for a mistaken
+# agent: python -c, scripts, variables and rm -r of the tree are residuals); `prune` stays allowed (it never touches a
+# locked entry); opencode.json denies the same to opencode in the V1 `permission.bash` schema the installed opencode
+# (1.19.5) reads.
+#
+# Named tests (unittest; each test's docstring starts with its id):
+#   scripts/worktree_test.py        ORC2-1 locked at creation, ORC2-2 failed creation undone, ORC2-3 --remove
+#                                   archives then removes, ORC2-4 --remove refusals keep the lock, ORC2-7 --remove
+#                                   fails closed, ORC2-8 the tests ignore an exported GIT_DIR
+#   scripts/worktree_guard_test.py  ORC2-5 raw exits refused, ORC2-6 --remove is the integrator's
+#
+# Mutants (criterion `mutants`): each replaces one anchor, found exactly once, in a copy of scripts/, .claude/hooks and
+# .codex/hooks (a throwaway git repository, repository-locating variables unset); the ORC2 tests must fail on each (a
+# failure, not an error), the failure naming the test, and for F, I, J, K, L, O, Q the subtest, that pins what the
+# mutant drops.
+#   A no --lock at creation (ORC2-1); B --remove with --force once (ORC2-3); C nothing archived (ORC2-3);
+#   D creation cleanup with --force once (ORC2-2); E unmerged branch deleted (ORC2-3); F no branch check (ORC2-4);
+#   G subagent may --remove (ORC2-6); H codex-guard skips the guard (ORC2-6); I option values not skipped (ORC2-5);
+#   J `git` only in command position (ORC2-5); K quoted text taken as a command (ORC2-5); L `bash -c '…'` body not
+#   checked (ORC2-5); N a failed listing ignored (ORC2-7); O `add -f -f` allowed (ORC2-5); P the tests' git helper
+#   inherits GIT_DIR (ORC2-8); Q an Orca worker may --remove (ORC2-6). Mutant M (opencode.json without the lock-file
+#   denial) is killed inside criterion `opencode`.
+#
+# Deadline (G-1 sums every cap written): py 120 + mutants 240 + 60 + guard-tests 300 + structure 20 + opencode 60
+# + lint-env 60 + lint-claude-md 60 + inventory 60 + github 180 + simplify-report 20 = 1 180 s <= 1 200 s.
+max_minutes = 20
+
+[[criteria]]
+# The named tests, each docstring starting with its id, with the earlier tests of scripts/worktree.sh.
+id = "py"
+command = '''set -eu
+for id in ORC2-1 ORC2-2 ORC2-3 ORC2-4 ORC2-7 ORC2-8; do grep -qE "^ +\"\"\"$id " scripts/worktree_test.py || { echo "missing $id"; exit 1; }; done
+for id in ORC2-5 ORC2-6; do grep -qE "^ +\"\"\"$id " scripts/worktree_guard_test.py || { echo "missing $id"; exit 1; }; done
+scripts/heavy.sh timeout -k 10 120 python3 -m unittest scripts/worktree_test.py scripts/worktree_guard_test.py'''
+
+[[criteria]]
+# Each mutant fails the ORC2 tests with a failure naming the test that pins it; 16 mutants under one outer cap (240 s),
+# each run under 60 s (measured on the prototype: 60 s for all 16 on a shared machine, 15 s for 12 at rest).
+id = "mutants"
+command = '''set -eu
+for id in ORC2-1 ORC2-2 ORC2-3 ORC2-4 ORC2-7 ORC2-8; do grep -qE "^ +\"\"\"$id " scripts/worktree_test.py || { echo "missing $id"; exit 1; }; done
+for id in ORC2-5 ORC2-6; do grep -qE "^ +\"\"\"$id " scripts/worktree_guard_test.py || { echo "missing $id"; exit 1; }; done
+timeout -k 10 240 bash -eu <<'SH'
+unset $(git rev-parse --local-env-vars)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for m in A B C D E F G H I J K L N O P Q; do
+  rm -rf "$work/t"
+  mkdir -p "$work/t/.claude" "$work/t/.codex"
+  cp -r scripts "$work/t/scripts"
+  cp -r .claude/hooks "$work/t/.claude/hooks"
+  cp -r .codex/hooks "$work/t/.codex/hooks"
+  git -C "$work/t" init -q
+  case $m in
+    A) f=scripts/worktree.sh; want='^FAIL: test_orc2_1_'
+       old='worktree add -q --lock --reason "$(reason_for "$block")" -b'; new='worktree add -q -b' ;;
+    B) f=scripts/worktree.sh; want='^FAIL: test_orc2_3_'
+       old='worktree remove --force --force "$path"
+'; new='worktree remove --force "$path"
+' ;;
+    C) f=scripts/worktree.sh; want='^FAIL: test_orc2_3_'
+       old='regenerable "$rel" && continue'; new='continue' ;;
+    D) f=scripts/worktree.sh; want='^FAIL: test_orc2_2_'
+       old='worktree remove --force --force "$path" || true'; new='worktree remove --force "$path" || true' ;;
+    E) f=scripts/worktree.sh; want='^FAIL: test_orc2_3_'
+       old='if git -C "$main" merge-base --is-ancestor "$block" main; then'; new='if true; then' ;;
+    F) f=scripts/worktree.sh; want="^FAIL: test_orc2_4_.*case='branch'"
+       old='[[ $(git -C "$path" branch --show-current) == "$block" ]] ||'; new='true ||' ;;
+    G) f=.claude/hooks/worktree-guard.sh; want='^FAIL: test_orc2_6_'
+       old="[[ -z \$(jq -r '.agent_id // empty' <<<\"\$input\") ]] ||"; new='true ||' ;;
+    H) f=.codex/hooks/codex-guard.sh; want='^FAIL: test_orc2_6_'
+       old='INKWELL_GUARD_CALLER=codex "$hooks/worktree-guard.sh" <<<"$input" ;;'; new=';;' ;;
+    I) f=.claude/hooks/worktree-guard.sh; want="^FAIL: test_orc2_5_.*command='git -C "
+       old='([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*[[:space:]]+worktree'; new=')*[[:space:]]+worktree' ;;
+    J) f=.claude/hooks/worktree-guard.sh; want="^FAIL: test_orc2_5_.*command='time git worktree unlock"
+       old="word='(^|[^[:alnum:]_.-])'"; new="word='(^|[;&|(])[[:space:]]*'" ;;
+    K) f=.claude/hooks/worktree-guard.sh; want="^FAIL: test_orc2_5_.*command='git commit -m "
+       old="sed -E \"s/'[^']*'//g; s/\\\"[^\\\"]*\\\"//g\""; new='cat' ;;
+    L) f=.claude/hooks/worktree-guard.sh; want="^FAIL: test_orc2_5_.*command=.bash -c 'git worktree unlock"
+       old='bare="$bare;${bodies//$'"'"'\n'"'"'/;}"'; new='bare="$bare"' ;;
+    N) f=scripts/worktree.sh; want='^FAIL: test_orc2_7_'
+       old='--untracked-files=all >"$list"'; new='--untracked-files=all >"$list" || true' ;;
+    O) f=.claude/hooks/worktree-guard.sh; want="^FAIL: test_orc2_5_.*command='git worktree add -f -f"
+       old='((forces < 2)) || deny'; new='true || deny' ;;
+    P) f=scripts/worktree_test.py; want='^FAIL: test_orc2_8_'
+       old='return {k: v for k, v in os.environ.items() if k not in LOCAL_GIT_VARS}'; new='return dict(os.environ)' ;;
+    Q) f=.claude/hooks/worktree-guard.sh; want="^FAIL: test_orc2_6_.*case='an Orca worker'"
+       old='[[ ${ORCA_TERMINAL_HANDLE:-} != structworker_* ]] ||'; new='true ||' ;;
+  esac
+  OLD=$old NEW=$new python3 -I -c 'import os,sys; p=sys.argv[1]; s=open(p).read(); o,n=os.environ["OLD"],os.environ["NEW"]
+if s.count(o)!=1: sys.exit(f"anchor found {s.count(o)} times in {p}: {o!r}")
+open(p,"w").write(s.replace(o,n))' "$work/t/$f" || { echo "mutant $m: anchor not found exactly once"; exit 1; }
+  rc=0
+  (cd "$work/t" && scripts/heavy.sh timeout -k 10 60 python3 -m unittest -k test_orc2 scripts/worktree_test.py scripts/worktree_guard_test.py) > "$work/out.$m" 2>&1 || rc=$?
+  if [ "$rc" -ne 1 ] || ! grep -qE "^FAILED \(failures=[0-9]+" "$work/out.$m" || grep -qE "^FAILED .*errors=" "$work/out.$m" || ! grep -qE "$want" "$work/out.$m"; then
+    echo "mutant $m not killed by a test failure matching $want (exit $rc):"; tail -20 "$work/out.$m"; exit 1
+  fi
+  echo "mutant $m killed ($want)"
+done
+SH'''
+
+[[criteria]]
+# Regression guard: the other hooks' tests, which read .claude/settings.json and .codex/hooks/codex-guard.sh.
+id = "guard-tests"
+command = '''scripts/heavy.sh timeout -k 10 300 python3 -m unittest scripts/route_guard_test.py scripts/codex_guard_test.py scripts/commit_target_test.py scripts/orca_resources_test.py scripts/scratch_guard_test.py'''
+
+[[criteria]]
+# Wiring: one way out (no other script, hook or task runs a worktree exit verb), the guard in Claude's settings and in
+# codex-guard.sh, opencode.json's denials after its `*` rule, test:py, .env.reference, CLAUDE.md and docs/pitfalls.md.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, re, sys
+bad = []
+read = lambda p: pathlib.Path(p).read_text() if pathlib.Path(p).is_file() else ""
+code = lambda t: "\n".join(l for l in t.splitlines() if not l.lstrip().startswith("#"))
+w = read("scripts/worktree.sh")
+if w.count("worktree add -q --lock --reason") != 1:
+    bad.append("scripts/worktree.sh: the add is not `--lock --reason` exactly once")
+if "--remove" not in w or "inkwell-archive" not in w:
+    bad.append("scripts/worktree.sh: no --remove path archiving under ~/inkwell-archive")
+if re.search(r"worktree\s+unlock", code(w)):
+    bad.append("scripts/worktree.sh: unlocks (the removal is one `remove --force --force`)")
+# One way out: no other script, hook or automation runs a worktree exit verb. scripts/perf/regression.py removes
+# only its own reference worktrees (never locked block trees) through an argv list.
+verb = re.compile(r"worktree[\s\"',]+(unlock|remove|move)\b")
+allowed = {"scripts/worktree.sh", "scripts/perf/regression.py", ".claude/hooks/worktree-guard.sh"}
+for root in ("scripts", ".claude/hooks", ".codex", ".githooks", "orca.yaml", "mise.toml"):
+    paths = [pathlib.Path(root)] if pathlib.Path(root).is_file() else pathlib.Path(root).rglob("*")
+    for p in paths:
+        s = str(p)
+        if p.is_file() and s not in allowed and not s.endswith("_test.py") and "__pycache__" not in s:
+            if verb.search(code(p.read_text(errors="ignore"))):
+                bad.append(f"{s} runs a worktree exit verb; only scripts/worktree.sh --remove may")
+settings = json.loads(read(".claude/settings.json"))
+bash = [h["command"] for e in settings["hooks"]["PreToolUse"] if e.get("matcher") == "Bash" for h in e["hooks"]]
+if not any(c.endswith("/.claude/hooks/worktree-guard.sh") for c in bash):
+    bad.append(".claude/settings.json: worktree-guard.sh is not a PreToolUse Bash hook")
+if 'INKWELL_GUARD_CALLER=codex "$hooks/worktree-guard.sh"' not in read(".codex/hooks/codex-guard.sh"):
+    bad.append(".codex/hooks/codex-guard.sh does not run worktree-guard.sh as codex")
+try:
+    oc = json.loads(read("opencode.json"))["permission"]["bash"]
+except (ValueError, KeyError, TypeError):
+    oc = {}
+keys = list(oc)
+for k in [f"*git*worktree*{v}*" for v in ("unlock", "remove", "move")] + ["*git*worktree*add*-f*-f*",
+                                                                          "*git*worktree*add*-ff*"]:
+    if oc.get(k) != "deny" or keys.index(k) < keys.index("*"):
+        bad.append(f"opencode.json: `{k}` is not denied after the `*` rule (last match wins)")
+if oc.get("*worktree.sh*--remove*") != "deny":
+    bad.append("opencode.json: `*worktree.sh*--remove*` is not denied")
+if "scripts/worktree_guard_test.py" not in read("mise.toml"):
+    bad.append("mise.toml test:py does not run scripts/worktree_guard_test.py")
+env = read(".env.reference")
+for name in ("INKWELL_ARCHIVE", "INKWELL_GUARD_CALLER"):
+    if not re.search(rf"^{name}=$", env, re.M):
+        bad.append(f".env.reference does not declare {name}")
+for p, words in (("CLAUDE.md", ("worktree-guard.sh", "scripts/worktree.sh --remove")),
+                 ("docs/pitfalls.md", ("ORC2", "scripts/worktree.sh --remove", "worktree-guard.sh"))):
+    bad += [f"{p} does not name {w_}" for w_ in words if w_ not in read(p)]
+sys.exit(f"ORC2 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The installed opencode resolves the project's seven denials, the lock-file one included (`opencode debug config`, local,
+# about 1 s): an opencode that no longer reads the V1 `permission` schema (OpenCode V2 rejects it as invalid) turns this
+# red instead of silently dropping the denials (review of 2026-12-21, finding 1). Mutant M, the same file without the
+# lock-file denial in a throwaway repository, must be refused by the same check (review round 2).
+id = "opencode"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import json, os, pathlib, subprocess, sys, tempfile
+oc = os.environ.get("OPENCODE_BIN") or str(pathlib.Path.home() / ".local/opencode/node_modules/.bin/opencode")
+want = [f"*git*worktree*{v}*" for v in ("unlock", "remove", "move")] + [
+    "*git*worktree*add*-f*-f*", "*git*worktree*add*-ff*", "*worktree.sh*--remove*", "*worktrees/*locked*"]
+# Never inherit a repository-locating variable (an exported GIT_DIR would aim `git init` at another repository).
+local = set(subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True).stdout.split())
+env = {k: v for k, v in os.environ.items() if k not in local}
+def missing(cwd):
+    p = subprocess.run([oc, "debug", "config"], cwd=cwd, capture_output=True, text=True, timeout=20, env=env)
+    out = p.stdout + p.stderr
+    try:
+        rules = json.loads(out[out.index("{"):])["permission"]["bash"]
+    except (ValueError, KeyError, TypeError):
+        sys.exit(f"ORC2 opencode: {oc} resolved no permission.bash rules in {cwd} (exit {p.returncode}): {out[:400]}")
+    rules = rules if isinstance(rules, dict) else {"*": rules}
+    keys = list(rules)
+    return [k for k in want if rules.get(k) != "deny" or ("*" in keys and keys.index(k) < keys.index("*"))]
+bad = missing(".")
+if bad:
+    sys.exit(f"ORC2 opencode: the installed opencode does not resolve these denials after `*`: {bad}")
+# Mutant M: the same opencode.json without the lock-file denial, in a throwaway repository, must be refused.
+with tempfile.TemporaryDirectory() as t:
+    subprocess.run(["git", "init", "-q", t], check=True, env=env)
+    cfg = json.loads(pathlib.Path("opencode.json").read_text())
+    del cfg["permission"]["bash"]["*worktrees/*locked*"]
+    pathlib.Path(t, "opencode.json").write_text(json.dumps(cfg))
+    if missing(t) != ["*worktrees/*locked*"]:
+        sys.exit("ORC2 opencode: mutant M (lock-file denial dropped) not caught")
+print(f"opencode: {len(want)} denials resolved; mutant M killed")
+PY'''
+
+[[criteria]]
+id = "lint-env"
+command = '''timeout -k 10 60 mise run lint:env'''
+
+[[criteria]]
+# CLAUDE.md names the new hook and the removal path; every file it cites exists.
+id = "lint-claude-md"
+command = '''timeout -k 10 60 mise run lint:claude-md'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# ORC2 changes scripts and hooks, so rule G-4 applies: its candidate run is green on this tree.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py ORC2'''
+
+[[criteria]]
+# The /simplify report and the review (light tier: the specification and this gate before the freeze, the code
+# after), each section with its verdict and reviewer.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/ORC2/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/ORC2/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"ORC2 simplify-report: {miss}" if miss else 0)
+PY'''
