@@ -34,3 +34,6 @@ correctness defect in assertion preservation, subtest execution, file-naming err
 FM1b-4j5's anchors.
 
 Verdict: ACCEPT
+
+Delta (loadercheck in-package tests, see SIMPLIFY.md): Codex gpt-6-luna, no behaviour regression (CLI contract, sort key
+and exit codes preserved; tests name their rule and assert exact lines). Verdict: ACCEPT

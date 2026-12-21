@@ -13,9 +13,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -47,47 +48,63 @@ var fileReaders = map[string]bool{
 
 type finding struct{ rule, file, msg string }
 
-var findings []finding
+// checker gathers the findings of one run.
+type checker struct{ findings []finding }
 
-func report(rule, file, format string, args ...any) {
-	findings = append(findings, finding{rule, file, fmt.Sprintf(format, args...)})
+func (ck *checker) report(rule, file, format string, args ...any) {
+	ck.findings = append(ck.findings, finding{rule, file, fmt.Sprintf(format, args...)})
 }
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: loadercheck <dir>")
-		os.Exit(2)
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run checks the directory args names, prints each finding to stdout and returns the exit code: 0 clean, 1 on any
+// finding, 2 on a usage or parse error (written to stderr).
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "usage: loadercheck <dir>")
+		return 2
 	}
-	names, err := filepath.Glob(filepath.Join(os.Args[1], "*_test.go"))
-	if err != nil || len(names) == 0 {
-		fmt.Fprintln(os.Stderr, "no test file in", os.Args[1])
-		os.Exit(2)
+	findings, err := checkDir(args[0])
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
 	}
-	fset := token.NewFileSet()
-	files := map[string]*ast.File{}
-	for _, n := range names {
-		f, err := parser.ParseFile(fset, n, nil, 0)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		files[filepath.Base(n)] = f
-	}
-	for name, f := range files {
-		checkFile(fset, name, f)
-	}
-	checkLoader(files)
-	checkRunners(files)
-	sort.Slice(findings, func(i, j int) bool {
-		a, b := findings[i], findings[j]
-		return a.rule+a.file+a.msg < b.rule+b.file+b.msg
-	})
 	for _, f := range findings {
-		fmt.Printf("%s: %s: %s\n", f.rule, f.file, f.msg)
+		fmt.Fprintf(stdout, "%s: %s: %s\n", f.rule, f.file, f.msg)
 	}
 	if len(findings) > 0 {
-		os.Exit(1)
+		return 1
 	}
+	return 0
+}
+
+// checkDir parses the test files of dir and returns the findings of rules R1-R6, sorted.
+func checkDir(dir string) ([]finding, error) {
+	names, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	if err != nil || len(names) == 0 {
+		return nil, fmt.Errorf("no test file in %s", dir)
+	}
+	fset := token.NewFileSet()
+	files := make(map[string]*ast.File, len(names))
+	for _, name := range names {
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			return nil, err
+		}
+		files[filepath.Base(name)] = f
+	}
+	var ck checker
+	for name, f := range files {
+		ck.checkFile(fset, name, f)
+	}
+	ck.checkLoader(files)
+	ck.checkRunners(files)
+	slices.SortFunc(ck.findings, func(a, b finding) int {
+		return strings.Compare(a.rule+a.file+a.msg, b.rule+b.file+b.msg)
+	})
+	return ck.findings, nil
 }
 
 func funcs(f *ast.File) []*ast.FuncDecl {
@@ -136,7 +153,7 @@ func callName(c *ast.CallExpr) (pkg, name string) {
 	return "?", ""
 }
 
-func checkFile(fset *token.FileSet, name string, f *ast.File) {
+func (ck *checker) checkFile(fset *token.FileSet, name string, f *ast.File) {
 	vecName := ""
 	for _, im := range f.Imports {
 		p, _ := strconv.Unquote(im.Path.Value)
@@ -148,7 +165,7 @@ func checkFile(fset *token.FileSet, name string, f *ast.File) {
 			vecName = im.Name.Name
 		}
 		if name != loaderFile {
-			report("R1", name, "imports the corpus package %s (only %s's loader reads it)", vectorsImport, loaderFile)
+			ck.report("R1", name, "imports the corpus package %s (only %s's loader reads it)", vectorsImport, loaderFile)
 		}
 	}
 	// R1: the corpus package is used only inside loadVectors (functions, package-level variables, anything).
@@ -162,7 +179,7 @@ func checkFile(fset *token.FileSet, name string, f *ast.File) {
 			}
 			ast.Inspect(d, func(x ast.Node) bool {
 				if id, ok := x.(*ast.Ident); ok && id.Name == vecName && id.Obj == nil {
-					report("R1", name, "%s used outside loadVectors (line %d)", vecName, fset.Position(id.Pos()).Line)
+					ck.report("R1", name, "%s used outside loadVectors (line %d)", vecName, fset.Position(id.Pos()).Line)
 				}
 				return true
 			})
@@ -176,16 +193,16 @@ func checkFile(fset *token.FileSet, name string, f *ast.File) {
 				return true
 			}
 			if pkg, n := callName(c); (n == "ReadFile" || (pkg == "os" && (n == "Open" || n == "OpenFile" || n == "ReadDir"))) && !fileReaders[name+"/"+fn.Name.Name] {
-				report("R6", name, "%s calls %s (not a listed file reader)", fn.Name.Name, n)
+				ck.report("R6", name, "%s calls %s (not a listed file reader)", fn.Name.Name, n)
 			}
 			// R5: readJSON reads pinned files of testdata/ only.
 			if p, n := callName(c); p == "" && n == "readJSON" && len(c.Args) >= 2 && !testdataArg(fn, c.Args[1]) {
-				report("R5", name, "%s calls readJSON with a path that does not name testdata/", fn.Name.Name)
+				ck.report("R5", name, "%s calls readJSON with a path that does not name testdata/", fn.Name.Name)
 			}
 			return true
 		})
 		if fn.Name.Name == "readJSON" && literalHas(fn.Body, "vectors") {
-			report("R5", name, "readJSON names the vectors directory")
+			ck.report("R5", name, "readJSON names the vectors directory")
 		}
 	}
 	// R2: no path into the corpus outside the generator test.
@@ -198,7 +215,7 @@ func checkFile(fset *token.FileSet, name string, f *ast.File) {
 				return false // the import path is R1's business
 			}
 			if l, ok := x.(*ast.BasicLit); ok && l.Kind == token.STRING && literalHas(l, "vectors") {
-				report("R2", name, "string %s names a vectors path", l.Value)
+				ck.report("R2", name, "string %s names a vectors path", l.Value)
 			}
 			return true
 		})
@@ -229,24 +246,24 @@ func testdataArg(fn *ast.FuncDecl, arg ast.Expr) bool {
 }
 
 // checkLoader: one generic loadVectors in the loader file; readVectors names the file in every failure.
-func checkLoader(files map[string]*ast.File) {
+func (ck *checker) checkLoader(files map[string]*ast.File) {
 	count := map[string]int{}
 	for name, f := range files {
 		for _, fn := range funcs(f) {
 			if fn.Name.Name == "loadVectors" || fn.Name.Name == "readVectors" || fn.Name.Name == "rawVectors" || fn.Name.Name == "hybridFile" {
 				count[fn.Name.Name]++
 				if name != loaderFile || fn.Name.Name == "hybridFile" {
-					report("R3", name, "%s declared here (the loader lives in %s, hybridFile is generalised)", fn.Name.Name, loaderFile)
+					ck.report("R3", name, "%s declared here (the loader lives in %s, hybridFile is generalised)", fn.Name.Name, loaderFile)
 				}
 				if fn.Type.TypeParams == nil && fn.Name.Name != "hybridFile" && fn.Name.Name != "rawVectors" {
-					report("R3", name, "%s is not generic", fn.Name.Name)
+					ck.report("R3", name, "%s is not generic", fn.Name.Name)
 				}
 			}
 		}
 	}
 	for _, n := range []string{"loadVectors", "readVectors", "rawVectors"} {
 		if count[n] != 1 {
-			report("R3", loaderFile, "%d declarations of %s, want 1", count[n], n)
+			ck.report("R3", loaderFile, "%d declarations of %s, want 1", count[n], n)
 		}
 	}
 	lf := files[loaderFile]
@@ -274,11 +291,11 @@ func checkLoader(files map[string]*ast.File) {
 				ok = isRet && len(r.Results) == 1 && isCallTo(r.Results[0], "loadVectors")
 			}
 			if !ok {
-				report("R3", loaderFile, "rawVectors must be t.Helper() then a single return of loadVectors")
+				ck.report("R3", loaderFile, "rawVectors must be t.Helper() then a single return of loadVectors")
 			}
 		case "loadVectors":
 			if !callsIn(fn, "", "readVectors") {
-				report("R3", loaderFile, "loadVectors does not call readVectors")
+				ck.report("R3", loaderFile, "loadVectors does not call readVectors")
 			}
 		case "readVectors":
 			fatal := 0
@@ -290,16 +307,16 @@ func checkLoader(files map[string]*ast.File) {
 				if p, n := callName(c); p == "t" && (n == "Fatal" || n == "Fatalf") {
 					fatal++
 					if !mentions(c, "name") {
-						report("R3", loaderFile, "readVectors: a %s call does not name the file", n)
+						ck.report("R3", loaderFile, "readVectors: a %s call does not name the file", n)
 					}
 				}
 				return true
 			})
 			if fatal < 3 {
-				report("R3", loaderFile, "readVectors has %d failure calls, want one each for read, decode and empty", fatal)
+				ck.report("R3", loaderFile, "readVectors has %d failure calls, want one each for read, decode and empty", fatal)
 			}
 			if !callsIn(fn, "fs", "ReadFile") || !callsIn(fn, "json", "Unmarshal") {
-				report("R3", loaderFile, "readVectors must read with fs.ReadFile and decode with json.Unmarshal")
+				ck.report("R3", loaderFile, "readVectors must read with fs.ReadFile and decode with json.Unmarshal")
 			}
 		}
 	}
@@ -331,11 +348,11 @@ func mentions(n ast.Node, ident string) bool {
 
 // checkRunners: each runner calls the loader and uses its result (a range expression or a bound value), so a call
 // whose result is dropped, or a loader call in another function, does not stand for the runner's.
-func checkRunners(files map[string]*ast.File) {
+func (ck *checker) checkRunners(files map[string]*ast.File) {
 	for name, list := range runners {
 		f := files[name]
 		if f == nil {
-			report("R4", name, "missing")
+			ck.report("R4", name, "missing")
 			continue
 		}
 		for _, want := range strings.Fields(list) {
@@ -346,11 +363,11 @@ func checkRunners(files map[string]*ast.File) {
 				}
 			}
 			if fn == nil {
-				report("R4", name, "%s is missing", want)
+				ck.report("R4", name, "%s is missing", want)
 				continue
 			}
 			if !usesLoader(fn) {
-				report("R4", name, "%s does not use the result of loadVectors or rawVectors", want)
+				ck.report("R4", name, "%s does not use the result of loadVectors or rawVectors", want)
 			}
 		}
 	}

@@ -81,3 +81,15 @@ Style: doc comments on every new identifier, `testing.TB` for helpers, generics 
 gofmt and golangci-lint clean. No finding left open.
 
 Code verdict: ACCEPT
+
+## Delta: loadercheck in-package tests (after `done` step 6)
+
+`mise run done -- CV1 --skip-gate` step 6 found the measurement of `protocol/cmd/vectors/testdata/loadercheck` void
+(gremlins: 0 killed, 0 lived, 86 not covered). Cause: the checker had no test in its own package; it ran only through
+`go run` from `loader_test.go` and the gate's `structure-mutants`, which gremlins' coverage cannot see. Fix: `main`
+delegates to `run(args, stdout, stderr) int` and `checkDir` over a `checker` value (no package-level findings; same
+output, order and exit codes 0/1/2), and `main_test.go` holds 52 rule-named table cases (R1-R6 caught, accepted forms
+clean, the real `protocol/cmd/vectors` tree clean, the `run` contract). Gremlins as `done` runs it: 84 killed, 0 lived,
+1 not covered (a package-level string concatenation), efficacy 100 %. Written by an Orca worker (Claude Opus) from a
+stalled Codex draft; reviewed by Codex (no regression, simplify suggestions all « keep »). Every CV1 criterion except
+`github` and `simplify-report` re-run: exit 0.
