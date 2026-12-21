@@ -58,8 +58,18 @@ test.afterAll(async () => {
 const aliceFile = async (name: string) => join(await projectDir(ALICE, docsA), name);
 const bobFile = async (name: string) => join(await projectDir(BOB, docsB), name);
 
+// The bytes of a cell edit follow ADR 0026 (« Édition collaborative »): written while nobody else has the file open,
+// minimal RFC 4180 quoting (`9`); written while another person is in it, always quoted (`"7"`), so that two
+// concurrent replacements of one cell still merge into one cell (collab.test.ts, CSV-04b). Which form a write takes
+// depends on what its writer's grid has heard, so the test first establishes that state, then asserts its bytes.
+
+/** The other person's name tag in `p`'s grid: shown once `p` has heard that person's presence on the open file. */
+const tagOf = (p: Page, name: string) => grid(p).locator(".tag", { hasText: name });
+
 test("ED1-E2E-1 a CSV clicked in the sidebar is edited by both, on both disks, each in its own line endings", async () => {
   test.setTimeout(120_000);
+  // Alone in the file: Bob has not opened it, so his instance holds no presence on its document and Alice's
+  // write is minimally quoted.
   await alice.locator(`[data-path="data.csv"]`).click();
   await expect(grid(alice)).toHaveAttribute("aria-readonly", "false");
   await pick(alice, 1, 1);
@@ -74,14 +84,19 @@ test("ED1-E2E-1 a CSV clicked in the sidebar is edited by both, on both disks, e
   await expect(cell(bob, 1, 1)).toContainText("9"); // the other person's cursor tag may sit in it
   const b = await bobFile("data.csv");
   await expect.poll(() => readDisk(b), { timeout: 20_000 }).toBe("nom,qte\nA,1\nB,9\nC,3\n");
-  // Bob edits another cell: Alice's grid and her CRLF disk follow.
+  // Both in the file: the tag and the quoting come from the same presence update (Sheet.svelte), so Bob's visible
+  // tag of Alice implies his model quotes; Alice's tag of Bob keeps the scenario symmetric.
+  await expect(tagOf(bob, "Alice")).toBeVisible({ timeout: 30_000 });
   await pick(bob, 2, 1);
+  await expect(tagOf(alice, "Bob")).toBeVisible({ timeout: 30_000 });
+  // Bob edits another cell: Alice's grid and both disks follow, each in its own line endings.
   await bob.keyboard.type("7");
   await bob.keyboard.press("Enter");
   await expect(cell(alice, 2, 1)).toContainText("7", { timeout: 20_000 });
   await expect
     .poll(() => readDisk(a), { timeout: 20_000 })
-    .toBe("nom,qte\r\nA,1\r\nB,9\r\nC,7\r\n");
+    .toBe('nom,qte\r\nA,1\r\nB,9\r\nC,"7"\r\n');
+  await expect.poll(() => readDisk(b), { timeout: 20_000 }).toBe('nom,qte\nA,1\nB,9\nC,"7"\n');
 });
 
 test("ED1-E2E-2 a Markdown note clicked in the sidebar has its formatting bar; Bold then typing writes **x**", async () => {
@@ -105,7 +120,7 @@ test("ED1-E2E-3 an outside edit of the open CSV is merged, its cells marked, and
   test.setTimeout(60_000);
   await alice.locator(`[data-path="data.csv"]`).click();
   const a = await aliceFile("data.csv");
-  await expect.poll(() => readDisk(a)).toContain("C,7");
+  await expect.poll(() => readDisk(a)).toBe('nom,qte\r\nA,1\r\nB,9\r\nC,"7"\r\n');
   writeFileSync(a, readFileSync(a, "utf8").replace("A,1", "A,5"));
   await expect(cell(alice, 0, 1)).toHaveText("5", { timeout: 20_000 });
   await expect(cell(alice, 0, 1)).toHaveClass(/fresh/);
