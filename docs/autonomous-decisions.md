@@ -1184,3 +1184,17 @@ answered in choice 2 and in the gate.
   - a bigger CI runner: it moves the threshold;
   - controlled time in the native walk: GTK, WebKit and mutter run on real time, and the timing claims already have
     controlled-time tests.
+
+## 2026-12-21 — WC1g: a fresh candidate run after the C5 failure, cause filed as NC2
+
+- Choice: WC1g's candidate run 50689858781 was green on every job but netsim scenario 5 (C5, R2). WC1g is rebased on
+  main after FM1b-4j5's merge and gets a fresh candidate run on that different tree; its gate names the new run. The
+  C5 failure's root cause, a host stall on the CI runner that the judge's qdisc-only truth cannot see, is fixed by its
+  own block NC2 (gates frozen 2026-12-21).
+- Reason: WC1g touches no netsim code and no judge; the failure is proven unrelated (48 packets lost between the two
+  netem qdiscs at t = 269-271 s, against ±3 noise, counted correctly by the prober). Rule G-4 asks a first-try green
+  run on the exact tree, and the rebased tree is a new tree, not a retry of the same one.
+- Alternatives set aside:
+  - re-running the same tree's job: a blind retry, against rule G-4;
+  - waiting for NC2 to merge first: WC1g's walk fix would wait about a day for an unrelated judge change;
+  - widening C5's R2 range: a weaker contract, refused by NC2's own review.
