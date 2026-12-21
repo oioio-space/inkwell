@@ -104,6 +104,7 @@ func (n *Node) Want(peers map[transport.PeerID][]string) {
 		if _, ok := parsed[id]; !ok {
 			w.cancel()
 			delete(n.want, id)
+			n.ps.setWanted(id, false)
 			unwanted = append(unwanted, id)
 		}
 	}
@@ -121,6 +122,7 @@ func (n *Node) Want(peers map[transport.PeerID][]string) {
 		}
 		w.up = n.upgraderLocked(id)
 		n.want[id] = w
+		n.ps.setWanted(id, true)
 		n.dialWG.Go(func() { n.dialLoop(ctx, w) })
 	}
 	n.kickLocked()
@@ -153,6 +155,7 @@ func (n *Node) unwant(id peer.ID) {
 	if w := n.want[id]; w != nil {
 		w.cancel()
 		delete(n.want, id)
+		n.ps.setWanted(id, false)
 	}
 }
 
@@ -363,7 +366,7 @@ func (n *Node) dial(ctx context.Context, id peer.ID, addrs []ma.Multiaddr, timeo
 	n.mu.Lock()
 	inFlight := n.connecting[id] > 0
 	if !inFlight {
-		n.h.Peerstore().ClearAddrs(id) // the address book's own lock only: nothing calls back into the node
+		n.h.Peerstore().ClearAddrs(id) // addrGuard's lock order: nothing calls back into the node
 	}
 	n.mu.Unlock()
 	if inFlight {

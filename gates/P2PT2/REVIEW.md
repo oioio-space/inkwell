@@ -22,3 +22,15 @@ applied. Round 2, after the Codex rounds: `ConsumePeerRecord` under the mutex is
 back, identify does not call it), the method census is complete, named and go-mutants replayed (14/14). One nit left
 for `/simplify`: a writer goroutine stays parked on the failure-only `Fatal` paths of the ordering tests.
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (high), blind, on the final diff after `/simplify`
+
+No correctness findings: AddAddr, AddAddrs, SetAddr, SetAddrs and ConsumePeerRecord all route through `write`;
+guarded writes and ClearAddrs share `g.mu`; the lock order (Node.mu and identify's addrMu, then `g.mu`, then the
+swarm and pstoremem locks) shows no inversion; cleanup paths leave no parked goroutine. The targeted P2PT2 and
+Hangup tests passed under `-race`. Integrator re-read of the production diff (addrguard.go, node.go, dial.go):
+agrees.
+
+Verdict: ACCEPT

@@ -16,6 +16,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
 
 	"github.com/libp2p/go-libp2p/p2p/transport/quicreuse"
 	"github.com/libp2p/go-yamux/v5"
@@ -649,4 +650,9 @@ func (n *Node) DiscardSuccessor(who transport.PeerID, s network.Stream) bool {
 	ps := n.peers[id]
 	n.mu.Unlock()
 	return n.swapOut(ps, nil, s)
+}
+
+// SetWrapPeerstore makes New wrap the node's peerstore with wrap before libp2p gets it.
+func SetWrapPeerstore(o *Options, wrap func(peerstore.Peerstore) peerstore.Peerstore) {
+	o.wrapPeerstore = wrap
 }

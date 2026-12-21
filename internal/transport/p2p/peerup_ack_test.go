@@ -28,7 +28,6 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/libp2p/go-libp2p/core/protocol"
-	"github.com/libp2p/go-libp2p/p2p/host/peerstore/pstoremem"
 	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/oioio-space/inkwell/internal/transport"
@@ -238,15 +237,11 @@ func (h hideSync) FirstSupportedProtocol(p peer.ID, ids ...protocol.ID) (protoco
 	return got[0], nil
 }
 
-// negotiating is the libp2p option that makes a node negotiate its sync streams (hideSync).
-func negotiating(t *testing.T) libp2p.Option {
-	t.Helper()
-	ps, err := pstoremem.NewPeerstore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ps.Close() }) // the host does not close it when New fails
-	return libp2p.Peerstore(hideSync{Peerstore: ps, CertifiedAddrBook: ps})
+// negotiating makes a node negotiate its sync streams (hideSync over its own peerstore).
+func negotiating(o *p2p.Options) {
+	p2p.SetWrapPeerstore(o, func(ps peerstore.Peerstore) peerstore.Peerstore {
+		return hideSync{Peerstore: ps, CertifiedAddrBook: ps.(peerstore.CertifiedAddrBook)}
+	})
 }
 
 // mssToken reads one multistream-select token (uvarint length, then the bytes, '\n' included) and
@@ -539,14 +534,14 @@ func TestPeerUpAfterAck(t *testing.T) {
 			t.Run(path, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					nn := newNatNet(10)
-					extra := func() []libp2p.Option {
+					opts := func() (o p2p.Options) {
 						if path == "negotiated" {
-							return []libp2p.Option{negotiating(t)}
+							negotiating(&o)
 						}
-						return nil
+						return o
 					}
-					a := nn.nodeOn(t, 1, nn.newEnd(1, true), p2p.Options{}, extra()...)
-					b := nn.nodeOn(t, 2, nn.newEnd(2, true), p2p.Options{}, extra()...)
+					a := nn.nodeOn(t, 1, nn.newEnd(1, true), opts())
+					b := nn.nodeOn(t, 2, nn.newEnd(2, true), opts())
 					var wg sync.WaitGroup
 					wg.Go(func() { _ = a.Connect(t.Context(), b.Local(), b.Addrs()) })
 					wg.Go(func() { _ = b.Connect(t.Context(), a.Local(), a.Addrs()) })
@@ -779,13 +774,17 @@ func TestPeerUpMoveAfterAck(t *testing.T) {
 func TestPeerUpLatency(t *testing.T) {
 	const oneWay = 50 * time.Millisecond
 	const rtt, slack = 2 * oneWay, 2 * time.Millisecond
-	measure := func(t *testing.T, nn *natNet, seed byte, skip bool, extra func() []libp2p.Option) time.Duration {
-		var oa p2p.Options
+	measure := func(t *testing.T, nn *natNet, seed byte, skip, negotiated bool) time.Duration {
+		var oa, ob p2p.Options
 		if skip {
 			p2p.SetSkipAck(&oa)
 		}
-		a := nn.nodeOn(t, 1, nn.newEnd(seed, true), oa, extra()...)
-		b := nn.nodeOn(t, 2, nn.newEnd(seed+1, true), p2p.Options{}, extra()...)
+		if negotiated {
+			negotiating(&oa)
+			negotiating(&ob)
+		}
+		a := nn.nodeOn(t, 1, nn.newEnd(seed, true), oa)
+		b := nn.nodeOn(t, 2, nn.newEnd(seed+1, true), ob)
 		defer func() { _ = a.Close(); _ = b.Close() }()
 		t0 := time.Now()
 		if err := a.Connect(t.Context(), b.Local(), b.Addrs()); err != nil {
@@ -797,21 +796,20 @@ func TestPeerUpLatency(t *testing.T) {
 		return time.Since(t0)
 	}
 	for _, c := range []struct {
-		path     string
-		min, max time.Duration
-		extra    func(t *testing.T) []libp2p.Option
+		path       string
+		min, max   time.Duration
+		negotiated bool
 	}{
-		{"cached", rtt, rtt + slack, func(*testing.T) []libp2p.Option { return nil }},
-		{"negotiated", 0, rtt + slack, func(t *testing.T) []libp2p.Option { return []libp2p.Option{negotiating(t)} }},
+		{"cached", rtt, rtt + slack, false},
+		{"negotiated", 0, rtt + slack, true},
 	} {
 		t.Run(c.path, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				nn := newNatNet(1)
 				nn.setJitter(time.Nanosecond) // Int64N needs > 0: every packet takes exactly oneWay
 				nn.setLatency(oneWay - baseDelay)
-				extra := func() []libp2p.Option { return c.extra(t) }
-				with := measure(t, nn, 1, false, extra)
-				without := measure(t, nn, 3, true, extra)
+				with := measure(t, nn, 1, false, c.negotiated)
+				without := measure(t, nn, 3, true, c.negotiated)
 				d := with - without
 				t.Logf("PU1 latency, %s path, RTT %v: PeerUp after %v with the ACK, %v without, paired difference %v", c.path, rtt, with, without, d)
 				if d < c.min || d > c.max {

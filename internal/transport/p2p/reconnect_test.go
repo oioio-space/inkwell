@@ -13,6 +13,8 @@ import (
 
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
+	"github.com/libp2p/go-libp2p/core/protocol"
 	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/oioio-space/inkwell/internal/transport"
@@ -237,6 +239,224 @@ func TestHangupKeepsWant(t *testing.T) {
 			t.Errorf("after Hangup the peerstore holds %v for a stranger, want nothing", got)
 		}
 		expectQuietFor(t, a, time.Minute)
+	})
+}
+
+// orderedPeerstore wraps a node's peerstore (p2p.SetWrapPeerstore) to put identify's two late
+// writes of one peer's addresses where a real scheduler may put them, every time. identify
+// (go-libp2p p2p/protocol/identify/id.go, pinned fork) writes them with RecentlyConnectedAddrTTL
+// after the last disconnect: its Disconnected handler reads Addrs, then re-adds what it read
+// (id.go:1059-1071), and a response consumed after the close does too (id.go:782-814, first
+// write SetProtocols at id.go:738). Nothing orders either against the node: the swarm emits
+// NotConnected before it runs the handlers (connection_events_emitter.go RemoveConn), and ClosePeer
+// returns before both. The wrapper sits above the node's own peerstore, so it sees identify's calls
+// as made.
+type orderedPeerstore struct {
+	peerstore.Peerstore
+	peerstore.CertifiedAddrBook
+	target atomic.Pointer[peer.ID]
+	// restore: the handler's re-add of target is reached (restoreAt), held until releaseRestore
+	// when holdRestore, then done (restored).
+	restoreArmed, holdRestore    atomic.Bool
+	restoreAt, release, restored chan struct{}
+	// consume: a response of target is held at its first write until releaseConsume.
+	consumeArmed              atomic.Bool
+	consumeAt, consumeRelease chan struct{}
+	// releaseRestore and releaseConsume close release and consumeRelease, once each.
+	releaseRestore, releaseConsume func()
+	clearWaits                     atomic.Pointer[chan struct{}] // the node's ClearAddrs(target) waits for it
+	stale                          atomic.Bool                   // ClearAddrs stopped waiting
+}
+
+func newOrderedPeerstore(o *p2p.Options) *orderedPeerstore {
+	h := &orderedPeerstore{
+		restoreAt: make(chan struct{}), release: make(chan struct{}), restored: make(chan struct{}),
+		consumeAt: make(chan struct{}), consumeRelease: make(chan struct{}),
+	}
+	h.releaseRestore = sync.OnceFunc(func() { close(h.release) })
+	h.releaseConsume = sync.OnceFunc(func() { close(h.consumeRelease) })
+	p2p.SetWrapPeerstore(o, func(ps peerstore.Peerstore) peerstore.Peerstore {
+		h.Peerstore, h.CertifiedAddrBook = ps, ps.(peerstore.CertifiedAddrBook)
+		return h
+	})
+	return h
+}
+
+// unblock releases every held write, so none stays parked when a test stops early (deferred by each
+// test, before its nodes close).
+func (h *orderedPeerstore) unblock() {
+	h.releaseRestore()
+	h.releaseConsume()
+}
+
+func (h *orderedPeerstore) is(p peer.ID) bool {
+	id := h.target.Load()
+	return id != nil && *id == p
+}
+
+func (h *orderedPeerstore) AddAddrs(p peer.ID, addrs []ma.Multiaddr, ttl time.Duration) {
+	if !h.is(p) || ttl != peerstore.RecentlyConnectedAddrTTL || !h.restoreArmed.CompareAndSwap(true, false) {
+		h.Peerstore.AddAddrs(p, addrs, ttl)
+		return
+	}
+	close(h.restoreAt)
+	if h.holdRestore.Load() {
+		<-h.release
+	}
+	h.Peerstore.AddAddrs(p, addrs, ttl)
+	close(h.restored)
+}
+
+func (h *orderedPeerstore) SetProtocols(p peer.ID, protos ...protocol.ID) error {
+	if h.is(p) && h.consumeArmed.CompareAndSwap(true, false) {
+		close(h.consumeAt)
+		<-h.consumeRelease
+	}
+	return h.Peerstore.SetProtocols(p, protos...)
+}
+
+func (h *orderedPeerstore) ClearAddrs(p peer.ID) {
+	if ch := h.clearWaits.Load(); ch != nil && h.is(p) {
+		select {
+		case <-*ch:
+		case <-time.After(wait):
+			h.stale.Store(true)
+		}
+	}
+	h.Peerstore.ClearAddrs(p)
+}
+
+// awaitClosed fails the test unless ch closes within wait.
+func awaitClosed(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(wait):
+		t.Fatalf("%s never happened: the test's ordering is stale", what)
+	}
+}
+
+// forgetAfterRestore is P2PT2-1 for one way of closing (Hangup or Drop): the handler reads the
+// stranger's addresses, the node clears them, then the handler writes them back.
+func forgetAfterRestore(t *testing.T, closePeer func(a *simNode, who transport.PeerID)) {
+	synctest.Test(t, func(t *testing.T) {
+		nn := newNatNet(1)
+		var o p2p.Options
+		ps := newOrderedPeerstore(&o)
+		defer ps.unblock()
+		a := nn.nodeAt(t, 1, false, o)
+		stranger := nn.nodeAt(t, 3, true, p2p.Options{})
+		id, _ := p2p.LibP2PID(stranger.Local())
+		ps.target.Store(&id)
+		if err := a.Connect(t.Context(), stranger.Local(), stranger.Addrs()); err != nil {
+			t.Fatalf("Connect(stranger): %v", err)
+		}
+		expectEventWithin(t, a, transport.PeerUp, stranger.Local(), wait)
+		synctest.Wait()
+		if got := ps.Addrs(id); len(got) == 0 {
+			t.Fatal("precondition: the peerstore holds no address of the connected stranger")
+		}
+
+		restoreAt := ps.restoreAt
+		ps.clearWaits.Store(&restoreAt)
+		ps.holdRestore.Store(true)
+		ps.restoreArmed.Store(true)
+		closed := make(chan struct{})
+		go func() { closePeer(a, stranger.Local()); close(closed) }()
+		awaitClosed(t, ps.restoreAt, "identify's last-disconnect re-add")
+		expectEventWithin(t, a, transport.PeerDown, stranger.Local(), wait)
+		synctest.Wait() // every cleanup not ordered after identify's handler has run
+		ps.releaseRestore()
+		<-closed
+		synctest.Wait()
+		if ps.stale.Load() {
+			t.Fatal("the node cleared the addresses before identify's handler read them: the ordering is stale")
+		}
+		if got := ps.Addrs(id); len(got) != 0 {
+			t.Errorf("after the last disconnect the peerstore holds %v for a stranger, want nothing (P2PT2-1)", got)
+		}
+		expectQuietFor(t, a, time.Minute)
+	})
+}
+
+// TestP2PT2_1HangupForgetsAfterRestore proves P2PT2-1 for Hangup: identify's last-disconnect
+// handler reads a stranger's addresses before the node clears them and writes them after; the
+// peerstore still ends without any.
+func TestP2PT2_1HangupForgetsAfterRestore(t *testing.T) {
+	forgetAfterRestore(t, func(a *simNode, who transport.PeerID) { a.Hangup(who) })
+}
+
+// TestP2PT2_1DropForgetsAfterRestore proves P2PT2-1 for Drop, which clears the same way.
+func TestP2PT2_1DropForgetsAfterRestore(t *testing.T) {
+	forgetAfterRestore(t, func(a *simNode, who transport.PeerID) { a.Drop(who) })
+}
+
+// TestP2PT2_2HangupForgetsAfterLateIdentify proves P2PT2-2: an identify response of a stranger read
+// before Hangup and consumed after the node cleared the addresses (and after the last-disconnect
+// handler) leaves none in the peerstore.
+func TestP2PT2_2HangupForgetsAfterLateIdentify(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		nn := newNatNet(1)
+		var o p2p.Options
+		ps := newOrderedPeerstore(&o)
+		defer ps.unblock()
+		a := nn.nodeAt(t, 1, false, o)
+		stranger := nn.nodeAt(t, 3, true, p2p.Options{})
+		id, _ := p2p.LibP2PID(stranger.Local())
+		ps.target.Store(&id)
+		ps.consumeArmed.Store(true)
+		connected := make(chan struct{})
+		go func() { _ = a.Connect(t.Context(), stranger.Local(), stranger.Addrs()); close(connected) }()
+		awaitClosed(t, ps.consumeAt, "identify's response")
+
+		restored := ps.restored
+		ps.clearWaits.Store(&restored)
+		ps.restoreArmed.Store(true)
+		a.Hangup(stranger.Local())
+		awaitClosed(t, ps.restored, "identify's last-disconnect re-add")
+		synctest.Wait() // the node's cleanup and the handler have run; the response has not
+		if ps.stale.Load() {
+			t.Fatal("the node cleared the addresses before identify's handler wrote them: the ordering is stale")
+		}
+		ps.releaseConsume()
+		<-connected
+		synctest.Wait()
+		if got := ps.Addrs(id); len(got) != 0 {
+			t.Errorf("after a late identify response the peerstore holds %v for a stranger, want nothing (P2PT2-2)", got)
+		}
+	})
+}
+
+// TestP2PT2_3WantedPeerKeepsIdentifyRecord proves P2PT2-3 through the node: identify's record of a
+// peer the node wants is kept, and dropped again once Want no longer names it, or Drop un-wants it.
+func TestP2PT2_3WantedPeerKeepsIdentifyRecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		nn := newNatNet(1)
+		a := nn.nodeAt(t, 1, false, p2p.Options{})
+		ghost, other := idOf(key(7)), idOf(key(8)) // nobody listens for them
+		ids := map[transport.PeerID]peer.ID{}
+		for _, who := range []transport.PeerID{ghost, other} {
+			ids[who], _ = p2p.LibP2PID(who)
+		}
+		addr := ma.StringCast("/ip4/9.9.9.9/udp/4001/quic-v1")
+		record := func(who transport.PeerID) bool {
+			ps := a.Host().Peerstore()
+			ps.ClearAddrs(ids[who])
+			ps.AddAddrs(ids[who], []ma.Multiaddr{addr}, peerstore.RecentlyConnectedAddrTTL)
+			return len(ps.Addrs(ids[who])) > 0
+		}
+		a.Want(map[transport.PeerID][]string{ghost: nil, other: nil})
+		if !record(ghost) || !record(other) {
+			t.Fatal("identify's record of a wanted peer was dropped")
+		}
+		a.Want(map[transport.PeerID][]string{other: nil})
+		if record(ghost) {
+			t.Error("identify's record of a peer Want no longer names was kept")
+		}
+		a.Drop(other)
+		if record(other) {
+			t.Error("identify's record of a dropped peer was kept")
+		}
 	})
 }
 

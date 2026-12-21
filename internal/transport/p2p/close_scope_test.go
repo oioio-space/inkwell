@@ -147,7 +147,7 @@ func TestDeadlineBeforeReturnClosesNamedConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		nn := newNatNet(22)
 		var o p2p.Options
-		p2p.SetExtra(&o, negotiating(t))
+		negotiating(&o)
 		b := nn.nodeAt(t, 2, true, o)
 		mute, healthy := nn.rawHost(t, 3, firstEnd), nn.rawHost(t, 3, secondEnd)
 		slowSync(mute, syncack.Budget+time.Second, 0) // the echo comes after the budget

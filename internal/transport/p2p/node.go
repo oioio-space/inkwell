@@ -68,6 +68,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	"github.com/libp2p/go-libp2p/p2p/net/conngater"
@@ -186,6 +187,9 @@ type Options struct {
 	// goroutines: it must be safe for concurrent use and must not block. The
 	// network-simulation build logs them. It never influences the node.
 	OnLinkStep func(LinkStep)
+	// wrapPeerstore, when set, wraps the node's peerstore before libp2p gets it: tests use it
+	// to see and order the calls libp2p makes.
+	wrapPeerstore func(peerstore.Peerstore) peerstore.Peerstore
 	// extra is applied after the node's own libp2p options; tests use it to
 	// run on a simulated network.
 	extra []libp2p.Option
@@ -426,6 +430,8 @@ type Node struct {
 	// want is the set of peers to keep connected, and kick is closed and
 	// replaced to make their dial loops retry at once. Both under mu.
 	want map[peer.ID]*wanted
+	// ps is the node's peerstore, which mirrors the keys of want (see addrGuard).
+	ps *addrGuard
 	// ups are the direct upgraders of the members the node holds a circuit with, wanted or not, and mup
 	// the member loops of those it does not want (upgrade.go); under mu.
 	ups   map[peer.ID]*upgrader
@@ -605,8 +611,19 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 	refused := logRefused(logger, o.onRefused)
 	n.refused, n.log = refused, logger
 
+	if n.ps, err = newAddrGuard(relays); err != nil {
+		n.cancel()
+		_ = rm.Close()
+		_ = cm.Close()
+		return nil, fmt.Errorf("p2p: peerstore: %w", err)
+	}
+	var ps peerstore.Peerstore = n.ps
+	if o.wrapPeerstore != nil {
+		ps = o.wrapPeerstore(ps)
+	}
 	opts := []libp2p.Option{
 		libp2p.Identity(priv),
+		libp2p.Peerstore(ps),
 		libp2p.NoTransports,
 		libp2p.Transport(libp2pquic.NewTransport),
 		quicReuse(o),
@@ -642,9 +659,12 @@ func New(ctx context.Context, key ed25519.PrivateKey, o Options) (*Node, error) 
 		n.cancel()
 		_ = rm.Close()
 		_ = cm.Close()
+		_ = ps.Close() // libp2p closes it on some failures only; closing twice is harmless
 		return nil, fmt.Errorf("p2p: start libp2p: %w", err)
 	}
 	n.h = h
+	nw := h.Network()
+	n.ps.net.Store(&nw)
 	if err := n.startTransport(); err != nil {
 		return nil, err
 	}
