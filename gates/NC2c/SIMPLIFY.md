@@ -58,3 +58,9 @@ log `(scratch)`:
 Runner exit 0. Also: `python3 scripts/gate.py --base-guard` → `gate guard: pass` after the rebind; the refactor's
 equivalence check (old vs new `pto_updates` / `pto_series`, 3000 random traces) passed. The pre-change file is kept at
 (scratch) No Go, TS, gate or plan file was edited; nothing staged or committed.
+
+## Rebase on NC2 (rebased on main d4dd9b44)
+
+NC2b and NC2c restacked on NC2 after its rebase on main (GG1b, CG4). Conflicts only in PROGRESS.md and
+docs/autonomous-decisions.md, resolved by keeping both sides; the stale GG1 and duplicate CG4 entries dropped (both are
+done on main). No code file changed in the rebase.
