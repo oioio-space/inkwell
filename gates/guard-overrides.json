@@ -4489,6 +4489,11 @@
       "id": "9dd917f4ef9c3cdeafe55ec3bdbfd31ec2e79038588fb147ff44301df8f51004",
       "reason": "scripts/gate-selftest.py: gate machinery changed: FR1 — the self-test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, in the module and in the patched source it runs (same line as gate_nested_test.py); gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
       "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "e200f3de23879401068ff571fcbb4d496cf959d7e6698a22e71b064e73e762f2",
+      "reason": "scripts/deadcode.sh: gate dependency changed: DEP5 — the deliberate x/tools analyzer pin moves from v0.53.0 to v0.54.0 together with go.mod (Dependabot #17); baseline unchanged, deadcode output identical on both versions; no check removed",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }
