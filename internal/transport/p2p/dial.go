@@ -356,12 +356,11 @@ func (n *Node) forgetDialFailures(id peer.ID) {
 // they are cleared first, or an attempt at mDNS hints would dial the
 // authenticated addresses too and the order of the attempts would mean nothing.
 // It is called for a peer that is not connected, whose peerstore addresses are
-// stale. The peerstore is shared with every call of [Node.Connect], which adds
-// its addresses there and lets the swarm read them: while one to id is in flight
-// the attempt is refused (errConnectInFlight; the loop retries on its schedule),
-// or the clear would leave that call no address to dial. The check and the clear
-// are made under mu, as Connect counts itself in before adding its addresses, so
-// a Connect that starts later adds them after the clear.
+// stale. The clear does not touch the pins of a [Node.Connect] in flight
+// (Node.connect, P2PT3-1), but the swarm would dial that call's pinned addresses
+// with this attempt's, so while one to id is in flight the attempt is refused
+// (errConnectInFlight; the loop retries on its schedule). The check and the
+// clear are made under mu, as Connect counts itself in before it pins.
 func (n *Node) dial(ctx context.Context, id peer.ID, addrs []ma.Multiaddr, timeout time.Duration) error {
 	n.mu.Lock()
 	inFlight := n.connecting[id] > 0
@@ -378,5 +377,5 @@ func (n *Node) dial(ctx context.Context, id peer.ID, addrs []ma.Multiaddr, timeo
 	n.forgetDialFailures(id)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return n.h.Connect(ctx, peer.AddrInfo{ID: id, Addrs: addrs})
+	return n.connect(ctx, peer.AddrInfo{ID: id, Addrs: addrs})
 }

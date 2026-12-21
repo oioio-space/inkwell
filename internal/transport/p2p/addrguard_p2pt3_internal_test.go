@@ -1,10 +1,3 @@
-// P2PT3 freeze guard: the tests of this file are the block's executable specification, red on main until the fix
-// (addrGuard.pin does not exist there); the gate runs them with -tags p2pt3pin, apart from P2PT3-1 (-tags p2pt3spec),
-// which builds on main. The implementation commit removes this comment and the build line below so that every suite
-// runs them (gate criterion « structure »).
-
-//go:build p2pt3pin
-
 package p2p
 
 import (

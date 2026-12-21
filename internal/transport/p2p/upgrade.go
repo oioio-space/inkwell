@@ -297,7 +297,7 @@ func (n *Node) dialDirect(ctx context.Context, p peer.ID) error {
 	ctx = network.WithForceDirectDial(ctx, "upgrade to a direct connection")
 	ctx, cancel := context.WithTimeout(ctx, knownDialTimeout)
 	defer cancel()
-	return n.h.Connect(ctx, peer.AddrInfo{ID: p, Addrs: addrs})
+	return n.connect(ctx, peer.AddrInfo{ID: p, Addrs: addrs})
 }
 
 // observe reads the link to p for the policy, holding no lock across libp2p calls.

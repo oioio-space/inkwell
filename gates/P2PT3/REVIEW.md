@@ -25,3 +25,16 @@ context API or a fork patch; leaf lock order acyclic; eight minors (normalisatio
 on every return path, concurrent pins of one peer, the relay case, the stress power stated, comment wording) applied
 before Codex round 2.
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (high), blind, on the final diff after `/simplify`
+
+No findings. `Addrs` reads the inner peerstore before it takes `pinMu`, then deduplicates against that fresh result;
+`pinMu` calls nothing while held; the per-call pointer keeps concurrent pins of one peer independent; `Node.connect`
+unpins in a defer on every return path. `Node.connect` is the package's only call of the host's Connect, and dial.go,
+upgrade.go and dcutr.go all go through it (P2PT3-1, -2). Replayed the second symptom of plan § 1.1:
+`TestUpgradeLateLinkClosed/kept_renewed_circuit`, four parallel `-race` copies at `-count=100` under heavy.sh, 400 of
+400 passed. The integrator re-read the production diff and agrees.
+
+Verdict: ACCEPT

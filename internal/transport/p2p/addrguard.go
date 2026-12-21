@@ -1,6 +1,7 @@
 package p2p
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,6 +35,10 @@ import (
 // (AddAddrs). Under mu the guard calls only the swarm's Connectedness (its conns read lock, then a
 // connection's streams lock) and the inner peerstore (its address book lock, then its subscription
 // lock); none of those is held by code that calls back into the guard, and none calls into the node.
+//
+// Addrs also returns the addresses of the node's dials in flight (pin, rules P2PT3-1, -2,
+// docs/plans/2026-12-21-p2pt3-connect-addresses-survive-identify.md); pins are not writes, so the
+// policy above does not apply to them. pinMu is a leaf: nothing is called under it.
 type addrGuard struct {
 	peerstore.Peerstore
 	peerstore.CertifiedAddrBook
@@ -42,6 +47,9 @@ type addrGuard struct {
 	// mu orders a guarded write, from its decision to the write itself, with ClearAddrs.
 	mu     sync.Mutex
 	wanted map[peer.ID]struct{} // the keys of Node.want, under mu
+	// pinMu, a leaf lock, guards pins: the addresses of the node's dials in flight, per peer (P2PT3-1, -2).
+	pinMu sync.Mutex
+	pins  map[peer.ID][]*[]ma.Multiaddr
 }
 
 func newAddrGuard(relays map[peer.ID]peer.AddrInfo) (*addrGuard, error) {
@@ -49,7 +57,7 @@ func newAddrGuard(relays map[peer.ID]peer.AddrInfo) (*addrGuard, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &addrGuard{Peerstore: ps, CertifiedAddrBook: ps, relays: relays, wanted: make(map[peer.ID]struct{})}, nil
+	return &addrGuard{Peerstore: ps, CertifiedAddrBook: ps, relays: relays, wanted: make(map[peer.ID]struct{}), pins: make(map[peer.ID][]*[]ma.Multiaddr)}, nil
 }
 
 // setWanted records that the node wants id, or no longer does.
@@ -129,4 +137,43 @@ func (g *addrGuard) ClearAddrs(id peer.ID) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.Peerstore.ClearAddrs(id)
+}
+
+// pin makes Addrs(id) hold addrs until unpin is called (P2PT3-1, -2): the swarm reads the addresses
+// it dials from the peerstore only (swarm_dial.go addrsForDial), and identify's last-disconnect
+// handler may delete the TempAddrTTL entry the host's Connect wrote for them (id.go:1072).
+func (g *addrGuard) pin(id peer.ID, addrs []ma.Multiaddr) (unpin func()) {
+	own := make([]ma.Multiaddr, 0, len(addrs))
+	for _, a := range addrs {
+		// as pstoremem stores it (addr_book.go:473-482): without the /p2p/<id> suffix, never another peer's
+		if t, pid := peer.SplitAddr(a); t != nil && (pid == "" || pid == id) {
+			own = append(own, t)
+		}
+	}
+	p := &own
+	g.pinMu.Lock()
+	g.pins[id] = append(g.pins[id], p)
+	g.pinMu.Unlock()
+	return func() {
+		g.pinMu.Lock()
+		defer g.pinMu.Unlock()
+		if g.pins[id] = slices.DeleteFunc(g.pins[id], func(q *[]ma.Multiaddr) bool { return q == p }); len(g.pins[id]) == 0 {
+			delete(g.pins, id)
+		}
+	}
+}
+
+// Addrs is the inner peerstore's addresses of id and those of the node's dials to id in flight.
+func (g *addrGuard) Addrs(id peer.ID) []ma.Multiaddr {
+	addrs := g.Peerstore.Addrs(id)
+	g.pinMu.Lock()
+	defer g.pinMu.Unlock()
+	for _, p := range g.pins[id] {
+		for _, a := range *p {
+			if !slices.ContainsFunc(addrs, a.Equal) {
+				addrs = append(addrs, a)
+			}
+		}
+	}
+	return addrs
 }

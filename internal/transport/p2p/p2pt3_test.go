@@ -1,10 +1,3 @@
-// P2PT3 freeze guard: the tests of this file are the block's executable specification, red on main until the fix;
-// the gate runs them with -tags p2pt3spec, and the implementation commit removes this comment and the build line below
-// so that every suite runs them (gate criterion « structure »). The default suite and lint stay green meanwhile (plan,
-// § 7 « Gate and freeze »).
-
-//go:build p2pt3spec
-
 package p2p_test
 
 import (

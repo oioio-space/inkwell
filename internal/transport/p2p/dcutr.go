@@ -41,6 +41,8 @@ type punchService struct {
 	// onRound and onAnswerDial are Options' (tests).
 	onRound      func(network.Conn)
 	onAnswerDial func(peer.ID)
+	// hostConnect is Node.connect, the node's one call of the host's Connect (P2PT3-1).
+	hostConnect func(context.Context, peer.AddrInfo) error
 
 	mu     sync.Mutex
 	active map[peer.ID]struct{}
@@ -69,7 +71,7 @@ func (n *Node) punchServiceOption() libp2p.Option {
 				}
 				return addrs
 			})
-			s.onRound, s.onAnswerDial = n.opts.onRound, n.opts.onAnswerDial
+			s.onRound, s.onAnswerDial, s.hostConnect = n.opts.onRound, n.opts.onAnswerDial, n.connect
 			n.hps.Store(s)
 		}))(cfg)
 	}
@@ -341,7 +343,7 @@ func (s *punchService) exchange(ctx context.Context, str network.Stream, p peer.
 func (s *punchService) dial(ctx context.Context, info peer.AddrInfo) error {
 	ctx, cancel := context.WithTimeout(network.WithForceDirectDial(ctx, "hole-punching"), knownDialTimeout)
 	defer cancel()
-	return s.host.Connect(ctx, info)
+	return s.hostConnect(ctx, info)
 }
 
 // idWait is closed once the node has handled identify on one connection.

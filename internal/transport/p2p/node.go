@@ -1065,10 +1065,17 @@ func (n *Node) Connect(ctx context.Context, to transport.PeerID, addrs []string)
 	// The caller chose to try now (an invitation's retry, the window just opened):
 	// a dial refused earlier must not refuse this one for minutes.
 	n.forgetDialFailures(id)
-	if err := n.h.Connect(ctx, info); err != nil {
+	if err := n.connect(ctx, info); err != nil {
 		return fmt.Errorf("p2p: connect to %s: %w", to, err)
 	}
 	return nil
+}
+
+// connect is the node's call of the host's Connect (P2PT3-1): info's addresses stay in the
+// peerstore's Addrs for the whole call, whatever identify sweeps meanwhile.
+func (n *Node) connect(ctx context.Context, info peer.AddrInfo) error {
+	defer n.ps.pin(info.ID, info.Addrs)()
+	return n.h.Connect(ctx, info)
 }
 
 // connectDone ends a call of Connect to id, whatever its outcome.
