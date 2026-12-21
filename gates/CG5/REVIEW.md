@@ -20,3 +20,15 @@ precondition). Round 2: every round-1 finding resolved, but `inventory` red on t
 inaccurate sentence on the lot-free `""` (it also exempts `gates/.toml` and `gates/.json`): both fixed by the
 integrator. Round 3: inventory replayed (0 unfiled), both fixes checked.
 Verdict: ACCEPT
+
+## Code
+
+Blind review of the implementation diff (`scripts/candidate_run.py`, `docs/pitfalls.md`, the new-gate skill,
+`SIMPLIFY.md`) against the frozen gate, the criteria `py`, `mutants`, `replay`, `structure` and `runner-tests` replayed
+verbatim (all exit 0; A, B, C, E killed; 118 runner tests).
+
+Reviewer: Codex gpt-6-luna (high)
+Round 1: REVISE on one major, the pre-push exemption of a range lot's own `gates/L/**` code: the residual reproduced on
+the base and filed as CG6 before the freeze, outside the frozen gate's rule. Round 2, scoped to CG5's rule and compared
+with the base (`HEAD~1`): CG5 introduces or widens no bypass; the range-lot exemption is the base's, left to CG6.
+Verdict: ACCEPT

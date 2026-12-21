@@ -77,9 +77,10 @@ def is_null(sha):
     return sha == ZERO
 
 
-def exempt_for(path, lots):
-    """gate.exempt for any of `lots`, the lot-free paths (BOOKKEEPING, the ledger) included even with no lot."""
-    return any(exempt(path, lot) for lot in (*lots, ""))
+def exempt_for(path, lots, has_gate=None):
+    """gate.exempt for any of `lots`, the lot-free paths (BOOKKEEPING, the ledger) included even with no lot, and
+    another lot L's evidence when has_gate(L) (CG4)."""
+    return any(exempt(path, lot, has_gate) for lot in (*lots, ""))
 
 
 def changed(root, base, tip):
@@ -95,7 +96,10 @@ def changed(root, base, tip):
 
 def tree_problems(root, lot, sha, target=None, lots=()):
     """Non-exempt paths where the gated tree (tracked and untracked, not ignored) differs from commit `sha`; with
-    `target`, where that commit differs from it, every lot of `lots` exempting its own gate files too (--pre-push)."""
+    `target`, where that commit differs from it, every lot of `lots` exempting its own gate files too (--pre-push).
+    Both modes apply one filter (CG5): another lot's evidence is exempt when its gates/L.toml is in the run's head, the
+    tree both compare against; reading the tip would give the same verdicts, since another lot's gate file is never
+    exempt (plan docs/plans/2026-12-21-cg5-prepush-evidence.md, which also records the refused push behind it)."""
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         return [f"head {sha!r} is not a commit id"]
     if git(root, "cat-file", "-e", sha + "^{commit}").returncode != 0:
@@ -107,26 +111,27 @@ def tree_problems(root, lot, sha, target=None, lots=()):
         if git(root, "cat-file", "-e", sha + "^{commit}").returncode != 0:
             return [f"head {sha[:12]} is not available locally (git fetch origin {sha[:12]}: "
                     f"{fetched.stderr.strip() or fetched.returncode})"]
-    if target:
-        differ = [p for p in changed(root, sha, target) if not exempt_for(p, (lot, *lots))]
-        return [f"the pushed tip {target[:12]} differs from the run's head {sha[:12]} in {p}" for p in differ]
-    # The tree as a commit would record it: a copy of the index with every change added (new, modified, deleted;
-    # ignored files left out), diffed against the head. A plain `git diff <sha>` reads a file the head has and the
-    # index lacks as deleted, even when it sits untracked with the same bytes.
-    with tempfile.TemporaryDirectory(prefix="candidate-run-") as tmp:
-        index = pathlib.Path(tmp) / "index"
-        source = root / git(root, "rev-parse", "--git-path", "index").stdout.strip()
-        if source.is_file():
-            shutil.copyfile(source, index)
-        env = {**os.environ, "GIT_INDEX_FILE": str(index)}
-        added = subprocess.run(["git", "add", "-A"], cwd=root, env=env, capture_output=True, text=True)
-        names = subprocess.run(["git", "diff", "--cached", "--name-only", "-z", "--no-renames", sha, "--"], cwd=root,
-                               env=env, capture_output=True, text=True)
-    if added.returncode or names.returncode:
-        return [f"cannot compare the tree with {sha[:12]}: {(added.stderr or names.stderr).strip()}"]
     at_head = lambda l: git(root, "cat-file", "-e", f"{sha}:gates/{l}.toml").returncode == 0
-    differ = {p for p in names.stdout.split("\0") if p and not exempt(p, lot, at_head)}
-    return [f"the tree differs from the run's head {sha[:12]} in {p}" for p in sorted(differ)]
+    if target:
+        paths, what = changed(root, sha, target), f"the pushed tip {target[:12]}"
+    else:
+        # The tree as a commit would record it: a copy of the index with every change added (new, modified, deleted;
+        # ignored files left out), diffed against the head. A plain `git diff <sha>` reads a file the head has and the
+        # index lacks as deleted, even when it sits untracked with the same bytes.
+        with tempfile.TemporaryDirectory(prefix="candidate-run-") as tmp:
+            index = pathlib.Path(tmp) / "index"
+            source = root / git(root, "rev-parse", "--git-path", "index").stdout.strip()
+            if source.is_file():
+                shutil.copyfile(source, index)
+            env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+            added = subprocess.run(["git", "add", "-A"], cwd=root, env=env, capture_output=True, text=True)
+            names = subprocess.run(["git", "diff", "--cached", "--name-only", "-z", "--no-renames", sha, "--"],
+                                   cwd=root, env=env, capture_output=True, text=True)
+        if added.returncode or names.returncode:
+            return [f"cannot compare the tree with {sha[:12]}: {(added.stderr or names.stderr).strip()}"]
+        paths, what = [p for p in names.stdout.split("\0") if p], "the tree"
+    differ = sorted(p for p in paths if not exempt_for(p, (lot, *lots), at_head))
+    return [f"{what} differs from the run's head {sha[:12]} in {p}" for p in differ]
 
 
 def run_problems(root, lot, rid, target=None, lots=()):

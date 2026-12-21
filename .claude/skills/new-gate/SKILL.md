@@ -62,7 +62,8 @@ command = "mise run gate -- <previous block>"
      head outside exempt paths, so a commit after the run, or a rebase onto a `main` that took code, needs a new run.
      A freeze commit that carries a plan or a script is pushed with its block, not to `main` alone.
      Since CG4 `exempt` also takes every gate's own evidence (`gates/L.json`, `gates/L/<name>.md`, for a lot `L` whose
-     `gates/L.toml` exists), so a companion gate or a stacked block shares one run; never another gate's `gates/L.toml`.
+     `gates/L.toml` exists), so a companion gate or a stacked block shares one run; never another gate's
+     `gates/L.toml`. Since CG5 the pre-push check applies the same rule (`gates/L.toml` read in the run's head).
 3. Create `gates/<bloc>/SIMPLIFY.md` with this skeleton (filled at step 3, after implementation;
    `mise run done` requires it newer than every code change, and a `mutation <package>` section for
    any `protocol/*` package below 95 %):

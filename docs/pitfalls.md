@@ -54,7 +54,8 @@ Read before merging a block or pushing to `main`.
 - CG4: `exempt()` also accepts any gate's evidence, `gates/L.json` and `gates/L/<name>.md` (one level) for a lot `L`
   whose `gates/L.toml` exists, so a companion gate (NC2 with NC2m) or stacked blocks share one candidate run. Never
   exempt: another lot's `gates/L.toml`, `guard-overrides.json`, nested or non-`.md` paths (`gates/inventories/*.toml`
-  is read by CI).
+  is read by CI). Since CG5 the push (`--pre-push`) applies the same rule, `gates/L.toml` read in the run's head,
+  so `main` taking another gate's evidence after a block's run no longer refuses its push.
 - The pre-push hook checks it again at the push to `main` (`candidate_run.py --pre-push`, CYC1b): `main` only takes a
   tip tested as is, so a plan or a fix of a block goes on its branch before its candidate run.
 - Why: the local machine shows neither AppArmor, nor arm64, nor the WebKit and the machines of the CI (SB2a1; 4 of the
