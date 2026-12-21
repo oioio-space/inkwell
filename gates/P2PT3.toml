@@ -1,0 +1,144 @@
+# Acceptance for block P2PT3 « a dial of the node keeps the addresses its caller gave while identify sweeps » (standard
+# tier). Plan: docs/plans/2026-12-21-p2pt3-connect-addresses-survive-identify.md (rules P2PT3-1, P2PT3-2). Root cause:
+# the swarm reads the addresses it dials from the peerstore only (swarm_dial.go:294, addrsForDial), the host's Connect
+# writes them there with TempAddrTTL outside identify's addrMu (basic_host.go:547), and identify's last-disconnect
+# handler for the previous connection deletes every TempAddrTTL address of the peer (identify/id.go:1072, pinned fork);
+# since P2PT2 nothing lifts a not-wanted peer's address out of that class before the sweep (the guard drops the
+# RecentlyConnectedAddrTTL re-add at 1071, rule P2PT2-3), so a Connect right after a disconnect can find none
+# (TestResumedLinkKeepsHybrid, « failed to dial: no addresses »). The fix pins a dial's addresses in the node's
+# peerstore guard for the call (addrGuard.pin, Addrs), through one call site of the host's Connect (Node.connect).
+#
+# Freeze keeps main green: the named P2PT3 tests sit behind build tags (p2pt3_test.go: p2pt3spec, which builds on main;
+# addrguard_p2pt3_internal_test.go: p2pt3pin, which needs addrGuard.pin), so go vet, lint and the default go test build
+# and pass on main; only this gate passes the tags. The implementation removes both (criterion structure).
+# Red on main for the right reason: named (P2PT3-1: Connect 2 fails with « no addresses » under the forced order;
+# P2PT3-2: addrGuard.pin undefined), go-mutants (T1-T5 anchors absent), structure (tags present, four call sites of the
+# host's Connect, no Addrs override), candidate (no run), simplify-report (no review), stress (its P2PT3 part does not
+# build; its TestResumedLinkKeepsHybrid part is red on main by chance only, probability above 99.8 % at the lowest
+# measured rate, plan § 6: its proof is the deterministic P2PT3-1).
+#
+# Measured on 2026-12-21, worktree inkwell-P2PT3, development machine loaded by other work, each criterion run verbatim
+# on main 9799211d plus the freeze files after both reviews (exit, wall time, heavy.sh slot wait included; detail in
+# gates/P2PT3/FREEZE.md): named exit 1 in 5.1 s (both P2PT3-1 tests « no addresses », P2PT3-2 « g.pin undefined »),
+# stress exit 1 in 57.9 s (TestResumedLinkKeepsHybrid x1000: 5 failed, all « no addresses », 56.5 s; the P2PT3 part does
+# not build), structure exit 1 in 0.0 s (four call sites, no pin, tags present), go-p2p exit 0 in 822.5 s (818.8 s of
+# tests; first draft, its command and the production code unchanged since), go-mutants exit 1 in 0.0 s (T1-T5 anchors
+# absent), inventory exit 0 in 4.4 s, candidate exit 1 (no run), simplify-report exit 1 (no review). On the prototype
+# fix (overlay, plan § 6): named 18 of 18 in 6 s, TestResumedLinkKeepsHybrid x1000 in 53 s, the four P2PT3 tests x20 on
+# 1, 2 and 4 CPUs in 16 s, each of T1-T5 killed in 1-2 s. Each cap is at least twice its measurement; a time above half
+# its cap splits the criterion, a cap is never raised to fit.
+# Caps (rule G-1): named (120 + 120) + stress (300 + 150) + structure 20 + go-p2p (30 + 2000) + go-mutants 180
+#   + inventory 60 + candidate 180 = 3160 s <= 3300 s (max_minutes 55), a margin of 140 s.
+raw_results = ["gates/P2PT3/*", "docs/plans/2026-12-21-p2pt3-connect-addresses-survive-identify.md"]
+max_minutes = 55
+
+[[criteria]]
+# P2PT3-1 (forced order: identify's last sweep of temporary addresses between the host's write of the caller's
+# addresses and the swarm's read, for a direct link and for a circuit), P2PT3-2 (a pin lives for its call, one per
+# call, read as the store stores it; identify records a pin exactly as it records the host's own write today), and
+# P2PT2-1..3 with RC1's TestHangupKeepsWant, TestResumedLinkKeepsHybrid and TestUpgradeLateLinkClosed (its
+# kept_renewed_circuit is the second symptom, plan § 1.1) unchanged over the new Addrs, with the race detector. Two
+# runs so that on main P2PT3-1 builds and fails for its own reason while P2PT3-2 fails to build (no pin); after the
+# implementation the tags are gone and both runs use the default build.
+id = "named"
+command = '''set -u
+rc=0
+./scripts/heavy.sh --timeout -k 10 120 go test -tags p2pt3spec -count=1 -race -timeout=110s -run '^(TestP2PT3_1ConnectAfterDisconnectDialsItsAddresses|TestP2PT3_1ReconnectThroughRelayDialsItsAddresses|TestResumedLinkKeepsHybrid|TestP2PT2_1HangupForgetsAfterRestore|TestP2PT2_1GuardWriteAtomicWithClear|TestP2PT2_1GuardSetAddrsAtomicWithClear|TestP2PT2_1GuardConsumePeerRecordAtomicWithClear|TestP2PT2_1DropForgetsAfterRestore|TestP2PT2_2HangupForgetsAfterLateIdentify|TestP2PT2_3GuardDropsOnlyRecentlyConnectedWrites|TestP2PT2_3GuardPolicySetAddr|TestP2PT2_3GuardPolicySetAddrs|TestP2PT2_3GuardPolicyConsumePeerRecord|TestP2PT2_3WantedPeerKeepsIdentifyRecord|TestHangupKeepsWant|TestUpgradeLateLinkClosed)$' ./internal/transport/p2p/ || rc=1
+./scripts/heavy.sh --timeout -k 10 120 go test -tags p2pt3pin -count=1 -race -timeout=110s -run '^(TestP2PT3_2GuardPinLivesForItsCall|TestP2PT3_2IdentifyRecordsAPinAsTheHostWrite)$' ./internal/transport/p2p/ || rc=1
+exit $rc'''
+
+[[criteria]]
+# The statistical guard of the regression: TestResumedLinkKeepsHybrid, the test that showed it, 1000 times with the
+# race detector (count from the measured rate, plan § 6: on main it failed 8 in 1200 here and 17 in 300 in the
+# integrator's runs, so 1000 green runs happen there with probability 0.12 % at the lowest rate; 0 in 1200 on the
+# prototype fix and 0 in 1200 with identify's re-add kept), then the deterministic P2PT3 tests on 1, 2 and
+# 4 CPUs (no hidden timing in their stale-order guards).
+id = "stress"
+command = '''set -u
+rc=0
+./scripts/heavy.sh --timeout -k 10 300 go test -tags p2pt3spec -count=1000 -race -timeout=290s -run '^TestResumedLinkKeepsHybrid$' ./internal/transport/p2p/ || rc=1
+./scripts/heavy.sh --timeout -k 10 150 go test -tags p2pt3spec,p2pt3pin -count=20 -cpu=1,2,4 -race -timeout=140s -run '^(TestP2PT3_1ConnectAfterDisconnectDialsItsAddresses|TestP2PT3_1ReconnectThroughRelayDialsItsAddresses|TestP2PT3_2GuardPinLivesForItsCall|TestP2PT3_2IdentifyRecordsAPinAsTheHostWrite)$' ./internal/transport/p2p/ || rc=1
+exit $rc'''
+
+[[criteria]]
+# Wiring: the node calls the host's Connect in one place, Node.connect, which pins the call's addresses; the guard
+# answers Addrs with the pins; the freeze guards (build tags p2pt3spec, p2pt3pin) are gone, so every suite runs P2PT3.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+d = pathlib.Path("internal/transport/p2p")
+calls = [(p.name, l.strip()) for p in sorted(d.glob("*.go")) if not p.name.endswith("_test.go")
+         for l in p.read_text().splitlines() if re.search(r"\b(h|host)\.Connect\(", l)]
+if calls != [("node.go", "return n.h.Connect(ctx, info)")]:
+    bad.append(f"calls of the host's Connect: {calls}, want one, in Node.connect")
+node = (d / "node.go").read_text()
+if not re.search(r"func \(n \*Node\) connect\(ctx context\.Context, info peer\.AddrInfo\) error \{\n\tdefer n\.ps\.pin\(info\.ID, info\.Addrs\)\(\)\n\treturn n\.h\.Connect\(ctx, info\)\n\}", node):
+    bad.append("node.go: Node.connect does not pin its addresses for the whole call")
+guard = (d / "addrguard.go").read_text()
+for sig in ("func (g *addrGuard) pin(id peer.ID, addrs []ma.Multiaddr) (unpin func())",
+            "func (g *addrGuard) Addrs(id peer.ID) []ma.Multiaddr"):
+    if sig not in guard:
+        bad.append(f"addrguard.go: {sig} absent")
+for f, tag in (("p2pt3_test.go", "p2pt3spec"), ("addrguard_p2pt3_internal_test.go", "p2pt3pin")):
+    p = d / f
+    if not p.is_file():
+        bad.append(f"{p} absent")
+    elif tag in p.read_text():
+        bad.append(f"{p}: the freeze guard (build tag {tag}) is still there; the default suites skip P2PT3")
+sys.exit(f"P2PT3 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Unchanged behaviour of the package the block changes, with the race detector (rule G-3: packages from
+# scripts/gate_pkgs.py --owners, never by hand; the reverse importers run on the candidate run of ci.yml, G-4).
+id = "go-p2p"
+command = '''set -eu
+pkgs=$(timeout -k 5 30 python3 -I scripts/gate_pkgs.py --owners --module .)
+test -n "$pkgs" || { echo "go-p2p: gate_pkgs.py selected no package"; exit 1; }
+echo "$pkgs" | xargs -r ./scripts/heavy.sh --timeout -k 10 2000 go test -count=1 -race -timeout=1950s'''
+
+[[criteria]]
+# Go mutants from internal/transport/p2p/p2pt3.mutants.toml through scripts/go_mutants.py (overlay, tree never
+# written): ids exactly these, each anchor found once, each killed by its named test failing in its own events. Run
+# without tags: it only passes once the implementation has removed them.
+id = "go-mutants"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+P = "./internal/transport/p2p"
+tests = {
+    "T1": ["TestP2PT3_1ConnectAfterDisconnectDialsItsAddresses",
+           "TestP2PT3_1ReconnectThroughRelayDialsItsAddresses",
+           "TestP2PT3_2GuardPinLivesForItsCall"],                # P2PT3-1, -2: Addrs ignores the pins (main)
+    "T2": ["TestP2PT3_1ConnectAfterDisconnectDialsItsAddresses",
+           "TestP2PT3_1ReconnectThroughRelayDialsItsAddresses"], # P2PT3-1: the dial does not pin
+    "T3": ["TestP2PT2_1HangupForgetsAfterRestore",
+           "TestP2PT2_1DropForgetsAfterRestore"],                # P2PT2-1 kept: a pin outlives its call
+    "T4": ["TestP2PT3_2GuardPinLivesForItsCall"],                 # P2PT3-2: unpin removes the other calls' pins
+    "T5": ["TestP2PT3_2GuardPinLivesForItsCall"],                 # P2PT3-2: pins not normalised as the store does
+}
+want = {k: [{"pkg": P, "tests": ts, "cap": 120}] for k, ts in tests.items()}
+catp = pathlib.Path("internal/transport/p2p/p2pt3.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [] if catp.is_file() else [f"{catp} absent"]
+if sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"P2PT3 go-mutants: {bad}" if bad else print(f"P2PT3 go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# Rule G-4: the first-try green candidate run of ci.yml on this tree, recorded by scripts/candidate.sh.
+id = "candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py P2PT3'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''test -s gates/P2PT3/SIMPLIFY.md'''

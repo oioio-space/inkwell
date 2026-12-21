@@ -1,0 +1,39 @@
+# P2PT3 Go mutants (gates/P2PT3.toml, criterion « go-mutants »): each breaks one rule of
+# docs/plans/2026-12-21-p2pt3-connect-addresses-survive-identify.md. scripts/go_mutants.py applies it through Go's
+# -overlay (anchor found exactly once, replacement different) and requires its named tests to fail in their own events.
+# The anchors are the plan's design (§ 4, « Design »); on main they are absent, so the criterion is red there.
+
+[[mutant]]
+id = "T1"
+rule = "P2PT3-1, P2PT3-2: the guard's Addrs ignores the dials' pins (main's behaviour)"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "for _, p := range g.pins[id] {"
+replacement = "for _, p := range g.pins[\"\"] {"
+
+[[mutant]]
+id = "T2"
+rule = "P2PT3-1: the node's dial does not pin its addresses"
+file = "internal/transport/p2p/node.go"
+anchor = "\tdefer n.ps.pin(info.ID, info.Addrs)()\n"
+replacement = "\t// the dial's addresses are not pinned\n"
+
+[[mutant]]
+id = "T3"
+rule = "P2PT2-1 through P2PT3-2: a dial's pin outlives its call (unpin never runs)"
+file = "internal/transport/p2p/node.go"
+anchor = "\tdefer n.ps.pin(info.ID, info.Addrs)()\n"
+replacement = "\tn.ps.pin(info.ID, info.Addrs)\n"
+
+[[mutant]]
+id = "T4"
+rule = "P2PT3-2: a call's unpin removes every pin of the peer, the other calls' too"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "return q == p })"
+replacement = "return true })"
+
+[[mutant]]
+id = "T5"
+rule = "P2PT3-2: a pinned address is not read as the peerstore stores it (/p2p suffix kept, another peer's accepted)"
+file = "internal/transport/p2p/addrguard.go"
+anchor = "own = append(own, t)"
+replacement = "own = append(own, a)"

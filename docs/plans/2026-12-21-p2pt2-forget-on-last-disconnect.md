@@ -58,6 +58,8 @@ node's cleanup, the guard's decision and identify's write. A guarded write (belo
 atomic with respect to each other: the write, from its decision to the peerstore write, comes wholly before the clear
 (which then removes it) or wholly after (and is judged on the state after the close). This holds for every
 address-writing method that can insert an address (census below), not only for identify's `AddAddrs`.
+Restated by P2PT3, which is now this rule's one place: « no address but those of a dial of the node to it still in
+flight » (`docs/plans/2026-12-21-p2pt3-connect-addresses-survive-identify.md` § 3).
 **P2PT2-2.** Likewise for an identify response consumed after the close.
 **P2PT2-3.** The node's peerstore drops every write that can insert an address (`AddAddr`, `AddAddrs`, `SetAddr`,
 `SetAddrs`, `ConsumePeerRecord`: every such method, census below) with `RecentlyConnectedAddrTTL` for a peer that the
