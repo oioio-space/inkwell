@@ -1,0 +1,148 @@
+# Acceptance for block CG4: rule G-4 exempts every gate's evidence, not only the lot's own (plan
+# docs/plans/2026-12-21-cg4-g4-gate-evidence.md). Need: a block with a companion gate (NC2 with NC2m) or two stacked
+# blocks sharing one candidate run (NC2 and NC2b) cannot pass `candidate_run.py <lot>`: each gate's manifest and
+# reports, written after the run, make the tree differ from the run's head for the other gate, which costs one more
+# CI run per gate (/home/mathieu/nc-scratch/nc2b-report.md, « Findings for the coordinator » 1).
+#
+# Tier: light (tooling).
+#
+# Rule (one definition, `exempt` in scripts/gate.py, which candidate_run.py imports): besides the closed list of CYC1r
+# (the lot's gate files, gates/deferred.jsonl, BOOKKEEPING), a path is exempt when it is a gate's evidence, i.e.
+# gates/L.json or a report gates/L/<name>.md (one level, as .gitignore tracks and gate.is_report keeps), for a lot
+# name L (gate.NAME, checked before anything else) whose gate file gates/L.toml exists in the tree the rule compares
+# against (the candidate run's head for `candidate_run.py <lot>`, the working tree for G-4 at the gate's start).
+# Never exempt for another lot: gates/L.toml (lint:mutants and codex_guard_test.py read gate files in CI),
+# gates/guard-overrides.json (no gate file of that name), any non-.md or nested path under gates/L/ (so
+# gates/inventories/*.toml, read by the CI-only jobs sidecars-arm64 and sandbox-stock, stays code even if a gate named
+# `inventories` existed; so does a force-added code file), anything outside gates/. The --pre-push mode is unchanged
+# (it already exempts every lot of the pushed range).
+#
+# Named tests (unittest; each test's docstring starts with its id):
+#   scripts/candidate_run_test.py         CG4-1, CG4-2 (fake `gh` on PATH, a temporary git repository)
+#   scripts/gate_candidate_rule_test.py   CG4-3
+#
+# Mutants (criterion `mutants`): each is a redefinition of `exempt` appended to a copy of scripts/gate.py, beside a
+# copy of the tests; the named tests must fail on each (a failure, not an error and not « no tests ran »).
+#   A « everything under gates/ »: path.startswith("gates/") or the real rule;
+#   B « nothing new »: the closed list of CYC1r verbatim (so the new exemption must go through `exempt`);
+#   C « any path under gates/L/ »: gates/L/** instead of gates/L/<name>.md (killed by gates/inventories/S.toml with
+#     gates/inventories.toml in the head, and by a code file gates/M/x.py);
+#   D « no lot-name grammar »: the evidence shape with has_gate but without NAME (killed by gates/x.y/R.md, x.y.toml
+#     in the head);
+#   E « has_gate ignored »: the evidence shape with NAME but without has_gate (killed by gates/N/REPORT.md, no N.toml).
+# Each kill must name its test (A, C, D, E: CG4-2; B: CG4-1) and, for C, D and E, the subtest path.
+#
+# Deadline (G-1 sums every cap written): py 120 + mutants 240 + 30 + runner-tests 300 + structure 20 + inventory 60
+# + github 180 + simplify-report 20 = 970 s <= 1 200 s.
+max_minutes = 20
+
+[[criteria]]
+# The named tests, each test's docstring starting with its id, with the CYC1r tests of the same files.
+id = "py"
+command = '''set -eu
+for id in CG4-1 CG4-2; do grep -qE "^ +\"\"\"$id " scripts/candidate_run_test.py || { echo "missing $id"; exit 1; }; done
+grep -qE "^ +\"\"\"CG4-3 " scripts/gate_candidate_rule_test.py || { echo "missing CG4-3"; exit 1; }
+scripts/heavy.sh timeout -k 10 120 python3 -m unittest scripts/candidate_run_test.py scripts/gate_candidate_rule_test.py'''
+
+[[criteria]]
+# Each mutant of `exempt`, appended to a copy of gate.py beside a copy of the scripts, fails the CG4 tests, and the
+# failure names the test (and for C, D, E the subtest path) that pins the rule element the mutant drops; the whole loop
+# runs under one outer cap (240 s), each mutant's tests under 30 s (5 x 30 = 150 s).
+id = "mutants"
+command = '''set -eu
+for id in CG4-1 CG4-2; do grep -qE "^ +\"\"\"$id " scripts/candidate_run_test.py || { echo "missing $id"; exit 1; }; done
+grep -qE "^ +\"\"\"CG4-3 " scripts/gate_candidate_rule_test.py || { echo "missing CG4-3"; exit 1; }
+timeout -k 10 240 bash -eu <<'SH'
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+shape='gates/([^/]+)\.json|gates/([^/]+)/[^/]+\.md'
+for m in A B C D E; do
+  rm -rf "$work/scripts"
+  cp -r scripts "$work/scripts"
+  case $m in
+    A) want='^FAIL: test_cg4_2_'
+       printf '\n_cg4_exempt = exempt\n\ndef exempt(path, lot, *args, **kwargs):\n    return path.startswith("gates/") or _cg4_exempt(path, lot, *args, **kwargs)\n' >> "$work/scripts/gate.py" ;;
+    B) want='^FAIL: test_cg4_1_'
+       printf '\ndef exempt(path, lot, *args, **kwargs):\n    return (path in (f"gates/{lot}.toml", f"gates/{lot}.json", LEDGER, *BOOKKEEPING)\n            or path.startswith(f"gates/{lot}/"))\n' >> "$work/scripts/gate.py" ;;
+    C) want="^FAIL: test_cg4_2_.*path='gates/inventories/S\.toml'"
+       printf '\n_cg4_exempt = exempt\n\ndef exempt(path, lot, *args, **kwargs):\n    has_gate = args[0] if args else kwargs.get("has_gate")\n    m = re.fullmatch(r"gates/([A-Za-z0-9_-]+)/.+", path)\n    return _cg4_exempt(path, lot, *args, **kwargs) or bool(m and has_gate and has_gate(m.group(1)))\n' >> "$work/scripts/gate.py" ;;
+    D) want="^FAIL: test_cg4_2_.*path='gates/x\.y/R\.md'"
+       printf '\n_cg4_exempt = exempt\n\ndef exempt(path, lot, *args, **kwargs):\n    has_gate = args[0] if args else kwargs.get("has_gate")\n    m = re.fullmatch(r"%s", path)\n    name = m and (m.group(1) or m.group(2))\n    return _cg4_exempt(path, lot, *args, **kwargs) or bool(name and has_gate and has_gate(name))\n' "$shape" >> "$work/scripts/gate.py" ;;
+    E) want="^FAIL: test_cg4_2_.*path='gates/N/REPORT\.md'"
+       printf '\n_cg4_exempt = exempt\n\ndef exempt(path, lot, *args, **kwargs):\n    m = re.fullmatch(r"%s", path)\n    name = m and (m.group(1) or m.group(2))\n    return _cg4_exempt(path, lot, *args, **kwargs) or bool(name and NAME.fullmatch(name))\n' "$shape" >> "$work/scripts/gate.py" ;;
+  esac
+  rc=0
+  (cd "$work" && scripts/heavy.sh timeout -k 10 30 python3 -m unittest -k test_cg4 scripts/candidate_run_test.py scripts/gate_candidate_rule_test.py) > "$work/out.$m" 2>&1 || rc=$?
+  if [ "$rc" -ne 1 ] || ! grep -qE "^FAILED \(failures=[0-9]+" "$work/out.$m" || grep -qE "^FAILED .*errors=" "$work/out.$m" || ! grep -qE "$want" "$work/out.$m"; then
+    echo "mutant $m not killed by a test failure matching $want (exit $rc):"; tail -20 "$work/out.$m"; exit 1
+  fi
+  echo "mutant $m killed ($want)"
+done
+SH'''
+
+[[criteria]]
+# Regression guard: the pre-push mode (PP-*), the hook, the other gate rules and the runner, and lint:mutants'
+# tests (the CI reader of gates/<lot>.json named in the plan).
+id = "runner-tests"
+command = '''scripts/heavy.sh timeout -k 10 300 python3 -m unittest scripts/candidate_push_test.py scripts/pre_push_hook_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_rule_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/netsim/mutants_test.py'''
+
+[[criteria]]
+# Wiring: one exempt list, in gate.py, naming its CI readers; candidate_run.py keeps gate's; test:py runs the named
+# tests; the new-gate skill and docs/pitfalls.md say what CG4 changed.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+g = pathlib.Path("scripts/gate.py").read_text()
+if len(re.findall(r"^def exempt\(path, lot\b", g, re.M)) != 1:
+    bad.append("gate.py: not exactly one `def exempt(path, lot…`")
+rule = g.split("\nCANDIDATE_CHECK = ", 1)[-1].split("\ndef candidate_problem", 1)[0]
+for word in ("CG4", "scripts/netsim/mutants.py", "guard-overrides.json", "inventories"):
+    if word not in rule:
+        bad.append(f"gate.py: the G-4 exempt rule (from CANDIDATE_CHECK to candidate_problem) does not name {word}")
+if re.search(r"^LOT\w* = re\.compile", g, re.M):
+    bad.append("gate.py: a second lot-name grammar; exempt reuses NAME")
+cr = pathlib.Path("scripts/candidate_run.py").read_text()
+if re.search(r"^def exempt\(", cr, re.M) or "_gate().exempt" not in cr:
+    bad.append("candidate_run.py: defines its own exempt list instead of using gate.exempt")
+m = pathlib.Path("mise.toml").read_text()
+for t in ("scripts/candidate_run_test.py", "scripts/gate_candidate_rule_test.py"):
+    if t not in m:
+        bad.append(f"mise.toml test:py does not run {t}")
+for p in (".claude/skills/new-gate/SKILL.md", "docs/pitfalls.md"):
+    if "CG4" not in pathlib.Path(p).read_text():
+        bad.append(f"{p} does not say what CG4 changed")
+sys.exit(f"CG4 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# Dogfood: CG4 changes scripts, so G-4 applies to it; its own candidate run passes the changed checker.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py CG4'''
+
+[[criteria]]
+# The /simplify report and the review (light tier: the specification and this gate before the freeze, the code
+# after), each section with its verdict and reviewer.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/CG4/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/CG4/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"CG4 simplify-report: {miss}" if miss else 0)
+PY'''

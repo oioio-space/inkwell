@@ -1198,3 +1198,16 @@ answered in choice 2 and in the gate.
   - re-running the same tree's job: a blind retry, against rule G-4;
   - waiting for NC2 to merge first: WC1g's walk fix would wait about a day for an unrelated judge change;
   - widening C5's R2 range: a weaker contract, refused by NC2's own review.
+
+## 2026-12-21 — CG4: rule G-4 exempts another frozen gate's evidence, decided by the gate file
+
+- Choice: a candidate run stays valid when the tree changes only by another lot's evidence: `gates/L.json` or a
+  one-level `gates/L/<name>.md`, where `L` matches `gate.py`'s `NAME` and `gates/L.toml` exists in the compared tree.
+  This lets two stacked blocks (NC2 and NC2b) share one candidate run, each gate's evidence being added after it.
+- Reason: evidence files are outputs of gates, never read by the build, the tests or CI; requiring a new run for them
+  forces one run per gate of a stack, with no proof gained. The shape is exactly what `.gitignore` tracks and
+  `gate.is_report` keeps, so the gate file, not a deny list, decides what is evidence.
+- Alternatives set aside:
+  - `gates/L/**` once `gates/L.toml` exists: too wide, a gate named `inventories` would exempt files CI-only jobs read;
+  - merging stacked blocks into one gate: hides which change each criterion proves;
+  - a new lot-name grammar in `gate.py`: a second source of truth beside `NAME`.
