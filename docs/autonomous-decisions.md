@@ -1227,3 +1227,16 @@ answered in choice 2 and in the gate.
   - fixing the defect inside NC2's frozen scope: the gate is frozen.
 
   The candidate run R1, already in its local CI, was stopped before any push.
+
+## 2026-12-21 — NC2b: C5 accepts an unknown figure exactly where spec 8.5.5 allows it; a dead prober is LPO1's residual
+
+- Choice: the C5 judge replays the prober's real windows from the figure log and accepts an unknown figure wherever
+  spec 8.5.5 step 5 can make it unknown; it refuses a known figure that is stale. It does not refuse an unknown on a
+  figure drought (« silent »), so a prober dead after about 100 s passes C5 until LPO1 adds PROBE/ECHO outcome counters.
+- Reason: main's judge refused every unknown and failed honest runs (« no figure » after a 15.8 s sample gap); the
+  qlog traces give only a lower bound on a sample's hand-over delay, so no oracle built on them can prove that the spec
+  required a figure. Refusing on a drought would reject spec-valid histories (Codex, round 3).
+- Alternatives set aside:
+  - the « silent » refusal on a figure drought: not spec-sound;
+  - proving step 5's conditions from the qlog: impossible, no hand-over or read instant is logged;
+  - widening C5's tolerance: a weaker contract, hides the judge's defect instead of fixing it.

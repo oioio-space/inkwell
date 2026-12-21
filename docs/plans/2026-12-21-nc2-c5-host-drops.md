@@ -402,6 +402,9 @@ as evidence: it would block NC2 without changing what the merge proves.
 **Residual** → NC2b. Block NC2b: the judge's windows and crossings under a host stall (both mechanisms above), its own
 plan and gate.
 
+**Reversed by NC2b** (2026-12-21, merged with NC2): with the judge's replayed windows and crossing term, the stall
+returns to the design runs (`stall_p` 0.5); `docs/plans/2026-12-21-nc2b-c5-real-window.md`, point 8.
+
 ## Revision 7 (2026-12-21): the qlog-cost precondition, measured
 
 The freeze-precondition measurements ran on the machine alone: two series of three scenario-5 runs per arm, A = main

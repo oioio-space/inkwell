@@ -1,0 +1,676 @@
+# DRAFT acceptance for NC2b (C5 judges the prober's real window), written before the implementation; not frozen.
+# Plan: docs/plans/2026-12-21-nc2b-c5-real-window.md (revision 2, design C). PROGRESS « NC2b ». Base: branch NC2 at ff6a69cd.
+# Tier: standard (a test oracle and its tests; no product code, no protocol message, no state machine).
+# Root cause (proved on the record of main's arm A2 run 5-s2, 2026-12-21, and on NC2's model, plan NC2 revision 6): the judge
+# ASSUMES the prober's window (window_range: ends 0..READ_BACK s before the read, spans W-2..W) and that an unknown figure is
+# never legitimate. Spec 8.5.5 step 5 makes the figure unknown when late probes bring the two samples closer than W/2, and
+# step 3.6 accepts an ECHO up to one PTO after its PROBE, a PTO that grows under a host stall. So the judge refused (1) an
+# unknown 30 s after a 15.8 s sample gap (« P1>P2 BA t=112.22: no figure »), (2) windows spanning 25-27 s after a stall's
+# gap, (3) a sample read across a stall, crossed by about rate x S packets (11 of 240 stalled model runs).
+# Fix (design C): the judge's windows are the frozen envelope widened by the windows the record proves the prober may have
+# used, replayed from the figure log with each figure's round-trip bound (the PTO of spec 8.5.5 step 3.6, read from quic-go's
+# qlog `recovery:metrics_updated` by NC2's reducer as `pto_ms`, fields carried forward; without it, the modelled peak PTO of
+# the figure's class); an unknown figure is accepted when the record and step 5 make it possible (plan, lemmas 1-2), and a
+# known one refused when the record proves step 5 makes it unknown; the PTO above max(the class's modelled peak, the run's
+# median PTO of the class) adds its crossing to the lag term (plan point 6). Steps whose replayed windows may hold fewer than
+# n_min packets are not judged by R2 and are reported (`short`). The model emits what the product logs and goes through the
+# same functions (replay_windows -> list of windows, [] = the envelope alone; unknown_allowed -> bool; crossing_excess ->
+# seconds); host stalls return to the design runs (p 0.5, one Stall shared by both directions).
+# RULE (q, c, n_min, ks) and every frozen constant unchanged; RULE.ks proved on the merged judge by NC2m (reused, run after
+# this code; criterion `companion`). Thresholds, seeds and windows unchanged.
+# Contracts the criteria read: judge_run(rule, rows, figures=None, notes=None) fills a dict `notes` with "short" and "unknown"
+# ([[dir, t], ...]: steps R2 did not judge for a short replayed window; unknown figures accepted by step 5); the verdict's JSON
+# carries the same two keys and "excess" ({class: largest x0 + x1, seconds}). A judged step whose newest figure is older than W
+# at the previous step's instant is refused when known, its reason naming « spec 8.5.5 step 5 » (plan point 5); an unknown
+# W after the last figure is accepted (step 5, clause 2: the record cannot prove a figure was required, plan revision 4).
+# unknown_allowed does not go through replay_windows; short does (plan point 0, N5).
+# Fixture (scripts/netsim/testdata/): 5-s2-nofig-c5.json, the exact verdict input of the failing run (sha256 pinned below),
+# replayed with an end-to-end series RECONSTRUCTED by NC2's rule (no host loss) and no PTO series.
+# Tests (named; red at step 1, written then):
+#   Rule.test_pto_series              the reducer's pto_ms on the edited qlog pair (partial event, boundary, receiver side);
+#   Rule.test_replay_windows          continuous stream (windows inside the envelope), a 16 s gap (s0 after it, R2 not
+#       judged below n_min, reported short), a figure held 3 s (a 3 s bracket);
+#   Rule.test_unknown_allowed_by_spec the three legitimate unknowns, each alone, two refused ones, and the stale known figure refused;
+#   Rule.test_crossing_excess         x = 0 without a series and at the class's PTO, rho - max(P, M) above it, the rate
+#       weighting, and an envelope step's tolerance equal to NC2's;
+#   Rule.test_design_runs_draw_stalls the stall law under a stub trace (as `structure`);
+#   HostStall.test_every_step_judged  CI magnitude, 12 stalled runs, every step inside R2 with the end-to-end truth.
+# Mutants: M1 refuse every unknown and M2 accept every unknown (`replay`, with the sweep of steps turned unknown); M3 the old
+# fixed window range (`replay`, on a loss burst inside the fixture's sample gap); M4 the crossing term dropped (`model`, each
+# job from the module's own functions, on the design draw and at the CI's magnitude, refusals of R2's « outside » kind after
+# the stall); a silence rule (`replay`, the dead prober); clause 2 dropped (Rule.test_unknown_allowed_by_spec, a log where
+# clause 2 alone holds: on the dead prober clause 3 at x = r_t covers it); pto_ms read at the second's end, a partial
+# event read as complete, the receiver's trace
+# read, the reference time truncated (`reducer`); a looser contract (pins of `structure`, NC2m).
+# Order (plan « Order with NC2 and NC2m »): NC2 and NC2b share one candidate run and merge together, NC2m after this code;
+# CG4 first (rule G-4 exempts the other gates' evidence); the gate-guard overrides of the merged c5model.py and
+# c5model_test.py committed before the candidate run (gates/guard-overrides.json in raw_results).
+# Caps (base timings at ff6a69cd plus this draft, 2026-12-21, worker report « Revision 1 »; lint 19.7 s and pregate
+# 28.7 s with other workers' heavy jobs running): structure 20 + lint 60 + pregate 90, reducer 30, replay 100 + 300,
+# model 600, py 130 + 300, companion 10, candidate 180, artefact 120. Sum 1940 s of 2700 s.
+raw_results = ["gates/NC2b/*", "docs/plans/2026-12-21-nc2b-c5-real-window.md", "docs/plans/2026-11-09-c5-sound.md",
+               "gates/guard-overrides.json"]
+max_minutes = 45
+
+[[criteria]]
+# Each link of the chain exists, the frozen constants and Statistics' thresholds equal main's, the stall law of the design
+# runs holds (simulate_run under a stub trace: about one run in two stalled, S ~ U(0.5, 3) s, B ~ U(0, rate x S), the start
+# over the plan, one Stall passed as `stall=` to both directions' trace), then lint and pregate.
+id = "structure"
+command = '''set -eu
+mkdir -p .task
+git show a40360d2:scripts/netsim/c5model.py > .task/nc2b-c5model-main.py
+git show a40360d2:scripts/netsim/c5model_test.py > .task/nc2b-c5model_test-main.py
+timeout -k 10 20 python3 -I - <<'PY'
+import ast, hashlib, importlib.util, pathlib, random, statistics, sys
+bad = []
+T = pathlib.Path("scripts/netsim/testdata")
+fx = T / "5-s2-nofig-c5.json"
+if not fx.is_file() or hashlib.sha256(fx.read_bytes()).hexdigest() != "31560448849729f44c1b9ebcf08702d66a3ee6a982955c9eaf3ecefeae70d07c":
+    bad.append("fixture 5-s2-nofig-c5.json: missing or changed")
+if not pathlib.Path("docs/plans/2026-12-21-nc2b-c5-real-window.md").is_file():
+    bad.append("no plan docs/plans/2026-12-21-nc2b-c5-real-window.md")
+plan = pathlib.Path("docs/plans/2026-11-09-c5-sound.md").read_text()
+r2 = next((l for l in plan.splitlines() if l.startswith("| R2 |")), "")
+if "replay" not in r2 or "8.5.5 step 5" not in r2:
+    bad.append("c5-sound plan: the R2 row does not judge the replayed window nor name spec 8.5.5 step 5 for unknown figures")
+src = pathlib.Path("scripts/netsim/c5model.py").read_text()
+tree = ast.parse(src)
+funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+for need in ("replay_windows", "unknown_allowed", "crossing_excess", "pto_of"):
+    if need not in funcs:
+        bad.append(f"c5model.py: no module-level function {need}")
+def refs(fn):
+    return {x.id for x in ast.walk(fn) if isinstance(x, ast.Name)} | {x.attr for x in ast.walk(fn) if isinstance(x, ast.Attribute)}
+def reaches(start):
+    seen, todo = set(), [start]
+    while todo:
+        f = todo.pop()
+        if f in seen or f not in funcs:
+            continue
+        seen.add(f)
+        todo += [r for r in refs(funcs[f]) if r in funcs]
+    return seen
+for entry in ("trace", "cmd_verdict"):
+    missing = {"replay_windows", "unknown_allowed", "crossing_excess"} - reaches(entry)
+    if missing:
+        bad.append(f"c5model.py: {entry} does not reach {sorted(missing)} (the model and the verdict share one judge)")
+if "pto_ms" not in src or "recovery:metrics_updated" not in src:
+    bad.append("c5model.py: the reducer prints no pto_ms series from recovery:metrics_updated")
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+old, new = load("nc2b_main_c5model", ".task/nc2b-c5model-main.py"), load("nc2b_tree_c5model", "scripts/netsim/c5model.py")
+if getattr(getattr(new, "design_traffic", lambda: None)(), "stall_p", None) != 0.5:
+    bad.append("c5model.py: design_traffic().stall_p is not 0.5 (one design run in two stalled)")
+for name in ("RULE", "WINDOW", "READ_BACK", "LEVELS", "PROFILES", "PHASES", "PLAN", "ALPHA_RUN", "MUTANTS",
+             "EXTRA_MUTANTS", "ESTIMATORS"):
+    if repr(getattr(old, name, None)) != repr(getattr(new, name, None)):
+        bad.append(f"c5model.py: {name} differs from main's (q, c, n_min, ks, windows, levels, profiles, mutants are frozen)")
+def pinned(text):
+    out = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "RUNS" for t in node.targets):
+            out["RUNS"] = ast.dump(node.value)
+        if isinstance(node, ast.ClassDef) and node.name == "Statistics":
+            for f in node.body:
+                if isinstance(f, ast.FunctionDef) and f.name in ("setUpClass", "test_false_failure_rate", "test_power_against_each_mutant"):
+                    out[f.name] = ast.dump(f)
+    return out
+want = pinned(open(".task/nc2b-c5model_test-main.py").read())
+have = pinned(open("scripts/netsim/c5model_test.py").read())
+if len(want) != 4 or have != want:
+    bad.append(f"c5model_test.py: RUNS or Statistics' fixture and thresholds differ from main's: {sorted(k for k in want if have.get(k) != want[k])}")
+# The stall law (plan point 8): simulate_run under a stub trace that records its `stall` keyword. 400 runs: the stalled
+# count lies in [167, 233] (two-sided binomial at about 1e-3 for p = 0.5), S in [0.5, 3] with mean 1.75 +- 0.25, B in
+# [0, tr.rate x S] with B / (tr.rate x S) of mean 0.5 +- 0.1, the start in [0, end] with mean end / 2 +- 10 % (each bound
+# about 5 standard deviations of the mean), the same Stall for both directions.
+calls = []
+new.trace = lambda *a, **k: calls.append(k.get("stall", "absent"))
+new.mutant_rows = lambda t_, d: {e: [] for e in new.ESTIMATORS}
+tr = new.design_traffic()
+total = sum(x for _, x in new.PLAN)
+stalls = []
+try:
+    for i in range(400):
+        calls.clear()
+        new.simulate_run(tr, random.Random(i))
+        if len(calls) != 2 or "absent" in calls or calls[0] != calls[1]:
+            bad.append(f"simulate_run: trace called {len(calls)} times with stall= {calls[:2]} (want two calls sharing one drawn Stall or None)")
+            break
+        stalls.append(calls[0])
+except Exception as e:
+    bad.append(f"simulate_run under a stub trace: {type(e).__name__}: {e}")
+st = [s for s in stalls if s is not None]
+if len(stalls) == 400:
+    if not 167 <= len(st) <= 233:
+        bad.append(f"stall law: {len(st)} of 400 design runs stalled, want about one in two (167..233)")
+    elif not all(0.5 <= s.s <= 3.0 and 0.0 <= s.lost <= tr.rate * s.s + 1e-9 and 0.0 <= s.ts <= total for s in st):
+        bad.append("stall law: a stall outside S in [0.5, 3] s, B in [0, rate x S], start in [0, end]")
+    elif not (abs(statistics.fmean(s.s for s in st) - 1.75) <= 0.25 and abs(statistics.fmean(s.lost / (tr.rate * s.s) for s in st) - 0.5) <= 0.1
+              and abs(statistics.fmean(s.ts for s in st) / total - 0.5) <= 0.1):
+        bad.append("stall law: S, B or the start not uniform over their ranges (means off by more than five standard deviations)")
+sys.exit(f"NC2b structure: {bad}" if bad else 0)
+PY
+timeout -k 10 60 ./scripts/heavy.sh mise run lint
+timeout -k 10 90 mise run pregate'''
+
+[[criteria]]
+# The PTO the replay bounds each sample with. pto_of (seconds) equals the protocol's six linkprobe-pto vectors (spec 8.5.5
+# step 3.6: srtt + max(4 rttvar, 1 ms) + max_ack_delay, 26 ms when null, rounded up to the ms). On NC2's real quic-go
+# v0.64.1 trace pair, edited (both connection_closed moved to 4.2 s; inserted at offsets from zero, the test's whole ms):
+# in the sender's trace 1000.3 ms srtt 400 / rttvar 100, 1500 ms 3000 / 500, 1600 ms 100 / 10, 2400 ms rtt_variance 2000
+# ALONE (quic-go writes only the fields that changed: sent_packet_handler.go lastMetrics), 2700 ms 100 / 10; in the
+# receiver's trace 2500 ms 9000 / 0.5. The reducer's pto_ms (the largest PTO in force in [i - 1, i] s, the value in force at
+# the start included, each field carried forward, the sender's trace only, null before both estimates exist) equals the
+# gate's own recomputation [null, 75, 5026, 8126, 166]. A reader of the value at the second's end gives
+# [null, 29, 166, 166, 166], one that reads the partial event as complete 8026 at 3 s, one that skips it 166, one that reads
+# the receiver's trace 9028, one that drops the reference time's fraction of a ms 826 at 1 s.
+id = "reducer"
+command = '''mkdir -p .task
+timeout -k 10 30 python3 -I - <<'PY'
+import datetime, json, math, pathlib, subprocess, sys, tempfile
+sys.path.insert(0, "scripts/netsim")
+import c5model as m
+bad = []
+vec = [v for v in json.load(open("protocol/vectors/linkprobe.json"))["vectors"] if v["id"].startswith("linkprobe-pto")]
+if len(vec) != 6:
+    bad.append(f"{len(vec)} linkprobe-pto vectors, want 6")
+for v in vec:
+    c = v["context"]
+    mad = None if c["max_ack_delay_us"] is None else c["max_ack_delay_us"] / 1e6
+    try:
+        got = round(m.pto_of(c["srtt_us"] / 1e6, c["rttvar_us"] / 1e6, mad) * 1000, 6)
+    except Exception as e:
+        got = f"{type(e).__name__}: {e}"
+    if got != v["expect"]["pto_ms"]:
+        bad.append(f"pto_of on {v['id']}: {got}, want {v['expect']['pto_ms']} ms")
+src = pathlib.Path("scripts/netsim/testdata/qlog")
+odcid = "99c2d9ed3856a8813d75d9"
+def read(p):
+    recs = [r for r in p.read_bytes().split(b"\x1e") if r.strip()]
+    return json.loads(recs[0]), [json.loads(r) for r in recs[1:]]
+def blob(head, events):
+    return b"".join(b"\x1e" + json.dumps(x).encode() + b"\n" for x in [head, *events])
+head_c, cli = read(src / f"{odcid}_client.sqlog")
+head_s, srv = read(src / f"{odcid}_server.sqlog")
+ref_c = datetime.datetime.fromisoformat(head_c["trace"]["common_fields"]["reference_time"]["wall_clock_time"]).timestamp() * 1000
+ref_s = datetime.datetime.fromisoformat(head_s["trace"]["common_fields"]["reference_time"]["wall_clock_time"]).timestamp() * 1000
+zero = int(ref_c)
+if not 0.1 < ref_c - zero < 0.9:
+    bad.append(f"the client trace's reference time has no fraction of a ms to test ({ref_c - zero:.6f})")
+ev = lambda ref, at, **data: {"time": zero + at - ref, "name": "recovery:metrics_updated", "data": data}
+ins_c = [ev(ref_c, 1000.3, smoothed_rtt=400.0, rtt_variance=100.0), ev(ref_c, 1500.0, smoothed_rtt=3000.0, rtt_variance=500.0),
+         ev(ref_c, 1600.0, smoothed_rtt=100.0, rtt_variance=10.0), ev(ref_c, 2400.0, rtt_variance=2000.0),
+         ev(ref_c, 2700.0, smoothed_rtt=100.0, rtt_variance=10.0)]
+ins_s = [ev(ref_s, 2500.0, smoothed_rtt=9000.0, rtt_variance=0.5)]
+# Both sides' connection_closed moved past the span (the trace closes at 1.22 s), as NC2's `reducer` does.
+closed_at = lambda evs, ref, at: [dict(e, time=zero + at - ref) if e["name"] == "transport:connection_closed" else e for e in evs]
+cli2 = sorted(closed_at(cli, ref_c, 4250.0) + ins_c, key=lambda e: e["time"])
+srv2 = sorted(closed_at(srv, ref_s, 4200.0) + ins_s, key=lambda e: e["time"])
+def series(events, ref, partial="carry"):
+    """The gate's own recomputation: (time from zero in ms, PTO in ms) after each metrics_updated of `events`."""
+    out, cur = [], {}
+    for e in events:
+        if e["name"] != "recovery:metrics_updated":
+            continue
+        d = e["data"]
+        if partial == "skip" and not {"smoothed_rtt", "rtt_variance"} <= d.keys():
+            continue
+        if partial == "zero":
+            cur = {}
+        cur.update({k: d[k] for k in ("smoothed_rtt", "rtt_variance") if k in d})
+        if partial == "zero" or {"smoothed_rtt", "rtt_variance"} <= cur.keys():
+            s, v = cur.get("smoothed_rtt", 0.0), cur.get("rtt_variance", 0.0)
+            out.append((ref + e["time"] - zero, math.ceil(round(s + max(4 * v, 1.0) + 26.0, 6))))
+    return out
+def per_second(pts, n=5, at_end=False):
+    res = []
+    for i in range(n):
+        lo, hi = 1000 * (i - 1), 1000 * i
+        vals = [p for t, p in pts if t <= hi] if at_end else [p for t, p in pts if lo <= t <= hi] + [p for t, p in pts if t < lo][-1:]
+        res.append((vals[-1] if at_end else max(vals)) if vals else None)
+    return res
+want = per_second(series(cli2, ref_c))
+checks = {"want": (want, [None, 75, 5026, 8126, 166]),
+          "at the second's end": (per_second(series(cli2, ref_c), at_end=True), [None, 29, 166, 166, 166]),
+          "partial read as complete": (per_second(series(cli2, ref_c, "zero"))[3], 8026),
+          "partial skipped": (per_second(series(cli2, ref_c, "skip"))[3], 166),
+          "receiver's trace": (per_second(series(srv2, ref_s))[3], 9028),
+          "reference fraction dropped": (per_second(series(cli2, zero))[1], 826)}
+for name, (got, exp) in checks.items():
+    if got != exp:
+        bad.append(f"the gate's own recomputation moved ({name}): {got}, want {exp} (the fixture changed?)")
+with tempfile.TemporaryDirectory(dir=".task") as d:
+    snd, rcv = pathlib.Path(d, "sender"), pathlib.Path(d, "receiver")
+    snd.mkdir(); rcv.mkdir()
+    (snd / f"{odcid}_client.sqlog").write_bytes(blob(head_c, cli2))
+    (rcv / f"{odcid}_server.sqlog").write_bytes(blob(head_s, srv2))
+    p = subprocess.run([sys.executable, "-I", "scripts/netsim/c5model.py", "e2e", "--sender", str(snd), "--receiver", str(rcv),
+                        "--peer", "127.0.0.1", "--zero", str(zero), "--from", "0", "--seconds", "4", "--horizon", "5"],
+                       capture_output=True, text=True, timeout=20)
+    try:
+        out = json.loads(p.stdout)
+    except ValueError:
+        out = None
+    if p.returncode != 0 or not out:
+        bad.append(f"e2e refused the edited pair (exit {p.returncode}): {p.stderr.strip()[-300:]}")
+    elif out.get("pto_ms") != want:
+        bad.append(f"e2e pto_ms {out.get('pto_ms')}, want {want} (the largest PTO in force in each second, fields carried forward, sender only)")
+sys.exit(f"NC2b reducer: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# First NC2's frozen `replay` criterion, run verbatim on this judge (its anchors: H = 0 gives exactly the CI's five R2
+# reasons, the 999 permille step's qdisc T* is main's). Then the « no figure » fixture, its e2e series RECONSTRUCTED by
+# NC2's rule with no host loss and no PTO series, against the gate's own arithmetic (plan points 2, 3 and 5, every figure's
+# round-trip bound rho at the smallest and at the largest modelled peak PTO, 0.118 and 0.797 s: the sets grow with rho, so
+# what holds at the smallest is required and what fails at the largest is forbidden):
+# - the new judge passes it, reports exactly BA 112.22 as an accepted unknown, and reports as short every step short at the
+#   smallest rho and none that is not short at the largest (both give BA 113.221-117.221);
+# - the judge of ff6a69cd (NC2, this block's base) refuses it with exactly « P1>P2 BA t=112.22: no figure »; M1
+#   (unknown_allowed -> False) refuses it with that same reason;
+# - each known BA step at t in [96, 146] turned unknown, one at a time, is refused with exactly « <class> BA t=<t>: no
+#   figure » when step 5 forbids it at the largest rho (all but 111.221, 113.221, 114.221, which are free; the one unknown
+#   step 5 requires, 112.22, is the fixture's own and checked above); M2 (unknown_allowed -> True) passes the step at
+#   150.221 (P2>P3) turned unknown;
+# - the gap burst (M3, plan « Mutants »): BA loses 500 of our packets end to end in (86, 90] s, inside its 15.8 s sample
+#   gap; the figures whose window holds the burst (65 to 72: their oldest sample within W precedes it) and the steps
+#   showing them are raised by 1000 x 500 / (our packets over the window), levels replayed. The new judge passes it; M3
+#   (replay_windows -> [], the envelope alone) refuses it, every reason R2's « outside », at steps inside the gap (90-98 s,
+#   judged on windows the prober never used) and after it (113-118 s, s0 after the gap);
+# - BA's steps at t in [200, 240) showing as known the figure that BA's step at t in [165, 166) showed (newest figure older
+#   than W at the previous step) are refused, each reason naming « spec 8.5.5 step 5 »;
+# - a dead prober (plan point 5, revision 4): BA's figures after 200 s removed, its steps keeping the last figure for W,
+#   then unknown. The judge passes it and reports every BA step more than W after the last figure as an accepted unknown
+#   (the fixture: 90); a silence rule refuses them (the revision 3 prototype did, « silent »);
+# - NC2's CI fixture with NC2's reconstruction at H = 48: passed, no short step, no accepted unknown (the arithmetic agrees).
+id = "replay"
+command = '''set -eu
+mkdir -p .task
+timeout -k 10 100 python3 -I -c "import subprocess, sys, tomllib; c = [x for x in tomllib.load(open('gates/NC2.toml', 'rb'))['criteria'] if x['id'] == 'replay'][0]['command']; sys.exit(subprocess.run(['bash', '-c', c]).returncode)"
+git show ff6a69cd:scripts/netsim/c5model.py > .task/nc2b-c5model-base.py
+timeout -k 10 300 python3 -I - <<'PY'
+import contextlib, copy, io, json, math, re, subprocess, sys
+sys.path.insert(0, "scripts/netsim")
+import c5model as m
+# The directory is joined, not spelled with the file: gate-guard's SCRIPT_REF reads "<dir>/x.json" as a script (GG1).
+T = "scripts/netsim/testdata"
+base = json.load(open(f"{T}/5-s2-nofig-c5.json"))
+ci = json.load(open(f"{T}/5-s20807-c5.json"))
+ci_host = json.load(open(f"{T}/5-s20807-reconstructed.json"))["host"]
+W, RB, NMIN = m.WINDOW, m.READ_BACK, m.RULE.n_min
+P = m.PROFILES
+names = [p for p, _ in m.PLAN]
+peaks = [m.pto_peak(P[m.PHASES[a]], P[m.PHASES[b]])[1] for a, b in [*zip(names, names[1:]), *zip(names, names)]]
+RHO = (min(peaks), max(peaks))
+
+def reconstruct(src, host=None):
+    d = copy.deepcopy(src)
+    phase_at = {}
+    for s in d["steps"]:
+        phase_at.setdefault(round(s["t"]), s["phase"])
+    for k, cs in d["counters"].items():
+        h = {int(t): v for t, v in (host or {}).get(k, {}).items()}
+        acc_s = acc_l = 0.0
+        prev, ph = None, "P0"
+        for c in cs:
+            t = round(c["t"])
+            ph = phase_at.get(t, ph).split(">")[-1]
+            if prev is not None:
+                n, tq = m.truth_of(ph, [(h_["sent"] - p["sent"], h_["dropped"] - p["dropped"]) for h_, p in zip(c["hops"], prev["hops"])])
+                acc_s += n
+                acc_l += n * tq + h.get(t, 0)
+            c["e2e"] = {"sent": acc_s, "lost": acc_l}
+            prev = c
+    d["e2e_conn"] = {k: {"conn": "reconstructed", "horizon_s": 5.0, "others": {}, "unmatched": 0, "min_owd_ms": None,
+                         "settled": None} for k in d["counters"]}
+    return d
+
+def judged(d):
+    """This tree's verdict, in process: its JSON, ok False unless it printed ok and returned 0."""
+    buf, old = io.StringIO(), sys.stdin
+    sys.stdin = io.StringIO(json.dumps(d))
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = m.main(["verdict"])
+    finally:
+        sys.stdin = old
+    try:
+        out = json.loads(buf.getvalue())
+    except ValueError:
+        return {"ok": None, "why": [f"no verdict (exit {rc})"]}
+    out["ok"] = bool(out.get("ok")) and rc == 0
+    return out
+
+def verdict(d, judge, patch=None):
+    if patch:
+        code = (f"import sys; sys.path.insert(0, 'scripts/netsim'); import c5model as m; "
+                f"m.{patch[0]} = lambda *a, **k: {patch[1]}; sys.exit(m.main(['verdict']))")
+        args = [sys.executable, "-I", "-c", code]
+    else:
+        args = [sys.executable, "-I", judge, "verdict"]
+    p = subprocess.run(args, input=json.dumps(d), capture_output=True, text=True, timeout=50)
+    try:
+        out = json.loads(p.stdout)
+    except ValueError:
+        return None, [f"no verdict (exit {p.returncode}): {p.stderr.strip()[-300:]}"]
+    return out["ok"] and p.returncode == 0, out["why"]
+
+def keys(xs):
+    return {(d, round(float(t), 3)) for d, t in xs or []}
+
+def arith(d, rho):
+    """The gate's own arithmetic with every figure's bound rho: {(dir, t): (unknown allowed, packets of the shortest
+    replayed window)} for each judged step. Covered: x with a logged sample certainly in [x - W, x - W/2], that is
+    x in [f_j + W/2, f_j - rho + W]; step 5 allows an unknown at r with figure k iff there is no figure yet, the newest
+    sample may be older than W (f_k - rho < r - W), or (f_k - rho, r] is not covered (a possibly hidden sample). The
+    shortest replayed window runs from ceil(s0_hi) to floor(f_k - rho), s0_hi = min(f_k - W/2, f_j certainly at or after
+    t1 - W); its first-hop qdisc packets as R2 counts n."""
+    out = {}
+    for k, cs in d["counters"].items():
+        snaps = {round(c["t"]): c for c in cs}
+        def n(a, b):
+            A, B = snaps.get(a), snaps.get(b)
+            return 0 if A is None or B is None or b <= a else (B["hops"][0]["sent"] + B["hops"][0]["dropped"]) - (A["hops"][0]["sent"] + A["hops"][0]["dropped"])
+        # Precondition of dropping step 5's packet clause from the arithmetic: our packets in every 14 whole seconds >= N.
+        secs = sorted(snaps)
+        low = min((snaps[b]["e2e"]["sent"] - snaps[a]["e2e"]["sent"], a) for a, b in zip(secs, secs[14:]))
+        if low[0] < m.MIN_PACKETS:
+            raise SystemExit(f"NC2b replay: {k} sends {low[0]} packets in 14 s at {low[1]} s < N, the arithmetic omits that clause")
+        for s in d["steps"]:
+            r = float(s["t"])
+            if s["dir"] != k or r < W + RB:
+                continue
+            seqs = sorted((f["seq"], float(f["t"])) for f in d["figures"] if f["dir"] == k and f.get("conn") == s.get("conn"))
+            if [q for q, _ in seqs] != list(range(1, len(seqs) + 1)):
+                raise SystemExit(f"NC2b replay: {k} figure numbers not contiguous")
+            F, nf = [t for _, t in seqs], s.get("figures") or 0
+            if nf == 0:
+                out[(k, round(r, 3))] = (True, math.inf)
+                continue
+            iv = []
+            for a, b in sorted((f + W / 2, f - rho + W) for f in F):
+                if iv and a <= iv[-1][1]:
+                    iv[-1][1] = max(iv[-1][1], b)
+                else:
+                    iv.append([a, b])
+            fk = F[nf - 1]
+            allowed = fk - rho < r - W or not any(a <= fk - rho and r <= b for a, b in iv)
+            s0hi = min([fk - W / 2] + [f for f in F[:nf] if f - rho >= fk - W])
+            out[(k, round(r, 3))] = (allowed, n(math.ceil(s0hi), math.floor(fk - rho)))
+    return out
+
+bad = []
+rec = reconstruct(base)
+lo, hi = arith(rec, RHO[0]), arith(rec, RHO[1])
+must_short = {x for x, (_, n) in lo.items() if n < NMIN}
+may_short = {x for x, (_, n) in hi.items() if n < NMIN}
+must_allow = {x for x, (a, _) in lo.items() if a and x[0] == "BA" and 96 <= x[1] <= 146}
+may_allow = {x for x, (a, _) in hi.items() if a and x[0] == "BA" and 96 <= x[1] <= 146}
+SHORT = {("BA", t) for t in (113.221, 114.221, 115.221, 116.221, 117.221)}
+if (must_short, may_short, must_allow, may_allow) != (SHORT, SHORT, {("BA", 112.22)}, {("BA", t) for t in (111.221, 112.22, 113.221, 114.221)}):
+    bad.append(f"the gate's own arithmetic moved (the fixture changed?): short {sorted(must_short)} / {sorted(may_short)}, unknown {sorted(must_allow)} / {sorted(may_allow)}")
+out = judged(rec)
+if not out["ok"]:
+    bad.append(f"the « no figure » fixture: refused by the new judge: {out['why'][:3]}")
+if keys(out.get("unknown")) != {("BA", 112.22)}:
+    bad.append(f"the « no figure » fixture: accepted unknowns {out.get('unknown')}, want exactly [['BA', 112.22]]")
+short = keys(out.get("short"))
+if not must_short <= short <= may_short:
+    bad.append(f"the « no figure » fixture: short {sorted(short)}, want {sorted(must_short)} (the steps whose every replayed window holds fewer than n_min)")
+NOFIG = ["P1>P2 BA t=112.22: no figure"]
+ok, why = verdict(rec, ".task/nc2b-c5model-base.py")
+if ok is not False or why != NOFIG:
+    bad.append(f"the judge of ff6a69cd: want exactly {NOFIG}, got ok={ok} {why[:3]}")
+ok, why = verdict(rec, None, patch=("unknown_allowed", "False"))
+if ok is not False or why != NOFIG:
+    bad.append(f"M1 (refuse every unknown): want exactly {NOFIG}, got ok={ok} {why[:3]}")
+sweep = []
+for s in rec["steps"]:
+    x = (s["dir"], round(float(s["t"]), 3))
+    if s["dir"] != "BA" or not 96 <= x[1] <= 146 or s["lossPermille"] == 0xFFFF:
+        continue
+    keep = s["lossPermille"], s["quality"]
+    s["lossPermille"], s["quality"] = 0xFFFF, m.UNKNOWN
+    o = judged(rec)
+    s["lossPermille"], s["quality"] = keep
+    if x not in may_allow and (o["ok"] is not False or o["why"] != [f"{s['phase']} BA t={float(s['t']):g}: no figure"]):
+        sweep.append(f"{x[1]:g} not refused « no figure » alone although step 5 forbids it: ok={o['ok']} {o['why'][:2]}")
+if sweep:
+    bad.append(f"steps turned unknown, {len(sweep)} wrong: {sweep[:4]}")
+d = copy.deepcopy(rec)
+step = next(s for s in d["steps"] if s["dir"] == "BA" and 150 <= s["t"] < 151)
+step["lossPermille"], step["quality"] = 0xFFFF, m.UNKNOWN
+ok, why = verdict(d, None, patch=("unknown_allowed", "True"))
+if not ok:
+    bad.append(f"M2 (accept every unknown) refuses the step at 150.221 turned unknown, so it catches nothing: {why[:3]}")
+d = copy.deepcopy(rec)
+old = next(s for s in d["steps"] if s["dir"] == "BA" and 165 <= s["t"] < 166)
+stale = [s for s in d["steps"] if s["dir"] == "BA" and 200 <= s["t"] < 240]
+for s in stale:
+    s["figures"], s["lossPermille"], s["quality"] = old["figures"], old["lossPermille"], old["quality"]
+o = judged(d)
+named = {s["t"] for s in stale if any(w.startswith(f"{s['phase']} BA t={s['t']:g}:") and "spec 8.5.5 step 5" in w for w in o["why"])}
+if o["ok"] is not False or not named:
+    bad.append(f"a known figure older than W: not refused by spec 8.5.5 step 5: ok={o['ok']} {o['why'][:3]}")
+OUTSIDE = re.compile(r"^\S+ BA t=([\d.]+): figure \S+ outside ")
+
+def burst(src, L=500.0, secs=(87, 88, 89, 90), k="BA"):
+    """The gap burst: L of our packets lost end to end in seconds (86, 90] of direction k. A figure's window holds it iff
+    the oldest logged sample within W of the figure precedes it; those figures and the steps showing them are raised by
+    1000 L / (our packets over [f - W, f]) and the levels replayed (spec 8.5.5 step 6). Returns (input, raised figures)."""
+    d = copy.deepcopy(src)
+    cs = d["counters"][k]
+    for c in cs:
+        c["e2e"]["lost"] += L / len(secs) * sum(1 for x in secs if round(c["t"]) >= x)
+    sent = {round(c["t"]): c["e2e"]["sent"] for c in cs}
+    conn = next(s["conn"] for s in d["steps"] if s["dir"] == k and float(s["t"]) >= W + RB)
+    figs = {f["seq"]: f for f in d["figures"] if f["dir"] == k and f.get("conn") == conn}
+    F = sorted(float(f["t"]) for f in figs.values())
+    raised = []
+    for q, f in sorted(figs.items()):
+        a, b = round(f["t"]) - round(W), round(f["t"])
+        if f["lossPermille"] != 0xFFFF and f["t"] >= max(secs) and any(f["t"] - W <= x <= min(secs) - 1 for x in F):
+            f["lossPermille"] = min(1000, f["lossPermille"] + round(1000 * L / (sent[b] - sent[a])))
+            raised.append(q)
+    c, lv = m.Classifier(), {}
+    for q in sorted(figs):
+        x = figs[q]["lossPermille"]
+        lv[q] = c.update(math.nan if x == 0xFFFF else x / 1000, math.nan, 0.0)
+    for s in d["steps"]:
+        nf = s.get("figures") or 0
+        if s["dir"] == k and s.get("conn") == conn and nf and s["lossPermille"] != 0xFFFF:
+            s["lossPermille"], s["quality"] = figs[nf]["lossPermille"], lv[nf]
+    return d, raised
+
+bd, raised = burst(rec)
+if raised != list(range(65, 73)):
+    bad.append(f"the gap burst: raised figures {raised}, want 65..72 (the fixture changed?)")
+o = judged(bd)
+if not o["ok"]:
+    bad.append(f"the gap burst: refused by the new judge: {o['why'][:3]}")
+ok, why = verdict(bd, None, patch=("replay_windows", "[]"))
+ts = [float(g[1]) for w in why if (g := OUTSIDE.match(w))]
+if ok is not False or len(ts) != len(why) or not any(90 <= t <= 98 for t in ts) or not any(113 <= t <= 118 for t in ts):
+    bad.append(f"M3 (replay_windows -> [], the envelope alone) on the gap burst: want R2 « outside » refusals inside the gap "
+               f"(90-98 s) and after it (113-118 s) only, got ok={ok} {why[:3]}")
+d = copy.deepcopy(rec)
+conn = next(s["conn"] for s in d["steps"] if s["dir"] == "BA" and float(s["t"]) >= W + RB)
+kept = sorted((f for f in d["figures"] if f["dir"] == "BA" and f.get("conn") == conn and float(f["t"]) <= 200), key=lambda f: f["seq"])
+fl, nl = float(kept[-1]["t"]), kept[-1]["seq"]
+d["figures"] = [f for f in d["figures"] if not (f["dir"] == "BA" and f.get("conn") == conn and float(f["t"]) > fl)]
+q_last = next(s["quality"] for s in d["steps"] if s["dir"] == "BA" and s.get("figures") == nl and s["lossPermille"] != 0xFFFF)
+dead = set()
+for s in d["steps"]:
+    if s["dir"] != "BA":
+        continue
+    r = float(s["t"])
+    if r > fl:
+        s["figures"] = nl
+        s["lossPermille"], s["quality"] = (0xFFFF, m.UNKNOWN) if r > fl + W else (kept[-1]["lossPermille"], q_last)
+        if r > fl + W:
+            dead.add(("BA", round(r, 3)))
+o = judged(d)
+if not o["ok"] or not dead or not dead <= keys(o.get("unknown")):
+    bad.append(f"a dead prober (no figure after {fl:g} s): want passed with its {len(dead)} unknowns from {fl + W:g} s accepted "
+               f"(step 5, clause 2): ok={o['ok']} {o['why'][:3]}, missing {sorted(dead - keys(o.get('unknown')))[:3]}")
+c48 = reconstruct(ci, ci_host)
+if any(n < NMIN for _, n in arith(c48, RHO[1]).values()) or any(a for a, _ in arith(c48, RHO[1]).values()):
+    bad.append("the gate's own arithmetic finds a short step or an allowed unknown on NC2's CI fixture (the fixture changed?)")
+o = judged(c48)
+if not o["ok"] or o.get("short") != [] or o.get("unknown") != []:
+    bad.append(f"NC2's CI fixture at H = 48: ok={o['ok']}, short {o.get('short')}, unknown {o.get('unknown')} (want passed, [] and []): {o['why'][:3]}")
+sys.exit(f"NC2b replay: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The model, judged as Statistics judges it (mutant_rows(...)["honest"], judge_run(RULE, rows, notes=...)): revision 6's
+# stalled draw (scratch stall_probe.py of NC2: per seed s of 0..239, Random(5000 + s) draws S ~ U(0.5, 3) s, ts ~ U(40, end)
+# and B ~ U(0, P5 rate x S); trace(design_traffic(), Random(s), detect=False, stall=...), BA). The honest prober is refused
+# in no run (NC2: 11), nor at the CI's magnitude (S ~ U(2.5, 3), B ~ U(0, 50); NC2: 4), and leaves no step short and no
+# unknown accepted (prototype: 0 of 69 120 judged steps in each draw). M4 (crossing_excess -> 0.0) refuses at least one
+# run in each draw, the design one and the CI's magnitude (prototype: 3 of 240 in each), every reason of its refused runs being R2's « outside », one of them at a step within 2W + READ_BACK
+# + 1 s after the stall starts. M3 is not judged here: on this draw (largest figure gap 5.24 s < W/2) the replayed windows
+# change no verdict once the crossing term is in (prototype: envelope plus crossing term 0 of 240); `replay` kills it. Every job first restores the module's own functions:
+# a pool worker serves every batch, and a patch must not outlive its job.
+id = "model"
+command = '''timeout -k 10 600 ./scripts/heavy.sh python3 -I - <<'PY'
+import copy, inspect, multiprocessing, random, re, sys
+sys.path.insert(0, "scripts/netsim")
+import c5model as m
+ORIG = {n: getattr(m, n, None) for n in ("crossing_excess",)}
+NOTES = "notes" in inspect.signature(m.judge_run).parameters
+OUTSIDE = re.compile(r"^\S+ BA t=([\d.]+): figure \S+ outside ")
+
+def run(job):
+    seed, s_lo, s_hi, b_max, patch = job
+    for n, f in ORIG.items():
+        if f is not None:
+            setattr(m, n, f)
+    if patch:
+        setattr(m, patch[0], lambda *a, **k: copy.copy(patch[1]))
+    tr = m.design_traffic()
+    total = sum(x for _, x in m.PLAN)
+    rng = random.Random(5000 + seed)
+    s = rng.uniform(s_lo, s_hi)
+    st = m.Stall(rng.uniform(40, total), s, rng.uniform(0, b_max) if b_max >= 0 else rng.uniform(0, tr.rate_of("P5") * s))
+    t_ = m.trace(tr, random.Random(seed), detect=False, stall=st)
+    rows, notes = m.mutant_rows(t_, "BA")["honest"], {}
+    ok, why = m.judge_run(m.RULE, rows, notes=notes) if NOTES else m.judge_run(m.RULE, rows)
+    return seed, st.ts, list(why), len(notes.get("short", [])), len(notes.get("unknown", []))
+
+runs = {"honest": (0.5, 3.0, -1, None), "honest at the CI's magnitude": (2.5, 3.0, 50, None),
+        "M4 no crossing term": (0.5, 3.0, -1, ("crossing_excess", 0.0)),
+        "M4 at the CI's magnitude": (2.5, 3.0, 50, ("crossing_excess", 0.0))}
+bad, res = [], {}
+if not NOTES:
+    bad.append("judge_run takes no `notes` (short steps and accepted unknowns cannot be counted)")
+with multiprocessing.get_context("fork").Pool(4) as pool:
+    for name, (lo, hi, b, patch) in runs.items():
+        res[name] = pool.map(run, [(s, lo, hi, b, patch) for s in range(240)], chunksize=10)
+        ref = [r for r in res[name] if r[2]]
+        print(f"{name}: {len(ref)} of 240 refused, {sum(r[3] for r in res[name])} short steps, {sum(r[4] for r in res[name])} "
+              f"unknowns accepted; {[(r[0], r[2][:2]) for r in ref[:3]]}", flush=True)
+for name in ("honest", "honest at the CI's magnitude"):
+    ref = [r for r in res[name] if r[2]]
+    if ref or any(r[3] or r[4] for r in res[name]):
+        bad.append(f"{name}: {len(ref)} of 240 stalled runs refused, {sum(r[3] for r in res[name])} short steps, "
+                   f"{sum(r[4] for r in res[name])} unknowns accepted (want 0, 0, 0)")
+for name in ("M4 no crossing term", "M4 at the CI's magnitude"):
+    ref = [r for r in res[name] if r[2]]
+    if not ref:
+        bad.append(f"{name}: no stalled run refused, the mutant survives")
+        continue
+    other = [w for r in ref for w in r[2] if not OUTSIDE.match(w)]
+    near = [r for r in ref if any((g := OUTSIDE.match(w)) and r[1] <= float(g[1]) <= r[1] + 2 * m.WINDOW + m.READ_BACK + 1 for w in r[2])]
+    if other or not near:
+        bad.append(f"{name}: refused for another cause than its mutation ({other[:2]}, {len(near)} runs refused after their stall)")
+sys.exit(f"NC2b model: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The tooling tests, then the named tests of the judge, each required to have run and passed.
+id = "py"
+command = '''set -o pipefail
+timeout -k 10 130 mise run test:py
+# Named by id: unittest errors on a missing name, so a renamed or deleted test fails here.
+R=scripts.netsim.c5model_test.Rule
+timeout -k 10 300 ./scripts/heavy.sh python3 -m unittest $R.test_pto_series $R.test_replay_windows $R.test_unknown_allowed_by_spec $R.test_crossing_excess $R.test_design_runs_draw_stalls scripts.netsim.c5model_test.HostStall.test_every_step_judged'''
+
+[[criteria]]
+# RULE.ks on the merged judge, with the stalls drawn (plan « RULE.ks »): NC2m's criteria, reused. NC2m lists
+# scripts/netsim/c5model.py and scripts/netsim/c5model_test.py in its raw_results, so its manifest pins their sha256; each
+# must equal this tree's file. Run NC2m after this block's code, then this gate.
+id = "companion"
+command = '''timeout -k 10 10 python3 -I - <<'PY'
+import hashlib, json, pathlib, sys
+m = pathlib.Path("gates/NC2m.json")
+if not m.is_file():
+    sys.exit("NC2b companion: no gates/NC2m.json (run the companion gate NC2m on this tree first)")
+g = json.loads(m.read_text())
+bad = []
+if g.get("lot") != "NC2m" or g.get("status") != "pass" or any(c.get("status") != "pass" for c in g.get("criteria", [])):
+    bad.append(f"NC2m is not green: status {g.get('status')!r}, {[(c.get('id'), c.get('status')) for c in g.get('criteria', [])]}")
+for f in ("scripts/netsim/c5model.py", "scripts/netsim/c5model_test.py"):
+    have = hashlib.sha256(pathlib.Path(f).read_bytes()).hexdigest()
+    if g.get("sha256", {}).get(f) != have:
+        bad.append(f"NC2m proved another {f} ({str(g.get('sha256', {}).get(f))[:12]}, this tree {have[:12]})")
+sys.exit(f"NC2b companion: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Rule G-4 (CYC1): every « run: <id> » of gates/NC2b/GITHUB.md is a first-try green run of ci.yml on this exact tree.
+id = "candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py NC2b'''
+
+[[criteria]]
+# The live PTO series: the netsim-c5 artefact of that candidate run holds 5-s*-c5.json files whose e2e_conn carries, per
+# direction, a pto_ms series with one value per counter second (a value for every counter's t, at most one beyond the last),
+# numbers >= 26 ms once the first appears, at least 30 of them; this tree's judge passes each file and reports at most 30
+# short steps per direction (10 per sample gap of 15 s or more at the design rate: three such gaps) and at most 34 accepted
+# unknowns (W/2 + 2 per sample gap of W/2 or more: two such gaps; an evidence bound of this run, not a judge rule, which
+# also fails a prober dead more than about W + 34 s before the end, plan point 5). Its short steps,
+# accepted unknowns and crossing excess per class are printed (plan residual « live power »). Launched only once the run is
+# done.
+id = "artefact"
+command = '''mkdir -p .task
+timeout -k 10 120 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tempfile
+g = pathlib.Path("gates/NC2b/GITHUB.md")
+ids = re.findall(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else []
+if not ids:
+    sys.exit("NC2b artefact: gates/NC2b/GITHUB.md names no « run: <id> »")
+bad = []
+for rid in ids:
+    with tempfile.TemporaryDirectory(dir=".task") as d:
+        p = subprocess.run(["gh", "run", "download", rid, "-R", "oioio-space/inkwell", "-D", d, "-n", "netsim-c5"], capture_output=True, text=True)
+        found = list(pathlib.Path(d).rglob("5-s*-c5.json"))
+        if not found:
+            bad.append(f"run {rid}: no 5-s*-c5.json in its netsim-c5 artefact ({p.stderr.strip()[-200:]})")
+        for f in found:
+            data = json.loads(f.read_text())
+            for k in ("AB", "BA"):
+                s = ((data.get("e2e_conn") or {}).get(k) or {}).get("pto_ms")
+                secs = [round(c["t"]) for c in (data.get("counters") or {}).get(k) or []]
+                vals = [v for v in s or [] if v is not None]
+                first = next((i for i, v in enumerate(s or []) if v is not None), None)
+                if not isinstance(s, list) or len(vals) < 30 or any(v is None for v in s[first:]) or not all(isinstance(v, (int, float)) and v >= 26 for v in vals):
+                    bad.append(f"run {rid} {f.name}: {k} has no usable pto_ms series ({str(s)[:80]})")
+                elif not secs or not max(secs) < len(s) <= max(secs) + 2:
+                    bad.append(f"run {rid} {f.name}: {k} pto_ms holds {len(s)} values for counters up to {max(secs, default=None)} s (one per second)")
+            v = subprocess.run([sys.executable, "-I", "scripts/netsim/c5model.py", "verdict"], input=f.read_text(), capture_output=True, text=True, timeout=50)
+            out = json.loads(v.stdout) if v.stdout.strip().startswith("{") else {"ok": False, "why": [v.stderr[-200:]]}
+            print(f"run {rid} {f.name}: ok {out.get('ok')}, short {out.get('short')}, unknown {out.get('unknown')}, excess {out.get('excess')}", flush=True)
+            if not out.get("ok") or v.returncode != 0:
+                bad.append(f"run {rid} {f.name}: this tree's judge refuses it: {out.get('why', [])[:3]}")
+            for k in ("AB", "BA"):
+                for key, cap in (("short", 30), ("unknown", 34)):
+                    n = sum(1 for x in out.get(key) or [] if x[0] == k)
+                    if n > cap or key not in out:
+                        bad.append(f"run {rid} {f.name}: {k} has {n if key in out else 'no reported'} {key} steps (at most {cap})")
+sys.exit(f"NC2b artefact: {bad}" if bad else 0)
+PY'''
