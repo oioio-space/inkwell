@@ -57,3 +57,9 @@ Commands taken verbatim from gates/CG4.toml (extracted with tomllib, run from th
 Not run here (outside the asked set): `runner-tests`, `inventory`, `github`, `simplify-report`; the integrator replayed `runner-tests` and `inventory` verbatim (exit 0).
 No git write command was run;
 gates/CG4.toml and gates/CG4/ untouched.
+
+## Delta after the rebase on GG1b
+
+The rebase on `ce7bf5b5` only merged two registers by keeping both sides: the GG1b and CG4 rows of
+`docs/objectif-en-cours.md` and both blocks' entries of `gates/guard-overrides.json` (`gate.py --base-guard` passes).
+No code of the reviewed diff changed.
