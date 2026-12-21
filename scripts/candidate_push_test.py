@@ -5,6 +5,7 @@ stdin built by hand: `<local ref> <local sha> <remote ref> <remote sha>`.
 """
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -236,6 +237,75 @@ class PrePush(unittest.TestCase):
         self.write({"gates/B.toml": "max_minutes = 1\n", "gates/B/FREEZE.md": "frozen\n"})
         self.commit("B freeze, after A's run")
         self.assert_passes(self.push())
+
+    def rebased_on(self, change, untracked=None):
+        """The push of 2026-12-21 (CG5): main holds lot ORC2's gate; GE1's green run has a commit on that main as
+        head; main then takes `change` (path to text, or to None for a deletion); GE1 rebases onto it with its
+        manifest; `untracked` (path to text) is then written in the pushing checkout only, in neither the head nor the
+        tip, and removed after the push. Returns the pre-push result of GE1's tip over that main."""
+        if not hasattr(self, "ge1"):
+            self.write({"gates/ORC2.toml": "max_minutes = 1\n", "gates/ORC2/GITHUB.md": "run: 1\n",
+                        "gates/ORC2.json": "{}\n", "gates/inventories.toml": "max_minutes = 1\n",
+                        "gates/x.y.toml": "max_minutes = 1\n"})
+            self.main0 = self.commit("ORC2 merged")
+            git(self.root, "push", "-q", "--no-verify", "origin", "HEAD:main")
+            self.block(lot="GE1")
+            self.write({"PROGRESS.md": "GE1 done\n"})
+            self.ge1 = self.commit("GE1 manifest")
+        git(self.root, "checkout", "-q", "--detach", self.main0)
+        self.write({p: text for p, text in change.items() if text is not None})
+        for p in (p for p, text in change.items() if text is None):
+            (self.root / p).unlink()
+        main1 = self.commit("main takes a change after GE1's run")
+        git(self.root, "checkout", "-q", "--detach", self.ge1)
+        git(self.root, "rebase", "-q", main1)
+        self.write(untracked or {})
+        try:
+            return self.push(local=self.head(), remote=main1)
+        finally:
+            for p in untracked or {}:
+                (self.root / p).unlink()
+
+    def test_cg5_1_another_gates_evidence_taken_by_main_after_the_run_passes(self):
+        """CG5-1 the exact refused push of 2026-12-21: main takes ORC2's new evidence (gates/ORC2/GITHUB.md,
+        gates/ORC2.json) after GE1's run, outside the pushed range, gates/ORC2.toml being in the run's head; the push
+        of GE1 rebased onto it passes (refused before CG5: « differs from the run's head … in gates/ORC2/GITHUB.md »)."""
+        self.assert_passes(self.rebased_on({"gates/ORC2/GITHUB.md": "run: 1\nrun: 2\n", "gates/ORC2.json": "[]\n"}))
+
+    def test_cg5_2_what_is_not_a_gates_evidence_is_refused_at_the_push(self):
+        """CG5-2 CG4's refused list, at the push, in each diff shape git diff --no-renames gives: main takes, after
+        GE1's run, another gate's file gates/ORC2.toml; gates/guard-overrides.json; gates/inventories/S.toml and
+        gates/ORC2/x.py, not reports; a nested gates/ORC2/sub/R.md; evidence of N, with no gates/N.toml;
+        gates/x.y/R.md, x.y not a lot name; main deletes gates/ORC2.toml; main renames it to gates/ORC3.toml (a
+        deletion plus an addition, both refused); main takes gates/N/REPORT.md while gates/N.toml sits untracked in
+        the pushing checkout only (the pushed tree is not the working tree). Main deleting ORC2's evidence, its gate
+        file in the run's head, passes."""
+        for path in ("gates/ORC2.toml", "gates/guard-overrides.json", "gates/inventories/S.toml", "gates/ORC2/x.py",
+                     "gates/ORC2/sub/R.md", "gates/N.json", "gates/N/REPORT.md", "gates/x.y/R.md"):
+            with self.subTest(path=path):
+                self.assert_refused(self.rebased_on({path: "changed after the run\n"}),
+                                    rf"differs from the run's head [0-9a-f]{{12}} in {re.escape(path)}")
+        with self.subTest(deleted="gates/ORC2.toml"):
+            self.assert_refused(self.rebased_on({"gates/ORC2.toml": None}),
+                                r"differs from the run's head [0-9a-f]{12} in gates/ORC2\.toml")
+        with self.subTest(renamed="gates/ORC2.toml -> gates/ORC3.toml"):
+            out = self.rebased_on({"gates/ORC2.toml": None, "gates/ORC3.toml": "max_minutes = 1\n"})
+            for path in ("gates/ORC2.toml", "gates/ORC3.toml"):
+                self.assert_refused(out, rf"differs from the run's head [0-9a-f]{{12}} in {re.escape(path)}")
+        with self.subTest(untracked_gate="gates/N.toml"):
+            self.assert_refused(self.rebased_on({"gates/N/REPORT.md": "changed after the run\n"},
+                                                untracked={"gates/N.toml": "max_minutes = 1\n"}),
+                                r"differs from the run's head [0-9a-f]{12} in gates/N/REPORT\.md")
+        for path in ("gates/ORC2/GITHUB.md", "gates/ORC2.json"):
+            with self.subTest(deleted_evidence=path):
+                self.assert_passes(self.rebased_on({path: None}))
+
+    def test_cg5_3_a_gate_frozen_on_main_after_the_run_is_refused_by_its_gate_file(self):
+        """CG5-3 main freezes and closes lot P after GE1's run (gates/P.toml and gates/P/REPORT.md, absent from the
+        run's head): the push is refused and names gates/P.toml, another lot's gate file, whichever tree has_gate
+        reads (plan, « Which tree has_gate reads »)."""
+        self.assert_refused(self.rebased_on({"gates/P.toml": "max_minutes = 1\n", "gates/P/REPORT.md": "P\n"}),
+                            r"differs from the run's head [0-9a-f]{12} in gates/P\.toml")
 
 
 if __name__ == "__main__":

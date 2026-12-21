@@ -1,0 +1,171 @@
+# Acceptance for block CG5: the --pre-push mode of scripts/candidate_run.py exempts another frozen gate's evidence, as
+# the gate mode does since CG4 (plan docs/plans/2026-12-21-cg5-prepush-evidence.md). Need: pushing main a5d51dda (GE1)
+# was refused, « run 50809666233: the pushed tip a5d51dda differs from the run's head dfc1dd01 in
+# gates/ORC2/GITHUB.md »: main took ORC2's evidence after GE1's run, outside the pushed range, and the pre-push filter
+# called exempt_for without has_gate.
+#
+# Tier: light (tooling).
+#
+# Rule (one for both modes): tree_problems defines at_head once (gates/L.toml in the run's head) and filters the
+# compared paths with exempt_for(p, (lot, *lots), at_head), whether they come from the working tree (gate mode) or from
+# the pushed tip (--pre-push). has_gate reads the run's head: reading the tip gives the same verdict, since another
+# lot's gate file is never exempt (plan, « Which tree has_gate reads »).
+#
+# Named tests (unittest; each test's docstring starts with its id):
+#   scripts/candidate_push_test.py   CG5-1 (the exact refused case), CG5-2, CG5-3
+#
+# Mutants (criterion `mutants`): each redefines exempt_for, inserted before the main guard of a copy of
+# scripts/candidate_run.py (the tests run it as a process), beside a copy of the scripts; the named tests must fail on
+# each (a failure, not an error and not « no tests ran »).
+#   A « pre-push without has_gate » (the defect): killed by CG5-1;
+#   B « every name is a gate » (has_gate always true): killed by CG5-2, subtest gates/N/REPORT.md;
+#   C « every gate path of a gated lot » (gates/L.toml, gates/L.json, gates/L/** when has_gate(L)): killed by CG5-2,
+#     subtest gates/ORC2.toml;
+#   E « has_gate reads the working tree » (as gate.candidate_problem does): killed by CG5-2, subtest
+#     untracked_gate='gates/N.toml'.
+# D « has_gate reads the tip » is equivalent on the verdict (the listed paths differ) and stays out (plan, reason 2).
+#
+# Deadline (G-1 sums every cap written): py 120 + mutants 180 + 30 + replay 30 + runner-tests 300 + structure 20
+# + inventory 60 + github 180 + simplify-report 20 = 940 s <= 1 200 s.
+max_minutes = 20
+
+[[criteria]]
+# The named tests, each test's docstring starting with its id, with the PP-* tests of the same file.
+id = "py"
+command = '''set -eu
+for id in CG5-1 CG5-2 CG5-3; do grep -qE "^ +\"\"\"$id " scripts/candidate_push_test.py || { echo "missing $id"; exit 1; }; done
+scripts/heavy.sh timeout -k 10 120 python3 -m unittest scripts/candidate_push_test.py'''
+
+[[criteria]]
+# Each mutant of exempt_for, inserted before the main guard of a copy of candidate_run.py beside a copy of the scripts,
+# fails the CG5 tests, and the failure names the test (and for B, C the subtest path) that pins the rule element the
+# mutant drops; the loop runs under one outer cap (180 s), each mutant's tests under 30 s (4 x 30 = 120 s).
+id = "mutants"
+command = '''set -eu
+for id in CG5-1 CG5-2 CG5-3; do grep -qE "^ +\"\"\"$id " scripts/candidate_push_test.py || { echo "missing $id"; exit 1; }; done
+timeout -k 10 180 bash -eu <<'SH'
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for m in A B C E; do
+  rm -rf "$work/scripts"
+  cp -r scripts "$work/scripts"
+  case $m in
+    A) want='^FAIL: test_cg5_1_'
+       body='def exempt_for(path, lots, has_gate=None):
+    return any(exempt(path, lot) for lot in (*lots, ""))' ;;
+    B) want="^FAIL: test_cg5_2_.*path='gates/N/REPORT\.md'"
+       body='def exempt_for(path, lots, has_gate=None):
+    return any(exempt(path, lot, lambda l: True) for lot in (*lots, ""))' ;;
+    C) want="^FAIL: test_cg5_2_.*path='gates/ORC2\.toml'"
+       body='def exempt_for(path, lots, has_gate=None):
+    m = re.fullmatch(r"gates/([^/]+)\.(?:toml|json)|gates/([^/]+)/.+", path)
+    name = m and (m.group(1) or m.group(2))
+    return any(exempt(path, lot, has_gate) for lot in (*lots, "")) or bool(name and has_gate and has_gate(name))' ;;
+    E) want="^FAIL: test_cg5_2_.*untracked_gate='gates/N\.toml'"
+       body='def exempt_for(path, lots, has_gate=None):
+    in_tree = has_gate and (lambda l: (pathlib.Path.cwd() / "gates" / f"{l}.toml").is_file())
+    return any(exempt(path, lot, in_tree) for lot in (*lots, ""))' ;;
+  esac
+  MUTANT="$body" python3 -I -c '
+import os, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+guard = "\nif __name__ == \"__main__\":"
+t = p.read_text()
+assert t.count(guard) == 1, "candidate_run.py: not exactly one main guard"
+p.write_text(t.replace(guard, "\n\n" + os.environ["MUTANT"] + "\n\n" + guard))' "$work/scripts/candidate_run.py"
+  rc=0
+  (cd "$work" && scripts/heavy.sh timeout -k 10 30 python3 -m unittest -k test_cg5 scripts/candidate_push_test.py) > "$work/out.$m" 2>&1 || rc=$?
+  if [ "$rc" -ne 1 ] || ! grep -qE "^FAILED \(failures=[0-9]+" "$work/out.$m" || grep -qE "^FAILED .*errors=" "$work/out.$m" || ! grep -qE "$want" "$work/out.$m"; then
+    echo "mutant $m not killed by a test failure matching $want (exit $rc):"; tail -20 "$work/out.$m"; exit 1
+  fi
+  echo "mutant $m killed ($want)"
+done
+SH'''
+
+[[criteria]]
+# The refused push of 2026-12-21, replayed on this repository: GE1's run head dfc1dd01 (branch candidate/ge1) against
+# the pushed tip a5d51dda, with the lots range_lots gives for 89371af1..a5d51dda; local git only (a missing head is
+# fetched, as tree_problems does).
+id = "replay"
+command = '''timeout -k 5 30 python3 -I - <<'PY'
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location("candidate_run", "scripts/candidate_run.py")
+cr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cr)
+root = pathlib.Path.cwd()
+head, tip, remote = ("dfc1dd0148de2deebbdb8830ad584ef3b4fa5c4a", "a5d51dda730ab852efdca293be46cb18c0e86105",
+                     "89371af1a44863b1f7f0d4d2a88ec52db09a433c")
+lots = cr.range_lots(root, tip, cr.changed(root, remote, tip))
+if lots != ["GE1"]:
+    sys.exit(f"CG5 replay: range lots {lots}, expected ['GE1']")
+bad = cr.tree_problems(root, "GE1", head, tip, lots)
+print("\n".join(bad) or "CG5 replay: the pushed tip a5d51dda matches GE1's run head dfc1dd01 outside exempt paths")
+sys.exit(1 if bad else 0)
+PY'''
+
+[[criteria]]
+# Regression guard: the gate mode (CR-*, CG4-1, CG4-2), G-4 at the gate's start (G4-*, CG4-3), the hook, the other gate
+# rules and the runner, and lint:mutants' tests (the CI reader of gates/<lot>.json, CG4 plan).
+id = "runner-tests"
+command = '''scripts/heavy.sh timeout -k 10 300 python3 -m unittest scripts/candidate_run_test.py scripts/gate_candidate_rule_test.py scripts/pre_push_hook_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_rule_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/netsim/mutants_test.py'''
+
+[[criteria]]
+# Wiring: one at_head, one filter for both modes, exempt_for passing has_gate to gate.exempt and no own exempt list;
+# test:py runs the named tests; docs/pitfalls.md and the new-gate skill say what CG5 changed.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+cr = pathlib.Path("scripts/candidate_run.py").read_text()
+if re.search(r"^def exempt\(", cr, re.M) or "_gate().exempt" not in cr:
+    bad.append("candidate_run.py: defines its own exempt list instead of using gate.exempt")
+if not re.search(r"^def exempt_for\(path, lots, has_gate=None\):", cr, re.M):
+    bad.append("candidate_run.py: exempt_for does not take has_gate")
+if not re.search(r"return any\(exempt\(path, lot, has_gate\) for lot in \(\*lots, \"\"\)\)", cr):
+    bad.append("candidate_run.py: exempt_for does not pass has_gate to gate.exempt")
+tp = cr.split("\ndef tree_problems(", 1)[-1].split("\ndef ", 1)[0]
+if len(re.findall(r"\bat_head = ", tp)) != 1:
+    bad.append("candidate_run.py: tree_problems does not define at_head exactly once")
+if len(re.findall(r"exempt_for\(p, \(lot, \*lots\), at_head\)", tp)) != 1 or re.search(r"\bexempt\(", tp):
+    bad.append("candidate_run.py: tree_problems does not filter both modes with one exempt_for(p, (lot, *lots), at_head)")
+if "CG5" not in tp:
+    bad.append("candidate_run.py: tree_problems does not name CG5")
+if "scripts/candidate_push_test.py" not in pathlib.Path("mise.toml").read_text():
+    bad.append("mise.toml test:py does not run scripts/candidate_push_test.py")
+for p in (".claude/skills/new-gate/SKILL.md", "docs/pitfalls.md"):
+    if "CG5" not in pathlib.Path(p).read_text():
+        bad.append(f"{p} does not say what CG5 changed")
+sys.exit(f"CG5 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# Dogfood: CG5 changes scripts, so G-4 applies to it; its own candidate run passes the changed checker.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py CG5'''
+
+[[criteria]]
+# The /simplify report and the review (light tier: the specification and this gate before the freeze, the code
+# after), each section with its verdict and reviewer.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/CG5/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/CG5/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"CG5 simplify-report: {miss}" if miss else 0)
+PY'''
