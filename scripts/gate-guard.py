@@ -65,7 +65,7 @@ CRITERION_FIELDS = ("command", "status", "target_lot")
 # Vitest, Playwright, Svelte): no command names them, so they are listed.
 CONFIGS = (".golangci.yml", "frontend/vite.config.ts", "frontend/playwright.config.ts",
            "frontend/playwright.netsim.config.ts", "frontend/svelte.config.js")
-SCRIPT_REF = re.compile(r'(?<![\w/])(?:\.{1,2}/)*(scripts/[\w./-]+\.(?:sh|py|cjs|mjs|js))')
+SCRIPT_REF = re.compile(r'(?<![\w/])(?:\.{1,2}/)*(scripts/[\w./-]+\.(?:sh|py|cjs|mjs|js))(?!\.?[\w/-])')
 TASK_REF = re.compile(r'\bmise\s+run\s+(?:--?[\w-]+\s+)*([\w:.][\w:.-]*)')  # skip flags such as --skip-deps
 TEST_FILE = re.compile(r'(?:_test\.go|\.(?:test|spec)\.[cm]?[jt]sx?)$')
 Dependencies = collections.namedtuple("Dependencies", "tasks files")
@@ -523,8 +523,29 @@ def self_test():
     assert inspect("x_test.go", "package x\n", "") == ["test file deleted or renamed away"]
     assert inspect("e2e/files.spec.ts", "test('a', f)\n", "") == ["test file deleted or renamed away"]
     assert not inspect("x.go", "package x\n", "")
+    gg1b_boundary_test()
+    gg1b_unresolved_test()
     end_to_end_test()
     print("gate guard self-tests: pass")
+
+
+# GG1b: a script reference ends with its extension. Paths are built at run time: written whole, they would be
+# references of this file's text.
+def gg1b_boundary_test():
+    s = "scripts" + "/"
+    for data in ("netsim/testdata/x.json", "a.js.map", "a.sh-old", "a.py.orig", "a.pyc", "a.py/b"):
+        assert not SCRIPT_REF.findall(s + data), ("GG1b boundary", data)
+    for ref, want in (("run {}a.py.", "a.py"), ('"{}a.py"', "a.py"), ("'{}a.py'", "a.py"), ("{}a.py:12", "a.py"),
+                      ("({}b.sh)", "b.sh"), ("{}h.sh>log", "h.sh"), ("`{}h.sh`", "h.sh")):
+        assert SCRIPT_REF.findall(ref.format(s)) == [s + want], ("GG1b boundary", ref)
+
+
+def gg1b_unresolved_test():
+    gate = "gates/Z.toml"
+    files = {gate: f'[[criteria]]\nid = "a"\ncommand = "jq . {"scripts"}/netsim/testdata/x.json"\n'}
+    read = lambda name: files.get(name, "")
+    problems = unresolved([gate], {}, read, lambda f: f in files, {}, dependencies(read, [gate]))
+    assert not problems, ("GG1b unresolved", problems)
 
 
 def end_to_end_test():

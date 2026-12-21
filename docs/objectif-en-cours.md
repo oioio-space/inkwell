@@ -46,6 +46,7 @@ le récit de chaque bloc dans l'archive.
 | CMD1 | CLAUDE.md trimmed from 5,377 to at most 3,200 words without losing a rule: every removed unit accounted for in `gates/CMD1/MOVES.md` (`scripts/claude_md_moves.py`), each row judged by Codex; tool pitfalls in `docs/pitfalls.md` |
 | FM1b-4j5 | the Go reference runner reads `hybrid_seal.json`, seals at 1024 after the held check and judges stands like the fold (plan `docs/plans/2026-12-20-fm1b4j5-runner-reads-seal.md`); spec §4.11.8 scope and `stored` defined |
 | WC1g | the GTK walk waits on one deadline per subtest (`walkBudget` 240 s, capped 30 s before Go's test deadline) instead of unmeasured step bounds; named contracts `closeDeadline` and `gnomeQueryEndSessionReply`; the goodbye checked by its cause; the walk passes twice at a 25 % CPU quota |
+| GG1b | gate-guard's `SCRIPT_REF` ends a script reference at its extension, so `scripts/<dir>/x.json` is no longer read as a script `x.js` (plan `docs/plans/2026-12-21-gg1b-script-ref-boundary.md`) |
 
 ## Lots suivants
 
