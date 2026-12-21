@@ -167,3 +167,9 @@ checks ran):
 The rebase touched only bookkeeping and override lists (conflicts in PROGRESS.md, docs/objectif-en-cours.md and
 gates/guard-overrides.json, both sides kept); no code line changed, so the reviewed diff stands. The light criteria
 (structure, reducer, replay, py) pass again on the rebased tree.
+
+## Rebase on main d4dd9b44 (GG1b, CG4)
+
+Rebased on main after GG1b and CG4 merged. Conflicts only in PROGRESS.md, docs/objectif-en-cours.md,
+docs/autonomous-decisions.md and gates/guard-overrides.json, resolved by keeping both sides; the duplicate CG4 entry
+(CG4 is done on main) removed. No code file changed in the rebase.
