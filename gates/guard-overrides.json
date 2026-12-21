@@ -4296,7 +4296,7 @@
       "decision": "docs/objectif-en-cours.md"
     },
     {
-      "id": "2f8c6a3ea27a7a9b44e116da9ac674df5b0237c689a559bfd9c6cccaba56794a",
+      "id": "9c007f69dc0c70493e1a0519d4846d72d951149bc5e6595a2b201e48b99d1d91",
       "reason": "scripts/worktree.sh: ORC2 locks each block worktree at creation (`worktree add --lock --reason`) and adds `--remove`, the integrator's only removal path (archive, then remove --force --force, branch deleted once merged), plan docs/plans/2026-12-21-orc2-worktree-lock.md",
       "decision": "docs/objectif-en-cours.md"
     },

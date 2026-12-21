@@ -18,7 +18,7 @@
 # into main. .claude/hooks/worktree-guard.sh refuses every other unlock, remove or move
 # (`prune` stays allowed: it never touches a locked entry).
 set -euo pipefail
-reason_for() { printf 'inkwell block %s: only `scripts/worktree.sh --remove %s` removes it (ORC2)' "$1" "$1"; }
+reason_for() { printf "inkwell block %s: only \`scripts/worktree.sh --remove %s\` removes it (ORC2)" "$1" "$1"; }
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 
 # Untracked or ignored paths that are rebuilt, never archived: dependencies, build outputs, caches, and the link to
@@ -48,6 +48,7 @@ remove() {
   # failed `git status` stops the removal with nothing removed. Untracked files are listed one by one (-uall), so a
   # regenerable directory inside an untracked one is skipped too; ignored directories stay collapsed.
   list=$archive.list
+  # shellcheck disable=SC2064 # expanded now on purpose: $list is local to this function and gone when EXIT fires
   trap "rm -f -- $(printf %q "$list")" EXIT
   git -C "$path" status --porcelain=v1 -z --ignored --untracked-files=all >"$list"
   while IFS= read -r -d '' status; do

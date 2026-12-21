@@ -40,8 +40,7 @@ read for fail-closed `--remove`, lock at creation, no false refusal of the integ
 
 - **`merge-base --is-ancestor "$block" main` could resolve a same-named tag before the branch** (`refs/heads/$block`
   would be exact). The line is mutant E's anchor and the frozen gate pins it verbatim, so changing it would make the
-  `mutants` criterion fail. The risk is low: block ids are not used as tag names. The fix is left as a residual for a
-  later tooling block.
+  `mutants` criterion fail. The risk is low: block ids are not used as tag names. The fix is left as a residual → ORC3.
 - **The duplicated `LOCAL_GIT_VARS`/clean-env helper in `worktree_test.py` and `worktree_guard_test.py`** (reuse).
   Block GE1 is moving repository-variable isolation into `scripts/heavy.sh` across all tests. Mutant P's anchor pins
   the `worktree_test.py` form, so this one is left to GE1 and not shared here.
@@ -69,3 +68,12 @@ The commands are taken verbatim from `gates/ORC2.toml` and run in this worktree 
 
 `python3 scripts/gate.py --base-guard`: pass (exit 0). Nothing was committed or staged, and no git command was run that
 changes the repository.
+
+## Delta after `done` (shellcheck)
+
+`mise run done -- ORC2 --skip-gate` stopped at `lint:sh` on `scripts/worktree.sh`: SC2016 on `reason_for` (the
+backquotes are literal text; now a double-quoted format with escaped backquotes, same output, ORC2-1 checks it) and
+SC2064 on the listing's EXIT trap. The trap expands now on purpose: `$list` is local to `remove`, gone when EXIT fires
+(a single-quoted trap made ORC2-3 and ORC2-7 fail, proved by the `py` run); a `shellcheck disable=SC2064` directive
+states why. The guard-override id of `scripts/worktree.sh` follows the new content. Every criterion but `github` and
+`simplify-report` re-run verbatim afterwards.
