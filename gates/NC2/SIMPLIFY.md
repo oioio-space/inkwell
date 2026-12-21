@@ -161,3 +161,9 @@ checks ran):
   - `topology.sh inject-drop` and `inject-clear`;
   - the spec's sleep, its concurrent reductions with their timeout, and the qlog snapshot archive;
   - the tmpfs unmount.
+
+## Rebase on main (2026-12-21, after WC1g's merge)
+
+The rebase touched only bookkeeping and override lists (conflicts in PROGRESS.md, docs/objectif-en-cours.md and
+gates/guard-overrides.json, both sides kept); no code line changed, so the reviewed diff stands. The light criteria
+(structure, reducer, replay, py) pass again on the rebased tree.
