@@ -37,7 +37,7 @@ for review (a new gate), never to a margin or a raised cap.
 ## Order (rule G-4 with a companion gate)
 
 Candidate run R1, then NC2m (its `GITHUB.md` names R1), its manifest committed, candidate run R2, then NC2 (its
-`GITHUB.md` names R2). Block COH-G4 proposes the exemption that would remove the second run.
+`GITHUB.md` names R2). Block CG4 (first named COH-G4) proposes the exemption that would remove the second run.
 
 ## Drafting and reviews
 
