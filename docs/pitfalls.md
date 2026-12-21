@@ -67,7 +67,12 @@ Read before creating, merging or removing a worktree, or deleting any directory.
 - About 1 GB each (global OOM, 2026-11-12): at most one per active block, about three checkouts in all (method v2,
   rule 1); the worktree of a block is removed as soon as the block is merged.
 - `scripts/worktree.sh <bloc> [base]` creates one with `mise.toml` trusted, `mise.local.toml` linked and the sidecars
-  fetched.
+  fetched, locked from birth (`git worktree add --lock`, ORC2); only the integrator removes it, with
+  `scripts/worktree.sh --remove <bloc>` (archive under `~/inkwell-archive`, then `remove --force --force`, branch
+  deleted once merged). `.claude/hooks/worktree-guard.sh` (Claude, Codex) and `opencode.json` refuse every other `git
+  worktree unlock|remove|move` and a twice-forced `add` (it re-adds a locked path unlocked), since a lock is advisory:
+  on 2026-12-12 an unattended agent ran `git worktree unlock` on CI5's hand-set lock; `prune` stays allowed (it never
+  touches a locked entry).
 - Before removing a worktree or a directory, list the ignored files too (`git status --porcelain --ignored`):
   "ignored" does not mean "regenerable" (2026-11-08); uncommitted changes are archived outside the repository first.
 - A block is committed on its branch in its worktree (`pre-commit-simplify.sh` judges the repository that `git -C` or

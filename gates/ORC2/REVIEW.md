@@ -24,3 +24,14 @@ Two nits for step 2 without a gate change: bundled options (`add -fq -f`, `-qff`
 a failed `--remove`.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (cross-family, Orca worker), after the Opus /simplify pass (gates/ORC2/SIMPLIFY.md, criteria replayed)
+
+No correctness, security or gate-fidelity finding. The two specification-step nits are handled: bundled options
+(`add -fq -f`, `-qff`) are refused and tested, and a failed listing leaves the tree registered and locked while the
+EXIT trap removes the `<archive>.list` sidecar. `--remove` reaches `worktree remove` only after the listing and the
+archive copy succeed under `set -e`.
+
+Verdict: ACCEPT

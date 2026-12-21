@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "bash": {
+      "*": "allow",
+      "*git*worktree*unlock*": "deny",
+      "*git*worktree*remove*": "deny",
+      "*git*worktree*move*": "deny",
+      "*worktree.sh*--remove*": "deny",
+      "*worktrees/*locked*": "deny",
+      "*git*worktree*add*-f*-f*": "deny",
+      "*git*worktree*add*-ff*": "deny"
+    }
+  }
+}

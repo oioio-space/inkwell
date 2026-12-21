@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 SCRIPT = SCRIPTS / "worktree.sh"
@@ -21,9 +22,20 @@ exit 0
 """
 
 
-def git(root, *args):
-    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True,
-                          capture_output=True, text=True).stdout
+# The variables that point git at a repository (`git rev-parse --local-env-vars`): an exported GIT_DIR (a git hook
+# exports it) would turn these tests' prune, remove and add against the caller's real repository (block ORC2).
+LOCAL_GIT_VARS = set(subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True,
+                                    check=True).stdout.split())
+
+
+def clean_env():
+    return {k: v for k, v in os.environ.items() if k not in LOCAL_GIT_VARS}
+
+
+def git(root, *args, check=True):
+    p = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=check,
+                       capture_output=True, text=True, env=clean_env())
+    return p.stdout if check else p
 
 
 class Worktree(unittest.TestCase):
@@ -157,6 +169,131 @@ class Worktree(unittest.TestCase):
     def test_prepare_bad_arguments_refused(self):
         for args in ([], [str(self.tmp / "nope"), str(self.main)], [str(self.main)]):
             self.assertEqual(self.prepare(*args).returncode, 2, args)
+
+    # Block ORC2 (docs/plans/2026-12-21-orc2-worktree-lock.md): locked from birth, one way out.
+    def locked_reason(self, path):
+        out = git(self.main, "worktree", "list", "--porcelain").split("\n\n")
+        entry = next(e for e in out if e.startswith(f"worktree {path}\n"))
+        return next((l[len("locked"):].strip() for l in entry.splitlines() if l.startswith("locked")), None)
+
+    def remove(self, block, **env):
+        return self.run_script("--remove", block, INKWELL_ARCHIVE=str(self.tmp / "archive"), **env)
+
+    def test_orc2_1_created_locked(self):
+        """ORC2-1 a new block worktree is locked with its reason at creation, so remove --force, move and prune
+        (its directory gone) leave it registered."""
+        self.assertEqual(self.run_script("B1").returncode, 0)
+        self.assertEqual(self.locked_reason(self.path),
+                         "inkwell block B1: only `scripts/worktree.sh --remove B1` removes it (ORC2)")
+        for args in (["remove", "--force", str(self.path)], ["move", str(self.path), str(self.tmp / "moved")]):
+            with self.subTest(args=args):
+                p = git(self.main, "worktree", *args, check=False)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertTrue(self.path.is_dir())
+        aside = self.tmp / "aside"
+        self.path.rename(aside)
+        git(self.main, "worktree", "prune", "--expire=now")
+        self.path.parent.joinpath(aside.name).rename(self.path)
+        self.assertIsNotNone(self.locked_reason(self.path), "prune keeps a locked entry")
+
+    def test_orc2_2_failed_creation_leaves_nothing(self):
+        """ORC2-2 a creation that fails after the locked add removes the locked worktree, its git entry and branch."""
+        p = self.run_script("B1", FAKE_MISE_FAIL="1")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(len(git(self.main, "worktree", "list").splitlines()), 1)
+        self.assertFalse((self.main / ".git/worktrees").exists() and any((self.main / ".git/worktrees").iterdir()))
+        self.assertEqual(self.branches(), ["main"])
+
+    def test_orc2_3_remove_archives_then_removes(self):
+        """ORC2-3 --remove archives the uncommitted diff, untracked files and ignored evidence (never the regenerable
+        list nor the secrets link), removes the locked worktree and its git entry, deletes a merged branch and keeps an
+        unmerged one."""
+        self.assertEqual(self.run_script("B1").returncode, 0)
+        (self.path / "mise.toml").write_text("[tasks]\n# edited\n")
+        (self.path / "notes.md").write_text("draft")
+        (self.path / ".gitignore").write_text("mise.local.toml\ngates/*/*.log\nnode_modules/\n__pycache__/\n")
+        (self.path / "gates/B1").mkdir(parents=True)
+        (self.path / "gates/B1/run.log").write_text("evidence")
+        (self.path / "frontend/node_modules/x").mkdir(parents=True)
+        (self.path / "scripts/__pycache__").mkdir(parents=True)
+        (self.path / "tool/node_modules/dep").mkdir(parents=True)
+        (self.path / "tool/node_modules/dep/index.js").write_text("dep")
+        (self.path / "frontend/node_modules/x/index.js").write_text("x")
+        (self.path / "tool/main.js").write_text("main")
+        p = self.remove("B1")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        archive = next((self.tmp / "archive").glob("*/B1-worktree"), self.tmp / "archive/none")
+        read = lambda rel: (archive / rel).read_text() if (archive / rel).is_file() else None
+        self.assertIn("# edited", read("uncommitted.patch") or "")
+        self.assertEqual(read("notes.md"), "draft")
+        self.assertEqual(read("gates/B1/run.log"), "evidence")
+        self.assertEqual(read("tool/main.js"), "main")
+        for gone in ("frontend/node_modules", "scripts/__pycache__", "mise.local.toml", "tool/node_modules"):
+            with self.subTest(path=gone):
+                self.assertFalse((archive / gone).exists())
+        self.assertFalse(self.path.exists())
+        self.assertEqual(len(git(self.main, "worktree", "list").splitlines()), 1)
+        self.assertEqual(self.branches(), ["main"], "B1 has no commit of its own: merged, so deleted")
+        self.assertEqual(self.run_script("B2").returncode, 0)
+        git(self.tmp / "inkwell-B2", "commit", "-q", "--allow-empty", "-m", "own")
+        self.assertEqual(self.remove("B2").returncode, 0)
+        self.assertIn("B2", self.branches(), "an unmerged branch is kept")
+
+    def test_orc2_4_remove_refusals_keep_the_lock(self):
+        """ORC2-4 --remove refuses an unknown block, a worktree on another branch and an archive it cannot write;
+        each refusal leaves the worktree in place and locked."""
+        self.assertEqual(self.run_script("B1").returncode, 0)
+        git(self.main, "worktree", "add", "-q", "-b", "other", str(self.tmp / "inkwell-B3"))
+        ro = self.tmp / "ro"
+        ro.mkdir()
+        ro.chmod(0o500)
+        self.addCleanup(ro.chmod, 0o700)
+        for name, p in (("unknown", self.remove("B9")), ("branch", self.remove("B3")),
+                        ("archive", self.run_script("--remove", "B1", INKWELL_ARCHIVE=str(ro / "a")))):
+            with self.subTest(case=name):
+                self.assertNotEqual(p.returncode, 0)
+        self.assertTrue(self.path.is_dir())
+        self.assertIsNotNone(self.locked_reason(self.path))
+        self.assertIn("B1", self.branches())
+        for args in ([], ["--remove"], ["--remove", "../x"], ["--remove", "B1", "extra"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_script(*args).returncode, 2)
+
+    def test_orc2_7_remove_fails_closed(self):
+        """ORC2-7 when the listing of what to archive fails (`git status` fails), --remove stops with nothing removed:
+        the tree, its untracked files, its lock and its branch stay."""
+        self.assertEqual(self.run_script("B1").returncode, 0)
+        (self.path / "notes.md").write_text("draft")
+        fake = self.tmp / "failing-status"
+        fake.mkdir()
+        (fake / "git").write_text(f'''#!/bin/sh
+for a in "$@"; do [ "$a" = status ] && exit 128; done
+exec {shutil.which("git")} "$@"
+''')
+        (fake / "git").chmod(0o755)
+        p = self.remove("B1", PATH=f"{fake}:{self.env['PATH']}")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual((self.path / "notes.md").read_text() if (self.path / "notes.md").is_file() else None, "draft")
+        self.assertIsNotNone(self.locked_reason(self.path))
+        self.assertIn("B1", self.branches())
+        self.assertEqual(list((self.tmp / "archive").rglob("*.list")), [], "a failed --remove left its listing")
+
+    def test_orc2_8_tests_ignore_an_exported_git_dir(self):
+        """ORC2-8 with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE exported towards another repository, the tests' git
+        calls still act on their throwaway repository and leave the other one untouched."""
+        trap = self.tmp / "trap"
+        trap.mkdir()
+        git(trap, "init", "-q", "-b", "main")
+        git(trap, "commit", "-q", "--allow-empty", "-m", "trap")
+        before = git(trap, "for-each-ref")
+        exported = {"GIT_DIR": str(trap / ".git"), "GIT_WORK_TREE": str(trap), "GIT_INDEX_FILE": str(trap / ".git/index")}
+        with unittest.mock.patch.dict(os.environ, exported):
+            git(self.main, "worktree", "add", "-q", "--lock", "-b", "T", str(self.tmp / "inkwell-T"))
+            git(self.main, "worktree", "prune", "--expire=now")
+        self.assertFalse((trap / ".git/worktrees").exists(), "the trap repository got a worktree")
+        self.assertEqual(git(trap, "for-each-ref"), before)
+        self.assertIn("T", self.branches())
 
 if __name__ == "__main__":
     unittest.main()

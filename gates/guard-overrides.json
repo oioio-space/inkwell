@@ -4284,6 +4284,26 @@
       "id": "2a4b8d30acbb516acf242648f27942e81ebea020db72e455c41cce5905755836",
       "reason": "scripts/gate_candidate_rule_test.py: CG4 makes rule G-4's `exempt` also accept any gate's own evidence (gates/L.json, gates/L/<name>.md, L a lot name with gates/L.toml present); the CYC1r exempt list otherwise unchanged, plan docs/plans/2026-12-21-cg4-g4-gate-evidence.md",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "3914d4cfdff47c1dad3bb1ce3ff757cb6287f0b6dc6eecdde2b171fdb39b6b54",
+      "reason": "mise.toml: ORC2 adds scripts/worktree_guard_test.py (the worktree-guard.sh hook's tests, ORC2-5 and ORC2-6) to task test:py; nothing removed, every timeout kept, plan docs/plans/2026-12-21-orc2-worktree-lock.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "de535bfd4230ce163247fc51db0bca0b09564cb8bec684ed280533899ae640f3",
+      "reason": "mise.toml: task test:py's run line only gains scripts/worktree_guard_test.py (ORC2); no timeout expression removed or rewritten, the other commands unchanged, plan docs/plans/2026-12-21-orc2-worktree-lock.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "2f8c6a3ea27a7a9b44e116da9ac674df5b0237c689a559bfd9c6cccaba56794a",
+      "reason": "scripts/worktree.sh: ORC2 locks each block worktree at creation (`worktree add --lock --reason`) and adds `--remove`, the integrator's only removal path (archive, then remove --force --force, branch deleted once merged), plan docs/plans/2026-12-21-orc2-worktree-lock.md",
+      "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "f6fa1952c16df8fc3679ca265b45099527c51d19ede33e8a3b6b3f88a73ab89c",
+      "reason": "scripts/worktree_test.py: ORC2 adds the named tests ORC2-1 to ORC2-4, ORC2-7 and ORC2-8, and git calls that drop the repository-locating variables; earlier tests unchanged, plan docs/plans/2026-12-21-orc2-worktree-lock.md",
+      "decision": "docs/objectif-en-cours.md"
     }
   ]
 }

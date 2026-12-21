@@ -75,3 +75,4 @@ Déplacées le 2026-11-24 (une seule place par décision) : les décisions de l'
 [`design/decisions-utilisatrice.md`](design/decisions-utilisatrice.md) (« Décisions de pilotage »), les décisions
 techniques dans [`autonomous-decisions.md`](autonomous-decisions.md) (« Carried over from objectif-en-cours.md »).
 Ce fichier ne garde que le registre lu par les outils.
+| ORC2 | block worktrees are locked at creation (`git worktree add --lock`); `scripts/worktree.sh --remove` is the one removal path, fails closed (archive first) and is refused to Orca workers; `worktree-guard.sh` and the Codex and opencode denials refuse agent unlock/remove/move (plan `docs/plans/2026-12-21-orc2-worktree-lock.md`) |

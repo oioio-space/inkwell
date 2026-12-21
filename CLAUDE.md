@@ -7,9 +7,9 @@
   → **attestation `/simplify`** liée au diff indexé exact (« fini », étape 3) ; `--no-verify` en urgence seulement ;
 - hooks Claude (`.claude/settings.json` ; rôle en tête de chaque script) : `pre-commit-simplify.sh`,
   `heavy-guard.sh`, `route-guard.sh`, `long-task-monitor.sh`, `gate-freeze.sh`, `gate-intact.sh`,
-  `post-edit-check.sh`, `research-grounding.sh` ;
+  `post-edit-check.sh`, `research-grounding.sh`, `worktree-guard.sh` ;
 - hooks Codex (`.codex/hooks.json`, lus dans l'arbre principal, aussi pour un worktree) : `pre-commit-simplify.sh`,
-  `heavy-guard.sh`, `gate-freeze.sh`, `gate-intact.sh`, `post-edit-check.sh`, appliqués par
+  `heavy-guard.sh`, `gate-freeze.sh`, `gate-intact.sh`, `post-edit-check.sh`, `worktree-guard.sh`, appliqués par
   `.codex/hooks/codex-guard.sh`.
 
 ## Commandes (toutes via mise)
@@ -247,9 +247,10 @@ Avant de toucher un outil (mesure native, mutation, porte, fusion ou push vers `
 - En début de session, regarder la CI de `main` (`gh run list --workflow ci.yml --branch main --limit 5`) : un `main`
   rouge passe avant tout bloc ; l'inscrire dans « Travaux en cours » de `PROGRESS.md` (`run <id>` … → bloc) jusqu'au
   vert, car `inventory` fait échouer `pregate` et tout push, même celui du correctif.
-- Worktrees : au plus un par bloc actif, créé par `scripts/worktree.sh <bloc> [base]`, retiré dès le bloc fusionné ;
-  avant de supprimer un worktree ou un dossier, lister aussi les ignorés (`git status --porcelain --ignored`) et
-  archiver hors du dépôt les modifications non commitées.
+- Worktrees : au plus un par bloc actif, créé verrouillé par `scripts/worktree.sh <bloc> [base]`, retiré dès le bloc
+  fusionné par l'intégratrice seule, avec `scripts/worktree.sh --remove <bloc>` (archive, puis retrait ; ORC2) ;
+  avant de supprimer tout autre dossier, lister aussi les ignorés (`git status --porcelain --ignored`) et archiver
+  hors du dépôt les modifications non commitées.
 - Lancer l'application (test, parcours d'interface) exige `INKWELL_DOCS` et les dossiers de profil (`INKWELL_HOME`,
   avec les statistiques locales d'OBS1) pointés vers des dossiers temporaires vérifiés non vides avant chaque
   lancement : une variable vide retombe sur les vrais documents. `scripts/scratch.sh --app <nom> <commande>` les crée
