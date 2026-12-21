@@ -72,3 +72,6 @@ func TakeFrames(sizes []int) error {
 
 // CheckURL refuses a rendezvous URL that is not wss://, but for ws:// to the loopback.
 var CheckURL = checkURL
+
+// ErrRedirected marks a handshake the rendezvous server answered with a redirect, which is never followed (RDV1).
+var ErrRedirected = errRedirected

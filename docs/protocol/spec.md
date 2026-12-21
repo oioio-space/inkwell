@@ -2223,7 +2223,7 @@ coexistence (aucune version publiée ; rupture acceptée par l'utilisatrice, pla
 | Couche | Ce qui est repris | Référence |
 |---|---|---|
 | serveur de rendez-vous | protocole du serveur de boîtes aux lettres de magic-wormhole, **tel quel** (`bind`, `allocate`, `claim`, `open`, `add`, `release`, `close` ; trames JSON sur WebSocket) ; client **à nous** (`internal/invite`), qui lit lui-même le WebSocket sous les bornes du §8.4.5 | [Wormhole] « server protocol » |
-| transport vers le serveur | WebSocket sur TLS (`wss://`) ; par défaut `wss://relay.magic-wormhole.io/v1` (serveur public, TLS 1.3, vérifié le 2026-12-05 : il négocie X25519MLKEM768) ; un serveur configuré **DEVRAIT** être `wss://` ; `ws://` n'est permis que vers une adresse de bouclage (tests) | [RFC 6455] |
+| transport vers le serveur | WebSocket sur TLS (`wss://`) ; par défaut `wss://relay.magic-wormhole.io/v1` (serveur public, TLS 1.3, vérifié le 2026-12-05 : il négocie X25519MLKEM768) ; un serveur configuré **DEVRAIT** être `wss://` ; `ws://` n'est permis que vers une adresse de bouclage (tests) ; le client **NE DOIT PAS** suivre une redirection de la poignée de main : toute réponse 3xx la termine (ErrRendezvous), sans seconde requête : le serveur de l'URL configurée et vérifiée est le seul serveur de rendez-vous contacté (un mandataire HTTP configuré sur l'appareil reste permis ; bloc RDV1) | [RFC 6455] §4.1 (suivre est laissé au client), WHATWG WebSockets (mode de redirection « error ») |
 | clé du code | SPAKE2 symétrique de magic-wormhole, **tel que le calcule python-spake2 0.9** (la référence normative) : groupe Ed25519, mot de passe = le code entier (UTF-8), identité = `AppID` ; message `m` de 33 octets, `m[0] = 0x53` ; clé `K` de 32 octets ; **tout élément du groupe** (dans `m` comme dans la transcription d'où sort `K`) **DOIT** être encodé sur exactement 32 octets ([RFC 8032] §5.1.2, zéros de poids fort compris) | [Wormhole] « client protocol », python-spake2 0.9 ; vecteurs `protocol/testdata/spake2-python.json` (SHA-256 `8d829d87…61bf86a`) |
 | messages chiffrés | phases de magic-wormhole, **telles quelles** : clé de phase `Kp(side, phase) = HKDF-SHA256(IKM = K, sel vide, info = "wormhole:phase:" ‖ SHA-256(side) ‖ SHA-256(phase), L = 32)` ([RFC 5869]) ; corps = hex minuscule de `nonce [24] ‖ secretbox_Kp(clair)` (XSalsa20-Poly1305 de NaCl, nonce aléatoire) | [Wormhole] « client protocol » |
 | scellé du ticket | HPKE ([RFC 9180]) **mode PSK** (`0x01`), KEM `0x647A` MLKEM768-X25519 (« X-Wing »), KDF `0x0001` HKDF-SHA256, AEAD `0x0002` AES-256-GCM ; `psk = HKDF-SHA256(IKM = K, sel vide, info = "inkwell/invite/v2/psk", L = 32)`, `psk_id = "inkwell/invite/v2"` ; appel unique (numéro de séquence 0, `aad` vide) | [draft-ietf-hpke-pq-05], [X-Wing] (draft-connolly-cfrg-xwing-kem-11) |
@@ -2370,6 +2370,7 @@ fini (« reçu ») ◄───────────────────�
 | Situation | Hôte | Rejoint |
 |---|---|---|
 | trame du serveur au-delà d'une borne du §8.4.5 (taille, nombre, octets), ou JSON du serveur mal formé | ferme le WebSocket ; ErrRendezvous | ferme le WebSocket ; ErrRendezvous |
+| réponse 3xx à la poignée de main (redirection, §8.4.1), avec ou sans `Location` | aucune seconde requête ; ErrRendezvous | aucune seconde requête ; ErrRendezvous |
 | corps `pake` mal formé (pas de l'hexadécimal minuscule, pas un objet JSON à un membre `pake_v1` chaîne hexadécimale minuscule, `m` autre que 33 octets, `m[0] ≠ 0x53`, `m` égal au sien, ou `m[1:]` qui ne se décode pas en point d'Ed25519) d'un `side` bien formé, avant que le pair soit fixé : ignoré (et compté) ; après : aucune clé, donc aucun Abort | `errory` ; ErrMalformed | `errory` ; ErrMalformed |
 | `version` ne s'ouvre pas (mauvais code, ou serveur qui altère) | `scary` ; « mauvais code » (ErrWrongCode) | `scary` ; « mauvais code » (ErrWrongCode) |
 | corps de phase `"0"` ou `"1"` du pair qui ne s'ouvre pas sous `Kp` (alors que `version` s'est ouvert) | Abort Invalid (avant Sealed seulement ; après Sealed : `errory` sans rien envoyer) ; ErrMalformed | Abort Invalid ; ErrMalformed |
@@ -2484,7 +2485,8 @@ s'ouvre avec `crypto/hpke` de Go (qui n'a pas de mode PSK). La couche magic-worm
 `Kp`, secretbox) est reprise telle quelle ; SPAKE2 se vérifie contre les deux échanges de
 python-spake2 0.9 de `protocol/testdata/spake2-python.json` (un élément à octet de poids fort nul
 dans `K`, un dans `m`) ; le reste se prouve par l'échange avec le client de
-wormhole-william (test « version 1 refusée », §8.4.7), pas un vecteur. Décodeurs fuzzés : chacun
+wormhole-william (test « version 1 refusée », §8.4.7), pas un vecteur ; de même le refus des
+redirections (§8.4.1), par les tests RDV1-1 à RDV1-5 de `internal/invite`. Décodeurs fuzzés : chacun
 de ceux-ci, et la lecture des trames du serveur.
 
 #### 8.4.9 Modèle

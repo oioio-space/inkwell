@@ -1,0 +1,215 @@
+# Acceptance for block RDV1 (security; found by DEP5 on 2026-12-21, plan docs/plans/2026-12-21-rdv1-rendezvous-redirects.md):
+# the rendezvous client never follows a redirect of its WebSocket handshake (spec §8.4.1, §8.4.4, §8.4.8).
+# Need: internal/invite/mailbox.go dials with websocket.Dial(ctx, rawURL, nil); coder/websocket then uses
+# http.DefaultClient and replaces its CheckRedirect by one that rewrites ws/wss to http/https and returns nil
+# (dial.go, cloneWithDefaults: 1.8.15 lines 75-102, 1.8.16 lines 76-103), so net/http follows every redirect and its
+# own ten-hop limit (client.go, defaultCheckRedirect) never applies. checkURL checks only the configured URL: a
+# rendezvous server (untrusted, spec §8.4.6) could move the handshake to cleartext, to another host or to the LAN, or
+# loop it (measured: about 38 000 requests a second on the loopback until the context ends).
+#
+# Tier: complete (closed list: protocol, §8.4 changes; the untrusted rendezvous). No formal model: the rule is one
+# stateless refusal at the handshake, before any state of §8.4.3; the TLA+ model InvitationCode already gives the
+# server every power over the messages, and a redirect adds none to it (it only widens who can be that server, which
+# the refusal removes). Cross-family review of the specification before the freeze, of the code after (REVIEW.md).
+# No interface change (no walkthrough): the person sees what an unreachable code service shows today (plan, « What the
+# person sees »). No fuzz: no new decoder (inkwell parses no byte of a 3xx answer; net/http parses the Location).
+# No gremlins: no protocol/* package changes; the rule's own mutants are R1-R7 (internal/invite/rdv1.mutants.toml).
+#
+# Freeze keeps main green: the freeze carries the sentinel errRedirected (no behaviour) and the named tests behind the
+# build tag rdv1spec (rdv1_test.go), so go vet, lint and the default go test ./... build and pass on main; only this
+# gate, which passes -tags rdv1spec, runs them. The implementation removes the tag (criterion structure).
+# Red on main for the right reason: named fails for the behaviour (the 28 behavioural named tests: the redirect is
+# followed; the 5 RDV1-5 guards, counted apart, pass), go-mutants fails (rendezvousClient and the 3xx case do not exist: R1-R4, R6, R7 anchors absent),
+# structure fails (Dial with nil options, the tag still there), simplify-report fails (no report yet).
+#
+# Caps (G-1): spec 20 + named 120 + go-mutants 480 + structure 20 + tests 900 + protocol 300 + lint 600 + scan-code 300
+# + inventory 60 + github 180 + simplify-report 20 = 3 000 s <= 3 000 s (max_minutes 50). Measured before the freeze:
+# gates/RDV1/FREEZE.md.
+raw_results = ["docs/plans/2026-12-21-rdv1-rendezvous-redirects.md", "gates/RDV1/*"]
+max_minutes = 50
+
+[[criteria]]
+# The rule is written where an implementer reads it: spec §8.4.1 (MUST NOT follow), §8.4.4 (the 3xx row), §8.4.8 (the
+# RDV1 tests as conformance); the plan has its decision, its rejected alternatives and its residuals.
+id = "spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+s = pathlib.Path("docs/protocol/spec.md").read_text()
+sec = s.split("#### 8.4.1 ", 1)[-1].split("#### 8.4.9 ", 1)[0]
+if not re.search(r"\*\*NE DOIT PAS\*\* suivre une redirection de la poignée de main", sec):
+    bad.append("spec §8.4.1: the client MUST NOT follow a redirect")
+if not re.search(r"^\| réponse 3xx à la poignée de main .*\| aucune seconde requête ; ErrRendezvous \|", sec, re.M):
+    bad.append("spec §8.4.4: the row of a 3xx answer")
+if "RDV1-1 à RDV1-5" not in sec:
+    bad.append("spec §8.4.8: the RDV1 tests as conformance")
+p = pathlib.Path("docs/plans/2026-12-21-rdv1-rendezvous-redirects.md")
+t = p.read_text() if p.is_file() else ""
+for h in ("## Need", "## Threat model", "## Decision", "## What the person sees", "## Rejected alternatives",
+          "## Residuals", "## Sources"):
+    if h not in t:
+        bad.append(f"{p}: {h}")
+sys.exit(f"RDV1 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named tests, each subtest required to pass under -race (a -run that matches nothing fails here): RDV1-1 every
+# redirect status net/http follows, to another origin (ws://, http://), a path of its own and no Location; RDV1-2 a
+# redirect loop, one request; RDV1-3 the refusal names the status, not the Location; RDV1-4 Offer and Fetch, the real
+# path: the 28 behavioural named tests. Apart: RDV1-5 (5 guards), an unparsable Location not followed either, which
+# pins net/http's own refusal across Go upgrades; no implementation dialing through net/http can turn it red, so it is
+# no evidence of the fix and is counted apart. The go test -json stream is kept as evidence. The tag
+# rdv1spec is the freeze guard (rdv1_test.go); once the implementation removes it the flag selects nothing more.
+# heavy.sh's own cap starts once its slot is held (CA1a): a wait for a slot is not the tests' time.
+id = "named"
+command = '''set -eu
+mkdir -p gates/RDV1
+rc=0
+./scripts/heavy.sh --timeout -k 10 120 go test -tags rdv1spec -count=1 -race -timeout=100s -json -run '^TestRDV1_[1-5]' ./internal/invite/ > gates/RDV1/named.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+st = ["301", "302", "303", "307", "308"]
+behaviour = [f"TestRDV1_1RedirectRefused/{s}/{l}" for s in st
+        for l in ("other-origin-ws", "other-origin-http", "same-origin-path", "no-location")]
+behaviour += [f"TestRDV1_2RedirectLoopRefused/{s}" for s in st]
+behaviour += ["TestRDV1_3RefusalCarriesNoLocation", "TestRDV1_4WormholeRefusesRedirect/offer",
+              "TestRDV1_4WormholeRefusesRedirect/fetch"]
+guards = [f"TestRDV1_5UnparsableLocationNotFollowed/{s}" for s in st]
+need = behaviour + guards
+passed, failed = set(), set()
+for line in pathlib.Path("gates/RDV1/named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test"):
+        {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+bad = [n for n in behaviour if n not in passed]
+bad_guards = [n for n in guards if n not in passed]
+if bad or bad_guards or failed or sys.argv[1] != "0":
+    sys.exit(f"RDV1 named: exit {sys.argv[1]}, behavioural not passed {len(bad)}/{len(behaviour)} {bad}, "
+             f"guards not passed {len(bad_guards)}/{len(guards)} {bad_guards}, failed {sorted(failed)}")
+print(f"RDV1 named: {len(behaviour)} behavioural named tests passed, and the {len(guards)} RDV1-5 guards")
+PY'''
+
+[[criteria]]
+# Each mutant of internal/invite/rdv1.mutants.toml, applied to mailbox.go through `go test -overlay` (anchor found
+# exactly once, replacement different), makes its named test fail in its own go test -json events; R1 restores the
+# library's redirect following, R3 is the rejected alternative (re-check each hop, so a loopback hop is followed).
+id = "go-mutants"
+command = '''set -eu
+mkdir -p .task/rdv1-gate
+timeout -k 10 480 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys, tempfile, tomllib
+f = pathlib.Path("internal/invite/mailbox.go").resolve()
+want = {"R1": "TestRDV1_1RedirectRefused", "R2": "TestRDV1_1RedirectRefused", "R3": "TestRDV1_1RedirectRefused",
+        "R4": "TestRDV1_1RedirectRefused", "R5": "TestRDV1_1RedirectRefused", "R6": "TestRDV1_1RedirectRefused",
+        "R7": "TestRDV1_3RefusalCarriesNoLocation"}
+cat = tomllib.loads(pathlib.Path("internal/invite/rdv1.mutants.toml").read_text()).get("mutant", [])
+bad = [] if sorted(m.get("id") for m in cat) == sorted(want) else [f"catalogue ids {[m.get('id') for m in cat]}"]
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+text = f.read_text()
+for m in cat:
+    test = want.get(m.get("id"))
+    if m.get("test") != test:
+        bad.append(f"{m.get('id')}: test {m.get('test')}, expected {test}")
+        continue
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/rdv1-gate") as d:
+        mut, ov = pathlib.Path(d).resolve() / "mailbox.go", pathlib.Path(d).resolve() / "overlay.json"
+        mut.write_text(text.replace(m["anchor"], m["replacement"]))
+        ov.write_text(json.dumps({"Replace": {str(f): str(mut)}}))
+        # heavy.sh's own cap starts once its slot is held (CA1a): waiting for a slot is not the mutant's time.
+        out = subprocess.run([str(heavy), "--timeout", "60", "go", "test", "-tags=rdv1spec", "-json", "-count=1", "-timeout=50s",
+                              f"-overlay={ov}", "-run", f"^{test}$", "./internal/invite/"],
+                             capture_output=True, text=True).stdout
+        ev = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+        if not any(e.get("Test") == test for e in ev):
+            bad.append(f"{m['id']}: {test} never ran (build failure or cap): {out[-300:]!r}")
+        elif not any(e.get("Test") == test and e.get("Action") == "fail" for e in ev):
+            bad.append(f"{m['id']} survived: {test} did not fail")
+        else:
+            print(f"{m['id']} killed by {test}")
+sys.exit(f"RDV1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Wiring: the root module dials a WebSocket in one place, mailbox.go, through rendezvousClient, whose CheckRedirect
+# keeps the last response; the refusal is typed (errRedirected wraps ErrRendezvous) and exported to the tests only;
+# the freeze guard of rdv1_test.go (build tag rdv1spec) is gone, so every suite runs RDV1.
+id = "structure"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+dials = [(str(p), l) for d in ("cmd", "internal") for p in sorted(pathlib.Path(d).rglob("*.go"))
+         if not p.name.endswith("_test.go") for l in p.read_text().splitlines() if "websocket.Dial(" in l]
+if len(dials) != 1 or dials[0][0] != "internal/invite/mailbox.go" or \
+        "&websocket.DialOptions{HTTPClient: rendezvousClient}" not in dials[0][1]:
+    bad.append(f"WebSocket dials: {dials}, want one, in mailbox.go, through rendezvousClient")
+mb = pathlib.Path("internal/invite/mailbox.go").read_text()
+if not re.search(r"var rendezvousClient = &http\.Client\{CheckRedirect: func\(\*http\.Request, \[\]\*http\.Request\) error \{\n\treturn http\.ErrUseLastResponse\n\}\}", mb):
+    bad.append("mailbox.go: rendezvousClient does not keep the last response on every redirect")
+if 'var errRedirected = fmt.Errorf("%w: redirect refused", ErrRendezvous)' not in mb:
+    bad.append("mailbox.go: errRedirected does not wrap ErrRendezvous")
+if "var ErrRedirected = errRedirected" not in pathlib.Path("internal/invite/export_test.go").read_text():
+    bad.append("export_test.go: ErrRedirected not exported to the tests")
+if "rdv1spec" in pathlib.Path("internal/invite/rdv1_test.go").read_text():
+    bad.append("rdv1_test.go: the freeze guard (build tag rdv1spec) is still there; the default suites skip RDV1")
+if re.search(r"^var ErrRedirected\b", mb, re.M):
+    bad.append("mailbox.go: ErrRedirected is API; spec §8.4.4 promises ErrRendezvous only")
+sys.exit(f"RDV1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The touched packages and their dependents, as scripts/gate_pkgs.py selects them (rule G-3); test:ci's flags.
+id = "tests"
+command = '''set -eu
+set -o pipefail
+python3 scripts/gate_pkgs.py --module . | xargs -r scripts/heavy.sh --timeout 900 go test -count=1 -short -timeout=8m'''
+
+[[criteria]]
+# The block changes spec.md (rule G-2): the protocol module's tests that read it.
+id = "protocol"
+command = '''cd protocol && timeout -k 10 300 ../scripts/heavy.sh go test -count=1 -run TestLimitsMatchSpecification ./...'''
+
+[[criteria]]
+id = "lint"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+# gosec and govulncheck: the new HTTP client and the dial path.
+id = "scan-code"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run scan:code'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py RDV1'''
+
+[[criteria]]
+# The /simplify report, and the cross-family review (complete tier): the specification and this gate before the
+# freeze, the code after, each section with its verdict and reviewer.
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/RDV1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/RDV1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"RDV1 simplify-report: {miss}" if miss else 0)
+PY'''

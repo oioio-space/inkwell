@@ -27,6 +27,10 @@ const DefaultRendezvousURL = "wss://relay.magic-wormhole.io/v1"
 // that failed: the exchange ends.
 var ErrRendezvous = errors.New("invite: rendezvous server")
 
+// errRedirected marks a handshake the server answered with a redirect (3xx), never followed: the URL checkURL
+// accepted is the only one dialed (spec §8.4.1). It is an [ErrRendezvous].
+var errRedirected = fmt.Errorf("%w: redirect refused", ErrRendezvous)
+
 // frame is a message from the mailbox server; only the fields inkwell reads.
 type frame struct {
 	Type      string `json:"type"`
