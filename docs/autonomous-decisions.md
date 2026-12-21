@@ -1211,3 +1211,19 @@ answered in choice 2 and in the gate.
   - `gates/L/**` once `gates/L.toml` exists: too wide, a gate named `inventories` would exempt files CI-only jobs read;
   - merging stacked blocks into one gate: hides which change each criterion proves;
   - a new lot-name grammar in `gate.py`: a second source of truth beside `NAME`.
+## 2026-12-21 — NC2: NC2b stacked on NC2, one candidate run for both
+
+- Choice: NC2 is implemented and reviewed, but its full gate waits for NC2b. NC2b is drafted in its own worktree on
+  top of NC2. The two blocks share one candidate run, the companion NC2m runs on their final tree, and they merge
+  together.
+- Reason: the freeze-precondition runs found a defect on main. C5 fails on « no figure » in about 1 run in 13. The
+  diagnosis shows the judge is wrong, not the product: 30 s after a sample gap, the prober's window spans less than
+  W/2, and spec 8.5.5 then makes the figure unknown. The fix lives in `c5model.py`, which NC2m pins. NC2's three-run
+  netsim criterion would carry about 11 % risk from that defect alone. Running NC2m first would be invalidated by
+  NC2b's change.
+- Alternatives set aside:
+  - running NC2's gate now and hoping C5 passes: a blind retry;
+  - excluding seeds: hides the defect;
+  - fixing the defect inside NC2's frozen scope: the gate is frozen.
+
+  The candidate run R1, already in its local CI, was stopped before any push.
