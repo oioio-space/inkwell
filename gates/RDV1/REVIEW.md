@@ -27,3 +27,16 @@ criterion's move to `heavy.sh --timeout` checked; red replayed (28 behavioural f
 planned fix by overlay green (32/32 under -race); G-1..G-4 clean; two cosmetic nits left for the implementation commit.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (high), blind, cross-family, on the final diff after `/simplify`
+
+No security or correctness finding in `internal/invite/mailbox.go`: no second request for any 3xx (with or without
+Location, relative Location, 304, a 3xx carrying Upgrade); the refusal wraps ErrRendezvous and never quotes the
+Location; the response body is closed; one dial path; `http.Client` is safe for concurrent reuse and its nil
+Transport keeps DefaultTransport (proxy, TLS, dial) with no timeout added; a non-101 answer returns before the
+mailbox and its read goroutine exist. Integrator re-read of the production diff: agrees; `mise run lint` exit 0
+(8.5 s).
+
+Verdict: ACCEPT

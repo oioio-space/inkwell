@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"sync"
 
@@ -30,6 +31,12 @@ var ErrRendezvous = errors.New("invite: rendezvous server")
 // errRedirected marks a handshake the server answered with a redirect (3xx), never followed: the URL checkURL
 // accepted is the only one dialed (spec §8.4.1). It is an [ErrRendezvous].
 var errRedirected = fmt.Errorf("%w: redirect refused", ErrRendezvous)
+
+// rendezvousClient makes the handshake and never follows a redirect: CheckRedirect keeps the 3xx answer, which the
+// dial then refuses (spec §8.4.1). coder/websocket's Dial wraps CheckRedirect but returns what it returns.
+var rendezvousClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}}
 
 // frame is a message from the mailbox server; only the fields inkwell reads.
 type frame struct {
@@ -108,11 +115,14 @@ func dialMailbox(ctx context.Context, rawURL, appID, side string) (*mailbox, err
 	if err := checkURL(rawURL); err != nil {
 		return nil, err
 	}
-	conn, resp, err := websocket.Dial(ctx, rawURL, nil)
+	conn, resp, err := websocket.Dial(ctx, rawURL, &websocket.DialOptions{HTTPClient: rendezvousClient})
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
-	if err != nil {
+	switch {
+	case resp != nil && resp.StatusCode/100 == 3: // kept by rendezvousClient, not followed; its Location is never quoted
+		return nil, fmt.Errorf("%w: answered %d", errRedirected, resp.StatusCode)
+	case err != nil:
 		return nil, fmt.Errorf("%w: %v", ErrRendezvous, err) //nolint:errorlint // the cause is not API.
 	}
 	conn.SetReadLimit(transport.MaxRendezvousFrame)

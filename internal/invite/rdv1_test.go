@@ -1,9 +1,3 @@
-// RDV1 freeze guard: these tests are the block's executable specification, red on main until the fix; the gate runs
-// them with -tags rdv1spec, and the implementation commit removes this line so that every suite runs them (gate
-// criterion « structure »). The default suite and lint stay green meanwhile (plan, « Freeze »).
-
-//go:build rdv1spec
-
 package invite_test
 
 // RDV1: the rendezvous client never follows a redirect of its WebSocket handshake (spec §8.4.1, « transport vers le
@@ -11,10 +5,9 @@ package invite_test
 // uses http.DefaultClient and replaces its CheckRedirect by a wrapper that rewrites ws/wss to http/https and returns
 // nil (dial.go, cloneWithDefaults), so net/http follows every redirect and its own ten-hop limit, kept for a nil
 // CheckRedirect only (client.go, checkRedirect), never applies; checkURL checks only the URL inkwell was configured
-// with. A rendezvous server
-// (untrusted, spec §8.4.6) could then move the exchange to cleartext or to a server nobody configured. Each test pins
-// the contract against our own API: the dial fails with ErrRendezvous and ErrRedirected, no request reaches the
-// redirect's target, and the error carries no byte of the Location the server sent.
+// with. A rendezvous server (untrusted, spec §8.4.6) could then move the exchange to cleartext or to a server nobody
+// configured. Each test pins the contract against our own API: the dial fails with ErrRendezvous and ErrRedirected,
+// no request reaches the redirect's target, and the error carries no byte of the Location the server sent.
 
 import (
 	"context"
