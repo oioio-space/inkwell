@@ -63,3 +63,9 @@ Rerun on the final tree (the guard-dependent criteria):
 suite and inventory were not rerun after the one-line SC2016 fix: it changes only how `$(` is written in a bash
 pattern (same segments, checked by hand on `x $(go test) a;b\`c\``), and GE1-5 plus mutants I–L, which exercise the
 guard, passed on the final tree. Not run (task scope): github, simplify-report.
+
+## Rebase on main 155e8075 (CV1, ORC2)
+
+Conflicts in mise.toml (test:py line: ORC2 added worktree_guard_test.py, GE1 heavy_git_env_test.py; both kept),
+docs/objectif-en-cours.md and gates/guard-overrides.json (both sides kept; the two mise.toml override ids follow the
+merged line). No other file changed in the rebase.
