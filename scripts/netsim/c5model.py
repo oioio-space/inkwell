@@ -31,7 +31,12 @@ Standard library only. Every claim of the plan that is a number comes from here:
   quic-go's qlog traces of the probed connection: the share of its packets, sent in a window, that the
   peer never received, wherever they died (netem, a host stall, a socket). The qdisc counters keep n,
   the tolerance's noise term, R3, and R2q (the end-to-end loss is not below netem's). `Stall` models
-  the host stall of the CI failure (HostStall tests; not in the design runs, plan revision 6).
+  the host stall of the CI failure (HostStall tests), drawn in one design run in two (block NC2b).
+* `replayed_range` (block NC2b, docs/plans/2026-12-21-nc2b-c5-real-window.md) judges each step against the
+  windows the record proves the prober may have used, replayed from its figure log with each sample's
+  round-trip bound (the PTO of spec §8.5.5 step 3.6, `pto_ms` of the reducer), on top of the frozen
+  envelope: `replay_windows`, `unknown_allowed` (spec §8.5.5 step 5) and `crossing_excess`, shared by
+  the model (`trace`) and `verdict`.
 
 Commands: `report` (false-failure rate and power), `calibrate` (the statistics the constants of
 `RULE` are read from), `transitions` (the figure's error at a change of the round trip),
@@ -46,6 +51,7 @@ import argparse
 import dataclasses
 import bisect
 import datetime
+import functools
 import heapq
 import json
 import math
@@ -53,6 +59,7 @@ import pathlib
 import random
 import statistics
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -244,6 +251,7 @@ class Traffic:
     time_threshold: float = 9 / 8
     min_span: float = WINDOW / 2  # spec §8.5.5 step 5: the two samples at least W/2 apart
     phase_rates: tuple = ()  # ((phase, rate), ...): phases the test drives at another rate (trace)
+    stall_p: float = 0.0  # share of runs with one host stall (`simulate_run`, block NC2b)
 
     def rate_of(self, phase: str) -> float:
         return dict(self.phase_rates).get(phase, self.rate)
@@ -326,6 +334,13 @@ def ceil_ms(x: float) -> float:
     return math.ceil(x * 1000 - 1e-9) / 1000
 
 
+def pto_of(srtt: float, rttvar: float, max_ack_delay: float | None = None) -> float:
+    """Spec §8.5.5 step 3.6, in seconds: smoothed_rtt + max(4 rttvar, kGranularity) + max_ack_delay (quic-go's 26 ms
+    when None), rounded up to the millisecond (vectors linkprobe-pto*)."""
+    mad = PEER_MAX_ACK_DELAY if max_ack_delay is None else max_ack_delay
+    return ceil_ms(srtt + max(4 * rttvar, GRANULARITY) + mad)
+
+
 def _unheld(x: float) -> float:
     """No host stall: every instant stands (the `release` of `Stall` when there is none)."""
     return x
@@ -404,7 +419,26 @@ class RttStats:
         i = bisect.bisect_right(self.t, now) - 1
         if i < 0:
             return 2 * INITIAL_RTT
-        return ceil_ms(self.srtt[i] + max(4 * self.var[i], GRANULARITY) + PEER_MAX_ACK_DELAY)
+        return pto_of(self.srtt[i], self.var[i])
+
+    def series(self, end: int) -> list:
+        """The PTO series of NC2's reducer (`pto_series`) for seconds 0..end: index i holds the largest PTO in force in
+        [i − 1, i] s, the value in force at its start included."""
+        ptos = [pto_of(a, b) for a, b in zip(self.srtt, self.var)]
+        out = []
+        for i in range(end + 1):
+            lo, hi = bisect.bisect_right(self.t, i - 1), bisect.bisect_right(self.t, i)
+            out.append(max([self.pto(i - 1), *ptos[lo:hi]]))
+        return out
+
+    def updates(self) -> list:
+        """[(instant, PTO)] at each change of the PTO in force (`pto_updates`), from 2 × the initial RTT."""
+        out = [(-math.inf, 2 * INITIAL_RTT)]
+        for t, a, b in zip(self.t, self.srtt, self.var):
+            p = pto_of(a, b)
+            if p != out[-1][1]:
+                out.append((t, p))
+        return out
 
     def declared_lost(self, x: float) -> float:
         """When quic-go declares lost a packet sent at x (detectLostPackets, RFC 9002 §6.1.2): at the
@@ -824,11 +858,13 @@ DESIGN_PHASE_RATES = (("P0", 360.0),)
 # threshold is at its maximum, 16/8 (as `simulate_run` assumes for the old figure): a lost PROBE is
 # resent the latest, the worst case for a sample at a drop of the round trip (run 5-s1-r8).
 DESIGN_TIME_THRESHOLD = 2.0
+# One design run in two has a host stall (block NC2b, plan point 8): the judge replays the window it moves.
+DESIGN_STALL_P = 0.5
 
 
 def design_traffic(rate: float = DESIGN_RATE, foreign: float = 0.10, time_threshold: float = DESIGN_TIME_THRESHOLD) -> "Traffic":
     return Traffic(rate=rate, foreign=foreign, phase_rates=tuple((p, r * rate / DESIGN_RATE) for p, r in DESIGN_PHASE_RATES),
-                   time_threshold=time_threshold)
+                   time_threshold=time_threshold, stall_p=DESIGN_STALL_P)
 
 
 # The figures a trace computes at each sampler step: the prober's, and those of three mutants.
@@ -848,8 +884,15 @@ class Trace:
     samples: list = field(default_factory=list)  # accepted PROBEs: (t, r read at, counted, rtt, tries, held)
     e2e: list = field(default_factory=list)  # (sent, lost) of ours sent before each second of `counters`
     stall_lost: int = 0  # our packets the host stall lost (outside netem)
+    # What the product logs (block NC2b): the instant of each figure step, the PTO series (`RttStats.series`), and
+    # per step what the judge reads, (n, lo T*, hi T*, lo qdisc T*, hi qdisc T*, Replayed) from `replayed_range`, or
+    # None before the first judged instant; `steps` keep the frozen envelope's values.
+    figures: list = field(default_factory=list)
+    pto: list = field(default_factory=list)
+    judged: list = field(default_factory=list)
 
 
+CHECK_RES = 0.001  # the log's resolution of a figure's check instant (block NC2c): Unix ms
 READ_BACK = 3  # a step's window ends 0 to 3 s before it (the newest accepted sample, a late PROBE)
 
 
@@ -869,6 +912,256 @@ def window_range(truth, r_t: float):
     return (n, *(x for pair in zip(lo_t, hi_t) for x in pair))
 
 
+# ── The prober's real window, replayed from the record (block NC2b) ──────────────────────────────
+# docs/plans/2026-12-21-nc2b-c5-real-window.md: the judge's windows are the frozen envelope (`window_range`)
+# widened by the windows the record proves the prober may have used; an unknown figure is accepted where spec
+# §8.5.5 step 5 may give it; a sample whose PTO exceeds the modelled one adds its crossings to the tolerance.
+
+
+@functools.cache
+def class_peak(label: str) -> float:
+    """The modelled peak PTO of a window class « A>B » or « B » (`pto_peak`): the round-trip bound of a sample of
+    that class without a PTO series (plan, point 1)."""
+    names = label.split(">")
+    return pto_peak(PROFILES[PHASES[names[0]]], PROFILES[PHASES[names[-1]]])[1]
+
+
+def _phase_order(name: str) -> tuple:
+    order = [p for p, _ in PLAN]
+    return (order.index(name) if name in order else len(order), name)
+
+
+@dataclass
+class FigureLog:
+    """One prober connection as the judge replays it (plan, points 1 and 2). `f[j]`: the instant figure j + 1 was
+    logged; `ours(lo, hi)`: our packets sent in [lo, hi) on the probed connection; `edges`: [(instant, phase)] where
+    each phase starts; `end`: the run's last whole second; `pto`: the reducer's PTO series in seconds (index i: the
+    largest PTO in force in [i − 1, i] s), None without one. Derived: `rho[j]`, the bound of f[j] − t_j (sample j + 1
+    handed over in [f[j] − rho[j], f[j]]); `cover`, the merged instants x with a logged sample certainly in
+    [x − W, x − W/2]; `sparse`, the whole seconds s such that a sample at x in (s, s + 1) has fewer than N of our
+    packets over the whole seconds of [x − W/2, x]. When every figure carries its check instant c_j and the PTO p_j that
+    check compared (block NC2c), f[j] is c_j + ε and rho[j] is p_j + ε (ε = CHECK_RES): the bracket [c_j − p_j, c_j + ε];
+    otherwise NC2b's [f_j − ρ_j, f_j], ρ_j the PTO over [f_j − 1, f_j]. `logged` keeps the log lines' instants."""
+
+    f: list
+    ours: Callable
+    edges: list
+    end: int
+    pto: list | None = None
+    updates: list | None = None  # [(instant, PTO)] in seconds, each change of the PTO in force (`pto_updates`)
+    e: list | None = None  # the check instant of each figure (block NC2c), all or none, with `checked_pto`
+    checked_pto: list | None = None  # the PTO each figure's check compared, s (block NC2c), all or none, with `e`
+
+    def __post_init__(self):
+        self._edge_t = [t for t, _ in self.edges]
+        self.logged = list(self.f)
+        if any(v is None or len(v) != len(self.f) or any(x is None for x in v) for v in (self.e, self.checked_pto)):
+            self.e = self.checked_pto = None
+        self._upd_t = [t for t, _ in self.updates or []]
+        # R, the reach of a possibly hidden sample: the largest PTO the record shows, logged with a figure included.
+        self.pto_max = max([v for v in self.pto or [] if v is not None] + [v for _, v in self.updates or []]
+                           + list(self.checked_pto or []), default=None)
+        if self.e is None:
+            self.rho = [self.rho_over(x - 1, x, x) for x in self.f]
+        else:  # t_j in [e_j − p_j, e_j], e_j in [c_j, c_j + CHECK_RES): the bracket is [c_j − p_j, c_j + CHECK_RES]
+            self.rho = [p + CHECK_RES for p in self.checked_pto]
+            self.f = [c + CHECK_RES for c in self.e]
+        self.rho_max = max(self.rho, default=0.0)
+        self.cover = []
+        for x, r in zip(self.f, self.rho):
+            a, b = x + WINDOW / 2, x - r + WINDOW
+            if a > b:
+                continue
+            if self.cover and a <= self.cover[-1][1]:
+                self.cover[-1][1] = max(self.cover[-1][1], b)
+            else:
+                self.cover.append([a, b])
+        self._starts = [a for a, _ in self.cover]
+        half = math.ceil(WINDOW / 2) - 1  # whole seconds inside [x − W/2, x] for x in (s, s + 1): s − 14 to s
+        self.sparse = [s for s in range(self.end + 1) if self.ours(s - half, s) < MIN_PACKETS]
+        self.per_second = [self.ours(i - 1, i) for i in range(self.end + 2)]
+        by: dict = {}
+        for i, v in enumerate(self.pto or []):
+            if v is not None:
+                by.setdefault(self.class_at(i), []).append(v)
+        self.median = {k: statistics.median(v) for k, v in by.items()}
+
+    def phase_at(self, x: float) -> str:
+        return self.edges[max(0, bisect.bisect_right(self._edge_t, x) - 1)][1]
+
+    def touched(self, lo: float, hi: float) -> str:
+        """The class label of the phases [lo, hi] touches, in plan order (« P1>P2 »)."""
+        names = {self.phase_at(lo), self.phase_at(hi)}
+        names.update(p for t, p in self.edges[bisect.bisect_right(self._edge_t, lo):bisect.bisect_right(self._edge_t, hi)])
+        return ">".join(sorted(names, key=_phase_order))
+
+    def class_at(self, x: float) -> str:
+        """The class of instant x, as sampler steps are labelled: the phases [x − W − READ_BACK, x] touches."""
+        return self.touched(x - WINDOW - READ_BACK, x)
+
+    def rho_over(self, lo: float, hi: float, at: float) -> float:
+        """The largest PTO in force over [lo, hi], from the exact updates (the value in force at lo and each change in
+        (lo, hi]); without them, over the seconds [lo, hi] touches from the series; without either (or none known
+        there), the modelled peak of the class at `at` (plan, point 1)."""
+        if self.updates:
+            i, j = bisect.bisect_right(self._upd_t, lo), bisect.bisect_right(self._upd_t, hi)
+            vals = [v for _, v in self.updates[max(0, i - 1):j]]
+            if i > 0:  # a value in force at lo: the PTO over [lo, hi] is known exactly
+                return max(vals)
+            if vals:  # the first update falls inside: before it, the coarser bound
+                return max(vals + [self._rho_coarse(lo, hi, at)])
+        return self._rho_coarse(lo, hi, at)
+
+    def _rho_coarse(self, lo: float, hi: float, at: float) -> float:
+        if self.pto:
+            vals = [v for v in self.pto[max(0, math.ceil(lo)):max(0, math.floor(hi) + 2)] if v is not None]
+            if vals:
+                return max(vals)
+        return class_peak(self.class_at(at))
+
+    def bound(self, label: str) -> float:
+        """B = max(P, M) of plan point 6: the class's modelled peak PTO, and the run's median PTO over its seconds."""
+        return max(class_peak(label), self.median.get(label, 0.0))
+
+    def peak_rate(self, lo: float, hi: float) -> float:
+        """The largest per-second count of our packets over the seconds [lo, hi] touches."""
+        xs = self.per_second[max(0, math.ceil(lo)):max(0, math.floor(hi) + 2)]
+        return max(xs, default=0.0)
+
+    def first_hidden(self, lo: float, hi: float) -> float | None:
+        """The earliest instant of [lo, hi] at which a sample may have been accepted and not logged (plan, point 2,
+        « possibly hidden »), or None."""
+        i = bisect.bisect_right(self._starts, lo) - 1
+        x = lo if i < 0 or self.cover[i][1] < lo else self.cover[i][1]
+        s = bisect.bisect_left(self.sparse, math.floor(lo))
+        if s < len(self.sparse):
+            x = min(x, max(lo, self.sparse[s]))
+        return x if x <= hi else None
+
+    def hidden_in(self, lo: float, hi: float) -> bool:
+        """A possibly hidden sample in (lo, hi]: not every instant there is covered by one logged bracket, or a
+        sample there has fewer than N of our packets in its last W/2."""
+        i = bisect.bisect_right(self._starts, lo) - 1
+        if i < 0 or self.cover[i][1] < hi:
+            return True
+        s = bisect.bisect_left(self.sparse, math.floor(lo))
+        return s < len(self.sparse) and self.sparse[s] < hi
+
+
+def _s0_range(log: FigureLog, k: int) -> tuple[float, float]:
+    """(lowest, highest) instant of s₀ when figure k shows (plan, point 3): s₁ is sample k, handed over at
+    t₁ in [f_k − ρ_k, f_k]; s₀ is the oldest accepted sample at or after t₁ − W, logged or possibly hidden, so at or
+    after the earliest bracket start of such a sample, and no later than f_k − W/2 (the span of a known figure) nor
+    than any logged sample certainly within W of t₁."""
+    f, rho = log.f, log.rho
+    fk, a1 = f[k - 1], f[k - 1] - rho[k - 1]
+    j = bisect.bisect_left(f, a1 - WINDOW)
+    first = math.inf
+    for i in range(j, k - 1):
+        if f[i] - log.rho_max > first:
+            break
+        first = min(first, f[i] - rho[i])
+    hidden = log.first_hidden(a1 - WINDOW, fk)
+    lo = max(a1 - WINDOW, min(first, math.inf if hidden is None else hidden), 0.0)
+    hi = fk - WINDOW / 2
+    for i in range(bisect.bisect_left(f, fk - WINDOW), k - 1):
+        if f[i] >= hi:
+            break
+        if f[i] - rho[i] >= fk - WINDOW:
+            hi = f[i]
+            break
+    return min(lo, hi), hi
+
+
+def replay_windows(log: FigureLog, k: int) -> list:
+    """The whole-second windows (a, b) the prober may have used for figure k (plan, point 3): a from ⌊s₀ lo⌋ to
+    ⌈s₀ hi⌉, b from ⌊f_k − ρ_k⌋ to ⌈f_k⌉, spans W/2 − 1 to W + 1. [] means the envelope alone."""
+    lo, hi = _s0_range(log, k)
+    fk, a1 = log.f[k - 1], log.f[k - 1] - log.rho[k - 1]
+    return [(a, b) for b in range(math.floor(a1), math.ceil(fk) + 1) for a in range(math.floor(lo), math.ceil(hi) + 1)
+            if WINDOW / 2 - 1 <= b - a <= WINDOW + 1]
+
+
+def unknown_allowed(log: FigureLog | None, k: int, r_t: float) -> bool:
+    """Spec §8.5.5 step 5 may make the figure of a step at r_t unknown, by the record (plan, point 5): no figure yet
+    on the connection; the newest sample may be older than W (f_k − ρ_k < r_t − W); or a possibly hidden sample
+    after the newest figure's bracket start, which may have made the window unknown. A figure the record misses
+    (R1 names it) allows nothing."""
+    if k == 0:
+        return True
+    if log is None or k > len(log.f):
+        return False
+    a1 = log.f[k - 1] - log.rho[k - 1]
+    return a1 < r_t - WINDOW or log.hidden_in(a1, r_t)
+
+
+def crossing_excess(log: FigureLog, k: int, bound: float, rate: float) -> float:
+    """Seconds of the step's mean traffic `rate` that the samples of figure k may carry beyond the frozen crossing
+    terms (plan, point 6): for s₁ and the largest over s₀'s candidates, r_j × max(0, ρ_j − bound), r_j the largest
+    per-second count of ours over the seconds of the sample's bracket (its crossings are ours sent in (t_j, t_j + ρ_j]).
+    A possibly hidden s₀ at x takes ρ over [x, x + R], R the run's largest PTO."""
+    if rate <= 0:
+        return 0.0
+    f, rho = log.f, log.rho
+
+    def term(lo, hi, r):
+        return log.peak_rate(lo, hi) * max(0.0, r - bound)
+
+    x1 = term(f[k - 1] - rho[k - 1], f[k - 1], rho[k - 1])
+    lo, hi = _s0_range(log, k)
+    x0 = 0.0
+    for i in range(bisect.bisect_left(f, lo), k - 1):
+        if f[i] - log.rho_max > hi:
+            break
+        if f[i] - rho[i] <= hi:
+            x0 = max(x0, term(f[i] - rho[i], f[i], rho[i]))
+    h = log.first_hidden(lo, hi)
+    if h is not None:
+        r_h = log.rho_over(h, hi + (log.pto_max or 0.0), h)
+        x0 = max(x0, term(h, hi + r_h, r_h))
+    return (x0 + x1) / rate
+
+
+class Replayed(NamedTuple):
+    """What the record proves of one sampler step (block NC2b), read by `judge_run`: the instant its newest figure
+    was logged (None: no figure yet); whether an unknown figure there is one spec §8.5.5 step 5 may give; the fewest
+    first-hop packets of its replayed windows (fewer than n_min: R2 does not judge it, « short »); the phases its
+    windows touch (c is the largest of theirs; None: the label's); the shortest span of its windows; the crossing
+    excess in seconds (`crossing_excess`). The defaults are the envelope's: NC2's tolerance exactly."""
+
+    newest: float | None = None
+    allowed: bool = False
+    n_rep: float = math.inf
+    phases: str | None = None
+    span: float = WINDOW - 2
+    excess: float = 0.0
+
+
+def replayed_range(log: FigureLog | None, truth, r_t: float, label: str, k: int, known: bool):
+    """(n, lowest T*, highest T*, lowest qdisc T*, highest qdisc T*, Replayed) of the step at r_t of class `label`
+    showing its connection's figure k, known or not: what R2 judges it by (plan, points 3 to 6). `truth(lo, hi)`
+    gives (first-hop packets, T*, qdisc T*) of [lo, hi] on the label's phases, `truth(lo, hi, label)` on another
+    class's. An unknown figure, or a known one the record misses, is judged on the envelope alone; a known one on
+    the envelope and `replay_windows`, its tolerance widened by `crossing_excess`."""
+    newest = log.f[k - 1] if log is not None and 0 < k <= len(log.f) else None
+    if not known or newest is None:
+        return (*window_range(truth, r_t), Replayed(newest, not known and unknown_allowed(log, k, r_t)))
+    env = [(r_t - back - span, r_t - back) for back in range(READ_BACK + 1) for span in (WINDOW - 2, WINDOW - 1, WINDOW)]
+    rep = [(a, b, log.touched(a, b)) for a, b in replay_windows(log, k)]
+    vals = [truth(lo, hi) for lo, hi in env] + [truth(a, b, wl) for a, b, wl in rep]
+    wins = env + [(a, b) for a, b, _ in rep]
+    names = set(label.split(">"))
+    for _, _, wl in rep:
+        names.update(wl.split(">"))
+    span = min(b - a for a, b in wins)
+    rate = min(log.ours(a, b) for a, b in wins) / span
+    excess = crossing_excess(log, k, log.bound(label), rate)
+    return (min(v[0] for v in vals), min(v[1] for v in vals), max(v[1] for v in vals),
+            min(v[2] for v in vals), max(v[2] for v in vals),
+            Replayed(newest, False, min((v[0] for v in vals[len(env):]), default=math.inf),
+                     ">".join(sorted(names, key=_phase_order)), span, excess))
+
+
 @dataclass(frozen=True)
 class Stall:
     """A host stall (block NC2; run 50689858781: about 3 s at 268-270 s, both directions' figure streams
@@ -878,8 +1171,8 @@ class Stall:
     (inf: all of them) never arrive, dropped outside netem: the qdisc counters do not see them. Held until the
     end rather than each delayed by s: a packet delayed by s while the next ones are not would arrive more
     than its ACK loop after them, and quic-go would discard it (`_discard_late`), a loss `lost` already is.
-    Not drawn in the design runs (plan revision 6): a stall also moves the prober's samples (none during it,
-    a PROBE read after it crossed by the held packets), which the judge's windows do not cover (block NC2b)."""
+    Drawn in one design run in two (`simulate_run`, block NC2b): a stall also moves the prober's samples (none
+    during it, a PROBE read after it crossed by the held packets), which the judge replays (`replayed_range`)."""
 
     ts: float
     s: float
@@ -968,6 +1261,20 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
         h += rng.uniform(0.9 * INTERVAL, 1.1 * INTERVAL)
     acc_t = [p[0] for p in acc]
     acc_read = [p[0] + p[3] for p in acc]  # the prober holds a sample once it has read its ECHO
+    # What the product logs (block NC2b): a figure step at each accepted ECHO whose window is known (spec §8.5.5
+    # step 5 at its read), and the PTO series of its connection.
+    fig_at = []
+    for j, a in enumerate(acc):
+        i0 = bisect.bisect_left(acc_t, a[0] - WINDOW)
+        if (i0 < j and a[0] - acc[i0][0] >= tr.min_span
+                and bisect.bisect_right(ours, a[0]) - bisect.bisect_right(ours, acc[i0][0]) >= MIN_PACKETS):
+            fig_at.append(acc_read[j])
+    fig_at.sort()
+    checked_pto = [path.rtt.pto(x) for x in fig_at]  # the PTO the check compared at the ECHO's read (block NC2c)
+    end = math.ceil(total) + 1
+    flog = FigureLog(fig_at, lambda lo, hi: bisect.bisect_left(ours, hi) - bisect.bisect_left(ours, lo),
+                     [(a, name) for a, _, name in edges], end, path.rtt.series(end), path.rtt.updates(),
+                     list(fig_at), checked_pto)
     lost_prefix = [0]
     for x in arrival:
         lost_prefix.append(lost_prefix[-1] + (x == math.inf))
@@ -1021,7 +1328,7 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
         e2e = (lost_prefix[k] - lost_prefix[i]) / (k - i) if k > i else 0.0
         return n, e2e, 1 - keep * (1 - max(PROFILES[PHASES[x]].corrupt for x in names)) ** 2
 
-    steps = []
+    steps, judged = [], []
     s_t = 0.0
     own = [math.nan]
     while s_t <= total:
@@ -1040,10 +1347,13 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
             figs["m5b"] = figure(0, j)[0]
             figs["window_60s"] = figure(bisect.bisect_left(acc_t, acc[j][0] - STALE_WINDOW), j)[0]
         label, n, lo_t, hi_t, q_lo, q_hi = phase_at(s_t), 0, math.nan, math.nan, math.nan, math.nan
+        judged.append(None)
         if s_t >= WINDOW + READ_BACK:
             names = sorted({phase_at(x) for x in (s_t - WINDOW - READ_BACK, s_t - 1e-9)})
             label = ">".join(x for _, _, x in edges if x in names)
             n, lo_t, hi_t, q_lo, q_hi = window_range(lambda lo, hi: truth(lo, hi, names), s_t)
+            judged[-1] = replayed_range(flog, lambda lo, hi, lb=None: truth(lo, hi, names if lb is None else lb.split(">")),
+                                        s_t, label, bisect.bisect_right(fig_at, s_t), not math.isnan(figs["honest"]))
         steps.append((s_t, figs, rtt, label, n, lo_t, hi_t, q_lo, q_hi))
         s_t += SAMPLE
     counters, e2e = [], []
@@ -1055,7 +1365,7 @@ def trace(tr: Traffic, rng: random.Random, plan=PLAN, detect: bool = True, adapt
         counters.append((sec, hops))
         j = bisect.bisect_left(ours, sec)
         e2e.append((j, lost_prefix[j]))
-    return Trace(steps, counters, path, acc, e2e, stall_lost)
+    return Trace(steps, counters, path, acc, e2e, stall_lost, fig_at, flog.pto, judged)
 
 
 def levels_of(tr_: Trace, levels: Levels = LEVELS, figure: str = "honest", rtt: bool = True) -> list:
@@ -1158,28 +1468,33 @@ RULE = Rule(n_min=3000, q=1.5,
                 ("P0>P1", 2.75), ("P1>P2", 1.15), ("P2>P3", 1.05), ("P3>P4", 1.0), ("P4>P5", 1.25)))
 
 
-def tolerance(rule: Rule, label: str, lo_t: float, hi_t: float, n: int, noise_t: float | None = None) -> tuple[float, float]:
+def tolerance(rule: Rule, label: str, lo_t: float, hi_t: float, n: int, noise_t: float | None = None,
+              rep: Replayed | None = None) -> tuple[float, float]:
     """The figures an honest prober may compute for a step whose windows have truth in [lo_t, hi_t]:
     the range widened by the foreign packets of the qdisc, the crossings, and, for a window across a
     change of the round trip, the lag of a sample at that change. The lag is in seconds of our traffic,
     the window's ΔS at least rate × (W − 2) packets (`window_range`), so its share of the figure is
     lag / (W − 2), whatever the rate (either sign: the oldest sample's crossings raise the figure, the
     newest's lower it). The noise term reads `noise_t`, the highest qdisc truth of the same windows
-    (block NC2: a loss measured end to end shifts the range, never widens it); hi_t without it."""
-    tol = _tol(rule, label, hi_t if noise_t is None else noise_t, n)
+    (block NC2: a loss measured end to end shifts the range, never widens it); hi_t without it. With the record's
+    replay `rep` (block NC2b, plan point 6), c is the largest over the phases its windows touch and the lag term reads
+    (lag + crossing excess) / the shortest span of its windows: the envelope's defaults give NC2's tolerance."""
+    tol = _tol(rule, label, hi_t if noise_t is None else noise_t, n, rep)
     return lo_t - tol, hi_t + tol
 
 
-def _tol(rule: Rule, label: str, noise_t: float, n: int) -> float:
-    return rule.scale(label) * (rule.q * math.sqrt(noise_t / n) + rule.c(label) / n + rule.lag(label) / (WINDOW - 2))
+def _tol(rule: Rule, label: str, noise_t: float, n: int, rep: Replayed | None = None) -> float:
+    rep = rep or Replayed()
+    return rule.scale(label) * (rule.q * math.sqrt(noise_t / n) + rule.c(rep.phases or label) / n
+                                + (rule.lag(label) + rep.excess) / rep.span)
 
 
 class Row(NamedTuple):
     """One sampler step as the judge reads it: its window class, direction, instant, the level shown and the
     figure (nan: unknown), the packets of its windows and the truth range (lo_t, hi_t) of T* over them, the
     end-to-end loss (nan before a window lies in the run); then, optional, the connection the prober looked at
-    with the count of its figures (the replay of R1), and the qdisc truth range (block NC2). A plain tuple of
-    8 to 11 elements reads the same (`Row(*row)`)."""
+    with the count of its figures (the replay of R1), the qdisc truth range (block NC2), and what the record
+    proves of the step (`Replayed`, block NC2b). A plain tuple of 8 to 12 elements reads the same (`Row(*row)`)."""
 
     label: str
     dir: str
@@ -1192,6 +1507,7 @@ class Row(NamedTuple):
     conn: str | None = None
     figures: int | None = None
     qdisc: tuple[float, float] | None = None
+    replay: Replayed | None = None
 
     @property
     def qdisc_range(self) -> tuple[float, float]:
@@ -1201,8 +1517,15 @@ class Row(NamedTuple):
 
 
 def as_row(row) -> Row:
-    """A judged row as a `Row`, from a `Row` or a plain tuple of 8 to 11 elements."""
+    """A judged row as a `Row`, from a `Row` or a plain tuple of 8 to 12 elements."""
     return row if isinstance(row, Row) else Row(*row)
+
+
+def _not_judged(rule: Rule, row: Row) -> bool:
+    """R2 and R2q do not judge the step (block NC2b): an unknown figure spec §8.5.5 step 5 may give, or a replayed
+    window that may hold fewer than n_min packets (« short »)."""
+    rep = row.replay
+    return rep is not None and ((math.isnan(row.fig) and rep.allowed) or rep.n_rep < rule.n_min)
 
 
 def margin_used(rule: Rule, rows) -> dict:
@@ -1213,13 +1536,13 @@ def margin_used(rule: Rule, rows) -> dict:
     worst: dict = {}
     for row in map(as_row, rows):
         label, _, _, _, fig, n, lo_t, hi_t = row[:8]
-        if math.isnan(lo_t):
+        if math.isnan(lo_t) or _not_judged(rule, row):
             continue
         u = 0.0
         if n < rule.n_min or math.isnan(fig):
             u = math.inf
         else:
-            lo, hi = tolerance(rule, label, lo_t, hi_t, n, row.qdisc_range[1])
+            lo, hi = tolerance(rule, label, lo_t, hi_t, n, row.qdisc_range[1], row.replay)
             if fig > hi_t:
                 u = (fig - hi_t) / (hi - hi_t)
             elif fig < lo_t:
@@ -1235,7 +1558,7 @@ def margin_used_r2q(rule: Rule, rows) -> dict:
     scale 1 fails R2q there exactly when the class's scale is below u."""
     worst: dict = {}
     for row in map(as_row, rows):
-        if math.isnan(row.lo_t):
+        if math.isnan(row.lo_t) or _not_judged(rule, row):
             continue
         q_lo, q_hi = row.qdisc_range
         u = math.inf if row.n < rule.n_min else max(0.0, (q_lo - row.hi_t) / _tol(rule, row.label, q_hi, row.n))
@@ -1278,9 +1601,9 @@ def _replayed_level(hist, row) -> tuple[int, str]:
     return hist[nfig - 1][2], ""
 
 
-def judge_run(rule: Rule, rows, figures=None) -> tuple[bool, list]:
+def judge_run(rule: Rule, rows, figures=None, notes: dict | None = None) -> tuple[bool, list]:
     """rows: [(label, dir, t, level, figure, n, lo T*, hi T*[, conn, figures seen[, (lo qdisc T*, hi
-    qdisc T*)]])] for every sampler step, in time order (the test logs each step's `quality` and
+    qdisc T*)[, Replayed]]])] for every sampler step, in time order (the test logs each step's `quality` and
     `lossPermille`, and the connection it looked at with the count of its figures); figures: the figure
     steps of the run (`replay_figures`), or None for a prober that computes its figure at each sampler
     step (the model's). R1 (block NC1): spec §8.5.5 step 6 moves the level at every new figure, so the
@@ -1290,11 +1613,19 @@ def judge_run(rule: Rule, rows, figures=None) -> tuple[bool, list]:
     tolerance of T*, the end-to-end loss (block NC2), the noise term on the qdisc truth, on at least
     n_min packets. R2q (block NC2, one-sided): the end-to-end range is not below the qdisc range by more
     than the same tolerance (a stack or trace that hides loss). R3: P0, P1 and P2 were impaired (qdisc
-    truth)."""
-    why, tsum, judges = [], {}, {}
+    truth). With the record's replay (`Replayed`, block NC2b): R2 judges a step against its replayed windows too, its
+    tolerance widened by the crossing excess; it does not judge an unknown figure spec §8.5.5 step 5 may give, nor a
+    step whose replayed window may hold fewer than n_min packets, each listed in `notes` (« unknown », « short »:
+    [[dir, t], ...]); a judged step showing a known figure logged more than W before the previous step fails (step 5
+    made it unknown at the evaluation)."""
+    why, tsum, judges, prev = [], {}, {}, {}
+    notes = {} if notes is None else notes
+    notes.setdefault("short", [])
+    notes.setdefault("unknown", [])
     replay = None if figures is None else replay_figures(figures)
     for row in map(as_row, rows):
         label, d, t, level, fig, n, lo_t, hi_t = row[:8]
+        r_p, prev[d] = prev.get(d), t
         if replay is None:
             want = judges.setdefault(d, Classifier()).update(fig, math.nan, t)
         else:
@@ -1309,6 +1640,14 @@ def judge_run(rule: Rule, rows, figures=None) -> tuple[bool, list]:
             why.append(f"{label} {d} t={t:g}: {NAMES[level]} shown, the figure {fig:.3f} gives {NAMES[want]}")
         if math.isnan(lo_t):
             continue
+        rep = row.replay
+        if rep is not None:
+            if rep.newest is not None and not math.isnan(fig) and r_p is not None and rep.newest < r_p - WINDOW:
+                why.append(f"{label} {d} t={t:g}: known, spec 8.5.5 step 5 makes it unknown (newest figure logged at "
+                           f"{rep.newest:g} s, more than W before the previous step at {r_p:g} s)")
+            if _not_judged(rule, row):
+                notes["unknown" if math.isnan(fig) and rep.allowed else "short"].append([d, t])
+                continue
         if n < rule.n_min:
             why.append(f"{label} {d} t={t:g}: {n} packets < n_min {rule.n_min}")
             continue
@@ -1319,7 +1658,7 @@ def judge_run(rule: Rule, rows, figures=None) -> tuple[bool, list]:
         if math.isnan(fig):
             why.append(f"{label} {d} t={t:g}: no figure")
             continue
-        lo, hi = lo_t - tol, hi_t + tol
+        lo, hi = tolerance(rule, label, lo_t, hi_t, n, q_hi, rep)
         if not lo <= fig <= hi:
             why.append(f"{label} {d} t={t:g}: figure {fig:.3f} outside [{lo:.4f}, {hi:.4f}] "
                        f"(T* {lo_t:.4f}..{hi_t:.4f}, qdisc T* {q_lo:.4f}..{q_hi:.4f}, n {n:.0f})")
@@ -1343,8 +1682,15 @@ ESTIMATORS = ("honest", *MUTANTS, *EXTRA_MUTANTS)
 
 
 def _rows(tr_: Trace, shown: list, d: str, figure: str = "honest") -> list:
-    return [Row(label, d, t, shown[k], figs[figure], n, lo_t, hi_t, qdisc=(q_lo, q_hi))
-            for k, (t, figs, _, label, n, lo_t, hi_t, q_lo, q_hi) in enumerate(tr_.steps)]
+    """The judged rows of one direction: each step's figure and level, judged on what `replayed_range` gave for the
+    record of the honest prober (`Trace.judged`), or the envelope's values without it."""
+    rows = []
+    for k, (t, figs, _, label, n, lo_t, hi_t, q_lo, q_hi) in enumerate(tr_.steps):
+        rep = None
+        if k < len(tr_.judged) and tr_.judged[k] is not None:
+            n, lo_t, hi_t, q_lo, q_hi, rep = tr_.judged[k]
+        rows.append(Row(label, d, t, shown[k], figs[figure], n, lo_t, hi_t, qdisc=(q_lo, q_hi), replay=rep))
+    return rows
 
 
 def mutant_rows(t_: Trace, d: str) -> dict:
@@ -1370,12 +1716,18 @@ def mutant_rows(t_: Trace, d: str) -> dict:
 
 
 def simulate_run(tr: Traffic, rng: random.Random) -> dict:
-    """One run: both directions; {estimator: rows} for the honest prober and each mutant."""
+    """One run: both directions; {estimator: rows} for the honest prober and each mutant. With probability
+    `tr.stall_p`, one host stall shared by both directions (block NC2b, plan point 8): its start uniform over the
+    plan, S ~ U(0.5, 3) s, B ~ U(0, rate × S) of our held packets lost."""
     rows = {k: [] for k in ESTIMATORS}
+    stall = None
+    if rng.random() < tr.stall_p:
+        s = rng.uniform(0.5, 3.0)
+        stall = Stall(rng.uniform(0.0, sum(x for _, x in PLAN)), s, rng.uniform(0.0, tr.rate * s))
     for d in ("AB", "BA"):
         # adapted: quic-go's loss detection already saw reordering, the fewest spurious declarations
         # (the worst case for the power against the old figure).
-        for k, v in mutant_rows(trace(tr, rng, adapted=True), d).items():
+        for k, v in mutant_rows(trace(tr, rng, adapted=True, stall=stall), d).items():
             rows[k] += v
     return rows
 
@@ -1782,10 +2134,11 @@ def cmd_profiles(args):
 def series_truth(counters, label: str):
     """truth(lo, hi) for `window_range`, from one direction's verdict counters (block NC2): (first-hop qdisc
     packets, end-to-end T* = the probed connection's packets sent between the two whole seconds that the peer
-    never received, over those sent (`e2e_truth`), qdisc T* (`truth_of`))."""
+    never received, over those sent (`e2e_truth`), qdisc T* (`truth_of`)); `truth(lo, hi, other)` reads the qdisc
+    truth with another class's corruption (a replayed window, block NC2b)."""
     snaps = {round(c["t"]): c for c in counters}
 
-    def truth(lo, hi):
+    def truth(lo, hi, label=label):
         a, b = snaps.get(round(lo)), snaps.get(round(hi))
         if a is None or b is None:
             return 0, 0.0, 0.0
@@ -1818,6 +2171,33 @@ def e2e_refusals(data) -> list:
     return why
 
 
+def verdict_log(data, d: str, conn) -> FigureLog:
+    """The figure log of direction d's prober connection `conn` in a verdict input (block NC2b): its figure steps in
+    the order of their number (else of their instant), our packets from the counters' end-to-end series, the phases
+    from the sampler steps' labels, the PTO series from the connection record's `pto_ms` (NC2's reducer), if any, its
+    exact updates `pto_updates`, and each figure's check instant `e` and compared PTO `pto` (block NC2c), if any."""
+    figs = sorted((f.get("seq") or 0, float(f["t"]), f.get("e"), f.get("pto")) for f in data.get("figures") or []
+                  if f["dir"] == d and f.get("conn") == conn)
+    sent = {round(c["t"]): c["e2e"]["sent"] for c in data["counters"][d]}
+
+    def ours(lo, hi):
+        a, b = sent.get(round(lo)), sent.get(round(hi))
+        return 0 if a is None or b is None else b - a
+
+    edges = []
+    for s in sorted((s for s in data["steps"] if s["dir"] == d), key=lambda s: float(s["t"])):
+        ph = s["phase"].split(">")[-1]
+        if not edges or edges[-1][1] != ph:
+            edges.append((float(s["t"]), ph))
+    rec = (data.get("e2e_conn") or {}).get(d) or {}
+    pto, upd = rec.get("pto_ms"), rec.get("pto_updates")
+    return FigureLog([t for _, t, _, _ in figs], ours, edges or [(0.0, PLAN[0][0])], max(sent, default=0),
+                     None if pto is None else [None if v is None else v / 1000 for v in pto],
+                     None if not upd else [(t, v / 1000) for t, v in upd],
+                     [None if c is None else float(c) for _, _, c, _ in figs],
+                     [None if p is None else float(p) for _, _, _, p in figs])
+
+
 def cmd_verdict(_args):
     """Reads {"counters": {dir: [{"t", "hops": [{"sent", "dropped"}, ...], "e2e": {"sent", "lost"}}]},
     "e2e_conn": {dir: {"conn", "horizon_s", ...}}, "steps": [{"t", "phase", "dir", "quality", "lossPermille",
@@ -1833,18 +2213,26 @@ def cmd_verdict(_args):
     if refused:
         print(json.dumps({"ok": False, "why": refused[:20]}))
         return 1
-    rows = []
+    rows, logs = [], {}
     for r in data["steps"]:
         d, label, r_t = r["dir"], r["phase"], float(r["t"])
         fig = math.nan if r["lossPermille"] == 0xFFFF else r["lossPermille"] / 1000
-        n, lo_t, hi_t, q_lo, q_hi = 0, math.nan, math.nan, math.nan, math.nan
+        n, lo_t, hi_t, q_lo, q_hi, rep = 0, math.nan, math.nan, math.nan, math.nan, None
         if r_t >= WINDOW + READ_BACK:
-            n, lo_t, hi_t, q_lo, q_hi = window_range(series_truth(data["counters"][d], label), r_t)
-        rows.append(Row(label, d, r_t, int(r["quality"]), fig, n, lo_t, hi_t, r.get("conn"), r.get("figures"), (q_lo, q_hi)))
+            key = (d, r.get("conn"))
+            if key not in logs:
+                logs[key] = verdict_log(data, *key)
+            k = r.get("figures")
+            if k is None:  # the replay goes by the instants (`_replayed_level`)
+                k = sum(1 for f in data.get("figures") or [] if f["dir"] == d and f.get("conn") == key[1] and float(f["t"]) <= r_t)
+            n, lo_t, hi_t, q_lo, q_hi, rep = replayed_range(logs[key], series_truth(data["counters"][d], label), r_t, label,
+                                                            k, not math.isnan(fig))
+        rows.append(Row(label, d, r_t, int(r["quality"]), fig, n, lo_t, hi_t, r.get("conn"), r.get("figures"), (q_lo, q_hi), rep))
     # R1 (NC1): the level is replayed on the figure steps; a run that logged none is not judged.
     figures = [(f["dir"], float(f["t"]), math.nan if f["lossPermille"] == 0xFFFF else f["lossPermille"] / 1000,
                 f.get("conn"), f.get("seq")) for f in data.get("figures") or []]
-    ok, why = judge_run(RULE, rows, figures)
+    notes: dict = {}
+    ok, why = judge_run(RULE, rows, figures, notes)
     if not figures:
         ok = False
         why.insert(0, "no figure steps: the level cannot be replayed at every figure (R1)")
@@ -1853,7 +2241,12 @@ def cmd_verdict(_args):
     if not want <= seen:
         ok = False
         why.append(f"phases missing: {sorted(want - seen)}")
-    print(json.dumps({"ok": ok, "why": why[:20], "host_share": host_share(rows)}))
+    excess: dict = {}
+    for row in rows:
+        if row.replay is not None and not math.isnan(row.lo_t):
+            excess[row.label] = round(max(excess.get(row.label, 0.0), row.replay.excess), 4)
+    print(json.dumps({"ok": ok, "why": why[:20], "host_share": host_share(rows), "short": notes["short"],
+                      "unknown": notes["unknown"], "excess": excess}))
     return 0 if ok else 1
 
 
@@ -1893,6 +2286,7 @@ class QlogTrace:
     last: float = -math.inf  # the last whole record
     sent: list = field(default_factory=list)  # [(time, (space, number))] of packet_sent, in time order
     received: dict = field(default_factory=dict)  # {(space, number): time of its first packet_received}
+    metrics: list = field(default_factory=list)  # [(time, smoothed_rtt, rtt_variance)] in ms, None when not written
 
 
 def read_qlog(path: pathlib.Path) -> QlogTrace:
@@ -1938,6 +2332,8 @@ def read_qlog(path: pathlib.Path) -> QlogTrace:
             tr.remote = r.get("ip_v4") or r.get("ip_v6")
         elif name == "transport:connection_closed" and tr.closed is None:
             tr.closed = t
+        elif name == "recovery:metrics_updated":
+            tr.metrics.append((t, data.get("smoothed_rtt"), data.get("rtt_variance")))
     tr.sent.sort(key=lambda e: e[0])  # written in event order already: one linear pass makes it a guarantee
     return tr
 
@@ -1955,8 +2351,8 @@ def e2e_truth(sender, receiver, peer: str, zero_ms: float, frm: float, seconds: 
     closed). Returns {"sent": [our packets sent before zero + i s, i = 0..seconds], "lost": [of them, never
     received], "conn": odcid, "others": {odcid: [as "sent"]} for the other direct connections, "unmatched":
     receptions of packets the sender's trace does not hold, "min_owd_ms": the smallest paired one-way delay,
-    "settled": seconds after zero, or None when both sides are closed, "horizon_s": the horizon it ran with}.
-    Raises E2EError with its reason."""
+    "settled": seconds after zero, or None when both sides are closed, "horizon_s": the horizon it ran with,
+    "pto_ms": the sender's PTO series (`pto_series`, block NC2b)}. Raises E2EError with its reason."""
     sender, receiver = pathlib.Path(sender), pathlib.Path(receiver)
     lo, hi = zero_ms + 1000 * frm, zero_ms + 1000 * seconds
     direct: dict = {}
@@ -2009,7 +2405,53 @@ def e2e_truth(sender, receiver, peer: str, zero_ms: float, frm: float, seconds: 
             "others": {o: series(x.sent) for o, (x, _) in direct.items() if o != conn},
             "unmatched": sum(1 for k in r.received if k not in keys),
             "min_owd_ms": round(min(owd), 3) if owd else None,
-            "settled": None if settled == math.inf else round((settled - zero_ms) / 1000, 3)}
+            "settled": None if settled == math.inf else round((settled - zero_ms) / 1000, 3),
+            "pto_ms": pto_series(s.metrics, zero_ms, seconds), "pto_updates": pto_updates(s.metrics, zero_ms)}
+
+
+def _pto_points(metrics, zero_ms: float) -> list:
+    """[(ms after zero, PTO in whole ms)] after each qlog `recovery:metrics_updated` event [(time, smoothed_rtt,
+    rtt_variance)] in ms, from the first with both estimates: quic-go v0.64.1 writes only the fields that changed
+    (sent_packet_handler.go, lastMetrics), so each field is carried forward. Shared by `pto_updates` and `pto_series`."""
+    pts, cur = [], [None, None]
+    for t, srtt, var in metrics:
+        cur = [srtt if srtt is not None else cur[0], var if var is not None else cur[1]]
+        if None not in cur:
+            pts.append((t - zero_ms, round(pto_of(cur[0] / 1000, cur[1] / 1000) * 1000)))
+    return pts
+
+
+def pto_updates(metrics, zero_ms: float) -> list:
+    """[[s after zero, PTO in whole ms]] at each change of the sender's PTO in force (block NC2b): the exact instants
+    `pto_series` folds into seconds, fields carried forward, from the first event with both estimates. Instants are
+    rounded to the µs and non-decreasing: two changes within one µs keep both entries, in event order (the later is in
+    force; a reader taking the largest over an interval takes both)."""
+    out = []
+    for t, p in _pto_points(metrics, zero_ms):
+        if not out or out[-1][1] != p:
+            out.append([round(t / 1000, 6), p])
+    return out
+
+
+def pto_series(metrics, zero_ms: float, seconds: int) -> list:
+    """The PTO bounding a sample's round trip (spec §8.5.5 step 3.6, block NC2b), from one sender's qlog
+    `recovery:metrics_updated` events [(time, smoothed_rtt, rtt_variance)] in ms: for each second i = 0..seconds, the
+    largest PTO in force in [zero + i − 1, zero + i] s, the value in force at its start included, in whole ms. quic-go
+    v0.64.1 writes only the fields that changed (sent_packet_handler.go, lastMetrics), so each field is carried
+    forward; null until both estimates exist."""
+    pts = _pto_points(metrics, zero_ms)
+    out, j, last = [], 0, None
+    for i in range(seconds + 1):
+        lo, hi = 1000 * (i - 1), 1000 * i
+        while j < len(pts) and pts[j][0] < lo:
+            last, j = pts[j][1], j + 1
+        vals = [] if last is None else [last]
+        k = j
+        while k < len(pts) and pts[k][0] <= hi:
+            vals.append(pts[k][1])
+            k += 1
+        out.append(max(vals) if vals else None)
+    return out
 
 
 def cmd_e2e(args):

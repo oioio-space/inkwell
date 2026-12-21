@@ -65,7 +65,7 @@ func linkStepSink(ctx context.Context, w io.Writer) (func(p2p.LinkStep), *atomic
 					reported = d
 				}
 				if s.Figure {
-					log.Info("linkfigure", "peer", string(s.Peer), "conn", s.Conn, "t", s.At.UnixMilli(), "seq", s.Figures, "quality", s.Level.String(), "lossPermille", int(s.LossPermille))
+					log.Info("linkfigure", "peer", string(s.Peer), "conn", s.Conn, "t", s.At.UnixMilli(), "seq", s.Figures, "quality", s.Level.String(), "lossPermille", int(s.LossPermille), "check", s.Checked.UnixMilli(), "pto", s.CheckedPTO.Milliseconds())
 					continue
 				}
 				log.Info("linkstep", "peer", string(s.Peer), "t", s.At.UnixMilli(), "kind", s.Kind.String(), "quality", s.Level.String(), "lossPermille", int(s.LossPermille), "conn", s.Conn, "figures", s.Figures)

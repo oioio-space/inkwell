@@ -236,14 +236,14 @@ func (pc *probeConn) tick() {
 	now := pc.ps.now()
 	pc.syncRoles(now)
 	sent := pc.qc.ConnectionStats().PacketsSent
-	pc.do(pc.host.Tick(now, sent, pc.outFree()))
+	pc.do(now, 0, pc.host.Tick(now, sent, pc.outFree()))
 }
 
 // syncRoles tells the Host when the peer's roles changed; the caller holds pc.mu.
 func (pc *probeConn) syncRoles(now time.Duration) {
 	if r := pc.ps.roles(pc.c); r != pc.roles {
 		pc.roles = r
-		pc.do(pc.host.SetRoles(now, r))
+		pc.do(now, 0, pc.host.SetRoles(now, r))
 	}
 }
 
@@ -285,8 +285,10 @@ func (pc *probeConn) view() probeView {
 	return v
 }
 
-// do carries out the Host's actions; the caller holds pc.mu.
-func (pc *probeConn) do(acts []linkprobe.Action) {
+// do carries out the Host's actions, returned for the instant now on the set's clock; pto is the PTO
+// the call's step 3.6 check compared (OutboundData's, logged with a figure, block NC2c), zero for any
+// other call, which returns no figure. The caller holds pc.mu.
+func (pc *probeConn) do(now, pto time.Duration, acts []linkprobe.Action) {
 	for _, a := range acts {
 		switch a.Kind {
 		case linkprobe.OpenOut:
@@ -325,8 +327,10 @@ func (pc *probeConn) do(acts []linkprobe.Action) {
 			}
 		case linkprobe.Figure:
 			if f := pc.ps.onFigure; f != nil {
-				// time.Now under pc.mu, as the sampler's view: a figure and a look are ordered.
-				f(figureStep(pc.c.RemotePeer(), time.Now(), transport.Quality(a.Level), a.Loss, pc.c.ID(), a.Seq))
+				// time.Now under pc.mu, as the sampler's view: a figure and a look are ordered. The check
+				// instant is now, the one the Host accepted the ECHO at, on the same clock, and pto the PTO
+				// that check compared, read before pc.mu (block NC2c).
+				f(figureStep(pc.c.RemotePeer(), time.Now(), pc.ps.t0.Add(now), pto, transport.Quality(a.Level), a.Loss, pc.c.ID(), a.Seq))
 			}
 		}
 	}
@@ -393,15 +397,15 @@ func (pc *probeConn) negotiated(att uint64, s network.Stream, err error) {
 		ps := pc.out
 		pc.ps.spawn(func() { pc.readOut(ps) })
 		sent := pc.qc.ConnectionStats().PacketsSent
-		pc.do(pc.host.Negotiated(now, true, sent, ps.w.free()))
+		pc.do(now, 0, pc.host.Negotiated(now, true, sent, ps.w.free()))
 	case errors.Is(err, msmux.ErrNotSupported[string]{}):
 		_ = s.Reset()
-		pc.do(pc.host.Negotiated(now, false, 0, false))
+		pc.do(now, 0, pc.host.Negotiated(now, false, 0, false))
 	default:
 		if s != nil {
 			_ = s.Reset()
 		}
-		pc.do(pc.host.OutboundEnded(now))
+		pc.do(now, 0, pc.host.OutboundEnded(now))
 	}
 }
 
@@ -416,7 +420,8 @@ func (pc *probeConn) readOut(ps *probeStream) {
 			pto := linkprobe.PTO(st.SmoothedRTT, st.MeanDeviation, -1)
 			pc.mu.Lock()
 			if pc.out == ps {
-				pc.do(pc.host.OutboundData(pc.ps.now(), buf[:n], st.PacketsSent, pto))
+				now := pc.ps.now() // the instant of the step 3.6 check (spec §8.5.5), logged with a figure
+				pc.do(now, pto, pc.host.OutboundData(now, buf[:n], st.PacketsSent, pto))
 			}
 			pc.mu.Unlock()
 		}
@@ -424,7 +429,8 @@ func (pc *probeConn) readOut(ps *probeStream) {
 			pc.mu.Lock()
 			if pc.out == ps {
 				pc.out = nil
-				pc.do(pc.host.OutboundEnded(pc.ps.now()))
+				now := pc.ps.now()
+				pc.do(now, 0, pc.host.OutboundEnded(now))
 			}
 			pc.mu.Unlock()
 			ps.w.stop()
@@ -442,8 +448,7 @@ func (pc *probeConn) serve(s network.Stream) {
 	now := pc.ps.now() // after the negotiation: ouvert_à
 	pc.syncRoles(now)
 	pc.ins[id] = in
-	acts := pc.host.InboundOpened(now, id)
-	pc.do(acts)
+	pc.do(now, 0, pc.host.InboundOpened(now, id))
 	pc.mu.Unlock()
 	defer func() {
 		pc.mu.Lock()
@@ -465,12 +470,14 @@ func (pc *probeConn) serve(s network.Stream) {
 		if n > 0 {
 			received := pc.qc.ConnectionStats().PacketsReceived // right after the read call (spec §8.5.6)
 			pc.mu.Lock()
-			pc.do(pc.host.InboundData(pc.ps.now(), id, buf[:n], received, in.w.free()))
+			now := pc.ps.now()
+			pc.do(now, 0, pc.host.InboundData(now, id, buf[:n], received, in.w.free()))
 			pc.mu.Unlock()
 		}
 		if err != nil {
 			pc.mu.Lock()
-			pc.do(pc.host.InboundEnded(pc.ps.now(), id, errors.Is(err, io.EOF)))
+			now := pc.ps.now()
+			pc.do(now, 0, pc.host.InboundEnded(now, id, errors.Is(err, io.EOF)))
 			pc.mu.Unlock()
 			return
 		}

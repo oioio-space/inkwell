@@ -73,6 +73,14 @@ type LinkStep struct {
 	// Figures is the number of figures of Conn's probe: of this figure for a figure step, the
 	// count when the sampler looked for a sampler step.
 	Figures uint64
+	// Checked is, for a figure step, the instant spec §8.5.5 step 3.6 accepted the ECHO that made
+	// the figure, at or before At (block NC2c: a replay bounds that sample's hand-over by it); zero
+	// for a sampler step.
+	Checked time.Time
+	// CheckedPTO is, for a figure step, the PTO that check compared (spec §8.5.5 step 3.6, whole
+	// ms): the sample was handed over at most CheckedPTO before Checked (block NC2c); zero for a
+	// sampler step.
+	CheckedPTO time.Duration
 }
 
 // LossUnknown is the LossPermille of a step whose figure is unknown (Annex A.1).
@@ -91,11 +99,12 @@ func (pl *peerLink) step(id peer.ID, now time.Time) LinkStep {
 	return st
 }
 
-// figureStep returns the figure step of a new figure on conn to id, at now: the level that
-// figure sets (spec §8.5.5 step 6) and the figure, numbered seq on conn. Display-only, like step.
-func figureStep(id peer.ID, now time.Time, level transport.Quality, loss uint16, conn string, seq uint64) LinkStep {
+// figureStep returns the figure step of a new figure on conn to id, at now, its ECHO accepted at
+// checked by a check that compared pto: the level that figure sets (spec §8.5.5 step 6) and the
+// figure, numbered seq on conn. Display-only, like step.
+func figureStep(id peer.ID, now, checked time.Time, pto time.Duration, level transport.Quality, loss uint16, conn string, seq uint64) LinkStep {
 	name, _ := peerName(id)
-	return LinkStep{Peer: name, At: now, Level: level, LossPermille: loss, Figure: true, Conn: conn, Figures: seq}
+	return LinkStep{Peer: name, At: now, Level: level, LossPermille: loss, Figure: true, Conn: conn, Figures: seq, Checked: checked, CheckedPTO: pto}
 }
 
 // linkSample is what one look at the connections to a peer shows. It is plain

@@ -17,3 +17,15 @@ applied before the freeze (`s.Checked`/`s.CheckedPTO` pinned in `structure`, log
 on the millisecond grid, NC2b's `py` run inside one held `heavy.sh` slot so its frozen cap counts only the tests).
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (cross-family, Orca worker, effort high), after /simplify (Claude Opus, separate worker),
+before the candidate run; the integrator (Claude Opus) read the Go diff.
+
+No correctness defect: the logged check instant and PTO are the exact arguments of the `OutboundData` call whose step
+3.6 check produced the figure, carried through the display-only figure log under `pc.mu`; the judge brackets the
+logged pair as `[check − pto, check + 1 ms]`, falls back all-or-none to NC2b's bracket for logs without them, and counts
+the logged PTOs in a hidden sample's reach.
+
+Verdict: ACCEPT

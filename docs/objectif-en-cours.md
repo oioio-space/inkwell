@@ -49,6 +49,7 @@ le récit de chaque bloc dans l'archive.
 | GG1b | gate-guard's `SCRIPT_REF` ends a script reference at its extension, so `scripts/<dir>/x.json` is no longer read as a script `x.js` (plan `docs/plans/2026-12-21-gg1b-script-ref-boundary.md`) |
 | CG4 | rule G-4 also exempts another frozen gate's evidence (`gates/L.json`, `gates/L/<name>.md` with `gates/L.toml` present), so stacked blocks share one candidate run (plan `docs/plans/2026-12-21-cg4-g4-gate-evidence.md`) |
 | NC2 | C5's loss truth is the per-packet end-to-end loss read from quic-go's qlog, R2q keeps the qdisc noise one-sided, a live injected loss bounds the count (plan `docs/plans/2026-12-21-nc2-c5-host-drops.md`; companion NC2m) |
+| NC2c | the C5 judge replays the prober's real windows and brackets each figure by the check instant and PTO the product logs beside it; supersedes NC2b (plan `docs/plans/2026-12-21-nc2c-figure-check-instant.md`) |
 
 ## Lots suivants
 

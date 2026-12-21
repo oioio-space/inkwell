@@ -839,6 +839,49 @@ func TestLinkLevelLogsEverySample(t *testing.T) {
 	})
 }
 
+// TestLinkFigureCarriesCheckInstant (block NC2c): every figure step carries the instant spec §8.5.5
+// step 3.6 accepted its ECHO, on the clock of At, and the PTO that check compared: the replay of the
+// netsim scenario brackets that sample's hand-over by them, not by the log line. Under synctest time
+// does not move inside the critical section, so the check instant equals At exactly; the PTO is whole
+// ms and at least kGranularity + max_ack_delay (1 + 26 ms, spec §8.5.5 step 3.6).
+func TestLinkFigureCarriesCheckInstant(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		nn := newNatNet(9)
+		var mu sync.Mutex
+		var figs []p2p.LinkStep
+		start := time.Now()
+		a, b := directPair(t, nn, p2p.Options{OnLinkStep: func(s p2p.LinkStep) {
+			if s.Figure {
+				mu.Lock()
+				figs = append(figs, s)
+				mu.Unlock()
+			}
+		}}, p2p.Options{})
+		stop := both(t, a, b, 10*time.Millisecond)
+		defer stop()
+		time.Sleep(60 * time.Second)
+
+		mu.Lock()
+		defer mu.Unlock()
+		if len(figs) < 30 {
+			t.Fatalf("%d figure steps in 60 s, want one per ECHO once the figure is known", len(figs))
+		}
+		last := map[string]time.Time{}
+		for i, s := range figs {
+			if !s.Checked.Equal(s.At) || !s.Checked.After(start) {
+				t.Fatalf("figure step %d checked at %v, logged at %v (start %v): want the check instant, equal to its log under synctest", i, s.Checked, s.At, start)
+			}
+			if s.CheckedPTO < 27*time.Millisecond || s.CheckedPTO%time.Millisecond != 0 {
+				t.Fatalf("figure step %d compared a PTO of %v: want whole ms, at least 27 ms", i, s.CheckedPTO)
+			}
+			if p, ok := last[s.Conn]; ok && s.Checked.Before(p) {
+				t.Fatalf("figure step %d of %s checked at %v, before the previous figure's %v", i, s.Conn, s.Checked, p)
+			}
+			last[s.Conn] = s.Checked
+		}
+	})
+}
+
 // TestLinkLevelLogsEveryFigure (block NC1): spec §8.5.5 step 6 moves the level at every new
 // figure, so every figure of the probe reaches OnLinkStep as a figure step, numbered in order on
 // its connection, and each sampler step names the connection it looked at and how many figures it

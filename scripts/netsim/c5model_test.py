@@ -23,6 +23,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import c5model as m  # noqa: E402
@@ -31,6 +32,7 @@ SPIKE_SEED = 158  # a run of Transition.PLAN with one step outside the tolerance
 RUNS = 3000  # the fewest runs for which 0 / RUNS bounds a rate by 1e-3 (95 %)
 DESIGN_RATE = 60.0  # packets/s of the accuracy findings (the C5 rule runs at m.DESIGN_RATE, plan section 5)
 LIMITS_GO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "protocol", "limits.go")
+VECTORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "protocol", "vectors", "linkprobe.json")
 # A real trace pair written by quic-go v0.64.1 on loopback (block NC2): 55 packets client -> server, all received.
 QLOG = pathlib.Path(__file__).resolve().parent / "testdata" / "qlog"
 ODCID = "99c2d9ed3856a8813d75d9"
@@ -509,6 +511,264 @@ class Rule(unittest.TestCase):
         self.assertEqual(r2q(0.036), [])
         self.assertEqual(r2q(0.5), [])  # far above netem's loss: one-sided
 
+    # Block NC2b (docs/plans/2026-12-21-nc2b-c5-real-window.md): the judge replays the prober's window from the record.
+
+    @staticmethod
+    def figure_log(f, pto=None, rate=120.0, extra=None):
+        """A connection's figure log on one P3 phase (modelled peak PTO 0.118 s), `rate` of our packets a second, plus
+        `extra(t)` more sent before t."""
+        def sent(t):
+            return rate * t + (extra(t) if extra else 0.0)
+
+        return m.FigureLog(list(f), lambda lo, hi: sent(hi) - sent(lo), [(0.0, "P3")], 200, pto)
+
+    def test_pto_series(self):
+        """Spec §8.5.5 step 3.6, the PTO bounding a sample's round trip (plan, point 1): `pto_of` is the protocol's
+        formula (its six vectors). The reducer's `pto_ms` (`c5model.py e2e`) is, for each second i, the largest PTO in
+        force in [i − 1, i] s, the value in force at its start included, from the sender's `recovery:metrics_updated`
+        with each field carried forward (quic-go v0.64.1 writes only the fields that changed), null until both
+        estimates exist. On the real trace pair, edited: an event 0.3 ms after a second (the trace's reference time has
+        a fraction of a ms), one with rtt_variance alone, and one in the receiver's trace, which is not read."""
+        with open(VECTORS, encoding="utf-8") as fh:
+            vec = [v for v in json.load(fh)["vectors"] if v["id"].startswith("linkprobe-pto")]
+        self.assertEqual(len(vec), 6)
+        for v in vec:
+            c, mad = v["context"], v["context"]["max_ack_delay_us"]
+            got = m.pto_of(c["srtt_us"] / 1e6, c["rttvar_us"] / 1e6, None if mad is None else mad / 1e6)
+            self.assertEqual(round(got * 1000, 6), v["expect"]["pto_ms"], v["id"])
+        head_c, cli = load_fixture(f"{ODCID}_client.sqlog")
+        head_s, srv = load_fixture(f"{ODCID}_server.sqlog")
+
+        def ref(head):
+            return datetime.datetime.fromisoformat(head["trace"]["common_fields"]["reference_time"]["wall_clock_time"]).timestamp() * 1000
+
+        ref_c, ref_s = ref(head_c), ref(head_s)
+        zero = int(ref_c)
+        self.assertTrue(0.1 < ref_c - zero < 0.9, ref_c - zero)
+
+        def ev(r, at, **data):
+            return {"time": zero + at - r, "name": "recovery:metrics_updated", "data": data}
+
+        def closed_at(evs, r, at):
+            return [dict(e, time=zero + at - r) if e["name"] == "transport:connection_closed" else e for e in evs]
+
+        cli2 = sorted(closed_at(cli, ref_c, 4250.0) + [
+            ev(ref_c, 1000.3, smoothed_rtt=400.0, rtt_variance=100.0), ev(ref_c, 1500.0, smoothed_rtt=3000.0, rtt_variance=500.0),
+            ev(ref_c, 1600.0, smoothed_rtt=100.0, rtt_variance=10.0), ev(ref_c, 2400.0, rtt_variance=2000.0),
+            ev(ref_c, 2700.0, smoothed_rtt=100.0, rtt_variance=10.0)], key=lambda e: e["time"])
+        srv2 = sorted(closed_at(srv, ref_s, 4200.0) + [ev(ref_s, 2500.0, smoothed_rtt=9000.0, rtt_variance=0.5)],
+                      key=lambda e: e["time"])
+        with tempfile.TemporaryDirectory() as d:
+            snd, rcv = pathlib.Path(d, "sender"), pathlib.Path(d, "receiver")
+            snd.mkdir()
+            rcv.mkdir()
+            (snd / f"{ODCID}_client.sqlog").write_bytes(qlog_blob(head_c, cli2))
+            (rcv / f"{ODCID}_server.sqlog").write_bytes(qlog_blob(head_s, srv2))
+            out = m.e2e_truth(snd, rcv, "127.0.0.1", zero, 0, 4, 5.0)
+        # Second 1 holds the fixture's own estimates (75 ms), not the event at 1000.3 ms; second 2 the 5 s spike; second
+        # 3 the rtt_variance-only event on the carried smoothed_rtt (100 + 4 × 2000 + 26); second 4 the value in force.
+        self.assertEqual(out["pto_ms"], [None, 75, 5026, 8126, 166])
+
+    def test_pto_updates(self):
+        """Block NC2c (plan point 1): the reducer's `pto_updates` are the exact instants (s after zero) and values (whole
+        ms) of each change of the sender's PTO in force, fields carried forward, from the first event with both
+        estimates: on the edited pair of `test_pto_series`, the five inserted events are its last five changes, the
+        receiver's event is not read, and the fixture's own changes come first, to the microsecond."""
+        head_c, cli = load_fixture(f"{ODCID}_client.sqlog")
+        head_s, srv = load_fixture(f"{ODCID}_server.sqlog")
+
+        def ref(head):
+            return datetime.datetime.fromisoformat(head["trace"]["common_fields"]["reference_time"]["wall_clock_time"]).timestamp() * 1000
+
+        ref_c, ref_s = ref(head_c), ref(head_s)
+        zero = int(ref_c)
+
+        def ev(r, at, **data):
+            return {"time": zero + at - r, "name": "recovery:metrics_updated", "data": data}
+
+        def closed_at(evs, r, at):
+            return [dict(e, time=zero + at - r) if e["name"] == "transport:connection_closed" else e for e in evs]
+
+        cli2 = sorted(closed_at(cli, ref_c, 4250.0) + [
+            ev(ref_c, 1000.3, smoothed_rtt=400.0, rtt_variance=100.0), ev(ref_c, 1500.0, smoothed_rtt=3000.0, rtt_variance=500.0),
+            ev(ref_c, 1600.0, smoothed_rtt=100.0, rtt_variance=10.0), ev(ref_c, 2400.0, rtt_variance=2000.0),
+            ev(ref_c, 2700.0, smoothed_rtt=100.0, rtt_variance=10.0)], key=lambda e: e["time"])
+        srv2 = sorted(closed_at(srv, ref_s, 4200.0) + [ev(ref_s, 2500.0, smoothed_rtt=9000.0, rtt_variance=0.5)],
+                      key=lambda e: e["time"])
+        with tempfile.TemporaryDirectory() as d:
+            snd, rcv = pathlib.Path(d, "sender"), pathlib.Path(d, "receiver")
+            snd.mkdir()
+            rcv.mkdir()
+            (snd / f"{ODCID}_client.sqlog").write_bytes(qlog_blob(head_c, cli2))
+            (rcv / f"{ODCID}_server.sqlog").write_bytes(qlog_blob(head_s, srv2))
+            out = m.e2e_truth(snd, rcv, "127.0.0.1", zero, 0, 4, 5.0)
+        upd = out["pto_updates"]
+        self.assertEqual([[round(t, 4), p] for t, p in upd if t >= 1.4], [[1.5, 5026], [1.6, 166], [2.4, 8126], [2.7, 166]])
+        self.assertIn([1.0003, 826], [[round(t, 4), p] for t, p in upd])
+        self.assertTrue(all(a[1] != b[1] and a[0] < b[0] for a, b in zip(upd, upd[1:])), upd)
+        self.assertEqual(upd[0], [0.002264, 30])  # the first event of the fixture with both estimates
+
+    def test_check_instant(self):
+        """Block NC2c (plan, Design 4): a figure logged with its check instant c (the product's `check`, Unix ms: ε = 1 ms)
+        and the PTO p that check compared (`pto`, whole ms) brackets its sample's hand-over by [c − p, c + ε]: anchored
+        at c + ε with ρ = p + ε, whatever the PTO updates say around c (the PTO may fall between the stats read and the
+        check, review finding 1). A log where any figure lacks either (all or none) keeps the 1 s bracket of its log
+        lines [f − 1, f]. Values are literal, so ε = 0, an anchor at the log line, or ρ read from the updates fail."""
+        f = [j + 0.5 for j in range(60)]
+        upd = [(0.0, 0.1)] + [p for j in range(60) for p in ((j + 0.05, 5.0), (j + 0.15, 0.1))]
+
+        def log(e=None, p=None, u=upd):
+            return m.FigureLog(list(f), lambda lo, hi: 120.0 * (hi - lo), [(0.0, "P3")], 200, None, u, e, p)
+
+        e = [x - 0.2 for x in f]  # each figure checked 0.2 s before its log line
+        plain, checked = log(), log(e, [0.1] * 60)
+        self.assertEqual(plain.rho[40], 5.0)  # [39.5, 40.5] holds the pulse at 40.05-40.15
+        self.assertAlmostEqual(checked.f[40], 40.301, places=9)  # c + ε, not the log line 40.5
+        self.assertAlmostEqual(checked.rho[40], 0.101, places=9)  # p + ε
+        self.assertEqual(checked.logged[40], 40.5)
+        k = 41  # figure 41, checked at 40.3 s: s₁ handed over in [40.2, 40.301]
+        self.assertEqual(sorted({b for _, b in m.replay_windows(checked, k)}), [40, 41])
+        self.assertEqual(sorted({b for _, b in m.replay_windows(plain, k)}), [35, 36, 37, 38, 39, 40, 41])
+        # The PTO compared exceeds the updates' value at c (it fell between the stats read and the check): the logged one.
+        held = log(e, [0.1] * 40 + [3.0] + [0.1] * 19)
+        self.assertAlmostEqual(held.rho[40], 3.001, places=9)
+        # R, the reach of a possibly hidden sample, counts a logged PTO above every update.
+        self.assertEqual((checked.pto_max, log(e, [0.1] * 40 + [9.0] + [0.1] * 19).pto_max), (5.0, 9.0))
+        self.assertEqual(sorted({b for _, b in m.replay_windows(held, k)}), [37, 38, 39, 40, 41])
+        # A pulse in the updates at c, the check having compared 0.1 s: still the logged one.
+        pulse = log(e, [0.1] * 60, [(0.0, 0.1), (40.25, 5.0), (40.35, 0.1)])
+        self.assertAlmostEqual(pulse.rho[40], 0.101, places=9)
+        for partial in (log(e[:-1] + [None], [0.1] * 60), log(e, [0.1] * 59 + [None]), log(e, None)):
+            self.assertEqual((partial.f[40], partial.rho[40]), (40.5, 5.0))
+
+    def test_replay_windows(self):
+        """Plan, point 3: a known step's windows are the whole-second pairs the record allows, s₁ in the newest
+        figure's bracket [f_k − ρ_k, f_k] and s₀ between the oldest accepted sample at or after t₁ − W (logged or
+        possibly hidden) and the newest certain bound, spans W/2 − 1 to W + 1. A continuous stream gives windows inside
+        the envelope's span; after a 16 s sample gap s₀ lies after it (spans 14-16 s), so the step is not judged by R2
+        and is reported short; a figure held 3 s (its PTO in force) has a bracket of 3 s."""
+        W = m.WINDOW
+        log = self.figure_log([j + 0.5 for j in range(120)])
+        wins = m.replay_windows(log, 81)  # figure 81 at 80.5 s, read by the step at 81 s
+        self.assertEqual(sorted(wins), [(50, 80), (50, 81), (51, 80), (51, 81), (52, 80), (52, 81)])
+        r = 81.0
+        self.assertTrue(all(r - m.READ_BACK - W <= a and b <= r for a, b in wins), wins)
+        # The gap: no figure from 81.5 s to 97.5 s, as on the fixture of run 5-s2.
+        gap = self.figure_log([j + 0.5 for j in range(82)] + [j + 0.5 for j in range(97, 131)])
+        k = 82 + (112 - 97) + 1  # the figure logged at 112.5 s
+        self.assertEqual(gap.f[k - 1], 112.5)
+        self.assertEqual(sorted(m.replay_windows(gap, k)), [(97, 112), (97, 113), (98, 112), (98, 113)])
+
+        def truth(lo, hi, label=None):  # 132 first-hop packets a second, no loss
+            return 132 * (hi - lo), 0.0, 0.0
+
+        n, lo_t, hi_t, q_lo, q_hi, rep = m.replayed_range(gap, truth, 113.4, "P3", k, True)
+        self.assertEqual((rep.n_rep, rep.span), (132 * 14, 14))  # (98, 112): s₀ after the gap
+        self.assertLess(rep.n_rep, m.RULE.n_min)
+        self.assertGreaterEqual(132 * (W - 2), m.RULE.n_min)  # the envelope alone is not short
+        notes = {}
+        _, why = m.judge_run(m.RULE, [m.Row("P3", "BA", 113.4, m.GOOD, 0.0, n, lo_t, hi_t, None, k, (q_lo, q_hi), rep)],
+                             notes=notes)
+        self.assertEqual((notes["short"], notes["unknown"]), ([["BA", 113.4]], []))
+        self.assertFalse([w for w in why if "113.4" in w], why)
+        # A figure held 3 s: the PTO in force over its second is 3 s, so its sample may be 3 s older than its log line.
+        held = self.figure_log([j + 0.5 for j in range(120)], pto=[3.0 if i in (80, 81) else 0.118 for i in range(201)])
+        self.assertEqual(held.rho[80], 3.0)
+        self.assertEqual({b for _, b in m.replay_windows(held, 81)}, {77, 78, 79, 80, 81})
+
+    def test_unknown_allowed_by_spec(self):
+        """Plan, point 5: an unknown figure at a judged step is legitimate iff the record lets spec §8.5.5 step 5 give
+        it: no figure yet; the newest sample may be older than W (clause 2: f_k − ρ_k < r − W); or a possibly hidden
+        sample after the newest figure's bracket (clause 3: no logged bracket inside [x − W, x − W/2], or fewer than N
+        packets). Each holds alone below, a dead prober's unknowns are accepted, two unknowns are refused, and a known
+        figure older than W at the previous step is refused, named by step 5."""
+        W = m.WINDOW
+        stream = self.figure_log([j + 0.5 for j in range(120)])
+        self.assertTrue(m.unknown_allowed(stream, 0, 50.0))  # no figure yet
+        self.assertFalse(m.unknown_allowed(stream, 81, 81.2))  # refused: a figure 0.7 s old, samples every second
+        gap = self.figure_log([j + 0.5 for j in range(82)] + [j + 0.5 for j in range(97, 131)])
+        k = 83  # the first figure after the gap, at 97.5 s
+        # Clause 3 alone: a sample after 111.38 s may have lost the pre-gap s₀ (span < W/2) and not been logged.
+        self.assertGreaterEqual(gap.f[k - 1] - gap.rho[k - 1], 112.2 - W)
+        self.assertTrue(m.unknown_allowed(gap, k, 112.2))
+        self.assertFalse(m.unknown_allowed(gap, k, 105.0))  # refused: every instant to 105 s is covered
+        # Clause 2 alone: the newest figure's bracket starts before r − W, while an earlier figure, with a shorter
+        # bracket, covers every instant to r (ρ_j < ρ_k − (f_k − f_j)): only the PTO series gives such brackets.
+        two = self.figure_log([j + 0.9 for j in range(39, 70)] + [70.5], pto=[1.0 if i == 71 else 0.1 for i in range(201)])
+        k, r = len(two.f), 99.7
+        self.assertEqual((two.rho[k - 2], two.rho[k - 1]), (0.1, 1.0))
+        self.assertLess(two.f[k - 1] - two.rho[k - 1], r - W)
+        self.assertFalse(two.hidden_in(two.f[k - 1] - two.rho[k - 1], r))  # clause 3 does not hold
+        self.assertTrue(m.unknown_allowed(two, k, r))
+        # A dead prober: no figure after 200.5 s, unknown from W after it.
+        dead = self.figure_log([j + 0.5 for j in range(201)])
+        self.assertTrue(all(m.unknown_allowed(dead, 201, t + 0.2) for t in range(231, 260)))
+        # A known figure older than W at the previous step's instant: step 5 made it unknown at the evaluation.
+        def rows(newest):
+            return [m.Row("P3", "BA", t, m.GOOD, 0.0, 5000, 0.0, 0.0, None, 1, (0.0, 0.0), m.Replayed(newest))
+                    for t in (100.0, 101.0)]
+
+        def step5(newest):
+            return [w for w in m.judge_run(m.RULE, rows(newest))[1] if "spec 8.5.5 step 5" in w]
+
+        self.assertEqual(len(step5(69.9)), 1)
+        self.assertTrue(step5(69.9)[0].startswith("P3 BA t=101: known"), step5(69.9))
+        self.assertEqual(step5(70.5), [])  # older than W at 101 s, not at the previous step (100 s): not proved
+
+    def test_crossing_excess(self):
+        """Plan, point 6: a sample whose PTO ρ exceeds B = max(P, M) (P the peak PTO the class models, M the run's
+        median PTO over the class's seconds) may carry the packets sent in its extra ρ − B; `crossing_excess` returns
+        their sum over s₀ and s₁ in seconds of the step's mean traffic. Zero without a series (samples of the step's
+        class) and at the class's PTO; ρ − max(P, M) above it; weighted by the largest per-second count over the bracket;
+        and an envelope step's tolerance is NC2's exactly."""
+        f = [j + 0.5 for j in range(120)]
+        P = m.class_peak("P3")
+        self.assertEqual(m.crossing_excess(self.figure_log(f), 81, P, 120.0), 0.0)
+        flat = self.figure_log(f, pto=[P] * 201)
+        self.assertEqual(m.crossing_excess(flat, 81, flat.bound("P3"), 120.0), 0.0)
+        spike = [1.0 if i in (80, 81) else P for i in range(201)]
+        log = self.figure_log(f, pto=spike)
+        self.assertEqual(log.bound("P3"), P)
+        self.assertAlmostEqual(m.crossing_excess(log, 81, log.bound("P3"), 120.0), 1.0 - P, places=9)
+        high = self.figure_log(f, pto=[1.0 if i in (80, 81) else 0.2 for i in range(201)])  # M = 0.2 > P
+        self.assertEqual(high.bound("P3"), 0.2)
+        self.assertAlmostEqual(m.crossing_excess(high, 81, high.bound("P3"), 120.0), 0.8, places=9)
+        # Twice the traffic in the seconds of s₁'s bracket: twice the packets it may carry, at the same mean rate.
+        busy = self.figure_log(f, pto=[1.0 if i in (80, 81) else 0.2 for i in range(201)],
+                               extra=lambda t: 120.0 * min(max(t - 79.0, 0.0), 2.0))
+        self.assertAlmostEqual(m.crossing_excess(busy, 81, busy.bound("P3"), 120.0), 1.6, places=9)
+        # An envelope step (no replayed window, no excess): NC2's tolerance, to the last bit.
+        rule, label, q_hi, n = m.RULE, "P2>P3", 0.012, 4000
+        nc2 = rule.scale(label) * (rule.q * math.sqrt(q_hi / n) + rule.c(label) / n + rule.lag(label) / (m.WINDOW - 2))
+        self.assertGreater(rule.lag(label), 0)
+        self.assertEqual(m._tol(rule, label, q_hi, n, m.Replayed()), nc2)
+        self.assertEqual(m.tolerance(rule, label, 0.01, 0.012, n, q_hi, m.Replayed()), (0.01 - nc2, 0.012 + nc2))
+
+    def test_design_runs_draw_stalls(self):
+        """Plan, point 8: one design run in two draws a host stall, its start uniform over the plan, S ~ U(0.5, 3) s, B ~
+        U(0, rate × S), and passes the same Stall to both directions' trace (None without one). Checked under a stub
+        trace, as the gate's `structure` does."""
+        calls = []
+        tr = m.design_traffic()
+        self.assertEqual(tr.stall_p, 0.5)
+        total = sum(x for _, x in m.PLAN)
+        stalls = []
+        with mock.patch.object(m, "trace", lambda *a, **k: calls.append(k.get("stall", "absent"))), \
+                mock.patch.object(m, "mutant_rows", lambda t_, d: {e: [] for e in m.ESTIMATORS}):
+            for i in range(400):
+                calls.clear()
+                m.simulate_run(tr, random.Random(i))
+                self.assertEqual(len(calls), 2, calls)
+                self.assertNotIn("absent", calls)
+                self.assertIs(calls[0], calls[1])
+                stalls.append(calls[0])
+        st = [s for s in stalls if s is not None]
+        self.assertTrue(167 <= len(st) <= 233, len(st))
+        self.assertTrue(all(0.5 <= s.s <= 3.0 and 0.0 <= s.lost <= tr.rate * s.s and 0.0 <= s.ts <= total for s in st))
+        self.assertLess(abs(statistics.fmean(s.s for s in st) - 1.75), 0.25)
+        self.assertLess(abs(statistics.fmean(s.lost / (tr.rate * s.s) for s in st) - 0.5), 0.1)
+        self.assertLess(abs(statistics.fmean(s.ts for s in st) / total - 0.5), 0.1)
+
 
 class Scale(unittest.TestCase):
     """Plan BK6: R2's margin is scaled by k, read from the honest runs' tail at ALPHA_RUN per run."""
@@ -648,8 +908,8 @@ class Statistics(unittest.TestCase):
 
     def test_r2q_false_failure_rate(self):
         """Block NC2, R2q (one-sided: the end-to-end loss is not below the netem loss by more than the tolerance):
-        over the class's honest runs, under the end-to-end truth (the design runs draw no host stall: plan revision
-        6), R2q refuses none, so the 95 % upper bound of its false-failure rate is <= 1e-3, as for the whole rule."""
+        over the class's honest runs, under the end-to-end truth (one design run in two draws a host stall, block
+        NC2b), R2q refuses none, so the 95 % upper bound of its false-failure rate is <= 1e-3, as for the whole rule."""
         self.assertEqual(self.design.r2q, 0, self.design.reasons.get("honest"))
         self.assertLessEqual(m.clopper_pearson_upper(self.design.r2q, self.design.runs), 1e-3)
 
@@ -657,14 +917,14 @@ class Statistics(unittest.TestCase):
 class HostStall(unittest.TestCase):
     """Block NC2: a host stall (run 50689858781, P5 BA: about 3 s, about 48 packets lost between the two netem qdiscs).
     Every packet that would reach a host during [ts, ts + S] waits until the stall ends, B of ours lost outside
-    netem (`m.Stall`), at the CI's magnitude (plan revision 6: not drawn in the design runs)."""
+    netem (`m.Stall`), at the CI's magnitude (the design runs draw smaller ones too, block NC2b)."""
 
     @staticmethod
     def clear(figs, stall) -> bool:
         """The step's figure was taken as the judge's windows assume: both samples' PROBEs lived outside the stall
         (handed over after it or read before it) and the two samples are at least W - 2 apart. Otherwise the stall
         moved the samples themselves (no sample during it, a PROBE read after it crossed by the held packets),
-        which the judge's windows do not cover: block NC2b."""
+        which NC2's fixed windows did not cover; block NC2b's replay judges them too (test_every_step_judged)."""
         if math.isnan(figs["honest"]) or "s0" not in figs:
             return False
         s0, s1 = figs["s0"], figs["s1"]
@@ -696,6 +956,21 @@ class HostStall(unittest.TestCase):
                 t_ = m.trace(tr, random.Random(seed), detect=False, stall=calm)
                 self.assertEqual(t_.stall_lost, 0)
                 self.assertEqual(outside(t_, "BA", calm), [])
+
+    def test_every_step_judged(self):
+        """Block NC2b: the judge replays the prober's real window and bounds a sample's crossings by the PTO in force,
+        so every step of a stalled run is judged, not only the clear ones: at the CI's magnitude, on 12 runs, no step
+        of R2's kind is refused (the end-to-end truth), none is short and no unknown figure is accepted."""
+        tr = m.design_traffic()
+        for seed in range(12):
+            rng = random.Random(1000 + seed)
+            stall = m.Stall(rng.uniform(235.0, 285.0), rng.uniform(2.5, 3.0), 50)
+            with self.subTest(seed=seed, stall=stall):
+                t_ = m.trace(tr, random.Random(seed), detect=False, stall=stall)
+                notes = {}
+                _, why = m.judge_run(m.RULE, m._rows(t_, m.levels_of(t_), "BA"), notes=notes)
+                self.assertEqual([w for w in why if re.search(r"outside|no figure|n_min|R2q|8\.5\.5", w)], [])
+                self.assertEqual((notes["short"], notes["unknown"]), ([], []))
 
 
 class Findings(unittest.TestCase):

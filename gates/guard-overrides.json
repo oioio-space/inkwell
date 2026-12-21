@@ -4297,6 +4297,16 @@
       "id": "a7946edc89353eebfdef44145ea90c849ca3b75eedc04798c3648b98dc0c325a",
       "reason": "scripts/netsim/run.sh: gate dependency changed (NC2: qlog tmpfs and QLOGDIR for scenario 5 only, unmounted in stop_stack; the paths of the earlier scenarios unchanged)",
       "decision": "docs/plans/2026-12-21-nc2-c5-host-drops.md"
+    },
+    {
+      "id": "b182a32f61acf569240c4f087303f7f7a3aa1ca30c97327f496e86268e001550",
+      "reason": "scripts/netsim/c5model_test.py: gate dependency changed (NC2 with NC2b: six named tests added, test_pto_series, test_replay_windows, test_unknown_allowed_by_spec, test_crossing_excess, test_design_runs_draw_stalls, HostStall.test_every_step_judged; NC2c: Rule.test_pto_updates, Rule.test_check_instant; every existing assertion kept; Statistics fixture and thresholds pinned to main's)",
+      "decision": "docs/plans/2026-12-21-nc2c-figure-check-instant.md"
+    },
+    {
+      "id": "a0f0ff98452d9bf32a62066a3f7619a23fb6e49081fae9d7195ebb1df804d365",
+      "reason": "scripts/netsim/c5model.py: gate dependency changed (NC2 with NC2b: the judge replays the prober's real window from the figure log with the qlog PTO series (pto_of, pto_ms of the e2e reducer), accepts an unknown figure where spec 8.5.5 step 5 may give it, refuses a known figure older than W at the previous step, adds the crossing excess to the lag term, reports short steps; the model logs figures and draws a host stall in one design run in two; RULE and every frozen constant pinned to main's by NC2b and NC2m; NC2c: the reducer's pto_updates, and a figure logged with its check instant c and compared PTO p brackets its sample by [c - p, c + 1 ms], else the 1 s bracket from pto_updates; the model logs both; /simplify: one carry-forward reader, _pto_points, shared by pto_updates and pto_series)",
+      "decision": "docs/plans/2026-12-21-nc2c-figure-check-instant.md"
     }
   ]
 }

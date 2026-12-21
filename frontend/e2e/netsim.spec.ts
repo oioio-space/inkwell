@@ -820,6 +820,10 @@ interface LinkFigureLog {
   t: number;
   seq: number;
   lossPermille: number;
+  /** When spec 8.5.5 step 3.6 accepted the ECHO that made the figure (Unix ms, block NC2c); absent in older logs. */
+  check?: number;
+  /** The PTO that check compared (whole ms, block NC2c), logged with `check`. */
+  pto?: number;
 }
 const QUALITY = { unknown: 0, good: 1, fair: 2, poor: 3 } as const;
 
@@ -852,7 +856,7 @@ function linkSteps(who: Who): LinkStepLog[] {
 function linkFigures(who: Who): LinkFigureLog[] {
   const figures: LinkFigureLog[] = [];
   for (const m of logOf(who).matchAll(
-    /msg=linkfigure peer=(\S+) conn=(\S+) t=(\d+) seq=(\d+) quality=\S+ lossPermille=(\d+)/g,
+    /msg=linkfigure peer=(\S+) conn=(\S+) t=(\d+) seq=(\d+) quality=\S+ lossPermille=(\d+)(?: check=(\d+) pto=(\d+))?/g,
   ))
     figures.push({
       peer: m[1],
@@ -860,6 +864,8 @@ function linkFigures(who: Who): LinkFigureLog[] {
       t: Number(m[3]),
       seq: Number(m[4]),
       lossPermille: Number(m[5]),
+      check: m[6] === undefined ? undefined : Number(m[6]),
+      pto: m[7] === undefined ? undefined : Number(m[7]),
     });
   return figures;
 }
@@ -1177,11 +1183,24 @@ test("scenario 5: NI-1 bad Wi-Fi that changes (converge, stay up, the level foll
   // replays it on the figure steps of the other side's peer, from the first one (before t = 0 too).
   const figuresFor = (who: "alice" | "bob", dir: "AB" | "BA") => {
     const peers = new Set(linkSteps(who).map((s) => s.peer));
-    return linkFigures(who)
-      .filter((f) => peers.has(f.peer))
-      .map((f) => ({ ...f, t: (f.t - tZero) / 1000 }))
-      .filter((f) => f.t <= 321)
-      .map((f) => ({ t: f.t, dir, lossPermille: f.lossPermille, conn: f.conn, seq: f.seq }));
+    return (
+      linkFigures(who)
+        .filter((f) => peers.has(f.peer))
+        .map((f) => ({ ...f, t: (f.t - tZero) / 1000 }))
+        .filter((f) => f.t <= 321)
+        // e and pto: the check instant on the steps' clock and the PTO it compared, in s (block NC2c): the judge
+        // brackets the sample's hand-over by [e − pto, e + 1 ms].
+        .map((f) => ({
+          t: f.t,
+          dir,
+          lossPermille: f.lossPermille,
+          conn: f.conn,
+          seq: f.seq,
+          ...(f.check === undefined || f.pto === undefined
+            ? {}
+            : { e: (f.check - tZero) / 1000, pto: f.pto / 1000 }),
+        }))
+    );
   };
   const figures = [...figuresFor("alice", "AB"), ...figuresFor("bob", "BA")];
 
