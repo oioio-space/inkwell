@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"reflect"
 	"slices"
 	"testing"
@@ -208,20 +207,7 @@ func toAny(s []string) []any {
 
 // Spec §6.2, §8.7, §9.4 step 3, §16.1 (ATTEST_WANT row), rule H: every vector of attestwant.json meets the reference.
 func TestAttestWantVectors(t *testing.T) {
-	raw, err := os.ReadFile("../../vectors/attestwant.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file struct {
-		Vectors []awVector `json:"vectors"`
-	}
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
-	if len(file.Vectors) == 0 {
-		t.Fatal("no vector")
-	}
-	for _, v := range file.Vectors {
+	for _, v := range loadVectors[awVector](t, "attestwant.json") {
 		t.Run(v.ID, func(t *testing.T) {
 			switch v.Decoder {
 			case "attest_want_carrier":

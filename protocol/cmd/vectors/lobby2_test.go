@@ -21,7 +21,6 @@ import (
 	"golang.org/x/crypto/argon2"
 
 	"github.com/oioio-space/inkwell/protocol/sig"
-	"github.com/oioio-space/inkwell/protocol/vectors"
 )
 
 // This file is the reference runner of vectors/lobby2.json (spec §8.3 ticket v2, §8.9 /inkwell/lobby/2.0.0; block
@@ -485,20 +484,7 @@ func runLobby2(t *testing.T, v map[string]json.RawMessage) string {
 // request's key bound to the link (§8.9.2), the Welcome stream and where it stops (§8.9.3), its delays and IV-8's byte
 // budget (§8.9.5).
 func TestLobby2Vectors(t *testing.T) {
-	raw, err := vectors.FS.ReadFile("lobby2.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file struct {
-		Vectors []map[string]json.RawMessage `json:"vectors"`
-	}
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
-	if len(file.Vectors) == 0 {
-		t.Fatal("lobby2.json has no vector")
-	}
-	for _, v := range file.Vectors {
+	for _, v := range rawVectors(t, "lobby2.json") {
 		t.Run(field[string](t, v, "id"), func(t *testing.T) {
 			if got, want := runLobby2(t, v), field[string](t, v, "verdict"); got != want {
 				t.Fatalf("verdict %s, want %s", got, want)

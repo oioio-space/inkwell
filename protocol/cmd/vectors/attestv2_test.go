@@ -4,13 +4,11 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/oioio-space/inkwell/protocol/sig"
-	"github.com/oioio-space/inkwell/protocol/vectors"
 )
 
 // This file is the reference runner of vectors/attest_v2.json (spec §4.12; block PQ1d2a, ADR 0048). It decodes and
@@ -130,20 +128,7 @@ func refVerifyAttestV2(t *testing.T, in []byte, project []byte, inputs []string)
 
 // TestAttestationV2Vectors runs every case of attest_v2.json through the reference runner.
 func TestAttestationV2Vectors(t *testing.T) {
-	raw, err := vectors.FS.ReadFile("attest_v2.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file struct {
-		Vectors []map[string]json.RawMessage `json:"vectors"`
-	}
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
-	if len(file.Vectors) == 0 {
-		t.Fatal("attest_v2.json has no vector")
-	}
-	for _, v := range file.Vectors {
+	for _, v := range rawVectors(t, "attest_v2.json") {
 		t.Run(field[string](t, v, "id"), func(t *testing.T) {
 			ctx := field[struct {
 				Project string   `json:"project_hex"`

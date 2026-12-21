@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -540,15 +541,23 @@ func shaFile(t *testing.T, path string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// hybridFile reads the vectors of one file of vectors.FS; a file without any vector fails the test.
-func hybridFile(t *testing.T, name string) []map[string]json.RawMessage {
+// loadVectors reads the vectors of one file of vectors.FS into T, the shape one runner needs of them; a file that is
+// missing, malformed or without any vector fails the test with a message naming it. It is the only reader of the
+// corpus in this package's tests (block CV1).
+func loadVectors[T any](t testing.TB, name string) []T {
 	t.Helper()
-	raw, err := vectors.FS.ReadFile(name)
+	return readVectors[T](t, vectors.FS, name)
+}
+
+// readVectors is loadVectors over any file system, so that its failures are tested on files of their own.
+func readVectors[T any](t testing.TB, fsys fs.FS, name string) []T {
+	t.Helper()
+	raw, err := fs.ReadFile(fsys, name)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%s: %v", name, err)
 	}
 	var file struct {
-		Vectors []map[string]json.RawMessage `json:"vectors"`
+		Vectors []T `json:"vectors"`
 	}
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatalf("%s: %v", name, err)
@@ -559,12 +568,18 @@ func hybridFile(t *testing.T, name string) []map[string]json.RawMessage {
 	return file.Vectors
 }
 
+// rawVectors is the loose shape: each vector as its fields, read with field.
+func rawVectors(t testing.TB, name string) []map[string]json.RawMessage {
+	t.Helper()
+	return loadVectors[map[string]json.RawMessage](t, name)
+}
+
 // TestHybridVectors runs every case of vectors/hybrid.json and vectors/hybrid_seal.json through the reference runner
 // above and requires its verdict and expectations: composite signatures (§3.5), ops v3 (§4.11.1-§4.11.3), the binding
 // rules B-1, B-2, D-1, F-1 (§4.11.4) and the sealed list (§4.1, §6.1).
 func TestHybridVectors(t *testing.T) {
 	for _, name := range []string{"hybrid.json", "hybrid_seal.json"} {
-		for _, v := range hybridFile(t, name) {
+		for _, v := range rawVectors(t, name) {
 			id := field[string](t, v, "id")
 			t.Run(id, func(t *testing.T) {
 				want := field[string](t, v, "verdict")
@@ -654,7 +669,7 @@ func (w *refWorld) all() map[[32]byte]bool {
 // sealedInputs gives the inputs of hybrid_seal.json#list-sealed and its project.
 func sealedInputs(t *testing.T) ([][]byte, [32]byte) {
 	t.Helper()
-	file := hybridFile(t, "hybrid_seal.json")
+	file := rawVectors(t, "hybrid_seal.json")
 	if len(file) != 1 {
 		t.Fatalf("hybrid_seal.json has %d vectors, want 1", len(file))
 	}

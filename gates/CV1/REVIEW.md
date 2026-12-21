@@ -22,3 +22,15 @@ Opus round 2, after replaying every criterion in fresh copies: F1-F7 resolved; t
 the freeze; two caps counting queue time, fine under an exclusive gate).
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Claude Opus (separate Orca worker, /simplify and correctness read of Claude Sonnet's implementation) and Codex
+gpt-6-luna (cross-family, Orca worker), after /simplify, before the candidate run.
+
+Opus: every runner keeps its assertions (shapes and tags identical, the count checks kept, two runners gain an
+empty-file check), every loader failure names the file; the eight local criteria rerun verbatim, exit 0. Codex: no
+correctness defect in assertion preservation, subtest execution, file-naming errors, the loader test's concurrency or
+FM1b-4j5's anchors.
+
+Verdict: ACCEPT

@@ -20,8 +20,17 @@ import (
 	"filippo.io/edwards25519"
 
 	"github.com/oioio-space/inkwell/protocol/invite"
-	"github.com/oioio-space/inkwell/protocol/vectors"
 )
+
+// inviteVector is a case of invite.json as the v2 crypto runner reads it.
+type inviteVector struct {
+	ID      string         `json:"id"`
+	Decoder string         `json:"decoder"`
+	Context map[string]any `json:"context"`
+	Input   string         `json:"input_hex"`
+	Verdict string         `json:"verdict"`
+	Expect  map[string]any `json:"expect"`
+}
 
 func readJSON(t *testing.T, path string, v any) {
 	t.Helper()
@@ -107,23 +116,6 @@ func canonicalX25519(u []byte) bool {
 // decapsulation and the mode_psk schedule under the seed, T and K of its context; a "malformed" Sealed case is out of
 // length or opens to a bad padding or a non-ticket.
 func TestInviteV2CryptoVectors(t *testing.T) {
-	raw, err := vectors.FS.ReadFile("invite.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file struct {
-		Vectors []struct {
-			ID      string         `json:"id"`
-			Decoder string         `json:"decoder"`
-			Context map[string]any `json:"context"`
-			Input   string         `json:"input_hex"`
-			Verdict string         `json:"verdict"`
-			Expect  map[string]any `json:"expect"`
-		} `json:"vectors"`
-	}
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
 	str := func(x any) string { s, _ := x.(string); return s }
 	probe, err := ecdh.X25519().NewPrivateKey(bytes.Repeat([]byte{7}, 32))
 	if err != nil {
@@ -131,7 +123,7 @@ func TestInviteV2CryptoVectors(t *testing.T) {
 	}
 	words := pgpWords()
 	seen := map[string]int{}
-	for _, v := range file.Vectors {
+	for _, v := range loadVectors[inviteVector](t, "invite.json") {
 		if !strings.HasPrefix(v.Decoder, "invite_v2_") {
 			continue
 		}

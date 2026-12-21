@@ -5,12 +5,9 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
-
-	"github.com/oioio-space/inkwell/protocol/vectors"
 )
 
 // This file is the reference runner of vectors/linkproof.json (spec §8.8; block PQ1f, ADR 0049). It judges every case
@@ -53,20 +50,7 @@ func refVerifyLinkProof(in, cb, client, server []byte, verifierRole string, expe
 
 // TestLinkProofVectors runs every case of linkproof.json through the reference runner.
 func TestLinkProofVectors(t *testing.T) {
-	raw, err := vectors.FS.ReadFile("linkproof.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file struct {
-		Vectors []map[string]json.RawMessage `json:"vectors"`
-	}
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
-	if len(file.Vectors) == 0 {
-		t.Fatal("linkproof.json has no vector")
-	}
-	for _, v := range file.Vectors {
+	for _, v := range rawVectors(t, "linkproof.json") {
 		if field[string](t, v, "decoder") != "link_proof+verify" {
 			continue // the scope scripts (link_scope) have their own runner, TestLinkScopeVectors
 		}
@@ -207,26 +191,19 @@ func (s *refScope) step(e map[string]any) (string, error) {
 	return "", fmt.Errorf("unknown operation %v", e["op"])
 }
 
+// scopeVector is a case of linkproof.json as the link_scope runner reads it.
+type scopeVector struct {
+	ID      string           `json:"id"`
+	Decoder string           `json:"decoder"`
+	Verdict string           `json:"verdict"`
+	Events  []map[string]any `json:"events"`
+}
+
 // TestLinkScopeVectors plays every link_scope script (spec §8.8.10, block PQ1d2c5) on the reference automaton above:
 // each step's verdict is the one the script gives, and the scripts are the ones the block names.
 func TestLinkScopeVectors(t *testing.T) {
-	raw, err := vectors.FS.ReadFile("linkproof.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file struct {
-		Vectors []struct {
-			ID      string           `json:"id"`
-			Decoder string           `json:"decoder"`
-			Verdict string           `json:"verdict"`
-			Events  []map[string]any `json:"events"`
-		} `json:"vectors"`
-	}
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
 	n := 0
-	for _, v := range file.Vectors {
+	for _, v := range loadVectors[scopeVector](t, "linkproof.json") {
 		if v.Decoder != "link_scope" {
 			continue
 		}
