@@ -1,0 +1,165 @@
+# DRAFT companion gate of NC2 (gates/NC2.toml, header « Companion gate NC2m »), written before the implementation; not frozen.
+# Plan: docs/plans/2026-12-21-nc2-c5-host-drops.md (revision 4), « Companion gate NC2m, run first ». PROGRESS « NC2 ».
+# Tier: standard. Modelled on gates/NC1m.toml. What it proves: with C5's truth switched to the end-to-end loss of the
+# probed packets (NC2), the statistical contract of C5 still holds on the judge that merges:
+#   - every test of scripts/netsim/c5model_test.py passes with the model's truth switched to the per-packet end-to-end
+#     series (Statistics: false failures <= 1e-3 per run at 95 %, power >= 0.999 against every mutant, thresholds and
+#     RUNS unchanged; HostStall; the R2q tests);
+#   - `c5model.py scale --runs 3000 --seed 29` (BK6's derivation, same runs and seed) derives, for every window class, a
+#     scale <= the frozen RULE.ks below for R2 and for the new R2q, at ALPHA_RUN = 1e-7 false failures per run (Opus N1:
+#     R2q adds a refusal whose rate must be derived, not assumed), and RULE.ks itself is unchanged.
+# Named tests (red at step 1, written then; they also run in NC2's `py` except the Statistics one):
+#   Statistics.test_r2q_false_failure_rate (c5model_test.py) over the class's 3000 honest runs, R2q refuses none: the 95 %
+#       upper bound of its false-failure rate is <= 1e-3, as for the whole rule;
+#   HostStall.test_host_stall_counted, Scale.test_r2q_margin_used, Rule.test_truth_is_end_to_end (see gates/NC2.toml).
+# raw_results lists scripts/netsim/c5model.py and scripts/netsim/c5model_test.py: the manifest pins the judge and the tests
+# it proved, and NC2's `companion` criterion requires them equal to NC2's tree.
+# Order (rule G-4, scripts/candidate_run.py exempts only a lot's own gate files): tree T and its candidate run R1, then
+# this gate (gates/NC2m/GITHUB.md names R1); its manifest and evidence committed; a candidate run R2 of that tree; then
+# NC2 (gates/NC2/GITHUB.md names R2).
+# Caps: DRAFT. Measured on this worktree at a40360d2 (2026-12-21, 4 workers, under heavy.sh): `scale` 120 runs 17.8 s,
+# 40 runs refused by derive_scale (too few runs for the tail fit: ZeroDivisionError), so 3000 runs extrapolate to about
+# 445 s; c5model_test.py 662 s on NC1 (2026-12-06), before the HostStall tests and the per-packet truth. Caps: names 30,
+# model 900, scale probe 60 + check 20 + scale 700 + check 60, candidate 180 (rule G-4). Sum 1950 s of 2700 s. Freeze precondition:
+# time `model` and `scale` on the implemented tree, alone on the machine.
+raw_results = ["gates/NC2m/*", "scripts/netsim/c5model.py", "scripts/netsim/c5model_test.py",
+               "docs/plans/2026-12-21-nc2-c5-host-drops.md", "gates/guard-overrides.json"]
+max_minutes = 45
+
+[[criteria]]
+# The tests this gate exists for are present by name before the 11-minute suite runs: a renamed or deleted test fails
+# here, and the suite below runs them with every other test of the model. The frozen constants (RULE with q, c per class,
+# n_min and ks, WINDOW, READ_BACK, LEVELS, PROFILES, PHASES, PLAN, ALPHA_RUN) equal main's module, and RUNS and
+# Statistics' fixture and thresholds equal main's test file by syntax tree (Opus F4: the suite cannot pass by a looser
+# contract).
+id = "model"
+command = '''set -eu
+mkdir -p .task
+git show a40360d2:scripts/netsim/c5model.py > .task/nc2-c5model-main.py
+git show a40360d2:scripts/netsim/c5model_test.py > .task/nc2-c5model_test-main.py
+timeout -k 10 30 python3 -I - <<'PY'
+import sys, unittest
+sys.path.insert(0, ".")
+names = ["Statistics.test_r2q_false_failure_rate", "HostStall.test_host_stall_counted", "Scale.test_r2q_margin_used",
+         "Rule.test_truth_is_end_to_end"]
+bad = []
+for n in names:
+    suite = unittest.TestLoader().loadTestsFromName("scripts.netsim.c5model_test." + n)
+    if any(type(t).__name__ == "_FailedTest" for t in suite):
+        bad.append(f"missing named test {n}")
+# Opus F4: the frozen constants, compared with main's module (a40360d2), not only RULE.ks; the Statistics fixture and
+# thresholds of c5model_test.py, compared by syntax tree.
+import ast, importlib.util
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+old, new = load("nc2_main_c5model", ".task/nc2-c5model-main.py"), load("nc2_tree_c5model", "scripts/netsim/c5model.py")
+# MUTANTS, EXTRA_MUTANTS and ESTIMATORS: the pinned power test and `scale` loop over them (Opus B2).
+for name in ("RULE", "WINDOW", "READ_BACK", "LEVELS", "PROFILES", "PHASES", "PLAN", "ALPHA_RUN", "MUTANTS",
+             "EXTRA_MUTANTS", "ESTIMATORS"):
+    if repr(getattr(old, name, None)) != repr(getattr(new, name, None)):
+        bad.append(f"c5model.py: {name} differs from main's (q, c, n_min, ks, windows, levels, profiles, mutants are frozen)")
+def pinned(src):
+    tree, out = ast.parse(src), {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "RUNS" for t in node.targets):
+            out["RUNS"] = ast.dump(node.value)
+        if isinstance(node, ast.ClassDef) and node.name == "Statistics":
+            for f in node.body:
+                if isinstance(f, ast.FunctionDef) and f.name in ("setUpClass", "test_false_failure_rate", "test_power_against_each_mutant"):
+                    out[f.name] = ast.dump(f)
+    return out
+want = pinned(open(".task/nc2-c5model_test-main.py").read())
+have = pinned(open("scripts/netsim/c5model_test.py").read())
+if len(want) != 4 or have != want:
+    bad.append(f"c5model_test.py: RUNS or Statistics' fixture and thresholds differ from main's: {sorted(k for k in want if have.get(k) != want[k])}")
+sys.exit(f"NC2m model: {bad}" if bad else 0)
+PY
+timeout -k 10 900 ./scripts/heavy.sh python3 -m unittest scripts/netsim/c5model_test.py'''
+
+[[criteria]]
+# BK6's derivation, rerun under the end-to-end truth, for R2 and R2q. First a 120-run probe (about 18 s) that the output
+# carries both derivations, so a missing one fails in seconds; then the 3000 runs of seed 29, saved as evidence in the
+# format frozen below. Nothing the tree prints is trusted (Opus F5): main's module (a40360d2) recomputes from the saved
+# runs each class's scale (the 95 % bootstrap bound of the tail quantile at ALPHA_RUN / 11, rounded up to 0.05; the
+# degenerate tail, fewer than two excesses or none varying, gives k = 1, specified in the plan), for R2 and for R2q; the
+# printed derived_ks and derived_ks_r2q must equal them, and each must be <= the frozen RULE.ks literal, which main's
+# RULE.ks equals (criterion `model` ties the tree's to main's). Under RULE.ks no honest run of the 3000 is refused, counted
+# per class for R2 and for R2q (Codex: rejected["RULE.ks"] reads R2 only) and for the clauses independent of k. A run
+# whose honest_r2q is empty or lacks one of honest's classes is malformed (Opus B1: a missing class is no zero margin).
+id = "scale"
+command = '''set -eu
+mkdir -p gates/NC2m .task
+git show a40360d2:scripts/netsim/c5model.py > .task/nc2-c5model-main.py
+timeout -k 10 60 ./scripts/heavy.sh python3 -I scripts/netsim/c5model.py scale --runs 120 --seed 29 --workers 4 > gates/NC2m/scale-probe.json
+timeout -k 10 20 python3 -I - <<'PY'
+import json, sys
+d = json.load(open("gates/NC2m/scale-probe.json"))
+missing = [k for k in ("derived_ks", "derived_ks_r2q") if not isinstance(d.get(k), dict) or len(d[k]) != 11]
+sys.exit(f"NC2m scale: the scale output lacks {missing} (one derived scale per window class, for R2 and R2q)" if missing else 0)
+PY
+timeout -k 10 700 ./scripts/heavy.sh python3 -I scripts/netsim/c5model.py scale --runs 3000 --seed 29 --workers 4 --save gates/NC2m/scale-runs.json > gates/NC2m/scale.json
+timeout -k 10 60 python3 -I - <<'PY'
+import importlib.util, json, math, statistics, sys
+# Opus F5 and Codex: nothing printed is trusted. The derivations are recomputed from the saved runs with main's module
+# (a40360d2), whose derive_scale is wrapped for the degenerate tail; honest refusals are counted per class for R2 and R2q.
+spec = importlib.util.spec_from_file_location("nc2m_main_c5model", ".task/nc2-c5model-main.py")
+m = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = m
+spec.loader.exec_module(m)
+FROZEN = {"P0": 1.75, "P1": 1.15, "P2": 1.05, "P3": 1.0, "P4": 1.0, "P5": 1.25,
+          "P0>P1": 2.75, "P1>P2": 1.15, "P2>P3": 1.05, "P3>P4": 1.0, "P4>P5": 1.25}
+bad = []
+if dict(m.RULE.ks) != FROZEN:
+    bad.append(f"main's RULE.ks is not the frozen literal: {dict(m.RULE.ks)}")
+tree = json.load(open("gates/NC2m/scale.json"))
+runs = json.load(open("gates/NC2m/scale-runs.json"))
+# The saved format (frozen here): one object per run, {estimator: [rejected by a clause independent of k, {class: share
+# of R2's margin used at k = 1}], ..., "honest_r2q": {class: share of R2q's margin used at k = 1}}.
+def well_formed(r):
+    h, q = r.get("honest"), r.get("honest_r2q")
+    # honest_r2q carries exactly honest's classes: a missing class would pass as a zero margin (Opus B1).
+    return (isinstance(h, list) and len(h) == 2 and isinstance(h[0], bool) and isinstance(h[1], dict) and h[1]
+            and set(h[1]) <= set(FROZEN) and isinstance(q, dict) and set(q) == set(h[1])
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in [*h[1].values(), *q.values()]))
+if len(runs) != 3000 or not all(well_formed(r) for r in runs):
+    bad.append(f"scale-runs.json: {len(runs)} runs, want 3000 of the frozen format")
+if tree.get("runs") != 3000 or tree.get("alpha_run") != 1e-7:
+    bad.append(f"runs {tree.get('runs')}, alpha_run {tree.get('alpha_run')}: want 3000 and 1e-7")
+if not bad:
+    orig = m.derive_scale
+    def derive_scale(xs, alpha):
+        # The degenerate tail (specified in the plan): fewer than two excesses over the 0.9 quantile, or excesses of zero
+        # variance, leave no tail to fit; the class's honest runs never come near the margin: k = 1 (« no excursion »).
+        s = sorted(xs)
+        u = s[int(0.9 * len(s))]
+        ex = [x - u for x in s if x > u]
+        if len(ex) < 2 or statistics.pvariance(ex) == 0:
+            return {"k": 1.0, "point": None, "upper": None, "no_excursion": True}
+        return orig(xs, alpha)
+    m.derive_scale = derive_scale
+    want = {
+        "derived_ks": {lb: d["k"] for lb, d in m.derive_scales(runs).items()},
+        "derived_ks_r2q": {lb: d["k"] for lb, d in m.derive_scales([{"honest": [False, r["honest_r2q"]]} for r in runs]).items()},
+    }
+    for key, rule in (("derived_ks", "R2"), ("derived_ks_r2q", "R2q")):
+        if tree.get(key) != want[key]:
+            bad.append(f"{rule}: printed {key} {tree.get(key)} is not the derivation of the saved runs {want[key]}")
+        over = {lb: (k, FROZEN[lb]) for lb, k in want[key].items() if not k <= FROZEN[lb]}
+        if over:
+            bad.append(f"{rule}: derived scale above RULE.ks (derived, RULE.ks): {over}")
+    other = sum(r["honest"][0] for r in runs)
+    r2 = {lb: sum(r["honest"][1].get(lb, 0.0) > k for r in runs) for lb, k in FROZEN.items()}
+    r2q = {lb: sum(r["honest_r2q"].get(lb, 0.0) > k for r in runs) for lb, k in FROZEN.items()}
+    if other or any(r2.values()) or any(r2q.values()):
+        bad.append(f"under RULE.ks, honest runs refused: by R1/R3 {other}, by R2 {r2}, by R2q {r2q}")
+sys.exit(f"NC2m scale: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Rule G-4 (CYC1): every « run: <id> » of gates/NC2m/GITHUB.md is a first-try green run of ci.yml on this exact tree.
+id = "candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py NC2m'''

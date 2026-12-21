@@ -1,0 +1,601 @@
+# DRAFT acceptance for NC2 (C5's truth is the loss of the probed packets, measured end to end), written before the
+# implementation; not frozen. Plan: docs/plans/2026-12-21-nc2-c5-host-drops.md (revision 4, design C). PROGRESS « NC2 ».
+# Tier: standard (a test oracle and the harness that feeds it; no product code, no protocol message, no state machine).
+# Root cause (diagnosed on the artefacts of GitHub run 50689858781, netsim 5-s20807, 2026-12-21; inferred from qdisc counters
+# and figures, reproduced on purpose by the `netsim` criterion): during a ~3 s host stall of the CI runner, ~48 BA packets
+# were lost between the two netem qdiscs; the prober counted them; R2's truth T* reads only the netem qdiscs
+# (c5model.truth_of), so it refused an honest prober.
+# Fix (design C of the plan): T* is the share of the probed connection's packets, sent in the window, that the peer never
+# received, read per packet from quic-go's qlog traces (QLOGDIR on a tmpfs of its own, set by run.sh for scenario 5;
+# go-libp2p's quicreuse installs qlog.DefaultConnectionTracer): `transport:packet_sent` at the sender,
+# `transport:packet_received` at the receiver, paired by the connection's original destination connection ID (the file name
+# on both sides) and by (number space, packet number), unique per connection (RFC 9000 section 12.3; a key update keeps the
+# numbering, RFC 9001 section 6). The traces are read while the apps run, up to a settled horizon (HORIZON_S = 5 s before
+# the receiver's last whole record, unless its connection is closed). The qdisc counters stay for n, the noise term (its T*
+# is the qdisc truth, so the measured loss shifts the range and never widens it), R3 and a new one-sided R2q (the
+# end-to-end loss is not below the netem loss). RULE, k, ks, q, c, bands, seeds and windows unchanged.
+# Fixtures (scripts/netsim/testdata/): 5-s20807-c5.json, the exact recorded verdict input (sha256 pinned below), used only
+# as a REGRESSION REPLAY with an end-to-end series RECONSTRUCTED by the rule written in this gate
+# (5-s20807-reconstructed.json); qlog/99c2d9ed3856a8813d75d9_{client,server}.sqlog, a real trace pair written by quic-go
+# v0.64.1 (the pinned version) on loopback, 55 packets client -> server, all received.
+# The acceptance rests on the live `netsim` criterion: a loss injected outside netem over a recorded interval, counted by its
+# own nft counter, seen by the end-to-end truth within two-sided bounds, passed by the new judge, refused by the judge of
+# main (a40360d2). It reproduces a loss outside netem, not a stall's held packets and paused timers: the model proves those
+# (HostStall).
+# Tests (named; red at step 1, written then):
+#   test_e2e_from_qlog                (c5model_test.py) the reducer on hand-edited real traces: pairing per packet, the number
+#       space in the key, duplicates and decrypt-failure drops are not receptions, relay and short connections not chosen,
+#       an ambiguous span, a skewed clock, a corrupt record and an unsettled horizon refused;
+#   test_truth_is_end_to_end          (c5model_test.py) window_range on e2e series: hand-computed T* for 0, some, all lost;
+#   test_noise_term_reads_qdisc_truth (c5model_test.py) the tolerance's width with e2e loss L equals its width with L = 0
+#       for the same qdisc counters;
+#   test_verdict_requires_e2e         (c5model_test.py) verdict refuses counters without `e2e` (« no end-to-end truth »), a
+#       horizon below HORIZON_S, and several probed connections in one direction;
+#   test_r2q_one_sided                (c5model_test.py) e2e below the qdisc truth beyond tolerance refused (R2q), above it not;
+#   Scale.test_r2q_margin_used        (c5model_test.py) a run using u of R2q's margin passes R2q for a scale >= u, fails it
+#       below (the quantity `scale` derives at ALPHA_RUN);
+#   HostStall.test_host_stall_counted (c5model_test.py, own class, not behind Statistics' 3000-run fixture) model, many
+#       seeds: a stall (every packet of [ts, ts + S] held S seconds, B of them lost) leaves the honest prober inside R2 with
+#       the e2e truth, and the qdisc truth refuses it once B/n exceeds the margin;
+#   the existing test_verdict_replays_figure_steps and test_verdict_command gain e2e series from the model, every
+#   assertion kept.
+# Companion gate NC2m, run first, on the same judge (criterion `companion` checks its green manifest against this tree): the
+# whole c5model_test.py with the model's truth switched to the end-to-end one (Statistics: false failures <= 1e-3, power >=
+# 0.999 per mutant, thresholds unchanged) and `c5model.py scale --runs 3000 --seed 29` showing every class's derived
+# scale, for R2 and for R2q, <= RULE.ks: R2q's 1e-7 false-failure contract is derived before NC2 merges (Opus N1). It does
+# not fit this gate's 45 min (rule G-1: split, never dropped). Order, since scripts/candidate_run.py exempts only a lot's own
+# gate files (rule G-4): candidate run R1 of the tree, NC2m (naming R1), NC2m's manifest and evidence committed, candidate
+# run R2 of that tree, then this gate (gates/NC2/GITHUB.md naming R2).
+# Inventory: the gate-guard SCRIPT_REF defect worked around in `replay` is block GG1 (proposed, light tooling).
+# Gate-guard overrides (plan, « Gate-guard overrides »): run.sh, c5model.py and c5model_test.py are named by frozen gates;
+# their entries in gates/guard-overrides.json, listed in raw_results, give the reason (Opus F3).
+# Caps: DRAFT. Measured on this worktree (2026-12-21): test:py 84-86 s; the light criteria 1-2 s each. Copied from NC1:
+# e2e:build 25 s warm, scenario 5 330-360 s a seed. Freeze preconditions (plan): measure every criterion here; the qlog cost
+# against the plan's thresholds, >= 3 runs per arm; N/N trace pairs settled past the last step. Caps: structure 20 + lint
+# 30 + pregate 60, reducer 60, replay 90, py 130 + 300, netsim build 120 + scenario 5 x 3 1300 + judges 60 + scenarios 1 2
+# 250, companion 10, candidate 180 (rule G-4), artefact 60. Sum 2670 s of 2700 s.
+raw_results = ["gates/NC2/*", "docs/plans/2026-12-21-nc2-c5-host-drops.md", "docs/plans/2026-11-09-c5-sound.md",
+               "gates/guard-overrides.json"]
+max_minutes = 45
+
+[[criteria]]
+# Each link of the chain exists, the frozen constants and Statistics' thresholds equal main's (Opus F4), then lint and
+# pregate (lint:mutants: every anchor still found once).
+id = "structure"
+command = '''set -eu
+mkdir -p .task
+git show a40360d2:scripts/netsim/c5model.py > .task/nc2-c5model-main.py
+git show a40360d2:scripts/netsim/c5model_test.py > .task/nc2-c5model_test-main.py
+timeout -k 10 20 python3 -I - <<'PY'
+import hashlib, json, pathlib, re, sys
+bad = []
+T = pathlib.Path("scripts/netsim/testdata")
+pins = {"5-s20807-c5.json": "493c03c8dc0dcf21796aff7c4a15a8b8390579edd5416e7598fac6bd30dd30e9",
+        "qlog/99c2d9ed3856a8813d75d9_client.sqlog": "266d0e777bd5e57b1282750519bcae0c841cebf1adec5e02ac6cb9238fa4dfad",
+        "qlog/99c2d9ed3856a8813d75d9_server.sqlog": "165d5cb38c82b1825754946fe3635c2fed9651ffde843c31c16a952bcdc3f955"}
+for name, want in pins.items():
+    p = T / name
+    if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != want:
+        bad.append(f"fixture {name}: missing or changed")
+rec = T / "5-s20807-reconstructed.json"
+if not rec.is_file() or json.loads(rec.read_text()).get("c5_sha256") != pins["5-s20807-c5.json"] \
+        or "RECONSTRUCTED" not in json.loads(rec.read_text()).get("kind", ""):
+    bad.append("fixture 5-s20807-reconstructed.json: missing, not tied to the c5.json, or not labelled RECONSTRUCTED")
+plan = pathlib.Path("docs/plans/2026-11-09-c5-sound.md").read_text()
+rows = {r: next((l for l in plan.splitlines() if l.startswith(f"| {r} |")), "") for r in ("R2", "R2q")}
+if "qlog" not in rows["R2"] or "end to end" not in rows["R2"]:
+    bad.append("c5-sound plan: the R2 row does not define T* as the end-to-end loss read from qlog")
+if not rows["R2q"]:
+    bad.append("c5-sound plan: no R2q row (the end-to-end loss is not below the netem loss)")
+run = pathlib.Path("scripts/netsim/run.sh").read_text()
+if "QLOGDIR" not in run or not re.search(r"mount -t tmpfs .*qlog", run):
+    bad.append("run.sh: QLOGDIR is not set on a tmpfs of its own for scenario 5")
+spec = pathlib.Path("frontend/e2e/netsim.spec.ts").read_text()
+for need in ("e2e", "--horizon", "qlog_bytes", "zero_ms"):
+    if not re.search(r"(?<![\w-])" + re.escape(need) + r"\b", spec):
+        bad.append(f"netsim.spec.ts: no « {need} » (the verdict input's end-to-end series, horizon, trace size)")
+# The word « injected » is already in the spec (C4's injected delay): the injection is named by its variable.
+if "NETSIM_C5_INJECT" not in spec + run or "NETSIM_C5_INJECT=" not in pathlib.Path(".env.reference").read_text():
+    bad.append("NETSIM_C5_INJECT: not read by the harness or not declared in .env.reference")
+model = pathlib.Path("scripts/netsim/c5model.py").read_text()
+for need in ("no end-to-end truth", "transport:packet_received", "R2q", "HORIZON_S"):
+    if need not in model:
+        bad.append(f"c5model.py: no « {need} »")
+# Green netsim jobs upload their small C5 inputs (Opus N3); the traces stay failure-only.
+ci = pathlib.Path(".github/workflows/ci.yml").read_text().splitlines()
+up = [i for i, l in enumerate(ci) if l.strip() == "name: netsim-c5"]
+if len(up) != 1 or not any(l.strip() == "if: always()" for l in ci[max(0, up[0] - 6):up[0]]) \
+        or not any("-c5.json" in l for l in ci[up[0]:up[0] + 4]):
+    bad.append("ci.yml: no always() upload of the *-c5.json verdict inputs under the artefact name netsim-c5")
+# Opus F4: the frozen constants, compared with main's module (a40360d2), not only RULE.ks; the Statistics fixture and
+# thresholds of c5model_test.py, compared by syntax tree.
+import ast, importlib.util
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+old, new = load("nc2_main_c5model", ".task/nc2-c5model-main.py"), load("nc2_tree_c5model", "scripts/netsim/c5model.py")
+# MUTANTS, EXTRA_MUTANTS and ESTIMATORS: the pinned power test and `scale` loop over them (Opus B2).
+for name in ("RULE", "WINDOW", "READ_BACK", "LEVELS", "PROFILES", "PHASES", "PLAN", "ALPHA_RUN", "MUTANTS",
+             "EXTRA_MUTANTS", "ESTIMATORS"):
+    if repr(getattr(old, name, None)) != repr(getattr(new, name, None)):
+        bad.append(f"c5model.py: {name} differs from main's (q, c, n_min, ks, windows, levels, profiles, mutants are frozen)")
+def pinned(src):
+    tree, out = ast.parse(src), {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "RUNS" for t in node.targets):
+            out["RUNS"] = ast.dump(node.value)
+        if isinstance(node, ast.ClassDef) and node.name == "Statistics":
+            for f in node.body:
+                if isinstance(f, ast.FunctionDef) and f.name in ("setUpClass", "test_false_failure_rate", "test_power_against_each_mutant"):
+                    out[f.name] = ast.dump(f)
+    return out
+want = pinned(open(".task/nc2-c5model_test-main.py").read())
+have = pinned(open("scripts/netsim/c5model_test.py").read())
+if len(want) != 4 or have != want:
+    bad.append(f"c5model_test.py: RUNS or Statistics' fixture and thresholds differ from main's: {sorted(k for k in want if have.get(k) != want[k])}")
+sys.exit(f"NC2 structure: {bad}" if bad else 0)
+PY
+timeout -k 10 30 ./scripts/heavy.sh mise run lint
+timeout -k 10 60 mise run pregate'''
+
+[[criteria]]
+# The end-to-end reducer on a real quic-go v0.64.1 trace pair, edited by this gate (expected numbers hand-checked on the
+# fixture, 2026-12-21; client and server reference clocks 0.57 ms apart, one-way delay 0.03-0.2 ms on loopback).
+# The receiver's trace of the probed connection:
+#   - five 1-RTT receptions removed: packet numbers 10, 20, 30 (sent in second 0) and 53, 54 (sent in second 1);
+#   - receptions moved later: 40 (sent at 691 ms) to 1100 ms, one boundary crossed; 41 (sent at 717 ms) to 2100 ms, two
+#     crossed (its connection_closed moved to 2200 ms, the sender's to 2250 ms: the connection outlives the span). Only per-packet pairing keeps lost [0, 3, 5]: counting receptions
+#     by receive second gives [0, 5, 4] (Opus N2);
+#   - two receptions of packets never sent: 1-RTT 999 at 1120 ms, and Initial 53 at 1130 ms. Initial 53 collides with
+#     the removed 1-RTT 53: a reducer keyed by packet number alone gives lost [0, 3, 4] (Opus N5);
+#   - a duplicate drop of 11 and a decrypt-failure drop of 10: drops, never receptions.
+# Decoys in the same directories:
+#   - a relay connection (remote 11.0.0.10) carrying twice the packets (copies numbered + 1000): excluded by --peer,
+#     never chosen by size (Opus N8);
+#   - a short direct connection (remote 127.0.0.1) that sends only in 600-900 ms and closes at 900 ms: it does not
+#     live over any span of these cases, so it is not chosen, and its packets are counted in `others`, a cumulative series per second
+#     (Codex; Opus F6: the netsim bound subtracts the other connections' packets over its own seconds only).
+# The probed connection is the one direct connection that lives over the span (started no later than one judged window
+# after its start, closed on neither side before its end) and sends at least once in every WINDOW (30 s) of it, edges
+# included (Opus F1: an honest sender starved for a second or two is still the probed connection); none: refused (« no
+# direct connection »).
+# Then, each on its own:
+#   - the probed connection silent for 1.5 s inside the span (every event from 500 ms on shifted by 1.5 s, --seconds 3):
+#     still chosen, sent[2] == sent[1], nothing lost (the rule of revision 3, a send in every second, refused it); the
+#     same connection silent for 31 s (--seconds 33), longer than a judged window: refused, no connection qualifies;
+#   - a second direct connection over the whole span: refused as ambiguous;
+#   - the receiver's reference clock 50 ms early: refused (« clock »);
+#   - an open receiver trace (no connection_closed), cut inside a record after 1130 ms, horizon 0.05 s: the partial
+#     record is ignored and the observation settles at 1.081 s, so --seconds 1 gives sent [0, 53], lost [0, 4] (41's
+#     reception is past the cut), and --seconds 2 is refused (« incomplete »);
+#   - an unreadable record that is not the last: refused (« corrupt »).
+# Interface (frozen here): c5model.py e2e --sender DIR --receiver DIR --peer IP --zero UNIX_MS --from A --seconds N
+# --horizon H prints {"sent": [N + 1 cumulative counts at zero + i s, by send time], "lost": [...], "conn": odcid,
+# "others": {odcid: [N + 1 cumulative counts of packets sent, as "sent"]}, "unmatched": receptions of packets never sent, "min_owd_ms": ms, "settled": s or
+# null}, or exits non-zero with its reason on stderr.
+id = "reducer"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import datetime, json, pathlib, subprocess, sys, tempfile
+src = pathlib.Path("scripts/netsim/testdata/qlog")
+odcid, relay_id, short_id, twin_id = "99c2d9ed3856a8813d75d9", "deadbeefdeadbeefdeadbe", "0badc0de0badc0de0badc0", "abcabcabcabcabcabcabca"
+
+def read(p):
+    recs = [r for r in p.read_bytes().split(b"\x1e") if r.strip()]
+    return json.loads(recs[0]), [json.loads(r) for r in recs[1:]]
+
+def blob(head, events):
+    return b"".join(b"\x1e" + json.dumps(x).encode() + b"\n" for x in [head, *events])
+
+def remote(evs, ip):
+    return [dict(e, data=dict(e["data"], remote={"ip_v4": ip, "port_v4": 7419}))
+            if e["name"] == "transport:connection_started" else e for e in evs]
+
+def rx(t, kind, n):
+    return {"time": t, "name": "transport:packet_received", "data": {"header": {"packet_type": kind, "packet_number": n}, "raw": {"length": 60}}}
+
+head_c, cli = read(src / f"{odcid}_client.sqlog")
+head_s, srv = read(src / f"{odcid}_server.sqlog")
+pn = lambda e: e["data"]["header"]["packet_number"]
+is_rx = lambda e, n: e["name"] == "transport:packet_received" and e["data"]["header"]["packet_type"] == "1RTT" and pn(e) == n
+moved = {40: 1100.0, 41: 2100.0}
+srv2 = []
+for e in srv:
+    if any(is_rx(e, n) for n in (10, 20, 30, 53, 54)):
+        continue
+    for n, t in moved.items():
+        if is_rx(e, n):
+            e = dict(e, time=t)
+    if e["name"] == "transport:connection_closed":
+        e = dict(e, time=2200.0)
+    srv2.append(e)
+closed_at = lambda evs, t: [dict(e, time=t) if e["name"] == "transport:connection_closed" else e for e in evs]
+cli2 = closed_at(cli, 2250.0)
+t11 = next(e["time"] for e in srv if is_rx(e, 11))
+srv2 += [rx(1120.0, "1RTT", 999), rx(1130.0, "initial", 53),
+         {"time": t11 + 1, "name": "transport:packet_dropped", "data": {"header": {"packet_type": "1RTT", "packet_number": 11}, "raw": {"length": 60}, "trigger": "duplicate"}},
+         {"time": t11 + 2, "name": "transport:packet_dropped", "data": {"header": {"packet_type": "1RTT", "packet_number": 10}, "raw": {"length": 60}, "trigger": "payload_decrypt_error"}}]
+srv2.sort(key=lambda e: e["time"])
+copies = []
+for e in cli:
+    copies.append(e)
+    if e["name"] == "transport:packet_sent":
+        copies.append(dict(e, data=dict(e["data"], header=dict(e["data"]["header"], packet_number=pn(e) + 1000))))
+short_cli = closed_at([e for e in cli if e["name"] in ("transport:connection_started", "transport:connection_closed")
+                       or 600 <= e["time"] < 900], 900.0)
+short_n = sum(e["name"] == "transport:packet_sent" for e in short_cli)
+assert short_n > 0, "the short connection sends nothing"
+zero = int(datetime.datetime.fromisoformat(head_c["trace"]["common_fields"]["reference_time"]["wall_clock_time"]).timestamp() * 1000)
+bad = []
+with tempfile.TemporaryDirectory(dir=".") as d:
+    snd, rcv = pathlib.Path(d, "sender"), pathlib.Path(d, "receiver")
+    snd.mkdir(); rcv.mkdir()
+    def put(sender, receiver, extra=()):
+        for f in list(snd.iterdir()) + list(rcv.iterdir()):
+            f.unlink()
+        (snd / f"{odcid}_client.sqlog").write_bytes(sender)
+        (rcv / f"{odcid}_server.sqlog").write_bytes(receiver)
+        (snd / f"{relay_id}_client.sqlog").write_bytes(blob(head_c, remote(copies, "11.0.0.10")))
+        (rcv / f"{relay_id}_server.sqlog").write_bytes(blob(head_s, srv))
+        (snd / f"{short_id}_client.sqlog").write_bytes(blob(head_c, short_cli))
+        (rcv / f"{short_id}_server.sqlog").write_bytes(blob(head_s, [e for e in srv if e["time"] < 900]))
+        for name, data in extra:
+            (snd if name.endswith("_client.sqlog") else rcv).joinpath(name).write_bytes(data)
+    def e2e(seconds=2, horizon="5"):
+        p = subprocess.run([sys.executable, "-I", "scripts/netsim/c5model.py", "e2e", "--sender", str(snd), "--receiver", str(rcv),
+                            "--peer", "127.0.0.1", "--zero", str(zero), "--from", "0", "--seconds", str(seconds), "--horizon", horizon],
+                           capture_output=True, text=True, timeout=20)
+        try:
+            return p.returncode, json.loads(p.stdout), p.stderr
+        except ValueError:
+            return p.returncode, None, p.stderr
+    put(blob(head_c, cli2), blob(head_s, srv2))
+    code, out, err = e2e()
+    if code != 0 or not out:
+        bad.append(f"e2e refused the edited pair (exit {code}): {err.strip()[-300:]}")
+    else:
+        want = {"sent": [0, 53, 55], "lost": [0, 3, 5], "conn": odcid, "others": {short_id: [0, short_n, short_n]}, "unmatched": 2, "settled": None}
+        got = {k: out.get(k) for k in want}
+        if got != want:
+            bad.append(f"e2e gave {got}, want {want}")
+        if not isinstance(out.get("min_owd_ms"), (int, float)) or not 0 <= out["min_owd_ms"] < 5:
+            bad.append(f"min_owd_ms {out.get('min_owd_ms')!r}, want the loopback delay, 0-5 ms")
+    shift = lambda evs, by=1500: sorted((dict(e, time=e["time"] + by) if e["time"] >= 500 else e for e in evs), key=lambda e: e["time"])
+    put(blob(head_c, shift(cli2, 31000)), blob(head_s, shift(closed_at(srv, 2200.0), 31000)))
+    code, out, err = e2e(seconds=33)
+    if code == 0 or "no direct connection" not in err:
+        bad.append(f"the probed connection silent 31 s inside the span not refused (exit {code}): {out}")
+    put(blob(head_c, shift(cli2)), blob(head_s, shift(closed_at(srv, 2200.0))))
+    code, out, err = e2e(seconds=3)
+    early_n = sum(e["name"] == "transport:packet_sent" and e["time"] < 500 for e in cli)
+    if code != 0 or not out or out["conn"] != odcid or out["sent"] != [0, early_n, early_n, 55] or out["lost"] != [0, 0, 0, 0]:
+        bad.append(f"the probed connection silent 1.5 s inside the span: exit {code} {out} {err.strip()[-200:]}, want it chosen, sent [0, {early_n}, {early_n}, 55], nothing lost")
+    put(blob(head_c, cli2), blob(head_s, srv2), [(f"{twin_id}_client.sqlog", blob(head_c, cli2)), (f"{twin_id}_server.sqlog", blob(head_s, srv2))])
+    code, out, err = e2e()
+    if code == 0 or "ambiguous" not in err:
+        bad.append(f"two direct connections over the span not refused as ambiguous (exit {code}): {out}")
+    early = json.loads(json.dumps(head_s))
+    wall = datetime.datetime.fromisoformat(early["trace"]["common_fields"]["reference_time"]["wall_clock_time"])
+    early["trace"]["common_fields"]["reference_time"]["wall_clock_time"] = (wall - datetime.timedelta(milliseconds=50)).isoformat()
+    put(blob(head_c, cli2), blob(early, srv2))
+    code, out, err = e2e()
+    if code == 0 or "clock" not in err:
+        bad.append(f"a receiver clock 50 ms early not refused (« clock ») (exit {code}): {out}")
+    open_rx = blob(head_s, [e for e in srv2 if e["time"] <= 1150 and e["name"] != "transport:connection_closed"])
+    tail = b"\x1e" + json.dumps(rx(1180.0, "1RTT", 52)).encode()
+    put(blob(head_c, cli2), open_rx + tail[: len(tail) // 2])
+    code, out, err = e2e(seconds=1, horizon="0.05")
+    if code != 0 or not out or (out["sent"], out["lost"]) != ([0, 53], [0, 4]) or not 1.0 <= (out.get("settled") or 0) < 1.2:
+        bad.append(f"open receiver cut inside a record, 1 s: exit {code} {out} {err.strip()[-200:]}, want sent [0, 53] lost [0, 4], settled 1.0-1.2 s")
+    code, out, err = e2e(seconds=2, horizon="0.05")
+    if code == 0 or "incomplete" not in err:
+        bad.append(f"open receiver settled before the span's end not refused (« incomplete ») (exit {code}): {out}")
+    recs = blob(head_s, srv2).split(b"\x1e")
+    recs[len(recs) // 2] = recs[len(recs) // 2][:20]
+    put(blob(head_c, cli2), b"\x1e".join(recs))
+    code, out, err = e2e()
+    if code == 0 or "corrupt" not in err:
+        bad.append(f"an unreadable record inside the trace not refused (« corrupt ») (exit {code}): {out}")
+sys.exit(f"NC2 reducer: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# REGRESSION REPLAY of the CI failure, on a RECONSTRUCTED end-to-end series (the run predates qlog): for each direction and
+# whole second, sent = hop-1 packets (sent + dropped), lost = that second's qdisc path loss (c5model.truth_of, with the
+# profile's corruption) times its packets, plus H host losses (BA: 38/48 of H at 269 s, 10/48 at 270 s). The new judge
+# passes with H = 48 (the inter-qdisc gap) and with 43 and 53 (one sd of the gap either way), refuses H = 0 (the CI's five
+# R2 reasons, P5 BA 271-278 s) and H = 96, refuses the recorded file alone (« no end-to-end truth »), refuses every level
+# mutant of c5model's catalogue that a record can replay (R1) and figures shifted, doubled, halved or zeroed (R2); R2q
+# alone refuses a hidden loss (Opus F2): from 40 s on, the end-to-end series carries half the netem loss and half the
+# host loss (H = 24) and the figures are halved, levels replayed, so the figures agree with the e2e truth and only the
+# qdisc counters show the missing loss: every reason names R2q, none is an R2 « figure ... outside »; e2e at 0.97 of the
+# netem loss with H = 48 and the recorded figures passes (R2q is one-sided, with the tolerance); and the
+# printed bounds of a step pinned at 999 permille show the noise term computed on the qdisc truth with RULE's frozen
+# constants (P5: scale 1.25, q 1.5, c 22, no lag): the measured loss shifts the range, never widens it; the qdisc truth it
+# prints is the judge of main's T* for the same step (an anchor the new judge does not write, Opus N9).
+id = "replay"
+command = '''set -eu
+mkdir -p .task
+git show a40360d2:scripts/netsim/c5model.py > .task/nc2-c5model-main.py
+timeout -k 10 90 python3 -I - <<'PY'
+import copy, json, math, re, subprocess, sys
+sys.path.insert(0, "scripts/netsim")
+import c5model as m
+# The directory is joined, not spelled with each file: gate-guard's SCRIPT_REF reads "<dir>/x.json" as a script x.js
+# (block GG1).
+T = "scripts/netsim/testdata"
+base = json.load(open(f"{T}/5-s20807-c5.json"))
+rec = json.load(open(f"{T}/5-s20807-reconstructed.json"))
+
+def reconstruct(H, scale=1.0, since=0):
+    d = copy.deepcopy(base)
+    phase_at = {}
+    for s in d["steps"]:
+        phase_at.setdefault(round(s["t"]), s["phase"])
+    for k, cs in d["counters"].items():
+        host = {int(t): v * H / 48 for t, v in rec["host"].get(k, {}).items()}
+        acc_s = acc_l = 0.0
+        prev, ph = None, "P0"
+        for c in cs:
+            t = round(c["t"])
+            ph = phase_at.get(t, ph).split(">")[-1]
+            if prev is not None:
+                n, tq = m.truth_of(ph, [(h["sent"] - p["sent"], h["dropped"] - p["dropped"]) for h, p in zip(c["hops"], prev["hops"])])
+                acc_s += n
+                acc_l += (scale if t >= since else 1.0) * n * tq + host.get(t, 0)
+            c["e2e"] = {"sent": acc_s, "lost": acc_l}
+            prev = c
+    d["e2e_conn"] = {k: {"conn": "reconstructed", "horizon_s": 5.0, "others": {}, "unmatched": 0, "min_owd_ms": None,
+                       "settled": None} for k in d["counters"]}
+    return d
+
+def verdict(d, judge="scripts/netsim/c5model.py"):
+    p = subprocess.run([sys.executable, "-I", judge, "verdict"], input=json.dumps(d),
+                       capture_output=True, text=True, timeout=60)
+    try:
+        out = json.loads(p.stdout)
+    except ValueError:
+        return None, [f"no verdict (exit {p.returncode}): {p.stderr.strip()[-300:]}"]
+    return out["ok"] and p.returncode == 0, out["why"]
+
+def levels(d, fn):
+    by = {}
+    for f in d["figures"]:
+        by.setdefault((f["dir"], f.get("conn")), []).append(f)
+    rep = {k: fn([math.nan if f["lossPermille"] == 0xFFFF else f["lossPermille"] / 1000
+                  for f in sorted(fs, key=lambda x: x["seq"])]) for k, fs in by.items()}
+    for s in d["steps"]:
+        lv, nf = rep.get((s["dir"], s.get("conn")), []), s.get("figures") or 0
+        if nf and s["lossPermille"] != 0xFFFF and nf <= len(lv):
+            s["quality"] = lv[nf - 1]
+    return d
+
+def classify(lv):
+    def f(xs):
+        c = m.Classifier(lv)
+        return [c.update(x, math.nan, 0.0) for x in xs]
+    return f
+
+def sticky(xs):
+    out, cur = [], m.UNKNOWN
+    for v in classify(m.LEVELS)(xs):
+        cur = max(cur, v) if v != m.UNKNOWN else cur
+        out.append(cur)
+    return out
+
+def figures(d, f, since=0):
+    for x in d["figures"] + d["steps"]:
+        if x["lossPermille"] != 0xFFFF and float(x["t"]) >= since:
+            x["lossPermille"] = f(x["lossPermille"])
+    return levels(d, classify(m.LEVELS))
+
+bad = []
+for H in (48, 43, 53):
+    ok, why = verdict(reconstruct(H))
+    if not ok:
+        bad.append(f"H={H}: refused: {why[:3]}")
+ok, why = verdict(reconstruct(0))
+r2 = sorted(re.match(r"P5 BA t=([\d.]+): figure", w).group(1) for w in why if re.match(r"P5 BA t=[\d.]+: figure", w))
+if ok is not False or r2 != ["271.15", "272.15", "276.15", "277.151", "278.15"] or len(why) != 5:
+    bad.append(f"H=0: want exactly the CI's five R2 reasons, got ok={ok} {why[:6]}")
+ok, why = verdict(reconstruct(96))
+if ok is not False or not any(w.startswith("P5 BA") and "outside" in w for w in why):
+    bad.append(f"H=96: not refused by R2 on P5 BA: ok={ok} {why[:3]}")
+ok, why = verdict(base)
+if ok is not False or not any("no end-to-end truth" in w for w in why):
+    bad.append(f"the recorded file alone: not refused for « no end-to-end truth »: ok={ok} {why[:3]}")
+const = lambda v: (lambda xs: [m.UNKNOWN if math.isnan(x) else v for x in xs])
+G = lambda: reconstruct(48)
+mutants = {
+    "always_good": levels(G(), const(m.GOOD)), "always_poor": levels(G(), const(m.POOR)),
+    "always_fair": levels(G(), const(m.FAIR)),
+    "swapped": levels(G(), lambda xs: [4 - v if v else v for v in classify(m.LEVELS)(xs)]),
+    "no_hysteresis": levels(G(), classify(m.no_hysteresis(m.LEVELS))), "sticky": levels(G(), sticky),
+    "entry_rise": levels(G(), classify(m.scaled(m.LEVELS, 1.0, entry_up=True))),
+    "thresholds_x2": levels(G(), classify(m.scaled(m.LEVELS, 2.0))),
+    "thresholds_half": levels(G(), classify(m.scaled(m.LEVELS, 0.5))),
+    "figure +8 permille": figures(G(), lambda v: v + 8), "figure x2": figures(G(), lambda v: 2 * v),
+    "figure halved": figures(G(), lambda v: v // 2), "figure zero": figures(G(), lambda v: 0),
+}
+for name, d in mutants.items():
+    ok, why = verdict(d)
+    if ok is not False:
+        bad.append(f"mutant {name}: not refused ({why[:1]})")
+ok, why = verdict(figures(reconstruct(24, 0.5, 40), lambda v: round(v * 0.5), 40))
+if ok is not False or not why or not all("R2q" in w for w in why) or any(re.search(r"figure [\d.]+ outside", w) for w in why):
+    bad.append(f"hidden loss: want refused by R2q alone, got ok={ok} {why[:3]}")
+ok, why = verdict(reconstruct(48, 0.97))
+if not ok:
+    bad.append(f"e2e at 0.97 of the netem loss (H=48): refused: {why[:3]}")
+# Shift, not widen: one P5 BA step at 999 permille; its printed bounds give the tolerance; recompute it from the frozen
+# constants and the printed qdisc truth: hi - T*hi = 1.25 (1.5 sqrt(qdisc T*hi / n) + 22 / n).
+d = G()
+probe = next(s for s in d["steps"] if s["dir"] == "BA" and s["phase"] == "P5" and 285 <= s["t"] < 286)
+probe["lossPermille"] = 999
+ok, why = verdict(d)
+line = next((w for w in why if w.startswith(f"P5 BA t={probe['t']:g}: figure 0.999 outside")), "")
+mm = re.search(r"outside \[(-?[\d.]+), (-?[\d.]+)\] \(T\* ([\d.]+)\.\.([\d.]+), qdisc T\* ([\d.]+)\.\.([\d.]+), n (\d+)\)", line)
+if not mm:
+    bad.append(f"the 999 permille step's message does not print bounds, T*, qdisc T* and n: {line or why[:3]}")
+else:
+    lo, hi, tlo, thi, qlo, qhi, n = (float(x) for x in mm.groups())
+    want = 1.25 * (1.5 * math.sqrt(qhi / n) + 22 / n)
+    if abs((hi - thi) - want) > 2e-4 or abs((tlo - lo) - want) > 2e-4:
+        bad.append(f"tolerance {hi - thi:.5f} / {tlo - lo:.5f}, want {want:.5f} (noise term on the qdisc truth, RULE frozen)")
+    if not thi > qhi + 0.005:
+        bad.append(f"the measured host loss does not shift T* (T*hi {thi} vs qdisc {qhi})")
+    _, old = verdict(d, ".task/nc2-c5model-main.py")
+    om = next((re.search(r"\(T\* ([\d.]+)\.\.([\d.]+)\)", w) for w in old if w.startswith(f"P5 BA t={probe['t']:g}: figure 0.999 outside")), None)
+    if not om or abs(float(om.group(1)) - qlo) > 1e-4 or abs(float(om.group(2)) - qhi) > 1e-4:
+        bad.append(f"the printed qdisc T* {qlo}..{qhi} is not main's T* for the same step: {om.group(0) if om else old[:2]}")
+sys.exit(f"NC2 replay: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The tooling tests, then the named tests of the judge, each required to have run and passed.
+id = "py"
+command = '''set -o pipefail
+timeout -k 10 130 mise run test:py
+# Named by id: unittest errors on a missing name, so a renamed or deleted test fails here.
+R=scripts.netsim.c5model_test.Rule
+timeout -k 10 300 ./scripts/heavy.sh python3 -m unittest $R.test_e2e_from_qlog $R.test_truth_is_end_to_end $R.test_noise_term_reads_qdisc_truth $R.test_verdict_requires_e2e $R.test_r2q_one_sided scripts.netsim.c5model_test.Scale.test_r2q_margin_used scripts.netsim.c5model_test.HostStall.test_host_stall_counted $R'''
+
+[[criteria]]
+# Live proof. Scenario 5, seed 20807 with NETSIM_C5_INJECT='BA 270 0.5': 0.5 s of the BA direct flow dropped outside netem
+# (an nft netdev ingress rule on wan/w-nat-b with a named counter; the harness records the rule's insertion and deletion
+# instants and reads the counter after the deletion, so D is exact for the interval), the CI's loss outside netem
+# reproduced on purpose; seeds 1 and 2 without injection. Each run strict, C5 passing, an e2e series of both directions
+# whose connection record shows a horizon >= 5 s, a non-negative one-way delay (one host clock) and the qlog bytes.
+# On the injected run, with W the whole seconds of send time from one before the insertion to one after the deletion
+# (hop-1 delay 15 ms): D >= 50 over 0.4-0.6 s, and the e2e BA loss over W is two-sided (Codex, Opus N6):
+#   >= D - (netem duplicates, ceil(0.005 D) + 5) - (packets of the other direct connections sent in W, by the reducer);
+#   <= D + (the qdiscs' drops over W, all flows) + (twice the expected corruption over W, 0.2 % of hop-1 packets) + 10.
+# The judge of main (a40360d2) refuses the run by R2 on P5 BA; the new judge refuses it with the e2e series removed
+# (« no end-to-end truth »). Then the direct and relayed links (scenarios 1, 2).
+id = "netsim"
+command = '''set -eu
+timeout -k 10 120 ./scripts/heavy.sh mise run e2e:build
+rm -f .task/netsim/results/5-s20807*.json .task/netsim/results/5-s1.json .task/netsim/results/5-s1-c5.json .task/netsim/results/5-s2.json .task/netsim/results/5-s2-c5.json
+NETSIM_SCENARIOS=5 NETSIM_SEEDS=20807 NETSIM_C5_INJECT='BA 270 0.5' NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 450 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh
+cp .task/netsim/results/5-s20807-c5.json .task/nc2-injected-c5.json
+cp .task/netsim/results/5-s20807.json .task/nc2-injected.json
+NETSIM_SCENARIOS=5 NETSIM_SEEDS='1 2' NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 850 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh
+git show a40360d2:scripts/netsim/c5model.py > .task/nc2-c5model-main.py
+timeout -k 10 60 python3 -I - <<'PY'
+import copy, json, math, subprocess, sys
+bad = []
+runs = {20807: (".task/nc2-injected.json", ".task/nc2-injected-c5.json"),
+        1: (".task/netsim/results/5-s1.json", ".task/netsim/results/5-s1-c5.json"),
+        2: (".task/netsim/results/5-s2.json", ".task/netsim/results/5-s2-c5.json")}
+for s, (res, c5) in runs.items():
+    try:
+        c = {x["id"]: x for x in json.load(open(res))["clauses"]}
+        data = json.load(open(c5))
+    except OSError as e:
+        bad.append(f"5-s{s}: {e}"); continue
+    if c.get("C5", {}).get("status") != "pass":
+        bad.append(f"5-s{s}: C5 {c.get('C5', {}).get('status')}: {c.get('C5', {}).get('measured', '')[:300]}")
+    if not all(v > 0 for v in (data.get("qlog_bytes") or {"none": 0}).values()):
+        bad.append(f"5-s{s}: no qlog trace size recorded: {data.get('qlog_bytes')}")
+    for d in ("AB", "BA"):
+        cs = data["counters"].get(d) or []
+        if not cs or any("e2e" not in x for x in cs) or cs[-1]["e2e"]["sent"] <= 0:
+            bad.append(f"5-s{s}: {d} counters carry no e2e series")
+        conn = (data.get("e2e_conn") or {}).get(d) or {}
+        if conn.get("horizon_s", 0) < 5 or not isinstance(conn.get("min_owd_ms"), (int, float)) or conn["min_owd_ms"] < 0:
+            bad.append(f"5-s{s}: {d} connection record without a 5 s horizon or a non-negative one-way delay: {conn}")
+    if s != 20807:
+        continue
+    inj = data.get("injected") or {}
+    D, z = inj.get("dropped", 0), data.get("zero_ms", 0)
+    if inj.get("dir") != "BA" or D < 50 or not 400 <= inj.get("off_ms", 0) - inj.get("on_ms", 0) <= 600:
+        bad.append(f"injected: {inj}, want BA, >= 50 packets, over 0.4-0.6 s")
+    else:
+        a = math.floor((inj["on_ms"] - z) / 1000) - 1
+        b = math.ceil((inj["off_ms"] - z) / 1000) + 1
+        by = {round(x["t"]): x for x in data["counters"]["BA"]}
+        seen = by[b]["e2e"]["lost"] - by[a]["e2e"]["lost"]
+        # Opus F6: only the other direct connections' packets sent in W ("others" is a cumulative series like "sent").
+        others = sum(v[b] - v[a] for v in data["e2e_conn"]["BA"].get("others", {}).values())
+        lower = D - (math.ceil(0.005 * D) + 5) - others
+        qd = sum(by[b]["hops"][h]["dropped"] - by[a]["hops"][h]["dropped"] for h in (0, 1))
+        pk = by[b]["hops"][0]["sent"] + by[b]["hops"][0]["dropped"] - by[a]["hops"][0]["sent"] - by[a]["hops"][0]["dropped"]
+        upper = D + qd + math.ceil(0.002 * pk) + 10
+        if not lower <= seen <= upper:
+            bad.append(f"e2e BA loss over seconds {a}-{b} is {seen}, want {lower}..{upper} (D {D}, qdisc drops {qd}, others {others})")
+    def run(model, d):
+        p = subprocess.run([sys.executable, "-I", model, "verdict"], input=json.dumps(d), capture_output=True, text=True, timeout=50)
+        return json.loads(p.stdout)
+    old = run(".task/nc2-c5model-main.py", data)
+    if old["ok"] or not any(w.startswith("P5 BA") and "outside" in w for w in old["why"]):
+        bad.append(f"the judge of main does not refuse the injected run by R2 on P5 BA: {old['why'][:3]}")
+    bare = copy.deepcopy(data)
+    for cs in bare["counters"].values():
+        for x in cs:
+            x.pop("e2e", None)
+    new = run("scripts/netsim/c5model.py", bare)
+    if new["ok"] or not any("no end-to-end truth" in w for w in new["why"]):
+        bad.append(f"the new judge does not refuse the run without e2e: {new['why'][:3]}")
+sys.exit(f"NC2 netsim: {bad}" if bad else 0)
+PY
+NETSIM_SCENARIOS="1 2" NETSIM_EXPECT=strict INKWELL_E2E_BROWSER=chromium timeout -k 10 250 ./scripts/heavy.sh --exclusive ./scripts/netsim/run.sh'''
+
+[[criteria]]
+# R2q's contract before the merge (Opus N1): the companion gate NC2m passed on this very judge and its tests. NC2m lists
+# scripts/netsim/c5model.py and scripts/netsim/c5model_test.py in its raw_results, so its manifest pins their sha256; each
+# must equal this tree's file. Run NC2m first, then this gate.
+id = "companion"
+command = '''timeout -k 10 10 python3 -I - <<'PY'
+import hashlib, json, pathlib, sys
+m = pathlib.Path("gates/NC2m.json")
+if not m.is_file():
+    sys.exit("NC2 companion: no gates/NC2m.json (run the companion gate NC2m first)")
+g = json.loads(m.read_text())
+bad = []
+if g.get("lot") != "NC2m" or g.get("status") != "pass" or any(c.get("status") != "pass" for c in g.get("criteria", [])):
+    bad.append(f"NC2m is not green: status {g.get('status')!r}, {[(c.get('id'), c.get('status')) for c in g.get('criteria', [])]}")
+for f in ("scripts/netsim/c5model.py", "scripts/netsim/c5model_test.py"):
+    have = hashlib.sha256(pathlib.Path(f).read_bytes()).hexdigest()
+    if g.get("sha256", {}).get(f) != have:
+        bad.append(f"NC2m proved another {f} ({str(g.get('sha256', {}).get(f))[:12]}, this tree {have[:12]})")
+sys.exit(f"NC2 companion: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Rule G-4 (CYC1): every « run: <id> » of gates/NC2/GITHUB.md is a first-try green run of ci.yml on this exact tree, all its
+# jobs included (scripts/candidate_run.py).
+id = "candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py NC2'''
+
+[[criteria]]
+# The runner the failure came from: the netsim-c5 artefact of that candidate run (uploaded always, Opus N3) holds 5-s*-c5.json
+# files that carry an e2e series in both directions, a connection record per direction with a horizon >= 5 s and a
+# non-negative one-way delay (Opus F7: the runner's horizon and clock), and the qlog trace sizes (Opus N4: the cost on a
+# CI runner). Launched only once the run is done.
+id = "artefact"
+command = '''timeout -k 10 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tempfile
+g = pathlib.Path("gates/NC2/GITHUB.md")
+ids = re.findall(r"^run: (\d+)$", g.read_text(), re.M) if g.is_file() else []
+if not ids:
+    sys.exit("NC2 artefact: gates/NC2/GITHUB.md names no « run: <id> »")
+bad = []
+for rid in ids:
+    with tempfile.TemporaryDirectory(dir=".") as d:
+        p = subprocess.run(["gh", "run", "download", rid, "-R", "oioio-space/inkwell", "-D", d, "-n", "netsim-c5"], capture_output=True, text=True)
+        found = list(pathlib.Path(d).rglob("5-s*-c5.json"))
+        if not found:
+            bad.append(f"run {rid}: no 5-s*-c5.json in its netsim-c5 artefact ({p.stderr.strip()[-200:]})")
+        for f in found:
+            data = json.loads(f.read_text())
+            if any("e2e" not in x for cs in data["counters"].values() for x in cs) or set(data.get("e2e_conn") or {}) != {"AB", "BA"}:
+                bad.append(f"run {rid} {f.name}: counters without e2e, or no connection record per direction")
+            if not all(v > 0 for v in (data.get("qlog_bytes") or {"none": 0}).values()):
+                bad.append(f"run {rid} {f.name}: no qlog trace size")
+            for k, conn in (data.get("e2e_conn") or {}).items():
+                if conn.get("horizon_s", 0) < 5 or not isinstance(conn.get("min_owd_ms"), (int, float)) or conn["min_owd_ms"] < 0:
+                    bad.append(f"run {rid} {f.name}: {k} connection record without a 5 s horizon or a non-negative one-way delay (one host clock): {conn}")
+sys.exit(f"NC2 artefact: {bad}" if bad else 0)
+PY'''
