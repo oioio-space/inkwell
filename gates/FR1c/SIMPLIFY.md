@@ -14,6 +14,8 @@ Scope: the implementation over the freeze 91a93201: `scripts/gate.py` (`REHEARSE
 - [done] From the Opus re-check: `drift()` also sees `cp`, `tar`, `rsync`, `install`, `node` and `scripts/` paths
   outside the build chain (each probed: refused, the real script clean); the `build()` docstring says FR1-10 covers
   only the set-up loop.
+- [done] Consistency, from `done` (scripts/scratch_guard_test.py): the base-tree test takes the system temp dir that
+  heavy.sh gives each job (on disk, outside every repository) instead of choosing `~/.cache/inkwell/rehearse-tests`.
 
 ## Set aside
 

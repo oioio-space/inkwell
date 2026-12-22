@@ -14,7 +14,6 @@ import gzip
 import hashlib
 import importlib.util
 import json
-import os
 import pathlib
 import re
 import shutil
@@ -94,13 +93,11 @@ class BaseTreePreparation(unittest.TestCase):
         self.gate = load_gate()
 
     def build(self, commit):
-        """build_base_tree() on `commit`, in a scratch directory on disk outside every repository (FR1 plan § 4.5.2),
+        """build_base_tree() on `commit`, in the system temp dir (heavy.sh gives each job its own, on disk, outside
+        every repository: FR1 plan § 4.5.2, scripts/scratch_guard_test.py),
         without FR1's pnpm step (it needs the pnpm store, not an input here; FR1-10 covers only the set-up loop, not that
         real install)."""
-        cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache")
-        scratch = cache / "inkwell" / "rehearse-tests"
-        scratch.mkdir(parents=True, exist_ok=True)
-        work = pathlib.Path(tempfile.mkdtemp(prefix="fr1c-", dir=scratch))
+        work = pathlib.Path(tempfile.mkdtemp(prefix="fr1c-"))
         self.addCleanup(shutil.rmtree, work, True)
         dest, log = work / "base", work / "setup.log"
         steps = tuple(s for s in self.gate.REHEARSE_SETUP if s[0] != PNPM)

@@ -4726,7 +4726,7 @@
       "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
     },
     {
-      "id": "ef4b93c8a962725282fe4f5916cebdfda7fd0a2100b17f4b74d6cd245e6cc304",
+      "id": "79103dd9ce8e6d6882cb9fc634911cf36ba09af32002484d057bec5194eace25",
       "reason": "scripts/gate_rehearse_prepare_test.py: new tests FR1c-1..3 (set-up equal to worktree-prepare.sh, pinned sidecars in the base tree, a mismatching sidecar refused)",
       "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
     },
