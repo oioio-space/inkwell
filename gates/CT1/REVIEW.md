@@ -17,3 +17,13 @@ overlay in 61.9 s; defect 19 of 20), G-1..G-4 None; one wording nit in plan § 8
 Verdict: ACCEPT
 
 ## Code
+
+Reviewer: Claude Opus 5.5 (medium), blind, as an Orca worker
+
+The "threads" fixture (internal/sidecar/probe_fixtures_test.go): a barrier of n + 1 with two phases keeps every thread
+alive during the /proc/self/status read, the exact threads = n + 1 equality makes it non-vacuous, and every error path
+exits loudly. Replayed: one-cpu 20 of 20 green with no skip (glibc 2.44), mutants criterion exit 0 (control passes,
+MS14 fails raw, glibc and tinymist, MC1 fails all four). Nits applied by the integrator: pthread_barrier_init's result
+is checked (exit 5), the worker returns NULL.
+
+Verdict: ACCEPT

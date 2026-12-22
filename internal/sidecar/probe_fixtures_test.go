@@ -28,7 +28,7 @@ func probeFixture(ctx context.Context, t *testing.T, name string) string {
 }
 
 func buildProbeFixtures(dir string) int {
-	for _, name := range []string{"spin", "version", "runpath", "glibc-version"} {
+	for _, name := range []string{"spin", "version", "runpath", "glibc-version", "threads"} {
 		if err := buildProbeFixture(context.Background(), dir, name); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -69,6 +69,44 @@ int main(int argc, char **argv) {
 		return compileProbeFixture(ctx, target,
 			"int inkwell_probe_dep(void);\nint main(void) { return inkwell_probe_dep(); }\n",
 			"-L"+lib, "-linkwellprobedep", "-Wl,--enable-new-dtags,-rpath,"+lib)
+	case "threads":
+		// S-6 (CT1-2): argv[1] threads made by glibc's pthread_create, held on a
+		// barrier while /proc/self/status counts them.
+		return compileProbeFixture(ctx, target, `#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static pthread_barrier_t held;
+static void *worker(void *arg) {
+	(void)arg;
+	pthread_barrier_wait(&held);
+	pthread_barrier_wait(&held);
+	return NULL;
+}
+int main(int argc, char **argv) {
+	pthread_t t[64];
+	char line[256];
+	int n = argc == 2 ? atoi(argv[1]) : 0, threads = -1, e;
+	FILE *f;
+	if (n < 1 || n > 64) return 2;
+	if (pthread_barrier_init(&held, NULL, (unsigned)n + 1) != 0) return 5;
+	for (int i = 0; i < n; i++) {
+		if ((e = pthread_create(&t[i], 0, worker, 0)) != 0) {
+			printf("pthread_create: %s\n", strerror(e));
+			return 3;
+		}
+	}
+	pthread_barrier_wait(&held);
+	if ((f = fopen("/proc/self/status", "r")) == 0) return 4;
+	while (fgets(line, sizeof line, f)) sscanf(line, "Threads: %d", &threads);
+	fclose(f);
+	printf("threads=%d\n", threads);
+	fflush(stdout);
+	pthread_barrier_wait(&held);
+	for (int i = 0; i < n; i++) pthread_join(t[i], 0);
+	return 0;
+}
+`, "-pthread")
 	case "glibc-version":
 		out, err := exec.CommandContext(ctx, "getconf", "GNU_LIBC_VERSION").Output()
 		if err != nil {
