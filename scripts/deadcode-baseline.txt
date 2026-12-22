@@ -22,22 +22,9 @@ github.com/oioio-space/inkwell/protocol/syncack.ParseRole
 github.com/oioio-space/inkwell/protocol/syncack.ProbeSchedule.Attempt
 github.com/oioio-space/inkwell/protocol/syncack.ProbeSchedule.Byte
 github.com/oioio-space/inkwell/protocol/syncack.QUICWindowOK
-# PQ1d1: public composite verifiers of spec §3.5. VerifyCompositeContext checks RFC 10073's own vectors
-# (protocol/conformance); VerifyComposite is reached when protocol/trust verifies op v3 (→ PQ1d2), which removes it here.
-github.com/oioio-space/inkwell/protocol/sig.VerifyComposite
-github.com/oioio-space/inkwell/protocol/sig.VerifyCompositeContext
-# PQ1d2a: the hybrid member list of spec §4.11, used by protocol/conformance; the app creates its lists with it when it
-# switches to v3 (→ PQ1d2c), which removes it here.
-github.com/oioio-space/inkwell/protocol/trust.NewV3
 # PQ1d2a: public verification of one op v3 under a given bound key (spec §4.11.2), used by protocol/conformance's
 # trust_op_v3+verify vectors; the list verifies through its internal form.
 github.com/oioio-space/inkwell/protocol/trust.VerifyV3
-# PQ1d2b2b: OpenSealedTicket, the v1-only opener, is still used by protocol/conformance (vectors of tickets v1); the app now uses OpenSealed; tickets v1 are refused at the switch (→ PQ1d2c), which removes this line.
-github.com/oioio-space/inkwell/protocol/invite.OpenSealedTicket
-# PQ1d2b2a: a hybrid project's genesis (spec §4.11.1), created by tests only until the app switches to v3 (→ PQ1d2c),
-# which removes this line.
-github.com/oioio-space/inkwell/protocol/trust.GenesisV3
-github.com/oioio-space/inkwell/protocol/invite.OpenSealed
 # PQ1d2c5: the reference automaton of the scope of a proven connection (spec §8.8.10; ADR 0034: the protocol module is a
 # reusable library). Used by protocol/conformance's link_scope runner and by the node's model test, not by inkwell's
 # binaries, which apply the same rules in internal/transport/p2p.

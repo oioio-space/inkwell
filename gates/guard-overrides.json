@@ -4778,7 +4778,25 @@
     {
       "id": "c24c1262971547b038c50aeb4ca8be7e4e1449c2e895fea2f07edf7f43bf105e",
       "reason": "FR1d — scripts/gate_rehearse_guard_test.py: gate dependency changed: a new test file the FR1d gate runs (FR1d-1, FR1d-2)",
-      "decision": "docs/plans/2026-12-23-fr1d-freeze-guard.md"
+      "decision": "docs/plans/2026-12-23-fr1d-freeze-guard.md",
+      "id": "94b4230cdcdea79084d5d3612ce2c30b686c6960f139f90948365769b565dae6",
+      "reason": "scripts/deadcode.sh: gate dependency changed (two-way baseline check: stale entries now fail)",
+      "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
+    },
+    {
+      "id": "8bc5097406fd9138f5accd34b5b220d253af6968a11e0f55a59dbea6c5a725dc",
+      "reason": "scripts/deadcode_test.py: gate dependency changed (new tests of the two-way baseline check)",
+      "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
+    },
+    {
+      "id": "e2d518b5d3aba14332e9130c97aee75bf8eec2ebd2b9ec70b36a7183ff300e98",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (scripts/deadcode_test.py added to the list)",
+      "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
+    },
+    {
+      "id": "9b292f580253132095b1f4a1707cde23da37c002cbe04ae9b5f6534209a946c7",
+      "reason": "mise.toml: test:py run line rewritten only to add scripts/deadcode_test.py; heavy.sh and its timeout unchanged",
+      "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
     }
   ]
 }
