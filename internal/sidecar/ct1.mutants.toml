@@ -1,0 +1,18 @@
+# CT1 Go mutants (gates/CT1.toml, criterion « mutants »): each breaks the rule S-6 proves
+# (docs/plans/2026-12-22-ct1-clone-contract-observation.md § 5). The gate applies each through `go test -overlay` and
+# requires the named subtests of TestCloneThreeFallback to fail in their own `go test -json` events, after a control
+# run of the unmutated tree in which every subtest passes.
+
+[[mutant]]
+id = "MS14"
+rule = "S-6: clone3 answered EPERM instead of ENOSYS, so glibc does not fall back to clone (SB2 plan, mutant MS14)"
+file = "internal/sidecar/seccomp_linux.go"
+anchor = "f = append(f, bpfEq(a.clone3, 0, 1), bpfRet(unix.SECCOMP_RET_ERRNO|uint32(unix.ENOSYS)))"
+replacement = "f = append(f, bpfEq(a.clone3, 0, 1), bpfRet(unix.SECCOMP_RET_ERRNO|uint32(unix.EPERM)))"
+
+[[mutant]]
+id = "MC1"
+rule = "S-6: the fallback itself refused (clone with CLONE_THREAD denied in F), clone3 still ENOSYS"
+file = "internal/sidecar/seccomp_linux.go"
+anchor = "bpfSet(unix.CLONE_THREAD, 1, 0), deny,"
+replacement = "bpfSet(unix.CLONE_THREAD, 0, 1), deny,"

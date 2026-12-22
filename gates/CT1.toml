@@ -1,0 +1,143 @@
+# CT1: S-6 (clone3 answered ENOSYS, glibc falls back to clone, threads exist under the filter) is observed while the
+# threads are held, never sampled. Plan: docs/plans/2026-12-22-ct1-clone-contract-observation.md. Tier: standard (a
+# contract test of the sandbox; no product code changes). No nested gate.
+#
+# Defect (plan § 1): DC1's candidate run 51133940587 failed TestCloneThreeFallback/tinymist with `threads=1 results
+# equal=true`. Root cause (plan § 2): the observer sampled /proc/<pid> every millisecond from a goroutine with no
+# synchronisation point, and the observation window closed when tinymist exited after its initialize answer; on one
+# CPU the sampler mostly never ran while tinymist was alive (13 to 19 red runs of 20, `threads=0`, three measured
+# series on 2026-12-22, plan § 1).
+#
+# Red on the base (main + this freeze, each command run verbatim on 2026-12-22, plan § 6). The frozen test D
+# (internal/sidecar/clone_contract_linux_test.go) holds every observation: the tinymist count is read synchronously at
+# its initialize answer, before anything else is written (green on the base, 20 of 20 on one CPU), and the clone3
+# fallback is proved by a glibc fixture that holds N threads on a barrier while it counts them; the base has no such
+# fixture (`unknown probe fixture "threads"`), which is the reason one-cpu, all-cpus, mutants (its control run) and
+# pkg-tests are red. defect is green on both halves: it replays the pre-CT1 test file, which reproduces the CI finding
+# on one CPU. clock-lint is green on both halves (guard: the ticker site and its ledger entry left together in the
+# freeze). inventory, github and simplify-report run after the candidate. Witness obligations: every pass and red
+# criterion is capped at <= 600 s, so all are required.
+#
+# Caps (cap >= 1.5 x the longest of three measured runs, plan § 6; a cold build of the cgo test binary is the margin
+# of the short ones): one-cpu 120, all-cpus 120, defect 120, clock-lint 60, mutants 150, pkg-tests 300, inventory 60,
+# github 180, simplify-report 30: 1 140 s <= 1 140 s (max_minutes 19, rule G-1).
+raw_results = ["docs/plans/2026-12-22-ct1-clone-contract-observation.md", "gates/CT1/*"]
+max_minutes = 19
+
+[[criteria]]
+# CT1-1 to CT1-4 twenty times on one CPU, where the sampled observer failed: every subtest passes on every run.
+id = "one-cpu"
+expect = "red"
+red_because = "unknown probe fixture \"threads\""
+command = '''./scripts/heavy.sh --timeout -k 10 120 taskset -c 0 go test ./internal/sidecar -run '^TestCloneThreeFallback$' -count=20'''
+
+[[criteria]]
+# The same twenty times with the machine's normal affinity (larger thread pools, other interleavings).
+id = "all-cpus"
+expect = "red"
+red_because = "unknown probe fixture \"threads\""
+command = '''./scripts/heavy.sh --timeout -k 10 120 go test ./internal/sidecar -run '^TestCloneThreeFallback$' -count=20'''
+
+[[criteria]]
+# The defect, replayed: the pre-CT1 test file (main at 81df2ab5) through a build overlay, twenty times on one CPU,
+# must show the CI finding (a sampled count of 0 or 1 with equal results); the tree is never written.
+id = "defect"
+expect = "pass"
+command = '''set -eu
+d=.task/ct1-defect
+mkdir -p "$d"
+git show 81df2ab5:internal/sidecar/clone_contract_linux_test.go > "$d/clone_contract_linux_test.go"
+printf '{"Replace":{"%s":"%s"}}' "$PWD/internal/sidecar/clone_contract_linux_test.go" "$PWD/$d/clone_contract_linux_test.go" > "$d/overlay.json"
+./scripts/heavy.sh --timeout -k 10 120 taskset -c 0 go test -overlay "$d/overlay.json" ./internal/sidecar -run '^TestCloneThreeFallback$' -count=20 -v > "$d/out.txt" 2>&1 || true
+hits=$(grep -cE 'S-6 clone3: tinymist threads=[01] results equal=true' "$d/out.txt" || true)
+echo "CT1 defect: the pre-CT1 observer reproduced the finding in $hits of 20 runs"
+[ "$hits" -gt 0 ] || { tail -20 "$d/out.txt"; exit 1; }'''
+
+[[criteria]]
+# Rule TB1: the S-6 test asserts no clock bound but its declared liveness; the ticker site and its ledger entry are gone.
+id = "clock-lint"
+expect = "pass"
+command = '''timeout -k 10 60 python3 -I scripts/clock_lint.py --check'''
+
+[[criteria]]
+# internal/sidecar/ct1.mutants.toml through Go's build overlay: a control run where every subtest of
+# TestCloneThreeFallback passes, then each mutant must fail its subtests in their own json events: MS14 (clone3 EPERM)
+# raw, glibc and tinymist (typst, static musl, never calls clone3); MC1 (the fallback clone refused) all four, typst
+# included, its only proof that a musl sidecar still creates threads under F.
+id = "mutants"
+expect = "red"
+red_because = "CT1 mutants: control run"
+command = '''timeout -k 10 150 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys, tempfile, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+SUB = ("raw", "glibc", "tinymist", "typst")
+want = {"MS14": ("raw", "glibc", "tinymist"), "MC1": ("raw", "glibc", "tinymist", "typst")}
+def run(overlay=None):
+    argv = ["./scripts/heavy.sh", "--timeout", "-k", "10", "90", "go", "test", "-json", "-count=1"]
+    argv += ["-overlay", str(overlay)] if overlay else []
+    out = subprocess.run(argv + ["-run", "^TestCloneThreeFallback$", "./internal/sidecar"],
+                         capture_output=True, text=True).stdout
+    seen = go_mutants.parse_events(out)
+    acts = {s: seen.get("TestCloneThreeFallback/" + s, set()) for s in SUB}
+    return {s: "fail" if "fail" in a else "pass" if "pass" in a else "missing" for s, a in acts.items()}
+control = run()
+print("control", control, flush=True)
+if any(v != "pass" for v in control.values()):
+    sys.exit(f"CT1 mutants: control run {control}")
+catp = pathlib.Path("internal/sidecar/ct1.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", [])
+bad, good = go_mutants.check(cat, want, pathlib.Path(".").resolve())
+bad += [f"{m.get('id')}: file {m.get('file')} is not internal/sidecar/seccomp_linux.go" for m in cat
+        if m.get("file") != "internal/sidecar/seccomp_linux.go"]
+work = pathlib.Path(".task/go-mutants")
+work.mkdir(parents=True, exist_ok=True)
+for m, text, src in good:
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        f = pathlib.Path(tmp) / "mutant.go"
+        f.write_text(text)
+        o = pathlib.Path(tmp) / "overlay.json"
+        o.write_text(json.dumps({"Replace": {str(src.resolve()): str(f.resolve())}}))
+        got = run(o)
+        print(m["id"], got, flush=True)
+        bad += [f"{m['id']}: {s} {got[s]}, want fail" for s in want[m["id"]] if got[s] != "fail"]
+sys.exit(f"CT1 mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The tests of every package the diff touches (scripts/gate_pkgs.py, rule G-3).
+id = "pkg-tests"
+expect = "red"
+red_because = "unknown probe fixture \"threads\""
+command = '''set -eu
+mkdir -p .task/ct1
+python3 -I scripts/gate_pkgs.py --module . > .task/ct1/pkgs.txt
+grep -qx ./internal/sidecar .task/ct1/pkgs.txt || { echo "CT1 pkg-tests: internal/sidecar not derived"; exit 1; }
+xargs -r -a .task/ct1/pkgs.txt ./scripts/heavy.sh --timeout -k 10 300 go test -count=1'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py CT1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/CT1/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("CT1 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("CT1 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"CT1 /simplify review lacks {h}")
+PY'''

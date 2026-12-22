@@ -5727,15 +5727,6 @@
    "block": "TB1c"
   },
   {
-   "file": "internal/sidecar/clone_contract_linux_test.go",
-   "lang": "go",
-   "class": "misuse",
-   "kind": "ticker",
-   "expr": "time.Millisecond",
-   "count": 1,
-   "block": "TB1e"
-  },
-  {
    "file": "internal/sidecar/death_linux_test.go",
    "lang": "go",
    "class": "liveness",
