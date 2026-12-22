@@ -4789,12 +4789,12 @@
       "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
     },
     {
-      "id": "f4f3461ca7872ae646fa95eebba0feb6bfc2ec9521a38cbdd355a12163c3edcf",
+      "id": "50d0214a3a5d8ab922afa059b852a5392b4adf9a176866b52bba6db8371584bb",
       "reason": "mise.toml: gate dependency changed: mise task test:py (scripts/deadcode_test.py added to the list)",
       "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
     },
     {
-      "id": "80bac49018640329e75aaf3052f6bf80f4905513bad5dfbb5bda1e1e22e92f0a",
+      "id": "9404b222fac21a2e6798d34efd5439030ba53b5dd8ef54af376a266b1e581582",
       "reason": "mise.toml: test:py run line rewritten only to add scripts/deadcode_test.py; heavy.sh and its timeout unchanged",
       "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
     },
