@@ -4401,12 +4401,12 @@
       "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
     },
     {
-      "id": "b1af67135c9af239adb3b79e58024a122e7c75a2deca802ffd477a0e604b4d28",
+      "id": "4d5987f447f8f0f52faf32e1b416a5aba67fff604840a39c67d90dffcfa190c2",
       "reason": "scripts/gate.py: gate dependency changed: FR1 — rule G-5 (freeze_problem), --rehearse [--at], --rehearse-fixtures, --check-freeze, --preflight, --prune-rehearsals, the record and logs, the wait-file credit; run() calls G-5 beside G-1..G-4; run_until gains an `extension` (deadline moved by heavy.sh slot waits); no existing rule, timeout or threshold weakened",
       "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
     },
     {
-      "id": "733829cd1ad0ae765db122c12b257f785589b70c411f66af8ae537a185517ccc",
+      "id": "eaefa2c712777a622ddca616709677f5efe5fa5cb209c2f2df19337c62c09339",
       "reason": "scripts/gate.py: gate machinery changed: FR1 — rule G-5 (freeze_problem), --rehearse [--at], --rehearse-fixtures, --check-freeze, --preflight, --prune-rehearsals, the record and logs, the wait-file credit; run() calls G-5 beside G-1..G-4; run_until gains an `extension` (deadline moved by heavy.sh slot waits); no existing rule, timeout or threshold weakened",
       "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
     },
