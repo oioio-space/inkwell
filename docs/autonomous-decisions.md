@@ -1243,3 +1243,18 @@ answered in choice 2 and in the gate.
     as the author, so it raises the effort without changing who can forge, and adds key management;
   - a separate runner (rehearsal on CI or another account, logs fetched from there): a real boundary, but it moves
     every freeze behind a remote run and its cost, for a threat no incident showed.
+
+## 2026-12-22 — DEP5r: a gate frozen on a branch before FR1 is rebuilt in G-5's format
+
+- Choice: DEP5's first gate (frozen on its branch before FR1 landed, never on main) is replaced on the branch by
+  `gates/DEP5r.toml`: identical criteria (commands, caps, max_minutes) plus each criterion's `expect` and
+  `red_because`, frozen and rehearsed like any new freeze; the first gate does not reach main. The same applies to NC2,
+  NC2b, NC2c and NC2m when they resume.
+- Why: rule G-5 (FR1) refuses a gate frozen on a branch outside `FREEZE_RULE_BASE` without a rehearsal, the rehearsal
+  judges each criterion by its `expect`, and gates frozen before FR1 have none; keeping the first gate beside its
+  replacement left `pregate --preflight` refusing it (no notion of a superseded gate in G-5). The rehearsal at once
+  found what DEP5's freeze note had missed: the frozen `dep5_test.go` does not build on the base, so `tests` and
+  `lint` are red there.
+- Alternatives set aside: a legacy mode in `gate.py` that rehearses `expect`-less gates for executability only, or a
+  superseded-gate marker read by G-5 (a second rule path in the gate machinery for five gates, and a new block);
+  exempting those gates by name (FR1's review rejected a legacy list, finding 13).

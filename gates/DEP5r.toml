@@ -1,0 +1,174 @@
+# DEP5r is DEP5's gate in rule G-5's format (2026-12-22): DEP5's first gate, frozen on its branch before FR1 landed
+# and never on main, had no `expect`/`red_because`, which the freeze rehearsal reads; it is replaced on the branch
+# with identical commands, caps and max_minutes, lot paths under gates/DEP5r/. Nothing is weakened.
+#
+# Frozen acceptance for DEP5 (standard, dependencies; found 2026-12-21): Dependabot PRs #17 (go-minor-patch group:
+# coder/websocket 1.8.16, x/crypto 0.61.0, x/sys 0.51.0, x/text 0.45.0, x/tools 0.54.0, with the indirect x/mod 0.44.0,
+# x/net 0.65.0, x/term 0.49.0 and x/telemetry) and #15 (jdx/mise-action 5.4.0 → 5.6.1), applied by hand with DEP4's
+# procedure (plan docs/plans/2026-12-21-dep5-go-minor-patch.md), then both PRs closed with a pointer here.
+# Why the block: #17 is red at `deadcode` (run 50790029507) because scripts/deadcode.sh pins x/tools v0.53.0 on purpose
+# (« never silently upgrade the analyzer »); the pin moves with go.mod in the same change, its history line kept. #15
+# moves two of the four mise-action uses only (Dependabot does not read the composite action .github/actions): all four
+# move together, as in DEP4.
+#
+# Red on main for the right reason: `versions` fails (go.mod on the old versions, mise-action on v5.4.0, deadcode pin
+# v0.53.0). Method v2 rule 16, defect classes: a wrong pin (versions), a build break (build, both modules), an analyzer
+# drift (deadcode against its baseline), a behaviour change in a bumped library (tests: every root package, go.mod
+# changed, selected by scripts/gate_pkgs.py; flags of test:ci; websocket-contract: each coder/websocket change that
+# reaches mailbox.go, named DEP5-1 to DEP5-5), a style or vet regression (lint), a known vulnerability
+# (scan-code: gosec and govulncheck), an unsafe workflow change (lint-actions), the CI environment (github, rule G-4).
+# No hot-path benchstat: internal/blob and internal/app import x/sys, x/text, x/crypto and coder/websocket, but none of
+# the commits between the versions touches code those packages run on a benchmarked path (commit list in the plan,
+# « Performance »); this is not a performance change (CLAUDE.md « Performance mesurée »).
+# The protocol module is untouched (its go.mod pins its own x/crypto and x/sys; Dependabot reads "/" only).
+#
+# Caps (G-1): versions 30 + build 300 + deadcode 180 + tests 900 + websocket-contract 120 + lint 600 + lint-actions 60
+# + scan-code 300 + inventory 60 + github 180 + simplify-report 30 = 2 760 s <= 2 820 s (max_minutes 47: 45 before the
+# named-tests criterion, added on Codex's review). Measured on the updated tree: gates/DEP5r/FREEZE.md.
+raw_results = ["docs/plans/2026-12-21-dep5-go-minor-patch.md", "gates/DEP5r/*"]
+max_minutes = 47
+
+[[criteria]]
+# The exact pins in go.mod (direct and indirect, as PR #17 head f62b9063); every jdx/mise-action use in workflows and
+# composite actions on v5.6.1's commit (tag ref read 2026-12-21 from api.github.com/repos/jdx/mise-action/git/ref/tags/
+# v5.6.1), none other left; scripts/deadcode.sh pins x/tools v0.54.0; protocol/go.mod unchanged.
+id = "versions"
+expect = "red"
+red_because = "DEP5 versions: \\["
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, sys
+def req(path, mod):
+    m = re.search(rf"(?m)^\s*{re.escape(mod)} (v\S+)", pathlib.Path(path).read_text())
+    return m[1] if m else None
+want = {
+    ("go.mod", "github.com/coder/websocket"): "v1.8.16",
+    ("go.mod", "golang.org/x/crypto"): "v0.61.0",
+    ("go.mod", "golang.org/x/sys"): "v0.51.0",
+    ("go.mod", "golang.org/x/text"): "v0.45.0",
+    ("go.mod", "golang.org/x/tools"): "v0.54.0",
+    ("go.mod", "golang.org/x/mod"): "v0.44.0",
+    ("go.mod", "golang.org/x/net"): "v0.65.0",
+    ("go.mod", "golang.org/x/term"): "v0.49.0",
+    ("go.mod", "golang.org/x/telemetry"): "v0.0.0-20261209163622-71384a4e5764",
+    ("protocol/go.mod", "golang.org/x/crypto"): "v0.59.0",
+    ("protocol/go.mod", "golang.org/x/sys"): "v0.50.0",
+}
+bad = [f"{p} {m} = {req(p, m)}, want {v}" for (p, m), v in want.items() if req(p, m) != v]
+sha = "ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd"
+files = sorted(pathlib.Path(".github").rglob("*.yml")) + sorted(pathlib.Path(".github").rglob("*.yaml"))
+uses = [l for f in files for l in f.read_text().splitlines() if "jdx/mise-action@" in l]
+if len(uses) < 4 or any(f"jdx/mise-action@{sha} # v5.6.1" not in l for l in uses):
+    bad.append(f"mise-action pins: {uses}")
+if '"$version" == v0.54.0 ]]' not in pathlib.Path("scripts/deadcode.sh").read_text():
+    bad.append("scripts/deadcode.sh does not pin x/tools v0.54.0")
+sys.exit(f"DEP5 versions: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Both modules build, and the root module's go.mod/go.sum are tidy and verified against the checksum database's sums.
+id = "build"
+expect = "pass"
+command = '''set -eu
+timeout -k 10 300 bash -c '
+set -euo pipefail
+go mod verify
+go mod tidy -diff
+go build ./...
+cd protocol && go build ./...
+' '''
+
+[[criteria]]
+# The analyzer moved with x/tools: no new unreachable exported function against scripts/deadcode-baseline.txt.
+id = "deadcode"
+expect = "pass"
+command = '''timeout -k 10 180 mise run deadcode'''
+
+[[criteria]]
+# go.mod changed, so scripts/gate_pkgs.py selects every root package (rule G-3); test:ci's flags (-short -timeout=8m).
+id = "tests"
+expect = "red"
+red_because = "internal/invite \\[build failed\\]"
+command = '''set -eu
+set -o pipefail
+python3 scripts/gate_pkgs.py --module . | xargs -r scripts/heavy.sh --timeout 900 go test -count=1 -short -timeout=8m'''
+
+[[criteria]]
+# The coder/websocket 1.8.16 changes that reach mailbox.go, each pinned against our contract by a named test (plan,
+# « coder/websocket »): DEP5-1 a non-101 answer, DEP5-2 a failed 101, DEP5-3 an unoffered extension, DEP5-4 our close,
+# DEP5-5 a server close ends the read loop. Every named test (and subtest) must pass: a -run that matches nothing fails
+# here. The go test -json stream is kept as evidence (gates/DEP5r/websocket-contract.json, under raw_results) and the
+# passed names are printed, so the green manifest shows which named tests ran.
+id = "websocket-contract"
+expect = "red"
+red_because = "DEP5 websocket-contract"
+command = '''set -eu
+rc=0
+timeout -k 10 120 ./scripts/heavy.sh go test -count=1 -race -timeout=100s -json -run '^TestDEP5_[1-5]' ./internal/invite/ > gates/DEP5r/websocket-contract.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["TestDEP5_1NonSwitchingAnswerFailsDial/OK", "TestDEP5_1NonSwitchingAnswerFailsDial/Service_Unavailable",
+        "TestDEP5_2FailedSwitchFailsAtOnce", "TestDEP5_3UnofferedExtensionFailsDial/deflate",
+        "TestDEP5_3UnofferedExtensionFailsDial/unknown", "TestDEP5_3UnofferedExtensionFailsDial/after-empty",
+        "TestDEP5_4CloseSendsNormalClosure", "TestDEP5_5ServerCloseEndsReadLoop"]
+passed, failed = set(), set()
+for line in pathlib.Path("gates/DEP5r/websocket-contract.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(e, dict) or not e.get("Test"):
+        continue
+    if e.get("Action") == "pass":
+        passed.add(e["Test"])
+    elif e.get("Action") == "fail":
+        failed.add(e["Test"])
+bad = [n for n in need if n not in passed]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"DEP5 websocket-contract: exit {sys.argv[1]}, not passed {bad}, failed {sorted(failed)}")
+print("DEP5 websocket-contract passed:", ", ".join(need))
+PY'''
+
+[[criteria]]
+id = "lint"
+expect = "red"
+red_because = "undefined: websocket.ErrBadStatus"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+# actionlint, zizmor and the CI image check on the moved mise-action pins.
+id = "lint-actions"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:actions'''
+
+[[criteria]]
+# gosec and govulncheck on the bumped dependency graph.
+id = "scan-code"
+expect = "pass"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run scan:code'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py DEP5r'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/DEP5r/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("DEP5 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("DEP5 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"DEP5 /simplify review lacks {h}")
+PY'''
