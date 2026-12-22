@@ -18,13 +18,13 @@ type closeProbeKey struct{}
 // closeProbe provides the native acceptance walk with independent observations
 // of decisions and a replaceable storage boundary in its child process.
 type closeProbe struct {
-	observe func(string)
+	observe func(string, any)
 	wrapKV  func(bridge.KV) bridge.KV
 }
 
-func observeClose(ctx context.Context, name string) {
+func observeClose(ctx context.Context, name string, value any) {
 	if probe, ok := ctx.Value(closeProbeKey{}).(closeProbe); ok {
-		probe.observe(name)
+		probe.observe(name, value)
 	}
 }
 
@@ -33,10 +33,10 @@ func bindDesktopClose(ctx context.Context, app *application.App, window *applica
 	closer.register(id, window.Close)
 	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
 		if !closer.requestWindow(id) {
-			observeClose(ctx, "wails-close-vetoed")
+			observeClose(ctx, "wails-close-vetoed", nil)
 			event.Cancel()
 		} else {
-			observeClose(ctx, "close-permit-consumed")
+			observeClose(ctx, "close-permit-consumed", nil)
 			// Hooks run before Wails destroys the window, so the web view is still there.
 			if closer.abandoned(id) {
 				application.InvokeSync(func() { terminateRenderer(window) })

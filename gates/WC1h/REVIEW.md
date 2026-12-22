@@ -48,3 +48,39 @@ Reviewer: Claude Opus 5.5 (high in round 1, then a fresh blind Opus at medium fo
   as a watch item.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (high), blind, on the diff after `/simplify`
+
+No findings. The WC1h Vitest files, `go test ./cmd/inkwell` and `go vet -tags wc1native ./cmd/inkwell` pass.
+
+Verdict: ACCEPT
+
+Reviewer: Claude Opus 5.5 (medium), blind, on the same diff
+
+**Round 1: REVISE (one medium finding).** `storage.pendingWrites()` was taken after `repo.flush(ready)`, so `writes`
+also awaited the hold's own save of D. When that own save failed, the tag that reached the evidence (`flush` or
+`writes`) depended on microtask depth, not on the cause, and CI evidence could not tell H2 from an own-save failure.
+
+The checks that held:
+- the superseded-save rule matches the model;
+- it cannot excuse a loss: sequences are assigned synchronously, and the saved heads move only after a successful save;
+- it cannot spin;
+- the 12 abortLocked sites carry their cause;
+- the evidence has exactly 12 fields and no document name;
+- native-view is recorded inside the render;
+- native-state-asked is recorded before InvokeSyncWithResult.
+
+Fixed: `holdWaits` takes `pendingWrites()` before the flush starts the hold's own saves. `holdWaits.wc1h.test.ts`
+pins both cases (an own save failing names `flush`; only a stale, unsuperseded write failing names `writes`). It is
+red with the old order and green now. The two nits were applied: `#docSaved` is documented and dropped in
+`removeRange`, and abortLocked's evidence is marked probe-only.
+
+**Round 2: the fix holds.**
+- The removal is safe: `#writeSeq` is never reset, so a document saved again gets higher sequences, and dropping an
+  entry can only withdraw an excuse.
+- `holdWaits.wc1h.test.ts`: 2 of 2.
+- Vitest in src/store and src/workspace: 697 passed.
+
+Verdict: ACCEPT

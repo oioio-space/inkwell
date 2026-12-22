@@ -14,10 +14,6 @@ import { Status } from "./protocol";
 // point, an outbox record) still fails the wait. While the later save of D is still in flight, the failure is neither
 // excused nor reported: the wait follows the later save, and its outcome decides (it succeeds: excused; it fails: the
 // wait fails).
-//
-// Freeze guard: gates/WC1h.toml runs these cases with WC1H_SPEC=1, and the implementation removes the guard
-// (criterion guards). On main pendingWrites fails on any rejection, so the excused cases are red and the others pass.
-const WC1H_SPEC = process.env.WC1H_SPEC === "1";
 
 const adapters: GoStorageAdapter[] = [];
 afterEach(() => {
@@ -77,7 +73,7 @@ async function settledYet(p: Promise<unknown>) {
   return settled;
 }
 
-it.runIf(WC1H_SPEC)("a retry's wait does not fail on a superseded save", async () => {
+it("a retry's wait does not fail on a superseded save", async () => {
   // The interleaving of the model's counterexample (WindowCloseStaleHoldFails), on the real adapter: attempt 1's save
   // of D is in flight when attempt 2's hold starts its wait, then attempt 2's flush saves D again and succeeds, then
   // the stream drops and attempt 1's save fails.
@@ -93,42 +89,36 @@ it.runIf(WC1H_SPEC)("a retry's wait does not fail on a superseded save", async (
   expect(warn).toHaveBeenCalledOnce();
 });
 
-it.runIf(WC1H_SPEC)(
-  "a superseded save's rejection is excused and logged by its error name only",
-  async () => {
-    // Superseded by a compaction (a snapshot of D) this time; the log names the failure, never the key or the document.
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { go, a } = await opened();
-    const d = docId();
-    const { settled: stale } = await held(go, () => a.save([d, "incremental", "h1"], chunk));
-    const retry = a.pendingWrites();
-    await a.save([d, "snapshot", "h2"], chunk);
-    go.dropConnections();
-    await expect(stale).rejects.toThrow();
-    await expect(retry).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalledOnce();
-    const logged = warn.mock.calls[0]?.map(String).join(" ") ?? "";
-    expect(logged).toContain("superseded");
-    expect(logged).toContain("StreamClosedError");
-    expect(logged).not.toContain(d);
-    expect(logged).not.toContain("h1");
-  },
-);
+it("a superseded save's rejection is excused and logged by its error name only", async () => {
+  // Superseded by a compaction (a snapshot of D) this time; the log names the failure, never the key or the document.
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { go, a } = await opened();
+  const d = docId();
+  const { settled: stale } = await held(go, () => a.save([d, "incremental", "h1"], chunk));
+  const retry = a.pendingWrites();
+  await a.save([d, "snapshot", "h2"], chunk);
+  go.dropConnections();
+  await expect(stale).rejects.toThrow();
+  await expect(retry).resolves.toBeUndefined();
+  expect(warn).toHaveBeenCalledOnce();
+  const logged = warn.mock.calls[0]?.map(String).join(" ") ?? "";
+  expect(logged).toContain("superseded");
+  expect(logged).toContain("StreamClosedError");
+  expect(logged).not.toContain(d);
+  expect(logged).not.toContain("h1");
+});
 
-it.runIf(WC1H_SPEC)(
-  "an unrelated document's save rejecting during the retry still fails it",
-  async () => {
-    const { go, a } = await opened();
-    const { settled: other } = await held(go, () => a.save([docId(), "incremental", "h1"], chunk));
-    const retry = a.pendingWrites();
-    await a.save([docId(), "incremental", "h2"], chunk);
-    go.dropConnections();
-    await expect(other).rejects.toThrow();
-    await expect(retry).rejects.toBeInstanceOf(StreamClosedError);
-  },
-);
+it("an unrelated document's save rejecting during the retry still fails it", async () => {
+  const { go, a } = await opened();
+  const { settled: other } = await held(go, () => a.save([docId(), "incremental", "h1"], chunk));
+  const retry = a.pendingWrites();
+  await a.save([docId(), "incremental", "h2"], chunk);
+  go.dropConnections();
+  await expect(other).rejects.toThrow();
+  await expect(retry).rejects.toBeInstanceOf(StreamClosedError);
+});
 
-it.runIf(WC1H_SPEC)("a write that is not a document save still fails the retry", async () => {
+it("a write that is not a document save still fails the retry", async () => {
   const d = docId();
   const writes: [string, (a: GoStorageAdapter) => Promise<unknown>][] = [
     ["a blob", (a) => a.putBlob("img/a.png")],
@@ -151,39 +141,33 @@ it.runIf(WC1H_SPEC)("a write that is not a document save still fails the retry",
 // wait neither excuses nor reports the failure yet, and the later save's outcome decides. A rule that decides at once
 // fails the first case: failing unless a later save has already succeeded settles the wait early, excusing logs
 // before the later save has succeeded. A rule that excuses whatever the later save's outcome fails the second.
-it.runIf(WC1H_SPEC)(
-  "a retry waits for a later save in flight, then resolves once it succeeds",
-  async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { go, a } = await opened();
-    const d = docId();
-    const { settled: stale } = await parked(go, () => a.save([d, "incremental", "h1"], chunk));
-    const retry = a.pendingWrites();
-    const { settled: later } = await parked(go, () => a.save([d, "incremental", "h2"], chunk));
-    go.answerParked(diskFull);
-    await expect(stale).rejects.toBeInstanceOf(StoreError);
-    expect(await settledYet(retry)).toBe(false);
-    expect(warn).not.toHaveBeenCalled();
-    go.answerParked();
-    await expect(later).resolves.toBeUndefined();
-    await expect(retry).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalledOnce();
-  },
-);
+it("a retry waits for a later save in flight, then resolves once it succeeds", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { go, a } = await opened();
+  const d = docId();
+  const { settled: stale } = await parked(go, () => a.save([d, "incremental", "h1"], chunk));
+  const retry = a.pendingWrites();
+  const { settled: later } = await parked(go, () => a.save([d, "incremental", "h2"], chunk));
+  go.answerParked(diskFull);
+  await expect(stale).rejects.toBeInstanceOf(StoreError);
+  expect(await settledYet(retry)).toBe(false);
+  expect(warn).not.toHaveBeenCalled();
+  go.answerParked();
+  await expect(later).resolves.toBeUndefined();
+  await expect(retry).resolves.toBeUndefined();
+  expect(warn).toHaveBeenCalledOnce();
+});
 
-it.runIf(WC1H_SPEC)(
-  "a retry waits for a later save in flight, then fails once it fails",
-  async () => {
-    const { go, a } = await opened();
-    const d = docId();
-    const { settled: stale } = await parked(go, () => a.save([d, "incremental", "h1"], chunk));
-    const retry = a.pendingWrites();
-    const { settled: later } = await parked(go, () => a.save([d, "incremental", "h2"], chunk));
-    go.answerParked(diskFull);
-    await expect(stale).rejects.toBeInstanceOf(StoreError);
-    expect(await settledYet(retry)).toBe(false);
-    go.answerParked(diskFull);
-    await expect(later).rejects.toBeInstanceOf(StoreError);
-    await expect(retry).rejects.toBeInstanceOf(StoreError);
-  },
-);
+it("a retry waits for a later save in flight, then fails once it fails", async () => {
+  const { go, a } = await opened();
+  const d = docId();
+  const { settled: stale } = await parked(go, () => a.save([d, "incremental", "h1"], chunk));
+  const retry = a.pendingWrites();
+  const { settled: later } = await parked(go, () => a.save([d, "incremental", "h2"], chunk));
+  go.answerParked(diskFull);
+  await expect(stale).rejects.toBeInstanceOf(StoreError);
+  expect(await settledYet(retry)).toBe(false);
+  go.answerParked(diskFull);
+  await expect(later).rejects.toBeInstanceOf(StoreError);
+  await expect(retry).rejects.toBeInstanceOf(StoreError);
+});

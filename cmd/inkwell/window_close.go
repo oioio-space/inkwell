@@ -2,18 +2,63 @@ package main
 
 import (
 	"context"
+	"regexp"
 	"sync"
 	"time"
 )
 
 const closeDeadline = 5 * time.Second
 
-// closeFrame shares the open stream with the existing open/handled messages.
+// closeFrame shares the open stream with the existing open/handled messages. A page's failed reply also names the
+// error it caught and the close wait that rejected (WC1h); report keeps them only when they are one (pageErrorName,
+// pageWaits), and neither reaches the notice.
 type closeFrame struct {
 	Kind    string   `json:"close"`
 	Attempt uint32   `json:"attempt"`
 	Reason  string   `json:"reason,omitempty"`
 	Files   []string `json:"files,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	Wait    string   `json:"wait,omitempty"`
+}
+
+// pageErrorName is what a page's error name may be: a JavaScript error's name, never a message or a path.
+var pageErrorName = regexp.MustCompile(`^[A-Za-z]{1,64}$`)
+
+// pageWaits are the close waits of the page's saveForClose (awaitCloseWaits).
+var pageWaits = map[string]bool{"flush": true, "writes": true, "projection": true}
+
+// closeCause names the abortLocked site that failed an attempt (WC1h, plan § 1): the evidence of a close-failed.
+type closeCause string
+
+const (
+	causeExpire      closeCause = "expire"       // the attempt's deadline passed (its timer)
+	causeLateReport  closeCause = "late-report"  // a page replied after the deadline, before the timer ran
+	causePage        closeCause = "page"         // a page replied failed
+	causePrepareSend closeCause = "prepare-send" // the prepare frame could not be sent
+	causeApproveSend closeCause = "approve-send" // the project approval could not be sent
+	causeDetach      closeCause = "detach"       // a held page's stream detached
+	causeReplaced    closeCause = "replaced"     // a new page replaced a held or approved one
+	causeCrashed     closeCause = "crashed"      // a target's renderer crashed, before or during the attempt
+	causeQuit        closeCause = "quit"         // an application quit replaced a window's attempt
+	causeLeaving     closeCause = "leaving"      // the approved project change was refused
+)
+
+// closeFailure is the value of a close-failed event (WC1h): the attempt, its cause, the frame's reason, the page's
+// error name and rejecting wait, the time since the attempt started and its whole budget (deadline less start: a
+// quit inherits the deadline of the attempt it replaces), and its progress. No document name: Files stays out.
+type closeFailure struct {
+	Attempt    uint32     `json:"attempt"`
+	Cause      closeCause `json:"cause"`
+	Reason     string     `json:"reason"`
+	Error      string     `json:"error"`
+	Wait       string     `json:"wait"`
+	ElapsedMS  int64      `json:"elapsedMs"`
+	DeadlineMS int64      `json:"deadlineMs"`
+	Prepared   bool       `json:"prepared"`
+	Cuts       int        `json:"cuts"`
+	Sent       int        `json:"sent"`
+	Saved      int        `json:"saved"`
+	Presence   int        `json:"presence"`
 }
 
 type closeEditor struct {
@@ -50,6 +95,7 @@ type closeAttempt struct {
 	project   bool
 	leaving   bool
 	committed bool
+	begun     time.Time // when the attempt started: its evidence's elapsed time and budget
 }
 
 func (a *closeAttempt) stopTimer() {
@@ -68,7 +114,7 @@ type closeCoordinator struct {
 	changed chan struct{}
 	pause   func(bool)
 	drain   func(time.Time)
-	observe func(string)
+	observe func(string, any)
 }
 
 func newCloseCoordinator() *closeCoordinator {
@@ -144,10 +190,10 @@ func (c *closeCoordinator) attach(id uint, send func(closeFrame) error, abort fu
 			return 0 // the attempt already counted this window as empty
 		}
 		if a.approved && !a.leaving {
-			c.abortLocked(a, closeFrame{Kind: "failed", Reason: "replaced"})
+			c.abortLocked(a, causeReplaced, closeFrame{Kind: "failed", Reason: "replaced"})
 			c.clearLocked()
 		} else if a.prepared || editor.send != nil {
-			c.abortLocked(a, closeFrame{Kind: "failed", Reason: "replaced"})
+			c.abortLocked(a, causeReplaced, closeFrame{Kind: "failed", Reason: "replaced"})
 		}
 	}
 	editor.generation++
@@ -187,7 +233,7 @@ func (c *closeCoordinator) rendererCrashed(id uint) {
 	editor.send = nil
 	c.recordLocked("renderer-crashed")
 	if a := c.current; a != nil && a.cuts[id] != nil && !a.approved && a.failure.Kind == "" {
-		c.abortLocked(a, closeFrame{Kind: "failed", Reason: "crashed"})
+		c.abortLocked(a, causeCrashed, closeFrame{Kind: "failed", Reason: "crashed"})
 	}
 }
 
@@ -200,7 +246,7 @@ func (c *closeCoordinator) detach(id uint, generation uint64) {
 	}
 	editor.send = nil
 	if a := c.current; a != nil && editor.started && a.cuts[id] != nil && !a.approved && a.failure.Kind == "" {
-		c.abortLocked(a, closeFrame{Kind: "failed", Reason: "renderer"})
+		c.abortLocked(a, causeDetach, closeFrame{Kind: "failed", Reason: "renderer"})
 	}
 }
 
@@ -241,7 +287,7 @@ func (c *closeCoordinator) requestAllLocked() {
 			return
 		}
 		when = a.deadline
-		c.abortLocked(a, closeFrame{Kind: "failed"})
+		c.abortLocked(a, causeQuit, closeFrame{Kind: "failed"})
 	}
 	c.startLocked(0, when)
 }
@@ -270,7 +316,7 @@ func (c *closeCoordinator) rejectProjectChange() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if a := c.current; a != nil && a.project && a.leaving && !a.committed {
-		c.abortLocked(a, closeFrame{Kind: "failed", Reason: "leaving"})
+		c.abortLocked(a, causeLeaving, closeFrame{Kind: "failed", Reason: "leaving"})
 		c.clearLocked()
 	}
 }
@@ -305,7 +351,7 @@ func (c *closeCoordinator) startLocked(window uint, deadline time.Time) {
 	if c.next == 0 {
 		c.next++
 	}
-	a := &closeAttempt{id: c.next, window: window, deadline: deadline, cuts: make(map[uint]*closeCut)}
+	a := &closeAttempt{id: c.next, window: window, deadline: deadline, cuts: make(map[uint]*closeCut), begun: time.Now()}
 	var hasStarted, hasCrashed bool
 	for id, editor := range c.editors {
 		if !editor.consumed && (window == 0 || window == id) {
@@ -316,7 +362,7 @@ func (c *closeCoordinator) startLocked(window uint, deadline time.Time) {
 	}
 	c.current = a
 	if hasCrashed {
-		c.abortLocked(a, closeFrame{Kind: "failed", Reason: "crashed"})
+		c.abortLocked(a, causeCrashed, closeFrame{Kind: "failed", Reason: "crashed"})
 		return
 	}
 	c.notifyLocked()
@@ -342,7 +388,7 @@ func (c *closeCoordinator) expire(a *closeAttempt) {
 	if c.current != a || a.approved || a.failure.Kind != "" {
 		return
 	}
-	c.abortLocked(a, closeFrame{Kind: "failed", Reason: "timeout"})
+	c.abortLocked(a, causeExpire, closeFrame{Kind: "failed", Reason: "timeout"})
 }
 
 func (c *closeCoordinator) prepare(a *closeAttempt, drainUntil time.Time) {
@@ -369,7 +415,7 @@ func (c *closeCoordinator) prepare(a *closeAttempt, drainUntil time.Time) {
 			continue
 		}
 		if err := editor.send(closeFrame{Kind: "prepare", Attempt: a.id}); err != nil {
-			c.abortLocked(a, closeFrame{Kind: "failed", Reason: "renderer"})
+			c.abortLocked(a, causePrepareSend, closeFrame{Kind: "failed", Reason: "renderer"})
 			return
 		}
 		cut.sent = true
@@ -418,7 +464,7 @@ func (c *closeCoordinator) report(window uint, generation uint64, frame closeFra
 		return
 	}
 	if !time.Now().Before(a.deadline) {
-		c.abortLocked(a, closeFrame{Kind: "failed", Reason: "timeout"})
+		c.abortLocked(a, causeLateReport, closeFrame{Kind: "failed", Reason: "timeout"})
 		return
 	}
 	cut := a.cuts[window]
@@ -430,7 +476,13 @@ func (c *closeCoordinator) report(window uint, generation uint64, frame closeFra
 		cut.saved = true
 		c.recordLocked("save-ack-durable")
 	case "failed":
-		c.abortLocked(a, frame)
+		if !pageErrorName.MatchString(frame.Error) {
+			frame.Error = ""
+		}
+		if !pageWaits[frame.Wait] {
+			frame.Wait = ""
+		}
+		c.abortLocked(a, causePage, frame)
 	case "empty":
 		cut.complete = true
 		c.approveCompletedLocked(a)
@@ -461,7 +513,7 @@ func (c *closeCoordinator) approveLocked(a *closeAttempt) {
 		for id, cut := range a.cuts {
 			if editor := c.editors[id]; cut.sent && editor != nil && editor.send != nil {
 				if err := editor.send(closeFrame{Kind: "project-approved", Attempt: a.id}); err != nil {
-					c.abortLocked(a, closeFrame{Kind: "failed", Reason: "renderer"})
+					c.abortLocked(a, causeApproveSend, closeFrame{Kind: "failed", Reason: "renderer"})
 					return
 				}
 			}
@@ -473,7 +525,7 @@ func (c *closeCoordinator) approveLocked(a *closeAttempt) {
 
 func (c *closeCoordinator) recordLocked(event string) {
 	if c.observe != nil {
-		c.observe(event)
+		c.observe(event, nil)
 	}
 }
 
@@ -485,7 +537,10 @@ func (c *closeCoordinator) releaseLocked(a *closeAttempt) {
 	}
 }
 
-func (c *closeCoordinator) abortLocked(a *closeAttempt, failure closeFrame) {
+// abortLocked fails a, for cause, with failure as the notice's frame, and records close-failed with its evidence.
+// Only the native walk's probe reads that evidence (closeProbe, installed by wc1_native_test.go): in production,
+// observe reaches observeClose, which finds no probe in its context and does nothing.
+func (c *closeCoordinator) abortLocked(a *closeAttempt, cause closeCause, failure closeFrame) {
 	a.stopTimer()
 	a.approved = false
 	failure.Attempt = a.id
@@ -499,8 +554,27 @@ func (c *closeCoordinator) abortLocked(a *closeAttempt, failure closeFrame) {
 	if c.pause != nil {
 		c.pause(false)
 	}
-	c.recordLocked("close-failed")
+	if c.observe != nil {
+		c.observe("close-failed", closeFailure{
+			Attempt: a.id, Cause: cause, Reason: failure.Reason, Error: failure.Error, Wait: failure.Wait,
+			ElapsedMS: time.Since(a.begun).Milliseconds(), DeadlineMS: a.deadline.Sub(a.begun).Milliseconds(),
+			Prepared: a.prepared, Cuts: len(a.cuts), Sent: a.countCuts(func(cut *closeCut) bool { return cut.sent }),
+			Saved:    a.countCuts(func(cut *closeCut) bool { return cut.saved }),
+			Presence: a.countCuts(func(cut *closeCut) bool { return cut.presence }),
+		})
+	}
 	c.notifyLocked()
+}
+
+// countCuts counts a's cuts that has reports.
+func (a *closeAttempt) countCuts(has func(*closeCut) bool) int {
+	n := 0
+	for _, cut := range a.cuts {
+		if has(cut) {
+			n++
+		}
+	}
+	return n
 }
 
 func (c *closeCoordinator) clearLocked() {

@@ -1,7 +1,4 @@
-//go:build linux && !server && !gtk3 && wc1native && wc1hspec
-
-// WC1h's freeze guard: gates/WC1h.toml runs this file with -tags 'wc1native wc1hspec', and the implementation removes
-// wc1hspec from the constraint above (criterion guards), so that main's walk stays green until awaitExit exists.
+//go:build linux && !server && !gtk3 && wc1native
 
 package main
 

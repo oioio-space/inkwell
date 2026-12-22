@@ -1,8 +1,3 @@
-//go:build wc1hspec
-
-// WC1h's freeze guard: gates/WC1h.toml runs this file with -tags wc1hspec, and the implementation removes the
-// constraint above (criterion guards), so that main stays green while the evidence does not exist yet.
-
 package main
 
 import (

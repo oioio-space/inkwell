@@ -303,10 +303,12 @@ func watchCloseView(ctx context.Context, app *application.App, window *applicati
 				progress = nil
 			}
 			if view.attempt == 0 {
+				observeClose(ctx, "native-view", renderedView{Kind: "none"})
 				return
 			}
 			if view.failure.Kind == "" {
 				progress = g.showSaving(parent)
+				observeClose(ctx, "native-view", renderedView{Attempt: view.attempt, Kind: "progress"})
 				return
 			}
 			notice = g.showNotice(parent, view, func(response int) {
@@ -319,6 +321,15 @@ func watchCloseView(ctx context.Context, app *application.App, window *applicati
 					closer.dismiss(view.attempt)
 				}
 			})
+			observeClose(ctx, "native-view", renderedView{Attempt: view.attempt, Kind: "notice"})
 		})
 	})
+}
+
+// renderedView is the value of a native-view event (WC1h): the attempt the GTK view rendered on the main loop and
+// what it shows for it, "none", "progress" or "notice". It is recorded from inside the render it describes, so a
+// transcript tells a notice the main loop presented from one it never ran.
+type renderedView struct {
+	Attempt uint32 `json:"attempt"`
+	Kind    string `json:"kind"`
 }

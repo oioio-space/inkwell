@@ -205,7 +205,15 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   #open: () => SocketLike;
   #conn: Promise<SocketLike> | undefined;
   #pending = new Map<number, Pending>();
-  #writes = new Set<Promise<Response>>();
+  /** The writes in flight, each with its order and, for a document save, its document (WC1h, H2). */
+  #writes = new Map<Promise<Response>, { seq: number; doc: string | undefined }>();
+  #writeSeq = 0;
+  /**
+   * By document, the order of its latest save that succeeded: one entry per document saved in this session, so bounded
+   * by the project's documents; a removed document's entry goes with it ({@link removeRange}: [D], or [D, "snapshot"]
+   * from automerge-repo's removeDoc).
+   */
+  #docSaved = new Map<string, number>();
   #external = new Set<(rel: string) => void>();
   #leaving = new Set<() => void>();
   #superseded = new Set<() => void>();
@@ -245,9 +253,40 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     }
   }
 
-  /** Store replies still owed to writes started before an explicit Repo.flush. */
+  /**
+   * Store replies still owed to writes started before an explicit Repo.flush: every write in flight, an aborted close
+   * hold's included. A rejection fails the wait unless it is a superseded document save (WC1h, H2): a save of D at
+   * [D, "incremental" | "snapshot", h], automerge-repo's StorageSubsystem's only document keys, and a save of D
+   * started after it has succeeded. That later save wrote all the failed one held: the subsystem moves D's saved heads
+   * only after a save succeeds. While such a later save is still in flight, nothing is decided: the wait follows it.
+   * An excused failure is logged by its error name only.
+   */
   async pendingWrites(): Promise<void> {
-    await Promise.all([...this.#writes].map((write) => write.then(expectOk)));
+    await Promise.all(
+      [...this.#writes].map(async ([write, { seq, doc }]) => {
+        try {
+          expectOk(await write);
+        } catch (error) {
+          if (doc === undefined || !(await this.#supersededSave(doc, seq))) throw error;
+          console.warn(
+            "store: a superseded document save failed:",
+            error instanceof Error ? error.name : "unnamed error",
+          );
+        }
+      }),
+    );
+  }
+
+  /** Whether a save of doc started after the write numbered seq has succeeded, once the later ones settled. */
+  async #supersededSave(doc: string, seq: number): Promise<boolean> {
+    for (;;) {
+      if ((this.#docSaved.get(doc) ?? 0) > seq) return true;
+      const later = [...this.#writes]
+        .filter(([, w]) => w.doc === doc && w.seq > seq)
+        .map(([p]) => p);
+      if (later.length === 0) return false;
+      await Promise.allSettled(later);
+    }
   }
 
   async remove(key: StorageKey): Promise<void> {
@@ -268,6 +307,8 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   }
 
   async removeRange(keyPrefix: StorageKey): Promise<void> {
+    if (keyPrefix.length === 1 || keyPrefix[1] === "snapshot")
+      this.#docSaved.delete(keyPrefix[0] ?? "");
     expectOk(await this.#call(Op.RemoveRange, keyPrefix));
   }
 
@@ -687,9 +728,15 @@ export class GoStorageAdapter implements StorageAdapterInterface {
           throw err;
         });
     if (write) {
-      this.#writes.add(reply);
+      const seq = ++this.#writeSeq;
+      const doc = documentSaved(op, key);
+      this.#writes.set(reply, { seq, doc });
       const remove = () => this.#writes.delete(reply);
-      void reply.then(remove, remove);
+      void reply.then((r) => {
+        if (doc !== undefined && r.status === Status.OK)
+          this.#docSaved.set(doc, Math.max(this.#docSaved.get(doc) ?? 0, seq));
+        remove();
+      }, remove);
     }
     return reply;
   }
@@ -709,6 +756,13 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     }
     return reply;
   }
+}
+
+/** The document a write saves, for an automerge-repo document save ([D, "incremental" | "snapshot", h]); else none. */
+function documentSaved(op: Op, key: string[]): string | undefined {
+  return op === Op.Save && key.length === 3 && (key[1] === "incremental" || key[1] === "snapshot")
+    ? key[0]
+    : undefined;
 }
 
 function isLeaving(r: Response): boolean {

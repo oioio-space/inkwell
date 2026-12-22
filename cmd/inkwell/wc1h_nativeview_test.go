@@ -1,7 +1,4 @@
-//go:build linux && !server && !gtk3 && wc1native && wc1hspec
-
-// WC1h's freeze guard: the implementation removes wc1hspec from the constraint above (criterion guards), and the
-// walk's one -run pattern then runs this test in CI's desktop-walk on every push (criterion walk-reads).
+//go:build linux && !server && !gtk3 && wc1native
 
 package main
 

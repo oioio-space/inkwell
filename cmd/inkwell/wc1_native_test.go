@@ -307,6 +307,9 @@ func runNativeChild(root string) int {
 				case "quit":
 					app.Quit()
 				case "native-state":
+					// Recorded before the main loop runs the probe: an expiry tells « asked, unanswered » (the call
+					// never returned) from « never asked » (this reader never reached the command), WC1h.
+					record("native-state-asked", nil)
 					status := application.InvokeSyncWithResult(func() int { return nativeViewStatus(window) })
 					record("native-state", status)
 				case "terminate-renderer":
@@ -329,7 +332,7 @@ func runNativeChild(root string) int {
 			PID: os.Getpid(), StartupID: s.rt.Session.StartupID(), Standing: s.rt.Session.Standing(),
 			Members: len(s.rt.Session.Members()),
 		})
-		probe := closeProbe{observe: func(event string) { record(event, nil) }}
+		probe := closeProbe{observe: record}
 		if mode == "disk" || mode == "store" || mode == "hang" || mode == "crash" || mode == "auto" {
 			probe.wrapKV = func(kv bridge.KV) bridge.KV {
 				return nativeStoreFault{kv, mode, filepath.Join(root, "fault-armed"), record}
@@ -813,18 +816,76 @@ func (p *nativeProcess) closeFailed(t *testing.T, seen int) {
 
 func (p *nativeProcess) cleanExit(t *testing.T) int {
 	t.Helper()
-	pollUntil(t, p, fmt.Sprintf("native process %d did not exit", p.cmd.Process.Pid), func() (bool, string) {
-		select {
-		case <-p.exited:
-			return true, ""
-		default:
-			return false, ""
-		}
-	})
+	if err := p.awaitExit(walkWindow(t)); err != nil {
+		t.Fatalf("native process %d: %v", p.cmd.Process.Pid, err)
+	}
 	if p.waitErr != nil || p.cmd.ProcessState.ExitCode() != 0 {
 		t.Fatalf("unclean exit: %v (%v)", p.waitErr, p.cmd.ProcessState)
 	}
 	return p.cmd.ProcessState.ExitCode()
+}
+
+// awaitExit waits until the app exits or span's deadline passes, reading the transcript meanwhile as wait does: a
+// failure the app reports ends it with that failure, even past the deadline. It asks the app for its native state when
+// it starts and after each close-failed it reads, one probe at a time, and an expiry names the last probe's fate with
+// the last events read: its answer, « probe unanswered » (the app recorded native-state-asked, then nothing) or
+// « probe never asked » (no native-state-asked). A probe whose write fails (EPIPE: the app's stdin is gone before the
+// app is reaped) ends nothing; the wait goes on to the exit or the deadline (plan WC1h § 5, H3).
+func (p *nativeProcess) awaitExit(span walkSpan) error {
+	var (
+		state       json.RawMessage // the last native state the app answered
+		sentAt      time.Time
+		writeErr    error
+		outstanding bool // a probe was sent and not answered yet
+		asked       bool // the app recorded native-state-asked for the outstanding probe
+	)
+	probe := func() {
+		if outstanding {
+			return
+		}
+		if writeErr = p.input.Encode(walkCommand{Command: "native-state"}); writeErr == nil {
+			sentAt, outstanding, asked = time.Now(), true, false
+		}
+	}
+	probe()
+	for {
+		for {
+			e, found, err := p.scan("close-failed native-state native-state-asked")
+			if err != nil {
+				return err
+			}
+			if !found {
+				break
+			}
+			switch e.Event {
+			case "native-state-asked":
+				asked = true
+			case "native-state":
+				state, outstanding = e.Value, false
+			default:
+				probe()
+			}
+		}
+		select {
+		case <-p.exited:
+			_, _, err := p.scan("") // a failure the app wrote before exiting outranks the exit
+			return err
+		default:
+		}
+		if !time.Now().Before(span.deadline) {
+			view := "native-state " + string(state)
+			switch {
+			case outstanding && asked:
+				view = "native-state probe unanswered since +" + seconds(sentAt.Sub(span.start))
+			case outstanding:
+				view = "native-state probe never asked since +" + seconds(sentAt.Sub(span.start))
+			case writeErr != nil:
+				view = fmt.Sprintf("native-state probe not sent: %v", writeErr)
+			}
+			return fmt.Errorf("the app did not exit, %s; %s%s", span.late(), view, p.lastReads(span.start))
+		}
+		<-time.After(5 * time.Millisecond)
+	}
 }
 
 type wmKeys struct{ session dbus.BusObject }

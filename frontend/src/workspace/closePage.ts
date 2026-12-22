@@ -50,6 +50,69 @@ export interface CloseReply {
   attempt: number;
   reason?: string;
   files?: string[];
+  /** A failed reply's error name (WC1h): a JavaScript error's `name`, never its message. */
+  error?: string;
+  /** A failed reply's close wait that rejected (WC1h), as {@link awaitCloseWaits} tags it. */
+  wait?: CloseWait;
+}
+
+/** The waits of a close hold (`saveForClose`): the repo's flush, the store's writes, the projection. */
+export type CloseWait = "flush" | "writes" | "projection";
+const closeWaits: readonly string[] = ["flush", "writes", "projection"] satisfies CloseWait[];
+
+/**
+ * Starts a close hold's waits (`saveForClose`). `writes` is taken first, before the flush starts the hold's own saves:
+ * it holds only the writes already in flight, so that a failure of the hold's own save is named `flush`, and one named
+ * `writes` is a stale write's (WC1h, H2). The superseded-save rule reads the live writes, so it still sees the flush.
+ */
+export function holdWaits(
+  inFlight: () => Promise<void>,
+  flush: () => Promise<void>,
+  projection: () => Promise<void> | undefined,
+): Record<CloseWait, Promise<unknown> | undefined> {
+  const writes = inFlight();
+  return { flush: flush(), writes, projection: projection() };
+}
+
+/**
+ * Awaits a close hold's waits. A rejection is passed on as it is, tagged with its wait's name (`closeWait`) when it
+ * is an object, so that the failed reply names the wait. `pending`, when given, holds the names of the waits not
+ * settled yet (the native walk's probe reads it, block DW1).
+ */
+export async function awaitCloseWaits(
+  waits: Record<CloseWait, Promise<unknown> | undefined>,
+  pending?: Set<string>,
+): Promise<void> {
+  await Promise.all(
+    Object.entries(waits).map(async ([name, wait]) => {
+      if (!wait) return;
+      pending?.add(name);
+      try {
+        await wait;
+      } catch (error) {
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          !("closeWait" in error) &&
+          Object.isExtensible(error)
+        )
+          Object.assign(error, { closeWait: name });
+        throw error;
+      } finally {
+        pending?.delete(name);
+      }
+    }),
+  );
+}
+
+/** What a failure may say of itself across the bridge: its error name and its wait, each only when it is one. */
+function failureNames(error: unknown): Pick<CloseReply, "error" | "wait"> {
+  if (!(error instanceof Error)) return {};
+  const names: Pick<CloseReply, "error" | "wait"> = {};
+  if (/^[A-Za-z]{1,64}$/.test(error.name)) names.error = error.name;
+  const wait = (error as { closeWait?: unknown }).closeWait;
+  if (typeof wait === "string" && closeWaits.includes(wait)) names.wait = wait as CloseWait;
+  return names;
 }
 
 export function readCloseControl(data: Uint8Array | string): CloseControl | undefined {
@@ -154,7 +217,21 @@ export class ClosePage {
         signal.throwIfAborted();
         send({ close: "complete", attempt });
       } catch (error) {
-        if (!signal.aborted) send({ close: "failed", attempt, ...this.target.describe(error) });
+        if (!signal.aborted) {
+          send({
+            close: "failed",
+            attempt,
+            ...this.target.describe(error),
+            ...failureNames(error),
+          });
+        } else if (error !== signal.reason) {
+          // An aborted hold's own failure (H2, WC1h): no barrier waits for it any more, so it is logged under its
+          // attempt, by error name only.
+          console.warn(
+            `close: attempt ${attempt}'s save failed after its abort:`,
+            failureNames(error).error ?? "unnamed error",
+          );
+        }
       }
     })();
   }

@@ -67,7 +67,13 @@ import { openPanel, PANEL } from "../ui/command/panelSelection.svelte";
 import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
 import type { ToastLife } from "../ui/toastLife";
-import { flushCloseBuffers, pauseClosePresence, resumeClosePresence } from "./closePage";
+import {
+  awaitCloseWaits,
+  flushCloseBuffers,
+  holdWaits,
+  pauseClosePresence,
+  resumeClosePresence,
+} from "./closePage";
 import { type CurrentFile, currentFile, type Shown, sameOrNext } from "./current";
 import {
   type BlobActivity,
@@ -762,25 +768,21 @@ class Workspace {
     const ready = Object.values(repo.handles)
       .filter((handle) => handle.isReady())
       .map((handle) => handle.documentId);
-    const pending = storage.pendingWrites();
-    try {
-      // In automatic saving the file is part of what a close keeps (WC1 W-2). Its write never
-      // rejects: a refused one keeps its banner, and the next open writes the stored text again.
-      const waits = {
-        flush: repo.flush(ready),
-        writes: pending,
-        projection: this.#autoProjectionFlush(),
-      };
-      await Promise.all(
-        Object.entries(waits).map(([name, wait]) => {
-          if (!wait || !pendingNames) return wait;
-          pendingNames.add(name);
-          return wait.finally(() => pendingNames.delete(name));
-        }),
-      );
-    } finally {
-      signal.throwIfAborted();
-    }
+    // In automatic saving the file is part of what a close keeps (WC1 W-2). Its write never
+    // rejects: a refused one keeps its banner, and the next open writes the stored text again.
+    // `writes` awaits every write in flight, an aborted hold's included; a document save another
+    // save of the same document superseded is excused there (GoStorageAdapter.pendingWrites, WC1h).
+    // A rejection names its wait, and is passed on even when the hold was aborted meanwhile, so
+    // that ClosePage logs it under its own attempt.
+    await awaitCloseWaits(
+      holdWaits(
+        () => storage.pendingWrites(),
+        () => repo.flush(ready),
+        () => this.#autoProjectionFlush(),
+      ),
+      pendingNames,
+    );
+    signal.throwIfAborted();
     return true;
   }
 

@@ -183,7 +183,7 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 	if windows != nil {
 		winService = windows
 		closer = newCloseCoordinator()
-		closer.observe = func(event string) { observeClose(ctx, event) }
+		closer.observe = func(event string, value any) { observeClose(ctx, event, value) }
 		closer.pause = s.queue.pause
 		closer.drain = func(deadline time.Time) {
 			drainOnClose(s.queue, func() {}, min(drainTimeout, time.Until(deadline)), log)
