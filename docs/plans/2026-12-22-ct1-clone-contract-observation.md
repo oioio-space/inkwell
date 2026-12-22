@@ -173,13 +173,13 @@ Sum of caps 1 140 s = `max_minutes` 19 (G-1). `gate.py` G-1 to G-4 on this tree:
 
 - CT1-3 rests on one property of tinymist read in its pinned source (the stdio transport's two threads). A tinymist
   bump re-reads `crates/sync-lsp/src/transport.rs`; if the transport ever became single-threaded, CT1-3 would fail
-  loudly (`threads=1`), not flake, and CT1-2 would still prove the mechanism.
+  loudly (`threads=1`), not flake, and CT1-2 would still prove the mechanism. [CT1]
 - CT1-2 fails, instead of skipping, on a host with glibc older than 2.34 or a non-glibc host (`getconf
   GNU_LIBC_VERSION` fails on musl): a skip would let the proof vanish silently; the packages target glibc (deb, rpm)
-  and every supported CI image has glibc 2.39 or later.
+  and every supported CI image has glibc 2.39 or later. [CT1]
 - The typst thread assertion is withdrawn (§ 4). It is a test-contract change, not a product guarantee: typst's
   threads under F are proved by MC1 failing it (§ 5); only a clone3 proof for typst is out of scope, because musl
-  never calls clone3.
+  never calls clone3. [CT1]
 
 ## Sources
 
