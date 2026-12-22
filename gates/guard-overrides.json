@@ -4601,12 +4601,12 @@
       "decision": "docs/plans/2026-12-22-tb1-clock-bounds.md"
     },
     {
-      "id": "62f07340f58da1a929d18740bb6512b9951fcd15ff8b928d43f6d32f7a0acf37",
+      "id": "c94390084dfe41ef3f5683fe698c8078967c513d137f02a59fdbe126b80ead15",
       "reason": "mise.toml: test:py runs scripts/evidence_classifier_test.py (CG6)",
       "decision": "docs/plans/2026-12-22-cg6-evidence-classifier.md"
     },
     {
-      "id": "af4a195d961710f965952b1287e9b12a74bb6de603d673b2bf21bfca04d7f879",
+      "id": "c61ca6c184d6b8dfb14df633bc5f565a70f7cb9ab73a3c517d0d0534e0030ec7",
       "reason": "mise.toml: test:py run line rewritten only to add scripts/evidence_classifier_test.py; heavy.sh and its timeouts unchanged",
       "decision": "docs/plans/2026-12-22-cg6-evidence-classifier.md"
     },
