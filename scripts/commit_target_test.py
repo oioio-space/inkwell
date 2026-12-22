@@ -173,6 +173,7 @@ class CommitTarget(unittest.TestCase):
         for name in ("clean-artifacts.sh", "sec-scan.sh", "fe-staged.sh", "lint.sh"):
             (repo / "scripts" / name).write_text("#!/bin/sh\nexit 0\n")
             (repo / "scripts" / name).chmod(0o755)
+        (repo / "scripts" / "gate.py").write_text("raise SystemExit(0)\n")  # rule G-5's --check-freeze (block FR1)
         (repo / ".githooks").mkdir()
         shutil.copy(GIT_HOOK, repo / ".githooks/pre-commit")
         git(repo, "config", "core.hooksPath", ".githooks")

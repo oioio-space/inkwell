@@ -26,6 +26,11 @@
 #   `timeout N heavy.sh cmd` does count (it killed criteria that were only waiting). The outer form stays valid.
 # - Entered from outside a job, it drops every exported GIT_* but GIT_TRACE*/GIT_DEBUG* (block GE1): no inherited
 #   GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE makes a test's git write into the caller's repository; a nested call keeps.
+# - INKWELL_HEAVY_WAIT_FILE (block FR1), set by a gate rehearsal for each criterion run: the outermost heavy.sh appends
+#   `queued <pid> <epoch µs>` when it starts waiting, then `<pid> <seconds>` once it runs or ends without running
+#   (killed in the queue, an exclusive load wait that timed out); a shared job writes only when it queued, --exclusive
+#   always, its load wait included; every heavy.sh removes the variable from its child's environment, so a nested call
+#   and the command never see it.
 set -euo pipefail
 
 here=${BASH_SOURCE[0]%/*}
@@ -56,7 +61,10 @@ while :; do
     *) break ;;
   esac
 done
-[[ $# -gt 0 ]] || { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ $# -gt 0 ]] || { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+wait_file=${INKWELL_HEAVY_WAIT_FILE:-}
+unset INKWELL_HEAVY_WAIT_FILE
+queued="" # set while a `queued` line of this job has no closing line yet
 
 dir="${XDG_RUNTIME_DIR:-/tmp}/inkwell-heavy" # slot locks
 
@@ -179,8 +187,28 @@ cleanup() {
     run_s=$REPLY
   fi
   metrics_event heavy "wait_s=$wait_s" "run_s=$run_s" "exit=$rc" "exclusive=$exclusive" "outcome=$outcome"
+  # A job that queued and never ran (killed in the queue, exit 75) closes its wait too: no `queued` line stays open.
+  report_wait
 }
 trap cleanup EXIT
+
+# Block FR1: the outermost job appends its wait (for a slot, or, exclusive, for the slots and the load) to the
+# rehearsal's INKWELL_HEAVY_WAIT_FILE, a file outside the tree that the command's output cannot reach, so a rehearsal
+# can leave the queue out of a `--timeout` criterion's run time and its phase deadline: that cap starts once the slot
+# is held (CA1a), an outer `timeout N heavy.sh …` keeps counting it.
+# The `queued` line comes first, so a rehearsal moves its deadline while the job is still in the queue; both lines
+# carry this heavy.sh's pid, so concurrent outermost calls in one criterion are told apart.
+mark_queued() {
+  [[ -n $wait_file ]] || return 0
+  queued=1
+  echo "queued $$ ${t_start//[!0-9]/}" >>"$wait_file"
+}
+report_wait() {
+  [[ -n $queued ]] || return 0
+  metrics_secs "$t_start" "${t_run:-${EPOCHREALTIME:-0}}"
+  echo "$$ $REPLY" >>"$wait_file"
+  queued=""
+}
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -201,6 +229,7 @@ capped() {
 }
 
 if ((exclusive)); then
+  mark_queued
   for ((i = 0; i < slots; i++)); do
     exec {fd}>"$dir/slot-$i.lock"
     if ! flock -n "$fd"; then
@@ -223,6 +252,7 @@ if ((exclusive)); then
   done
   waited=$((SECONDS - begin))
   t_run=${EPOCHREALTIME:-0}
+  report_wait
   before=$(cut -d' ' -f1-3 /proc/loadavg)
   set +e
   capped "$@"
@@ -248,13 +278,17 @@ while :; do
       job_tmpdir
       ((waited)) && echo "heavy.sh: slot $i free, starting" >&2
       t_run=${EPOCHREALTIME:-0}
+      report_wait
       status=0
       capped "$@" || status=$?
       exit "$status"
     fi
     exec {fd}>&-
   done
-  ((waited)) || echo "heavy.sh: $slots heavy jobs already running, waiting for a slot…" >&2
+  if ! ((waited)); then
+    echo "heavy.sh: $slots heavy jobs already running, waiting for a slot…" >&2
+    mark_queued
+  fi
   waited=1
   sleep 5
 done

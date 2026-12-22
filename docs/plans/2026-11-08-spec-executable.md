@@ -131,3 +131,17 @@ presque pas formalisé. Deux listes, chacune avec son lien modèle ↔ code (ins
   network acceptance); `regression` names only the maximal gates of its closure (a gate already chained by
   another is not named again). Frozen gates are never rewritten for this.
 
+
+## Freeze rehearsal and two method lines (block FR1, 2026-12-22)
+
+A gate is rehearsed by the machine before its freeze: `python3 scripts/gate.py --rehearse <lot>` runs every criterion
+verbatim on the base plus the freeze delta (each `red` criterion red for its declared reason, outside the worktree)
+and on the witness (each required criterion green), then writes `gates/<lot>/REHEARSAL.md`; rule G-5 recomputes that
+verdict from the logs at pre-commit (`--check-freeze`), at `pregate` (`--preflight`) and at gate start
+(`docs/plans/2026-12-21-fr1-freeze-rehearsal.md` § 4.5). Two method lines go with it (FR1 § 4.6):
+
+- **Shape:** a criterion has one expectation. A regression run green on the base is its own `expect = "pass"`
+  criterion, never a step behind a `set -e` red step.
+- **Caps:** every cap is at least 1.5 x the longest green run of that criterion measured three times (base or witness,
+  through heavy.sh as the gate runs it, the heavy.sh slot wait left out); a criterion green in neither half is
+  `unmeasured` in REHEARSAL.md, and its first gate run above cap / 1.5 re-splits the block, a cap is never raised.

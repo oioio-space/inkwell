@@ -4374,6 +4374,121 @@
       "id": "a395b6836ca97ceca05d6a42b6d8117bc07133a764322a1b42422c292bd94e83",
       "reason": "scripts/wc1-webkit.sh: gate dependency changed: the native walk's -run pattern adds TestWC1NativeViewEvidence and TestWalkExitReadsEvents (WC1h walk-reads); no bound or step removed (block WC1h, plan docs/plans/2026-12-21-wc1h-retry-after-resume.md, which extends this one)",
       "decision": "docs/plans/2026-11-21-wc1-window-close.md"
+    },
+    {
+      "id": "09e8ae38e60155fcdcecb9cf8cf514d6875925f06945c253189c1329f1e57730",
+      "reason": "mise.toml: gate dependency changed: mise task pregate: FR1 — pregate also runs `python3 scripts/gate.py --preflight` (G-1..G-5 on the block's gates) after --base-guard; nothing removed",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "293d18aec8f8419fb3a0350e5dbfceb3b08071d0fb21b5f6068b1f36bf1bd279",
+      "reason": "mise.toml: gate dependency changed: mise task test:py: FR1 — test:py adds scripts/gate_rehearse_test.py to its unittest list; the timeouts of that task (300 s gate-selftest, 120 s gate-guard self-test) are unchanged, the finding is the rewritten run line",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "e68d0051bd87e960eaaee1080b8637d012d8cbc3c8db36c6619302c76b1c7007",
+      "reason": "mise.toml: timeout expression removed or rewritten: FR1 — test:py adds scripts/gate_rehearse_test.py to its unittest list; the timeouts of that task (300 s gate-selftest, 120 s gate-guard self-test) are unchanged, the finding is the rewritten run line",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "29335b651c6417d06e944d763f332eaf0ca1d8a8f5552ae92b97aa1639947d04",
+      "reason": "scripts/commit_target_test.py: gate dependency changed: FR1 — the stub repository stubs every pre-commit step before the /simplify attestation; it now also stubs the new rule G-5 step (scripts/gate.py --check-freeze) with a script that exits 0; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "708e7d8a017cc7a2e381a35f7d8c93964a84709086ad3e35bd73be7717b4de8f",
+      "reason": "scripts/formal_cache_test.py: gate dependency changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "b1af67135c9af239adb3b79e58024a122e7c75a2deca802ffd477a0e604b4d28",
+      "reason": "scripts/gate.py: gate dependency changed: FR1 — rule G-5 (freeze_problem), --rehearse [--at], --rehearse-fixtures, --check-freeze, --preflight, --prune-rehearsals, the record and logs, the wait-file credit; run() calls G-5 beside G-1..G-4; run_until gains an `extension` (deadline moved by heavy.sh slot waits); no existing rule, timeout or threshold weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "733829cd1ad0ae765db122c12b257f785589b70c411f66af8ae537a185517ccc",
+      "reason": "scripts/gate.py: gate machinery changed: FR1 — rule G-5 (freeze_problem), --rehearse [--at], --rehearse-fixtures, --check-freeze, --preflight, --prune-rehearsals, the record and logs, the wait-file credit; run() calls G-5 beside G-1..G-4; run_until gains an `extension` (deadline moved by heavy.sh slot waits); no existing rule, timeout or threshold weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "714e951fa9a7a0fd9198449a4f73f899fa66c131c24173fdf5aada5a38017019",
+      "reason": "scripts/gate_deadline_test.py: gate dependency changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "08e66224c3a4af5cc50a5ffb69ff5e3161d2c147c17291f6fd0c3964c2b35721",
+      "reason": "scripts/gate_deadline_test.py: gate machinery changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "7dce21721ab108e7f8505606417a534b31a39c1dff74bdfa07865414f86a0418",
+      "reason": "scripts/gate_nested_test.py: gate dependency changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "c02ef5986567376b3cb5c6fab830e3547713eedb5ef728090577c81a1a18bd2b",
+      "reason": "scripts/gate_nested_test.py: gate machinery changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "d4e50d8f4dcf093b1fe057b5cb5abc5b4fc30b448938f9c302196012549f01a3",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate dependency changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "0a7267c2c1b2aa1cba01b634df64c56e4dc14e4c803be08aceeb3785c66746e9",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate machinery changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "a099b61b853c7f1364192ab99ee770d7984d98bc0035f6544e566ee365ce83cc",
+      "reason": "scripts/gate_rehearse_test.py: gate machinery changed: FR1 — new test file, FR1-1..FR1-20 for the freeze rehearsal (rule G-5) and its mutant catalogue",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "a922ee9dd02fec45a1a439cf9217974f93e707670b45039772a8e20c8752338c",
+      "reason": "scripts/gate_resume_test.py: gate dependency changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "d1e9c06d98f52f44871a94ba151e7a7e10b30d9c11af292a31b8288e3ef90c64",
+      "reason": "scripts/gate_resume_test.py: gate machinery changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "8def059ec749b6447e93e1b39212a3d96ab0ec454d713bd9583f5f7df69b08f1",
+      "reason": "scripts/gate_spec_tests_test.py: gate dependency changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "a8c1ae48d54a6ece542a484d90fcdccb5a832ec7176a1d2e7821506f9023e5dc",
+      "reason": "scripts/gate_spec_tests_test.py: gate machinery changed: FR1 — the runner test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, as it already did for G-4; gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "2abb95240709590811c540c6a57d5fbfc2ea1181d5c6c3b2b5195e7477871a92",
+      "reason": "scripts/heavy.sh: gate dependency changed: FR1 — the outermost heavy.sh writes its slot wait to INKWELL_HEAVY_WAIT_FILE (pid-keyed lines, closed by cleanup()) and hides the variable from its child; slots, memory cap, --timeout and --exclusive semantics unchanged",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "a5b2d773475caad4e18d1e4e0939089fb47a39d556bb302819214c33b0dc69da",
+      "reason": "scripts/heavy.sh: gate machinery changed: FR1 — the outermost heavy.sh writes its slot wait to INKWELL_HEAVY_WAIT_FILE (pid-keyed lines, closed by cleanup()) and hides the variable from its child; slots, memory cap, --timeout and --exclusive semantics unchanged",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "9aa7c353d89c22c779995a3bd62818fd29afe4b681a288b133d05c5134969098",
+      "reason": "scripts/heavy_cap_test.py: gate dependency changed: FR1 — test_wait_file and test_wait_file_closes_every_wait added for the heavy.sh wait file; no test removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "6212bd7687d6ca76bd73836018befee5ce89e1a3b441178be1c35c595383e312",
+      "reason": "scripts/gate-selftest.py: gate dependency changed: FR1 — the self-test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, in the module and in the patched source it runs (same line as gate_nested_test.py); gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
+    },
+    {
+      "id": "9dd917f4ef9c3cdeafe55ec3bdbfd31ec2e79038588fb147ff44301df8f51004",
+      "reason": "scripts/gate-selftest.py: gate machinery changed: FR1 — the self-test's fixture repository has no project history, so it turns rule G-5 (FREEZE_RULE_BASE) off beside G-4, in the module and in the patched source it runs (same line as gate_nested_test.py); gate_rehearse_test.py tests G-5; no assertion removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-21-fr1-freeze-rehearsal.md"
     }
   ]
 }

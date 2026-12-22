@@ -3,6 +3,11 @@
 # written before the code (definition of « fini », step 1) and never weakened to let code pass.
 # Refuses an edit of a committed gate, and a shell command that writes one (sed -i, >, tee, mv, rm).
 # A gate changes only when the user asks for it: they edit it themselves, or say so explicitly.
+# Also refuses hand writes of a rehearsal record (gates/<bloc>/REHEARSAL.md) and of its logs (inkwell-rehearse/ in
+# the git common directory), committed or not: only `scripts/gate.py --rehearse` writes them (block FR1). It catches
+# slips through the editing tools and plain shell writes; rule G-5, which recomputes the record from the logs, is what
+# makes a hand-typed record, an edited log or a copied record fail (a write from a here-document or `python3 -c`
+# passes this hook; a forgery written on purpose is out of scope: docs/plans/2026-12-21-fr1-freeze-rehearsal.md § 4.9).
 set -euo pipefail
 input="$(cat)"
 root="$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --show-toplevel 2>/dev/null)" || exit 0
@@ -11,6 +16,15 @@ tool="$(jq -r '.tool_name // empty' <<<"$input")"
 frozen() { # $1: path, absolute or relative to the root
   local rel="${1#"$root"/}"
   [[ $rel =~ ^gates/[^/]+\.toml$ ]] && git -C "$root" cat-file -e "HEAD:$rel" 2>/dev/null
+}
+
+rehearsal() { # $1: path; a rehearsal record or log
+  [[ $1 =~ (^|/)gates/[^/]+/REHEARSAL\.md$ || $1 =~ (^|/)inkwell-rehearse(/|$) ]]
+}
+
+refuse_rehearsal() {
+  printf 'gate-freeze: %s is written by scripts/gate.py --rehearse only (rule G-5, block FR1).\n' "$1" >&2
+  exit 2
 }
 
 refuse() {
@@ -29,9 +43,12 @@ if [[ $tool == Bash ]]; then
     [[ -n $path ]] && frozen "$path" && refuse "$path"
   done < <(grep -oE '(sed -i[^;&|]*|>>?|tee( -a)?|mv|rm( -f)?|cp)[[:space:]]+[^;&|]*gates/[^[:space:];&|]+\.toml' <<<"$cmd" |
     grep -oE 'gates/[^[:space:];&|]+\.toml' || true)
+  target="$(grep -oE '(sed -i[^;&|]*|>>?|tee( -a)?|mv|rm( -[rf]+)?|cp)[[:space:]]+[^;&|]*(gates/[^/[:space:];&|]+/REHEARSAL\.md|inkwell-rehearse/?[^[:space:];&|]*)' <<<"$cmd" | head -1 || true)"
+  [[ -n $target ]] && refuse_rehearsal "$target"
   exit 0
 fi
 
 path="$(jq -r '.tool_input.file_path // empty' <<<"$input")"
+[[ -n $path ]] && rehearsal "$path" && refuse_rehearsal "$path"
 [[ -n $path ]] && frozen "$path" && refuse "$path"
 exit 0

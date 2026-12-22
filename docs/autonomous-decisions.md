@@ -1226,3 +1226,20 @@ answered in choice 2 and in the gate.
   - fixing StoppedRendererRetry alone (WC1h's first draft): a fifth instance of the same chain;
   - filing CG6 and MQ1 separately: two more patches on the same filter;
   - a TC2-only census: repeats the TC1 pattern the audit names.
+
+## 2026-12-21 — FR1: a forgery built on purpose is outside the freeze rehearsal's trust boundary
+
+- Choice: rule G-5 (`scripts/gate.py`, `freeze_problem`) refuses mistakes: a hand-typed `REHEARSAL.md` without logs,
+  an edited log, a record copied from another freeze delta, a green status over a red log. A forgery written on
+  purpose by a script (logs with valid trailers, hashes and keys) is out of scope, as is a criterion written to append
+  to its own heavy.sh wait file (`docs/plans/2026-12-21-fr1-freeze-rehearsal.md` § 4.6, § 4.9). No new mechanism;
+  every overclaim in the plan, the gate, the tests and the hook headers was corrected to say exactly what is refused.
+- Reason: FR1 targets the observed failure (25 of 47 superseding gates frozen without ever running), which is a
+  mistake, not cheating. The forgery costs the same deliberate effort as editing `gate.py` or committing with
+  `--no-verify`, which no local check can prevent; the threat model's adversary is a peer, not the local author
+  (`docs/engineering-principles.md`).
+- Alternatives set aside:
+  - an authenticated log signature (a local key signing each trailer): the key sits on the same machine and account
+    as the author, so it raises the effort without changing who can forge, and adds key management;
+  - a separate runner (rehearsal on CI or another account, logs fetched from there): a real boundary, but it moves
+    every freeze behind a remote run and its cost, for a threat no incident showed.

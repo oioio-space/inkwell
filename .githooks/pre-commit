@@ -9,6 +9,9 @@
 #   2. Code vuln scan (gosec + govulncheck) on staged Go — block insecure code.
 #   3. Google Go style-guide gate (gofmt/vet/golangci-lint/build/test) on staged Go.
 #   4. Pure-Go (no CGO) gate — optional, present if project opts in to no-CGO at bootstrap.
+#   4b. Freeze rehearsal (block FR1, rule G-5) — a gates/<lot>.toml the commit adds must come
+#      with gates/<lot>/REHEARSAL.md from `scripts/gate.py --rehearse <lot>` whose logs
+#      recompute without finding (`scripts/gate.py --check-freeze`).
 #   5. /simplify review attestation — the AI-judgment review dimensions (reuse /
 #      simplification / efficiency / altitude, plus secrets/vulns/style/cleanup/
 #      ergonomics/docs) cannot be checked deterministically, so this gate requires the
@@ -61,6 +64,13 @@ gate "Running Google Go style-guide checks…" \
   "Commit blocked: fix the style-guide violations above." \
   "lint:staged" "$repo_root/scripts/lint.sh" --staged
 
+# Gate 4b: a gate frozen by this commit was rehearsed on the machine (block FR1, rule G-5).
+printf '\033[34m▶ %s\033[0m\n' "Checking that every gate this commit freezes was rehearsed (rule G-5)…"
+if ! python3 "$repo_root/scripts/gate.py" --check-freeze; then
+  printf '\033[31m✗ %s\033[0m\n' "Commit blocked: rehearse the gate first (python3 scripts/gate.py --rehearse <lot>), then stage gates/<lot>/REHEARSAL.md." >&2
+  printf '  (To bypass in an emergency only: git commit --no-verify)\n' >&2
+  exit 1
+fi
 
 # Gate 5: /simplify review attestation (keyed to the exact staged diff).
 # Runs last: objective gates surface actionable fixes first; this records that the

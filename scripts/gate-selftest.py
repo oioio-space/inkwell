@@ -26,12 +26,15 @@ def without_g4(source):
     """gate.py's source with rule G-4 off: it reads the project's history (CANDIDATE_RULE_BASE), absent from
     this fixture; gate_candidate_rule_test.py tests it."""
     patched = source.replace("\ndef main(argv):",
-                             "\ncandidate_problem = lambda lot, config, root: None\n\n\ndef main(argv):", 1)
+                             "\ncandidate_problem = lambda lot, config, root: None\n"
+                             "freeze_problem = lambda lot, config, root: None  # rule G-5, same history\n\n\ndef main(argv):", 1)
     assert patched != source, "gate.py has no `def main(argv):` to patch before"
     return patched
 gate = load("gate", HERE / "gate.py")
 # Rule G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this fixture; gate_candidate_rule_test.py tests it.
 gate.candidate_problem = lambda lot, config, root: None
+# Rule G-5 too (FREEZE_RULE_BASE, the same history); gate_rehearse_test.py tests it.
+gate.freeze_problem = lambda lot, config, root: None
 # Run inside a gate's criterion, the parent's variables would make every gate.run() below a deferral returning 0.
 os.environ.pop("INKWELL_GATE_PARENT", None)
 os.environ.pop("INKWELL_GATE_PARENT_OUT", None)

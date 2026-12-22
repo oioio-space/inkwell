@@ -48,3 +48,18 @@ Reviewer: Claude Opus 5.5 (high in rounds 1 to 3, then medium)
   - the fixtures cap went to 105 s, on a 67.9 s measure at load 6.
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (high), blind review of the whole implementation diff against the frozen gate and the plan.
+
+No finding. Checked: G-5 fails closed on a missing baseline or record, a changed delta or TOML, unreadable logs, or
+recomputed findings (`scripts/gate.py`, `freeze_problem`); `--check-freeze` reads only newly staged gate additions,
+so a commit that freezes nothing does no rehearsal work. `--rehearse` stages B+D in a temporary index and builds the
+base in the cache outside the worktree; trailer and key recomputation, the non-reuse of failed results, the union of
+slot waits and its per-phase cap, and the `queue_free` accounting hold; `heavy.sh` unsets the wait variable before its
+children, so only the outermost call writes it. The 23 guard overrides match the changes they cover; no secret or home
+path in the changed content. Replayed: `gate_rehearse_test.py` (20 tests), `heavy_cap_test.py` (6 tests),
+`gate.py --base-guard`.
+
+Verdict: ACCEPT

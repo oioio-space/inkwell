@@ -65,6 +65,72 @@ class HeavyTimeout(unittest.TestCase):
         r = self.heavy("timeout", "1", "sleep", "3")
         self.assertEqual(r.returncode, 124)
 
+    def waits(self, wait):
+        """The wait file as {pid: [line, …]}; each job writes `queued <pid> <epoch µs>`, then `<pid> <seconds>`."""
+        jobs = {}
+        for line in wait.read_text().splitlines():
+            pid = line.split()[-2]
+            jobs.setdefault(pid, []).append(line)
+        for pid, lines in jobs.items():
+            self.assertEqual(len(lines), 2, lines)
+            self.assertRegex(lines[0], rf"^queued {pid} \d{{16,}}$")
+            self.assertRegex(lines[1], rf"^{pid} \d+(\.\d+)?$")
+        return {pid: float(lines[1].split()[1]) for pid, lines in jobs.items()}
+
+    def test_wait_file(self):
+        """Block FR1: with INKWELL_HEAVY_WAIT_FILE set, the outermost job appends `queued <pid> <epoch µs>`, then
+        `<pid> <seconds waited>` when it queued, nothing when it did not, and --exclusive always reports; no command and
+        no nested call inherits the variable."""
+        wait = self.runtime / "wait"
+        probe = ("sh", "-c", 'echo "${INKWELL_HEAVY_WAIT_FILE-unset}"')
+        self.hold_slot(1)  # started without the variable: the sleeper writes nothing
+        self.env["INKWELL_HEAVY_WAIT_FILE"] = str(wait)
+        r = self.heavy(*probe)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "unset"), r.stderr)
+        [seconds] = self.waits(wait).values()
+        self.assertGreater(seconds, 1, "the job queued behind the sleeper")
+        wait.unlink()
+        r = self.heavy(*probe)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "unset"), r.stderr)
+        self.assertFalse(wait.exists(), "a job that did not queue writes nothing")
+        r = self.heavy("--exclusive", *probe)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "unset"), r.stderr)
+        self.assertEqual(len(self.waits(wait)), 1)
+        wait.unlink()
+        self.env.update(INKWELL_HEAVY_HELD="1", INKWELL_HEAVY_SLOT="0")
+        r = self.heavy(*probe)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "unset"), r.stderr)
+        self.assertFalse(wait.exists(), "a nested call writes nothing")
+
+    def test_wait_file_closes_every_wait(self):
+        """Block FR1: concurrent outermost calls are told apart by pid, and a job that never gets to run (an exclusive
+        load wait that timed out with 75, killed in the queue) still closes its `queued` line."""
+        wait = self.runtime / "wait"
+        self.env.update(INKWELL_HEAVY_WAIT_FILE=str(wait), INKWELL_PERF_MAX_LOAD="-1", INKWELL_PERF_LOAD_WAIT="0")
+        r = self.heavy("--exclusive", "--timeout", "5", "true")
+        self.assertEqual(r.returncode, 75, r.stderr)
+        self.assertEqual(len(self.waits(wait)), 1, "an exclusive job refused on load closes its wait")
+        wait.unlink()
+        del self.env["INKWELL_HEAVY_WAIT_FILE"]  # the sleepers are exclusive: they would write their own lines
+        self.env.update(INKWELL_HEAVY_SLOTS="2", INKWELL_PERF_MAX_LOAD="100000")
+        self.hold_slot(1, "--exclusive")
+        self.env["INKWELL_HEAVY_WAIT_FILE"] = str(wait)
+        jobs = [subprocess.Popen([str(HEAVY), "true"], env=self.env, stderr=subprocess.DEVNULL) for _ in range(2)]
+        self.assertEqual([j.wait(timeout=60) for j in jobs], [0, 0])  # both get a slot at their first poll, 5 s on
+        self.assertEqual(sorted(self.waits(wait)), sorted(str(j.pid) for j in jobs), "one pair of lines per call")
+        wait.unlink()
+        del self.env["INKWELL_HEAVY_WAIT_FILE"]
+        self.hold_slot(10, "--exclusive")  # outlives the job's first poll: it is killed while still queued
+        self.env["INKWELL_HEAVY_WAIT_FILE"] = str(wait)
+        job = subprocess.Popen([str(HEAVY), "true"], env=self.env, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            if wait.exists() and wait.read_text().startswith("queued"):
+                break
+            time.sleep(0.1)
+        job.terminate()
+        self.assertEqual(job.wait(timeout=30), 143)
+        self.assertEqual(list(self.waits(wait)), [str(job.pid)], "killed in the queue, the wait is closed")
+
     def test_a_malformed_option_is_refused(self):
         for args in (("--timeout",), ("--timeout", "x", "true"), ("--timeout", "-k", "1", "true")):
             self.assertEqual(self.heavy(*args).returncode, 2, args)

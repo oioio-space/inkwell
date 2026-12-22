@@ -125,11 +125,11 @@ def deferral_problem(criterion, lot, root):
     return None if criterion["id"] in lots[target] else f"known lot {target} in {KNOWN_LOTS} does not list {criterion['id']}"
 
 
-def base_guard(root, stream, ref="main"):
-    """Run the merge-base's guard against the working tree; returns its record."""
+def base_guard(root, stream, ref="main", base=None):
+    """Run the merge-base's guard (or `base`'s, a commit) against the working tree; returns its record."""
     record = {"ref": ref}
     try:
-        base = subprocess.check_output(["git", "merge-base", "HEAD", ref], cwd=root, text=True).strip()
+        base = base or subprocess.check_output(["git", "merge-base", "HEAD", ref], cwd=root, text=True).strip()
         source = subprocess.check_output(["git", "show", base + ":scripts/gate-guard.py"], cwd=root)
     except (OSError, subprocess.CalledProcessError) as exc:
         stream.write(f"base guard unavailable: {exc}\n".encode())
@@ -158,10 +158,10 @@ def is_report(relative):
     return "/" not in relative and relative.endswith(".md")
 
 
-def candidate_digest(root, lot):
+def candidate_digest(root, lot, skip=None):
     """SHA-256 of the candidate: path, executable bit and content of every tracked or untracked non-ignored file,
-    except the gate's own outputs (gates/<lot>.json, the evidence of gates/<lot>/ but not its *.md reports).
-    None outside a git work tree."""
+    except the gate's own outputs (gates/<lot>.json, the evidence of gates/<lot>/ but not its *.md reports) and the
+    paths in `skip`. None outside a git work tree."""
     try:
         listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                                 cwd=root, capture_output=True, check=True).stdout
@@ -170,7 +170,7 @@ def candidate_digest(root, lot):
     own = f"gates/{lot}/"
     digest = hashlib.sha256()
     for path in sorted({os.fsdecode(p) for p in listed.split(b"\0") if p}):
-        if path in (f"gates/{lot}.json", LEDGER) or (path.startswith(own) and not is_report(path[len(own):])):
+        if path in (f"gates/{lot}.json", LEDGER, *(skip or ())) or (path.startswith(own) and not is_report(path[len(own):])):
             continue
         file = root / path
         if file.is_symlink():
@@ -525,15 +525,23 @@ def criterion_env(out, cid, lot):
                 INKWELL_TEST_NO_CACHE="1")
 
 
-def run_until(command, deadline, **kwargs):
+def run_until(command, deadline, extension=None, **kwargs):
     """Runs a criterion's shell command; returns its exit code, or None when the deadline (a clock() value) stopped
     it: SIGTERM to the groups of its tree, SIGKILL KILL_GRACE_SECONDS later. Without a deadline (a legacy gate) it
-    runs as before, in the runner's group."""
+    runs as before, in the runner's group. `extension`, when given, returns the seconds the deadline moves by so far
+    (a rehearsal's heavy.sh slot waits, block FR1); it is read again at least every EXTENSION_POLL_SECONDS."""
     p = subprocess.Popen(command, shell=True, start_new_session=deadline is not None, **kwargs)
+    end = (lambda: deadline + extension()) if extension else (lambda: deadline)
     try:
-        return p.wait(None if deadline is None else max(0, deadline - clock()))
-    except subprocess.TimeoutExpired:
-        pass
+        while True:
+            try:
+                if deadline is None:
+                    return p.wait()
+                left = max(0, end() - clock())
+                return p.wait(min(left, EXTENSION_POLL_SECONDS) if extension else left)
+            except subprocess.TimeoutExpired:
+                if end() <= clock():
+                    break
     except BaseException:
         # Ctrl-C or any error of the runner: in its own session the criterion would outlive the runner.
         if deadline is not None:
@@ -557,6 +565,7 @@ def stop_tree(p):
 
 
 DEADLINE = "deadline"
+EXTENSION_POLL_SECONDS = 1.0
 
 
 def stop_at_deadline(entries, c, **fields):
@@ -637,7 +646,8 @@ def run(lot, root=ROOT, pins=None, guard=True, resume=False):
     if len(set(ids)) != len(ids) or any(not NAME.fullmatch(i) for i in ids):
         raise ValueError("invalid or duplicate criterion IDs")
     problem = (candidate_problem(lot, config, root) or deadline_problem(lot, config, root)
-               or spec_tests_problem(lot, config, root) or gate_pkgs_problem(lot, config, root))
+               or spec_tests_problem(lot, config, root) or gate_pkgs_problem(lot, config, root)
+               or freeze_problem(lot, config, root))
     if problem:
         raise ValueError(problem)
     deadline = clock() + config["max_minutes"] * 60 if "max_minutes" in config else None
@@ -761,7 +771,698 @@ def run(lot, root=ROOT, pins=None, guard=True, resume=False):
     return int(failed)
 
 
+# Rule G-5 (block FR1, docs/plans/2026-12-21-fr1-freeze-rehearsal.md § 4): a gate is frozen only after the tool
+# rehearsed it. The record gates/<lot>/REHEARSAL.md binds the freeze delta D (path -> mode and blob of what the freeze
+# commit adds or changes, `exempt` paths out, gates/<lot>.toml in) to per-criterion results: logs in the git common
+# directory, each ending with a trailer the runner appends. G-5 recomputes the verdict from those logs; the record's own
+# statuses are never read. It refuses mistakes (a hand-typed record without logs, an edited log, a record copied from
+# another freeze delta, a green status over a red log); a forgery written on purpose by a script (logs with valid
+# trailers and keys) is outside the trust boundary, like editing this file or `--no-verify` (plan § 4.9).
+# Gates present in FREEZE_RULE_BASE predate the rule: FR1's freeze commit as it lands on main; a block frozen on a
+# branch before that rehearses with `--rehearse --at <its freeze commit>` (PROGRESS.md).
+FREEZE_RULE_BASE = "5cab81e984e02ca1126c183240b2f16c12bddbde"
+REHEARSAL = "REHEARSAL.md"
+REHEARSE_DIR = "inkwell-rehearse"
+# Git-ignored inputs copied from the block worktree into the base tree; nothing is linked, so the base half never
+# writes into the worktree (review 2, finding 1).
+REHEARSE_INPUTS = ("mise.local.toml",)
+# Set-up steps of the base tree: (file that triggers it, directory, command). The frontend is installed from the pnpm
+# store into the base tree itself (0.5 s measured on 2026-12-21), offline: a store miss is a set-up problem, never a
+# download that would bypass fe:install's age gate (review 3, finding 3).
+REHEARSE_SETUP = (("frontend/pnpm-lock.yaml", "frontend", "mise x -- pnpm install --frozen-lockfile --offline"),)
+EXPECTS = ("pass", "red", "after-candidate")
+WITNESS_FLOOR_SECONDS = 600
+CAP_MARGIN = 1.5
+KILLED_EXITS = (124, 137)
+NOT_RUNNABLE_EXITS = (126, 127)
+HARNESS = re.compile(r"^Traceback \(most recent call last\)|No such file or directory|command not found", re.M)
+TRAILER = "rehearse-trailer"
+TRAILER_LINE = re.compile(r"rehearse-trailer key=([0-9a-f]{64}) phase=(base|witness) id=(\S+) exit=(-?\d+|deadline) "
+                          r"seconds=(\d+(?:\.\d+)?) waited=(\d+(?:\.\d+)?) cap=(\d+(?:\.\d+)?) problem=(.*)")
+# The file each criterion run gets for heavy.sh's slot waits (scripts/heavy.sh, report_wait): outside the tree, written
+# by the outermost heavy.sh only, never read from the criterion's output. Honest for a criterion that is not written on
+# purpose to forge it (the trust boundary of plan § 4.9; plan § 4.6).
+WAIT_FILE_ENV = "INKWELL_HEAVY_WAIT_FILE"
+# A phase whose slot waits pass max_minutes stops on this set-up problem (plan § 4.5.4), never a criterion finding.
+STARVED = "slot-starved"
+# Witness checks run before its criteria, logged and recomputed like criteria.
+DELTA_CHECK, GUARD_CHECK = "freeze-delta", "gate-guard"
+PRUNE_DAYS = 30
+
+
+def _git(root, *args, **kwargs):
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True, **kwargs).stdout
+
+
+def freeze_delta(root, lot, at=None):
+    """The freeze delta D: {path: "<mode> <blob>" or "deleted"}, from the index against HEAD, or from commit `at`
+    against its parent; every path `exempt` treats as bookkeeping or the lot's evidence is out, gates/<lot>.toml in."""
+    raw = _git(root, "diff-tree", "-r", "-z", "--no-renames", at + "^", at) if at else \
+        _git(root, "diff-index", "--cached", "-z", "--no-renames", "HEAD")
+    fields = raw.split(b"\0")
+    delta = {}
+    for meta, name in zip(fields[0::2], fields[1::2]):
+        _, mode, _, blob, status = meta.decode().lstrip(":").split()
+        path = os.fsdecode(name)
+        if path == f"gates/{lot}.toml" or not exempt(path, lot):
+            delta[path] = "deleted" if status == "D" else f"{mode} {blob}"
+    return delta
+
+
+def freeze_commit(root, lot):
+    """The commit of HEAD's history that added gates/<lot>.toml, or None (not committed yet)."""
+    try:
+        found = _git(root, "log", "--diff-filter=A", "--format=%H", "-1", "HEAD", "--", f"gates/{lot}.toml", text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return found.strip() or None
+
+
+def delta_sha(delta):
+    return hashlib.sha256(_canonical(delta)).hexdigest()
+
+
+def staged_commit(root, base, delta):
+    """The commit B + D (parent B), written without a ref; deterministic for the same B and D."""
+    with tempfile.TemporaryDirectory(prefix="rehearse-index-") as scratch:
+        env = dict(os.environ, GIT_INDEX_FILE=str(pathlib.Path(scratch) / "index"),
+                   GIT_AUTHOR_NAME="gate.py", GIT_AUTHOR_EMAIL="gate@localhost", GIT_AUTHOR_DATE="@0 +0000",
+                   GIT_COMMITTER_NAME="gate.py", GIT_COMMITTER_EMAIL="gate@localhost", GIT_COMMITTER_DATE="@0 +0000")
+        _git(root, "read-tree", base, env=env)
+        info = b"".join((f"0 {'0' * 40}\t" if v == "deleted" else "{} {}\t".format(*v.split())).encode()
+                        + os.fsencode(p) + b"\0" for p, v in sorted(delta.items()))
+        _git(root, "update-index", "-z", "--index-info", input=info, env=env)
+        tree = _git(root, "write-tree", env=env, text=True).strip()
+        return _git(root, "commit-tree", tree, "-p", base, "-m", "freeze rehearsal (no ref)", env=env,
+                    text=True).strip()
+
+
+def witness_delta_problems(root, delta):
+    """The D paths whose mode or content differs in the working tree."""
+    present = [p for p, v in delta.items() if v != "deleted" and (root / p).is_file()]
+    blobs = dict(zip(present, _git(root, "hash-object", "--stdin-paths", input="\n".join(present) + "\n",
+                                   text=True).split())) if present else {}
+    problems = []
+    for path, value in sorted(delta.items()):
+        file = root / path
+        if value == "deleted":
+            now = "deleted" if not file.exists() and not file.is_symlink() else "present"
+        elif path not in blobs:
+            now = "missing"
+        else:
+            now = f"{'100755' if file.stat().st_mode & 0o100 else '100644'} {blobs[path]}"
+        if now != value:
+            problems.append(f"{path}: {now} in the witness, {value} in the freeze delta")
+    return problems
+
+
+def rehearse_root(root):
+    """<git common dir>/inkwell-rehearse: every lot's rehearsal logs."""
+    common = _git(root, "rev-parse", "--git-common-dir", text=True).strip()
+    return (root / common).resolve() / REHEARSE_DIR
+
+
+def rehearse_logs(root, lot):
+    return rehearse_root(root) / lot
+
+
+def rehearse_tree(root, lot):
+    """The base tree: on disk, outside every worktree and repository (mise reads parent directories' config)."""
+    cache = os.environ.get("XDG_CACHE_HOME") or str(pathlib.Path.home() / ".cache")
+    repo = hashlib.sha256(str(rehearse_root(root)).encode()).hexdigest()[:12]
+    return pathlib.Path(cache) / "inkwell" / "rehearse" / repo / lot / "base"
+
+
+def build_base_tree(root, dest, refs, commit, stream, setup=True):
+    """A scratch checkout of `commit` (B + D) with `refs` ({ref: commit}, main and origin/main) pinned; with `setup`,
+    REHEARSE_SETUP runs there. Returns the set-up problems."""
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    _git(root, "clone", "-q", "--shared", "--no-checkout", str(root), str(dest))
+    for ref, target in refs.items():
+        _git(dest, "update-ref", ref, target)
+    _git(dest, "update-ref", "--no-deref", "HEAD", commit)
+    _git(dest, "read-tree", "HEAD")
+    archive = subprocess.Popen(["git", "archive", commit], cwd=root, stdout=subprocess.PIPE)
+    subprocess.run(["tar", "-x", "-C", str(dest)], stdin=archive.stdout, check=True)
+    archive.stdout.close()
+    if archive.wait():
+        raise ValueError(f"git archive {commit} failed")
+    subprocess.run(["git", "update-index", "-q", "--refresh"], cwd=dest, capture_output=True)
+    for name in REHEARSE_INPUTS:
+        if (root / name).is_file():
+            shutil.copy2(root / name, dest / name)
+    problems = []
+    env = dict(os.environ, MISE_TRUSTED_CONFIG_PATHS=str(dest))
+    for trigger, where, command in REHEARSE_SETUP if setup else ():
+        if (dest / trigger).is_file():
+            stream.flush()
+            if subprocess.run(command, shell=True, cwd=dest / where, env=env, stdout=stream,
+                              stderr=subprocess.STDOUT).returncode:
+                problems.append(f"base tree set-up failed: {command} (in {where})")
+    return problems
+
+
+def witness_obligation(c):
+    """none (after-candidate, exclusive: the base half measures it), deferred, or required."""
+    if c.get("expect") == "after-candidate" or c.get("exclusive"):
+        return "none"
+    return "deferred" if c.get("witness") == "deferred" else "required"
+
+
+def rehearse_keys(lot, config, delta, context, witness_digest):
+    """{(phase, id): key}: SHA-256 of the phase, the criterion's id and command, D without the toml, the runner, the
+    tools and the INKWELL_* environment (resume_context), and for the witness its candidate digest."""
+    shared = dict(delta=delta_sha({p: v for p, v in delta.items() if p != f"gates/{lot}.toml"}), **context)
+    key = lambda phase, cid, command: hashlib.sha256(_canonical(dict(
+        shared, phase=phase, id=cid, command=hashlib.sha256(command.encode()).hexdigest(),
+        witness=witness_digest if phase == "witness" else None))).hexdigest()
+    keys = {("witness", check): key("witness", check, check) for check in (DELTA_CHECK, GUARD_CHECK)}
+    for c in config["criteria"]:
+        if "command" in c:
+            keys[("base", c["id"])] = key("base", c["id"], c["command"])
+            if witness_obligation(c) == "required":
+                keys[("witness", c["id"])] = key("witness", c["id"], c["command"])
+    return keys
+
+
+def read_log(path):
+    """(body, trailer) of a result log; trailer None when the last line is not a runner trailer."""
+    text = path.read_bytes().decode("utf-8", "replace")
+    body, _, last = text.rstrip("\n").rpartition("\n")
+    m = TRAILER_LINE.fullmatch(last)
+    if not m:
+        return text, None
+    key, phase, cid, code, seconds, waited, cap, problem = m.groups()
+    return body, dict(key=key, phase=phase, id=cid, exit=code if code == "deadline" else int(code),
+                      seconds=float(seconds), waited=float(waited), cap=float(cap),
+                      problem=None if problem == "-" else problem)
+
+
+def read_wait(path):
+    """Seconds a run spent waiting for heavy slots so far, from its wait file: each outermost heavy.sh writes
+    `queued <pid> <epoch µs>`, then `<pid> <seconds>`; a wait still open counts up to now. Concurrent waits overlap, so
+    the union of the intervals is credited, never their sum. 0 without a file."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return 0.0
+    began, spans = {}, []
+    for line in lines:
+        if m := re.fullmatch(r"queued (\d+) (\d+)", line):
+            began[m[1]] = int(m[2]) / 1e6
+        elif (m := re.fullmatch(r"(\d+) (\d+(?:\.\d+)?)", line)) and m[1] in began:
+            start = began.pop(m[1])
+            spans.append((start, start + float(m[2])))
+    now = time.time()
+    spans += [(start, max(start, now)) for start in began.values()]
+    total, reach = 0.0, float("-inf")
+    for start, end in sorted(spans):
+        total += max(0.0, end - max(start, reach))
+        reach = max(reach, end)
+    return total
+
+
+def write_result(path, key, phase, cid, run, cap):
+    """Runs `run(stream, wait_file)` -> (exit or "deadline", problem) into path, with a fresh wait file beside it, then
+    appends the trailer (the waits read from that file); atomic."""
+    temporary, wait = path.with_suffix(".tmp"), path.with_suffix(".wait")
+    wait.unlink(missing_ok=True)
+    start = time.monotonic()
+    with temporary.open("wb") as stream:
+        code, problem = run(stream, wait)
+    seconds = time.monotonic() - start
+    body = temporary.read_bytes()
+    waited = read_wait(wait)
+    wait.unlink(missing_ok=True)
+    with temporary.open("ab") as stream:
+        if body and not body.endswith(b"\n"):
+            stream.write(b"\n")
+        stream.write(f"{TRAILER} key={key} phase={phase} id={cid} exit={code} seconds={seconds:.1f} "
+                     f"waited={waited:.1f} cap={cap:g} "
+                     f"problem={(problem or '-').replace(chr(10), ' ')}\n".encode())
+    temporary.replace(path)
+
+
+def execute(c, tree, lot, deadline, stream, wait, credit=float("inf")):
+    """Runs criterion c in tree as run() does, heavy.sh writing its slot waits to `wait`, which also move the
+    deadline, by `credit` seconds at most; (exit or "deadline", runner problem or None)."""
+    out = tree / "gates" / lot
+    env = dict(criterion_env(out, c["id"], lot), MISE_TRUSTED_CONFIG_PATHS=str(tree), **{WAIT_FILE_ENV: str(wait)})
+    code = run_until(c["command"], deadline, extension=lambda: min(read_wait(wait), credit), cwd=tree, stdout=stream,
+                     stderr=subprocess.STDOUT, env=env)
+    records = [r for r in exclusive_records(out) if r["criterion"] == c["id"]]
+    take_nested(tree, lot, out)
+    problem = "performance measurement ran without the exclusive heavy lock" \
+        if c.get("exclusive") and not (records and all(r["exclusive"] for r in records)) else None
+    return ("deadline" if code is None else code), problem
+
+
+HEAVY_TIMEOUT = re.compile(r"heavy\.sh\s+(?:--exclusive\s+)?--timeout\s+(?:-k\s+\S+\s+)?\d+(?:\.\d+)?[smhd]?(?=\s)")
+
+
+def queue_free(command):
+    """True when every cap of the command is heavy.sh's own `--timeout` (`heavy.sh [--exclusive] --timeout`), which
+    starts once the slot is held: its run time leaves out the slot wait. An outer `timeout N … heavy.sh`, or another
+    tool's `--timeout`, counts the wait, and so does the check."""
+    caps = len(CAP.findall(command))
+    return caps > 0 and caps == len(HEAVY_TIMEOUT.findall(command))
+
+
+def excerpt(body, lines=3):
+    """The last non-empty lines of a log, for a finding a person reads."""
+    return " | ".join([line for line in body.splitlines() if line.strip()][-lines:])[-400:]
+
+
+def rehearse_phase(phase, lot, config, tree, keys, logs, stream, wanted, prepare=lambda: None):
+    """Runs the phase's criteria in gate order, fail-independent; a result is reused while it has no finding and it
+    and every earlier one of the phase kept their key (an earlier criterion's output may feed a later one); `prepare`
+    runs before the first criterion that is not reused. The phase deadline (max_minutes) counts work only, as the
+    caps do: it starts once `prepare` is done, less the work of the reused results, and moves by the heavy.sh slot
+    waits of its runs, up to max_minutes of waits in all: past that the phase stops on a set-up problem (slot-starved),
+    a result never reused. Returns {id: reused?}."""
+    out = tree / "gates" / lot
+    budget = config["max_minutes"] * 60 if "max_minutes" in config else None
+    fresh, done, start, used, waited = True, {}, None, 0.0, 0.0
+    for c in config["criteria"]:
+        if "command" not in c or not wanted(c):
+            continue
+        key = keys[(phase, c["id"])]
+        log = logs / (key + ".log")
+        body, trailer = read_log(log) if log.is_file() else ("", None)
+        if fresh and (trailer or {}).get("key") == key and not result_findings(c, trailer, body):
+            done[c["id"]] = True
+            used += trailer["seconds"] - trailer["waited"]
+            stream.write(f"{phase} {c['id']} reused\n")
+            continue
+        if fresh:
+            prepare()
+            reset_evidence(out)
+            start = None if budget is None else clock() + budget - used
+        fresh = False
+        deadline = None if start is None else start + waited
+        credit = float("inf") if budget is None else budget - waited
+        write_result(log, key, phase, c["id"], lambda s, w: starved(
+            execute(c, tree, lot, deadline, s, w, credit), waited + read_wait(w), budget), criterion_caps(c["command"]))
+        trailer = read_log(log)[1]
+        waited += trailer["waited"]
+        done[c["id"]] = False
+        stream.write(f"{phase} {c['id']} exit {trailer['exit']}\n")
+        if (trailer["problem"] or "").startswith(STARVED):
+            stream.write(f"{phase}: {trailer['problem']}, the phase stops; rehearse again\n")
+            break
+    return done
+
+
+def starved(result, waited, budget):
+    """The run's (exit, problem), the problem replaced by slot starvation once the phase's waits pass its budget."""
+    if budget is not None and waited > budget:
+        return result[0], f"{STARVED}: waited {waited:.1f} s for a heavy slot"
+    return result
+
+
+def usable_reason(c):
+    """The criterion's red_because when it is a regex that does not match the empty string, else None."""
+    try:
+        reason = c.get("red_because", "")
+        return reason if re.search(reason, "") is None else None
+    except re.error:
+        return None
+
+
+def result_findings(c, r, body):
+    """The findings one result carries on its own (its phase's expectation, the runner problem, the slot wait, the
+    cap): a result with any is never reused."""
+    cid, expect, caps, code = c["id"], c.get("expect"), criterion_caps(c["command"]), r["exit"]
+    if (r["problem"] or "").startswith(STARVED):
+        return [f"set-up ({r['phase']}, at {cid}): {r['problem']}; rehearse again"]
+    findings = []
+    if r["phase"] == "base":
+        killed = code == "deadline" or code in KILLED_EXITS
+        reason = usable_reason(c)
+        if r["problem"]:
+            findings.append(f"{cid}: runner problem on the base: {r['problem']}")
+        if expect == "pass" and code != 0:
+            findings.append(f"{cid}: expected pass, exit {code} on the base")
+        elif expect == "red" and code == 0:
+            findings.append(f"{cid}: expected red, green on the base")
+        elif expect == "red" and killed:
+            findings.append(f"{cid}: expected red, killed at its cap on the base (exit {code})")
+        elif expect == "red" and reason is not None and not re.search(reason, body, re.M):
+            findings.append(f"{cid}: red on the base, but its log does not match red_because {reason!r}")
+        elif expect == "after-candidate" and (killed or code in NOT_RUNNABLE_EXITS or HARNESS.search(body)):
+            findings.append(f"{cid}: not executable on the base (exit {code})")
+    elif code != 0 or r["problem"]:
+        findings.append(f"{cid}: required on the witness, exit {code}: {excerpt(body)}")
+    if r["waited"] > r["seconds"]:
+        findings.append(f"{cid}: a slot wait of {r['waited']:.1f} s recorded for a {r['seconds']:.1f} s run on the "
+                        f"{r['phase']}")
+    if code == 0 and not r["problem"]:
+        run_time = r["seconds"] - (r["waited"] if queue_free(c["command"]) else 0)
+        if caps and run_time > caps / CAP_MARGIN:
+            findings.append(f"{cid}: green in {run_time:.1f} s on the {r['phase']}, past cap / {CAP_MARGIN} "
+                            f"({caps:g} s)")
+    return findings
+
+
+def rehearsal_findings(lot, config, results, bodies, review, toml_sha):
+    """(findings, notes) recomputed from the trailers and log bodies, keyed (phase, id); never from a record."""
+    findings, notes = [], []
+    # A starved phase stopped: its criteria not run are covered by its set-up problem, not reported one by one.
+    stopped = {r["phase"] for r in results.values() if (r["problem"] or "").startswith(STARVED)}
+    for check in (DELTA_CHECK, GUARD_CHECK):
+        r = results.get(("witness", check))
+        if r is None or r["exit"] != 0:
+            findings.append(f"witness: {check} {'not run' if r is None else 'failed'} "
+                            f"({bodies.get(('witness', check), '').strip()[-300:]})")
+    for c in config["criteria"]:
+        cid, expect = c["id"], c.get("expect")
+        if "command" not in c:
+            continue
+        caps = criterion_caps(c["command"])
+        if expect not in EXPECTS:
+            findings.append(f"{cid}: expect must be one of {', '.join(EXPECTS)}")
+            continue
+        reason = c.get("red_because", "")
+        if expect == "red":
+            try:
+                if re.search(reason, "") is not None:
+                    findings.append(f"{cid}: red_because {reason!r} matches the empty string")
+            except re.error as exc:
+                findings.append(f"{cid}: red_because is not a regex: {exc}")
+        base, body = results.get(("base", cid)), bodies.get(("base", cid), "")
+        if base is None:
+            findings += [] if "base" in stopped else [f"{cid}: not rehearsed on the base"]
+        else:
+            findings += result_findings(c, base, body)
+            if expect == "red" and (base["exit"] in NOT_RUNNABLE_EXITS or HARNESS.search(body)):
+                notes.append(f"{cid}: harness error class in a red base log, for review")
+        obligation, witness = witness_obligation(c), results.get(("witness", cid))
+        if c.get("witness", "required") not in ("required", "deferred"):
+            findings.append(f"{cid}: witness must be required or deferred")
+        if obligation == "deferred":
+            if caps <= WITNESS_FLOOR_SECONDS:
+                findings.append(f"{cid}: deferred from the witness with caps of {caps:g} s <= {WITNESS_FLOOR_SECONDS} s")
+            if not c.get("witness_reason", "").strip():
+                findings.append(f"{cid}: deferred from the witness without a witness_reason")
+            if toml_sha[:12] not in review or not re.search(rf"(?<![\w-]){re.escape(cid)}(?![\w-])", review):
+                findings.append(f"{cid}: deferred, but gates/{lot}/REVIEW.md does not name it with the toml's "
+                                f"SHA-256 prefix {toml_sha[:12]}")
+        if obligation == "required" and witness is not None:
+            findings += result_findings(c, witness, bodies.get(("witness", cid), ""))
+        elif obligation == "required" and "witness" not in stopped:
+            findings.append(f"{cid}: required on the witness, not run")
+        green = [r for r in (base, witness) if r and r["exit"] == 0 and not r["problem"]]
+        if not green and expect != "after-candidate":
+            notes.append(f"{cid}: unmeasured (green in neither half)")
+    return findings, notes
+
+
+def write_rehearsal(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".md.tmp")
+    temporary.write_text(f"# {record['lot']}: freeze rehearsal\n\nGenerated by `scripts/gate.py --rehearse "
+                         f"{record['lot']}`; rule G-5 recomputes it from the logs, never edit it.\n\n```json rehearsal\n"
+                         + json.dumps(record, indent=2, sort_keys=True) + "\n```\n")
+    temporary.replace(path)
+
+
+def read_rehearsal(path):
+    try:
+        m = re.search(r"^```json rehearsal\n(.*?)^```", path.read_text(), re.M | re.S)
+        record = json.loads(m[1]) if m else None
+    except (OSError, ValueError):
+        return None
+    keys = {"schema", "lot", "base", "delta", "toml_sha256", "context", "witness_digest", "results"}
+    return record if isinstance(record, dict) and keys <= set(record) and record["schema"] == 1 else None
+
+
+def toml_sha(root, lot):
+    return hashlib.sha256((root / "gates" / f"{lot}.toml").read_bytes()).hexdigest()
+
+
+def recompute(lot, config, root, record):
+    """(findings, notes) recomputed from the logs a record names, or (problem, None) when a log is missing, changed,
+    or carries a key that does not recompute from the record's inputs and the current toml."""
+    logs = rehearse_logs(root, lot)
+    keys = rehearse_keys(lot, config, record["delta"], record["context"], record["witness_digest"])
+    results, bodies = {}, {}
+    for r in record["results"]:
+        log = logs / f"{r['key']}.log"
+        if not log.is_file():
+            return f"rehearsal log {log.name} is missing: rehearse again (gate.py --rehearse {lot})", None
+        if hashlib.sha256(log.read_bytes()).hexdigest() != r["log_sha256"]:
+            return f"rehearsal log {log.name} changed after the rehearsal", None
+        body, trailer = read_log(log)
+        where = (r["phase"], r["id"])
+        if trailer is None or trailer["key"] != r["key"] or (trailer["phase"], trailer["id"]) != where \
+                or keys.get(where) != r["key"]:
+            return f"rehearsal result {r['phase']}/{r['id']}: its key does not recompute from the record and gate", None
+        results[where], bodies[where] = trailer, body
+    review = root / "gates" / lot / "REVIEW.md"
+    return rehearsal_findings(lot, config, results, bodies, review.read_text() if review.is_file() else "",
+                              toml_sha(root, lot))
+
+
+def freeze_problem(lot, config, root, logs=True):
+    """Why the gate may not start (rule G-5: no rehearsal of this freeze delta, or one with findings), or None.
+    Without logs (pregate's clean copy) only the record's shape, D and the toml's SHA-256 are checked."""
+    git = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True).returncode == 0
+    if not git("cat-file", "-e", FREEZE_RULE_BASE + "^{commit}"):
+        return f"cannot apply rule G-5: commit {FREEZE_RULE_BASE[:12]} (FREEZE_RULE_BASE) is missing; fetch main"
+    if git("cat-file", "-e", f"{FREEZE_RULE_BASE}:gates/{lot}.toml"):
+        return None
+    record = read_rehearsal(root / "gates" / lot / REHEARSAL)
+    if record is None or record["lot"] != lot:
+        return (f"gates/{lot}/{REHEARSAL} is missing or unreadable: rehearse the gate before freezing it "
+                f"(python3 scripts/gate.py --rehearse {lot}); see rule G-5 in scripts/gate.py")
+    try:
+        delta = freeze_delta(root, lot, freeze_commit(root, lot))
+    except (OSError, subprocess.CalledProcessError) as exc:
+        return f"cannot read the freeze delta of {lot}: {exc}"
+    if delta != record["delta"]:
+        changed = sorted(p for p in delta.keys() | record["delta"].keys() if delta.get(p) != record["delta"].get(p))
+        return f"the freeze delta changed since the rehearsal ({', '.join(changed[:3])}): rehearse again"
+    if toml_sha(root, lot) != record["toml_sha256"]:
+        return f"gates/{lot}.toml changed since the rehearsal: rehearse again"
+    if not logs:
+        return None
+    findings, _ = recompute(lot, config, root, record)
+    if isinstance(findings, str):
+        return findings
+    return f"the rehearsal of {lot} has findings: {'; '.join(findings)}" if findings else None
+
+
+def preflight_problems(lot, config, root):
+    """G-1..G-4 as run() applies them (names looked up at call time)."""
+    return [p for p in (rule(lot, config, root) for rule in (
+        candidate_problem, deadline_problem, spec_tests_problem, gate_pkgs_problem)) if p]
+
+
+def rehearse(lot, root=ROOT, at=None, stream=sys.stdout):
+    """Rehearses gates/<lot>.toml (plan § 4.5): preflight, base half on B + D outside the worktree, witness half in
+    the worktree, verdict, record. Returns 1 on any finding."""
+    if not NAME.fullmatch(lot):
+        raise ValueError("invalid lot name")
+    config = tomllib.loads((root / "gates" / f"{lot}.toml").read_text())
+    preflight = preflight_problems(lot, config, root)
+    commit = _git(root, "rev-parse", at + "^{commit}", text=True).strip() if at else None
+    base = _git(root, "rev-parse", (commit + "^") if commit else "HEAD", text=True).strip()
+    delta = freeze_delta(root, lot, commit)
+    if f"gates/{lot}.toml" not in delta:
+        raise ValueError(f"gates/{lot}.toml is not in the freeze delta: stage the freeze set (git add) first")
+    freeze = staged_commit(root, base, delta)
+    context = resume_context(root)
+    # The toml is out of the witness digest as out of D's key part: each key carries its own command.
+    skip = (f"gates/{lot}/{REHEARSAL}", f"gates/{lot}.toml")
+    witness_digest = candidate_digest(root, lot, skip)
+    keys = rehearse_keys(lot, config, delta, context, witness_digest)
+    logs = rehearse_logs(root, lot)
+    logs.mkdir(parents=True, exist_ok=True)
+    tree = rehearse_tree(root, lot)
+    stream.write(f"base B {base[:12]}, B + D {freeze[:12]}, tree {tree}\n")
+    stream.flush()
+
+    def prepare():
+        with (logs / "base-tree.log").open("wb") as setup:
+            preflight.extend(build_base_tree(root, tree, {"refs/heads/main": base, "refs/remotes/origin/main": base},
+                                             freeze, setup))
+    rehearse_phase("base", lot, config, tree, keys, logs, stream, lambda c: True, prepare)
+    shutil.rmtree(tree, ignore_errors=True)
+
+    def delta_check(s, wait):
+        problems = witness_delta_problems(root, delta)
+        s.write("".join(p + "\n" for p in problems).encode())
+        return int(bool(problems)), None
+
+    def guard_check(s, wait):
+        return base_guard(root, s, base=freeze).get("exit_code", 1), None
+    for check, run in ((DELTA_CHECK, delta_check), (GUARD_CHECK, guard_check)):
+        write_result(logs / f"{keys[('witness', check)]}.log", keys[("witness", check)], "witness", check, run, 0)
+    rehearse_phase("witness", lot, config, root, keys, logs, stream, lambda c: witness_obligation(c) == "required")
+    record = dict(schema=1, lot=lot, base=base, freeze=freeze, delta=delta, toml_sha256=toml_sha(root, lot),
+                  context=context, witness_digest=witness_digest, results=[], date=_now(), host=platform.node())
+    for (phase, cid), key in keys.items():
+        log = logs / f"{key}.log"
+        if log.is_file():
+            record["results"].append(dict(phase=phase, id=cid, key=key,
+                                          log_sha256=hashlib.sha256(log.read_bytes()).hexdigest()))
+    findings, notes = recompute(lot, config, root, record)
+    record.update(findings=preflight + findings, notes=notes)
+    write_rehearsal(root / "gates" / lot / REHEARSAL, record)
+    for line in [f"preflight: {p}" for p in preflight] + findings:
+        stream.write(f"finding: {line}\n")
+    for line in notes:
+        stream.write(f"note: {line}\n")
+    stream.write(f"rehearsal of {lot}: {len(preflight + findings)} finding(s)\n")
+    return int(bool(preflight or findings))
+
+
+# --rehearse-fixtures (plan § 5): historical gates replayed as a rehearsal would, from an inventory (schema 2). Each
+# fixture names a gate frozen at `gate_rev` and its runs, each on a tree with `refs` pinned: `preflight` (G-1..G-4),
+# `base` (each criterion red, its log matching `red_because`), `witness` (each criterion green). A run's finding keeps
+# the criterion's log. A defect fixture is caught when some finding's log (or a preflight problem) matches
+# `signature`; a control allows no finding.
+FIXTURE_REFS = {"main": "refs/heads/main", "origin/main": "refs/remotes/origin/main"}
+FIXTURE_PHASES = ("preflight", "base", "witness")
+
+
+def fixture_findings(root, f, logs, stream):
+    """[(finding, log body)] of one fixture's runs."""
+    resolve = lambda rev: _git(root, "rev-parse", rev + "^{commit}", text=True).strip()
+    config = tomllib.loads(_git(root, "show", f"{resolve(f['gate_rev'])}:gates/{f['gate']}.toml", text=True))
+    by_id = {c["id"]: c for c in config["criteria"]}
+    refs = {FIXTURE_REFS[name]: resolve(rev) for name, rev in f["refs"].items()}
+    refs.setdefault(FIXTURE_REFS["origin/main"], refs[FIXTURE_REFS["main"]])
+    findings = []
+    for i, run in enumerate(f["run"]):
+        if run["phase"] not in FIXTURE_PHASES:
+            raise ValueError(f"run {i}: phase must be one of {', '.join(FIXTURE_PHASES)}")
+        tree = rehearse_tree(root, "fixtures").parent / f"{logs.name}-{i}"
+        with (logs / f"{i}-tree.log").open("wb") as setup:
+            build_base_tree(root, tree, refs, resolve(run["tree"]), setup, setup=False)
+        try:
+            if run["phase"] == "preflight":
+                findings += [(problem, problem) for problem in preflight_problems(f["gate"], config, tree)]
+                continue
+            budget = config.get("max_minutes", 60) * 60
+            start, waited = clock() + budget, 0.0
+            for cid in run["criteria"]:
+                log = logs / f"{i}-{run['phase']}-{cid}.log"
+                wait = log.with_suffix(".wait")
+                wait.unlink(missing_ok=True)
+                with log.open("wb") as out:
+                    code, problem = execute(by_id[cid], tree, f["gate"], start + waited, out, wait, budget - waited)
+                waited += read_wait(wait)
+                body = log.read_bytes().decode("utf-8", "replace")
+                if run["phase"] == "witness" and (code != 0 or problem):
+                    findings.append((f"{cid}: required on the witness, exit {code}: {excerpt(body)}", body))
+                elif run["phase"] == "base":
+                    reason = run["red_because"][cid]
+                    if code == 0 or code == "deadline" or code in KILLED_EXITS or not re.search(reason, body, re.M):
+                        findings.append((f"{cid}: base exit {code}, red_because {reason!r} unmatched: {excerpt(body)}",
+                                         body))
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+    return findings
+
+
+def fixture_problems(root, f, stream):
+    """Why a fixture does not behave as declared; empty when it does."""
+    logs = rehearse_logs(root, "fixtures") / re.sub(r"[^A-Za-z0-9_-]", "_", f["id"])
+    logs.mkdir(parents=True, exist_ok=True)
+    findings = fixture_findings(root, f, logs, stream)
+    if not f["defect"]:
+        return [text for text, _ in findings]
+    if any(re.search(f["signature"], body, re.M) for _, body in findings):
+        return []
+    return [f"defect not caught: no finding whose log matches {f['signature']!r} "
+            f"({'; '.join(text for text, _ in findings) or 'no finding'})"]
+
+
+def rehearse_fixtures(path, root=ROOT, stream=sys.stdout):
+    """Replays every fixture of an inventory; 1 when any does not behave as declared."""
+    path = pathlib.Path(path) if pathlib.Path(path).is_absolute() else root / path
+    inventory = tomllib.loads(path.read_text())
+    if inventory.get("schema") != 2:
+        raise ValueError(f"{path}: schema must be 2")
+    failed = 0
+    for f in inventory.get("fixture", []):
+        start = time.monotonic()
+        try:
+            problems = fixture_problems(root, f, stream)
+        except (KeyError, TypeError, ValueError, re.error, OSError, subprocess.CalledProcessError) as exc:
+            problems = [f"malformed or unreplayable: {exc!r}"]
+        stream.write(f"fixture {f.get('id')}: {'FAILED: ' + '; '.join(problems) if problems else 'ok'} "
+                     f"({time.monotonic() - start:.1f} s)\n")
+        stream.flush()
+        failed |= bool(problems)
+    stream.write(f"{len(inventory.get('fixture', []))} fixture(s), {'some' if failed else 'none'} failed\n")
+    return int(failed)
+
+
+def gate_lot(path):
+    """The lot of a gates/<lot>.toml path, or None."""
+    m = re.fullmatch(r"gates/([A-Za-z0-9_-]+)\.toml", path)
+    return m and m[1]
+
+
+def staged_gates(root):
+    """Lots whose gates/<lot>.toml the index adds against HEAD."""
+    raw = _git(root, "diff-index", "--cached", "--name-only", "--diff-filter=A", "HEAD", "--", "gates/*.toml", text=True)
+    return [lot for lot in map(gate_lot, raw.split()) if lot]
+
+
+def check_freeze(root, stream):
+    """The pre-commit check: rule G-5 on every gate the index adds."""
+    failed = 0
+    for lot in staged_gates(root):
+        problem = freeze_problem(lot, tomllib.loads((root / "gates" / f"{lot}.toml").read_text()), root)
+        if problem:
+            stream.write(f"gate.py --check-freeze: {problem}\n")
+            failed = 1
+    return failed
+
+
+def preflight(root, stream):
+    """pregate's preflight: G-1..G-5 (G-5 without logs, absent from a clean copy) on every gate the block adds."""
+    failed = 0
+    for lot in sorted(filter(None, map(gate_lot, changed_files(root) or ()))):
+        file = root / "gates" / f"{lot}.toml"
+        if not file.is_file():
+            continue
+        config = tomllib.loads(file.read_text())
+        for problem in preflight_problems(lot, config, root) + [freeze_problem(lot, config, root, logs=False)]:
+            if problem:
+                stream.write(f"preflight {lot}: {problem}\n")
+                failed = 1
+    return failed
+
+
+def prune_rehearsals(root, stream, now=None):
+    """Drops the rehearsal logs of lots untouched for PRUNE_DAYS days."""
+    top = rehearse_root(root)
+    limit = (now or time.time()) - PRUNE_DAYS * 86400
+    for lot in sorted(top.iterdir()) if top.is_dir() else []:
+        if lot.is_dir() and not lot.is_symlink() and max(
+                [p.stat().st_mtime for p in lot.iterdir()] + [lot.stat().st_mtime]) < limit:
+            shutil.rmtree(lot)
+            stream.write(f"pruned the rehearsal logs of {lot.name}\n")
+    return 0
+
+
 def main(argv):
+    if argv[:1] == ["--rehearse"] and len(argv) in (2, 4) and (len(argv) == 2 or argv[2] == "--at"):
+        return rehearse(argv[1], at=argv[3] if len(argv) == 4 else None)
+    if argv[:1] == ["--rehearse-fixtures"] and len(argv) == 2:
+        return rehearse_fixtures(argv[1])
+    if argv == ["--check-freeze"]:
+        return check_freeze(ROOT, sys.stdout)
+    if argv == ["--preflight"]:
+        return preflight(ROOT, sys.stdout)
+    if argv == ["--prune-rehearsals"]:
+        return prune_rehearsals(ROOT, sys.stdout)
     if argv == ["--base-guard"]:
         return base_guard(ROOT, sys.stdout.buffer)["status"] != "pass"
     if argv == ["--deferred"]:

@@ -228,6 +228,8 @@ def load_gate():
     spec.loader.exec_module(module)
     # Rule G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this fixture; gate_candidate_rule_test.py tests it.
     module.candidate_problem = lambda lot, config, root: None
+    # Rule G-5 too (FREEZE_RULE_BASE, the same history); gate_rehearse_test.py tests it.
+    module.freeze_problem = lambda lot, config, root: None
     return module
 
 

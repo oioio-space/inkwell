@@ -1,0 +1,206 @@
+# Mutants of scripts/gate.py for block FR1 (gates/FR1.toml, criterion `mutants`): each anchor occurs once in gate.py,
+# and each mutant must make its named test fail on an assertion (a FAIL, not an error). Plan:
+# docs/plans/2026-12-21-fr1-freeze-rehearsal.md. `record-trusted` and `log-hash-unchecked` stand for the mistakes G-5
+# refuses (a hand-typed record, an edited log); a forgery written on purpose is out of scope (plan § 4.9).
+
+[[mutant]]
+id = "expect-pass-ignored"
+kill = "FR1-1"
+anchor = '''        if expect == "pass" and code != 0:'''
+replacement = '''        if expect == "pass" and code != 0 and False:'''
+
+[[mutant]]
+id = "red-reason-ignored"
+kill = "FR1-2"
+anchor = '''elif expect == "red" and reason is not None and not re.search(reason, body, re.M):'''
+replacement = '''elif expect == "red" and reason is not None and False:'''
+
+[[mutant]]
+id = "red-cap-ignored"
+kill = "FR1-3"
+anchor = '''        killed = code == "deadline" or code in KILLED_EXITS'''
+replacement = '''        killed = code == "deadline"'''
+
+[[mutant]]
+id = "problem-ignored"
+kill = "FR1-4"
+anchor = '''        if r["problem"]:'''
+replacement = '''        if False:'''
+
+[[mutant]]
+id = "witness-ignored"
+kill = "FR1-5"
+anchor = '''    elif code != 0 or r["problem"]:'''
+replacement = '''    elif False:'''
+
+[[mutant]]
+id = "cap-ignored"
+kill = "FR1-6"
+anchor = '''        if caps and run_time > caps / CAP_MARGIN:'''
+replacement = '''        if False:'''
+
+[[mutant]]
+id = "stops-at-first"
+kill = "FR1-7"
+anchor = '''        done[c["id"]] = False
+'''
+replacement = '''        done[c["id"]] = False
+        if read_log(log)[1]["exit"] != 0:
+            break
+'''
+
+[[mutant]]
+id = "delta-unbound"
+kill = "FR1-8"
+anchor = '''    if delta != record["delta"]:'''
+replacement = '''    if False:'''
+
+[[mutant]]
+id = "exempt-any"
+kill = "FR1-9"
+anchor = '''    if git("cat-file", "-e", f"{FREEZE_RULE_BASE}:gates/{lot}.toml"):'''
+replacement = '''    if git("cat-file", "-e", f"{FREEZE_RULE_BASE}^{{commit}}"):'''
+
+[[mutant]]
+id = "harness-ignored"
+kill = "FR1-12"
+anchor = '''            if expect == "red" and (base["exit"] in NOT_RUNNABLE_EXITS or HARNESS.search(body)):'''
+replacement = '''            if False:'''
+
+[[mutant]]
+id = "record-trusted"
+kill = "FR1-13"
+anchor = '''    findings, _ = recompute(lot, config, root, record)'''
+replacement = '''    findings = record.get("findings", [])'''
+
+[[mutant]]
+id = "log-hash-unchecked"
+kill = "FR1-13"
+anchor = '''        if hashlib.sha256(log.read_bytes()).hexdigest() != r["log_sha256"]:'''
+replacement = '''        if False:'''
+
+[[mutant]]
+id = "empty-reason-accepted"
+kill = "FR1-15"
+anchor = '''                if re.search(reason, "") is not None:'''
+replacement = '''                if False:'''
+
+[[mutant]]
+id = "after-candidate-judged"
+kill = "FR1-15"
+anchor = '''        elif expect == "after-candidate" and (killed or code in NOT_RUNNABLE_EXITS or HARNESS.search(body)):'''
+replacement = '''        elif expect == "after-candidate" and code != 0:'''
+
+[[mutant]]
+id = "deferral-threshold-ignored"
+kill = "FR1-16"
+anchor = '''            if caps <= WITNESS_FLOOR_SECONDS:'''
+replacement = '''            if False:'''
+
+[[mutant]]
+id = "deferral-reason-ignored"
+kill = "FR1-16"
+anchor = '''            if not c.get("witness_reason", "").strip():'''
+replacement = '''            if False:'''
+
+[[mutant]]
+id = "deferral-unreviewed"
+kill = "FR1-16"
+anchor = '''            if toml_sha[:12] not in review or not re.search('''
+replacement = '''            if not re.search('''
+
+[[mutant]]
+id = "exclusive-witnessed"
+kill = "FR1-16"
+anchor = '''    if c.get("expect") == "after-candidate" or c.get("exclusive"):'''
+replacement = '''    if c.get("expect") == "after-candidate":'''
+
+[[mutant]]
+id = "witness-delta-unchecked"
+kill = "FR1-17"
+anchor = '''        problems = witness_delta_problems(root, delta)'''
+replacement = '''        problems = []'''
+
+[[mutant]]
+id = "reuse-not-prefix"
+kill = "FR1-18"
+anchor = '''        if fresh and (trailer or {}).get("key") == key and not result_findings(c, trailer, body):'''
+replacement = '''        if (trailer or {}).get("key") == key and not result_findings(c, trailer, body):'''
+
+[[mutant]]
+id = "key-context-ignored"
+kill = "FR1-18"
+anchor = '''if p != f"gates/{lot}.toml"}), **context)'''
+replacement = '''if p != f"gates/{lot}.toml"}), runner=context["runner"])'''
+
+[[mutant]]
+id = "at-base-head"
+kill = "FR1-19"
+anchor = '''    base = _git(root, "rev-parse", (commit + "^") if commit else "HEAD", text=True).strip()'''
+replacement = '''    base = _git(root, "rev-parse", "HEAD", text=True).strip()'''
+
+[[mutant]]
+id = "wait-not-subtracted"
+kill = "FR1-6"
+anchor = '''        run_time = r["seconds"] - (r["waited"] if queue_free(c["command"]) else 0)'''
+replacement = '''        run_time = r["seconds"]'''
+
+[[mutant]]
+id = "wait-subtracted-outer"
+kill = "FR1-6"
+anchor = '''    return caps > 0 and caps == len(HEAVY_TIMEOUT.findall(command))'''
+replacement = '''    return caps > 0'''
+
+[[mutant]]
+id = "fixture-signature-ignored"
+kill = "FR1-20"
+anchor = '''    if any(re.search(f["signature"], body, re.M) for _, body in findings):'''
+replacement = '''    if findings:'''
+
+[[mutant]]
+id = "wait-any-cap"
+kill = "FR1-6"
+anchor = '''    return caps > 0 and caps == len(HEAVY_TIMEOUT.findall(command))'''
+replacement = '''    return caps > 0 and len(HEAVY_TIMEOUT.findall(command)) > 0'''
+
+[[mutant]]
+id = "wait-from-output"
+kill = "FR1-6"
+anchor = '''    waited = read_wait(wait)'''
+replacement = '''    waited = sum(float(w) for w in re.findall(r"^heavy-wait=(\d+(?:\.\d+)?)$", body.decode("utf-8", "replace"), re.M))'''
+
+[[mutant]]
+id = "deadline-counts-wait"
+kill = "FR1-7"
+anchor = '''        deadline = None if start is None else start + waited'''
+replacement = '''        deadline = start'''
+
+[[mutant]]
+id = "deadline-counts-own-wait"
+kill = "FR1-7"
+anchor = '''    code = run_until(c["command"], deadline, extension=lambda: min(read_wait(wait), credit), cwd=tree, stdout=stream,'''
+replacement = '''    code = run_until(c["command"], deadline, extension=None, cwd=tree, stdout=stream,'''
+
+[[mutant]]
+id = "failure-reused"
+kill = "FR1-18"
+anchor = '''        if fresh and (trailer or {}).get("key") == key and not result_findings(c, trailer, body):'''
+replacement = '''        if fresh and (trailer or {}).get("key") == key:'''
+
+[[mutant]]
+id = "wait-extension-unbounded"
+kill = "FR1-7"
+anchor = '''        credit = float("inf") if budget is None else budget - waited'''
+replacement = '''        credit = float("inf")'''
+
+[[mutant]]
+id = "wait-sum-overlap"
+kill = "FR1-6"
+anchor = '''        total += max(0.0, end - max(start, reach))'''
+replacement = '''        total += end - start'''
+
+[[mutant]]
+id = "foreign-timeout-trusted"
+kill = "FR1-6"
+anchor = '''HEAVY_TIMEOUT = re.compile(r"heavy\.sh\s+(?:--exclusive\s+)?--timeout\s+(?:-k\s+\S+\s+)?\d+(?:\.\d+)?[smhd]?(?=\s)")'''
+replacement = '''HEAVY_TIMEOUT = re.compile(r"--timeout\s+(?:-k\s+\S+\s+)?\d+(?:\.\d+)?[smhd]?(?=\s)")'''

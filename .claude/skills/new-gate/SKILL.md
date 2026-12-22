@@ -79,5 +79,14 @@ Diff : <base>..HEAD (<n> fichiers). Relecteurs : <who, model/effort>.
 ## Vérifié
 ```
 
-4. Show the gate to the user, then commit it alone (`test(gates): freeze <bloc> acceptance`) before
+4. Rehearse the gate before freezing it (block FR1, rule G-5): stage the freeze set (`git add`), then run
+   `python3 scripts/gate.py --rehearse <bloc>`. It runs every criterion verbatim on the base plus the freeze delta,
+   outside the worktree (each `red` criterion red for its `red_because`, each `pass` green), then on the witness (the
+   worktree), and writes `gates/<bloc>/REHEARSAL.md` with its logs under the git common directory. Fix every finding,
+   rehearse again (unchanged results are reused), then stage `gates/<bloc>/REHEARSAL.md` with the gate. Never write
+   or edit REHEARSAL.md or the logs by hand: the pre-commit hook (`gate.py --check-freeze`), `pregate`
+   (`gate.py --preflight`) and the gate's start recompute its verdict. A block frozen on a branch before FR1 landed
+   rehearses with `--rehearse <bloc> --at <its freeze commit>`. Caps: at least 1.5 x the longest of three measured
+   green runs (`docs/plans/2026-11-08-spec-executable.md`, block FR1).
+5. Show the gate to the user, then commit it alone (`test(gates): freeze <bloc> acceptance`) before
    any implementation commit — `mise run done` step 1 checks that order.
