@@ -24,3 +24,19 @@ Re-check 2 (revision 2, the first-read rule of the fixture): plan § 6 replay, 2
 mutants killed, deadline-before-clock included.
 
 Verdict: ACCEPT
+
+## Code
+
+The implementation is the witness both reviewers replayed (plan § 6 patch, `cmp` identical to
+`~/inkwell-scratch/fr1b-witness/tree/scripts/gate.py`): the `wall` seam read by `read_wait`, `write_result` timed by
+`clock`, and `run_until`'s check `clock() >= end()`.
+
+Reviewer: Claude Opus 5.5 (high), blind, as an Orca worker — the seams are behaviour-neutral by default (`time.time`,
+`time.monotonic`); the clock-first order holds in every interleaving; FR1's 33 mutants and the seam mutants killed.
+
+Verdict: ACCEPT
+
+Reviewer: Codex gpt-6-luna (high), blind, as an Orca worker — the patched runner matches the witness; 20 tests pass,
+the four seam mutants die.
+
+Verdict: ACCEPT

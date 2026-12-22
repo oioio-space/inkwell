@@ -4494,6 +4494,86 @@
       "id": "e200f3de23879401068ff571fcbb4d496cf959d7e6698a22e71b064e73e762f2",
       "reason": "scripts/deadcode.sh: gate dependency changed: DEP5 — the deliberate x/tools analyzer pin moves from v0.53.0 to v0.54.0 together with go.mod (Dependabot #17); baseline unchanged, deadcode output identical on both versions; no check removed",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "12fc33d22ce5fb1b6dddcb9430d5fa7f7740ddb2d4e38487adffecbaca71faa0",
+      "reason": "scripts/gate.py: gate dependency changed: FR1b — the rehearsal runner's clocks become seams (wall for the wait file, clock for write_result) and run_until reads the time before the deadline; production behaviour unchanged by default (time.time, time.monotonic); no check removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "4323018ac2dcf72b6e8a06a5add9bc7f62b25839252bc20c9468b7496d24d71c",
+      "reason": "scripts/gate.py: gate dependency changed: FR1b — the rehearsal runner's clocks become seams (wall for the wait file, clock for write_result) and run_until reads the time before the deadline; production behaviour unchanged by default (time.time, time.monotonic); no check removed, no timeout weakened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "ded3022ae15c1e978a1fc2f5e73a2883b75c0be2fc7a0a1a6817d65d17bdf067",
+      "reason": "scripts/gate_rehearse_test.py: gate dependency changed…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "5bfac86e5fc9bfb1ea13783dc176db941da255f88e66553d5446bd9ce0506d5d",
+      "reason": "scripts/gate_rehearse_test.py: gate machinery changed…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "8a8e482ede9ac4657d9916d1f40777de61f7f3ccb71e98a50a5f2984ee0778fd",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: # then runs `[--tim…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "d80f600607fb2925a5ce649e0c94ab88fc36733d53817b45233434988e2ca286",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: self.freeze(FEATURE…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "f95456b3151edcb112fd1bb199a2759d46ee61e6479155a2a42c83174b4c432c",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: + criterion(\"queued…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "7d296d1a728b134b989562021c5af3ef581a1876d49c2e689d0b5380d3959791",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: + criterion(\"outer\"…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "eb1342cd1484c0e704e1ce6f6dc1b09e2e6d79182d27750cd08467134b2ca5b9",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: + criterion(\"mixed\"…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "4776371b7eb361ecf9fa864e6bcf386bf9971d2a896485d7bf8a7534987c6483",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: + criterion(\"output…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "e977d4d583b4bb4f9ea1192cce46c82953361aeba1292c17716951b64f41378f",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: + criterion(\"foreig…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "ad4bd8ced4121a65569d07ea81584a2fd340efba78f16296a27a999c2a98735a",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: + criterion(\"parall…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "4278ed5678ab830a8b433f43c4bc986613acb4a898cf3b8498ee03f67ac06590",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: \"./heavy.sh --timeo…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "9d8e1b70772e5da13b85909f55f10d34da0f1630c6ab47f5bb963c52028ad5c1",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: queued = lambda cid…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "3f4e3c419ad5c025acd5aa3edd344a085b4acab4ecb7de84a9bdb212b08f67cc",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: self.freeze(criteri…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "81210443bb7fbdf6000433d6b8c80ed8be6541ca537e25194d0aa8c3635bd260",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: self.freeze(criteri…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
+      "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
     }
   ]
 }

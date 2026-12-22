@@ -326,8 +326,10 @@ LEGACY_NO_DEADLINE = "gates/legacy-no-deadline.txt"
 CAP = re.compile(r"\btimeout\s+(?:-k\s+\S+\s+)?(\d+(?:\.\d+)?)([smhd]?)(?=\s)")
 UNIT_SECONDS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 KILL_GRACE_SECONDS = 10
-# The deadline's clock, replaced by the tests.
+# The deadline's and the run time's clock, replaced by the tests.
 clock = time.monotonic
+# The wait file's clock (epoch seconds, as heavy.sh writes it), replaced by the tests.
+wall = time.time
 
 
 def criterion_caps(command):
@@ -540,7 +542,9 @@ def run_until(command, deadline, extension=None, **kwargs):
                 left = max(0, end() - clock())
                 return p.wait(min(left, EXTENSION_POLL_SECONDS) if extension else left)
             except subprocess.TimeoutExpired:
-                if end() <= clock():
+                # The time first (block FR1b): end() never decreases as time passes, so an end() read after the time
+                # it is compared to is never early; read before, a clock jump between the reads stops a run early.
+                if clock() >= end():
                     break
     except BaseException:
         # Ctrl-C or any error of the runner: in its own session the criterion would outlive the runner.
@@ -975,7 +979,7 @@ def read_wait(path):
         elif (m := re.fullmatch(r"(\d+) (\d+(?:\.\d+)?)", line)) and m[1] in began:
             start = began.pop(m[1])
             spans.append((start, start + float(m[2])))
-    now = time.time()
+    now = wall()
     spans += [(start, max(start, now)) for start in began.values()]
     total, reach = 0.0, float("-inf")
     for start, end in sorted(spans):
@@ -989,10 +993,10 @@ def write_result(path, key, phase, cid, run, cap):
     appends the trailer (the waits read from that file); atomic."""
     temporary, wait = path.with_suffix(".tmp"), path.with_suffix(".wait")
     wait.unlink(missing_ok=True)
-    start = time.monotonic()
+    start = clock()
     with temporary.open("wb") as stream:
         code, problem = run(stream, wait)
-    seconds = time.monotonic() - start
+    seconds = clock() - start
     body = temporary.read_bytes()
     waited = read_wait(wait)
     wait.unlink(missing_ok=True)
