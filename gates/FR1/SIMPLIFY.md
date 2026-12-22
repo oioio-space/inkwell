@@ -32,6 +32,8 @@ matches `scripts/gate.py` exactly once after the changes below (checked by scrip
   the finding's content, so the two edits above changed their ids; the ids are replaced, the reasons unchanged (they
   still describe the diff exactly).
 
+- [done] `scripts/gate_rehearse.mutants.toml` names the file it mutates (`file = "scripts/gate.py"` on each of the 33 entries): `lint:mutants` (`scripts/code_mutants.py --check`) requires it; the frozen `mutants` criterion reads only `id` and `kill`, so its result is unchanged.
+
 ## Set aside
 
 - `usable_reason(c)` and the `red_because` check in `rehearsal_findings` both test `re.search(reason, "")`: merging
