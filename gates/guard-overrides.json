@@ -4797,6 +4797,11 @@
       "id": "9b292f580253132095b1f4a1707cde23da37c002cbe04ae9b5f6534209a946c7",
       "reason": "mise.toml: test:py run line rewritten only to add scripts/deadcode_test.py; heavy.sh and its timeout unchanged",
       "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
+    },
+    {
+      "id": "781ca872626bfc7911ba7f9ad191d5a4d1afa87a89c533a6910fd99bd0904927",
+      "reason": "scripts/deadcode_test.py: gate dependency changed (new tests of the two-way baseline check) (the same file as seen from the freeze commit's parent in the rehearsal at the rebased freeze)",
+      "decision": "docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md"
     }
   ]
 }
