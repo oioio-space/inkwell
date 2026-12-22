@@ -1,0 +1,230 @@
+# FR1 fixtures: historical gates replayed by `scripts/gate.py --rehearse-fixtures gates/inventories/FR1.toml`.
+# Frozen with gates/FR1.toml, which pins this file's SHA-256 (gates/inventories/: SB2's decision D7; gates/FR1/* is
+# git-ignored and emptied by every gate run, .gitignore:61-65).
+# Plan: docs/plans/2026-12-21-fr1-freeze-rehearsal.md, § 5 (selection, costs, omissions) and § 3 (the 25 gates).
+#
+# Each [[fixture]] names a gate frozen at `gate_rev` (its toml read there) and one or more [[fixture.run]], each on the
+# tree `tree` in a scratch checkout whose refs are pinned by `refs` (`main`; `origin/main` defaults to `main`):
+#   phase = "preflight"  G-1..G-4 on the gate; each problem is a finding (historical gates have no rehearsal record);
+#   phase = "base"       each of `criteria` must be red, its log matching `red_because[<criterion>]`, else a finding;
+#   phase = "witness"    each of `criteria` must pass, else a finding that keeps the criterion's log.
+# `defect = true`: caught when some finding's log (or, preflight, the problem text) matches `signature`, the historical
+# cause, so a finding for another reason does not count. `defect = false`: a control, no finding allowed.
+# `measured`: one replay of 2026-12-21 (plan § 4.10, gates/FR1/FREEZE.md: the whole file, three passes).
+# Every fixture is deterministic: static checks and unit suites, no build, no wall-clock race (plan § 5).
+schema = 2
+
+# ---- defects -----------------------------------------------------------------------------------------------------------
+
+[[fixture]]
+id = "FM1b-2c/preflight"
+superseded_by = "FM1b-2c2"
+kind = "K1"
+gate = "FM1b-2c"
+gate_rev = "1df3f743"
+refs = { main = "8ec23e04" }  # main before FM1b-1: the branch FM1b changed docs/protocol/spec.md
+defect = true
+signature = 'changes docs/protocol/spec\.md but no criterion of gates/FM1b-2c\.toml runs the protocol'
+measured = { finding = "G-2", seconds = 0.03 }
+[[fixture.run]]
+phase = "preflight"
+tree = "1df3f743"
+
+[[fixture]]
+id = "DEP3/lockfile"
+superseded_by = "DEP3r"
+kind = "K5"
+gate = "DEP3"
+gate_rev = "493ab9e5"
+refs = { main = "493ab9e5", "origin/main" = "493ab9e5" }
+defect = true
+signature = 'DEP3 lockfile: lines unrelated to ws changed: .*integrity'
+measured = { exit = 1, seconds = 0.1 }
+[[fixture.run]]
+phase = "witness"
+tree = "700599ee"  # DEP3r's green manifest: the ws fix
+criteria = ["lockfile"]
+
+[[fixture]]
+id = "FM1b-4f3b/old-anchors"
+superseded_by = "FM1b-4f3b2"
+kind = "K5"
+gate = "FM1b-4f3b"
+gate_rev = "993c5e7b"
+refs = { main = "993c5e7b" }
+defect = true
+signature = 'UB4: anchor moved, but no criterion of this gate replays it'
+measured = { exit = 1, seconds = 1.9 }
+[[fixture.run]]
+phase = "witness"
+tree = "3e35b240"  # FM1b-4f3b2's green manifest
+criteria = ["old-anchors"]
+
+[[fixture]]
+id = "EX0c3/mechanical"
+superseded_by = "EX0c3r"
+kind = "K5"
+gate = "EX0c3"
+gate_rev = "238053d6"
+refs = { main = "238053d6" }
+defect = true
+signature = 'not mechanical \(its reverse differs from the merge-base\)'
+measured = { exit = 1, seconds = 0.6 }
+[[fixture.run]]
+phase = "witness"
+tree = "88563a50"  # EX0c3t's green manifest: the implemented contract
+criteria = ["mechanical"]
+
+[[fixture]]
+id = "UX1-0a/structure"
+superseded_by = "UX1-0ar"
+kind = "K5"
+gate = "UX1-0a"
+gate_rev = "a83f8721"
+refs = { main = "a83f8721" }
+defect = true
+signature = "block 'UX1-1' unknown"
+measured = { exit = 1, seconds = 0.2 }
+[[fixture.run]]
+phase = "witness"
+tree = "42f0da91"  # feat(UX1-0a): the harness implemented
+criteria = ["structure"]
+
+# ---- controls (no finding allowed) --------------------------------------------------------------------------------
+
+[[fixture]]
+id = "FM1b-2c2/preflight"
+kind = "control"
+gate = "FM1b-2c2"
+gate_rev = "f738b4aa"
+refs = { main = "8ec23e04" }
+defect = false
+measured = { finding = "none", seconds = 0.02 }
+[[fixture.run]]
+phase = "preflight"
+tree = "1df3f743"
+
+[[fixture]]
+id = "DEP3r/lockfile"
+kind = "control"
+gate = "DEP3r"
+gate_rev = "9c6a17c5"
+refs = { main = "493ab9e5", "origin/main" = "493ab9e5" }
+defect = false
+measured = { exit = 0, seconds = 0.1 }
+[[fixture.run]]
+phase = "witness"
+tree = "700599ee"
+criteria = ["lockfile"]
+
+[[fixture]]
+id = "FM1b-4f3b2/old-anchors"
+kind = "control"
+gate = "FM1b-4f3b2"
+gate_rev = "41719e60"
+refs = { main = "993c5e7b" }
+defect = false
+measured = { exit = 0, seconds = 1.6 }
+[[fixture.run]]
+phase = "witness"
+tree = "3e35b240"
+criteria = ["old-anchors"]
+
+# Known-good gates (passed their gate without supersession): red on their freeze commit for the reason the run shows,
+# green on their green-manifest tree. CG5 and ORC2 on every cheap criterion; GE1, MR4 and ED1u on `structure` only
+# (their other criteria cost 900-1 240 s each: plan § 5).
+
+[[fixture]]
+id = "CG5"
+kind = "control"
+gate = "CG5"
+gate_rev = "852b583f"
+refs = { main = "852b583f" }
+defect = false
+measured = { base_exit = 1, base_seconds = 36.1, witness_exit = 0, witness_seconds = 13.6 }
+[[fixture.run]]
+phase = "base"
+tree = "852b583f"
+criteria = ["py", "mutants", "replay", "structure"]
+red_because = { py = 'FAILED \(failures=3\)', mutants = 'not killed by a test failure', replay = "differs from the run's head", structure = 'CG5 structure: \[' }
+[[fixture.run]]
+phase = "witness"
+tree = "6d8441f4"
+criteria = ["py", "mutants", "replay", "structure"]
+
+[[fixture]]
+id = "ORC2"
+kind = "control"
+gate = "ORC2"
+gate_rev = "2a01f5dd"
+refs = { main = "2a01f5dd" }
+defect = false
+measured = { base_exit = 1, base_seconds = 0.1, witness_exit = 0, witness_seconds = 2.6 }
+[[fixture.run]]
+phase = "base"
+tree = "2a01f5dd"
+criteria = ["py", "structure"]
+red_because = { py = 'missing ORC2-1', structure = 'ORC2 structure: \[' }
+[[fixture.run]]
+phase = "witness"
+tree = "155e8075"
+criteria = ["py", "structure"]
+
+[[fixture]]
+id = "GE1/structure"
+kind = "control"
+gate = "GE1"
+gate_rev = "fc4ca958"
+refs = { main = "fc4ca958" }
+defect = false
+measured = { base_exit = 1, witness_exit = 0, seconds = 0.2 }
+[[fixture.run]]
+phase = "base"
+tree = "fc4ca958"
+criteria = ["structure"]
+red_because = { structure = 'test:py does not run scripts/heavy_git_env_test\.py' }
+[[fixture.run]]
+phase = "witness"
+tree = "a5d51dda"
+criteria = ["structure"]
+
+[[fixture]]
+id = "MR4/structure"
+kind = "control"
+gate = "MR4"
+gate_rev = "2540e5ba"
+refs = { main = "2540e5ba" }
+defect = false
+measured = { base_exit = 1, witness_exit = 0, seconds = 0.1 }
+[[fixture.run]]
+phase = "base"
+tree = "2540e5ba"
+criteria = ["structure"]
+red_because = { structure = 'PRV-11 does not run in synctest\.Test' }
+[[fixture.run]]
+phase = "witness"
+tree = "cb361ad6"
+criteria = ["structure"]
+
+[[fixture]]
+id = "ED1u/structure"
+kind = "control"
+gate = "ED1u"
+gate_rev = "97f70269"
+refs = { main = "97f70269" }
+defect = false
+measured = { base_exit = 1, witness_exit = 0, seconds = 0.1 }
+[[fixture.run]]
+phase = "base"
+tree = "97f70269"
+criteria = ["structure"]
+red_because = { structure = "no tagOf\\(p, name\\)" }
+[[fixture.run]]
+phase = "witness"
+tree = "11e94ef8"
+criteria = ["structure"]
+
+# ---- omitted (plan § 5): WC1g/contended and DEP4/tests (nondeterministic: a cold e2e:build under 60 s, a run 0.7 %
+# past Go's 600 s default; their kinds K2, K3 are synthetic cases of the named tests FR1-1, FR1-2), DEP4r/bench,
+# E2E4f2/e2e-webkit, E2E3e/go-p2p, FM1a/code-mutants, PQ1d2c4b/ask-e2e, CI3l/reuse, CI4a, FM1b-6b/vitest, I18N1a,
+# I18N1b, EX0c3r, EX0c3s, PQ1f1/go-mutants, CI3g, CI4b, CI3e, ED1.

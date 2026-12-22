@@ -1,0 +1,241 @@
+# FR1: a gate is frozen only after a rehearsal shows it can pass. Plan: docs/plans/2026-12-21-fr1-freeze-rehearsal.md.
+# Tier: standard (tooling that decides whether every later gate may be frozen). No nested gate.
+#
+# Need (plan § 1, § 3): 25 of the 47 superseding gates replaced a gate that could never pass on a correct tree; by
+# machine before the freeze, the base half sees 6 and the witness half 11 and a half more (17 and a half of 25 with the
+# default obligations; 3 and a half more sit in deferrable criteria; 4 stay out of reach).
+# Contract (plan § 4): one record binds the freeze delta D (path -> mode and blob of what the freeze commit adds,
+# bookkeeping and the lot's reports excepted, the toml included) to per-criterion results the tool alone computes; rule
+# G-5 recomputes the verdict from the result logs before the gate starts. D equality is the binding (no ancestor check).
+# - every criterion declares `expect` (pass | red | after-candidate); a red one a `red_because` that must not match "";
+#   an after-candidate one is judged on the base for executability only;
+# - `gate.py --rehearse <lot> [--at <freeze commit>]`: preflight; base half on B + D in a scratch checkout outside every
+#   worktree and repository (git-ignored inputs copied, the frontend installed from the pnpm store, nothing linked);
+#   witness half in the block worktree, D byte-identical there and gate-guard.py --base <B + D> passing; reuse keyed on
+#   (phase, id, command, D without the toml, runner, tools, INKWELL_* environment, witness digest), prefix-wise in gate
+#   order; logs under <git common dir>/inkwell-rehearse/<lot>/<key>.log with a runner trailer; REHEARSAL.md generated;
+#   `--at F` rehearses a past freeze commit (B = F's parent, D = D(F));
+# - one witness rule for pass and red: required up to 600 s of caps, deferrable above with a reason and REVIEW.md naming
+#   the toml's SHA prefix (a ceremony check); exclusive and after-candidate criteria are never witnessed;
+# - G-5 (gate start, pre-commit; shape only on pregate's clean copy): D(F) equals the record's D, logs present, hashed
+#   and keyed as recorded, verdict recomputed without finding; gates present at FREEZE_RULE_BASE (FR1's freeze commit
+#   as it lands on main) are exempt, a block frozen on a branch before that rehearses with --at (PROGRESS.md);
+#   gate-freeze.sh refuses plain hand writes of the record and logs. G-5 refuses mistakes: a hand-typed record without
+#   logs, an edited log, a record copied from another freeze delta, a green status over a red log. A forgery written on
+#   purpose by a script (logs with valid trailers and keys) is outside the trust boundary, like editing gate.py or
+#   --no-verify (plan § 4.9).
+# Fixtures (plan § 5): gates/inventories/FR1.toml (schema 2), pinned below by SHA-256: 13 replays, 5 historical defects
+# (K1, K5), each caught only by a finding whose log matches its signature, and 8 controls (successor gates; CG5, ORC2,
+# GE1, MR4, ED1u at base and green tree) without finding, all deterministic; K2, K3, K4 and the runner flag are
+# synthetic gates inside the named tests.
+#
+# Red on the base (each command run verbatim on 2026-12-22, plan appendix D): structure, py, mutants, heavy-cap and
+# fixtures fail on the absent runner modes, tests, catalogue; runner-tests green (guard); github and simplify-report
+# after the candidate.
+# This gate predates rule G-5 (it is present at FREEZE_RULE_BASE); its rehearsal is by hand, gates/FR1/FREEZE.md.
+# Witness obligations: every pass and red criterion here is capped at <= 600 s, so all are required; py, mutants,
+# runner-tests, heavy-cap and fixtures are green on the prototype (FREEZE.md), structure waits for the wiring (plan § 8).
+#
+# Caps (cap >= 1.5 x the longest of three measures of work, the heavy.sh slot wait read from the wait file and left
+# out; plan § 4.6; FREEZE.md): structure 20, py 45 (27.6, 27.5, 27.6 s: 20 tests), mutants 280 (154.9, 182.1, 155.5 s:
+# a control run and 33 mutants, each on its named test, in one heavy.sh slot), runner-tests 120 (10.4, 11.5 s, 89
+# tests), heavy-cap 45 (28.0, 28.0, 28.0 s: 6 tests), fixtures 105 (28.7, 28.8, 29.6 s: 13 replays; 67.9 s with no
+# slot wait at load 6, Opus review 6: CPU contention is not discounted), github 180, simplify-report 20: 815 s <= 840 s
+# (rule G-1).
+raw_results = ["gates/FR1/*", "docs/plans/2026-12-21-fr1-freeze-rehearsal.md", "gates/inventories/FR1.toml"]
+max_minutes = 14
+
+[[criteria]]
+# Wiring, first (fail fast): the runner modes as exact argv literals, G-5 and its constants, run() calling G-5 with
+# G-1..G-4, the record, logs and trailer, the setup list, the hook refusals, pre-commit and pregate, the method lines,
+# the skill, test:py.
+id = "structure"
+expect = "red"
+red_because = "FR1 structure: \\["
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+bad = []
+read = lambda p: pathlib.Path(p).read_text() if pathlib.Path(p).is_file() else ""
+g = read("scripts/gate.py")
+for flag in ("--rehearse", "--at", "--rehearse-fixtures", "--prune-rehearsals", "--preflight", "--check-freeze"):
+    if not re.search(r"""["']""" + re.escape(flag) + r"""["']""", g):
+        bad.append(f"scripts/gate.py: no {flag} argument")
+for pattern, why in ((r"^def freeze_problem\(lot, config, root[,)]", "no freeze_problem(lot, config, root) (rule G-5)"),
+                     (r'^FREEZE_RULE_BASE = "[0-9a-f]{40}"$', "no FREEZE_RULE_BASE commit constant"),
+                     (r"^REHEARSE_INPUTS = ", "no REHEARSE_INPUTS list"),
+                     (r"^REHEARSE_SETUP = ", "no REHEARSE_SETUP list"),
+                     (r"^def freeze_delta\(", "no freeze_delta"),
+                     (r"rehearse-trailer key=", "no log trailer"), (r"inkwell-rehearse", "no log directory"),
+                     (r"REHEARSAL\.md", "no REHEARSAL.md record"), (r"json rehearsal", "no record block")):
+    if not re.search(pattern, g, re.M):
+        bad.append(f"scripts/gate.py: {why}")
+m = re.search(r"^def run\(.*?(?=^def |\Z)", g, re.M | re.S)
+if not m or "freeze_problem(lot, config, root)" not in m.group(0) or "candidate_problem(lot, config, root)" not in m.group(0):
+    bad.append("scripts/gate.py: run() does not call freeze_problem beside G-1..G-4")
+hook = read(".claude/hooks/gate-freeze.sh")
+if "REHEARSAL.md" not in hook or "inkwell-rehearse" not in hook:
+    bad.append(".claude/hooks/gate-freeze.sh: does not refuse hand writes of REHEARSAL.md and the rehearsal logs")
+if not re.search(r"gate\.py\s+--check-freeze", read(".githooks/pre-commit")):
+    bad.append(".githooks/pre-commit: no gate.py --check-freeze on a staged gate")
+tasks = tomllib.loads(read("mise.toml") or "").get("tasks", {})
+if "--preflight" not in str(tasks.get("pregate", {}).get("run", "")):
+    bad.append("mise.toml: the pregate task does not run gate.py --preflight")
+if "scripts/gate_rehearse_test.py" not in str(tasks.get("test:py", {}).get("run", "")):
+    bad.append("mise.toml: test:py does not run scripts/gate_rehearse_test.py")
+spec = read("docs/plans/2026-11-08-spec-executable.md")
+if not ("FR1" in spec and "one expectation" in spec and "1.5 x" in spec and "three times" in spec):
+    bad.append("docs/plans/2026-11-08-spec-executable.md: no FR1 shape rule (one expectation) and cap rule (1.5 x, three times)")
+skill = read(".claude/skills/new-gate/SKILL.md")
+if "--rehearse" not in skill or "REHEARSAL.md" not in skill:
+    bad.append(".claude/skills/new-gate/SKILL.md: does not say to rehearse and commit REHEARSAL.md")
+sys.exit(f"FR1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named tests, each docstring starting with its id; every synthetic gate is built in a throwaway repository, and
+# the tests resolve the repository root as Path(__file__).resolve().parents[1] (the mutants criterion copies scripts/,
+# .githooks/ and .claude/hooks/ and relies on it).
+#   FR1-1  an expected pass red (K3: a too-short internal timeout, DEP4's shape) -> finding
+#   FR1-2  a red whose log misses red_because (K2: a command failing on a missing directory, WC1g's shape) -> finding
+#   FR1-3  a red killed at its cap (K4) -> finding
+#   FR1-4  a runner problem (exclusive = true without the lock, E2E4f2's shape) -> finding whatever the exit
+#   FR1-5  a required criterion not green on the witness -> finding; after-candidate not run on the witness
+#   FR1-6  a green run above cap / 1.5 -> finding; a criterion green in neither half recorded `unmeasured`; the
+#          heavy.sh slot wait (trailer waited=, read from the run's wait file, never from its output) is subtracted
+#          only when every cap is heavy.sh's own --timeout: an outer, a mixed or another tool's --timeout keeps counting
+#          it; concurrent waits count once (the union of the queued intervals, pid-keyed lines); a recorded wait longer
+#          than the run -> finding
+#   FR1-7  fail-independence: every criterion runs after a failing one, in both halves; the phase deadline
+#          (max_minutes) moves by the slot waits, earlier runs' and the running one's, so it counts work only, up to
+#          max_minutes of waits: past that the phase stops on a set-up problem (slot-starved), never reused
+#   FR1-8  the freeze delta: from the index against HEAD, exempt paths out, the toml in; a D path changed after the
+#          rehearsal -> G-5 refuses; FREEZE.md and PROGRESS.md changed -> accepted
+#   FR1-9  G-5 exempts a gate present at FREEZE_RULE_BASE only, and fails closed when that commit is missing
+#   FR1-10 the base half runs on B + D outside the worktree (main pinned to B, ignored inputs copied, set-up run there)
+#          and leaves the worktree byte-identical
+#   FR1-11 the pre-commit check refuses a staged gate without a matching record, accepts a rehearsed one
+#   FR1-12 the harness-class report (Traceback, exit 127) on a red criterion
+#   FR1-13 G-5 recomputes from the logs and refuses the mistakes it targets: a hand-typed record without logs, a log
+#          changed after the run while the record keeps its hash, a trailer key that does not recompute, a record
+#          copied to another gate -> each refused; a real rehearsal's record passes (updating the hash as well is the
+#          deliberate act of plan § 4.9, out of scope: G-5 then judges the edited log)
+#   FR1-14 gate-freeze.sh refuses Write/Edit of gates/L/REHEARSAL.md and `>`, `tee`, `cp`, `mv` to it or under
+#          inkwell-rehearse/; lets `python3 scripts/gate.py --rehearse L`, a FREEZE.md write and a read through
+#   FR1-15 a red_because matching the empty string ("", `.*`, `x?`) -> finding; an after-candidate criterion is judged
+#          on the base for executability only (exit 1 accepted, exit 127 a finding)
+#   FR1-16 one witness rule: a deferral with caps <= 600 s, without a reason, or not named in REVIEW.md with the toml's
+#          SHA prefix -> each a finding; a valid deferral and an exclusive criterion are not run on the witness
+#   FR1-17 witness constraint: a D path changed in the witness (a spec test stubbed) -> finding; gate-guard.py --base
+#          <B + D> refusing -> finding
+#   FR1-18 reuse: unchanged keys -> nothing rerun; a result with a finding always reruns; a changed command reruns it
+#          and every later criterion, not earlier ones; a changed tool version or runner reruns all
+#   FR1-19 D equality is the binding: after a rebase onto a later main the record holds; a D path changed by the rebase
+#          -> refused; `--at F` rehearses a past freeze commit with B = F's parent and D = D(F)
+#   FR1-20 --rehearse-fixtures: a defect counts as caught only when a finding's log matches its signature, a control
+#          only without finding; criterion, criteria and both phases replayed at pinned refs
+id = "py"
+expect = "red"
+red_because = "missing FR1-1"
+command = '''set -eu
+for n in $(seq 1 20); do grep -qE "^ +\"\"\"FR1-$n " scripts/gate_rehearse_test.py 2>/dev/null || { echo "missing FR1-$n"; exit 1; }; done
+scripts/heavy.sh --timeout -k 10 45 python3 -m unittest scripts/gate_rehearse_test.py'''
+
+[[criteria]]
+# Each mutant of scripts/gate.py, applied to a copy of scripts/, .githooks/ and .claude/hooks/, fails the named test that
+# pins it (a FAIL, not an error). The unmutated copy runs first and must pass every FR1 test (the control run: FM1a's
+# lesson); each mutant then runs its named test alone (unittest -k on the method whose docstring starts with the id),
+# so the loop costs one full run plus one single test per mutant (33), not 34 full runs. The whole loop holds one
+# heavy.sh slot (its cap starts once the slot is held), so no inner run waits for another; each inner run has its own
+# 60 s cap. Catalogue scripts/gate_rehearse.mutants.toml: id, anchor (found once in scripts/gate.py), replacement,
+# kill (test id).
+id = "mutants"
+expect = "red"
+red_because = "FR1 mutants: catalogue ids"
+command = '''scripts/heavy.sh --timeout -k 10 280 python3 -I - <<'PY'
+import pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+need = {"expect-pass-ignored": "FR1-1", "red-reason-ignored": "FR1-2", "red-cap-ignored": "FR1-3",
+        "problem-ignored": "FR1-4", "witness-ignored": "FR1-5", "cap-ignored": "FR1-6", "stops-at-first": "FR1-7",
+        "delta-unbound": "FR1-8", "exempt-any": "FR1-9", "harness-ignored": "FR1-12", "record-trusted": "FR1-13",
+        "log-hash-unchecked": "FR1-13", "empty-reason-accepted": "FR1-15", "after-candidate-judged": "FR1-15",
+        "deferral-threshold-ignored": "FR1-16", "deferral-reason-ignored": "FR1-16", "deferral-unreviewed": "FR1-16",
+        "exclusive-witnessed": "FR1-16", "witness-delta-unchecked": "FR1-17", "reuse-not-prefix": "FR1-18",
+        "key-context-ignored": "FR1-18", "at-base-head": "FR1-19", "wait-not-subtracted": "FR1-6",
+        "wait-subtracted-outer": "FR1-6", "fixture-signature-ignored": "FR1-20", "wait-any-cap": "FR1-6",
+        "wait-from-output": "FR1-6", "deadline-counts-wait": "FR1-7", "deadline-counts-own-wait": "FR1-7",
+        "failure-reused": "FR1-18", "wait-extension-unbounded": "FR1-7", "wait-sum-overlap": "FR1-6",
+        "foreign-timeout-trusted": "FR1-6"}
+p = pathlib.Path("scripts/gate_rehearse.mutants.toml")
+cat = tomllib.loads(p.read_text()).get("mutant", []) if p.is_file() else []
+got = {m.get("id"): m.get("kill") for m in cat}
+if got != need:
+    sys.exit(f"FR1 mutants: catalogue ids/kills {sorted(got.items())}, expected {sorted(need.items())}")
+src = pathlib.Path("scripts/gate.py").read_text()
+tests = {i: name for name, i in re.findall(r'^    def (test_\w+)\(self\):\n {8}"""(FR1-\d+) ',
+                                          pathlib.Path("scripts/gate_rehearse_test.py").read_text(), re.M)}
+pathlib.Path(".task").mkdir(exist_ok=True)
+def run(text, only=()):
+    with tempfile.TemporaryDirectory(dir=".task") as d:
+        for part in ("scripts", ".githooks", ".claude/hooks"):
+            shutil.copytree(part, pathlib.Path(d) / part, ignore=shutil.ignore_patterns("__pycache__"))
+        (pathlib.Path(d) / "scripts/gate.py").write_text(text)
+        r = subprocess.run(["timeout", "-k", "5", "60", "python3", "-m", "unittest", "scripts/gate_rehearse_test.py", *only],
+                           cwd=d, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+rc, out = run(src)
+if rc != 0:
+    sys.exit(f"FR1 mutants: the control run of the unmutated copy is not green (exit {rc}): {out[-800:]}")
+print("control: the unmutated copy passes", flush=True)
+bad = []
+for m in cat:
+    if src.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]) or m["kill"] not in tests:
+        bad.append(f"{m['id']}: anchor found {src.count(m['anchor'])} times, no real replacement, or no test {m['kill']}")
+        continue
+    rc, out = run(src.replace(m["anchor"], m["replacement"]), ("-k", f"*.{tests[m['kill']]}"))
+    # unittest prints each failure as « FAIL: <test> (...) » or « ERROR: … », then the docstring's first line, which
+    # names the id: the named test must fail on an assertion, never only crash.
+    failed = lambda kind: re.search(rf"^{kind}: .*\n{m['kill']} ", out, re.M)
+    if rc != 1 or failed("ERROR") or not failed("FAIL"):
+        bad.append(f"{m['id']} not killed by a failure of {m['kill']} (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {m['kill']}", flush=True)
+sys.exit(f"FR1 mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Regression guard: the runner's existing rules and modes, unchanged in behaviour.
+id = "runner-tests"
+expect = "pass"
+command = '''scripts/heavy.sh --timeout -k 10 120 python3 -m unittest scripts/gate_deadline_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_rule_test.py scripts/gate_candidate_rule_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/candidate_push_test.py'''
+
+[[criteria]]
+# heavy.sh's wait channel (scripts/heavy_cap_test.py, test_wait_file): with INKWELL_HEAVY_WAIT_FILE set, the outermost
+# job appends `queued <epoch µs>` and its wait when it queued, nothing otherwise, --exclusive always; no command and no
+# nested call inherits the variable. The other cases of the file guard CA1a's --timeout.
+id = "heavy-cap"
+expect = "red"
+red_because = "missing test_wait_file"
+command = '''set -eu
+grep -qE "^    def test_wait_file\(self\):" scripts/heavy_cap_test.py || { echo "missing test_wait_file"; exit 1; }
+scripts/heavy.sh --timeout -k 10 45 python3 -m unittest scripts/heavy_cap_test.py'''
+
+[[criteria]]
+# The frozen fixtures: each historical defect caught by a finding whose log matches its signature, each control
+# without finding. One heavy.sh slot (its cap starts once the slot is held); the fixtures' own heavy.sh calls reuse it.
+id = "fixtures"
+expect = "red"
+red_because = "FR1 fixtures: no --rehearse-fixtures mode"
+command = '''set -eu
+echo "1528afa38d37e761ab04a0a2e5dc16866c3d26bb5a4efb00eca27bd0de3651a7  gates/inventories/FR1.toml" | sha256sum -c --quiet
+grep -qE "[\"']--rehearse-fixtures[\"']" scripts/gate.py || { echo "FR1 fixtures: no --rehearse-fixtures mode in scripts/gate.py"; exit 1; }
+scripts/heavy.sh --timeout -k 10 105 python3 scripts/gate.py --rehearse-fixtures gates/inventories/FR1.toml'''
+
+[[criteria]]
+# Rule G-4: FR1 changes scripts. After the candidate: judged on the base for executability only.
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FR1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 test -s gates/FR1/SIMPLIFY.md || { echo "FR1 simplify-report: no /simplify report"; exit 1; }'''
