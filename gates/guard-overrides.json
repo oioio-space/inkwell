@@ -4659,6 +4659,11 @@
       "id": "f72f57f99a1c9829b2ab04ac3d0c8096b669f7661a4bbb6894f68aa69da1b4c4",
       "reason": "SF1 — scripts/ci_image_test.py: class SidecarCache (SF1-5) added, the ci-cache criterion's spec test",
       "decision": "docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md"
+    },
+    {
+      "id": "4082d0daf2b6c7c6d0a91eac85af5375c02b001bbc070d09138832eb1a5366e0",
+      "reason": "SF1 — mise.toml: arch depends on sidecar:fetch (arch-exec-check.sh builds internal/sidecar, which embeds the fetched sidecars; candidate run 51175972782 raced a cold-cache fetch)",
+      "decision": "docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md"
     }
   ]
 }

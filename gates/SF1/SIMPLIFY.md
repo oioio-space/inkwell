@@ -22,3 +22,5 @@ applied by the integrator.
 
 - go test -race -count=2 of ./internal/sidecar/fetch and ./cmd/sidecar-fetch OK; go-mutants criterion verbatim exit
   0, 40 of 40 killed; gate-guard pass (override ids recomputed for the edited fetch.go diff).
+- After candidate run 51175972782: `arch` gains `depends = ["sidecar:fetch"]`, the edge lint and test:ci already
+  have; the cold cache this block causes exposed the missing edge (arch's build read a sidecar mid-download) [done].

@@ -194,6 +194,8 @@ run = "./scripts/rtkx.sh grype sbom:sbom.cdx.json --fail-on high"
 
 [tasks.arch]
 description = "Dependency rules: pure protocol core; libp2p only in transport/p2p and protocol/libp2p; no private codecs, Go automerge or sidecar network code"
+# arch-exec-check.sh builds internal/sidecar, which embeds the fetched sidecars: fetch them first (SF1).
+depends = ["sidecar:fetch"]
 run = "./scripts/arch-check.sh"
 
 [tasks.tla]
