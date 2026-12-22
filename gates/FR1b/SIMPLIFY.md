@@ -11,6 +11,8 @@ simplification, efficiency, altitude.
   runner, where the race lived, not worked around in the fixture.
 - [done] Reuse: `write_result` uses the existing `clock` seam (the deadline's) rather than a third clock; only the wait
   file, written by heavy.sh in epoch seconds, needs its own (`wall`).
+- [done] Consistency: the virtual clock's directory, `FAKE_CLOCK`, is declared in `.env.reference` (lint:env), like
+  every variable the code reads.
 
 ## Set aside
 
