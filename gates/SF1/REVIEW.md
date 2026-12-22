@@ -24,3 +24,15 @@ mutant (an errored read ends the attempt anyway).
 Verdict: ACCEPT
 
 ## Code
+
+Reviewer: Claude Opus 5.5 (medium), blind, as an Orca worker
+
+The implementation (internal/sidecar/fetch/fetch.go, .github/workflows/ci.yml): the classification, the low-speed
+window, the watcher's lifetime, timers, bodies, the atomic counter, the %w chain through store.Write, the deadline
+cause, Retry-After bounds, the jitter and the CI cache paths all checked. Replayed: go-mutants verbatim 40 of 40
+killed, SidecarCache 7 OK, go test -race -count=2 OK. Nits, set aside: errors.As for *net.DNSError (the frozen D1
+anchor holds that line), the URL repeated in a status error's retry log, WSAECONNREFUSED (Linux CI, bounded
+retries), a transfer just above the floor cut near its end cannot finish a second attempt inside the deadline (the
+documented trade-off of plan § 3).
+
+Verdict: ACCEPT

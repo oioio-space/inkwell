@@ -4641,17 +4641,17 @@
       "decision": "docs/plans/2026-12-22-cg6-evidence-classifier.md"
     },
     {
-      "id": "68439a2033d98e54f9f14b8ac00e6ad1d3835506d969f1dbef489a83c2c375ff",
+      "id": "350900cdd4bf5d759ff425cd3c23a0379f6e720b71469654317603ba2a37cfe4",
       "reason": "SF1 — fetch.go: the fixed 15 min client timeout (downloadTimeout) is replaced by a curl-style low-speed abort (32 KiB/s over 30 s) and a size-derived per-archive deadline, both pinned by SF1-9 and mutants ST/BG",
       "decision": "docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md"
     },
     {
-      "id": "bc1b5fe87727773e57710fa21851405aa556bd819a30d2d17ad0637d066fea0e",
+      "id": "b44dc7539df8946f920ac58603bed7c69cd6f1ffae2f4d5ad229136e206059d6",
       "reason": "SF1 — fetch.go: the comment naming the old 15 min client timeout goes with it (low-speed abort and deadline instead)",
       "decision": "docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md"
     },
     {
-      "id": "355d724f5fb433cc0f4a684e88cc767ab637f56ad026fe28f835918121e83343",
+      "id": "d3b5499d58952044e4aefed98f441c8ca122b784401bbdc41ddca664ac236c36",
       "reason": "SF1 — fetch.go: http.Client{Timeout} removed; each attempt is bounded by the low-speed abort and the per-archive deadline (SF1-9)",
       "decision": "docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md"
     },

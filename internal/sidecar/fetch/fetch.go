@@ -17,19 +17,26 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"math/bits"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/oioio-space/inkwell/internal/sidecar"
@@ -41,17 +48,84 @@ import (
 // their pinned SHA-256 or size.
 var ErrMismatch = errors.New("sidecar fetch: does not match the pinned checksum")
 
-const (
-	downloadTimeout = 15 * time.Minute
-	maxRedirects    = 5
-	stderrKept      = 4 << 10
+var (
+	errRefusedHost      = errors.New("sidecar fetch: refused host or redirect")
+	errTooManyRedirects = errors.New("sidecar fetch: too many redirects")
+	// errTransport marks a fault of the transport: client.Do, or a read of
+	// the response body. Only such a fault, or a retryable status, is
+	// retried; a fault of this machine (the file system) is final.
+	errTransport = errors.New("transport")
+	// errTooSlow is the cause of an attempt abandoned by watchSpeed.
+	errTooSlow = fmt.Errorf("sidecar fetch: under %d KiB/s for %v", lowSpeedLimit>>10, lowSpeedTime)
+	// errDeadlinePassed is the cause of a download stopped at its
+	// downloadDeadline.
+	errDeadlinePassed = errors.New("sidecar fetch: download deadline passed")
 )
+
+const (
+	maxRedirects = 5
+	stderrKept   = 4 << 10
+
+	// A transient fault is retried with a full-jitter exponential backoff:
+	// at most retryAttempts requests, a uniform wait in
+	// [0, min(retryCap, retryBase·2^i)] before retry i, or the server's
+	// Retry-After bounded by retryCap (plan SF1 § 3).
+	retryAttempts = 4
+	retryBase     = time.Second
+	retryCap      = 8 * time.Second
+	// An attempt that receives fewer than lowSpeedLimit bytes per second over
+	// the last lowSpeedTime is abandoned, as curl's --speed-limit and
+	// --speed-time (nothing at all, a stall, is the extreme case); all the
+	// attempts at one archive, waits included, end at its downloadDeadline
+	// (plan SF1 § 3).
+	lowSpeedLimit = 32 << 10
+	lowSpeedTime  = 30 * time.Second
+	deadlineSlack = 3 * time.Minute
+)
+
+// downloadDeadline is the time all the attempts at an archive of size bytes
+// may take: the whole archive at lowSpeedLimit, plus deadlineSlack, which
+// holds retryAttempts windows of lowSpeedTime and the waits between them. A
+// transfer that keeps above the floor ends before it; one that is cut again
+// and again does not go on forever. The size is bounded (1 TiB) so that no
+// pin overflows the duration.
+func downloadDeadline(size int64) time.Duration {
+	size = min(max(size, 0), 1<<40)
+	whole := time.Duration(size/lowSpeedLimit) * time.Second
+	part := time.Duration(size%lowSpeedLimit) * time.Second / lowSpeedLimit
+	return whole + part + deadlineSlack
+}
+
+// watchSpeed cancels the attempt, cause errTooSlow, when fewer than
+// lowSpeedLimit·lowSpeedTime bytes were received over the last lowSpeedTime,
+// sampled each second (a sliding window). It returns when ctx ends.
+func watchSpeed(ctx context.Context, received *atomic.Int64, cancel context.CancelCauseFunc) {
+	const window = int(lowSpeedTime / time.Second)
+	var seen [window]int64 // seen[k%window]: bytes received at second k; second 0 is the start, 0 bytes
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for k := 1; ; k++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		now := received.Load()
+		if k >= window && now-seen[k%window] < lowSpeedLimit*int64(window) {
+			cancel(errTooSlow)
+			return
+		}
+		seen[k%window] = now
+	}
+}
 
 // Config says what to fetch and where to put it.
 type Config struct {
 	// Manifest pins the sidecars.
 	Manifest *sidecar.Manifest
-	// Client downloads the archives. The default has a 15 minute timeout.
+	// Client downloads the archives. The default has no timeout of its own:
+	// an attempt that receives under 32 KiB/s over 30 s is abandoned, and all
+	// the attempts at one archive end at its downloadDeadline.
 	Client *http.Client
 	// AllowHost reports whether a "host[:port]" may be contacted, including by
 	// a redirect. The default is [DefaultAllowHost].
@@ -67,6 +141,124 @@ type Config struct {
 	Targets []string
 	// Names lists the sidecars to fetch; the default is all of them.
 	Names []string
+
+	// wait sleeps d unless ctx ends first, and jitter draws a wait in
+	// [0, bound]; tests replace them to run in virtual time and to read the
+	// bounds asked for.
+	wait   func(ctx context.Context, d time.Duration) error
+	jitter func(bound time.Duration) time.Duration
+}
+
+// statusError is an HTTP answer other than 200 OK.
+type statusError struct {
+	url    string
+	status string
+	code   int
+	// retryAfter is the server's Retry-After on a 429 or 503, bounded by
+	// retryCap; negative when absent or unreadable.
+	retryAfter time.Duration
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("download %s: %s", e.url, e.status) }
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// fullJitter draws a wait uniformly in [0, bound].
+func fullJitter(bound time.Duration) time.Duration {
+	return rand.N(bound + 1) // #nosec G404 -- backoff jitter, not a secret
+}
+
+// backoffBound is the largest wait before retry i (from 0):
+// min(retryCap, retryBase·2^i), saturated at the cap before the shift could
+// overflow.
+func backoffBound(i int) time.Duration {
+	if i >= bits.Len64(uint64(retryCap/retryBase)) {
+		return retryCap
+	}
+	return min(retryCap, retryBase<<i)
+}
+
+// retryAfter reads a Retry-After header (RFC 9110 § 10.2.3), delay-seconds or
+// an HTTP-date, bounded by retryCap; it is negative when absent or unreadable.
+func retryAfter(h string, now time.Time) time.Duration {
+	if s, err := strconv.ParseUint(h, 10, 64); err == nil {
+		return time.Duration(min(s, uint64(retryCap/time.Second))) * time.Second
+	}
+	if t, err := http.ParseTime(h); err == nil {
+		return min(max(t.Sub(now), 0), retryCap)
+	}
+	return -1
+}
+
+// transient reports whether a failed attempt may pass if the request is made
+// again (plan SF1 § 3). The final faults are named; every other fault of the
+// transport is transient: a reset, a close or a cut, an HTTP/2 stream error,
+// a timeout, a stall or a low speed, whatever the platform calls it.
+//
+// Final: the context ended (cancelled, or the download deadline passed); an HTTP
+// status that the same request gets again (retryableStatus); a fault of this
+// machine, not of the transport, such as bytes that do not match their pin
+// (ErrMismatch) or a full disk; and the final transport faults
+// (finalTransport).
+func transient(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if se, ok := errors.AsType[*statusError](err); ok {
+		return retryableStatus(se.code)
+	}
+	return errors.Is(err, errTransport) && !finalTransport(err)
+}
+
+// retryableStatus reports the HTTP statuses worth another request: 408, 429
+// and the 5xx except 501 Not Implemented and 505 HTTP Version Not Supported,
+// which the same request gets again (go-retryablehttp's DefaultRetryPolicy,
+// plus 408, which RFC 9110 § 15.5.9 lets a client repeat, and minus 505).
+func retryableStatus(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return true
+	case http.StatusNotImplemented, http.StatusHTTPVersionNotSupported:
+		return false
+	}
+	return code >= 500 && code <= 599
+}
+
+// finalTransport reports the transport faults that the same request meets
+// again: a refused host or redirect, too many redirects, a refused
+// connection, a name that does not exist, and a TLS or certificate failure.
+func finalTransport(err error) bool {
+	var dns *net.DNSError
+	switch {
+	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):
+		return true
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return true
+	case errors.As(err, &dns) && dns.IsNotFound:
+		return true
+	}
+	return tlsFailure(err)
+}
+
+// tlsFailure reports a certificate that does not verify. A TLS alert from the
+// server or a server that does not speak TLS reach net/http as other errors
+// (a « remote error » *net.OpError, an HTTP response to an HTTPS client): they
+// are retried, within retryAttempts (plan SF1 § 3).
+func tlsFailure(err error) bool {
+	_, verify := errors.AsType[*tls.CertificateVerificationError](err)
+	_, authority := errors.AsType[x509.UnknownAuthorityError](err)
+	_, hostname := errors.AsType[x509.HostnameError](err)
+	_, invalid := errors.AsType[x509.CertificateInvalidError](err)
+	return verify || authority || hostname || invalid
 }
 
 // DefaultAllowHost accepts GitHub and the hosts GitHub serves release assets
@@ -190,38 +382,119 @@ func (c *Config) allow(host string) bool {
 	return DefaultAllowHost(host)
 }
 
-func (c *Config) download(ctx context.Context, art sidecar.Artifact, dest string) (err error) {
+// download fetches art into dest, retrying a transient fault (plan SF1 § 3).
+// Every attempt verifies the pinned size and SHA-256 and writes through a
+// temporary file, so a failed attempt leaves nothing and a retry can never
+// let unverified bytes through.
+func (c *Config) download(ctx context.Context, art sidecar.Artifact, dest string) error {
 	u, err := url.Parse(art.URL)
 	if err != nil {
 		return err
 	}
 	if u.Scheme != "https" || !c.allow(u.Host) {
-		return fmt.Errorf("refusing to download %s: want https on an allowed host", art.URL)
+		return fmt.Errorf("%w: refusing to download %s: want https on an allowed host", errRefusedHost, art.URL)
 	}
-	client := http.Client{Timeout: downloadTimeout}
+	ctx, cancel := context.WithTimeoutCause(ctx, downloadDeadline(art.ArchiveSize), errDeadlinePassed)
+	defer cancel()
+	wait, jitter := c.wait, c.jitter
+	if wait == nil {
+		wait = sleepCtx
+	}
+	if jitter == nil {
+		jitter = fullJitter
+	}
+	client := c.client()
+	for i := 0; ; i++ {
+		err = c.downloadOnce(ctx, client, art, dest)
+		if err == nil || i+1 >= retryAttempts || !transient(ctx, err) {
+			return spent(ctx, err)
+		}
+		d := jitter(backoffBound(i))
+		if se, ok := errors.AsType[*statusError](err); ok && se.retryAfter >= 0 {
+			d = se.retryAfter
+		}
+		c.logf("%s: %v; retry %d of %d in %v", art.URL, err, i+1, retryAttempts-1, d.Round(time.Millisecond))
+		if werr := wait(ctx, d); werr != nil {
+			return spent(ctx, werr)
+		}
+	}
+}
+
+// client is c.Client with a redirect policy that keeps every hop on https and
+// an allowed host, for at most maxRedirects hops.
+func (c *Config) client() *http.Client {
+	var client http.Client
 	if c.Client != nil {
 		client = *c.Client
 	}
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects {
-			return errors.New("too many redirects")
+			return errTooManyRedirects
 		}
 		if req.URL.Scheme != "https" || !c.allow(req.URL.Host) {
-			return fmt.Errorf("refusing redirect to %s", req.URL.Redacted())
+			return fmt.Errorf("%w: %s", errRefusedHost, req.URL.Redacted())
 		}
 		return nil
 	}
+	return &client
+}
+
+// spent names the download deadline in err when it is what ended ctx.
+func spent(ctx context.Context, err error) error {
+	if err != nil && errors.Is(context.Cause(ctx), errDeadlinePassed) {
+		return fmt.Errorf("%w: %w", errDeadlinePassed, err)
+	}
+	return err
+}
+
+// transportFault marks err as a fault of the transport, naming the low speed
+// when it is what ended the attempt.
+func transportFault(ctx context.Context, err error) error {
+	if errors.Is(context.Cause(ctx), errTooSlow) {
+		return fmt.Errorf("%w: %w: %w", errTransport, errTooSlow, err)
+	}
+	return fmt.Errorf("%w: %w", errTransport, err)
+}
+
+// progress reads the response body: it counts the bytes received for
+// watchSpeed, and marks a read fault as the transport's.
+type progress struct {
+	ctx      context.Context
+	body     io.Reader
+	received *atomic.Int64
+}
+
+func (p *progress) Read(b []byte) (int, error) {
+	n, err := p.body.Read(b)
+	p.received.Add(int64(n))
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = transportFault(p.ctx, err)
+	}
+	return n, err
+}
+
+func (c *Config) downloadOnce(ctx context.Context, client *http.Client, art sidecar.Artifact, dest string) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	var received atomic.Int64
+	var watch sync.WaitGroup
+	watch.Go(func() { watchSpeed(ctx, &received, cancel) })
+	defer func() { cancel(nil); watch.Wait() }()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, art.URL, http.NoBody)
 	if err != nil {
 		return err
 	}
-	resp, err := client.Do(req) // #nosec G107 G704 -- scheme and host are checked above and on every redirect
+	resp, err := client.Do(req) // #nosec G107 G704 -- scheme and host are checked on every redirect and by download
 	if err != nil {
-		return err
+		return transportFault(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: %s", art.URL, resp.Status)
+		se := &statusError{url: art.URL, status: resp.Status, code: resp.StatusCode, retryAfter: -1}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+			se.retryAfter = retryAfter(resp.Header.Get("Retry-After"), time.Now())
+		}
+		return se
 	}
 
 	root, err := os.OpenRoot(filepath.Dir(dest))
@@ -232,7 +505,7 @@ func (c *Config) download(ctx context.Context, art sidecar.Artifact, dest string
 	h := sha256.New()
 	// One byte more than pinned: a server that sends too much is caught
 	// without filling the disk.
-	body := io.TeeReader(io.LimitReader(resp.Body, art.ArchiveSize+1), h)
+	body := io.TeeReader(io.LimitReader(&progress{ctx: ctx, body: resp.Body, received: &received}, art.ArchiveSize+1), h)
 	return store.Write(root, filepath.Base(dest), body, store.WriteOptions{
 		Perm: 0o600,
 		Check: func(n int64) error {

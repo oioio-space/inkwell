@@ -119,7 +119,6 @@ jobs:
         with:
           path: |
             internal/sidecar/bin/**/*.gz
-            ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
       # Ubuntu's AppArmor restriction on user namespaces is the host's: the privileged container lifts it as the host job
       # did, so the sandbox runs in tier N here too (ADR 0044, decision D6; `sandbox-stock` proves tier F).
@@ -217,7 +216,6 @@ jobs:
         with:
           path: |
             internal/sidecar/bin/**/*.gz
-            ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -313,6 +311,16 @@ jobs:
           path: ~/.local/share/pnpm/store
           key: ${{ runner.os }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-pnpm-
+      # typst and tinymist (pinned in internal/sidecar/manifest.json) are fetched by
+      # `mise run sidecar:fetch`, a dependency of e2e:netsim; keep them between runs (SF1: main run 51129591782 failed
+      # on a reset download in this job, the only one without this cache). Every sidecar cache holds the workspace path
+      # alone: a `~` path does not restore in a container job (SF1-5, scripts/ci_image_test.py).
+      - name: Cache the sidecar binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            internal/sidecar/bin/**/*.gz
+          key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # sch_netem (traffic impairment) and nf_tables are modules of the host's kernel, and a user namespace cannot load a
@@ -354,7 +362,6 @@ jobs:
         with:
           path: |
             internal/sidecar/bin/**/*.gz
-            ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
       - name: Fetch the pinned sidecars (SHA-256 verified)
         timeout-minutes: 5
@@ -560,7 +567,6 @@ jobs:
         with:
           path: |
             internal/sidecar/bin/**/*.gz
-            ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
       - name: Fetch the pinned sidecars (SHA-256 verified)
         run: go run ./cmd/sidecar-fetch
@@ -602,7 +608,6 @@ jobs:
         with:
           path: |
             internal/sidecar/bin/**/*.gz
-            ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
       - name: Fetch the pinned sidecars (SHA-256 verified)
         timeout-minutes: 5
@@ -678,7 +683,6 @@ jobs:
         with:
           path: |
             internal/sidecar/bin/**/*.gz
-            ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
       # What goes in the package is built from the image's WebKitGTK 6.0 (noble-updates, rebuilt weekly); what the package
       # is tested against is the distribution's, in desktop-install.
@@ -769,7 +773,6 @@ jobs:
         with:
           path: |
             internal/sidecar/bin/**/*.gz
-            ~/.cache/inkwell/sidecar-dl
           key: sidecars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/sidecar/manifest.json') }}
       # WebKitGTK's bubblewrap sandbox needs user namespaces, which the runner's AppArmor restricts (the `ci` job lifts it
       # the same way); the walk's own sockets live in /tmp, not under /var/tmp (TMP2).
