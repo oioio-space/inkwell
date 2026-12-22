@@ -1,0 +1,269 @@
+# FR1b: the rehearsal tests reason about virtual time, never about how long a real sleep took. Plan:
+# docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md. Tier: standard (tests of the tooling that decides whether a gate
+# may be frozen). No nested gate.
+#
+# Defect (plan § 1): GitHub run 51009442302 (DC1's candidate, a diff unrelated to the rehearsal) failed test:py on
+# scripts/gate_rehearse_test.py test_fail_independent (FR1-7): `w: green in 0.8 s on the base, past cap / 1.5 (1.2 s)`.
+# The test asserts the phase deadline's crediting of heavy.sh slot waits, but its criterion `timeout 1.2 sleep 0.7`
+# must stay under 1.2 / 1.5 = 0.7999… s once rounded to 0.1 s, so under 0.75 s of real time: 0.70 to 0.73 s measured
+# at rest (n = 30), a margin of 22 to 45 ms on a shared runner. Root cause, one for every timed assertion of FR1-6 and
+# FR1-7 (plan § 2): the durations those tests reason about (a run's seconds, its slot waits, the phase deadline) are
+# made of real sleeps and measured by real clocks the tests do not control (write_result's time.monotonic, read_wait's
+# time.time, the fake heavy.sh's `date` and `sleep`); rule TB1 (docs/plans/2026-12-22-tb1-clock-bounds.md, rule 2 and
+# rule 3) forbids exactly that.
+# Fix (plan § 3): gate.py reads both clocks through seams the tests replace (`clock`, already the deadline's, now also
+# write_result's; `wall`, new, read_wait's), and run_until's deadline check reads the time before the deadline
+# (`clock() >= end()`: end() never decreases as time passes, so a jump between the two reads can delay a stop by one
+# poll, never cause an early one; revision 1, Opus review finding 1). The tests install a virtual clock a criterion
+# advances with `tick`, which never sleeps; the fake heavy.sh waits in virtual time; a held wait (`HEAVY_FAKE_HOLD`)
+# leaves its advance pending and the fixture applies it just after the first read of the runner's next deadline check
+# (the first read under that check's TimeoutExpired, revision 2), so between the check's two reads, the worst
+# interleaving, on every run; `HEAVY_FAKE_PEERS` makes concurrent waits overlap. The assertions
+# keep their meaning with exact values: no cap raised, no regex loosened (they are anchored and exact now).
+#
+# Red on the base (main + this freeze, each command run verbatim on 2026-12-22, gates/FR1b/FREEZE.md). The frozen
+# test file D carries the spec; the base's gate.py is main's, without the seams, so every criterion that runs the new
+# tests is red there for that reason, which is the reason they are `red`: structure (no `wall` seam, no clock-first
+# check), py and loaded (the frozen tests see 0.1 s of real time where 90.0 s of virtual time were spent: `close:
+# green in 90` missing), fr1-mutants (its control run is that red py), clock-mutants (their anchors are the seams).
+# Running the new tests on a tree whose gate.py has no seam is that base: red is expected, never a witness result.
+# defect green on both halves (it replays the pre-FR1b test file, which reproduces the CI finding under a sleep that
+# takes 0.1 s longer); runner-tests green (guard); inventory, github and simplify-report after the candidate.
+# Witness obligations: every pass and red criterion is capped at <= 600 s, so all are required.
+#
+# Caps (cap >= 1.5 x the longest of three measured green runs on the witness, rule FR1 § 4.6; gates/FR1b/FREEZE.md):
+# structure 20, py 45, loaded 120, defect 120, fr1-mutants 280, clock-mutants 120, runner-tests 120, inventory 60,
+# github 180, simplify-report 30: 1 095 s <= 1 140 s (max_minutes 19, rule G-1).
+raw_results = ["docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md", "gates/FR1b/*"]
+max_minutes = 19
+
+[[criteria]]
+# The seams and the test fixture's shape: gate.py's `wall` clock, read by read_wait; write_result timed by `clock`;
+# neither function reads time.time or time.monotonic itself; run_until's deadline check reads the time first. The
+# rehearsal tests install both clocks, and FR1-6 and FR1-7 and the fake heavy.sh run no real `sleep` and no `date`
+# (FR1-1 and FR1-3 keep theirs: a real `timeout` kill of a longer sleep, one-sided, is what they test).
+id = "structure"
+expect = "red"
+red_because = "FR1b structure: \\["
+command = '''timeout -k 10 20 python3 -I - <<'PY'
+import pathlib, re, sys
+gate = pathlib.Path("scripts/gate.py").read_text()
+test = pathlib.Path("scripts/gate_rehearse_test.py").read_text()
+def body(src, name):
+    m = re.search(rf"^def {name}\(.*?(?=^\S)", src, re.M | re.S) or re.search(rf"^    def {name}\(.*?(?=^    \S)", src, re.M | re.S)
+    return m[0] if m else ""
+bad = []
+if not re.search(r"^wall = time\.time$", gate, re.M):
+    bad.append("gate.py has no module-level `wall = time.time` seam")
+rw, wr = body(gate, "read_wait"), body(gate, "write_result")
+if "wall()" not in rw or "time.time" in rw:
+    bad.append("read_wait does not read the wall seam alone")
+if wr.count("clock()") != 2 or "time.monotonic" in wr:
+    bad.append("write_result is not timed by the clock seam alone")
+ru = body(gate, "run_until")
+if "if clock() >= end():" not in ru or "end() <= clock()" in ru:
+    bad.append("run_until's deadline check does not read the time before the deadline")
+if not re.search(r"module\.clock, module\.wall = ", test):
+    bad.append("the rehearsal tests do not install both clocks")
+heavy = re.search(r"^HEAVY = \((.*?)\)\n", test, re.M | re.S)
+if not heavy or re.search(r"\bsleep\b|\bdate\b", heavy[1]):
+    bad.append("the fake heavy.sh still sleeps or reads date")
+for name in ("test_caps", "test_fail_independent"):
+    if re.search(r"\bsleep \d", body(test, name)):
+        bad.append(f"{name} still runs a real sleep")
+if not pathlib.Path("docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md").is_file():
+    bad.append("the plan is missing")
+sys.exit(f"FR1b structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The frozen rehearsal tests (FR1-1 to FR1-20), FR1-6 and FR1-7 on the virtual clock with exact values.
+id = "py"
+expect = "red"
+red_because = "close: green in 90"
+command = '''scripts/heavy.sh --timeout -k 10 45 python3 -m unittest scripts/gate_rehearse_test.py'''
+
+[[criteria]]
+# No outcome depends on real time: the same tests under a CPU quota of 20 % (heavy.sh's INKWELL_HEAVY_CPU; where
+# heavy.sh has no user systemd, CI, the quota is absent and the run is the plain one) and with a `sleep` that takes
+# one second longer than asked (a shim first on PATH). The real `timeout` kills of FR1-1 and FR1-3 only grow surer.
+id = "loaded"
+expect = "red"
+red_because = "close: green in 90"
+command = '''set -eu
+d=.task/fr1b-slow-sleep
+mkdir -p "$d"
+real=$(command -v sleep)
+printf '#!/bin/sh\n"%s" "$@" && exec "%s" 1\n' "$real" "$real" > "$d/sleep"
+chmod +x "$d/sleep"
+PATH="$PWD/$d:$PATH" INKWELL_HEAVY_CPU=20% scripts/heavy.sh --timeout -k 10 120 python3 -m unittest scripts/gate_rehearse_test.py'''
+
+[[criteria]]
+# The defect, reproduced deterministically: the pre-FR1b test file (d6623b3a, FR1's, unchanged on main up to this
+# freeze and in run 51009442302's head d9e9f0ae) under a `sleep` that takes 0.1 s longer than asked, the slowness a
+# loaded runner adds, gives CI's finding: w's 0.7 s plus 0.1 s rounds to 0.8 s, past 1.2 / 1.5. It runs against the
+# tree's gate.py, so it holds on both halves: the fix is in the tests, and the old tests stay as fragile as they were.
+# One-sided, said here: on a machine so slow that w's 0.8 s pass its own `timeout 1.2`, w exits 124, the message is
+# absent and this criterion turns red (0.4 s of slack for w's real run; Opus review finding 5).
+id = "defect"
+expect = "pass"
+command = '''scripts/heavy.sh --timeout -k 10 120 python3 -I - <<'PY'
+import os, pathlib, re, shutil, subprocess, sys, tempfile
+pathlib.Path(".task").mkdir(exist_ok=True)
+old = subprocess.run(["git", "show", "d6623b3a:scripts/gate_rehearse_test.py"], capture_output=True, text=True,
+                     check=True).stdout
+with tempfile.TemporaryDirectory(dir=".task") as d:
+    d = pathlib.Path(d)
+    for part in ("scripts", ".githooks", ".claude/hooks"):
+        shutil.copytree(part, d / part, ignore=shutil.ignore_patterns("__pycache__"))
+    (d / "scripts/gate_rehearse_test.py").write_text(old)
+    real = shutil.which("sleep")
+    (d / "bin").mkdir()
+    (d / "bin/sleep").write_text(f'#!/bin/sh\n"{real}" "$@" && exec "{real}" 0.1\n')
+    (d / "bin/sleep").chmod(0o755)
+    env = dict(os.environ, PATH=f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    r = subprocess.run(["timeout", "-k", "5", "90", "python3", "-m", "unittest", "scripts/gate_rehearse_test.py", "-k",
+                        "*.test_fail_independent"], cwd=d, env=env, capture_output=True, text=True)
+out = r.stdout + r.stderr
+m = re.search(r"w: green in \d\.\d s on the (base|witness), past cap / 1\.5 \(1\.2 s\)", out)
+if r.returncode != 1 or not re.search(r"^FAIL: test_fail_independent", out, re.M) or not m:
+    sys.exit(f"FR1b defect not reproduced (exit {r.returncode}): {out[-800:]}")
+print(f"FR1b defect reproduced: {m[0]}")
+PY'''
+
+[[criteria]]
+# FR1's mutant catalogue (33 mutants of scripts/gate.py, each failing its named test), FR1's command verbatim: the
+# virtual clock keeps every kill, FR1-6's and FR1-7's included.
+id = "fr1-mutants"
+expect = "red"
+red_because = "FR1 mutants: the control run of the unmutated copy is not green"
+command = '''scripts/heavy.sh --timeout -k 10 280 python3 -I - <<'PY'
+import pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+need = {"expect-pass-ignored": "FR1-1", "red-reason-ignored": "FR1-2", "red-cap-ignored": "FR1-3",
+        "problem-ignored": "FR1-4", "witness-ignored": "FR1-5", "cap-ignored": "FR1-6", "stops-at-first": "FR1-7",
+        "delta-unbound": "FR1-8", "exempt-any": "FR1-9", "harness-ignored": "FR1-12", "record-trusted": "FR1-13",
+        "log-hash-unchecked": "FR1-13", "empty-reason-accepted": "FR1-15", "after-candidate-judged": "FR1-15",
+        "deferral-threshold-ignored": "FR1-16", "deferral-reason-ignored": "FR1-16", "deferral-unreviewed": "FR1-16",
+        "exclusive-witnessed": "FR1-16", "witness-delta-unchecked": "FR1-17", "reuse-not-prefix": "FR1-18",
+        "key-context-ignored": "FR1-18", "at-base-head": "FR1-19", "wait-not-subtracted": "FR1-6",
+        "wait-subtracted-outer": "FR1-6", "fixture-signature-ignored": "FR1-20", "wait-any-cap": "FR1-6",
+        "wait-from-output": "FR1-6", "deadline-counts-wait": "FR1-7", "deadline-counts-own-wait": "FR1-7",
+        "failure-reused": "FR1-18", "wait-extension-unbounded": "FR1-7", "wait-sum-overlap": "FR1-6",
+        "foreign-timeout-trusted": "FR1-6"}
+p = pathlib.Path("scripts/gate_rehearse.mutants.toml")
+cat = tomllib.loads(p.read_text()).get("mutant", []) if p.is_file() else []
+got = {m.get("id"): m.get("kill") for m in cat}
+if got != need:
+    sys.exit(f"FR1 mutants: catalogue ids/kills {sorted(got.items())}, expected {sorted(need.items())}")
+src = pathlib.Path("scripts/gate.py").read_text()
+tests = {i: name for name, i in re.findall(r'^    def (test_\w+)\(self\):\n {8}"""(FR1-\d+) ',
+                                          pathlib.Path("scripts/gate_rehearse_test.py").read_text(), re.M)}
+pathlib.Path(".task").mkdir(exist_ok=True)
+def run(text, only=()):
+    with tempfile.TemporaryDirectory(dir=".task") as d:
+        for part in ("scripts", ".githooks", ".claude/hooks"):
+            shutil.copytree(part, pathlib.Path(d) / part, ignore=shutil.ignore_patterns("__pycache__"))
+        (pathlib.Path(d) / "scripts/gate.py").write_text(text)
+        r = subprocess.run(["timeout", "-k", "5", "60", "python3", "-m", "unittest", "scripts/gate_rehearse_test.py", *only],
+                           cwd=d, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+rc, out = run(src)
+if rc != 0:
+    sys.exit(f"FR1 mutants: the control run of the unmutated copy is not green (exit {rc}): {out[-800:]}")
+print("control: the unmutated copy passes", flush=True)
+bad = []
+for m in cat:
+    if src.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]) or m["kill"] not in tests:
+        bad.append(f"{m['id']}: anchor found {src.count(m['anchor'])} times, no real replacement, or no test {m['kill']}")
+        continue
+    rc, out = run(src.replace(m["anchor"], m["replacement"]), ("-k", f"*.{tests[m['kill']]}"))
+    # unittest prints each failure as « FAIL: <test> (...) » or « ERROR: … », then the docstring's first line, which
+    # names the id: the named test must fail on an assertion, never only crash.
+    failed = lambda kind: re.search(rf"^{kind}: .*\n{m['kill']} ", out, re.M)
+    if rc != 1 or failed("ERROR") or not failed("FAIL"):
+        bad.append(f"{m['id']} not killed by a failure of {m['kill']} (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {m['kill']}", flush=True)
+sys.exit(f"FR1 mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Mutants of the seams the virtual clock needs (plan § 5), same harness as FR1's: the run timed by the real monotonic
+# clock again (seconds-real, FR1-6: `close` green in 0.0 s, no cap finding); the wait file read against the real epoch
+# (wall-real, FR1-7 part 3: the open wait runs from the virtual queue time to the real epoch, `waited 797933661.8 s`
+# where `waited 80.0 s` is asserted; part 2 passes, the extension capped by `credit`); an open wait left out of the
+# deadline's extension and of the recorded wait (open-wait-ignored, FR1-7: `a`, its wait open at a check on the advanced
+# time, is stopped at the deadline); the deadline read before the time again (deadline-before-clock, FR1-7: the fixture
+# lands `a`'s 130 s advance between the check's two reads, the stale end() stops `a`, `a: expected pass, exit deadline`,
+# on every run).
+id = "clock-mutants"
+expect = "red"
+red_because = "FR1b clock-mutants: .*anchor"
+command = '''scripts/heavy.sh --timeout -k 10 120 python3 -I - <<'PY'
+import pathlib, re, shutil, subprocess, sys, tempfile
+cat = [
+    ("seconds-real", "FR1-6",
+     '    start = clock()\n    with temporary.open("wb") as stream:\n        code, problem = run(stream, wait)\n'
+     '    seconds = clock() - start\n',
+     '    start = time.monotonic()\n    with temporary.open("wb") as stream:\n        code, problem = run(stream, wait)\n'
+     '    seconds = time.monotonic() - start\n'),
+    ("wall-real", "FR1-7", "    now = wall()\n", "    now = time.time()\n"),
+    ("open-wait-ignored", "FR1-7", "    spans += [(start, max(start, now)) for start in began.values()]\n",
+     "    spans += []\n"),
+    ("deadline-before-clock", "FR1-7", "                if clock() >= end():\n", "                if end() <= clock():\n"),
+]
+src = pathlib.Path("scripts/gate.py").read_text()
+tests = {i: name for name, i in re.findall(r'^    def (test_\w+)\(self\):\n {8}"""(FR1-\d+) ',
+                                          pathlib.Path("scripts/gate_rehearse_test.py").read_text(), re.M)}
+bad = [f"{mid}: anchor found {src.count(anchor)} times" for mid, _, anchor, _ in cat if src.count(anchor) != 1]
+if bad:
+    sys.exit(f"FR1b clock-mutants: {bad}")
+pathlib.Path(".task").mkdir(exist_ok=True)
+for mid, kill, anchor, replacement in cat:
+    with tempfile.TemporaryDirectory(dir=".task") as d:
+        for part in ("scripts", ".githooks", ".claude/hooks"):
+            shutil.copytree(part, pathlib.Path(d) / part, ignore=shutil.ignore_patterns("__pycache__"))
+        (pathlib.Path(d) / "scripts/gate.py").write_text(src.replace(anchor, replacement))
+        r = subprocess.run(["timeout", "-k", "5", "60", "python3", "-m", "unittest", "scripts/gate_rehearse_test.py", "-k",
+                            f"*.{tests[kill]}"], cwd=d, capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    failed = lambda kind: re.search(rf"^{kind}: .*\n{kill} ", out, re.M)
+    if r.returncode != 1 or failed("ERROR") or not failed("FAIL"):
+        bad.append(f"{mid} not killed by a failure of {kill} (exit {r.returncode})")
+    else:
+        print(f"{mid} killed by {kill}", flush=True)
+sys.exit(f"FR1b clock-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Regression guard: the runner's other tests, FR1's criterion verbatim (gate_deadline_test.py replaces `clock` too).
+id = "runner-tests"
+expect = "pass"
+command = '''scripts/heavy.sh --timeout -k 10 120 python3 -m unittest scripts/gate_deadline_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_rule_test.py scripts/gate_candidate_rule_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/candidate_push_test.py'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FR1b'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/FR1b/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("FR1b /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("FR1b /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"FR1b /simplify review lacks {h}")
+PY'''

@@ -7,6 +7,7 @@ spec test spec.sh), and the witness adds impl.txt, the « implementation » the 
 working tree's scripts/gate.py (the mutants criterion runs these tests on mutated copies), loaded with rule G-4 off and
 fake tool versions: neither is an input here. Each test's docstring starts with the id of the rule it proves.
 """
+import fcntl
 import hashlib
 import importlib.util
 import io
@@ -16,6 +17,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -31,11 +33,58 @@ GUARDS = ('[[criteria]]\nid = "regression"\nexpect = "pass"\ncommand = "timeout 
 GITHUB = ('[[criteria]]\nid = "github"\nexpect = "after-candidate"\n'
           "command = '''timeout 20 sh -c \"echo no run line; exit 1\"'''\n")
 SPEC = 'test -f impl.txt || { echo "T feature: no impl"; exit 1; }\n'
-# A heavy.sh that always queues HEAVY_FAKE_WAIT seconds (0.6 by default), appends them to the wait file as
-# scripts/heavy.sh does (`queued <pid> <epoch µs>` first, then `<pid> <seconds>`) and hides that file from its child,
-# then runs `[--timeout N] cmd…`.
-HEAVY = ('#!/bin/sh\nw=${HEAVY_FAKE_WAIT:-0.6}\nf=$INKWELL_HEAVY_WAIT_FILE\nunset INKWELL_HEAVY_WAIT_FILE\n'
-         '[ -z "$f" ] || echo "queued $$ $(date +%s%6N)" >> "$f"\nsleep "$w"\n[ -z "$f" ] || echo "$$ $w" >> "$f"\n'
+# The virtual clock (block FR1b, rule TB1: a duration the tests reason about is never real time; plan
+# docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md). The runner reads it as gate.clock and gate.wall; a criterion
+# spends virtual seconds with `tick`, on PATH, which never sleeps: a run's time is exactly its ticks, whatever the
+# machine's load. `tick --hold` (a heavy.sh slot wait) does not advance the clock itself: it leaves the advance
+# pending, and the fixture applies it at the first read of the runner's next deadline check (a read made while
+# run_until handles its poll's TimeoutExpired, the first for that TimeoutExpired object), just after the read returns:
+# the check's second read sees the new time. An advance left pending between a check's two reads waits for the next
+# check's first read. So every held wait meets the worst interleaving of a clock that jumps, on every run (plan § 3).
+# The wait stays open until the runner has read gate.clock three more times after the advance: two whole (clock, end)
+# pairs, one of them a check made on the advanced time, which may stop the run, and the third read starts after it.
+# Real time bounds only liveness: `--hold` and `--barrier` give up after 5 s (a runner that never checks its deadline
+# during a slot wait fails there).
+TICK = r"""#!/usr/bin/env python3
+import fcntl, os, pathlib, sys, time
+d = pathlib.Path(os.environ["FAKE_CLOCK"])
+def read(name):
+    return int((d / name).read_text())
+def wait_for(ready, what):
+    give_up = time.monotonic() + 5
+    while not ready():
+        if time.monotonic() > give_up:
+            sys.exit(f"tick: {what} never came")
+        time.sleep(0.005)
+args = sys.argv[1:]
+if args == ["--now"]:
+    print(read("vclock"))
+elif args[0] == "--barrier":
+    path, n = pathlib.Path(args[1]), int(args[2])
+    wait_for(lambda: path.read_text().count("queued ") >= n, f"{n} queued heavy.sh")
+else:
+    us = round(float(args[0]) * 1e6)
+    with (d / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = read("vclock")
+        base = int(args[args.index("--from") + 1]) if "--from" in args else now
+        target = max(now, base + us)
+        name = "pending" if "--hold" in args else "vclock"
+        (d / f"{name}.tmp").write_text(str(target))
+        os.replace(d / f"{name}.tmp", d / name)
+    if "--hold" in args:
+        wait_for(lambda: not (d / "pending").exists(), "the runner's deadline check")
+        seen = read("polls")
+        wait_for(lambda: read("polls") >= seen + 3, "the runner's next deadline check")
+"""
+# A heavy.sh that queues HEAVY_FAKE_WAIT virtual seconds (60 by default) from the time it queued, appends them to the
+# wait file as scripts/heavy.sh does (`queued <pid> <epoch µs>` first, then `<pid> <seconds>`) and hides that file
+# from its child, then runs `[--timeout N] cmd…`. HEAVY_FAKE_PEERS=n: its wait starts once n heavy.sh have queued
+# (concurrent waits overlap); HEAVY_FAKE_HOLD=1: the wait stays open until the runner checked its deadline.
+HEAVY = ('#!/bin/sh\nw=${HEAVY_FAKE_WAIT:-60}\nf=$INKWELL_HEAVY_WAIT_FILE\nunset INKWELL_HEAVY_WAIT_FILE\n'
+         'q=$(tick --now)\n[ -z "$f" ] || echo "queued $$ $q" >> "$f"\n'
+         '[ -z "$HEAVY_FAKE_PEERS" ] || tick --barrier "$f" "$HEAVY_FAKE_PEERS" || exit 1\n'
+         'tick "$w" --from "$q" ${HEAVY_FAKE_HOLD:+--hold} || exit 1\n[ -z "$f" ] || echo "$$ $w" >> "$f"\n'
          'if [ "$1" = --timeout ]; then n=$2; shift 2; exec timeout "$n" "$@"; fi\nexec "$@"\n')
 
 
@@ -69,6 +118,16 @@ class Rehearsal(unittest.TestCase):
         git(self.root, "checkout", "-q", "-b", "T")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("INKWELL_", "GIT_"))}
         env["XDG_CACHE_HOME"] = str(self.tmp / "cache")
+        self.clock_dir = self.tmp / "clock"
+        self.clock_dir.mkdir()
+        (self.clock_dir / "tick").write_text(TICK)
+        (self.clock_dir / "tick").chmod(0o755)
+        (self.clock_dir / "vclock").write_text(str(10**15))
+        (self.clock_dir / "polls").write_text("0")
+        self.polls = 0
+        self.check = None  # the TimeoutExpired of the deadline check being made (now())
+        env["FAKE_CLOCK"] = str(self.clock_dir)
+        env["PATH"] = f"{self.clock_dir}{os.pathsep}{env.get('PATH', os.defpath)}"
         patcher = mock.patch.dict(os.environ, env, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -81,7 +140,38 @@ class Rehearsal(unittest.TestCase):
         module.candidate_problem = lambda lot, config, root: None
         module.version = lambda command: "fake " + command
         module.FREEZE_RULE_BASE = self.main
+        module.clock, module.wall = self.clock, self.wall
+        module.EXTENSION_POLL_SECONDS = 0.01  # how often the runner looks, never what it decides
         return module
+
+    def now(self):
+        """The virtual time, in seconds. At a deadline check's first read (the first read while run_until handles a
+        given poll timeout), a held advance lands just after this read: the check's other read sees the new time.
+        Never at its second read: both reads would see the old time and the check would miss the window."""
+        value = int((self.clock_dir / "vclock").read_text())
+        pending = self.clock_dir / "pending"
+        timeout = sys.exc_info()[1]
+        first = isinstance(timeout, subprocess.TimeoutExpired) and timeout is not self.check
+        if first:
+            self.check = timeout  # held, so its identity is never reused by another check's timeout
+        if first and pending.exists():
+            with (self.clock_dir / "lock").open("w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                target = max(int((self.clock_dir / "vclock").read_text()), int(pending.read_text()))
+                (self.clock_dir / "vclock.tmp").write_text(str(target))
+                os.replace(self.clock_dir / "vclock.tmp", self.clock_dir / "vclock")
+                pending.unlink()
+        return value / 1e6
+
+    def wall(self):
+        return self.now()
+
+    def clock(self):
+        """The virtual time, each read counted for `tick --hold`."""
+        self.polls += 1
+        (self.clock_dir / "polls.tmp").write_text(str(self.polls))
+        os.replace(self.clock_dir / "polls.tmp", self.clock_dir / "polls")
+        return self.now()
 
     # The block's steps.
     def freeze(self, criteria=FEATURE + GUARDS + GITHUB, extra=None, minutes=30):
@@ -174,25 +264,25 @@ class Rehearsal(unittest.TestCase):
         from its output) left out only when every cap is heavy.sh's own --timeout (an outer, a mixed or another tool's
         --timeout counts it); concurrent waits count once (their union); a wait longer than the run is a finding; a
         criterion green in neither half is noted unmeasured."""
-        self.freeze(FEATURE + criterion("close", "timeout 1.2 sleep 0.9")
-                    + criterion("queued", "./heavy.sh --timeout 1.2 sleep 0.4")
-                    + criterion("outer", "timeout 1.2 ./heavy.sh sleep 0.4")
-                    + criterion("mixed", "timeout 0.3 true && ./heavy.sh --timeout 0.6 sleep 0.3")
-                    + criterion("output", "./heavy.sh --timeout 1.2 sh -c 'echo heavy-wait=5 >&2; sleep 0.9'")
+        self.freeze(FEATURE + criterion("close", "timeout 120 tick 90")
+                    + criterion("queued", "./heavy.sh --timeout 120 tick 40")
+                    + criterion("outer", "timeout 120 ./heavy.sh tick 40")
+                    + criterion("mixed", "timeout 30 true && ./heavy.sh --timeout 60 tick 30")
+                    + criterion("output", "./heavy.sh --timeout 120 sh -c 'echo heavy-wait=500 >&2; tick 90'")
                     + criterion("forged", """timeout 20 sh -c 'echo "queued 1 0" >> "$INKWELL_HEAVY_WAIT_FILE"; """
-                                          """echo "1 9" >> "$INKWELL_HEAVY_WAIT_FILE"'""")
-                    + criterion("foreign", "true --timeout 0.3 && ./heavy.sh --timeout 0.6 sleep 0.3")
-                    + criterion("parallel", "./heavy.sh --timeout 1 sleep 0.2 & "
-                                            "./heavy.sh --timeout 1 sleep 0.2; wait"))
+                                          """echo "1 900" >> "$INKWELL_HEAVY_WAIT_FILE"'""")
+                    + criterion("foreign", "true --timeout 30 && ./heavy.sh --timeout 60 tick 30")
+                    + criterion("parallel", "export HEAVY_FAKE_PEERS=2; ./heavy.sh --timeout 100 true & "
+                                            "./heavy.sh --timeout 100 true; wait"))
         self.rehearse()
-        self.assert_finding(r"^close: green in 0\.9\d* s on the base, past cap / 1\.5 \(1\.2 s\)")
+        self.assert_finding(r"^close: green in 90\.0 s on the base, past cap / 1\.5 \(120 s\)$")
         self.assert_no_finding(r"^queued:")
-        self.assert_finding(r"^outer: green in 1\.\d s on the base, past cap / 1\.5 \(1\.2 s\)")
-        self.assert_finding(r"^mixed: green in (0\.9|1\.\d)\d* s on the base, past cap / 1\.5 \(0\.9 s\)")
-        self.assert_finding(r"^output: green in (0\.9|1\.\d)\d* s on the base, past cap / 1\.5 \(1\.2 s\)")
+        self.assert_finding(r"^outer: green in 100\.0 s on the base, past cap / 1\.5 \(120 s\)$")
+        self.assert_finding(r"^mixed: green in 90\.0 s on the base, past cap / 1\.5 \(90 s\)$")
+        self.assert_finding(r"^output: green in 90\.0 s on the base, past cap / 1\.5 \(120 s\)$")
         self.assert_no_finding(r"^output: a slot wait")
-        self.assert_finding(r"^forged: a slot wait of 9\.0 s recorded for a 0\.\d s run on the base")
-        self.assert_finding(r"^foreign: green in (0\.9|1\.\d)\d* s on the base, past cap / 1\.5 \(0\.9 s\)")
+        self.assert_finding(r"^forged: a slot wait of 900\.0 s recorded for a 0\.0 s run on the base$")
+        self.assert_finding(r"^foreign: green in 90\.0 s on the base, past cap / 1\.5 \(90 s\)$")
         self.assert_no_finding(r"^parallel:")
         self.assertIn("feature: unmeasured (green in neither half)", self.record()["notes"])
 
@@ -205,19 +295,22 @@ class Rehearsal(unittest.TestCase):
         self.rehearse()
         self.assertEqual(self.counts(), {"second": 2})
         self.assert_finding(r"^first: expected pass")
-        # 1.8 s allowed: w works 0.7 s, then a waits 1.3 s (past the work budget left) and b 0.4 s: 1.7 s of waits.
-        queued = lambda cid, wait: criterion(cid, f"HEAVY_FAKE_WAIT={wait} ./heavy.sh --timeout 0.2 true")
-        self.freeze(criterion("w", "timeout 1.2 sleep 0.7") + queued("a", 1.3) + queued("b", 0.4), minutes=0.03)
+        # 180 s allowed: w works 70 s, then a waits 130 s (past the 110 s of work budget left, its advance landing
+        # inside a deadline check) and b 40 s, past the deadline unless a's wait moved it: 170 s of waits.
+        queued = lambda cid, wait: criterion(cid, f"HEAVY_FAKE_WAIT={wait} HEAVY_FAKE_HOLD=1 "
+                                                  "./heavy.sh --timeout 20 true")
+        self.freeze(criterion("w", "timeout 120 tick 70") + queued("a", 130) + queued("b", 40), minutes=3)
         self.rehearse()
         self.assert_no_finding()
-        # 0.3 s allowed, a waits 0.8 s: credited 0.3 s, it is stopped in the queue; the phase stops before b.
-        self.freeze(criterion("a", f"HEAVY_FAKE_WAIT=0.8 ./heavy.sh --timeout 0.2 sh -c 'echo x >> {self.count_dir}/a'")
-                    + criterion("b", self.count("b")), minutes=0.005)
+        # 30 s allowed, a waits 80 s: credited 30 s, it is stopped in the queue; the phase stops before b.
+        self.freeze(criterion("a", "HEAVY_FAKE_WAIT=80 HEAVY_FAKE_HOLD=1 ./heavy.sh --timeout 20 "
+                                   f"sh -c 'echo x >> {self.count_dir}/a'")
+                    + criterion("b", self.count("b")), minutes=0.5)
         for _ in range(2):
             out = self.rehearse()[1]
             self.assertNotIn("a reused", out)
-            self.assert_finding(r"^set-up \(base, at a\): slot-starved: waited 0\.\d s for a heavy slot; "
-                                r"rehearse again")
+            self.assert_finding(r"^set-up \(base, at a\): slot-starved: waited 80\.0 s for a heavy slot; "
+                                r"rehearse again$")
             self.assert_no_finding(r"^(a|b):")
         self.assertNotIn("a", self.counts())
         self.assertNotIn("b", self.counts())
