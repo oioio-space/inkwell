@@ -225,7 +225,10 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 - `fix-main-ci` (local), `fix-flaky`, `fix-sav03-join3` (former `origin` work) → E2E1 (take up or delete in E2E1)
 - `t11-b4b-files` (`origin`) and `worktree-agent-aa9d45d9e82d80d76` (same head `748bbcf`: project index, file manager, modular types, ADR 0027) → FM1
 - `t11-test-review-ts` (StrykerJS tooling, unfinished) → QA1 (W16)
-- branch `WC1h`, worktree `inkwell-WC1h` (freeze set and diagnostic, uncommitted) → WC1h
+- branch `WC1h`, worktree `inkwell-WC1h` (frozen, implemented; candidate run then gate) → WC1h
+- `main` red, run 50954406869 (f2e0f176) → WC1h: desktop-walk `TestWC1NativeClose/SHEET-MU-01b`, a close-failed
+  after goodbye-handed-off, then the walk waits 240 s for an exit; main's close-failed carries no cause (`null`),
+  WC1h's evidence names it
 - `si1b` (`60fa7a2`): SI1b is on `main` (`0752872`), to delete after checking nothing in it is missing from `main` → INV1
 - Branches already deleted, their refs kept in bundles under `~/inkwell-archive/` : `2026-11-23/pc1b-branches.bundle`, `2026-11-23/remote-branches-2026-11-23.bundle`, `2026-11-30/remote-branch-2026-12-01-e2e3a.bundle`, `2026-11-30/remote-branches-2026-12-01-ux10b2.bundle`, `2026-11-30/remote-branches-2026-12-01.bundle`, `2026-12-07/remote-branches-ed1.bundle`, `2026-12-19/remote-candidates-ci5-e2e4a.bundle`, `2026-12-19/remote-candidates-all.bundle`
 
