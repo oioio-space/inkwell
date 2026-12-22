@@ -1,0 +1,128 @@
+# DC1: the deadcode baseline is exactly the set of unreachable exported functions. Plan:
+# docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md. Tier: light (tooling, coherence; found 2026-12-21 by DEP5).
+# No nested gate; no protocol package touched (no mutation run, no TLA+/Alloy model: a set difference in jq).
+#
+# Need (plan « Need », « Root cause »): scripts/deadcode.sh computes `found - baseline` only, so a baseline line whose
+# function became reachable stays forever. Six did when the app switched to v3 (PQ1d2c2a/2b, 2026-12-07):
+# protocol/invite.OpenSealed, OpenSealedTicket, protocol/sig.VerifyComposite, VerifyCompositeContext,
+# protocol/trust.GenesisV3, NewV3; `mise run deadcode` is green on main all the same (measured, gates/DC1/FREEZE.md).
+# Contract (plan « Design »): one rule, both directions. A name the analyzer reports and the baseline lacks is new, a
+# baseline line it no longer reports is stale; either fails, each named on its own line; `--report FILE` compares a
+# saved `deadcode -json` output and `--baseline FILE` another baseline (the fixture test's seam); the six lines and
+# their forecast comments leave the baseline.
+#
+# Red on the base (main 508f2a32 plus this freeze), each command run verbatim three times (FREEZE.md): structure,
+# fixture, baseline and replay fail on the absent rule; deadcode and lint-sh are green there (regression guards);
+# inventory, github and simplify-report run after the candidate.
+#
+# Caps (G-1; cap >= 1.5 x the longest of three green runs, FREEZE.md): structure 20, fixture 60, baseline 20, replay
+# 180, deadcode 180, lint-sh 120, inventory 60, github 180, simplify-report 20 = 840 s <= 900 s (max_minutes 15).
+# replay and deadcode run the analyzer (`go run`, about 10 s warm): 180 s, DEP5r's cap for the same command, covers a
+# cold build cache.
+raw_results = ["docs/plans/2026-12-22-dc1-deadcode-stale-baseline.md", "gates/DC1/*"]
+max_minutes = 15
+
+[[criteria]]
+# Wiring, first (fail fast): the script takes --report and --baseline and names a stale line; test:py runs the
+# fixture test.
+id = "structure"
+expect = "red"
+red_because = "DC1 structure: \\["
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+bad = []
+s = pathlib.Path("scripts/deadcode.sh").read_text()
+for flag in ("--report)", "--baseline)"):
+    if flag not in s:
+        bad.append(f"scripts/deadcode.sh: no {flag[:-1]} option")
+if "stale baseline line" not in s:
+    bad.append("scripts/deadcode.sh: does not name a stale baseline line")
+run = tomllib.loads(pathlib.Path("mise.toml").read_text())["tasks"]["test:py"]["run"]
+if not any(re.search(r"(?<![\w/])scripts/deadcode_test\.py\b", step) for step in run):
+    bad.append("mise.toml: test:py does not run scripts/deadcode_test.py")
+sys.exit(f"DC1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The fixture test of scripts/deadcode.sh on saved analyzer outputs (plan « Tests »):
+#   DC1-1  a stale baseline line -> exit 1, that line named, nothing else
+#   DC1-2  a new unreachable exported name -> exit 1, that name named, nothing else
+#   DC1-3  an exact baseline (comments, blank lines, spaces, unexported names aside) -> exit 0
+#   DC1-4  a stale line and a new name together -> exit 1, each named once with its kind
+id = "fixture"
+expect = "red"
+red_because = "missing DC1-1"
+command = '''set -eu
+for n in 1 2 3 4; do grep -qE "^ +\"\"\"DC1-$n " scripts/deadcode_test.py 2>/dev/null || { echo "missing DC1-$n"; exit 1; }; done
+scripts/heavy.sh --timeout -k 10 60 python3 -m unittest scripts/deadcode_test.py'''
+
+[[criteria]]
+# The six reachable names have left the baseline (their forecast comments with them: a comment names its line).
+id = "baseline"
+expect = "red"
+red_because = "DC1 baseline: still lists"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+six = ["protocol/invite.OpenSealed", "protocol/invite.OpenSealedTicket", "protocol/sig.VerifyComposite",
+       "protocol/sig.VerifyCompositeContext", "protocol/trust.GenesisV3", "protocol/trust.NewV3"]
+text = pathlib.Path("scripts/deadcode-baseline.txt").read_text()
+lines = {l.strip() for l in text.splitlines() if l.strip() and not l.lstrip().startswith("#")}
+left = [n for n in six if "github.com/oioio-space/inkwell/" + n in lines]
+words = [w.split(".")[-1] for w in six]
+comments = [l for l in text.splitlines() if l.lstrip().startswith("#") and any(w in l.split() or w + "," in l for w in words)]
+if left or comments:
+    sys.exit(f"DC1 baseline: still lists {left}, comments naming them {comments}")
+PY'''
+
+[[criteria]]
+# Replay of the defect on the real analyzer: main's baseline at the base commit (508f2a32, the six lines still there)
+# fails, the six named as stale and nothing named as new.
+id = "replay"
+expect = "red"
+red_because = "DC1 replay: exit 0, stale named \\[\\]"
+command = '''timeout -k 10 180 python3 -I - <<'PY'
+import subprocess, sys, tempfile
+six = sorted("github.com/oioio-space/inkwell/" + n for n in (
+    "protocol/invite.OpenSealed", "protocol/invite.OpenSealedTicket", "protocol/sig.VerifyComposite",
+    "protocol/sig.VerifyCompositeContext", "protocol/trust.GenesisV3", "protocol/trust.NewV3"))
+old = subprocess.run(["git", "show", "508f2a32132fad114de8dfb1647d334c40d37018:scripts/deadcode-baseline.txt"],
+                     capture_output=True, text=True, check=True).stdout
+with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+    f.write(old)
+    f.flush()
+    out = subprocess.run(["bash", "scripts/deadcode.sh", "--baseline", f.name], capture_output=True, text=True)
+lines = out.stdout.splitlines()
+stale = sorted(l.split(": ", 1)[1] for l in lines if l.startswith("✗ stale baseline line"))
+other = [l for l in lines if l.startswith("✗") and not l.startswith("✗ stale baseline line")]
+if out.returncode != 1 or stale != six or other:
+    sys.exit(f"DC1 replay: exit {out.returncode}, stale named {stale}, other {other}, stderr {out.stderr[-300:]!r}")
+print("DC1 replay: main's baseline fails, the six stale lines named")
+PY'''
+
+[[criteria]]
+# The real check on the block's tree: the baseline is exactly the analyzer's set (green on the base too, where the
+# one-way check ignores the stale lines: a regression guard).
+id = "deadcode"
+expect = "pass"
+command = '''timeout -k 10 180 mise run deadcode'''
+
+[[criteria]]
+# shellcheck on scripts/deadcode.sh with every other bash script.
+id = "lint-sh"
+expect = "pass"
+command = '''timeout -k 10 120 mise run lint:sh'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py DC1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 test -s gates/DC1/SIMPLIFY.md || { echo "DC1 simplify-report: no /simplify report"; exit 1; }'''
