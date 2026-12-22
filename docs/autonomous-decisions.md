@@ -1258,3 +1258,18 @@ answered in choice 2 and in the gate.
 - Alternatives set aside: a legacy mode in `gate.py` that rehearses `expect`-less gates for executability only, or a
   superseded-gate marker read by G-5 (a second rule path in the gate machinery for five gates, and a new block);
   exempting those gates by name (FR1's review rejected a legacy list, finding 13).
+
+## 2026-12-22 — CG6: PP-12's post-run freeze is refused at the push
+
+- Choice: a push carrying lot A's code with A's green run, and lot B's freeze committed after that run, is refused
+  naming `gates/B.toml` (test CG6-1, case `freeze_after_run`); PP-12 keeps its id with B's freeze committed before the
+  run (in its head), which passes, and a companion that names A's run in its own `gates/B/GITHUB.md` passes on its own
+  check (CG6-1, case `companion`; plan `docs/plans/2026-12-22-cg6-evidence-classifier.md`, D1 and D2).
+- Why: CYC1b designed PP-12's permissive case; CG4 then made another lot's gate file code for the gated lot, and the
+  gate mode refuses that same tree (CR-3, G4-2, CG4-2). One classifier with one owner per run check cannot give both
+  verdicts, and the CG4 rule decides. No proof is removed (the old scenario is still asserted, now refused), and no
+  real push needed the permissive case: every freeze on main since 2026-12-15 carries its plan, code since CYC1r, and
+  the replay of the last ten blocks' pushes passes with the lot as the only owner.
+- Alternatives set aside: exempting a gate file new since the base (« range freezes own their files »), which the gate
+  mode would have to do too, against CR-3, G4-2 and CG4's rule; sharers (every lot naming the run owns its files), a
+  new mechanism for a case the history never had (D1, residual). The integrator accepted the flip on 2026-12-22.
