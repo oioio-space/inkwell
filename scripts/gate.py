@@ -800,10 +800,16 @@ REHEARSE_DIR = "inkwell-rehearse"
 # Git-ignored inputs copied from the block worktree into the base tree; nothing is linked, so the base half never
 # writes into the worktree (review 2, finding 1).
 REHEARSE_INPUTS = ("mise.local.toml",)
-# Set-up steps of the base tree: (file that triggers it, directory, command). The frontend is installed from the pnpm
-# store into the base tree itself (0.5 s measured on 2026-12-21), offline: a store miss is a set-up problem, never a
-# download that would bypass fe:install's age gate (review 3, finding 3).
-REHEARSE_SETUP = (("frontend/pnpm-lock.yaml", "frontend", "mise x -- pnpm install --frozen-lockfile --offline"),)
+# Set-up steps of the base tree: (file that triggers it, directory, command). The base tree holds what
+# scripts/worktree-prepare.sh makes in every worktree a gate runs in, by the same tasks (block FR1c,
+# docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md; scripts/gate_rehearse_prepare_test.py keeps the two lists equal).
+# The frontend is installed from the pnpm store into the base tree itself (0.5 s measured on 2026-12-21), offline: a
+# store miss is a set-up problem, never a download that would bypass fe:install's age gate (review 3, finding 3). The
+# sidecars are built from the user download cache and verified against the base tree's own pins (14 s measured on
+# 2026-12-22); the bindings are generated from its Go code (2.3 s).
+REHEARSE_SETUP = (("frontend/pnpm-lock.yaml", "frontend", "mise x -- pnpm install --frozen-lockfile --offline"),
+                  ("internal/sidecar/manifest.json", ".", "mise run sidecar:fetch"),
+                  ("cmd/inkwell/main.go", ".", "mise run fe:bindings"))
 EXPECTS = ("pass", "red", "after-candidate")
 WITNESS_FLOOR_SECONDS = 600
 CAP_MARGIN = 1.5
