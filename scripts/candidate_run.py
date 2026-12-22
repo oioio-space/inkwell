@@ -36,9 +36,9 @@ def _gate():
     return module
 
 
-# The closed exempt list of rule G-4 (gate.exempt). Under gate.sh, G-4 itself uses the merge-base's copy; this is the
+# Rule G-4's one classifier (gate.classify, block CG6). Under gate.sh, G-4 itself uses the merge-base's copy; this is the
 # branch's, which the base guard watches (any change to scripts/gate*.py needs a justified override).
-exempt = _gate().exempt
+classify = _gate().classify
 # One deadline for the network calls (gh api, git fetch), inside the criterion's `timeout -k 10 180` (CR-7): a call past
 # it is a reported problem, not a kill without a message; the local git calls read the disk only. INKWELL_CANDIDATE_RUN_BUDGET may only shorten it (tests).
 BUDGET = min(150.0, float(os.environ.get("INKWELL_CANDIDATE_RUN_BUDGET") or 150))
@@ -77,10 +77,11 @@ def is_null(sha):
     return sha == ZERO
 
 
-def exempt_for(path, lots, has_gate=None):
-    """gate.exempt for any of `lots`, the lot-free paths (BOOKKEEPING, the ledger) included even with no lot, and
-    another lot L's evidence when has_gate(L) (CG4)."""
-    return any(exempt(path, lot, has_gate) for lot in (*lots, ""))
+def code_paths(root, paths, owner, ref):
+    """The paths of `paths` that are code for `owner` (a lot or None) against the gate files of commit `ref` (None: no
+    reference, so no other gate's evidence is exempt): the only call of gate.classify here (CG6)."""
+    gated = None if ref is None else (lambda l: git(root, "cat-file", "-e", f"{ref}:gates/{l}.toml").returncode == 0)
+    return sorted(p for p in paths if classify(p, owner, gated) == "code")
 
 
 def changed(root, base, tip):
@@ -94,12 +95,31 @@ def changed(root, base, tip):
     return [os.fsdecode(p) for p in out.stdout.split(b"\0") if p]
 
 
-def tree_problems(root, lot, sha, target=None, lots=()):
-    """Non-exempt paths where the gated tree (tracked and untracked, not ignored) differs from commit `sha`; with
-    `target`, where that commit differs from it, every lot of `lots` exempting its own gate files too (--pre-push).
-    Both modes apply one filter (CG5): another lot's evidence is exempt when its gates/L.toml is in the run's head, the
-    tree both compare against; reading the tip would give the same verdicts, since another lot's gate file is never
-    exempt (plan docs/plans/2026-12-21-cg5-prepush-evidence.md, which also records the refused push behind it)."""
+def tree_paths(root, sha):
+    """Paths where the working tree, as a commit would record it (tracked and untracked, not ignored), differs from
+    commit `sha`; RuntimeError when git cannot tell."""
+    # A copy of the index with every change added (new, modified, deleted; ignored files left out), diffed against the
+    # head. A plain `git diff <sha>` reads a file the head has and the index lacks as deleted, even when it sits
+    # untracked with the same bytes.
+    with tempfile.TemporaryDirectory(prefix="candidate-run-") as tmp:
+        index = pathlib.Path(tmp) / "index"
+        source = root / git(root, "rev-parse", "--git-path", "index").stdout.strip()
+        if source.is_file():
+            shutil.copyfile(source, index)
+        env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+        added = subprocess.run(["git", "add", "-A"], cwd=root, env=env, capture_output=True, text=True)
+        names = subprocess.run(["git", "diff", "--cached", "--name-only", "-z", "--no-renames", sha, "--"],
+                               cwd=root, env=env, capture_output=True, text=True)
+    if added.returncode or names.returncode:
+        raise RuntimeError(f"cannot compare the tree with {sha[:12]}: {(added.stderr or names.stderr).strip()}")
+    return [p for p in names.stdout.split("\0") if p]
+
+
+def tree_problems(root, lot, sha, target=None):
+    """Code paths where the gated tree (tracked and untracked, not ignored), or with `target` the pushed tip, differs
+    from the run's head `sha`. One owner, the checked lot, and one reference, the run's head, in both modes (CG6): the
+    same (tree, head, lot) gives the same paths. Range lots exempt nothing: a change to gates/L.toml or gates/L/** no
+    longer selects the lot that exempts it (plan docs/plans/2026-12-22-cg6-evidence-classifier.md)."""
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         return [f"head {sha!r} is not a commit id"]
     if git(root, "cat-file", "-e", sha + "^{commit}").returncode != 0:
@@ -111,30 +131,17 @@ def tree_problems(root, lot, sha, target=None, lots=()):
         if git(root, "cat-file", "-e", sha + "^{commit}").returncode != 0:
             return [f"head {sha[:12]} is not available locally (git fetch origin {sha[:12]}: "
                     f"{fetched.stderr.strip() or fetched.returncode})"]
-    at_head = lambda l: git(root, "cat-file", "-e", f"{sha}:gates/{l}.toml").returncode == 0
     if target:
         paths, what = changed(root, sha, target), f"the pushed tip {target[:12]}"
     else:
-        # The tree as a commit would record it: a copy of the index with every change added (new, modified, deleted;
-        # ignored files left out), diffed against the head. A plain `git diff <sha>` reads a file the head has and the
-        # index lacks as deleted, even when it sits untracked with the same bytes.
-        with tempfile.TemporaryDirectory(prefix="candidate-run-") as tmp:
-            index = pathlib.Path(tmp) / "index"
-            source = root / git(root, "rev-parse", "--git-path", "index").stdout.strip()
-            if source.is_file():
-                shutil.copyfile(source, index)
-            env = {**os.environ, "GIT_INDEX_FILE": str(index)}
-            added = subprocess.run(["git", "add", "-A"], cwd=root, env=env, capture_output=True, text=True)
-            names = subprocess.run(["git", "diff", "--cached", "--name-only", "-z", "--no-renames", sha, "--"],
-                                   cwd=root, env=env, capture_output=True, text=True)
-        if added.returncode or names.returncode:
-            return [f"cannot compare the tree with {sha[:12]}: {(added.stderr or names.stderr).strip()}"]
-        paths, what = [p for p in names.stdout.split("\0") if p], "the tree"
-    differ = sorted(p for p in paths if not exempt_for(p, (lot, *lots), at_head))
-    return [f"{what} differs from the run's head {sha[:12]} in {p}" for p in differ]
+        try:
+            paths, what = tree_paths(root, sha), "the tree"
+        except RuntimeError as e:
+            return [str(e)]
+    return [f"{what} differs from the run's head {sha[:12]} in {p}" for p in code_paths(root, paths, lot, sha)]
 
 
-def run_problems(root, lot, rid, target=None, lots=()):
+def run_problems(root, lot, rid, target=None):
     """Why run `rid` does not prove this tree, as a list (empty: it does)."""
     run = api(f"repos/{REPO}/actions/runs/{rid}")
     bad = []
@@ -156,11 +163,11 @@ def run_problems(root, lot, rid, target=None, lots=()):
     # can read success over a failed job (run 49878648442, desktop-install).
     bad += [f"job {j.get('name')!r} (attempt 1): {j.get('conclusion')!r}" for j in listed
             if j.get("conclusion") != "success"]
-    bad += tree_problems(root, lot, str(run.get("head_sha") or ""), target, lots)
+    bad += tree_problems(root, lot, str(run.get("head_sha") or ""), target)
     return [f"run {rid}: {b}" for b in bad]
 
 
-def check(root, lot, target=None, lots=()):
+def check(root, lot, target=None):
     """Every problem with the lot's candidate runs, as a list (empty: they prove the tree, or commit `target`)."""
     if not LOT.fullmatch(lot):
         return [f"invalid lot name {lot!r}"]
@@ -175,7 +182,7 @@ def check(root, lot, target=None, lots=()):
     bad = []
     for rid in ids:
         try:
-            bad += run_problems(root, lot, rid, target, lots)
+            bad += run_problems(root, lot, rid, target)
         except (RuntimeError, json.JSONDecodeError) as e:
             bad.append(f"run {rid}: {e}")
     return bad
@@ -198,11 +205,18 @@ def job_keys(root, sha):
 
 
 def range_lots(root, local, paths):
-    """The lots of a push: names L with a changed gates/L.toml, gates/L.json or gates/L/**, and gates/L.toml at the
-    pushed tip (so gates/guard-overrides.json makes no lot)."""
+    """The lots of a push whose runs are tried: names L with a changed gates/L.toml, gates/L.json or gates/L/**, and
+    gates/L.toml at the pushed tip (so gates/guard-overrides.json makes no lot). A selector only: it exempts nothing
+    (CG6)."""
     names = {m.group(1) or m.group(2) for p in paths if (m := GATE_PATH.fullmatch(p))}
     return sorted(lot for lot in names if LOT.fullmatch(lot)
                   and git(root, "cat-file", "-e", f"{local}:gates/{lot}.toml").returncode == 0)
+
+
+def needs_run(root, paths, lots, base):
+    """The push's code paths for the owner that leaves the fewest, one lot of the range at a time (or None when it has
+    none), against the base's gate files: empty when no run is needed (CG6, D6: one owner per verdict, as for a run)."""
+    return min((code_paths(root, paths, owner, base) for owner in (lots or [None])), key=len)
 
 
 def push_problems(root, local, remote):
@@ -220,12 +234,12 @@ def push_problems(root, local, remote):
     if base is not None and WORKFLOW in paths:
         bad += [f"{WORKFLOW} at {local[:12]} drops job {k!r} of {base[:12]} (retire a job with --no-verify and a line "
                 f"in the block's plan)" for k in sorted(job_keys(root, base) - job_keys(root, local))]
-    code = [p for p in paths if not exempt_for(p, lots)]
+    code = needs_run(root, paths, lots, base)
     if not code:
         return bad
     tried = []
     for lot in lots:
-        problems = check(root, lot, local, lots)
+        problems = check(root, lot, local)
         if not problems:
             return bad
         tried += problems

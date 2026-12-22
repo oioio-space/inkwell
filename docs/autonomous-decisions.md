@@ -1273,3 +1273,28 @@ answered in choice 2 and in the gate.
 - Alternatives set aside: exempting a gate file new since the base (« range freezes own their files »), which the gate
   mode would have to do too, against CR-3, G4-2 and CG4's rule; sharers (every lot naming the run owns its files), a
   new mechanism for a case the history never had (D1, residual). The integrator accepted the flip on 2026-12-22.
+
+## 2026-12-22 — CG6: « does the push need a run » takes one owner per verdict (D6)
+
+- Choice: a push needs no candidate run when, for some single range lot (or no lot when the range has none), every
+  pushed path is bookkeeping, that lot's own gate file and evidence, or another gated lot's evidence at the push's base
+  (CG6-3). A push whose exempt paths need two owners (a new freeze `gates/A.toml` with an edit of the merged
+  `gates/ORC2.toml`) now needs a run and is refused; it passed before (plan
+  `docs/plans/2026-12-22-cg6-evidence-classifier.md`, D6).
+- Why: the run check has one owner per verdict; the per-path union over lots was the shape that let CYC1 to CG5 each
+  leave a hole. No proof is removed: the verdict is stricter, every lone freeze and lone merged-gate edit still passes,
+  and the replay of the last pushes passes with one owner.
+- Alternatives set aside: keeping the per-path union (a second rule beside the run check's); requiring every range lot
+  to be clean (refuses a freeze pushed with a merged lot's late report, which carries no code).
+
+## 2026-12-22 — CG6 closes MQ1 and files MQ2
+
+- Choice: MQ1 (making the block chain faster without removing proof) is measured and decided in CG6's plan: (c), skip
+  the pre-push `ci:core` on a push to `main` proven by a candidate run while keeping the exempt paths' readers, and the
+  question of the local CI on `candidate/*` pushes go to a new standard block, MQ2; (b), a Zuul-style speculative
+  queue, is set aside.
+- Why: the chain takes 74 min per block on average, 56 % of it local CI on trees a run already proved; (c) saves about
+  17 min per block but changes the pre-push hook and `qpush.sh` and needs a job-to-task map of `ci.yml`, so its own
+  gate. (b) needs two candidates verifying at once, against rule 1 of method v2.
+- Alternatives set aside: doing (c) inside CG6 (a light block would carry a standard-tier change); dropping the local CI
+  of `candidate/*` pushes now (unmeasured; MQ2 measures it first).

@@ -24,3 +24,25 @@ Re-check: Codex ACCEPT; Opus ACCEPT (every criterion replayed on the tree and th
 wanted, runner-tests 125 OK; non-blocking note: mutant G inspects the caller frame, on pinned names only).
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: Codex gpt-6-luna (high), blind, as an Orca worker
+
+No soundness or correctness issue: the classifier, every call site's reference tree (run head, merge-base, push base)
+and D6's aggregation checked against the frozen gate and plan; 32 targeted tests passed.
+
+Verdict: ACCEPT
+
+Reviewer: Claude Opus 5.5 (high), blind, as an Orca worker
+
+Round 1 REVISE, no soundness hole (per site the new exempt set is a subset of the old one; the min over owners in
+`needs_run` only decides the no-run verdict, acceptance stays per lot with one owner; the gate criteria py, mutants
+A-H, probe, structure, replay and runner-tests all exit 0). Findings: mutants M9 (`needs_run` ignores the base) and M12
+(only the first range lot tried) survived the four test files; `docs/pitfalls.md` had a French clause spliced into an
+English sentence, and it and the new-gate skill still cited the removed `exempt()`; D6 and MQ2 were not in
+`docs/autonomous-decisions.md`; one guard-override reason named the wrong tests. Re-check: the new CG6-3 subtest
+« second lot, base evidence » passes unmutated and makes M9 and M12 each fail; mutants A-H and structure replayed; the
+docs, decision log and override reason fixed, the code unchanged.
+
+Verdict: ACCEPT

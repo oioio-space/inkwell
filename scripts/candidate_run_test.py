@@ -147,6 +147,38 @@ class CandidateRun(unittest.TestCase):
                     else:
                         f.write_text(old)
 
+    def test_cg6_2_the_gate_mode_owns_the_gate_file_and_evidence_only(self):
+        """CG6-2 the gate mode, one owner (the checked lot) against the run's head: after the run, a force-added
+        gates/L/x.py is code and refused, naming it; gates/L.toml, gates/L.json and gates/L/R.md are own and accepted.
+        The companion frozen after the shared run (plan D1): gates/C.toml, gates/C/R.md and gates/C/GITHUB.md naming
+        run 7 pass C's own check, and L's check refuses gates/C.toml (CG4)."""
+        with self.subTest(path="gates/L/x.py"):
+            (self.root / "gates/L/x.py").write_text("print(3)\n")
+            git(self.root, "add", "-f", "gates/L/x.py")
+            try:
+                self.assert_refused(f"differs from the run's head {self.sha[:12]} in gates/L/x.py")
+            finally:
+                git(self.root, "rm", "-q", "--cached", "gates/L/x.py")
+                (self.root / "gates/L/x.py").unlink()
+        with self.subTest(own="gates/L.toml, gates/L.json, gates/L/R.md"):
+            for path in ("gates/L.toml", "gates/L.json", "gates/L/R.md"):
+                (self.root / path).write_text("after the run\n")
+            out = self.check()
+            self.assertEqual(out.returncode, 0, out.stderr)
+        with self.subTest(companion="C"):
+            # The shared run's head holds L's gate, so L's evidence is evidence for C too.
+            git(self.root, "add", "gates/L.toml")
+            git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "L frozen")
+            self.sha = git(self.root, "rev-parse", "HEAD")
+            self.record(7)
+            (self.root / "gates/C").mkdir()
+            (self.root / "gates/C.toml").write_text("max_minutes = 1\n")
+            (self.root / "gates/C/R.md").write_text("evidence of C\n")
+            (self.root / "gates/C/GITHUB.md").write_text("run: 7\n")
+            out = self.check("C")
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assert_refused(f"differs from the run's head {self.sha[:12]} in gates/C.toml")
+
     def test_cr3_code_changed_after_the_run_is_refused(self):
         """CR-3 a tracked code file, docs/protocol/spec.md, another lot's gate file, or prose outside the closed list
         (notes.md, docs/design/spec.md, which commands.test.ts reads) changed after the run."""

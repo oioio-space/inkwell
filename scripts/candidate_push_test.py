@@ -231,11 +231,12 @@ class PrePush(unittest.TestCase):
         self.assert_refused(self.push(remote="1" * 40), r"git fetch")
 
     def test_pp12_a_block_with_another_blocks_freeze_passes(self):
-        """PP-12 a push that carries lot A's code, with A's green run at the tip, and lot B's freeze passes."""
+        """PP-12 a push that carries lot A's code, with A's green run at the tip, and lot B's freeze committed before
+        A's run (in its head) passes. B's freeze committed after A's run is refused since CG6 (CG6-1,
+        case='freeze_after_run'): another lot's gate file is code for A (CG4)."""
+        self.write({"gates/B.toml": "max_minutes = 1\n", "gates/B/FREEZE.md": "frozen\n"})
         self.block(lot="A")
         self.commit("A manifest")
-        self.write({"gates/B.toml": "max_minutes = 1\n", "gates/B/FREEZE.md": "frozen\n"})
-        self.commit("B freeze, after A's run")
         self.assert_passes(self.push())
 
     def rebased_on(self, change, untracked=None):
@@ -306,6 +307,87 @@ class PrePush(unittest.TestCase):
         reads (plan, « Which tree has_gate reads »)."""
         self.assert_refused(self.rebased_on({"gates/P.toml": "max_minutes = 1\n", "gates/P/REPORT.md": "P\n"}),
                             r"differs from the run's head [0-9a-f]{12} in gates/P\.toml")
+
+
+    def orc2_on_main(self):
+        """A fresh fixture (CG6): lot ORC2 merged and pushed to main, with the tracked shapes of the real .gitignore."""
+        self.setUp()
+        self.write({".gitignore": "/gates/*/*\n!/gates/*/*.md\n", "gates/ORC2.toml": "max_minutes = 1\n",
+                    "gates/ORC2/GITHUB.md": "run: 1\n", "gates/ORC2.json": "{}\n"})
+        self.commit("ORC2 merged")
+        git(self.root, "push", "-q", "--no-verify", "origin", "HEAD:main")
+        self.remote = self.head()
+
+    def after_ge1_run(self, change, force=False):
+        """CG6's probe: on a fresh ORC2 fixture, GE1's green run (7) has GE1's code commit as head, GE1's manifest
+        follows, then one more commit of the pushed range writes `change` (force-added when `force`). Returns the
+        pre-push result."""
+        self.orc2_on_main()
+        self.block(lot="GE1")
+        self.commit("GE1 manifest")
+        self.write(change)
+        git(self.root, "add", "-A", *(["-f", *change] if force else []))
+        git(self.root, "commit", "-q", "-m", "after GE1's run")
+        return self.push()
+
+    def test_cg6_1_a_gate_path_changed_after_the_run_is_code_for_the_runs_lot(self):
+        """CG6-1 after GE1's green run, one commit of the pushed range changes a path that is code for GE1, and the
+        push is refused naming it: (a) gates/ORC2.toml, a merged gate's file; (b) a force-added gates/ORC2/x.py;
+        (c) gates/Q.toml with a force-added gates/Q/x.py; (own) a force-added gates/GE1/x.py, code under the
+        owner's directory; (freeze_after_run) gates/B.toml with gates/B/FREEZE.md, another lot's freeze after the run
+        (PP-12 as CYC1b wrote it). The companion form passes: the same freeze with gates/B/GITHUB.md naming GE1's
+        run 7 is proven by B's own check (plan D1)."""
+        refused = {"a": ({"gates/ORC2.toml": "max_minutes = 2\n"}, False, ["gates/ORC2.toml"]),
+                   "b": ({"gates/ORC2/x.py": "print(3)\n"}, True, ["gates/ORC2/x.py"]),
+                   "c": ({"gates/Q.toml": "max_minutes = 1\n", "gates/Q/x.py": "print(3)\n"}, True,
+                         ["gates/Q.toml", "gates/Q/x.py"]),
+                   "own": ({"gates/GE1/x.py": "print(3)\n"}, True, ["gates/GE1/x.py"]),
+                   "freeze_after_run": ({"gates/B.toml": "max_minutes = 1\n", "gates/B/FREEZE.md": "frozen\n"},
+                                        False, ["gates/B.toml"])}
+        for case, (change, force, named) in refused.items():
+            with self.subTest(case=case):
+                out = self.after_ge1_run(change, force)
+                for path in named:
+                    self.assert_refused(out, rf"differs from the run's head [0-9a-f]{{12}} in {re.escape(path)}\b")
+        with self.subTest(case="companion"):
+            self.assert_passes(self.after_ge1_run({"gates/B.toml": "max_minutes = 1\n",
+                                                   "gates/B/FREEZE.md": "frozen\n", "gates/B/GITHUB.md": "run: 7\n"}))
+
+    def test_cg6_3_no_run_needs_one_owner_and_no_lot_owns_nothing(self):
+        """CG6-3 « does the push need a run » (plan D3, D6). With no lot in the range, gates/.toml or gates/.json
+        pushed alone is refused, naming it (the old lot-free exempt owned both). One owner per verdict: a lone edit
+        of the merged gates/ORC2.toml passes with no gh call (own for ORC2; frozen-gate edits are gate-freeze's and
+        gate-guard's to refuse, not G-4's); a new freeze gates/A.toml with gates/A/FREEZE.md together with that edit
+        needs a run, each owner seeing the other's gate file as code, and is refused naming gates/ORC2.toml. The no-run
+        verdict may come from any range lot, not the first, with evidence read at the push's base: a freeze of X with
+        a late report gates/ORC2/R.md passes with no gh call."""
+        for path in ("gates/.toml", "gates/.json"):
+            with self.subTest(path=path):
+                self.orc2_on_main()
+                self.write({path: "x\n"})
+                self.commit("a dot-named gate path")
+                self.assert_refused(self.push(), rf"outside the exempt list \({re.escape(path)}\)")
+        with self.subTest(d6="lone merged gate edit"):
+            self.orc2_on_main()
+            self.write({"gates/ORC2.toml": "max_minutes = 2\n"})
+            self.commit("ORC2 gate edited")
+            self.assert_passes(self.push())
+            self.assertEqual(self.gh_calls(), [])
+        with self.subTest(d6="two owners"):
+            self.orc2_on_main()
+            self.write({"gates/ORC2.toml": "max_minutes = 2\n", "gates/A.toml": "max_minutes = 1\n",
+                        "gates/A/FREEZE.md": "frozen\n"})
+            self.commit("A frozen, ORC2 gate edited")
+            self.assert_refused(self.push(), r"outside the exempt list \(gates/ORC2\.toml\)")
+        with self.subTest(d6="second lot, base evidence"):
+            # Range lots sort ORC2 before X: only owner X leaves no code, and gates/ORC2/R.md is evidence for X
+            # through the base's gates/ORC2.toml (D4's push row), so the push needs no run.
+            self.orc2_on_main()
+            self.write({"gates/X.toml": "max_minutes = 1\n", "gates/X/FREEZE.md": "frozen\n",
+                        "gates/ORC2/R.md": "late report\n"})
+            self.commit("X frozen, ORC2's late report")
+            self.assert_passes(self.push())
+            self.assertEqual(self.gh_calls(), [])
 
 
 if __name__ == "__main__":

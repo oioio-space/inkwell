@@ -160,17 +160,18 @@ def is_report(relative):
 
 def candidate_digest(root, lot, skip=None):
     """SHA-256 of the candidate: path, executable bit and content of every tracked or untracked non-ignored file,
-    except the gate's own outputs (gates/<lot>.json, the evidence of gates/<lot>/ but not its *.md reports) and the
-    paths in `skip`. None outside a git work tree."""
+    except the gate's manifest gates/<lot>.json, the ledger and the paths in `skip` (the runner's other outputs under
+    gates/<lot>/ are git-ignored). None outside a git work tree."""
     try:
         listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                                 cwd=root, capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
-    own = f"gates/{lot}/"
     digest = hashlib.sha256()
     for path in sorted({os.fsdecode(p) for p in listed.split(b"\0") if p}):
-        if path in (f"gates/{lot}.json", LEDGER, *(skip or ())) or (path.startswith(own) and not is_report(path[len(own):])):
+        # The runner's other outputs under gates/<lot>/ are git-ignored, so ls-files never lists them; a tracked
+        # (force-added) file there is an input like any other (CG6: no owner-whole-tree variant left).
+        if path in (f"gates/{lot}.json", LEDGER, *(skip or ())):
             continue
         file = root / path
         if file.is_symlink():
@@ -435,7 +436,7 @@ def gate_pkgs_problem(lot, config, root):
 # Rule G-4 (block CYC1, 2026-12-20): a block that changes code merges only after a green candidate run of ci.yml on its
 # exact tree. 7 of 40 GitHub runs were red on main, 4 of the 6 reds since 2026-12-16 showed only in the CI environment,
 # and the prose rule (CLAUDE.md « Pièges connus ») was applied by judgement. When a changed file is not exempt
-# (`exempt` below), one criterion's whole command is the checker on this lot. Gates present in CANDIDATE_RULE_BASE,
+# (`classify` below), one criterion's whole command is the checker on this lot. Gates present in CANDIDATE_RULE_BASE,
 # main's head when CYC1 was frozen, predate the rule; the constant is code, so moving it is reviewed like any change.
 # G-4 needs nothing beside what gate.sh copies, the merge-base's gate.py and perf/archive.py (CYC1r).
 CANDIDATE_RULE_BASE = "76c9301985bb1e4b28ba155c93c0cf289e67bd10"
@@ -447,10 +448,13 @@ CANDIDATE_CHECK = "timeout -k 10 180 python3 -I scripts/candidate_run.py {lot}"
 BOOKKEEPING = ("PROGRESS.md", "docs/exigences.md", "docs/autonomous-decisions.md")
 
 
-# CG4: every gate's evidence too, as .gitignore tracks it: gates/L.json and the reports gates/L/<name>.md (is_report),
-# L a NAME whose gates/L.toml exists in the tree compared against. Never another lot's gates/L.toml, a non-.md or
-# nested path under gates/L/ (gates/inventories/*.toml stays code), gates/guard-overrides.json. CI readers of evidence:
-# scripts/netsim/mutants.py (lint:mutants), gitleaks and syft, all rerun on the pushed tree before a push.
+# Rule G-4's one classifier (block CG6, plan docs/plans/2026-12-22-cg6-evidence-classifier.md, « Rule »). Every caller
+# names the owner (one lot, or None) and `gated`, the gate files of the reference tree it compares against; nothing is
+# implied. Own: the owner's gate file and its evidence grammar, never other code under gates/<owner>/. Evidence (CG4):
+# gates/L.json or a report gates/L/<name>.md, L a NAME whose gate file is in the reference tree; .gitignore tracks only
+# these shapes. Code: everything else, another lot's gates/L.toml, gates/guard-overrides.json and gates/inventories/*.toml
+# included. CI readers of own files and evidence (lint:mutants, codex_guard_test.py in test:py, gitleaks, syft) are
+# deterministic and rerun on the pushed tree by pregate and the pre-push ci:core.
 
 
 def evidence_of(path):
@@ -465,14 +469,17 @@ def evidence_of(path):
     return name if NAME.fullmatch(name) else None
 
 
-def exempt(path, lot, has_gate=None):
-    """True for a path whose change after lot's candidate run needs no new run, a closed list: the lot's own gate and
-    evidence, the deferred-obligation ledger the runner writes (also outside candidate_digest), BOOKKEEPING, and the
-    evidence of any lot L for which has_gate(L) (CG4). candidate_run.py imports it."""
-    if path in (f"gates/{lot}.toml", f"gates/{lot}.json", LEDGER, *BOOKKEEPING) or path.startswith(f"gates/{lot}/"):
-        return True
-    other = evidence_of(path)
-    return bool(other and has_gate and has_gate(other))
+def classify(path, owner, gated):
+    """« bookkeeping », « own », « evidence » or « code » (CG6): the class of a changed path for `owner` (a lot or None)
+    against a reference tree whose gate files `gated(L)` reports (None: no other gate's evidence is exempt)."""
+    if path in (LEDGER, *BOOKKEEPING):
+        return "bookkeeping"
+    lot = evidence_of(path)
+    if owner is not None and (path == f"gates/{owner}.toml" or lot == owner):
+        return "own"
+    if lot is not None and gated is not None and gated(lot):
+        return "evidence"
+    return "code"
 
 
 def candidate_problem(lot, config, root):
@@ -487,9 +494,12 @@ def candidate_problem(lot, config, root):
     if git("cat-file", "-e", f"{base}:gates/{lot}.toml"):
         return None
     files = changed_files(root)
-    if files is None:
+    merge = subprocess.run(["git", "merge-base", "HEAD", "main"], cwd=root, capture_output=True, text=True)
+    if files is None or merge.returncode:
         return "cannot tell whether the block changes code: git merge-base HEAD main failed (rule G-4)"
-    code = sorted(f for f in files if not exempt(f, lot, lambda l: (root / "gates" / f"{l}.toml").is_file()))
+    # The reference is the merge-base (CG6, D4): the same verdicts as the working tree, one rule for every caller.
+    gated = lambda l: git("cat-file", "-e", f"{merge.stdout.strip()}:gates/{l}.toml")
+    code = sorted(f for f in files if classify(f, lot, gated) == "code")
     if not code:
         return None
     return (f"the block changes code ({', '.join(code[:3])}{', …' if len(code) > 3 else ''}) but no criterion of "
@@ -777,7 +787,7 @@ def run(lot, root=ROOT, pins=None, guard=True, resume=False):
 
 # Rule G-5 (block FR1, docs/plans/2026-12-21-fr1-freeze-rehearsal.md § 4): a gate is frozen only after the tool
 # rehearsed it. The record gates/<lot>/REHEARSAL.md binds the freeze delta D (path -> mode and blob of what the freeze
-# commit adds or changes, `exempt` paths out, gates/<lot>.toml in) to per-criterion results: logs in the git common
+# commit adds or changes, bookkeeping and own evidence out, gates/<lot>.toml in) to per-criterion results: logs in the git common
 # directory, each ending with a trailer the runner appends. G-5 recomputes the verdict from those logs; the record's own
 # statuses are never read. It refuses mistakes (a hand-typed record without logs, an edited log, a record copied from
 # another freeze delta, a green status over a red log); a forgery written on purpose by a script (logs with valid
@@ -820,7 +830,7 @@ def _git(root, *args, **kwargs):
 
 def freeze_delta(root, lot, at=None):
     """The freeze delta D: {path: "<mode> <blob>" or "deleted"}, from the index against HEAD, or from commit `at`
-    against its parent; every path `exempt` treats as bookkeeping or the lot's evidence is out, gates/<lot>.toml in."""
+    against its parent; every path `classify` puts in bookkeeping or the lot's own evidence is out, gates/<lot>.toml in."""
     raw = _git(root, "diff-tree", "-r", "-z", "--no-renames", at + "^", at) if at else \
         _git(root, "diff-index", "--cached", "-z", "--no-renames", "HEAD")
     fields = raw.split(b"\0")
@@ -828,7 +838,7 @@ def freeze_delta(root, lot, at=None):
     for meta, name in zip(fields[0::2], fields[1::2]):
         _, mode, _, blob, status = meta.decode().lstrip(":").split()
         path = os.fsdecode(name)
-        if path == f"gates/{lot}.toml" or not exempt(path, lot):
+        if path == f"gates/{lot}.toml" or classify(path, lot, None) == "code":
             delta[path] = "deleted" if status == "D" else f"{mode} {blob}"
     return delta
 
