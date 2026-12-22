@@ -1,0 +1,309 @@
+# SF1 Go mutants (gates/SF1.toml, criterion « go-mutants »): each breaks one rule of
+# docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md § 4; the gate applies it through `go test -overlay` (the tree is
+# never written) and requires its named test to fail in its own `go test -json` events. The catalogue lands with the
+# freeze: its ids and tests are the spec (the gate maps each id to its test); its anchors are lines of the
+# implementation, absent from the base, so the base reports « anchor found 0 times ».
+#
+# No mutant, argued in plan § 4: SF1-4 (a cancelled context ends the retries) is held three times over (the wait
+# returns the context's error, transient() refuses an ended context, the next request fails at once on it), so removing
+# one guard is equivalent; « nothing left behind » is store.Write's guarantee (temporary file, then rename), asserted
+# end to end by SF1-1 and SF1-2, with no guard of fetch's own to break.
+
+# SF1-1: the transient side has no guard per fault (every transport fault not named final is transient); a mutant per
+# fault kind adds the over-broad final clause that would wrongly end the download, one per signature met in
+# TestFetchRetriesEveryTransportFault (h1 and h2).
+[[mutant]]
+id = "T1"
+rule = "SF1-1: an HTTP 5xx is not retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	return code >= 500 && code <= 599"
+replacement = "	return false"
+
+[[mutant]]
+id = "R1"
+rule = "SF1-1: a reset before the headers (ECONNRESET) is final"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"
+replacement = """	case errors.Is(err, syscall.ECONNRESET):
+		return true
+	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"""
+
+[[mutant]]
+id = "E1"
+rule = "SF1-1: a connection closed before the headers (EOF) is final"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"
+replacement = """	case errors.Is(err, io.EOF):
+		return true
+	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"""
+
+[[mutant]]
+id = "U1"
+rule = "SF1-1: a cut body (unexpected EOF) is final"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"
+replacement = """	case errors.Is(err, io.ErrUnexpectedEOF):
+		return true
+	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"""
+
+[[mutant]]
+id = "H1"
+rule = "SF1-1: an HTTP/2 stream error (RST_STREAM) is final"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"
+replacement = """	case strings.Contains(err.Error(), "stream error"):
+		return true
+	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"""
+
+# SF1-2: the attempts are bounded, literally 4.
+[[mutant]]
+id = "B1"
+rule = "SF1-2: one request more than retryAttempts"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "if err == nil || i+1 >= retryAttempts || !transient(ctx, err) {"
+replacement = "if err == nil || i >= retryAttempts || !transient(ctx, err) {"
+
+[[mutant]]
+id = "N1"
+rule = "SF1-2: five attempts instead of four"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	retryAttempts = 4"
+replacement = "	retryAttempts = 5"
+
+[[mutant]]
+id = "W5"
+rule = "SF1-2: the bound does not grow from one retry to the next"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "		d := jitter(backoffBound(i))"
+replacement = "		d := jitter(backoffBound(0))"
+
+# SF1-3: each final fault fails fast.
+[[mutant]]
+id = "P1"
+rule = "SF1-3: the named final transport faults are retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	return errors.Is(err, errTransport) && !finalTransport(err)"
+replacement = "	return errors.Is(err, errTransport)"
+
+[[mutant]]
+id = "P2"
+rule = "SF1-3: a fault of this machine (a pin mismatch) is retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	return errors.Is(err, errTransport) && !finalTransport(err)"
+replacement = "	return !finalTransport(err)"
+
+[[mutant]]
+id = "RD1"
+rule = "SF1-3: a refused redirect is retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"
+replacement = "	case errors.Is(err, errTooManyRedirects):"
+
+[[mutant]]
+id = "RD2"
+rule = "SF1-3: too many redirects are retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case errors.Is(err, errRefusedHost), errors.Is(err, errTooManyRedirects):"
+replacement = "	case errors.Is(err, errRefusedHost):"
+
+[[mutant]]
+id = "RF1"
+rule = "SF1-3: a refused connection is retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case errors.Is(err, syscall.ECONNREFUSED):"
+replacement = "	case errors.Is(err, syscall.Errno(0)):"
+
+[[mutant]]
+id = "C1"
+rule = "SF1-3: a certificate that does not verify is retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	return tlsFailure(err)"
+replacement = "	return false"
+
+# SF1-6: the status split and the DNS split.
+[[mutant]]
+id = "T2"
+rule = "SF1-6: 408 Request Timeout is not retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case http.StatusRequestTimeout, http.StatusTooManyRequests:"
+replacement = "	case http.StatusTooManyRequests:"
+
+[[mutant]]
+id = "T3"
+rule = "SF1-6: 505 HTTP Version Not Supported is retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case http.StatusNotImplemented, http.StatusHTTPVersionNotSupported:"
+replacement = "	case http.StatusNotImplemented:"
+
+[[mutant]]
+id = "T4"
+rule = "SF1-6: 501 Not Implemented is retried"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case http.StatusNotImplemented, http.StatusHTTPVersionNotSupported:"
+replacement = "	case http.StatusHTTPVersionNotSupported:"
+
+[[mutant]]
+id = "D1"
+rule = "SF1-6: a name that does not exist is retried, a temporary resolver failure is not"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	case errors.As(err, &dns) && dns.IsNotFound:"
+replacement = "	case errors.As(err, &dns) && !dns.IsNotFound:"
+
+# SF1-7: the backoff, literally, and the production wait.
+[[mutant]]
+id = "W1"
+rule = "SF1-7: zero backoff"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	return min(retryCap, retryBase<<i)"
+replacement = "	return 0"
+
+[[mutant]]
+id = "W2"
+rule = "SF1-7: no exponent (a fixed 1 s bound)"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	return min(retryCap, retryBase<<i)"
+replacement = "	return min(retryCap, retryBase)"
+
+[[mutant]]
+id = "W3"
+rule = "SF1-7: the cap raised to 1 h"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	retryCap      = 8 * time.Second"
+replacement = "	retryCap      = time.Hour"
+
+[[mutant]]
+id = "W4"
+rule = "SF1-7: the shift is not saturated (overflow past i = 33)"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	if i >= bits.Len64(uint64(retryCap/retryBase)) {"
+replacement = "	if i >= bits.UintSize {"
+
+[[mutant]]
+id = "J1"
+rule = "SF1-7: the jitter leaves [0, bound]"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	return rand.N(bound + 1) // #nosec G404 -- backoff jitter, not a secret"
+replacement = "	return bound + rand.N(bound+1)"
+
+[[mutant]]
+id = "J2"
+rule = "SF1-7: no jitter (always the bound)"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	return rand.N(bound + 1) // #nosec G404 -- backoff jitter, not a secret"
+replacement = "	return max(bound, rand.N(bound+1))"
+
+[[mutant]]
+id = "S1"
+rule = "SF1-7: the production wait elapses half of d"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	t := time.NewTimer(d)"
+replacement = "	t := time.NewTimer(d / 2)"
+
+[[mutant]]
+id = "S2"
+rule = "SF1-7: the production wait ignores its context"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = """	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:"""
+replacement = "	case <-t.C:"
+
+# SF1-8: Retry-After.
+[[mutant]]
+id = "RA1"
+rule = "SF1-8: Retry-After is ignored"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "			d = se.retryAfter"
+replacement = "			_ = se.retryAfter"
+
+[[mutant]]
+id = "RA2"
+rule = "SF1-8: a Retry-After in seconds is not bounded by the cap"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "		return time.Duration(min(s, uint64(retryCap/time.Second))) * time.Second"
+replacement = "		return time.Duration(s) * time.Second"
+
+[[mutant]]
+id = "RA3"
+rule = "SF1-8: a Retry-After date is not bounded by the cap"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "		return min(max(t.Sub(now), 0), retryCap)"
+replacement = "		return max(t.Sub(now), 0)"
+
+[[mutant]]
+id = "RA4"
+rule = "SF1-8: Retry-After is read on every status, not only 429 and 503"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {"
+replacement = "		if true {"
+
+[[mutant]]
+id = "RA5"
+rule = "SF1-8: Retry-After: 0 falls back to the backoff instead of retrying at once"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "ok && se.retryAfter >= 0 {"
+replacement = "ok && se.retryAfter > 0 {"
+
+# SF1-9: the low-speed abort (curl --speed-limit/--speed-time) and the deadline derived from the archive's size.
+[[mutant]]
+id = "ST1"
+rule = "SF1-9: an attempt under the floor is never abandoned"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "			cancel(errTooSlow)"
+replacement = "			_ = errTooSlow"
+
+[[mutant]]
+id = "ST2"
+rule = "SF1-9: only a stall (no byte at all) is too slow, a trickle under the floor is not"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "now-seen[k%window] < lowSpeedLimit*int64(window)"
+replacement = "now-seen[k%window] < 1"
+
+[[mutant]]
+id = "ST3"
+rule = "SF1-9: the window does not slide (bytes since the attempt began)"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "		seen[k%window] = now"
+replacement = "		_ = now"
+
+[[mutant]]
+id = "ST4"
+rule = "SF1-9: the floor lowered to 8 KiB/s"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	lowSpeedLimit = 32 << 10"
+replacement = "	lowSpeedLimit = 8 << 10"
+
+[[mutant]]
+id = "ST5"
+rule = "SF1-9: the window widened to 60 s"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	lowSpeedTime  = 30 * time.Second"
+replacement = "	lowSpeedTime  = 60 * time.Second"
+
+[[mutant]]
+id = "BG1"
+rule = "SF1-9: no deadline"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	ctx, cancel := context.WithTimeoutCause(ctx, downloadDeadline(art.ArchiveSize), errDeadlinePassed)"
+replacement = "	ctx, cancel := context.WithCancel(ctx)"
+
+[[mutant]]
+id = "BG2"
+rule = "SF1-9: the deadline without its slack"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	deadlineSlack = 3 * time.Minute"
+replacement = "	deadlineSlack = 0"
+
+[[mutant]]
+id = "BG3"
+rule = "SF1-9: the deadline ignores the archive's size"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	whole := time.Duration(size/lowSpeedLimit) * time.Second"
+replacement = "	whole := time.Duration(0)"
+
+[[mutant]]
+id = "BG4"
+rule = "SF1-9: a huge size overflows the deadline"
+file = "internal/sidecar/fetch/fetch.go"
+anchor = "	size = min(max(size, 0), 1<<40)"
+replacement = "	size = max(size, 0)"

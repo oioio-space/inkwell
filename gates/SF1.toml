@@ -1,0 +1,130 @@
+# SF1: the sidecar fetch survives a transient network fault, and every CI job that fetches the sidecars restores them
+# from the cache first. Plan: docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md. Tier: light (build tooling and CI;
+# the shipped executable holds no download code). No nested gate.
+#
+# Defect (plan § 1): main run 51129591782, job netsim: `sidecar-fetch: typst linux_amd64: … read: connection reset by
+# peer`, before any test. Root cause (plan § 2): netsim alone has no sidecar cache, the cache half-restores in container
+# jobs (a `~` path), and the fetcher's single GET treated a transient transport fault as final.
+#
+# Red on the base (main + this freeze): the frozen tests (internal/sidecar/fetch/retry_test.go, stall_test.go and
+# fetch_test.go) name the wait and jitter seams, the sentinels and the status error that main lacks (go-tests: the
+# package does not build); SidecarCache (scripts/ci_image_test.py) flags every fetching job of main's ci.yml, netsim
+# without a cache and the others with a `~` path (ci-cache); the frozen catalogue's anchors are lines of the
+# implementation, absent from main (go-mutants). Witness obligations: every pass and red criterion is capped at
+# <= 600 s, so all are required.
+#
+# Caps (cap >= 1.5 x the longest of three runs of each command, verbatim, on the witness, 2026-12-22, with another
+# worktree's tests sharing the machine): go-tests 130.1, 141.1, 154.7 s -> 300; ci-cache 0.8, 0.6, 0.6 s -> 60;
+# go-mutants 32, 17.9, 16.8 s (40 of 40 killed each time) -> 180; inventory 60, github 180, simplify-report 30:
+# 810 s <= 840 s (max_minutes 14, rule G-1).
+raw_results = ["docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md", "gates/SF1/*"]
+max_minutes = 14
+
+[[criteria]]
+# SF1-1 to SF1-4 and SF1-6 to SF1-9, and the tests of every package the diff touches (scripts/gate_pkgs.py, rule G-3,
+# from the testlogs recorded in this worktree: 9 packages, internal/app the longest).
+id = "go-tests"
+expect = "red"
+red_because = "unknown field wait in struct literal of type Config|undefined: (errRefusedHost|statusError|transportFault)"
+command = '''set -eu
+mkdir -p .task/sf1
+python3 -I scripts/gate_pkgs.py --module . > .task/sf1/pkgs.txt
+grep -qx ./internal/sidecar/fetch .task/sf1/pkgs.txt || { echo "SF1 go-tests: internal/sidecar/fetch not derived"; exit 1; }
+xargs -r -a .task/sf1/pkgs.txt ./scripts/heavy.sh --timeout -k 10 300 go test -count=1'''
+
+[[criteria]]
+# SF1-5: every job of ci.yml that reaches the sidecar fetch (a mise task, a script it names, goreleaser's hook, or
+# `go run ./cmd/sidecar-fetch`) restores the sidecar cache before it, with the workspace path alone.
+id = "ci-cache"
+expect = "red"
+red_because = "AssertionError: Lists differ: \\[.*'netsim'"
+command = '''./scripts/heavy.sh --timeout -k 10 60 python3 -m unittest scripts.ci_image_test.SidecarCache'''
+
+[[criteria]]
+# The 40 Go mutants of internal/sidecar/fetch/sf1.mutants.toml (frozen with this gate; plan § 4), through
+# scripts/go_mutants.py (Go's build overlay, the tree is never written), each killed by its named test failing in its
+# own `go test -json` events.
+id = "go-mutants"
+expect = "red"
+red_because = "SF1 go-mutants: \\[.*anchor found 0 times"
+command = '''set -eu
+timeout -k 10 180 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+tests = {"T1": "TestFetchRetriesTransient",            # SF1-1: a 5xx is not retried
+         "R1": "TestFetchRetriesEveryTransportFault",  # SF1-1: a reset before the headers is final
+         "E1": "TestFetchRetriesEveryTransportFault",  # SF1-1: EOF before the headers is final
+         "U1": "TestFetchRetriesEveryTransportFault",  # SF1-1: a cut body is final
+         "H1": "TestFetchRetriesEveryTransportFault",  # SF1-1: an HTTP/2 stream error is final
+         "B1": "TestFetchRetryBounded",                # SF1-2: one request more than retryAttempts
+         "N1": "TestFetchRetryBounded",                # SF1-2: five attempts
+         "W5": "TestFetchRetryBounded",                # SF1-2: the bound does not grow
+         "P1": "TestFetchNoRetryPermanent",            # SF1-3: the named final transport faults are retried
+         "P2": "TestFetchNoRetryPermanent",            # SF1-3: a local fault (pin mismatch) is retried
+         "RD1": "TestFetchNoRetryPermanent",           # SF1-3: a refused redirect is retried
+         "RD2": "TestFetchNoRetryPermanent",           # SF1-3: too many redirects are retried
+         "RF1": "TestFetchNoRetryPermanent",           # SF1-3: a refused connection is retried
+         "C1": "TestFetchNoRetryPermanent",            # SF1-3: a certificate failure is retried
+         "T2": "TestTransientClasses",                 # SF1-6: 408 not retried
+         "T3": "TestTransientClasses",                 # SF1-6: 505 retried
+         "T4": "TestTransientClasses",                 # SF1-6: 501 retried
+         "D1": "TestTransientClasses",                 # SF1-6: the DNS split inverted
+         "W1": "TestBackoffBound",                     # SF1-7: zero backoff
+         "W2": "TestBackoffBound",                     # SF1-7: no exponent
+         "W3": "TestBackoffBound",                     # SF1-7: the cap at 1 h
+         "W4": "TestBackoffBound",                     # SF1-7: the shift unsaturated
+         "J1": "TestFullJitter",                       # SF1-7: the jitter leaves [0, bound]
+         "J2": "TestFullJitter",                       # SF1-7: no jitter
+         "S1": "TestSleepCtxVirtualTime",              # SF1-7: the wait elapses d/2
+         "S2": "TestSleepCtxVirtualTime",              # SF1-7: the wait ignores its context
+         "RA1": "TestFetchHonoursRetryAfter",          # SF1-8: Retry-After ignored
+         "RA2": "TestFetchHonoursRetryAfter",          # SF1-8: seconds uncapped
+         "RA3": "TestRetryAfter",                      # SF1-8: a date uncapped
+         "RA4": "TestFetchHonoursRetryAfter",          # SF1-8: read on every status
+         "RA5": "TestFetchHonoursRetryAfter",          # SF1-8: Retry-After 0 not honoured
+         "ST1": "TestFetchLowSpeedAndDeadline",        # SF1-9: an attempt under the floor never abandoned
+         "ST2": "TestFetchLowSpeedAndDeadline",        # SF1-9: only a stall is too slow
+         "ST3": "TestFetchLowSpeedAndDeadline",        # SF1-9: the window does not slide
+         "ST4": "TestFetchLowSpeedAndDeadline",        # SF1-9: the floor at 8 KiB/s
+         "ST5": "TestFetchLowSpeedAndDeadline",        # SF1-9: the window at 60 s
+         "BG1": "TestFetchLowSpeedAndDeadline",        # SF1-9: no deadline
+         "BG2": "TestDownloadDeadline",                # SF1-9: no slack
+         "BG3": "TestDownloadDeadline",                # SF1-9: the size ignored
+         "BG4": "TestDownloadDeadline"}                # SF1-9: a huge size overflows
+want = {k: [{"pkg": "./internal/sidecar/fetch", "tests": [t], "cap": 60}] for k, t in tests.items()}
+catp = pathlib.Path("internal/sidecar/fetch/sf1.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [] if catp.is_file() else [f"{catp} absent"]
+bad += [f"{m.get('id')}: file {m.get('file')} is not internal/sidecar/fetch/fetch.go" for m in cat
+        if m.get("file") != "internal/sidecar/fetch/fetch.go"]
+bad += go_mutants.run(catp, want)
+sys.exit(f"SF1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py SF1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 10 30 python3 -I - <<'PY'
+import sys
+from pathlib import Path
+r = Path("gates/SF1/SIMPLIFY.md")
+if not r.is_file():
+    sys.exit("SF1 /simplify review evidence is absent")
+lines = r.read_text().splitlines()
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in lines):
+    sys.exit("SF1 /simplify reviewer is absent")
+for h in ("## Applied", "## Set aside", "## Verified"):
+    if h not in lines:
+        sys.exit(f"SF1 /simplify review lacks {h}")
+PY'''

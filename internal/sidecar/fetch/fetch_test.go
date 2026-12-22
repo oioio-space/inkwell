@@ -8,7 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
+	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,6 +21,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.uber.org/goleak"
 
@@ -75,15 +79,32 @@ type fixture struct {
 	manifest *sidecar.Manifest
 }
 
-// newFixture serves archive and pins it in a manifest; art lets a test break
-// one pin.
+// newFixture serves archive over HTTP/1.1 and pins it in a manifest; art lets
+// a test break one pin.
 func newFixture(t *testing.T, archive []byte, art func(*sidecar.Artifact)) *fixture {
 	t.Helper()
+	return startFixture(t, archive, art, false)
+}
+
+// connKey reaches, from a handler, the connection that carries its request
+// (fault injection: SF1-1).
+type connKey struct{}
+
+// startFixture is newFixture, over HTTP/2 when h2 is set. Its wait fails the
+// test: only the retry tests (retry_test.go) expect one, in virtual time.
+func startFixture(t *testing.T, archive []byte, art func(*sidecar.Artifact), h2 bool) *fixture {
+	t.Helper()
 	hits := &atomic.Int32{}
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
 		_, _ = w.Write(archive)
 	}))
+	srv.EnableHTTP2 = h2
+	srv.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		return context.WithValue(ctx, connKey{}, c)
+	}
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0) // the injected faults are expected
+	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	a := sidecar.Artifact{
 		URL: srv.URL + "/tool.tar.gz", ArchiveSHA256: sum(archive), ArchiveSize: int64(len(archive)),
@@ -101,6 +122,10 @@ func newFixture(t *testing.T, archive []byte, art func(*sidecar.Artifact)) *fixt
 		cfg: Config{
 			Manifest: m, Targets: []string{target}, OutDir: t.TempDir(), CacheDir: t.TempDir(),
 			Client: srv.Client(), AllowHost: func(h string) bool { return h == u.Host },
+			wait: func(_ context.Context, d time.Duration) error {
+				t.Errorf("unexpected retry wait of %v", d)
+				return errors.New("unexpected retry")
+			},
 		},
 	}
 }
@@ -460,7 +485,7 @@ func TestFetchRejectsHostileDownloads(t *testing.T) {
 		f := newFixture(t, goodArchive(t), nil)
 		f.srv.Config.Handler = http.RedirectHandler("http://"+strings.TrimPrefix(f.srv.URL, "https://"), http.StatusFound)
 		err := Fetch(t.Context(), f.cfg)
-		if err == nil || !strings.Contains(err.Error(), "refusing redirect") {
+		if !errors.Is(err, errRefusedHost) {
 			t.Fatalf("Fetch = %v, want a refused redirect", err)
 		}
 	})

@@ -5,10 +5,12 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
 import stat
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -446,6 +448,207 @@ echo "unexpected gh $*" >&2; exit 9''')
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("already exists", out.stderr)
         self.assertEqual(sum(c.startswith("push ") for c in self.calls()), 2, self.calls())
+
+
+# SF1-5. What reaches the sidecar fetch: the fetcher itself, a mise task (through `depends` or a nested `mise run`), a
+# repository script named by path (followed through every script it names), or a tool that runs the hooks of its config
+# file (goreleaser runs .goreleaser.yaml's `before.hooks`: desktop-pkg's `mise run pkg:build` reaches
+# scripts/pkg/prebuild.sh, which runs `mise run sidecar:fetch`). A comment runs nothing, and neither does a
+# name quoted in backticks, the repository's form for a mention in a message or a docstring (scripts/pkgtest/run.sh:
+# « run `mise run pkg:build` … first »).
+FETCHER = re.compile(r"(?<!`)go run (?:-\S+ )*(?:\./)?cmd/sidecar-fetch\b")
+MISE_RUN = re.compile(r"""(?<![`\\])mise run (?:-[\w-]+ )*([\w:.-]+)|["']mise["'],\s*["']run["'],\s*(?:["']-[\w-]+["'],\s*)*["']([\w:.-]+)["']""")
+SCRIPT = re.compile(r"(?<![\w.-])(?:\./)?(scripts/[\w./-]+\.(?:sh|py|mjs))")
+TOOL_CONFIG = {"goreleaser": ".goreleaser.yaml"}
+SIDECAR_CACHE_PATH = "internal/sidecar/bin/**/*.gz"
+
+
+def uncommented(text):
+    """text without its comments (shell, YAML, TOML, Python): whole lines, and from a ` #` to the end of a line."""
+    return re.sub(r"(?m)[ \t]+#.*$", "", re.sub(r"(?m)^\s*#.*\n?", "", text))
+
+
+class FetchReach:
+    """Whether a piece of a workflow, a mise task or a repository file reaches the sidecar fetch (SF1-5)."""
+
+    def __init__(self, root, mise):
+        self.root = pathlib.Path(root)
+        self.tasks = mise.get("tasks", {})
+        self.memo = {}
+
+    def calls(self, text):
+        """(position, node) of each thing text runs: ("task", name) or ("file", repository path), plus ("fetch", "")
+        for the fetcher itself."""
+        text = uncommented(text)
+        found = [(m.start(), ("fetch", "")) for m in FETCHER.finditer(text)]
+        found += [(m.start(), ("task", m[1] or m[2])) for m in MISE_RUN.finditer(text)]
+        found += [(m.start(), ("file", m[1])) for m in SCRIPT.finditer(text)]
+        found += [(m.start(), ("file", conf)) for tool, conf in TOOL_CONFIG.items()
+                  for m in re.finditer(rf"(?<![\w.-]){tool}\b(?![.-])", text)]
+        return sorted(found)
+
+    def node_text(self, node):
+        kind, name = node
+        if kind == "task":
+            task = self.tasks.get(name, {})
+            runs = task.get("run", [])
+            runs = [runs] if isinstance(runs, str) else runs
+            deps = " ".join(f"mise run {d.split()[0]}" for d in task.get("depends", []))
+            return "\n".join([deps, *runs])
+        path = self.root / name
+        return path.read_text(errors="replace") if path.is_file() else ""
+
+    def reaches(self, node):
+        if node[0] == "fetch":
+            return True
+        if node not in self.memo:
+            self.memo[node] = False  # a cycle reaches nothing new
+            self.memo[node] = any(self.reaches(n) for _, n in self.calls(self.node_text(node)))
+        return self.memo[node]
+
+    def first_fetch(self, text):
+        """Position in text of the first call that reaches the fetch, or None."""
+        return next((pos for pos, node in self.calls(text) if self.reaches(node)), None)
+
+
+# A job whose text reaches the fetch only under a condition it does not meet, each with the condition the test checks.
+NO_FETCH = {
+    # scripts/pkgtest/run.sh rebuilds the packages (scripts/pkg/build.sh) only with PKG_SIGN=1, and the job checks out
+    # scripts/pkgtest alone: no mise.toml, no cmd/sidecar-fetch.
+    "desktop-install": lambda job: "PKG_SIGN" not in job and "sparse-checkout: scripts/pkgtest\n" in job,
+}
+
+CACHE_STEP = re.compile(r"\n\s+- name: Cache the sidecar binaries\n\s+uses: actions/cache@[^\n]*\n\s+with:\n\s+path: \|\n"
+                        r"((?:\s+[^\s:][^\n]*\n)+?)\s+key: (sidecars-[^\n]*hashFiles\('internal/sidecar/manifest\.json'\)[^\n]*)")
+
+
+def workflow_jobs(workflow):
+    """(name, text) of each job of a workflow."""
+    jobs = re.split(r"\n(?=  [\w-]+:\n)", workflow.split("\njobs:\n", 1)[1])
+    return [(job.split(":", 1)[0].strip(), job) for job in jobs]
+
+
+def jobs_missing_sidecar_cache(workflow, reach):
+    """Jobs that reach the sidecar fetch without restoring the sidecar cache before it, in the one form that restores
+    in host and container jobs alike: the workspace path internal/sidecar/bin/**/*.gz alone (a `~` path is stored
+    relative to the workspace, so a container job, whose workspace and HOME differ, cannot restore it: main run
+    51129591782, job `ci`)."""
+    missing = []
+    for name, job in workflow_jobs(workflow):
+        job = uncommented(job)  # positions of the calls and of the cache step in the same text
+        first = reach.first_fetch(job)
+        if first is None or name in NO_FETCH and NO_FETCH[name](job):
+            continue
+        cache = CACHE_STEP.search(job)
+        paths = cache and [line.strip() for line in cache[1].splitlines() if line.strip()]
+        if not cache or cache.start() > first or paths != [SIDECAR_CACHE_PATH]:
+            missing.append(name)
+    return missing
+
+
+class SidecarCache(unittest.TestCase):
+    """SF1-5: every job of ci.yml that fetches the pinned sidecars restores them from the cache first, so a run needs
+    the network for them only when internal/sidecar/manifest.json changes (main run 51129591782: netsim alone had no
+    cache and failed on a reset download). Scope: ci.yml only; release.yml restores no cache by design (a release
+    builds from nothing, and relies on the fetch's retry), sandbox-probe.yml is run by hand."""
+
+    def reach(self, root=ROOT, mise=None):
+        return FetchReach(root, mise if mise is not None else tomllib.loads((root / "mise.toml").read_text()))
+
+    def ci(self):
+        return (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+
+    def test_sf1_every_fetching_job_restores_the_sidecar_cache(self):
+        reach = self.reach()
+        self.assertTrue(reach.reaches(("task", "e2e:netsim")))
+        self.assertEqual(jobs_missing_sidecar_cache(self.ci(), reach), [])
+
+    def test_sf1_the_fetching_jobs_are_the_cached_jobs(self):
+        reach, jobs = self.reach(), workflow_jobs(self.ci())
+        fetching = sorted(name for name, job in jobs if reach.first_fetch(job) is not None)
+        cached = sorted(name for name, job in jobs if CACHE_STEP.search(job))
+        self.assertEqual(sorted(set(fetching) - set(NO_FETCH)), cached)
+        for name, holds in NO_FETCH.items():
+            with self.subTest(exempt=name):
+                self.assertIn(name, fetching, "an exemption for a job that no longer reaches the fetch")
+                self.assertTrue(holds(dict(jobs)[name]), "the condition that exempts the job no longer holds")
+        self.assertTrue({"desktop-pkg", "desktop-walk", "netsim"} <= set(fetching), fetching)
+
+    def test_sf1_removing_any_cache_step_is_seen(self):
+        """Opus review, finding 7: each of the cache steps, deleted in memory, leaves its job flagged."""
+        workflow = self.ci()
+        steps = list(CACHE_STEP.finditer(workflow))
+        self.assertGreaterEqual(len(steps), 8)
+        for step in steps:
+            job = workflow_jobs(workflow[:step.start()])[-1][0]
+            cut = workflow[:step.start()] + workflow[step.end():]
+            with self.subTest(job=job):
+                self.assertIn(job, jobs_missing_sidecar_cache(cut, self.reach()))
+
+    def test_sf1_a_cache_with_a_home_path_is_refused(self):
+        """Opus review, finding 8: a `~` path half-restores in a container job; only the workspace path is allowed."""
+        workflow = self.ci().replace("            internal/sidecar/bin/**/*.gz\n",
+                                     "            internal/sidecar/bin/**/*.gz\n            ~/.cache/inkwell/sidecar-dl\n", 1)
+        self.assertEqual(len(jobs_missing_sidecar_cache(workflow, self.reach())), 1)
+
+    def fixture(self, files, tasks, steps):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        for name, text in files.items():
+            (tmp / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / name).write_text(text)
+        workflow = "on: push\njobs:\n  j:\n    steps:\n" + "".join(f"      - run: {s}\n" for s in steps)
+        return jobs_missing_sidecar_cache(workflow, FetchReach(tmp, {"tasks": tasks}))
+
+    def test_sf1_the_check_follows_tasks_and_scripts(self):
+        fetch = {"sidecar:fetch": {"run": "go run ./cmd/sidecar-fetch"}}
+        cases = {
+            "a task's dependency": ({}, {**fetch, "e2e": {"depends": ["sidecar:fetch"]}}, ["mise run e2e"]),
+            "the fetcher run directly": ({}, {}, ["go run ./cmd/sidecar-fetch"]),
+            "a script named by a step": ({"scripts/a.sh": "mise run sidecar:fetch\n"}, fetch, ["bash scripts/a.sh"]),
+            "a script named by a task": ({"scripts/b.sh": "go run ./cmd/sidecar-fetch\n"}, {"t": {"run": "./scripts/b.sh"}},
+                                         ["mise run t"]),
+            "a Python script's subprocess": ({"scripts/c.py": 'subprocess.run(["mise", "run", "sidecar:fetch"])\n'}, fetch,
+                                             ["python3 -I scripts/c.py"]),
+            "goreleaser's hook (desktop-pkg)": ({"scripts/pkg/build.sh": "exec goreleaser release\n",
+                                                 ".goreleaser.yaml": "before:\n  hooks:\n    - ./scripts/pkg/pre.sh\n",
+                                                 "scripts/pkg/pre.sh": "mise run sidecar:fetch\n"},
+                                                {**fetch, "pkg:build": {"run": "./scripts/pkg/build.sh"}}, ["mise run pkg:build"]),
+            "a nested mise run in a script (desktop-walk)": ({"scripts/w.sh": "x=1 mise run e2e:build\n"},
+                                                             {**fetch, "e2e:build": {"depends": ["sidecar:fetch"]}},
+                                                             ["bash scripts/w.sh --native-only"]),
+        }
+        for name, (files, tasks, steps) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.fixture(files, tasks, steps), ["j"])
+
+    def test_sf1_what_runs_nothing_is_not_a_fetch(self):
+        cases = {
+            "a commented step": ({}, {"sidecar:fetch": {}}, ["echo  # mise run sidecar:fetch"]),
+            "a commented line in a script": ({"scripts/a.sh": "# mise run sidecar:fetch\necho\n"}, {}, ["bash scripts/a.sh"]),
+            "a task that does not fetch": ({}, {"lint": {"run": "golangci-lint run"}}, ["mise run lint"]),
+            "a script that names no fetch": ({"scripts/d.sh": "echo scripts/e.sh\n"}, {}, ["bash scripts/d.sh"]),
+            "a script calling itself": ({"scripts/f.sh": "bash scripts/f.sh\n"}, {}, ["bash scripts/f.sh"]),
+            "a missing script": ({}, {}, ["bash scripts/missing.sh"]),
+            "goreleaser named as a word of a path": ({".goreleaser.yaml": "x: ./cmd/sidecar-fetch\n"}, {},
+                                                     ["cat .goreleaser.yaml"]),
+        }
+        for name, (files, tasks, steps) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.fixture(files, tasks, steps), [])
+
+    def test_sf1_the_cache_must_come_first_in_its_one_form(self):
+        cache = ("      - name: Cache the sidecar binaries\n        uses: actions/cache@abc # v6\n        with:\n"
+                 "          path: |\n{paths}          key: sidecars-x-${{{{ hashFiles('internal/sidecar/manifest.json') }}}}\n")
+        run = "      - run: mise run sidecar:fetch\n"
+        reach = FetchReach(ROOT, {"tasks": {"sidecar:fetch": {"run": "go run ./cmd/sidecar-fetch"}}})
+        good = cache.format(paths="            internal/sidecar/bin/**/*.gz\n")
+        home = cache.format(paths="            internal/sidecar/bin/**/*.gz\n            ~/.cache/inkwell/sidecar-dl\n")
+        for name, steps, want in [("before", good + run, []), ("after", run + good, ["j"]), ("home path", home + run, ["j"]),
+                                  ("absent", run, ["j"])]:
+            with self.subTest(name):
+                workflow = "on: push\njobs:\n  j:\n    steps:\n" + steps
+                self.assertEqual(jobs_missing_sidecar_cache(workflow, reach), want)
 
 
 if __name__ == "__main__":
