@@ -12,6 +12,11 @@ plan's « Fix » word for word; every mutant anchor of `rdv1.mutants.toml` (R1-R
 - [done] `dialMailbox`, the 3xx case: the trailing comment « Location is not ours to say » becomes « its Location is
   never quoted », which states the rule (spec §8.4.4, RDV1-3) instead of hinting at it. The R6 anchor covers only the
   `case` expression and still matches once.
+- [done] Integrator, at `done`: `internal/invite/rdv1.mutants.toml` lacked the `file` key that every code mutant
+  catalogue carries (`scripts/code_mutants.py --check`, run by `lint:mutants`), so the repository-wide replay check
+  failed on its seven entries. Each entry now names `internal/invite/mailbox.go`, the file the frozen go-mutants
+  criterion already mutates; the criterion ignores the key, so its verdict is unchanged. The freeze did not run that
+  check: the same gap FR1 closes by rehearsing a freeze on the machine.
 
 ## Set aside
 

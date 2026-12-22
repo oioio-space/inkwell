@@ -6,6 +6,7 @@
 
 [[mutant]]
 id = "R1"
+file = "internal/invite/mailbox.go"
 rule = "§8.4.1: a redirect is followed again (the library's default restored)"
 test = "TestRDV1_1RedirectRefused"
 anchor = "\treturn http.ErrUseLastResponse\n"
@@ -13,6 +14,7 @@ replacement = "\treturn nil\n"
 
 [[mutant]]
 id = "R2"
+file = "internal/invite/mailbox.go"
 rule = "§8.4.1: the handshake is made by the library's default client (http.DefaultClient, redirects followed)"
 test = "TestRDV1_1RedirectRefused"
 anchor = "websocket.Dial(ctx, rawURL, &websocket.DialOptions{HTTPClient: rendezvousClient})"
@@ -20,6 +22,7 @@ replacement = "websocket.Dial(ctx, rawURL, nil)"
 
 [[mutant]]
 id = "R3"
+file = "internal/invite/mailbox.go"
 rule = "§8.4.1: each hop is re-checked instead of refused (the rejected alternative: a loopback hop, which checkURL accepts, is followed)"
 test = "TestRDV1_1RedirectRefused"
 anchor = "var rendezvousClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {\n"
@@ -27,6 +30,7 @@ replacement = "var rendezvousClient = &http.Client{CheckRedirect: func(req *http
 
 [[mutant]]
 id = "R4"
+file = "internal/invite/mailbox.go"
 rule = "§8.4.4: a refused redirect is not told apart (plain ErrRendezvous, no ErrRedirected)"
 test = "TestRDV1_1RedirectRefused"
 anchor = 'return nil, fmt.Errorf("%w: answered %d", errRedirected, resp.StatusCode)'
@@ -34,6 +38,7 @@ replacement = 'return nil, fmt.Errorf("%w: answered %d", ErrRendezvous, resp.Sta
 
 [[mutant]]
 id = "R5"
+file = "internal/invite/mailbox.go"
 rule = "§8.4.4: a refused redirect is not an ErrRendezvous, the error the spec promises every client"
 test = "TestRDV1_1RedirectRefused"
 anchor = 'var errRedirected = fmt.Errorf("%w: redirect refused", ErrRendezvous)'
@@ -41,6 +46,7 @@ replacement = 'var errRedirected = errors.New("invite: redirect refused")'
 
 [[mutant]]
 id = "R6"
+file = "internal/invite/mailbox.go"
 rule = "§8.4.4: only one redirect status is recognised (302); the others end as a plain ErrRendezvous"
 test = "TestRDV1_1RedirectRefused"
 anchor = "case resp != nil && resp.StatusCode/100 == 3:"
@@ -48,6 +54,7 @@ replacement = "case resp != nil && resp.StatusCode == http.StatusFound:"
 
 [[mutant]]
 id = "R7"
+file = "internal/invite/mailbox.go"
 rule = "§8.4.4: the refusal carries the Location the server chose"
 test = "TestRDV1_3RefusalCarriesNoLocation"
 anchor = 'return nil, fmt.Errorf("%w: answered %d", errRedirected, resp.StatusCode)'
