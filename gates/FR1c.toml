@@ -1,0 +1,144 @@
+# FR1c: the rehearsal's base tree is prepared like the worktree a gate runs in. Plan:
+# docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md. Tier: standard (tooling that decides whether a gate may be frozen).
+# No nested gate.
+#
+# Defect (plan § 1): `gate.py --rehearse MB1` reported « tests: expected pass, exit 123 on the base »: MB1's criterion,
+# in rule G-3's own form (`scripts/gate_pkgs.py --module . | xargs -r scripts/heavy.sh … go test`), fails in the base
+# tree on « typst is not embedded in this build (open typst.gz: file does not exist) », green in the worktree. Root
+# cause (plan § 2): build_base_tree() prepares the base tree from a hand-kept subset (REHEARSE_INPUTS, REHEARSE_SETUP)
+# of what scripts/worktree-prepare.sh makes in every worktree a gate runs in; it lacks `mise run sidecar:fetch` (the
+# git-ignored internal/sidecar/bin/<os>_<arch>/<name>.gz that `go:embed` reads) and `mise run fe:bindings` (the
+# git-ignored frontend/bindings, without which Vitest does not start: the wails-typed-events plugin stops at startup).
+# Contract (plan § 3): REHEARSE_SETUP runs, in the base tree, every task worktree-prepare.sh runs, by the same command,
+# fe:install by its offline form (FR1 review 3); a test keeps the two lists equal; the sidecars come from the user
+# download cache, verified against the base tree's own pins by cmd/sidecar-fetch, the one verifier; nothing is copied or
+# linked from the worktree.
+#
+# Red on the base (each command run verbatim on 2026-12-22, gates/FR1c/FREEZE.md): py and mutants on the absent test
+# and catalogue, replay on MB1's signature (go test) and on Vitest's startup error (no bindings); runner-tests green
+# (guard); github and simplify-report after the candidate.
+# Witness obligations: every pass and red criterion is capped at <= 600 s, so all are required; green on the witness
+# implementation (~/inkwell-scratch/fr1c-witness, FREEZE.md).
+#
+# Caps (cap >= 1.5 x the longest of three measures of work, the heavy.sh slot wait left out, CPU contention not
+# discounted: fe:check and FR1b's tests ran beside the second round; FREEZE.md): py 70 (26.1, 26.2, 43.5 s: 3 tests, two
+# real base trees), mutants 110 (41.5, 70.4, 49.9 s: a control run and 5 mutants, each on its named test, in one
+# heavy.sh slot; each inner run capped at 75 s), replay 60 (17.1, 37.3, 21.2 s: a base tree with every set-up step,
+# the sidecar test, Vitest), runner-tests 90 (37.7, 55.2, 39.1 s: 109 tests), github 180, simplify-report 20: 530 s
+# <= 540 s (rule G-1).
+raw_results = ["gates/FR1c/*", "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"]
+max_minutes = 9
+
+[[criteria]]
+# The three rules, each named by its test (scripts/gate_rehearse_prepare_test.py, run by test:py): FR1c-1 REHEARSE_SETUP
+# equals worktree-prepare.sh's tasks (fe:install by its offline form) and every trigger exists; FR1c-2 a base tree of
+# HEAD holds exactly the pinned <name>.gz of its own manifest for this platform (gunzipped size and SHA-256) and the
+# bindings; FR1c-3 a freeze delta whose pin the cached release does not match is a set-up problem, with no archive.
+id = "py"
+expect = "red"
+red_because = "missing FR1c-1"
+command = '''set -eu
+for n in 1 2 3; do grep -qE "^ +\"\"\"FR1c-$n " scripts/gate_rehearse_prepare_test.py 2>/dev/null || { echo "missing FR1c-$n"; exit 1; }; done
+grep -q " scripts/gate_rehearse_prepare_test.py " mise.toml || { echo "FR1c py: test:py does not run scripts/gate_rehearse_prepare_test.py"; exit 1; }
+scripts/heavy.sh --timeout -k 10 70 python3 -m unittest scripts/gate_rehearse_prepare_test.py'''
+
+[[criteria]]
+# Each mutant of scripts/gate.py (catalogue scripts/gate_rehearse_prepare.mutants.toml: id, anchor found once,
+# replacement, kill), applied to a copy of scripts/, fails the named test that pins it (a FAIL, not an error). The
+# unmutated copy runs first and must pass every FR1c test (the control run); each mutant then runs its named test alone.
+# The whole loop holds one heavy.sh slot; each inner run has its own 75 s cap.
+id = "mutants"
+expect = "red"
+red_because = "FR1c mutants: catalogue ids"
+command = '''scripts/heavy.sh --timeout -k 10 110 python3 -I - <<'PY'
+import pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+need = {"sidecar-step-dropped": "FR1c-1", "bindings-step-dropped": "FR1c-1", "sidecar-trigger-absent": "FR1c-1",
+        "setup-skipped": "FR1c-2", "setup-failure-ignored": "FR1c-3"}
+p = pathlib.Path("scripts/gate_rehearse_prepare.mutants.toml")
+cat = tomllib.loads(p.read_text()).get("mutant", []) if p.is_file() else []
+got = {m.get("id"): m.get("kill") for m in cat}
+if got != need:
+    sys.exit(f"FR1c mutants: catalogue ids/kills {sorted(got.items())}, expected {sorted(need.items())}")
+src = pathlib.Path("scripts/gate.py").read_text()
+tests = {i: name for name, i in re.findall(r'^    def (test_\w+)\(self\):\n {8}"""(FR1c-\d+) ',
+                                          pathlib.Path("scripts/gate_rehearse_prepare_test.py").read_text(), re.M)}
+pathlib.Path(".task").mkdir(exist_ok=True)
+def run(text, only=()):
+    with tempfile.TemporaryDirectory(dir=".task") as d:
+        shutil.copytree("scripts", pathlib.Path(d) / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        (pathlib.Path(d) / "scripts/gate.py").write_text(text)
+        r = subprocess.run(["timeout", "-k", "5", "75", "python3", "-m", "unittest",
+                            "scripts/gate_rehearse_prepare_test.py", *only], cwd=d, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+rc, out = run(src)
+if rc != 0:
+    sys.exit(f"FR1c mutants: the control run of the unmutated copy is not green (exit {rc}): {out[-800:]}")
+print("control: the unmutated copy passes", flush=True)
+bad = []
+for m in cat:
+    if src.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]) or m["kill"] not in tests:
+        bad.append(f"{m['id']}: anchor found {src.count(m['anchor'])} times, no real replacement, or no test {m['kill']}")
+        continue
+    rc, out = run(src.replace(m["anchor"], m["replacement"]), ("-k", f"*.{tests[m['kill']]}"))
+    failed = lambda kind: re.search(rf"^{kind}: .*\n{m['kill']} ", out, re.M)
+    if rc != 1 or failed("ERROR") or not failed("FAIL"):
+        bad.append(f"{m['id']} not killed by a failure of {m['kill']} (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {m['kill']}", flush=True)
+sys.exit(f"FR1c mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The defect itself, end to end: a base tree of HEAD built by gate.py's own build_base_tree() (every set-up step, FR1's
+# pnpm install included), then, in it, the sidecars' embedded test (MB1's signature when typst.gz is absent) and a Vitest
+# file that imports the bindings (Vitest's startup error when frontend/bindings is absent). Outside every repository,
+# under the user cache (FR1 plan § 4.5.2), removed after.
+id = "replay"
+expect = "red"
+red_because = "typst is not embedded in this build"
+command = '''scripts/heavy.sh --timeout -k 10 60 python3 -I - <<'PY'
+import os, pathlib, shutil, subprocess, sys, tempfile
+sys.path.insert(0, "scripts")
+import gate
+root = pathlib.Path(".").resolve()
+head = gate._git(root, "rev-parse", "HEAD", text=True).strip()
+scratch = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "inkwell" / "rehearse-tests"
+scratch.mkdir(parents=True, exist_ok=True)
+work = pathlib.Path(tempfile.mkdtemp(prefix="fr1c-replay-", dir=scratch))
+try:
+    dest = work / "base"
+    with (work / "setup.log").open("wb") as log:
+        problems = gate.build_base_tree(root, dest, {"refs/heads/main": head, "refs/remotes/origin/main": head}, head, log)
+    print("set-up problems:", problems, flush=True)
+    env = dict(os.environ, MISE_TRUSTED_CONFIG_PATHS=str(dest))
+    bad = []
+    for name, where, argv in (
+            ("sidecar test", dest, ["mise", "x", "--", "go", "test", "-count=1", "-short", "-run", "^TestEmbeddedSidecarsRun$",
+                               "./internal/sidecar/"]),
+            ("vitest", dest / "frontend", ["mise", "x", "--", "pnpm", "--config.verifyDepsBeforeRun=false", "exec", "vitest",
+                                           "run", "--configLoader", "runner", "src/ui/askJoin.test.ts"])):
+        r = subprocess.run(argv, cwd=where, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(f"--- {name}: exit {r.returncode}\n{r.stdout[-4000:]}", flush=True)
+        if r.returncode:
+            bad.append(f"{name} (exit {r.returncode})")
+    sys.exit(f"FR1c replay: in the base tree of HEAD, {', '.join(bad)} failed" if bad else 0)
+finally:
+    shutil.rmtree(work, ignore_errors=True)
+PY'''
+
+[[criteria]]
+# Regression guard: FR1's rehearsal tests and the runner's other rules, unchanged in behaviour.
+id = "runner-tests"
+expect = "pass"
+command = '''scripts/heavy.sh --timeout -k 10 90 python3 -m unittest scripts/gate_rehearse_test.py scripts/gate_deadline_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_rule_test.py scripts/gate_candidate_rule_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/candidate_push_test.py'''
+
+[[criteria]]
+# Rule G-4: FR1c changes scripts. After the candidate: judged on the base for executability only.
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FR1c'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 test -s gates/FR1c/SIMPLIFY.md || { echo "FR1c simplify-report: no /simplify report"; exit 1; }'''

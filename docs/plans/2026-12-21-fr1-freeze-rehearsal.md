@@ -214,10 +214,15 @@ base tree's own `gates/<lot>/`, deleted with the tree.
      `--offline` never reaches the network (`--prefer-offline` downloads on a store miss, past `fe:install`'s age gate:
      review 3, finding 3); a store miss exits 1 (`ERR_PNPM_NO_OFFLINE_TARBALL`, measured with an empty store) and is a
      set-up problem of the base half (« base tree set-up failed »), fixed by one `mise run fe:install` in the worktree;
-   - the sidecars: the criteria's own `sidecar:fetch` rebuilds them from the user download cache
-     (`inkwell/sidecar-dl`, « rebuilt from the download cache » in the measured log);
-   - generated outputs (`frontend/bindings`, `frontend/dist`, `bin/`) are rebuilt by the criteria that need them, as on
-     a clean candidate; a criterion that reads an output it does not build is a gate defect the base half reports.
+   - the sidecars and `frontend/bindings` (block FR1c, `docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md`, which
+     replaces this bullet's first form: « the criteria's own `sidecar:fetch` rebuilds them », false for rule G-3's raw
+     `go test` and for any raw Vitest command): `REHEARSE_SETUP` runs every task `scripts/worktree-prepare.sh` runs in
+     a worktree, by the same command (`fe:install` by the offline form above), `mise run sidecar:fetch` (from the user
+     download cache, verified against the base tree's own pins) and `mise run fe:bindings`; a test keeps the two lists
+     equal;
+   - the other generated outputs (`frontend/dist`, `bin/`), which `worktree-prepare.sh` does not make either, are
+     rebuilt by the criteria that need them; a criterion that reads one it does not build is a gate defect the base
+     half reports.
 
    Measured on 2026-12-21 (B = 9799211d, D = FR1's freeze set): tree 1.0 s, install 0.5 s, then WK1's `fe` criterion
    (`timeout -k 10 700 mise run fe:check`, Biome, svelte-check, 2 692 Vitest tests, after `fe:bindings` and
