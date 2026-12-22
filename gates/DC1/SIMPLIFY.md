@@ -31,3 +31,5 @@ scripts/deadcode-baseline.txt, mise.toml (test:py), gates/guard-overrides.json.
   leave the baseline with their forecast comments only.
 - After applying: `./scripts/heavy.sh --timeout 120 python3 -m unittest scripts/deadcode_test.py` → 8 tests OK;
   `shellcheck scripts/deadcode.sh` → clean; `bash scripts/deadcode.sh` → exit 0, baseline exact.
+- Last change after this review, test only: DC1-2 also asserts that no `-whylive` hint is printed when only new
+  names are found (the code review's last surviving mutant); nothing in it to simplify. Re-run: 8 tests OK.
