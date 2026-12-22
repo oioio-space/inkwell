@@ -1,0 +1,626 @@
+# Acceptance for block TB1, first slice, as TB1r: gates/TB1.toml was frozen on branch TB1 and never reached main; its
+# census (scripts/clock_bounds.py, frozen with it) called glob.translate, Python 3.13+, and the CI image runs Ubuntu
+# noble's Python 3.12, so lint:clock failed on the candidate run 51014053541 (2026-12-22). TB1r keeps every criterion of
+# TB1 unchanged and freezes the census with its own glob_regex instead (plan, « Census », TB1r).
+# (clock bounds in tests; born 2026-12-21 of the patchwork audit W116, § 4.4;
+# plan docs/plans/2026-12-22-tb1-clock-bounds.md): the rule, the declared-bounds table and its statistics, the ledger
+# of today's undeclared sites, and the lint (scripts/clock_lint.py) that refuses a new undeclared clock bound, run by
+# pregate and by CI (ci:checks:image).
+# Need: eleven blocks (TC1, E2E3er, DEP4r/p/s, E2E4a/a2/a3, MR3, MR4, WC1g, TC2) broke on one cause, a wall-clock
+# bound nobody measured; each was fixed alone and the next one came. The census (scripts/clock_bounds.py --census,
+# committed with this freeze) finds, on the freeze tree, 1 116 liveness, 130 cost, 290 misuse and 266 unattributed
+# sites in the tests (with 5 synthetic runner defaults and 425 calls of relay helpers, test or product) and 2 552 gate
+# caps (gates/TB1r/FREEZE.md). The migration of those sites is slices TB1a-TB1g (plan, « Slices »), each with its own gate;
+# this gate stops the count from growing, gives the table its format and its statistics, and lets the slices convert.
+#
+# Tier: standard (tooling without shared state; plan, « Tier »). No formal model: the lint is a pure function of the
+# tree, the table, the ledger and the ledgers of the bases scripts/guard-bases.sh gives; its decision table is the
+# plan's « The lint », and the cases of `lint-spec` below are that table, row by row. No interface change, no protocol
+# change, no Go package changes (no gremlins); the classifier's own behaviour, and the completeness invariant (every
+# time token of the scope is accounted), are pinned by `census` so the implementation cannot meet the ledger by
+# weakening the census.
+#
+# Split by role: the census (scripts/clock_bounds.py, census only) is frozen with this gate; the lint
+# (scripts/clock_lint.py, --check and --write-ledger) imports it and is the implementation, so the witness never
+# changes a freeze-delta file (rule G-5).
+# Freeze keeps main green: the freeze carries the census tool and its unit tests (green), not wired in test:py yet;
+# no lint, no table, no ledger, no task. Red on the freeze tree for the right reason (each `red_because`, rehearsed):
+# lint-spec and repo-check (no scripts/clock_lint.py), ledger (no testdata/clock-bounds-legacy.json), structure (no
+# lint:clock task, pregate and ci:checks:image without it, test:py without the census tests, the rule not in
+# docs/engineering-principles.md, no table), simplify-report (no report); github is judged after the candidate run.
+# `mise run inventory` is not a criterion: pregate runs it before every push and the gate's start, it needs GitHub
+# (the rehearsal's base tree has no remote), and `structure` pins that the slices are filed in PROGRESS.md.
+#
+# Caps (G-1), each >= 1.5 x the longest of three measured runs (FR1's rule, docs/plans/2026-12-21-fr1-freeze-rehearsal.md
+# § 4.6), measured in gates/TB1r/FREEZE.md: plan 20 + census 60 + py-tests 60 + lint-spec 120 + repo-check 30 + ledger 30
+# + structure 20 + github 180 (G-4's fixed form) + simplify-report 20 = 540 s <= 600 s (max_minutes 10).
+raw_results = ["docs/plans/2026-12-22-tb1-clock-bounds.md", "gates/TB1r/*"]
+max_minutes = 10
+
+[[criteria]]
+# The plan holds the rule, the census and what the lint guarantees, the table's format and home, the statistics of a
+# declared bound, the measurement on the CI image, the lint's decision table, the slices with their ids, the rejected
+# alternatives and the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+p = pathlib.Path("docs/plans/2026-12-22-tb1-clock-bounds.md")
+t = p.read_text() if p.is_file() else ""
+bad = [h for h in ("## Need", "## The rule", "## Census", "## What the lint guarantees", "## The declared-bounds table",
+                   "## The floor of a declared bound", "## Measuring on the CI image", "## The lint", "## Slices",
+                   "## Rejected alternatives", "## Sources") if h not in t]
+bad += [f"slice {s}" for s in ("TB1a", "TB1b", "TB1c", "TB1d", "TB1e", "TB1f", "TB1g") if not re.search(rf"\*\*{s}\*\*", t)]
+sys.exit(f"TB1 plan: missing {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The census, frozen: one fixture site of each class and kind is classified as the plan's « Census » says (the
+# implementation may not meet the ledger by weakening the classifier); then the census of the tree runs within its cap,
+# and the completeness invariant holds on it, checked from outside the tool: every Go test file and every TypeScript
+# test, spec and e2e module is scanned, and every line of them that holds a time token is a line the census accounts
+# for (a site, a call span, a linked line or a resolved declaration).
+id = "census"
+expect = "pass"
+command = '''set -eu
+mkdir -p .task/tb1-gate
+timeout -k 5 60 python3 -I - <<'PY'
+import json, pathlib, re, subprocess, sys, tempfile, textwrap
+sys.path.insert(0, "scripts")
+GO = "package p\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\n"
+def go(body):
+    return GO + textwrap.dedent(body).lstrip("\n").replace("    ", "\t")
+files = {
+  "p/a_test.go": go("""
+    func TestA(t *testing.T) {
+        select {
+        case <-done:
+        case <-time.After(5 * time.Second):
+            t.Fatal("never done")
+        }
+        select {
+        case <-sent:
+            t.Fatal("sent")
+        case <-time.After(100 * time.Millisecond):
+        }
+        if d := time.Since(start); d > 25*time.Millisecond {
+            t.Fatal(d)
+        }
+        if err == nil || time.Since(start) < time.Second {
+            t.Fatal(err)
+        }
+        time.Sleep(50 * time.Millisecond)
+        for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+            time.Sleep(time.Millisecond)
+        }
+        t.Fatal("never ready")
+        ctx, cancel := context.WithTimeoutCause(t.Context(), 30*time.Second, errSlow)
+        time.AfterFunc(50*time.Millisecond, cut)
+        time.AfterFunc(time.Minute, func() {
+            t.Error("hung")
+        })
+        time.Sleep(time.Hour)
+        synctest.Test(t, func(t *testing.T) {
+            time.Sleep(time.Second)
+        })
+        c.SetReadDeadline(time.Now().Add(3 * time.Second))
+        if time.Since(start).Milliseconds() > 25 {
+            t.Fatal("slow")
+        }
+        if got := time.Now().Sub(start); got < 0 {
+            t.Fatal("back")
+        }
+        spans = append(spans, time.Since(start))
+        for i := 0; i < 5; i++ {
+            stamps = append(stamps, time.Now())
+            time.Sleep(50 * time.Millisecond)
+        }
+        opts := Options{Idle: 50 * time.Millisecond}
+        within(t, 100*time.Millisecond, ok)
+    }
+
+    func within(t *testing.T, d time.Duration, cond func() bool) {
+        for end := time.Now().Add(d); !cond(); time.Sleep(10 * time.Millisecond) {
+            if time.Now().After(end) {
+                t.Fatal("not within")
+            }
+        }
+    }
+    """),
+  "q/b_test.go": go("""
+    func TestB(t *testing.T) {
+        b := Busy{Retry: time.Hour}
+    }
+    """),
+  "q/c_test.go": go("""
+    func BenchmarkC(b *testing.B) {
+        for b.Loop() {
+            start := time.Now()
+            spans = append(spans, time.Since(start))
+            time.Sleep(time.Millisecond)
+        }
+    }
+    """),
+  "frontend/e2e/a.spec.ts": textwrap.dedent("""
+    import { setTimeout as delay } from "node:timers/promises";
+    test("a", async ({ page }) => {
+      test.setTimeout(120_000);
+      await expect(page.getByRole("status")).toHaveText(/ok/, { timeout: 20_000 });
+      await page.waitForTimeout(600);
+      expect(Date.now() - t0).toBeLessThan(5_000);
+      await delay(100);
+      await expect.poll(() => count()).toBe(2);
+    });
+    """).lstrip("\n"),
+  "go.mod": "module example.com/m\n\ngo 1.27\n",
+  "r/wait.go": 'package r\n\nimport "time"\n\nfunc Settle(d time.Duration) {\n\ttime.Sleep(d)\n}\n',
+  "cmd/m/main.go": 'package main\n\nimport _ "example.com/m/r"\n\nfunc main() {}\n',
+  "q/d_test.go": 'package q\n\nimport (\n\t"testing"\n\t"time"\n\n\t"example.com/m/r"\n)\n\n'
+                 'func TestD(t *testing.T) {\n\tr.Settle(10 * time.Millisecond)\n}\n',
+  "p/f_test.go": go("""
+    func TestF(t *testing.T) {
+        f := within
+        f(t, 100*time.Millisecond, ok)
+    }
+
+    func waitDone(t *testing.T, d time.Duration) {
+        select {
+        case <-done:
+        case <-time.After(d):
+            t.Fatal("not done")
+        }
+    }
+    """),
+  "frontend/src/w.test.ts": 'it("w", async () => {\n  await vi.waitFor(() => ready());\n  await vi.waitUntil(() => ready(), 3_000);\n'
+                            '  window.setTimeout(() => done(), 20);\n});\n',
+  "frontend/src/kit.ts": "export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));\n",
+  "frontend/src/a.test.ts": textwrap.dedent("""
+    import { sleep } from "./kit";
+    it("a", async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 20));
+      await sleep(50);
+      const id = setInterval(() => ticks++, 1);
+    }, 30_000);
+    describe("b", () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      it("c", async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    });
+    """).lstrip("\n"),
+  "frontend/playwright.config.ts": 'export default defineConfig({\n  testDir: "e2e",\n});\n',
+  # the fixture's caps are split across two literals so that rule G-1 does not count them as this criterion's caps
+  "gates/X.toml": '[[criteria]]\nid = "a"\ncommand = "time' 'out -k 10 120 true && scripts/heavy.sh --time' 'out 60 true"\n',
+}
+want = [
+  ("go", "p/a_test.go", 11, "liveness", "select-timeout"), ("go", "p/a_test.go", 17, "misuse", "absence-by-silence"),
+  ("go", "p/a_test.go", 19, "cost", "upper-elapsed"), ("go", "p/a_test.go", 22, "cost", "lower-elapsed"),
+  ("go", "p/a_test.go", 25, "misuse", "sleep"), ("go", "p/a_test.go", 26, "liveness", "deadline"),
+  ("go", "p/a_test.go", 27, "interval", "poll-interval"), ("go", "p/a_test.go", 30, "liveness", "context-timeout"),
+  ("go", "p/a_test.go", 31, "misuse", "delayed-fault"), ("go", "p/a_test.go", 32, "liveness", "watchdog"),
+  ("go", "p/a_test.go", 35, "stub", "hang-stub"), ("go", "p/a_test.go", 37, "fake", "sleep"),
+  ("go", "p/a_test.go", 39, "liveness", "io-deadline"), ("go", "p/a_test.go", 40, "cost", "upper-elapsed"),
+  ("go", "p/a_test.go", 43, "order", "elapsed-sign"), ("go", "p/a_test.go", 46, "cost", "elapsed-unknown"),
+  ("go", "p/a_test.go", 49, "misuse", "sleep"), ("go", "p/a_test.go", 51, "unattributed", "time.Millisecond"),
+  ("go", "p/a_test.go", 52, "liveness", "deadline"), ("go", "p/a_test.go", 56, "relay", "deadline"),
+  ("go", "p/a_test.go", 56, "interval", "poll-interval"), ("go", "q/b_test.go", 9, "data", "virtual"),
+  ("go", "q/c_test.go", 11, "measure", "bench"), ("go", "q/c_test.go", 12, "measure", "bench"),
+  ("go", "q/d_test.go", 11, "misuse", "sleep"), ("go", "p/f_test.go", 10, "unattributed", "time.Millisecond"),
+  ("go", "p/f_test.go", 16, "unattributed", "relay-uncalled"),
+  ("vitest", "frontend/src/w.test.ts", 2, "liveness", "poll-default"),
+  ("vitest", "frontend/src/w.test.ts", 3, "liveness", "wait-timeout-arg"),
+  ("vitest", "frontend/src/w.test.ts", 4, "misuse", "delayed-action"),
+  ("playwright", "frontend/e2e/a.spec.ts", 3, "liveness", "set-timeout"),
+  ("playwright", "frontend/e2e/a.spec.ts", 4, "liveness", "option-timeout"),
+  ("playwright", "frontend/e2e/a.spec.ts", 5, "misuse", "wait-for-timeout"),
+  ("playwright", "frontend/e2e/a.spec.ts", 6, "cost", "upper-elapsed"),
+  ("playwright", "frontend/e2e/a.spec.ts", 7, "misuse", "sleep"),
+  ("playwright", "frontend/e2e/a.spec.ts", 8, "liveness", "poll-default"),
+  ("playwright", "frontend/playwright.config.ts", 1, "liveness", "default-test-timeout"),
+  ("playwright", "frontend/playwright.config.ts", 1, "liveness", "default-expect-timeout"),
+  ("vitest", "frontend/src/a.test.ts", 3, "interval", "flush"), ("vitest", "frontend/src/a.test.ts", 4, "misuse", "sleep"),
+  ("vitest", "frontend/src/a.test.ts", 5, "misuse", "sleep"), ("vitest", "frontend/src/a.test.ts", 6, "misuse", "interval-timer"),
+  ("vitest", "frontend/src/a.test.ts", 7, "liveness", "test-timeout-arg"), ("vitest", "frontend/src/a.test.ts", 13, "fake", "sleep"),
+  ("vitest", "frontend/src/kit.ts", 1, "relay", "sleep"),
+  ("gate", "gates/X.toml", 0, "liveness", "cap"), ("gate", "gates/X.toml", 0, "liveness", "cap")]
+with tempfile.TemporaryDirectory(dir=".task/tb1-gate") as d:
+    for name, text in files.items():
+        (pathlib.Path(d) / name).parent.mkdir(parents=True, exist_ok=True)
+        (pathlib.Path(d) / name).write_text(text)
+    out = pathlib.Path(d) / "census.json"
+    r = subprocess.run([sys.executable, "-I", "scripts/clock_bounds.py", "--census", "--root", d, "--json", str(out)],
+                       capture_output=True, text=True)
+    got = sorted((s["lang"], s["file"], s["line"], s["class"], s["kind"]) for s in json.loads(out.read_text())["sites"]) \
+        if r.returncode == 0 else r.stderr[-400:]
+if got != sorted(want):
+    sys.exit(f"TB1 census: the fixtures classify as {got}, want {sorted(want)}")
+r = subprocess.run([sys.executable, "-I", "scripts/clock_bounds.py", "--census", "--json", ".task/tb1-gate/census.json"],
+                   capture_output=True, text=True)
+if r.returncode:
+    sys.exit(f"TB1 census: {r.stderr[-400:]}")
+print(r.stdout.splitlines()[0])
+data = json.loads(pathlib.Path(".task/tb1-gate/census.json").read_text())
+acc = {f: set(v) for f, v in data["accounted"].items()}
+GO_T = re.compile(r"\btime\.(?:Nanosecond|Microsecond|Millisecond|Second|Minute|Hour)\b|\btime\.Duration\(|\btime\.ParseDuration\(|\btime\.Until\(")
+TS_T = re.compile(r"(?:(?<![\w.$])|\b(?:window|globalThis|self)\.)set(?:Timeout|Interval)\(|\bDate\.now\(|\bperformance\.now\(|"
+                  r"\btimeout\s*:|\.waitForTimeout\(|\bexpect\.poll\(|\.toPass\(|\bvi\.wait(?:For|Until)\(")
+import clock_bounds as cb
+ls = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split()
+missing, loose = [], []
+for f in ls:
+    if f.endswith("_test.go") and "/testdata/" not in f:
+        rx, ts = GO_T, False
+    elif f.startswith("frontend/") and "/node_modules/" not in f and (re.search(r"\.(?:test|spec)\.ts$", f) or (f.startswith("frontend/e2e/") and f.endswith(".ts"))):
+        rx, ts = TS_T, True
+    else:
+        continue
+    if f not in acc:
+        missing.append(f)
+        continue
+    loose += [f"{f}:{i}" for i, l in enumerate(cb.blank(pathlib.Path(f).read_text(errors="replace"), ts=ts).splitlines(), 1)
+              if rx.search(l) and i not in acc[f]]
+if missing or loose:
+    sys.exit(f"TB1 census: files not scanned {missing[:10]}, token lines not accounted {loose[:20]}")
+print(f"TB1 census: every time token of {len(acc)} scanned files is accounted")
+PY'''
+
+[[criteria]]
+# The census's unit tests (frozen with this gate); the lint's decision table is `lint-spec`.
+# heavy.sh's own cap starts once its slot is held (CA1a).
+id = "py-tests"
+expect = "pass"
+command = '''scripts/heavy.sh --timeout 60 python3 -m unittest scripts/clock_bounds_test.py'''
+
+[[criteria]]
+# The lint's decision table (plan, « The lint »), case by case on fixture trees: a declared bound (marker on the site
+# or on the declaration it resolves) passes when its row is valid and recomputes from its evidence, its value equals
+# the row, it sits in a test (or a runner config) that the row's evidence measures (that test or its whole file), and
+# it nests under its enclosing timeout; fake clocks, data and gate caps are never refused; a new undeclared liveness,
+# cost, misuse or unattributed site (a relay call and a runner default included) is refused at its file:line; the
+# ledger covers today's sites, carries this census's digest, names each site's slice, and never grows against a base
+# except by the transfer rule (T1, a conversion of cost or misuse sites of the same file into liveness; T2, a
+# classifier change, any refused class, in a file the diff leaves alone; T3, unattributed tokens of a file that read
+# no clock at the base, capped at the tokens its base content holds read as if it did; each with its reason); the
+# bases come from scripts/guard-bases.sh on real git fixtures, fail closed, and a base older than the ledger starts
+# the ratchet.
+id = "lint-spec"
+expect = "red"
+red_because = "TB1 lint-spec: no scripts/clock_lint\\.py"
+command = '''set -eu
+mkdir -p .task/tb1-gate
+timeout -k 5 120 python3 -I - <<'PY'
+import copy, hashlib, json, os, pathlib, subprocess, sys, tempfile
+if not pathlib.Path("scripts/clock_lint.py").is_file():
+    sys.exit("TB1 lint-spec: no scripts/clock_lint.py (the lint)")
+DIGEST = hashlib.sha256(pathlib.Path("scripts/clock_bounds.py").read_bytes()).hexdigest()
+IMG = "ghcr.io/oioio-space/inkwell-ci@sha256:" + "a" * 64
+GO = "package p\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\n"
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+def series(ms, n=100):
+    return [ms] * n
+def evidence(runner, subjects, ms=1000, n=100, image=IMG, tests=None):
+    return {"schema": 1, "image": image, "cpus": 4, "runner": runner,
+            "subjects": [{"file": f, "test": (tests or {}).get(f, "*"), "command": "c", "alone": series(ms, n),
+                          "package": series(ms, n)} for f in subjects]}
+def row(rid, v, subjects, floor=2000, runs=100, what="a wait", date="2026-12-22", image=IMG, cpus=4, derived=None):
+    r = {"id": rid, "what": what, "value_ms": v, "floor_ms": floor, "runs": runs, "subjects": subjects,
+         "measured": {"image": image, "cpus": cpus, "memory_gb": 8, "date": date, "evidence": f"ev/{rid}.json"}}
+    if derived:
+        r["derived"] = derived
+    return r
+HOST = lambda runner, ci=1000: {"runner": runner, "subject": "x", "local": series(1000, 21), "ci": series(ci, 21), "run": 1}
+FACTORS = {"contention": 2, "host": {"go": {"value": 1.0, "evidence": "ev/host-go.json"},
+                                     "playwright": {"value": 1.0, "evidence": "ev/host-playwright.json"}}}
+ROWS = [row("peer-wait", 30000, ["p/a_test.go"]), row("ctx-wait", 5000, ["p/a_test.go"]),
+        row("e2e-seen", 20000, ["frontend/e2e/a.spec.ts"])]
+def table(rows=None, factors=None):
+    return {"schema": 1, "factors": factors or FACTORS, "bounds": rows if rows is not None else ROWS}
+def evs(rows, runner_of=lambda r: "playwright" if r["subjects"][0].endswith(".ts") else "go", ms=None, **kw):
+    ms = ms or {}
+    return {f"ev/{r['id']}.json": evidence(runner_of(r), r["subjects"], ms=ms.get(r["id"], 1000), **kw) for r in rows}
+BASE = {
+  ".github/ci-image-pin.env": f"CI_IMAGE={IMG}\n",
+  "p/a_test.go": GO + "const peerWait = 30 * time.Second // clock-bound: peer-wait\n\nfunc TestA(t *testing.T) {\n"
+    "\tselect {\n\tcase <-done:\n\tcase <-time.After(peerWait):\n\t\tt.Fatal(\"never done\")\n\t}\n"
+    "\tctx, cancel := context.WithTimeout(t.Context(), 5*time.Second) // clock-bound: ctx-wait\n"
+    "\tsynctest.Test(t, func(t *testing.T) {\n\t\ttime.Sleep(time.Second)\n\t})\n}\n",
+  "frontend/e2e/a.spec.ts": "const SEEN = 20_000; // clock-bound: e2e-seen\ntest(\"a\", async ({ page }) => {\n"
+    "  await expect(page.getByRole(\"status\")).toHaveText(/ok/, { timeout: SEEN });\n});\n",
+  "frontend/src/a.test.ts": "describe(\"b\", () => {\n  beforeEach(() => {\n    vi.useFakeTimers();\n  });\n"
+    "  it(\"c\", async () => {\n    await new Promise((r) => setTimeout(r, 20));\n  });\n});\n",
+  "gates/X.toml": '[[criteria]]\nid = "a"\ncommand = "time' 'out -k 10 30 true"\n',  # split: not a cap of this criterion (G-1)
+  "ev/host-go.json": HOST("go"), "ev/host-playwright.json": HOST("playwright"),
+  "testdata/clock-bounds.json": table(),
+  **evs(ROWS),
+}
+LEGACY = {
+  "p/b_test.go": GO + "func TestB(t *testing.T) {\n\tselect {\n\tcase <-done:\n\tcase <-time.After(5 * time.Second):\n"
+    "\t\tt.Fatal(\"never done\")\n\t}\n\tif d := time.Since(start); d > 25*time.Millisecond {\n\t\tt.Fatal(d)\n\t}\n"
+    "\ttime.Sleep(50 * time.Millisecond)\n}\n",
+}
+def entry(cls, kind, expr, block, count=1, file="p/b_test.go", **kw):
+    return {"file": file, "lang": "go", "class": cls, "kind": kind, "expr": expr, "count": count, "block": block, **kw}
+E_LIVE = entry("liveness", "select-timeout", "5 * time.Second", "TB1c")
+E_COST = entry("cost", "upper-elapsed", "25*time.Millisecond", "TB1a")
+E_SLEEP = entry("misuse", "sleep", "50 * time.Millisecond", "TB1e")
+def ledger(*entries, digest=DIGEST):
+    return {"schema": 1, "census": digest, "sites": list(entries)}
+LEDGER = ledger(E_LIVE, E_COST, E_SLEEP)
+def with_(base, **files):
+    t = copy.deepcopy(base)
+    t.update(files)
+    return t
+LEG = with_(BASE, **LEGACY, **{"testdata/clock-bounds-legacy.json": LEDGER})
+add_go = lambda body: GO + "func TestN(t *testing.T) {\n" + body + "}\n"
+NEW = "p/n_test.go:9"
+def rows_with(*changed):
+    by = {r["id"]: r for r in changed}
+    return [by.get(r["id"], r) for r in ROWS] + [r for r in changed if r["id"] not in {x["id"] for x in ROWS}]
+def t_rows(*changed, factors=None, **kw):
+    rs = rows_with(*changed)
+    return {"testdata/clock-bounds.json": table(rs, factors), **evs(rs, **kw)}
+# A sleep converted to a wait with a timeout (TB1e's move): the sleep leaves, a select-timeout comes.
+CONVERTED = GO + "func TestB(t *testing.T) {\n\tselect {\n\tcase <-done:\n\tcase <-time.After(5 * time.Second):\n" \
+    "\t\tt.Fatal(\"never done\")\n\t}\n\tif d := time.Since(start); d > 25*time.Millisecond {\n\t\tt.Fatal(d)\n\t}\n" \
+    "\tselect {\n\tcase <-ready:\n\tcase <-time.After(10 * time.Second):\n\t\tt.Fatal(\"not ready\")\n\t}\n}\n"
+E_NEWLIVE = lambda **kw: entry("liveness", "select-timeout", "10 * time.Second", "TB1c", **kw)
+DERIVED_SRC = "package invite\n\nimport \"time\"\n\nconst TicketTTL = 10 * time.Minute\n"
+DERIVED_TEST = GO.replace('"time"\n)', '"time"\n\n\t"example.com/m/invite"\n)') + "func TestD(t *testing.T) {\n\tselect {\n\tcase <-gone:\n" \
+    "\tcase <-time.After(invite.TicketTTL + time.Minute): // clock-bound: ttl-expiry\n\t\tt.Fatal(\"kept\")\n\t}\n}\n"
+DERIVED = {"go.mod": "module example.com/m\n\ngo 1.27\n", "invite/ttl.go": DERIVED_SRC, "p/d_test.go": DERIVED_TEST,
+           "cmd/m/main.go": "package main\n\nimport _ \"example.com/m/invite\"\n\nfunc main() {}\n",
+           "mise.toml": "[tasks.test]\nrun = \"go test -timeout=20m ./...\"\n"}
+# A file that reads no clock holds data (virtual); one stamp of the real clock flips its tokens to unattributed (T3).
+VIRTUAL = GO + "func TestV(t *testing.T) {\n\tb := Busy{Retry: time.Hour}\n\t_ = b\n}\n"
+FLIPPED = GO + "func TestV(t *testing.T) {\n\tb := Busy{Retry: time.Hour}\n\t_ = b\n\t_ = time.Now()\n}\n"
+STAMPS = GO + "func TestV(t *testing.T) {\n\t_ = time.Now()\n}\n"
+# T3 caps a flipped file's growth at the base's tokens read as if it read the clock: a new token cannot ride along.
+FLIPPED_NEW = GO + "func TestV(t *testing.T) {\n\tb := Busy{Retry: time.Hour}\n\tc := Busy{Retry: time.Hour}\n\t_, _ = b, c\n\t_ = time.Now()\n}\n"
+E_FLIP = lambda **kw: entry("unattributed", "time.Hour", "", "TB1c", file="p/v_test.go", **kw)
+COUNT_TEST = GO + "func TestC(t *testing.T) {\n\tfor i := 0; i < 50; i++ {\n\t\tif ready() {\n\t\t\tbreak\n\t\t}\n" \
+    "\t\ttime.Sleep(10 * time.Millisecond) // clock-bound: poll-ready\n\t}\n}\n"
+CASES = [  # (name, tree, base: None | ledger dict | ("git", commits), want exit, substrings the output must hold, extra args)
+  ("clean", BASE, None, 0, ["0 problem"], []),
+  ("legacy-covered", LEG, LEDGER, 0, [], []),
+  ("new-liveness", with_(BASE, **{"p/n_test.go": add_go("\tselect {\n\tcase <-done:\n\tcase <-time.After(5 * time.Second):\n\t\tt.Fatal(\"x\")\n\t}\n")}), None, 1, ["p/n_test.go:11"], []),
+  ("new-cost", with_(BASE, **{"p/n_test.go": add_go("\tif d := time.Since(start); d > 25*time.Millisecond {\n\t\tt.Fatal(d)\n\t}\n")}), None, 1, [NEW], []),
+  ("new-misuse-go", with_(BASE, **{"p/n_test.go": add_go("\ttime.Sleep(50 * time.Millisecond)\n")}), None, 1, [NEW], []),
+  ("new-misuse-vitest", with_(BASE, **{"frontend/src/n.test.ts": "it(\"n\", async () => {\n  await new Promise((r) => setTimeout(r, 20));\n});\n"}), None, 1, ["frontend/src/n.test.ts:2"], []),
+  ("new-misuse-playwright", with_(BASE, **{"frontend/e2e/n.spec.ts": "test(\"n\", async ({ page }) => {\n  await page.waitForTimeout(600);\n});\n"}), None, 1, ["frontend/e2e/n.spec.ts:2"], []),
+  ("new-liveness-playwright", with_(BASE, **{"frontend/e2e/n.spec.ts": "test(\"n\", async ({ page }) => {\n  await expect(page.getByRole(\"status\")).toBeVisible({ timeout: 20_000 });\n});\n"}), None, 1, ["frontend/e2e/n.spec.ts:2"], []),
+  ("new-relay-call", with_(BASE, **{"p/n_test.go": add_go("\twithin(t, 100*time.Millisecond, ok)\n") + "\nfunc within(t *testing.T, d time.Duration, cond func() bool) {\n\tfor end := time.Now().Add(d); !cond(); time.Sleep(10 * time.Millisecond) {\n\t\tif time.Now().After(end) {\n\t\t\tt.Fatal(\"late\")\n\t\t}\n\t}\n}\n"}), None, 1, [NEW, "via within"], []),
+  ("new-unattributed", with_(BASE, **{"p/n_test.go": add_go("\tstart := time.Now()\n\topts := Options{Idle: 50 * time.Millisecond}\n")}), None, 1, ["p/n_test.go:10", "unattributed"], []),
+  ("data-marker", with_(BASE, **{"p/n_test.go": add_go("\tstart := time.Now()\n\tpast := start.Add(-time.Hour) // clock-data: a past timestamp, never waited on\n")}), None, 0, [], []),
+  ("data-marker-on-site", with_(BASE, **{"testdata/clock-bounds-legacy.json": ledger(entry("misuse", "sleep", "time.Second", "TB1e", file="p/n_test.go")),
+      "p/n_test.go": add_go("\ttime.Sleep(time.Second) // clock-data: not a wait\n")}), None, 1, [NEW, "clock-data"], []),
+  ("new-runner-default", with_(BASE, **{"frontend/vite.config.ts": "export default defineConfig({\n  test: {\n    environment: \"happy-dom\",\n  },\n});\n"}), None, 1, ["frontend/vite.config.ts:2", "default-test-timeout"], []),
+  ("ledger-grew", LEG, ledger(E_LIVE, E_COST), 1, ["clock-bounds-legacy.json", "only shrinks"], []),
+  ("ledger-stale", with_(BASE, **{"testdata/clock-bounds-legacy.json": LEDGER}), LEDGER, 1, ["remove the migrated entries"], []),
+  ("ledger-block", with_(LEG, **{"testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, dict(E_SLEEP, block="TB1z"))}), LEDGER, 1, ["block TB1z"], []),
+  ("ledger-digest", with_(LEG, **{"testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, E_SLEEP, digest="0" * 64)}), LEDGER, 1, ["--write-ledger"], []),
+  ("transfer-conversion", with_(LEG, **{"p/b_test.go": CONVERTED, "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, E_NEWLIVE(reason="TB1e: the sleep became a wait on ready"))}), LEDGER, 0, [], []),
+  ("transfer-no-reason", with_(LEG, **{"p/b_test.go": CONVERTED, "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, E_NEWLIVE())}), LEDGER, 1, ["only shrinks"], []),
+  ("transfer-unbalanced", with_(LEG, **{"p/b_test.go": CONVERTED.replace("\tselect {\n\tcase <-ready:", "\ttime.Sleep(50 * time.Millisecond)\n\tselect {\n\tcase <-ready:"),
+      "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, E_SLEEP, E_NEWLIVE(reason="new wait"))}), LEDGER, 1, ["only shrinks"], []),
+  ("transfer-classifier", LEG, ledger(E_LIVE, E_COST, digest="0" * 64), 1, ["only shrinks"], []),
+  ("transfer-classifier-reason", with_(LEG, **{"testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, dict(E_SLEEP, reason="the census now sees this sleep"))}),
+      ledger(E_LIVE, E_COST, digest="0" * 64), 0, [], ["--changed", "CHANGED:scripts/clock_bounds.py"]),
+  ("transfer-classifier-changed-file", with_(LEG, **{"testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, dict(E_SLEEP, reason="the census now sees this sleep"))}),
+      ledger(E_LIVE, E_COST, digest="0" * 64), 1, ["only shrinks"], ["--changed", "CHANGED:scripts/clock_bounds.py p/b_test.go"]),
+  ("row-value", with_(BASE, **t_rows(row("peer-wait", 1999, ["p/a_test.go"]))), None, 1, ["peer-wait", "value_ms"], []),
+  ("row-floor", with_(BASE, **t_rows(row("peer-wait", 30000, ["p/a_test.go"], floor=1000))), None, 1, ["peer-wait", "floor_ms"], []),
+  ("row-runs", with_(BASE, **t_rows(row("peer-wait", 30000, ["p/a_test.go"], runs=50), n=50)), None, 1, ["peer-wait", "runs"], []),
+  ("row-runs-count", with_(BASE, **t_rows(row("peer-wait", 30000, ["p/a_test.go"], runs=120))), None, 1, ["peer-wait", "runs"], []),
+  ("row-image", with_(BASE, **t_rows(row("peer-wait", 30000, ["p/a_test.go"], image="ghcr.io/oioio-space/inkwell-ci:latest"))), None, 1, ["peer-wait", "image"], []),
+  ("row-image-pin", with_(BASE, **{".github/ci-image-pin.env": "CI_IMAGE=ghcr.io/oioio-space/inkwell-ci@sha256:" + "b" * 64 + "\n"}), None, 1, ["image", "ci-image-pin.env"], []),
+  ("row-cpus", with_(BASE, **t_rows(row("peer-wait", 30000, ["p/a_test.go"], cpus=8))), None, 1, ["peer-wait", "cpus"], []),
+  ("row-date", with_(BASE, **t_rows(row("peer-wait", 30000, ["p/a_test.go"], date="2026-13-45"))), None, 1, ["peer-wait", "date"], []),
+  ("row-what", with_(BASE, **t_rows(row("peer-wait", 30000, ["p/a_test.go"], what=""))), None, 1, ["peer-wait", "what"], []),
+  ("row-id", with_(BASE, **{"testdata/clock-bounds.json": table(ROWS + [row("Peer_Wait", 30000, ["p/a_test.go"])]), **evs([row("Peer_Wait", 30000, ["p/a_test.go"])])}), None, 1, ["Peer_Wait", "id"], []),
+  ("row-duplicate", with_(BASE, **{"testdata/clock-bounds.json": table(ROWS + [row("peer-wait", 30000, ["p/a_test.go"])])}), None, 1, ["peer-wait", "id"], []),
+  ("row-evidence", with_(BASE, **{"testdata/clock-bounds.json": table(rows_with(dict(row("peer-wait", 30000, ["p/a_test.go"]), measured=dict(row("peer-wait", 30000, ["p/a_test.go"])["measured"], evidence="ev/missing.json"))))}), None, 1, ["peer-wait", "evidence"], []),
+  ("row-subject", with_(BASE, **t_rows(row("peer-wait", 30000, ["frontend/e2e/a.spec.ts"]), runner_of=lambda r: "go")), None, 1, ["p/a_test.go", "subjects"], []),
+  ("row-subject-test", with_(BASE, **t_rows(tests={"p/a_test.go": "TestOther", "frontend/e2e/a.spec.ts": "a"})), None, 1, ["peer-wait", "TestA"], []),
+  ("marked-helper", with_(BASE, **{"p/n_test.go": GO + "func wait(t *testing.T) {\n\tselect {\n\tcase <-done:\n"
+      "\tcase <-time.After(30 * time.Second): // clock-bound: peer-wait\n\t\tt.Fatal(\"x\")\n\t}\n}\n\nfunc TestN(t *testing.T) {\n\twait(t)\n}\n",
+      **t_rows(row("peer-wait", 30000, ["p/a_test.go", "p/n_test.go"])) }), None, 1, ["p/n_test.go:11", "outside a test"], []),
+  ("row-subject-test-named", with_(BASE, **t_rows(tests={"p/a_test.go": "TestA", "frontend/e2e/a.spec.ts": "a"})), None, 0, [], []),
+  ("row-host", with_(BASE, **{"ev/host-go.json": HOST("go", ci=1500)}), None, 1, ["host", "go"], []),
+  ("row-contention", with_(BASE, **t_rows(factors=dict(FACTORS, contention=1.5))), None, 1, ["contention"], []),
+  # a product constant plus a measured slack: the test's run holds the constant's 600 s and 500 ms more, so the floor
+  # is 600 000 + ceil(500 x host 1 x contention 2) = 601 000; the code's slack (a minute) is the row's value less it
+  ("row-derived", with_(BASE, **DERIVED, **t_rows(row("ttl-expiry", 660000, ["p/d_test.go"], floor=601000,
+      derived={"constant": "invite.TicketTTL", "value_ms": 600000}), ms={"ttl-expiry": 600500})), None, 0, [], []),
+  ("row-derived-constant", with_(BASE, **dict(DERIVED, **{"invite/ttl.go": DERIVED_SRC.replace("10 * time.Minute", "9 * time.Minute")}),
+      **t_rows(row("ttl-expiry", 660000, ["p/d_test.go"], floor=601000, derived={"constant": "invite.TicketTTL", "value_ms": 600000}),
+      ms={"ttl-expiry": 600500})), None, 1, ["ttl-expiry", "invite.TicketTTL"], []),
+  ("count-poll-declared", with_(BASE, **{"p/c_test.go": COUNT_TEST, **t_rows(row("poll-ready", 500, ["p/c_test.go"], floor=200), ms={"poll-ready": 100})}), None, 0, [], []),
+  ("count-poll-differs", with_(BASE, **{"p/c_test.go": COUNT_TEST, **t_rows(row("poll-ready", 1000, ["p/c_test.go"], floor=200), ms={"poll-ready": 100})}), None, 1, ["poll-ready", "500"], []),
+  ("nesting-playwright", with_(BASE, **{"frontend/e2e/a.spec.ts": BASE["frontend/e2e/a.spec.ts"].replace("20_000", "60_000"), **t_rows(row("e2e-seen", 60000, ["frontend/e2e/a.spec.ts"]))}), None, 1, ["e2e-seen", "nesting"], []),
+  ("nesting-go", with_(BASE, **{"p/a_test.go": BASE["p/a_test.go"].replace("30 * time.Second", "11 * time.Minute"), **t_rows(row("peer-wait", 660000, ["p/a_test.go"]))}), None, 1, ["peer-wait", "nesting"], []),
+  ("unknown-marker", with_(BASE, **{"p/n_test.go": add_go("\tctx, cancel := context.WithTimeout(t.Context(), 5*time.Second) // clock-bound: nope\n")}), None, 1, ["nope"], []),
+  ("literal-differs", with_(BASE, **{"p/a_test.go": BASE["p/a_test.go"].replace("30 * time.Second", "20 * time.Second")}), None, 1, ["peer-wait"], []),
+  ("marked-cost", with_(BASE, **{"p/n_test.go": add_go("\tif d := time.Since(start); d > 30*time.Second { // clock-bound: peer-wait\n\t\tt.Fatal(d)\n\t}\n")}), None, 1, [NEW], []),
+  ("marked-misuse", with_(BASE, **{"p/n_test.go": add_go("\ttime.Sleep(5 * time.Second) // clock-bound: ctx-wait\n")}), None, 1, [NEW, "only a liveness bound"], []),
+  ("git-ratchet", None, ("git", [("main", LEG), ("topic", with_(LEG, **{"p/b_test.go": LEGACY["p/b_test.go"].replace("\ttime.Sleep", "\ttime.Sleep(50 * time.Millisecond)\n\ttime.Sleep"),
+      "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, dict(E_SLEEP, count=2))}))]), 1, ["only shrinks"], []),
+  ("git-main-judged", None, ("git", [("main", LEG), ("main", with_(LEG, **{"p/b_test.go": LEGACY["p/b_test.go"].replace("\ttime.Sleep", "\ttime.Sleep(50 * time.Millisecond)\n\ttime.Sleep"),
+      "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, dict(E_SLEEP, count=2))}))]), 1, ["only shrinks"], []),
+  ("git-no-main", None, ("git", [("dev", LEG)]), 1, ["neither main nor origin/main"], []),
+  ("git-t3-flip", None, ("git", [("main", with_(LEG, **{"p/v_test.go": VIRTUAL})), ("topic", with_(LEG, **{"p/v_test.go": FLIPPED,
+      "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, E_SLEEP, E_FLIP(reason="T3: the test now stamps a start time"))}))]), 0, [], []),
+  ("git-t3-no-reason", None, ("git", [("main", with_(LEG, **{"p/v_test.go": VIRTUAL})), ("topic", with_(LEG, **{"p/v_test.go": FLIPPED,
+      "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, E_SLEEP, E_FLIP())}))]), 1, ["only shrinks"], []),
+  ("git-t3-new-token", None, ("git", [("main", with_(LEG, **{"p/v_test.go": VIRTUAL})), ("topic", with_(LEG, **{"p/v_test.go": FLIPPED_NEW,
+      "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, E_SLEEP, dict(E_FLIP(reason="T3: the test now stamps a start time"), count=2))}))]), 1, ["only shrinks", "1 at the base"], []),
+  ("git-t3-real-at-base", None, ("git", [("main", with_(LEG, **{"p/v_test.go": STAMPS})), ("topic", with_(LEG, **{"p/v_test.go": FLIPPED,
+      "testdata/clock-bounds-legacy.json": ledger(E_LIVE, E_COST, E_SLEEP, E_FLIP(reason="a new token"))}))]), 1, ["only shrinks"], []),
+  ("git-bootstrap", None, ("git", [("main", {k: v for k, v in BASE.items() if not k.startswith("testdata/")}), ("topic", LEG)]), 0, ["predates the ledger"], []),
+]
+def write(d, tree):
+    for f, body in tree.items():
+        p = pathlib.Path(d) / f
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(body) if isinstance(body, dict) else body)
+def git(d, *a, inp=None):
+    r = subprocess.run(["git", "-c", "user.name=tb1", "-c", "user.email=tb1@example.invalid", *a], cwd=d, env=ENV,
+                       capture_output=True, text=True, input=inp)
+    if r.returncode:
+        raise SystemExit(f"TB1 lint-spec: fixture git {a[0]}: {r.stderr.strip()}")
+    return r.stdout.strip()
+def repo(d, commits):
+    """A fixture repository built with plumbing only: each (branch, tree) becomes a commit on that branch (the first
+    branch's head is the parent of a commit on a new branch); the working tree and the index are the last commit's."""
+    git(d, "init", "-q")
+    heads, last = {}, None
+    for branch, tree in commits:
+        for p in sorted(pathlib.Path(d).iterdir()):
+            if p.name != ".git":
+                subprocess.run(["rm", "-rf", str(p)], check=True)
+        write(d, tree)
+        git(d, "read-tree", "--empty")
+        files = git(d, "ls-files", "--others", "-z").split("\0")
+        git(d, "update-index", "--add", "-z", "--stdin", inp="\0".join(f for f in files if f))
+        parent = heads.get(branch, last)
+        c = git(d, "commit-tree", git(d, "write-tree"), "-m", branch, *(["-p", parent] if parent else []))
+        git(d, "update-ref", f"refs/heads/{branch}", c)
+        heads[branch], last = c, c
+        git(d, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+bad = []
+for name, tree, base, want, needles, extra in CASES:
+    with tempfile.TemporaryDirectory(dir=".task/tb1-gate") as d:
+        args = []
+        if isinstance(base, tuple):
+            repo(d, base[1])
+        else:
+            write(d, tree)
+            b = "none"
+            if base is not None:
+                b = str(pathlib.Path(d) / "base-ledger.json")
+                pathlib.Path(b).write_text(json.dumps(base))
+            args = ["--base-ledger", b]
+        for x in extra:
+            if x.startswith("CHANGED:"):
+                c = pathlib.Path(d) / "changed.txt"
+                c.write_text(x[len("CHANGED:"):])
+                x = str(c)
+            args.append(x)
+        r = subprocess.run([sys.executable, "-I", "scripts/clock_lint.py", "--check", "--root", d, *args],
+                           capture_output=True, text=True, env=ENV)
+        out = r.stdout + r.stderr
+        miss = [n for n in needles if n not in out]
+        if r.returncode != want or miss:
+            bad.append(f"{name}: exit {r.returncode} want {want}, missing {miss}: {out.strip()[-300:]!r}")
+        else:
+            print(f"{name}: exit {r.returncode} as wanted")
+sys.exit(f"TB1 lint-spec: {len(bad)} of {len(CASES)} cases wrong: " + " | ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# The lint on this tree: every clock site of the tests is declared or in the ledger, the table is valid, and the ledger
+# has not grown against the bases of scripts/guard-bases.sh (fail closed); the time pregate gives it.
+id = "repo-check"
+expect = "red"
+red_because = "TB1 repo-check: no scripts/clock_lint\\.py"
+command = '''test -f scripts/clock_lint.py || { echo "TB1 repo-check: no scripts/clock_lint.py (the lint)"; exit 1; }
+timeout -k 5 30 python3 -I scripts/clock_lint.py --check'''
+
+[[criteria]]
+# The ledger of today's undeclared sites: it carries the census's digest; each entry names its slice by the plan's rule
+# (class and language, unattributed sites with their language's liveness slice; a slice may split into numbered
+# sub-blocks, TB1d1, TB1d2, without moving a site to another class's slice) and counts at least one site; per class
+# the ledger holds no more sites than the census finds on this tree (repo-check proves the per-site match; this pins
+# the slice of each, independently of the lint's own code).
+id = "ledger"
+expect = "red"
+red_because = "TB1 ledger: no testdata/clock-bounds-legacy\\.json"
+command = '''set -eu
+mkdir -p .task/tb1-gate
+timeout -k 5 30 python3 -I - <<'PY'
+import collections, hashlib, json, pathlib, re, subprocess, sys
+SLICE = {("cost", "go"): "TB1a", ("cost", "vitest"): "TB1b", ("cost", "playwright"): "TB1b",
+         ("liveness", "go"): "TB1c", ("liveness", "vitest"): "TB1d", ("liveness", "playwright"): "TB1d",
+         ("unattributed", "go"): "TB1c", ("unattributed", "vitest"): "TB1d", ("unattributed", "playwright"): "TB1d",
+         ("misuse", "go"): "TB1e", ("misuse", "vitest"): "TB1f", ("misuse", "playwright"): "TB1g"}
+CLASSES = ("liveness", "cost", "misuse", "unattributed")
+p = pathlib.Path("testdata/clock-bounds-legacy.json")
+if not p.is_file():
+    sys.exit(f"TB1 ledger: no {p}")
+led = json.loads(p.read_text())
+bad = [] if led.get("schema") == 1 else ["schema != 1"]
+if led.get("census") != hashlib.sha256(pathlib.Path("scripts/clock_bounds.py").read_bytes()).hexdigest():
+    bad.append("census digest is not scripts/clock_bounds.py's")
+tot = collections.Counter()
+for e in led.get("sites", []):
+    if not {"file", "lang", "class", "kind", "expr", "count", "block"} <= set(e) <= {"file", "lang", "class", "kind", "expr", "count", "block", "reason"}:
+        bad.append(f"fields {sorted(e)}")
+    want = SLICE.get((e.get("class"), e.get("lang")), "?")
+    if not re.fullmatch(rf"{want}\d*", str(e.get("block"))) or not isinstance(e.get("count"), int) or e["count"] < 1:
+        bad.append(f"{e.get('file')} {e.get('kind')}: block {e.get('block')} count {e.get('count')}")
+    tot[e.get("class")] += e.get("count", 0) if isinstance(e.get("count"), int) else 0
+r = subprocess.run([sys.executable, "-I", "scripts/clock_bounds.py", "--census", "--json", ".task/tb1-gate/ledger-census.json"],
+                   capture_output=True, text=True)
+if r.returncode:
+    sys.exit(f"TB1 ledger: census failed {r.stderr[-300:]}")
+sites = json.loads(pathlib.Path(".task/tb1-gate/ledger-census.json").read_text())["sites"]
+census = collections.Counter(s["class"] for s in sites if s["lang"] != "gate" and s["class"] in CLASSES)
+over = {c: (tot[c], census[c]) for c in tot if tot[c] > census[c]}
+if over or set(tot) - set(CLASSES):
+    bad.append(f"ledger totals {dict(tot)} past the census {dict(census)}")
+print(f"TB1 ledger: {sum(tot.values())} sites in {len(led.get('sites', []))} entries, {dict(tot)}")
+sys.exit(f"TB1 ledger: {bad[:20]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Wiring: the slices are filed in PROGRESS.md (the ledger's blocks are open items, inventory rule); the task lint:clock
+# runs the check, pregate and ci:checks:image (the CI container job's part, which ci:core runs through ci:checks)
+# depend on it, test:py runs the tool's tests; the rule lives in one place (docs/engineering-principles.md § 0,
+# point 5) and names the table; the table parses, with the contention factor the plan names.
+id = "structure"
+expect = "red"
+red_because = "TB1 structure: \\[.*lint:clock"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, sys, tomllib
+bad = []
+m = tomllib.loads(pathlib.Path("mise.toml").read_text())["tasks"]
+if m.get("lint:clock", {}).get("run") != "python3 -I scripts/clock_lint.py --check":
+    bad.append("mise.toml: lint:clock must run `python3 -I scripts/clock_lint.py --check`")
+for t in ("pregate", "ci:checks:image"):
+    if "lint:clock" not in m.get(t, {}).get("depends", []):
+        bad.append(f"mise.toml: {t} does not depend on lint:clock")
+if "scripts/clock_bounds_test.py" not in json.dumps(m.get("test:py", {}).get("run", "")):
+    bad.append("mise.toml: test:py does not run scripts/clock_bounds_test.py")
+if "testdata/clock-bounds.json" not in pathlib.Path("docs/engineering-principles.md").read_text():
+    bad.append("docs/engineering-principles.md: the rule does not name testdata/clock-bounds.json")
+pr = pathlib.Path("PROGRESS.md").read_text()
+bad += [f"PROGRESS.md: slice {s} not filed" for s in ("TB1a", "TB1b", "TB1c", "TB1d", "TB1e", "TB1f", "TB1g") if f"**{s}**" not in pr]
+t = pathlib.Path("testdata/clock-bounds.json")
+try:
+    j = json.loads(t.read_text())
+    if j.get("schema") != 1 or j.get("factors", {}).get("contention") != 2:
+        bad.append(f"{t}: schema != 1 or contention != 2")
+except (OSError, ValueError) as e:
+    bad.append(f"{t}: {e}")
+sys.exit(f"TB1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py TB1r'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/TB1r/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"TB1 simplify-report: {p}: {miss}" if miss else 0)
+PY'''
