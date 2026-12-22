@@ -17,6 +17,11 @@ use-modern-go. Frozen and untouched: gates/WC1h.toml, the plan, WindowClose.tla 
 - [done] From the Opus code review: `holdWaits` (closePage.ts) builds the hold's waits and takes `pendingWrites()`
   before the flush, so each failure names the wait that caused it; one helper replaces the inline object in
   saveForClose.
+- [done] Integrator, at `pregate`: the base guard asked for three overrides. `window_close.go`'s expire and
+  late-report aborts now pass their cause, and the timeout frame and closeDeadline are unchanged. `wc1-tla.sh` and
+  `wc1-webkit.sh` are WC1h's runner changes. An override's decision must be listed in some gate's `raw_results`, and
+  the frozen `gates/WC1h.toml` lists none, so the overrides cite WC1's plan (listed by `gates/WC1.toml`), which WC1h
+  extends, and name WC1h's plan in their reason. This is another freeze gap that a machine rehearsal (FR1) catches.
 
 ## Set aside
 

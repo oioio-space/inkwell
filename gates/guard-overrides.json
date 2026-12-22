@@ -4359,6 +4359,21 @@
       "id": "e363fbd49962ab6549a6273011deb6210a6b216d7330552d81471075f8b74f0e",
       "reason": "scripts/candidate_run.py: gate dependency changed: CG5 — the pre-push mode of candidate_run.py exempts another frozen gate's evidence as the gate mode does (one exempt_for filter, has_gate at the run's head); tests CG5-1..3 added, no test removed, no timeout weakened",
       "decision": "docs/objectif-en-cours.md"
+    },
+    {
+      "id": "6567e9f082b7c13c0fe4997991e46d3bdcd59685318f10a04971568fcc52df03",
+      "reason": "cmd/inkwell/window_close.go: timeout expression rewritten: the expire and late-report aborts now pass their cause (causeExpire, causeLateReport) to abortLocked for the WC1h evidence; the frame, its \"timeout\" reason and closeDeadline are unchanged (block WC1h, plan docs/plans/2026-12-21-wc1h-retry-after-resume.md, which extends this one)",
+      "decision": "docs/plans/2026-11-21-wc1-window-close.md"
+    },
+    {
+      "id": "9c21665da563b7e9fd72c413d6b3be9feac90a4a34889d6546624d4a98849640",
+      "reason": "scripts/wc1-tla.sh: gate dependency changed: WC1h's model runner (per-run heavy.sh --timeout budget so slot waits stay out, per-worktree logs, the new mutants and action properties) (block WC1h, plan docs/plans/2026-12-21-wc1h-retry-after-resume.md, which extends this one)",
+      "decision": "docs/plans/2026-11-21-wc1-window-close.md"
+    },
+    {
+      "id": "a395b6836ca97ceca05d6a42b6d8117bc07133a764322a1b42422c292bd94e83",
+      "reason": "scripts/wc1-webkit.sh: gate dependency changed: the native walk's -run pattern adds TestWC1NativeViewEvidence and TestWalkExitReadsEvents (WC1h walk-reads); no bound or step removed (block WC1h, plan docs/plans/2026-12-21-wc1h-retry-after-resume.md, which extends this one)",
+      "decision": "docs/plans/2026-11-21-wc1-window-close.md"
     }
   ]
 }
