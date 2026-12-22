@@ -1489,10 +1489,25 @@ requests quit with healthy participants and assumes the prerequisites can comple
 time budget. Weak fairness covers Prepare, Write, SaveAck, launch handling, Goodbye, Ack and
 authorization/consumption. `HealthyCloseSucceeds` requires normal closes for all targets.
 `WindowCloseCrashed` starts with absent renderers and a fair request and explicit force choice.
-`ForceClosesCrashedWindow` requires native teardown in that environment. Go and native tests
+`ForceClosesCrashedWindow` requires native teardown in that environment. Since WC1h the model also
+records the failure notice as the native view presents it (`view`, set by a weakly fair `Render` once the attempt
+failed, cleared by the steps that leave the notice), and only the presented notice is left: a retry (`Request` from
+`notice`) and the choice to force (`ChooseForce`) both need it, as the coordinator vetoes every other close request
+while a failed attempt is current. Each window's hold starts its own write (`pending`) and still awaits an earlier
+attempt's write that no abort cancelled (`stale`, its state `staleState`). A stale write's failure is decided only once
+the hold's own save of the same document, the later save, has settled: excused once it has succeeded, never while it
+is in flight; the later save may stall for good (`WriteHangs`, `hung`), and the hold then ends at its deadline
+(`StaleDecided`, WC1h's fix of H2; the fault `staleHoldFails` fails the hold on any stale failure, the pre-WC1h
+design). `ExcusedOnlyWhenSuperseded` and `StaleFailsOnlyUnsuperseded`, action properties, state that rule. `cause` is what the notice reports: the
+aborting step and the attempt whose work failed, for a save failure the attempt of the failing write. `NoticePresented` requires every failed attempt's notice to be presented (W-6);
+`NoticeSeenBeforeLeft`, an action property, requires a notice to be presented before it is left, an obligation that
+outlives the notice; `FailureFromCurrentHold` requires a save failure to come from a write this attempt started: on the
+pre-WC1h design TLC violates it, the proof of H2's design flaw. The crashed configuration checks the two notice
+properties too. They take the state space from 0.82 M on `main` to the figure in `gates/WC1h/FREEZE.md`. Go and native tests
 cover clock bounds in seconds, notice actions, transport barriers and OS quit routing.
 The WC1 gate runs these models through `scripts/wc1-tla.sh` using the shared pinned TLC
-distribution.
+distribution; `--timeout N` gives a suite a TLC budget that excludes `heavy.sh`'s slot waits (WC1h's gate), and
+the logs go to a folder per worktree.
 
 | TLC run | Counterexample |
 |---|---|
@@ -1506,6 +1521,13 @@ distribution.
 | `WindowCloseNoWrite` | `HealthyCloseSucceeds`: a healthy request stalls on a dirty cut |
 | `WindowCloseForceNeedsLive` | `ForceClosesCrashedWindow`: an unavailable renderer prevents explicit force |
 | `WindowCloseForceWithoutConsent` | `OnlyWithConsent`: issue a forced permit straight from the abort notice |
+| `WindowCloseAbortWithoutNotice` | `NoticePresented`: no render for a retry's notice; a non-vacuity check of the property, not a reproduction of a run (WC1h) |
+| `WindowCloseStaleHoldFails` | `FailureFromCurrentHold`: the pre-WC1h design, where attempt 1's write still in flight fails attempt 2 although attempt 2's own save supersedes it (H2, WC1h) |
+| `WindowCloseRetryWithoutNotice` | `NoticeSeenBeforeLeft`: a retry starts from a notice never presented (WC1h) |
+| `WindowCloseForceWithoutNotice` | `NoticeSeenBeforeLeft`: the choice to force is taken on a notice never presented (WC1h) |
+| `WindowCloseExcuseInFlight` | `ExcusedOnlyWhenSuperseded`: a stale save's failure is excused while the later save of its document is still in flight (WC1h) |
+| `WindowCloseFailAtOnce` | `StaleFailsOnlyUnsuperseded`: a stale save's failure fails the hold while the later save of its document is still in flight (WC1h) |
+| `WindowCloseHungNoExpire` | `CloseResolves`: with no deadline for a stalled save, the hold waits for ever; the deadline is what ends it (WC1h) |
 
 ## SyncOrder (block PU1b, spec §8.7.3-§8.7.4: the order of a peer's inbound sync streams, two places)
 

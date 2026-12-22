@@ -1,0 +1,240 @@
+# Freeze set (2026-12-21, revised 2026-12-22 after two rounds of blind specification reviews; plan § 7). The spec tests
+# run behind freeze guards, so that main stays green while the evidence does not exist: TestWC1W4FailureEvidence under
+# the build tag wc1hspec, TestWalkExitReadsEvents and TestWC1NativeViewEvidence under wc1native && wc1hspec, the
+# Vitest cases under WC1H_SPEC=1 (.env.reference). The gate passes them; the implementation removes them (criterion
+# guards). The product test of the proven cause of 50870727486 is a later criterion, once a failure names it (plan § 8).
+#
+# Acceptance for slice WC1h of block WC1h (plan docs/plans/2026-12-21-wc1h-retry-after-resume.md): every close-failed
+# names its cause, elapsed time, budget and progress, and a page's failed reply its error name and the wait that
+# rejected, never a document name; a close hold still awaits every write, and a rejection fails it unless it is a
+# superseded document save (H2, a design flaw the model proved: attempt 1's write could fail attempt 2), which is
+# excused and logged, and a hold's failure after its abort is logged under its attempt; the GTK view records each render it applies (native-view); the walk's wait for the app's exit reads the
+# events meanwhile and probes the app's native state, reporting the last probe's fate: answered, « probe unanswered »
+# (native-state-asked, no answer) or « probe never asked »; the model WindowClose.tla sees the presented notice, the notice left only through it,
+# and the attempt a failed write came from, and its four new mutants are killed. Need: DEP5's candidate run
+# 50870727486 failed TestWC1NativeRecovery/StoppedRendererRetry; after SIGCONT and Retry a third close-failed came and
+# its W-6 notice was never presented (CI's mutter.log: 12 notices, 12 markers, none for the retry) for the remaining
+# 225 s, with no way to name the cause. Fifth desktop-walk failure since 12-12, each on another subtest (patchwork
+# audit, zone 2). H2 is a candidate cause of that run, not a proven one. Slices WC1h2 (trace validation) and WC1h3 (the
+# walk on witnesses only, with the contended repeat the integrator moved there) have their own gates.
+#
+# Tier: standard (the close coordinator's observation, the GTK view's render record, the page's close reply, close
+# waits and superseded saves, the walk's exit wait, the model).
+#
+# Named tests:
+#   TestWC1W4FailureEvidence   (Go, cmd/inkwell, synctest, tag wc1hspec) the 12 abortLocked sites in 14 cases: each
+#                              records close-failed with its own cause (10 causes), the frame's reason, the page's
+#                              error name and wait, elapsedMs and deadlineMs on the attempt's clock (a quit inherits the
+#                              deadline it replaces: 3000 of 3000) and its progress; exactly these fields (no file name)
+#   « a failed save reports its error name »   (Vitest, closePage.test.ts, WC1H_SPEC=1) the failed reply carries the
+#                              thrown error's name (^[A-Za-z]{1,64}$) and its closeWait (flush, writes, projection)
+#   « a close wait's rejection names the wait »   (Vitest, same file) awaitCloseWaits rethrows the first rejection,
+#                              the same error tagged with its wait's name, and keeps the pending names in step
+#   « a hold's failure after its abort is logged under its own attempt »   (Vitest, same file) no reply, one
+#                              console.warn naming the attempt and the error name, never its message
+#   « a retry's wait does not fail on a superseded save »   (Vitest, GoStorageAdapter.wc1h.test.ts, WC1H_SPEC=1)
+#                              the model's counterexample on the real adapter: attempt 1's save of D fails after
+#                              the retry's save of D succeeded, and pendingWrites() resolves; red on main with
+#                              « promise rejected StreamClosedError instead of resolving »
+#   « a superseded save's rejection is excused and logged by its error name only »   (same file) one console.warn,
+#                              « superseded » and the error name, never the key or the document id
+#   « an unrelated document's save rejecting during the retry still fails it », « a write that is not a document
+#                              save still fails the retry » (a blob, a sync point, a sync state, an outbox record)
+#                              (same file)
+#   « a retry waits for a later save in flight, then resolves once it succeeds », « … then fails once it fails »
+#                              (same file) attempt 1's save of D fails while the retry's save of D is in flight: no
+#                              verdict and no log until the later save settles, whose outcome decides
+#   TestWalkExitReadsEvents    (Go, tags wc1native wc1hspec) awaitExit reads the transcript while it waits and probes
+#                              native-state: an expiry names the events read and the last probe's fate (its value,
+#                              « probe unanswered », « probe never asked »), H3's sequence scripted per probe; an exit
+#                              ends it; a probe's EPIPE ends nothing (the wait goes on to the exit or the deadline); an
+#                              app failure in the transcript ends it with that failure, even past the deadline
+#   TestWC1NativeViewEvidence  (Go, tags wc1native wc1hspec, the walk's Mutter session: run by CI's desktop-walk, criterion
+#                              github) a crashed renderer's failed close records native-view {attempt, notice}
+# Static check: the probe records native-state-asked before InvokeSyncWithResult (walk-reads).
+# Model (docs/protocol/tla/WindowClose.tla, scripts/wc1-tla.sh): properties NoticePresented and NoticeSeenBeforeLeft,
+# invariant FailureFromCurrentHold, action properties ExcusedOnlyWhenSuperseded and StaleFailsOnlyUnsuperseded, with
+# H2's fixed design (a stale save's failure excused only once a later save of its document has succeeded, decided
+# only once that later save has settled; the later save may stall for good, and the deadline ends the hold);
+# mutants
+# WindowCloseAbortWithoutNotice (non-vacuity of NoticePresented), WindowCloseStaleHoldFails (the pre-WC1h shared wait:
+# attempt 1's write fails attempt 2 after its Prepare), WindowCloseRetryWithoutNotice, WindowCloseForceWithoutNotice,
+# WindowCloseExcuseInFlight (excused while the later save is in flight), WindowCloseFailAtOnce (failed while it is)
+# and WindowCloseHungNoExpire (a stalled save with no deadline: CloseResolves), each killed.
+#
+# Rate (plan § 1, § 6): 1 failure in the last 120 CI walks; locally 0 in 105 runs (25 %, 100 % and 400 % of a
+# core); in CI's pinned image at 4 vCPU, 0 in 500 runs of the case alone. The proof here is the evidence and the model;
+# the contended repeat, a regression net at that rate, is WC1h3's.
+#
+# Deadline: evidence (20 + 180) + page-error 120 + walk-reads (20 + 300) + model (20 + 240 + 60, TLC budgets
+# that exclude heavy.sh's slot waits) + guards 20 + inventory 60 + claude-md 60 + github 180 + simplify-report 20
+# = 1 300 s <= 1 500 s.
+max_minutes = 25
+
+[[criteria]]
+# Every abortLocked call passes a cause constant, the constants are distinct, and the synctest drives each one.
+id = "evidence"
+command = '''set -eu
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("cmd/inkwell/window_close.go").read_text()
+calls = re.findall(r"\babortLocked\(\s*\w+\s*,\s*(cause[A-Z]\w*)\s*,", src)
+total = len(re.findall(r"\babortLocked\(", src)) - 1  # minus the definition
+bad = []
+if len(calls) != total:
+    bad.append(f"{total - len(calls)} of {total} abortLocked call(s) pass no cause constant (cause...)")
+if len(set(calls)) < 10:
+    bad.append(f"fewer than 10 distinct causes: {sorted(set(calls))}")
+if not re.search(r'"close-failed",\s*closeFailure\{', src):
+    bad.append("close-failed is not recorded with a closeFailure value")
+tests = "".join(f.read_text() for f in pathlib.Path("cmd/inkwell").glob("*_test.go"))
+for name in ("TestWC1W4FailureEvidence",):
+    if not re.search(rf"^func {name}\(t \*testing\.T\)", tests, re.M):
+        bad.append(f"missing {name}")
+sys.exit(f"WC1h evidence: {bad}" if bad else 0)
+PY
+scripts/heavy.sh --timeout -k 10 180 go test -tags wc1hspec -count=1 -run '^TestWC1W4FailureEvidence$' ./cmd/inkwell'''
+
+[[criteria]]
+id = "page-error"
+# The page's close reply (its error name, the wait that rejected) and H2's design fix: a close hold still awaits every
+# write in flight, and a rejection fails it unless it is a superseded document save (a save of the same document
+# started later has succeeded), which is excused and logged; while that later save is in flight, the failure is
+# neither excused nor reported, and the later save's outcome decides; a hold's failure after its abort is logged under
+# its attempt. vitest -t with no matching name skips every case and exits 0, so the names are checked first.
+command = '''set -eu
+check() { grep -qF "$2" "$1" || { echo "missing the Vitest case « $2 » in $1"; exit 1; }; }
+for name in "a failed save reports its error name" "a close wait's rejection names the wait" \
+  "a hold's failure after its abort is logged under its own attempt"; do
+  check frontend/src/workspace/closePage.test.ts "$name"
+done
+for name in "a retry's wait does not fail on a superseded save" \
+  "a superseded save's rejection is excused and logged by its error name only" \
+  "an unrelated document's save rejecting during the retry still fails it" \
+  "a write that is not a document save still fails the retry" \
+  "a retry waits for a later save in flight, then resolves once it succeeds" \
+  "a retry waits for a later save in flight, then fails once it fails"; do
+  check frontend/src/store/GoStorageAdapter.wc1h.test.ts "$name"
+done
+cd frontend && WC1H_SPEC=1 ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/workspace/closePage.test.ts src/store/GoStorageAdapter.wc1h.test.ts -t "error name|names the wait|after its abort|superseded save|unrelated document|not a document save|later save in flight"'''
+
+[[criteria]]
+id = "walk-reads"
+# It passes, and the walk runs it: scripts/wc1-webkit.sh's one -run pattern matches it and TestWC1NativeViewEvidence
+# with the four names it runs now, so CI's desktop-walk runs both on every push (TestWC1NativeViewEvidence needs the
+# walk's Mutter session: its run is the candidate run's, criterion github; here it compiles with the tags).
+command = '''set -eu
+for name in TestWalkExitReadsEvents TestWC1NativeViewEvidence; do
+  grep -qE "^func $name\(t \*testing\.T\)" cmd/inkwell/*_test.go || { echo "missing $name"; exit 1; }
+done
+timeout -k 5 20 python3 -I - <<'PY'
+import re, shlex, sys
+src = open("scripts/wc1-webkit.sh").read()
+runs = re.findall(r"-run\s+(\"[^\"]+\"|'[^']+'|\S+)", src)
+pat = shlex.split(runs[0])[0] if len(runs) == 1 else ""
+names = ["TestWC1NativeClose", "TestWC1NativeRecovery", "TestWalkWaitLost", "TestWalkWaitLate", "TestWalkExitReadsEvents",
+         "TestWC1NativeViewEvidence"]
+miss = [n for n in names if not (pat and re.fullmatch(pat, n))]
+bad = [f"scripts/wc1-webkit.sh -run {pat!r} does not run {miss}"] if miss else []
+# The probe records native-state-asked before it waits on the GTK main loop, so that « probe unanswered » (asked, no
+# answer) and « probe never asked » (the stdin reader never reached it) tell apart.
+probe = open("cmd/inkwell/wc1_native_test.go").read()
+blk = probe.split('case "native-state":', 1)[1].split("case ", 1)[0] if 'case "native-state":' in probe else ""
+asked, invoke = blk.find('record("native-state-asked"'), blk.find("InvokeSyncWithResult")
+if not 0 <= asked < invoke:
+    bad.append("the native-state probe does not record native-state-asked before InvokeSyncWithResult")
+sys.exit(f"WC1h walk-reads: {bad}" if bad else 0)
+PY
+scripts/heavy.sh --timeout -k 10 300 go test -tags 'wc1native wc1hspec' -count=1 -run '^TestWalkExitReadsEvents$' ./cmd/inkwell'''
+
+[[criteria]]
+# The model sees the presented view, the notice left only through it, the abort's origin and the code's superseded-save
+# rule; the sound runs pass and every mutant, the seven new ones included, is killed. scripts/wc1-tla.sh --timeout N is
+# the suite's TLC budget: each TLC run is capped by heavy.sh --timeout with what is left, so a wait for a heavy.sh slot
+# is never counted (measured 2026-12-22, fourth round, 1.40 M distinct states: WindowClose 100 s of TLC at load 2,
+# sound 102 s in all; mutants 17 s, 17 of 17 killed; the criterion 111 s; the round-3 encoding measured 152 s at load
+# 7.6 and 31 s of mutants at load 18; a full gate has the machine alone, so the caps are about twice the quiet
+# measurement, see FREEZE.md). The criterion has no outer
+# timeout: slot waits are outside the TLC budgets by design, and max_minutes bounds the whole gate.
+id = "model"
+command = '''set -eu
+timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+tla = pathlib.Path("docs/protocol/tla/WindowClose.tla").read_text()
+runner = pathlib.Path("scripts/wc1-tla.sh").read_text()
+bad = []
+if not re.search(r"^VARIABLES[^\n]*\bview\b", tla, re.M) or not re.search(r"^Render\b", tla, re.M):
+    bad.append("WindowClose.tla has no view variable and Render step")
+for prop in ("NoticePresented", "NoticeSeenBeforeLeft", "ExcusedOnlyWhenSuperseded", "StaleFailsOnlyUnsuperseded"):
+    if not re.search(rf"^{prop}\s*==", tla, re.M):
+        bad.append(f"WindowClose.tla has no {prop} property")
+if not re.search(r"^FailureFromCurrentHold\s*==", tla, re.M):
+    bad.append("WindowClose.tla has no FailureFromCurrentHold invariant")
+for cfg, props in (("WindowClose.cfg", ("NoticePresented", "NoticeSeenBeforeLeft", "FailureFromCurrentHold",
+                                        "ExcusedOnlyWhenSuperseded", "StaleFailsOnlyUnsuperseded")),
+                   ("WindowCloseCrashed.cfg", ("NoticePresented", "NoticeSeenBeforeLeft"))):
+    c = pathlib.Path("docs/protocol/tla", cfg).read_text()
+    if any(not re.search(rf"\b{x}\b", c) for x in props):
+        bad.append(f"{cfg} does not check {', '.join(props)}")
+for mutant, prop in (("AbortWithoutNotice", "NoticePresented"), ("StaleHoldFails", "FailureFromCurrentHold"),
+                     ("RetryWithoutNotice", "NoticeSeenBeforeLeft"), ("ForceWithoutNotice", "NoticeSeenBeforeLeft"),
+                     ("ExcuseInFlight", "ExcusedOnlyWhenSuperseded"), ("FailAtOnce", "StaleFailsOnlyUnsuperseded"),
+                     ("HungNoExpire", "CloseResolves")):
+    if not re.search(rf"^{mutant} {prop}$", runner, re.M):
+        bad.append(f"scripts/wc1-tla.sh does not list the mutant {mutant} killed by {prop}")
+    if not pathlib.Path(f"docs/protocol/tla/mutants/WindowClose{mutant}.cfg").is_file():
+        bad.append(f"missing docs/protocol/tla/mutants/WindowClose{mutant}.cfg")
+sys.exit(f"WC1h model: {bad}" if bad else 0)
+PY
+bash scripts/wc1-tla.sh sound --timeout 240
+bash scripts/wc1-tla.sh mutants --timeout 60'''
+
+[[criteria]]
+# The freeze guards are gone, so every suite runs WC1h's tests: no wc1hspec build constraint in cmd/inkwell, no
+# WC1H_SPEC guard in the Vitest files nor entry in .env.reference.
+id = "guards"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = [f"{f} keeps the build tag wc1hspec" for f in sorted(pathlib.Path("cmd/inkwell").glob("*.go"))
+       if re.search(r"^//go:build .*\bwc1hspec\b", f.read_text(), re.M)]
+for f in ("frontend/src/workspace/closePage.test.ts", "frontend/src/store/GoStorageAdapter.wc1h.test.ts"):
+    if "WC1H_SPEC" in pathlib.Path(f).read_text():
+        bad.append(f"{f} keeps its WC1H_SPEC guard")
+if re.search(r"^WC1H_SPEC=", pathlib.Path(".env.reference").read_text(), re.M):
+    bad.append(".env.reference keeps WC1H_SPEC")
+sys.exit(f"WC1h guards: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "claude-md"
+command = '''timeout -k 10 60 mise run lint:claude-md'''
+
+[[criteria]]
+# Rule G-4: WC1h changes product code and a Go test the desktop-walk job runs.
+id = "github"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py WC1h'''
+
+[[criteria]]
+id = "simplify-report"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/WC1h/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/WC1h/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"WC1h simplify-report: {miss}" if miss else 0)
+PY'''

@@ -46,6 +46,12 @@ export class FakeGoStore {
   leaving = false;
   /** True while requests are read but not answered, as when Go's drain ends the stream first. */
   held = false;
+  /**
+   * True while requests are read and kept, unanswered, until {@link answerParked} answers them one by one (WC1h): unlike
+   * {@link held}, a parked request can still succeed or fail on its own, while the others wait.
+   */
+  parking = false;
+  readonly #parked: ((answer?: [Status, Uint8Array]) => void)[] = [];
   /** Every request received, in order: [op, key joined by "/"]. */
   readonly log: [number, string][] = [];
   /** The data of every request received, in the order of {@link log}. */
@@ -115,6 +121,22 @@ export class FakeGoStore {
 
   forget(s: FakeSocket): void {
     this.#sockets.delete(s);
+  }
+
+  /** How many parked requests are still unanswered. */
+  get parked(): number {
+    return this.#parked.length;
+  }
+
+  park(reply: (answer?: [Status, Uint8Array]) => void): void {
+    this.#parked.push(reply);
+  }
+
+  /** Answers the oldest parked request: with `answer` when given, else as the store answers it. */
+  answerParked(answer?: [Status, Uint8Array]): void {
+    const reply = this.#parked.shift();
+    if (reply === undefined) throw new Error("no parked request");
+    reply(answer);
   }
 
   /** Answers one request frame with a status and a payload. */
@@ -283,6 +305,10 @@ class FakeSocket implements SocketLike {
         return;
       }
       const id = new DataView(frame.buffer).getUint32(0);
+      if (this.store.parking) {
+        this.store.park((answer) => this.deliver(id, ...(answer ?? this.store.handle(frame))));
+        return;
+      }
       const [status, payload] = this.store.handle(frame);
       this.deliver(id, status, payload);
     });
