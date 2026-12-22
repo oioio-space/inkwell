@@ -6,8 +6,8 @@ applied by the integrator.
 ## Applied
 
 - One stop signal for the speed watcher: watchSpeed returns on its context, and downloadOnce's deferred
-  `cancel(nil); watch.Wait()` replaces the `done` channel (the watcher now also stops at the deadline).
-- The HTTP client and its redirect policy are built once per download (`Config.client`), not per attempt.
+  `cancel(nil); watch.Wait()` replaces the `done` channel (the watcher now also stops at the deadline) [done].
+- The HTTP client and its redirect policy are built once per download (`Config.client`), not per attempt [done].
 
 ## Set aside
 
