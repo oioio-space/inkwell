@@ -1,8 +1,9 @@
 """The pre-push hook runs the CI for any push that sends code, and nothing for a push that only deletes refs.
 
 The hook is run for real, with a PATH that has no `mise`: where it would start the CI it stops at its
-« mise not found » line instead, so the test never launches the 30 min CI. The code pushes target a candidate branch: a push to main is first checked
-by candidate_run.py --pre-push (block CYC1b, scripts/candidate_push_test.py), which refuses these made-up commits.
+« mise not found » line instead, so the test never launches the 30 min CI. The code pushes target a candidate branch,
+for which scripts/prepush_plan.py chooses `ci:publish` since MQ2 (scripts/prepush_plan_test.py); a push to main is
+first checked by rule G-4 (block CYC1b, scripts/candidate_push_test.py), which refuses these made-up commits.
 """
 
 import os

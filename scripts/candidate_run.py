@@ -141,9 +141,11 @@ def tree_problems(root, lot, sha, target=None):
     return [f"{what} differs from the run's head {sha[:12]} in {p}" for p in code_paths(root, paths, lot, sha)]
 
 
-def run_problems(root, lot, rid, target=None):
-    """Why run `rid` does not prove this tree, as a list (empty: it does)."""
+def run_problems(root, lot, rid, target=None, heads=None):
+    """Why run `rid` does not prove this tree, as a list (empty: it does); `heads`, when given, gets rid → head sha."""
     run = api(f"repos/{REPO}/actions/runs/{rid}")
+    if heads is not None:
+        heads[rid] = str(run.get("head_sha") or "")
     bad = []
     if str(run.get("path", "")).split("@")[0] != WORKFLOW or run.get("event") != "workflow_dispatch":
         bad.append(f"not a workflow_dispatch of {WORKFLOW}")
@@ -167,8 +169,9 @@ def run_problems(root, lot, rid, target=None):
     return [f"run {rid}: {b}" for b in bad]
 
 
-def check(root, lot, target=None):
-    """Every problem with the lot's candidate runs, as a list (empty: they prove the tree, or commit `target`)."""
+def check(root, lot, target=None, heads=None):
+    """Every problem with the lot's candidate runs, as a list (empty: they prove the tree, or commit `target`);
+    `heads`, when given, gets each run's id → head sha."""
     if not LOT.fullmatch(lot):
         return [f"invalid lot name {lot!r}"]
     if target:
@@ -182,7 +185,7 @@ def check(root, lot, target=None):
     bad = []
     for rid in ids:
         try:
-            bad += run_problems(root, lot, rid, target)
+            bad += run_problems(root, lot, rid, target, heads)
         except (RuntimeError, json.JSONDecodeError) as e:
             bad.append(f"run {rid}: {e}")
     return bad
@@ -219,13 +222,15 @@ def needs_run(root, paths, lots, base):
     return min((code_paths(root, paths, owner, base) for owner in (lots or [None])), key=len)
 
 
-def push_problems(root, local, remote):
-    """Why pushing `local` over `remote` (all zeros: a new main) to refs/heads/main breaks rule G-4, as a list."""
+def push_verdict(root: pathlib.Path, local: str, remote: str) -> tuple[list[str], dict[str, str]]:
+    """Rule G-4 for pushing `local` over `remote` (all zeros: a new main) to refs/heads/main: (problems, runs), the
+    reasons it breaks the rule and the id → head sha of each run that proved the tip (empty when no run was needed).
+    The one G-4 path at the push: pre_push and scripts/prepush_plan.py (block MQ2) call it."""
     if is_null(remote):
         base = git(root, "merge-base", "origin/main", local)
         base = base.stdout.strip() if base.returncode == 0 else None
     elif git(root, "cat-file", "-e", remote + "^{commit}").returncode != 0:
-        return [f"main's remote tip {remote[:12]} is not in this clone: git fetch origin, then push again"]
+        return [f"main's remote tip {remote[:12]} is not in this clone: git fetch origin, then push again"], {}
     else:
         base = remote
     paths = changed(root, base, local)
@@ -236,18 +241,19 @@ def push_problems(root, local, remote):
                 f"in the block's plan)" for k in sorted(job_keys(root, base) - job_keys(root, local))]
     code = needs_run(root, paths, lots, base)
     if not code:
-        return bad
+        return bad, {}
     tried = []
     for lot in lots:
-        problems = check(root, lot, local)
+        heads = {}
+        problems = check(root, lot, local, heads)
         if not problems:
-            return bad
+            return bad, heads
         tried += problems
     head = f"{len(code)} path(s) outside the exempt list ({', '.join(code[:5])}{', …' if len(code) > 5 else ''})"
     if not lots:
         return bad + [f"{head} and no candidate run: no lot of the range has a gates/<lot>/GITHUB.md "
-                      f"(scripts/candidate.sh, then the gate)"]
-    return bad + [f"{head}; no candidate run of the range's lots tested this tip:"] + tried
+                      f"(scripts/candidate.sh, then the gate)"], {}
+    return bad + [f"{head}; no candidate run of the range's lots tested this tip:"] + tried, {}
 
 
 def pre_push(root, lines):
@@ -258,7 +264,7 @@ def pre_push(root, lines):
         if len(fields) != 4 or fields[2] != MAIN or is_null(fields[1]):
             continue
         try:
-            bad += push_problems(root, fields[1], fields[3])
+            bad += push_verdict(root, fields[1], fields[3])[0]
         except (RuntimeError, json.JSONDecodeError) as e:
             bad.append(str(e))
     return bad

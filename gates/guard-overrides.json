@@ -4664,6 +4664,46 @@
       "id": "4082d0daf2b6c7c6d0a91eac85af5375c02b001bbc070d09138832eb1a5366e0",
       "reason": "SF1 — mise.toml: arch depends on sidecar:fetch (arch-exec-check.sh builds internal/sidecar, which embeds the fetched sidecars; candidate run 51175972782 raced a cold-cache fetch)",
       "decision": "docs/plans/2026-12-22-sf1-sidecar-fetch-transient.md"
+    },
+    {
+      "id": "990faa3a7b200b7fc7947c42a251934a77edad798e60fa0bbc3b34eaa27a1064",
+      "reason": "MQ2 — scripts/candidate_push_test.py: the PP-10 fixture copies prepush_plan.py and netsim/affected.py, which the hook now runs",
+      "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
+    },
+    {
+      "id": "c017a7a1bc8ef1712ae0a4d6455433540865836825a075e39b36292cebaf36e4",
+      "reason": "MQ2 — scripts/pre_push_hook_test.py: docstring names the new hook/plan contract",
+      "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
+    },
+    {
+      "id": "2036519e6e8f3cede1bdef31abfcfd144b6d744878113c5e953ebed71470efeb",
+      "reason": "MQ2 — scripts/prepush_plan.py: new, the pre-push plan (G-4 first, then the push class); its spec tests are scripts/prepush_plan_test.py",
+      "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
+    },
+    {
+      "id": "9a3a14404934534fc6ff9bff1089e30abfb7bf00125c1adbd777df01659ea2db",
+      "reason": "MQ2 — mise.toml: test:py gains scripts/prepush_plan_test.py; ci:publish and scan:secrets:pushed added",
+      "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
+    },
+    {
+      "id": "4465a56a3b21f5507efc9ea2097276ffb720fca9ea459beaa25a8af2ff75e821",
+      "reason": "MQ2 — mise.toml: the test:py run line rewritten only to list scripts/prepush_plan_test.py; its timeouts are unchanged",
+      "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
+    },
+    {
+      "id": "9b0aeaca4d9a05a676ce780103eac44747f67fbe43a7888c57fd7c1de0465db6",
+      "reason": "MQ2 — scripts/candidate_run.py: push_problems becomes push_verdict (problems and the proving runs), the one G-4 path the plan reads",
+      "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
+    },
+    {
+      "id": "62a596eb636f74d9fa593e6c574ca69baf14394598e3f6bbfd1e93ae0c806ae2",
+      "reason": "MQ2 — scripts/qpush.sh: the end event records plan= and proven= (the weekly look at lost skips)",
+      "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
+    },
+    {
+      "id": "e7b55caabe45b8dc0e35de02c9f170835fa6550b7ddb42f81ddd5bad0f19ba8f",
+      "reason": "MQ2 — scripts/candidate.sh: comments and the push message name the one pre-push hook and ci:publish",
+      "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
     }
   ]
 }

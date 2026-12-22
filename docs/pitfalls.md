@@ -59,8 +59,12 @@ Read before merging a block or pushing to `main`.
   (`gate.classify`) serves every caller, each naming one owner: a lot owns only its gate file and its evidence grammar
   (never other code under `gates/<lot>/`), another lot's gate file is code at the push too, and a companion frozen after
   a shared run names that run in its own `GITHUB.md`.
-- The pre-push hook checks it again at the push to `main` (`candidate_run.py --pre-push`, CYC1b): `main` only takes a
-  tip tested as is, so a plan or a fix of a block goes on its branch before its candidate run.
+- The pre-push hook checks it again at the push to `main` (CYC1b; since MQ2 through `scripts/prepush_plan.py`, which
+  calls `candidate_run.push_verdict`): `main` only takes a tip tested as is, so a plan or a fix of a block goes on its
+  branch before its candidate run.
+- Since MQ2 the hook runs only what the push still needs: `ci:publish` (`lint:actions`, gitleaks over the pushed
+  commits) for a candidate push, `ci:core` for a push to `main` that the runs proved from a clean tree equal to the
+  tip (the netsim proven by the run), the full CI otherwise; `INKWELL_PREPUSH_FULL=1` forces the full CI.
 - Why: the local machine shows neither AppArmor, nor arm64, nor the WebKit and the machines of the CI (SB2a1; 4 of the
   6 failures of `main` from 16 to 20 December 2026).
 

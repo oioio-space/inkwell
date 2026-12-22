@@ -4,7 +4,7 @@
 # .github/workflows/ci.yml has `cancel-in-progress: true` with a concurrency group that is the run id for a
 # workflow_dispatch run and the ref otherwise (block CA1a): runs dispatched on ONE branch no longer cancel each other
 # (before, four of five were cancelled on candidate/sb2b1g-1, so each run had its own branch), while a push to the
-# branch still cancels the previous push's run. One `git push`, so the pre-push CI runs once. Prints one « run: <id> » line per dispatched run (the format of the
+# branch still cancels the previous push's run. One `git push`, so the pre-push hook runs once (`ci:publish` since MQ2). Prints one « run: <id> » line per dispatched run (the format of the
 # gates' GITHUB.md files) on stdout; progress goes to stderr.
 #
 # Usage: scripts/candidate.sh --image <name> [commit]   (block CI4a: a commit that changes the CI image's inputs)
@@ -96,7 +96,7 @@ if [[ $image -eq 1 ]]; then
   exit 0
 fi
 
-echo "candidate: pushing $b at ${sha:0:12} (one pre-push CI)" >&2
+echo "candidate: pushing $b at ${sha:0:12} (one pre-push hook: ci:publish)" >&2
 "${CANDIDATE_PUSH:-scripts/qpush.sh}" origin "$sha:refs/heads/$b" >&2
 
 for _ in $(seq 1 "$runs"); do dispatch_ci "$b"; done

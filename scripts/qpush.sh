@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Quiet push: the pre-push hook runs the full CI; keep its log out of the terminal and
+# Quiet push: the pre-push hook runs what the push still needs (block MQ2); keep its log out of the terminal and
 # print only the verdict and the failing lines (token economy).
 # Block TM1: each attempt appends a start and an end event (outcome, failing task) and, once it ends, starts the
 # metrics collection detached; neither changes the exit code or waits (scripts/metrics-lib.sh).
@@ -20,13 +20,19 @@ collect_detached() {
   return 0
 }
 
-# finish <exit code> <outcome>: the end event, the detached collection, the exit.
+# finish <exit code> <outcome>: the end event (block MQ2: plan= the task the hook ran, after the netsim selector's
+# narrowing, and proven= whether a candidate run proved the tip, row 3: the measure of MQ2's gain), the detached
+# collection, the exit.
 finish() {
-  local task="" text re=$'(^|\n)\\[([^]]+)\\] ERROR'
-  if (($1)) && text=$(<"$log") && [[ $text =~ $re ]]; then
+  local task="" plan="" proven=0 text="" re=$'(^|\n)\\[([^]]+)\\] ERROR'
+  local ran_re='running mise run ([a-z:]+)' proven_re='pre-push plan: [^ ]+ \(proven by run'
+  text=$(<"$log") || true
+  if (($1)) && [[ $text =~ $re ]]; then
     task=${BASH_REMATCH[2]}
   fi
-  metrics_event push phase=end "outcome=$2" "failing_task=$task" "exit=$1"
+  [[ $text =~ $ran_re ]] && plan=${BASH_REMATCH[1]}
+  [[ $text =~ $proven_re ]] && proven=1
+  metrics_event push phase=end "outcome=$2" "failing_task=$task" "exit=$1" "plan=$plan" "proven=$proven"
   collect_detached
   exit "$1"
 }

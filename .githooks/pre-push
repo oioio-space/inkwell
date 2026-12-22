@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Git native pre-push hook — run the CI gate before sharing code.
-# Installed via core.hooksPath=.githooks. Keeps per-commit hooks fast (staged-only)
-# while making `git push` thorough: secrets + vulns + SBOM/grype + lints + tests (`mise run ci:core`),
-# then the impaired-network simulation only when the pushed diff touches its inputs
-# (scripts/netsim/affected.py; GitHub always runs it in full, in its own job).
+# Git native pre-push hook — run what a push still needs before sharing code (block MQ2).
+# Installed via core.hooksPath=.githooks. scripts/prepush_plan.py decides (rule G-4 first, then one task of a closed
+# set): `ci:core` for a push to main that green candidate runs proved (they ran the netsim; the selector calls the rest
+# inert), `ci:publish` (lint:actions, gitleaks over the pushed commits) for a candidate push, the full CI otherwise
+# (`ci`, narrowed to `ci:core` by scripts/netsim/affected.py when the pushed range touches none of the netsim's inputs).
+# INKWELL_PREPUSH_FULL=1 forces the full CI.
 #
 # Bypass in an emergency only: git push --no-verify
 set -euo pipefail
@@ -25,24 +26,42 @@ if [[ -n "$refs" ]] && ! awk '$2 !~ /^0+$/ { found = 1 } END { exit !found }' <<
   exit 0
 fi
 
-# Rule G-4 at the push (block CYC1b): a push to main whose tip no green candidate run tested stops here, in seconds,
-# before the 30 min CI. Pushes to other refs pass through it unchecked.
-if ! python3 -I "$repo_root/scripts/candidate_run.py" --pre-push <<<"$refs"; then
+# The plan (block MQ2): exit 0 with `<task> <reason>`; exit 1 is rule G-4's refusal; any other outcome refuses a push
+# to main and runs the full CI otherwise (fail closed).
+plan_rc=0
+plan_out="$(python3 -I "$repo_root/scripts/prepush_plan.py" <<<"$refs")" || plan_rc=$?
+task=${plan_out%% *}
+reason=${plan_out#* }
+if [[ $plan_rc -eq 1 ]]; then
   printf '\033[31m✗ Push blocked: main would take code no candidate run tested (see above).\033[0m\n' >&2
   exit 1
 fi
+[[ $plan_rc -eq 130 ]] && exit 130 # Ctrl-C during the plan aborts the push
+if [[ $plan_rc -ne 0 || $plan_out == *$'\n'* || ! $task =~ ^(ci|ci:core|ci:publish)$ ]]; then
+  if awk '$2 !~ /^0+$/ && $3 == "refs/heads/main" { found = 1 } END { exit !found }' <<<"$refs"; then
+    printf '\033[31m✗ Push blocked: the pre-push plan failed (exit %s, %q) on a push to main.\033[0m\n' \
+      "$plan_rc" "$plan_out" >&2
+    exit 1
+  fi
+  task=ci
+  reason="the plan failed (exit $plan_rc): full CI"
+fi
+printf '\033[34m▶ pre-push plan: %s (%s)\033[0m\n' "$task" "$reason"
+# The commits this push sends, for ci:publish's gitleaks scan.
+INKWELL_PUSHED_SHAS="$(awk '$2 !~ /^0+$/ { printf "%s%s", sep, $2; sep = " " }' <<<"$refs")"
+export INKWELL_PUSHED_SHAS
 
 if command -v mise >/dev/null 2>&1 && [[ -f "$repo_root/mise.toml" ]]; then
-  # Decide first (seconds): a run keeps the netsim in parallel with the other checks (`mise run ci`),
-  # a skip runs everything else (`mise run ci:core`).
-  # Exit 0 = run, 10 = skip; anything else (crash, python missing) runs: fail towards running.
-  selector=0
-  python3 -I "$repo_root/scripts/netsim/affected.py" --pre-push <<<"$refs" || selector=$?
-  task=ci
-  [[ $selector -eq 10 ]] && task=ci:core
-  printf '\033[34m▶ Pre-push: running CI (mise run %s)…\033[0m\n' "$task"
+  if [[ $task == ci ]]; then
+    # A run keeps the netsim in parallel with the other checks (`mise run ci`), a skip runs everything else
+    # (`mise run ci:core`). Exit 0 = run, 10 = skip; anything else (crash, python missing) runs.
+    selector=0
+    python3 -I "$repo_root/scripts/netsim/affected.py" --pre-push <<<"$refs" || selector=$?
+    [[ $selector -eq 10 ]] && task=ci:core
+  fi
+  printf '\033[34m▶ Pre-push: running mise run %s…\033[0m\n' "$task"
   if ! mise run "$task"; then
-    printf '\033[31m✗ Push blocked: CI failed. Fix the issues above (or git push --no-verify).\033[0m\n' >&2
+    printf '\033[31m✗ Push blocked: %s failed. Fix the issues above (or git push --no-verify).\033[0m\n' "$task" >&2
     exit 1
   fi
 else

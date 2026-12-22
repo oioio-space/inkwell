@@ -58,8 +58,9 @@ command = "mise run gate -- <previous block>"
      stays as `superseded: <id> (<reason>)`, never as `run:`. Any gate-specific check of the run (a shard report, a
      named test) goes in its own criterion.
      Otherwise `scripts/gate.py` refuses the gate (rule G-4, blocks CYC1 and CYC1r). The pre-push hook checks it
-     again at the push to `main` (`scripts/candidate_run.py --pre-push`, CYC1b): the pushed tip must be the run's
-     head outside exempt paths, so a commit after the run, or a rebase onto a `main` that took code, needs a new run.
+     again at the push to `main` (CYC1b; since MQ2 `scripts/prepush_plan.py`, through `candidate_run.push_verdict`):
+     the pushed tip must be the run's head outside exempt paths, so a commit after the run, or a rebase onto a `main`
+     that took code, needs a new run.
      A freeze commit that carries a plan or a script is pushed with its block, not to `main` alone.
      Since CG4 `classify` also exempts every gate's own evidence (`gates/L.json`, `gates/L/<name>.md`, for a lot `L` whose
      `gates/L.toml` exists), so a companion gate or a stacked block shares one run; never another gate's

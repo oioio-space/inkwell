@@ -169,6 +169,11 @@ run = ["actionlint", "zizmor --offline --min-severity low .github/workflows .git
 description = "Scan full git history for leaked secrets (gitleaks)"
 run = "./scripts/rtkx.sh gitleaks git --redact ."
 
+[tasks."scan:secrets:pushed"]
+description = "Scan exactly the commits a push sends (INKWELL_PUSHED_SHAS, set by .githooks/pre-push) for secrets, unreferenced ones included (block MQ2); not through rtkx.sh, whose `rtk err` re-splits --log-opts"
+shell = "bash -c"
+run = 'test -n "${INKWELL_PUSHED_SHAS:-}" || { echo "scan:secrets:pushed: INKWELL_PUSHED_SHAS is empty" >&2; exit 1; }; . scripts/pinned-path.sh && exec gitleaks git --redact --log-opts="$INKWELL_PUSHED_SHAS --not --remotes=origin" .'
+
 [tasks."scan:secrets:staged"]
 description = "Scan staged changes for secrets (pre-commit gate)"
 run = "./scripts/rtkx.sh gitleaks git --staged --redact"
@@ -209,7 +214,7 @@ run = "./scripts/deadcode.sh"
 
 [tasks."test:py"]
 description = "Python tests of the gate, perf and formal tooling (unittest)"
-run = ["cd scripts/perf && ../heavy.sh python3 -m unittest $(ls *_test.py | grep -v -e '^pbmodel_test\\.py$' -e '^paired_e2e_test\\.py$' -e '^rgmodel_test\\.py$' -e '^regression_test\\.py$' -e '^regression_layout_test\\.py$' -e '^regression_falsify_test\\.py$' | sed 's/\\.py$//')", "./scripts/heavy.sh python3 -m unittest scripts/suite_cache_test.py scripts/alloy_check_test.py scripts/formal_cache_test.py scripts/heavy_tmpdir_test.py scripts/heavy_git_env_test.py scripts/heavy_scope_test.py scripts/heavy_cap_test.py scripts/tla_shards_test.py scripts/block_done_test.py scripts/fetch_pinned_test.py scripts/check_claude_md_test.py scripts/check_mise_lock_test.py scripts/inventory_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/gate_rehearse_test.py scripts/llm_test.py scripts/netsim/affected_test.py scripts/netsim/mutants_test.py scripts/gojson_check_test.py scripts/scratch_guard_test.py scripts/scratch_test.py scripts/pre_push_hook_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_test.py scripts/gate_pkgs_rule_test.py scripts/review_or_test.py scripts/worktree_test.py scripts/worktree_guard_test.py scripts/codex_guard_test.py scripts/orca_resources_test.py scripts/route_guard_test.py scripts/candidate_test.py scripts/candidate_run_test.py scripts/candidate_push_test.py scripts/evidence_classifier_test.py scripts/claude_md_moves_test.py scripts/gate_candidate_rule_test.py scripts/commit_target_test.py scripts/i18n_gen_test.py scripts/ux_states_test.py scripts/ux_inventory_test.py scripts/guard_bases_test.py scripts/mise_install_ci_test.py scripts/ux_fonts_test.py scripts/ci_image_test.py scripts/cover_test.py scripts/test_pkgs_test.py scripts/metrics_test.py scripts/metrics_hooks_test.py scripts/go_mutants_test.py scripts/code_mutants_test.py scripts/wc1_native_check_test.py scripts/e2e_shards_test.py scripts/clock_bounds_test.py scripts/clock_lint_test.py", "./scripts/heavy.sh timeout 300 python3 scripts/gate-selftest.py", "./scripts/heavy.sh timeout 120 python3 scripts/gate-guard.py --self-test"]
+run = ["cd scripts/perf && ../heavy.sh python3 -m unittest $(ls *_test.py | grep -v -e '^pbmodel_test\\.py$' -e '^paired_e2e_test\\.py$' -e '^rgmodel_test\\.py$' -e '^regression_test\\.py$' -e '^regression_layout_test\\.py$' -e '^regression_falsify_test\\.py$' | sed 's/\\.py$//')", "./scripts/heavy.sh python3 -m unittest scripts/suite_cache_test.py scripts/alloy_check_test.py scripts/formal_cache_test.py scripts/heavy_tmpdir_test.py scripts/heavy_git_env_test.py scripts/heavy_scope_test.py scripts/heavy_cap_test.py scripts/tla_shards_test.py scripts/block_done_test.py scripts/fetch_pinned_test.py scripts/check_claude_md_test.py scripts/check_mise_lock_test.py scripts/inventory_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/gate_rehearse_test.py scripts/llm_test.py scripts/netsim/affected_test.py scripts/netsim/mutants_test.py scripts/gojson_check_test.py scripts/scratch_guard_test.py scripts/scratch_test.py scripts/pre_push_hook_test.py scripts/prepush_plan_test.py scripts/prepush_plan_crash_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_test.py scripts/gate_pkgs_rule_test.py scripts/review_or_test.py scripts/worktree_test.py scripts/worktree_guard_test.py scripts/codex_guard_test.py scripts/orca_resources_test.py scripts/route_guard_test.py scripts/candidate_test.py scripts/candidate_run_test.py scripts/candidate_push_test.py scripts/evidence_classifier_test.py scripts/claude_md_moves_test.py scripts/gate_candidate_rule_test.py scripts/commit_target_test.py scripts/i18n_gen_test.py scripts/ux_states_test.py scripts/ux_inventory_test.py scripts/guard_bases_test.py scripts/mise_install_ci_test.py scripts/ux_fonts_test.py scripts/ci_image_test.py scripts/cover_test.py scripts/test_pkgs_test.py scripts/metrics_test.py scripts/metrics_hooks_test.py scripts/go_mutants_test.py scripts/code_mutants_test.py scripts/wc1_native_check_test.py scripts/e2e_shards_test.py scripts/clock_bounds_test.py scripts/clock_lint_test.py", "./scripts/heavy.sh timeout 300 python3 scripts/gate-selftest.py", "./scripts/heavy.sh timeout 120 python3 scripts/gate-guard.py --self-test"]
 
 [tasks."lint:claude-md"]
 description = "Everything CLAUDE.md cites exists: mise tasks, paths, agents, skills, Claude hooks"
@@ -272,6 +277,10 @@ depends = ["ci:checks:image", "cover:check"]
 [tasks."ci:checks:image"]
 description = "Everything ci:checks runs but the coverage check: the container job's part (CI4b); the host job's packages (INKWELL_HOST_TESTS) run on the runner itself, and a last job merges the profiles (cover:check)"
 depends = ["test:py", "lint:env", "lint:clock", "lint:claude-md", "lint:mutants", "arch", "deadcode", "scan:secrets", "scan:code", "scan:sbom", "lint", "lint:sh", "lint:yaml", "lint:actions", "pkg:lint", "test:ci"]
+
+[tasks."ci:publish"]
+description = "What must hold before a candidate push makes commits public (block MQ2): the workflows' lint and gitleaks over the pushed commits; GitHub's run is the CI"
+depends = ["lint:actions", "scan:secrets:pushed"]
 
 [tasks.ci]
 description = "Everything CI must pass: ci:core and the impaired network simulation"

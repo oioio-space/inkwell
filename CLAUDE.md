@@ -110,7 +110,9 @@ d'outillage ; dans cet ordre, vérifié par `mise run done -- <bloc>` (`scripts/
 8. **Seule la session intégratrice commite** (Claude s'il y en a une ; sinon « When Claude is absent » de la méthode
    v2, qui dit qui relit et atteste `/simplify`), après relecture du diff, sans lien de session (ni `Claude-Session:`
    ni URL de conversation, ni dans une PR ; règle de l'utilisatrice, 2026-10-31). Pousser chaque bloc commité (hors
-   mesure en cours) : le push relance `mise run ci` sur une copie propre, qui voit ce qu'un arbre chargé masque.
+   mesure en cours) : le push relance localement les contrôles dont le verdict peut changer (`ci:core`, le netsim
+   étant prouvé par l'exécution GitHub) ; la copie propre est l'exécution GitHub, qui voit ce qu'un arbre chargé
+   masque.
 
 **Registre des exigences et points ouverts :** chaque demande de l'utilisatrice entre dès son arrivée dans
 `docs/exigences.md` (date, où, état ; seuls « où » et état changent, à chaque fusion) et reçoit aussitôt **sa place

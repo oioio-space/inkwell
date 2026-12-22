@@ -205,15 +205,22 @@ class PrePush(unittest.TestCase):
         self.assert_refused(self.push(remote=ZERO), r"scripts/x\.py")
 
     def test_pp10_the_hook_checks_before_the_ci(self):
-        """PP-10 .githooks/pre-push runs candidate_run.py --pre-push before mise run, and a refused push to main never
-        reaches the CI (mise absent from PATH)."""
+        """PP-10 .githooks/pre-push checks rule G-4 (through scripts/prepush_plan.py since MQ2) before mise run, and a
+        refused push to main never reaches the CI (mise absent from PATH)."""
         hook_root = self.root
         (hook_root / ".githooks").mkdir(exist_ok=True)
         shutil.copy(HOOK, hook_root / ".githooks/pre-push")
         (hook_root / "scripts/candidate_run.py").write_text(SCRIPT.read_text())
+        shutil.copy(HERE / "prepush_plan.py", hook_root / "scripts/prepush_plan.py")
+        (hook_root / "scripts/netsim").mkdir(exist_ok=True)
+        shutil.copy(HERE / "netsim/affected.py", hook_root / "scripts/netsim/affected.py")
         shutil.copy(HERE / "gate.py", hook_root / "scripts/gate.py")
         (hook_root / "scripts/perf").mkdir(exist_ok=True)
         shutil.copy(HERE / "perf/archive.py", hook_root / "scripts/perf/archive.py")
+        # The tooling on main first, so the refused range is the untested code alone.
+        self.commit("tooling")
+        git(self.root, "push", "-q", "--no-verify", "origin", "HEAD:main")
+        self.remote = self.head()
         self.write({"scripts/x.py": "print(7)\n"})
         tip = self.commit("untested code")
         no_mise = ":".join(p for p in self.env["PATH"].split(":") if not (pathlib.Path(p) / "mise").exists())
